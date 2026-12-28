@@ -73,7 +73,9 @@ pub(crate) fn cook_content(
         project,
         options,
         report,
-        resolver: cook::AssetResolver::new(project, engine_assets).with_ids(ids),
+        resolver: cook::AssetResolver::new(project, engine_assets)
+            .with_ids(ids)
+            .with_path_files(pulsar_plugins::registered()),
         assets: cook::AssetSet::default(),
         files: BTreeMap::new(),
         package_files: Content::new(),
@@ -99,7 +101,10 @@ pub(crate) fn cook_content(
         )),
     }
     cook.add_plugin_snapshot();
-    cook.add_package_files(cancelled)?;
+    // Otherwise only what the walk reaches ships, like the project's own files.
+    if !settings.only_used_package_files {
+        cook.add_package_files(cancelled)?;
+    }
     let game_instance = cook.game_instance(&settings, &registry, &compiled.classes)?;
     let startup = cook.startup_level(&settings);
     cook.cook_levels(&registry, &startup, &settings.levels)?;
@@ -362,13 +367,10 @@ impl Cook<'_> {
         }
     }
 
-    /// Every file of every mounted package (`plugins/<id>/...`), and the list
-    /// of those folders, which the game serves read-only
-    /// (`engine_fs::virtual_fs::set_package_mounts` mounts them in the editor).
-    /// A binary file is read again when it is written, so a large package
-    /// need not fit in memory.
+    /// Every file of every mounted package (`plugins/<id>/...`). A binary file
+    /// is read again when it is written, so a large package need not fit in
+    /// memory.
     fn add_package_files(&mut self, cancelled: &dyn Fn() -> bool) -> Result<(), PackageError> {
-        let mut ids = BTreeSet::new();
         for rel in virtual_fs::package_files(self.project) {
             if cancelled() {
                 return Err(PackageError::Cancelled);
@@ -382,21 +384,7 @@ impl Cook<'_> {
             } else {
                 ShippedFile::on_disk(&path, &bytes)
             };
-            if let Some(id) = rel.split('/').nth(1) {
-                ids.insert(id.to_owned());
-            }
             self.package_files.insert(rel, file);
-        }
-        if !ids.is_empty() {
-            let list: String = ids.iter().map(|id| format!("{id}\n")).collect();
-            self.files.insert(
-                format!(
-                    "{}/{}",
-                    virtual_fs::PLUGINS_FOLDER,
-                    virtual_fs::PACKAGE_LIST_NAME
-                ),
-                list.into_bytes(),
-            );
         }
         Ok(())
     }
@@ -929,6 +917,16 @@ impl Cook<'_> {
             content.entry(rel).or_insert(file);
         }
         content.extend(asset_files);
+        if let Some(list) = package_list(self.project, &content) {
+            content.insert(
+                format!(
+                    "{}/{}",
+                    virtual_fs::PLUGINS_FOLDER,
+                    virtual_fs::PACKAGE_LIST_NAME
+                ),
+                ShippedFile::held(list),
+            );
+        }
 
         for (rel, file) in &content {
             let problem = match file.held_bytes() {
@@ -941,6 +939,24 @@ impl Cook<'_> {
         }
         Ok(content)
     }
+}
+
+/// The packages (`plugins/<id>/`) that have a file in `content`, one id a line:
+/// the folders a game serves read-only, as
+/// `engine_fs::virtual_fs::set_package_mounts` mounts them in the editor.
+fn package_list(project: &Path, content: &Content) -> Option<Vec<u8>> {
+    let list: String = virtual_fs::package_mounts(project)
+        .iter()
+        .filter(|package| {
+            let folder = format!("{}/{}/", virtual_fs::PLUGINS_FOLDER, package.id);
+            content
+                .range(folder.clone()..)
+                .next()
+                .is_some_and(|(rel, _)| rel.starts_with(&folder))
+        })
+        .map(|package| format!("{}\n", package.id))
+        .collect();
+    (!list.is_empty()).then(|| list.into_bytes())
 }
 
 /// The cooked file `rel` as the game gets it: a render graph without its
@@ -1115,6 +1131,9 @@ fn collect_asset_dependencies(
         }
         let mut dependencies = output.dependencies;
         dependencies.extend(id_dependencies(resolver, source, &output.files));
+        for file in &output.files {
+            dependencies.extend(resolver.path_needs(source, &file.bytes));
+        }
         let mut files = Vec::with_capacity(output.files.len());
         for artifact in output.files {
             let binary = time.is_some() && std::str::from_utf8(&artifact.bytes).is_err();
@@ -1416,7 +1435,11 @@ mod asset_dependency_tests {
         };
         cook.add_package_files(&|| false).unwrap();
 
-        assert_eq!(cook.files["plugins/packages.list"], b"acme.kit\n");
+        assert_eq!(
+            package_list(project.path(), &cook.package_files).as_deref(),
+            Some(&b"acme.kit\n"[..])
+        );
+        assert!(package_list(project.path(), &Content::new()).is_none());
         let noise = &cook.package_files["plugins/acme.kit/noise.bin"];
         assert!(noise.held_bytes().is_none(), "a binary file is not held");
         assert_eq!(*noise.load().unwrap(), [0xff, 0, 0xfe]);

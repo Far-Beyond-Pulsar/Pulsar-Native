@@ -93,6 +93,12 @@ impl External {
         if !self.url.starts_with("https://") {
             return fail("`url` is not an https address".into());
         }
+        // The person is told the host, so nothing may stand before it (`a@b` is
+        // the host `b`).
+        let host = |c: char| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | ':');
+        if self.host().is_empty() || !self.host().chars().all(host) {
+            return fail("`url` has no plain host name".into());
+        }
         if self.files.is_empty() {
             return fail("it lists no files".into());
         }
@@ -173,6 +179,19 @@ mod tests {
             "https://x.test/1.2.3/bin/x.dll"
         );
         assert_eq!(external.host(), "x.test");
+    }
+
+    #[test]
+    fn an_address_says_plainly_whose_it_is() {
+        for url in [
+            "https://x.test@elsewhere.invalid/1",
+            "https:///1",
+            "https://x.test?/1",
+            "https://x.test\\\\1",
+        ] {
+            assert!(parse(url, "bin/x.dll", SHA).is_err(), "{url}");
+        }
+        assert!(parse("https://x.test:8443/1", "bin/x.dll", SHA).is_ok());
     }
 
     #[test]

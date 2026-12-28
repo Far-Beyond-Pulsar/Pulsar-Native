@@ -757,6 +757,15 @@ pub enum WorldSettingKind {
         min: Option<f64>,
         auto: &'static str,
     },
+    /// One number out of a few, a button for each.
+    Choice {
+        default: f64,
+        options: &'static [(fn() -> String, f64)],
+    },
+    /// Buttons that each set several other fields at once. The one the level
+    /// is set to is lit, and nothing says which was pressed: a level whose
+    /// fields were changed since is none of them.
+    Presets { options: &'static [SettingPreset] },
     /// Three numbers (a direction, a gravity), with their unit.
     Vector3 {
         default: [f64; 3],
@@ -771,6 +780,21 @@ pub enum WorldSettingKind {
         /// Under the picker: what the chosen file is for.
         help: fn() -> String,
     },
+}
+
+/// One button of [`WorldSettingKind::Presets`].
+#[derive(Clone, Copy, Debug)]
+pub struct SettingPreset {
+    pub label: fn() -> String,
+    /// The keys of the fields it sets, all registered, and to what.
+    pub sets: &'static [(&'static str, SettingValue)],
+}
+
+/// What a [`SettingPreset`] sets a field to.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SettingValue {
+    Bool(bool),
+    Number(f64),
 }
 
 /// A setting a plugin keeps in each level's `world_settings` (the input
@@ -795,9 +819,23 @@ pub struct WorldSettingField {
     pub label: fn() -> String,
     /// Its place in its section, lowest first.
     pub order: i32,
-    /// Key in the level's `world_settings`.
+    /// Key in the level's `world_settings`. Empty for
+    /// [`WorldSettingKind::Presets`], which sets other fields.
     pub key: &'static str,
     pub kind: WorldSettingKind,
+}
+
+impl WorldSettingField {
+    /// What a level has that says nothing of it, for the kinds a preset sets.
+    pub fn default_value(&self) -> Option<SettingValue> {
+        match self.kind {
+            WorldSettingKind::Toggle { default } => Some(SettingValue::Bool(default)),
+            WorldSettingKind::Number { default, .. } | WorldSettingKind::Choice { default, .. } => {
+                Some(SettingValue::Number(default))
+            }
+            _ => None,
+        }
+    }
 }
 
 /// The enabled fields, by section, then `order`.
