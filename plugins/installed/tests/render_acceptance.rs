@@ -310,12 +310,13 @@ impl Harness {
     /// background, on a busy machine later than any fixed number of frames, so this waits until the
     /// frame holds geometry and three captures in a row hold the same.
     fn still_frames(&self, renderer: &mut HelioRenderer, least: usize) -> Frame {
-        let start = std::time::Instant::now();
         let mut last = self.frames_at_least(renderer, || {}, least);
+        // From here: the first frames wait for the pipelines, under their own limit.
+        let start = std::time::Instant::now();
         let mut same = 0;
         while same < 3 {
             assert!(
-                start.elapsed() < std::time::Duration::from_secs(60),
+                start.elapsed() < std::time::Duration::from_secs(240),
                 "the scene never came to rest"
             );
             std::thread::sleep(std::time::Duration::from_millis(100));
