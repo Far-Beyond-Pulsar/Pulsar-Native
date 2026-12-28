@@ -2,6 +2,7 @@
 
 use crate::clock::Instant;
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::ops::Range;
 use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
@@ -123,6 +124,12 @@ pub struct LevelStreaming {
     /// The solid cells on the way of a body that are not in the world yet
     /// ([`Self::follow_bodies`]).
     lacking: Vec<ChunkId>,
+    /// The cells asked of the store for the units that outlasted them. The grid
+    /// may have asked for one too: it is read once.
+    late: HashSet<usize>,
+    /// Those of them that were read, each with its units still to look at
+    /// ([`Self::take_late`]).
+    arrived: Vec<(usize, Range<usize>)>,
     /// Up to where [`Self::changes`] has read what the grid did, and the cells
     /// that are in the world as far as it said.
     read: EventCursor,
@@ -154,6 +161,8 @@ impl LevelStreaming {
             reading: HashMap::new(),
             unreadable: HashSet::new(),
             lacking: Vec::new(),
+            late: HashSet::new(),
+            arrived: Vec::new(),
             started: Instant::now(),
             now: Duration::ZERO,
             plan,
@@ -268,10 +277,16 @@ impl LevelStreaming {
 
     fn is_done(&self) -> bool {
         self.work.is_empty()
-            && self.reading.is_empty()
+            && !self.awaits_disk()
+            && self.arrived.is_empty()
             && self.leftover.is_empty()
             && !self.is_look_due()
             && !self.grid.grid.has_work()
+    }
+
+    /// Whether a cell was asked of the store and is not read yet.
+    fn awaits_disk(&self) -> bool {
+        !self.reading.is_empty() || !self.late.is_empty()
     }
 
     /// Whether it is time to look at the units that wait. Until then they are
@@ -354,28 +369,106 @@ impl LevelStreaming {
         }
     }
 
-    /// Take out one unit that is in the world although its cell may be out. It
-    /// waits for the disk.
+    /// Take out one unit that is in the world although its cell may be out: now
+    /// if the objects of the cell are in memory, or once they are read
+    /// ([`Self::take_late`]).
     fn take_out_late(&mut self, world: &mut World, cell: usize, unit: usize) {
-        // What the grid asked for stays in memory.
-        let is_wanted = self.plan.cells[cell].file.is_some() || self.reading.contains_key(&cell);
-        let Some(file) = self.objects_of(cell) else {
-            // Nothing says what play changed in it, so it stays.
-            if self.units[unit] == Presence::Waits {
-                self.units[unit] = Presence::Stays;
-            }
+        let Some(file) = &self.plan.cells[cell].file else {
+            self.read_late(cell);
             return;
         };
         let authored = persisted_components(&file.components);
-        self.plan.cells[cell].file = Some(file);
         self.units[unit] = self.take_out(world, cell, unit, &authored);
-        if !is_wanted {
-            self.plan.cells[cell].file = None;
+    }
+
+    /// Ask for the objects of `cell`, which units that outlasted it need to
+    /// leave.
+    fn read_late(&mut self, cell: usize) {
+        if self.late.contains(&cell) {
+            return;
+        }
+        let (Some(extent), Some(store)) = (self.plan.cells[cell].stored, &self.plan.store) else {
+            self.stay_for_good(cell);
+            return;
+        };
+        if !self.reading.contains_key(&cell) {
+            store.ask(cell, extent);
+        }
+        self.late.insert(cell);
+    }
+
+    /// `cell` cannot be read. Nothing says what play changed in it, so what
+    /// waits of it stays.
+    fn stay_for_good(&mut self, cell: usize) {
+        for unit in self.plan.cells[cell].units.clone() {
+            if self.units[unit] == Presence::Waits {
+                self.units[unit] = Presence::Stays;
+            }
+        }
+        self.waiting.retain(|(_, of, _), _| *of != cell);
+    }
+
+    /// Take out the units whose cells were read for that, until `budget` is
+    /// spent (one unit at least). Much may have changed since they were asked
+    /// for, so each is looked at again.
+    fn take_late(&mut self, world: &mut World, started: Instant, budget: Duration) {
+        while let Some((cell, mut units)) = self.arrived.pop() {
+            if self.plan.cells[cell].file.is_none() {
+                // The grid had it too, and let go of it.
+                self.read_late(cell);
+                continue;
+            }
+            while self.is_free_of_grid(cell) {
+                let Some(unit) = units.next() else {
+                    break;
+                };
+                let leaves = match self.units[unit] {
+                    Presence::Waits => true,
+                    Presence::Stays => self.is_off(cell),
+                    Presence::In | Presence::Out => false,
+                };
+                if !leaves {
+                    continue;
+                }
+                // If it is held again, it waits anew.
+                self.waiting.retain(|(_, _, of), _| *of != unit);
+                self.take_out_late(world, cell, unit);
+                if started.elapsed() >= budget {
+                    if units.is_empty() {
+                        break;
+                    }
+                    self.arrived.push((cell, units));
+                    return;
+                }
+            }
+            self.let_go(cell);
+        }
+    }
+
+    /// Whether what outlasted `cell` may leave by itself. A cell that is on its
+    /// way in counts on it being there; one of a layer that is off takes it out
+    /// when it goes.
+    fn is_free_of_grid(&self, cell: usize) -> bool {
+        if self.is_off(cell) {
+            !matches!(self.work.get(&cell), Some(Work::Load(_)))
+        } else {
+            self.grid.state(cell) == ChunkState::Out && !self.reading.contains_key(&cell)
+        }
+    }
+
+    /// Forget the objects of `cell` if they are on disk and the grid does not
+    /// count on them: it asked for those of every cell that is not out.
+    fn let_go(&mut self, cell: usize) {
+        let is_asked_for = self.reading.contains_key(&cell);
+        let is_out = self.grid.state(cell) == ChunkState::Out;
+        let of = &mut self.plan.cells[cell];
+        if of.stored.is_some() && is_out && !is_asked_for {
+            of.file = None;
         }
     }
 
     /// Take out what waited and is not held any more, until `budget` is spent.
-    /// Only that reads the disk: what is still held waits on.
+    /// Only for that a cell is read: what is still held waits on.
     fn look_again(&mut self, world: &mut World, started: Instant, budget: Duration) {
         while self.is_look_due() {
             let Some(((_, cell, unit), objects)) = self.waiting.pop_first() else {
@@ -390,6 +483,12 @@ impl LevelStreaming {
                     && is_held(&mut self.held, &mut self.held_now, world, &objects)
             {
                 self.wait(cell, unit, objects);
+                continue;
+            }
+            if self.plan.cells[cell].file.is_none() {
+                // Until its cell is read it waits like the others.
+                self.wait(cell, unit, objects);
+                self.read_late(cell);
                 continue;
             }
             self.take_out_late(world, cell, unit);
@@ -484,13 +583,13 @@ impl LevelStreaming {
             return Some(Arc::clone(file));
         }
         let extent = self.plan.cells[cell].stored?;
-        if !self.reading.contains_key(&cell) {
+        if !self.reading.contains_key(&cell) && !self.late.contains(&cell) {
             self.plan.store.as_ref()?.ask(cell, extent);
         }
         loop {
             let (read, objects) = self.plan.store.as_ref()?.take(true).ok()?;
             let found = (read == cell).then(|| objects.clone());
-            // Nothing for a cell the grid did not ask for.
+            // Nothing for a cell that only this asked for.
             self.was_read(read, objects);
             if let Some(found) = found {
                 return found.map_err(|error| self.failed(cell, &error)).ok();
@@ -606,14 +705,17 @@ impl LevelStreaming {
     /// still being read, as the last one did.
     pub fn is_reading(&mut self) -> bool {
         self.take_read(false);
-        !self.reading.is_empty() && !self.grid.grid.has_work()
+        self.awaits_disk()
+            && self.arrived.is_empty()
+            && self.leftover.is_empty()
+            && !self.is_look_due()
+            && !self.grid.grid.has_work()
     }
 
     /// Bring in what is near `sources` and take out what is far, until
     /// `budget` is spent (at least one step of work). `true` when nothing is
     /// left to do for where the sources are. It waits for the disk only when
-    /// the budget is [`Duration::MAX`], or for a unit that outlasted its cell
-    /// and leaves now.
+    /// the budget is [`Duration::MAX`].
     pub fn step(
         &mut self,
         world: &mut World,
@@ -640,6 +742,7 @@ impl LevelStreaming {
     fn work_until(&mut self, world: &mut World, started: Instant, budget: Duration) -> bool {
         loop {
             self.take_read(false);
+            self.take_late(world, started, budget);
             if let Some(order) = self.grid.grid.next(self.now) {
                 let left = budget.saturating_sub(started.elapsed());
                 self.carry_out(world, order, left);
@@ -650,7 +753,7 @@ impl LevelStreaming {
                 return true;
             } else if budget != Duration::MAX {
                 return false;
-            } else if self.reading.is_empty() {
+            } else if !self.awaits_disk() {
                 // What leaves is announced a moment before it goes.
                 self.next_moment();
             } else {
@@ -676,7 +779,9 @@ impl LevelStreaming {
                 if let (None, Some(extent), Some(store)) = (&of.file, of.stored, &self.plan.store) {
                     // Reported when it is read.
                     self.reading.insert(cell, chunk);
-                    store.ask(cell, extent);
+                    if !self.late.contains(&cell) {
+                        store.ask(cell, extent);
+                    }
                     return;
                 }
                 (chunk, Did::Done)
@@ -727,7 +832,7 @@ impl LevelStreaming {
 
     /// Take in the cells that were read; `wait` for one if there is none.
     fn take_read(&mut self, mut wait: bool) {
-        while !self.reading.is_empty() {
+        while self.awaits_disk() {
             let Some(store) = &self.plan.store else {
                 return;
             };
@@ -736,7 +841,8 @@ impl LevelStreaming {
                 Err(TryRecvError::Empty) => return,
                 Err(TryRecvError::Disconnected) => {
                     let ended = "the thread that reads the level's cells ended";
-                    let left: Vec<usize> = self.reading.keys().copied().collect();
+                    let asked = self.reading.keys().chain(&self.late);
+                    let left: Vec<usize> = asked.copied().collect();
                     for cell in left {
                         self.was_read(cell, Err(ended.to_owned()));
                     }
@@ -747,24 +853,37 @@ impl LevelStreaming {
     }
 
     fn was_read(&mut self, cell: usize, objects: Result<Arc<SceneFile>, String>) {
-        let Some(chunk) = self.reading.remove(&cell) else {
+        let is_late = self.late.remove(&cell);
+        let chunk = self.reading.remove(&cell);
+        if chunk.is_none() && !is_late {
             return;
-        };
+        }
         let outcome = match objects {
             Ok(objects) => {
                 self.plan.cells[cell].file = Some(objects);
+                if is_late {
+                    let units = self.plan.cells[cell].units.clone();
+                    self.arrived.push((cell, units));
+                }
                 Outcome::Done {
                     bytes: self.bytes(cell),
                 }
             }
             Err(error) => {
                 self.failed(cell, &error);
-                self.unreadable.insert(cell);
+                if is_late {
+                    self.stay_for_good(cell);
+                }
+                if chunk.is_some() {
+                    self.unreadable.insert(cell);
+                }
                 Outcome::Failed
             }
         };
-        let order = Order::Prepare(chunk);
-        self.grid.grid.report(order, outcome, Duration::ZERO);
+        if let Some(chunk) = chunk {
+            let order = Order::Prepare(chunk);
+            self.grid.grid.report(order, outcome, Duration::ZERO);
+        }
     }
 
     /// Of a unit that is out: what hung under an object that is gone went with
