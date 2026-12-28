@@ -691,10 +691,8 @@ fn a_fire_glows_under_its_smoke() {
 const SHADED: [u32; 4] = [24, 45, 25, 60];
 const LIT: [u32; 4] = [75, 45, 76, 60];
 
-/// At night, so that nothing else lights the wall.
-#[test]
-fn a_fire_lights_the_wall_and_a_pillar_shades_it() {
-    let Some(screen) = screen() else { return };
+/// A wall and a pillar before it, at night, so that nothing else lights them.
+fn a_wall_at_night() -> (Level, EditorCameraState) {
     let blocks = [
         ([0.0, -0.5, 0.0], [22.0, 0.5, 22.0]),
         ([0.0, 3.0, -5.0], [12.0, 3.0, 0.5]),
@@ -702,22 +700,35 @@ fn a_fire_lights_the_wall_and_a_pillar_shades_it() {
     ];
     let mut level = Level::new(&blocks, [0.0, 50.0, 0.0]);
     level.fill(&["Pond"], false);
-    let oil = [
-        ("fluid", json!("oil")),
-        ("size", json!([3.0, 3.0])),
-        ("depth", json!(0.02)),
-    ];
     {
         let world = &mut *level.editor.scene.world_mut();
         let sun = world.entity_for("Sun").unwrap();
         set_component_property(world, sun, "LightComponent", 0, "intensity", json!(0.02)).unwrap();
-        basin::place(world, "Oil", [0.0, 0.02, 0.0], "FluidBodyComponent", &oil);
     }
     let camera = EditorCameraState {
         position: [0.0, 3.0, 12.0],
         yaw: 0.0,
         pitch: -0.05,
     };
+    (level, camera)
+}
+
+#[test]
+fn a_fire_lights_the_wall_and_a_pillar_shades_it() {
+    let Some(screen) = screen() else { return };
+    let (mut level, camera) = a_wall_at_night();
+    let oil = [
+        ("fluid", json!("oil")),
+        ("size", json!([3.0, 3.0])),
+        ("depth", json!(0.02)),
+    ];
+    basin::place(
+        &mut level.editor.scene.world_mut(),
+        "Oil",
+        [0.0, 0.02, 0.0],
+        "FluidBodyComponent",
+        &oil,
+    );
     let mut renderer = stage(&level.editor, camera);
     let before = screen.frame(&level.editor, &mut renderer, "night-before");
     basin::place(
@@ -737,6 +748,50 @@ fn a_fire_lights_the_wall_and_a_pillar_shades_it() {
         lit > dark + 40.0 && lit > blue + 20.0,
         "the wall goes from {dark} to {lit} of red, {blue} of blue"
     );
+    assert!(
+        shaded < 0.6 * lit,
+        "behind the pillar it is {shaded}, beside it {lit}"
+    );
+}
+
+/// In the lava.
+const LAVA: [u32; 4] = [45, 66, 55, 72];
+
+#[test]
+fn lava_glows_and_lights_the_wall() {
+    let Some(screen) = screen() else { return };
+    let (mut level, camera) = a_wall_at_night();
+    let mut renderer = stage(&level.editor, camera);
+    let before = screen.frame(&level.editor, &mut renderer, "lava-before");
+    let lava = [
+        ("fluid", json!("lava")),
+        ("size", json!([4.0, 4.0])),
+        ("depth", json!(0.3)),
+    ];
+    basin::place(
+        &mut level.editor.scene.world_mut(),
+        "Lava",
+        [0.0, 0.3, 0.0],
+        "FluidBodyComponent",
+        &lava,
+    );
+    level.play_until_wet([0.0, 0.1, 0.0]);
+    // Until most of it lies still, under its crust.
+    level.play(4.0);
+    let after = screen.frame(&level.editor, &mut renderer, "lava-after");
+
+    let [dark, ..] = screen::mean(&before, LIT);
+    let [lit, _, blue] = screen::mean(&after, LIT);
+    let [red, _, less] = screen::mean(&after, LAVA);
+    assert!(
+        red > 90.0 && red > less + 60.0,
+        "lava is {red} of red, {less} of blue"
+    );
+    assert!(
+        lit > dark + 15.0 && lit > blue + 10.0,
+        "the wall goes from {dark} to {lit} of red, {blue} of blue"
+    );
+    let [shaded, ..] = screen::mean(&after, SHADED);
     assert!(
         shaded < 0.6 * lit,
         "behind the pillar it is {shaded}, beside it {lit}"
