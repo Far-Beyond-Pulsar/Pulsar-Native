@@ -125,6 +125,7 @@ impl Level {
         if let Some(session) = self.state.scope().resource::<FluidSession>() {
             session.wait();
         }
+        installed_plugins::physics_plugin::wait_idle(&self.state);
     }
 
     fn play(&mut self, seconds: f64) {
@@ -134,8 +135,8 @@ impl Level {
     }
 
     /// Frames of 1/60 s until the fluid world `is_so`, and those that bring it
-    /// to the picture. The physics thread keeps its own time, and fluids wait
-    /// for the ground: a fixed number of frames may see neither.
+    /// to the picture. Fluids wait for the ground: a fixed number of frames may
+    /// not see them.
     fn play_until(&mut self, what: &str, is_so: impl Fn(&fluids_sim::World) -> bool) {
         let mut after = None;
         for _ in 0..60 * 300 {
