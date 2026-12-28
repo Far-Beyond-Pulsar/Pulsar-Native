@@ -42,6 +42,9 @@ pub struct SaveData {
     /// object is a player's who is away.
     #[serde(skip_serializing_if = "is_none")]
     pub spawn_serial: u64,
+    /// The layers of the level that play turned on or off.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub layers: BTreeMap<String, bool>,
     /// How the level's rules stood.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rules: Option<RulesState>,

@@ -37,7 +37,7 @@
 //!   at what the budget allows, as before demand existed.
 //!
 //! All of these numbers are project settings (`streaming.texture_demand_*`,
-//! `texture_feedback_max_step_ms`, `texture_evict_*`; `.agents/SETTINGS.md`,
+//! `texture_feedback_max_step_ms`, `texture_evict_*`; `docs/public/docs/engine-dev/foundations/settings.md`,
 //! "Texture streaming settings"), read through [`crate::texture_policy`]: the
 //! constants here are their defaults. `streaming.texture_demand_enabled` off
 //! makes [`submit`] a no-op: only the budget's bias decides, as before demand

@@ -24,6 +24,8 @@ scripting = []
 link-plugins = ["dep:installed_plugins", "installed_plugins/editor"]
 
 [dependencies]
+# A level in one file or many.
+level_files = { workspace = true }
 pulsar_content = { workspace = true }
 engine_fs = { workspace = true }
 # Every installed plugin's root crate (feature `link-plugins`): the cook runs their record
@@ -64,6 +66,8 @@ plugin_editor_api = { workspace = true }
 helio_component = { workspace = true }
 pulsar_world_registry.workspace = true
 engine_backend = { workspace = true }
+# The project's packages: the package commands, and restoring before a package.
+package_manager = { workspace = true }
 # Generates the game project's crates before Cargo builds them.
 pulsar_project = { workspace = true }
 plugin_manager = { workspace = true }
@@ -71,6 +75,8 @@ plugin_manager = { workspace = true }
 [dev-dependencies]
 # The packaged-game test (`tests/packaged_physics.rs`) watches the threads and the clock.
 editor_task_queue = { workspace = true }
+# Repositories of packages made for the tests.
+git2 = { workspace = true }
 pulsar_core = { workspace = true }
 tempfile = { workspace = true }
 

@@ -26,7 +26,9 @@ use std::sync::Arc;
 /// against a real project yet; a reasonable starting point for a v1.
 /// Hard cap on retained undo/redo checkpoints. These contain scene snapshots,
 /// so this is a memory and worst-case restore-cost limit, not just a UI limit.
-const MAX_UNDO_HISTORY: usize = 32;
+/// Modelling takes many small steps, so the history is deep; the entries are
+/// also held to the history's byte budget ([`SceneEdit::bytes`]).
+const MAX_UNDO_HISTORY: usize = 256;
 
 // ── Editor mode ────────────────────────────────────────────────────────────
 
@@ -69,6 +71,9 @@ pub struct SceneDomain {
     /// rest, including entities spawned during Play without a StableId
     /// (which the snapshot restore can't see).
     play_entities: Option<HashSet<Entity>>,
+    /// Play started, and what is in closed regions is not in the world yet
+    /// ([`super::regions::bring_closed_regions`]).
+    pub(super) lacks_closed_regions: bool,
     /// Current editor mode.
     pub editor_mode: EditorMode,
     /// Bumped when a class update rebuilt placed instances, from
@@ -76,9 +81,19 @@ pub struct SceneDomain {
     pub class_updates: u64,
     /// Currently open scene file path.
     pub current_scene: Option<PathBuf>,
+    /// Bumped when another level is opened or created, not when this one is
+    /// saved under another name. Unlike [`Self::current_scene`] it tells two
+    /// never-saved levels apart.
+    pub level_epoch: u64,
     /// The level file being loaded, until it is the current one or its load
     /// failed (see [`Self::begin_opening`]).
     opening: Option<PathBuf>,
+    /// `opening` is only a guess: the first level panel has yet to choose its
+    /// level (see [`Self::expect_opening`]).
+    choosing: bool,
+    /// A level is being loaded into the scene: its world is partly the old
+    /// level and partly the new one, so nothing saves it.
+    loading: bool,
     /// Whether the scene has unsaved changes.
     pub has_unsaved_changes: bool,
     /// Monotonic revision counter — bumped on every mutation so pollers
@@ -97,10 +112,13 @@ pub struct SceneDomain {
     /// The host's undo histories, when the editor was given them: the
     /// level's history is registered there under its file.
     pub undo_service: Option<UndoService>,
+    /// `current_scene` as the undo service knows it. Working it out asks the
+    /// disk, so a level load does it on its own thread.
+    document: Option<DocumentId>,
     /// The editor's `construct` pump: an editing session over this scene,
     /// run once per viewport frame (`engine_backend::scene::construct_pump`).
     /// Suspended while a Play-in-Editor game owns the world (the world's one
-    /// owner at a time, `.agents/COMPONENT_LIFECYCLE.md`, "The session") and resumed
+    /// owner at a time, `docs/public/docs/engine-dev/scene-data/component-lifecycle.md`, "The session") and resumed
     /// with one rescan when [`Self::exit_play_mode`] restored the snapshot.
     pub construct_pump: engine_backend::scene::EditorConstructPump,
     /// The shared editing session over this scene, while one is open
@@ -112,6 +130,8 @@ pub struct SceneDomain {
     pub shared_level: crate::core::collab::session::SharedLevel,
     /// Why a command did nothing, for the panel to show as a notification.
     pub pending_notice: Option<String>,
+    /// Shared with every snapshot that is still to be written.
+    pub(crate) saving: Arc<()>,
 }
 
 /// One undoable change to a level.
@@ -134,7 +154,19 @@ impl UndoEntry for SceneEdit {
             SceneEdit::Extension(edit) => edit.label(),
         }
     }
+
+    fn bytes(&self) -> usize {
+        match self {
+            SceneEdit::Scene(delta) => {
+                delta.before.estimated_bytes() + delta.after.estimated_bytes()
+            }
+            SceneEdit::Extension(_) => 0,
+        }
+    }
 }
+
+const OVERTAKEN_UNDO_NOTICE: &str = "Someone else changed this object after your edit, \
+     and undo would take their change back too. Undo again to do it anyway.";
 
 const STALE_SELECTION_NOTICE: &str = "The selection inside this object was dropped: what it \
     held has been replaced since (its file changed). Nothing was changed; select again.";
@@ -216,19 +248,25 @@ impl Default for SceneDomain {
             rebuild_epoch: 0,
             snapshot: None,
             play_entities: None,
+            lacks_closed_regions: false,
             editor_mode: EditorMode::Edit,
             class_updates: 0,
             current_scene: None,
+            level_epoch: 0,
             opening: None,
+            choosing: false,
+            loading: false,
             has_unsaved_changes: false,
             revision: 0,
             pending_selection_sync: false,
             history: new_history(),
             undo_service: None,
+            document: None,
             construct_pump: engine_backend::scene::EditorConstructPump::new(),
             collab: None,
             shared_level: Default::default(),
             pending_notice: None,
+            saving: Arc::default(),
         }
     }
 }
@@ -246,19 +284,25 @@ impl SceneDomain {
             rebuild_epoch: self.rebuild_epoch,
             snapshot: None,
             play_entities: None,
+            lacks_closed_regions: false,
             editor_mode: self.editor_mode,
             class_updates: self.class_updates,
             current_scene: self.current_scene.clone(),
+            level_epoch: self.level_epoch,
             opening: self.opening.clone(),
+            choosing: self.choosing,
+            loading: self.loading,
             has_unsaved_changes: self.has_unsaved_changes,
             revision: self.revision,
             pending_selection_sync: self.pending_selection_sync,
             history: new_history(),
             undo_service: self.undo_service.clone(),
+            document: self.document.clone(),
             construct_pump: self.construct_pump.clone(),
             collab: self.collab.clone(),
             shared_level: Default::default(),
             pending_notice: None,
+            saving: Arc::default(),
         }
     }
 
@@ -373,6 +417,18 @@ impl SceneDomain {
     /// starts from that level's own history instead, so an undo never
     /// applies another level's edits.
     pub fn set_current_scene(&mut self, path: Option<PathBuf>, keep_history: bool) {
+        let document = path.as_deref().map(DocumentId::for_path);
+        self.set_current_scene_as(path, document, keep_history);
+    }
+
+    /// [`Self::set_current_scene`] with the file's id already worked out
+    /// (`DocumentId::for_path`, off the UI thread).
+    pub fn set_current_scene_as(
+        &mut self,
+        path: Option<PathBuf>,
+        document: Option<DocumentId>,
+        keep_history: bool,
+    ) {
         // Another level replaces the one the session shares: leave it rather
         // than send the new level over the old one's edits.
         if !keep_history && self.collab.is_some() {
@@ -384,9 +440,15 @@ impl SceneDomain {
         self.current_scene = path;
         if !keep_history {
             self.history = new_history();
+            self.level_epoch = self.level_epoch.wrapping_add(1);
         }
-        if let (Some(service), Some(path)) = (&self.undo_service, &self.current_scene) {
-            service.adopt(&DocumentId::for_path(path), &self.history);
+        self.document = document;
+        self.adopt_history();
+    }
+
+    fn adopt_history(&self) {
+        if let (Some(service), Some(document)) = (&self.undo_service, &self.document) {
+            service.adopt(document, &self.history);
         }
     }
 
@@ -395,6 +457,29 @@ impl SceneDomain {
     /// later for a large level; until then [`Self::tab_file`] answers for it.
     pub fn begin_opening(&mut self, path: Option<PathBuf>) {
         self.opening = path;
+        self.choosing = false;
+        self.loading = true;
+    }
+
+    /// The level to open is still being chosen; the tab stands for `path`
+    /// until [`Self::begin_opening`] says which it is.
+    pub fn expect_opening(&mut self, path: Option<PathBuf>) {
+        self.opening = path;
+        self.choosing = true;
+        self.loading = false;
+    }
+
+    /// Whether the level to open is still being chosen.
+    pub fn is_choosing(&self) -> bool {
+        self.choosing
+    }
+
+    /// No level could be chosen. A level opened meanwhile stays.
+    pub fn stop_choosing(&mut self) {
+        if self.choosing {
+            self.opening = None;
+            self.choosing = false;
+        }
     }
 
     /// The load of `path` ended, loaded or not. A later request for another
@@ -402,7 +487,13 @@ impl SceneDomain {
     pub fn finish_opening(&mut self, path: Option<&Path>) {
         if self.opening.as_deref() == path {
             self.opening = None;
+            self.loading = false;
         }
+    }
+
+    /// Whether a level is being loaded into the scene.
+    pub fn is_loading(&self) -> bool {
+        self.loading
     }
 
     /// The file the editor's tab stands for: the level being loaded, else the
@@ -417,7 +508,7 @@ impl SceneDomain {
     /// so far.
     pub fn set_undo_service(&mut self, service: UndoService) {
         self.undo_service = Some(service);
-        self.set_current_scene(self.current_scene.clone(), true);
+        self.adopt_history();
     }
 
     /// The level's history, for menus and the host's undo service.
@@ -491,28 +582,35 @@ impl SceneDomain {
                 return false;
             }
             let ids: Vec<String> = changed.iter().map(|(_, id, _, _)| id.clone()).collect();
-            let shared_post = self.collab.as_ref().map(|s| s.lock().capture(&world, &ids));
-            let post = scene_edit::history::capture_history_subset(&world, &ids);
             for (entity, _, before, _) in &changed {
                 if let Some(mut transform) = world.get_mut::<Transform>(*entity) {
                     transform.set(*before);
                 }
             }
             let pre = scene_edit::history::capture_history_subset(&world, &ids);
-            shared_pair = shared_post.map(|post| {
-                (
-                    self.collab
-                        .as_ref()
-                        .map(|s| s.lock().capture(&world, &ids))
-                        .unwrap_or_default(),
-                    post,
-                )
-            });
+            let shared_pre = self.collab.as_ref().map(|s| s.lock().capture(&world, &ids));
             for (entity, _, _, now) in &changed {
                 if let Some(mut transform) = world.get_mut::<Transform>(*entity) {
                     transform.set(*now);
                 }
             }
+            // A kind may take the drag into its own data (scale into the
+            // shape), in this same step.
+            for (entity, _, before, _) in &changed {
+                for bake in crate::extend::transform_bakes() {
+                    (bake.bake)(&mut world, *entity, before);
+                }
+            }
+            let post = scene_edit::history::capture_history_subset(&world, &ids);
+            shared_pair = shared_pre.map(|pre| {
+                (
+                    pre,
+                    self.collab
+                        .as_ref()
+                        .map(|s| s.lock().capture(&world, &ids))
+                        .unwrap_or_default(),
+                )
+            });
             (pre, post)
         };
         self.commit_labeled_checkpoint(
@@ -722,7 +820,17 @@ impl SceneDomain {
     /// leaves to the caller since it has no `cx` to notify with here). An
     /// edit that can no longer be reverted is dropped.
     pub fn undo(&mut self) -> bool {
+        if self.waits_for_a_save() {
+            return false;
+        }
         if let Some(session) = self.collab.clone() {
+            // Someone else changed what our edit changed: ask once, and take
+            // it back when undo is asked again.
+            let hold = session.lock().hold_undo(&self.world());
+            if hold {
+                self.pending_notice = Some(OVERTAKEN_UNDO_NOTICE.to_string());
+                return false;
+            }
             // In a shared session undo is this participant's own: it takes back
             // their last edit and leaves other people's edits to the object alone.
             let stepped = session.lock().undo();
@@ -732,9 +840,12 @@ impl SceneDomain {
         let mut history = lock(&history);
         history
             .undo(|edit| match edit {
-                SceneEdit::Extension(edit) => edit.undo(self),
+                SceneEdit::Extension(edit) => self.open_all_regions() && edit.undo(self),
                 SceneEdit::Scene(delta) => {
                     let ids = delta.ids();
+                    if !self.open_regions_of(&delta.needs()) {
+                        return false;
+                    }
                     let current = scene_edit::history::capture_history_subset(&self.world(), &ids);
                     if !self.restore_delta(&delta.before, &ids) {
                         return false;
@@ -749,9 +860,21 @@ impl SceneDomain {
             .is_some()
     }
 
+    /// The names and colours of the other people in a shared session who have
+    /// the object `id` selected. Empty outside one, or while it is busy.
+    pub fn others_selecting(&self, id: &str) -> Vec<(String, u32)> {
+        self.collab
+            .as_ref()
+            .and_then(|session| Some(session.try_lock()?.others_on(id)))
+            .unwrap_or_default()
+    }
+
     /// Redo the last undone edit. See [`Self::undo`]'s doc for the caller's
     /// responsibilities on success.
     pub fn redo(&mut self) -> bool {
+        if self.waits_for_a_save() {
+            return false;
+        }
         if let Some(session) = self.collab.clone() {
             let stepped = session.lock().redo();
             return self.after_collab_step(stepped, "redo");
@@ -760,9 +883,12 @@ impl SceneDomain {
         let mut history = lock(&history);
         history
             .redo(|edit| match edit {
-                SceneEdit::Extension(edit) => edit.redo(self),
+                SceneEdit::Extension(edit) => self.open_all_regions() && edit.redo(self),
                 SceneEdit::Scene(delta) => {
                     let ids = delta.ids();
+                    if !self.open_regions_of(&delta.needs()) {
+                        return false;
+                    }
                     let current = scene_edit::history::capture_history_subset(&self.world(), &ids);
                     if !self.restore_delta(&delta.after, &ids) {
                         return false;
@@ -833,6 +959,8 @@ impl SceneDomain {
                 .map(|(entity, ())| entity)
                 .collect();
             self.play_entities = Some(live);
+            // They come after it, so that Stop takes them out again.
+            self.lacks_closed_regions = true;
         }
         // The game's session owns the shared world from here: the editor's
         // construct pump delivers nothing until Stop (the game's own session
@@ -857,6 +985,7 @@ impl SceneDomain {
     /// once the game stopped (see `end_pie`), so no game code runs against
     /// the restored world.
     pub fn exit_play_mode(&mut self) {
+        self.lacks_closed_regions = false;
         if let Some(before) = self.play_entities.take() {
             let mut world = self.world_mut();
             let spawned: Vec<Entity> = world
@@ -888,6 +1017,17 @@ impl SceneDomain {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_loaded_level_is_known_to_undo_by_the_id_its_load_worked_out() {
+        let mut scene = super::SceneDomain::default();
+        let service = plugin_editor_api::undo::UndoService::new();
+        scene.set_undo_service(service.clone());
+        // Neither the file nor this id exists: nothing was asked of the disk.
+        let id = plugin_editor_api::undo::DocumentId::new("from the load");
+        scene.set_current_scene_as(Some("no/such.level".into()), Some(id.clone()), false);
+        assert!(service.view(&id).is_some());
+    }
+
     use super::*;
     use std::sync::mpsc;
     use std::time::Duration;
@@ -920,6 +1060,27 @@ mod tests {
         scene.begin_opening(Some(second.to_path_buf()));
         scene.finish_opening(Some(first));
         assert_eq!(scene.tab_file(), Some(second));
+    }
+
+    #[test]
+    fn an_expected_level_gives_way_to_the_chosen_one() {
+        let (guess, chosen) = (Path::new("a.level"), Path::new("b.level"));
+        let mut scene = SceneDomain::default();
+        scene.expect_opening(Some(guess.to_path_buf()));
+        assert_eq!(scene.tab_file(), Some(guess));
+        assert!(scene.is_choosing());
+        assert!(!scene.is_loading());
+        scene.begin_opening(Some(chosen.to_path_buf()));
+        assert!(!scene.is_choosing());
+        assert!(scene.is_loading());
+        // The choice failed late: the level opened meanwhile stays.
+        scene.stop_choosing();
+        assert_eq!(scene.tab_file(), Some(chosen));
+
+        scene.expect_opening(Some(guess.to_path_buf()));
+        scene.stop_choosing();
+        assert!(!scene.is_loading());
+        assert_eq!(scene.tab_file(), None);
     }
 
     /// A `world()` guard held while a writer waits must not stop a second

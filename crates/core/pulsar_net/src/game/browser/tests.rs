@@ -174,10 +174,13 @@ struct Server {
 }
 
 fn pem() -> (Vec<u8>, Vec<u8>) {
-    let made = rcgen::generate_simple_self_signed(["localhost".to_owned()]);
-    let made = made.expect("a certificate");
-    let key = made.signing_key.serialize_pem();
-    (made.cert.pem().into_bytes(), key.into_bytes())
+    let params = rcgen::CertificateParams::new(["localhost".to_owned()]).expect("a name");
+    let (certificate, key) = super::self_signed(params).expect("a certificate");
+    let pem = |tag, der: &[u8]| pem::encode(&pem::Pem::new(tag, der)).into_bytes();
+    (
+        pem("CERTIFICATE", &certificate),
+        pem("PRIVATE KEY", key.secret_pkcs8_der()),
+    )
 }
 
 impl Server {

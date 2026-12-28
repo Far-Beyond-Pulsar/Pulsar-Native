@@ -5,9 +5,12 @@ edition = "2021"
 publish = false
 
 [dependencies]
+level_files = { workspace = true }
 ui_shell = { workspace = true }
 # Thumbnail renderers count only while their plugin is enabled.
 pulsar_plugins = { workspace = true }
+# Whom the enabled plugins credit.
+pulsar_project = { workspace = true }
 # UI framework
 gpui-ce.workspace = true
 # The per-frame heartbeat (`frame_pump`) names its polls for the profiler.
@@ -56,6 +59,7 @@ reflection_dylib = { workspace = true, features = ["gpui"] }
 reqwest = { version = "0.13", default-features = false, features = ["blocking", "charset", "http2", "rustls-no-provider", "system-proxy"] }
 
 [dev-dependencies]
+tempfile = { workspace = true }
 # Headless tests of the shared UI tick (`ui_tick`).
 gpui-ce = { workspace = true, features = ["test-support"] }
 

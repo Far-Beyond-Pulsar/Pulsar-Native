@@ -6,4 +6,4 @@ The shared rendering-side engine pieces that no single object kind owns.
 - Entry points: modules `asset_component`, `cooked_texture`, `texture_assets`, `texture_detail`, `motion_gate`, `skinning`, `static_move_watch`.
 - Layer: kernel. It may depend on kernel and foundation crates only, dev dependencies included, never on a plugin, tool or host crate (`architecture/layers.toml`, `just arch`).
 - Must not depend on: any object kind's component, since every kind lives in its own plugin (its crate docs say none lives here); also plugins, tools or host crates.
-- See: [`.agents/MEMORY.md`](../../../.agents/MEMORY.md), [`.agents/CRATES.md`](../../../.agents/CRATES.md).
+- See: [`docs/public/docs/engine-dev/memory/memory.md`](../../../docs/public/docs/engine-dev/memory/memory.md), [`docs/public/docs/engine-dev/foundations/crates.md`](../../../docs/public/docs/engine-dev/foundations/crates.md).

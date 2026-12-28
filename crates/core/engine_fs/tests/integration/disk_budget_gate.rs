@@ -1,5 +1,5 @@
 //! The disk gate: engine, editor and plugin code cannot start growing a new
-//! file or folder without saying what bounds it. See `.agents/DISK_USAGE.md`.
+//! file or folder without saying what bounds it. See `docs/public/docs/engine-dev/foundations/disk-usage.md`.
 //!
 //! It reads the source, so it checks what is written out as text: a folder
 //! name held in a constant and joined elsewhere is not seen. It catches the
@@ -177,7 +177,7 @@ fn every_generated_folder_declares_what_bounds_it() {
     assert!(
         project.is_empty() && user.is_empty(),
         "declare each in crates/core/engine_fs/src/disk_budget/locations.rs with what bounds it \
-         (.agents/DISK_USAGE.md).\nBelow .pulsar/: {project:#?}\nBelow the app data: {user:#?}"
+         (docs/public/docs/engine-dev/foundations/disk-usage.md).\nBelow .pulsar/: {project:#?}\nBelow the app data: {user:#?}"
     );
 }
 

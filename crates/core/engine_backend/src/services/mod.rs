@@ -7,6 +7,8 @@
 #[cfg(feature = "render")]
 pub mod card_memory;
 #[cfg(feature = "render")]
+pub mod device_extensions;
+#[cfg(feature = "render")]
 pub mod device_loss;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod game_line;
@@ -15,7 +17,7 @@ pub mod gpu_clock;
 #[cfg(feature = "render")]
 pub mod gpu_renderer;
 pub mod memory_owners;
-#[cfg(feature = "pie")]
+#[cfg(any(feature = "render", feature = "pie"))]
 pub mod pie_blit;
 #[cfg(feature = "pie")]
 pub mod pie_host;
@@ -32,7 +34,7 @@ pub mod vram_capture;
 
 #[cfg(feature = "render")]
 pub use gpu_renderer::GpuRenderer;
-#[cfg(feature = "pie")]
+#[cfg(any(feature = "render", feature = "pie"))]
 pub use pie_blit::PieBlit;
 #[cfg(feature = "pie")]
-pub use pie_host::PieHost;
+pub use pie_host::{PieHost, PieLibraryCopy};

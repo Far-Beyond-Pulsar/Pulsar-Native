@@ -79,7 +79,7 @@ pub fn blocking_call(what: &'static str) {
     if strict() {
         panic!(
             "{what} blocks, and was called on the UI thread at {location}; \
-             do it in a task (.agents/EDITOR_TASKS.md, \"The UI thread never blocks\")"
+             do it in a task (docs/public/docs/engine-dev/foundations/editor-tasks.md, \"The UI thread never blocks\")"
         );
     }
     record(what, location);
@@ -144,7 +144,7 @@ fn record(what: &'static str, location: &'static Location<'static>) {
             ctx.error(format!(
                 "{what} was called on the UI thread at {location} ({count} time(s) so far). \
                  The UI thread never blocks: do this in a task and apply the result on the UI \
-                 thread (.agents/EDITOR_TASKS.md)."
+                 thread (docs/public/docs/engine-dev/foundations/editor-tasks.md)."
             ));
             ctx.warn(format!("The UI thread was running: {running}"));
             Err::<(), String>(format!("{what} at {location}"))

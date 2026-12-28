@@ -15,7 +15,10 @@
 //!
 //! `CROWD_FRAMES_COUNTS` (default `0,1000,10000`), `CROWD_FRAMES_FRAMES`
 //! (measured in each view after as many to settle, 240), `CROWD_FRAMES_DIR`
-//! (where the pictures go; none without it), `CROWD_FRAMES_SPANS` (how many
+//! (where the pictures go; none without it), `CROWD_FRAMES_PICTURES` (how many
+//! more to take side by side, ten frames apart: what goes wrong between a tick
+//! and a frame shows in one of many), `CROWD_FRAMES_RAYS` (`key=value,...`:
+//! settings of the "Ray Tracing" group), `CROWD_FRAMES_SPANS` (how many
 //! of the profiler's spans to print, the longest first: what the tick and the
 //! draw are made of. The profiler costs something itself, so take the totals
 //! from a run without it).
@@ -443,6 +446,26 @@ fn side_by_side(
     }
 }
 
+/// `CROWD_FRAMES_RAYS`' settings of the project's "Ray Tracing" group.
+fn set_rays() {
+    let Ok(rays) = std::env::var("CROWD_FRAMES_RAYS") else {
+        return;
+    };
+    let config = engine_state::settings::global_config();
+    pulsar_settings::project::rendering::register(config);
+    for (key, value) in rays.split(',').filter_map(|pair| pair.split_once('=')) {
+        let group = config
+            .owner_handle(engine_state::settings::NS_PROJECT, "ray_tracing")
+            .expect("the meshes register it");
+        let set = match value.parse::<i64>() {
+            Ok(value) => group.set(key, value),
+            Err(_) => group.set(key, value.parse::<f64>().expect("a number")),
+        };
+        set.unwrap_or_else(|error| panic!("{key}: {error:?}"));
+        println!("{key} = {value}");
+    }
+}
+
 #[test]
 #[ignore = "a measurement"]
 fn the_cost_of_looking_at_a_crowd() {
@@ -460,6 +483,8 @@ fn the_cost_of_looking_at_a_crowd() {
         .map_or(240, |frames| frames.parse().expect("a number of frames"));
     let spans: usize = std::env::var("CROWD_FRAMES_SPANS")
         .map_or(0, |spans| spans.parse().expect("a number of spans"));
+    let more: usize = std::env::var("CROWD_FRAMES_PICTURES")
+        .map_or(0, |more| more.parse().expect("a number of pictures"));
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("crowd"),
         size: wgpu::Extent3d {
@@ -519,6 +544,7 @@ fn the_cost_of_looking_at_a_crowd() {
         renderer
             .editor_mailbox()
             .set_render_pipeline(Some(pipeline));
+        set_rays();
         let began = Instant::now();
 
         for (name, height, pitch) in VIEWS {
@@ -593,7 +619,7 @@ fn the_cost_of_looking_at_a_crowd() {
             if spans > 0 {
                 print_spans(spans, measured);
             }
-            side_by_side(&mut game, &scene, &people, began, measured, || {
+            let mut draw = || {
                 renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
                 in_flight.extend(
                     renderer.render_frame(&device, &queue, &view, SIZE[0], SIZE[1], FORMAT),
@@ -606,12 +632,27 @@ fn the_cost_of_looking_at_a_crowd() {
                         })
                         .expect("the GPU finishes the frame");
                 }
-            });
-            if let Some(dir) = &pictures {
+            };
+            side_by_side(&mut game, &scene, &people, began, measured, &mut draw);
+            let Some(dir) = &pictures else {
+                continue;
+            };
+            let save = |file: String| {
                 image::RgbaImage::from_raw(SIZE[0], SIZE[1], read(&device, &queue, &texture))
                     .expect("a whole picture")
-                    .save(dir.join(format!("crowd_{count}_{name}.png")))
+                    .save(dir.join(file))
                     .expect("saved");
+            };
+            save(format!("crowd_{count}_{name}.png"));
+            if more > 0 {
+                let mut drawn = 0;
+                side_by_side(&mut game, &scene, &people, began, 5 * more, || {
+                    draw();
+                    drawn += 1;
+                    if drawn % 10 == 0 {
+                        save(format!("crowd_{count}_{name}_{:03}.png", drawn / 10));
+                    }
+                });
             }
         }
     }

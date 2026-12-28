@@ -92,9 +92,7 @@ pub fn sync_badge(badge: &Badge, path: &Path, folder: bool, cx: &App) -> AnyElem
 
 #[cfg(test)]
 mod tests {
-    use std::cell::Cell;
     use std::path::{Path, PathBuf};
-    use std::rc::Rc;
     use std::time::Duration;
 
     use engine_fs::sync_status::{store, Direction, FileEditor, FileState};
@@ -103,7 +101,8 @@ mod tests {
         WindowBounds, WindowOptions,
     };
 
-    use crate::{utils::types::ViewMode, FileManagerDrawer};
+    use crate::utils::{sync_badge::SyncBadge, types::ViewMode};
+    use crate::FileManagerDrawer;
 
     /// The tests below drive the process-wide status store: one at a time.
     static STORE: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
@@ -241,26 +240,34 @@ mod tests {
             assert!(cx.debug_bounds(selector).is_some(), "{selector}");
         }
 
-        let repaints = Rc::new(Cell::new(0));
-        let counted = repaints.clone();
-        let _observed =
-            cx.update(|_, cx| cx.observe(&drawer, move |_, _| counted.set(counted.get() + 1)));
+        // Not every notification of the drawer: it also gets them for what other
+        // threads read, and for the imports of tests that run at the same time.
+        let repaints = |cx: &VisualTestContext| {
+            drawer.read_with(cx, |drawer, _| drawer.sync_badges.repaints())
+        };
         let tick = |cx: &mut VisualTestContext| {
             cx.executor().advance_clock(Duration::from_millis(1100));
             cx.run_until_parked();
         };
         tick(&mut cx);
-        repaints.set(0);
+        let before = repaints(&cx);
 
         // A file in a folder that is not open changes nothing drawn.
         store().set_state(&root.join("deep/er/file.bin"), FileState::Cached);
         tick(&mut cx);
         // The project root's own badge is not in the grid.
-        assert_eq!(repaints.get(), 0);
+        assert_eq!(repaints(&cx), before);
 
-        store().set_state(&root.join("cached.lua"), FileState::Conflict);
+        let changed = root.join("cached.lua");
+        let drawn = |cx: &VisualTestContext| {
+            drawer.read_with(cx, |drawer, _| drawer.sync_badges.drawn_badge(&changed))
+        };
+        assert_eq!(drawn(&cx), Some(SyncBadge::Synced));
+        store().set_state(&changed, FileState::Conflict);
         tick(&mut cx);
-        assert_eq!(repaints.get(), 1);
+        assert_eq!(drawn(&cx), Some(SyncBadge::Conflict));
+        // None when another repaint came first and drew it.
+        assert!(repaints(&cx) <= before + 1);
 
         store().end();
         tick(&mut cx);

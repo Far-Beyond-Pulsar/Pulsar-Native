@@ -230,6 +230,12 @@ impl Panel for LevelEditorPanel {
         }
         self.viewport
             .update(cx, |v, _| v.set_tab_active(true, active));
+        if let Some(game) = &self.game_panel {
+            game.update(cx, |game, cx| {
+                game.set_tab_active(true, active);
+                cx.notify();
+            });
+        }
         // Split-off viewports are inside this tab too.
         for extra in self.extra_viewports.live() {
             if let Some(panel) = extra.panel.upgrade() {
@@ -315,16 +321,29 @@ impl Render for LevelEditorPanel {
         // itself via its own frame pump. Render only builds this panel's own
         // element tree.
 
-        let content = v_flex()
+        // The selected mode's keys, bound in a context of its own.
+        let (mode, context) = {
+            let state = self.shared_state.read();
+            let mode = state.editor.tool_mode_registry.selected_id();
+            let extra = state
+                .editor
+                .tool_mode_registry
+                .selected()
+                .key_context(&state);
+            (mode, format!("LevelEditor {extra}"))
+        };
+        let mut content = v_flex()
             .size_full()
             // NO BACKGROUND - allow transparency for viewport
-            .key_context("LevelEditor")
+            .key_context(context.trim())
             .track_focus(&self.focus_handle)
             // Scene operations
             .on_action(cx.listener(Self::on_new_scene))
             .on_action(cx.listener(Self::on_open_scene))
             .on_action(cx.listener(Self::on_save_scene))
             .on_action(cx.listener(Self::on_save_scene_as))
+            .on_action(cx.listener(Self::on_split_into_regions))
+            .on_action(cx.listener(Self::on_convert_to_one_file))
             // Transform tools - KEYBOARD: Q/W/E/R
             .on_action(cx.listener(Self::on_select_tool))
             .on_action(cx.listener(Self::on_move_tool))
@@ -332,6 +351,7 @@ impl Render for LevelEditorPanel {
             .on_action(cx.listener(Self::on_scale_tool))
             // Toolbar actions
             .on_action(cx.listener(Self::on_set_tool_mode))
+            .on_action(cx.listener(Self::on_run_tool_menu_item))
             .on_action(cx.listener(Self::on_set_viewport_debug_mode))
             .on_action(cx.listener(Self::on_set_transform_snap))
             .on_action(cx.listener(Self::on_split_viewports_half))
@@ -388,18 +408,34 @@ impl Render for LevelEditorPanel {
             .on_action(cx.listener(Self::on_top_view))
             .on_action(cx.listener(Self::on_front_view))
             .on_action(cx.listener(Self::on_side_view))
+            // The active tool mode has the keys first. Registered before the
+            // shortcuts below, which a consumed key never reaches.
+            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
+                if event.is_held || !this.has_editor_keys(window, cx) {
+                    return;
+                }
+                let key = &event.keystroke;
+                let consumed = if key.key == "escape" && !key.modifiers.modified() {
+                    this.mode_takes_command(crate::tool_modes::EditorCommand::Cancel, cx)
+                } else {
+                    this.mode_takes_key(key, cx) || this.key_enters_mode(key, cx)
+                };
+                if consumed {
+                    cx.stop_propagation();
+                }
+            }))
+            .on_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, window, cx| {
+                if this.has_editor_keys(window, cx) {
+                    this.mode_key_released(&event.keystroke, cx);
+                }
+            }))
             // Conventional tool shortcuts; camera navigation owns keys during capture.
             .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
                 // Ignore repeats so releasing RMB while a movement key is still
                 // held cannot unexpectedly switch tools.
-                if !this.focus_handle.contains_focused(window, cx)
+                if !this.has_editor_keys(window, cx)
                     || event.is_held
                     || window.pressed_mouse_button().is_some()
-                    || this
-                        .viewport_panel
-                        .as_ref()
-                        .and_then(|panel| panel.upgrade())
-                        .is_some_and(|panel| panel.read(cx).is_camera_navigating())
                     || event.keystroke.modifiers.control
                     || event.keystroke.modifiers.alt
                     || event.keystroke.modifiers.shift
@@ -535,6 +571,12 @@ impl Render for LevelEditorPanel {
                     div().child("Loading workspace...").into_any_element()
                 },
             );
+        for shortcut in crate::extend::mode_shortcuts(mode.0) {
+            let panel = cx.entity();
+            content = content.on_boxed_action(&*(shortcut.action)(), move |_, window, cx| {
+                panel.update(cx, |this, cx| this.run_mode_shortcut(shortcut, window, cx));
+            });
+        }
         self.confirm.wrap(content)
     }
 }

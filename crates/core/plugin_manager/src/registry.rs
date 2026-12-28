@@ -31,6 +31,16 @@ pub struct FileTypeLookup {
 }
 
 impl FileTypeLookup {
+    /// The type the path's extension registers, from the name alone: no
+    /// disk. `None` says nothing about folders and compound extensions
+    /// (see [`Self::file_type_for_path`]).
+    pub fn file_type_by_extension(&self, path: &Path) -> Option<FileTypeId> {
+        path.extension()
+            .and_then(|s| s.to_str())
+            .and_then(|extension| self.extension_to_type.get(extension))
+            .cloned()
+    }
+
     /// Get the file type for a path.
     ///
     /// This checks:
@@ -39,12 +49,8 @@ impl FileTypeLookup {
     pub fn file_type_for_path(&self, path: &Path) -> Option<FileTypeId> {
         // A registered extension says what the path is. Answer from the name
         // alone: this runs on the UI thread, for every tab and its icon.
-        if let Some(file_type_id) = path
-            .extension()
-            .and_then(|s| s.to_str())
-            .and_then(|extension| self.extension_to_type.get(extension))
-        {
-            return Some(file_type_id.clone());
+        if let Some(file_type_id) = self.file_type_by_extension(path) {
+            return Some(file_type_id);
         }
 
         // Check if this is a folder with an extension

@@ -129,8 +129,9 @@ pub struct ComponentMeta {
     pub class_name: String,
     /// Presentation-only nesting under another instance of the same owner.
     pub parent: Option<ComponentInstanceId>,
-    /// The class-prefab slot this instance was placed from, if any.
-    pub class_slot: Option<ClassSlot>,
+    /// The class-prefab slot this instance was placed from, if any. Boxed:
+    /// few instances have one, and every instance has a row of this size.
+    pub class_slot: Option<Box<ClassSlot>>,
 }
 
 /// Class-prefab provenance of a placed component instance.
@@ -175,7 +176,7 @@ pub struct NewInstance {
     pub class_name: String,
     pub enabled: bool,
     pub parent: Option<ComponentInstanceId>,
-    pub class_slot: Option<ClassSlot>,
+    pub class_slot: Option<Box<ClassSlot>>,
     /// Position in the owner's list; appended when `None` or past the end.
     pub index: Option<usize>,
 }

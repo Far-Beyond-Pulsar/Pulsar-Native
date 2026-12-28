@@ -162,5 +162,8 @@ impl PulsarApp {
             build: super::project_plugins::build_and_load,
         });
         super::project_plugins::load(cx);
+        super::project_plugins::prune_external_files();
+        // Says so when the project waits for its packages; downloads nothing.
+        ui_plugin_manager::packages::notify_missing(window, cx);
     }
 }

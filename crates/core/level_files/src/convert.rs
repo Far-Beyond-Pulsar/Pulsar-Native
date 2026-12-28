@@ -1,0 +1,165 @@
+//! One file to many and back.
+
+use std::collections::{HashMap, HashSet};
+use std::path::Path;
+
+use anyhow::{Context as _, Result};
+use engine_fs::virtual_fs;
+use serde_json::{Map, Value};
+
+use crate::object::is_unique_id;
+use crate::{is_split, objects_folder, Descriptor, Problem, SplitLevel};
+
+/// What [`split_into_regions`] did.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Converted {
+    pub objects: usize,
+    /// The ids that changed, and what they are now: for saved games and
+    /// whatever else names an object of the level.
+    pub ids: HashMap<String, String>,
+}
+
+/// An id no one else gives an object.
+pub fn new_id() -> String {
+    uuid::Uuid::new_v4().to_string()
+}
+
+/// What the object `id` of a level is called from now on. The same wherever it
+/// is worked out, so that two branches that split the same level have the same
+/// objects.
+fn unique_id(level: &str, id: &str) -> String {
+    let hash = crate::hash_of(format!("{level}\n{id}").as_bytes());
+    let mut bytes = [0; 16];
+    bytes.copy_from_slice(&hash[..16]);
+    uuid::Builder::from_custom_bytes(bytes)
+        .into_uuid()
+        .to_string()
+}
+
+/// Write the level `path`, which is one file, as many. `name` is what the
+/// project calls it (`scene/city.level`).
+///
+/// Every id that is not unique by itself is replaced, with all that names it.
+/// An id is a text like any other, so a text that is the same as an id by
+/// chance is replaced too. `placeless` says which topmost objects of the level,
+/// with their new ids, are in no region ([`Descriptor::placeless`]).
+pub fn split_into_regions(
+    path: &Path,
+    name: &str,
+    placeless: impl FnOnce(&Value) -> HashSet<String>,
+) -> Result<Converted> {
+    let mut level: Value = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
+    anyhow::ensure!(!is_split(&level), "the level is split already");
+    let folder = objects_folder(path);
+    anyhow::ensure!(
+        !virtual_fs::exists(&folder)?,
+        "{} is there already",
+        folder.display()
+    );
+    let bindings = level.get("blueprint_bindings").and_then(Value::as_object);
+    anyhow::ensure!(
+        bindings.is_none_or(Map::is_empty),
+        "the level has classes in an old form: open it in the editor and save it first"
+    );
+    let converted = make_split(&mut level, name)?;
+    let placeless = placeless(&level);
+    let describe = |_: &Value, head: &mut Descriptor| head.placeless = placeless.contains(&head.id);
+    SplitLevel::default().save(path, &level, &HashSet::new(), &describe)?;
+    Ok(converted)
+}
+
+/// Give `level`, which is in no file yet, the ids and the setting of a split
+/// one: it is saved as one. No other level gets the same ids.
+pub fn make_new_split(level: &mut Value) -> Result<Converted> {
+    make_split(level, &new_id())
+}
+
+fn make_split(level: &mut Value, name: &str) -> Result<Converted> {
+    let mut converted = Converted::default();
+    let objects = level.get("objects").and_then(Value::as_array);
+    for object in objects.into_iter().flatten() {
+        let id = object.get("id").and_then(Value::as_str);
+        let id = id.context("an object has no id")?;
+        converted.objects += 1;
+        if !is_unique_id(id) {
+            converted.ids.insert(id.to_owned(), unique_id(name, id));
+        }
+    }
+    rename_ids(level, &converted.ids);
+    if let Some(settings) = level
+        .get_mut("world_settings")
+        .and_then(Value::as_object_mut)
+    {
+        settings.insert("split_into_regions".into(), true.into());
+    } else if let Some(level) = level.as_object_mut() {
+        let settings = serde_json::json!({ "split_into_regions": true });
+        level.insert("world_settings".into(), settings);
+    }
+    Ok(converted)
+}
+
+/// Replace every text in `level` that is one of `ids`, but for the names
+/// objects are shown with.
+fn rename_ids(level: &mut Value, ids: &HashMap<String, String>) {
+    let Some(level) = level.as_object_mut() else {
+        return;
+    };
+    for (section, value) in level {
+        match (section.as_str(), value) {
+            ("objects", Value::Array(objects)) => {
+                for object in objects.iter_mut().filter_map(Value::as_object_mut) {
+                    for (key, value) in object {
+                        if key != "name" && key != "scene_path" && key != "object_type" {
+                            rename(value, ids);
+                        }
+                    }
+                }
+            }
+            ("components", Value::Object(of)) => {
+                let entries = std::mem::take(of).into_iter();
+                let renamed = entries.map(|(id, mut value)| {
+                    rename(&mut value, ids);
+                    (ids.get(&id).cloned().unwrap_or(id), value)
+                });
+                *of = renamed.collect::<Map<_, _>>();
+            }
+            ("version" | "metadata", _) => {}
+            (_, value) => rename(value, ids),
+        }
+    }
+}
+
+fn rename(value: &mut Value, ids: &HashMap<String, String>) {
+    match value {
+        Value::String(text) => {
+            if let Some(id) = ids.get(text.as_str()) {
+                text.clone_from(id);
+            }
+        }
+        Value::Array(list) => list.iter_mut().for_each(|value| rename(value, ids)),
+        // What kind of thing it is, is not what it names.
+        Value::Object(map) => map
+            .iter_mut()
+            .filter(|(key, _)| *key != "class_name")
+            .for_each(|(_, value)| rename(value, ids)),
+        _ => {}
+    }
+}
+
+/// Write the split level `path` as one file. It is refused while something is
+/// wrong with its files, which would be lost.
+pub fn convert_to_one_file(path: &Path) -> Result<Vec<Problem>> {
+    let mut read = crate::read(path)?;
+    anyhow::ensure!(read.split.is_some(), "the level is one file already");
+    if !read.problems.is_empty() {
+        return Ok(read.problems);
+    }
+    let settings = read.level.get_mut("world_settings");
+    if let Some(settings) = settings.and_then(Value::as_object_mut) {
+        settings.remove("split_into_regions");
+    }
+    virtual_fs::write_file_atomically(path, &crate::text(&read.level)?)?;
+    // Not before the level is whole without them.
+    virtual_fs::delete_path(&objects_folder(path))?;
+    Ok(Vec::new())
+}

@@ -39,7 +39,7 @@ use super::door::Admission;
 use super::host::Through;
 use crate::udp::Datagrams;
 
-pub use identity::{Identity, IdentityError};
+pub use identity::{self_signed, Identity, IdentityError};
 pub(super) use quinn_proto::ConnectionHandle as Handle;
 pub(super) use session::Session;
 

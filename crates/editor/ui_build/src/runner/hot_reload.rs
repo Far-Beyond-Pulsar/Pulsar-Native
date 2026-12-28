@@ -1,5 +1,5 @@
 //! Hot reload of a game started here: its `src/` is followed while it runs, and
-//! an edit is brought into it (`hot_patch`, `.agents/HOT_RELOAD.md`).
+//! an edit is brought into it (`hot_patch`, `docs/public/docs/engine-dev/building/hot-reload.md`).
 //!
 //! What a patch cannot carry needs a new start. The new code is compiled first,
 //! with the game running; then the game saves where it is and ends, and the same

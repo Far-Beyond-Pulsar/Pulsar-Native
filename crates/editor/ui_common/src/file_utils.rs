@@ -109,6 +109,10 @@ fn find_files_recursive(
             if name.starts_with('.') || name == "target" || name == "node_modules" {
                 continue;
             }
+            // A split level is its `.level` file; its objects can be many thousands.
+            if entry.is_dir && level_files::is_objects_folder(name) {
+                continue;
+            }
         }
 
         if let Some(file_info) = FileInfo::from_path(&path) {
@@ -247,5 +251,20 @@ mod tests {
 
         let results = search_files(&files, "");
         assert_eq!(results.len(), 3);
+    }
+
+    #[test]
+    fn a_split_level_is_one_file() {
+        let project = tempfile::tempdir().unwrap();
+        let objects = project.path().join("scene/city.objects/3f");
+        std::fs::create_dir_all(&objects).unwrap();
+        std::fs::write(objects.join("3f01.object"), "{}").unwrap();
+        std::fs::write(project.path().join("scene/city.level"), "{}").unwrap();
+
+        let names: Vec<_> = find_openable_files(project.path(), None)
+            .into_iter()
+            .map(|file| file.name)
+            .collect();
+        assert_eq!(names, ["city.level"]);
     }
 }

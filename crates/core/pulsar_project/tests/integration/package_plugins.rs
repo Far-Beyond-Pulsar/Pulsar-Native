@@ -1,0 +1,293 @@
+//! The plugins of a package from GitHub: built into the game only once their
+//! files, and the crates they bring in, are allowed.
+
+use std::path::Path;
+
+use crate::common::packages::Fixture;
+use crate::common::read;
+use package_manager::update;
+use pulsar_project::local_plugins::editor::{self, Plan};
+use pulsar_project::local_plugins::TrustStore;
+use pulsar_project::{package_plugins, sync_trusting, SyncOptions, SyncReport};
+
+/// A package whose plugin takes whatever `talk_sdk` 1 is there, added to the
+/// project and allowed with version 1.0.0. `code` makes its files this test's own:
+/// what is allowed for one run is allowed for the process.
+fn allowed_with_a_crate(code: &str) -> Fixture {
+    let f = Fixture::new();
+    f.own_registry();
+    f.publish("talk_sdk", "1.0.0");
+    f.release_for("1.0.0", code, "", "talk_sdk = \"1\"\n");
+    f.sync();
+    f.add();
+    allow(&f);
+    f
+}
+
+fn allow(f: &Fixture) {
+    let review = package_plugins::review(&f.project, &f.sdk(), &f.trust, "acme.talk").unwrap();
+    f.trust.allow_package(&f.project, &review).unwrap();
+}
+
+fn sync(f: &Fixture, project: &Path, trust: &TrustStore) -> SyncReport {
+    sync_trusting(project, &f.sdk(), SyncOptions::default(), trust).expect("sync")
+}
+
+/// The version of `talk_sdk` the game of `project` is built with.
+fn built_with(project: &Path) -> Option<String> {
+    let lock: toml::Table = read(&project.join("Cargo.lock")).parse().unwrap();
+    lock["package"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|package| package["name"].as_str() == Some("talk_sdk"))
+        .map(|package| package["version"].as_str().unwrap().to_owned())
+}
+
+#[test]
+fn a_package_s_plugin_is_built_only_while_its_files_are_allowed() {
+    let f = Fixture::new();
+    f.release("1.0.0", "");
+    f.sync();
+    f.add();
+
+    let report = f.sync();
+    assert!(!f.game_manifest().contains("talk"));
+    assert!(
+        report
+            .problems
+            .iter()
+            .any(|p| p.contains("pulsar allow acme.talk")),
+        "{:?}",
+        report.problems
+    );
+    assert_eq!(
+        package_plugins::awaiting(&f.project, &f.trust),
+        ["acme.talk"]
+    );
+
+    let review = package_plugins::review(&f.project, &f.sdk(), &f.trust, "acme.talk").unwrap();
+    assert_eq!(review.plugins, [("acme.talk".into(), "Talk".into())]);
+    assert!(review.crates.is_empty(), "{:?}", review.crates);
+    assert!(!f.project.join(".pulsar/package_review").exists());
+    f.trust.allow_package(&f.project, &review).unwrap();
+
+    let report = f.sync();
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert!(report.packages_not_allowed.is_empty());
+    assert!(f.game_manifest().contains("packages/acme.talk-"));
+    assert!(package_plugins::awaiting(&f.project, &f.trust).is_empty());
+
+    // Changed code asks again.
+    f.release("1.0.1", "pub fn more() {}");
+    f.with(|ctx, project| update(ctx, project, None)).unwrap();
+    f.sync();
+    assert!(!f.game_manifest().contains("talk"));
+    assert_eq!(
+        package_plugins::awaiting(&f.project, &f.trust),
+        ["acme.talk"]
+    );
+}
+
+#[test]
+fn the_editor_builds_a_package_s_plugin_only_once_it_is_allowed() {
+    let f = Fixture::new();
+    f.release("1.0.0", "");
+    f.sync();
+    f.add();
+    f.sync();
+    let plan = || editor::plan(&f.project, &f.trust, &[], &Default::default());
+    assert_eq!(plan(), None);
+
+    let review = package_plugins::review(&f.project, &f.sdk(), &f.trust, "acme.talk").unwrap();
+    f.trust.allow_package(&f.project, &review).unwrap();
+    // The project folder was never allowed: the package's permission is its
+    // own. This plugin is not set up as a library, so it is refused by name.
+    let Plan { build, refused } = plan().expect("the package is allowed");
+    assert!(build.is_empty(), "{build:?}");
+    assert_eq!(refused.len(), 1, "{refused:?}");
+    assert!(refused[0].why.contains("cdylib"), "{}", refused[0].why);
+}
+
+#[test]
+fn native_code_written_for_an_older_engine_waits_to_be_tried() {
+    let f = Fixture::new();
+    f.release_for("1.0.0", "", "engine = \"0.0.1\"\n", "");
+    f.sync();
+    f.add();
+    f.sync();
+    // A build machine's yes is for the files, not for another engine.
+    package_plugins::allow_for_this_run(&f.project, &f.trust);
+    let report = f.sync();
+    assert!(!f.game_manifest().contains("talk"));
+    assert!(
+        report.problems.iter().any(|p| p.contains("try anyway")),
+        "{:?}",
+        report.problems
+    );
+    assert_eq!(
+        package_plugins::awaiting(&f.project, &f.trust),
+        ["acme.talk"]
+    );
+
+    // The person's yes, which the window labels "Try anyway".
+    let review = package_plugins::review(&f.project, &f.sdk(), &f.trust, "acme.talk").unwrap();
+    assert!(review.other_engine);
+    f.trust.allow_package(&f.project, &review).unwrap();
+    f.sync();
+    assert!(f.game_manifest().contains("packages/acme.talk-"));
+    assert!(package_plugins::awaiting(&f.project, &f.trust).is_empty());
+}
+
+#[test]
+fn every_machine_takes_the_crates_pulsar_lock_records() {
+    let f = allowed_with_a_crate("// every machine");
+    let lock = read(&f.project.join("Pulsar.lock"));
+    assert!(lock.contains("talk_sdk 1.0.0 registry+"), "{lock}");
+    f.sync();
+    assert_eq!(built_with(&f.project).as_deref(), Some("1.0.0"));
+
+    // A newer version comes out, and a teammate clones the project.
+    f.publish("talk_sdk", "1.1.0");
+    let (project, trust) = f.cloned("teammate");
+    // The record is no permission.
+    let report = sync(&f, &project, &trust);
+    assert_eq!(built_with(&project), None, "{:?}", report.problems);
+    assert_eq!(package_plugins::awaiting(&project, &trust), ["acme.talk"]);
+
+    let review = package_plugins::review(&project, &f.sdk(), &trust, "acme.talk").unwrap();
+    let crates: Vec<&String> = review.crates.iter().collect();
+    assert_eq!(crates.len(), 1, "{crates:?}");
+    assert!(crates[0].starts_with("talk_sdk 1.0.0 "), "{crates:?}");
+    trust.allow_package(&project, &review).unwrap();
+    let report = sync(&f, &project, &trust);
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert_eq!(built_with(&project).as_deref(), Some("1.0.0"));
+    assert_eq!(
+        read(&project.join("Pulsar.lock")),
+        lock,
+        "the same crates change nothing in the committed file"
+    );
+}
+
+#[test]
+fn a_build_machine_builds_only_the_crates_pulsar_lock_names() {
+    let f = allowed_with_a_crate("// build machine");
+    let (project, trust) = f.cloned("machine");
+    package_plugins::allow_for_this_run(&project, &trust);
+    let report = sync(&f, &project, &trust);
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert_eq!(built_with(&project).as_deref(), Some("1.0.0"));
+    let game = project.join("Cargo.toml");
+    package_plugins::check_build(&project, &game, &trust).unwrap();
+
+    // The version the lock names is gone, so another would be built.
+    f.yank("talk_sdk", "1.0.0");
+    f.publish("talk_sdk", "1.1.0");
+    std::fs::remove_file(project.join("Cargo.lock")).unwrap();
+    let error = package_plugins::check_build(&project, &game, &trust).unwrap_err();
+    assert!(error.contains("talk_sdk 1.1.0"), "{error}");
+    let report = sync(&f, &project, &trust);
+    assert_eq!(report.packages_not_allowed, ["acme.talk"]);
+    let problems = report.problems.join("\n");
+    assert!(problems.contains("talk_sdk 1.1.0"), "{problems}");
+    assert!(problems.contains("commit Pulsar.lock"), "{problems}");
+    let game = read(&project.join(".pulsar/build/game/Cargo.toml"));
+    assert!(!game.contains("talk"), "{game}");
+}
+
+#[test]
+fn a_lock_that_names_no_crates_lets_a_build_machine_build_none() {
+    let f = Fixture::new();
+    f.own_registry();
+    f.publish("talk_sdk", "1.0.0");
+    f.release_for("1.0.0", "// nobody looked", "", "talk_sdk = \"1\"\n");
+    f.sync();
+    f.add();
+    package_plugins::allow_for_this_run(&f.project, &f.trust);
+    let report = f.sync();
+    assert_eq!(report.packages_not_allowed, ["acme.talk"]);
+    assert!(!f.game_manifest().contains("talk"));
+}
+
+#[test]
+fn a_package_that_drops_out_of_the_game_waits_until_its_crates_are_allowed() {
+    let f = allowed_with_a_crate("// drops out");
+    f.sync();
+    assert!(package_plugins::awaiting(&f.project, &f.trust).is_empty());
+
+    f.yank("talk_sdk", "1.0.0");
+    f.publish("talk_sdk", "1.1.0");
+    let report = f.sync();
+    assert!(!f.game_manifest().contains("talk"));
+    assert_eq!(
+        package_plugins::awaiting(&f.project, &f.trust),
+        ["acme.talk"],
+        "{:?}",
+        report.problems
+    );
+    assert!(package_plugins::unchecked(&f.project, &f.trust).is_empty());
+
+    // Allowing ends the wait, before the next sync too: `pulsar package`
+    // asks first.
+    allow(&f);
+    assert!(package_plugins::awaiting(&f.project, &f.trust).is_empty());
+    f.sync();
+    assert!(f.game_manifest().contains("packages/acme.talk-"));
+    assert_eq!(built_with(&f.project).as_deref(), Some("1.1.0"));
+}
+
+#[test]
+fn a_package_whose_crates_cannot_be_found_out_is_named() {
+    let f = allowed_with_a_crate("// not found out");
+    f.sync();
+    f.yank("talk_sdk", "1.0.0");
+    f.sync();
+    assert!(!f.game_manifest().contains("talk"));
+    // There is nothing to allow, so it is not said to wait for that.
+    assert!(package_plugins::awaiting(&f.project, &f.trust).is_empty());
+    let unchecked = package_plugins::unchecked(&f.project, &f.trust);
+    assert!(unchecked["acme.talk"].contains("talk_sdk"), "{unchecked:?}");
+
+    f.publish("talk_sdk", "1.0.0");
+    f.sync();
+    assert!(f.game_manifest().contains("packages/acme.talk-"));
+    assert!(package_plugins::unchecked(&f.project, &f.trust).is_empty());
+}
+
+#[test]
+fn crates_a_pulled_lock_adds_are_asked_for_before_anything_is_synced() {
+    let f = allowed_with_a_crate("// pulled");
+    f.sync();
+    let path = f.project.join("Pulsar.lock");
+    let pulled = read(&path).replace("talk_sdk 1.0.0", "talk_sdk 1.1.0");
+    std::fs::write(&path, pulled).unwrap();
+    assert_eq!(
+        package_plugins::awaiting(&f.project, &f.trust),
+        ["acme.talk"]
+    );
+}
+
+#[test]
+fn a_crate_of_the_game_that_needs_a_newer_version_asks_again() {
+    let f = allowed_with_a_crate("// newer");
+    f.sync();
+    f.publish("talk_sdk", "1.1.0");
+    let manifest = f.project.join("scripts/fall/Cargo.toml");
+    let needs = format!("{}talk_sdk = \"1.1\"\n", read(&manifest));
+    std::fs::write(&manifest, needs).unwrap();
+
+    let report = f.sync();
+    assert_eq!(report.packages_not_allowed, ["acme.talk"]);
+    let problems = report.problems.join("\n");
+    assert!(problems.contains("talk_sdk 1.1.0"), "{problems}");
+    allow(&f);
+    let report = f.sync();
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert_eq!(built_with(&f.project).as_deref(), Some("1.1.0"));
+    let lock = read(&f.project.join("Pulsar.lock"));
+    assert!(
+        lock.contains("talk_sdk 1.1.0") && !lock.contains("talk_sdk 1.0.0"),
+        "{lock}"
+    );
+}

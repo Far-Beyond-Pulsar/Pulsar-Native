@@ -244,6 +244,20 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
              Extensions window, or pass --allow-project-plugins"
         )));
     }
+    // Nor without the plugins its packages bring.
+    let waiting = pulsar_project::package_plugins::awaiting(
+        &project,
+        &pulsar_project::local_plugins::TrustStore::user(),
+    );
+    if !waiting.is_empty() && !options.skip_build {
+        return Err(PackageError::Project(format!(
+            "the packages {} have native code that has not been allowed on this machine, or not \
+             on this engine. Look at it with `pulsar allow <id>` and allow it with --yes \
+             (--try-anyway for another engine), or pass --allow-packages, which allows only \
+             the files and crates that Pulsar.lock names",
+            waiting.join(", ")
+        )));
+    }
     // `build_game` below builds in release, so a build made to list the
     // project's natives is reused.
     let content = cook_content(&project, options, &mut report, true, &|| false)?;
@@ -289,6 +303,9 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
         let build_root = without_verbatim_prefix(&project);
         let synced =
             pulsar_project::sync(&build_root).map_err(|e| PackageError::Build(e.to_string()))?;
+        if !synced.packages_not_allowed.is_empty() {
+            return Err(PackageError::Project(synced.problems.join("\n")));
+        }
         report.warnings.extend(synced.problems);
         report.executable = Some(build_game(
             &build_root,
@@ -570,6 +587,13 @@ fn build_program(
         project_root: project,
     };
     let preparation = prepare(&context).map_err(PackageError::Build)?;
+    // A platform's package is resolved on its own: check that too.
+    pulsar_project::package_plugins::check_build(
+        project,
+        &preparation.manifest,
+        &pulsar_project::local_plugins::TrustStore::user(),
+    )
+    .map_err(PackageError::Build)?;
     // What the platform has every Cargo command of it told (Linux: where the
     // program looks for its libraries).
     let settings = pulsar_platforms::build_settings(&context).map_err(PackageError::Build)?;
@@ -661,12 +685,9 @@ fn build_game(
         dir: built,
         target_dir: _,
     } = build_program(project, target, true, server)?;
-    let dest = out.join(&exe_name);
-    let source = built.join(&exe_name);
-    copy_executable(&source, &dest)
-        .map_err(|e| PackageError::Build(format!("copy {}: {e}", source.display())))?;
-    // What the program loads travels with it. Only this machine's naming is
-    // known here: other targets are packaged by their platform in the editor.
+    // What the program loads travels with it, and what the project's plugins
+    // ship. Only this machine's naming is known here: other targets are packaged
+    // by their platform in the editor.
     if platform == TargetPlatform::host().unwrap_or(platform) {
         let request = pulsar_platforms::PackageRequest {
             platform,
@@ -677,6 +698,15 @@ fn build_game(
             build_dir: built.clone(),
             game: pulsar_platforms::GamePackage {
                 binaries: vec![bin],
+                // A dedicated server has no plugin's client side.
+                beside: match server {
+                    true => Vec::new(),
+                    false => pulsar_project::external::beside_game(
+                        project,
+                        &pulsar_project::local_plugins::TrustStore::user(),
+                        platform.family().os(),
+                    ),
+                },
                 ..Default::default()
             },
             content_dir: None,
@@ -687,20 +717,18 @@ fn build_game(
             pulsar_platforms::folder::Naming::HOST,
         ))
         .map_err(PackageError::Build)?;
-        for library in &found.libraries {
-            let Some(file) = library.file_name() else {
-                continue;
-            };
-            copy_executable(library, &out.join(file))
-                .map_err(|e| PackageError::Build(format!("copy {}: {e}", library.display())))?;
-        }
+        pulsar_platforms::folder::assemble(&request, &found, &exe_name, out, out)
+            .map_err(PackageError::Build)
     } else {
         tracing::warn!(
             "The libraries of a {} build were not copied",
             platform.label()
         );
+        let (source, dest) = (built.join(&exe_name), out.join(&exe_name));
+        copy_executable(&source, &dest)
+            .map_err(|e| PackageError::Build(format!("copy {}: {e}", source.display())))?;
+        Ok(dest)
     }
-    Ok(dest)
 }
 
 // std::fs allowed: copies the built game executable from cargo's target dir into the output

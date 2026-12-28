@@ -22,10 +22,14 @@
 //!
 //! Projects from before the store kept modules in `<class>/events/.build/`;
 //! [`migrate_legacy_modules`] moves them in once.
+//!
+//! Whoever keeps a module in memory hears of a new one from
+//! [`watch_module_changes`].
 
 use std::path::{Path, PathBuf};
 
 use engine_fs::virtual_fs;
+use pulsar_events::gamma::{Channel, DynEvent, DynValue, EventDescriptor, FieldType};
 use serde::{Deserialize, Serialize};
 
 use crate::id::ClassId;
@@ -146,7 +150,6 @@ impl ModuleStore {
         module_json: &[u8],
     ) -> Result<PathBuf, String> {
         let dir = self.dir(&entry.id);
-        virtual_fs::create_dir_all(&dir).map_err(|e| format!("{}: {e:#}", dir.display()))?;
         let source = ModuleSource {
             class_id: entry.id.as_str().to_owned(),
             class_name: entry.name.clone(),
@@ -154,10 +157,22 @@ impl ModuleStore {
             language: language.to_owned(),
             source_hash,
         };
-        let write = |name: &str, bytes: &[u8]| {
+        // A compile of an unchanged class gives the bytes already there. They
+        // are left alone: a write waits for the disk, and tells every reader
+        // of the project that it changed.
+        // `true` when the file changed.
+        let write = |name: &str, bytes: &[u8]| -> Result<bool, String> {
             let path = dir.join(name);
+            if virtual_fs::read_file(&path).is_ok_and(|held| held == bytes) {
+                return Ok(false);
+            }
+            if !virtual_fs::is_dir(&dir) {
+                virtual_fs::create_dir_all(&dir)
+                    .map_err(|e| format!("{}: {e:#}", dir.display()))?;
+            }
             virtual_fs::write_file_atomically(&path, bytes)
-                .map_err(|e| format!("{}: {e:#}", path.display()))
+                .map_err(|e| format!("{}: {e:#}", path.display()))?;
+            Ok(true)
         };
         write(LANGUAGE_FILE, language.as_bytes())?;
         write(
@@ -166,7 +181,9 @@ impl ModuleStore {
                 .map_err(|e| e.to_string())?
                 .as_bytes(),
         )?;
-        write(MODULE_JSON_FILE, module_json)?;
+        if write(MODULE_JSON_FILE, module_json)? {
+            announce_module_changed(Some(&store_folder(&entry.id)));
+        }
         Ok(self.module_path(&entry.id))
     }
 
@@ -178,6 +195,7 @@ impl ModuleStore {
             if let Err(error) = virtual_fs::delete_path(&dir) {
                 tracing::warn!(dir = %dir.display(), "Could not remove a stale module: {error:#}");
             }
+            announce_module_changed(Some(&store_folder(id)));
         }
     }
 
@@ -203,6 +221,53 @@ impl ModuleStore {
         };
         Some((entry, Self::of_project(&root)))
     }
+}
+
+/// The name of class `id`'s folder in the store, which is how
+/// [`watch_module_changes`] names a module.
+pub fn store_folder(id: &ClassId) -> String {
+    folder_name(id)
+}
+
+/// The host bus event of a changed module: one string, the store folder's
+/// name, empty for "any of them".
+fn module_changed_event() -> EventDescriptor {
+    EventDescriptor::dynamic("ClassModuleChanged", [("folder", FieldType::Str)])
+}
+
+/// Tell every holder of a module that the one in store folder `folder` (every
+/// one when `None`) may have changed. Delivered before this returns, to
+/// plugin libraries' writes too: the bus is the host's.
+pub fn announce_module_changed(folder: Option<&str>) {
+    let bus = pulsar_events::host::host_bus();
+    let descriptor = module_changed_event();
+    let event = DynEvent::new(
+        descriptor.id,
+        vec![DynValue::Str(folder.unwrap_or_default().to_owned())],
+    );
+    if let Err(error) = bus
+        .register_descriptor(&descriptor)
+        .and_then(|()| bus.publish_dyn(Channel::Global, &event))
+    {
+        tracing::error!("Module change not announced: {error}");
+    }
+}
+
+/// Call `changed` for every [`announce_module_changed`], on the announcing
+/// thread, for as long as the process runs.
+pub fn watch_module_changes(changed: impl Fn(Option<&str>) + Send + Sync + 'static) {
+    let bus = pulsar_events::host::host_bus();
+    let descriptor = module_changed_event();
+    if let Err(error) = bus.register_descriptor(&descriptor) {
+        tracing::error!("Module changes not heard: {error}");
+        return;
+    }
+    bus.subscribe_dyn(descriptor.id, Default::default(), move |event| {
+        if let [DynValue::Str(folder)] = event.fields.as_slice() {
+            changed((!folder.is_empty()).then_some(folder.as_str()));
+        }
+    })
+    .detach();
 }
 
 /// A class id as a folder name. Ids are UUIDs; anything else (an id from
@@ -353,6 +418,46 @@ mod tests {
 
         store.remove(&door.id);
         assert!(!store.has_module(&door.id));
+    }
+
+    #[test]
+    fn a_module_that_is_already_there_is_not_written_again() {
+        let project = tempfile::tempdir().unwrap();
+        let store = ModuleStore::of_project(project.path());
+        let door = entry(project.path(), "Door", "unchanged");
+        let write = |module: &[u8]| {
+            store
+                .write(&door, "blueprint", "hash".into(), module)
+                .unwrap();
+        };
+        write(b"{}");
+
+        let mut changes = engine_fs::events::subscribe();
+        // Only this store's: other tests report their own files.
+        let written = store.root().to_path_buf();
+        let mut changed = move || {
+            let mut names = Vec::new();
+            loop {
+                match changes.try_recv() {
+                    Ok(event) if event.path.starts_with(&written) => names.extend(
+                        event
+                            .path
+                            .file_name()
+                            .and_then(|name| name.to_str())
+                            .map(str::to_owned),
+                    ),
+                    Ok(_) => {}
+                    Err(_) => return names,
+                }
+            }
+        };
+        write(b"{}");
+        assert!(changed().is_empty());
+        write(b"{\"m\":1}");
+        // The write door and the local provider each report an atomic write.
+        let mut names = changed();
+        names.dedup();
+        assert_eq!(names, [MODULE_JSON_FILE]);
     }
 
     #[test]

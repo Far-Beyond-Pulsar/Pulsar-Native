@@ -51,7 +51,9 @@ macro_rules! pulsar_drawer_window {
                 _window: &mut gpui::Window,
                 cx: &mut gpui::Context<Self>,
             ) -> impl gpui::IntoElement {
-                ui::drawer_window_entity($title, self.$inner_field.clone(), cx)
+                // Translated here: the component library has only its own
+                // strings, and showed the key.
+                ui::drawer_window_entity($crate::translate($title), self.$inner_field.clone(), cx)
             }
         }
 
@@ -93,4 +95,17 @@ macro_rules! drawer_window {
             600.0
         );
     };
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_drawer_windows_titles_are_translated() {
+        for key in ["Window.Title.Problems", "Window.Title.TypeDebugger"] {
+            let title = crate::translate(key);
+            assert_ne!(title, key);
+            // The component library translates what it is given again.
+            assert_eq!(ui::translate(&title), title);
+        }
+    }
 }

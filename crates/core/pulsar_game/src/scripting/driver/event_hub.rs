@@ -2,9 +2,12 @@
 //! events and (re)subscribing script instances to them. Entry point:
 //! [`ScriptDriver::attach_events`].
 
+use std::path::Path;
+
+use pulsar_class::ClassRegistry;
 use pulsar_scenedb::{Entity, World};
 
-use super::config::{module_file, read_module_bytes};
+use super::ClassModules;
 use super::{DriverReport, ScriptDriver};
 use crate::scripting::events::ScriptEvents;
 use pulsar_events::EventHub;
@@ -56,24 +59,13 @@ impl ScriptDriver {
     /// Declare the events of every compiled class in the project on the
     /// hub, so a class can subscribe to another class's events whichever
     /// loads first.
-    pub(super) fn predeclare_project_events(&self) {
+    pub(super) fn predeclare_project_events(&mut self) {
         if self.events.is_none() {
             return;
         }
-        for entry in self.registry.entries() {
-            let path = module_file(&self.project_root, entry);
-            let Some(Ok(bytes)) = read_module_bytes(&path) else {
-                continue;
-            };
-            match pulsar_script_vm::Module::decode(&bytes) {
-                Ok(module) => {
-                    if let Err(error) = self.runtime.declare_events(&module) {
-                        tracing::warn!("{error}");
-                    }
-                }
-                Err(error) => {
-                    tracing::debug!(path = %path.display(), "unreadable script module: {error}")
-                }
+        for module in &decode_modules(&self.modules, &self.project_root, &self.registry) {
+            if let Err(error) = self.runtime.declare_events(module) {
+                tracing::warn!("{error}");
             }
         }
     }
@@ -158,4 +150,31 @@ impl ScriptDriver {
             events.hub().publish(channel, event);
         }
     }
+}
+
+/// The compiled modules of the classes of `registry`, read for a session that
+/// has not started. Reads the disk.
+pub(crate) fn read_class_modules(project_root: &Path, registry: &ClassRegistry) -> ClassModules {
+    ClassModules::read(project_root, registry)
+}
+
+/// The modules of `registry`'s classes, decoded, the unreadable ones left out.
+fn decode_modules(
+    held: &ClassModules,
+    project_root: &Path,
+    registry: &ClassRegistry,
+) -> Vec<pulsar_script_vm::Module> {
+    let mut modules = Vec::new();
+    for entry in registry.entries() {
+        let Ok(Some(stored)) = held.get(project_root, entry) else {
+            continue;
+        };
+        match pulsar_script_vm::Module::decode(&stored.bytes) {
+            Ok(module) => modules.push(module),
+            Err(error) => {
+                tracing::debug!(path = %stored.path.display(), "unreadable script module: {error}")
+            }
+        }
+    }
+    modules
 }

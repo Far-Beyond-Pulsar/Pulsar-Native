@@ -4,7 +4,8 @@
 //! What is in a zone is what one server alone decides: everything that has a
 //! script, acts by itself (`ClassSpec::one_server`), is replicated or was made
 //! in play. The rest of a level, its
-//! scenery, is on every server as it is on every client.
+//! scenery, is on every server as it is on every client. So is what all of them
+//! share (`shared`), like the time of day.
 //!
 //! A thing goes when it is [`EDGE`] outside, so one that walks along the edge
 //! does not go back and forth, and with all that is under it. A player goes
@@ -16,6 +17,7 @@
 mod look;
 mod part;
 mod report;
+mod shared;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
@@ -26,6 +28,7 @@ use engine_backend::scene::SceneWorldExt;
 
 use look::Look;
 pub(super) use part::take_part;
+use shared::Shared;
 
 use super::TickLoop;
 use crate::clock::Instant;
@@ -74,6 +77,7 @@ pub(super) struct Zoned {
     left_something: Option<bool>,
     /// Those of `ended` that another zone told of, for the players.
     told_of_ended: Vec<String>,
+    shared: Shared,
     /// Why this server must stop.
     error: Option<ZoneError>,
 }
@@ -172,6 +176,7 @@ impl TickLoop {
             found: None,
             left_something: None,
             told_of_ended: Vec::new(),
+            shared: Shared::default(),
             error: None,
         });
         Ok(())
@@ -437,7 +442,19 @@ impl TickLoop {
         }
         let mut parcels = Vec::new();
         let early = std::mem::take(&mut zoned.early);
-        for (zone, heard) in early.into_iter().chain(zoned.wire.listen()) {
+        let heard = zoned.wire.listen();
+        let store = self.scene_store.read_traced();
+        let Zoned { shared, wire, .. } = &mut *zoned;
+        shared.tell(&store.world, |zone, word| wire.say(zone, word));
+        for (zone, heard) in early.into_iter().chain(heard) {
+            match &heard {
+                Heard::Met => {}
+                Heard::Lost => zoned.shared.lost(zone),
+                Heard::Word(word) => {
+                    let say = |zone, word| zoned.wire.say(zone, word);
+                    zoned.shared.hear(zone, word, &store.world, say);
+                }
+            }
             match heard {
                 Heard::Met => {
                     if let Some(hello) = zoned.moves.met(zone) {
@@ -451,6 +468,7 @@ impl TickLoop {
                 },
             }
         }
+        drop(store);
         let Zoned { moves, wire, .. } = zoned;
         moves.say(|zone, word| wire.say(zone, word));
         let Some(driver) = &self.scripts else {

@@ -6,4 +6,4 @@ Source-asset import: turns raw files such as FBX and OBJ that sit in a project i
 - Entry points: modules `scan`, `db`, `importer`, `options`, `service`, `companion`.
 - Layer: kernel. It may depend on kernel and foundation crates only, dev dependencies included, never on a plugin, tool or host crate (`architecture/layers.toml`, `just arch`).
 - Must not depend on: a concrete importer; formats arrive through plugin registrations. Also plugins, tools or host crates.
-- See: [`.agents/CRATES.md`](../../../.agents/CRATES.md), section "Asset import".
+- See: [`docs/public/docs/engine-dev/foundations/crates.md`](../../../docs/public/docs/engine-dev/foundations/crates.md), section "Asset import".

@@ -52,6 +52,9 @@ pub(crate) struct Bundle {
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Stood {
     number: u32,
+    /// The frame `position` and `stance` are in; none: the world.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    frame: Option<u64>,
     position: [f64; 3],
     #[serde(default, skip_serializing_if = "Option::is_none")]
     stance: Option<[f32; 4]>,
@@ -65,6 +68,7 @@ impl Stood {
     fn of(world: &World, character: Entity) -> Option<Self> {
         let (number, stand) = world.get::<Piloted>(character)?.stand()?;
         let Stand {
+            frame,
             position,
             stance,
             velocity,
@@ -74,6 +78,7 @@ impl Stood {
         } = stand;
         Some(Self {
             number,
+            frame,
             position,
             stance,
             velocity,
@@ -86,6 +91,7 @@ impl Stood {
     /// The character on the server that has it now.
     pub fn go_on(self) -> Piloted {
         let stand = Stand {
+            frame: self.frame,
             position: self.position,
             stance: self.stance,
             velocity: self.velocity,

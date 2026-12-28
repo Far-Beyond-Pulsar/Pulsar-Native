@@ -12,6 +12,7 @@ use pulsar_project::local_plugins::{self, LocalPlugins, TrustStore};
 use pulsar_findings::{Action, Category, Finding, Severity};
 
 pub(super) const SOURCE: &str = "Plugins";
+pub(super) const PACKAGES: &str = "Packages";
 
 fn extensions() -> Action {
     Action::OpenWindow {
@@ -72,6 +73,28 @@ pub(super) fn collect() -> Vec<Finding> {
         }
     }
     out
+}
+
+/// Packages that wait to be restored or allowed, or whose two files disagree.
+pub(super) fn packages() -> Vec<Finding> {
+    let Some(root) = engine_state::get_project_path().map(PathBuf::from) else {
+        return Vec::new();
+    };
+    ui_plugin_manager::packages::project_problem(&root)
+        .into_iter()
+        .chain(ui_plugin_manager::packages::code_problem(&root))
+        .map(|problem| {
+            Finding::new(
+                problem.key,
+                Category::Project,
+                Severity::Warning,
+                problem.title,
+            )
+            .detail(problem.detail)
+            .subject("Packages")
+            .action(problem.button, extensions())
+        })
+        .collect()
 }
 
 /// One finding per project plugin the editor could not load, and one for each

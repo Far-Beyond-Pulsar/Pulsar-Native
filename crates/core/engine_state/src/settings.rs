@@ -57,6 +57,20 @@ pub const NS_EDITOR: &str = "editor";
 /// The namespace used for per-project settings.
 pub const NS_PROJECT: &str = "project";
 
+/// Whether opening a project downloads the packages it names and does not
+/// have (Editor Settings, Source Control). Off unless the person chose it.
+pub fn download_packages_on_open() -> bool {
+    global_config()
+        .get(
+            NS_EDITOR,
+            pulsar_settings::editor::source_control::OWNER,
+            pulsar_settings::editor::source_control::DOWNLOAD_PACKAGES_ON_OPEN,
+        )
+        .ok()
+        .and_then(|value| value.as_bool().ok())
+        .unwrap_or(false)
+}
+
 // ─── Renderer device ──────────────────────────────────────────────────────────
 
 /// The graphics API a host asks its device to be created on.
