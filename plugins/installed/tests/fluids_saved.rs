@@ -1,4 +1,4 @@
-//! A pond that is draining, in a packaged game: saved and loaded, in a level
+//! A pond that is draining and a shed with gas in it, in a packaged game: saved and loaded, in a level
 //! that was left, and on a server that keeps its world.
 
 use std::path::Path;
@@ -33,8 +33,8 @@ fn placed(id: &str, position: [f64; 3]) -> Value {
     object
 }
 
-/// A game whose first level is the basin of `common/basin.rs`, and whose
-/// second is empty.
+/// A game whose first level is the basin of `common/basin.rs` and the shed
+/// beside it with poison in one half, and whose second is empty.
 fn package(out: &Path) -> ContentRoot {
     let source = tempfile::tempdir().unwrap();
     let root = source.path();
@@ -46,12 +46,20 @@ fn package(out: &Path) -> ContentRoot {
         &root.join("Pulsar/project.json"),
         r#"{ "startup_level": "scene/a.level", "levels": ["scene/b.level"] }"#,
     );
-    let mut objects = vec![placed("pond", [0.0, 1.5, 0.0])];
+    let mut objects = vec![
+        placed("pond", [0.0, 1.5, 0.0]),
+        placed("poison", [-13.0, 2.0, 13.0]),
+    ];
     let mut components = json!({ "pond": [component(
         "FluidBodyComponent",
         json!({ "size": [8.0, 8.0], "depth": 3.0 }),
     )] });
-    for (index, (middle, half_extents)) in basin::blocks().into_iter().enumerate() {
+    components["poison"] = json!([component(
+        "FluidBodyComponent",
+        json!({ "fluid": "poison", "size": [2.0, 3.0], "depth": 2.0 }),
+    )]);
+    let blocks = basin::blocks().into_iter().chain(basin::shed());
+    for (index, (middle, half_extents)) in blocks.enumerate() {
         let id = format!("block-{index}");
         objects.push(placed(&id, middle));
         components[&id] = json!([component(
@@ -86,6 +94,25 @@ fn profile(game: &TickLoop) -> Option<Vec<Option<f64>>> {
             .map(|point| world.sample(to_sim(point)).map(|sample| sample.surface))
             .collect()
     })
+}
+
+/// How much of the air is poison all over the shed, and the m³ of it in the
+/// world.
+fn poison(game: &TickLoop) -> (Vec<f32>, f64) {
+    let session = game.session().scope().resource::<FluidSession>();
+    let read = session.map(|session| {
+        session.wait();
+        session.shared().with(|simulation| {
+            let world = simulation.world();
+            let part = |point: [f64; 3]| {
+                let air = world.air_at(to_sim(point));
+                air.map_or(0.0, |air| air.parts.iter().map(|(_, part)| part).sum())
+            };
+            let gases = world.air_contents();
+            (basin::in_shed().map(part).collect(), gases.total().m3())
+        })
+    });
+    read.flatten().unwrap_or_default()
 }
 
 fn volume(game: &TickLoop) -> f64 {
@@ -268,4 +295,45 @@ fn a_server_that_keeps_its_world_keeps_the_flood() {
     });
     let first = back(&seen, 0);
     assert_same(&last.unwrap(), seen[first].as_ref().unwrap());
+}
+
+/// It is not let out again with the level, and goes on where it was.
+#[test]
+fn a_saved_game_has_the_gas_where_it_was() {
+    let _one = ONE_GAME.lock().unwrap_or_else(|p| p.into_inner());
+    let out = tempfile::tempdir().unwrap();
+    let content = package(out.path());
+    let saves = tempfile::tempdir().unwrap();
+    let mut game = new_game();
+    game.set_save_dir(saves.path());
+    let mut seen = Vec::new();
+    play(&mut game, &content, 700, |game, frame| {
+        match frame {
+            150 => game.save_game("gas"),
+            500 => game.load_game("gas"),
+            _ => {}
+        }
+        seen.push(poison(game));
+    });
+    let saved = &seen[150];
+    // Half the shed's floor, 2 m high.
+    assert!((saved.1 - 12.0).abs() < 0.01, "{} m3", saved.1);
+    let off = |a: &[f32], b: &[f32]| {
+        assert_eq!(a.len(), b.len());
+        a.iter()
+            .zip(b)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max)
+    };
+    let mixed = off(&saved.0, &seen[500].0);
+    assert!(mixed > 0.05, "it spread on after the save: {mixed}");
+    // It waits for the walls it was between.
+    let is_there = |now: &(Vec<f32>, f64)| now.0.iter().any(|part| *part > 0.0);
+    let back = seen[501..].iter().position(is_there);
+    let back = 501 + back.expect("the gas comes back");
+    assert!(back < 511, "only at frame {back}");
+    assert!((seen[back].1 - saved.1).abs() < 0.01, "{} m3", seen[back].1);
+    let [then, later] = [0, 150].map(|after| off(&seen[150 + after].0, &seen[back + after].0));
+    println!("{then} off as it comes back, {later} five seconds later; {mixed} between the two");
+    assert!(then < 0.02 && later < 0.3 * mixed, "{then} {later} {mixed}");
 }
