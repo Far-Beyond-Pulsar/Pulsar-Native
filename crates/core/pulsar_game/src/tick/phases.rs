@@ -20,17 +20,21 @@ impl TickLoop {
         }
     }
 
+    /// A new game begins in the world: its frames are at time 0, whatever was
+    /// played in it before. Call it before anything of the game is set up,
+    /// which may put frames where they are at time 0, and not when a running
+    /// game got new code, whose time goes on.
+    pub fn start_frame_time(&mut self) {
+        use engine_backend::scene::frames;
+        frames::restart_time(&mut self.scene_store.write_traced().world);
+    }
+
     /// Game time goes on by `step`, and with it the frames that move by
     /// themselves (`engine_backend::scene::frames::pose`). Not while the game
     /// is paused or a level is on its way in: no tick gets here then.
     pub(super) fn pass_frame_time(&mut self, step: std::time::Duration) {
         use engine_backend::scene::frames;
         profiling::profile_scope!("TickLoop::pass_frame_time");
-        // An editor's world has the time of the last game played in it. One
-        // whose code was reloaded goes on in the game that ran.
-        if !std::mem::replace(&mut self.frame_time_runs, true) && !self.reload_armed {
-            frames::restart_time(&mut self.scene_store.write_traced().world);
-        }
         let at_rest = frames::pass_time_at_rest(&self.scene_store.read_traced().world, step);
         if !at_rest {
             frames::pass_time(&mut self.scene_store.write_in_turn().world, step);

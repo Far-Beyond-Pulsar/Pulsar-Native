@@ -17,12 +17,13 @@
 //! Poses are relative to the owner's [`Parent`], as transforms are. Going from
 //! one frame to another ([`convert`], [`convert_pose`]) goes through the
 //! nearest object above both, never through the world's middle, which may be
-//! too far away for `f64`.
+//! too far away for `f64`. [`world_pose_of`] is where any object is in the
+//! level, as exact for a frame as for what stands on it.
 
 use std::sync::Mutex;
 use std::time::Duration;
 
-use glam::{DMat4, DQuat, DVec3};
+use glam::{DMat3, DMat4, DQuat, DVec3};
 use pulsar_scenedb::{Entity, World};
 
 use super::keys::{frame_of, FrameKey, LEVEL_FRAME};
@@ -49,7 +50,8 @@ impl FrameTime {
 }
 
 /// Where a frame is in its parent, or anything else in a frame, and how it
-/// goes from there. The default is at rest in the middle.
+/// goes from there. The default is at rest in the middle at time 0; for any
+/// other time, [`FramePose::still_at`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct FramePose {
     /// Metres.
@@ -61,6 +63,25 @@ pub struct FramePose {
     pub spin: DVec3,
     /// When it is there.
     pub at: FrameTime,
+}
+
+impl FramePose {
+    /// At rest in the middle at `time`. For a frame that goes from where it is
+    /// put now, `time` is [`frame_time`].
+    #[must_use]
+    pub fn still_at(time: FrameTime) -> Self {
+        Self {
+            at: time,
+            ..Self::default()
+        }
+    }
+
+    fn is_finite(&self) -> bool {
+        self.position.is_finite()
+            && self.rotation.is_finite()
+            && self.velocity.is_finite()
+            && self.spin.is_finite()
+    }
 }
 
 /// A point in a frame. `frame` is [`LEVEL_FRAME`] for the level itself.
@@ -146,6 +167,17 @@ impl Posed {
         }
     }
 
+    /// Go on from `pose`, as if it always had.
+    fn give(&mut self, pose: FramePose, clock: Clock) {
+        self.given = FramePose {
+            rotation: pose.rotation.normalize(),
+            ..pose
+        };
+        self.now = pose_at(&self.given, clock.now);
+        let before = pose_at(&self.given, clock.before);
+        self.before = (before.position, before.rotation);
+    }
+
     fn is_written(&self, transform: &TransformValue) -> bool {
         transform.position != self.told.position || transform.rotation != self.told.rotation
     }
@@ -219,8 +251,7 @@ fn resting(transform: &TransformValue, at: FrameTime) -> FramePose {
     FramePose {
         position: DVec3::from_array(transform.position),
         rotation: rotation_of(transform),
-        at,
-        ..FramePose::default()
+        ..FramePose::still_at(at)
     }
 }
 
@@ -268,6 +299,9 @@ pub fn pose_of(world: &World, owner: Entity) -> Option<FramePose> {
 
 /// Put the frame `owner` where `pose` says. It goes on from there by itself,
 /// until this is called again or its `Transform` is written.
+///
+/// `pose.at` is when it is there, and it has gone on since: a pose for now has
+/// the time [`frame_time`]. The way to its new place is no speed.
 pub fn set_pose(world: &mut World, owner: Entity, pose: FramePose) -> Result<(), FrameError> {
     if !world.is_alive(owner) {
         return Err(FrameError::NoSuchObject);
@@ -276,34 +310,30 @@ pub fn set_pose(world: &mut World, owner: Entity, pose: FramePose) -> Result<(),
     let (Some(transform), Some(_)) = (transform, world.get::<RigidFrame>(owner)) else {
         return Err(FrameError::NotAFrame);
     };
-    let rotation = pose.rotation.normalize();
-    let is_finite = pose.position.is_finite()
-        && rotation.is_finite()
-        && pose.velocity.is_finite()
-        && pose.spin.is_finite();
-    if !is_finite {
-        return Err(FrameError::NotFinite);
-    }
-    let now = clock(world).now;
+    let clock = clock(world);
     let mut posed = world
         .get::<Posed>(owner)
         .copied()
-        .unwrap_or_else(|| Posed::at_rest(&transform, now));
-    posed.given = FramePose { rotation, ..pose };
-    posed.now = pose_at(&posed.given, now);
+        .unwrap_or_else(|| Posed::at_rest(&transform, clock.now));
+    posed.give(pose, clock);
+    // Also when it was given finite, but for a time too long ago.
+    if !posed.now.is_finite() {
+        return Err(FrameError::NotFinite);
+    }
     posed.by_transform = false;
-    write(world, owner, posed, transform);
+    write(world, owner, posed, transform.scale);
     Ok(())
 }
 
-/// Store `posed`, and its place in the `Transform` that is `transform` now.
-fn write(world: &mut World, owner: Entity, mut posed: Posed, transform: TransformValue) {
+/// Store `posed`, and its place and `scale` in the `Transform`.
+fn write(world: &mut World, owner: Entity, mut posed: Posed, scale: [f32; 3]) {
     posed.told = TransformValue {
         position: posed.now.position.to_array(),
         rotation: euler_degrees(posed.now.rotation),
-        scale: transform.scale,
+        scale,
     };
-    if posed.told != transform {
+    let is_new = |stored: &Transform| stored.load() != posed.told;
+    if world.get::<Transform>(owner).is_some_and(is_new) {
         if let Some(mut stored) = world.get_mut::<Transform>(owner) {
             stored.set(posed.told);
         }
@@ -338,7 +368,7 @@ pub fn pass_time(world: &mut World, step: Duration) {
         if posed.by_transform {
             world.insert(owner, posed);
         } else {
-            write(world, owner, posed, transform);
+            write(world, owner, posed, transform.scale);
         }
     }
     set_clock(world, begun);
@@ -402,8 +432,7 @@ pub(super) fn forget(world: &mut World, owner: Entity) {
 pub fn convert(world: &World, from: Place, to: FrameKey, time: FrameTime) -> Option<Place> {
     let thing = FramePose {
         position: from.at,
-        at: time,
-        ..FramePose::default()
+        ..FramePose::still_at(time)
     };
     let there = convert_pose(world, from.frame, &thing, to)?;
     Some(Place {
@@ -425,16 +454,63 @@ pub fn convert_pose(
         LEVEL_FRAME => Some(None),
         key => frame_of(world, key).map(Some),
     };
-    carry(world, object(from)?, thing, object(to)?)
+    let thing = Thing::new(*thing, DVec3::ONE);
+    Some(carry(world, object(from)?, thing, object(to)?)?.pose)
 }
 
-/// [`convert_pose`] between the spaces of two objects; `None` is the level.
+/// Where an object is, how it goes and how large it is, in the frame `frame`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ObjectPose {
+    pub frame: FrameKey,
+    pub pose: FramePose,
+    /// Of a mirrored object, x is negative.
+    pub scale: DVec3,
+}
+
+/// Where `object` is in the level in this tick, in `f64`; `None` when it has no
+/// `Transform`. The same for a frame and for what stands on it, which
+/// [`world_transform_of`](crate::hierarchy_transform::world_transform_of) with
+/// its `f32` angles is not: at Earth's radius they are up to 0.85 m apart.
+///
+/// The velocity is that of the frames it is in, and of `object` itself when it
+/// is one. Nobody here knows how anything else goes.
+pub fn world_pose_of(world: &World, object: Entity) -> Option<ObjectPose> {
+    let from = world.get::<Parent>(object).map(|parent| parent.0);
+    let own = Space::of(world, object, clock(world).now)?;
+    let there = own.carried(world, from, None)?;
+    Some(ObjectPose {
+        frame: LEVEL_FRAME,
+        pose: there.pose,
+        scale: there.scale,
+    })
+}
+
+/// What [`carry`] takes from one space to another.
+#[derive(Clone, Copy)]
+struct Thing {
+    /// Its rotation is without what a mirrored or uneven scale does to it.
+    pose: FramePose,
+    /// Its rotation and scale as a matrix, with all of it.
+    axes: DMat3,
+}
+
+impl Thing {
+    fn new(pose: FramePose, scale: DVec3) -> Self {
+        Self {
+            pose,
+            axes: DMat3::from_quat(pose.rotation) * DMat3::from_diagonal(scale),
+        }
+    }
+}
+
+/// `thing` in the space of the object `to` instead of that of `from`; `None` is
+/// the level.
 fn carry(
     world: &World,
     from: Option<Entity>,
-    thing: &FramePose,
+    mut thing: Thing,
     to: Option<Entity>,
-) -> Option<FramePose> {
+) -> Option<Thing> {
     let (from, to) = (Above::of(world, from)?, Above::of(world, to)?);
     let (mut out, mut into) = (from.objects(), to.objects());
     // What is above both moves both.
@@ -444,18 +520,13 @@ fn carry(
         }
         (out, into) = (below_a, below_b);
     }
-    let mut thing = *thing;
     for &object in out {
-        thing = Space::of(world, object, thing.at)?.outward(thing);
+        thing = Space::of(world, object, thing.pose.at)?.outward(thing);
     }
     for &object in into.iter().rev() {
-        thing = Space::of(world, object, thing.at)?.inward(thing);
+        thing = Space::of(world, object, thing.pose.at)?.inward(thing);
     }
-    let is_finite = thing.position.is_finite()
-        && thing.rotation.is_finite()
-        && thing.velocity.is_finite()
-        && thing.spin.is_finite();
-    is_finite.then_some(thing)
+    thing.pose.is_finite().then_some(thing)
 }
 
 /// An object and all above it, itself first.
@@ -484,8 +555,9 @@ impl Above {
     }
 }
 
-/// How the inside of an object is in its parent.
-struct Space {
+/// How an object, and with it what is inside, is in its parent.
+#[derive(Clone, Copy)]
+pub(crate) struct Space {
     pose: FramePose,
     scale: DVec3,
 }
@@ -507,63 +579,84 @@ impl Space {
         })
     }
 
-    fn outward(&self, thing: FramePose) -> FramePose {
+    /// This object under `to`, when its parent is `from`.
+    fn carried(self, world: &World, from: Option<Entity>, to: Option<Entity>) -> Option<Self> {
+        if from == to {
+            return Some(self);
+        }
+        let thing = carry(world, from, Thing::new(self.pose, self.scale), to)?;
+        // As `from_matrix` does it, which puts a mirror on x.
+        let (scale, rotation, _) = DMat4::from_mat3(thing.axes).to_scale_rotation_translation();
+        let mut there = Self {
+            pose: thing.pose,
+            scale: self.scale,
+        };
+        // What is flat has no axes to tell its turn by.
+        if rotation.is_finite() {
+            there.pose.rotation = rotation;
+            there.scale = scale;
+        }
+        Some(there)
+    }
+
+    /// What turns clockwise turns the other way in a mirror.
+    fn mirrored_turn(&self) -> DVec3 {
+        let signs = self.scale.signum();
+        signs * signs.element_product()
+    }
+
+    fn outward(&self, thing: Thing) -> Thing {
         let Self { pose, scale } = self;
+        let Thing { pose: thing, axes } = thing;
         let from_middle = pose.rotation * (*scale * thing.position);
-        FramePose {
-            position: pose.position + from_middle,
-            rotation: pose.rotation * thing.rotation,
-            velocity: pose.velocity
-                + pose.spin.cross(from_middle)
-                + pose.rotation * (*scale * thing.velocity),
-            spin: pose.spin + pose.rotation * thing.spin,
-            at: thing.at,
+        Thing {
+            pose: FramePose {
+                position: pose.position + from_middle,
+                rotation: pose.rotation * thing.rotation,
+                velocity: pose.velocity
+                    + pose.spin.cross(from_middle)
+                    + pose.rotation * (*scale * thing.velocity),
+                spin: pose.spin + pose.rotation * (self.mirrored_turn() * thing.spin),
+                at: thing.at,
+            },
+            axes: DMat3::from_quat(pose.rotation) * DMat3::from_diagonal(*scale) * axes,
         }
     }
 
-    fn inward(&self, thing: FramePose) -> FramePose {
+    fn inward(&self, thing: Thing) -> Thing {
         let Self { pose, scale } = self;
+        let Thing { pose: thing, axes } = thing;
         let back = pose.rotation.conjugate();
         let from_middle = thing.position - pose.position;
         let velocity = thing.velocity - pose.velocity - pose.spin.cross(from_middle);
-        FramePose {
-            position: back * from_middle / *scale,
-            rotation: back * thing.rotation,
-            velocity: back * velocity / *scale,
-            spin: back * (thing.spin - pose.spin),
-            at: thing.at,
+        Thing {
+            pose: FramePose {
+                position: back * from_middle / *scale,
+                rotation: back * thing.rotation,
+                velocity: back * velocity / *scale,
+                spin: self.mirrored_turn() * (back * (thing.spin - pose.spin)),
+                at: thing.at,
+            },
+            axes: DMat3::from_diagonal(scale.recip()) * DMat3::from_quat(back) * axes,
         }
     }
 }
 
 /// The pose the frame `owner` has under `parent` when it goes on as it does;
 /// `None` when it has none of its own.
-pub(crate) fn pose_under(
-    world: &World,
-    owner: Entity,
-    parent: Option<Entity>,
-) -> Option<FramePose> {
+pub(crate) fn pose_under(world: &World, owner: Entity, parent: Option<Entity>) -> Option<Space> {
     world.get::<Posed>(owner)?;
-    let pose = pose_of(world, owner)?;
     let from = world.get::<Parent>(owner).map(|parent| parent.0);
-    carry(world, from, &pose, parent)
+    Space::of(world, owner, clock(world).now)?.carried(world, from, parent)
 }
 
-/// `owner` has got another parent and the transform `local` there, which
-/// `pose` ([`pose_under`]) says more exactly.
-pub(crate) fn put_under(world: &mut World, owner: Entity, pose: FramePose, local: TransformValue) {
+/// `owner` has got another parent, and is there as [`pose_under`] said.
+pub(crate) fn put_under(world: &mut World, owner: Entity, there: Space) {
     let Some(mut posed) = world.get::<Posed>(owner).copied() else {
         return;
     };
-    let pose = FramePose {
-        rotation: pose.rotation.normalize(),
-        ..pose
-    };
-    (posed.given, posed.now) = (pose, pose);
-    // Its last place was in the other parent.
-    let before = pose_at(&pose, clock(world).before);
-    posed.before = (before.position, before.rotation);
-    write(world, owner, posed, local);
+    posed.give(there.pose, clock(world));
+    write(world, owner, posed, there.scale.as_vec3().to_array());
 }
 
 #[cfg(test)]
@@ -571,7 +664,7 @@ mod tests {
     use super::*;
     use crate::frames::{frame_key, make_frame, table_matrix};
     use crate::hierarchy_transform::{
-        reparent_keeping_world, to_matrix, world_matrix_of, write_transforms,
+        reparent_keeping_world, to_matrix, world_matrix_of, world_transform_of, write_transforms,
     };
     use crate::world_ext::{SceneWorldExt, SpawnObject};
 
@@ -750,7 +843,7 @@ mod tests {
     }
 
     #[test]
-    fn a_planet_is_drawn_where_its_pose_has_it() {
+    fn a_planet_and_what_stands_on_it_are_where_its_pose_has_them() {
         let mut world = World::new();
         let owner = frame(&mut world, "earth", None, earth());
         let house = object(&mut world, "house", Some(owner));
@@ -760,10 +853,10 @@ mod tests {
             pass_time(&mut world, TICK);
             let pose = pose_at(&earth(), frame_time(&world));
             let expected = pose.rotation * surface;
-            // As the renderer asks for it, near the eye.
-            let table = table_matrix(&world, owner, pose.position).unwrap();
-            let drawn = table.transform_point3(surface);
-            assert!(drawn.distance(expected) < 1e-3, "{drawn:?} {expected:?}");
+            // Before it is rounded to the `f32` of the renderer's table.
+            let matrix = table_matrix(&world, owner, pose.position).unwrap();
+            let there = matrix.transform_point3(surface);
+            assert!(there.distance(expected) < 1e-3, "{there:?} {expected:?}");
             let house = world_matrix_of(&world, house).unwrap().w_axis.truncate();
             assert!((house - pose.position).distance(expected) < 1e-3);
         }
@@ -774,6 +867,72 @@ mod tests {
         let rounded = to_matrix(&transform).transform_vector3(surface);
         let off = rounded.distance(pose.rotation * surface);
         assert!((1e-3..1.0).contains(&off), "{off} m");
+    }
+
+    #[test]
+    fn a_frame_and_what_stands_on_it_have_one_world_pose() {
+        let mut world = World::new();
+        let sun = FramePose {
+            rotation: turned(0.2, 0.0, 0.9),
+            spin: DVec3::new(0.0, 2.9e-6, 0.0),
+            ..FramePose::default()
+        };
+        let sun = frame(&mut world, "sun", None, sun);
+        // As the first in the level, and under another frame.
+        let places = [("earth", "house", None), ("mars", "hut", Some(sun))];
+        for (planet, house, parent) in places {
+            let owner = frame(&mut world, planet, parent, earth());
+            let house = object(&mut world, house, Some(owner));
+            let surface = DVec3::new(3.0e6, 5.0e6, 2.5e6);
+            move_to(&world, house, |it| it.position = surface.to_array());
+            let mut rounded_off: f64 = 0.0;
+            for _ in 0..100 {
+                pass_time(&mut world, TICK);
+                let planet = world_pose_of(&world, owner).unwrap().pose;
+                let on_it = planet.position + planet.rotation * surface;
+                let house_pose = world_pose_of(&world, house).unwrap();
+                let off = house_pose.pose.position.distance(on_it);
+                assert!(off < 1e-3, "{off} m");
+                let matrix = world_matrix_of(&world, house).unwrap();
+                let off = matrix.w_axis.truncate().distance(on_it);
+                assert!(off < 1e-3, "{off} m from its matrix");
+                assert!(house_pose.scale.distance(DVec3::ONE) < 1e-12);
+                // The ground goes round under it as well.
+                let ground = planet.velocity + planet.spin.cross(planet.rotation * surface);
+                assert!(house_pose.pose.velocity.distance(ground) < 1e-6);
+                let rounded = to_matrix(&world_transform_of(&world, owner).unwrap());
+                let rounded = rounded.transform_point3(surface);
+                rounded_off = rounded_off.max(rounded.distance(on_it));
+            }
+            assert!(rounded_off > 1e-3, "or a transform would do");
+        }
+    }
+
+    #[test]
+    fn a_world_pose_is_the_matrix_of_the_object() {
+        let mut world = World::new();
+        let group = object(&mut world, "group", None);
+        let mirrored = object(&mut world, "mirrored", Some(group));
+        let flat = object(&mut world, "flat", Some(mirrored));
+        move_to(&world, group, |it| {
+            it.position = [5.0, 6.0, 7.0];
+            it.rotation = [10.0, 20.0, 30.0];
+            it.scale = [2.0; 3];
+        });
+        move_to(&world, mirrored, |it| {
+            it.position = [1.0, 2.0, 3.0];
+            it.rotation = [40.0, 0.0, 50.0];
+            it.scale = [1.0, -3.0, 0.5];
+        });
+        for object in [group, mirrored] {
+            let there = world_pose_of(&world, object).unwrap();
+            let (pose, matrix) = (there.pose, world_matrix_of(&world, object).unwrap());
+            let made =
+                DMat4::from_scale_rotation_translation(there.scale, pose.rotation, pose.position);
+            assert!(made.abs_diff_eq(matrix, 1e-12), "{made} {matrix}");
+        }
+        move_to(&world, flat, |it| it.scale = [0.0; 3]);
+        assert!(world_pose_of(&world, flat).unwrap().pose.is_finite());
     }
 
     #[test]
@@ -863,9 +1022,80 @@ mod tests {
         };
         let error = set_pose(&mut world, group, nowhere).unwrap_err();
         assert_eq!(error, FrameError::NotFinite);
+        // Finite when it was there, and not now.
+        pass_time(&mut world, Duration::from_secs(10));
+        let too_fast = FramePose {
+            velocity: DVec3::splat(f64::MAX),
+            ..FramePose::default()
+        };
+        let error = set_pose(&mut world, group, too_fast).unwrap_err();
+        assert_eq!(error, FrameError::NotFinite);
+        assert_eq!(pose_of(&world, group).unwrap().position, DVec3::ZERO);
         world.despawn_tree(group);
         let error = set_pose(&mut world, group, FramePose::default()).unwrap_err();
         assert_eq!(error, FrameError::NoSuchObject);
+    }
+
+    #[test]
+    fn a_pose_for_now_is_where_the_frame_is() {
+        let mut world = World::new();
+        pass_time(&mut world, Duration::from_secs(600));
+        let pose = FramePose {
+            position: DVec3::new(1.0, 2.0, 3.0),
+            velocity: DVec3::new(30_000.0, 0.0, 0.0),
+            ..FramePose::still_at(frame_time(&world))
+        };
+        let owner = frame(&mut world, "ship", None, pose);
+        assert_eq!(pose_of(&world, owner), Some(pose));
+    }
+
+    #[test]
+    fn a_frame_that_is_put_somewhere_was_not_fast() {
+        let mut world = World::new();
+        let owner = frame(&mut world, "ship", None, FramePose::default());
+        let second = Duration::from_secs(1);
+        pass_time(&mut world, second);
+        let far = FramePose {
+            position: DVec3::new(AU, 0.0, 0.0),
+            velocity: DVec3::new(10.0, 0.0, 0.0),
+            ..FramePose::still_at(frame_time(&world))
+        };
+        set_pose(&mut world, owner, far).unwrap();
+        // A body pushes it a little in the same tick.
+        move_to(&world, owner, |it| it.position[0] += 2.0);
+        let velocity = pose_of(&world, owner).unwrap().velocity;
+        assert!((velocity.x - 12.0).abs() < 1e-3, "{velocity:?}");
+    }
+
+    #[test]
+    fn a_frame_keeps_its_axes_and_its_turn_under_a_mirrored_parent() {
+        let mut world = World::new();
+        let mirror = object(&mut world, "mirror", None);
+        move_to(&world, mirror, |it| {
+            it.position = [3.0, 4.0, 5.0];
+            it.scale = [1.0, -1.0, 1.0];
+        });
+        let pose = FramePose {
+            position: DVec3::new(100.0, 20.0, 3.0),
+            rotation: turned(0.3, 0.8, -0.4),
+            velocity: DVec3::new(1.0, 2.0, 3.0),
+            spin: DVec3::new(0.1, 0.2, 0.3),
+            ..FramePose::default()
+        };
+        let stays = frame(&mut world, "stays", None, pose);
+        let goes = frame(&mut world, "goes", None, pose);
+        pass_time(&mut world, TICK);
+        let same = |world: &World| {
+            let matrix = |object| world_matrix_of(world, object).unwrap();
+            let (stays, goes) = (matrix(stays), matrix(goes));
+            assert!(goes.abs_diff_eq(stays, 1e-9), "{goes} {stays}");
+        };
+        reparent_keeping_world(&mut world, goes, Some(mirror)).unwrap();
+        same(&world);
+        pass_time(&mut world, Duration::from_secs(2));
+        same(&world);
+        reparent_keeping_world(&mut world, goes, None).unwrap();
+        same(&world);
     }
 
     #[test]

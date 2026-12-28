@@ -40,7 +40,7 @@ pub mod pose;
 pub use keys::{frame_key, frame_key_of, frame_of, FrameKey, FramesRead, LEVEL_FRAME};
 pub use pose::{
     convert, convert_pose, frame_time, pass_time, pass_time_at_rest, pose_at, pose_of,
-    restart_time, set_pose, FramePose, FrameTime, Place,
+    restart_time, set_pose, world_pose_of, FramePose, FrameTime, ObjectPose, Place,
 };
 
 /// Spaces the table can hold. A space id travels in 8 bits of an instance's
@@ -101,8 +101,6 @@ inventory::submit! {
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum FrameError {
-    #[error("all {MAX_SPACES} space slots are in use")]
-    NoFreeSlot,
     #[error("the object does not exist")]
     NoSuchObject,
     #[error("the object is not a rigid frame")]
@@ -124,15 +122,17 @@ pub fn defining_entities(world: &World) -> Vec<Entity> {
     found
 }
 
-/// Whether [`sync_spaces`] has anything to do: a defining object without a slot,
-/// a slot on an object that no longer defines one, or a definer's object not yet
+/// Whether [`sync_spaces`] has anything to do: a defining object that can get a
+/// slot, a slot on an object that no longer defines one, or a definer's object not yet
 /// normalized. Read-only and cheap, so a renderer can check every frame.
 pub fn needs_space_sync(world: &World) -> bool {
     let defining = defining_entities(world);
     let wanted: HashSet<Entity> = defining.iter().copied().collect();
-    if defining
-        .iter()
-        .any(|entity| world.get::<SpaceSlot>(*entity).is_none())
+    let has_free = world.query::<&SpaceSlot>().count() < MAX_SPACES as usize;
+    if has_free
+        && defining
+            .iter()
+            .any(|entity| world.get::<SpaceSlot>(*entity).is_none())
     {
         return true;
     }
@@ -180,25 +180,26 @@ pub fn sync_spaces(world: &mut World) -> bool {
         world.remove::<SpaceSlot>(entity);
         changed = true;
     }
-    let mut used: HashSet<u32> = world.query::<&SpaceSlot>().map(|(_, s)| s.slot).collect();
+    let used: HashSet<u32> = world.query::<&SpaceSlot>().map(|(_, s)| s.slot).collect();
+    let mut free = (1..=MAX_SPACES).filter(|slot| !used.contains(slot));
     for entity in defining {
         if world.get::<SpaceSlot>(entity).is_some() {
             continue;
         }
-        // Out of slots: it stays an ordinary group.
-        let Some(slot) = (1..=MAX_SPACES).find(|slot| !used.contains(slot)) else {
-            continue;
+        // Out of slots: it and the rest are drawn as ordinary groups.
+        let Some(slot) = free.next() else {
+            break;
         };
-        used.insert(slot);
         world.insert(entity, SpaceSlot { slot });
         changed = true;
     }
     changed
 }
 
-/// Make `entity` a rigid frame. Returns its slot (unchanged if it already is
-/// one).
-pub fn make_frame(world: &mut World, entity: Entity) -> Result<u32, FrameError> {
+/// Make `entity` a rigid frame. It gets a [`SpaceSlot`] while there is a free
+/// one. Without, it is a frame as much as any other, and is drawn as an ordinary
+/// group.
+pub fn make_frame(world: &mut World, entity: Entity) -> Result<(), FrameError> {
     if !world.is_alive(entity) {
         return Err(FrameError::NoSuchObject);
     }
@@ -206,10 +207,7 @@ pub fn make_frame(world: &mut World, entity: Entity) -> Result<u32, FrameError> 
         world.insert(entity, RigidFrame);
     }
     sync_spaces(world);
-    world
-        .get::<SpaceSlot>(entity)
-        .map(|s| s.slot)
-        .ok_or(FrameError::NoFreeSlot)
+    Ok(())
 }
 
 /// Make `entity` an ordinary object again (a sublevel placement stays a space:
@@ -232,7 +230,7 @@ pub fn set_rigid_frame(world: &mut World, entity: Entity, rigid: bool) -> Result
         }
     }
     if rigid {
-        make_frame(world, entity).map(|_| ())
+        make_frame(world, entity)
     } else {
         clear_frame(world, entity);
         Ok(())
@@ -355,17 +353,48 @@ mod tests {
             at(&mut world, None, [0.0; 3]),
             at(&mut world, None, [0.0; 3]),
         );
-        let sa = make_frame(&mut world, a).unwrap();
-        let sb = make_frame(&mut world, b).unwrap();
-        assert_eq!((sa, sb), (1, 2));
-        assert_eq!(make_frame(&mut world, a).unwrap(), 1, "idempotent");
+        let slot = |world: &World, owner| world.get::<SpaceSlot>(owner).unwrap().slot;
+        make_frame(&mut world, a).unwrap();
+        make_frame(&mut world, b).unwrap();
+        assert_eq!((slot(&world, a), slot(&world, b)), (1, 2));
+        make_frame(&mut world, a).unwrap();
+        assert_eq!(slot(&world, a), 1, "idempotent");
         clear_frame(&mut world, a);
         let c = at(&mut world, None, [0.0; 3]);
-        assert_eq!(
-            make_frame(&mut world, c).unwrap(),
-            1,
-            "the freed slot is reused"
-        );
+        make_frame(&mut world, c).unwrap();
+        assert_eq!(slot(&world, c), 1, "the freed slot is reused");
+    }
+
+    #[test]
+    fn more_frames_than_slots_are_all_frames() {
+        let mut world = World::new();
+        let owners: Vec<Entity> = (0..MAX_SPACES + 5)
+            .map(|_| at(&mut world, None, [1.0, 0.0, 0.0]))
+            .collect();
+        for &owner in &owners {
+            set_rigid_frame(&mut world, owner, true).unwrap();
+        }
+        let has_slot = |world: &World, owner| world.get::<SpaceSlot>(owner).is_some();
+        let without = |world: &World| {
+            let owners = owners.iter().copied();
+            owners
+                .filter(|owner| !has_slot(world, *owner))
+                .collect::<Vec<_>>()
+        };
+        let left_out = without(&world);
+        assert_eq!(left_out.len(), 5);
+        assert!(pose_of(&world, left_out[0]).is_some(), "still a frame");
+        // The renderer asks this every frame.
+        assert!(!needs_space_sync(&world));
+        assert!(!sync_spaces(&mut world));
+
+        // One is free again: the next has it, and nothing is left to do.
+        let first = owners.iter().find(|owner| has_slot(&world, **owner));
+        world.despawn_tree(*first.unwrap());
+        assert!(needs_space_sync(&world));
+        assert!(sync_spaces(&mut world));
+        assert_eq!(without(&world).len(), 5, "four, and the one that is gone");
+        assert!(!needs_space_sync(&world));
     }
 
     #[test]

@@ -195,22 +195,23 @@ fn a_script_only_reload_fires_no_begin_play() {
 }
 
 /// A planet that was given a velocity goes on in game time: not while the game
-/// is paused, and from time 0 in each game an editor's world is played in.
+/// is paused, and from time 0 in each new game an editor's world is played in,
+/// also for what the game's setup does before the first tick.
 #[test]
 fn frames_go_by_game_time() {
     use engine_backend::scene::frames::{frame_time, make_frame, set_pose, FramePose, FrameTime};
     use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
     let _one = ONE_AT_A_TIME.lock().unwrap_or_else(|p| p.into_inner());
     let store = Arc::new(parking_lot::RwLock::new(engine_backend::scene::new_scene()));
+    let start = FramePose {
+        velocity: [30_000.0, 0.0, 0.0].into(),
+        ..FramePose::default()
+    };
     let planet = {
         let world = &mut store.write().world;
         let planet = world.spawn_object(SpawnObject::new("planet")).unwrap();
         make_frame(world, planet).unwrap();
-        let pose = FramePose {
-            velocity: [30_000.0, 0.0, 0.0].into(),
-            ..FramePose::default()
-        };
-        set_pose(world, planet, pose).unwrap();
+        set_pose(world, planet, start).unwrap();
         planet
     };
     let now = || {
@@ -232,7 +233,15 @@ fn frames_go_by_game_time() {
     assert_eq!(now(), (1800.0, FrameTime(3 * TICK)), "one step");
     drop(game);
 
+    let mut reloaded = TickLoop::with_scene_store(Arc::clone(&store), fixed(), 0);
+    reloaded.tick_once();
+    assert_eq!(now(), (2400.0, FrameTime(4 * TICK)), "the same game");
+    drop(reloaded);
+
     let mut again = TickLoop::with_scene_store(Arc::clone(&store), fixed(), 0);
+    again.start_frame_time();
+    assert_eq!(now(), (2400.0, FrameTime(0)), "a new game");
+    set_pose(&mut store.write().world, planet, start).unwrap();
     again.tick_once();
-    assert_eq!(now(), (2400.0, FrameTime(TICK)), "a new game");
+    assert_eq!(now(), (600.0, FrameTime(TICK)), "from where it was put");
 }

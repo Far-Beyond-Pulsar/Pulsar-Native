@@ -81,8 +81,6 @@ pub struct TickLoop {
     /// Warns when a `Static`/`Stationary` object moves during play.
     /// Opened at the first tick, so level setup before it is not reported.
     static_moves: Option<helio_component::StaticMoveWatch>,
-    /// The time of the world's frames is this loop's.
-    frame_time_runs: bool,
     /// The Blueprints the loaded level assigned to the engine roles (game
     /// mode, player controller, player character, game state), resolved
     /// and checked but not spawned. Empty until a level is loaded; see
@@ -281,7 +279,6 @@ impl TickLoop {
                 pulsar_world_registry::SessionKind::Standalone,
             ),
             static_moves: None,
-            frame_time_runs: false,
             world_roles: pulsar_traits::WorldRoles::default(),
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
@@ -329,6 +326,8 @@ impl TickLoop {
     /// of constructing its own, so editor edits and gameplay mutations hit
     /// one world. The handle must be the same `Arc` the host transferred;
     /// see `pulsar_pie_abi`'s module doc for the single-count transfer rule.
+    ///
+    /// For a new game, call [`start_frame_time`](Self::start_frame_time) next.
     pub fn with_scene_store(
         scene_store: engine_backend::scene::SharedScene,
         mode: TickMode,
@@ -352,7 +351,6 @@ impl TickLoop {
                 pulsar_world_registry::SessionKind::PlayInEditor,
             ),
             static_moves: None,
-            frame_time_runs: false,
             world_roles: pulsar_traits::WorldRoles::default(),
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),

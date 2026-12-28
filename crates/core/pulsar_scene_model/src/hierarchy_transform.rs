@@ -88,7 +88,10 @@ pub fn world_matrix_of(world: &World, entity: Entity) -> Option<DMat4> {
     Some(matrix)
 }
 
-/// `entity`'s transform in world space.
+/// `entity`'s transform in world space. Its angles are `f32`: a point at Earth's
+/// radius is up to 0.85 m from where the object and its children have it. What
+/// needs a place on something large asks
+/// [`world_pose_of`](crate::frames::world_pose_of).
 pub fn world_transform_of(world: &World, entity: Entity) -> Option<TransformValue> {
     let own = world.get::<Transform>(entity)?.load();
     if world.get::<Parent>(entity).is_none() {
@@ -159,15 +162,14 @@ pub fn reparent_keeping_world(
     new_parent: Option<Entity>,
 ) -> Result<(), SceneError> {
     let pose = world_transform_of(world, entity);
-    let frame_pose = pose_under(world, entity, new_parent);
+    let as_frame = pose_under(world, entity, new_parent);
     world.reparent(entity, new_parent)?;
-    if let Some(pose) = pose {
+    if let Some(there) = as_frame {
+        put_under(world, entity, there);
+    } else if let Some(pose) = pose {
         let local = local_for_world(world, new_parent, &pose);
         if let Some(mut transform) = world.get_mut::<Transform>(entity) {
             transform.set(local);
-        }
-        if let Some(frame_pose) = frame_pose {
-            put_under(world, entity, frame_pose, local);
         }
     }
     Ok(())
