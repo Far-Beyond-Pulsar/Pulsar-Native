@@ -80,15 +80,20 @@ pub(crate) fn file_of(id: &str) -> String {
     format!("{folder:02x}/{name}.object")
 }
 
-/// Every object file under `folder`, sorted.
+/// Every object file under `folder`, sorted. What killed saves left half written
+/// among them is deleted.
 pub(crate) fn object_files(folder: &Path) -> Result<Vec<PathBuf>> {
     if !virtual_fs::exists(folder)? {
         return Ok(Vec::new());
     }
-    let parts = virtual_fs::list_dir(folder)?.into_par_iter();
+    let parts = virtual_fs::list_dir(folder)?;
+    crate::journal::clear_left_behind(folder, &parts);
+    let parts = parts.into_par_iter();
     let parts = parts.filter(|part| part.is_dir).map(|part| {
         let part = folder.join(part.name);
-        let files = virtual_fs::list_dir(&part)?.into_iter();
+        let files = virtual_fs::list_dir(&part)?;
+        crate::journal::clear_left_behind(&part, &files);
+        let files = files.into_iter();
         let files = files.filter(|file| !file.is_dir && file.name.ends_with(".object"));
         Ok(files.map(|file| part.join(file.name)).collect::<Vec<_>>())
     });
