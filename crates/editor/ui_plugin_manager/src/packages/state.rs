@@ -501,6 +501,7 @@ mod tests {
                 sha256: "s".into(),
                 plugins: Vec::new(),
                 crates: Default::default(),
+                external: Vec::new(),
                 engine: None,
                 other_engine: false,
             })
