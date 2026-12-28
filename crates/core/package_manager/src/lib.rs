@@ -50,6 +50,7 @@ mod preview;
 mod project;
 mod resolve;
 mod samples;
+mod sign_in;
 mod snapshot;
 mod store;
 mod trust;
