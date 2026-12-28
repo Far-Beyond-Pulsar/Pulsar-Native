@@ -131,6 +131,13 @@ enum Command {
         #[arg(long, default_value = ".")]
         project: PathBuf,
     },
+    /// Take back what `allow` allowed on this machine: the game is built
+    /// without the package's plugins again.
+    Disallow {
+        id: String,
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+    },
     /// Move the listed packages, or one, to their newest compatible release.
     Update {
         id: Option<String>,
@@ -337,6 +344,9 @@ fn run_package_command(command: Command) -> i32 {
         } => allow_with(&project, |root, sdk, trust| {
             allow_package(root, sdk, trust, &id, yes, try_anyway)
         }),
+        Command::Disallow { id, project } => allow_with(&project, |root, sdk, trust| {
+            disallow_package(root, sdk, trust, &id)
+        }),
         Command::Update { id, project } => change_packages(&project, |ctx, root| {
             package_manager::update(ctx, root, id.as_deref())
         }),
@@ -494,26 +504,48 @@ fn allow_package(
                 package_manager::LOCK_FILE
             );
             // Generates the plugins into the project, with the reviewed versions.
-            match pulsar_project::sync_trusting(
-                root,
-                sdk,
-                pulsar_project::SyncOptions::default(),
-                trust,
-            ) {
-                Ok(report) => {
-                    for problem in report.problems {
-                        eprintln!("warning: {problem}");
-                    }
-                    0
-                }
-                Err(error) => {
-                    eprintln!("error: {error}");
-                    1
-                }
-            }
+            sync_after(root, sdk, trust)
         }
         Err(error) => {
             eprintln!("error: cannot allow the package: {error}");
+            1
+        }
+    }
+}
+
+/// Take back the permission of package `id`, and generate the game without it.
+fn disallow_package(
+    root: &std::path::Path,
+    sdk: &pulsar_project::EngineSdk,
+    trust: &pulsar_project::local_plugins::TrustStore,
+    id: &str,
+) -> i32 {
+    if let Err(error) = trust.take_back_package(root, id) {
+        eprintln!("error: {error}");
+        return 1;
+    }
+    println!(
+        "`{id}` is no longer allowed on this machine. An editor that has loaded its plugins \
+         keeps them until it is restarted"
+    );
+    sync_after(root, sdk, trust)
+}
+
+/// Generate the game again after what `trust` allows changed.
+fn sync_after(
+    root: &std::path::Path,
+    sdk: &pulsar_project::EngineSdk,
+    trust: &pulsar_project::local_plugins::TrustStore,
+) -> i32 {
+    match pulsar_project::sync_trusting(root, sdk, pulsar_project::SyncOptions::default(), trust) {
+        Ok(report) => {
+            for problem in report.problems {
+                eprintln!("warning: {problem}");
+            }
+            0
+        }
+        Err(error) => {
+            eprintln!("error: {error}");
             1
         }
     }
@@ -643,6 +675,15 @@ mod tests {
         let code = allow_package(&f.project, &f.sdk(), &f.trust, "acme.talk", true, false);
         assert_eq!(code, 0);
         assert!(allowed());
+
+        let take_back = || disallow_package(&f.project, &f.sdk(), &f.trust, "acme.talk");
+        assert_eq!(take_back(), 0);
+        assert!(!allowed());
+        assert!(
+            !f.game_manifest().contains("talk"),
+            "the game was generated"
+        );
+        assert_eq!(take_back(), 1, "there is nothing left to take back");
     }
 
     #[test]
