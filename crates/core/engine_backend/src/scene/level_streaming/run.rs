@@ -1,7 +1,7 @@
 //! Cells in and out of the world while the level plays.
 
 use crate::clock::Instant;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::ops::Range;
 use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
@@ -70,6 +70,11 @@ impl Presence {
 /// them are due at once, so what scripts hold is asked for once.
 const LOOK_AGAIN_EVERY: u64 = 5;
 
+/// How many cells are read ahead for the units that outlasted them: as many as
+/// the grid reads for a source. More would keep what a viewer needs next
+/// waiting, and all of them in memory.
+pub(super) const LATE_AT_ONCE: usize = 8;
+
 /// What is left to do of a cell that is on its way in or out.
 enum Work {
     Load(Box<LevelHydration>),
@@ -133,7 +138,10 @@ pub struct LevelStreaming {
     /// The cells asked of the store for the units that outlasted them. The grid
     /// may have asked for one too: it is read once.
     late: HashSet<usize>,
-    /// Those of them that were read, each with its units still to look at
+    /// The cells to ask for next for that: at most [`LATE_AT_ONCE`] are in
+    /// `late` and `arrived`.
+    late_next: VecDeque<usize>,
+    /// Those of `late` that were read, each with its units still to look at
     /// ([`Self::take_late`]).
     arrived: Vec<(usize, Range<usize>)>,
     /// Up to where [`Self::changes`] has read what the grid did, and the cells
@@ -201,6 +209,7 @@ impl LevelStreaming {
             lacking: Vec::new(),
             awaited: Vec::new(),
             late: HashSet::new(),
+            late_next: VecDeque::new(),
             arrived: Vec::new(),
             started: Instant::now(),
             now: Duration::ZERO,
@@ -320,6 +329,7 @@ impl LevelStreaming {
     fn is_done(&self) -> bool {
         self.work.is_empty()
             && !self.awaits_disk()
+            && self.late_next.is_empty()
             && self.arrived.is_empty()
             && self.leftover.is_empty()
             && !self.is_look_due()
@@ -507,17 +517,33 @@ impl LevelStreaming {
     /// Ask for the objects of `cell`, which units that outlasted it need to
     /// leave.
     fn read_late(&mut self, cell: usize) {
-        if self.late.contains(&cell) {
-            return;
+        if !self.late.contains(&cell) && !self.late_next.contains(&cell) {
+            self.late_next.push_back(cell);
+            self.ask_late();
         }
-        let (Some(extent), Some(store)) = (self.plan.cells[cell].stored, &self.plan.store) else {
-            self.stay_for_good(cell);
-            return;
-        };
-        if !self.reading.contains_key(&cell) {
-            store.ask(cell, extent);
+    }
+
+    /// Ask for the next of [`Self::late_next`], as many as may be.
+    fn ask_late(&mut self) {
+        while self.late.len() + self.arrived.len() < LATE_AT_ONCE {
+            let Some(cell) = self.late_next.pop_front() else {
+                return;
+            };
+            let of = &self.plan.cells[cell];
+            if of.file.is_some() {
+                // The grid has brought it meanwhile.
+                self.arrived.push((cell, of.units.clone()));
+                continue;
+            }
+            let (Some(extent), Some(store)) = (of.stored, &self.plan.store) else {
+                self.stay_for_good(cell);
+                continue;
+            };
+            if !self.reading.contains_key(&cell) {
+                store.ask(cell, extent);
+            }
+            self.late.insert(cell);
         }
-        self.late.insert(cell);
     }
 
     /// `cell` cannot be read. Nothing says what play changed in it, so what
@@ -535,6 +561,7 @@ impl LevelStreaming {
     /// spent (one unit at least). Much may have changed since they were asked
     /// for, so each is looked at again.
     fn take_late(&mut self, world: &mut World, started: Instant, budget: Duration) {
+        self.ask_late();
         while let Some((cell, mut units)) = self.arrived.pop() {
             if self.plan.cells[cell].file.is_none() {
                 // The grid had it too, and let go of it.
@@ -570,6 +597,7 @@ impl LevelStreaming {
             if started.elapsed() >= budget {
                 return;
             }
+            self.ask_late();
         }
     }
 
