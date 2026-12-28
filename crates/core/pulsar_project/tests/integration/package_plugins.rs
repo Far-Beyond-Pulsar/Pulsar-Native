@@ -110,6 +110,40 @@ fn the_editor_builds_a_package_s_plugin_only_once_it_is_allowed() {
 }
 
 #[test]
+fn a_permission_that_is_taken_back_takes_the_plugin_out_again() {
+    let f = allowed_with_a_crate("// taken back");
+    f.sync();
+    assert!(f.game_manifest().contains("talk"));
+    let plan = || editor::plan(&f.project, &f.trust, &[], &Default::default());
+    let planned = plan();
+    editor::mark_needs_build(&f.project, "acme.talk", "talk");
+    editor::forget_unplanned(&f.project, planned.as_ref());
+    assert_eq!(editor::statuses(&f.project).len(), 1);
+
+    let take_back = |id| f.trust.take_back_package(&f.project, id);
+    assert!(take_back("acme.none").is_err());
+    take_back("acme.talk").unwrap();
+    assert!(take_back("acme.talk").is_err(), "nothing allows it now");
+
+    // The crates stay in the lock, and allow nothing.
+    let lock = read(&f.project.join("Pulsar.lock"));
+    assert!(lock.contains("talk_sdk 1.0.0"), "{lock}");
+    assert_eq!(
+        package_plugins::awaiting(&f.project, &f.trust),
+        ["acme.talk"]
+    );
+    f.sync();
+    assert!(!f.game_manifest().contains("talk"));
+    assert_eq!(plan(), None);
+    editor::forget_unplanned(&f.project, None);
+    assert!(editor::statuses(&f.project).is_empty());
+
+    allow(&f);
+    f.sync();
+    assert!(f.game_manifest().contains("talk"));
+}
+
+#[test]
 fn native_code_written_for_an_older_engine_waits_to_be_tried() {
     let f = Fixture::new();
     f.release_for("1.0.0", "", "engine = \"0.0.1\"\n", "");
