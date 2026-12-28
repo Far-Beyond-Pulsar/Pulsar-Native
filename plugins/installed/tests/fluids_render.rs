@@ -537,10 +537,9 @@ fn corners(x: f64) -> [[f64; 3]; 4] {
     [(-2.5, -3.5), (2.5, -3.5), (-2.5, -0.5), (2.5, -0.5)].map(|(dx, z)| [x + dx, 0.5, z])
 }
 
-#[test]
-fn smoke_fills_one_room_and_the_next_when_its_door_opens() {
-    let Some(screen) = screen() else { return };
-    // Two rooms of 6 x 4 m beside each other. The last block is the door.
+/// Two rooms of 6 x 4 m beside each other, and a camera before them.
+fn two_rooms() -> (Level, EditorCameraState) {
+    // The last block is the door.
     let blocks = [
         ([0.0, -0.5, 0.0], [22.0, 0.5, 22.0]),
         ([0.0, 1.5, -4.1], [6.2, 1.5, 0.1]),
@@ -570,8 +569,11 @@ fn smoke_fills_one_room_and_the_next_when_its_door_opens() {
         yaw: 0.0,
         pitch: -0.05,
     };
-    let mut renderer = stage(&level.editor, camera);
-    let clear = screen.frame(&level.editor, &mut renderer, "smoke-clear");
+    (level, camera)
+}
+
+/// Smoke in the left room, until it is in every corner.
+fn fill_the_left_room(level: &mut Level) {
     let leak = [
         ("fluid", json!("smoke")),
         ("litres_per_second", json!(1000.0)),
@@ -584,6 +586,15 @@ fn smoke_fills_one_room_and_the_next_when_its_door_opens() {
         &leak,
     );
     level.play_until_smoky(&corners(-3.0), 0.1);
+}
+
+#[test]
+fn smoke_fills_one_room_and_the_next_when_its_door_opens() {
+    let Some(screen) = screen() else { return };
+    let (mut level, camera) = two_rooms();
+    let mut renderer = stage(&level.editor, camera);
+    let clear = screen.frame(&level.editor, &mut renderer, "smoke-clear");
+    fill_the_left_room(&mut level);
     let shut = screen.frame(&level.editor, &mut renderer, "smoke-shut");
     let door = level.wall;
     level.editor.scene.world_mut().despawn_tree(door);
@@ -596,6 +607,37 @@ fn smoke_fills_one_room_and_the_next_when_its_door_opens() {
     assert!(right < 0.05, "{right} of the room behind the door changed");
     let right = changed(&doorless, &open, ROOMS[1]);
     assert!(right > 0.9, "the smoke covers {right} of the next room");
+}
+
+/// What smoke costs at 1920x1080: a room full of it, from outside and from
+/// within, where every pixel sees it.
+#[test]
+#[ignore = "diagnostic: prints GPU timings"]
+fn what_smoke_costs() {
+    let Some(screen) = screen() else { return };
+    let (mut level, outside) = two_rooms();
+    let within = EditorCameraState {
+        position: [-0.5, 1.6, -2.0],
+        yaw: -std::f32::consts::FRAC_PI_2,
+        pitch: 0.0,
+    };
+    let print = |level: &Level, name: &str| {
+        for (from, camera) in [("outside", outside), ("within", within)] {
+            let mut renderer = stage(&level.editor, camera);
+            let costs = screen.costs(&level.editor, &mut renderer, [1920, 1080]);
+            assert!(!costs.is_empty(), "no GPU timings");
+            eprintln!(
+                "{name}, from {from}: {:.3} ms in all",
+                costs.values().sum::<f32>()
+            );
+            for (pass, ms) in costs.iter().filter(|(_, ms)| **ms >= 0.01) {
+                eprintln!("    {pass} {ms:.3} ms");
+            }
+        }
+    };
+    print(&level, "clear");
+    fill_the_left_room(&mut level);
+    print(&level, "full of smoke");
 }
 
 /// Over the burning oil, and as high up beside it.
