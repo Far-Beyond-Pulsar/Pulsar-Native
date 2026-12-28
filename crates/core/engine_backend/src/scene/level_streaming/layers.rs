@@ -53,7 +53,7 @@ fn with_state<R>(world: &World, run: impl FnOnce(&mut State) -> R) -> R {
 }
 
 /// The layer that the props of an object put it in.
-pub(super) fn named_in(props: &HashMap<String, Value>) -> Option<&str> {
+pub fn named_in(props: &HashMap<String, Value>) -> Option<&str> {
     let layer = props.get(LAYER_PROP)?.as_str()?.trim();
     (!layer.is_empty()).then_some(layer)
 }
