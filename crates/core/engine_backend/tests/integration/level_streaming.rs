@@ -910,6 +910,7 @@ fn a_lookup_of_what_is_out_is_told_of_once_with(load: Load) {
         called(object("mill 1", 5000.0, None, block(1.0)), "Mill"),
         called(object("mill 2", 5000.0, None, block(1.0)), "Mill"),
         object("gone", 5000.0, None, block(1.0)),
+        object("barn", 5000.0, None, block(1.0)),
         in_layer(object("tent", 0.0, None, block(1.0)), "quest"),
     ]);
     let cells = cells.unwrap();
@@ -936,6 +937,17 @@ fn a_lookup_of_what_is_out_is_told_of_once_with(load: Load) {
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].contains("\"Mill\""));
     assert!(looked_for(&mut streaming, &world, "mill 2", "Mill").is_empty());
+    // One that is on its way is not far, and does not hide one that is.
+    layers::set_on(&world, "quest", true);
+    streaming.follow_layers(&world);
+    missed::by_id(&world, "barn");
+    assert!(looked_for(&mut streaming, &world, "tent", "tent").is_empty());
+    assert!(!ids(&world).contains(&"tent".to_owned()));
+    go(&mut streaming, &mut world, 0.0);
+    assert!(ids(&world).contains(&"tent".to_owned()));
+    let said = streaming.missed(&world);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("\"barn\""));
 }
 
 /// A script that looks for everything does not fill the log.
