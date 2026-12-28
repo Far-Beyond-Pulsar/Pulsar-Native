@@ -249,8 +249,44 @@ impl TrustStore {
         });
         let excess = list.allowed.len().saturating_sub(PERMISSIONS_LIMIT);
         list.allowed.drain(..excess);
+        self.store(&list)
+    }
+
+    /// Take back what allows the files of package `id` that are in the project
+    /// now, on every engine and in every project of this machine that has the
+    /// same files. The next sync leaves them out of the game; a library an
+    /// editor has loaded stays until that editor ends. The crates `Pulsar.lock`
+    /// names stay, since they allow nothing. An error when nothing allows them.
+    pub fn take_back_package(&self, project_root: &Path, id: &str) -> Result<(), String> {
+        let (found, broken) = discover(project_root, self);
+        let files: BTreeSet<String> = found
+            .into_iter()
+            .filter(|p| p.package == id)
+            .map(|p| p.sha256)
+            .collect();
+        if files.is_empty() {
+            let mut why = vec![format!(
+                "the project has no downloaded package `{id}` with plugins"
+            )];
+            why.extend(
+                broken
+                    .into_iter()
+                    .map(|b| format!("{}: {}", b.dir, b.message)),
+            );
+            return Err(why.join("\n"));
+        }
+        if !files.iter().any(|sha256| self.allows_package(sha256)) {
+            return Err(format!("`{id}` is not allowed on this machine"));
+        }
+        this_run().retain(|sha256, _| !files.contains(sha256));
+        let mut list = self.permissions();
+        list.allowed.retain(|p| !files.contains(&p.sha256));
+        self.store(&list)
+    }
+
+    fn store(&self, list: &Permissions) -> Result<(), String> {
         let file = self.permissions_file();
-        let bytes = serde_json::to_vec_pretty(&list).map_err(|error| error.to_string())?;
+        let bytes = serde_json::to_vec_pretty(list).map_err(|error| error.to_string())?;
         LocalFsProvider::new()
             .write_file_atomically(&file, &bytes)
             .map_err(|error| format!("{}: {error:#}", file.display()))

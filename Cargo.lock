@@ -12347,6 +12347,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_findings",
  "pulsar_gravity",
+ "pulsar_liquids",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -12412,6 +12413,7 @@ name = "npcs_plugin"
 version = "0.1.0"
 dependencies = [
  "audio_api",
+ "character_api",
  "engine_backend",
  "engine_fs",
  "engine_state",
@@ -12426,6 +12428,7 @@ dependencies = [
  "pulsar_class",
  "pulsar_content",
  "pulsar_events",
+ "pulsar_liquids",
  "pulsar_plugins",
  "pulsar_scene_model",
  "pulsar_settings",
