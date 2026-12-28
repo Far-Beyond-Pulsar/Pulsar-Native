@@ -175,13 +175,16 @@ pub fn side_by_side(measured: usize, tick: impl FnMut() + Send, mut draw: impl F
     }
     sites.sort_by_key(|site| std::cmp::Reverse(site.hold));
     for site in sites.iter().take(8).filter(|site| site.holds > 0) {
+        // It is kept since the program began: loading the level counts too.
+        let is_new = site.longest_hold > before(site).longest_hold;
         println!(
-            "    {:9.3} ms {:6.2} times a frame held for writing at {}:{} (longest {:.2} ms)",
+            "    {:9.3} ms {:6.2} times a frame held for writing at {}:{} (longest {:.2} ms{})",
             a_frame(site.hold),
             often(site.holds),
             site.file,
             site.line,
             site.longest_hold.as_secs_f64() * 1e3,
+            if is_new { "" } else { ", before these frames" },
         );
     }
 }

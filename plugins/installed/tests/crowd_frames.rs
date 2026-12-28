@@ -350,6 +350,19 @@ fn read(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> 
     slice.get_mapped_range().expect("mapped").to_vec()
 }
 
+/// What a frame's stats say of the people's ray structures.
+const COUNTED: [&str; 4] = [
+    "rays.blas_refits",
+    "rays.blas_builds",
+    "meshes.ray_poses_late",
+    "meshes.ray_poses_late_nearest_cm",
+];
+
+fn stat(renderer: &HelioRenderer, what: &str) -> u64 {
+    let stats = renderer.frame_stats();
+    stats.and_then(|stats| stats.get(what)).unwrap_or(0)
+}
+
 /// `CROWD_FRAMES_RAYS`' settings of the project's "Ray Tracing" group.
 fn set_rays() {
     let Ok(rays) = std::env::var("CROWD_FRAMES_RAYS") else {
@@ -472,6 +485,7 @@ fn the_cost_of_looking_at_a_crowd() {
             let mut in_flight = InFlight::default();
             let [mut ticks, mut draws, mut frames, mut cards] = [const { Vec::new() }; 4];
             let mut passes = std::collections::HashMap::<&'static str, f32>::new();
+            let mut counted = [const { Vec::new() }; COUNTED.len()];
             for frame in 0..2 * measured {
                 if frame == measured && spans > 0 {
                     profiling::enable_profiling();
@@ -495,6 +509,9 @@ fn the_cost_of_looking_at_a_crowd() {
                 ticks.push(tick);
                 draws.push(draw);
                 frames.push(ms(at));
+                for (values, what) in counted.iter_mut().zip(COUNTED) {
+                    values.push(stat(&renderer, what) as f32);
+                }
                 if let Some((total, by_pass)) = renderer.gpu_timings() {
                     cards.push(total);
                     for (pass, took) in by_pass {
@@ -524,6 +541,10 @@ fn the_cost_of_looking_at_a_crowd() {
             passes.sort_by(|a, b| b.1.total_cmp(&a.1));
             for (pass, sum) in passes.iter().take(14) {
                 println!("    {:6.3} ms {pass}", sum / cards.len().max(1) as f32);
+            }
+            for (values, what) in counted.iter_mut().zip(COUNTED) {
+                let (half, most) = (quantile(values, 0.5), quantile(values, 0.95));
+                println!("    {what}: {half:.0} (95% {most:.0})");
             }
             if spans > 0 {
                 print_spans(spans, measured);
