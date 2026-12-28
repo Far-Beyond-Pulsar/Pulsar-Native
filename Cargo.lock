@@ -4118,6 +4118,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "editor_flight"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "engine_fs",
+ "pulsar_mcp",
+ "pulsar_plugins",
+ "serde_json",
+ "ureq 3.4.0",
+]
+
+[[package]]
 name = "editor_table_plugin"
 version = "0.1.5"
 dependencies = [
@@ -22888,7 +22900,6 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "parking_lot 0.12.5",
- "profiling_api",
  "pulsar_scene_model",
  "raw-window-handle",
  "scenedb_api",
