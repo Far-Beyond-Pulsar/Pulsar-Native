@@ -762,8 +762,17 @@ impl SceneRenderer {
         super::render_features::view_field_of_view_override(&store.world, view_id, drawn)
     }
 
+    /// Take this frame's turn with the scene (`crate::scene::lock`, "Turns"):
+    /// before the first look at it, the step included. Let go of it once
+    /// [`Self::prepare_frame`] returned, which has taken it for the rest.
+    #[track_caller]
+    pub fn begin_frame(&self) -> SceneTurn {
+        self.scene.turn()
+    }
+
     /// Place this frame's camera and hand the renderer what the scene's
-    /// content publishes. `size` is the frame's in pixels.
+    /// content publishes. `size` is the frame's in pixels. The frame has its
+    /// turn with the scene from here on, or since [`Self::begin_frame`].
     pub fn prepare_frame(&mut self, view: &FrameView, size: [u32; 2]) -> PreparedFrame {
         profiling::profile_scope!("helio_frame_prepare");
         {
@@ -771,7 +780,7 @@ impl SceneRenderer {
             self.follow_pipeline();
         }
         self.follow_graph_settings();
-        let turn = self.scene.turn();
+        let turn = self.begin_frame();
         // The plugins' per-renderer state (the virtual-geometry assets the
         // scene asks for, built and streamed).
         for (part, owner) in self.host_parts.iter_mut().zip(&self.host_part_owners) {

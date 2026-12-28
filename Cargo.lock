@@ -2088,6 +2088,7 @@ dependencies = [
  "helio-pass-cables",
  "helio-scene-join",
  "helio_component",
+ "pulsar_air",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
@@ -5005,11 +5006,16 @@ dependencies = [
  "base64 0.23.1",
  "editor_task_queue",
  "engine_class_derive",
+ "engine_fs",
+ "engine_state",
  "fluids_sim",
  "glam 0.33.5",
+ "gpui-ce",
+ "helio-fog-api",
  "helio-water-api",
  "parking_lot 0.12.5",
  "profiling_api",
+ "pulsar_air",
  "pulsar_class",
  "pulsar_component_lifecycle",
  "pulsar_events",
@@ -5022,7 +5028,30 @@ dependencies = [
  "scenedb_api",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
+ "ui_common",
+]
+
+[[package]]
+name = "fluids_editor"
+version = "0.1.0"
+dependencies = [
+ "engine_class_derive",
+ "engine_fs",
+ "fluids_component",
+ "gpui-ce",
+ "plugin_editor_api",
+ "plugin_manager",
+ "pulsar_reflection",
+ "pulsar_world_registry",
+ "rust-i18n",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "ui",
+ "ui_common",
 ]
 
 [[package]]
@@ -5031,13 +5060,17 @@ version = "0.1.0"
 dependencies = [
  "engine_backend",
  "fluids_component",
+ "fluids_editor",
  "fluids_sim",
  "glam 0.33.5",
  "helio-water-api",
  "inventory",
  "plugin_editor_api",
+ "plugin_manager",
+ "pulsar_air",
  "pulsar_class",
  "pulsar_component_lifecycle",
+ "pulsar_content",
  "pulsar_events",
  "pulsar_liquids",
  "pulsar_plugins",
@@ -5127,11 +5160,14 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "engine_class_derive",
+ "glam 0.33.5",
  "helio-feature-api",
+ "helio-fog-api",
  "helio-pass-ray-fog",
  "helio-pass-volumetric-fog",
  "helio-scene-join",
  "helio_component",
+ "profiling_api",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
@@ -5167,6 +5203,7 @@ dependencies = [
  "glam 0.33.5",
  "helio",
  "helio-core",
+ "helio-fog-api",
  "helio-graph-asset",
  "helio-pass-ray-fog",
  "helio-pass-volumetric-fog",
@@ -5175,6 +5212,7 @@ dependencies = [
  "plugin_editor_api",
  "pollster 0.4.0",
  "pulsar_plugins",
+ "pulsar_scene_model",
  "pulsar_settings",
  "pulsar_world_registry",
  "rust-i18n",
@@ -5244,6 +5282,7 @@ dependencies = [
  "helio-pass-foliage-place",
  "helio-scene-join",
  "helio_component",
+ "pulsar_air",
  "pulsar_findings",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -5296,6 +5335,7 @@ dependencies = [
  "helio_component",
  "plugin_editor_api",
  "pollster 0.4.0",
+ "pulsar_air",
  "pulsar_class",
  "pulsar_plugins",
  "pulsar_settings",
@@ -6957,6 +6997,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-fog-api"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "half",
+]
+
+[[package]]
 name = "helio-foliage-api"
 version = "0.1.0"
 dependencies = [
@@ -8012,6 +8060,7 @@ dependencies = [
  "helio-components",
  "helio-core",
  "helio-feature-api",
+ "helio-foliage-api",
  "helio-frame-api",
  "helio-light-api",
  "helio-pass-sky",
@@ -8263,6 +8312,7 @@ dependencies = [
  "helio-components",
  "helio-core",
  "helio-feature-api",
+ "helio-fog-api",
  "helio-frame-api",
  "helio-light-api",
  "helio-mats",
@@ -9444,6 +9494,7 @@ dependencies = [
  "helio-clade-format",
  "helio-core",
  "helio-feature-api",
+ "helio-fog-api",
  "helio-foliage-api",
  "helio-frame-api",
  "helio-graph-asset",
@@ -15563,6 +15614,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulsar_air"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.5",
+ "inventory",
+ "pulsar_plugins",
+ "scenedb_api",
+]
+
+[[package]]
 name = "pulsar_auth"
 version = "0.1.0"
 dependencies = [
@@ -19772,11 +19833,15 @@ dependencies = [
  "engine_class_derive",
  "engine_fs",
  "engine_state",
+ "glam 0.33.5",
  "helio",
  "helio-feature-api",
  "helio-pass-sky",
  "helio-scene-join",
  "helio_component",
+ "pulsar_air",
+ "pulsar_class",
+ "pulsar_component_lifecycle",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
@@ -19808,9 +19873,12 @@ dependencies = [
  "engine_backend",
  "engine_fs",
  "engine_state",
+ "foliage_component",
+ "foliage_plugin",
  "glam 0.33.5",
  "helio",
  "helio-core",
+ "helio-foliage-api",
  "helio-graph-asset",
  "helio-pass-sky",
  "helio-presets",
@@ -19818,6 +19886,8 @@ dependencies = [
  "image",
  "plugin_editor_api",
  "pollster 0.4.0",
+ "pulsar_air",
+ "pulsar_class",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_settings",
