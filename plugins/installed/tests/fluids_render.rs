@@ -125,6 +125,7 @@ impl Level {
         if let Some(session) = self.state.scope().resource::<FluidSession>() {
             session.wait();
         }
+        installed_plugins::physics_plugin::wait_idle(&self.state);
     }
 
     fn play(&mut self, seconds: f64) {
@@ -134,8 +135,8 @@ impl Level {
     }
 
     /// Frames of 1/60 s until the fluid world `is_so`, and those that bring it
-    /// to the picture. The physics thread keeps its own time, and fluids wait
-    /// for the ground: a fixed number of frames may see neither.
+    /// to the picture. Fluids wait for the ground: a fixed number of frames may
+    /// not see them.
     fn play_until(&mut self, what: &str, is_so: impl Fn(&fluids_sim::World) -> bool) {
         let mut after = None;
         for _ in 0..60 * 300 {
@@ -682,4 +683,103 @@ fn a_fire_glows_under_its_smoke() {
         red > blue + 40.0,
         "a flame is orange: {red} of red, {blue} of blue"
     );
+}
+
+/// On the wall behind the fire: where a pillar stands before it, and as far to
+/// the other side. A fire of 5 m across is a wide light, so the pillar is
+/// wide and near the wall: less than a tenth of its light comes past it to here.
+const SHADED: [u32; 4] = [24, 45, 25, 60];
+const LIT: [u32; 4] = [75, 45, 76, 60];
+
+/// At night, so that nothing else lights the wall.
+#[test]
+fn a_fire_lights_the_wall_and_a_pillar_shades_it() {
+    let Some(screen) = screen() else { return };
+    let blocks = [
+        ([0.0, -0.5, 0.0], [22.0, 0.5, 22.0]),
+        ([0.0, 3.0, -5.0], [12.0, 3.0, 0.5]),
+        ([-4.0, 1.5, -3.5], [0.8, 1.5, 0.4]),
+    ];
+    let mut level = Level::new(&blocks, [0.0, 50.0, 0.0]);
+    level.fill(&["Pond"], false);
+    let oil = [
+        ("fluid", json!("oil")),
+        ("size", json!([3.0, 3.0])),
+        ("depth", json!(0.02)),
+    ];
+    {
+        let world = &mut *level.editor.scene.world_mut();
+        let sun = world.entity_for("Sun").unwrap();
+        set_component_property(world, sun, "LightComponent", 0, "intensity", json!(0.02)).unwrap();
+        basin::place(world, "Oil", [0.0, 0.02, 0.0], "FluidBodyComponent", &oil);
+    }
+    let camera = EditorCameraState {
+        position: [0.0, 3.0, 12.0],
+        yaw: 0.0,
+        pitch: -0.05,
+    };
+    let mut renderer = stage(&level.editor, camera);
+    let before = screen.frame(&level.editor, &mut renderer, "night-before");
+    basin::place(
+        &mut level.editor.scene.world_mut(),
+        "Torch",
+        [0.0, 0.1, 0.0],
+        "FluidFireComponent",
+        &[("radius", json!(2.0))],
+    );
+    level.play_until_smoky(&[[0.0, 6.0, 0.0]], 0.05);
+    let burning = screen.frame(&level.editor, &mut renderer, "night-burning");
+
+    let [lit, _, blue] = screen::mean(&burning, LIT);
+    let [dark, ..] = screen::mean(&before, LIT);
+    let [shaded, ..] = screen::mean(&burning, SHADED);
+    assert!(
+        lit > dark + 40.0 && lit > blue + 20.0,
+        "the wall goes from {dark} to {lit} of red, {blue} of blue"
+    );
+    assert!(
+        shaded < 0.6 * lit,
+        "behind the pillar it is {shaded}, beside it {lit}"
+    );
+}
+
+/// On the ground under the smoke, and as far away beside it.
+const UNDER: [u32; 4] = [48, 71, 56, 75];
+const SUNNY: [u32; 4] = [8, 71, 16, 75];
+
+#[test]
+fn smoke_shades_the_ground_under_it() {
+    let Some(screen) = screen() else { return };
+    let ground = [([0.0, -0.5, 0.0], [22.0, 0.5, 22.0])];
+    let mut level = Level::new(&ground, [0.0, 50.0, 0.0]);
+    level.fill(&["Pond"], false);
+    let camera = EditorCameraState {
+        position: [0.0, 4.0, 17.0],
+        yaw: 0.0,
+        pitch: -0.05,
+    };
+    let mut renderer = stage(&level.editor, camera);
+    let clear = screen.frame(&level.editor, &mut renderer, "shade-clear");
+    let leak = [
+        ("fluid", json!("smoke")),
+        ("litres_per_second", json!(4000.0)),
+    ];
+    basin::place(
+        &mut level.editor.scene.world_mut(),
+        "Leak",
+        [0.0, 5.0, 0.0],
+        "FluidPortComponent",
+        &leak,
+    );
+    level.play_until_smoky(&[[0.0, 9.0, 0.0]], 0.2);
+    let smoky = screen.frame(&level.editor, &mut renderer, "shade-smoky");
+
+    let left = |part| screen::mean(&smoky, part)[1] / screen::mean(&clear, part)[1];
+    let [under, aside] = [UNDER, SUNNY].map(left);
+    println!("{under} of the light is left under the smoke, {aside} beside it");
+    assert!(
+        aside > 0.95,
+        "{aside} of the light is left beside the smoke"
+    );
+    assert!(under < 0.75, "{under} of the light is left under the smoke");
 }
