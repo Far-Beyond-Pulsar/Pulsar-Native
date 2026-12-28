@@ -546,6 +546,9 @@ fn search_packages(text: &str, refresh: bool) -> i32 {
 /// What [`search_packages`] says of the packages it finds.
 fn found_packages(registry: &package_manager::Registry, text: &str) -> String {
     use std::fmt::Write;
+    if registry.packages.is_empty() {
+        return "no packages are listed yet\n".to_owned();
+    }
     let found = registry.search(text);
     if found.is_empty() {
         return "no listed package matches\n".to_owned();
