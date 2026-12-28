@@ -303,14 +303,16 @@ fn what_falls_on_a_mesh_that_loads_waits_for_it() {
 
     // For as long as they lie there for a second.
     let mut lying = 0;
-    for step in 0..3000 {
+    let started = std::time::Instant::now();
+    // Longer than a collider waits for its meshes.
+    while started.elapsed().as_secs() < 60 {
         tick(&mut game);
         // The disk has time of its own.
         std::thread::sleep(std::time::Duration::from_millis(1));
         let heights = balls.map(|id| position(&game, id)[1]);
         assert!(
             heights.iter().all(|height| *height > 0.0),
-            "one fell through in tick {step}: {heights:?}"
+            "one fell through: {heights:?}"
         );
         let lie = heights.iter().all(|height| *height < 0.7);
         lying = if lie { lying + 1 } else { 0 };

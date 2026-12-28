@@ -60,6 +60,8 @@ pub(super) fn have_arrived(world: &World, objects: &[Entity]) {
     for object in objects {
         arriving.remove(object);
     }
+    // A level may end while some of it arrives.
+    arriving.retain(|object| world.is_alive(*object));
 }
 
 fn is_arriving(world: &World, top: Entity) -> bool {
