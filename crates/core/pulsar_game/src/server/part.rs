@@ -178,7 +178,7 @@ pub(super) fn run_gateway(
     ground: &Ground,
     number: u8,
 ) -> Result<(), String> {
-    let stop = stop_signal();
+    let stop = stop_signal(options.stdin);
     let port = options.port.unwrap_or_else(|| setting(keys::PORT) as u16);
     let password = options.password()?;
     let secret = options.zone_secret()?;

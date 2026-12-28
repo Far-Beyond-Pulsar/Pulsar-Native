@@ -54,6 +54,9 @@ use ui_level_editor::scene_edit::components;
 use ui_level_editor::scene_edit::{ObjectType, Transform};
 use ui_level_editor::{LevelEditorState, SceneObjectData};
 
+#[path = "common/settled_frames.rs"]
+mod settled_frames;
+
 const SIZE: u32 = 256;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 const PIXEL_THRESHOLD: u32 = 48;
@@ -302,11 +305,11 @@ impl Harness {
         renderer
     }
 
-    /// Renders `frames` frames and reads the last one back.
+    /// Renders `frames` frames with every pipeline there and reads the last one back.
     fn frames(&self, renderer: &mut HelioRenderer, frames: usize) -> Frame {
         let view = self.texture.create_view(&Default::default());
         let mut encoded = false;
-        for frame in 0..frames {
+        settled_frames::settled_frames(frames, |frame| {
             // Alternate a tiny camera nudge: a still camera lets the renderer
             // skip frames, and the nudge ends at the base pose.
             let yaw = self.camera.yaw + if frame % 2 == 0 { 1e-3 } else { 0.0 };
@@ -318,7 +321,7 @@ impl Harness {
             self.device
                 .poll(wgpu::PollType::wait_indefinitely())
                 .unwrap();
-        }
+        });
         assert!(encoded, "no frame was encoded");
         let depth = renderer
             .debug_depth_texture()

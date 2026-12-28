@@ -111,8 +111,9 @@ pub struct LaunchRequest {
     pub first_env: Vec<(String, String)>,
     /// How many copies to run, where the platform can run several.
     pub instances: u16,
-    /// A file the first copy writes once the others may start: they wait for it.
-    pub ready_file: Option<std::path::PathBuf>,
+    /// Files of which the first copy writes one once the others may start: they
+    /// wait for any of them. None: they start at once.
+    pub ready_files: Vec<std::path::PathBuf>,
     /// Where what the game says goes. Lines are given only while
     /// [`RunningGame`] is awaited.
     pub output: GameOutput,
@@ -130,7 +131,7 @@ impl LaunchRequest {
             env: Vec::new(),
             first_env: Vec::new(),
             instances: 1,
-            ready_file: None,
+            ready_files: Vec::new(),
             output,
             metrics: None,
         }
