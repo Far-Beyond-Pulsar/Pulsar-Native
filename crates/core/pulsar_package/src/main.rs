@@ -118,6 +118,14 @@ enum Command {
         #[arg(long, default_value = ".")]
         project: PathBuf,
     },
+    /// Find packages on the shared list by words in what it says of them, or
+    /// show the whole list.
+    Search {
+        words: Vec<String>,
+        /// Read the list from GitHub even when that was done within the hour.
+        #[arg(long)]
+        refresh: bool,
+    },
     /// Show what a package from a GitHub repository would bring into the
     /// project. It adds, builds and runs nothing.
     Inspect {
@@ -356,6 +364,7 @@ fn run_package_command(command: Command) -> i32 {
                 show_added(root, sdk, trust, &added)
             })
         }
+        Command::Search { words, refresh } => search_packages(&words.join(" "), refresh),
         Command::Inspect {
             repository,
             version,
@@ -512,6 +521,56 @@ fn inspect_package(project: &std::path::Path, request: &AddRequest) -> i32 {
             1
         }
     }
+}
+
+/// Print the packages of the registry that have every word of `text`.
+fn search_packages(text: &str, refresh: bool) -> i32 {
+    match with_packages(|ctx| package_manager::registry(ctx, refresh)) {
+        Ok(registry) => {
+            for problem in &registry.problems {
+                eprintln!("warning: left out: {}", plain(problem));
+            }
+            if let Some(why) = &registry.outdated {
+                eprintln!("warning: this is an older list: {why}");
+            }
+            print!("{}", found_packages(&registry, text));
+            0
+        }
+        Err(error) => {
+            eprintln!("error: {error}");
+            1
+        }
+    }
+}
+
+/// What [`search_packages`] says of the packages it finds.
+fn found_packages(registry: &package_manager::Registry, text: &str) -> String {
+    use std::fmt::Write;
+    if registry.packages.is_empty() {
+        return "no packages are listed yet\n".to_owned();
+    }
+    let found = registry.search(text);
+    if found.is_empty() {
+        return "no listed package matches\n".to_owned();
+    }
+    let mut out = String::new();
+    for listing in found {
+        let _ = writeln!(out, "{}: {}", listing.id, plain(&listing.name));
+        if !listing.description.is_empty() {
+            let _ = writeln!(out, "  {}", plain(&listing.description));
+        }
+        let folder = listing.folder.as_ref();
+        let folder = folder.map(|folder| format!(" --folder {folder}"));
+        let _ = writeln!(
+            out,
+            "  pulsar inspect {}{} --id {}",
+            listing.repository,
+            folder.unwrap_or_default(),
+            listing.id
+        );
+    }
+    out.push_str("A listed package has not necessarily been reviewed by anyone.\n");
+    out
 }
 
 /// Text of a package's author, which cannot move the cursor or write lines of
@@ -885,6 +944,34 @@ mod tests {
         assert_eq!(text.matches("warning").count(), 1, "{text}");
         assert_eq!(pulsar_toml(), before, "nothing is added");
         assert!(!f.project.join("Pulsar.lock").exists());
+    }
+
+    #[test]
+    fn a_found_package_says_how_to_look_at_it() {
+        let registry = package_manager::Registry {
+            packages: vec![package_manager::Listing {
+                id: "acme.rocks".into(),
+                name: "Rocks\u{202e}".into(),
+                description: "Grey rocks".into(),
+                author: String::new(),
+                repository: "acme/packs".into(),
+                folder: Some("rocks".into()),
+                tags: Vec::new(),
+            }],
+            ..Default::default()
+        };
+        let text = found_packages(&registry, "grey");
+        assert!(
+            text.starts_with("acme.rocks: Rocks\\u{202e}\n  Grey rocks\n"),
+            "{text}"
+        );
+        let command = "pulsar inspect acme/packs --folder rocks --id acme.rocks";
+        assert!(text.contains(command), "{text}");
+        assert!(Cli::try_parse_from(command.split(' ')).is_ok());
+        assert_eq!(
+            found_packages(&registry, "water"),
+            "no listed package matches\n"
+        );
     }
 
     #[test]

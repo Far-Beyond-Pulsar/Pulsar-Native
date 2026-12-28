@@ -13,7 +13,7 @@ pub mod git_tools;
 /// refreshed per request so plugins loaded after the panel was built are callable.
 pub mod mcp_bridge;
 
-/// The chat agent's package tools (`packages_list`, `packages_plan`,
+/// The chat agent's package tools (`packages_list`, `packages_search`, `packages_plan`,
 /// `packages_apply`) over `package_manager`.
 pub mod package_tools;
 
