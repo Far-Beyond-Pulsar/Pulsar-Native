@@ -11,6 +11,7 @@ use engine_backend::scene::level_streaming::{
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{resolve_level_assets, sublevel_display};
 use pulsar_scenedb::{Entity, World};
+use pulsar_settings::project::SceneryDistance;
 
 use super::pace::Who;
 use super::{Incoming, STREAMING_BUDGET};
@@ -177,6 +178,8 @@ impl TickLoop {
     /// The streaming of a level that is about to begin.
     pub(super) fn streaming_of(&self, cells: StreamedCells) -> LevelStreaming {
         let mut streaming = LevelStreaming::new(cells);
+        let settings = engine_state::settings::global_config();
+        streaming.set_scenery_distance(SceneryDistance::from_config(settings).part());
         // Who shares a world, or keeps it on disk as it is played, knows its
         // changed objects by the ones that are in it.
         if self.net.is_some() || self.saves.keeps_world() {

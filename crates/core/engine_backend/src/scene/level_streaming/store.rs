@@ -284,6 +284,7 @@ mod tests {
             cells: vec![Cell {
                 frame: 0,
                 layer: 1,
+                scenery: false,
                 place: (i32::from(ChunkId::FIXED), [0; 3]),
                 bounds: Box3::sphere([0.0; 3], 1.0),
                 solid: Box3::EMPTY,

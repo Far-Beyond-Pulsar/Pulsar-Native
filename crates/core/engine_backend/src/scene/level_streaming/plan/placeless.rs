@@ -40,8 +40,10 @@ fn placeless_with(level: &Value, reaches: &Reaches) -> HashSet<String> {
             let Some(declared) = reaches.get(record.class_name.as_str()) else {
                 return false;
             };
-            let (Declared::Scaled(reach) | Declared::Metres(reach) | Declared::Solid(reach)) =
-                declared
+            let (Declared::Scaled(reach)
+            | Declared::Scenery(reach)
+            | Declared::Metres(reach)
+            | Declared::Solid(reach)) = declared
             else {
                 return false;
             };

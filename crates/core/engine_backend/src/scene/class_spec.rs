@@ -1,6 +1,6 @@
 //! A plugin's component classes, as its root registers them:
 //! `p.components().class::<T>(ClassSpec { requires, systems, actor, gpu,
-//! streams, solid, role, one_server, presentation })`.
+//! streams, scenery, solid, role, one_server, presentation })`.
 //!
 //! - **requires**: the classes placed with it. Placing the class (the
 //!   editor's Add Component, a script's add:
@@ -22,6 +22,9 @@
 //! - **as_loaded**: what its own loading changes of the value a level gives, so
 //!   that streaming does not take it for something play changed
 //!   ([`crate::scene::level_streaming::AsLoaded`]). For a class that `streams`.
+//! - **scenery**: with `streams`, that it is only there to be seen: the game
+//!   goes on the same without it. An object made of nothing else, with nothing
+//!   solid in it, comes in from as far as the project's scenery distance says.
 //! - **solid**: the same for a class bodies stand on or run into, in metres: its
 //!   objects may leave the world too, but never from around a body
 //!   ([`crate::scene::level_streaming::StreamingBodiesRegistration`]). In place
@@ -78,6 +81,9 @@ pub struct ClassSpec {
     pub gpu: Option<ClassRows>,
     /// Its objects may leave the world while they are far away.
     pub streams: Option<Reach>,
+    /// With `streams`: it is only there to be seen, so how much of it is in the
+    /// world may differ from one machine to the next.
+    pub scenery: bool,
     /// As `streams`, in metres whatever the object's scale: how far a sound is
     /// heard. Set one of the two.
     pub streams_metres: Option<Reach>,
@@ -180,6 +186,7 @@ impl Components<'_> {
                 class_name,
                 reach,
                 in_metres,
+                scenery: spec.scenery && !in_metres,
                 as_loaded: spec.as_loaded,
             });
         }

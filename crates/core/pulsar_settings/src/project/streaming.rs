@@ -8,6 +8,7 @@ pub const OWNER: &str = "streaming";
 pub const SPLIT_NEW_LEVELS: &str = "split_new_levels";
 
 pub fn register(cfg: &'static ConfigManager) {
+    let (scenery_distance, scenery_entry) = super::scenery::entry();
     let schema = NamespaceSchema::new("Streaming", "Asset and level streaming configuration")
         // `texture_stream_pool_mb` was removed: it fed SceneDB's tier engine, which
         // accounts pool ranges and column rows the engine never promotes, and no
@@ -182,7 +183,8 @@ pub fn register(cfg: &'static ConfigManager) {
             .label("Split New Levels into Regions")
             .page("Levels")
             .field_type(FieldType::Checkbox),
-        );
+        )
+        .setting(scenery_distance, scenery_entry);
     let schema = texture_policy_settings(schema);
 
     let _ = cfg.register(NS, OWNER, schema);

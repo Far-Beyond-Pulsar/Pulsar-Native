@@ -17,6 +17,7 @@ use serde_json::{json, Value};
 use std::time::Duration;
 
 mod on_the_way;
+mod scenery;
 
 /// Streams, `radius` around its object. A negative one is not known.
 #[engine_class(
@@ -67,6 +68,7 @@ pulsar_plugins::inventory::submit! {
             (radius >= 0.0).then_some(radius)
         },
         in_metres: false,
+        scenery: false,
         as_loaded: Some(|now, authored| {
             let now = now.downcast_ref::<StreamingBlock>().unwrap();
             let authored = authored.downcast_mut::<StreamingBlock>().unwrap();
@@ -160,6 +162,7 @@ pulsar_plugins::inventory::submit! {
         class_name: "StreamingBell",
         reach: |value| Some(value.downcast_ref::<StreamingBell>()?.metres),
         in_metres: true,
+        scenery: false,
         as_loaded: None,
     }
 }

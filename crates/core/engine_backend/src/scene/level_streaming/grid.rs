@@ -10,7 +10,7 @@ use pulsar_scenedb::stream::{
 };
 use pulsar_scenedb::World;
 
-use super::plan::{rigid, Cell, StreamedCells};
+use super::plan::{rigid, Cell, StreamedCells, StreamingSettings};
 use super::sources::{AreaState, SourceId, StreamingSource};
 use super::{Box3, StreamingBody};
 use crate::scene::hierarchy_transform::world_matrix_of;
@@ -20,6 +20,8 @@ use crate::scene::SceneWorldExt;
 pub(super) const LEVEL: FrameKey = FrameKey(0);
 /// What the cells hold: ordinary objects.
 const OBJECTS: Channel = Channel(0);
+/// The cells of what is only there to be seen, which have a range of their own.
+const SCENERY: Channel = Channel(1);
 /// A cell in the world leaves when every source is this many times its range away, so one at the edge does not come
 /// and go. The value is a guess.
 const LEAVE_BEYOND: f64 = 1.15;
@@ -58,14 +60,9 @@ pub(super) struct LevelGrid {
 impl LevelGrid {
     pub(super) fn new(plan: &StreamedCells) -> Self {
         let mut grid = StreamGrid::new();
-        let config = ChannelConfig {
-            cell_size: plan.settings.cell_size,
-            range: plan.settings.load_range,
-            leave_at: LEAVE_BEYOND,
-            min_stay: Duration::ZERO,
-            memory: u64::MAX,
-        };
+        let config = config_of(plan.settings, 1.0);
         grid.set_channel(OBJECTS, config);
+        grid.set_channel(SCENERY, config);
         let mut frames: Vec<Moving> = Vec::with_capacity(plan.frames.len());
         for frame in &plan.frames {
             frames.push(Moving {
@@ -101,6 +98,12 @@ impl LevelGrid {
             chunks: chunks.iter().map(|chunk| chunk.id).collect(),
             sources: Vec::new(),
         }
+    }
+
+    /// Bring in scenery from `part` of the level's range, from the next step.
+    pub(super) fn set_scenery_distance(&mut self, settings: StreamingSettings, part: f64) {
+        let config = config_of(settings, part);
+        self.grid.set_channel(SCENERY, config);
     }
 
     /// The cell that is `chunk`.
@@ -224,7 +227,7 @@ impl LevelGrid {
                 velocity: at.velocity,
                 range_scale: source.range_scale.clamp(0.1, 4.0),
                 priority: source.priority,
-                channels: 1 << OBJECTS.0,
+                channels: 1 << OBJECTS.0 | 1 << SCENERY.0,
             };
             self.grid.set_source(key, Some(source));
         }
@@ -289,6 +292,18 @@ fn put_frame(grid: &mut StreamGrid, frames: &[Moving], number: usize) {
     }
 }
 
+/// The cells of a level with these `settings` that come in from `part` of its
+/// range.
+fn config_of(settings: StreamingSettings, part: f64) -> ChannelConfig {
+    ChannelConfig {
+        cell_size: settings.cell_size,
+        range: settings.load_range * part,
+        leave_at: LEAVE_BEYOND,
+        min_stay: Duration::ZERO,
+        memory: u64::MAX,
+    }
+}
+
 fn tag_of(layer: usize) -> Tag {
     Tag(layer as u32)
 }
@@ -302,7 +317,7 @@ fn chunk_of(cell: &Cell, frame: FrameKey) -> Chunk {
     Chunk {
         id: ChunkId {
             frame,
-            channel: OBJECTS,
+            channel: if cell.scenery { SCENERY } else { OBJECTS },
             tag: tag_of(cell.layer),
             size: level as i8,
             place,

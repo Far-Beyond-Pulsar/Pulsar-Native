@@ -141,6 +141,16 @@ impl LevelStreaming {
         self.plan.settings
     }
 
+    /// Bring in what is only there to be seen
+    /// ([`crate::scene::ClassSpec::scenery`]) from `part` of the level's range:
+    /// from a tenth of it to all of it, which is what a level starts with.
+    /// Nothing else comes or goes for it.
+    pub fn set_scenery_distance(&mut self, part: f64) {
+        let part = if part.is_finite() { part } else { 1.0 };
+        self.grid
+            .set_scenery_distance(self.plan.settings, part.clamp(0.1, 1.0));
+    }
+
     /// `(in the world, all)` cells.
     pub fn cells(&self) -> (usize, usize) {
         let mut loaded = 0;

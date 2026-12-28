@@ -65,6 +65,8 @@ pub struct StreamingClassRegistration {
     pub reach: Reach,
     /// The reach does not grow with the object's scale.
     pub in_metres: bool,
+    /// It is only there to be seen ([`super::ClassSpec::scenery`]).
+    pub scenery: bool,
     /// `None` for a class whose loading changes nothing a level saves.
     pub as_loaded: Option<AsLoaded>,
 }
