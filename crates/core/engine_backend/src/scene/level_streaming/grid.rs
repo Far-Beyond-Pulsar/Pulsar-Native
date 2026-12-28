@@ -22,6 +22,8 @@ pub(super) const LEVEL: FrameKey = FrameKey(0);
 const OBJECTS: Channel = Channel(0);
 /// The cells of what is only there to be seen, which have a range of their own.
 const SCENERY: Channel = Channel(1);
+/// Of those, the ones that play changed: with the range of the level again.
+const CHANGED_SCENERY: Channel = Channel(2);
 /// A cell in the world leaves when every source is this many times its range away, so one at the edge does not come
 /// and go. The value is a guess.
 const LEAVE_BEYOND: f64 = 1.15;
@@ -63,6 +65,7 @@ impl LevelGrid {
         let config = config_of(plan.settings, 1.0);
         grid.set_channel(OBJECTS, config);
         grid.set_channel(SCENERY, config);
+        grid.set_channel(CHANGED_SCENERY, config);
         let mut frames: Vec<Moving> = Vec::with_capacity(plan.frames.len());
         for frame in &plan.frames {
             frames.push(Moving {
@@ -104,6 +107,20 @@ impl LevelGrid {
     pub(super) fn set_scenery_distance(&mut self, settings: StreamingSettings, part: f64) {
         let config = config_of(settings, part);
         self.grid.set_channel(SCENERY, config);
+    }
+
+    /// From now on `cell`, which is out, comes and goes as far as the rest of the
+    /// level. It is another chunk then; events may still speak of the old one.
+    pub(super) fn is_no_scenery(&mut self, cell: usize) {
+        let old = self.chunks[cell];
+        let Some(mut chunk) = self.grid.chunk(old) else {
+            return;
+        };
+        chunk.id.channel = CHANGED_SCENERY;
+        self.grid.remove_chunks(&[old]);
+        self.grid.add_chunks(&[chunk]);
+        self.cells.insert(chunk.id, cell);
+        self.chunks[cell] = chunk.id;
     }
 
     /// The cell that is `chunk`.
@@ -227,7 +244,7 @@ impl LevelGrid {
                 velocity: at.velocity,
                 range_scale: source.range_scale.clamp(0.1, 4.0),
                 priority: source.priority,
-                channels: 1 << OBJECTS.0 | 1 << SCENERY.0,
+                channels: 1 << OBJECTS.0 | 1 << SCENERY.0 | 1 << CHANGED_SCENERY.0,
             };
             self.grid.set_source(key, Some(source));
         }

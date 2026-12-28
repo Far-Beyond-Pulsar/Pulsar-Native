@@ -1,7 +1,7 @@
 //! Cells in and out of the world while the level plays.
 
 use crate::clock::Instant;
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
@@ -94,8 +94,9 @@ pub struct LevelStreaming {
     leftover: Vec<(usize, usize)>,
     /// Objects play took out for good.
     destroyed: HashSet<String>,
-    /// Scenery comes in from less than the level's range.
-    is_scenery_near: bool,
+    /// Cells of scenery that play changed. Once out, they come and go as far as
+    /// what is no scenery.
+    changed_scenery: BTreeSet<usize>,
     /// The component instances play wrote to.
     written: Written,
     /// The cells whose objects [`Self::keep`] has read. It is asked for many of
@@ -128,7 +129,7 @@ impl LevelStreaming {
             layers: vec![true; plan.layers.len()],
             leftover: Vec::new(),
             destroyed: HashSet::new(),
-            is_scenery_near: false,
+            changed_scenery: BTreeSet::new(),
             written: Written::default(),
             lent: Vec::new(),
             work: HashMap::new(),
@@ -147,10 +148,10 @@ impl LevelStreaming {
     /// Bring in what is only there to be seen
     /// ([`crate::scene::ClassSpec::scenery`]) from `part` of the level's range,
     /// a tenth to four times. A level starts with all of it, 1. Nothing else comes or
-    /// goes for it, and scenery that play changed does not leave for less.
+    /// goes for it. A cell of scenery that play changed leaves once and is no scenery
+    /// after that: what play did is there from as far on every machine.
     pub fn set_scenery_distance(&mut self, part: f64) {
         let part = if part.is_finite() { part } else { 1.0 };
-        self.is_scenery_near = part < 1.0;
         self.grid
             .set_scenery_distance(self.plan.settings, part.clamp(0.1, 4.0));
     }
@@ -261,7 +262,24 @@ impl LevelStreaming {
         self.work.is_empty()
             && self.reading.is_empty()
             && self.leftover.is_empty()
+            && !self.changed_scenery.iter().any(|cell| self.is_out(*cell))
             && !self.grid.grid.has_work()
+    }
+
+    fn is_out(&self, cell: usize) -> bool {
+        self.grid.state(cell) == ChunkState::Out
+    }
+
+    /// What play changed is no scenery any more, as soon as its cell is out.
+    fn follow_changed_scenery(&mut self) {
+        for cell in std::mem::take(&mut self.changed_scenery) {
+            if self.is_out(cell) {
+                self.grid.is_no_scenery(cell);
+                self.plan.cells[cell].scenery = false;
+            } else {
+                self.changed_scenery.insert(cell);
+            }
+        }
     }
 
     /// Look at which layers are on ([`layers`]). [`Self::step`] does it too;
@@ -595,6 +613,7 @@ impl LevelStreaming {
 
     fn work_until(&mut self, world: &mut World, started: Instant, budget: Duration) -> bool {
         loop {
+            self.follow_changed_scenery();
             self.take_read(false);
             if let Some(order) = self.grid.grid.next(self.now) {
                 let left = budget.saturating_sub(started.elapsed());
@@ -975,12 +994,7 @@ impl LevelStreaming {
         if !as_authored {
             // A layer that is turned off goes, whoever holds what is in it.
             let is_off = self.is_off(cell);
-            // What play did is there from as far on every machine.
-            let is_near_scenery = self.is_scenery_near && self.plan.cells[cell].scenery;
-            if !is_whole
-                || !is_off
-                    && (is_near_scenery || is_held(&mut self.held, &mut self.held_now, world, &all))
-            {
+            if !is_whole || !is_off && is_held(&mut self.held, &mut self.held_now, world, &all) {
                 return Presence::Stays;
             }
             let range = self.plan.units[unit].objects();
@@ -992,6 +1006,9 @@ impl LevelStreaming {
                 Some(changed) => self.changed.insert(unit, changed),
                 None => return Presence::Stays,
             };
+            if self.plan.cells[cell].scenery {
+                self.changed_scenery.insert(cell);
+            }
         }
         if tops.is_empty() {
             return Presence::Out;

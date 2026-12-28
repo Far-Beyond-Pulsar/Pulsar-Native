@@ -11,7 +11,7 @@ use engine_backend::scene::level_streaming::{
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{resolve_level_assets, sublevel_display};
 use pulsar_scenedb::{Entity, World};
-use pulsar_settings::project::SceneryDistance;
+use pulsar_settings::project::{SceneryDistance, Watch};
 
 use super::pace::Who;
 use super::{Incoming, STREAMING_BUDGET};
@@ -92,7 +92,13 @@ impl TickLoop {
                 return;
             };
             // It may change while the level plays.
-            follow_scenery_distance(streaming);
+            let config = engine_state::settings::global_config();
+            let settings = self.levels.streaming_settings.get_or_insert_with(|| {
+                Watch::new(config, pulsar_settings::project::streaming::OWNER)
+            });
+            if settings.take() {
+                follow_scenery_distance(streaming);
+            }
             streaming.follow_layers(&store.world);
             streaming.follow_frames(&store.world, step);
             streaming.follow_bodies(&store.world);

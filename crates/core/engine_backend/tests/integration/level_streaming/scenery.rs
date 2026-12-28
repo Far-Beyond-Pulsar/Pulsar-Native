@@ -114,7 +114,7 @@ fn the_distance_may_change_while_the_level_plays() {
     streaming.set_scenery_distance(1.0);
     go(&mut streaming, &mut world, 0.0);
     assert_eq!(ids(&world).len(), ALL);
-    // Never none of it, nor further than the level says.
+    // Never none of it.
     streaming.set_scenery_distance(0.0);
     go(&mut streaming, &mut world, 75.0);
     assert!(has(&world, "bush"));
@@ -158,9 +158,10 @@ fn objects_that_name_each_other_are_scenery_only_together() {
     assert_eq!(ids(&world), ["lamp", "switch"]);
 }
 
-/// What a player did to a bush is seen from as far with every setting.
+/// What a player did to a bush is seen from as far with every setting, and is
+/// not kept in memory further away than that.
 #[test]
-fn scenery_that_play_changed_does_not_leave_for_a_short_distance() {
+fn scenery_that_play_changed_comes_and_goes_as_far_as_the_rest() {
     let bush_at = |id: &str| object(id, 80.0, None, bush());
     let (mut world, cells) = load(vec![bush_at("cut"), bush_at("bush")]);
     let mut streaming = LevelStreaming::new(cells.unwrap());
@@ -172,6 +173,34 @@ fn scenery_that_play_changed_does_not_leave_for_a_short_distance() {
     let mut transform = world.get_mut::<Transform>(cut).unwrap();
     transform.get_mut().position[1] = 0.5;
     drop(transform);
+    let height = |world: &World| {
+        let cut = world.entity_for("cut")?;
+        Some(world.get::<Transform>(cut)?.position[1])
+    };
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(height(&world), Some(0.5));
+    go(&mut streaming, &mut world, 5_000.0);
+    assert_eq!(ids(&world).len(), 0);
+    for x in [0.0, 80.0, 0.0] {
+        go(&mut streaming, &mut world, x);
+        assert_eq!(height(&world), Some(0.5), "seen from {x}");
+    }
+}
+
+/// The distance is made shorter only after the bush was changed and left.
+#[test]
+fn scenery_that_play_changed_before_is_seen_from_as_far() {
+    let (mut world, cells) = load(vec![object("cut", 80.0, None, bush())]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    streaming.let_changed_leave(|_| Default::default());
+    go(&mut streaming, &mut world, 80.0);
+    let cut = world.entity_for("cut").unwrap();
+    let mut transform = world.get_mut::<Transform>(cut).unwrap();
+    transform.get_mut().position[1] = 0.5;
+    drop(transform);
+    go(&mut streaming, &mut world, 5_000.0);
+    assert_eq!(ids(&world).len(), 0);
+    streaming.set_scenery_distance(0.5);
     go(&mut streaming, &mut world, 0.0);
     assert_eq!(ids(&world), ["cut"]);
 }
