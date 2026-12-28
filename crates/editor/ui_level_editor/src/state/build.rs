@@ -64,6 +64,9 @@ pub struct BuildDomain {
     /// A tool's request to keep the viewport drawing every frame, or stop
     /// (`level_editor_set_keep_rendering`).
     pub pending_keep_rendering: Option<bool>,
+    /// A camera flight a tool asked for (`viewport_flight`), which the
+    /// viewport's renderer starts on its next frame.
+    pub pending_flight: Option<engine_backend::subsystems::render::camera_flight::CameraFlight>,
     /// Last physical Helio viewport resolution, used by multiplier captures.
     pub viewport_size: (u32, u32),
     /// Device-reported maximum side length for a 2D texture.
