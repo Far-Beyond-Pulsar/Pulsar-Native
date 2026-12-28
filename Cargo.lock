@@ -2086,6 +2086,7 @@ dependencies = [
  "helio-pass-cables",
  "helio-scene-join",
  "helio_component",
+ "pulsar_air",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
@@ -5230,6 +5231,7 @@ dependencies = [
  "helio-pass-foliage-place",
  "helio-scene-join",
  "helio_component",
+ "pulsar_air",
  "pulsar_findings",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -5282,6 +5284,7 @@ dependencies = [
  "helio_component",
  "plugin_editor_api",
  "pollster 0.4.0",
+ "pulsar_air",
  "pulsar_class",
  "pulsar_plugins",
  "pulsar_settings",
@@ -7999,6 +8002,7 @@ dependencies = [
  "helio-components",
  "helio-core",
  "helio-feature-api",
+ "helio-foliage-api",
  "helio-frame-api",
  "helio-light-api",
  "helio-pass-sky",
@@ -15545,6 +15549,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulsar_air"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.5",
+ "inventory",
+ "pulsar_plugins",
+ "scenedb_api",
+]
+
+[[package]]
 name = "pulsar_auth"
 version = "0.1.0"
 dependencies = [
@@ -19756,6 +19770,7 @@ dependencies = [
  "helio-pass-sky",
  "helio-scene-join",
  "helio_component",
+ "pulsar_air",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
@@ -19787,9 +19802,12 @@ dependencies = [
  "engine_backend",
  "engine_fs",
  "engine_state",
+ "foliage_component",
+ "foliage_plugin",
  "glam 0.33.5",
  "helio",
  "helio-core",
+ "helio-foliage-api",
  "helio-graph-asset",
  "helio-pass-sky",
  "helio-presets",
