@@ -1,5 +1,6 @@
 //! Writing a plan into the project, all of it or nothing.
 
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -312,6 +313,38 @@ fn trim_cache(ctx: &Context<'_>) {
     if let Some(budget) = budget {
         disk_budget::enforce(ctx.remotes.cache(), &budget);
     }
+}
+
+/// Record in `Pulsar.lock` which crates from outside the engine the plugins of
+/// `id`, whose files are `sha256`, compile: what a person was just shown and
+/// allows. Every machine that has the lock then takes those versions.
+pub fn record_crates(
+    project: &Path,
+    id: &str,
+    sha256: &str,
+    crates: &BTreeSet<String>,
+) -> Result<()> {
+    check_project(project)?;
+    let _lock = store::lock(project)?;
+    let mut lock = match &Files::read(project)?.lock {
+        Some(text) => Lock::parse(text)?,
+        None => return refused("the project has no Pulsar.lock"),
+    };
+    let entry = lock
+        .packages
+        .iter_mut()
+        .find(|package| package.id == id && package.path.is_none() && package.sha256 == sha256);
+    let Some(entry) = entry else {
+        return refused(format!("the files of `{id}` changed: look at it again"));
+    };
+    if entry.crates == *crates {
+        return Ok(());
+    }
+    entry.crates = crates.clone();
+    let text = lock.to_text()?;
+    // What is written is read back by the same rules everywhere else.
+    Lock::parse(&text)?;
+    write_or_remove(&project::lock_path(project), Some(&text))
 }
 
 pub fn add(ctx: &Context<'_>, project: &Path, request: &AddRequest) -> Result<Plan> {

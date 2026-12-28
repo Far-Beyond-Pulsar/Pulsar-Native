@@ -8,6 +8,7 @@ use pulsar_class::replication::{self, ReplicationComponent};
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments;
 
+use super::shared::is_on_every_server;
 use super::{Zoned, EDGE, OF_A_PLAYER};
 use crate::roles::RoleEntity;
 use crate::save::capture::Savable;
@@ -94,15 +95,21 @@ impl Look<'_> {
     /// Whether `top` is no scenery.
     fn is_decided_here(&self, top: Entity) -> bool {
         let world = self.world;
+        let has = |object: Entity, is: fn(&str) -> bool| {
+            let instances = attachments::instances(world, object);
+            instances.iter().any(|it| {
+                let meta = attachments::meta(world, *it);
+                meta.is_some_and(|meta| is(&meta.class_name))
+            })
+        };
         let decided = |object: Entity| {
-            self.tracker.appeared.contains(&object)
+            (self.tracker.appeared.contains(&object) && !has(object, is_on_every_server))
                 || world.get::<crate::net::Replicated>(object).is_some()
                 || pulsar_class::world::is_class_root(world, object)
-                || attachments::instances(world, object).iter().any(|it| {
-                    world.get::<ReplicationComponent>(*it).is_some()
-                        || attachments::meta(world, *it)
-                            .is_some_and(|meta| is_one_servers(&meta.class_name))
-                })
+                || attachments::instances(world, object)
+                    .iter()
+                    .any(|it| world.get::<ReplicationComponent>(*it).is_some())
+                || has(object, is_one_servers)
         };
         decided(top) || world.descendants_of(Some(top)).into_iter().any(decided)
     }
