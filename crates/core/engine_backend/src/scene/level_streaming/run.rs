@@ -17,10 +17,11 @@ use pulsar_world_registry::{instance_engine_class, value_engine_class};
 use std::sync::Arc;
 
 use super::bodies::bodies_of;
-use super::changed::{Changed, Held};
+use super::changed::{Changed, Held, Leaving};
 use super::events::{CellChanges, CellId, CellInfo};
 use super::grid::LevelGrid;
 use super::layers;
+use super::looked_up::LookedUp;
 use super::plan::{part_of, StreamedCells};
 use super::sources::{AreaState, SourceId, StreamingSource};
 use super::written::Written;
@@ -36,6 +37,7 @@ pub(super) enum Presence {
     Out,
     In,
     /// Its cell is out, and it leaves too once no script holds something of it
+    /// and, if play changed it, once it is known how far it goes
     /// ([`LevelStreaming::look_again`]).
     Waits,
     /// Play changed it, and it cannot leave as it is ([`super::changed`]), so it
@@ -52,7 +54,7 @@ impl Presence {
 
 /// The seconds of game time between two looks at the units that wait. All of
 /// them are due at once, so what scripts hold is asked for once.
-const LOOK_AGAIN_EVERY: u64 = 5;
+pub(super) const LOOK_AGAIN_EVERY: u64 = 5;
 
 /// How many cells are read ahead for the units that outlasted them: as many as
 /// the grid reads for a source. More would keep what a viewer needs next
@@ -87,6 +89,8 @@ pub struct LevelStreaming {
     pub(super) changed: HashMap<usize, Changed>,
     /// Whether what play changed may leave.
     pub(super) changed_leaves: bool,
+    /// How far what is to leave goes, where files say it.
+    looked_up: LookedUp,
     /// `None`: nothing is held.
     pub(super) held: Option<Held>,
     /// What `held` said in this step.
@@ -138,6 +142,7 @@ impl LevelStreaming {
             units: vec![Presence::Out; plan.units.len()],
             changed: HashMap::new(),
             changed_leaves: false,
+            looked_up: LookedUp::default(),
             held: None,
             held_now: None,
             waiting: BTreeMap::new(),
@@ -257,7 +262,8 @@ impl LevelStreaming {
     }
 
     /// Whether [`Self::step`] has nothing to do for `sources`: everything near
-    /// them is in and the rest is out, but for what scripts hold.
+    /// them is in and the rest is out, but for what waits: what scripts hold, and
+    /// what play changed until it is known how far it goes.
     pub fn is_settled(&mut self, sources: &[impl Copy + Into<StreamingSource>]) -> bool {
         self.grid.set_sources(sources);
         self.is_done()
@@ -367,7 +373,15 @@ impl LevelStreaming {
             return;
         };
         let authored = persisted_components(&file.components);
-        self.units[unit] = self.take_out(world, cell, unit, &authored);
+        let presence = self.take_out(world, cell, unit, &authored);
+        self.set_presence(unit, presence);
+    }
+
+    fn set_presence(&mut self, unit: usize, presence: Presence) {
+        self.units[unit] = presence;
+        if presence != Presence::Waits {
+            self.looked_up.forget(unit);
+        }
     }
 
     /// Ask for the objects of `cell`, which units that outlasted it need to
@@ -419,7 +433,7 @@ impl LevelStreaming {
     fn stay_for_good(&mut self, cell: usize) {
         for unit in self.plan.cells[cell].units.clone() {
             if self.units[unit] == Presence::Waits {
-                self.units[unit] = Presence::Stays;
+                self.set_presence(unit, Presence::Stays);
             }
         }
         self.waiting.retain(|(_, of, _), _| *of != cell);
@@ -488,7 +502,7 @@ impl LevelStreaming {
         }
     }
 
-    /// Take out what waited and is not held any more, until `budget` is spent.
+    /// Take out what waited and need not any more, until `budget` is spent.
     /// Only for that a cell is read: what is still held waits on.
     fn look_again(&mut self, world: &mut World, started: Instant, budget: Duration) {
         while self.is_look_due() {
@@ -503,6 +517,7 @@ impl LevelStreaming {
                 || !self.is_off(cell)
                     && is_held(&mut self.held, &mut self.held_now, world, &objects)
             {
+                self.looked_up.forget(unit);
                 self.wait(cell, unit, objects);
                 continue;
             }
@@ -571,7 +586,7 @@ impl LevelStreaming {
         }
         let here = self.units[unit] != Presence::Out || self.bring(world, cell, unit);
         if here {
-            self.units[unit] = Presence::Stays;
+            self.set_presence(unit, Presence::Stays);
         }
         self.written.skip(world);
         here && world.entity_for(stable_id).is_some()
@@ -653,7 +668,7 @@ impl LevelStreaming {
     /// Look at where the rigid frames of the level are: their cells go with
     /// them, and none comes or goes because its frame moved the viewer along.
     /// `step` is the game time since the last call; it also says when to look
-    /// again at what a script held. Call it before [`Self::follow_bodies`].
+    /// again at what waits. Call it before [`Self::follow_bodies`].
     pub fn follow_frames(&mut self, world: &World, step: Duration) {
         self.played += step;
         self.grid.follow_frames(world, step);
@@ -711,7 +726,8 @@ impl LevelStreaming {
     /// Bring in what is near `sources` and take out what is far, until
     /// `budget` is spent (at least one step of work). `true` when nothing is
     /// left to do for where the sources are. It waits for the disk only when
-    /// the budget is [`Duration::MAX`].
+    /// the budget is [`Duration::MAX`], and not even then for how far what play
+    /// changed goes: that leaves at a later look.
     pub fn step(
         &mut self,
         world: &mut World,
@@ -985,7 +1001,7 @@ impl LevelStreaming {
             Ok(HydrationProgress::Done(_)) => {
                 for unit in self.plan.cells[cell].units.clone() {
                     if self.units[unit] != Presence::Stays {
-                        self.units[unit] = Presence::In;
+                        self.set_presence(unit, Presence::In);
                     }
                 }
                 self.waiting.retain(|(_, of, _), _| *of != cell);
@@ -1027,7 +1043,8 @@ impl LevelStreaming {
             Some(Presence::Out) | None => false,
         };
         if unit < end && leaves {
-            self.units[unit] = self.take_out(world, cell, unit, &authored);
+            let presence = self.take_out(world, cell, unit, &authored);
+            self.set_presence(unit, presence);
         }
         if unit + 1 >= end {
             return Did::Done;
@@ -1060,7 +1077,10 @@ impl LevelStreaming {
         };
         let mut tops = Vec::new();
         let mut all = Vec::with_capacity(trees.len());
-        let mut as_authored = true;
+        // A layer that is turned off goes, whoever holds what is in it.
+        let is_off = self.is_off(cell);
+        let unchecked = came.as_ref().is_some_and(|came| came.unchecked);
+        let mut as_authored = !self.looked_up.is_awaited_by(unit) && (is_off || !unchecked);
         // Nothing but what the level put there, and whole.
         let mut is_whole = true;
         for tree in trees {
@@ -1090,30 +1110,41 @@ impl LevelStreaming {
                 });
             all.push(here);
         }
-        // A layer that is turned off goes, whoever holds what is in it.
-        let is_off = self.is_off(cell);
+        if tops.is_empty() {
+            return Presence::Out;
+        }
         if !is_whole || !as_authored && !is_off && !self.changed_leaves {
             return Presence::Stays;
         }
-        if !is_off {
-            let objects: Vec<Entity> = all.iter().flatten().map(|(_, entity)| *entity).collect();
-            if is_held(&mut self.held, &mut self.held_now, world, &objects) {
-                self.wait(cell, unit, objects);
-                return Presence::Waits;
-            }
+        let objects: Vec<Entity> = all.iter().flatten().map(|(_, entity)| *entity).collect();
+        if !is_off && is_held(&mut self.held, &mut self.held_now, world, &objects) {
+            self.looked_up.forget(unit);
+            self.wait(cell, unit, objects);
+            return Presence::Waits;
         }
         if !as_authored {
             let range = self.plan.units[unit].objects();
             let members = level.objects[range].to_vec();
             let as_level_has_it = part_of(&level, members, level.components.clone());
             let settings = self.plan.settings;
-            match super::changed::record(world, &all, &level, as_level_has_it, settings, is_off) {
-                Some(changed) => self.changed.insert(unit, changed),
+            let look = self.looked_up.look(unit, self.played);
+            let leaving = super::changed::record(
+                world,
+                &all,
+                &level,
+                as_level_has_it,
+                settings,
+                is_off,
+                look,
+            );
+            match leaving {
+                Some(Leaving::As(changed)) => self.changed.insert(unit, changed),
+                Some(Leaving::NotYet) => {
+                    self.wait(cell, unit, objects);
+                    return Presence::Waits;
+                }
                 None => return Presence::Stays,
             };
-        }
-        if tops.is_empty() {
-            return Presence::Out;
         }
         for top in tops {
             world.despawn_tree(top);

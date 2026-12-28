@@ -240,6 +240,10 @@ pub(super) enum Declared {
 
 pub(super) type Reaches<'a> = HashMap<&'a str, Declared>;
 
+/// Gives the reach of a component where that was found before, and `None` where
+/// its class is to be asked ([`measured`]).
+pub(super) type Known<'a> = dyn FnMut(&ComponentRecord) -> Option<Option<f32>> + 'a;
+
 /// The reach of every class the enabled plugins declare.
 pub(super) fn own_reaches() -> Reaches<'static> {
     let reach = pulsar_plugins::registered::<StreamingClassRegistration>().map(|class| {
@@ -347,6 +351,11 @@ fn decoded(record: &ComponentRecord) -> Option<Box<dyn Any + Send + Sync>> {
     pulsar_world_registry::instances::decode_record(&record).ok()?
 }
 
+/// Whether a load can make a component of `record`.
+pub(super) fn decodes(record: &ComponentRecord) -> bool {
+    decoded(record).is_some()
+}
+
 /// How far `value`, of a class that `declared` this, matters.
 fn reach_of(value: &dyn Any, declared: Declared) -> Option<f32> {
     let (Declared::Scaled(reach) | Declared::Metres(reach) | Declared::Solid(reach)) = declared
@@ -356,7 +365,18 @@ fn reach_of(value: &dyn Any, declared: Declared) -> Option<f32> {
     reach(value).filter(|reach| reach.is_finite())
 }
 
-fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> Own {
+/// How far the component of `record` matters, as its class says now.
+pub(super) fn measured(record: &ComponentRecord, reaches: &Reaches) -> Option<f32> {
+    let declared = *reaches.get(record.class_name.as_str())?;
+    reach_of(decoded(record)?.as_ref(), declared)
+}
+
+fn own(
+    object: &SceneObject,
+    records: &[ComponentRecord],
+    reaches: &Reaches,
+    known: &mut Known,
+) -> Own {
     let reason = if object_type(object.object_type) == ObjectType::Camera {
         Some(KeptReason::Camera)
     } else if object.props.contains_key(FRAME_PROP) || object.props.contains_key(CONTENT_SPACE_PROP)
@@ -389,7 +409,7 @@ fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> 
             own.streams = false;
             break;
         }
-        let reach = declared.and_then(|declared| reach_of(decoded(record)?.as_ref(), declared));
+        let reach = known(record).unwrap_or_else(|| measured(record, reaches));
         match (reach, declared) {
             (Some(reach), Some(Declared::Scaled(_))) => {
                 own.has_extent = true;
@@ -419,6 +439,15 @@ fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> 
 
 impl Tree {
     pub(super) fn of(file: &SceneFile, reaches: &Reaches, kept: &HashSet<String>) -> Self {
+        Self::with_known(file, reaches, kept, &mut |_| None)
+    }
+
+    pub(super) fn with_known(
+        file: &SceneFile,
+        reaches: &Reaches,
+        kept: &HashSet<String>,
+        known: &mut Known,
+    ) -> Self {
         let objects = &file.objects;
         let by_id: HashMap<&str, usize> = objects
             .iter()
@@ -504,7 +533,7 @@ impl Tree {
             for value in object.props.values() {
                 named.read(Some(index), value);
             }
-            let mut own = own(object, &records, reaches);
+            let mut own = own(object, &records, reaches, known);
             let is_always = object.props.get(ALWAYS_LOADED_PROP) == Some(&Value::Bool(true))
                 || parent[index].is_some_and(|parent| always[parent]);
             always.push(is_always);

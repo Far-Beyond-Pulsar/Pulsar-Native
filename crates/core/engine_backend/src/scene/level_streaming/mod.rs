@@ -23,6 +23,7 @@ mod cooked;
 pub mod events;
 mod grid;
 pub mod layers;
+mod looked_up;
 mod plan;
 mod run;
 pub mod sources;
@@ -65,7 +66,8 @@ pub struct StreamingClassRegistration {
     pub reach: Reach,
     /// The reach does not grow with the object's scale.
     pub in_metres: bool,
-    /// `None` for a class whose reach follows from its own values alone.
+    /// `None` for a class whose reach follows from its own values alone. With
+    /// them, a tick never asks for the reach ([`looked_up`]).
     pub reach_assets: Option<ReachAssets>,
     /// `None` for a class whose loading changes nothing a level saves.
     pub as_loaded: Option<AsLoaded>,

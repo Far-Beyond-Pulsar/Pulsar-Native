@@ -8,7 +8,13 @@
 //! Only a unit of which that is all there is to know may leave: everything in
 //! it is of classes that stream, it is about where the level has it, and nothing
 //! else was put into it ([`LevelStreaming::let_changed_leave`]). Any other stays
-//! until the level ends.
+//! until the level ends. For how far it goes now, files may have to be read:
+//! until that is done in the background, it waits in the world
+//! ([`super::looked_up`]).
+//!
+//! A layer that is turned off takes a unit out wherever it is, at once: no file
+//! is asked how far it goes. That is done after it came back, before it leaves
+//! by distance ([`Changed::unchecked`]).
 //!
 //! A unit that a script holds something of stays too, changed or not, until no
 //! script does ([`LevelStreaming::ask_what_is_held`]).
@@ -23,7 +29,8 @@ use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::instances::component_records;
 use serde_json::{json, Value};
 
-use super::plan::{part_of, StreamingSettings, Tree};
+use super::looked_up::{Found, Look};
+use super::plan::{decodes, own_reaches, part_of, Known, StreamingSettings, Tree};
 use super::{Box3, LevelStreaming};
 use crate::scene::runtime_level::{component_records_of, persisted_components, ComponentRecord};
 use crate::scene::{attachments, Name, RenderProps, SceneWorldExt as _, Transform, Visibility};
@@ -37,6 +44,17 @@ pub(super) struct Changed {
     pub(super) file: Arc<SceneFile>,
     /// As [`super::plan::Unit::trees`], in `file`.
     pub(super) trees: Vec<Range<usize>>,
+    /// It left without it being known that it is about where the level has it.
+    /// Once back, it does not leave as what it came in as, but only if it is.
+    pub(super) unchecked: bool,
+}
+
+/// What a changed unit that may leave does.
+pub(super) enum Leaving {
+    /// It leaves now, as this.
+    As(Changed),
+    /// How far it goes is being looked up: ask again later.
+    NotYet,
 }
 
 /// Objects of the level that play changed and that are out.
@@ -92,7 +110,8 @@ impl LevelStreaming {
 
 /// The objects `here` of each tree of a unit, as they are in `world`. `None`
 /// for one that has to stay; see the module doc. `authored` is the unit as the
-/// level has it; with `from_anywhere` it need not be near there.
+/// level has it; with `from_anywhere` it need not be near there, and the answer
+/// is never [`Leaving::NotYet`]. `look`: at the reaches that are read from files.
 pub(super) fn record(
     world: &World,
     here: &[Vec<(&SceneObject, Entity)>],
@@ -100,7 +119,8 @@ pub(super) fn record(
     authored: SceneFile,
     settings: StreamingSettings,
     from_anywhere: bool,
-) -> Option<Changed> {
+    mut look: Look<'_>,
+) -> Option<Leaving> {
     profiling::profile_scope!("level_streaming::record_changed");
     let mut objects = Vec::new();
     let mut components = serde_json::Map::new();
@@ -133,18 +153,41 @@ pub(super) fn record(
         trees.push(start..objects.len());
     }
     let file = part_of(level, objects, Value::Object(components));
-    let (now, streams) = extent(&file);
-    let (then, _) = extent(&authored);
-    let near = then.grown(settings.cell_size * 0.25);
-    (streams && (from_anywhere || near.has(now))).then(|| Changed {
-        file: Arc::new(file),
-        trees,
+    let (leaves, unchecked) = if from_anywhere {
+        // How far they go changes nothing, but what a load cannot read back
+        // would keep its whole cell out.
+        let mut any = |record: &ComponentRecord| {
+            let is_from_files = look.is_from_files(record);
+            is_from_files.then(|| decodes(record).then_some(0.0))
+        };
+        (extent(&file, &mut any).1, true)
+    } else {
+        let mut known = |record: &ComponentRecord| look.reach_of(record);
+        let (now, streams) = extent(&file, &mut known);
+        if !streams {
+            return None;
+        }
+        let (then, _) = extent(&authored, &mut known);
+        let near = then.grown(settings.cell_size * 0.25);
+        match look.finish(near.has(now)) {
+            Found::NotYet => return Some(Leaving::NotYet),
+            Found::Stays => return None,
+            Found::Leaves => (true, false),
+            Found::LeavesUnchecked => (true, true),
+        }
+    };
+    leaves.then(|| {
+        Leaving::As(Changed {
+            file: Arc::new(file),
+            trees,
+            unchecked,
+        })
     })
 }
 
 /// Around all of `part`, and whether all of it streams.
-fn extent(part: &SceneFile) -> (Box3, bool) {
-    let tree = Tree::of(part, &super::plan::own_reaches(), &HashSet::new());
+fn extent(part: &SceneFile, known: &mut Known) -> (Box3, bool) {
+    let tree = Tree::with_known(part, &own_reaches(), &HashSet::new(), known);
     let mut around = Box3::EMPTY;
     let mut streams = true;
     for top in &tree.roots {

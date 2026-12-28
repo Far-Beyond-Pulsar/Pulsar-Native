@@ -14,7 +14,8 @@ use engine_class_derive::{engine_class, register_world_component};
 use pulsar_scene_model::attachments;
 use pulsar_scenedb::World;
 use serde_json::{json, Value};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread::ThreadId;
 use std::time::Duration;
 
 /// Streams, `radius` around its object. A negative one is not known.
@@ -93,6 +94,10 @@ pub struct StreamingMesh {
     #[property]
     #[serde(default)]
     pub skeleton: String,
+    /// Changes nothing of how far it goes.
+    #[property]
+    #[serde(default)]
+    pub shade: f32,
 }
 
 #[register_world_component]
@@ -102,7 +107,7 @@ pulsar_plugins::inventory::submit! {
     StreamingClassRegistration {
         origin: "engine:level_streaming_test",
         class_name: "StreamingMesh",
-        reach: |value| value.is::<StreamingMesh>().then_some(0.1),
+        reach: |value| Files::read(&value.downcast_ref::<StreamingMesh>()?.asset),
         in_metres: false,
         reach_assets: Some(|value| {
             let mesh = value.downcast_ref::<StreamingMesh>().unwrap();
@@ -111,6 +116,69 @@ pulsar_plugins::inventory::submit! {
             assets
         }),
         as_loaded: None,
+    }
+}
+
+/// Stands in for the files of the meshes: who read which, and those that are
+/// not read to the end yet.
+struct Files {
+    read: Vec<(String, ThreadId)>,
+    slow: Vec<String>,
+}
+
+static FILES: Mutex<Files> = Mutex::new(Files {
+    read: Vec::new(),
+    slow: Vec::new(),
+});
+/// Something in [`FILES`] changed.
+static FILES_CHANGED: Condvar = Condvar::new();
+
+impl Files {
+    /// Wait until `done`, or so long that something is wrong.
+    fn wait(mut done: impl FnMut(&Files) -> bool) -> bool {
+        let long = Duration::from_secs(20);
+        let files = FILES.lock().unwrap();
+        let waited = FILES_CHANGED.wait_timeout_while(files, long, |files| !done(files));
+        !waited.unwrap().1.timed_out()
+    }
+
+    /// How far the mesh in `asset` goes; its name may begin with another answer.
+    fn read(asset: &str) -> Option<f32> {
+        let reader = std::thread::current().id();
+        let mut files = FILES.lock().unwrap();
+        files.read.push((asset.to_owned(), reader));
+        drop(files);
+        FILES_CHANGED.notify_all();
+        Self::wait(|files| !files.slow.iter().any(|slow| slow == asset));
+        match asset.split(' ').next() {
+            Some("unknown") => None,
+            Some("huge") => Some(1000.0),
+            Some("broken") => panic!("a class that cannot read its file"),
+            _ => Some(0.1),
+        }
+    }
+
+    /// The threads that read `asset`, one after the other.
+    fn readers(&self, asset: &str) -> Vec<ThreadId> {
+        let read = self.read.iter().filter(|(read, _)| read == asset);
+        read.map(|(_, reader)| *reader).collect()
+    }
+}
+
+/// While it is there, who reads this asset waits.
+struct Slow(String);
+
+impl Slow {
+    fn new(asset: &str) -> Self {
+        FILES.lock().unwrap().slow.push(asset.to_owned());
+        Self(asset.to_owned())
+    }
+}
+
+impl Drop for Slow {
+    fn drop(&mut self) {
+        FILES.lock().unwrap().slow.retain(|asset| *asset != self.0);
+        FILES_CHANGED.notify_all();
     }
 }
 
@@ -923,6 +991,466 @@ fn a_layer_that_is_off_goes_whoever_holds_it_with(load: Load) {
     }
 }
 
+/// A component that says how far it goes in `asset`.
+fn mesh(asset: &str) -> Value {
+    json!([{"class_name": "StreamingMesh", "data": {"asset": asset, "skeleton": "", "shade": 0.0}}])
+}
+
+fn write_mesh(world: &mut World, id: &str, write: impl FnOnce(&mut StreamingMesh)) {
+    let instance = attachments::instances(world, world.entity_for(id).unwrap())[0];
+    write(&mut world.get_mut::<StreamingMesh>(instance).unwrap());
+}
+
+/// The threads that read `asset` after the first `planned`. None is this one.
+fn read_since(asset: &str, planned: usize) -> usize {
+    let readers = FILES.lock().unwrap().readers(asset).split_off(planned);
+    let tick = std::thread::current().id();
+    assert!(!readers.contains(&tick), "a tick read {asset}");
+    readers.len()
+}
+
+/// Look again, from `x`, until each object that waited has left or stays.
+fn until_nothing_waits(streaming: &mut LevelStreaming, world: &mut World, x: f64) {
+    let started = std::time::Instant::now();
+    loop {
+        wait_for_a_look(streaming, world);
+        if streaming.is_settled(&[[x, 0.0, 0.0]]) {
+            return;
+        }
+        assert!(started.elapsed() < Duration::from_secs(20), "it waits on");
+        std::thread::yield_now();
+        go(streaming, world, x);
+    }
+}
+
+fn height(world: &World, id: &str) -> f64 {
+    let object = world.entity_for(id).unwrap();
+    world.get::<Transform>(object).unwrap().load().position[1]
+}
+
+/// Where files say how far a changed object goes, no tick reads them: it stays
+/// until that is done elsewhere, and what was read once is not read again.
+#[test]
+fn what_files_say_is_not_read_by_a_tick() {
+    for (way, load) in WAYS.into_iter().enumerate() {
+        what_files_say_is_not_read_by_a_tick_with(load, &format!("tick {way}.mesh"));
+    }
+}
+
+fn what_files_say_is_not_read_by_a_tick_with(load: Load, asset: &str) {
+    let (mut world, cells) = load(vec![
+        object("moved", 0.0, None, mesh(asset)),
+        object("same", 1.0, None, mesh(asset)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    streaming.let_changed_leave();
+    let readers = || FILES.lock().unwrap().readers(asset);
+    let planned = readers().len();
+    assert!(planned > 0, "the plan reads it");
+    go(&mut streaming, &mut world, 0.0);
+    lift(&mut world, "moved", 0.5);
+
+    let far = [[5000.0, 0.0, 0.0]];
+    let slow = Slow::new(asset);
+    go(&mut streaming, &mut world, 5000.0);
+    let is_read = Files::wait(|files| files.readers(asset).len() > planned);
+    assert!(is_read, "it is looked up");
+    for _ in 0..3 {
+        assert_eq!(ids(&world), ["moved"], "not known yet");
+        assert!(streaming.is_settled(&far), "it waits, and that is no work");
+        wait_for_a_look(&mut streaming, &world);
+        go(&mut streaming, &mut world, 5000.0);
+    }
+    assert_eq!(readers().len(), planned + 1, "looked up once");
+
+    drop(slow);
+    until_nothing_waits(&mut streaming, &mut world, 5000.0);
+    assert!(streaming.is_streamed_out("moved"));
+    let read = readers();
+    read_since(asset, planned);
+
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["moved", "same"]);
+    assert_eq!(height(&world, "moved"), 0.5);
+    lift(&mut world, "moved", 1.0);
+    go(&mut streaming, &mut world, 5000.0);
+    assert!(ids(&world).is_empty(), "known by now");
+    assert_eq!(readers(), read);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(height(&world, "moved"), 1.0);
+}
+
+/// A layer that is turned off does not wait for files: how far something goes
+/// says nothing about it. Nor does who puts an object in its place.
+#[test]
+fn a_layer_that_is_off_waits_for_no_file() {
+    for (way, load) in WAYS.into_iter().enumerate() {
+        for (viewer, gives_way) in [(0.0, false), (0.0, true), (5000.0, false), (5000.0, true)] {
+            let asset = format!("layer {way} {viewer} {gives_way}.mesh");
+            a_layer_that_is_off_waits_for_no_file_with(load, &asset, viewer, gives_way);
+        }
+    }
+}
+
+fn a_layer_that_is_off_waits_for_no_file_with(
+    load: Load,
+    asset: &str,
+    viewer: f64,
+    gives_way: bool,
+) {
+    let (mut world, cells) = load(vec![
+        in_layer(object("tent", 0.0, None, mesh(asset)), "quest"),
+        object("house", 1.0, None, block(1.0)),
+    ]);
+    let planned = FILES.lock().unwrap().readers(asset).len();
+    let mut streaming = with_layers(&world, cells);
+    let _slow = Slow::new(asset);
+    go(&mut streaming, &mut world, 0.0);
+    lift(&mut world, "tent", 0.5);
+    go(&mut streaming, &mut world, viewer);
+    assert!(has(&world, "tent"), "near, or not known yet: {asset}");
+
+    layers::set_on(&world, "quest", false);
+    if gives_way {
+        streaming.give_way(&mut world, "tent");
+        assert!(!has(&world, "tent"), "at once: {asset}");
+    }
+    go(&mut streaming, &mut world, viewer);
+    assert!(!has(&world, "tent"), "{asset}");
+    assert!(streaming.is_streamed_out("tent"));
+    assert!(layers::is_ready(&world, "quest"));
+
+    layers::set_on(&world, "quest", true);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["house", "tent"]);
+    assert_eq!(height(&world, "tent"), 0.5);
+    read_since(asset, planned);
+}
+
+/// The cells of a level with layers, of which what play changed may leave.
+fn with_layers(world: &World, cells: Option<StreamedCells>) -> LevelStreaming {
+    let cells = cells.unwrap();
+    layers::begin(world, cells.layers(), &json!({}), Default::default());
+    let mut streaming = LevelStreaming::new(cells);
+    streaming.let_changed_leave();
+    streaming
+}
+
+/// What changes before every look leaves too, and is not looked up each time.
+#[test]
+fn what_changes_all_the_time_leaves() {
+    for (way, load) in WAYS.into_iter().enumerate() {
+        what_changes_all_the_time_leaves_with(load, &format!("busy {way}.mesh"));
+    }
+}
+
+fn what_changes_all_the_time_leaves_with(load: Load, asset: &str) {
+    let (mut world, cells) = load(vec![object("busy", 0.0, None, mesh(asset))]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    streaming.let_changed_leave();
+    let planned = FILES.lock().unwrap().readers(asset).len();
+    go(&mut streaming, &mut world, 0.0);
+    let mut shade = 0.0;
+    let mut change_and_look = |streaming: &mut LevelStreaming, world: &mut World| {
+        shade += 1.0;
+        write_mesh(world, "busy", |mesh| mesh.shade = shade);
+        wait_for_a_look(streaming, world);
+        go(streaming, world, 5000.0);
+        shade
+    };
+
+    let slow = Slow::new(asset);
+    for _ in 0..5 {
+        change_and_look(&mut streaming, &mut world);
+        assert!(has(&world, "busy"), "not known yet");
+    }
+    drop(slow);
+    let started = std::time::Instant::now();
+    let mut last = 0.0;
+    while has(&world, "busy") {
+        assert!(started.elapsed() < Duration::from_secs(20), "it never left");
+        std::thread::yield_now();
+        last = change_and_look(&mut streaming, &mut world);
+    }
+    let read = read_since(asset, planned);
+    assert_eq!(read, 3, "as the level has it, and at the first two looks");
+
+    go(&mut streaming, &mut world, 0.0);
+    write_mesh(&mut world, "busy", |mesh| assert_eq!(mesh.shade, last));
+}
+
+/// What left by how far it went at the look before is measured before it leaves
+/// again: by now it goes too far.
+#[test]
+fn what_left_by_an_older_answer_is_checked_when_it_leaves_again() {
+    for (way, load) in WAYS.into_iter().enumerate() {
+        let (small, huge) = (
+            format!("older {way}.mesh"),
+            format!("huge older {way}.mesh"),
+        );
+        let (mut world, mut streaming) = one_mesh(load, &small);
+        change_at_each_look(&mut streaming, &mut world, [&small, &small, &huge]);
+        until_nothing_waits(&mut streaming, &mut world, 5000.0);
+        assert!(streaming.is_streamed_out("busy"));
+        assert_eq!(read_since(&huge, 0), 0);
+
+        go(&mut streaming, &mut world, 0.0);
+        go(&mut streaming, &mut world, 5000.0);
+        until_nothing_waits(&mut streaming, &mut world, 5000.0);
+        assert!(has(&world, "busy"));
+        assert_eq!(read_since(&huge, 0), 1);
+    }
+}
+
+/// How far an object went at the look before does not keep it in the world: what
+/// it is now is asked. One that always goes too far is not asked for ever.
+#[test]
+fn an_older_answer_does_not_keep_an_object() {
+    for (way, load) in WAYS.into_iter().enumerate() {
+        for says in ["unknown", "huge"] {
+            let small = format!("now {says} {way}.mesh");
+            let far = format!("{says} before {way}.mesh");
+            let (mut world, mut streaming) = one_mesh(load, &small);
+            change_at_each_look(&mut streaming, &mut world, [&small, &far, &small]);
+            until_nothing_waits(&mut streaming, &mut world, 5000.0);
+            assert!(streaming.is_streamed_out("busy"), "{says}");
+
+            let far = format!("{says} always {way}.mesh");
+            let (mut world, mut streaming) = one_mesh(load, &small);
+            let started = std::time::Instant::now();
+            loop {
+                change_at_each_look(&mut streaming, &mut world, [&far]);
+                assert!(has(&world, "busy"));
+                wait_for_a_look(&mut streaming, &world);
+                if streaming.is_settled(&[[5000.0, 0.0, 0.0]]) {
+                    break;
+                }
+                assert!(started.elapsed() < Duration::from_secs(20), "it waits on");
+                std::thread::yield_now();
+            }
+            let read = read_since(&far, 0);
+            assert_eq!(read, 3, "the first two looks, and once more");
+        }
+    }
+}
+
+/// `busy` with a mesh of `asset`, near the viewer. What play changed may leave.
+fn one_mesh(load: Load, asset: &str) -> (World, LevelStreaming) {
+    let (mut world, cells) = load(vec![object("busy", 0.0, None, mesh(asset))]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    streaming.let_changed_leave();
+    go(&mut streaming, &mut world, 0.0);
+    (world, streaming)
+}
+
+/// A look from far away for each of `assets`, which `busy` has then. No two times
+/// its values are the same.
+fn change_at_each_look<const N: usize>(
+    streaming: &mut LevelStreaming,
+    world: &mut World,
+    assets: [&String; N],
+) {
+    for asset in assets {
+        write_mesh(world, "busy", |mesh| {
+            mesh.asset.clone_from(asset);
+            mesh.shade += 1.0;
+        });
+        wait_for_a_look(streaming, world);
+        go(streaming, world, 5000.0);
+    }
+}
+
+/// Of what files say of its mesh now, a changed object stays: nothing, that it
+/// goes too far, or nothing because its class panics.
+#[test]
+fn what_files_do_not_let_leave_stays() {
+    for (way, load) in WAYS.into_iter().enumerate() {
+        for says in ["unknown", "huge", "broken"] {
+            what_files_do_not_let_leave_stays_with(load, &format!("{says} {way}.mesh"));
+        }
+    }
+}
+
+fn what_files_do_not_let_leave_stays_with(load: Load, asset: &str) {
+    let (mut world, cells) = load(vec![
+        object("changed", 0.0, None, mesh("small.mesh")),
+        object("same", 1.0, None, block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    streaming.let_changed_leave();
+    go(&mut streaming, &mut world, 0.0);
+    write_mesh(&mut world, "changed", |mesh| mesh.asset = asset.into());
+    go(&mut streaming, &mut world, 5000.0);
+    until_nothing_waits(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["changed"], "{asset}");
+    assert_eq!(read_since(asset, 0), 1);
+}
+
+/// Near again before it is known how far it goes, it is in like all the others:
+/// the same object, once. It leaves when it is left again.
+#[test]
+fn what_waits_for_files_is_there_when_its_cell_comes_back() {
+    for (way, load) in WAYS.into_iter().enumerate() {
+        let asset = format!("back {way}.mesh");
+        what_waits_for_files_is_there_when_its_cell_comes_back_with(load, &asset);
+    }
+}
+
+fn what_waits_for_files_is_there_when_its_cell_comes_back_with(load: Load, asset: &str) {
+    let (mut world, cells) = load(vec![
+        object("moved", 0.0, None, mesh(asset)),
+        object("same", 1.0, None, block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    streaming.let_changed_leave();
+    go(&mut streaming, &mut world, 0.0);
+    lift(&mut world, "moved", 0.5);
+    let object = world.entity_for("moved");
+    let slow = Slow::new(asset);
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["moved"]);
+
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["moved", "same"]);
+    assert_eq!(world.entity_for("moved"), object);
+    wait_for_a_look(&mut streaming, &world);
+    assert!(streaming.is_settled(&[[0.0; 3]]), "it does not wait");
+    drop(slow);
+
+    go(&mut streaming, &mut world, 5000.0);
+    until_nothing_waits(&mut streaming, &mut world, 5000.0);
+    assert!(ids(&world).is_empty());
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(height(&world, "moved"), 0.5);
+}
+
+/// While a script holds it, no one asks how far it goes: it would not leave.
+#[test]
+fn what_is_held_is_not_looked_up() {
+    for (way, load) in WAYS.into_iter().enumerate() {
+        what_is_held_is_not_looked_up_with(load, &format!("held {way}.mesh"));
+    }
+}
+
+fn what_is_held_is_not_looked_up_with(load: Load, asset: &str) {
+    let (mut world, cells) = load(vec![object("held", 0.0, None, mesh(asset))]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    streaming.let_changed_leave();
+    let held = hold(&mut streaming);
+    held.lock().unwrap().push("held");
+    let planned = FILES.lock().unwrap().readers(asset).len();
+    go(&mut streaming, &mut world, 0.0);
+    lift(&mut world, "held", 0.5);
+    for _ in 0..2 {
+        go(&mut streaming, &mut world, 5000.0);
+        assert!(has(&world, "held"));
+        assert_eq!(read_since(asset, planned), 0);
+        wait_for_a_look(&mut streaming, &world);
+    }
+
+    let slow = Slow::new(asset);
+    held.lock().unwrap().clear();
+    go(&mut streaming, &mut world, 5000.0);
+    assert!(has(&world, "held"), "not known yet");
+    drop(slow);
+    until_nothing_waits(&mut streaming, &mut world, 5000.0);
+    assert!(streaming.is_streamed_out("held"));
+}
+
+/// A value that the level's file cannot hold: its object stays, or a load would
+/// refuse all of its cell. The others of the cell go and come back.
+#[test]
+fn what_cannot_be_read_back_stays() {
+    for (way, load) in WAYS.into_iter().enumerate() {
+        for is_layer in [true, false] {
+            let asset = format!("not a number {way} {is_layer}.mesh");
+            what_cannot_be_read_back_stays_with(load, &asset, is_layer);
+        }
+    }
+}
+
+fn what_cannot_be_read_back_stays_with(load: Load, asset: &str, is_layer: bool) {
+    let (mut world, cells) = load(vec![
+        in_layer(object("bad", 0.0, None, mesh(asset)), "quest"),
+        in_layer(object("mate", 1.0, None, block(1.0)), "quest"),
+    ]);
+    let planned = FILES.lock().unwrap().readers(asset).len();
+    let mut streaming = with_layers(&world, cells);
+    go(&mut streaming, &mut world, 0.0);
+    if is_layer {
+        write_mesh(&mut world, "bad", |mesh| mesh.shade = f32::NAN);
+        layers::set_on(&world, "quest", false);
+        go(&mut streaming, &mut world, 0.0);
+        assert!(layers::is_ready(&world, "quest"));
+        assert_eq!(read_since(asset, planned), 0, "no one asks");
+    } else {
+        // Of what it was at the last look it is known how far it goes, but not
+        // of what it is now.
+        for shade in [1.0, 2.0, f32::NAN] {
+            write_mesh(&mut world, "bad", |mesh| mesh.shade = shade);
+            wait_for_a_look(&mut streaming, &world);
+            go(&mut streaming, &mut world, 5000.0);
+        }
+        until_nothing_waits(&mut streaming, &mut world, 5000.0);
+        read_since(asset, planned);
+    }
+    assert_eq!(ids(&world), ["bad"]);
+
+    layers::set_on(&world, "quest", true);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["bad", "mate"]);
+}
+
+/// A layer that is turned off takes its objects out without asking how far they
+/// go or where they are. Once it is on again that is asked before they leave.
+#[test]
+fn what_a_layer_let_out_is_checked_when_it_leaves_again() {
+    for (way, load) in WAYS.into_iter().enumerate() {
+        for (says, stays) in [("small", false), ("huge", true), ("unknown", true)] {
+            let asset = format!("{says} layer {way}.mesh");
+            let change = |world: &mut World| {
+                write_mesh(world, "tent", |mesh| mesh.asset = asset.clone());
+            };
+            let tent = mesh("small.mesh");
+            what_a_layer_let_out_is_checked_with(load, tent, change, stays);
+            read_since(&asset, 0);
+        }
+        let away = |world: &mut World| lift(world, "tent", 700.0);
+        what_a_layer_let_out_is_checked_with(load, block(1.0), away, true);
+    }
+}
+
+fn what_a_layer_let_out_is_checked_with(
+    load: Load,
+    tent: Value,
+    change: impl Fn(&mut World),
+    stays: bool,
+) {
+    let (mut world, cells) = load(vec![
+        in_layer(object("tent", 0.0, None, tent), "quest"),
+        in_layer(object("mate", 1.0, None, block(1.0)), "quest"),
+    ]);
+    let mut streaming = with_layers(&world, cells);
+    go(&mut streaming, &mut world, 0.0);
+    change(&mut world);
+    for _ in 0..2 {
+        layers::set_on(&world, "quest", false);
+        go(&mut streaming, &mut world, 0.0);
+        assert!(ids(&world).is_empty(), "off");
+        layers::set_on(&world, "quest", true);
+        go(&mut streaming, &mut world, 0.0);
+        assert_eq!(ids(&world), ["mate", "tent"], "on");
+    }
+    for _ in 0..2 {
+        go(&mut streaming, &mut world, 5000.0);
+        until_nothing_waits(&mut streaming, &mut world, 5000.0);
+        assert_eq!(has(&world, "tent"), stays);
+        assert!(!has(&world, "mate"));
+        go(&mut streaming, &mut world, 0.0);
+        assert_eq!(ids(&world), ["mate", "tent"]);
+    }
+}
+
 /// What someone set to stay does, with everything under it.
 #[test]
 fn an_object_can_be_kept_in_the_world() {
@@ -1010,6 +1538,36 @@ fn a_layer_goes_and_comes_back_as_it_was_with(load: Load) {
         world.get::<Transform>(tent).unwrap().load().position[1],
         700.0
     );
+}
+
+/// Where what play changed may not leave, only its layer takes it out. Back with
+/// that it is still changed, and stays when its cell goes.
+#[test]
+fn where_changes_stay_they_do_after_their_layer_was_off() {
+    WAYS.into_iter()
+        .for_each(where_changes_stay_they_do_after_their_layer_was_off_with);
+}
+
+fn where_changes_stay_they_do_after_their_layer_was_off_with(load: Load) {
+    let (mut world, cells) = load(vec![
+        in_layer(object("tent", 0.0, None, block(1.0)), "quest"),
+        in_layer(object("mate", 1.0, None, block(1.0)), "quest"),
+    ]);
+    let cells = cells.unwrap();
+    layers::begin(&world, cells.layers(), &json!({}), Default::default());
+    let mut streaming = LevelStreaming::new(cells);
+    go(&mut streaming, &mut world, 0.0);
+    lift(&mut world, "tent", 0.5);
+    layers::set_on(&world, "quest", false);
+    go(&mut streaming, &mut world, 0.0);
+    assert!(ids(&world).is_empty());
+    layers::set_on(&world, "quest", true);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["mate", "tent"]);
+
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["tent"]);
+    assert_eq!(height(&world, "tent"), 0.5);
 }
 
 /// In a level that does not stream, layers come and go and nothing else does.
