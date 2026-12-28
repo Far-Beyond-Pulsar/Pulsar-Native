@@ -6795,6 +6795,7 @@ dependencies = [
  "image",
  "log",
  "scenedb_api",
+ "serde_json",
  "solid-fbx",
  "solid-gltf",
  "solid-obj",
