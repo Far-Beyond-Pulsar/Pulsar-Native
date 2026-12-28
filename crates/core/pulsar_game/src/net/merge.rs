@@ -472,6 +472,11 @@ impl Merge {
         };
         self.ids.remove(&object.stable_id);
         self.cells.take_out(&mut object.place);
+        // A zone that begins again does not know that they had it.
+        let mut players = self.players.iter_mut();
+        if let Some((here, player)) = players.find(|(_, player)| player.pawn == net) {
+            self.next.tell(*here, player.control(0));
+        }
         if let Seen::By(player) = object.seen {
             if let Some(player) = self.here(player) {
                 let (tick, objects) = (self.tick + 1, vec![net]);

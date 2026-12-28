@@ -284,6 +284,39 @@ fn a_zone_that_begins_again_has_what_it_had() {
 }
 
 #[test]
+fn a_player_whose_zone_comes_back_without_their_character_has_none() {
+    let mut test = Test::new();
+    let with_her = |net| News {
+        made: vec![made(net, "ann")],
+        placed: vec![at(net, 5)],
+        mail: vec![controls(net, 1)],
+        views: vec![(HER, [1.0, 2.0, 3.0])],
+        ..News::default()
+    };
+    test.send(with_her(1), News::default());
+    test.merge.lost(A);
+    let (level, start) = (Some("a.level".to_owned()), true);
+    let begin = ZoneSays::Begin { level, start };
+    test.merge.hear_zone(A, begin, test.now);
+    let news = test.send(News::default(), News::default());
+    assert!(news.gone.is_empty() && news.mail.is_empty(), "it has time");
+
+    test.now += GRACE_US;
+    let news = test.send(News::default(), News::default());
+    assert_eq!(news.gone, [1]);
+    let nothing = ServerMessage::Controls { net: 0, turn: 2 };
+    assert_eq!(news.mail, [(ANN, nothing)]);
+    assert!(news.views.is_empty(), "she looks from nowhere");
+    let news = test.send(News::default(), News::default());
+    assert!(news.mail.is_empty(), "said once");
+
+    // The zone counts her turns anew.
+    let news = test.send(with_her(4), News::default());
+    let another = ServerMessage::Controls { net: 2, turn: 3 };
+    assert_eq!(news.mail, [(ANN, another)]);
+}
+
+#[test]
 fn a_zone_that_is_slow_does_not_hold_up_the_others() {
     let mut test = Test::new();
     let patience = NetSettings::load().send_interval_us / 2;
