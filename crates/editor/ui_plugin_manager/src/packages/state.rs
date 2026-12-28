@@ -32,6 +32,8 @@ pub enum Job {
     ReviewCode(String),
     /// Allow what that review listed.
     AllowCode(String),
+    /// Take that permission back.
+    TakeBackCode(String),
 }
 
 /// Which message heads a failure.
@@ -136,6 +138,8 @@ pub enum Notice {
     Failed(Failure),
     /// This package's native code was allowed.
     Allowed(String),
+    /// Its permission was taken back.
+    TakenBack(String),
 }
 
 #[derive(Debug)]
@@ -384,14 +388,15 @@ impl<P> Session<P> {
         }
     }
 
-    /// The permission was stored, or the game still cannot include the
-    /// package.
+    /// The permission was stored or taken back, or that failed, or the game
+    /// still cannot include the package.
     pub fn allowed(&mut self, from: u64, result: Result<(), Stop>) {
         let Some((job, _, _)) = self.finished(from) else {
             return;
         };
         match (result, job) {
             (Ok(()), Job::AllowCode(id)) => self.notice = Some(Notice::Allowed(id)),
+            (Ok(()), Job::TakeBackCode(id)) => self.notice = Some(Notice::TakenBack(id)),
             (Ok(()), _) => {}
             (Err(stop), _) => self.stopped(stop),
         }
@@ -476,7 +481,6 @@ mod tests {
                 sha256: "s".into(),
                 plugins: Vec::new(),
                 crates: Default::default(),
-                pins: String::new(),
                 engine: None,
                 other_engine: false,
             })
@@ -501,6 +505,10 @@ mod tests {
         assert_eq!(shown, review());
         session.allowed(token, Ok(()));
         assert_eq!(session.notice, Some(Notice::Allowed("a".into())));
+
+        let token = session.begin(Job::TakeBackCode("a".into())).unwrap();
+        session.allowed(token, Ok(()));
+        assert_eq!(session.notice, Some(Notice::TakenBack("a".into())));
     }
 
     #[test]

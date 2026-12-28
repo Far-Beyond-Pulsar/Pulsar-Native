@@ -7,6 +7,7 @@ use std::path::PathBuf;
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use package_manager::{AddRequest, Incoming, Overview, Peek, Plan};
+use pulsar_project::local_plugins::TrustStore;
 use pulsar_project::package_plugins::Review;
 use rust_i18n::t;
 use ui::{
@@ -70,18 +71,6 @@ pub(crate) struct Packages {
     watch: Option<Task<()>>,
 }
 
-/// When `Pulsar.toml` and `Pulsar.lock` were written.
-type Written = (Option<u128>, Option<u128>);
-
-fn written(project: &std::path::Path) -> Written {
-    let at = |name: &str| {
-        engine_fs::virtual_fs::metadata(&project.join(name))
-            .ok()
-            .and_then(|m| m.modified_ns)
-    };
-    (at("Pulsar.toml"), at(package_manager::LOCK_FILE))
-}
-
 impl Packages {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<PluginManagerWindow>) -> Self {
         let mut input = |placeholder: &'static str| {
@@ -142,6 +131,7 @@ fn title_of(job: &Job) -> String {
         Job::Look => t!("Packages.Progress.Look"),
         Job::ReviewCode(id) => t!("Packages.Progress.ReviewCode", id = id),
         Job::AllowCode(id) => t!("Packages.Progress.AllowCode", id = id),
+        Job::TakeBackCode(id) => t!("Packages.Progress.TakeBackCode", id = id),
     }
     .into_owned()
 }
@@ -191,17 +181,18 @@ impl PluginManagerWindow {
         }
     }
 
-    /// Notice a pull, a branch switch or an edit of the project's two files.
+    /// Notice a pull, a branch switch or an edit of the project's two files, a
+    /// build that generated the game, and a permission given elsewhere.
     /// Nothing is remounted or fetched: the packages are only read again. Ends
     /// with the window, or when replaced for another project.
     fn watch(project: PathBuf, cx: &mut Context<Self>) -> Task<()> {
         cx.spawn(async move |this, cx| {
-            let mut seen: Option<Written> = None;
+            let mut seen: Option<super::Written> = None;
             loop {
                 let path = project.clone();
                 let now = cx
                     .background_executor()
-                    .spawn(async move { written(&path) })
+                    .spawn(async move { super::written(&path, &TrustStore::user()) })
                     .await;
                 if seen.replace(now).is_some_and(|before| before != now) {
                     super::changed();
@@ -297,6 +288,7 @@ impl PluginManagerWindow {
             Job::New(id) => ops::in_project(title, id, false, project, news),
             Job::EditInProject(id) => ops::in_project(title, id, true, project, news),
             Job::ReviewCode(id) => ops::review_code(title, id, project, news),
+            Job::TakeBackCode(id) => ops::take_back_code(title, id, project, news),
             job => ops::plan(title, job, request, project, news),
         });
         Self::listen(token, heard, cx);
@@ -358,7 +350,7 @@ impl PluginManagerWindow {
             }
             News::Allowed(result) => {
                 self.packages.session.allowed(token, result);
-                // Its plugins can now be built for the editor.
+                // Its plugins can now be built for the editor, or no longer.
                 crate::load_project_plugins(cx);
                 self.reload(cx);
             }
@@ -627,6 +619,11 @@ impl PluginManagerWindow {
                     None,
                     muted,
                 ),
+                Notice::TakenBack(id) => (
+                    t!("Packages.Notice.TakenBack", id = id).into_owned(),
+                    Some(t!("Packages.Notice.StillLoaded").into_owned()),
+                    muted,
+                ),
                 Notice::Done => (t!("Packages.Notice.Done").into_owned(), None, muted),
                 Notice::Copied(folder) => (
                     t!("Packages.Notice.Copied", folder = folder).into_owned(),
@@ -851,7 +848,8 @@ impl PluginManagerWindow {
             | Job::New(_)
             | Job::EditInProject(_)
             | Job::ReviewCode(_)
-            | Job::AllowCode(_) => (
+            | Job::AllowCode(_)
+            | Job::TakeBackCode(_) => (
                 t!("Packages.Review.Title.Restore"),
                 t!("Packages.Button.Confirm.Restore"),
             ),
@@ -1138,6 +1136,20 @@ impl PluginManagerWindow {
                 self.review_code_button("review-package-code", &info.id, cx)
                     .into_any_element(),
             );
+            if code.allowed {
+                let id = info.id.clone();
+                actions.push(
+                    Button::new("take-back-package-code")
+                        .small()
+                        .ghost()
+                        .label(t!("Packages.Button.TakeBackCode").into_owned())
+                        .disabled(!idle)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.start_package_job(Job::TakeBackCode(id.clone()), cx)
+                        }))
+                        .into_any_element(),
+                );
+            }
         }
         if let PackageState::Update(version) = &row.state {
             let id = info.id.clone();

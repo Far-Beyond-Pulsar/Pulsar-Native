@@ -144,6 +144,9 @@ pub struct CodePackage {
     pub plugins: Vec<String>,
     /// The folders of every crate of those plugins, their own included.
     pub crates: Vec<String>,
+    /// The crates from outside the engine that `Pulsar.lock` records for these
+    /// files ([`crate::LockedPackage::crates`]).
+    pub locked_crates: BTreeSet<String>,
     /// The oldest engine the package says it works with.
     pub engine: Option<semver::Version>,
     /// The folders, in the package, that are content or samples: no crate is
@@ -191,6 +194,7 @@ pub fn code_packages(cache: &Path, project: &Path) -> Result<Vec<CodePackage>> {
             folder,
             plugins: declared.plugins,
             crates: code.roots.into_iter().collect(),
+            locked_crates: package.crates.clone(),
             engine: declared.manifest.engine,
             data,
         });
