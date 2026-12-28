@@ -491,7 +491,8 @@ fn a_guard_on_the_side_of_a_planet_sees_who_is_before_it() {
     assert_eq!(agent::status(&level.world, agent), Status::Arrived);
     // Where a game runs its scripts.
     for _ in 0..30 {
-        senses::look(&mut level.world, FRAME);
+        senses::look(&level.world, FRAME);
+        senses::notice(&mut level.world);
     }
     let seen = senses::known(&level.world, guard).seen;
     let seen: Vec<Entity> = seen.into_iter().map(|(who, ..)| who).collect();
@@ -531,6 +532,82 @@ fn a_far_place_is_reached_over_ground_that_comes_on_the_way() {
     assert!(before.distance(to) < 1.0, "{before} for {to}");
     // It goes round ground that is not there yet, when the machine is busy.
     assert!(went < far * 1.1, "{went} for {far}");
+}
+
+/// A river 27 m wide lies across the way on a planet that goes and turns:
+/// people walk down the bank, swim, and walk up the other.
+#[test]
+fn people_swim_a_river_on_a_planet_that_goes_and_turns() {
+    budget::take_the_time_it_needs();
+    let mut level = Level::new();
+    let bed = (-6..=6).map(|n| VoxelBrushEdit {
+        // It is 3 m deep, and its banks are as steep as 24°.
+        center: (spot(0.0, f64::from(n) * 10.0).normalize() * (RADIUS + 30.0)).to_array(),
+        radius: 33.0,
+        shape: VoxelBrushShape::Sphere,
+        op: VoxelBrushOp::Remove,
+        material: 0,
+        height: 0.0,
+    });
+    append_edits(&mut level.world, level.terrain, bed.collect()).unwrap();
+    const SEA: f64 = -0.3;
+    let sea = serde_json::json!({ "bounded": false, "surface_height_offset": SEA });
+    let new = NewInstance::new("WaterVolumeComponent");
+    place_component(
+        &mut level.world,
+        level.planet,
+        new,
+        ComponentPayload::Json(sea),
+    )
+    .unwrap();
+    let limit = Duration::from_secs(60);
+    assert!(wait_for_voxel_worlds(&mut level.world, limit));
+    let mut people = Vec::new();
+    for n in 0..4 {
+        let along = f64::from(n) * 1.5 - 2.25;
+        let ends = [-20.0, 20.0].map(|past| spot(past, along));
+        let from = ends[usize::from(n % 2 == 1)];
+        let to = ends[usize::from(n % 2 == 0)];
+        let npc = level.object(&format!("npc{n}"), level.to_world(from));
+        let swims = NavAgentComponent {
+            walk_speed: 3.0,
+            swim_speed: 2.0,
+            ..NavAgentComponent::default()
+        };
+        let agent = attach_value(&mut level.world, npc, swims).unwrap();
+        let goal = Goal::Point(level.to_world(to));
+        agent::move_to(&mut level.world, agent, goal).unwrap();
+        people.push((npc, agent, to));
+    }
+    let mut play = Play::new();
+    let limit = Instant::now() + Duration::from_secs(120);
+    let (mut seconds, mut swum) = (0.0, [0; 4]);
+    while { people.iter() }.any(|one| agent::status(&level.world, one.1) == Status::Moving) {
+        assert!(Instant::now() < limit, "they never arrived");
+        let began = Instant::now();
+        level.turn(seconds);
+        play.frame(&mut level);
+        seconds += f64::from(FRAME);
+        for (who, one) in people.iter().enumerate() {
+            let high = level.on_planet(one.0).length() - RADIUS;
+            // Its feet are 0.7 of its height under the surface, or on ground
+            // that is higher.
+            let floats = SEA - 0.7 * 1.8;
+            assert!(high > floats - 0.25, "{who} is {high} m up");
+            if agent::swims(&level.world, one.1) {
+                swum[who] += 1;
+                assert!(high < floats + 0.5, "{who} is {high} m up");
+            }
+        }
+        std::thread::sleep(Duration::from_millis(8).saturating_sub(began.elapsed()));
+    }
+    for (who, &(npc, agent, to)) in people.iter().enumerate() {
+        let at = level.on_planet(npc);
+        let status = agent::status(&level.world, agent);
+        assert_eq!(status, Status::Arrived, "{who} at {at}");
+        assert!(at.normalize().angle_between(to.normalize()) * RADIUS < 2.5);
+        assert!(swum[who] > 200, "{who} swam {} frames", swum[who]);
+    }
 }
 
 const BALL: f64 = 40.0;

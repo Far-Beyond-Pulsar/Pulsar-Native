@@ -24,6 +24,8 @@ use pulsar_world_registry::pulsar_scene_model;
 mod blueprint_game;
 
 const RADIUS: f64 = 1000.0;
+/// The way to where the sea is 45 m deep on the planet's other side.
+const FAR_SEA: DVec3 = DVec3::new(0.78, -1.0, -0.41);
 
 fn copy(from: &Path, to: &Path) {
     std::fs::create_dir_all(to).unwrap();
@@ -116,7 +118,7 @@ fn the_raft_sails_and_the_far_side_is_swum() {
                 } else if tick == LANDS {
                     day.came = at(world, raft);
                     day.aboard = at(world, player).distance(day.came);
-                    put(world, player, DVec3::NEG_Y * (RADIUS + 1.0));
+                    put(world, player, FAR_SEA.normalize() * (RADIUS + 1.0));
                 } else if tick == LANDS + 359 {
                     day.height = at(world, player).length() - RADIUS;
                     day.swam = swims;
