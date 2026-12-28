@@ -57,20 +57,12 @@ pub(crate) enum Word {
     Kept {
         number: u64,
     },
-    /// Not about what moves: a layer of the level was turned on or off
-    /// (`tick::zones::layers`).
-    Layer(LayerSet),
-}
-
-/// What play last set a layer of the level to.
-#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
-pub(crate) struct LayerSet {
-    pub layer: String,
-    pub on: bool,
-    /// The higher one is newer.
-    pub count: u64,
-    /// The zone it was set in.
-    pub by: u16,
+    /// Not about what moves: what this side has of a state that all servers
+    /// of the world share (`tick::zones::shared`).
+    Shared {
+        state: String,
+        bytes: Vec<u8>,
+    },
 }
 
 /// How a level is divided among zones (`tick::zones::part`). Raise it when that
@@ -408,7 +400,7 @@ impl Moves {
                 other.known.came = number;
                 Ok(Some(bytes))
             }
-            Word::Layer(_) => Ok(None),
+            Word::Shared { .. } => Ok(None),
         }
     }
 
