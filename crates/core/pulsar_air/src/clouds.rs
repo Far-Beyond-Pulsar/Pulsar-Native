@@ -36,6 +36,12 @@ pub fn give(world: &mut World, place: DVec3, radius: f64, amount: f64) -> f64 {
     change(world, place, radius, amount.max(0.0)).abs()
 }
 
+/// What rains on `place` now: metres of water a second.
+pub fn rain(world: &World, place: DVec3) -> f64 {
+    let rain = registered().map_or(0.0, |clouds| (clouds.rain)(world, place));
+    if rain.is_finite() { rain.max(0.0) } else { 0.0 }
+}
+
 fn change(world: &mut World, place: DVec3, radius: f64, amount: f64) -> f64 {
     if amount == 0.0 || !(amount + radius).is_finite() || !place.is_finite() {
         return 0.0;
@@ -59,6 +65,8 @@ pub struct CloudsRegistration {
     /// Gives them so many m³, or takes them where it is negative, over a place
     /// and so many metres around. Returns what moved, of the same sign.
     pub change: fn(&mut World, DVec3, f64, f64) -> f64,
+    /// What rains on a place: metres of water a second.
+    pub rain: fn(&World, DVec3) -> f64,
 }
 
 impl pulsar_plugins::Contribution for CloudsRegistration {

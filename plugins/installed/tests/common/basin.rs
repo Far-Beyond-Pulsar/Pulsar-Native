@@ -39,6 +39,17 @@ pub fn place(
         .unwrap()
         .get_mut()
         .position = position;
+    attach(world, object, class, properties);
+    object
+}
+
+/// One more component on an object.
+pub fn attach(
+    world: &mut World,
+    object: Entity,
+    class: &str,
+    properties: &[(&str, serde_json::Value)],
+) {
     pulsar_world_registry::place_component(
         world,
         object,
@@ -57,7 +68,6 @@ pub fn place(
         )
         .unwrap();
     }
-    object
 }
 
 #[allow(dead_code)] // Not every test file that has this module builds one.
