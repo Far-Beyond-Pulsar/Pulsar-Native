@@ -1,7 +1,7 @@
 //! The `streaming::` natives: a script asks for a place to be loaded, and hears
 //! when it is (`engine_backend::scene::level_streaming::sources`).
 
-use engine_backend::scene::level_streaming::layers;
+use engine_backend::scene::level_streaming::layers::{self, LayerState};
 use engine_backend::scene::level_streaming::sources::{self, AreaState, SourceId, StreamingSource};
 use glam::Vec3;
 use pulsar_script_vm::{Host, NativeFn, NativeRegistration, Obj};
@@ -140,8 +140,24 @@ inventory::submit! {
 inventory::submit! {
     NativeRegistration {
         build: || {
+            NativeFn::builder("streaming::prepare_layer")
+                .doc("Load a layer of the level without its objects being in the world, so that Set Layer turns it on sooner. What is near is loaded, as for a layer that is on; `Is Layer Ready` says when that is done. A layer that is on goes out of the world and stays loaded; Set Layer with false unloads it. What play changed in it is kept. False when the level has no such layer.")
+                .attr("category", "Level Streaming")
+                .attr("display_name", "Prepare Layer")
+                .attr("outputs", "found")
+                .params(["layer"])
+                .build(|host: &mut Host<'_>, layer: String| {
+                    layers::set(host.world(), &layer, LayerState::Ready)
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
             NativeFn::builder("streaming::is_layer_on")
-                .doc("Whether a layer is on, or was just turned on.")
+                .doc("Whether a layer is on, or was just turned on. False for one that is only prepared.")
                 .side_effect_free()
                 .attr("category", "Level Streaming")
                 .attr("display_name", "Is Layer On")
@@ -158,7 +174,7 @@ inventory::submit! {
     NativeRegistration {
         build: || {
             NativeFn::builder("streaming::is_layer_ready")
-                .doc("Whether what was last asked of a layer is done: it is on and what of it is near is in the world, or it is off and gone.")
+                .doc("Whether what was last asked of a layer is done: it is on and what of it is near is in the world, it is prepared and that is loaded, or it is off and gone.")
                 .side_effect_free()
                 .attr("category", "Level Streaming")
                 .attr("display_name", "Is Layer Ready")

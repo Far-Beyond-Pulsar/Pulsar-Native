@@ -1,7 +1,7 @@
 //! Fluids with the plugins they meet in a game: a pond in a basin of physics
 //! colliders, which drains when a wall goes, a crate that floats in it, a
 //! Blueprint that fills a bucket from it, and a pond in voxel ground, which
-//! drains through a dug channel.
+//! drains through a dug channel, and a bucket that a cloud of the sky fills.
 
 use std::any::Any;
 use std::sync::Arc;
@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use blueprint_compiler::{authored::expand_graph, compile, ClassSource, VariableSource};
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
+use glam::Vec3;
 use graphy_blueprint::codec::deserialize_blueprint;
 use installed_plugins::fluids_plugin::fluids_component::ground::to_sim;
 use installed_plugins::fluids_plugin::fluids_component::session::FluidSession;
@@ -23,7 +24,7 @@ use installed_plugins::voxel_plugin::voxel_component::{
 use pulsar_events::{EventHub, FlushPoint};
 use pulsar_scenedb::{component_id, Entity, World};
 use pulsar_script_vm::{Budget, Host, NativeRegistry, Program, Value, Vm};
-use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
+use pulsar_world_registry::pulsar_scene_model::attachments::{self, NewInstance};
 use pulsar_world_registry::{
     attach_value, tick_live_components, ComponentPayload, ComponentRuntimeState,
 };
@@ -77,6 +78,40 @@ impl Level {
             }
         }
         panic!("{what}: not in five minutes of play");
+    }
+
+    fn play(&mut self, seconds: f64) {
+        for _ in 0..(seconds * 60.0).round() as usize {
+            tick_live_components(&mut self.world, &self.hub, 1.0 / 60.0, 1, &mut self.state);
+            self.hub.flush(FlushPoint::AfterSystems);
+            if let Some(session) = self.state.scope().resource::<FluidSession>() {
+                session.wait();
+            }
+        }
+    }
+
+    /// Calls a method of an object's component the way a script does.
+    fn ask(
+        &mut self,
+        object: Entity,
+        class: &str,
+        method: &str,
+        mut args: Vec<Box<dyn Any>>,
+    ) -> f64 {
+        let is_it = |instance: &Entity| {
+            attachments::meta(&self.world, *instance).is_some_and(|meta| meta.class_name == class)
+        };
+        let instances = attachments::instances(&self.world, object);
+        let instance = instances.into_iter().find(is_it).expect("it has one");
+        let class = pulsar_world_registry::component_id_for_class(class).expect("registered");
+        let answer = self
+            .world
+            .call_component_method(instance, class, method, &mut args);
+        *answer
+            .unwrap()
+            .expect("a value")
+            .downcast()
+            .expect("a number")
     }
 }
 
@@ -290,6 +325,67 @@ fn a_blueprint_fills_a_bucket() {
         matches!(filled, Some(Value::Float(litres)) if (litres - 8.0).abs() < 1.0e-3),
         "{filled:?}"
     );
+}
+
+/// A cloud over the bucket has as much less as the bucket has more, and rains
+/// into a pond for as long as there is one.
+#[test]
+fn a_bucket_harvests_a_cloud_of_the_sky() {
+    let mut level = Level::new(World::new());
+    let sky = basin::place(
+        &mut level.world,
+        "Sky",
+        [0.0; 3],
+        "AtmosphereComponent",
+        &[
+            ("clouds_enabled", json!(true)),
+            // Clouds almost without gaps.
+            ("cloud_coverage", json!(0.98)),
+            ("cloud_wind", json!([0.0, 0.0, 0.0])),
+            ("rain_mm_per_hour", json!(36.0)),
+        ],
+    );
+    let tank = basin::place(
+        &mut level.world,
+        "Tank",
+        [0.0, 1.4, 0.0],
+        "FluidContainerComponent",
+        &[("capacity_litres", json!(1.0e6))],
+    );
+    let barrel = basin::place(
+        &mut level.world,
+        "Rain barrel",
+        [4.0, 1.4, 0.0],
+        "FluidContainerComponent",
+        &[("capacity_litres", json!(1.0e6))],
+    );
+    basin::attach(
+        &mut level.world,
+        barrel,
+        "FluidPortComponent",
+        &[("kind", json!("Rain")), ("catchment_m2", json!(1.0e5))],
+    );
+    level.play(1.5);
+    const SKY: &str = "AtmosphereComponent";
+    const HOLDER: &str = "FluidContainerComponent";
+    let over = || -> Vec<Box<dyn Any>> { vec![Box::new(Vec3::ZERO), Box::new(500.0f32)] };
+    let before = level.ask(sky, SKY, "cloud_litres", over());
+    assert!(before > 10_000.0, "{before} litres overhead");
+    let mut all = over();
+    all.push(Box::new(1.0e9f64));
+    let got = level.ask(tank, HOLDER, "fill_from_clouds", all);
+    assert!((got - before).abs() < 1.0, "{got} of {before}");
+    assert!((level.ask(tank, HOLDER, "litres", vec![]) - got).abs() < 0.01);
+    let after = level.ask(sky, SKY, "cloud_litres", over());
+    assert!(after < 1.0, "{after} litres are left");
+
+    // It rained on the barrel, and soon it does not.
+    level.play(1.1);
+    let rained = level.ask(barrel, HOLDER, "litres", vec![]);
+    assert!(rained > 100.0, "{rained} litres");
+    level.play(2.0);
+    let later = level.ask(barrel, HOLDER, "litres", vec![]);
+    assert_eq!(later, rained, "the cloud is gone");
 }
 
 /// Air in a cube of a voxel terrain, as a script digs it. Returns once the

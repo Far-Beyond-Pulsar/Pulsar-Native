@@ -6,7 +6,7 @@ use ui::ContextModal as _;
 
 impl LevelEditorPanel {
     /// Run `replace`, which loads another scene, first asking when this one
-    /// has unsaved changes.
+    /// has unsaved changes or is still being saved.
     fn replacing_scene(
         &mut self,
         window: &mut Window,
@@ -15,7 +15,7 @@ impl LevelEditorPanel {
     ) {
         let name = {
             let state = self.shared_state.read();
-            state.scene.has_unsaved_changes.then(|| {
+            state.scene.is_unsaved().then(|| {
                 state
                     .scene
                     .current_scene

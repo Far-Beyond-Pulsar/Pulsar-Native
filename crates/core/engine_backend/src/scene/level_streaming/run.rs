@@ -19,7 +19,7 @@ use super::bodies::bodies_of;
 use super::changed::{Changed, Held};
 use super::events::{CellChanges, CellId, CellInfo};
 use super::grid::LevelGrid;
-use super::layers;
+use super::layers::{self, LayerState};
 use super::plan::{part_of, StreamedCells};
 use super::sources::{AreaState, SourceId, StreamingSource};
 use super::written::Written;
@@ -69,9 +69,9 @@ pub struct LevelStreaming {
     pub(super) held: Option<Held>,
     /// What `held` said in this step.
     held_now: Option<HashSet<Entity>>,
-    /// Whether each layer is on.
-    layers: Vec<bool>,
-    /// Units of layers that were turned off, and those that came in for a save,
+    /// What each layer was last set to.
+    layers: Vec<LayerState>,
+    /// Units of layers that are not on any more, and those that came in for a save,
     /// which their cells do not take out: `(cell, unit)`.
     leftover: Vec<(usize, usize)>,
     /// Objects play took out for good.
@@ -102,7 +102,7 @@ impl LevelStreaming {
             changed: HashMap::new(),
             held: None,
             held_now: None,
-            layers: vec![true; plan.layers.len()],
+            layers: vec![LayerState::On; plan.layers.len()],
             leftover: Vec::new(),
             destroyed: HashSet::new(),
             written: Written::default(),
@@ -227,23 +227,23 @@ impl LevelStreaming {
             && !self.grid.grid.has_work()
     }
 
-    /// Look at which layers are on ([`layers`]). [`Self::step`] does it too;
+    /// Look at what the layers are set to ([`layers`]). [`Self::step`] does it too;
     /// before [`Self::is_settled`] it says whether there is something to do.
     pub fn follow_layers(&mut self, world: &World) {
         if self.layers.is_empty() {
             return;
         }
-        let on = layers::are_on(world, &self.plan.layers);
-        for (number, (is, was)) in on.iter().zip(self.layers.clone()).enumerate() {
+        let now = layers::states(world, &self.plan.layers);
+        for (number, (is, was)) in now.iter().zip(self.layers.clone()).enumerate() {
             if *is == was {
                 continue;
             }
             self.grid.set_layer(number + 1, *is);
-            if !is {
+            if was == LayerState::On {
                 self.sweep(number + 1);
             }
         }
-        self.layers = on;
+        self.layers = now;
         if self.is_done() {
             layers::settled(world);
         }
@@ -262,7 +262,7 @@ impl LevelStreaming {
 
     /// Bring in, with their whole units, the objects of layers that a save
     /// speaks of: it puts back what it knows of them in the world. The next
-    /// step takes out what is of a layer that is off. It waits for the disk.
+    /// step takes out what is of a layer that is not on. It waits for the disk.
     pub fn bring_what_is_kept(&mut self, world: &mut World) {
         for id in std::mem::take(&mut self.plan.kept) {
             if self.keep(world, &id) {
@@ -281,25 +281,27 @@ impl LevelStreaming {
         cells.position(|cell| cell.units.contains(&unit))
     }
 
-    fn is_off(&self, cell: usize) -> bool {
+    fn is_on(&self, cell: usize) -> bool {
         let layer = self.plan.cells[cell].layer;
-        layer != 0 && !self.layers[layer - 1]
+        layer == 0 || self.layers[layer - 1] == LayerState::On
     }
 
-    /// Take out what is left of layers that are off.
+    /// Take out what is left of layers that are not on.
     fn take_leftover(&mut self, world: &mut World) {
         for (cell, unit) in std::mem::take(&mut self.leftover) {
-            if !self.is_off(cell) || self.units[unit] != Presence::Stays {
+            if self.is_on(cell) || self.units[unit] != Presence::Stays {
                 continue;
             }
-            let was_in_memory = self.plan.cells[cell].file.is_some();
+            // One the grid asked for is its to let go of.
+            let stays_in_memory =
+                self.plan.cells[cell].file.is_some() || self.reading.contains_key(&cell);
             let Some(file) = self.objects_of(cell) else {
                 continue;
             };
             let authored = persisted_components(&file.components);
             self.plan.cells[cell].file = Some(file);
             self.units[unit] = self.take_out(world, cell, unit, &authored);
-            if !was_in_memory {
+            if !stays_in_memory {
                 self.plan.cells[cell].file = None;
             }
         }
@@ -333,7 +335,7 @@ impl LevelStreaming {
         let Some(cell) = self.cell_with(unit) else {
             return false;
         };
-        if self.is_off(cell) {
+        if !self.is_on(cell) {
             return false;
         }
         profiling::profile_scope!("level_streaming::keep");
@@ -741,7 +743,7 @@ impl LevelStreaming {
         let end = of.units.end;
         let leaves = match self.units.get(unit) {
             Some(Presence::In) => true,
-            Some(Presence::Stays) => self.is_off(cell),
+            Some(Presence::Stays) => !self.is_on(cell),
             _ => false,
         };
         if unit < end && leaves {
@@ -810,7 +812,7 @@ impl LevelStreaming {
         }
         if !as_authored {
             // A layer that is turned off goes, whoever holds what is in it.
-            let is_off = self.is_off(cell);
+            let is_off = !self.is_on(cell);
             if !is_whole || !is_off && is_held(&mut self.held, &mut self.held_now, world, &all) {
                 return Presence::Stays;
             }
