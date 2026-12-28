@@ -261,11 +261,15 @@ fn a_package_that_drops_out_of_the_game_waits_until_its_crates_are_allowed() {
         report.problems
     );
     assert!(package_plugins::unchecked(&f.project, &f.trust).is_empty());
+    // The editor does not offer a build that would be refused.
+    let plan = || editor::plan(&f.project, &f.trust, &[], &Default::default());
+    assert_eq!(plan(), None);
 
     // Allowing ends the wait, before the next sync too: `pulsar package`
     // asks first.
     allow(&f);
     assert!(package_plugins::awaiting(&f.project, &f.trust).is_empty());
+    assert!(plan().is_some());
     f.sync();
     assert!(f.game_manifest().contains("packages/acme.talk-"));
     assert_eq!(built_with(&f.project).as_deref(), Some("1.1.0"));
