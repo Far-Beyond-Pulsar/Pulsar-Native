@@ -30,7 +30,8 @@ pub enum Origin {
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct BeginOptions {
-    /// Lift the target's frame-rate cap while recording.
+    /// Lift the target's frame-rate cap while recording ([`lift_frame_rate_cap`]
+    /// for this editor; another process lifts its own).
     pub uncap_frame_rate: bool,
     /// Per-frame video memory: totals, owners and every allocation and free.
     pub capture_memory: bool,
@@ -85,11 +86,31 @@ pub struct Running {
     pub origin: Origin,
     pub seconds: f64,
     pub path: PathBuf,
-    pub remote: bool,
     pub pid: Option<u32>,
     /// Stopped and being written to its file.
     pub saving: bool,
     pub stats: LiveStats,
+}
+
+/// Lift (or restore) this editor's frame-rate cap, both halves of it: the pace
+/// the viewports aim for and vsync on the windows, which would otherwise hold
+/// every frame to the display's refresh.
+fn lift_frame_rate_cap(lifted: bool) {
+    profiling::set_uncap_frame_rate(lifted);
+    gpui::render_stats::set_uncapped_presentation(lifted);
+}
+
+/// The profiler window closed: a recording it started must not leave the
+/// editor uncapped with nobody watching. One the MCP tools started keeps its
+/// own until it ends.
+pub fn window_closed() {
+    if ACTIVE
+        .lock()
+        .as_ref()
+        .is_some_and(|a| a.origin == Origin::Window)
+    {
+        lift_frame_rate_cap(false);
+    }
 }
 
 pub fn running() -> Option<Running> {
@@ -99,7 +120,6 @@ pub fn running() -> Option<Running> {
         origin: a.origin,
         seconds: a.started.elapsed().as_secs_f64(),
         path: a.path.clone(),
-        remote: a.collector.is_remote(),
         pid: a.pid,
         saving: a.saving,
         stats: a.collector.stats(),
@@ -165,6 +185,10 @@ pub fn begin(
         remote: collector.is_remote(),
     };
     tracing::info!("profiler: recording {label} into {}", path.display());
+    // A remote target got the option with its recording request.
+    if !started.remote {
+        lift_frame_rate_cap(options.uncap_frame_rate);
+    }
     *slot = Some(Active {
         id,
         collector: Arc::new(collector),
@@ -209,8 +233,7 @@ pub fn finish() -> Result<Finished, String> {
         )
     };
     // Restore the normal frame-rate cap before anything slow.
-    profiling::set_uncap_frame_rate(false);
-    gpui::render_stats::set_uncapped_presentation(false);
+    lift_frame_rate_cap(false);
     let seconds = started.elapsed().as_secs_f64();
     let result = collector.finish();
     // Only now is the recording over: its file is complete.
@@ -249,10 +272,44 @@ mod tests {
     use profiling::remote::{self, TargetDescription};
     use std::time::Duration;
 
+    /// The recorder is one slot: tests that record take turns.
+    static TURN: Mutex<()> = Mutex::new(());
+
+    /// Both halves of the cap follow an uncapped recording of this editor,
+    /// whoever started it, and closing the profiler window does not cut short
+    /// one the MCP tools started.
+    #[test]
+    fn an_uncapped_recording_lifts_the_cap_until_it_ends() {
+        let _turn = TURN.lock();
+        let lifted = || {
+            let paced = !profiling::uncap_frame_rate();
+            assert_eq!(paced, !gpui::render_stats::uncapped_presentation());
+            !paced
+        };
+        let uncapped = BeginOptions {
+            uncap_frame_rate: true,
+            ..Default::default()
+        };
+        for (options, origin, during, window_closed_during) in [
+            (uncapped, Origin::Mcp, true, true),
+            (uncapped, Origin::Window, true, false),
+            (BeginOptions::default(), Origin::Window, false, false),
+        ] {
+            begin(None, options, origin).unwrap();
+            assert_eq!(lifted(), during, "{origin:?} recording");
+            window_closed();
+            assert_eq!(lifted(), window_closed_during, "{origin:?}, window closed");
+            let finished = finish().unwrap();
+            assert!(!lifted(), "{origin:?} finished");
+            let _ = std::fs::remove_file(finished.path.unwrap());
+        }
+    }
+
     /// A recording of another target through shared memory ends as a file
     /// with its spans and frame stream.
     #[test]
     fn a_remote_target_is_recorded_to_a_file() {
+        let _turn = TURN.lock();
         let dir = tempfile::tempdir().unwrap();
         let publisher = remote::serve_in(
             dir.path(),
