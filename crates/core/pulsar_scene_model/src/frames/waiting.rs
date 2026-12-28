@@ -489,6 +489,7 @@ mod tests {
             ),
             ([2.0; 3], [10.0, 70.0, 200.0], [-1.0, 1.0, -2.0], quarter),
             ([2.0, -2.0, 2.0], [10.0, 0.0, 0.0], [1.0, 2.0, 1.0], quarter),
+            ([1.0; 3], [0.0; 3], [0.0, -1.0, 1.0], quarter),
         ];
         for (folder_scale, folder_turn, size, rotation) in cases {
             let level = || {

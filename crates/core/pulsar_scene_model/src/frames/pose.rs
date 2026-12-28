@@ -451,9 +451,11 @@ pub(super) fn give_kept(
     };
     let mut there = in_parent(world, owner, &there)?.pose;
     let parent = parent_of(world, owner);
-    if parent != frame_over(world, owner).0 {
+    let is_flat = transform.scale.contains(&0.0);
+    if parent != frame_over(world, owner).0 && !is_flat {
         // This turn is for a size that is mirrored on x or not at all. The
         // owner's own may be mirrored on other axes, which is a half turn away.
+        // The turn of a flat one was carried over as it is.
         let mut axes = DVec3::from_array(transform.scale.map(f64::from)).signum();
         axes.x *= axes.element_product();
         there.rotation *= DQuat::from_mat3(&DMat3::from_diagonal(axes));
