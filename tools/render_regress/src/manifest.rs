@@ -86,6 +86,9 @@ pub enum MetricKind {
     /// Frames of a moving camera, each against the same view at rest: the file
     /// of `settled` in the same place in the order. The pairs' mean.
     Moving,
+    /// Frames of a still camera, well apart, each against what most of them
+    /// show: their median at each pixel. The frames' mean.
+    Standing,
     /// A number from the run's log (GPU times, frame statistics).
     Log,
 }
@@ -158,6 +161,7 @@ impl Metric {
             MetricKind::PathTraced => "path_traced".into(),
             MetricKind::Temporal => "temporal".into(),
             MetricKind::Moving => "moving".into(),
+            MetricKind::Standing => "standing".into(),
             MetricKind::Log => "log".into(),
         })
     }

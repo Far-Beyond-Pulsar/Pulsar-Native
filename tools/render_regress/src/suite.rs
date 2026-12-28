@@ -177,6 +177,12 @@ pub fn measure(
                     m.values.push((format!("{id}.{value}"), v, Meaning::Change));
                 }
             }
+            MetricKind::Standing => {
+                let measured = metrics::standing(&frames::load_all(&files)?)?;
+                for (value, v) in metrics::mean_of(&measured) {
+                    m.values.push((format!("{id}.{value}"), v, Meaning::Change));
+                }
+            }
             MetricKind::Log => {
                 let prefix = metric
                     .prefix

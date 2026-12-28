@@ -235,6 +235,43 @@ pub fn moving_pairs(moving_files: &[PathBuf], settled_files: &[PathBuf]) -> Resu
         .collect()
 }
 
+/// Frames of a still camera, well apart: each as [`moving`] measures it, against
+/// what most of them show, their median at each pixel. A pale disc or a dot that
+/// stands for tens of frames is no change between two of them (`temporal`), and
+/// a mean of the burst spreads it out; the median has none of it as long as it
+/// stands for less than half of the frames.
+pub fn standing(frames: &[Frame]) -> Result<Vec<Values>> {
+    let [first, rest @ ..] = frames else {
+        return Err("a standing camera's burst has no frames".into());
+    };
+    if frames.len() < 5 {
+        return Err("a standing camera's burst needs 5 frames or more".into());
+    }
+    if rest
+        .iter()
+        .any(|f| f.width != first.width || f.height != first.height)
+    {
+        return Err("a standing camera's frames differ in size".into());
+    }
+    let mut at = vec![0u8; frames.len()];
+    let median = Frame {
+        width: first.width,
+        height: first.height,
+        rgb: (0..first.rgb.len())
+            .map(|i| {
+                std::array::from_fn(|c| {
+                    for (v, f) in at.iter_mut().zip(frames) {
+                        *v = f.rgb[i][c];
+                    }
+                    let middle = at.len() / 2;
+                    *at.select_nth_unstable(middle).1
+                })
+            })
+            .collect(),
+    };
+    frames.iter().map(|f| moving(f, &median)).collect()
+}
+
 /// The mean of each value over several measurements of the same kind.
 pub fn mean_of(measured: &[Values]) -> Values {
     let Some(first) = measured.first() else {
@@ -535,6 +572,27 @@ mod tests {
         assert_eq!(value(&same, "dots_ppm"), 0.0);
         assert_eq!(value(&shifted, "dots_ppm"), 0.0);
         assert!(value(&found, "grain") > 1.0);
+    }
+
+    /// A disc that stands for three of nine frames is measured in each of them,
+    /// which `temporal`, frame against frame, sees nothing of.
+    #[test]
+    fn a_disc_that_stands_in_a_still_picture_is_measured() {
+        let (w, h) = (32u32, 32u32);
+        let disc: Vec<(usize, u8)> = (0..16)
+            .map(|k| ((8 + k / 4) * w as usize + 8 + k % 4, 250))
+            .collect();
+        let frames: Vec<Frame> = (0..9)
+            .map(|k| frame(w, h, if (3..6).contains(&k) { &disc } else { &[] }))
+            .collect();
+        let measured = standing(&frames).expect("measures");
+        let share = 16.0 / f64::from(w * h);
+        for (k, values) in measured.iter().enumerate() {
+            let bright = if (3..6).contains(&k) { share } else { 0.0 };
+            assert_eq!(values[0], ("bright_share", bright), "frame {k}");
+        }
+        assert_eq!(temporal(&frames).expect("measures")[0], ("speckle_px", 0.0));
+        assert!(standing(&frames[..4]).is_err());
     }
 
     #[test]
