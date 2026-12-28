@@ -268,6 +268,8 @@ impl LevelStreaming {
 
     fn is_out(&self, cell: usize) -> bool {
         self.grid.state(cell) == ChunkState::Out
+            && !self.reading.contains_key(&cell)
+            && !self.work.contains_key(&cell)
     }
 
     /// What play changed is no scenery any more, as soon as its cell is out.
