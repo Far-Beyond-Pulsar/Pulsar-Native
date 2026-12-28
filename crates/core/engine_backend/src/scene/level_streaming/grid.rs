@@ -14,11 +14,10 @@ use super::layers::LayerState;
 use super::plan::{rigid, Cell, StreamedCells};
 use super::sources::{AreaState, SourceId, StreamingSource};
 use super::{Box3, StreamingBody};
+use crate::scene::frames::{frame_key, LEVEL_FRAME as LEVEL};
 use crate::scene::hierarchy_transform::world_matrix_of;
 use crate::scene::SceneWorldExt;
 
-/// The level's own frame.
-pub(super) const LEVEL: FrameKey = FrameKey(0);
 /// What the cells hold: ordinary objects.
 const OBJECTS: Channel = Channel(0);
 /// A cell in the world leaves when every source is this many times its range away, so one at the edge does not come
@@ -69,7 +68,7 @@ impl LevelGrid {
         for frame in &plan.frames {
             frames.push(Moving {
                 id: frame.id.clone(),
-                key: key_of(&frame.id),
+                key: frame_key(&frame.id),
                 within: frame.within,
                 at: frame.at,
                 before: frame.at,
@@ -221,15 +220,6 @@ fn added(id: SourceId) -> SourceKey {
 
 fn frame_in(frames: &mut [Moving], number: usize) -> Option<&mut Moving> {
     frames.get_mut(number.checked_sub(1)?)
-}
-
-/// The same on every machine and in every run.
-fn key_of(id: &str) -> FrameKey {
-    let hash = id.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    });
-    // `LEVEL` is taken.
-    FrameKey(hash.max(1))
 }
 
 /// Tell the grid where a frame is in its parent. It is not told how fast it
