@@ -1,8 +1,6 @@
-use std::io::Write;
-use std::sync::Mutex;
-
 use pulsar_scenedb::cells::{Budget, Fanout, Frame, Mirror, Parcel, Range, Viewer};
 
+use super::super::grid::tests::errors_of;
 use super::super::grid::Grid;
 use super::super::protocol::Call;
 use super::super::{id_of, Lanes};
@@ -37,10 +35,10 @@ fn made(net: u32, id: &str) -> Made {
 }
 
 fn at(net: u32, x: i64) -> Placed {
-    let lanes = Steps {
+    let lanes = Some(Steps {
         position: [x, 0, 0],
         ..Steps::default()
-    };
+    });
     Placed { net, lanes }
 }
 
@@ -409,8 +407,8 @@ impl Test {
     /// Zone A has object 1 at `position`, and says so over the link. Returns
     /// the segments of the players' side.
     fn moves_to(&mut self, zone: &mut Grid, position: [f64; 3]) -> Frame {
-        let set = zone.set(1, &mut None, &lanes_at(position));
-        assert_eq!(set, Ok(()), "the zone's server says it");
+        // What cannot be sent is seen in what is said.
+        let _ = zone.set(1, &mut None, &lanes_at(position));
         let news = News {
             placed: zone.publish().1,
             ..News::default()
@@ -482,56 +480,60 @@ fn a_thing_as_far_as_the_sun_is_where_its_zone_has_it() {
     }
 }
 
-/// A log that a test reads.
-#[derive(Clone, Default)]
-struct Lines(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Lines {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().write(bytes)
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
+#[test]
+fn a_thing_out_of_reach_leaves_and_comes_back() {
+    // Beyond the cells of a gateway, and beyond what a zone's server says.
+    for (far, errors) in [(ASTRONOMICAL_UNIT, 1), (1e13, 0)] {
+        let logged = errors_of(|| {
+            let settings = with_cells(50.0);
+            let mut test = Test::with(settings);
+            let mut zone = Grid::told(schema(settings.position_step));
+            let news = News {
+                made: vec![made(1, "station")],
+                ..News::default()
+            };
+            test.send(news, News::default());
+            let near = [100.0, 0.0, 0.0];
+            let mut frames = vec![test.moves_to(&mut zone, near)];
+            let nowhere = test.moves_to(&mut zone, [f64::NAN, 0.0, 0.0]);
+            assert!(nowhere.is_empty(), "it stays where it was");
+            frames.push(test.moves_to(&mut zone, [far, 0.0, 0.0]));
+            assert!(!frames[1].is_empty(), "it leaves");
+            for further in [1.0, 2.0] {
+                let frame = test.moves_to(&mut zone, [far + further, 0.0, 0.0]);
+                assert!(frame.is_empty(), "it is away");
+            }
+            let back = [110.0, 0.0, 0.0];
+            let returns = test.moves_to(&mut zone, back);
+            let seen = seen_from(back, [returns], &settings).expect("the player has it");
+            assert!((seen[0] - back[0]).abs() <= 0.002);
+            assert_eq!(seen_from(near, frames, &settings), None);
+        });
+        assert_eq!(logged.len(), errors, "{logged:?}");
+        assert!(logged.iter().all(|line| line.contains("station")));
     }
 }
 
 #[test]
-fn a_thing_beyond_the_cells_of_a_gateway_is_named_once_and_not_moved() {
-    let lines = Lines::default();
-    let writer = lines.clone();
-    let log = tracing_subscriber::fmt()
-        .with_ansi(false)
-        .with_writer(move || writer.clone())
-        .finish();
-    let settings = with_cells(50.0);
-    tracing::subscriber::with_default(log, || {
-        let mut test = Test::with(settings);
-        let mut zone = Grid::told(schema(settings.position_step));
-        let news = News {
-            made: vec![made(1, "station")],
-            ..News::default()
-        };
-        test.send(news, News::default());
-        let first = test.moves_to(&mut zone, [100.0, 0.0, 0.0]);
-        assert!(!first.is_empty());
-        for further in [0.0, 1.0, 2.0] {
-            let far = [ASTRONOMICAL_UNIT + further, 0.0, 0.0];
-            assert!(test.moves_to(&mut zone, far).is_empty(), "it stays");
-        }
-        // It is back in reach.
-        let back = [110.0, 0.0, 0.0];
-        let last = test.moves_to(&mut zone, back);
-        let seen = seen_from(back, [first, last], &settings).expect("the player has it");
-        assert!((seen[0] - back[0]).abs() <= 0.002);
-    });
-    let lines = String::from_utf8(lines.0.lock().unwrap().clone()).unwrap();
-    let errors: Vec<_> = lines
-        .lines()
-        .filter(|line| line.contains("ERROR"))
-        .collect();
-    let [error] = &errors[..] else {
-        panic!("one error, not {errors:?}");
+fn a_gateway_that_was_cut_off_hears_that_a_thing_left() {
+    let mut test = Test::with(with_cells(50.0));
+    let whole = |placed| News {
+        made: vec![made(1, "station")],
+        placed: vec![placed],
+        ..News::default()
     };
-    assert!(error.contains("station"), "{error}");
+    test.send(whole(at(1, 5)), News::default());
+    test.merge.lost(A);
+    let (level, start) = (Some("a.level".to_owned()), true);
+    test.merge
+        .hear_zone(A, ZoneSays::Begin { level, start }, test.now);
+    let nowhere = Placed {
+        net: 1,
+        lanes: None,
+    };
+    test.slot += 1;
+    test.hear(A, whole(nowhere));
+    test.hear(B, News::default());
+    let frame = test.publication().frame.expect("a gateway has segments");
+    assert_eq!(frame.closed.len(), 1, "no player has it any more");
 }

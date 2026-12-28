@@ -18,7 +18,6 @@ use pulsar_traits::builtin::{
 
 use super::across::{Near, Shown};
 use super::fields::{self, Fields};
-use super::grid::Unplaced;
 use super::orders::{Made, News, Order, Passed, Publication, Said, Speaks, To};
 use super::protocol::{Call, ServerMessage, Stood};
 use super::server::{away, Object, Seat, Seen, Server};
@@ -207,7 +206,7 @@ impl Server {
         let object = Object {
             net: self.next_id,
             place: None,
-            said_far: false,
+            complained: false,
             said_place: Vec::new(),
             stable_id: stable_id.to_owned(),
             seen,
@@ -480,14 +479,9 @@ impl Server {
                 }
                 continue;
             }
-            match self.grid.set(object.net, &mut object.place, &lanes) {
-                Ok(()) => {}
-                Err(Unplaced::Far(far)) => far.say(&object.stable_id, &mut object.said_far),
-                Err(Unplaced::Full) if self.full => {}
-                Err(Unplaced::Full) => {
-                    self.full = true;
-                    tracing::error!("Too many replicated objects; players do not see all of them");
-                }
+            if let Err(why) = self.grid.set(object.net, &mut object.place, &lanes) {
+                let said = &mut object.complained;
+                self.complaints.hear(why, &object.stable_id, said);
             }
         }
     }

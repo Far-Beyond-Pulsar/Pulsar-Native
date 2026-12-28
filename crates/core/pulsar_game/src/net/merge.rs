@@ -28,7 +28,7 @@ use pulsar_state_sync::Schema;
 use pulsar_traits::builtin::GAME_STATE_ROLE;
 
 use super::feed::{GatewaySays, ZoneSays};
-use super::grid::{widen, Cells, Unplaced};
+use super::grid::{widen, Cells, Complaints};
 use super::orders::{Heard, Made, News, Order, Placed, Publication, Speaks, Speech, Steps, To};
 use super::protocol::{write_ask_bytes, ServerMessage};
 use super::{layout, schema, NetSettings};
@@ -51,8 +51,8 @@ struct Object {
     there: u32,
     /// Where it is in the grid, if only players near it have it.
     place: Option<Place>,
-    /// It was said that it is too far away for the grid.
-    said_far: bool,
+    /// It was logged that the grid does not take it where it is.
+    complained: bool,
     owner: Option<u32>,
     /// No zone has it since then.
     lost: Option<u64>,
@@ -93,6 +93,7 @@ pub(super) struct Merge {
     base: u32,
     schema: Arc<Schema>,
     cells: Cells,
+    complaints: Complaints,
     zones: BTreeMap<Zone, ZoneState>,
     objects: HashMap<u32, Object>,
     ids: HashMap<String, u32>,
@@ -126,6 +127,7 @@ impl Merge {
             base: u32::from(number) << PLAYER_BITS,
             schema: schema(settings.position_step),
             cells: Cells::new(&layout),
+            complaints: Complaints::default(),
             zones: zones.map(|zone| (zone, ZoneState::default())).collect(),
             objects: HashMap::new(),
             ids: HashMap::new(),
@@ -308,7 +310,7 @@ impl Merge {
             self.check_owner(zone, net, &mail);
         }
         for Placed { net, lanes } in news.placed {
-            self.put(zone, net, &lanes);
+            self.put(zone, net, lanes);
         }
         for mut said in news.values {
             let Some(net) = self.number(zone, said.net) else {
@@ -408,7 +410,7 @@ impl Merge {
             zone,
             there,
             place: None,
-            said_far: false,
+            complained: false,
             owner: None,
             lost: None,
         };
@@ -438,19 +440,20 @@ impl Merge {
         }
     }
 
-    fn put(&mut self, zone: Zone, there: u32, lanes: &Steps) {
+    fn put(&mut self, zone: Zone, there: u32, lanes: Option<Steps>) {
         let net = self.number(zone, there);
         let Some((net, object)) = net.and_then(|net| Some((net, self.objects.get_mut(&net)?)))
         else {
             return;
         };
-        let lanes = widen(&self.schema, lanes);
-        match self.cells.set(net, &mut object.place, &lanes) {
-            Ok(()) => {}
-            Err(Unplaced::Far(far)) => far.say(&object.stable_id, &mut object.said_far),
-            Err(Unplaced::Full) => {
-                tracing::error!("Too many replicated objects; players do not see all of them");
-            }
+        let Some(lanes) = lanes else {
+            // Its zone's server logged why.
+            return self.cells.take_out(&mut object.place);
+        };
+        let lanes = widen(&self.schema, &lanes);
+        if let Err(why) = self.cells.set(net, &mut object.place, &lanes) {
+            let said = &mut object.complained;
+            self.complaints.hear(why, &object.stable_id, said);
         }
     }
 
@@ -464,13 +467,11 @@ impl Merge {
 
     /// Object `net` is no more.
     fn end(&mut self, net: u32) {
-        let Some(object) = self.objects.remove(&net) else {
+        let Some(mut object) = self.objects.remove(&net) else {
             return;
         };
         self.ids.remove(&object.stable_id);
-        if let Some(place) = object.place {
-            self.cells.remove(place);
-        }
+        self.cells.take_out(&mut object.place);
         if let Seen::By(player) = object.seen {
             if let Some(player) = self.here(player) {
                 let (tick, objects) = (self.tick + 1, vec![net]);

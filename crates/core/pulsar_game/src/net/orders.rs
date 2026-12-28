@@ -117,11 +117,12 @@ pub(super) struct Made {
     pub everywhere: bool,
 }
 
-/// Where an object is, rounded as it is sent.
+/// Where an object is now, rounded as it is sent; `None`: where no player can
+/// be told of.
 #[derive(Clone, Copy, Debug, PartialEq, Encode, Decode)]
 pub(super) struct Placed {
     pub net: u32,
-    pub lanes: Steps,
+    pub lanes: Option<Steps>,
 }
 
 /// [`Lanes`](super::Lanes) in whole steps.
