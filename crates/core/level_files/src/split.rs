@@ -9,7 +9,7 @@ use rayon::prelude::*;
 use serde_json::{json, Map, Value};
 
 use crate::index::Index;
-use crate::journal::Changes;
+use crate::journal::{self, Changes};
 use crate::object::{file_of, Descriptor, Object};
 use crate::{hash_of, objects_folder, order, Problem, OBJECTS_VERSION, SPLIT_VERSION};
 
@@ -52,6 +52,7 @@ impl SplitLevel {
     /// The level whose header `path` is `header`, as a level in one file.
     pub(crate) fn read(path: &Path, header: Value) -> Result<(Value, Self, Vec<Problem>)> {
         let folder = objects_folder(path);
+        journal::clear_left_behind(&folder);
         let files = object_files(&folder)?;
         let read = files.into_par_iter().map(|file| {
             let object = virtual_fs::read_file(&file).and_then(|bytes| {

@@ -5,9 +5,10 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
+use std::time::Duration;
 
 use anyhow::{Context as _, Result};
-use engine_fs::virtual_fs;
+use engine_fs::{disk_budget, virtual_fs};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -23,6 +24,17 @@ pub(crate) struct Changes {
     pub write: BTreeMap<String, String>,
     #[serde(default)]
     pub delete: Vec<String>,
+}
+
+/// A file is written under another name first. One that nothing has written for
+/// this long is of a save that was killed; a save that still runs may be about
+/// to rename a newer one.
+const LEFT_BEHIND: Duration = Duration::from_secs(10 * 60);
+
+/// Delete what killed saves left half written in `folder`, the level's folder of
+/// objects. What is in the way of that stays until the next time.
+pub(crate) fn clear_left_behind(folder: &Path) {
+    disk_budget::remove_stale_temporaries(folder, LEFT_BEHIND);
 }
 
 fn journal_of(folder: &Path) -> PathBuf {
