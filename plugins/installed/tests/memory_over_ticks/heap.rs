@@ -19,6 +19,23 @@ pub fn heap() -> Heap {
     platform::heap()
 }
 
+/// The threads of the process as one number, which changes when one starts or
+/// ends. It holds no memory of its own, which would be counted.
+pub fn threads() -> u64 {
+    platform::threads()
+}
+
+/// One thread in [`threads`], which adds them up. The system gives the id of a
+/// thread that ended to a new one, so when it started counts too.
+#[cfg(not(target_os = "macos"))]
+fn thread(id: u64, started: u64) -> u64 {
+    use std::hash::{DefaultHasher, Hash, Hasher};
+
+    let mut hasher = DefaultHasher::new();
+    (id, started).hash(&mut hasher);
+    hasher.finish()
+}
+
 /// glibc: the executable's `malloc` family comes before the C library's in
 /// symbol lookup, for every library of the process, so these definitions see
 /// each call and pass it on to the C library's own functions.
@@ -37,6 +54,24 @@ mod platform {
             bytes: BYTES.load(Ordering::SeqCst),
             blocks: BLOCKS.load(Ordering::SeqCst),
         }
+    }
+
+    pub fn threads() -> u64 {
+        let mut all = 0u64;
+        for task in std::fs::read_dir("/proc/self/task").expect("the threads can be listed") {
+            let task = task.expect("a thread");
+            // One that ended since is not there to read.
+            let Ok(stat) = std::fs::read_to_string(task.path().join("stat")) else {
+                continue;
+            };
+            // `id (name) state ...`: the name may hold anything, and the start
+            // is the 20th field after it.
+            let (id, _) = stat.split_once(' ').expect("a thread's id");
+            let (_, fields) = stat.rsplit_once(')').expect("a thread's name");
+            let started = fields.split_whitespace().nth(19).expect("its start");
+            all = all.wrapping_add(super::thread(id.parse().unwrap(), started.parse().unwrap()));
+        }
+        all
     }
 
     const EINVAL: c_int = 22;
@@ -182,12 +217,80 @@ mod platform {
         more: [usize; 2 + 8 / size_of::<usize>()],
     }
 
+    /// `THREADENTRY32`.
+    #[repr(C)]
+    #[derive(Default)]
+    struct ThreadEntry {
+        size: u32,
+        usage: u32,
+        thread: u32,
+        process: u32,
+        priority: i32,
+        priority_change: i32,
+        flags: u32,
+    }
+
+    /// `TH32CS_SNAPTHREAD`: every thread of the system.
+    const SNAPSHOT_THREADS: u32 = 0x0004;
+    const INVALID_HANDLE: *mut c_void = usize::MAX as *mut c_void;
+    const THREAD_QUERY_LIMITED_INFORMATION: u32 = 0x0800;
+
     #[link(name = "kernel32")]
     extern "system" {
         fn GetProcessHeap() -> *mut c_void;
         fn HeapLock(heap: *mut c_void) -> i32;
         fn HeapUnlock(heap: *mut c_void) -> i32;
         fn HeapWalk(heap: *mut c_void, entry: *mut Entry) -> i32;
+        fn GetCurrentProcessId() -> u32;
+        fn CreateToolhelp32Snapshot(flags: u32, process: u32) -> *mut c_void;
+        fn Thread32First(snapshot: *mut c_void, entry: *mut ThreadEntry) -> i32;
+        fn Thread32Next(snapshot: *mut c_void, entry: *mut ThreadEntry) -> i32;
+        fn OpenThread(access: u32, inherit: i32, thread: u32) -> *mut c_void;
+        fn GetThreadTimes(
+            thread: *mut c_void,
+            created: *mut u64,
+            exited: *mut u64,
+            kernel: *mut u64,
+            user: *mut u64,
+        ) -> i32;
+        fn CloseHandle(handle: *mut c_void) -> i32;
+    }
+
+    pub fn threads() -> u64 {
+        let mut all = 0u64;
+        // SAFETY: the entry is laid out as the functions fill it in and says
+        // its size, and each handle is closed once, by whoever opened it.
+        unsafe {
+            let process = GetCurrentProcessId();
+            let snapshot = CreateToolhelp32Snapshot(SNAPSHOT_THREADS, 0);
+            assert_ne!(snapshot, INVALID_HANDLE, "the threads can be listed");
+            let mut entry = ThreadEntry {
+                size: size_of::<ThreadEntry>() as u32,
+                ..Default::default()
+            };
+            let mut more = Thread32First(snapshot, &mut entry);
+            while more != 0 {
+                if entry.process == process {
+                    all =
+                        all.wrapping_add(super::thread(entry.thread.into(), started(entry.thread)));
+                }
+                more = Thread32Next(snapshot, &mut entry);
+            }
+            CloseHandle(snapshot);
+        }
+        all
+    }
+
+    /// When `thread` started, or 0 for one that ended since it was listed.
+    unsafe fn started(thread: u32) -> u64 {
+        // A `FILETIME` is two `u32`, the lower one first.
+        let (mut created, mut exited, mut kernel, mut user) = (0, 0, 0, 0);
+        let handle = OpenThread(THREAD_QUERY_LIMITED_INFORMATION, 0, thread);
+        if !handle.is_null() {
+            GetThreadTimes(handle, &mut created, &mut exited, &mut kernel, &mut user);
+            CloseHandle(handle);
+        }
+        created
     }
 
     pub fn heap() -> Heap {
@@ -233,6 +336,11 @@ mod platform {
 
     extern "C" {
         fn malloc_zone_statistics(zone: *mut c_void, stats: *mut Statistics);
+    }
+
+    /// Not looked at here, so no window is set aside.
+    pub fn threads() -> u64 {
+        0
     }
 
     pub fn heap() -> Heap {
