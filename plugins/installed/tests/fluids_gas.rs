@@ -6,14 +6,17 @@ use std::any::Any;
 
 use engine_backend::scene::{SceneWorldExt, Transform};
 use glam::Vec3;
+use helio_fog_api::MediumBlock;
+use helio_pass_volumetric_fog::PlacedMedium;
 use installed_plugins::fluids_plugin::fluids_component::ground::to_world;
 use installed_plugins::fluids_plugin::fluids_component::session::FluidSession;
 use installed_plugins::fluids_plugin::fluids_component::simulation::Simulation;
+use installed_plugins::fog_plugin::fog_component::live::{publish_media, LiveMedia};
 use pulsar_events::{EventHub, FlushPoint};
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_component_lifecycle::SessionKind;
 use pulsar_world_registry::pulsar_scene_model::attachments;
-use pulsar_world_registry::{tick_live_components, ComponentRuntimeState};
+use pulsar_world_registry::{end_session, tick_live_components, ComponentRuntimeState};
 use serde_json::json;
 
 #[path = "common/basin.rs"]
@@ -51,8 +54,12 @@ struct Level {
 
 impl Level {
     fn new() -> Self {
+        Self::of(SessionKind::Headless)
+    }
+
+    fn of(kind: SessionKind) -> Self {
         let mut state = ComponentRuntimeState::default();
-        state.scope_mut().set_kind(SessionKind::Headless);
+        state.scope_mut().set_kind(kind);
         let mut level = Self {
             world: World::new(),
             state,
@@ -251,6 +258,88 @@ fn smoke_waits_for_a_door_and_leaves_by_a_broken_window() {
     let aired = level.gas();
     println!("a minute after a fan started: {aired:.3?} m3");
     assert!(aired[0] + aired[1] < 0.5 * shut[0], "{aired:?}");
+}
+
+/// A game that is seen hands its smoke and flames to the fog, each where it
+/// is, and takes them away when the play ends.
+#[test]
+fn smoke_and_flames_are_handed_to_the_fog() {
+    let mut level = Level::of(SessionKind::Standalone);
+    level.door();
+    level.block("Glass", GLASS);
+    level.wait_for_physics();
+    let oil = [
+        ("fluid", json!("oil")),
+        ("size", json!([1.0, 1.0])),
+        ("depth", json!(0.05)),
+    ];
+    place(
+        &mut level.world,
+        "Oil",
+        [2.5, 0.05, 2.0],
+        "FluidBodyComponent",
+        &oil,
+    );
+    level.play(1.0);
+    place(
+        &mut level.world,
+        "Torch",
+        [2.5, 0.1, 2.0],
+        "FluidFireComponent",
+        &[("radius", json!(0.6))],
+    );
+    level.play(15.0);
+
+    LiveMedia::default().show(&mut level.world);
+    let media = publish_media(&level.world, &mut Vec::new()).expect("there is smoke");
+    let media = media.downcast_ref::<Vec<PlacedMedium>>().unwrap();
+    // The most that stops light, and that glows, in the room, in the one
+    // behind the door, and over the roof.
+    let mut most = [[0.0f32; 2]; 3];
+    for placed in media {
+        let volume = placed.medium.size().map(f64::from);
+        let across = MediumBlock::ACROSS;
+        for block in placed.medium.blocks.iter() {
+            for index in 0..MediumBlock::POINTS {
+                let at = [
+                    index % across,
+                    index / across % across,
+                    index / across / across,
+                ];
+                if at
+                    .iter()
+                    .any(|along| !(1..=MediumBlock::OWN).contains(along))
+                {
+                    continue;
+                }
+                let place = |k: usize| {
+                    let blocks =
+                        f64::from(block.at[k]) + (at[k] as f64 - 0.5) / MediumBlock::OWN as f64;
+                    placed.position[k] + (blocks / f64::from(placed.medium.side) - 0.5) * volume[k]
+                };
+                let [x, y, z] = [0, 1, 2].map(place);
+                let is_in = (0.5..3.5).contains(&z) && y < 2.9;
+                let room = match x {
+                    0.5..4.7 if is_in => 0,
+                    5.6..9.8 if is_in => 1,
+                    _ if y > 3.6 => 2,
+                    _ => continue,
+                };
+                let glow = block
+                    .glow
+                    .as_ref()
+                    .map_or(0.0, |glow| glow[index].0[0].to_f32());
+                let seen = [block.points[index].0[3].to_f32(), glow];
+                most[room] = [0, 1].map(|k| most[room][k].max(seen[k]));
+            }
+        }
+    }
+    println!("stops and glows a metre at most: {most:?}");
+    assert!(most[0][0] > 0.3 && most[0][1] > 1.0, "{most:?}");
+    assert_eq!(most[1..], [[0.0; 2]; 2], "through the door or the roof");
+
+    end_session(&mut level.world, &level.hub, &mut level.state);
+    assert!(publish_media(&level.world, &mut Vec::new()).is_none());
 }
 
 /// A script's torch lights the oil on the floor: its smoke fills the shut
