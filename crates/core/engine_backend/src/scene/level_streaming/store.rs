@@ -263,6 +263,7 @@ pub(super) fn serve(mut source: Source, level: SceneFile) -> std::io::Result<Cel
 #[cfg(test)]
 mod tests {
     use super::super::plan::{Cell, StreamingSettings, Unit};
+    use super::super::run::LATE_AT_ONCE;
     use super::super::{layers, Box3, LevelStreaming};
     use super::*;
     use crate::scene::{SceneWorldExt as _, SpawnObject};
@@ -455,6 +456,33 @@ mod tests {
         until_settled(&mut streaming, &mut world, &HERE);
         assert!(everything(&world).is_empty());
         assert_eq!(streaming.cells_in_memory(), 0);
+    }
+
+    /// However many cells a layer leaves objects of, a few are in memory.
+    #[test]
+    fn few_cells_are_read_at_once_for_what_is_left() {
+        let count = 3 * LATE_AT_ONCE;
+        let (mut cells, reads, let_through) = in_cells(count, 1);
+        cells.kept = (0..count).map(|n| format!("o{n}")).collect();
+        let mut world = World::new();
+        let settings = serde_json::json!({"layers_off_at_start": "quest"});
+        layers::begin(&world, cells.layers(), &settings, Default::default());
+        let mut streaming = LevelStreaming::new(cells);
+        for _ in 0..2 * count {
+            let_through.send(()).unwrap();
+        }
+        streaming.bring_what_is_kept(&mut world);
+        assert_eq!(everything(&world).len(), count);
+        let started = Instant::now();
+        while !streaming.step(&mut world, &HERE, Duration::ZERO) {
+            assert!(started.elapsed() < Duration::from_secs(20), "it goes on");
+            // The disk is much faster than the steps.
+            std::thread::sleep(Duration::from_millis(2));
+            streaming.is_reading();
+            assert!(streaming.cells_in_memory() <= LATE_AT_ONCE);
+        }
+        assert!(everything(&world).is_empty());
+        assert_eq!(reads.load(Ordering::Relaxed), 2 * count);
     }
 
     /// A server speaks of an object of a layer that is off here. The level's
