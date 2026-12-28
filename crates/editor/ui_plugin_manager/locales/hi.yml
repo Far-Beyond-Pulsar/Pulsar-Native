@@ -151,7 +151,7 @@ Packages.Code.Warning: "ये प्लगइन नेटिव कोड ह�
 Packages.Code.Plugins: "प्लगइन"
 Packages.Code.Crates: "इंजन से बाहर के crate जो कंपाइल होंगे"
 Packages.Code.NoCrates: "इंजन के अपने crate के अलावा कोई नहीं।"
-Packages.Code.Scope: "अनुमति इस कंप्यूटर पर इन फ़ाइलों और इन crate के लिए है। फ़ाइलें या crate बदलने पर फिर पूछा जाएगा।"
+Packages.Code.Scope: "अनुमति इस कंप्यूटर पर इन फ़ाइलों और इन crate के लिए है। फ़ाइलें या crate बदलने पर फिर पूछा जाएगा। Pulsar.lock में ये crate दर्ज होते हैं, इसलिए उसे commit करें।"
 Packages.Code.OtherEngine: "इसे इंजन %{wrote} के लिए लिखा गया था, और यह %{here} है। हो सकता है यह बिल्ड न हो या काम न करे।"
 Packages.Code.UnknownEngine: "इसमें कोई इंजन नहीं बताया गया है और इसे किसी दूसरे इंजन पर अनुमति दी गई थी। यह %{here} है; हो सकता है यह बिल्ड न हो या काम न करे।"
 Packages.Code.HeldBack: "नेटिव कोड: जब तक आप फिर भी कोशिश न करें, यह इंजन इसे बिल्ड नहीं करता"
@@ -165,3 +165,4 @@ Packages.Progress.AllowCode: "%{id} को अनुमति दी जा र�
 Packages.Notice.Allowed: "%{id} को इस कंप्यूटर पर अनुमति मिल गई है।"
 Packages.Finding.Code.Title: "पैकेज अनुमति की प्रतीक्षा में हैं: %{ids}"
 Packages.Finding.Code.Detail: "इनके प्लगइन नेटिव कोड हैं, इसलिए एक्सटेंशन विंडो में अनुमति देने तक गेम इनके बिना बनता है।"
+Packages.Finding.Unchecked.Title: "गेम से बाहर रखे गए पैकेज: %{ids}"

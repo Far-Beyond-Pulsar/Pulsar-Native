@@ -267,7 +267,7 @@ pub(crate) fn allow_code(
 ) -> Running {
     run(title, news, move |_| {
         let allowed = TrustStore::user()
-            .allow_package(&review)
+            .allow_package(&project, &review)
             .and_then(|()| pulsar_project::sync(&project).map_err(|error| error.to_string()))
             .and_then(|report| {
                 if report.packages_not_allowed.contains(&review.package) {

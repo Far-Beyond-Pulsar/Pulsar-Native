@@ -16043,6 +16043,7 @@ dependencies = [
  "engine_backend",
  "engine_fs",
  "engine_state",
+ "git2",
  "helio_component",
  "installed_plugins",
  "level_files",
@@ -16124,6 +16125,7 @@ dependencies = [
  "thiserror 2.0.20",
  "toml 1.1.4+spec-1.1.0",
  "tracing",
+ "urlencoding",
 ]
 
 [[package]]
@@ -23171,6 +23173,7 @@ dependencies = [
  "reqwest 0.13.4",
  "rust-i18n",
  "smol",
+ "tempfile",
  "tracing",
  "ui",
  "ui_common",

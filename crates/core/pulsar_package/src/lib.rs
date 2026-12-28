@@ -252,8 +252,9 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
     if !waiting.is_empty() && !options.skip_build {
         return Err(PackageError::Project(format!(
             "the packages {} have native code that has not been allowed on this machine, or not \
-             on this engine. Allow it with `pulsar allow <id>` (--try-anyway for another \
-             engine), or pass --allow-packages",
+             on this engine. Look at it with `pulsar allow <id>` and allow it with --yes \
+             (--try-anyway for another engine), or pass --allow-packages, which allows only \
+             the files and crates that Pulsar.lock names",
             waiting.join(", ")
         )));
     }

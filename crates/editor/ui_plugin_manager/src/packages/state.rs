@@ -476,7 +476,6 @@ mod tests {
                 sha256: "s".into(),
                 plugins: Vec::new(),
                 crates: Default::default(),
-                pins: String::new(),
                 engine: None,
                 other_engine: false,
             })
