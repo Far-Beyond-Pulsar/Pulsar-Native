@@ -4119,6 +4119,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "editor_flight"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "engine_fs",
+ "pulsar_mcp",
+ "pulsar_plugins",
+ "serde_json",
+ "ureq 3.4.0",
+]
+
+[[package]]
 name = "editor_table_plugin"
 version = "0.1.5"
 dependencies = [
@@ -8167,6 +8179,7 @@ dependencies = [
  "helio-mats",
  "helio-mesh-api",
  "helio-mesh-host",
+ "helio-pass-shadow",
  "helio-pass-vg-bvh",
  "helio-pass-vg-cull",
  "helio-pass-vg-raster",
@@ -8499,6 +8512,7 @@ dependencies = [
  "meshopt",
  "rayon",
  "serde_json",
+ "zstd",
 ]
 
 [[package]]
@@ -9384,6 +9398,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_traits",
  "pulsar_world_registry",
+ "rayon",
  "rust-i18n",
  "scenedb_api",
  "serde",
@@ -11340,6 +11355,7 @@ dependencies = [
  "helio-presets",
  "helio-vg-build",
  "helio-vg-format",
+ "helio-vg-stream",
  "helio_component",
  "image",
  "lights_plugin",
@@ -12357,6 +12373,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_findings",
  "pulsar_gravity",
+ "pulsar_liquids",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -12422,6 +12439,7 @@ name = "npcs_plugin"
 version = "0.1.0"
 dependencies = [
  "audio_api",
+ "character_api",
  "engine_backend",
  "engine_fs",
  "engine_state",
@@ -12436,6 +12454,7 @@ dependencies = [
  "pulsar_class",
  "pulsar_content",
  "pulsar_events",
+ "pulsar_liquids",
  "pulsar_plugins",
  "pulsar_scene_model",
  "pulsar_settings",
@@ -16062,6 +16081,7 @@ dependencies = [
  "engine_backend",
  "engine_fs",
  "engine_state",
+ "git2",
  "helio_component",
  "installed_plugins",
  "level_files",
@@ -16143,6 +16163,7 @@ dependencies = [
  "thiserror 2.0.20",
  "toml 1.1.4+spec-1.1.0",
  "tracing",
+ "urlencoding",
 ]
 
 [[package]]
@@ -22922,7 +22943,6 @@ dependencies = [
  "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "parking_lot 0.12.5",
- "profiling_api",
  "pulsar_scene_model",
  "raw-window-handle",
  "scenedb_api",
@@ -23200,6 +23220,7 @@ dependencies = [
  "reqwest 0.13.4",
  "rust-i18n",
  "smol",
+ "tempfile",
  "tracing",
  "ui",
  "ui_common",

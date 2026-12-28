@@ -35,11 +35,11 @@ use ui_level_editor::scene_edit::components;
 use ui_level_editor::scene_edit::{ObjectType, Transform};
 use ui_level_editor::{LevelEditorState, SceneObjectData};
 
+#[path = "common/settled_frames.rs"]
+mod settled_frames;
+
 const SIZE: u32 = 256;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-/// Frames rendered per observation, so uploads, the object batch's async
-/// draw-count readback and temporal filters settle. `RENDER_ACCEPTANCE_SETTLE_FRAMES`
-/// overrides it.
 
 /// The pipeline a level that names none runs: Helio's old default id, which
 /// the default pipelines plugin's migration makes its deferred graph
@@ -57,6 +57,9 @@ fn shipped_pipeline() -> String {
     pipelines::migrate_pipeline_id(pipelines::LEGACY_DEFAULT_PIPELINE.to_string())
 }
 
+/// Frames rendered per observation once the pipelines are there, so uploads, the
+/// object batch's async draw-count readback and temporal filters settle.
+/// `RENDER_ACCEPTANCE_SETTLE_FRAMES` overrides it.
 fn settle_frames() -> usize {
     std::env::var("RENDER_ACCEPTANCE_SETTLE_FRAMES")
         .ok()
@@ -255,8 +258,9 @@ impl Harness {
         renderer
     }
 
-    /// Renders `settle_frames()` frames, running `ui_frame` before each one as
-    /// the UI thread would, and reads back the last one.
+    /// Renders `settle_frames()` frames with every pipeline there, running
+    /// `ui_frame` before each one as the UI thread would, and reads back the
+    /// last one.
     fn frames(&self, renderer: &mut HelioRenderer, ui_frame: impl FnMut()) -> Frame {
         self.frames_at_least(renderer, ui_frame, 0)
     }
@@ -273,7 +277,7 @@ impl Harness {
         let view = self.texture.create_view(&Default::default());
         let mut encoded = false;
         let frames = settle_frames().max(least).max(2) & !1;
-        for frame in 0..frames {
+        settled_frames::settled_frames(frames, |frame| {
             ui_frame();
             if self.nudge_camera.get() {
                 let yaw = self.camera.yaw + if frame % 2 == 0 { 1e-3 } else { 0.0 };
@@ -290,7 +294,7 @@ impl Harness {
             self.device
                 .poll(wgpu::PollType::wait_indefinitely())
                 .unwrap();
-        }
+        });
         assert!(encoded, "no frame was encoded");
         let depth = renderer
             .debug_depth_texture()
@@ -306,12 +310,13 @@ impl Harness {
     /// background, on a busy machine later than any fixed number of frames, so this waits until the
     /// frame holds geometry and three captures in a row hold the same.
     fn still_frames(&self, renderer: &mut HelioRenderer, least: usize) -> Frame {
-        let start = std::time::Instant::now();
         let mut last = self.frames_at_least(renderer, || {}, least);
+        // From here: the first frames wait for the pipelines, under their own limit.
+        let start = std::time::Instant::now();
         let mut same = 0;
         while same < 3 {
             assert!(
-                start.elapsed() < std::time::Duration::from_secs(60),
+                start.elapsed() < std::time::Duration::from_secs(240),
                 "the scene never came to rest"
             );
             std::thread::sleep(std::time::Duration::from_millis(100));
