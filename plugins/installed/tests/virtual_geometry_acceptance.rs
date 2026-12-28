@@ -1508,13 +1508,8 @@ fn the_full_classic_geometry_leaves_the_gpu_and_comes_back() {
     let classic = harness.until_drawn(&mut classic_renderer, Frame::has_geometry);
 
     let (mut state, id) = scene(Some(VirtualGeometryComponent::default()));
-    let mut renderer = harness.renderer(&state);
-    installed_plugins::meshes_plugin::meshes_component::host_part::set_virtual_geometry_settings(
-        &mut renderer,
-        Some(vg_settings(VirtualGeometryMode::Auto)),
-    );
-    // The first frames attach the scene's GPU mirror and upload the mesh.
-    harness.frames(&mut renderer, 2);
+    // Taken before there is a renderer, and the size from the classic scene,
+    // which holds the same mesh: the fallback may be in within a frame.
     let mesh = dense_mesh_entity(&state);
     let content = state
         .scene
@@ -1523,8 +1518,13 @@ fn the_full_classic_geometry_leaves_the_gpu_and_comes_back() {
         .unwrap()
         .geometry_key
         .0;
-    let full_bytes = resident_bytes(&state, content);
-    assert!(full_bytes > 0, "the full geometry starts on the GPU");
+    let full_bytes = resident_bytes(&classic_state, content);
+    assert!(full_bytes > 0, "the classic scene's geometry is on the GPU");
+    let mut renderer = harness.renderer(&state);
+    installed_plugins::meshes_plugin::meshes_component::host_part::set_virtual_geometry_settings(
+        &mut renderer,
+        Some(vg_settings(VirtualGeometryMode::Auto)),
+    );
 
     harness.until_ready(&mut renderer);
     // The fallback is cut on a worker, then swapped in.
