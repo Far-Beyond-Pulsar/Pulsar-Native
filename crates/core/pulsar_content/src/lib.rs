@@ -38,24 +38,24 @@
 #![cfg_attr(not(test), warn(clippy::unwrap_used))]
 
 pub mod asset_ids;
-pub mod path_files;
 pub mod bundle;
 pub mod device_log;
 pub mod packer;
 pub mod pak;
+pub mod path_files;
 pub mod provider;
 pub mod registry;
 pub mod root;
 pub mod settings;
 
 pub use asset_ids::{index_asset_ids, AssetIdReader, FileAssetId};
-pub use path_files::PathFileReader;
 pub use packer::{packer, ContentPacker, PackJob};
 pub use pak::{
     install_content_key, installed_content_key, write_pak_set, write_pak_set_from, ContentKey,
     ContentKeyError, PackEvent, PackReport, PackSettings, PakEntry, PakError, PakInput, PakSet,
     CONTENT_KEY_FILE, PAK_VERSION, TOC_FILE_NAME,
 };
+pub use path_files::PathFileReader;
 pub use provider::ContentFsProvider;
 pub use registry::{AssetKind, AssetRecord, AssetRegistry, ASSET_REGISTRY_FILE};
 pub use root::{
