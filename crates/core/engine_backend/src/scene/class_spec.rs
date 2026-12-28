@@ -19,8 +19,8 @@
 //! - **streams**: how far it matters around its object, when an object that
 //!   carries it may be taken out of the world while it is far away
 //!   ([`crate::scene::level_streaming`]). Absent, its objects stay.
-//! - **reach_asset**: the asset that is read from, for a class like a mesh: when
-//!   it changes, what a level's files say of the reach is old.
+//! - **reach_assets**: the assets that is read from, for a class like a mesh:
+//!   when one changes, what a level's files say of the reach is old.
 //! - **as_loaded**: what its own loading changes of the value a level gives, so
 //!   that streaming does not take it for something play changed
 //!   ([`crate::scene::level_streaming::AsLoaded`]). For a class that `streams`.
@@ -51,8 +51,8 @@
 //! with its data, the rest keep working.
 
 use crate::scene::level_streaming::{
-    AsLoaded, Reach, ReachAsset, SolidClassRegistration, StreamingClassRegistration, StreamingRole,
-    StreamingRoleRegistration,
+    AsLoaded, Reach, ReachAssets, SolidClassRegistration, StreamingClassRegistration,
+    StreamingRole, StreamingRoleRegistration,
 };
 use pulsar_component_lifecycle::ActorRegistration;
 pub use pulsar_component_lifecycle::{
@@ -83,10 +83,10 @@ pub struct ClassSpec {
     /// As `streams`, in metres whatever the object's scale: how far a sound is
     /// heard. Set one of the two.
     pub streams_metres: Option<Reach>,
-    /// With either, for a class whose reach is read from an asset: which one. A
+    /// With either, for a class whose reach is read from assets: which ones. A
     /// level's files say how far an object matters, and with this also as of
-    /// which version of the asset ([`crate::scene::level_streaming::heads`]).
-    pub reach_asset: Option<ReachAsset>,
+    /// which versions of them ([`crate::scene::level_streaming::heads`]).
+    pub reach_assets: Option<ReachAssets>,
     /// With either, for a class whose loading fills in what a level may
     /// leave out.
     pub as_loaded: Option<AsLoaded>,
@@ -186,7 +186,7 @@ impl Components<'_> {
                 class_name,
                 reach,
                 in_metres,
-                reach_asset: spec.reach_asset,
+                reach_assets: spec.reach_assets,
                 as_loaded: spec.as_loaded,
             });
         }

@@ -1,9 +1,11 @@
 //! What the plan needs to know of an object, for the head of its file
 //! (`level_files`), so that who plans need not decode its components.
 
+use std::any::Any;
 use std::collections::{BTreeMap, HashMap};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
+use std::time::Duration;
 
 use engine_fs::virtual_fs;
 use level_files::Heads;
@@ -12,7 +14,8 @@ use serde_json::{Map, Value};
 use super::placeless::placeless_with;
 use super::{decoded, own_reaches, reach_of, Declared, Reaches};
 use super::{ALWAYS_LOADED_PROP, CONTENT_SPACE_PROP, FRAME_PROP, LAYER_PROP};
-use crate::scene::level_streaming::{ReachAsset, StreamingClassRegistration};
+use crate::clock::UNIX_EPOCH;
+use crate::scene::level_streaming::{ReachAssets, StreamingClassRegistration};
 use crate::scene::runtime_level::records_in;
 
 /// The props the plan reads.
@@ -30,9 +33,9 @@ const PROPS: [&str; 4] = [
 /// - `reach`: how far each class of its components matters, in the unit the
 ///   class is registered with; the furthest of several. A class of `classes`
 ///   that has a reach but none here is not known without its component;
-/// - `assets`: the assets a reach was read from
-///   ([`ClassSpec::reach_asset`](crate::scene::ClassSpec::reach_asset)), and
-///   which version of them. When one has another now, `reach` may be old.
+/// - `assets`: for a class of `reach`, the assets that was read from
+///   ([`ClassSpec::reach_assets`](crate::scene::ClassSpec::reach_assets)), and
+///   which version of them. When one has another now, that reach may be old.
 ///
 /// What a class says of all its objects, its role, is not in it: that changes
 /// with the plugin.
@@ -43,7 +46,7 @@ pub fn heads(level: &Value) -> Heads<'_> {
     let reaches = own_reaches();
     let placeless = placeless_with(level, &reaches);
     let assets = pulsar_plugins::registered::<StreamingClassRegistration>();
-    let assets = assets.filter_map(|class| Some((class.class_name, class.reach_asset?)));
+    let assets = assets.filter_map(|class| Some((class.class_name, class.reach_assets?)));
     let of = Of {
         level,
         reaches,
@@ -59,7 +62,7 @@ pub fn heads(level: &Value) -> Heads<'_> {
 struct Of<'a> {
     level: &'a Value,
     reaches: Reaches<'static>,
-    assets: HashMap<&'static str, ReachAsset>,
+    assets: HashMap<&'static str, ReachAssets>,
     /// By asset: many objects have the same.
     stamps: Mutex<HashMap<String, Arc<OnceLock<Option<String>>>>>,
 }
@@ -74,7 +77,7 @@ impl Of<'_> {
 
         let id = object["id"].as_str().unwrap_or_default();
         let entries = self.level["components"][id].as_array();
-        let mut assets = Map::new();
+        let mut assets: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
         // `None`: one of the class does not say it.
         let mut reach: BTreeMap<String, Option<f32>> = BTreeMap::new();
         for record in records_in(entries.map_or(&[][..], Vec::as_slice)) {
@@ -83,12 +86,13 @@ impl Of<'_> {
                 continue;
             };
             let own = decoded(&record).and_then(|value| {
+                // Before the reach: of an asset that changes in between, the
+                // head then has the version before, and looks old.
+                let stamps = self.stamps_for(&record.class_name, value.as_ref())?;
                 let own = reach_of(value.as_ref(), declared)?;
-                let asset = self.assets.get(record.class_name.as_str());
-                if let Some(asset) = asset.and_then(|asset| asset(value.as_ref())) {
-                    // Without it no one could tell that the reach is old.
-                    let stamp = self.stamp(&asset)?;
-                    assets.insert(asset, stamp.into());
+                if !stamps.is_empty() {
+                    let of_class = assets.entry(record.class_name.clone()).or_default();
+                    of_class.extend(stamps);
                 }
                 Some(own)
             });
@@ -100,11 +104,30 @@ impl Of<'_> {
         let reach = reach.into_iter();
         let reach = reach.filter_map(|(class, reach)| Some((class, number(reach?)?)));
         let reach: Map<String, Value> = reach.collect();
+        let assets = assets.into_iter();
+        let assets = assets.filter(|(class, _)| reach.contains_key(class));
+        let assets = assets.map(|(class, stamps)| (class, stamps.into()));
+        let assets: Map<String, Value> = assets.collect();
 
         let all = [("assets", assets), ("props", props), ("reach", reach)];
         let all = all.into_iter().filter(|(_, values)| !values.is_empty());
         all.map(|(key, values)| (key.to_owned(), Value::Object(values)))
             .collect()
+    }
+
+    /// The assets that the reach of `value`, a component of `class`, is read
+    /// from, and which versions there are. `None` when one cannot be read: no one
+    /// could tell later that the reach is old.
+    fn stamps_for(&self, class: &str, value: &dyn Any) -> Option<Map<String, Value>> {
+        let Some(assets) = self.assets.get(class) else {
+            return Some(Map::new());
+        };
+        let assets = assets(value).into_iter();
+        let stamps = assets.map(|asset| {
+            let stamp = self.stamp(&asset)?;
+            Some((asset, stamp.into()))
+        });
+        stamps.collect()
     }
 
     /// Which version of `asset` there is now; `None` when it cannot be read.
@@ -116,11 +139,39 @@ impl Of<'_> {
         let read = || {
             let project = engine_state::get_project_path().unwrap_or_default();
             let file = helio_component::subsystems::resolve_asset_path(Path::new(&project), asset);
-            let bytes = virtual_fs::read_file(&file).ok()?;
-            Some(level_files::stamp_of(&bytes))
+            stamp_of_file(&file)
         };
         stamp.get_or_init(read).clone()
     }
+}
+
+/// Which version of `file` there is, reading it only when it changed since the
+/// last save. One entry per asset.
+fn stamp_of_file(file: &Path) -> Option<String> {
+    type Known = HashMap<PathBuf, ((u64, u128), String)>;
+    static KNOWN: Mutex<Option<Known>> = Mutex::new(None);
+    /// A file may be written again within one tick of its disk's clock.
+    const SETTLED: Duration = Duration::from_secs(2);
+
+    let found = virtual_fs::metadata(file).ok()?;
+    let version = found.modified_nanos().map(|at| (found.size, at));
+    let held = || KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    let known = held().get_or_insert_default().get(file).cloned();
+    if let Some((of, stamp)) = known {
+        if version == Some(of) {
+            return Some(stamp);
+        }
+    }
+    let stamp = level_files::stamp_of(&virtual_fs::read_file(file).ok()?);
+    let now = UNIX_EPOCH.elapsed().unwrap_or_default();
+    let settled = |(_, at): &(u64, u128)| *at + SETTLED.as_nanos() <= now.as_nanos();
+    if let Some(version) = version.filter(settled) {
+        let known = (version, stamp.clone());
+        held()
+            .get_or_insert_default()
+            .insert(file.to_owned(), known);
+    }
+    Some(stamp)
 }
 
 /// `reach` with no more digits than it takes to read the same one again.

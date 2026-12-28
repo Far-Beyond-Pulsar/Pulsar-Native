@@ -65,7 +65,7 @@ pulsar_plugins::inventory::submit! {
             (radius >= 0.0).then_some(radius)
         },
         in_metres: false,
-        reach_asset: None,
+        reach_assets: None,
         as_loaded: Some(|now, authored| {
             let now = now.downcast_ref::<StreamingBlock>().unwrap();
             let authored = authored.downcast_mut::<StreamingBlock>().unwrap();
@@ -76,7 +76,7 @@ pulsar_plugins::inventory::submit! {
     }
 }
 
-/// Its radius is read from an asset.
+/// Its radius is read from two assets, or from one.
 #[engine_class(
     category = "Test",
     default,
@@ -89,6 +89,9 @@ pulsar_plugins::inventory::submit! {
 pub struct StreamingMesh {
     #[property]
     pub asset: String,
+    #[property]
+    #[serde(default)]
+    pub skeleton: String,
 }
 
 #[register_world_component]
@@ -100,7 +103,12 @@ pulsar_plugins::inventory::submit! {
         class_name: "StreamingMesh",
         reach: |value| value.is::<StreamingMesh>().then_some(0.1),
         in_metres: false,
-        reach_asset: Some(|value| Some(value.downcast_ref::<StreamingMesh>()?.asset.clone())),
+        reach_assets: Some(|value| {
+            let mesh = value.downcast_ref::<StreamingMesh>().unwrap();
+            let mut assets = vec![mesh.asset.clone(), mesh.skeleton.clone()];
+            assets.retain(|asset| !asset.is_empty());
+            assets
+        }),
         as_loaded: None,
     }
 }
@@ -188,7 +196,7 @@ pulsar_plugins::inventory::submit! {
         class_name: "StreamingBell",
         reach: |value| Some(value.downcast_ref::<StreamingBell>()?.metres),
         in_metres: true,
-        reach_asset: None,
+        reach_assets: None,
         as_loaded: None,
     }
 }
@@ -1673,7 +1681,7 @@ fn a_head_says_what_the_plan_reads() {
     };
     let house = |stamp: &str| {
         json!({
-            "assets": {name.as_str(): stamp},
+            "assets": {"StreamingMesh": {name.as_str(): stamp}},
             "props": {"always_loaded": true, "layer": "Town"},
             // Not 0.10000000149011612, which is how an f64 has it.
             "reach": {"StreamingMesh": 0.1},
@@ -1692,4 +1700,47 @@ fn a_head_says_what_the_plan_reads() {
         assert_eq!(more(nothing), json!({}), "{nothing}");
     }
     assert_eq!(heads(&level).placeless, placeless(&level));
+}
+
+/// Every asset a reach comes from is named with its version, or the reach is not
+/// there: a file that changed must not be missed.
+#[test]
+fn a_head_names_every_asset_of_a_reach() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = |name: &str| folder.path().join(name).to_string_lossy().into_owned();
+    let [house, bones, gone] = ["house.mesh", "house.skeleton", "gone.skeleton"].map(file);
+    // Long enough ago for the second save not to read it again.
+    let write = |path: &str, text: &str, seconds: u64| {
+        std::fs::write(path, text).unwrap();
+        let at = std::time::SystemTime::now() - std::time::Duration::from_secs(seconds);
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(at).unwrap();
+    };
+    write(&house, "a", 100);
+    write(&bones, "a", 100);
+    let mesh = |skeleton: &str| {
+        json!({
+            "class_name": "StreamingMesh",
+            "data": {"asset": house.as_str(), "skeleton": skeleton},
+        })
+    };
+    let level = json!({
+        "objects": [{"id": "hero"}, {"id": "two"}, {"id": "one is gone"}],
+        "components": {
+            "hero": [mesh(&bones)],
+            "two": [mesh(""), mesh(&bones), block(2.0)[0]],
+            "one is gone": [mesh(&bones), mesh(&gone), block(2.0)[0]],
+        },
+    });
+    let more = |at: usize| Value::Object((heads(&level).more)(&level["objects"][at]));
+    let (a, b) = ("ca978112ca1bbdca", "3e23e8160039594a");
+    let both =
+        |bones_now: &str| json!({"StreamingMesh": {house.as_str(): a, bones.as_str(): bones_now}});
+    for _ in 0..2 {
+        assert_eq!(more(0)["assets"], both(a));
+    }
+    write(&bones, "b", 50);
+    assert_eq!(more(0)["assets"], both(b));
+    assert_eq!(more(1)["assets"], both(b));
+    assert_eq!(more(2), json!({"reach": {"StreamingBlock": 2.0}}));
 }
