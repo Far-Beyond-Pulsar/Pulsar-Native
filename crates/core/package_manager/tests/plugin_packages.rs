@@ -433,7 +433,7 @@ fn a_package_of_plugins_alone_shows_no_folder() {
 }
 
 #[test]
-fn a_plugin_that_downloads_from_a_vendor_is_not_added() {
+fn a_plugin_that_downloads_from_a_vendor_says_what_it_asks_for() {
     let world = World::new();
     let sha = "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
     let descriptor = format!(
@@ -454,9 +454,15 @@ files = [{{ path = "x.dll", size = 4, sha256 = "{sha}" }}]
         "talk",
         &[("plugin/pulsar-plugin.toml", descriptor.as_bytes(), FILE)],
     );
-    let before = world.snapshot();
-    assert!(world
+    let preview = world
+        .with(|ctx| preview_add(ctx, &world.project(), &World::request("talk")))
+        .unwrap();
+    let asks = &preview.plugins[0].external[0];
+    assert_eq!(
+        (asks.vendor.as_str(), asks.host.as_str(), asks.bytes),
+        ("Example", "x.test", 7)
+    );
+    world
         .with(|ctx| add_with_code(ctx, &world.project(), &World::request("talk")))
-        .is_err());
-    assert_eq!(world.snapshot(), before);
+        .unwrap();
 }

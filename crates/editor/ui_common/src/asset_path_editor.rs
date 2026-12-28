@@ -51,16 +51,8 @@ impl<P: AssetPathValue> AssetPathEditor<P> {
             .downcast_ref::<P>()
             .map(|value| value.path().to_owned())
             .unwrap_or_default();
-        let picker = cx.new(|cx| {
-            AssetPicker::new(
-                path.clone(),
-                names,
-                project_root(),
-                queries,
-                window,
-                cx,
-            )
-        });
+        let picker =
+            cx.new(|cx| AssetPicker::new(path.clone(), names, project_root(), queries, window, cx));
         let subscriptions = vec![cx.subscribe_in(
             &picker,
             window,
@@ -119,6 +111,8 @@ impl<P: AssetPathValue> Render for AssetPathEditor<P> {
         let entity = cx.entity();
 
         let control = h_flex()
+            .flex_1()
+            .min_w_0()
             .gap_1()
             .items_center()
             .child(AssetPicker::control(
