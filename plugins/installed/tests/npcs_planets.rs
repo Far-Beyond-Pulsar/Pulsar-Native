@@ -487,7 +487,8 @@ fn a_guard_on_the_side_of_a_planet_sees_who_is_before_it() {
     assert_eq!(agent::status(&level.world, agent), Status::Arrived);
     // Where a game runs its scripts.
     for _ in 0..30 {
-        senses::look(&mut level.world, FRAME);
+        senses::look(&level.world, FRAME);
+        senses::notice(&mut level.world);
     }
     let seen = senses::known(&level.world, guard).seen;
     let seen: Vec<Entity> = seen.into_iter().map(|(who, ..)| who).collect();
