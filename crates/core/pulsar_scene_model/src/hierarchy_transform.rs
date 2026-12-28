@@ -69,6 +69,13 @@ pub fn from_matrix(m: DMat4) -> TransformValue {
     }
 }
 
+/// The matrix taking `entity`'s space to its parent's. A frame is where its pose
+/// says, which its `Transform` only has rounded.
+pub fn local_matrix_of(world: &World, entity: Entity) -> Option<DMat4> {
+    let transform = world.get::<Transform>(entity)?.load();
+    Some(local_matrix(world, entity, &transform))
+}
+
 /// The matrix taking `entity`'s space to the world: its own transform under
 /// every ancestor's. Frames are where their poses say.
 pub fn world_matrix_of(world: &World, entity: Entity) -> Option<DMat4> {
