@@ -51,7 +51,7 @@ impl TickLoop {
                 .editor_camera
                 .map_or([0.0; 3], |camera| camera.position)],
         };
-        let mut store = self.scene_store.write_traced();
+        let mut store = self.scene_store.write_in_turn();
         // Until this level's first frame is drawn the viewer is where it
         // starts, not where the last level's camera was.
         store.world.set_asset_focus(sources[0]);
@@ -103,7 +103,7 @@ impl TickLoop {
         let Some(streaming) = &mut self.levels.streaming else {
             return;
         };
-        let mut store = self.scene_store.write_traced();
+        let mut store = self.scene_store.write_in_turn();
         let world = &mut store.world;
         let budget = if self.levels.blocking {
             Duration::MAX
@@ -150,7 +150,7 @@ impl TickLoop {
             return;
         }
         profiling::profile_scope!("TickLoop::sync_sublevels");
-        let mut store = self.scene_store.write_traced();
+        let mut store = self.scene_store.write_in_turn();
         let blocking = self.levels.blocking;
         self.saves.around_streaming(
             &mut store.world,
