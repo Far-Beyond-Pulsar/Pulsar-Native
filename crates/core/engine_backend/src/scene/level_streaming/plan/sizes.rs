@@ -34,7 +34,7 @@ impl StreamingSettings {
     /// of a number when the engine picks it from the level's content.
     pub const AUTO: &'static str = "auto";
     /// What a level that streams and has no value for a size gets. It is not
-    /// automatic, so that a level saved without sizes keeps how it plays.
+    /// automatic, so that a level saved without sizes keeps how it plays. A guess.
     pub const DEFAULT: Self = Self::of_cell(64.0);
 
     /// Cells of this size, in metres, with the range that goes with it.

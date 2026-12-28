@@ -11,7 +11,8 @@ use pulsar_scene::format::SceneFile;
 
 use super::{Box3, KeptReason, StreamingSettings, Tree};
 
-/// The most objects of a group. One that is larger would come in at once.
+/// The most objects of a group. One that is larger would come in at once. The
+/// value is a guess.
 pub(super) const MOST_OBJECTS: usize = 256;
 
 pub(super) struct Grouped {

@@ -10,11 +10,13 @@
 //! level that does not stream has its layers all the same: only they come and
 //! go in it.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::sync::{Mutex, PoisonError};
 
 use pulsar_scenedb::World;
 use serde_json::Value;
+
+use crate::scene::RenderProps;
 
 /// The prop of an object that names its layer.
 pub const LAYER_PROP: &str = "layer";
@@ -50,6 +52,19 @@ fn with_state<R>(world: &World, run: impl FnOnce(&mut State) -> R) -> R {
     run(&mut state)
 }
 
+/// The layer that the props of an object put it in.
+pub(super) fn named_in(props: &HashMap<String, Value>) -> Option<&str> {
+    let layer = props.get(LAYER_PROP)?.as_str()?.trim();
+    (!layer.is_empty()).then_some(layer)
+}
+
+/// Whether an object of `world` names a layer, whoever put the level there. It
+/// looks at every object until one does: for the start of a level, not a tick.
+pub fn are_named_in(world: &World) -> bool {
+    let mut objects = world.query::<&RenderProps>();
+    objects.any(|(_, it)| named_in(&it.props).is_some())
+}
+
 /// Turn `layer` on or off. `false` when the level has no such layer.
 pub fn set_on(world: &World, layer: &str, on: bool) -> bool {
     with_state(world, |state| {
@@ -73,7 +88,9 @@ pub fn is_on(world: &World, layer: &str) -> bool {
 }
 
 /// Whether what was last asked of `layer` is done: it is on and what of it is
-/// near is in the world, or it is off and out of it.
+/// near is in the world, or it is off and out of it. It waits for everything
+/// else that is streaming in, and is also true when a part of the layer could
+/// not be read; the log says which.
 pub fn is_ready(world: &World, layer: &str) -> bool {
     with_state(world, |state| state.settled.contains(layer))
 }
