@@ -18,7 +18,8 @@
 //! Every picture is written as a PNG, and each pass's median GPU time to `passes.csv`.
 //!
 //! The reference is drawn once the level has loaded: its voxel worlds are built, no pipeline still compiles and
-//! the picture has stopped changing.
+//! the picture has stopped changing. A level that never does (its water moves) is measured all the same. Its rows
+//! say by how much it moves, which is in their errors too.
 //!
 //! Ignored: it needs a graphics card with Vulkan and a project. Settings are changed in memory only.
 //!
@@ -53,10 +54,11 @@ const TSR: &str = "tsr";
 const LOAD_TIMEOUT: Duration = Duration::from_secs(600);
 /// The most two views of a loaded level differ, `UPSCALER_BENCH_SETTLE` frames apart (0..255): temporal noise.
 const LOADED_DIFFERENCE: f32 = 0.5;
-/// Glittering water never holds so still. There a level has loaded once it differs no more after
-/// `UPSCALER_BENCH_SETTLE` frames than after these few, but for a margin: noise doesn't add up, loading does.
-const NOISE_FRAMES: usize = 16;
+/// Glittering water never holds so still. There a level has loaded once a round changes it no more than the round
+/// before, and the two together no more than one, but for this margin: noise doesn't add up, loading does.
 const NOISE_MARGIN: f32 = 1.25;
+/// A level that moves by itself is measured anyway, and its rows say so: this long after its last pipeline.
+const MOVING_TIMEOUT: Duration = Duration::from_secs(90);
 /// Frames timed, those drawn before to bring the card up to speed, and how many are on their way at once.
 const TIMED: usize = 192;
 const WARM_UP: usize = 64;
@@ -235,44 +237,53 @@ impl Gpu {
     }
 
     /// Draws until the view holds all of the level: twice in a row, `every` frames apart, no pipeline was on
-    /// its way or asked for, and the picture stayed as it was.
+    /// its way or asked for, and the picture stayed as it was. What still moves, of a level that never does.
     fn load(
         &self,
         renderer: &mut HelioRenderer,
         target: &wgpu::Texture,
         camera: EditorCameraState,
         every: usize,
-    ) {
+    ) -> Option<String> {
         let started = Instant::now();
-        let mut last: Option<Picture> = None;
-        let (mut change, mut noise) = (f32::INFINITY, 0.0);
+        let mut compiled = started;
+        let mut before: [Option<Picture>; 2] = [None, None];
+        let mut before_once = 0.0;
         let mut unchanged = 0;
         while unchanged < 2 {
             assert!(
                 started.elapsed() < LOAD_TIMEOUT,
-                "the view still changes after {LOAD_TIMEOUT:?}: by {change} in {every} frames, by {noise} in \
-                 {NOISE_FRAMES}"
+                "pipelines still compile after {LOAD_TIMEOUT:?}"
             );
             let idle = helio_core::compile::in_flight() == 0;
             let asked = helio_core::compile::started();
-            let mut shortly_before = None;
             for i in 0..every {
                 self.frame(renderer, target, camera, i);
-                if i + 1 + NOISE_FRAMES == every {
-                    shortly_before = Some(self.read(target));
-                }
             }
             let now = self.read(target);
-            noise = shortly_before.map_or(0.0, |before| before.difference(&now));
-            change = last
-                .as_ref()
-                .map_or(f32::INFINITY, |last| last.difference(&now));
-            let still = idle
-                && helio_core::compile::started() == asked
-                && change < LOADED_DIFFERENCE.max(noise * NOISE_MARGIN);
+            let [once, twice] = before.each_ref().map(|then| {
+                then.as_ref()
+                    .map_or(f32::INFINITY, |then| then.difference(&now))
+            });
+            let noise = twice.max(once) < once.min(before_once) * NOISE_MARGIN;
+            before_once = once;
+            let [last, _] = before;
+            before = [Some(now), last];
+            if !idle || helio_core::compile::started() != asked {
+                compiled = Instant::now();
+                unchanged = 0;
+                continue;
+            }
+            let still = once < LOADED_DIFFERENCE || noise;
             unchanged = if still { unchanged + 1 } else { 0 };
-            last = Some(now);
+            if !still && compiled.elapsed() > MOVING_TIMEOUT {
+                return Some(format!(
+                    "   moves by {once:.2} in {every} frames, {twice:.2} in {}",
+                    2 * every
+                ));
+            }
         }
+        None
     }
 }
 
@@ -461,7 +472,7 @@ fn upscalers_on_a_level() {
         ConfigValue::String("native".into()),
     );
     let large = gpu.target(size.map(|v| v * 2));
-    gpu.load(&mut renderer, &large, camera, settle);
+    let moves = gpu.load(&mut renderer, &large, camera, settle);
     for i in 0..settle * 3 {
         gpu.frame(&mut renderer, &large, camera, i);
     }
@@ -473,6 +484,11 @@ fn upscalers_on_a_level() {
     let target = gpu.target(size);
     let mut missing = Vec::new();
     let mut pass_table = String::from("mode,pass,gpu ms\n");
+    if let Some(moves) = moves {
+        println!(
+            "The level never holds still, so an error also holds what moved. The reference:{moves}"
+        );
+    }
     println!(
         "{:<18} {:>12} {:>7} {:>8} {:>13} {:>7} {:>7} {:>9}",
         "mode", "still error", "detail", "flicker", "moving error", "detail", "gpu ms", "frame ms"
@@ -497,7 +513,7 @@ fn upscalers_on_a_level() {
         let mut flicker = 0.0;
         let mut last: Option<Picture> = None;
         // Another render size asks for other detail, whose making the next row must not pay for.
-        gpu.load(&mut renderer, &target, camera, settle);
+        let moves = gpu.load(&mut renderer, &target, camera, settle);
         let times = gpu.time(&mut renderer, &target, camera);
         for i in 0..16 {
             gpu.frame(&mut renderer, &target, camera, i);
@@ -536,7 +552,7 @@ fn upscalers_on_a_level() {
         let moving = gpu.read(&target);
         moving.save(out.join(format!("{}_moving.png", name.replace(' ', "_"))));
         println!(
-            "{name:<18} {:>12.3} {:>7.2} {flicker:>8.3} {:>13.3} {:>7.2} {:>7.2} {:>9.2}{}",
+            "{name:<18} {:>12.3} {:>7.2} {flicker:>8.3} {:>13.3} {:>7.2} {:>7.2} {:>9.2}{}{}",
             still.difference(&reference),
             still.contrast() / sharp,
             moving.difference(&reference),
@@ -547,6 +563,7 @@ fn upscalers_on_a_level() {
                 true => String::new(),
                 false => format!("   {drawing} drew"),
             },
+            moves.unwrap_or_default(),
         );
     }
     std::fs::write(out.join("passes.csv"), pass_table).unwrap();

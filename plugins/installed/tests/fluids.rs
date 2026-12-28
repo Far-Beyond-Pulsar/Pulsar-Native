@@ -8,11 +8,14 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use blueprint_compiler::{authored::expand_graph, compile, ClassSource, VariableSource};
-use engine_backend::scene::{SceneWorldExt, Transform};
+use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use graphy_blueprint::codec::deserialize_blueprint;
 use installed_plugins::fluids_plugin::fluids_component::ground::to_sim;
 use installed_plugins::fluids_plugin::fluids_component::session::FluidSession;
 use installed_plugins::fluids_plugin::fluids_component::simulation::Simulation;
+use installed_plugins::npcs_plugin::npcs_component::{
+    agent, budget, build, NavAgentComponent, NavmeshComponent,
+};
 use installed_plugins::voxel_plugin::voxel_component::{
     runtime::wait_for_voxel_worlds, VoxelTerrainComponent, VoxelTerrainLayersComponent,
 };
@@ -20,7 +23,9 @@ use pulsar_events::{EventHub, FlushPoint};
 use pulsar_scenedb::{component_id, Entity, World};
 use pulsar_script_vm::{Budget, Host, NativeRegistry, Program, Value, Vm};
 use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
-use pulsar_world_registry::{tick_live_components, ComponentPayload, ComponentRuntimeState};
+use pulsar_world_registry::{
+    attach_value, tick_live_components, ComponentPayload, ComponentRuntimeState,
+};
 use serde_json::json;
 
 const FILL_BUCKET: &str = include_str!("fixtures/fill_bucket.blueprint.json");
@@ -176,6 +181,60 @@ fn a_crate_floats_in_the_pond_and_goes_with_it() {
     let landed = play(&mut level, 20);
     assert!(landed[0] > 1.0 && landed[2].abs() < 0.2, "{landed:?}");
     assert!((landed[1] - 0.5).abs() < 0.05, "on the floor: {landed:?}");
+}
+
+/// An NPC on foot swims in the pond, which is no water volume but simulated,
+/// and stands on its floor when it runs out.
+#[test]
+fn an_npc_swims_in_the_pond_and_stands_when_it_drains() {
+    budget::take_the_time_it_needs();
+    let (mut level, wall) = Level::with_a_basin();
+    level.play_until("the basin fills", fills_the_basin);
+    let place = |world: &mut World, name: &str, position: [f64; 3]| {
+        let named = SpawnObject::new(name).with_id(name);
+        let object = world.spawn_object(named).unwrap();
+        { world.get_mut::<Transform>(object).unwrap() }
+            .get_mut()
+            .position = position;
+        object
+    };
+    let home = place(&mut level.world, "navmesh", [0.0; 3]);
+    let covers = NavmeshComponent {
+        size: [30.0, 10.0, 30.0],
+        ..NavmeshComponent::default()
+    };
+    attach_value(&mut level.world, home, covers).unwrap();
+    let floats = 1.5 - 0.7 * 1.8;
+    let npc = place(&mut level.world, "npc", [-3.0, floats, 0.0]);
+    let agent = attach_value(&mut level.world, npc, NavAgentComponent::default()).unwrap();
+    let goal = agent::Goal::Point([3.0, floats, 0.0].into());
+    agent::move_to(&mut level.world, agent, goal).unwrap();
+    let at = |level: &Level| level.world.get::<Transform>(npc).unwrap().load().position;
+    let mut play = |level: &mut Level, what: &str, done: &dyn Fn(&Level) -> bool| {
+        for _ in 0..60 * 120 {
+            build::play(&mut level.world);
+            level.play_until(what, |_| true);
+            if done(level) {
+                return;
+            }
+            std::thread::sleep(Duration::from_millis(2));
+        }
+        panic!("{what}: not in two minutes, it is at {:?}", at(level));
+    };
+    let status = |level: &Level| agent::status(&level.world, agent);
+    play(&mut level, "it is there", &|level| {
+        status(level) != agent::Status::Moving
+    });
+    assert_eq!(status(&level), agent::Status::Arrived);
+    assert!(agent::swims(&level.world, agent));
+    let [x, y, _] = at(&level);
+    assert!((x - 3.0).abs() < 0.5, "{x}");
+    assert!((y - floats).abs() < 0.12, "{y} for {floats}");
+
+    level.world.despawn_tree(wall);
+    play(&mut level, "it stands", &|level| {
+        !agent::swims(&level.world, agent) && at(level)[1].abs() < 0.12
+    });
 }
 
 #[test]
