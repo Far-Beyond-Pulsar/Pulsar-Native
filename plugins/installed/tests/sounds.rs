@@ -787,7 +787,8 @@ impl Guard {
     /// A frame: the systems, and then what the NPCs do where scripts run.
     fn step(&mut self) {
         self.game.step();
-        senses::look(&mut self.game.world, 1.0 / 60.0);
+        senses::look(&self.game.world, 1.0 / 60.0);
+        senses::notice(&mut self.game.world);
     }
 
     /// Where the guard hears a noise that carries `reach` metres: nowhere, when
