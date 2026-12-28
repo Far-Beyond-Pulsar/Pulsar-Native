@@ -234,8 +234,9 @@ pub(super) fn states(world: &World, layers: &[String]) -> Vec<LayerState> {
     })
 }
 
-/// What was asked of every layer is done.
-pub(super) fn settled(world: &World) {
+/// For the game: what was asked of every layer is done. The level's streaming
+/// says so itself; a level that has none has nothing to take in or out.
+pub fn settled(world: &World) {
     with_state(world, |state| {
         if state.settled.len() != state.known.len() {
             state.settled = state.known.clone();
