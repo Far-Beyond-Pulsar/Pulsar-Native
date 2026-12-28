@@ -48,6 +48,8 @@ pub(super) struct LevelGrid {
     /// How far around its content a space is where a body is.
     near: f64,
     cells: HashMap<ChunkId, usize>,
+    /// The chunk that each cell is.
+    chunks: Vec<ChunkId>,
     /// Whether something in it is solid.
     pub(super) has_ground: bool,
     /// The sources that were given last.
@@ -97,6 +99,7 @@ impl LevelGrid {
             near: plan.settings.load_range,
             has_ground: chunks.iter().any(|chunk| chunk.solid.is_some()),
             cells: chunks.iter().map(|chunk| chunk.id).zip(0..).collect(),
+            chunks: chunks.iter().map(|chunk| chunk.id).collect(),
             sources: Vec::new(),
         }
     }
@@ -104,6 +107,13 @@ impl LevelGrid {
     /// The cell that is `chunk`.
     pub(super) fn cell(&self, chunk: ChunkId) -> usize {
         self.cells[&chunk]
+    }
+
+    /// How far in `cell` is. One that leaves is not active any more once its
+    /// objects begin to go.
+    pub(super) fn state(&self, cell: usize) -> ChunkState {
+        let state = self.grid.state(self.chunks[cell]);
+        state.unwrap_or(ChunkState::Out)
     }
 
     /// Where the spaces of the level are now, `step` after the last time.
