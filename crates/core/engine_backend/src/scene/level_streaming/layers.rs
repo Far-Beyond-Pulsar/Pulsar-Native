@@ -65,6 +65,26 @@ pub fn are_named_in(world: &World) -> bool {
     objects.any(|(_, it)| named_in(&it.props).is_some())
 }
 
+/// The layers that objects of `world` name, in the order of their names. It
+/// looks at every object: for a menu that opens, not a frame.
+pub fn named_by_objects(world: &World) -> BTreeSet<String> {
+    let mut objects = world.query::<&RenderProps>();
+    let mut layers = BTreeSet::new();
+    for (_, it) in &mut objects {
+        if let Some(layer) = named_in(&it.props) {
+            if !layers.contains(layer) {
+                layers.insert(layer.to_owned());
+            }
+        }
+    }
+    layers
+}
+
+/// The names in a `text` as [`OFF_AT_START_KEY`] has it.
+pub fn names_in(text: &str) -> impl Iterator<Item = &str> {
+    text.split(',').map(str::trim).filter(|it| !it.is_empty())
+}
+
 /// Turn `layer` on or off. `false` when the level has no such layer.
 pub fn set_on(world: &World, layer: &str, on: bool) -> bool {
     with_state(world, |state| {
@@ -114,7 +134,7 @@ pub fn begin(
     saved: BTreeMap<String, bool>,
 ) {
     let off = world_settings.get(OFF_AT_START_KEY).and_then(Value::as_str);
-    let off = off.unwrap_or_default().split(',').map(str::trim);
+    let off = names_in(off.unwrap_or_default());
     with_state(world, |state| {
         *state = State {
             known: layers.iter().cloned().collect(),

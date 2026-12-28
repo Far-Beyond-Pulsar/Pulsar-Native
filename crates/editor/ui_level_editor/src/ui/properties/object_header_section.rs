@@ -3,7 +3,8 @@
 //! This component provides editable fields for basic object properties that appear
 //! at the top of the properties panel.
 
-use engine_backend::scene::level_streaming::{layers::LAYER_PROP, ALWAYS_LOADED_PROP};
+use engine_backend::scene::level_streaming::layers::{named_by_objects, LAYER_PROP};
+use engine_backend::scene::level_streaming::ALWAYS_LOADED_PROP;
 use engine_backend::scene::lock::SceneLockExt as _;
 use gpui::{prelude::*, *};
 use rust_i18n::t;
@@ -13,7 +14,28 @@ use ui::{h_flex, v_flex, ActiveTheme};
 use super::bindings::bound_field::{BoolBoundField, StringBoundField};
 use crate::core::commands::{execute_command, SceneCommand};
 use crate::state::LevelEditorState;
+use crate::ui::names_menu::{listed, names_button};
 use engine_backend::scene::{SceneWorldExt, SharedScene};
+
+/// Put the object `id` in `layer`, or in none when that is empty. Whether
+/// anything changed.
+fn set_layer(state: &mut LevelEditorState, id: &str, layer: &str) -> bool {
+    let found = {
+        let world = state.scene.world();
+        crate::scene_edit::objects::get_object(&world, id)
+    };
+    let Some(mut data) = found else {
+        return false;
+    };
+    let layer = layer.trim();
+    if layer.is_empty() {
+        data.props.remove(LAYER_PROP);
+    } else {
+        let layer = serde_json::Value::String(layer.to_owned());
+        data.props.insert(LAYER_PROP.to_owned(), layer);
+    }
+    execute_command(state, SceneCommand::UpdateObject { data }).changed
+}
 
 /// Object header section showing name, visibility, and locked status
 pub struct ObjectHeaderSection {
@@ -26,6 +48,7 @@ pub struct ObjectHeaderSection {
     /// What the sub-object count row reads: the object and its scene.
     object_id: String,
     scene_db: SharedScene,
+    state: Arc<parking_lot::RwLock<LevelEditorState>>,
 }
 
 impl ObjectHeaderSection {
@@ -82,24 +105,7 @@ impl ObjectHeaderSection {
                         let world = db.read_traced();
                         crate::scene_edit::objects::get_object_layer(&world.world, id)
                     },
-                    move |id, layer, _db| {
-                        let mut state = state_arc.write();
-                        let found = {
-                            let world = state.scene.world();
-                            crate::scene_edit::objects::get_object(&world, id)
-                        };
-                        let Some(mut data) = found else {
-                            return false;
-                        };
-                        let layer = layer.trim();
-                        if layer.is_empty() {
-                            data.props.remove(LAYER_PROP);
-                        } else {
-                            let layer = serde_json::Value::String(layer.to_owned());
-                            data.props.insert(LAYER_PROP.to_owned(), layer);
-                        }
-                        execute_command(&mut state, SceneCommand::UpdateObject { data }).changed
-                    },
+                    move |id, layer, _db| set_layer(&mut state_arc.write(), id, &layer),
                 ),
                 "Layer",
                 object_id.clone(),
@@ -211,6 +217,7 @@ impl ObjectHeaderSection {
 
         // Locked field
         let (row_id, row_db) = (object_id.clone(), scene_db.clone());
+        let state = state_arc.clone();
         let locked_field = cx.new(|cx| {
             BoolBoundField::new(
                 BoolFieldBinding::new_with_db(
@@ -253,6 +260,7 @@ impl ObjectHeaderSection {
             locked_field,
             object_id: row_id,
             scene_db: row_db,
+            state,
         }
     }
 
@@ -280,6 +288,38 @@ impl ObjectHeaderSection {
 }
 
 impl ObjectHeaderSection {
+    /// The layer's field, with a menu of the layers there are. A click on the
+    /// one the object is in takes it out.
+    fn layer_row(&self) -> impl IntoElement {
+        let names = {
+            let (id, scene) = (self.object_id.clone(), self.scene_db.clone());
+            move || {
+                let scene = scene.read_traced();
+                let own = crate::scene_edit::objects::get_object_layer(&scene.world, &id);
+                listed(
+                    &named_by_objects(&scene.world),
+                    own.as_deref().unwrap_or_default(),
+                )
+            }
+        };
+        let (id, state) = (self.object_id.clone(), self.state.clone());
+        let choose = move |name: &str, _: &mut Window, _: &mut App| {
+            let mut state = state.write();
+            let own = crate::scene_edit::objects::get_object_layer(&state.scene.world(), &id);
+            let name = if own.as_deref() == Some(name) {
+                ""
+            } else {
+                name
+            };
+            set_layer(&mut state, &id, name);
+        };
+        h_flex()
+            .w_full()
+            .items_center()
+            .child(div().flex_1().child(self.layer_field.clone()))
+            .child(names_button("object-layers", names, choose))
+    }
+
     /// "3 of 4,007,012 plants selected" when the object holds selected sub-objects (a layer's plants).
     fn sub_object_row(&self) -> Option<String> {
         let scene = self.scene_db.read_traced();
@@ -303,7 +343,7 @@ impl Render for ObjectHeaderSection {
             .border_color(cx.theme().border)
             // Name field
             .child(self.name_field.clone())
-            .child(self.layer_field.clone())
+            .child(self.layer_row())
             .child(self.always_field.clone())
             .child(
                 div()

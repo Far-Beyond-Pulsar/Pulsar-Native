@@ -749,13 +749,14 @@ pub enum WorldSettingKind {
     },
     /// [`Self::Number`], or for the engine to pick: the field is empty then and
     /// the level has the text `auto` under the key. A level without the key has
-    /// `default`. The field does not show the number that is picked: only the
-    /// log of what uses it can say it.
+    /// `default`.
     NumberOrAuto {
         default: f64,
         unit: &'static str,
         min: Option<f64>,
         auto: &'static str,
+        /// The number that is picked for the open level, when it is known.
+        picked: fn(&crate::state::SceneDomain) -> Option<f64>,
     },
     /// Three numbers (a direction, a gravity), with their unit.
     Vector3 {
@@ -764,6 +765,12 @@ pub enum WorldSettingKind {
     },
     /// One line of text; empty clears it.
     Text { placeholder: fn() -> String },
+    /// [`Self::Text`] with names in it, commas between them, and a menu of
+    /// those there are. The menu asks for them when it opens.
+    Names {
+        placeholder: fn() -> String,
+        known: fn(&pulsar_scenedb::World) -> std::collections::BTreeSet<String>,
+    },
     /// A project file of one of these extensions (without the dot), stored as
     /// its project-relative path; `None` clears it.
     AssetPath {

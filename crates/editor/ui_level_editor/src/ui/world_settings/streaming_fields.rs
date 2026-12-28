@@ -4,6 +4,7 @@
 use engine_backend::scene::level_streaming::{layers, StreamingSettings};
 
 use crate::extend::{WorldSettingField, WorldSettingKind};
+use crate::state::SceneDomain;
 use crate::ui::actions::{ConvertToOneFile, SplitIntoRegions};
 
 fn section_title() -> String {
@@ -30,12 +31,13 @@ const fn field(
 }
 
 /// A length that the engine picks from the level's content while it is empty.
-const fn metres(default: f64) -> WorldSettingKind {
+const fn metres(default: f64, picked: fn(&SceneDomain) -> Option<f64>) -> WorldSettingKind {
     WorldSettingKind::NumberOrAuto {
         default,
         unit: "m",
         min: Some(1.0),
         auto: StreamingSettings::AUTO,
+        picked,
     }
 }
 
@@ -74,7 +76,7 @@ inventory::submit! {
         || rust_i18n::t!("LevelEditor.Streaming.LoadRange").into_owned(),
         10,
         StreamingSettings::LOAD_RANGE_KEY,
-        metres(StreamingSettings::DEFAULT.load_range),
+        metres(StreamingSettings::DEFAULT.load_range, |scene| Some(scene.picked_sizes()?.load_range)),
     )
 }
 
@@ -84,7 +86,7 @@ inventory::submit! {
         || rust_i18n::t!("LevelEditor.Streaming.CellSize").into_owned(),
         20,
         StreamingSettings::CELL_SIZE_KEY,
-        metres(StreamingSettings::DEFAULT.cell_size),
+        metres(StreamingSettings::DEFAULT.cell_size, |scene| Some(scene.picked_sizes()?.cell_size)),
     )
 }
 
@@ -94,8 +96,9 @@ inventory::submit! {
         || rust_i18n::t!("LevelEditor.Streaming.LayersOff").into_owned(),
         30,
         layers::OFF_AT_START_KEY,
-        WorldSettingKind::Text {
+        WorldSettingKind::Names {
             placeholder: || rust_i18n::t!("LevelEditor.Streaming.LayersOffHint").into_owned(),
+            known: layers::named_by_objects,
         },
     )
 }

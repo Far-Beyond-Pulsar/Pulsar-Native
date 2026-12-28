@@ -4,12 +4,13 @@
 use std::sync::Arc;
 
 use gpui::{prelude::*, *};
+use rust_i18n::t;
 use serde_json::{json, Value};
 use ui::input::{InputEvent, InputState};
 
 use super::mark_world_settings_dirty;
 use crate::extend::{WorldSettingField, WorldSettingKind};
-use crate::state::LevelEditorState;
+use crate::state::{LevelEditorState, SceneDomain};
 use crate::world_settings_data::WorldSettingsData;
 use crate::WorldSettingsPanel;
 
@@ -83,6 +84,23 @@ fn stored_for(
     }
 }
 
+/// What the empty input of a field says that the engine may pick; `None` for
+/// another field.
+pub(super) fn automatic(field: &WorldSettingField, scene: &SceneDomain) -> Option<String> {
+    let WorldSettingKind::NumberOrAuto { unit, picked, .. } = field.kind else {
+        return None;
+    };
+    Some(match picked(scene) {
+        Some(number) => {
+            // A decimal at most: 22.5, and 128 instead of 128.0.
+            let number = (number * 10.0).round() / 10.0;
+            let number = format!("{number} {unit}");
+            t!("LevelEditor.WorldSettings.AutomaticNow", number = number).into_owned()
+        }
+        None => t!("LevelEditor.WorldSettings.Automatic").into_owned(),
+    })
+}
+
 /// The input for one number of a field (`axis` for a three-number one), and
 /// what stores it: as it is typed, when it is allowed. On blur the input shows
 /// the stored number again.
@@ -94,12 +112,7 @@ pub(super) fn number_input(
     cx: &mut Context<WorldSettingsPanel>,
 ) -> (Entity<InputState>, Subscription) {
     let text = shown(&state.read().scene.world_settings, field, axis);
-    let hint = match field.kind {
-        WorldSettingKind::NumberOrAuto { .. } => {
-            rust_i18n::t!("LevelEditor.WorldSettings.Automatic").into_owned()
-        }
-        _ => text.clone(),
-    };
+    let hint = automatic(field, &state.read().scene).unwrap_or_else(|| text.clone());
     let input = cx.new(|cx| {
         let mut input = InputState::new(window, cx).placeholder(hint);
         input.set_value(text, window, cx);
@@ -139,8 +152,11 @@ pub(super) fn number_input(
 #[cfg(test)]
 mod tests {
     // Explicit imports: `super::*` would pull in gpui's own `test` macro.
-    use super::{shown, stored_for};
+    use super::{automatic, shown, stored_for};
+    use crate::state::picked_sizes::PickedSizes;
+    use crate::state::SceneDomain;
     use crate::world_settings_data::{values_of_new_level, WorldSettingsData};
+    use engine_backend::scene::level_streaming::StreamingSettings;
     use serde_json::json;
 
     #[test]
@@ -157,6 +173,28 @@ mod tests {
         assert_eq!(shown(&settings, field, None), "");
         settings.set_value(field.key, Some(json!(32.0)));
         assert_eq!(shown(&settings, field, None), "32.000");
+    }
+
+    #[test]
+    fn an_empty_size_says_what_the_engine_picked() {
+        let fields = crate::extend::world_setting_fields();
+        let field = |id| fields.iter().find(|field| field.id == id).unwrap();
+        let mut scene = SceneDomain::default();
+        scene.current_scene = Some("town.level".into());
+        scene.world_settings.values = values_of_new_level();
+        let cells = field("streaming.cell_size");
+        assert_eq!(automatic(cells, &scene).unwrap(), "Automatic");
+
+        let saved = json!(scene.world_settings.values);
+        let sizes = StreamingSettings {
+            cell_size: 22.5,
+            load_range: 512.0,
+        };
+        scene.picked_sizes = Some(PickedSizes::new("town.level".into(), &saved, sizes));
+        assert_eq!(automatic(cells, &scene).unwrap(), "Automatic: 22.5 m");
+        let range = field("streaming.load_range");
+        assert_eq!(automatic(range, &scene).unwrap(), "Automatic: 512 m");
+        assert_eq!(automatic(field("streaming.layers_off"), &scene), None);
     }
 
     #[test]

@@ -18,7 +18,8 @@ use ui::{
     v_flex, ActiveTheme, Sizable,
 };
 
-use super::number_field::{number_input, shown};
+use super::names_field::names_row;
+use super::number_field::{automatic, number_input, shown};
 use super::{mark_world_settings_dirty, BlueprintCatalogState, WorldSettingsPanelImpl};
 use crate::extend::{WorldSettingField, WorldSettingKind};
 use crate::state::LevelEditorState;
@@ -130,7 +131,7 @@ pub(super) fn asset_message(
 }
 
 /// A text field's value: stored, else nothing.
-fn text<'a>(settings: &'a WorldSettingsData, field: &WorldSettingField) -> &'a str {
+pub(super) fn text<'a>(settings: &'a WorldSettingsData, field: &WorldSettingField) -> &'a str {
     let value = settings.value(field.key);
     value.and_then(Value::as_str).unwrap_or_default()
 }
@@ -152,7 +153,8 @@ impl WorldSettingsPanelImpl {
                     WorldSettingKind::Toggle { .. } | WorldSettingKind::Switch { .. } => {
                         FieldWidget::Toggle
                     }
-                    WorldSettingKind::Text { placeholder } => {
+                    WorldSettingKind::Text { placeholder }
+                    | WorldSettingKind::Names { placeholder, .. } => {
                         let input = cx.new(|cx| {
                             let mut input = InputState::new(window, cx).placeholder(placeholder());
                             input.set_value(text(&settings, field).to_owned(), window, cx);
@@ -339,7 +341,7 @@ impl WorldSettingsPanelImpl {
     ) {
         for state in &self.fields {
             match (&state.widget, state.field.kind) {
-                (FieldWidget::Text(input), WorldSettingKind::Text { .. }) => {
+                (FieldWidget::Text(input), _) => {
                     let value = text(settings, state.field).to_owned();
                     super::sync_numeric_input(input, value, window, cx);
                 }
@@ -354,6 +356,16 @@ impl WorldSettingsPanelImpl {
                     }
                 }
                 _ => {}
+            }
+        }
+    }
+
+    /// Say in the empty inputs what the engine picks for them now.
+    pub(crate) fn show_picked(&self, window: &mut Window, cx: &mut Context<WorldSettingsPanel>) {
+        for state in &self.fields {
+            let hint = automatic(state.field, &self.state.read().scene);
+            if let (FieldWidget::Number(input), Some(hint)) = (&state.widget, hint) {
+                input.update(cx, |input, cx| input.set_placeholder(hint, window, cx));
             }
         }
     }
@@ -436,6 +448,9 @@ impl WorldSettingsPanelImpl {
                 .child(label)
                 .child(TextInput::new(input).xsmall())
                 .into_any_element(),
+            (FieldWidget::Text(input), WorldSettingKind::Names { known, .. }) => {
+                names_row(&self.state, field, input, known, label, cx)
+            }
             (
                 FieldWidget::Number(input),
                 WorldSettingKind::Number { unit, .. } | WorldSettingKind::NumberOrAuto { unit, .. },

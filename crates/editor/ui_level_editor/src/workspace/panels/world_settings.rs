@@ -2,6 +2,7 @@
 
 use crate::state::LevelEditorState;
 use crate::ui::WorldSettingsPanelImpl;
+use engine_backend::scene::level_streaming::StreamingSettings;
 use gpui::*;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -28,6 +29,8 @@ pub struct WorldSettingsPanel {
     /// World revision last painted: the Sky section shows a component of the
     /// world, which edits anywhere (properties panel, undo) can change.
     last_revision: u64,
+    /// The sizes the engine picked, as last painted: a worker finds them.
+    last_picked: Option<StreamingSettings>,
     rendered_at: Instant,
     pump_started: bool,
     environment_only: bool,
@@ -45,6 +48,7 @@ impl WorldSettingsPanel {
             focus_handle: cx.focus_handle(),
             state,
             last_revision,
+            last_picked: None,
             rendered_at: Instant::now(),
             pump_started: false,
             environment_only: false,
@@ -66,7 +70,7 @@ impl WorldSettingsPanel {
             return;
         }
         self.pump_started = true;
-        crate::ui::frame_pump::spawn_frame_pump(&cx.entity(), window, |this, _window, cx| {
+        crate::ui::frame_pump::spawn_frame_pump(&cx.entity(), window, |this, window, cx| {
             let state = this.state.read();
             // The environment list walks the level; wait for a load to end.
             if state.editor_loading.snapshot().is_some() {
@@ -74,7 +78,13 @@ impl WorldSettingsPanel {
             }
             let revision = state.scene.world_revision();
             let playing = state.play.pie.active;
+            let picked = state.scene.picked_sizes();
             drop(state);
+            if picked != this.last_picked {
+                this.last_picked = picked;
+                this.world_settings.show_picked(window, cx);
+                cx.notify();
+            }
             // Not taken until it is due: the next poll sees it again.
             if revision != this.last_revision && refresh_due(playing, this.rendered_at.elapsed()) {
                 this.last_revision = revision;

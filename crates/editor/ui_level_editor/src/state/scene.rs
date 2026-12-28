@@ -59,6 +59,8 @@ pub struct SceneDomain {
     pub scene: SharedScene,
     /// Settings persisted alongside the current level's scene data.
     pub world_settings: WorldSettingsData,
+    /// See [`Self::picked_sizes`].
+    pub(crate) picked_sizes: Option<super::picked_sizes::PickedSizes>,
     /// Bumped whenever the whole scene is rebuilt in place (leaving play
     /// mode). Objects are respawned, so anything caching entities must rebind
     /// when this moves.
@@ -245,6 +247,7 @@ impl Default for SceneDomain {
         Self {
             scene: Arc::new(RwLock::new(engine_backend::scene::new_scene())),
             world_settings: WorldSettingsData::default(),
+            picked_sizes: None,
             rebuild_epoch: 0,
             snapshot: None,
             play_entities: None,
@@ -281,6 +284,7 @@ impl SceneDomain {
         Self {
             scene: Arc::clone(&self.scene),
             world_settings: self.world_settings.clone(),
+            picked_sizes: self.picked_sizes.clone(),
             rebuild_epoch: self.rebuild_epoch,
             snapshot: None,
             play_entities: None,

@@ -12,6 +12,7 @@ use engine_backend::scene::{PreparedLevelFile, RuntimeLevel};
 use pulsar_findings::{Action, Callback, Category, Finding, Severity};
 
 use super::level_file_findings;
+use crate::state::picked_sizes::PickedSizes;
 use crate::LevelEditorState;
 
 type StateArc = Arc<parking_lot::RwLock<LevelEditorState>>;
@@ -54,7 +55,7 @@ impl StreamingFindings {
                 }
             }
             if let Some((path, _)) = &now {
-                report(path.clone(), asked, self.latest.clone());
+                report(state, path.clone(), asked, self.latest.clone());
             }
             self.seen = now;
         }
@@ -89,7 +90,8 @@ fn take_down(level: &Path) {
     pulsar_findings::publish(&level_file_findings::source(level), Vec::new());
 }
 
-fn report(path: PathBuf, asked: u64, latest: Arc<AtomicU64>) {
+fn report(state: &StateArc, path: PathBuf, asked: u64, latest: Arc<AtomicU64>) {
+    let state = state.clone();
     editor_task_queue::global().submit(
         editor_task_queue::TaskDescription::new(
             "Check level streaming",
@@ -99,9 +101,16 @@ fn report(path: PathBuf, asked: u64, latest: Arc<AtomicU64>) {
         move |task| {
             task.set_phase("Reading the level");
             let findings = match RuntimeLevel::prepare_for_project(&path) {
-                Ok(level) => level
-                    .streaming_report()
-                    .map_or_else(Vec::new, |report| findings(&path, &level, &report)),
+                Ok(level) => {
+                    let report = level.streaming_report();
+                    if latest.load(Ordering::Relaxed) == asked {
+                        let sizes = report.as_ref().map(|report| report.sizes);
+                        state.write().scene.picked_sizes = sizes.map(|sizes| {
+                            PickedSizes::new(path.clone(), level.world_settings(), sizes)
+                        });
+                    }
+                    report.map_or_else(Vec::new, |report| findings(&path, &level, &report))
+                }
                 Err(error) => {
                     tracing::warn!("Level streaming was not checked: {error}");
                     Vec::new()
@@ -267,9 +276,11 @@ fn describe(reason: &KeptReason, name: impl Fn(&str) -> String) -> (String, Stri
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine_backend::scene::level_streaming::StreamingSettings;
 
     fn report(streaming: usize, objects: usize, reason: KeptReason) -> StreamingReport {
         StreamingReport {
+            sizes: StreamingSettings::DEFAULT,
             streaming,
             kept: vec![KeptGroup {
                 reason,
