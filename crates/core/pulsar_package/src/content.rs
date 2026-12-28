@@ -72,7 +72,8 @@ pub(crate) fn cook_content(
         shipped_ids: Vec::new(),
     };
     cook.cook_classes(&compiled.classes)?;
-    cook.add_script_assets(&compiled.classes, &extensions);
+    let packages_whole = !settings.only_used_package_files;
+    cook.add_script_assets(&compiled.classes, &extensions, packages_whole);
     cook.add_class_index_and_scripting(&registry)?;
     // The project's trait index: a packaged game checks its classes against
     // the same index the editor writes (the PlayerCharacter possession check),
@@ -88,7 +89,7 @@ pub(crate) fn cook_content(
     }
     cook.add_plugin_snapshot();
     // Otherwise only what the walk reaches ships, like the project's own files.
-    if !settings.only_used_package_files {
+    if packages_whole {
         cook.add_package_files(cancelled)?;
     }
     let game_instance = cook.game_instance(&settings, &registry, &compiled.classes)?;
@@ -254,6 +255,7 @@ impl Cook<'_> {
         &mut self,
         classes: &[compile::CompiledClass],
         extensions: &AssetExtensions,
+        packages_whole: bool,
     ) {
         for class in classes {
             if let Some(module) = &class.module {
@@ -261,6 +263,7 @@ impl Cook<'_> {
                     module,
                     &self.resolver,
                     extensions,
+                    packages_whole,
                     &mut self.assets,
                     &format!("class {} script", class.entry.name),
                 );

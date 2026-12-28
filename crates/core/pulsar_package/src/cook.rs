@@ -226,14 +226,20 @@ pub fn rewrite_assets(
 /// project path of a file whose extension is a known asset's or one that
 /// `extensions` lets a script name. The strings stay as they are, since a
 /// script may use them for more than this, so what a game could not find by
-/// them does not ship.
+/// them does not ship. `packages_whole`: every file of every package ships
+/// anyway.
 pub(crate) fn script_assets(
     module: &Module,
     resolver: &AssetResolver,
     extensions: &AssetExtensions,
+    packages_whole: bool,
     assets: &mut AssetSet,
     context: &str,
 ) {
+    let ships_whole = |path: &str| {
+        in_plugin_folder(path)
+            && (packages_whole || virtual_fs::in_package(&resolver.project.join(path)).is_none())
+    };
     let trait_kind = pulsar_traits::TRAIT_ASSET_KIND;
     let defaults = module.variables.iter().filter_map(|v| v.default.as_ref());
     for constant in module.constants.iter().chain(defaults) {
@@ -259,8 +265,7 @@ pub(crate) fn script_assets(
         let Some(extension) = extension(Path::new(&path)) else {
             continue;
         };
-        // A plugin's folder ships whole.
-        if in_plugin_folder(&path) || extensions.is_level(&path) {
+        if ships_whole(&path) || extensions.is_level(&path) {
             continue;
         }
         // Without a folder it may as well be the end of a sentence.
@@ -696,9 +701,10 @@ fn project_relative(project: &Path, path: &Path) -> Option<String> {
     pulsar_content::normalize_rel(&rel.to_string_lossy())
 }
 
-/// Whether a project-relative path is in a plugin folder. Those ship whole
-/// with the game (`add_plugin_snapshot`), so their files are in the pak
-/// already and are not cooked as project assets again.
+/// Whether a project-relative path is in the folder of a plugin or a package.
+/// A plugin's ships whole with the game (`add_plugin_snapshot`), so its files
+/// are in the pak already and are not cooked as project assets again. A
+/// package's does unless the project ships only what it uses.
 fn in_plugin_folder(rel: &str) -> bool {
     let folder = format!("{}/", virtual_fs::PLUGINS_FOLDER);
     rel == virtual_fs::PLUGINS_FOLDER || rel.starts_with(&folder)
@@ -921,6 +927,10 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, file).unwrap();
         }
+        script_names(project, first, texts, true)
+    }
+
+    fn script_names(project: &Path, first: &str, texts: &[&str], packages_whole: bool) -> AssetSet {
         let text = |text: &str| Constant::Str(text.into());
         let mut module = Module::new("Radio");
         module.constants = texts.iter().copied().map(text).collect();
@@ -938,7 +948,14 @@ mod tests {
             ..AssetExtensions::default()
         };
         let mut assets = AssetSet::default();
-        script_assets(&module, &resolver, &extensions, &mut assets, "Radio");
+        script_assets(
+            &module,
+            &resolver,
+            &extensions,
+            packages_whole,
+            &mut assets,
+            "Radio",
+        );
         assets
     }
 
@@ -989,6 +1006,35 @@ mod tests {
         let no_asset = ("Radio".to_owned(), "assets/notes.txt".to_owned());
         assert_eq!(assets.no_asset, [no_asset]);
         assert!(assets.replaced.is_empty(), "{:?}", assets.replaced);
+    }
+
+    #[test]
+    fn a_package_file_that_a_script_names_ships_when_packages_do_not_ship_whole() {
+        let folder = tempfile::tempdir().unwrap();
+        let (project, package) = (folder.path().join("project"), folder.path().join("kit"));
+        for dir in [&project, &package] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(package.join("horn.wav"), "horn").unwrap();
+        std::fs::write(package.join("spare.wav"), "spare").unwrap();
+        let mount = virtual_fs::PackageMount {
+            id: "acme.kit".into(),
+            dir: package,
+            writable: false,
+        };
+        virtual_fs::set_package_mounts(&project, &[mount]).unwrap();
+        let gone = "plugins/acme.kit/gone.wav";
+        // The last is no package's, so it is a plugin's, which ships whole.
+        let texts = ["plugins/acme.kit/horn.wav", gone, "plugins/other/bell.wav"];
+
+        let used = script_names(&project, "", &texts, false);
+        let shipped: Vec<_> = used.assets.keys().map(String::as_str).collect();
+        assert_eq!(shipped, ["assets/plugins/acme.kit/horn.wav"]);
+        assert_eq!(used.unresolved, [("Radio".to_owned(), gone.to_owned())]);
+
+        let whole = script_names(&project, "", &texts, true);
+        assert!(whole.assets.is_empty() && whole.unresolved.is_empty());
+        virtual_fs::unmount_project(&project);
     }
 
     #[test]
@@ -1055,7 +1101,7 @@ mod tests {
         module.constants = [TRAIT, SOUND].map(|id| Constant::Str(id.into())).into();
         let mut assets = AssetSet::default();
         let extensions = AssetExtensions::default();
-        script_assets(&module, &resolver, &extensions, &mut assets, "Radio");
+        script_assets(&module, &resolver, &extensions, true, &mut assets, "Radio");
         let shipped: Vec<_> = assets.assets.keys().map(String::as_str).collect();
         assert_eq!(shipped, ["assets/hum.wav"]);
         assert!(assets.unresolved.is_empty(), "{:?}", assets.unresolved);
