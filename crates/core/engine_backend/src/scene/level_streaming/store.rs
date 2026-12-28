@@ -452,12 +452,16 @@ mod tests {
         let settings = serde_json::json!({"layers_off_at_start": "quest"});
         layers::begin(&world, cells.layers(), &settings, Default::default());
         let mut streaming = LevelStreaming::new(cells);
-        for _ in 0..2 * count {
+        for _ in 0..count {
             let_through.send(()).unwrap();
         }
         streaming.bring_what_is_kept(&mut world);
         streaming.step(&mut world, &FAR, Duration::ZERO);
         layers::set_on(&world, "quest", true);
+        // Only now does the disk answer: before, what it read would leave.
+        for _ in 0..count {
+            let_through.send(()).unwrap();
+        }
         until_settled(&mut streaming, &mut world, &FAR);
         assert_eq!(everything(&world).len(), count, "they stay");
         let late = reads.load(Ordering::Relaxed) - count;
