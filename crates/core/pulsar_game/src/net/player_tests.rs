@@ -673,10 +673,11 @@ fn players_far_apart_each_have_their_part_of_a_streaming_level() {
     assert!(games.iter().all(|game| !has(game, 57)), "it is not back");
 }
 
-/// The server turns a layer off, for those who are there and who joins later.
+/// The server turns a layer off, or has it only loaded, for those who are there
+/// and who joins later.
 #[test]
 fn a_layer_is_off_for_everyone() {
-    use engine_backend::scene::level_streaming::layers;
+    use engine_backend::scene::level_streaming::layers::{self, LayerState};
 
     let _content = crate::CONTENT_TEST_LOCK
         .lock()
@@ -707,6 +708,20 @@ fn a_layer_is_off_for_everyone() {
     run_until(&mut games, "the second player is there", |g| {
         has(&g[2], 59) && !has(&g[2], 61)
     });
+    let set = layers::set(
+        &games[0].scene_store.read_traced().world,
+        "east",
+        LayerState::Ready,
+    );
+    assert!(set);
+    let is_loaded = |game: &TickLoop| {
+        let world = &game.scene_store.read_traced().world;
+        layers::state(world, "east") == Some(LayerState::Ready) && layers::is_ready(world, "east")
+    };
+    run_until(&mut games, "it is loaded", |g| {
+        is_loaded(&g[1]) && is_loaded(&g[2])
+    });
+    assert!(!has(&games[1], 61) && !has(&games[2], 61));
     turn(&games[0], true);
     run_until(&mut games, "it is back", |g| {
         has(&g[1], 61) && has(&g[2], 61)
