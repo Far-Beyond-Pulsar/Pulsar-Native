@@ -428,6 +428,7 @@ fn add_package_plugins(
                 let used_as = PackageUse {
                     sha256: package.sha256,
                     folder: package.folder,
+                    locked_crates: package.locked_crates,
                 };
                 used.insert(package.package, used_as);
                 local.push(plugin);
