@@ -12338,6 +12338,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_findings",
  "pulsar_gravity",
+ "pulsar_liquids",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -12403,6 +12404,7 @@ name = "npcs_plugin"
 version = "0.1.0"
 dependencies = [
  "audio_api",
+ "character_api",
  "engine_backend",
  "engine_fs",
  "engine_state",
@@ -12417,6 +12419,7 @@ dependencies = [
  "pulsar_class",
  "pulsar_content",
  "pulsar_events",
+ "pulsar_liquids",
  "pulsar_plugins",
  "pulsar_scene_model",
  "pulsar_settings",
@@ -16034,6 +16037,7 @@ dependencies = [
  "engine_backend",
  "engine_fs",
  "engine_state",
+ "git2",
  "helio_component",
  "installed_plugins",
  "level_files",
@@ -16115,6 +16119,7 @@ dependencies = [
  "thiserror 2.0.20",
  "toml 1.1.4+spec-1.1.0",
  "tracing",
+ "urlencoding",
 ]
 
 [[package]]
@@ -23163,6 +23168,7 @@ dependencies = [
  "reqwest 0.13.4",
  "rust-i18n",
  "smol",
+ "tempfile",
  "tracing",
  "ui",
  "ui_common",
