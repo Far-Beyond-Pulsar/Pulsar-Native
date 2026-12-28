@@ -4,10 +4,12 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::time::{Duration, Instant};
 
+use engine_backend::scene::level_streaming::layers;
+
 use super::keep::keep;
 use super::killed::Random;
 use super::players::{roles_of, seat};
-use super::zones::{count, land_project, Land};
+use super::zones::{change_level, count, land_project, Land};
 use super::*;
 use crate::zones::directory::{may_cut, Directory, Half, Line, State};
 use crate::zones::map::FIRST;
@@ -350,6 +352,38 @@ impl Changing {
 
 fn is_thing(id: &str) -> bool {
     id.starts_with("npc") && !id.contains('#')
+}
+
+/// A zone is not closed while something waits that was asked for there: with its
+/// server the ask would be gone.
+#[test]
+fn a_zone_whose_layer_waits_is_not_empty() {
+    let mut directory = Directory::new("w".into(), BORDER);
+    let dir = land_project(0);
+    change_level(&dir, |level| {
+        level["world_settings"]["level_streaming"] = json!(true);
+        let mut objects = level["objects"].as_array_mut().unwrap().iter_mut();
+        let wall = objects.find(|object| object["id"] == "wall").unwrap();
+        wall["props"]["layer"] = json!("quest");
+    });
+    split_into_regions(&dir.path().join("test.level"));
+    let mut land = Land::of(dir, directory.map().unwrap());
+    land.start(0);
+    keep(land.game(0));
+    let bare = usize::from(directory.wake().unwrap().0);
+    land.map = Arc::new(directory.map().unwrap());
+    let map = Arc::clone(&land.map);
+    land.game(0).set_zone_map(&map);
+    land.start(bare);
+    land.until(|land| land.game(bare).zone_is_empty() == Some(true));
+
+    land.crash(0);
+    let store = Arc::clone(&land.game(bare).scene_store);
+    assert!(layers::set_on(&store.read().world, "quest", false));
+    land.until(|land| land.game(bare).zone_is_empty() == Some(false));
+    land.start(0);
+    land.until(|land| land.game(bare).zone_is_empty() == Some(true));
+    assert!(!layers::is_on(&store.read().world, "quest"));
 }
 
 /// `PULSAR_ZONE_STEPS`: for how long, and `PULSAR_ZONE_SEED`.

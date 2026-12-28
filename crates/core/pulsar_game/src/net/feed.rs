@@ -5,13 +5,13 @@
 //! what is new. [`Feed`] has that: it hears what the game tells and knows what
 //! is still so.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
 
 use bincode::{Decode, Encode};
-use engine_backend::scene::level_streaming::layers::LayerState;
+use engine_backend::scene::level_streaming::layers::LayerSetting;
 
 use super::delivery::MAX_DESTROYED;
-use super::orders::{Made, News, Order, Placed, Said, Speaks, Speech};
+use super::orders::{Made, News, Order, Placed, Said, Speaks, Speech, Unloaded};
 use super::protocol::{Call, ServerMessage};
 
 /// What the server of a zone says to a gateway.
@@ -32,7 +32,13 @@ pub(super) enum ZoneSays {
     /// An object of the level was destroyed.
     Destroyed { stable_id: String },
     /// Play set a layer of the level.
-    Layer { layer: String, state: LayerState },
+    Layer {
+        layer: String,
+        to: LayerSetting,
+        /// Of all the times it was unloaded, if it just was or this is all there
+        /// is. Of `back`, those that this zone had said were destroyed.
+        objects: Unloaded,
+    },
     /// Whether the world has other gateways than the one that hears it.
     Others(bool),
     /// What players at another gateway say.
@@ -84,7 +90,7 @@ pub(super) struct Feed {
     level: Option<String>,
     start: bool,
     destroyed: VecDeque<String>,
-    layers: BTreeMap<String, LayerState>,
+    layers: BTreeMap<String, (LayerSetting, Unloaded)>,
     objects: BTreeMap<u32, Object>,
     /// What each player controls, and how many they had with it.
     controls: BTreeMap<u32, (u32, u32)>,
@@ -116,9 +122,36 @@ impl Feed {
                 self.destroyed.push_back(stable_id.clone());
                 ZoneSays::Destroyed { stable_id }
             }
-            Order::Layer { layer, state } => {
-                self.layers.insert(layer.clone(), state);
-                ZoneSays::Layer { layer, state }
+            Order::Layer {
+                layer,
+                to,
+                is_unloaded,
+                objects,
+            } => {
+                let known = self.layers.entry(layer.clone());
+                let known = known.or_insert_with(|| (to, Unloaded::default()));
+                known.0 = to;
+                if is_unloaded {
+                    let of_layer: HashSet<String> = objects.back.into_iter().collect();
+                    let (back, gone) = std::mem::take(&mut self.destroyed)
+                        .into_iter()
+                        .partition::<VecDeque<_>, _>(|id| of_layer.contains(id));
+                    self.destroyed = gone;
+                    // A gateway that was cut off missed the times before.
+                    let mut all: BTreeSet<String> = known.1.back.drain(..).collect();
+                    all.extend(back);
+                    all.retain(|id| !objects.elsewhere.contains(id));
+                    known.1 = Unloaded {
+                        back: all.into_iter().collect(),
+                        elsewhere: objects.elsewhere,
+                    };
+                }
+                let objects = is_unloaded.then(|| known.1.clone());
+                ZoneSays::Layer {
+                    layer,
+                    to,
+                    objects: objects.unwrap_or_default(),
+                }
             }
             Order::Publish(publication) => {
                 self.hear(&publication.news);
@@ -219,9 +252,10 @@ impl Feed {
         let destroyed = destroyed.map(|stable_id| ZoneSays::Destroyed { stable_id });
         let slot = self.slot;
         let mut all = vec![self.begin()];
-        all.extend(destroyed);
         let layers = self.layers.clone().into_iter();
-        all.extend(layers.map(|(layer, state)| ZoneSays::Layer { layer, state }));
+        all.extend(layers.map(|(layer, (to, objects))| ZoneSays::Layer { layer, to, objects }));
+        // After the layers: some were destroyed again since.
+        all.extend(destroyed);
         all.push(ZoneSays::News {
             slot,
             news: Box::new(news),
@@ -234,6 +268,7 @@ impl Feed {
 mod tests {
     use super::super::orders::{Publication, To};
     use super::*;
+    use engine_backend::scene::level_streaming::layers::LayerState;
 
     fn spawn(net: u32) -> ServerMessage {
         ServerMessage::Spawn {
@@ -335,6 +370,49 @@ mod tests {
             },
         ];
         assert_eq!(feed.whole(), expected);
+        // What was destroyed in a layer is not when the layer was unloaded. A
+        // gateway that was away hears it too, before what was destroyed since.
+        let set = |state, unloads| LayerSetting { state, unloads };
+        let names = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect::<Vec<_>>();
+        let layer = |to, back: &[&str], elsewhere: &[&str]| ZoneSays::Layer {
+            layer: "east".into(),
+            to,
+            objects: Unloaded {
+                back: names(back),
+                elsewhere: names(elsewhere),
+            },
+        };
+        let order = |to, is_unloaded, back: &[&str], elsewhere: &[&str]| Order::Layer {
+            layer: "east".into(),
+            to,
+            is_unloaded,
+            objects: Unloaded {
+                back: names(back),
+                elsewhere: names(elsewhere),
+            },
+        };
+        let once = set(LayerState::On, 1);
+        let said = feed.take(order(once, true, &["door", "lamp"], &["cart"]));
+        assert_eq!(said, Some(layer(once, &["door"], &["cart"])));
+        let destroyed = |id: &str| Order::Destroyed {
+            stable_id: id.into(),
+        };
+        let door = feed.take(destroyed("door"));
+        let whole = feed.whole();
+        assert_eq!(whole[1], layer(once, &["door"], &["cart"]));
+        assert_eq!(Some(&whole[2]), door.as_ref());
+        // Turned off, nothing is back. What went to another zone since is not said
+        // to be back any more.
+        let off = set(LayerState::Off, 1);
+        assert_eq!(
+            feed.take(order(off, false, &[], &[])),
+            Some(layer(off, &[], &[]))
+        );
+        feed.take(destroyed("lamp"));
+        let twice = set(LayerState::Off, 2);
+        feed.take(order(twice, true, &["lamp"], &["door"]));
+        assert_eq!(feed.whole()[1], layer(twice, &["lamp"], &["door"]));
+        assert_eq!(Some(&feed.whole()[2]), door.as_ref());
         // The next level has nothing of it.
         feed.take(Order::Level {
             tick: 2,

@@ -167,14 +167,15 @@ impl LevelGrid {
         }
     }
 
-    /// A layer that is not on is out of the world, wherever its cells are.
-    pub(super) fn set_layer(&mut self, layer: usize, to: LayerState) {
+    /// A layer that is not on is out of the world, wherever its cells are. `keep`
+    /// says what becomes of the grid's own records of it.
+    pub(super) fn set_layer(&mut self, layer: usize, to: LayerState, keep: Keep) {
         let limit = match to {
             LayerState::Off => ChunkState::Out,
             LayerState::Ready => ChunkState::Ready,
             LayerState::On => ChunkState::Active,
         };
-        self.grid.set_tag(tag_of(layer), limit, Keep::Changes);
+        self.grid.set_tag(tag_of(layer), limit, keep);
     }
 
     /// Where the level is seen from. None at all changes nothing.

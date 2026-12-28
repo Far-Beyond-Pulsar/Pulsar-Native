@@ -224,6 +224,52 @@ fn a_layer_that_is_off_is_kept_with_what_play_changed_in_it() {
     assert!(present(&game, "n1"), "it is on again");
 }
 
+/// What play changed in a layer goes from the store when the layer is unloaded.
+#[test]
+fn an_unloaded_layer_is_forgotten_by_a_kept_world() {
+    let dir = project();
+    let path = dir.path().join("test.level");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let mut level: serde_json::Value = serde_json::from_str(&text).unwrap();
+    level["objects"][0]["props"]["layer"] = json!("quest");
+    // An older one never streams.
+    level["version"] = json!("2.3");
+    std::fs::write(&path, level.to_string()).unwrap();
+    split_into_regions(&path);
+    let has_lid = |game: &TickLoop| present(game, "lid");
+    let coins = |game: &TickLoop| coins(game, "crate");
+
+    let shelf = Shelf::default();
+    let mut game = serve(dir.path(), &shelf);
+    assert!(has_lid(&game));
+    set_coins(&game, "crate", 50);
+    despawn(&game, "lid");
+    ticks(&mut game);
+    keep(&mut game);
+    drop(game);
+
+    let mut game = serve(dir.path(), &shelf);
+    assert!(!has_lid(&game) && coins(&game) == 50);
+    {
+        let store = game.scene_store.read();
+        assert!(layers::unload(&store.world, "quest"));
+        assert!(layers::set_on(&store.world, "quest", true));
+    }
+    keep(&mut game);
+    ticks(&mut game);
+    assert!(has_lid(&game) && coins(&game) == 1);
+    drop(game);
+    let mut game = serve(dir.path(), &shelf);
+    assert!(has_lid(&game) && coins(&game) == 1);
+
+    // And it is kept again from then on.
+    set_coins(&game, "crate", 60);
+    ticks(&mut game);
+    keep(&mut game);
+    drop(game);
+    assert_eq!(coins(&serve(dir.path(), &shelf)), 60);
+}
+
 #[test]
 fn a_cut_writes_only_what_is_new() {
     let dir = project();
@@ -387,7 +433,7 @@ fn there_are_no_saved_games() {
 #[test]
 fn a_damaged_or_newer_world_is_left_as_it_is() {
     let dir = project();
-    for value in [&b"\x00{\"format\":2}"[..], b"\x07", b"\x01\x05", b"\x00{"] {
+    for value in [&b"\x00{\"format\":3}"[..], b"\x07", b"\x01\x05", b"\x00{"] {
         let shelf = Shelf::default();
         shelf.books().values.insert("session".into(), value.into());
         let mut game = new_game(dir.path());

@@ -435,6 +435,8 @@ impl Server {
             let went = went.contains(&object.stable_id) && !world.is_alive(entity);
             let destroyed = !world.is_alive(entity)
                 && !went
+                // Its part of the level left and came back since.
+                && world.entity_for(&object.stable_id).is_none()
                 && self.is_placed(game, &object.stable_id)
                 // Absent, but only because the server's own view is elsewhere.
                 && !game

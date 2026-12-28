@@ -89,6 +89,8 @@ impl TickLoop {
             for warning in streaming.missed(&store.world) {
                 tracing::warn!("{warning}");
             }
+            self.saves
+                .follow_unloads(&store.world, streaming, &mut self.zoned);
             streaming.follow_layers(&store.world);
             streaming.follow_frames(&store.world, step);
             streaming.follow_bodies(&store.world);
@@ -125,6 +127,7 @@ impl TickLoop {
             |_, streaming, id| streaming.is_streamed_out(id),
             |streaming, id| streaming.has_come_back_changed(id),
         );
+        self.saves.follow_unloads(world, streaming, &mut self.zoned);
         sources::tell_areas(world, |id| streaming.area(id));
         let changes = streaming.changes();
         events::tell(world, self.component_runtime.scope_mut(), &changes);
@@ -134,15 +137,17 @@ impl TickLoop {
     /// on wherever the players are: it is not only scenery any more.
     pub(crate) fn keep_from_streaming(&mut self, world: &mut World, stable_id: &str) {
         if let Some(streaming) = &mut self.levels.streaming {
+            // Before it brings something in that is in another zone.
+            self.saves.follow_unloads(world, streaming, &mut self.zoned);
             streaming.keep(world, stable_id);
         }
     }
 
-    /// The server destroyed the object `stable_id` of the level, which may not
-    /// be here.
-    pub(crate) fn destroyed_elsewhere(&mut self, stable_id: &str) {
+    /// The server destroyed the object `stable_id` of the level, which is not
+    /// here, or not any more.
+    pub(crate) fn destroyed_elsewhere(&mut self, world: &World, stable_id: &str) {
         if let Some(streaming) = &mut self.levels.streaming {
-            streaming.destroy(stable_id);
+            streaming.destroy(world, stable_id);
         }
     }
 

@@ -3,7 +3,7 @@
 //! world in zones ([`super::feed`]).
 
 use bincode::{Decode, Encode};
-use engine_backend::scene::level_streaming::layers::LayerState;
+use engine_backend::scene::level_streaming::layers::LayerSetting;
 use pulsar_scene_model::piloted::Ask;
 use pulsar_scenedb::cells::{Audience, Frame, Value};
 
@@ -13,6 +13,15 @@ use super::logs::Piece;
 use super::protocol::{Call, ServerMessage, Stood, Voice};
 use super::states;
 use crate::zones::Zone;
+
+/// What a server says of the objects of a layer that was unloaded.
+#[derive(Clone, Debug, Default, PartialEq, Encode, Decode)]
+pub(super) struct Unloaded {
+    /// None of these is destroyed any more.
+    pub back: Vec<String>,
+    /// These do not come back: another server has them, or destroyed them.
+    pub elsewhere: Vec<String>,
+}
 
 /// What the game tells, in order.
 pub(super) enum Order {
@@ -32,7 +41,14 @@ pub(super) enum Order {
     /// An object of the level was destroyed.
     Destroyed { stable_id: String },
     /// Play set a layer of the level.
-    Layer { layer: String, state: LayerState },
+    Layer {
+        layer: String,
+        to: LayerSetting,
+        /// It was unloaded: what play changed in it is forgotten.
+        is_unloaded: bool,
+        /// What is so of its objects since it was.
+        objects: Unloaded,
+    },
     /// Packets of what the player on this machine says.
     Say(Vec<Vec<u8>>),
     /// What players at the other gateways of the world say.

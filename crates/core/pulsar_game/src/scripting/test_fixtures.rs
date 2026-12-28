@@ -92,6 +92,19 @@ pub fn write_class(
     }
 }
 
+/// Split the level `path`, which is one file, into regions. Its objects keep
+/// their ids, so that a test can name them.
+pub fn split_into_regions(path: &Path) {
+    let text = std::fs::read(path).unwrap();
+    let mut level: serde_json::Value = serde_json::from_slice(&text).unwrap();
+    level["world_settings"]["split_into_regions"] = json!(true);
+    let nothing_more = |_: &serde_json::Value, _: &mut level_files::Descriptor| {};
+    level_files::SplitLevel::default()
+        .save(path, &level, &Default::default(), &nothing_more)
+        .unwrap();
+    assert!(level_files::objects_folder(path).is_dir());
+}
+
 /// One level object: `(id, parent id, class (guid, name))`.
 pub type LevelObject<'a> = (&'a str, Option<&'a str>, Option<(&'a str, &'a str)>);
 

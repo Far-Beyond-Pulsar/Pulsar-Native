@@ -4,7 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
-use engine_backend::scene::level_streaming::layers::LayerState;
+use engine_backend::scene::level_streaming::layers::{LayerSetting, LayersShared};
 use engine_backend::scene::TransformValue;
 use pulsar_script_runtime::SavedState;
 use serde::{Deserialize, Serialize};
@@ -45,7 +45,11 @@ pub struct SaveData {
     pub spawn_serial: u64,
     /// The layers of the level that play set.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub layers: BTreeMap<String, LayerState>,
+    pub layers: BTreeMap<String, LayerSetting>,
+    /// Of a server that shares its world: what it asked the first one for and
+    /// waits, and what that one answered.
+    #[serde(skip_serializing_if = "LayersShared::is_empty")]
+    pub layers_shared: LayersShared,
     /// How the level's rules stood.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rules: Option<RulesState>,

@@ -17,6 +17,8 @@ use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
+mod unload;
+
 /// Streams, `radius` around its object. A negative one is not known.
 #[engine_class(
     category = "Test",
