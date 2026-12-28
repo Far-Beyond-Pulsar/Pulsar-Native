@@ -238,8 +238,7 @@ fn frames_go_by_game_time() {
     assert_eq!(now(), (2400.0, FrameTime(4 * TICK)), "the same game");
     drop(reloaded);
 
-    let mut again = TickLoop::with_scene_store(Arc::clone(&store), fixed(), 0);
-    again.start_frame_time(FrameTime(0));
+    let mut again = TickLoop::for_new_game(Arc::clone(&store), fixed(), 0);
     assert_eq!(now(), (2400.0, FrameTime(0)), "a new game");
     set_pose(&mut store.write().world, planet, start).unwrap();
     again.tick_once();
@@ -256,4 +255,12 @@ fn frames_go_by_game_time() {
     again.tick_once();
     let next = FrameTime(second.0 + TICK);
     assert_eq!(now(), (30_600.0, next), "nobody said a time");
+
+    // It joins a world that is at another time, and what was said before that
+    // counts no more.
+    again.set_frame_time(FrameTime(9 * second.0));
+    again.start_frame_time(FrameTime(3 * second.0), None);
+    assert_eq!(now(), (90_000.0, FrameTime(3 * second.0)));
+    again.tick_once();
+    assert_eq!(now(), (90_600.0, FrameTime(3 * second.0 + TICK)));
 }

@@ -5,12 +5,12 @@
 //! `Transform` follows from that. Two may say where a frame is, and the last
 //! of them in a tick is right:
 //!
-//! * [`set_pose`]: the frame goes on by itself from there, with the velocity
-//!   and spin it was given.
+//! * [`set_pose`] and [`set_pose_in_frame`]: the frame goes on by itself from
+//!   there, with the velocity and spin it was given.
 //! * Whoever writes the owner's `Transform` (a script, a body, the editor).
 //!   The velocity is then how far it went since the last tick, and a frame
 //!   that nobody writes any more stands still. Not so for a frame that is led
-//!   from elsewhere ([`follow`]).
+//!   from elsewhere ([`follow`], [`set_led_pose`](super::set_led_pose)).
 //!
 //! Whether the `Transform` was written is seen by comparing it with what it
 //! was last given here, so a write counts at once, for every reader.
@@ -21,7 +21,7 @@
 //! too far away for `f64`. [`world_pose_of`] is where any object is in the
 //! level, as exact for a frame as for what stands on it.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -29,7 +29,8 @@ use glam::{DMat3, DMat4, DQuat, DVec3};
 use pulsar_scenedb::{Entity, World};
 use serde::{Deserialize, Serialize};
 
-use super::keys::{frame_key_of, frame_of, key_as_number, FrameKey, LEVEL_FRAME};
+use super::keys::{called, frame_key_of, frame_of, key_as_number, FrameKey, LEVEL_FRAME};
+use super::waiting::{self, PoseOrder};
 use super::{FrameError, RigidFrame};
 use crate::components::{Parent, Transform, TransformValue};
 use crate::hierarchy_transform::{euler_degrees, rotation_of, MAX_DEPTH};
@@ -81,7 +82,7 @@ impl FramePose {
         }
     }
 
-    fn is_finite(&self) -> bool {
+    pub(super) fn is_finite(&self) -> bool {
         self.position.is_finite()
             && self.rotation.is_finite()
             && self.velocity.is_finite()
@@ -123,7 +124,13 @@ struct FrameClock {
     time: Mutex<Clock>,
     /// The newest [`Posed::number`].
     poses: AtomicU64,
+    /// [`FrameError::ClockBehind`] was said, and no time has passed since.
+    is_behind: AtomicBool,
 }
+
+/// A clock that several machines share is corrected by less than this. One that
+/// is further behind is wrong, or its machine began again.
+const FAR_BEHIND: Duration = Duration::from_secs(1);
 
 #[derive(Clone, Copy, Default)]
 struct Clock {
@@ -143,6 +150,7 @@ fn clock(world: &World) -> Clock {
 
 fn set_clock(world: &World, now: Clock) {
     let clock = world.extension::<FrameClock>();
+    clock.is_behind.store(false, Ordering::Relaxed);
     *clock
         .time
         .lock()
@@ -154,9 +162,29 @@ fn next_number(world: &World) -> u64 {
     clock.poses.fetch_add(1, Ordering::Relaxed) + 1
 }
 
+/// How far `to` is behind the clock, when that is far and has not been said.
+fn unsaid_behind(world: &World, to: FrameTime) -> Option<Duration> {
+    let behind = clock(world).now.0.saturating_sub(to.0);
+    let behind = Duration::from_nanos(u64::try_from(behind).unwrap_or(0));
+    let is_said = &world.extension::<FrameClock>().is_behind;
+    (behind > FAR_BEHIND && !is_said.load(Ordering::Relaxed)).then_some(behind)
+}
+
 /// The time of the tick that runs, or ran last.
 pub fn frame_time(world: &World) -> FrameTime {
     clock(world).now
+}
+
+/// Who says where a frame is.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Lead {
+    /// This machine, until a pose comes from another.
+    #[default]
+    Unsaid,
+    /// Another machine: a written `Transform` counts for nothing.
+    Elsewhere,
+    /// This machine: a pose that still comes from another is late.
+    Here,
 }
 
 /// On a frame's owner, from the first tick or [`set_pose`] on. Private,
@@ -172,10 +200,13 @@ struct Posed {
     before: (DVec3, DQuat),
     /// The owner's `Transform` as it was when this was written.
     told: TransformValue,
+    /// The owner's parent, likewise.
+    parent: Option<Entity>,
     /// Someone else moves it, by writing the `Transform`.
     by_transform: bool,
-    /// Another machine leads it: a written `Transform` counts for nothing.
-    follows: bool,
+    lead: Lead,
+    /// Of the last pose that came from another machine.
+    led: Option<PoseOrder>,
     /// One was written and undone, and that has been said.
     is_undone: bool,
     /// Of its newest pose ([`super::FrameRecord::number`]).
@@ -183,18 +214,24 @@ struct Posed {
 }
 
 impl Posed {
-    fn at_rest(transform: &TransformValue, at: FrameTime, number: u64) -> Self {
+    fn at_rest(world: &World, owner: Entity, transform: &TransformValue, at: FrameTime) -> Self {
         let now = resting(transform, at);
         Self {
             given: now,
             now,
             before: (now.position, now.rotation),
             told: *transform,
+            parent: parent_of(world, owner),
             by_transform: true,
-            follows: false,
+            lead: Lead::Unsaid,
+            led: None,
             is_undone: false,
-            number,
+            number: next_number(world),
         }
+    }
+
+    fn follows(&self) -> bool {
+        self.lead == Lead::Elsewhere
     }
 
     /// Go on from `pose`, as if it always had.
@@ -215,13 +252,13 @@ impl Posed {
 
     /// A write says that it is elsewhere.
     fn is_moved(&self, transform: &TransformValue) -> bool {
-        !self.follows && self.is_written(transform)
+        !self.follows() && self.is_written(transform)
     }
 
     /// Where it is, with the owner's `Transform` as it is now. What was not
     /// written keeps its precision: moving a planet does not round its turn.
     fn place(&self, transform: &TransformValue) -> (DVec3, DQuat) {
-        if self.follows {
+        if self.follows() {
             return (self.now.position, self.now.rotation);
         }
         let position = if transform.position == self.told.position {
@@ -254,18 +291,33 @@ impl Posed {
         pose
     }
 
+    /// Its parent and its size are part of what others are told of it.
+    fn is_same_there(&self, parent: Option<Entity>, transform: &TransformValue) -> bool {
+        self.parent == parent && self.told.scale == transform.scale
+    }
+
     /// With what was written in the tick that `clock` has.
-    fn settled(mut self, world: &World, transform: &TransformValue, clock: Clock) -> Self {
+    fn settled(
+        mut self,
+        world: &World,
+        owner: Entity,
+        transform: &TransformValue,
+        clock: Clock,
+    ) -> Self {
+        let parent = parent_of(world, owner);
+        let mut is_new = !self.is_same_there(parent, transform);
         self.by_transform |= self.is_moved(transform);
         if self.by_transform {
             let had = self.now;
             self.now = self.measured(transform, clock);
             self.given = self.now;
-            if self.now != had {
-                self.number = next_number(world);
-            }
+            is_new |= self.now != had;
+        }
+        if is_new {
+            self.number = next_number(world);
         }
         self.told = *transform;
+        self.parent = parent;
         self
     }
 
@@ -281,13 +333,27 @@ impl Posed {
         self
     }
 
+    /// In a tick in which no time passed: how far it is moved from here on is
+    /// the way of one tick, however many of these there are.
+    fn held_up(mut self) -> Self {
+        if self.by_transform {
+            self.before = (self.now.position, self.now.rotation);
+        }
+        self
+    }
+
     /// The next tick finds nothing to do here.
-    fn is_still(&self, transform: &TransformValue) -> bool {
+    fn is_still(&self, parent: Option<Entity>, transform: &TransformValue) -> bool {
         !self.is_written(transform)
+            && self.is_same_there(parent, transform)
             && self.now.velocity == DVec3::ZERO
             && self.now.spin == DVec3::ZERO
             && self.before == (self.now.position, self.now.rotation)
     }
+}
+
+fn parent_of(world: &World, object: Entity) -> Option<Entity> {
+    world.get::<Parent>(object).map(|parent| parent.0)
 }
 
 fn resting(transform: &TransformValue, at: FrameTime) -> FramePose {
@@ -340,40 +406,154 @@ pub fn pose_of(world: &World, owner: Entity) -> Option<FramePose> {
     })
 }
 
-/// Put the frame `owner` where `pose` says. It goes on from there by itself,
-/// until this is called again or its `Transform` is written.
+/// Put the frame `owner` where `pose` says in its direct parent. It goes on
+/// from there by itself, until this is called again or its `Transform` is
+/// written.
 ///
 /// `pose.at` is when it is there, and it has gone on since: a pose for now has
 /// the time [`frame_time`]. The way to its new place is no speed.
 pub fn set_pose(world: &mut World, owner: Entity, pose: FramePose) -> Result<(), FrameError> {
-    let clock = clock(world);
-    let (transform, mut posed) = frame_at(world, owner, clock)?;
-    posed.give(pose, clock, next_number(world));
+    let (transform, posed) = frame_at(world, owner, clock(world))?;
+    give(world, owner, posed, pose, transform.scale)
+}
+
+/// [`set_pose`] with the pose and size `owner` has in the frame above it, which
+/// is what [`super::FrameRecord::there`] and [`pose_in_frame`] say: whatever
+/// ordinary objects are between the two, here or where that was read. Refused
+/// when the frame above is not `there.frame`.
+///
+/// To leave the size as it is, change the pose in what [`pose_in_frame`] says.
+/// Under an object that is turned and not equally large in all directions, the
+/// turn is as near as a turn can be.
+pub fn set_pose_in_frame(
+    world: &mut World,
+    owner: Entity,
+    there: &ObjectPose,
+) -> Result<(), FrameError> {
+    let (_, posed) = frame_at(world, owner, clock(world))?;
+    give_in_frame(world, owner, posed, there)
+}
+
+fn give_in_frame(
+    world: &mut World,
+    owner: Entity,
+    posed: Posed,
+    there: &ObjectPose,
+) -> Result<(), FrameError> {
+    let (above, key) = frame_over(world, owner);
+    if key != there.frame {
+        return Err(FrameError::UnderAnother {
+            frame: called(world, owner),
+            above: above.map_or_else(|| "the level".into(), |above| called(world, above)),
+        });
+    }
+    let there = Space {
+        pose: there.pose,
+        scale: there.scale,
+    };
+    let there = there.carried(world, above, parent_of(world, owner));
+    let there = there.ok_or(FrameError::NotFinite)?;
+    give(
+        world,
+        owner,
+        posed,
+        there.pose,
+        there.scale.as_vec3().to_array(),
+    )
+}
+
+fn give(
+    world: &mut World,
+    owner: Entity,
+    mut posed: Posed,
+    pose: FramePose,
+    scale: [f32; 3],
+) -> Result<(), FrameError> {
+    posed.give(pose, clock(world), next_number(world));
     // Also when it was given finite, but for a time too long ago.
-    if !posed.now.is_finite() {
+    if !posed.now.is_finite() || !scale.iter().all(|it| it.is_finite()) {
         return Err(FrameError::NotFinite);
     }
     posed.by_transform = false;
-    write(world, owner, posed, transform.scale);
+    write(world, owner, posed, scale);
     Ok(())
 }
 
-/// Another machine leads the frame `owner`, or not any more (`false`). While it
-/// does, the frame goes by [`set_pose`] alone. A `Transform` that is written
-/// here all the same is put back in the next tick.
+/// Another machine leads the frame `owner`, or not any more (`false`): this one
+/// does then, and what still comes from the other is late. While another does,
+/// the frame goes by [`set_led_pose`](super::set_led_pose) and [`set_pose`]
+/// alone. A `Transform` that is written here all the same is put back in the
+/// next tick; until then
+/// [`world_transform_of`](crate::hierarchy_transform::world_transform_of) and
+/// the renderer have what was written.
 ///
-/// The frame goes on as it went, both when this begins and when it ends.
+/// The frame goes on as it went, both when this begins and when it ends. It is
+/// not kept ([`super::keep_frames`]), and gone when the frame is made an
+/// ordinary object or a new game begins ([`restart_time`]).
 pub fn follow(world: &mut World, owner: Entity, follows: bool) -> Result<(), FrameError> {
     let clock = clock(world);
     let (transform, posed) = frame_at(world, owner, clock)?;
-    if posed.follows == follows {
+    let lead = if follows { Lead::Elsewhere } else { Lead::Here };
+    if posed.lead == lead {
         return Ok(());
     }
-    let mut posed = posed.settled(world, &transform, clock);
-    posed.by_transform = false;
-    (posed.follows, posed.is_undone) = (follows, false);
-    write(world, owner, posed, transform.scale);
+    let mut posed = posed.settled(world, owner, &transform, clock);
+    // One that nobody spoke of goes where it is put, as before.
+    if follows || posed.follows() {
+        posed.by_transform = false;
+    }
+    (posed.lead, posed.is_undone) = (lead, false);
+    if posed.by_transform {
+        world.insert(owner, posed);
+    } else {
+        write(world, owner, posed, transform.scale);
+    }
     Ok(())
+}
+
+/// Put the frame `owner` where the machine that leads it says, which has said
+/// so in this `order`. `false`, and nothing done, when that is late.
+pub(super) fn give_led(
+    world: &mut World,
+    owner: Entity,
+    there: &ObjectPose,
+    order: PoseOrder,
+) -> Result<bool, FrameError> {
+    if is_late(world, owner, order) {
+        return Ok(false);
+    }
+    let (_, mut posed) = frame_at(world, owner, clock(world))?;
+    (posed.lead, posed.led) = (Lead::Elsewhere, Some(order));
+    give_in_frame(world, owner, posed, there)?;
+    Ok(true)
+}
+
+/// Whether a pose of another machine is older than what `owner` has.
+pub(super) fn is_late(world: &World, owner: Entity, order: PoseOrder) -> bool {
+    let posed = world.get::<Posed>(owner);
+    posed.is_some_and(|it| it.lead == Lead::Here || it.led.is_some_and(|led| order <= led))
+}
+
+/// Whether another machine leads the frame `owner`.
+pub(super) fn is_led(world: &World, owner: Entity) -> bool {
+    world
+        .get::<Posed>(owner)
+        .is_some_and(|posed| posed.follows())
+}
+
+/// Undo now what was written to the `Transform`s of the frames that another
+/// machine leads.
+pub(super) fn undo_writes(world: &mut World) {
+    for owner in owners(world) {
+        let transform = world.get::<Transform>(owner).map(|it| it.load());
+        let posed = world.get::<Posed>(owner).copied();
+        let (Some(transform), Some(posed)) = (transform, posed) else {
+            continue;
+        };
+        if posed.follows() && transform != posed.told {
+            write(world, owner, posed, posed.told.scale);
+        }
+    }
 }
 
 fn frame_at(
@@ -390,7 +570,7 @@ fn frame_at(
     };
     let posed = match world.get::<Posed>(owner) {
         Some(posed) => *posed,
-        None => Posed::at_rest(&transform, clock.now, next_number(world)),
+        None => Posed::at_rest(world, owner, &transform, clock.now),
     };
     Ok((transform, posed))
 }
@@ -417,6 +597,7 @@ fn write(world: &mut World, owner: Entity, mut posed: Posed, scale: [f32; 3]) {
         rotation: euler_degrees(posed.now.rotation),
         scale,
     };
+    posed.parent = parent_of(world, owner);
     let is_new = |stored: &Transform| stored.load() != posed.told;
     if world.get::<Transform>(owner).is_some_and(is_new) {
         if let Some(mut stored) = world.get_mut::<Transform>(owner) {
@@ -432,43 +613,53 @@ fn write(world: &mut World, owner: Entity, mut posed: Posed, scale: [f32; 3]) {
 ///
 /// [`pass_time_at_rest`] first: it needs no exclusive access. Returns what
 /// [`pass_time_to`] does.
-pub fn pass_time(world: &mut World, step: Duration) -> Vec<Entity> {
+pub fn pass_time(world: &mut World, step: Duration) -> Vec<FrameError> {
     let to = frame_time(world).after(step);
     pass_time_to(world, to)
 }
 
 /// [`pass_time`] for a tick that is at `to`, by a clock that several machines
-/// share. Time never goes back: when it is `to` already or later, nothing
-/// happens.
+/// share. Time never goes back: when it is `to` already or later, the frames
+/// stay where they are until the clock has caught up.
 ///
-/// Returns the frames led from elsewhere ([`follow`]) whose `Transform` was
-/// written here, each once: whoever does that should know.
-pub fn pass_time_to(world: &mut World, to: FrameTime) -> Vec<Entity> {
-    let mut undone = Vec::new();
-    let ended = clock(world);
-    if to <= ended.now {
-        return undone;
+/// Returns what whoever runs the game should know, each once:
+///
+/// * [`FrameError::LedElsewhere`]: something here writes the `Transform` of a
+///   frame that another machine leads ([`follow`]).
+/// * [`FrameError::ClockBehind`]: `to` is more than a second behind.
+/// * Why a pose that waited for its frame could not be given to it
+///   ([`super::set_led_pose`], [`super::put_back_frames`]).
+pub fn pass_time_to(world: &mut World, to: FrameTime) -> Vec<FrameError> {
+    let mut problems = waiting::arrive(world);
+    if let Some(behind) = unsaid_behind(world, to) {
+        let clock = world.extension::<FrameClock>();
+        clock.is_behind.store(true, Ordering::Relaxed);
+        problems.push(FrameError::ClockBehind { behind });
     }
-    let begun = Clock {
-        before: ended.now,
-        now: to,
-    };
+    let ended = clock(world);
+    let goes_on = to > ended.now;
     for owner in owners(world) {
         let Some(transform) = world.get::<Transform>(owner).map(|it| it.load()) else {
             continue;
         };
         let is_undone = world
             .get::<Posed>(owner)
-            .is_some_and(|posed| posed.follows && posed.is_written(&transform));
+            .is_some_and(|posed| posed.follows() && posed.is_written(&transform));
         let posed = match world.get::<Posed>(owner) {
-            Some(posed) if posed.is_still(&transform) => continue,
-            Some(posed) => posed.settled(world, &transform, ended),
-            None => Posed::at_rest(&transform, ended.now, next_number(world)),
+            Some(posed) if posed.is_still(parent_of(world, owner), &transform) => continue,
+            Some(posed) => posed.settled(world, owner, &transform, ended),
+            None => Posed::at_rest(world, owner, &transform, ended.now),
         };
-        let mut posed = posed.begun(begun.now);
+        let mut posed = if goes_on {
+            posed.begun(to)
+        } else {
+            posed.held_up()
+        };
         if is_undone && !posed.is_undone {
             posed.is_undone = true;
-            undone.push(owner);
+            problems.push(FrameError::LedElsewhere {
+                frame: called(world, owner),
+            });
         }
         if posed.by_transform {
             world.insert(owner, posed);
@@ -476,24 +667,32 @@ pub fn pass_time_to(world: &mut World, to: FrameTime) -> Vec<Entity> {
             write(world, owner, posed, transform.scale);
         }
     }
-    set_clock(world, begun);
-    undone
+    if goes_on {
+        let before = ended.now;
+        set_clock(world, Clock { before, now: to });
+    }
+    problems
 }
 
 /// [`pass_time`] when every frame stands still, or there is none: only the
-/// time goes on. `false`, and nothing done, when it takes more.
+/// time goes on. `false`, and nothing done, when it takes more, or when there
+/// is something to say.
 pub fn pass_time_at_rest(world: &World, step: Duration) -> bool {
     pass_time_to_at_rest(world, frame_time(world).after(step))
 }
 
 /// [`pass_time_at_rest`] for [`pass_time_to`].
 pub fn pass_time_to_at_rest(world: &World, to: FrameTime) -> bool {
+    if waiting::is_due(world) || unsaid_behind(world, to).is_some() {
+        return false;
+    }
     let at_rest = world.query::<&RigidFrame>().all(|(owner, _)| {
         let Some(transform) = world.get::<Transform>(owner) else {
             return true;
         };
         let posed = world.get::<Posed>(owner);
-        posed.is_some_and(|posed| posed.is_still(&transform.load()))
+        let parent = parent_of(world, owner);
+        posed.is_some_and(|posed| posed.is_still(parent, &transform.load()))
     });
     let before = clock(world).now;
     if at_rest && to > before {
@@ -502,10 +701,37 @@ pub fn pass_time_to_at_rest(world: &World, to: FrameTime) -> bool {
     at_rest
 }
 
-/// A game begins in `world`, which an editor may have played before: it is
-/// `now`, which is 0 in a new game. Frames stay where they are, and those that
-/// were given a velocity keep it.
-pub fn restart_time(world: &mut World, now: FrameTime) {
+/// A new game begins at time 0 in `world`, which an editor may have played
+/// before. Frames stay where they are, and those that were given a velocity
+/// keep it. No other machine leads any of them yet, and no pose waits for one.
+///
+/// Not for a game that goes on, or one that joins others: [`set_time`].
+pub fn restart_time(world: &mut World) {
+    waiting::forget(world);
+    move_clock(world, FrameTime(0), |posed| {
+        posed.now.at = FrameTime(0);
+        posed.given = posed.now;
+        (posed.lead, posed.led, posed.is_undone) = (Lead::Unsaid, None, false);
+    });
+}
+
+/// The clock is at `time`, before or after what it was. The frames that go by
+/// themselves are where they are at that time, by the poses they were given:
+/// it makes no difference whether those came before or after this. The others
+/// stay where they are.
+pub fn set_time(world: &mut World, time: FrameTime) {
+    move_clock(world, time, |posed| {
+        if posed.by_transform {
+            posed.now.at = time;
+            posed.given = posed.now;
+        } else {
+            posed.now = pose_at(&posed.given, time);
+        }
+    });
+}
+
+/// `to` is now, without a way that led there: `change` says where each frame is.
+fn move_clock(world: &mut World, to: FrameTime, change: impl Fn(&mut Posed)) {
     let ended = clock(world);
     for owner in owners(world) {
         let transform = world.get::<Transform>(owner).map(|it| it.load());
@@ -513,17 +739,26 @@ pub fn restart_time(world: &mut World, now: FrameTime) {
         let (Some(transform), Some(posed)) = (transform, posed) else {
             continue;
         };
-        let mut posed = posed.settled(world, &transform, ended);
+        let mut posed = posed.settled(world, owner, &transform, ended);
         if posed.by_transform {
             (posed.now.velocity, posed.now.spin) = (DVec3::ZERO, DVec3::ZERO);
         }
-        posed.now.at = now;
-        posed.given = posed.now;
+        change(&mut posed);
         posed.number = next_number(world);
         posed.before = (posed.now.position, posed.now.rotation);
-        world.insert(owner, posed);
+        if posed.by_transform {
+            world.insert(owner, posed);
+        } else {
+            write(world, owner, posed, transform.scale);
+        }
     }
-    set_clock(world, Clock { before: now, now });
+    set_clock(
+        world,
+        Clock {
+            before: to,
+            now: to,
+        },
+    );
 }
 
 fn owners(world: &World) -> Vec<Entity> {
@@ -570,8 +805,9 @@ pub fn convert_pose(
 }
 
 /// Where an object is, how it goes and how large it is, in the frame `frame`.
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
 pub struct ObjectPose {
+    #[serde(with = "key_as_number")]
     pub frame: FrameKey,
     pub pose: FramePose,
     /// Of a mirrored object, x is negative.
@@ -586,7 +822,7 @@ pub struct ObjectPose {
 /// The velocity is that of the frames it is in, and of `object` itself when it
 /// is one. Nobody here knows how anything else goes.
 pub fn world_pose_of(world: &World, object: Entity) -> Option<ObjectPose> {
-    let from = world.get::<Parent>(object).map(|parent| parent.0);
+    let from = parent_of(world, object);
     let own = Space::of(world, object, clock(world).now)?;
     let there = own.carried(world, from, None)?;
     Some(ObjectPose {
@@ -600,24 +836,30 @@ pub fn world_pose_of(world: &World, object: Entity) -> Option<ObjectPose> {
 /// ordinary objects between them; in the level when there is none. As
 /// [`world_pose_of`] in everything else.
 pub fn pose_in_frame(world: &World, object: Entity) -> Option<ObjectPose> {
-    let from = world.get::<Parent>(object).map(|parent| parent.0);
-    let (mut above, mut key) = (from, None);
-    for _ in 0..MAX_DEPTH {
-        key = above.and_then(|above| frame_key_of(world, above));
-        if above.is_none() || key.is_some() {
-            break;
-        }
-        above = above
-            .and_then(|above| world.get::<Parent>(above))
-            .map(|parent| parent.0);
-    }
+    let (above, frame) = frame_over(world, object);
     let own = Space::of(world, object, clock(world).now)?;
-    let there = own.carried(world, from, above)?;
+    let there = own.carried(world, parent_of(world, object), above)?;
     Some(ObjectPose {
-        frame: key.unwrap_or(LEVEL_FRAME),
+        frame,
         pose: there.pose,
         scale: there.scale,
     })
+}
+
+/// The nearest frame above `object`; `None` and [`LEVEL_FRAME`] when there is
+/// none.
+fn frame_over(world: &World, object: Entity) -> (Option<Entity>, FrameKey) {
+    let mut above = parent_of(world, object);
+    for _ in 0..MAX_DEPTH {
+        let Some(object) = above else {
+            break;
+        };
+        if let Some(key) = frame_key_of(world, object) {
+            return (above, key);
+        }
+        above = parent_of(world, object);
+    }
+    (above, LEVEL_FRAME)
 }
 
 /// The place of [`pose_in_frame`], for [`convert`].
@@ -689,7 +931,7 @@ impl Above {
         while let Some(object) = next.filter(|it| world.get::<Transform>(*it).is_some()) {
             *above.objects.get_mut(above.count)? = object;
             above.count += 1;
-            next = world.get::<Parent>(object).map(|parent| parent.0);
+            next = parent_of(world, object);
         }
         Some(above)
     }
@@ -790,7 +1032,7 @@ impl Space {
 /// `None` when it has none of its own.
 pub(crate) fn pose_under(world: &World, owner: Entity, parent: Option<Entity>) -> Option<Space> {
     world.get::<Posed>(owner)?;
-    let from = world.get::<Parent>(owner).map(|parent| parent.0);
+    let from = parent_of(world, owner);
     Space::of(world, owner, clock(world).now)?.carried(world, from, parent)
 }
 
@@ -1335,7 +1577,10 @@ mod tests {
         move_to(&world, owner, |it| it.position[0] = -500.0);
         assert_eq!(x(&world), 0.0);
         assert_eq!(world_matrix_of(&world, owner).unwrap().w_axis.x, 0.0);
-        assert_eq!(pass_time(&mut world, second), [owner], "it is told");
+        let told = [FrameError::LedElsewhere {
+            frame: "'ship' (id 'ship')".into(),
+        }];
+        assert_eq!(pass_time(&mut world, second), told);
         assert_eq!((x(&world), stored(&world)), (10.0, 10.0));
         move_to(&world, owner, |it| it.position[0] = -500.0);
         assert!(pass_time(&mut world, second).is_empty(), "once");
@@ -1415,7 +1660,16 @@ mod tests {
         pass_time(&mut world, TICK);
         move_to(&world, carried, |it| it.position[0] = 3.0);
         let there = pose_of(&world, goes).unwrap();
-        restart_time(&mut world, FrameTime(0));
+        // Written there by mistake, while another machine led it.
+        let led = frame(&mut world, "led", None, FramePose::default());
+        follow(&mut world, led, true).unwrap();
+        move_to(&world, led, |it| it.position[0] = -500.0);
+        restart_time(&mut world);
+        let stored = world.get::<Transform>(led).unwrap().load();
+        assert_eq!(stored.position[0], 0.0, "undone");
+        move_to(&world, led, |it| it.position[0] = 4.0);
+        let led = pose_of(&world, led).unwrap();
+        assert_eq!(led.position.x, 4.0, "nobody leads it in the new game");
         assert_eq!(frame_time(&world), FrameTime(0));
         let at = FrameTime(0);
         assert_eq!(pose_of(&world, goes), Some(FramePose { at, ..there }));
@@ -1425,5 +1679,93 @@ mod tests {
         let pose = pose_of(&world, goes).unwrap();
         let went = pose.position.z - there.position.z;
         assert!((went - start.velocity.z * TICK.as_secs_f64()).abs() < 1e-4);
+    }
+
+    #[test]
+    fn the_clock_can_be_set_to_any_time() {
+        let mut world = World::new();
+        let start = FramePose {
+            rotation: DQuat::IDENTITY,
+            ..earth()
+        };
+        let goes = frame(&mut world, "earth", None, start);
+        let carried = frame(&mut world, "ship", None, FramePose::default());
+        pass_time(&mut world, TICK);
+        move_to(&world, carried, |it| it.position[0] = 3.0);
+        for time in [hours(5), hours(1), FrameTime(0)] {
+            set_time(&mut world, time);
+            assert_eq!(frame_time(&world), time);
+            assert_eq!(pose_of(&world, goes), Some(pose_at(&start, time)));
+            let ship = pose_of(&world, carried).unwrap();
+            assert_eq!((ship.position.x, ship.velocity), (3.0, DVec3::ZERO));
+        }
+    }
+
+    #[test]
+    fn a_clock_that_is_far_behind_says_so_once() {
+        let mut world = World::new();
+        frame(&mut world, "earth", None, earth());
+        let folder = World::new();
+        set_time(&mut world, hours(2));
+        let late = FrameTime(hours(2).0 - 500_000_000);
+        assert!(pass_time_to(&mut world, late).is_empty(), "a correction");
+        let behind = [FrameError::ClockBehind {
+            behind: Duration::from_secs(3600),
+        }];
+        assert_eq!(pass_time_to(&mut world, hours(1)), behind);
+        assert!(pass_time_to(&mut world, hours(1)).is_empty(), "once");
+        assert!(pass_time_to(&mut world, hours(3)).is_empty());
+        assert_eq!(pass_time_to(&mut world, hours(2)), behind, "again");
+
+        // Also with nothing that moves.
+        assert!(pass_time_to_at_rest(&folder, hours(2)));
+        assert!(!pass_time_to_at_rest(&folder, hours(1)));
+        let mut folder = folder;
+        assert_eq!(pass_time_to(&mut folder, hours(1)), behind);
+        assert!(pass_time_to_at_rest(&folder, hours(1)));
+        assert_eq!(frame_time(&folder), hours(2));
+    }
+
+    #[test]
+    fn what_moves_while_the_clock_waits_is_not_fast_after() {
+        let mut world = World::new();
+        let owner = frame(&mut world, "ship", None, FramePose::default());
+        let tick = Duration::from_millis(100);
+        let go = |world: &mut World, to| {
+            move_to(world, owner, |it| it.position[0] += 1.0);
+            let velocity = pose_of(world, owner).unwrap().velocity.x;
+            assert!((velocity - 10.0).abs() < 1e-9, "{velocity}");
+            pass_time_to(world, to);
+        };
+        pass_time(&mut world, tick);
+        let held_at = FrameTime(0).after(tick * 2);
+        for _ in 0..10 {
+            go(&mut world, held_at);
+        }
+        go(&mut world, held_at.after(tick));
+        assert_eq!(pose_of(&world, owner).unwrap().position.x, 11.0);
+    }
+
+    #[test]
+    fn another_parent_and_another_size_are_new_to_others() {
+        let mut world = World::new();
+        let earth = frame(&mut world, "earth", None, FramePose::default());
+        let ship = frame(&mut world, "ship", None, FramePose::default());
+        pass_time(&mut world, TICK);
+        let mut had = number_of(&world, ship);
+        let mut is_new = |world: &mut World| {
+            if !pass_time_at_rest(world, TICK) {
+                pass_time(world, TICK);
+            }
+            let number = number_of(world, ship);
+            std::mem::replace(&mut had, number) != number
+        };
+        assert!(!is_new(&mut world));
+        world.reparent(ship, Some(earth)).unwrap();
+        assert!(is_new(&mut world));
+        assert!(!is_new(&mut world), "once");
+        move_to(&world, ship, |it| it.scale = [2.0; 3]);
+        assert!(is_new(&mut world));
+        assert!(!is_new(&mut world), "once");
     }
 }

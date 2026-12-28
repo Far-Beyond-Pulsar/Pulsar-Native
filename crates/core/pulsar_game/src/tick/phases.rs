@@ -7,11 +7,16 @@
 //! reading the scene does not wait for one after the other.
 
 use super::{TickLoop, MAX_KEPT_PROBLEMS};
-use engine_backend::scene::frames::{self, FrameTime};
+use engine_backend::scene::frames::{self, FrameError, FrameTime, KeptFrames};
 use engine_backend::scene::lock::SceneLockExt as _;
-use engine_backend::scene::Name;
 use pulsar_core::GameTime;
 use std::sync::Arc;
+
+fn say(problems: Vec<FrameError>) {
+    for problem in problems {
+        tracing::warn!("{problem}");
+    }
+}
 
 impl TickLoop {
     /// Starts watching for moves of fixed objects, once per loop.
@@ -22,17 +27,64 @@ impl TickLoop {
         }
     }
 
-    /// A game begins in the world at `time`, whatever was played in it before:
-    /// 0 for a new one. Its frames stay where they are. Call it before anything
-    /// of the game is set up, which may say where frames are at that time, and
-    /// not when a running game got new code, whose time goes on.
-    pub fn start_frame_time(&mut self, time: FrameTime) {
-        frames::restart_time(&mut self.scene_store.write_traced().world, time);
+    /// This loop plays a new game: the frames of its world stay where they are,
+    /// and it is time 0. Before anything of the game is set up.
+    pub(crate) fn begin_new_game(&mut self) {
+        frames::restart_time(&mut self.scene_store.write_traced().world);
+    }
+
+    /// The game goes on at `time`, with the frames as `kept` has them: for a
+    /// saved world, and for a server or client that joins a world whose clock is
+    /// further on. A time given before with
+    /// [`set_frame_time`](Self::set_frame_time) counts no more.
+    ///
+    /// Before the level is loaded, while it is, or after: the frames get their
+    /// poses when they are all there, before what is around them is brought in.
+    /// Poses that came from the machine that leads a frame, and later ones, are
+    /// not touched (`engine_backend::scene::frames::put_back_frames`).
+    pub fn start_frame_time(&mut self, time: FrameTime, kept: Option<KeptFrames>) {
+        self.frame_time = None;
+        if self.levels.has_level() && self.level_load_pending() {
+            // The level that is being left has its own time until then.
+            self.frames_to_come = Some((time, kept));
+        } else {
+            self.go_on_at(time, kept);
+        }
+    }
+
+    fn go_on_at(&mut self, time: FrameTime, kept: Option<KeptFrames>) {
+        let world = &mut self.scene_store.write_traced().world;
+        frames::set_time(world, time);
+        if let Some(kept) = kept {
+            say(frames::put_back_frames(world, kept));
+        }
+    }
+
+    /// The last level has gone, and the objects of the next one come: poses wait
+    /// until [`settle_frames`](Self::settle_frames).
+    pub(super) fn expect_frames(&mut self) {
+        if let Some((time, kept)) = self.frames_to_come.take() {
+            self.go_on_at(time, kept);
+        }
+        frames::hold_poses(&self.scene_store.read_traced().world);
+    }
+
+    /// The objects of a level are there, with their parents and saved values:
+    /// its frames go to where they are now, before what is around them is
+    /// chosen. The shared clock went on while the level was loaded.
+    pub(super) fn settle_frames(&mut self) {
+        let world = &mut self.scene_store.write_traced().world;
+        let now = self.frame_time;
+        if let Some(now) = now.filter(|now| *now > frames::frame_time(world)) {
+            frames::set_time(world, now);
+        }
+        say(frames::let_poses_in(world));
     }
 
     /// The next tick is at `time`: for a host whose clock is shared with others.
-    /// Without it, and when it is not called again before a tick, time goes on
-    /// by that tick's length. It never goes back.
+    /// Every server gives the time that is corrected by the shared clock, and a
+    /// client the time it shows. Without it, and when it is not called again
+    /// before a tick, time goes on by that tick's length. It never goes back.
     pub fn set_frame_time(&mut self, time: FrameTime) {
         self.frame_time = Some(time);
     }
@@ -53,12 +105,7 @@ impl TickLoop {
             return;
         }
         let world = &mut self.scene_store.write_in_turn().world;
-        for owner in frames::pass_time_to(world, to) {
-            let name = world.get::<Name>(owner).map_or("", |name| name.0.as_str());
-            tracing::warn!(
-                "the frame '{name}' is led by another server: what moved it here was undone"
-            );
-        }
+        say(frames::pass_time_to(world, to));
     }
 
     /// The input sample point: the mouse motion the OS thread accumulated

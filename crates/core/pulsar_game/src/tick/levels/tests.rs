@@ -322,3 +322,113 @@ fn a_far_place_is_ready_before_anyone_goes_there() {
     assert_eq!(ended, (AreaState::Unknown, 0));
     assert_eq!(whole, AreaState::Ready, "a level that does not stream");
 }
+
+const PLANET: &str = "ffffffff-0000-4000-8000-000000000000";
+
+fn on_planet(n: u32) -> String {
+    format!("{n:08x}-0000-4000-8000-000000000000")
+}
+
+/// `planet.level`, split into regions: a planet in the middle with 100 blocks
+/// on it, 10 m apart, and a block of its own far away.
+fn write_planet_level(root: &Path) {
+    let object = |id: &str, parent: Option<&str>, x: f64, props: serde_json::Value| {
+        serde_json::json!({
+            "id": id, "name": id, "object_type": "Empty", "parent": parent,
+            "transform": {
+                "position": [x, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]
+            },
+            "visible": true, "locked": false, "props": props,
+        })
+    };
+    let none = || serde_json::json!({});
+    let marked = serde_json::json!({ "rigid_frame": true });
+    let mut objects = vec![object(PLANET, None, 0.0, marked)];
+    objects
+        .extend((0..100).map(|n| object(&on_planet(n), Some(PLANET), f64::from(n) * 10.0, none())));
+    objects.push(object(&on_planet(100), None, 1.0e5, none()));
+    let streamed = serde_json::json!(
+        [{ "class_name": "LevelFlowStreamed", "enabled": true, "data": { "radius": 1.0 } }]
+    );
+    let components: serde_json::Map<_, _> = (0..=100)
+        .map(|n| (on_planet(n), streamed.clone()))
+        .collect();
+    let level = serde_json::json!({
+        "version": "2.3", "objects": objects, "components": components, "metadata": {},
+        "world_settings": { "streaming_cell_size": 10.0, "streaming_load_range": 100.0 },
+    });
+    let file = root.join("planet.level");
+    std::fs::write(&file, level.to_string()).unwrap();
+    level_files::split_into_regions(&file, "planet.level", |_| HashSet::new()).unwrap();
+}
+
+/// Kept poses are there before the surroundings are chosen, whether they are
+/// given before the level is asked for, while it is on its way, or while
+/// another one is still played.
+#[test]
+fn a_level_opens_around_where_its_frames_are_now() {
+    use frames::{frame_key, frame_time, FramePose, FrameTime, KeptFrames, KeptPose, LEVEL_FRAME};
+
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = tempfile::tempdir().unwrap();
+    write_planet_level(project.path());
+    let first = project.path().join("first.level");
+    std::fs::write(first, row_of_blocks("a", false)).unwrap();
+    let seconds = |seconds: i64| FrameTime(seconds * 1_000_000_000);
+    let kept = KeptFrames {
+        time: seconds(500),
+        poses: vec![KeptPose {
+            key: frame_key(PLANET),
+            id: PLANET.into(),
+            above: LEVEL_FRAME,
+            pose: FramePose {
+                position: [-750.0, 0.0, 0.0].into(),
+                velocity: [-1.5, 0.0, 0.0].into(),
+                ..FramePose::still_at(seconds(500))
+            },
+        }],
+    };
+
+    let before = pulsar_content::current();
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+    let mut found = Vec::new();
+    for case in ["before", "on its way", "another is played"] {
+        let mut game = TickLoop::new(crate::TickMode::default(), 0);
+        let now = |game: &TickLoop| frame_time(&game.scene_store.read().world);
+        if case == "another is played" {
+            game.request_level("first.level");
+            game.process_level_requests().unwrap();
+        }
+        if case != "before" {
+            game.request_level("planet.level");
+        }
+        game.start_frame_time(seconds(500), Some(kept.clone()));
+        let time_of_the_last = now(&game);
+        if case == "before" {
+            game.request_level("planet.level");
+        }
+        // The shared clock went on while the level was read.
+        game.set_frame_time(seconds(600));
+        let loaded = game.process_level_requests();
+        let is_here = |n| in_world(&game, &on_planet(n));
+        let blocks = (is_here(90), is_here(0));
+        let x = {
+            let world = &game.scene_store.read().world;
+            let planet = world.entity_for(PLANET);
+            planet.and_then(|planet| Some(frames::pose_of(world, planet)?.position.x))
+        };
+        found.push((case, loaded, blocks, x, now(&game), time_of_the_last));
+    }
+    pulsar_content::set_current(before);
+
+    for (case, loaded, blocks, x, now, time_of_the_last) in found {
+        assert_eq!(loaded, Ok(()), "{case}");
+        assert_eq!(x, Some(-900.0), "{case}");
+        assert_eq!(blocks, (true, false), "{case}: what is there by now");
+        assert_eq!(now, seconds(600), "{case}");
+        let last = if case == "another is played" { 0 } else { 500 };
+        assert_eq!(time_of_the_last, seconds(last), "{case}");
+    }
+}

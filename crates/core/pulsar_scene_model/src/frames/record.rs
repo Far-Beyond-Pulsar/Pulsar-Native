@@ -4,25 +4,31 @@
 use pulsar_scenedb::{Entity, World};
 use serde::{Deserialize, Serialize};
 
-use super::keys::{frame_key_of, frame_of, key_as_number, FrameKey};
+use super::keys::{frame_key_of, key_as_number, FrameKey};
 use super::pose::{
-    frame_time, given_pose, number_of, pose_in_frame, restart_time, set_pose, FramePose, FrameTime,
-    ObjectPose,
+    frame_time, given_pose, number_of, pose_in_frame, FramePose, FrameTime, ObjectPose,
 };
-use super::RigidFrame;
+use super::{waiting, RigidFrame};
+use crate::components::StableId;
 
 /// A frame as it is in this tick.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct FrameRecord {
     pub owner: Entity,
     pub key: FrameKey,
-    /// In the frame above it, which `there.frame` names.
+    /// In the frame above it, which `there.frame` names. As
+    /// [`set_led_pose`](super::set_led_pose) and
+    /// [`set_pose_in_frame`](super::set_pose_in_frame) take it.
     pub there: ObjectPose,
     /// Goes up over all frames of the world with every new pose: one with a
     /// higher number than the highest seen has a new one. Going on with the
     /// velocity and spin it has is none; moving by its `Transform` is one in
-    /// every tick, and counts from the next. That an ordinary object above it
-    /// moved is not seen.
+    /// every tick. That, another parent and another size count from the next
+    /// tick. That an ordinary object above it moved or got another parent is
+    /// not seen.
+    ///
+    /// It begins again with each world: to others, it is the second half of a
+    /// [`PoseOrder`](super::PoseOrder).
     pub number: u64,
 }
 
@@ -53,44 +59,51 @@ pub struct KeptFrames {
     pub poses: Vec<KeptPose>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct KeptPose {
     #[serde(with = "key_as_number")]
     pub key: FrameKey,
-    /// In its direct parent, as [`set_pose`] takes it.
+    /// What `key` is made of, to name the frame when it is not found.
+    pub id: String,
+    /// The frame above it.
+    #[serde(with = "key_as_number")]
+    pub above: FrameKey,
+    /// In that frame.
     pub pose: FramePose,
 }
 
+/// What [`put_back_frames`](super::put_back_frames) takes. A pose that still
+/// waits there for its frame is in it as well: what is not in the world just now
+/// is not forgotten.
 pub fn keep_frames(world: &World) -> KeptFrames {
-    let owners = world.query::<&RigidFrame>();
-    let mut poses: Vec<_> = owners
-        .filter_map(|(owner, _)| {
-            Some(KeptPose {
-                key: frame_key_of(world, owner)?,
-                pose: given_pose(world, owner)?,
-            })
-        })
-        .collect();
-    poses.sort_unstable_by_key(|kept| kept.key);
+    let mut poses = waiting::kept(world);
+    for (owner, _) in world.query::<&RigidFrame>() {
+        let id = world.get::<StableId>(owner);
+        let (Some(id), Some(key)) = (id, frame_key_of(world, owner)) else {
+            continue;
+        };
+        if given_pose(world, owner).is_none() || poses.contains_key(&key) {
+            continue;
+        }
+        let Some(there) = pose_in_frame(world, owner) else {
+            continue;
+        };
+        let id = id.as_str().to_owned();
+        let (above, pose) = (there.frame, there.pose);
+        poses.insert(
+            key,
+            KeptPose {
+                key,
+                id,
+                above,
+                pose,
+            },
+        );
+    }
     KeptFrames {
         time: frame_time(world),
-        poses,
+        poses: poses.into_values().collect(),
     }
-}
-
-/// The frames of `world` go on as they went when `kept` was made. Its objects
-/// are there already, under the parents they had. Returns the frames that are
-/// not, or cannot be put there.
-pub fn put_back_frames(world: &mut World, kept: &KeptFrames) -> Vec<FrameKey> {
-    restart_time(world, kept.time);
-    let mut missing = Vec::new();
-    for KeptPose { key, pose } in &kept.poses {
-        let is_put = frame_of(world, *key).is_some_and(|it| set_pose(world, it, *pose).is_ok());
-        if !is_put {
-            missing.push(*key);
-        }
-    }
-    missing
 }
 
 #[cfg(test)]
@@ -101,7 +114,9 @@ mod tests {
 
     use super::*;
     use crate::components::Transform;
-    use crate::frames::{frame_key, make_frame, pass_time, pose_of, LEVEL_FRAME};
+    use crate::frames::{
+        frame_key, make_frame, pass_time, pose_of, put_back_frames, set_pose, set_time, LEVEL_FRAME,
+    };
     use crate::world_ext::{SceneWorldExt, SpawnObject};
 
     const SECOND: Duration = Duration::from_secs(1);
@@ -194,7 +209,8 @@ mod tests {
 
         // The same level, loaded again.
         let (mut again, [earth_again, _, moon_again, _]) = world();
-        assert!(put_back_frames(&mut again, &read).is_empty());
+        set_time(&mut again, read.time);
+        assert!(put_back_frames(&mut again, read.clone()).is_empty());
         for _ in 0..2 {
             assert_eq!(frame_time(&again), frame_time(&first));
             for (first_owner, owner) in [(earth, earth_again), (moon, moon_again)] {
@@ -208,10 +224,5 @@ mod tests {
             pass_time(&mut first, SECOND);
             pass_time(&mut again, SECOND);
         }
-
-        let mut empty = World::new();
-        let missing = put_back_frames(&mut empty, &read);
-        assert_eq!(missing.len(), 2);
-        assert_eq!(frame_time(&empty), kept.time);
     }
 }

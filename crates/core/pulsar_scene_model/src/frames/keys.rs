@@ -111,12 +111,8 @@ impl FramesRead {
             return Ok(());
         }
         let key = frame_key(id);
-        let second = called(name, id);
-        let there = frame_of(world, key).map(|owner| {
-            let name = world.get::<Name>(owner).map_or("", |name| name.0.as_str());
-            let id = world.get::<StableId>(owner).map_or("", StableId::as_str);
-            called(name, id)
-        });
+        let second = called_by(name, id);
+        let there = frame_of(world, key).map(|owner| called(world, owner));
         match there.or_else(|| self.0.insert(key, second.clone())) {
             Some(first) => Err(FrameError::SameKey { first, second }),
             None => Ok(()),
@@ -124,7 +120,14 @@ impl FramesRead {
     }
 }
 
-fn called(name: &str, id: &str) -> String {
+/// What a message calls `object`.
+pub(super) fn called(world: &World, object: Entity) -> String {
+    let name = world.get::<Name>(object).map_or("", |name| name.0.as_str());
+    let id = world.get::<StableId>(object).map_or("", StableId::as_str);
+    called_by(name, id)
+}
+
+fn called_by(name: &str, id: &str) -> String {
     format!("'{name}' (id '{id}')")
 }
 

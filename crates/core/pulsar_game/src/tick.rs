@@ -8,6 +8,7 @@ mod zones;
 use crate::game_control::HostRequest;
 use crate::tick_stats;
 use crate::time::to_scenedb_time;
+use engine_backend::scene::frames::{FrameTime, KeptFrames};
 use engine_backend::scene::lock::SceneLockExt as _;
 
 use parking_lot::RwLock;
@@ -83,7 +84,10 @@ pub struct TickLoop {
     static_moves: Option<helio_component::StaticMoveWatch>,
     /// The time of the next tick, from a host that knows it
     /// ([`set_frame_time`](Self::set_frame_time)).
-    frame_time: Option<engine_backend::scene::frames::FrameTime>,
+    frame_time: Option<FrameTime>,
+    /// How the next level's frames go on, while the last one is still played
+    /// ([`start_frame_time`](Self::start_frame_time)).
+    frames_to_come: Option<(FrameTime, Option<KeptFrames>)>,
     /// The Blueprints the loaded level assigned to the engine roles (game
     /// mode, player controller, player character, game state), resolved
     /// and checked but not spawned. Empty until a level is loaded; see
@@ -283,6 +287,7 @@ impl TickLoop {
             ),
             static_moves: None,
             frame_time: None,
+            frames_to_come: None,
             world_roles: pulsar_traits::WorldRoles::default(),
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
@@ -325,13 +330,26 @@ impl TickLoop {
         }
     }
 
+    /// [`with_scene_store`](Self::with_scene_store) for a new game, which begins
+    /// at time 0 whatever was played in the world before.
+    pub fn for_new_game(
+        scene_store: engine_backend::scene::SharedScene,
+        mode: TickMode,
+        task_threads: usize,
+    ) -> Self {
+        let mut game = Self::with_scene_store(scene_store, mode, task_threads);
+        game.begin_new_game();
+        game
+    }
+
     /// Build a `TickLoop` over an EXISTING shared store -- the ABI v2 PIE
     /// path: the guest adopts the HOST's authoritative world instead
     /// of constructing its own, so editor edits and gameplay mutations hit
     /// one world. The handle must be the same `Arc` the host transferred;
     /// see `pulsar_pie_abi`'s module doc for the single-count transfer rule.
     ///
-    /// For a new game, call [`start_frame_time`](Self::start_frame_time) next.
+    /// The game that was played in it goes on. For another one,
+    /// [`for_new_game`](Self::for_new_game).
     pub fn with_scene_store(
         scene_store: engine_backend::scene::SharedScene,
         mode: TickMode,
@@ -356,6 +374,7 @@ impl TickLoop {
             ),
             static_moves: None,
             frame_time: None,
+            frames_to_come: None,
             world_roles: pulsar_traits::WorldRoles::default(),
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),

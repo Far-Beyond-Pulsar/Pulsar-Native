@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use engine_backend::scene::SceneWorldExt;
+use engine_backend::scene::{frames, SceneWorldExt};
 use pulsar_class::save_rule;
 use pulsar_events::builtin::GameLoaded;
 use pulsar_scenedb::{Entity, World};
@@ -209,6 +209,9 @@ impl ScriptDriver {
             return;
         };
         self.restore_again(world, scope, &save, &|_, _| true);
+        for problem in frames::put_back_again(world) {
+            tracing::warn!("{problem}");
+        }
         if let Some(rules) = save.rules {
             // `begin_play` set the game up as new: its match and checkpoint
             // give way to the saved ones.

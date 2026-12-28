@@ -23,7 +23,7 @@
 //!
 //! A rigid frame is also something to be in: it has a [`FrameKey`], the same
 //! everywhere ([`keys`]), and a [`FramePose`] in f64 ([`pose`]). [`record`] is
-//! what saves and other machines are told of it.
+//! what saves and other machines are told of it, and [`waiting`] what they say.
 //!
 //! A rigid frame is authored with a prop on its object ([`FRAME_PROP`]) so it
 //! survives save and load with no file-format change.
@@ -38,14 +38,18 @@ use crate::hierarchy_transform::{world_matrix_of, MAX_DEPTH};
 pub mod keys;
 pub mod pose;
 pub mod record;
+pub mod waiting;
 
 pub use keys::{frame_key, frame_key_of, frame_of, FrameKey, FramesRead, LEVEL_FRAME};
 pub use pose::{
     convert, convert_pose, follow, frame_time, pass_time, pass_time_at_rest, pass_time_to,
     pass_time_to_at_rest, place_of, pose_at, pose_in_frame, pose_of, restart_time, set_pose,
-    world_pose_of, FramePose, FrameTime, ObjectPose, Place,
+    set_pose_in_frame, set_time, world_pose_of, FramePose, FrameTime, ObjectPose, Place,
 };
-pub use record::{frame_records, keep_frames, put_back_frames, FrameRecord, KeptFrames, KeptPose};
+pub use record::{frame_records, keep_frames, FrameRecord, KeptFrames, KeptPose};
+pub use waiting::{
+    forget_kept, hold_poses, let_poses_in, put_back_again, put_back_frames, set_led_pose, PoseOrder,
+};
 
 /// Spaces the table can hold. A space id travels in 8 bits of an instance's
 /// flags (`helio_mesh_api::INSTANCE_COORDINATE_SPACE_*`), and slot 0 is
@@ -113,6 +117,14 @@ pub enum FrameError {
     NotFinite,
     #[error("the rigid frames {first} and {second} have the same key: give one another id")]
     SameKey { first: String, second: String },
+    #[error("the pose of the frame {frame} is for another place: here it is in {above}")]
+    UnderAnother { frame: String, above: String },
+    #[error("the frame {frame} is led by another machine: what moved it here is undone")]
+    LedElsewhere { frame: String },
+    #[error("the shared clock is {behind:?} behind this game: its frames wait for it")]
+    ClockBehind { behind: std::time::Duration },
+    #[error("the level has no frame with the id '{id}': the pose it was kept with waits for it")]
+    NotHere { id: String },
 }
 
 /// Every object any definer makes a space of, in a stable order.

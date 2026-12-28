@@ -43,6 +43,7 @@
 //! Unity's `SceneManager.LoadSceneAsync` loads on a worker and activates in
 //! one frame, with `DontDestroyOnLoad` objects surviving.
 
+use engine_backend::scene::frames;
 use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -619,6 +620,7 @@ impl TickLoop {
 
     /// Tell the host that `level` is not coming.
     fn no_new_level(&mut self, level: String, error: String) {
+        self.frames_to_come = None;
         // With no level in the world, the game draws its fallback pipeline.
         if !self.levels.active {
             crate::level_pipeline::set_level_pipeline(crate::level_pipeline::no_level_pipeline());
@@ -645,6 +647,7 @@ impl TickLoop {
         }
         sources::clear(world);
         layers::clear(world);
+        frames::forget_kept(world);
         absent::set(world, &[]);
         let mut keep = HashSet::new();
         if let Some(driver) = &self.scripts {

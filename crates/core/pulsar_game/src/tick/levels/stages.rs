@@ -159,6 +159,7 @@ impl TickLoop {
     }
 
     fn surroundings(&mut self, incoming: Incoming) -> Turn {
+        self.settle_frames();
         if self.stream_surroundings(&incoming) {
             self.finish_level(incoming);
             Turn::Play
@@ -256,6 +257,7 @@ impl TickLoop {
         if self.levels.active {
             self.end_level();
         }
+        self.expect_frames();
         if let Some(driver) = &self.scripts {
             driver
                 .lock()
