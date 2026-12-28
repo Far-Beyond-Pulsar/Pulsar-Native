@@ -643,7 +643,8 @@ fn a_fire_glows_under_its_smoke() {
 }
 
 /// On the wall behind the fire: where a pillar stands before it, and as far to
-/// the other side.
+/// the other side. A fire of 5 m across is a wide light, so the pillar is
+/// wide and near the wall: less than a tenth of its light comes past it to here.
 const SHADED: [u32; 4] = [24, 45, 25, 60];
 const LIT: [u32; 4] = [75, 45, 76, 60];
 
@@ -652,7 +653,7 @@ fn a_wall_at_night() -> (Level, EditorCameraState) {
     let blocks = [
         ([0.0, -0.5, 0.0], [22.0, 0.5, 22.0]),
         ([0.0, 3.0, -5.0], [12.0, 3.0, 0.5]),
-        ([-3.0, 1.5, -2.5], [0.4, 1.5, 0.4]),
+        ([-4.0, 1.5, -3.5], [0.8, 1.5, 0.4]),
     ];
     let mut level = Level::new(&blocks, [0.0, 50.0, 0.0]);
     level.fill(&["Pond"], false);
