@@ -276,7 +276,7 @@ impl LevelStreaming {
     fn follow_changed_scenery(&mut self) {
         for cell in std::mem::take(&mut self.changed_scenery) {
             if self.is_out(cell) {
-                self.grid.is_no_scenery(cell);
+                self.grid.make_ordinary(cell);
                 self.plan.cells[cell].scenery = false;
             } else {
                 self.changed_scenery.insert(cell);

@@ -111,7 +111,7 @@ impl LevelGrid {
 
     /// From now on `cell`, which is out, comes and goes as far as the rest of the
     /// level. It is another chunk then; events may still speak of the old one.
-    pub(super) fn is_no_scenery(&mut self, cell: usize) {
+    pub(super) fn make_ordinary(&mut self, cell: usize) {
         let old = self.chunks[cell];
         let Some(mut chunk) = self.grid.chunk(old) else {
             return;
