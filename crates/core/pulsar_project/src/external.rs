@@ -46,7 +46,8 @@ pub const HOST: &str = std::env::consts::OS;
 pub const LICENSES: &str = "Licenses";
 
 /// What the project's game has beside its program on `os` for the plugins it
-/// is built with, the project's own and its packages': files no build makes, each with its path there.
+/// is built with, the project's own and its packages': files no build makes,
+/// each with its path there.
 pub fn beside_game(project_root: &Path, trust: &TrustStore, os: &str) -> Vec<(PathBuf, String)> {
     // A project whose descriptor does not read is not built.
     let Ok(project) = ProjectDescriptor::read(project_root) else {
