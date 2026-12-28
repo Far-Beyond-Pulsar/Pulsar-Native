@@ -7,7 +7,8 @@
 use engine_backend::scene::{SceneWorldExt, Transform};
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use installed_plugins::fluids_plugin::fluids_component::ground::to_sim;
-use installed_plugins::fluids_plugin::fluids_component::session::{FluidSession, BLOCKS_SETTING};
+use installed_plugins::fluids_plugin::fluids_component::rules::BLOCKS;
+use installed_plugins::fluids_plugin::fluids_component::session::FluidSession;
 use pulsar_events::{EventHub, FlushPoint};
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_component_lifecycle::SessionKind;
@@ -109,7 +110,7 @@ impl Level {
         self.state.scope_mut().set_kind(SessionKind::PlayInEditor);
         self.state
             .scope_mut()
-            .set_settings(json!({ (BLOCKS_SETTING): true }));
+            .set_settings(json!({ (BLOCKS): true }));
     }
 
     fn frame(&mut self) {
