@@ -1,6 +1,5 @@
 //! Saves that find the files of the level changed by another program.
 
-use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 
@@ -132,7 +131,8 @@ fn a_level_in_one_file_is_not_saved_over_one_that_was_split() {
     save_now(&state, &path, None).unwrap();
     let open = Some(path.clone());
     state.write().scene.set_current_scene(open, true);
-    level_files::split_into_regions(&path, "town.level", |_| HashSet::new()).unwrap();
+    level_files::split_into_regions(&path, "town.level", |_| level_files::Heads::default())
+        .unwrap();
     let theirs = std::fs::read(&path).unwrap();
 
     assert!(save_now(&state, &path, None).is_err());

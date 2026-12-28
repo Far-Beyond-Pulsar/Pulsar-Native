@@ -12,6 +12,7 @@
 //! See `docs/public/docs/engine-dev/scene-data/level-files.md`.
 
 mod convert;
+mod heads;
 mod index;
 mod journal;
 mod lock;
@@ -28,6 +29,7 @@ use engine_fs::virtual_fs;
 use serde_json::Value;
 
 pub use convert::{convert_to_one_file, make_new_split, new_id, split_into_regions, Converted};
+pub use heads::{stamp_of, Heads};
 pub use index::Index;
 pub use object::{is_unique_id, Descriptor};
 

@@ -1,5 +1,5 @@
 use super::*;
-use engine_backend::scene::level_streaming::placeless;
+use engine_backend::scene::level_streaming::heads;
 use rust_i18n::t;
 use ui::confirm::Confirmation;
 use ui::ContextModal as _;
@@ -269,8 +269,8 @@ fn convert_files(path: &std::path::Path, split: bool) -> Result<String, String> 
             .and_then(|project| Some(path.strip_prefix(project).ok()?.to_owned()))
             .unwrap_or_else(|| path.to_owned());
         let name = name.to_string_lossy().replace('\\', "/");
-        let done = level_files::split_into_regions(path, &name, placeless)
-            .map_err(|e| format!("{e:#}"))?;
+        let done =
+            level_files::split_into_regions(path, &name, heads).map_err(|e| format!("{e:#}"))?;
         for (old, new) in &done.ids {
             tracing::debug!("The object {old} is {new} now");
         }

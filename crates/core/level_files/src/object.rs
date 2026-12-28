@@ -40,7 +40,8 @@ pub struct Descriptor {
     /// a sky, music. Whoever writes the file says it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub placeless: bool,
-    /// What the engine and plugins add (bounds, role, layer), by key.
+    /// What the engine adds, by key ([`crate::Heads::more`]). It is as of the last
+    /// time this file was written.
     #[serde(flatten)]
     pub more: Map<String, Value>,
 }
