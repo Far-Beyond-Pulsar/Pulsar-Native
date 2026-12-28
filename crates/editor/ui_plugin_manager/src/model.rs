@@ -14,11 +14,13 @@ use std::collections::BTreeMap;
 
 use package_manager::{Overview, PackageInfo};
 use plugin_manager::{CatalogPlugin, CatalogSnapshot, PluginDetails, Provider, RequirementState};
-use pulsar_plugins::{External, PluginDescriptor, ProjectPlugins, Summary};
-use pulsar_project::external::{ExternalStore, State, HOST};
+use pulsar_plugins::{PluginDescriptor, ProjectPlugins, Summary};
+use pulsar_project::external::{ExternalStore, State};
 use pulsar_project::local_plugins::editor::{LoadState, Status};
 use pulsar_project::local_plugins::LocalPlugins;
 use rust_i18n::t;
+
+use crate::license_window::VendorFiles;
 
 /// What an entry is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -76,8 +78,9 @@ pub struct Entry {
     /// What does not hold together, naming it: activation problems
     /// (consumer, contract, provider) and catalog problems.
     pub problems: Vec<String>,
-    /// The files of a vendor's it needs, and how each stands here.
-    pub external: Vec<(External, State)>,
+    /// The files of a vendor's it needs; for a package, those its allowed
+    /// plugins need.
+    pub external: Vec<VendorFiles>,
     /// For a package: what it is and how it stands.
     pub package: Option<PackageRow>,
 }
@@ -222,6 +225,8 @@ pub struct Extensions {
     pub entries: Vec<Entry>,
     /// Problems naming no entry (a registration from an unknown origin).
     pub unattributed_problems: Vec<String>,
+    /// By package, the vendors' files that its allowed plugins need.
+    pub package_files: BTreeMap<String, Vec<VendorFiles>>,
 }
 
 impl Extensions {
@@ -273,7 +278,16 @@ impl Extensions {
         Self {
             entries,
             unattributed_problems,
+            package_files: BTreeMap::new(),
         }
+    }
+
+    /// The vendors' files that plugin `id` still waits for.
+    pub fn waits_for(&self, id: &str) -> Option<&VendorFiles> {
+        let of_entries = self.entries.iter().flat_map(|entry| &entry.external);
+        of_entries
+            .chain(self.package_files.values().flatten())
+            .find(|files| files.request.plugin == id && files.state != State::Ready)
     }
 
     /// List the open project's own plugins. They are not in the catalog: the
@@ -332,14 +346,7 @@ impl Extensions {
                 requirements: Vec::new(),
                 required_by: Vec::new(),
                 problems,
-                external: descriptor
-                    .external
-                    .iter()
-                    .map(|external| {
-                        let state = store.state(&descriptor.id, external, HOST);
-                        (external.clone(), state)
-                    })
-                    .collect(),
+                external: VendorFiles::of(descriptor, store),
                 package: None,
             });
         }
@@ -404,14 +411,7 @@ impl Extensions {
         for descriptor in installed {
             let entry = self.entries.iter_mut().find(|e| e.id == descriptor.id);
             if let Some(entry) = entry {
-                entry.external = descriptor
-                    .external
-                    .iter()
-                    .map(|external| {
-                        let state = store.state(&descriptor.id, external, HOST);
-                        (external.clone(), state)
-                    })
-                    .collect();
+                entry.external = VendorFiles::of(descriptor, store);
             }
         }
     }
@@ -457,7 +457,11 @@ impl Extensions {
                 requirements: Vec::new(),
                 required_by: info.needed_by.clone(),
                 problems,
-                external: Vec::new(),
+                external: self
+                    .package_files
+                    .get(&info.id)
+                    .cloned()
+                    .unwrap_or_default(),
                 package: Some(PackageRow {
                     info: info.clone(),
                     state,
@@ -819,10 +823,43 @@ mod project_plugin_tests {
     #[test]
     fn what_a_plugin_needs_of_its_vendor_is_listed_with_how_it_stands() {
         let mut local = local();
+        local.plugins[0].descriptor = with_an_sdk("game.spinner");
+        let mut model = Extensions::default();
+        model.add_project_plugins(&local, true, &ProjectPlugins::default(), &store());
+        let external = &model.entry("game.spinner").unwrap().external;
+        assert_eq!(external.len(), 1);
+        assert_eq!(external[0].request.external.name, "Example SDK");
+        assert_eq!(external[0].state, State::NeedsLicense);
+        assert!(model.waits_for("game.spinner").is_some());
+    }
+
+    #[test]
+    fn a_package_lists_what_its_plugins_need_of_their_vendors() {
+        let plugin = with_an_sdk("acme.talk");
+        let mut model = Extensions::default();
+        model
+            .package_files
+            .insert("acme.pack".into(), VendorFiles::of(&plugin, &store()));
+        let overview = Overview {
+            packages: vec![PackageInfo {
+                id: "acme.pack".into(),
+                ..PackageInfo::default()
+            }],
+            disagreement: None,
+        };
+        model.add_packages(&overview, &BTreeMap::new());
+        let files = &model.entry("package:acme.pack").unwrap().external;
+        // The license is accepted for the plugin, not for its package.
+        assert_eq!(files[0].request.plugin, "acme.talk");
+        assert_eq!(model.waits_for("acme.talk"), Some(&files[0]));
+        assert_eq!(model.waits_for("acme.pack"), None);
+    }
+
+    fn with_an_sdk(id: &str) -> PluginDescriptor {
         let sha = "0".repeat(64);
-        local.plugins[0].descriptor = pulsar_plugins::PluginDescriptor::parse(&format!(
+        PluginDescriptor::parse(&format!(
             r#"
-            id = "game.spinner"
+            id = "{id}"
             name = "Spinner"
             root = "spinner_plugin"
             [[external]]
@@ -835,13 +872,7 @@ mod project_plugin_tests {
             files = [{{ path = "x.h", size = 6, sha256 = "{sha}" }}]
             "#
         ))
-        .unwrap();
-        let mut model = Extensions::default();
-        model.add_project_plugins(&local, true, &ProjectPlugins::default(), &store());
-        let external = &model.entry("game.spinner").unwrap().external;
-        assert_eq!(external.len(), 1);
-        assert_eq!(external[0].0.name, "Example SDK");
-        assert_eq!(external[0].1, State::NeedsLicense);
+        .unwrap()
     }
 
     #[test]

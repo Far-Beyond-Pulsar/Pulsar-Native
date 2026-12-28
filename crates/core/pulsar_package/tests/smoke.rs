@@ -592,6 +592,85 @@ fn selected_plugin_render_pipeline_is_cooked_as_a_referenced_asset() {
 
 /// A dedicated server gets the game's levels, scripts and meshes (physics makes
 /// colliders of them), and nothing that is only seen: no texture, no pipeline.
+/// A project that ships only what it uses of its packages: the game has the
+/// mesh its level names, once, and not the file nothing names.
+#[test]
+fn a_game_can_leave_out_the_package_files_it_does_not_use() {
+    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    engine_fs::virtual_fs::serve_packaged_folders(None);
+    engine_fs::virtual_fs::reset_to_local();
+    let work = tempfile::tempdir().unwrap();
+    let project = work.path().join("project");
+    copy_dir(&fixture(), &project);
+    install_modules(&project);
+    let package = work.path().join("kit");
+    std::fs::create_dir_all(&package).unwrap();
+    std::fs::rename(
+        project.join("assets/meshes/glass_red.mesh"),
+        package.join("floor.mesh"),
+    )
+    .unwrap();
+    std::fs::write(package.join("spare.bin"), [0xff, 0, 0xfe]).unwrap();
+    for file in ["scenes/main.level", "src/classes/Minion/prefab.json"] {
+        let text = std::fs::read_to_string(project.join(file)).unwrap();
+        assert!(text.contains("meshes/glass_red.mesh"), "{file}");
+        let text = text
+            .replace("assets/meshes/glass_red.mesh", "meshes/glass_red.mesh")
+            .replace("meshes/glass_red.mesh", "plugins/acme.kit/floor.mesh");
+        std::fs::write(project.join(file), text).unwrap();
+    }
+    engine_fs::virtual_fs::set_package_mounts(
+        &project,
+        &[engine_fs::virtual_fs::PackageMount {
+            id: "acme.kit".into(),
+            dir: package,
+            writable: false,
+        }],
+    )
+    .unwrap();
+
+    let ship = |out: &str| {
+        let mut options = pulsar_package::PackageOptions::new(&project, work.path().join(out));
+        options.profile = BuildProfile::Shipping;
+        options.skip_build = true;
+        options.loose = true;
+        let report = pulsar_package::package(&options).expect("package");
+        assert!(report.warnings.is_empty(), "{:#?}", report.warnings);
+        report
+    };
+    let of_the_package = |report: &pulsar_package::PackageReport| -> Vec<String> {
+        let named = |file: &&String| file.contains("acme.kit") || file.ends_with("packages.list");
+        report.files.keys().filter(named).cloned().collect()
+    };
+    assert_eq!(
+        of_the_package(&ship("all")),
+        [
+            "assets/plugins/acme.kit/floor.mesh",
+            "plugins/acme.kit/floor.mesh",
+            "plugins/acme.kit/spare.bin",
+            "plugins/packages.list",
+        ]
+    );
+    pulsar_content::edit_project_file(&project, |file| {
+        file.insert("only_used_package_files".into(), true.into());
+    })
+    .unwrap();
+    assert_eq!(
+        of_the_package(&ship("used")),
+        ["assets/plugins/acme.kit/floor.mesh"]
+    );
+
+    engine_fs::virtual_fs::unmount_project(&project);
+    let frames = 3;
+    let report = run_packaged(&work.path().join("used/Content"), frames);
+    check_report(&report, false, frames);
+    let meshes = &report.world["meshes"];
+    assert!(
+        meshes["components"].as_u64() >= Some(2) && meshes["bound"] == meshes["components"],
+        "the package's mesh is drawn: {meshes}"
+    );
+}
+
 #[test]
 fn a_servers_content_leaves_out_what_only_a_client_shows() {
     let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
