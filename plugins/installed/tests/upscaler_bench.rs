@@ -12,7 +12,7 @@
 //!   moving   the same `error` and `detail` on the last frame of a pan that ends at that camera;
 //!   gpu ms   the median of the graph's GPU time. A vendor's own work is in command buffers of its own, which the
 //!            graph's timer may not cover: `frame ms` is the time from submitting a frame to the card being done.
-//! Every picture is written as a PNG.
+//! Every picture is written as a PNG, and each pass's median GPU time to `passes.csv`.
 //!
 //! The reference is drawn once the level has loaded: its voxel worlds are built, no pipeline still compiles and
 //! the picture has stopped changing.
@@ -31,6 +31,7 @@
 
 use installed_plugins::voxel_plugin::voxel_component::runtime::wait_for_voxel_worlds;
 
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -396,6 +397,7 @@ fn upscalers_on_a_level() {
 
     let target = gpu.target(size);
     let mut missing = Vec::new();
+    let mut pass_table = String::from("mode,pass,gpu ms\n");
     println!(
         "{:<18} {:>12} {:>7} {:>8} {:>13} {:>7} {:>7} {:>9}",
         "mode", "still error", "detail", "flicker", "moving error", "detail", "gpu ms", "frame ms"
@@ -418,6 +420,7 @@ fn upscalers_on_a_level() {
             ConfigValue::String(quality.into()),
         );
         let (mut gpu_ms, mut frame_ms, mut flicker) = (Vec::new(), Vec::new(), 0.0);
+        let mut pass_ms = BTreeMap::<&'static str, Vec<f32>>::new();
         let mut last: Option<Picture> = None;
         for i in 0..settle + 16 {
             let ms = gpu.frame(&mut renderer, &target, camera, i);
@@ -425,7 +428,12 @@ fn upscalers_on_a_level() {
                 continue;
             }
             frame_ms.push(ms);
-            gpu_ms.extend(renderer.gpu_timings().map(|(total, _)| total));
+            if let Some((total, passes)) = renderer.gpu_timings() {
+                gpu_ms.push(total);
+                for (pass, ms) in passes {
+                    pass_ms.entry(pass).or_default().push(ms);
+                }
+            }
             let now = gpu.read(&target);
             flicker += last.as_ref().map_or(0.0, |last| last.difference(&now)) / 15.0;
             last = Some(now);
@@ -433,17 +441,18 @@ fn upscalers_on_a_level() {
         let still = last.unwrap();
         still.save(out.join(format!("{}_still.png", name.replace(' ', "_"))));
         // Which upscaler drew, from the graph itself.
-        let passes: Vec<_> = renderer
-            .gpu_timings()
-            .map_or_else(Vec::new, |(_, passes)| passes);
         let drew = |upscaler: &&&str| {
-            passes
-                .iter()
-                .any(|(pass, _)| pass.to_lowercase().contains(**upscaler))
+            pass_ms
+                .keys()
+                .any(|pass| pass.to_lowercase().contains(**upscaler))
         };
         let drawing = vendors.iter().find(drew).copied().unwrap_or(TSR);
         if drawing != upscaler {
             missing.push(name.clone());
+        }
+
+        for (pass, ms) in pass_ms {
+            pass_table += &format!("{name},{pass},{:.3}\n", median(ms));
         }
 
         let ahead = |frames: usize| EditorCameraState {
@@ -472,6 +481,7 @@ fn upscalers_on_a_level() {
             },
         );
     }
+    std::fs::write(out.join("passes.csv"), pass_table).unwrap();
     if var("UPSCALER_BENCH_REQUIRED").is_some() {
         assert!(missing.is_empty(), "another upscaler drew in {missing:?}");
     }
