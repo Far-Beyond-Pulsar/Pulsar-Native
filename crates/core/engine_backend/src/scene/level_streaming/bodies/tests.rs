@@ -132,11 +132,14 @@ fn falls_at(world: &mut World, n: i32) {
     );
 }
 
+/// Where nothing is.
+const AWAY: [[f64; 3]; 1] = [[-9000.0, 0.0, 0.0]];
+
 /// As a tick does, with the viewer where nothing is.
 fn tick(streaming: &mut LevelStreaming, world: &mut World) {
     streaming.follow_bodies(world);
     streaming.secure_bodies(world);
-    let _ = streaming.step(world, &[[-9000.0, 0.0, 0.0]], Duration::ZERO);
+    let _ = streaming.step(world, &AWAY, Duration::ZERO);
     streaming.hold_bodies(world);
 }
 
@@ -190,19 +193,35 @@ fn only_the_body_whose_ground_is_on_disk_waits() {
     assert!(!has(&world, 0) && !has(&world, 4), "nobody needs them");
 }
 
-/// Ground that cannot be read holds nobody for ever.
+/// It would fall out of the level. The disk is asked once, which is said once,
+/// and then there is nothing to do.
 #[test]
-fn a_body_goes_on_when_its_ground_cannot_be_read() {
+fn a_body_stays_where_its_ground_cannot_be_read() {
     let (mut streaming, let_read) = floors(true);
     let mut world = World::new();
     falls_at(&mut world, 3);
     tick(&mut streaming, &mut world);
     assert!(waits_at(&world, 3));
     let_read.send(()).unwrap();
-    until_nobody_waits(&mut streaming, &mut world);
-    assert!(!has(&world, 3));
+    let started = Instant::now();
+    while streaming.changes().failed.is_empty() {
+        assert!(started.elapsed() < Duration::from_secs(20), "it is read");
+        std::thread::yield_now();
+        tick(&mut streaming, &mut world);
+    }
+    for _ in 0..3 {
+        tick(&mut streaming, &mut world);
+        assert!(!has(&world, 3) && waits_at(&world, 3));
+        // One that is asked for again waits for its turn, and is work.
+        assert!(streaming.is_settled(&AWAY));
+        assert!(streaming.changes().failed.is_empty());
+    }
+
+    // Others find their ground as before.
+    falls_at(&mut world, 1);
     tick(&mut streaming, &mut world);
-    assert!(!waits_at(&world, 3));
+    assert!(has(&world, 1) && !waits_at(&world, 1));
+    assert!(waits_at(&world, 3));
 }
 
 #[test]

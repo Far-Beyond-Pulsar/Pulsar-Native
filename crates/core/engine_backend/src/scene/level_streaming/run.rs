@@ -616,7 +616,9 @@ impl LevelStreaming {
             let bodies: Vec<_> = bodies.map(|body| self.grid.place(body)).collect();
             self.grid.grid.set_bodies(&bodies);
             self.lacking.clear();
-            if self.grid.grid.needs_ground() {
+            // The grid does not ask for what could not be read, and a body needs it
+            // all the same.
+            if self.grid.grid.needs_ground() || !self.unreadable.is_empty() {
                 for body in bodies {
                     let around = Body {
                         radius: body.radius.max(0.0) + GROUND_AROUND,
@@ -664,24 +666,26 @@ impl LevelStreaming {
         }
         self.take_read(false);
         self.pass_over_what_came();
-        let is_read = |chunk: &ChunkId| self.reading.contains_key(&self.grid.cell(*chunk));
-        self.grid.grid.needs_ground() && !self.lacking.iter().all(is_read)
+        let has_to_wait = |chunk: &ChunkId| {
+            let cell = self.grid.cell(*chunk);
+            self.reading.contains_key(&cell) || self.unreadable.contains(&cell)
+        };
+        self.grid.grid.needs_ground() && !self.lacking.iter().all(has_to_wait)
     }
 
-    /// No body lacks what is in the world now, and none waits for what cannot
-    /// be read: it would forever.
+    /// No body lacks what is in the world now.
     fn pass_over_what_came(&mut self) {
-        let (grid, unreadable) = (&self.grid, &self.unreadable);
-        self.lacking.retain(|chunk| {
-            grid.grid.state(*chunk) != Some(ChunkState::Active)
-                && !unreadable.contains(&grid.cell(*chunk))
-        });
+        let grid = &self.grid.grid;
+        let is_out = |chunk: &ChunkId| grid.state(*chunk) != Some(ChunkState::Active);
+        self.lacking.retain(is_out);
     }
 
     /// Say in `world` which ground is still to come, so that the bodies that
     /// would touch it, and no others, stay where they are until it is there
-    /// ([`super::bodies`]). It is read before anything else. Call it when the
-    /// tick is done with the cells, [`Self::step`] or not.
+    /// ([`super::bodies`]). It is read before anything else. Over ground that
+    /// cannot be read they stay for good: without it they would fall out of the
+    /// level. Call it when the tick is done with the cells, [`Self::step`] or
+    /// not.
     pub fn hold_bodies(&mut self, world: &World) {
         self.pass_over_what_came();
         let mut awaited = Vec::with_capacity(self.lacking.len());
