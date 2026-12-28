@@ -40,7 +40,7 @@ use sha2::{Digest, Sha256};
 
 use crate::external::HOST;
 use crate::local_plugins::{self, LocalPlugin, TrustStore};
-use crate::package_plugins::{self, PackagePlugin};
+use crate::package_plugins;
 use crate::paths;
 
 /// Where `tools/plugin_builder` copies what it builds, under the checkout
@@ -125,11 +125,7 @@ pub fn plan(
     listed: &ProjectPlugins,
 ) -> Option<Plan> {
     let own = trust.allows(project_root);
-    let packages: Vec<PackagePlugin> = package_plugins::discover(project_root, trust)
-        .0
-        .into_iter()
-        .filter(|found| trust.allows_package(&found.sha256))
-        .collect();
+    let packages = package_plugins::allowed(project_root, trust);
     if !own && packages.is_empty() {
         return None;
     }
