@@ -201,7 +201,7 @@ impl Remotes {
         }
     }
 
-    fn cache_path(&self, repo: &GitHubRepo) -> PathBuf {
+    pub(crate) fn cache_path(&self, repo: &GitHubRepo) -> PathBuf {
         // An owner has no `_`, so two repositories never share a folder.
         self.cache.join(format!(
             "{}__{}.git",
@@ -319,6 +319,34 @@ impl Remotes {
         cancel: &AtomicBool,
         repo: &GitHubRepo,
     ) -> Result<Vec<(String, Oid)>> {
+        let mut tags = std::collections::BTreeMap::new();
+        for (name, id) in self.refs(cancel, repo)? {
+            let Some(tag) = name.strip_prefix("refs/tags/") else {
+                continue;
+            };
+            // `tag^{}` is the commit an annotated tag points at.
+            match tag.strip_suffix("^{}") {
+                Some(tag) => {
+                    tags.insert(tag.to_owned(), id);
+                }
+                None => {
+                    tags.entry(tag.to_owned()).or_insert(id);
+                }
+            }
+        }
+        Ok(tags.into_iter().collect())
+    }
+
+    /// The newest commit of a repository's default branch.
+    pub(crate) fn head(&self, cancel: &AtomicBool, repo: &GitHubRepo) -> Result<Oid> {
+        self.refs(cancel, repo)?
+            .into_iter()
+            .find_map(|(name, id)| (name == "HEAD").then_some(id))
+            .ok_or_else(|| Error::Fetch(format!("{repo} is empty")))
+    }
+
+    /// Every name a repository has, and what it names now.
+    fn refs(&self, cancel: &AtomicBool, repo: &GitHubRepo) -> Result<Vec<(String, Oid)>> {
         let url = self.url(repo)?;
         let repository = self.open(repo)?;
         let remotes = self.clone();
@@ -328,12 +356,12 @@ impl Remotes {
             STALL,
             cancel,
             |_| {},
-            move |pulse| remotes.list_tags(&repository, &of, &url, pulse),
+            move |pulse| remotes.list_refs(&repository, &of, &url, pulse),
         )?
     }
 
     /// On the thread of [`watched`]: only a sign-in calls back.
-    fn list_tags<T>(
+    fn list_refs<T>(
         &self,
         repository: &Repository,
         repo: &GitHubRepo,
@@ -349,28 +377,18 @@ impl Remotes {
         let connection = remote
             .connect_auth(Direction::Fetch, Some(callbacks), Some(proxy))
             .map_err(fetch)?;
-        let mut tags = std::collections::BTreeMap::new();
+        let mut refs = Vec::new();
         for head in connection.list().map_err(fetch)? {
             // `name` panics on bytes that are not UTF-8, which a repository
-            // may hold; such a tag is not one of ours.
+            // may hold; such a name is not one of ours.
             let name =
                 std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| head.name().to_owned()));
-            let Ok(name) = name else { continue };
-            let Some(tag) = name.strip_prefix("refs/tags/") else {
-                continue;
-            };
-            // `tag^{}` is the commit an annotated tag points at.
-            match tag.strip_suffix("^{}") {
-                Some(tag) => {
-                    tags.insert(tag.to_owned(), head.oid());
-                }
-                None => {
-                    tags.entry(tag.to_owned()).or_insert(head.oid());
-                }
+            if let Ok(name) = name {
+                refs.push((name, head.oid()));
             }
         }
         self.sign_in.worked(repo);
-        Ok(tags.into_iter().collect())
+        Ok(refs)
     }
 
     /// The cached repository, holding `commit`.
@@ -781,7 +799,7 @@ mod tests {
             SHORT,
             &AtomicBool::new(false),
             |_| {},
-            move |pulse| worker.list_tags(&repository, &of, &address, pulse),
+            move |pulse| worker.list_refs(&repository, &of, &address, pulse),
         );
         assert!(
             matches!(&listed, Err(Error::Fetch(why)) if why.contains("stopped answering")),

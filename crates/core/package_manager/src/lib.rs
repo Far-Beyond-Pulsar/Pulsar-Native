@@ -14,6 +14,7 @@
 //! **Nothing is built or run here.** Content holds no code. A package with
 //! plugins is added only with [`plan_add_with_code`], and its source waits in
 //! the store until `pulsar_project` has a permission for it ([`code_packages`]).
+//! [`registry`] lists the packages that can be found without knowing where they are.
 //! [`peek_add`] shows what a release says about itself before anything of it is
 //! downloaded. [`preview_add`] reads a package with plugins and lists what it would add and
 //! need, by reading its files: it writes nothing into the project and runs
@@ -48,6 +49,7 @@ mod peek;
 mod plan;
 mod preview;
 mod project;
+mod registry;
 mod resolve;
 mod samples;
 mod sign_in;
@@ -78,6 +80,7 @@ pub use plan::{
     plan_update, AddRequest, Change, Incoming, Plan,
 };
 pub use preview::{preview_add, Preview};
+pub use registry::{registry, registry_of, Listing, Registry, REGISTRY};
 pub use resolve::{resolve, Catalog, Chosen, Loaded, Requirement, Source, Want};
 pub use samples::{copy_sample, sample_destination};
 pub use semver::Version;
