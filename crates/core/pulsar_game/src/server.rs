@@ -10,9 +10,9 @@
 //!
 //! [`run`] reads the command line ([`ServerOptions`]), finds the content as a
 //! game does ([`crate::standalone::install_content`]), listens, loads the
-//! level and ticks at a fixed rate until it is told to stop (Ctrl+C, a
-//! terminate signal, a script that quits, or `--ticks`). It then says goodbye
-//! to its players and ends the session.
+//! level and ticks at a fixed rate until it is told to stop (`stop`: Ctrl+C, a
+//! terminate signal, or a line with `--stdin`; a script that quits; `--ticks`).
+//! It then says goodbye to its players and ends the session.
 //!
 //! With `--world` the world outlives the server: it is written to a file or a
 //! database as it is played, and the next server goes on with it
@@ -32,14 +32,14 @@ mod log;
 mod options;
 mod pace;
 mod part;
+mod stop;
 
 pub use options::{ServerOptions, USAGE};
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_settings::project::multiplayer as keys;
@@ -51,6 +51,7 @@ use crate::standalone::{self, HeadlessReport, LaunchOptions, HEADLESS_REPORT_PRE
 use crate::tick::TickLoop;
 use pace::Pace;
 use part::Part;
+use stop::stop_signal;
 
 /// How often the server says how it is doing.
 const STATUS_EVERY: Duration = Duration::from_secs(60);
@@ -69,7 +70,11 @@ pub fn run(setup: impl Fn(&mut TickLoop) -> Result<(), String>) -> i32 {
         }
     };
     let counted = options.ticks.is_some();
-    match serve(options, setup, |_| {}) {
+    let printing = pulsar_std::console::start();
+    let served = serve(options, setup, |_| {});
+    // What the game printed comes before what is said about its run.
+    drop(printing);
+    match served {
         Ok(report) if counted => {
             // The report on stdout is the process interface (a parent parses it).
             // style: allow println - the server's output is its interface
@@ -78,8 +83,7 @@ pub fn run(setup: impl Fn(&mut TickLoop) -> Result<(), String>) -> i32 {
         }
         Ok(_) => 0,
         Err(message) => {
-            tracing::error!("{message}");
-            // The log may not be open yet.
+            // The log may not have been open yet.
             // style: allow println - the server's output is its interface
             eprintln!("{message}");
             1
@@ -102,26 +106,40 @@ pub fn serve(
     })?;
     // First: the log's limit and the tick rate are the project's settings.
     standalone::prepare_engine(&content)?;
-    log::open(options.log.as_deref(), setting(keys::LOG_LIMIT_MB) << 20)?;
+    let _log = log::open(options.log.as_deref(), setting(keys::LOG_LIMIT_MB) << 20)?;
+    let served = serve_part(&options, &part, &content, &setup, &play);
+    if let Err(message) = &served {
+        // Here, because the log ends with this function.
+        tracing::error!("{message}");
+    }
+    served
+}
 
+fn serve_part(
+    options: &ServerOptions,
+    part: &Part,
+    content: &ContentRoot,
+    setup: &Setup<'_>,
+    play: &dyn Fn(&mut TickLoop),
+) -> Result<HeadlessReport, String> {
     let step = options.step();
-    match &part {
+    match part {
         Part::Gateway { ground, number } => {
-            part::run_gateway(&options, ground, *number)?;
+            part::run_gateway(options, ground, *number)?;
             return Ok(HeadlessReport::default());
         }
         Part::Director { file } => {
-            direct::run_director(&options, file)?;
+            direct::run_director(options, file)?;
             return Ok(HeadlessReport::default());
         }
         Part::Host { file, address } => {
-            host::run_host(&options, (file, address), &content, (&setup, &play))?;
+            host::run_host(options, (file, address), content, (setup, play))?;
             return Ok(HeadlessReport::default());
         }
         Part::Whole | Part::Zone { .. } => {}
     }
 
-    let mut game = begin_game(&options, step, &setup)?;
+    let mut game = begin_game(options, step, setup)?;
     // Before anyone can join: another server may have the world.
     let known = match options.world() {
         Some(world) => {
@@ -131,20 +149,20 @@ pub fn serve(
         }
         None => false,
     };
-    if let Part::Zone { map, me } = &part {
+    if let Part::Zone { map, me } = part {
         let (secret, listen) = (options.zone_secret()?, options.zone_listen.as_deref());
         game.serve_zone(Arc::clone(map), *me, &secret, listen)
             .map_err(|error| format!("--zone {}: {error}", map.name(*me)))?;
         tracing::info!(zone = map.name(*me), "Dedicated server");
     } else {
-        serve_players(&mut game, &options)?;
+        serve_players(&mut game, options)?;
     }
-    let stop = stop_signal();
+    let stop = stop_signal(options.stdin);
     let turn = Turn {
         goes_on: &mut |_, _| !stop.load(Ordering::Relaxed),
-        play: &play,
+        play,
     };
-    run_level(&mut game, &content, &options, (step, known), turn)
+    run_level(&mut game, content, options, (step, known), turn)
 }
 
 /// What a program adds to each game it makes.
@@ -250,7 +268,7 @@ fn run_level(
         let started = Instant::now();
         (turn.play)(game);
         game.tick_once();
-        step_scene(game);
+        standalone::step_scene(game);
         ran += 1;
         for event in control.take_level_events() {
             if let LevelEvent::Loaded { level, .. } = event {
@@ -276,15 +294,6 @@ fn run_level(
     ))
 }
 
-/// Advance what plugins added to the scene (a voxel terrain's solids), which a
-/// game's renderer does before it draws.
-fn step_scene(game: &TickLoop) {
-    profiling::profile_scope!("Server::step_scene");
-    let mut scene = game.scene_store.write_traced();
-    pulsar_world_registry::install_scene_subsystems(&mut scene);
-    scene.simulate();
-}
-
 fn report_status(game: &TickLoop, pace: &mut Pace) {
     let net = game.net_status();
     let load = pace.take_load();
@@ -297,18 +306,4 @@ fn report_status(game: &TickLoop, pace: &mut Pace) {
         ticks_lost = load.lost,
         "Status"
     );
-}
-
-/// Set when the process is told to stop.
-fn stop_signal() -> Arc<AtomicBool> {
-    let stop = Arc::new(AtomicBool::new(false));
-    for signal in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
-        // Asked a second time, it stops at once: a tick may never end.
-        let again = signal_hook::flag::register_conditional_shutdown(signal, 1, stop.clone());
-        let first = signal_hook::flag::register(signal, stop.clone());
-        if let Err(error) = again.and(first) {
-            tracing::warn!(signal, "The server cannot be stopped cleanly: {error}");
-        }
-    }
-    stop
 }

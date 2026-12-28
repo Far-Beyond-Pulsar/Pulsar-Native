@@ -1,0 +1,11 @@
+{
+  "relative": true,
+  "keys": [
+    { "seconds": 0, "x": 0, "y": 0, "z": 0, "yaw": 0, "pitch": 0 },
+    { "seconds": 4, "x": 0, "y": 0, "z": 12, "yaw": 0, "pitch": -0.1 },
+    { "seconds": 6, "x": 0, "y": 0, "z": 12, "yaw": 1.6, "pitch": 0 },
+    { "seconds": 10, "x": 8, "y": 0, "z": 12, "yaw": 0.8, "pitch": -0.2 },
+    { "seconds": 14, "x": 0, "y": 0, "z": 0, "yaw": 0, "pitch": 0 }
+  ],
+  "captures": [1, 2, 3, 4.5, 5, 5.5, 7, 8, 9, 11, 12, 13]
+}

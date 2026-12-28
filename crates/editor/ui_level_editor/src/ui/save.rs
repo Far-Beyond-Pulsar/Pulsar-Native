@@ -44,7 +44,7 @@ use gpui::{App, Window};
 use rust_i18n::t;
 use ui::ContextModal as _;
 
-use crate::scene_edit::{classes, level_io, LevelEditorCameraState};
+use crate::scene_edit::{classes, level_io, split_files, LevelEditorCameraState};
 use crate::{request_thumbnail_capture, LevelEditorState};
 
 type StateArc = Arc<parking_lot::RwLock<LevelEditorState>>;
@@ -93,6 +93,57 @@ pub(crate) fn save_level(
         cx,
         |_, _, _| {},
     );
+}
+
+/// The editor's Save: write the level to its own file, or ask where to when it
+/// has none. A level with no file is never written to a path the user did not
+/// choose.
+pub(crate) fn save_or_ask(
+    state: StateArc,
+    editor_camera: Option<LevelEditorCameraState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    let current = state.read().scene.current_scene.clone();
+    match current {
+        Some(path) => save_level(state, path, editor_camera, window, cx),
+        None => save_as(state, editor_camera, window, cx),
+    }
+}
+
+/// Ask where to save the level (Save As), then save it there.
+pub(crate) fn save_as(
+    state: StateArc,
+    editor_camera: Option<LevelEditorCameraState>,
+    window: &mut Window,
+    cx: &mut App,
+) {
+    // The kind of the current file gives the default's extension: a 2D
+    // level saves as `untitled.level2d`, not `untitled.level`.
+    let current = state.read().scene.current_scene.clone();
+    let default_name = crate::extend::save_as_default_name(current.as_deref());
+    // Start beside the current level, else in the project's scene folder.
+    let folder = current
+        .as_deref()
+        .and_then(|path| path.parent().map(PathBuf::from))
+        .or_else(|| Some(PathBuf::from(engine_state::get_project_path()?).join("scene")));
+    let mut dialog = rfd::AsyncFileDialog::new()
+        .set_title("Save Scene As")
+        .add_filter("Level file", &crate::extend::level_file_extensions())
+        .set_file_name(default_name);
+    if let Some(folder) = folder {
+        dialog = dialog.set_directory(folder);
+    }
+    window
+        .spawn(cx, async move |cx| {
+            if let Some(handle) = dialog.save_file().await {
+                let path = handle.path().to_path_buf();
+                // Background save; on success the level's path becomes `path`.
+                cx.update(|window, cx| save_level(state, path, editor_camera, window, cx))
+                    .ok();
+            }
+        })
+        .detach();
 }
 
 /// Save in the background, then call `then(result)` on the UI thread (e.g.
@@ -194,8 +245,18 @@ fn save_blocking(
     number: u64,
 ) -> Result<SaveOutcome, String> {
     profiling::profile_scope!("level_editor::save");
-    let snapshot = snapshot(state, path, editor_camera, kind)?;
-    write_coalesced(path, snapshot, number)
+    // Held over the write and what a failed one leaves unsaved.
+    let _saving = Arc::clone(&state.read().scene.saving);
+    let written = snapshot(state, path, editor_camera, kind)
+        .and_then(|snapshot| write_coalesced(path, snapshot, number));
+    if written.is_err() && kind == SaveKind::Level {
+        state.write().scene.has_unsaved_changes = true;
+    }
+    let outcome = written?;
+    if kind == SaveKind::Level {
+        crate::ui::streaming_findings::level_saved();
+    }
+    Ok(outcome)
 }
 
 /// What a save writes: the level as it is now.
@@ -211,13 +272,16 @@ pub(crate) fn snapshot(
     // Snapshot under a read lock on the shared scene only (the editor-state
     // lock is released straight away), so the renderer keeps going. A level
     // save counts as saved from this point: later edits dirty it again.
-    let (scene, settings, editor_data) = {
+    let (scene, settings, editor_data, saving) = {
         let mut state = state.write();
         // While Play runs the world is the game's: spawned objects, or
         // another level a script loaded. Saving it would write that over the
         // open level.
         if state.scene.is_play_mode() {
             return Err("Stop Play before saving: the world is the running game's".into());
+        }
+        if state.scene.is_loading() {
+            return Err("The level is still loading: save when it has finished".into());
         }
         if kind == SaveKind::Level {
             state.scene.has_unsaved_changes = false;
@@ -229,6 +293,7 @@ pub(crate) fn snapshot(
             state.scene.shared_scene(),
             state.scene.world_settings.clone(),
             editor_data,
+            Arc::clone(&state.scene.saving),
         )
     };
     if kind == SaveKind::Level {
@@ -237,6 +302,12 @@ pub(crate) fn snapshot(
     let scene = scene.read_traced();
     let mut snapshot = level_io::snapshot_level(&scene.world, &registry, editor_camera, settings);
     snapshot.editor_data = Some(editor_data);
+    snapshot.saving = Some(saving);
+    if kind == SaveKind::Level {
+        snapshot.split = split_files::files_of(&scene.world);
+    } else {
+        snapshot.copy_of = split_files::files_of(&scene.world);
+    }
     Ok(snapshot)
 }
 
@@ -546,6 +617,25 @@ mod tests {
         assert!(kept.contains("Old") && !kept.contains("New"));
         assert_eq!(only_level_files(dir.path()), vec!["e.level".to_string()]);
         assert!(!WRITERS.lock().contains_key(&path), "the path is released");
+    }
+
+    /// A level with no file is asked for one (`save_or_ask`), and while a
+    /// level loads the world is neither level, so nothing is written.
+    #[test]
+    fn nothing_is_saved_while_a_level_loads() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("f.level");
+        std::fs::write(&path, "old").unwrap();
+        let state = state_with_object("Half");
+        state.write().scene.begin_opening(None);
+
+        let n = NEXT_SAVE.fetch_add(1, Ordering::Relaxed);
+        assert!(save_blocking(&state, &path, None, SaveKind::Level, n).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "old");
+
+        state.write().scene.finish_opening(None);
+        let n = NEXT_SAVE.fetch_add(1, Ordering::Relaxed);
+        assert!(save_blocking(&state, &path, None, SaveKind::Level, n).is_ok());
     }
 
     /// A level save keeps the viewport renderer's chunks of the voxel

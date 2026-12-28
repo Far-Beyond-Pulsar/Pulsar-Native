@@ -10,10 +10,17 @@
 //! their nodes and the buffers they read, settings, editors, importers...),
 //! as the registrations summarize themselves.
 
+use std::collections::BTreeMap;
+
+use package_manager::{Overview, PackageInfo};
 use plugin_manager::{CatalogPlugin, CatalogSnapshot, PluginDetails, Provider, RequirementState};
-use pulsar_plugins::{ProjectPlugins, Summary};
+use pulsar_plugins::{PluginDescriptor, ProjectPlugins, Summary};
+use pulsar_project::external::{ExternalStore, State};
 use pulsar_project::local_plugins::editor::{LoadState, Status};
 use pulsar_project::local_plugins::LocalPlugins;
+use rust_i18n::t;
+
+use crate::license_window::VendorFiles;
 
 /// What an entry is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -28,17 +35,21 @@ pub enum EntryKind {
     Project,
     /// The engine's own registrations.
     Engine,
+    /// A content package of the project, from GitHub.
+    Package,
 }
 
 impl EntryKind {
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
             Self::Plugin => "Plugin",
             Self::EditorTool => "Editor tool",
             Self::Library => "Library",
             Self::Project => "Project",
             Self::Engine => "Engine",
+            Self::Package => return t!("Packages.Kind").into_owned(),
         }
+        .to_owned()
     }
 }
 
@@ -67,6 +78,27 @@ pub struct Entry {
     /// What does not hold together, naming it: activation problems
     /// (consumer, contract, provider) and catalog problems.
     pub problems: Vec<String>,
+    /// The files of a vendor's it needs; for a package, those its allowed
+    /// plugins need.
+    pub external: Vec<VendorFiles>,
+    /// For a package: what it is and how it stands.
+    pub package: Option<PackageRow>,
+}
+
+/// A package's row.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackageRow {
+    pub info: PackageInfo,
+    pub state: PackageState,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum PackageState {
+    Installed,
+    /// Its files are not on this computer.
+    Missing,
+    /// A newer release, as last checked.
+    Update(String),
 }
 
 /// A category of contributions.
@@ -128,6 +160,7 @@ impl Entry {
                         hit(&item.id) || hit(&item.label) || item.details.iter().any(|d| hit(d))
                     })
             })
+            || (self.package.is_some() && hit(&self.source))
             || self.provides.iter().any(|c| hit(c))
             || self.requirements.iter().any(|r| hit(&r.contract))
     }
@@ -141,23 +174,28 @@ pub enum Filter {
     Enabled,
     Disabled,
     NeedsAttention,
+    /// Packages with a newer release.
+    Updates,
 }
 
 impl Filter {
-    pub const ALL: [Filter; 4] = [
+    pub const ALL: [Filter; 5] = [
         Filter::All,
         Filter::Enabled,
         Filter::Disabled,
         Filter::NeedsAttention,
+        Filter::Updates,
     ];
 
-    pub fn label(self) -> &'static str {
+    pub fn label(self) -> String {
         match self {
             Self::All => "All",
             Self::Enabled => "Enabled",
             Self::Disabled => "Disabled",
             Self::NeedsAttention => "Needs attention",
+            Self::Updates => return t!("Packages.Filter.Updates").into_owned(),
         }
+        .to_owned()
     }
 
     fn admits(self, entry: &Entry) -> bool {
@@ -166,6 +204,10 @@ impl Filter {
             Self::Enabled => entry.enabled,
             Self::Disabled => !entry.enabled,
             Self::NeedsAttention => entry.needs_attention(),
+            Self::Updates => entry
+                .package
+                .as_ref()
+                .is_some_and(|row| matches!(row.state, PackageState::Update(_))),
         }
     }
 }
@@ -183,6 +225,8 @@ pub struct Extensions {
     pub entries: Vec<Entry>,
     /// Problems naming no entry (a registration from an unknown origin).
     pub unattributed_problems: Vec<String>,
+    /// By package, the vendors' files that its allowed plugins need.
+    pub package_files: BTreeMap<String, Vec<VendorFiles>>,
 }
 
 impl Extensions {
@@ -212,6 +256,8 @@ impl Extensions {
             requirements: Vec::new(),
             required_by: Vec::new(),
             problems: Vec::new(),
+            external: Vec::new(),
+            package: None,
         });
         let attributed: Vec<String> = entries
             .iter()
@@ -232,7 +278,16 @@ impl Extensions {
         Self {
             entries,
             unattributed_problems,
+            package_files: BTreeMap::new(),
         }
+    }
+
+    /// The vendors' files that plugin `id` still waits for.
+    pub fn waits_for(&self, id: &str) -> Option<&VendorFiles> {
+        let of_entries = self.entries.iter().flat_map(|entry| &entry.external);
+        of_entries
+            .chain(self.package_files.values().flatten())
+            .find(|files| files.request.plugin == id && files.state != State::Ready)
     }
 
     /// List the open project's own plugins. They are not in the catalog: the
@@ -245,6 +300,7 @@ impl Extensions {
         local: &LocalPlugins,
         allowed: bool,
         listed: &ProjectPlugins,
+        store: &ExternalStore,
     ) {
         for plugin in &local.plugins {
             let descriptor = &plugin.descriptor;
@@ -290,6 +346,8 @@ impl Extensions {
                 requirements: Vec::new(),
                 required_by: Vec::new(),
                 problems,
+                external: VendorFiles::of(descriptor, store),
+                package: None,
             });
         }
         for broken in &local.broken {
@@ -305,6 +363,8 @@ impl Extensions {
                 requirements: Vec::new(),
                 required_by: Vec::new(),
                 problems: vec![broken.message.clone()],
+                external: Vec::new(),
+                package: None,
             });
         }
     }
@@ -341,6 +401,75 @@ impl Extensions {
         }
     }
 
+    /// The vendors' files of the plugins this program links, and how each
+    /// stands.
+    pub fn add_installed_externals(
+        &mut self,
+        installed: &[PluginDescriptor],
+        store: &ExternalStore,
+    ) {
+        for descriptor in installed {
+            let entry = self.entries.iter_mut().find(|e| e.id == descriptor.id);
+            if let Some(entry) = entry {
+                entry.external = VendorFiles::of(descriptor, store);
+            }
+        }
+    }
+
+    /// List the project's packages. `updates`: the newer release of each, as
+    /// last checked. A plugin's id and a package's can be the same, so the
+    /// entry's id is `package:<id>`.
+    pub fn add_packages(&mut self, overview: &Overview, updates: &BTreeMap<String, String>) {
+        for info in &overview.packages {
+            let state = if !info.downloaded {
+                PackageState::Missing
+            } else {
+                match updates.get(&info.id) {
+                    Some(newer)
+                        if info.listed
+                            && !info.pinned
+                            && info.local.is_none()
+                            && info.version.as_ref() != Some(newer) =>
+                    {
+                        PackageState::Update(newer.clone())
+                    }
+                    _ => PackageState::Installed,
+                }
+            };
+            let problems = match state {
+                PackageState::Missing => vec![t!("Packages.Problem.Missing").into_owned()],
+                _ => Vec::new(),
+            };
+            let source = match (&info.local, &info.folder) {
+                (Some(local), _) => local.clone(),
+                (None, Some(folder)) => format!("{}/{folder}", info.repository),
+                (None, None) => info.repository.clone(),
+            };
+            self.entries.push(Entry {
+                id: format!("package:{}", info.id),
+                name: info.name.clone(),
+                description: info.description.clone(),
+                kind: EntryKind::Package,
+                enabled: info.downloaded,
+                source,
+                groups: Vec::new(),
+                provides: Vec::new(),
+                requirements: Vec::new(),
+                required_by: info.needed_by.clone(),
+                problems,
+                external: self
+                    .package_files
+                    .get(&info.id)
+                    .cloned()
+                    .unwrap_or_default(),
+                package: Some(PackageRow {
+                    info: info.clone(),
+                    state,
+                }),
+            });
+        }
+    }
+
     pub fn entry(&self, id: &str) -> Option<&Entry> {
         self.entries.iter().find(|entry| entry.id == id)
     }
@@ -366,12 +495,23 @@ impl Extensions {
             .map(|(index, _)| index)
             .collect();
         let name = |index: &usize| self.entries[*index].name.to_lowercase();
+        // Packages first, those the project asked for before those they
+        // brought in.
+        let rank = |index: &usize| match &self.entries[*index].package {
+            Some(row) if row.info.listed => 0,
+            Some(_) => 1,
+            None => 2,
+        };
         match sort {
-            Sort::Name => indices.sort_by_key(name),
+            Sort::Name => indices.sort_by_key(|index| (rank(index), name(index))),
             Sort::Contributions => indices.sort_by(|a, b| {
-                self.entries[*b]
-                    .contribution_count()
-                    .cmp(&self.entries[*a].contribution_count())
+                rank(a)
+                    .cmp(&rank(b))
+                    .then_with(|| {
+                        self.entries[*b]
+                            .contribution_count()
+                            .cmp(&self.entries[*a].contribution_count())
+                    })
                     .then_with(|| name(a).cmp(&name(b)))
             }),
         }
@@ -466,7 +606,9 @@ fn plugin_entry(catalog: &CatalogSnapshot, plugin: &CatalogPlugin) -> Entry {
             .collect(),
         requirements,
         required_by: plugin.required_by.iter().map(|id| id.to_string()).collect(),
+        external: Vec::new(),
         problems,
+        package: None,
     }
 }
 
@@ -562,6 +704,8 @@ fn library_entry(library: &PluginDetails) -> Entry {
         requirements: Vec::new(),
         required_by: Vec::new(),
         problems: Vec::new(),
+        external: Vec::new(),
+        package: None,
     }
 }
 
@@ -671,10 +815,70 @@ mod project_plugin_tests {
         }
     }
 
+    /// One where nothing was accepted.
+    fn store() -> ExternalStore {
+        ExternalStore::at("no-such-folder".into())
+    }
+
+    #[test]
+    fn what_a_plugin_needs_of_its_vendor_is_listed_with_how_it_stands() {
+        let mut local = local();
+        local.plugins[0].descriptor = with_an_sdk("game.spinner");
+        let mut model = Extensions::default();
+        model.add_project_plugins(&local, true, &ProjectPlugins::default(), &store());
+        let external = &model.entry("game.spinner").unwrap().external;
+        assert_eq!(external.len(), 1);
+        assert_eq!(external[0].request.external.name, "Example SDK");
+        assert_eq!(external[0].state, State::NeedsLicense);
+        assert!(model.waits_for("game.spinner").is_some());
+    }
+
+    #[test]
+    fn a_package_lists_what_its_plugins_need_of_their_vendors() {
+        let plugin = with_an_sdk("acme.talk");
+        let mut model = Extensions::default();
+        model
+            .package_files
+            .insert("acme.pack".into(), VendorFiles::of(&plugin, &store()));
+        let overview = Overview {
+            packages: vec![PackageInfo {
+                id: "acme.pack".into(),
+                ..PackageInfo::default()
+            }],
+            disagreement: None,
+        };
+        model.add_packages(&overview, &BTreeMap::new());
+        let files = &model.entry("package:acme.pack").unwrap().external;
+        // The license is accepted for the plugin, not for its package.
+        assert_eq!(files[0].request.plugin, "acme.talk");
+        assert_eq!(model.waits_for("acme.talk"), Some(&files[0]));
+        assert_eq!(model.waits_for("acme.pack"), None);
+    }
+
+    fn with_an_sdk(id: &str) -> PluginDescriptor {
+        let sha = "0".repeat(64);
+        PluginDescriptor::parse(&format!(
+            r#"
+            id = "{id}"
+            name = "Spinner"
+            root = "spinner_plugin"
+            [[external]]
+            id = "sdk"
+            name = "Example SDK"
+            vendor = "Example"
+            version = "1"
+            url = "https://x.test"
+            license = {{ path = "LICENSE.txt", size = 5, sha256 = "{sha}" }}
+            files = [{{ path = "x.h", size = 6, sha256 = "{sha}" }}]
+            "#
+        ))
+        .unwrap()
+    }
+
     #[test]
     fn a_project_plugin_is_listed_as_the_projects_and_waits_to_be_allowed() {
         let mut model = Extensions::default();
-        model.add_project_plugins(&local(), false, &ProjectPlugins::default());
+        model.add_project_plugins(&local(), false, &ProjectPlugins::default(), &store());
         let spinner = model.entry("game.spinner").unwrap();
         assert_eq!(spinner.kind, EntryKind::Project);
         assert!(!spinner.enabled && spinner.needs_attention());
@@ -682,7 +886,7 @@ mod project_plugin_tests {
         assert_eq!(broken.problems, ["no descriptor"]);
 
         let mut model = Extensions::default();
-        model.add_project_plugins(&local(), true, &ProjectPlugins::default());
+        model.add_project_plugins(&local(), true, &ProjectPlugins::default(), &store());
         let spinner = model.entry("game.spinner").unwrap();
         assert!(spinner.enabled && !spinner.needs_attention());
 
@@ -837,6 +1041,8 @@ mod tests {
             requirements: Vec::new(),
             required_by: Vec::new(),
             problems: Vec::new(),
+            external: Vec::new(),
+            package: None,
         };
         merge_libraries(
             &mut entries,
@@ -860,6 +1066,66 @@ mod tests {
         assert!(fog.groups.iter().any(|g| g.category == "render.feature"));
         let bundle = entries.iter().find(|e| e.id == "bundle.x").unwrap();
         assert_eq!(bundle.kind, EntryKind::Library);
+    }
+
+    /// Packages come before plugins, the listed ones first, each with its
+    /// state; an update is offered only where Update would move it.
+    #[test]
+    fn packages_are_listed_first_with_how_they_stand() {
+        let package = |id: &str, listed: bool, downloaded: bool, pinned: bool| PackageInfo {
+            id: id.into(),
+            name: id.into(),
+            version: Some("1.0.0".into()),
+            repository: "acme/pack".into(),
+            listed,
+            downloaded,
+            pinned,
+            ..PackageInfo::default()
+        };
+        let overview = Overview {
+            packages: vec![
+                package("a.brought", false, true, false),
+                package("b.gone", true, false, false),
+                package("c.newer", true, true, false),
+                package("d.pinned", true, true, true),
+            ],
+            disagreement: None,
+        };
+        let updates = overview
+            .packages
+            .iter()
+            .map(|p| (p.id.clone(), "1.1.0".to_owned()))
+            .collect();
+        let catalog = CatalogSnapshot::from_parts(installed(), contributions(), None);
+        let mut model = Extensions::from_snapshot(&catalog);
+        model.add_packages(&overview, &updates);
+
+        let shown: Vec<&str> = model
+            .visible(Filter::All, "", Sort::Name)
+            .into_iter()
+            .map(|index| model.entries[index].id.as_str())
+            .take(4)
+            .collect();
+        assert_eq!(
+            shown,
+            [
+                "package:b.gone",
+                "package:c.newer",
+                "package:d.pinned",
+                "package:a.brought"
+            ]
+        );
+        let state = |id: &str| {
+            let entry = model.entry(&format!("package:{id}")).unwrap();
+            entry.package.as_ref().unwrap().state.clone()
+        };
+        assert_eq!(state("a.brought"), PackageState::Installed);
+        assert_eq!(state("b.gone"), PackageState::Missing);
+        assert_eq!(state("c.newer"), PackageState::Update("1.1.0".into()));
+        assert_eq!(state("d.pinned"), PackageState::Installed);
+        assert!(model.entry("package:b.gone").unwrap().needs_attention());
+        assert_eq!(model.count(Filter::Updates), 1);
+        assert_eq!(model.visible(Filter::All, "acme/pack", Sort::Name).len(), 4);
     }
 
     /// A disabled provider: its consumer is disabled too, and both entries

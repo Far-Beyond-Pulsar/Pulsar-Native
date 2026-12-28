@@ -51,6 +51,12 @@ impl FrontEditor {
     }
 }
 
+/// Whether the editor `host_id` runs a Play: it is the front one, and no other
+/// editor's session is running.
+fn takes_play(front: &FrontEditor, host_id: u64, is_host: bool, stopped: bool) -> bool {
+    (is_host || stopped) && front.is_or_takes(host_id)
+}
+
 /// Keeps the editor subscribed to playback commands and, when it goes away
 /// as the playback host, leaves the shared state as "stopped" since it no
 /// longer hosts a session.
@@ -101,11 +107,16 @@ impl LevelEditorPanel {
                     // the one the user is looking at, unless another editor's
                     // session is still running; the rest go to the host.
                     let acts = match command {
-                        PlaybackCommand::Play => {
-                            window.is_window_active()
-                                && (is_playback_host(host_id) || playback().get().is_stopped())
-                                && FRONT.is_or_takes(host_id)
-                        }
+                        // Not asked whether this editor's window is the active
+                        // one: the Play button can be in another window (a
+                        // popped out editor), or none is active (offscreen
+                        // windows). The front editor picks one.
+                        PlaybackCommand::Play => takes_play(
+                            &FRONT,
+                            host_id,
+                            is_playback_host(host_id),
+                            playback().get().is_stopped(),
+                        ),
                         _ => is_playback_host(host_id),
                     };
                     if acts {
@@ -174,4 +185,29 @@ pub(super) fn publish_playback_status(host_id: u64, state: &LevelEditorState) {
         s.paused = pie.paused;
         s.supports_control = pie.supports_control;
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{takes_play, FrontEditor};
+    use std::sync::atomic::AtomicU64;
+
+    #[test]
+    fn play_goes_to_the_front_editor_whatever_window_is_active() {
+        let front = FrontEditor(AtomicU64::new(0));
+        // Nothing was ever drawn in an active window: one editor takes it.
+        assert!(takes_play(&front, 1, false, true));
+        assert!(!takes_play(&front, 2, false, true));
+
+        front.show(2);
+        assert!(takes_play(&front, 2, false, true));
+        assert!(!takes_play(&front, 1, false, true));
+        // Another editor's session is running.
+        assert!(!takes_play(&front, 2, false, false));
+        // Its own: Play reloads.
+        assert!(takes_play(&front, 2, true, false));
+
+        front.close(2);
+        assert!(takes_play(&front, 1, false, true));
+    }
 }

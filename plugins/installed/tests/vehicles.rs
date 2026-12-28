@@ -284,7 +284,12 @@ fn a_car_drives_and_stops() {
     else {
         panic!()
     };
-    level.set(&car, |car| (car.throttle, car.brake) = (0.0, 1.0));
+    // As the bench: it rolls for 0.3 s, and the way counts from the first step
+    // with the pedal down.
+    level.set(&car, |car| car.throttle = 0.0);
+    level.run(0.3);
+    level.set(&car, |car| car.brake = 1.0);
+    level.frame();
     let from = level.at(car.object);
     level.until(10.0, |level| level.vehicle(&car).speed < 0.05);
     near((level.at(car.object) - from).length() as f32, want, 0.07);
@@ -592,7 +597,10 @@ fn an_edited_file_is_driven_at_once() {
         0.0,
         json!({ "vehicle_asset": "edited.vehicle" }),
     );
-    level.ready(&[car]);
+    let other = level.car("other", [20.0, 0.0, 0.0], 0.0, json!({}));
+    level.ready(&[car, other]);
+    let driven = |level: &Level, car| level.vehicle(car).kept.live.clone().unwrap();
+    let [edited, untouched] = [&car, &other].map(|car| driven(&level, car));
     level.set(&car, |car| car.throttle = 1.0);
     level.until(10.0, |level| level.vehicle(&car).speed > 8.0);
     assert_eq!(level.of(car.object, "ColliderComponent").len(), 1);
@@ -608,6 +616,11 @@ fn an_edited_file_is_driven_at_once() {
         mass(level) == json!(1400.0)
     });
     level.run(0.2);
+    assert!(!Arc::ptr_eq(&edited, &driven(&level, &car)));
+    assert!(
+        Arc::ptr_eq(&untouched, &driven(&level, &other)),
+        "whose files are as they were drives on untouched"
+    );
     let now = level.vehicle(&car);
     assert!(
         now.speed > 8.0 && now.gear > 0,
@@ -720,6 +733,105 @@ fn a_saved_drive_goes_on() {
     assert!(off < drove * 0.03, "{off} of {drove}");
 }
 
+// ── In a ship ───────────────────────────────────────────────────────────────
+
+/// A car in the hold of a ship with a frame of its own, 60 m wide and long.
+/// `flies` false leaves the ship where it is.
+struct Hold {
+    level: Level,
+    ship: Entity,
+    car: Car,
+    flies: bool,
+}
+
+impl Hold {
+    fn new(at: f64, flies: bool) -> Self {
+        let mut level = Level::new();
+        let start = [at, 0.0, 0.0];
+        let ship = level.object("ship", start, 0.0);
+        let room = json!({ "half_extents": [32.0, 8.0, 32.0] });
+        level.place(ship, "PhysicsGridComponent", room);
+        let deck = SpawnObject::new("deck").with_id("deck");
+        let deck = level.world.spawn_object(deck.with_parent(Some(ship)));
+        let deck = deck.unwrap();
+        let mut under = level.world.get::<Transform>(deck).unwrap().load();
+        under.position = [0.0, -0.5, 0.0];
+        level.world.insert(deck, Transform::new(under));
+        let floor =
+            json!({ "half_extents": [30.0, 0.5, 30.0], "physics_material": "concrete.physmat" });
+        level.place(deck, "ColliderComponent", floor);
+        let car = level.car("car", start, 0.0, json!({}));
+        level.ready(&[car]);
+        Self {
+            level,
+            ship,
+            car,
+            flies,
+        }
+    }
+
+    /// Move the ship on by `frame`: up to 220 m/s, pitching and rolling right over.
+    fn fly(&mut self, frame: usize) {
+        if !self.flies {
+            return;
+        }
+        let time = frame as f64 / 60.0;
+        let mut transform = self.level.world.get::<Transform>(self.ship).unwrap().load();
+        transform.position[1] += 20.0 * time.min(5.0) / 60.0;
+        transform.position[2] -= 40.0 * time.min(5.0) / 60.0;
+        transform.rotation = [(time * 0.5).sin() as f32 * 40.0, 0.0, time as f32 * 45.0];
+        self.level
+            .world
+            .insert(self.ship, Transform::new(transform));
+    }
+
+    /// Where the car is as the ship sees it.
+    fn aboard(&self) -> DVec3 {
+        let ship = self.level.world.get::<Transform>(self.ship).unwrap().load();
+        let [x, y, z] = ship.rotation.map(|angle| f64::from(angle).to_radians());
+        let turn = DQuat::from_euler(EulerRot::YXZ, y, x, z);
+        turn.inverse() * (self.level.at(self.car.object) - DVec3::from(ship.position))
+    }
+
+    /// Off along the hold, round a bend and to a stop; the way it took.
+    fn drive(&mut self, frames: std::ops::Range<usize>) -> Vec<DVec3> {
+        let mut path = Vec::new();
+        for frame in frames {
+            let time = frame as f32 * FRAME;
+            let car = self.car;
+            self.level.set(&car, |car| {
+                car.throttle = if time < 4.0 { 0.8 } else { 0.0 };
+                car.steer = if time < 1.5 { 0.0 } else { 0.8 };
+                car.brake = if time < 5.0 { 0.0 } else { 1.0 };
+            });
+            self.fly(frame);
+            self.level.frame();
+            path.push(self.aboard());
+        }
+        path
+    }
+}
+
+#[test]
+fn a_car_drives_in_a_flying_ship_as_in_a_still_one() {
+    let still = Hold::new(0.0, false).drive(0..480);
+    let far = still.iter().map(|at| at.length()).fold(0.0, f64::max);
+    assert!(
+        far > 10.0 && far < 28.0,
+        "it drives about the hold: {far} m"
+    );
+    for at in [0.0, 1.0e7] {
+        let mut hold = Hold::new(at, true);
+        let flying = hold.drive(0..480);
+        let off = still.iter().zip(&flying).map(|(a, b)| a.distance(*b));
+        let off = off.fold(0.0, f64::max);
+        // Places come back from the simulation as `f32` turned with the ship, and
+        // each step's grip follows from them: 3 cm at the end of 25 m.
+        assert!(off < 0.05, "{off} m off its way, {at} m out");
+        assert_eq!(hold.level.vehicle(&hold.car).grounded_wheels, 4);
+    }
+}
+
 // ── The player ──────────────────────────────────────────────────────────────
 
 #[test]
@@ -798,10 +910,14 @@ fn parked_cars_sleep_and_wake() {
         .filter(|(car, was)| steps(&level, car) != **was);
     assert_eq!(awake.count(), 0, "all sleep");
     assert!(simulated_counts(&level.state).0 >= 100);
-    level.set(&cars[42], |car| car.throttle = 1.0);
+    // One of the front row (cars drive towards -Z): the car of a later row
+    // meets the one 8 m ahead of it within these two seconds, and its speed
+    // is then what the collision left.
+    level.set(&cars[2], |car| car.throttle = 1.0);
     level.run(2.0);
-    assert!(level.vehicle(&cars[42]).speed > 3.0);
-    assert!(level.vehicle(&cars[43]).speed < 1.0e-3);
+    let speed = level.vehicle(&cars[2]).speed;
+    assert!(speed > 3.0, "{speed}");
+    assert!(level.vehicle(&cars[3]).speed < 1.0e-3);
 }
 
 /// What a frame costs with cars: `cargo test --release ... -- --ignored

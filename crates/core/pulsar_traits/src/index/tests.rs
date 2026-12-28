@@ -62,6 +62,10 @@ const TEST_FILES: &[engine_fs::EmbeddedFile] = &[
         bytes: br#"{"schemaVersion":1,"typeKind":"trait","id":"test.traits.TestGreeter","name":"TestGreeter","displayName":"Test Greeter","methods":[{"name":"add_charges","signature":{"params":[{"name":"amount","type":{"kind":"Primitive","name":"i32"}}],"return":{"kind":"Primitive","name":"i32"}}}],"meta":{"contractVersion":1}}"#,
     },
     engine_fs::EmbeddedFile {
+        path: "classes/greeter.impl.json",
+        bytes: br#"{"ids":["test.traits.TestGreeter"]}"#,
+    },
+    engine_fs::EmbeddedFile {
         path: "traits/outside.trait.json",
         bytes: br#"{"schemaVersion":1,"typeKind":"trait","id":"elsewhere.Outside","name":"Outside","displayName":"Outside","methods":[],"meta":{"contractVersion":1}}"#,
     },
@@ -439,5 +443,49 @@ fn native_components_implement_traits_through_their_registered_methods() {
     assert!(!problems.contains("component:TestCharger"), "{problems}");
     assert!(problems.contains("component:TestSilent"), "{problems}");
     assert!(problems.contains("add_charges"), "{problems}");
-    assert_eq!(index.implementers_of("test.traits.TestGreeter").len(), 2);
+    assert_eq!(index.implementers_of("test.traits.TestGreeter").len(), 3);
+}
+
+/// A game has nothing that reads a plugin's classes.
+#[test]
+fn what_ships_says_what_the_plugins_classes_implement() {
+    let root = tempfile::tempdir().unwrap();
+    let index = TraitIndex::rebuild(root.path()).unwrap();
+    let class = "plugins/Test traits/classes/greeter.impl.json";
+    assert!(index.db().implements(class, "TestGreeter"));
+
+    let shipped: Persisted = serde_json::from_slice(&index.to_ship().unwrap()).unwrap();
+    let ids: Vec<&str> = shipped
+        .implementers
+        .iter()
+        .map(|it| it.id.as_str())
+        .collect();
+    assert_eq!(ids, [class], "and no native component");
+    let part = ProjectPart {
+        traits: shipped.traits,
+        implementers: shipped.implementers,
+        problems: shipped.problems,
+    };
+    validate(&part).unwrap();
+    // A game reads it as it reads the project's own.
+    std::fs::write(
+        root.path().join(TraitIndex::RELATIVE_PATH),
+        index.to_ship().unwrap(),
+    )
+    .unwrap();
+    let game = TraitIndex::load(root.path()).unwrap();
+    assert!(game.db().implements(class, "TestGreeter"));
+}
+
+#[test]
+fn a_rebuild_that_finds_nothing_new_leaves_the_stored_index_alone() {
+    let project = tempfile::tempdir().unwrap();
+    let stored = project.path().join(INDEX_RELATIVE_PATH);
+    TraitIndex::rebuild(project.path()).unwrap();
+    let mut changes = engine_fs::events::subscribe();
+    TraitIndex::rebuild(project.path()).unwrap();
+    // Other tests report their own files.
+    while let Ok(event) = changes.try_recv() {
+        assert_ne!(event.path, stored, "written again");
+    }
 }

@@ -9,4 +9,4 @@ The UI framework, used by path from the root workspace.
 | `wgpui-component/` | `ui` + `ui-macros` — rich UI primitives built on GPUI |
 
 `wgpui` and `wgpui-component` are submodules. A change is merged in their repository first, then the pin moves here
-(`.agents/CRATES.md`, "Submodule pins").
+(`docs/public/docs/engine-dev/foundations/crates.md`, "Submodule pins").

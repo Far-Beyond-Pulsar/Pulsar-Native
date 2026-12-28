@@ -1,3 +1,4 @@
+use crate::DocumentationWindow;
 use crate::utils::doc_source::{DocSource, make_search_input};
 use gpui::*;
 use std::collections::HashSet;
@@ -31,6 +32,8 @@ pub struct ProjectDocsState {
     pub expanded_paths: HashSet<String>,
     pub current_path: Option<String>,
     pub full_docs: Option<pulsar_docs::project_parser::ProjectDocumentation>,
+    /// The running parse of the project; a newer one replaces it.
+    load_task: Option<Task<()>>,
 }
 
 impl DocSource for ProjectDocsState {
@@ -59,6 +62,7 @@ impl ProjectDocsState {
             expanded_paths: HashSet::new(),
             current_path: None,
             full_docs: None,
+            load_task: None,
         };
 
         let project_path = project_root.or_else(|| {
@@ -67,8 +71,7 @@ impl ProjectDocsState {
         });
 
         if let Some(project_path) = project_path {
-            state.project_root = Some(project_path.clone());
-            state.load_project_docs(&project_path);
+            state.project_root = Some(project_path);
         } else {
             state.markdown_content = "# No Project Open\n\nOpen a project to view its documentation.\n\nProject documentation is generated from Rust doc comments (`///` and `//!`).".to_string();
         }
@@ -76,13 +79,34 @@ impl ProjectDocsState {
         state
     }
 
-    pub fn load_project_docs(&mut self, project_path: &PathBuf) {
+    /// Parse the project's sources off the UI thread and list what is there.
+    pub fn load(&mut self, cx: &mut Context<DocumentationWindow>) {
+        let Some(project_path) = self.project_root.clone() else {
+            return;
+        };
         self.is_loading = true;
+        let parsed = cx.background_executor().spawn(async move {
+            pulsar_docs::project_parser::parse_project_docs(&project_path)
+                .map_err(|error| error.to_string())
+        });
+        self.load_task = Some(cx.spawn(async move |this, cx| {
+            let parsed = parsed.await;
+            let _ = this.update(cx, |this, cx| {
+                this.project_docs.show_docs(parsed);
+                cx.notify();
+            });
+        }));
+    }
+
+    fn show_docs(
+        &mut self,
+        parsed: Result<pulsar_docs::project_parser::ProjectDocumentation, String>,
+    ) {
         self.error_message = None;
         self.tree_items.clear();
         self.flat_visible_items.clear();
 
-        match pulsar_docs::project_parser::parse_project_docs(project_path) {
+        match parsed {
             Ok(docs) => {
                 self.full_docs = Some(docs.clone());
 
@@ -383,12 +407,6 @@ impl ProjectDocsState {
                     return;
                 }
             }
-        }
-    }
-
-    pub fn refresh(&mut self) {
-        if let Some(project_path) = &self.project_root.clone() {
-            self.load_project_docs(project_path);
         }
     }
 }

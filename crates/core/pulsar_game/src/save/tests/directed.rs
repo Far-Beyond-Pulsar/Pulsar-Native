@@ -120,7 +120,7 @@ impl Programs {
 
     fn start_server(&mut self) {
         let address = free_address();
-        let arguments = format!("{} {} --host {address}", self.shared, self.worlds());
+        let arguments = format!("{} {} --host {address} --stdin", self.shared, self.worlds());
         let server = run(self.dir.path(), &arguments);
         self.servers.insert(address, server);
     }
@@ -214,9 +214,8 @@ fn a_director_splits_a_world_and_its_servers_may_end() {
     // One that is told to stop hands its zone over, and ends.
     let stops = servers(&programs.numbers())[0].clone();
     let mut stopping = programs.servers.remove(&stops).unwrap();
-    let pid = stopping.0.id().to_string();
-    let told = std::process::Command::new("kill").arg(&pid).status();
-    assert!(told.unwrap().success());
+    let mut input = stopping.0.stdin.take().unwrap();
+    writeln!(input, "stop").unwrap();
     let took = programs.until("another has its zone", |numbers, _| {
         let up = servers(numbers);
         up.len() == ZONES && !up.contains(&stops)

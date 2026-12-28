@@ -9,7 +9,7 @@
 //!
 //! Identity: a trait's [`id`](TraitRecord::id) is what Blueprints reference.
 //! The path is where the trait currently lives and may change. See
-//! `.agents/TRAITS.md` for how ids are assigned and kept.
+//! `docs/public/docs/engine-dev/gameplay/traits.md` for how ids are assigned and kept.
 
 use std::path::Component;
 

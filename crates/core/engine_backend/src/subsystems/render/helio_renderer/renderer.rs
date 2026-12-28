@@ -12,11 +12,14 @@ use crate::scene::{GizmoType, SceneWorldExt};
 use super::camera_ground::{altitude_speed_scale, flight_freedom, CameraGround};
 use super::camera_travel::CameraTravel;
 use super::fly_camera::{direction, yaw_pitch, FlyCamera};
-use super::interaction::SceneInteraction;
+use super::interaction::{SceneInteraction, View};
 use super::pad_control::{PadAction, PadInput};
 use super::scene_renderer::{
     drawn_view_of, ortho_camera, ortho_depth_range, DeviceOwner, FrameCrop, FrameProjection,
     FrameView, PreparedFrame, SceneRenderer, SceneRendererOptions, ViewWindow,
+};
+use super::tool_overlay::{
+    OverlayView, PlacedLabel, ToolOverlay, ToolOverlaySlot, TOOL_OVERLAY_LAYER,
 };
 type GizmoMode = GizmoType;
 
@@ -201,6 +204,8 @@ struct FrameActivity {
     temporal_activity: bool,
     is_idle: bool,
     camera_stopped: bool,
+    /// The user, the scene or content streaming in drove this frame.
+    driven: bool,
 }
 
 /// Timings of one drawn frame, in milliseconds.
@@ -214,6 +219,7 @@ struct FrameTimes {
 
 mod camera_move;
 mod deferred_pick;
+mod flight;
 mod frame;
 mod frame_report;
 mod frame_steps;
@@ -525,6 +531,7 @@ pub struct HelioEditorMailbox {
     requested_pipeline: super::pipelines::RequestedPipeline,
     requested_view_window: Arc<Mutex<Option<ViewWindow>>>,
     build_monitor: helio_core::shader::BuildMonitor,
+    tool_overlay: ToolOverlaySlot,
 }
 
 /// A debug view advertised by a pass in the editor viewport's render graph.
@@ -699,7 +706,7 @@ impl HelioEditorMailbox {
 
     /// Show or hide bloom in the viewport (the toolbar's Bloom toggle). The
     /// project's graphics settings must also enable it; see
-    /// [`crate::scene::EditorPostProcess`]. Takes the state, not a toggle,
+    /// [`crate::scene::PostBaseline`]. Takes the state, not a toggle,
     /// so the viewport follows the toolbar even if an update is superseded.
     pub fn set_viewport_bloom(&self, enabled: bool) {
         self.viewport_bloom.store(enabled, Ordering::Release);
@@ -787,6 +794,18 @@ impl HelioEditorMailbox {
     /// The view the viewport was last asked for.
     pub fn view_kind(&self) -> ViewKind {
         ViewKind::from_u8(self.view_kind.load(Ordering::Acquire))
+    }
+
+    /// What this viewport's tool draws over the scene ([`ToolOverlay`]); an
+    /// empty one withdraws it. An overlay equal to the one set wakes no frame,
+    /// so it is cheap to call on every UI frame.
+    pub fn set_tool_overlay(&self, overlay: ToolOverlay) {
+        self.tool_overlay.set(overlay);
+    }
+
+    /// The overlay's text labels where the last drawn frame placed them.
+    pub fn tool_overlay_labels(&self) -> Vec<PlacedLabel> {
+        self.tool_overlay.labels()
     }
 
     /// Snapshot the debug views advertised by the current editor render graph.
@@ -892,6 +911,8 @@ pub struct HelioRenderer {
     pending_view_payloads: Arc<Mutex<Vec<(&'static str, Option<ViewPayload>)>>>,
     /// The editor markers last published (`HelioEditorMailbox::set_editor_markers`).
     published_markers: Arc<Mutex<helio_frame_api::editor_markers::EditorMarkers>>,
+    /// See [`HelioEditorMailbox::set_tool_overlay`].
+    tool_overlay: ToolOverlaySlot,
     /// A fixed frame delta for deterministic captures; see
     /// [`Self::set_frame_delta_override`].
     frame_delta_override: Option<f32>,
@@ -910,6 +931,8 @@ pub struct HelioRenderer {
     pub static_drag_warning: Arc<Mutex<Option<StaticDragWarning>>>,
     /// Finished moves and history steps, taken by the UI (`ViewportEdit`).
     edits: Arc<Mutex<Vec<ViewportEdit>>>,
+    /// The camera flight being made ([`super::camera_flight`]).
+    flight: Option<Box<flight::ActiveFlight>>,
     /// The game controller's state between frames.
     pad: pad_move::PadControl,
     /// A headset's eye this renderer draws from, instead of its camera.
@@ -929,8 +952,6 @@ pub struct HelioRenderer {
     pub pending_errors: Arc<Mutex<Vec<String>>>,
 
     inner: Option<HelioInner>,
-    applied_graph_settings: Option<Arc<ProjectGraphSettings>>,
-    graph_settings_cache: ProjectGraphSettingsCache,
     /// The pipeline the level asks for (World Settings); see
     /// [`HelioEditorMailbox::set_render_pipeline`].
     requested_pipeline: super::pipelines::RequestedPipeline,
@@ -1048,8 +1069,6 @@ struct HelioInner {
     /// Frame-pacing revision; never used as a renderer-side world mirror.
     last_scene_revision: u64,
     has_rendered_frame: bool,
-    /// The post-process baseline last set on this graph's resolver.
-    applied_postprocess: Option<crate::scene::EditorPostProcess>,
     /// The debug mode last handed to the graph (0: lit).
     applied_debug_mode: u32,
     /// The graph the published debug views were read from
@@ -1059,8 +1078,6 @@ struct HelioInner {
     /// watching the scene; created with the first sync.
     editor_lines: Option<Vec<(&'static str, Box<dyn super::render_features::EditorLines>)>>,
 }
-
-use super::project_settings::{ProjectGraphSettings, ProjectGraphSettingsCache};
 
 impl HelioInner {
     /// Hand the queued per-view payloads to the scene; true when there were any.
@@ -1188,6 +1205,7 @@ impl HelioRenderer {
             viewport_debug_views: Arc::new(Mutex::new(Vec::new())),
             pending_view_payloads: Arc::new(Mutex::new(Vec::new())),
             published_markers: Arc::new(Mutex::new(Default::default())),
+            tool_overlay: Default::default(),
             frame_delta_override: None,
             camera_jitter_override: None,
             animated_content: Default::default(),
@@ -1195,6 +1213,7 @@ impl HelioRenderer {
             last_driven: None,
             static_drag_warning: Arc::new(Mutex::new(None)),
             edits: Arc::new(Mutex::new(Vec::new())),
+            flight: None,
             pad: Default::default(),
             eye_view: None,
             stand_in: None,
@@ -1205,8 +1224,6 @@ impl HelioRenderer {
             reported_device_loss: false,
             lost_last_device: false,
             inner: None,
-            applied_graph_settings: None,
-            graph_settings_cache: ProjectGraphSettingsCache::new(),
             requested_pipeline: Default::default(),
             requested_view_window: Default::default(),
             view_window: None,
@@ -1630,12 +1647,9 @@ impl HelioRenderer {
         true
     }
 
-    /// Keep the viewport's post-process baseline in step with the toolbar's
-    /// Bloom toggle and the project's graphics settings: a renderer setting
-    /// ([`crate::scene::EditorPostProcess`]), published as the frame's
-    /// `helio_pass_postprocess::POST_BASELINE` (a view payload), so nothing
-    /// is written into the scene. Returns whether it changed this frame.
-    /// Also drains the legacy feature commands, which carry no state.
+    /// Hand the toolbar's Bloom toggle to the scene renderer, which owns the
+    /// post-process baseline; returns whether the baseline changed. Also
+    /// drains the legacy feature commands, which carry no state.
     fn apply_postprocess_baseline(&mut self) -> bool {
         while let Ok(command) = self.command_receiver.try_recv() {
             match command {
@@ -1644,35 +1658,17 @@ impl HelioRenderer {
                 }
             }
         }
-        let desired = crate::scene::EditorPostProcess::from_project_settings(
-            self.viewport_bloom.load(Ordering::Acquire),
-        );
-        let Some(inner) = self.inner.as_mut() else {
-            return false;
-        };
-        if inner.applied_postprocess == Some(desired) {
-            return false;
-        }
-        inner.scene.set_view_payload(
-            helio_pass_postprocess::POST_BASELINE.key(),
-            Some(Arc::new(desired.settings())),
-        );
-        inner.applied_postprocess = Some(desired);
-        tracing::info!(
-            bloom = desired.bloom_enabled,
-            intensity = desired.bloom_intensity,
-            "Editor viewport post-process updated"
-        );
-        true
+        let shown = self.viewport_bloom.load(Ordering::Acquire);
+        self.inner.as_mut().is_some_and(|inner| {
+            inner.scene.show_bloom(shown);
+            inner.scene.sync_post_baseline()
+        })
     }
 
-    /// The post-process baseline the editor viewport publishes, once the
-    /// renderer is initialized and has published one.
+    /// The post-process baseline the viewport draws over, once the renderer
+    /// is initialized and has published one.
     pub fn postprocess_defaults(&mut self) -> Option<helio_pass_postprocess::PostProcessSettings> {
-        let inner = self.inner.as_mut()?;
-        inner
-            .applied_postprocess
-            .map(|baseline| baseline.settings())
+        self.inner.as_ref()?.scene.post_baseline()
     }
 
     pub fn is_initialized(&self) -> bool {
@@ -1709,7 +1705,6 @@ impl HelioRenderer {
         self.stand_in = None;
         self.blit = None;
         self.device_loss = None;
-        self.applied_graph_settings = None;
         self.applied_pipeline = None;
         self.reset_taa_next_frame = true;
     }
@@ -1840,6 +1835,7 @@ impl HelioRenderer {
             requested_pipeline: self.requested_pipeline.clone(),
             requested_view_window: self.requested_view_window.clone(),
             build_monitor: self.build_monitor.clone(),
+            tool_overlay: self.tool_overlay.clone(),
         }
     }
 
@@ -2212,18 +2208,20 @@ impl HelioRenderer {
         }
         inner.interaction.box_select(world, from, to);
     }
-    fn configure_gizmo_view(&mut self) {
+    /// The projection and viewport the editor's gizmo and tool overlay are
+    /// laid out in: `(projection times view with the eye at the origin, size
+    /// in logical pixels, half the visible height of an orthographic view)`.
+    fn editor_projection(&self) -> (glam::Mat4, Vec2, Option<f32>) {
         let (forward, _, up) = self.camera_basis();
         let (w, h) = self.viewport_size;
         let size = self
             .camera_input
             .lock()
             .ok()
-            .map(|input| glam::Vec2::new(input.viewport_width, input.viewport_height))
+            .map(|input| Vec2::new(input.viewport_width, input.viewport_height))
             .filter(|size| size.x > 1.0 && size.y > 1.0)
-            .unwrap_or(glam::Vec2::new(w.max(1) as f32, h.max(1) as f32));
+            .unwrap_or(Vec2::new(w.max(1) as f32, h.max(1) as f32));
         let aspect = w.max(1) as f32 / h.max(1) as f32;
-        let half_height_for_range = self.ortho_half_height();
         let ortho = self
             .active_view
             .is_orthographic()
@@ -2246,12 +2244,38 @@ impl HelioRenderer {
         };
         // With the eye at the origin: the gizmo works in offsets from it.
         let view = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, forward, up);
+        (projection * view, size, ortho)
+    }
+
+    /// The camera and viewport this frame's tool overlay is laid out with.
+    fn overlay_view(&self) -> OverlayView {
+        let (forward, right, up) = self.camera_basis();
+        let (matrix, size, ortho) = self.editor_projection();
+        OverlayView {
+            view: View {
+                origin: self.view_eye(),
+                forward,
+                matrix,
+                size,
+                ortho_half_height: ortho.unwrap_or(0.0),
+                tan_half_fov_y: (self.drawn_fov_y * 0.5).tan(),
+                ..View::default()
+            },
+            right,
+            up,
+        }
+    }
+
+    fn configure_gizmo_view(&mut self) {
+        let (forward, _, _) = self.camera_basis();
+        let half_height_for_range = self.ortho_half_height();
+        let (matrix, size, ortho) = self.editor_projection();
         let eye = self.view_eye();
         if let Some(inner) = &mut self.inner {
             inner.interaction.set_view(
                 eye,
                 forward,
-                projection * view,
+                matrix,
                 size,
                 10_000.0f32.max(4.0 * ortho_depth_range(half_height_for_range)),
             );

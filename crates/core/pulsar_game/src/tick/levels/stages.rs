@@ -6,9 +6,10 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
-use engine_backend::scene::level_streaming::LevelStreaming;
+use engine_backend::scene::level_streaming::{layers, StreamedCells};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{HydrationProgress, LevelHydration};
+use pulsar_solids::absent;
 
 use super::{level_name, prepare, Incoming, Prepared, Request, Shape, Stage, HYDRATION_BUDGET};
 use crate::game_control::LevelEvent;
@@ -122,6 +123,9 @@ impl TickLoop {
                 if let Some(saved) = &incoming.saved {
                     let world = &mut self.scene_store.write_traced().world;
                     sublevels::show(world, &saved.sublevels);
+                    if let Some(streaming) = &mut self.levels.streaming {
+                        streaming.bring_what_is_kept(world);
+                    }
                     let restore = Restore::begin(world, Arc::clone(&saved.save), false);
                     self.levels.stage = Stage::Restoring { incoming, restore };
                     return Turn::Hold;
@@ -194,12 +198,8 @@ impl TickLoop {
         };
         let sources = self.levels.sources.clone();
         let saves = self.save_store();
-        // A networked session holds the whole level: a server's players are not
-        // all where its view is, and a client does not decide what exists.
-        let zone = self.zone_of_level();
         let shape = Shape {
-            streams: self.net.is_none() && self.net_launch.is_none() && zone.is_none(),
-            zone,
+            zone: self.zone_of_level(),
         };
         let (send, result) = std::sync::mpsc::channel();
         if self.levels.blocking {
@@ -237,6 +237,7 @@ impl TickLoop {
         } = prepared;
         self.take_zone_of_level(shared_out);
         let editor_camera = prepared.editor_camera();
+        let world_settings = prepared.world_settings().clone();
         let hydration = match prepared.begin_hydration() {
             Ok(hydration) => hydration,
             Err(error) => {
@@ -269,7 +270,20 @@ impl TickLoop {
             );
         }
         self.pace_sublevels(true);
-        self.levels.streaming = cells.map(LevelStreaming::new);
+        if cells.is_some() {
+            // What is far has gone by the time it could be asked for.
+            let world = &self.scene_store.read_traced().world;
+            absent::set(world, &[absent::Area::EVERYWHERE]);
+        }
+        layers::begin(
+            &self.scene_store.read_traced().world,
+            cells.as_ref().map_or(&[], StreamedCells::layers),
+            &world_settings,
+            saved
+                .as_ref()
+                .map_or_else(Default::default, |saved| saved.save.layers.clone()),
+        );
+        self.levels.streaming = cells.map(|cells| self.streaming_of(cells));
         tracing::info!(pipeline = ?pipeline, "Level render pipeline selected");
         crate::level_pipeline::set_level_pipeline(pipeline);
         self.control.publish_level(LevelEvent::Begun {

@@ -29,10 +29,11 @@ use std::path::{Path, PathBuf};
 
 use engine_fs::providers::{FsProvider, LocalFsProvider};
 use engine_fs::virtual_fs;
-use pulsar_plugins::{PluginDescriptor, DESCRIPTOR_FILE};
+use pulsar_plugins::{PluginDescriptor, ProjectPlugins, DESCRIPTOR_FILE};
 use serde::{Deserialize, Serialize};
 
-use crate::paths;
+use crate::external::{ExternalStore, HOST};
+use crate::{package_plugins, paths};
 
 /// A plugin of the project that can be built.
 #[derive(Clone, Debug, PartialEq)]
@@ -73,6 +74,34 @@ impl LocalPlugins {
     pub fn is_empty(&self) -> bool {
         self.plugins.is_empty() && self.broken.is_empty()
     }
+}
+
+/// The plugins that the project's game is built with on this machine, its own
+/// and its packages': on, allowed, and with what they need from their vendors
+/// here.
+pub fn in_game(
+    project_root: &Path,
+    listed: &ProjectPlugins,
+    trust: &TrustStore,
+) -> Vec<LocalPlugin> {
+    let external = trust.external();
+    let mut plugins = Vec::new();
+    if trust.allows(project_root) {
+        plugins = discover(project_root).plugins;
+    }
+    for found in package_plugins::allowed(project_root, trust) {
+        let id = &found.plugin.descriptor.id;
+        if trust.runs_on_this_engine(&found.sha256, found.engine.as_ref())
+            && !plugins.iter().any(|own| own.descriptor.id == *id)
+        {
+            plugins.push(found.plugin);
+        }
+    }
+    plugins.retain(|plugin| {
+        package_plugins::is_on(listed, plugin)
+            && external.lacking(&plugin.descriptor, HOST).is_none()
+    });
+    plugins
 }
 
 /// The plugins in the project's `extensions/` folder. A folder with neither a
@@ -125,7 +154,7 @@ pub fn discover(project_root: &Path) -> LocalPlugins {
 /// The plugin in `path`, or why the game could not be built with it. What is
 /// checked here is what would stop Cargo from loading the game's whole
 /// workspace; a compile error is the build's to report.
-fn read_plugin(path: &Path, dir: &str) -> Result<LocalPlugin, String> {
+pub(crate) fn read_plugin(path: &Path, dir: &str) -> Result<LocalPlugin, String> {
     let descriptor = virtual_fs::read_to_string(&path.join(DESCRIPTOR_FILE))
         .map_err(|_| format!("it has no {DESCRIPTOR_FILE}"))?;
     let descriptor = PluginDescriptor::parse(&descriptor)
@@ -269,7 +298,7 @@ struct TrustList {
 /// every project, so opening or cloning one never allows anything.
 #[derive(Clone, Debug)]
 pub struct TrustStore {
-    file: PathBuf,
+    pub(crate) file: PathBuf,
 }
 
 impl TrustStore {
@@ -281,6 +310,46 @@ impl TrustStore {
     /// One kept in `file`.
     pub fn at(file: PathBuf) -> Self {
         Self { file }
+    }
+
+    /// What the user accepted and downloaded for plugins, kept beside it.
+    pub fn external(&self) -> ExternalStore {
+        ExternalStore::at(self.file.with_file_name("external"))
+    }
+
+    /// The descriptors of the plugins of every allowed project that is here,
+    /// enabled or not. Unlike the rest of this store, which reads a damaged
+    /// file as empty, any read that fails is an error: whoever removes what no
+    /// plugin asks for must not mistake it for "asks for nothing".
+    pub(crate) fn project_descriptors(&self) -> Result<Vec<PluginDescriptor>, String> {
+        let fs = LocalFsProvider::new();
+        let list: TrustList = match found(fs.read_file(&self.file), &self.file)? {
+            Some(bytes) => serde_json::from_slice(&bytes)
+                .map_err(|error| format!("{}: {error}", self.file.display()))?,
+            None => TrustList::default(),
+        };
+        let mut descriptors = Vec::new();
+        for project in list.allowed {
+            let root = paths::join(Path::new(&project), paths::LOCAL_PLUGINS_DIR);
+            let Some(entries) = found(fs.list_dir(&root), &root)? else {
+                continue;
+            };
+            for entry in entries {
+                if !entry.is_dir {
+                    continue;
+                }
+                let path = root.join(&entry.name).join(DESCRIPTOR_FILE);
+                let Some(bytes) = found(fs.read_file(&path), &path)? else {
+                    continue;
+                };
+                let descriptor = String::from_utf8(bytes)
+                    .map_err(|error| error.to_string())
+                    .and_then(|text| PluginDescriptor::parse(&text))
+                    .map_err(|error| format!("{}: {error}", path.display()))?;
+                descriptors.push(descriptor);
+            }
+        }
+        Ok(descriptors)
     }
 
     /// Whether the user allowed the plugins of the project at `project_root`.
@@ -322,6 +391,24 @@ impl TrustStore {
         LocalFsProvider::new()
             .write_file_atomically(&self.file, &bytes)
             .map_err(|error| format!("{}: {error:#}", self.file.display()))
+    }
+}
+
+/// What was read, `None` where there is nothing to read.
+fn found<T, E>(read: Result<T, E>, path: &Path) -> Result<Option<T>, String>
+where
+    E: std::ops::Deref<Target = dyn std::error::Error + Send + Sync + 'static>,
+{
+    match read {
+        Ok(read) => Ok(Some(read)),
+        Err(error)
+            if error
+                .downcast_ref::<std::io::Error>()
+                .is_some_and(|io| io.kind() == std::io::ErrorKind::NotFound) =>
+        {
+            Ok(None)
+        }
+        Err(error) => Err(format!("{}: {}", path.display(), &*error)),
     }
 }
 

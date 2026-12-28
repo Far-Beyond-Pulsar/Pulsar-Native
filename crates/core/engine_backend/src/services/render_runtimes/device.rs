@@ -21,6 +21,22 @@ pub(super) fn headless_device() -> Option<(wgpu::Device, wgpu::Queue)> {
     .ok()
 }
 
+/// Where a process given `named` as its `PULSAR_PIPELINE_CACHE` may keep what
+/// its driver compiled: one file for each graphics API this system has.
+pub fn pipeline_cache_files(named: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let native: &[wgpu::Backend] = if cfg!(target_vendor = "apple") {
+        &[wgpu::Backend::Metal]
+    } else if cfg!(windows) {
+        &[wgpu::Backend::Dx12, wgpu::Backend::Vulkan]
+    } else {
+        &[wgpu::Backend::Vulkan]
+    };
+    native
+        .iter()
+        .map(|&backend| helio::driver_cache_file(named, backend))
+        .collect()
+}
+
 /// Requests the device the engine renders with from `adapter`: what `host`
 /// asks for (a window's own needs, or nothing for a headless process), raised
 /// to what Helio needs, and `policy`'s choices of ray tracing tier and
@@ -42,9 +58,7 @@ pub fn request_engine_device(
     host: &wgpu::DeviceDescriptor<'_>,
     policy: &engine_state::settings::DevicePolicy,
 ) -> Result<(wgpu::Device, wgpu::Queue), wgpu::RequestDeviceError> {
-    // With calibrated GPU timestamps where the adapter has them, so profiler
-    // recordings place GPU passes instead of estimating.
-    crate::services::gpu_clock::request_device(
+    crate::services::device_extensions::request_device(
         adapter,
         &engine_device_descriptor(adapter, host, policy),
     )

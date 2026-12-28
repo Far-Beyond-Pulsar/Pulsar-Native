@@ -35,11 +35,11 @@ use ui_level_editor::scene_edit::components;
 use ui_level_editor::scene_edit::{ObjectType, Transform};
 use ui_level_editor::{LevelEditorState, SceneObjectData};
 
+#[path = "common/settled_frames.rs"]
+mod settled_frames;
+
 const SIZE: u32 = 256;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
-/// Frames rendered per observation, so uploads, the object batch's async
-/// draw-count readback and temporal filters settle. `RENDER_ACCEPTANCE_SETTLE_FRAMES`
-/// overrides it.
 
 /// The pipeline a level that names none runs: Helio's old default id, which
 /// the default pipelines plugin's migration makes its deferred graph
@@ -57,6 +57,9 @@ fn shipped_pipeline() -> String {
     pipelines::migrate_pipeline_id(pipelines::LEGACY_DEFAULT_PIPELINE.to_string())
 }
 
+/// Frames rendered per observation once the pipelines are there, so uploads, the
+/// object batch's async draw-count readback and temporal filters settle.
+/// `RENDER_ACCEPTANCE_SETTLE_FRAMES` overrides it.
 fn settle_frames() -> usize {
     std::env::var("RENDER_ACCEPTANCE_SETTLE_FRAMES")
         .ok()
@@ -243,14 +246,21 @@ impl Harness {
     fn renderer(&self, state: &LevelEditorState) -> HelioRenderer {
         let mut renderer = HelioRenderer::new(state.scene.shared_scene());
         renderer.set_editor_camera_state(self.camera);
+        // The editor upscales temporally by default, which moves the
+        // projection by a sequence that never repeats: two frames of a still
+        // scene then differ along every edge, in depth too. These tests
+        // compare frames texel by texel, so the offset is held at zero; the
+        // upscaler still runs.
+        renderer.set_camera_jitter_override(Some([0.0, 0.0]));
         renderer
             .editor_mailbox()
             .set_render_pipeline(Some(shipped_pipeline()));
         renderer
     }
 
-    /// Renders `settle_frames()` frames, running `ui_frame` before each one as
-    /// the UI thread would, and reads back the last one.
+    /// Renders `settle_frames()` frames with every pipeline there, running
+    /// `ui_frame` before each one as the UI thread would, and reads back the
+    /// last one.
     fn frames(&self, renderer: &mut HelioRenderer, ui_frame: impl FnMut()) -> Frame {
         self.frames_at_least(renderer, ui_frame, 0)
     }
@@ -267,7 +277,7 @@ impl Harness {
         let view = self.texture.create_view(&Default::default());
         let mut encoded = false;
         let frames = settle_frames().max(least).max(2) & !1;
-        for frame in 0..frames {
+        settled_frames::settled_frames(frames, |frame| {
             ui_frame();
             if self.nudge_camera.get() {
                 let yaw = self.camera.yaw + if frame % 2 == 0 { 1e-3 } else { 0.0 };
@@ -284,7 +294,7 @@ impl Harness {
             self.device
                 .poll(wgpu::PollType::wait_indefinitely())
                 .unwrap();
-        }
+        });
         assert!(encoded, "no frame was encoded");
         let depth = renderer
             .debug_depth_texture()
@@ -300,12 +310,13 @@ impl Harness {
     /// background, on a busy machine later than any fixed number of frames, so this waits until the
     /// frame holds geometry and three captures in a row hold the same.
     fn still_frames(&self, renderer: &mut HelioRenderer, least: usize) -> Frame {
-        let start = std::time::Instant::now();
         let mut last = self.frames_at_least(renderer, || {}, least);
+        // From here: the first frames wait for the pipelines, under their own limit.
+        let start = std::time::Instant::now();
         let mut same = 0;
         while same < 3 {
             assert!(
-                start.elapsed() < std::time::Duration::from_secs(60),
+                start.elapsed() < std::time::Duration::from_secs(240),
                 "the scene never came to rest"
             );
             std::thread::sleep(std::time::Duration::from_millis(100));
@@ -1164,6 +1175,8 @@ fn meadow(
     plant.general.enabled = true;
     edit(&mut plant);
     FoliageVolume {
+        // A default volume is switched off and grows nothing.
+        enabled: true,
         plants: vec![plant],
         ..Default::default()
     }
@@ -1302,7 +1315,9 @@ fn every_pass_of_the_editor_graph_runs() {
         "VgStream",
         "VgShade",
         "TransparentPass",
-        "FXAA",
+        // The editor's frame is upscaled temporally: FXAA is only the
+        // upscaler's fallback for a project with that off.
+        "TSR",
         "Lens",
         "LensFlare",
         "PostProcess",
@@ -1416,8 +1431,14 @@ fn selected_light_guides_draw_and_clear_in_the_editor_frame() {
     assert!(changed.iter().all(|&count| count > 20), "{changed:?}");
 
     state.scene.world_mut().select(None);
-    let cleared = harness.frames(&mut renderer, || {});
-    assert_eq!(cleared.difference(&clear).color_pixels, 0);
+    // The guides are drawn before the upscaler, whose history lets go of them
+    // over several frames: as many as the renderer says it needs to settle.
+    let settling = renderer.capture_settling_frames() as usize;
+    let cleared = harness.frames_at_least(&mut renderer, || {}, settling);
+    // A guide is over 20 pixels in each half. The temporal history can leave one
+    // or two edge pixels a shade off, however many frames it is given.
+    let left = cleared.difference(&clear).color_pixels;
+    assert!(left <= 4, "{left} pixels of the guides are left");
 }
 
 fn set_light(
@@ -4172,7 +4193,9 @@ fn a_mirrored_mesh_shows_its_outside() {
         ("mirrored in X, Y and Z", [-1.0, -1.0, -1.0]),
     ] {
         transform(&mut state, &id, None, Some(scale));
-        let mirrored = harness.frames(&mut renderer, || {});
+        // The first mirrored instance of a material is a draw key of its own,
+        // skipped until the CPU has read it back, however many frames that is.
+        let mirrored = harness.still_frames(&mut renderer, 0);
         mirrored.dump(&format!("mirror_{}_normals", what.replace(' ', "_")));
         mirrored.dump_depth_change(&plain, &format!("mirror_{}_depth", what.replace(' ', "_")));
         let change = mirrored.difference(&plain);
@@ -4664,11 +4687,13 @@ fn portal_content_moves_without_a_tsr_smear() {
     };
     let settled_at = |state: &LevelEditorState, camera: EditorCameraState| {
         let mut renderer = harness.renderer(state);
+        renderer.set_camera_jitter_override(None);
         settle(&mut renderer, camera);
         harness.read_texture(&harness.texture, wgpu::TextureAspect::All)
     };
     let moved_in = |state: &LevelEditorState| {
         let mut renderer = harness.renderer(state);
+        renderer.set_camera_jitter_override(None);
         settle(&mut renderer, at(0));
         for i in 1..=STEPS {
             render(&mut renderer, at(i));

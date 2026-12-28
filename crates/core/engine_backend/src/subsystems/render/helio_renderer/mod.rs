@@ -1,6 +1,7 @@
 //! Helio renderer — wgpu-based, renders directly into a WgpuSurface each frame.
 
 mod animated_content;
+pub mod camera_flight;
 pub mod camera_ground;
 mod camera_travel;
 pub mod core;
@@ -25,6 +26,7 @@ pub mod project_settings;
 pub mod render_features;
 pub mod renderer;
 pub mod scene_renderer;
+mod tool_overlay;
 
 pub use animated_content::AnimatedContentRegistration;
 pub use camera_ground::{altitude_speed_scale, flight_freedom, CameraGround};
@@ -47,5 +49,9 @@ pub use renderer::{
 };
 pub use scene_renderer::{
     DeviceOwner, FrameCrop, FrameProjection, FrameView, HostPartSetup, PipelineBuildMode,
-    PreparedFrame, SceneRenderer, SceneRendererOptions, ViewWindow,
+    PlainLens, PreparedFrame, SceneRenderer, SceneRendererOptions, ViewWindow,
+};
+pub use tool_overlay::{
+    OverlayDepth, OverlayLabel, OverlayLine, OverlayPoint, OverlayTriangle, PlacedLabel,
+    ToolOverlay,
 };

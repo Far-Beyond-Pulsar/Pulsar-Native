@@ -1,5 +1,5 @@
 //! Virtual geometry end to end, headless (plan
-//! `.agents/plans/virtual-geometry.md`, T10): a dense mesh with
+//! `docs/public/docs/engine-dev/geometry/virtual-geometry.md`, T10): a dense mesh with
 //! `virtual_geometry` on is built into a `.vgeo` in the background,
 //! streamed in, and then drawn by the cluster pipeline instead of the classic
 //! mesh path, through the editor's real `HelioRenderer`.
@@ -53,6 +53,9 @@ use ui_level_editor::commands::{execute_command, SceneCommand};
 use ui_level_editor::scene_edit::components;
 use ui_level_editor::scene_edit::{ObjectType, Transform};
 use ui_level_editor::{LevelEditorState, SceneObjectData};
+
+#[path = "common/settled_frames.rs"]
+mod settled_frames;
 
 const SIZE: u32 = 256;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -294,17 +297,19 @@ impl Harness {
     fn renderer(&self, state: &LevelEditorState) -> HelioRenderer {
         let mut renderer = HelioRenderer::new(state.scene.shared_scene());
         renderer.set_editor_camera_state(self.camera);
+        // Frames are compared, whichever of the temporal sequence they are.
+        renderer.set_camera_jitter_override(Some([0.0, 0.0]));
         renderer
             .editor_mailbox()
             .set_render_pipeline(Some(shipped_pipeline()));
         renderer
     }
 
-    /// Renders `frames` frames and reads the last one back.
+    /// Renders `frames` frames with every pipeline there and reads the last one back.
     fn frames(&self, renderer: &mut HelioRenderer, frames: usize) -> Frame {
         let view = self.texture.create_view(&Default::default());
         let mut encoded = false;
-        for frame in 0..frames {
+        settled_frames::settled_frames(frames, |frame| {
             // Alternate a tiny camera nudge: a still camera lets the renderer
             // skip frames, and the nudge ends at the base pose.
             let yaw = self.camera.yaw + if frame % 2 == 0 { 1e-3 } else { 0.0 };
@@ -316,7 +321,7 @@ impl Harness {
             self.device
                 .poll(wgpu::PollType::wait_indefinitely())
                 .unwrap();
-        }
+        });
         assert!(encoded, "no frame was encoded");
         let depth = renderer
             .debug_depth_texture()

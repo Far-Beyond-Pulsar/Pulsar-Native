@@ -6,6 +6,9 @@ use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use std::time::Duration;
 use ui_level_editor::LevelEditorState;
 
+#[path = "settled_frames.rs"]
+mod settled_frames;
+
 pub const SIDE: u32 = 256;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
@@ -69,7 +72,8 @@ pub fn picture(
     debug_picture(gpu, state, position, 0, 16)
 }
 
-/// [`picture`] in the debug view `mode`, after `frames` frames.
+/// [`picture`] in the debug view `mode`, after `frames` frames with every
+/// pipeline there: they compile beside the frames, which draw without them.
 pub fn debug_picture(
     (device, queue): &(wgpu::Device, wgpu::Queue),
     state: &LevelEditorState,
@@ -104,7 +108,7 @@ pub fn debug_picture(
         .editor_mailbox()
         .set_render_pipeline(Some(pipeline));
     renderer.editor_mailbox().set_viewport_debug_mode(mode);
-    for _ in 0..frames {
+    settled_frames::settled_frames(frames, |_| {
         renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
         let _ = renderer.render_frame(device, queue, &view, SIDE, SIDE, FORMAT);
         let loaded = state
@@ -115,6 +119,6 @@ pub fn debug_picture(
         device
             .poll(wgpu::PollType::wait_indefinitely())
             .expect("poll");
-    }
+    });
     read(device, queue, &texture)
 }

@@ -164,7 +164,7 @@ impl HelioRenderer {
             None => (self.cam.forward(), self.cam.frame_up()),
         };
         frame_span!("pulsar: HelioRenderer::frame_prepare");
-        let viewport_fov_y = inner.scene.viewport_fov_y();
+        let lens = inner.scene.plain_lens();
         let prepared = inner.scene.prepare_frame(
             &FrameView {
                 eye: self.cam.position,
@@ -182,9 +182,9 @@ impl HelioRenderer {
                     }
                 } else {
                     FrameProjection::Perspective {
-                        fov_y: viewport_fov_y,
-                        near: 0.1,
-                        far: 10_000.0,
+                        fov_y: lens.fov_y,
+                        near: lens.near,
+                        far: lens.far,
                     }
                 },
                 crop,
@@ -193,7 +193,7 @@ impl HelioRenderer {
         );
         // The view's optics (a lens) may set the field of view the frame
         // drew with; picking and the gizmo project with that one.
-        self.drawn_fov_y = prepared.fov_y.unwrap_or(viewport_fov_y);
+        self.drawn_fov_y = prepared.fov_y.unwrap_or(lens.fov_y);
         self.drawn_field_of_view = prepared.field_of_view;
         prepared
     }
@@ -211,6 +211,8 @@ impl HelioRenderer {
             profiling::profile_scope!("helio_scene_store_read_lock_wait (gizmo)");
             self.scene_store.read_traced()
         };
+        // Before the gizmo, which draws over it.
+        self.draw_tool_overlay(inner);
         if self.capture_view.hide_gizmos {
             return;
         }
@@ -218,6 +220,39 @@ impl HelioRenderer {
         inner
             .interaction
             .draw_gizmo(&mut inner.scene.renderer, &store.world);
+    }
+
+    /// Draw the tool's overlay with this frame's camera: what the scene hides
+    /// goes to an editor line layer, the rest to the debug pass over it.
+    fn draw_tool_overlay(&self, inner: &mut HelioInner) {
+        profiling::profile_scope!("helio_draw_tool_overlay");
+        let overlay = self.tool_overlay.take();
+        let geometry = if self.capture_view.hide_overlays || overlay.is_empty() {
+            Default::default()
+        } else {
+            self.overlay_view().geometry(&overlay)
+        };
+        let renderer = &mut inner.scene.renderer;
+        renderer.debug_set_editor_lines(TOOL_OVERLAY_LAYER, geometry.tested_lines);
+        renderer.debug_set_editor_triangles(TOOL_OVERLAY_LAYER, geometry.tested_triangles);
+        if geometry.top_lines.is_empty() && geometry.top_triangles.is_empty() {
+            self.tool_overlay.set_labels(geometry.labels);
+            return;
+        }
+        renderer.debug_batch(|batch| {
+            for pair in geometry.top_lines.chunks_exact(2) {
+                batch.line(pair[0].position, pair[1].position, pair[0].color);
+            }
+            for tri in geometry.top_triangles.chunks_exact(3) {
+                batch.tri(
+                    tri[0].position,
+                    tri[1].position,
+                    tri[2].position,
+                    tri[0].color,
+                );
+            }
+        });
+        self.tool_overlay.set_labels(geometry.labels);
     }
 
     /// Reset the upscaler's history when a capture tile or a camera jump asked for it.
@@ -279,8 +314,7 @@ impl HelioRenderer {
         profiling::profile_scope!("helio_render_submit");
         {
             profiling::profile_scope!("helio_upload");
-            inner.scene.upload();
-            drop(turn);
+            inner.scene.upload(turn);
         }
         // Separates a wait on the scene lock (the UI thread editing)
         // from the graph's own work in VOXEL_FRAME_PHASES.

@@ -12,14 +12,15 @@ editor graph ──save──▶ graph_save.json
      ▼ Compile (F7)
 validation ──▶ blueprint_compiler::compile ──▶ pulsar_script_vm::Module
                                                    │
-                         ┌─────────────────────────┴──────────────────────────┐
-                         ▼ VM target                                           ▼ Rust target (default)
-              events/.build/module.json                       pulsar_script_codegen::actor
-              loaded by the ScriptRuntime                     → events/events.rs, vars/mod.rs, mod.rs
+                                                   ▼
+              <project>/target/pulsar/scripts/<class id>/module.json      (pulsar_class::ModuleStore)
+                         │                                       │
+                         ▼ always                                ▼ class set to "Rust"
+              loaded by the ScriptRuntime            pulsar_project::sync writes the game's
+              (packaged: Pulsar/modules/<id>.pvm)    .pulsar/build/game/src/classes/<name>.rs
 ```
 
-`graph_save.json` is the source of truth. Everything under `events/` and `vars/` is regenerated on
-compile; never edit it by hand.
+`graph_save.json` is the source of truth. A compiled module is build output, never in the class folder.
 
 Plugin paths below are relative to `plugins/vendor/blueprint_editor/` (the Plugin_Blueprints
 submodule).
@@ -67,32 +68,32 @@ aborts it on errors:
   (component and value-type methods, accessors). Variables, component property/method nodes and
   engine events (`event::on/send/broadcast/to_class::<Event>`) are covered in the crate doc.
 
-## 4a. VM target
+## 4a. The module
 
-Writes `<class>/events/.build/module.json` (and a `language` file containing `blueprint`).
-`pulsar_game::scripting` loads it into `pulsar_script_runtime::ScriptRuntime`
-(`ScriptDriver`, `module_file` prefers `module.pvm` over `module.json`), and the `TickLoop` drives
-it once the game calls `enable_project_scripting()`.
+Compiling writes the class's module to the project's store, `<project>/target/pulsar/scripts/<class id>/`:
+`module.json`, `language` (which language wrote it) and `source.json` (which source it came from)
+(`crates/core/pulsar_class/src/modules.rs`). A module left in a class's `events/.build/` by an older editor is moved there.
+A packaged game reads the binary form, `Pulsar/modules/<id>.pvm`; `module_file` takes the cooked one when the content has it.
+`pulsar_game::scripting` loads it into `pulsar_script_runtime::ScriptRuntime` (`ScriptDriver`), and the `TickLoop` drives it
+once the game calls `enable_project_scripting()`.
 
-## 4b. Rust target (default)
+## 4b. Classes set to Rust
 
-`CompileMode` defaults to `DirectRust` (`src/core/types.rs`); the toolbar switches between
-"Rust" and "VM". The same module is exported to Rust by
-`pulsar_script_codegen::actor::generate_actor`:
+The toolbar's picker (Rust or VM) is saved with the class as its `compile_target`. For a class set to `rust`,
+`pulsar_project::sync` generates Rust from the stored module (`pulsar_script_codegen::actor::generate_actor`) into the
+generated game crate; the Blueprint editor writes no Rust. It is a `#[derive(EngineClass)]` struct over
+`pulsar_game::scripting::export::ExportedScript` with `impl pulsar_game::lifecycle::NativeActor`.
 
-- `events/events.rs`: a `#[derive(EngineClass)]` struct holding a
-  `pulsar_game::scripting::export::ExportedScript`, with `impl pulsar_game::lifecycle::NativeActor` (by full path: `NativeActor` is the boxed, entity-owning form whose callbacks get the entity, the world and the lifecycle context; a component class uses `lifecycle::Actor`/`WorldActor` instead, see `/add-component`). `TickLoop::register_native_actor` runs it through the component lifecycle (`.agents/ECS.md`, "Actors")
-- `events/mod.rs`, `<class>/mod.rs`, and `vars/mod.rs` (from `vars_save.json`)
-- `pub mod <Name>;` appended to the parent `mod.rs` (normally `src/classes/mod.rs`)
+**The game compiles it but still runs the module:** nothing binds a placed object to the compiled form yet
+(`docs/public/docs/engine-dev/building/game-build.md`, "Rust classes"). The graph needs at least one event node, and classes with component-scoped event
+subscriptions are refused ("Use the VM compile target for this class"); both then run as scripts, with a warning in the
+build's log.
 
-The graph needs at least one event node. Classes with component-scoped event subscriptions are
-refused ("Use the VM compile target for this class").
-
-## 4c. How a class instance gets `begin_play`/`tick`/`end_play`
+## 5. How a class instance gets `begin_play`/`tick`/`end_play`
 
 A Blueprint class on an object is a `ClassInstance` component whose lifecycle is the engine's
 component lifecycle (`crates/core/pulsar_class/src/lifecycle.rs`, a `WorldActor` table submitted
-as an `EngineActor`; `.agents/COMPONENT_LIFECYCLE.md`, "Scripts: a class instance is a component"). Its callbacks run no
+as an `EngineActor`; `docs/public/docs/engine-dev/scene-data/component-lifecycle.md`, "Scripts: a class instance is a component"). Its callbacks run no
 script: they post `ClassEvent::{Begin, Construct, End}` to a `ClassInbox` the `ScriptDriver` holds
 in the session scope, and the driver applies them at the start of the script phase. The session
 end ends every instance before the host restores its snapshot.
@@ -106,25 +107,11 @@ fails a class that names a reflected method like one (`/add-component`).
 ## Class Directory Layout
 
 ```
-src/classes/<ClassName>/          (or <ClassName>.class/)
-├── graph_save.json               ← source of truth
-├── prefab.json                   ← component classes only
-├── vars_save.json                ← written on variable changes and Rust compile
-├── mod.rs                        ← Rust target
-├── vars/mod.rs                   ← Rust target
-└── events/
-    ├── mod.rs                    ← Rust target
-    ├── events.rs                 ← Rust target; generated, DO NOT EDIT
-    └── .build/
-        ├── module.json           ← VM target
-        └── language              ← VM target
+<ClassName>.class/  (anywhere in the project, or src/classes/<ClassName>/)
+├── graph_save.json               the graph: source of truth
+├── prefab.json                   component classes only
+└── vars_save.json                the variables
 ```
-
-Generated projects get `src/classes/mod.rs` rebuilt from disk (one `pub mod X;` per class
-directory with a `mod.rs`) by `ensure_core_bootstrap` in
-`crates/core/engine_backend/src/services/core_project_builder.rs`, on Build Core, PIE and packaging.
-
----
 
 ## Adding Nodes
 

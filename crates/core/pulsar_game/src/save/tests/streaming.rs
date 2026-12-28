@@ -1,6 +1,6 @@
 //! Saving and loading in a level whose objects come and go by distance.
 
-use engine_backend::scene::level_streaming::StreamingClassRegistration;
+use engine_backend::scene::level_streaming::{layers, StreamingClassRegistration};
 
 use super::*;
 use crate::save::track::ChangeTracker;
@@ -10,6 +10,7 @@ pulsar_plugins::inventory::submit! {
         origin: "engine:save_test",
         class_name: "VaultComponent",
         reach: |_| Some(1.0),
+        as_loaded: None,
     }
 }
 
@@ -106,6 +107,131 @@ fn an_object_whose_cell_is_out_is_neither_destroyed_nor_new() {
     let back = save(&mut game, "back");
     assert_eq!(back.destroyed, changed.destroyed);
     assert_eq!(back.objects, changed.objects);
+}
+
+/// The same things happen in a level that streams and in one that is there as a
+/// whole: the two saves are the same.
+#[test]
+fn a_play_through_saves_the_same_with_streaming_on_and_off() {
+    let play_through = |streams: bool| {
+        let project = streaming_project();
+        if !streams {
+            let file = project.path().join("test.level");
+            let level = std::fs::read_to_string(&file).unwrap();
+            let on = "\"level_streaming\":true";
+            assert!(level.contains(on));
+            std::fs::write(&file, level.replace(on, "\"level_streaming\":false")).unwrap();
+        }
+        let mut game = play(project.path());
+        for (step, place) in [0, 40, 90, 10, 60, 0, 90].into_iter().enumerate() {
+            go_to(&mut game, f64::from(place) * 10.0);
+            let here = |n: u32| format!("n{}", place + n);
+            // Pay into one, move one a little and one far, hide one.
+            {
+                let mut store = game.scene_store.write();
+                let world = &mut store.world;
+                let vault = vaults(world, &here(1))[0].0;
+                world.get_mut::<VaultComponent>(vault).unwrap().coins += 1 + step as i32;
+                let hidden = entity(world, &here(2));
+                world.get_mut::<Visibility>(hidden).unwrap().visible = step % 2 == 0;
+                let x = f64::from(place) * 10.0;
+                move_to(world, &here(3), [x + 30.0, 0.25 * step as f64, 0.0]);
+                move_to(world, &here(4), [x + 40.0, 300.0 + step as f64, 0.0]);
+            }
+            if step < 3 {
+                despawn(&game, &here(5));
+            }
+            game.tick_once();
+        }
+        assert_eq!(present(&game, "n1"), !streams, "it left, changed");
+        let there = save(&mut game, "there");
+        go_to(&mut game, 0.0);
+        let back = save(&mut game, "back");
+        assert_eq!(there.objects, back.objects);
+        assert_eq!(there.destroyed, back.destroyed);
+        // The coins there were, and those of the two visits.
+        assert_eq!(coins(&game, "n1"), 1 + 1 + 6);
+        back
+    };
+    let (on, off) = (play_through(true), play_through(false));
+    assert_eq!(on.objects, off.objects);
+    assert_eq!(on.destroyed, off.destroyed);
+    assert!(!on.objects.is_empty());
+}
+
+/// Which layers are on is saved, and what play changed in one that is off.
+#[test]
+fn a_saved_game_knows_its_layers() {
+    for streams in [true, false] {
+        let project = streaming_project();
+        let file = project.path().join("test.level");
+        let mut level: serde_json::Value =
+            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+        level["world_settings"]["level_streaming"] = json!(streams);
+        for n in 1..=3 {
+            level["objects"][n]["props"] = json!({ "layer": "quest" });
+        }
+        std::fs::write(&file, level.to_string()).unwrap();
+        let mut game = play(project.path());
+        assert!(present(&game, "n1") && present(&game, "n3"));
+        {
+            let mut store = game.scene_store.write();
+            let vault = vaults(&store.world, "n1")[0].0;
+            let mut vault = store.world.get_mut::<VaultComponent>(vault).unwrap();
+            vault.coins = 50;
+        }
+        despawn(&game, "n2");
+        game.tick_once();
+        let turn = |game: &mut TickLoop, on: bool| {
+            assert!(layers::set_on(&game.scene_store.read().world, "quest", on));
+            go_to(game, 0.0);
+            go_to(game, 0.0);
+        };
+        turn(&mut game, false);
+        assert!(present(&game, "n0") && !present(&game, "n1") && !present(&game, "n3"));
+        let saved = save(&mut game, "off");
+        assert_eq!(ids(&saved.destroyed), ["n2"]);
+        assert_eq!(ids(saved.objects.keys()), ["n1"]);
+        drop(game);
+
+        let mut game = load(project.path(), "off");
+        assert!(present(&game, "n0") && !present(&game, "n1") && !present(&game, "n3"));
+        let again = save(&mut game, "again");
+        assert_eq!(again.objects, saved.objects);
+        assert_eq!(again.destroyed, saved.destroyed);
+        assert_eq!(again.layers, saved.layers);
+        turn(&mut game, true);
+        assert!(present(&game, "n1") && !present(&game, "n2") && present(&game, "n3"));
+        assert_eq!(coins(&game, "n1"), 50);
+    }
+}
+
+/// Written, left for elsewhere, saved there and loaded: it is there in the
+/// running game and in the loaded one.
+#[test]
+fn a_value_written_before_its_cell_was_left_is_saved() {
+    let project = streaming_project();
+    let mut game = play(project.path());
+    {
+        let mut store = game.scene_store.write();
+        let changed = vaults(&store.world, "n0")[0].0;
+        let mut vault = store.world.get_mut::<VaultComponent>(changed).unwrap();
+        vault.coins = 50;
+    }
+    // Ticks that bring nothing in or out read the write too.
+    game.tick_once();
+    go_to(&mut game, 900.0);
+    assert!(!present(&game, "n1"));
+    let saved = save(&mut game, "away");
+    assert_eq!(ids(saved.objects.keys()), ["n0"]);
+    go_to(&mut game, 0.0);
+    assert!(present(&game, "n1"));
+    assert_eq!(coins(&game, "n0"), 50);
+    assert_eq!(save(&mut game, "back").objects, saved.objects);
+    drop(game);
+
+    let game = load(project.path(), "away");
+    assert_eq!(coins(&game, "n0"), 50);
 }
 
 #[test]
@@ -216,7 +342,7 @@ fn a_journal_that_ran_over_tells_arrived_from_destroyed() {
         .collect();
     let read = world.read_changes(&mut journal, &mut Vec::new());
     assert!(matches!(read, pulsar_scenedb::ChangeRead::Overflowed));
-    tracker.follow_streaming(&world, &|_| true, &|id| id == "leaves");
+    tracker.follow_streaming(&world, &|_| true, &|id| id == "leaves", &|_| false);
 
     assert!(!tracker.level.contains_key(&leaves));
     assert_eq!(

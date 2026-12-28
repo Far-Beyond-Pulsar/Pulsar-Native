@@ -4,7 +4,7 @@
 # The materials api's material instance: SceneDB type attachments (ledger,
 # GPU mirror and clear) and their binding registration. Other kinds create
 # material instances (a mesh's slots), so the rows are written whether or not
-# the materials plugin is enabled (p19, PLUGIN_API_REFACTOR_PLAN.md section 11);
+# the materials plugin is enabled (p19);
 # moving them needs a SceneDB binding-registration seam.
 plugins/vendor/materials/api/src/instance.rs: pulsar_scenedb::pulsar_reflection::inventory::submit! {  # SceneDB handle ledger type attachment
 plugins/vendor/materials/api/src/instance.rs: static REGISTER: std::sync::Once = std::sync::Once::new();  # SceneDB binding registered once

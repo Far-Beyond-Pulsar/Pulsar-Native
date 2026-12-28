@@ -34,6 +34,10 @@ pub struct PieControl {
     pub pending_start: Option<PieStartRequest>,
     /// True once the viewport has a live embedded game.
     pub active: bool,
+    /// A game was given the editor's world since Play began, whether or not it
+    /// started or still runs. Until Stop the world is then what that game left
+    /// of the level, which for one that streams is not all of it.
+    pub game_had_world: bool,
     /// True while the background build runs (nothing to show yet).
     pub building: bool,
     /// Set on Stop; the viewport tears down the host and clears it.
@@ -45,6 +49,9 @@ pub struct PieControl {
     pub build_generation: u64,
     /// Last build/start error, surfaced by the viewport/toolbar.
     pub last_error: Option<String>,
+    /// [`Self::last_error`] is a running game that could not be drawn, not a
+    /// build or a start: its notification is titled for that.
+    pub draw_failed: bool,
     /// Asset updates (e.g. an edited class) waiting to be forwarded to the
     /// running game; the viewport delivers them on the render thread.
     pub pending_asset_updates: Vec<plugin_editor_api::AssetUpdated>,
@@ -92,6 +99,14 @@ pub struct GameScreenshotRequest {
     pub reply: Sender<Result<McpScreenshotOutcome, String>>,
 }
 
+impl PieControl {
+    /// The error still to be shown, with whether it is a failed draw.
+    pub fn take_error(&mut self) -> Option<(String, bool)> {
+        let draw_failed = std::mem::take(&mut self.draw_failed);
+        self.last_error.take().map(|error| (error, draw_failed))
+    }
+}
+
 /// Problems kept in [`PieControl::problems`].
 pub const MAX_PIE_PROBLEMS: usize = 200;
 
@@ -119,4 +134,33 @@ pub struct PieStartRequest {
     /// loaded: the viewport keeps the running game and reloads every
     /// script class in it instead of swapping the library.
     pub scripts_only: bool,
+    /// What an in-editor game would read while it is built, read ahead by the
+    /// build task. Empty for a game library, which reads its own.
+    pub content: pulsar_game::play_content::PlayContent,
+    /// `library` made ready to load by the build task. `None` when loading
+    /// the same build again, which copies it where it is.
+    pub library_copy: Option<std::sync::Arc<engine_backend::services::PieLibraryCopy>>,
+    /// When `library` was built, as the build task found it.
+    pub library_built: Option<std::time::SystemTime>,
+    /// With `scripts_only`: what tells the running game to reload its
+    /// classes, listed by the build task.
+    pub reload_events: Vec<plugin_editor_api::AssetUpdated>,
+}
+
+#[cfg(test)]
+mod pie_error_tests {
+    use super::PieControl;
+
+    #[test]
+    fn a_failed_draw_is_told_apart_from_the_next_error() {
+        let mut pie = PieControl {
+            last_error: Some("drawing".into()),
+            draw_failed: true,
+            ..Default::default()
+        };
+        assert_eq!(pie.take_error(), Some(("drawing".into(), true)));
+        assert_eq!(pie.take_error(), None);
+        pie.last_error = Some("cargo".into());
+        assert_eq!(pie.take_error(), Some(("cargo".into(), false)));
+    }
 }

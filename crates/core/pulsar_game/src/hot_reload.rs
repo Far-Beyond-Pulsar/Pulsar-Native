@@ -1,7 +1,7 @@
 //! The running game's side of hot reload (feature `hot-reload`, which a build
 //! made to ship never has): between two ticks it loads the code the editor
 //! sends, or saves for the build that takes over from it.
-//! `.agents/HOT_RELOAD.md` has the whole of it.
+//! `docs/public/docs/engine-dev/building/hot-reload.md` has the whole of it.
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 

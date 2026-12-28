@@ -441,6 +441,7 @@ impl Keeper {
         };
         let about = SaveData {
             viewed_from: save.viewed_from.clone(),
+            layers: save.layers.clone(),
             spawn_serial: save.spawn_serial,
             rules: save.rules,
             ..SaveData::default()
@@ -513,6 +514,7 @@ fn read_value(save: &mut SaveData, key: &str, value: &[u8]) -> Result<u128, Keep
         "about" => {
             let about: SaveData = parse(key, &json)?;
             save.viewed_from = about.viewed_from;
+            save.layers = about.layers;
             save.spawn_serial = about.spawn_serial;
             save.rules = about.rules;
         }

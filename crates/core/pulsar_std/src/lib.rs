@@ -23,6 +23,9 @@ pub fn unsafe_process_allowed() -> bool {
     UNSAFE_PROCESS_ALLOWED.load(Ordering::Relaxed)
 }
 
+// What a game prints.
+pub mod console;
+
 // Registry infrastructure
 pub mod registry;
 pub mod type_constructors;

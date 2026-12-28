@@ -51,6 +51,7 @@ mod memory;
 mod offscreen;
 mod pacing;
 mod performance;
+mod play;
 mod replaced_pools;
 mod runtime;
 mod scheduler;
@@ -59,15 +60,19 @@ mod service;
 mod tests;
 mod types;
 
-pub use device::{engine_device_descriptor, request_engine_device};
+pub use device::{engine_device_descriptor, pipeline_cache_files, request_engine_device};
 pub use driven::{DrivenFrame, DrivenRuntime};
 pub use headset::{HeadsetClaim, Picture};
 pub use offscreen::OffscreenTarget;
 pub use pacing::{FrameKind, Pace, PacingPolicy, Presence};
 pub use performance::RuntimePerformance;
+pub use play::{frees_pending, hold_for_play, PlayHold};
 pub use runtime::RuntimeHandle;
 pub use service::{global, RenderRuntimes, SubmitGate};
-pub use types::{FrameTarget, RuntimeDescription, RuntimeState, SharedRenderer, UpdateMode};
+pub use types::{
+    AnyRenderer, FrameTarget, RuntimeDescription, RuntimeRenderer, RuntimeState, SharedRenderer,
+    UpdateMode,
+};
 
 /// Who a runtime's origin is, as the Renderers view names it.
 fn owner_label(origin: &'static str) -> String {

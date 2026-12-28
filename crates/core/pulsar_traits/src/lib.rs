@@ -20,7 +20,7 @@
 //! (`pulsar.GameMode`, `<plugin id>.<Trait>`) and versioned
 //! (`meta.contractVersion`). The runtime dispatches trait methods through
 //! `pulsar_game`'s `RuntimeTraits`, to a script class's handler or a native
-//! component's method alike. See `.agents/TRAITS.md`.
+//! component's method alike. See `docs/public/docs/engine-dev/gameplay/traits.md`.
 
 pub mod builtin;
 pub mod catalog;

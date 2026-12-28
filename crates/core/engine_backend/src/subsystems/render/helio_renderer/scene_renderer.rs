@@ -168,6 +168,16 @@ pub enum FrameProjection {
     },
 }
 
+/// The perspective of a view with no camera of its own
+/// ([`SceneRenderer::plain_lens`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PlainLens {
+    /// Vertical field of view, radians.
+    pub fov_y: f32,
+    pub near: f32,
+    pub far: f32,
+}
+
 /// A frame placed by [`SceneRenderer::prepare_frame`].
 pub struct PreparedFrame {
     pub camera: Camera,
@@ -183,8 +193,8 @@ pub struct PreparedFrame {
     /// fixed). Already logged.
     pub new_errors: Option<Vec<String>>,
     /// The frame's turn with the scene, from its first look until it is
-    /// uploaded (`crate::scene::lock`, "Turns"): drop it then, or a game's
-    /// next tick waits for the drawing too.
+    /// uploaded (`crate::scene::lock`, "Turns"): [`SceneRenderer::upload`]
+    /// takes it, or a game's next tick waits for the drawing too.
     pub turn: SceneTurn,
 }
 
@@ -205,7 +215,8 @@ pub struct SceneRenderer {
     pub renderer: Renderer,
     /// Draws a game (not an editor's viewport): scripts ask for its view.
     draws_game: bool,
-    project_settings: super::project_settings::ProjectGraphSettingsCache,
+    /// The project's settings, and those the graph was built from.
+    project_settings: super::project_settings::GraphSettingsRecord,
     /// Whether a changed setting still waits for this renderer's rebuild.
     rebuilding: pulsar_settings::project::rendering::Rebuilding,
     scene: SharedScene,
@@ -236,6 +247,10 @@ pub struct SceneRenderer {
     /// What the host publishes for this view's passes besides the scene's
     /// payloads ([`Self::set_view_payload`]).
     view_payloads: Vec<(&'static str, super::ViewPayload)>,
+    /// The post-process baseline last published, and whether this host shows
+    /// bloom ([`Self::show_bloom`]).
+    post_baseline: Option<crate::scene::PostBaseline>,
+    bloom_shown: bool,
     /// The editor's construct pump ([`SceneRendererOptions::construct_pump`]).
     construct_pump: Option<crate::scene::EditorConstructPump>,
     /// The last GPU timings read, and the (renderer, GPU frame) already
@@ -321,6 +336,8 @@ impl SceneRenderer {
         // they run under their own names) is Helio's (`helio_core::vram`); the
         // host parts open their own owners below.
         let _vram_owner = helio_core::vram::helio();
+        // What the graph is built from, to notice a later change.
+        let project_settings = super::project_settings::GraphSettingsRecord::new();
         // Every renderer setting comes from the project, through Helio's
         // description of them.
         let settings = super::project_settings::renderer();
@@ -389,7 +406,7 @@ impl SceneRenderer {
         let mut this = Self {
             renderer,
             draws_game: !options.editor_mode,
-            project_settings: super::project_settings::ProjectGraphSettingsCache::new(),
+            project_settings,
             rebuilding: Default::default(),
             scene: scene.clone(),
             queue,
@@ -405,6 +422,8 @@ impl SceneRenderer {
             pipeline_reported: true,
             pipeline_build: options.pipeline_build,
             view_payloads: Vec::new(),
+            post_baseline: None,
+            bloom_shown: true,
             construct_pump: options.construct_pump.clone(),
             gpu_profile: super::core::GpuProfilerData::default(),
             gpu_reported: None,
@@ -421,11 +440,24 @@ impl SceneRenderer {
         this
     }
 
+    /// Rebuilds the graph when a project setting it is built from changed.
+    /// [`Self::prepare_frame`] does it, so every host follows the settings; a
+    /// host that must build outside a lock of its own calls it before that.
+    pub(super) fn follow_graph_settings(&mut self) {
+        if let Some(reasons) = self.project_settings.take_rebuild() {
+            tracing::info!(
+                ?reasons,
+                "Rebuilding the render graph because graph-affecting project settings changed"
+            );
+            self.apply_graph_settings();
+        }
+    }
+
     /// Takes the project's settings as they are now, for those the graph is
-    /// built from: the graph rebuilds off the frame thread and the one that
-    /// renders draws on until it is done. The renderer, its host parts, its
-    /// scene derivations and the loaded content stay.
-    pub fn apply_graph_settings(&mut self) {
+    /// built from. The renderer, its host parts, its scene derivations and the
+    /// loaded content stay; where the graph builds, and whether the one that
+    /// renders draws on meanwhile, is the host's [`PipelineBuildMode`].
+    fn apply_graph_settings(&mut self) {
         let _vram_owner = helio_core::vram::helio();
         let settings = super::project_settings::renderer();
         let config = super::project_settings::configure(self.renderer.renderer_config(), &settings);
@@ -540,6 +572,40 @@ impl SceneRenderer {
         changed
     }
 
+    /// Whether this view shows bloom where the project enables it (it does
+    /// unless told otherwise: the editor's Bloom toggle).
+    pub fn show_bloom(&mut self, shown: bool) {
+        self.bloom_shown = shown;
+    }
+
+    /// Keep the post-process baseline in step with the project's graphics
+    /// settings ([`crate::scene::PostBaseline`]), published as the frame's
+    /// `helio_pass_postprocess::POST_BASELINE`; nothing is written into the
+    /// scene. Every frame does it; returns whether it changed, for a host
+    /// that asks before deciding whether to draw one.
+    pub fn sync_post_baseline(&mut self) -> bool {
+        let desired = crate::scene::PostBaseline::from_project_settings(self.bloom_shown);
+        if self.post_baseline == Some(desired) {
+            return false;
+        }
+        self.set_view_payload(
+            helio_pass_postprocess::POST_BASELINE.key(),
+            Some(Arc::new(desired.settings())),
+        );
+        self.post_baseline = Some(desired);
+        tracing::info!(
+            bloom = desired.bloom_enabled,
+            intensity = desired.bloom_intensity,
+            "Post-process baseline updated"
+        );
+        true
+    }
+
+    /// The post-process baseline published last.
+    pub fn post_baseline(&self) -> Option<helio_pass_postprocess::PostProcessSettings> {
+        self.post_baseline.map(|baseline| baseline.settings())
+    }
+
     /// What the renderer was told to run; [`PipelineState::reason`] says why
     /// none does. Whether the pipeline built is `renderer.pipeline_status()`.
     ///
@@ -627,10 +693,9 @@ impl SceneRenderer {
     /// shared lock, so call one of them after this.
     pub fn step_scene(&mut self, scene: &mut pulsar_scenedb::SceneDb) {
         profiling::profile_scope!("helio_scene_store_step");
-        pulsar_world_registry::install_scene_subsystems(scene);
-        // Not `step`: that also flushes the GPU mirror, with the caller's
-        // exclusive lock held. `upload` flushes it under a shared one.
-        scene.simulate();
+        // Not `SceneDb::step`: that also flushes the GPU mirror, with the
+        // caller's exclusive lock held. `upload` flushes it under a shared one.
+        crate::scene::step_subsystems(scene);
     }
 
     /// What the frame reads from the scene, read once per world revision.
@@ -667,17 +732,21 @@ impl SceneRenderer {
         self.ground.lift_out_of_ground(&mut scene.world, eye)
     }
 
-    /// Place this frame's camera and hand the renderer what the scene's
-    /// content publishes. `size` is the frame's in pixels.
-    /// The editor viewport's vertical field of view in radians: the project setting
-    /// `rendering.camera_fov_y_degrees` (live, default 45).
-    pub fn viewport_fov_y(&mut self) -> f32 {
-        (self
-            .project_settings
-            .load()
-            .renderer
-            .number("camera_fov_y_degrees") as f32)
-            .to_radians()
+    /// The lens of a view with no camera of its own, the editor's viewport and
+    /// a game's free camera alike, so that both show a level the same way. The
+    /// field of view is the project setting `rendering.camera_fov_y_degrees`
+    /// (live, default 45).
+    pub fn plain_lens(&mut self) -> PlainLens {
+        PlainLens {
+            fov_y: (self
+                .project_settings
+                .load()
+                .renderer
+                .number("camera_fov_y_degrees") as f32)
+                .to_radians(),
+            near: 0.1,
+            far: 10_000.0,
+        }
     }
 
     /// The setting the plugins' optics replace in the view of the last
@@ -693,12 +762,15 @@ impl SceneRenderer {
         super::render_features::view_field_of_view_override(&store.world, view_id, drawn)
     }
 
+    /// Place this frame's camera and hand the renderer what the scene's
+    /// content publishes. `size` is the frame's in pixels.
     pub fn prepare_frame(&mut self, view: &FrameView, size: [u32; 2]) -> PreparedFrame {
         profiling::profile_scope!("helio_frame_prepare");
         {
             profiling::profile_scope!("helio_follow_pipeline");
             self.follow_pipeline();
         }
+        self.follow_graph_settings();
         let turn = self.scene.turn();
         // The plugins' per-renderer state (the virtual-geometry assets the
         // scene asks for, built and streamed).
@@ -723,6 +795,7 @@ impl SceneRenderer {
         for (key, payload) in published.payloads {
             payloads.insert_any(key, payload);
         }
+        self.sync_post_baseline();
         for (key, payload) in &self.view_payloads {
             payloads.insert_any(key, payload.clone());
         }
@@ -940,8 +1013,9 @@ impl SceneRenderer {
 
     /// Bring the GPU up to date with the scene: bind the assets that
     /// finished loading, flush the GPU mirror and close the frame's change
-    /// window. [`Self::render`] does it first.
-    pub fn upload(&mut self) {
+    /// window. [`Self::render`] does it first. `turn` ([`PreparedFrame::turn`])
+    /// ends after the last read of the scene, before the work that reads none.
+    pub fn upload(&mut self, turn: SceneTurn) {
         // Loads start nearest the viewer first (the previous frame's camera).
         if let Some(view) = self.asset_view {
             crate::scene::set_asset_view(&self.scene, view);
@@ -984,6 +1058,12 @@ impl SceneRenderer {
             let _vram_owner = helio_core::vram::root_scope(*owner);
             part.publish_frame(&self.scene, &mut self.renderer, self.camera.as_ref());
         }
+        drop(turn);
+        for (part, owner) in self.host_parts.iter_mut().zip(&self.host_part_owners) {
+            let _part = profiling::ProfileScope::new_static(owner);
+            let _vram_owner = helio_core::vram::root_scope(*owner);
+            part.finish_publishing(&mut self.renderer);
+        }
     }
 
     /// Upload the scene and draw `frame` into `target`.
@@ -992,8 +1072,7 @@ impl SceneRenderer {
         frame: PreparedFrame,
         target: &wgpu::TextureView,
     ) -> helio::Result<()> {
-        self.upload();
-        drop(frame.turn);
+        self.upload(frame.turn);
         let rendered = {
             profiling::profile_scope!("helio_renderer_render");
             let submitting = profiling::current_scope_id();

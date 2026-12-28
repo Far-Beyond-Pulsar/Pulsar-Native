@@ -1,5 +1,5 @@
-//! The UI framework's compositor thread: the editor setting that turns it on
-//! and its entry in the Tasks window (`.agents/UI_COMPOSITOR_DESIGN.md`).
+//! The UI framework's compositor thread: the editor setting that turns it off
+//! and its entry in the Tasks window (`docs/public/docs/engine-dev/editor/ui-compositor.md`).
 
 use std::cell::RefCell;
 use std::time::Duration;
@@ -42,10 +42,10 @@ pub(crate) fn configure() {
         .get(ui::NS, ui::OWNER, ui::COMPOSITOR_THREAD)
         .ok()
         .and_then(|value| value.as_bool().ok())
-        .unwrap_or(false);
-    // Off leaves the framework's own default, so `WGPUI_COMPOSITOR_THREAD=1`
-    // still turns the thread on for a single run.
-    if on {
-        gpui::compositor_thread::set_enabled(Some(true));
+        .unwrap_or(true);
+    // On leaves the framework's own default (on where the platform has it), so
+    // `WGPUI_COMPOSITOR_THREAD=0` still turns the thread off for a single run.
+    if !on {
+        gpui::compositor_thread::set_enabled(Some(false));
     }
 }

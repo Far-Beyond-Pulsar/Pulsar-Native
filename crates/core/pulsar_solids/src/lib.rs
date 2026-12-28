@@ -15,8 +15,10 @@
 //!
 //! The columns stand on the world's ground plane, and the ones of a ball (a
 //! planet) run out from its middle: it says that it is one
-//! ([`SolidSource::ball`]), and what walks all the way round it asks for
-//! those ([`SolidSource::round_footing`]).
+//! ([`SolidSource::ball`]), and what goes on all the way round it asks it for
+//! those ([`SolidSource::round_columns`], [`SolidSource::round_footing`]), and
+//! the other sources for what they have standing there
+//! ([`SolidSource::columns_around`]).
 //!
 //! What is thinner than a reader's columns stands between two of them as often
 //! as not. A reader to whom that matters asks for it as it is
@@ -47,7 +49,8 @@
 //! A source is shared with the reader's thread and answers there. It never
 //! needs the scene, a renderer or the frame's thread.
 //!
-//! Solid things that physics moves are another contract: [`loose`].
+//! Solid things that physics moves are another contract: [`loose`]. A world
+//! that has only part of its level says where it lacks something: [`absent`].
 
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -55,6 +58,7 @@ use std::sync::Arc;
 use glam::{DQuat, DVec2, DVec3, Vec3};
 use pulsar_scenedb::{Entity, World};
 
+pub mod absent;
 pub mod loose;
 pub mod round;
 
@@ -422,9 +426,27 @@ pub trait SolidSource: Send + Sync {
         None
     }
 
-    /// [`Self::footing`] of a ball, all the way round it: heights are metres
+    /// [`Self::columns`] of a ball, all the way round it: heights are metres
     /// from its middle. What changed since is in [`Self::block_changes`],
     /// and moving or turning it changes nothing.
+    fn round_columns(&self, _area: &round::RoundArea, _out: &mut SolidColumns) -> bool {
+        true
+    }
+
+    /// Adds what this source has solid in columns out of the middle of a ball
+    /// that is another's, which is at `ball`: a wall on a planet. Heights are
+    /// metres from that middle. False while it does not know yet. None of it,
+    /// as unless a source says otherwise, when it can not tell.
+    fn columns_around(
+        &self,
+        _ball: &Placement,
+        _area: &round::RoundArea,
+        _out: &mut SolidColumns,
+    ) -> bool {
+        true
+    }
+
+    /// [`Self::footing`] of a ball, as [`Self::round_columns`] are.
     fn round_footing(&self, _area: &round::RoundArea, _out: &mut SolidColumns) -> Footing {
         Footing::Components
     }

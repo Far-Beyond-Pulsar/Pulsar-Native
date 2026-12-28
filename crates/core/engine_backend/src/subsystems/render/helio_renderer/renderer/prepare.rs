@@ -19,8 +19,11 @@ impl HelioRenderer {
     ) -> bool {
         self.adopt_pending_camera_state();
         self.adopt_view_window();
-        let graph_settings = self.graph_settings_cache.load();
-        self.rebuild_on_graph_settings_change(&graph_settings);
+        // Asked here as well as by the frame: a rebuild that holds it must not
+        // hold the submit guard.
+        if let Some(inner) = self.inner.as_mut() {
+            inner.scene.follow_graph_settings();
+        }
         self.swap_pipeline_if_changed();
         if !self.device_is_usable(device) {
             return false;
@@ -31,7 +34,7 @@ impl HelioRenderer {
                 height,
                 format,
             };
-            self.initialize_renderer(device, queue, surface, graph_settings);
+            self.initialize_renderer(device, queue, surface);
         }
         true
     }
@@ -70,31 +73,6 @@ impl HelioRenderer {
             self.view_window = requested;
             self.view_changed = true;
         }
-    }
-
-    /// Rebuild the render graph when graph-affecting project settings changed.
-    ///
-    /// The renderer stays, and with it everything loaded into it: the graph
-    /// drawing now is shown until the one built from the new settings replaces
-    /// it at a frame boundary.
-    pub(super) fn rebuild_on_graph_settings_change(
-        &mut self,
-        graph_settings: &Arc<ProjectGraphSettings>,
-    ) {
-        let (Some(inner), Some(applied)) =
-            (self.inner.as_mut(), self.applied_graph_settings.as_ref())
-        else {
-            return;
-        };
-        if Arc::ptr_eq(applied, graph_settings) || applied.same_graph(graph_settings) {
-            return;
-        }
-        tracing::info!(
-            reasons = ?applied.rebuild_reasons(graph_settings),
-            "Rebuilding the render graph because graph-affecting project settings changed"
-        );
-        inner.scene.apply_graph_settings();
-        self.applied_graph_settings = Some(Arc::clone(graph_settings));
     }
 
     /// Swap the pass topology when the level's pipeline changed.
@@ -139,7 +117,6 @@ impl HelioRenderer {
                 .as_ref()
                 .is_some_and(crate::services::device_loss::DeviceLoss::is_lost);
             self.inner = None;
-            self.applied_graph_settings = None;
             self.reset_taa_next_frame = true;
             self.reported_device_loss = false;
         } else if self
@@ -170,7 +147,6 @@ impl HelioRenderer {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         surface: SurfaceSpec,
-        graph_settings: Arc<ProjectGraphSettings>,
     ) {
         editor_task_queue::scope(
             editor_task_queue::TaskDescription::foreground("Initialize Helio renderer", "render"),
@@ -178,7 +154,7 @@ impl HelioRenderer {
                 task.set_phase("Creating the scene renderer and render graph");
                 frame_span!("pulsar: HelioRenderer::lazy_init");
                 tracing::info!("Initializing Helio renderer...");
-                self.create_inner(device, queue, surface, graph_settings);
+                self.create_inner(device, queue, surface);
                 task.set_phase("Renderer ready");
             },
         );
@@ -190,7 +166,6 @@ impl HelioRenderer {
         device: &wgpu::Device,
         queue: &wgpu::Queue,
         surface: SurfaceSpec,
-        graph_settings: Arc<ProjectGraphSettings>,
     ) {
         let SurfaceSpec {
             width,
@@ -233,13 +208,11 @@ impl HelioRenderer {
             interaction: SceneInteraction::default(),
             last_scene_revision: 0,
             has_rendered_frame: false,
-            applied_postprocess: None,
             applied_debug_mode: 0,
             published_graph_revision: None,
             editor_lines: None,
         };
         self.inner = Some(inner);
-        self.applied_graph_settings = Some(graph_settings);
         self.viewport_size = (width, height);
 
         let (yaw, pitch) = self.cam.local_yaw_pitch();

@@ -248,6 +248,7 @@ pub fn applied(id: &SettingId, cx: &mut gpui::App) {
 /// A setting was written: the window has something to save.
 pub fn mark_changed(screen: &mut SettingsScreen, requires_restart: bool) {
     screen.has_pending_changes = true;
+    screen.edits += 1;
     screen.restart_required |= requires_restart;
 }
 
@@ -392,26 +393,56 @@ pub fn is_changed(screen: &SettingsScreen, id: &SettingId) -> bool {
     store::is_changed(id)
 }
 
-/// Write the window's settings to disk: the editor's, or the project's and
-/// its plugins'.
+/// Write the window's settings to disk, off the UI thread: the editor's, or
+/// the project's and its plugins'. Quitting and building wait for it.
 pub fn save_pending_changes(
     screen: &mut SettingsScreen,
     window: &mut Window,
     cx: &mut Context<SettingsScreen>,
 ) {
+    let kind = screen.kind;
+    let project_path = screen.project_path.clone();
+    let mut multiuser = screen.multiuser.clone();
+    let mut game = screen.game.clone();
+    let edits = screen.edits;
+    let saved = editor_task_queue::writes::write("Save settings", move || {
+        let errors = write_settings(kind, project_path, &mut multiuser, &mut game);
+        (errors, multiuser, game)
+    });
+    cx.spawn_in(window, async move |screen, cx| {
+        // Cancelled: the save panicked, and the changes stay unsaved.
+        let Ok((errors, multiuser, game)) = saved.await else {
+            return;
+        };
+        let _ = screen.update_in(cx, |screen, window, cx| {
+            if let (Some(held), Some(written)) = (screen.multiuser.as_mut(), &multiuser) {
+                held.accept_saved(written);
+            }
+            if let (Some(held), Some(written)) = (screen.game.as_mut(), &game) {
+                held.accept_saved(written);
+            }
+            settings_saved(screen, edits, errors, window, cx);
+        });
+    })
+    .detach();
+}
+
+/// The writing half of [`save_pending_changes`]: what could not be written.
+fn write_settings(
+    kind: WindowKind,
+    project_path: Option<std::path::PathBuf>,
+    multiuser: &mut Option<multiuser::MultiUserSettings>,
+    game: &mut Option<game::GameSettings>,
+) -> Vec<String> {
     let mut errors = Vec::new();
-    match screen.kind {
+    match kind {
         WindowKind::Editor => {
             if let Err(error) = GlobalSettings::new().save_all() {
                 tracing::error!("Error saving editor settings: {error:?}");
                 errors.push(format!("Editor settings: {error}"));
             }
         }
-        WindowKind::Project => match screen
-            .project_path
-            .as_deref()
-            .and_then(ProjectSettings::new)
-        {
+        WindowKind::Project => match project_path.as_deref().and_then(ProjectSettings::new) {
             Some(project) => {
                 if let Err(error) = project.save_all() {
                     tracing::error!("Error saving project settings: {error:?}");
@@ -421,13 +452,13 @@ pub fn save_pending_changes(
                     tracing::error!("Error saving plugin settings: {error:?}");
                     errors.push(format!("Plugin settings: {error:#}"));
                 }
-                if let Some(copy) = screen.multiuser.as_mut() {
+                if let Some(copy) = multiuser.as_mut() {
                     if let Err(error) = copy.save() {
                         tracing::error!("Error saving the sync mode: {error}");
                         errors.push(format!("Multi user settings: {error}"));
                     }
                 }
-                if let Some(game) = screen.game.as_mut() {
+                if let Some(game) = game.as_mut() {
                     if let Err(error) = game.save() {
                         tracing::error!("Error saving the project file: {error}");
                         errors.push(format!("Game settings: {error}"));
@@ -437,8 +468,20 @@ pub fn save_pending_changes(
             None => errors.push("No project is open: project settings cannot be saved.".into()),
         },
     }
-    screen.has_pending_changes = !errors.is_empty();
-    if errors.is_empty() {
+    errors
+}
+
+/// A save that started after `edits` writes ended with `errors`.
+fn settings_saved(
+    screen: &mut SettingsScreen,
+    edits: u64,
+    errors: Vec<String>,
+    window: &mut Window,
+    cx: &mut Context<SettingsScreen>,
+) {
+    let edited_since = screen.edits != edits;
+    screen.has_pending_changes = edited_since || !errors.is_empty();
+    if errors.is_empty() && !edited_since {
         screen.unsaved.clear();
     }
     if errors.is_empty() && screen.restart_required {

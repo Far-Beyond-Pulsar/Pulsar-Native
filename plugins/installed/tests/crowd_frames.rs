@@ -13,9 +13,21 @@
 //! cargo test --release -p installed_plugins --test crowd_frames -- --ignored --nocapture
 //! ```
 //!
-//! `CROWD_FRAMES_COUNTS` (default `0,1000,10000`), `CROWD_FRAMES_FRAMES`
+//! The game steps 1/60 s a frame, so every run shows the same people at the
+//! same places. Their poses match nearly: animating the far ones is spread
+//! over the frames, and which are whose turn depends on the time that takes.
+//!
+//! `CROWD_FRAMES_COUNTS` (default `0,1000,10000`), `CROWD_FRAMES_DRAWN` (what
+//! draws the people, one run each in this order: `levels`, the mesh's levels
+//! of detail, the default, or `clusters`, virtual geometry; to compare the
+//! two: `levels,clusters,levels,clusters`), `CROWD_FRAMES_FRAMES`
 //! (measured in each view after as many to settle, 240), `CROWD_FRAMES_DIR`
-//! (where the pictures go; none without it), `CROWD_FRAMES_SPANS` (how many
+//! (where the pictures go; none without it), `CROWD_FRAMES_PICTURES` (how many
+//! more to take side by side, ten frames apart: what goes wrong between a tick
+//! and a frame shows in one of many), `CROWD_FRAMES_RAYS` (`0`: a card without
+//! ray queries, whose sun casts the people into shadow maps, by the same levels
+//! or clusters they are drawn from; or `key=value,...`: settings of the "Ray
+//! Tracing" group), `CROWD_FRAMES_SPANS` (how many
 //! of the profiler's spans to print, the longest first: what the tick and the
 //! draw are made of. The profiler costs something itself, so take the totals
 //! from a run without it).
@@ -35,6 +47,7 @@ use installed_plugins::meshes_plugin::meshes_component::components::{
     MeshAssetPath, MeshGeometryKey, SkeletalMeshComponent, StaticMeshComponent,
     StaticMeshMaterialSlot, StaticMeshMaterialSlots,
 };
+use installed_plugins::meshes_plugin::meshes_component::host_part::virtual_geometry_runtime;
 use installed_plugins::meshes_plugin::meshes_component::mesh_cache;
 use installed_plugins::skeletal_animation_plugin::animation_component::AnimationComponent;
 use pulsar_game::prelude::{TickLoop, TickMode};
@@ -46,6 +59,8 @@ const SIZE: [u32; 2] = [1920, 1080];
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// Frames submitted but unfinished at most, as a window's swapchain allows.
 const IN_FLIGHT: usize = 2;
+/// The game's time from a frame to the next.
+const STEP: Duration = Duration::from_micros(16_667);
 /// Metres between people.
 const APART: f64 = 1.5;
 /// Where they are looked at from: metres up, and radians down.
@@ -61,7 +76,9 @@ fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
         ..Default::default()
     }))
     .ok()?;
-    let features = helio::required_wgpu_features(helio::usable_adapter_features(&adapter));
+    let rays = std::env::var("CROWD_FRAMES_RAYS").map_or(true, |rays| rays.trim() != "0");
+    let features =
+        helio::required_wgpu_features_with(helio::usable_adapter_features(&adapter), rays);
     println!(
         "{}, ray queries: {}",
         adapter.get_info().name,
@@ -251,8 +268,15 @@ fn ground_mesh() -> StaticMeshComponent {
     }
 }
 
-/// A sun, ground and `count` people in a square block in front of the camera.
-fn people(scene: &SharedScene, mesh: &str, graph: &str, count: usize) -> Vec<Person> {
+/// A sun, ground and `count` people in a square block in front of the camera,
+/// drawn by virtual geometry with `clusters`.
+fn people(
+    scene: &SharedScene,
+    mesh: &str,
+    graph: &str,
+    count: usize,
+    clusters: bool,
+) -> Vec<Person> {
     let mut scene = scene.write();
     let world = &mut scene.world;
     let sun = world.spawn_object(SpawnObject::new("sun")).expect("spawn");
@@ -289,12 +313,14 @@ fn people(scene: &SharedScene, mesh: &str, graph: &str, count: usize) -> Vec<Per
             drop(transform);
             let mut body = SkeletalMeshComponent::default();
             body.mesh = AssetRef::parse(mesh);
+            body.virtual_geometry = clusters;
             body.attach_assets();
             pulsar_world_registry::attach_value(world, object, body).expect("attach");
             let mut animator = AnimationComponent::default();
             animator.animation_graph = AssetRef::parse(graph);
             animator.playing = true;
-            animator.playback_rate = 1.0;
+            // Until everyone is loaded, which takes no fixed number of ticks.
+            animator.playback_rate = 0.0;
             let animator =
                 pulsar_world_registry::attach_value(world, object, animator).expect("attach");
             Person {
@@ -385,7 +411,6 @@ fn side_by_side(
     game: &mut TickLoop,
     scene: &SharedScene,
     people: &[Person],
-    began: Instant,
     measured: usize,
     mut draw: impl FnMut(),
 ) {
@@ -395,11 +420,12 @@ fn side_by_side(
     std::thread::scope(|threads| {
         let ticking = threads.spawn(|| {
             let mut ticks = Vec::new();
+            let began = Instant::now();
             while !done.load(std::sync::atomic::Ordering::Relaxed) {
                 let at = Instant::now();
                 walk(scene, people, began.elapsed().as_secs_f64());
                 game.tick_once();
-                std::thread::sleep(Duration::from_micros(16_667).saturating_sub(at.elapsed()));
+                std::thread::sleep(STEP.saturating_sub(at.elapsed()));
                 ticks.push(ms(at));
             }
             ticks
@@ -443,6 +469,26 @@ fn side_by_side(
     }
 }
 
+/// `CROWD_FRAMES_RAYS`' settings of the project's "Ray Tracing" group.
+fn set_rays() {
+    let Ok(rays) = std::env::var("CROWD_FRAMES_RAYS") else {
+        return;
+    };
+    let config = engine_state::settings::global_config();
+    pulsar_settings::project::rendering::register(config);
+    for (key, value) in rays.split(',').filter_map(|pair| pair.split_once('=')) {
+        let group = config
+            .owner_handle(engine_state::settings::NS_PROJECT, "ray_tracing")
+            .expect("the meshes register it");
+        let set = match value.parse::<i64>() {
+            Ok(value) => group.set(key, value),
+            Err(_) => group.set(key, value.parse::<f64>().expect("a number")),
+        };
+        set.unwrap_or_else(|error| panic!("{key}: {error:?}"));
+        println!("{key} = {value}");
+    }
+}
+
 #[test]
 #[ignore = "a measurement"]
 fn the_cost_of_looking_at_a_crowd() {
@@ -460,6 +506,8 @@ fn the_cost_of_looking_at_a_crowd() {
         .map_or(240, |frames| frames.parse().expect("a number of frames"));
     let spans: usize = std::env::var("CROWD_FRAMES_SPANS")
         .map_or(0, |spans| spans.parse().expect("a number of spans"));
+    let more: usize = std::env::var("CROWD_FRAMES_PICTURES")
+        .map_or(0, |more| more.parse().expect("a number of pictures"));
     let texture = device.create_texture(&wgpu::TextureDescriptor {
         label: Some("crowd"),
         size: wgpu::Extent3d {
@@ -477,18 +525,29 @@ fn the_cost_of_looking_at_a_crowd() {
     });
     let view = texture.create_view(&Default::default());
 
-    for count in counts
-        .split(',')
-        .map(|c| c.trim().parse().expect("a count"))
-    {
-        let mut game = TickLoop::new(
-            TickMode::Variable {
-                max_delta: Duration::from_millis(100),
-            },
-            1,
-        );
+    let save = |file: std::path::PathBuf| {
+        image::RgbaImage::from_raw(SIZE[0], SIZE[1], read(&device, &queue, &texture))
+            .expect("a whole picture")
+            .save(file)
+            .expect("saved");
+    };
+
+    let drawn = std::env::var("CROWD_FRAMES_DRAWN").unwrap_or_else(|_| "levels".into());
+    let drawn: Vec<bool> = (drawn.split(','))
+        .map(|by| match by.trim() {
+            "levels" => false,
+            "clusters" => true,
+            other => panic!("CROWD_FRAMES_DRAWN: `{other}` is neither `levels` nor `clusters`"),
+        })
+        .collect();
+
+    let counts = (counts.split(',')).map(|c| c.trim().parse().expect("a count"));
+    let runs = counts.flat_map(|count: usize| drawn.iter().map(move |&clusters| (count, clusters)));
+    for (count, clusters) in runs {
+        let by = if clusters { "clusters" } else { "levels" };
+        let mut game = TickLoop::new(TickMode::Fixed { dt: STEP }, 1);
         let scene = game.scene_store.clone();
-        let people = people(&scene, &mesh, &graph, count);
+        let people = people(&scene, &mesh, &graph, count, clusters);
         let started = Instant::now();
         loop {
             game.tick_once();
@@ -510,6 +569,7 @@ fn the_cost_of_looking_at_a_crowd() {
                 let mut animator = world
                     .get_mut::<AnimationComponent>(person.animator)
                     .expect("alive");
+                animator.playback_rate = 1.0;
                 animator.advance((i as f32 * 0.618_034).fract() * 2.0);
             }
         }
@@ -519,7 +579,21 @@ fn the_cost_of_looking_at_a_crowd() {
         renderer
             .editor_mailbox()
             .set_render_pipeline(Some(pipeline));
-        let began = Instant::now();
+        set_rays();
+        if clusters && count > 0 {
+            let preparing = Instant::now();
+            while !virtual_geometry_runtime(&renderer).is_some_and(|clusters| clusters.any_ready())
+            {
+                assert!(
+                    preparing.elapsed() < Duration::from_secs(600),
+                    "the clusters never came"
+                );
+                renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
+                renderer.render_frame(&device, &queue, &view, SIZE[0], SIZE[1], FORMAT);
+                std::thread::sleep(Duration::from_millis(5));
+            }
+        }
+        let mut steps = 0u32;
 
         for (name, height, pitch) in VIEWS {
             renderer.set_editor_camera_state(EditorCameraState {
@@ -536,7 +610,8 @@ fn the_cost_of_looking_at_a_crowd() {
                     profiling::clear_events();
                 }
                 let at = Instant::now();
-                walk(&scene, &people, began.elapsed().as_secs_f64());
+                walk(&scene, &people, (STEP * steps).as_secs_f64());
+                steps += 1;
                 let ticking = Instant::now();
                 game.tick_once();
                 let tick = ms(ticking);
@@ -577,7 +652,7 @@ fn the_cost_of_looking_at_a_crowd() {
                 people.iter().filter(shares).count()
             };
             println!(
-                "{count} people from the {name} ({sharing} share a pose): frame {:.2} ms (95% {:.2}), tick {:.2}, draw {:.2}, graphics card {:.2} (95% {:.2})",
+                "{count} people by {by} from the {name} ({sharing} share a pose): frame {:.2} ms (95% {:.2}), tick {:.2}, draw {:.2}, graphics card {:.2} (95% {:.2})",
                 quantile(&mut frames, 0.5),
                 quantile(&mut frames, 0.95),
                 quantile(&mut ticks, 0.5),
@@ -593,7 +668,20 @@ fn the_cost_of_looking_at_a_crowd() {
             if spans > 0 {
                 print_spans(spans, measured);
             }
-            side_by_side(&mut game, &scene, &people, began, measured, || {
+            if let Some(dir) = &pictures {
+                save(dir.join(format!("crowd_{count}_{name}_{by}.png")));
+            }
+        }
+        // Last: the clock decides how many ticks it makes.
+        for (name, height, pitch) in VIEWS {
+            renderer.set_editor_camera_state(EditorCameraState {
+                position: [0.0, height, 8.0],
+                yaw: 0.0,
+                pitch,
+            });
+            let mut in_flight = VecDeque::new();
+            println!("{count} people by {by} from the {name}");
+            let mut draw = || {
                 renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
                 in_flight.extend(
                     renderer.render_frame(&device, &queue, &view, SIZE[0], SIZE[1], FORMAT),
@@ -606,13 +694,19 @@ fn the_cost_of_looking_at_a_crowd() {
                         })
                         .expect("the GPU finishes the frame");
                 }
+            };
+            side_by_side(&mut game, &scene, &people, measured, &mut draw);
+            let Some(dir) = pictures.as_ref().filter(|_| more > 0) else {
+                continue;
+            };
+            let mut drawn = 0;
+            side_by_side(&mut game, &scene, &people, 5 * more, || {
+                draw();
+                drawn += 1;
+                if drawn % 10 == 0 {
+                    save(dir.join(format!("crowd_{count}_{name}_{by}_{:03}.png", drawn / 10)));
+                }
             });
-            if let Some(dir) = &pictures {
-                image::RgbaImage::from_raw(SIZE[0], SIZE[1], read(&device, &queue, &texture))
-                    .expect("a whole picture")
-                    .save(dir.join(format!("crowd_{count}_{name}.png")))
-                    .expect("saved");
-            }
         }
     }
 }

@@ -167,8 +167,8 @@ pub async fn package(request: PackageRequest, naming: Naming) -> Result<PathBuf,
     assemble(&request, &found, &name, &folder, &folder)
 }
 
-/// Put `program` (as `name`) and its libraries in `programs`, and `request`'s
-/// content, when it packed any, in `content_parent`. Gives the program's place.
+/// Put `program` (as `name`), its libraries and what goes beside them in
+/// `programs`, and `request`'s content, when it packed any, in `content_parent`. Gives the program's place.
 pub fn assemble(
     request: &PackageRequest,
     program: &Program,
@@ -181,6 +181,9 @@ pub fn assemble(
     for library in &program.libraries {
         let file = library.file_name().ok_or("a library without a name")?;
         place(library, &programs.join(file), false)?;
+    }
+    for (file, path) in &request.game.beside {
+        place(file, &programs.join(path), false)?;
     }
     if let Some(content) = &request.content_dir {
         tree(content, &content_parent.join(CONTENT_DIR_NAME))?;
@@ -271,6 +274,45 @@ mod tests {
                 "libstd.so"
             ]
         );
+    }
+
+    #[test]
+    fn what_goes_beside_a_game_is_placed_at_its_path() {
+        let folder = tempfile::tempdir().unwrap();
+        let (build, out) = (folder.path().join("build"), folder.path().join("out"));
+        for name in ["game", "vendor.so", "terms.txt"] {
+            write(&build.join(name), name);
+        }
+        let request = PackageRequest {
+            platform: crate::TargetPlatform::LinuxX86_64Gnu,
+            project_root: folder.path().into(),
+            profile: engine_state::build_config::BuildProfile::Release,
+            cargo_args: Vec::new(),
+            manifest: None,
+            build_dir: build.clone(),
+            game: crate::GamePackage {
+                beside: vec![
+                    (build.join("vendor.so"), "vendor.so".into()),
+                    (build.join("terms.txt"), "Licenses/vendor.txt".into()),
+                ],
+                ..Default::default()
+            },
+            content_dir: None,
+            output_dir: out.clone(),
+        };
+        let program = Program {
+            program: build.join("game"),
+            libraries: Vec::new(),
+        };
+        fresh(&out).unwrap();
+        assemble(&request, &program, "My Game", &out, &out).unwrap();
+        for (path, text) in [
+            ("My Game", "game"),
+            ("vendor.so", "vendor.so"),
+            ("Licenses/vendor.txt", "terms.txt"),
+        ] {
+            assert_eq!(virtual_fs::read_to_string(&out.join(path)).unwrap(), text);
+        }
     }
 
     #[test]

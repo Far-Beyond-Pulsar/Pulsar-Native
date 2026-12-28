@@ -3,24 +3,51 @@
 //! A level that opts in ([`StreamingSettings`]) is split by the worker that
 //! prepares it ([`plan`]): what must always be there stays in the level, the rest
 //! goes into cells. While the game runs, [`LevelStreaming`] hydrates the cells
-//! near the viewer and takes the others out, a few milliseconds a tick.
+//! near the viewer and takes the others out, a few milliseconds a tick. The
+//! cells that are out wait on disk when they were put there ([`store`]).
 //!
-//! A class streams only when its plugin says so ([`super::ClassSpec::streams`]).
-//! The design and what does not stream yet: `.agents/LEVEL_STREAMING_PLAN.md`.
+//! A class streams only when its plugin says so ([`super::ClassSpec::streams`],
+//! or [`super::ClassSpec::solid`] for what bodies stand on: that is in the world
+//! wherever a body is or is going, [`StreamingBodiesRegistration`]).
+//! The design and what does not stream yet: `docs/public/docs/engine-dev/scene-data/level-streaming.md`.
 
 use std::any::Any;
 
+/// The prop of an object that stays in the world whatever its classes say, with
+/// everything under it: something scripts look up from afar.
+pub const ALWAYS_LOADED_PROP: &str = "always_loaded";
+
+mod bodies;
+mod changed;
+mod cooked;
+pub mod events;
+mod grid;
+pub mod layers;
 mod plan;
 mod run;
+pub mod sources;
+mod store;
+mod written;
 
+pub use bodies::{StreamingBodiesRegistration, StreamingBody};
+pub use changed::ChangedPart;
+pub use cooked::{cook, cooked_path, open_cooked};
 pub(super) use plan::part_of;
-pub use plan::{StreamedCells, StreamingSettings};
+pub use plan::{
+    placeless, KeptGroup, KeptReason, StreamedCells, StreamingReport, StreamingSettings,
+};
 pub use run::LevelStreaming;
+pub use sources::{AreaState, SourceId, StreamingSource, StreamingSourceRegistration};
 
 /// How far a component matters around its object, in the object's own units (a
 /// mesh's bounding radius, a light's range). `None`: this one has no known
 /// reach, so its object stays in the world.
 pub type Reach = fn(&dyn Any) -> Option<f32>;
+
+/// Does to the value a level gives (the second) what the class's own loading
+/// did to the one in the world (the first), such as a mesh that lists the
+/// material slots of its file. What differs after that is play's doing.
+pub type AsLoaded = fn(&dyn Any, &mut dyn Any);
 
 /// A class whose objects may leave the world while they are far away
 /// ([`super::ClassSpec::streams`]).
@@ -28,6 +55,8 @@ pub struct StreamingClassRegistration {
     pub origin: &'static str,
     pub class_name: &'static str,
     pub reach: Reach,
+    /// `None` for a class whose loading changes nothing a level saves.
+    pub as_loaded: Option<AsLoaded>,
 }
 
 impl pulsar_plugins::Contribution for StreamingClassRegistration {
@@ -43,6 +72,64 @@ impl pulsar_plugins::Contribution for StreamingClassRegistration {
 }
 
 pulsar_plugins::registration!(StreamingClassRegistration);
+
+/// What a class that declares no reach says of its objects leaving the world
+/// ([`super::ClassSpec::role`]). One that says nothing keeps them in it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+pub enum StreamingRole {
+    /// Data that only its own object, or what is near, reads: it goes where
+    /// its object goes.
+    Passive,
+    /// It acts by itself, seen or not.
+    Behaviour,
+    /// Something looks it up from anywhere in the level.
+    Resident,
+}
+
+/// The [`StreamingRole`] of a class.
+pub struct StreamingRoleRegistration {
+    pub origin: &'static str,
+    pub class_name: &'static str,
+    pub role: StreamingRole,
+}
+
+impl pulsar_plugins::Contribution for StreamingRoleRegistration {
+    const CATEGORY: &'static str = "level.streaming_role";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.class_name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(StreamingRoleRegistration);
+
+/// A class that is solid to bodies and whose objects may leave the world while
+/// they are far away from the viewer and from every body
+/// ([`super::ClassSpec::solid`]).
+pub struct SolidClassRegistration {
+    pub origin: &'static str,
+    pub class_name: &'static str,
+    /// In metres: what is solid does not follow its object's scale.
+    pub reach: Reach,
+}
+
+impl pulsar_plugins::Contribution for SolidClassRegistration {
+    const CATEGORY: &'static str = "level.solid_class";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.class_name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(SolidClassRegistration);
 
 /// A box in world space, its sides along the axes.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -70,6 +157,19 @@ impl Box3 {
             min: axis.map(|a| self.min[a].min(other.min[a])),
             max: axis.map(|a| self.max[a].max(other.max[a])),
         }
+    }
+
+    /// With `margin` more on every side.
+    pub(crate) fn grown(self, margin: f64) -> Self {
+        Self {
+            min: self.min.map(|v| v - margin),
+            max: self.max.map(|v| v + margin),
+        }
+    }
+
+    /// Whether all of `other` is in it.
+    pub(crate) fn has(&self, other: Self) -> bool {
+        (0..3).all(|axis| self.min[axis] <= other.min[axis] && self.max[axis] >= other.max[axis])
     }
 
     pub(crate) fn centre(&self) -> [f64; 3] {

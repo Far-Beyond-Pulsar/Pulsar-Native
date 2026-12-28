@@ -1,5 +1,5 @@
-//! The Game page's two asset pickers (`utils::game`): the shared searchable
-//! [`AssetPicker`] in a popover, and a None button.
+//! The controls of the Game page (`utils::game`). Its asset pickers are the
+//! shared searchable [`AssetPicker`] in a popover, with a None button.
 //!
 //! The default level offers the project's `.level` files; the game instance
 //! offers the class folders that implement the Game Instance trait.
@@ -14,28 +14,18 @@ use ui::{
     button::{Button, ButtonVariants as _},
     h_flex,
     popover::Popover,
+    switch::Switch,
     v_flex, Disableable as _, Sizable as _,
 };
 use ui_common::asset_picker::{AssetPickedEvent, AssetPicker, AssetQuery};
 
 use super::SettingsScreen;
-use crate::utils::game::{self, DefaultLevel};
+use crate::utils::game::{self, default_map, DefaultLevel};
 
 /// A picker and the subscription that takes its choice.
 pub struct GamePicker {
     picker: Entity<AssetPicker>,
     _subscription: Subscription,
-}
-
-/// The editor's `project.default_map` setting, which the game consults when
-/// the project names no default level.
-fn default_map() -> Option<String> {
-    engine_state::global_config()
-        .get(engine_state::NS_PROJECT, "project", "default_map")
-        .ok()?
-        .as_str()
-        .ok()
-        .map(str::to_owned)
 }
 
 /// The last component of a path, as a button label.
@@ -71,6 +61,7 @@ impl SettingsScreen {
         if let Some(existing) = self.game_pickers.get(key) {
             return Some(existing.picker.clone());
         }
+        let instance_classes = self.instance_classes.clone();
         let settings = self.game.as_ref()?;
         let root = settings.root().to_path_buf();
         let level = key == game::STARTUP_LEVEL || key == game::LEVELS;
@@ -95,7 +86,7 @@ impl SettingsScreen {
             );
             (Vec::new(), queries)
         } else {
-            (game::game_instance_classes(&root), Vec::new())
+            (instance_classes, Vec::new())
         };
         let picker =
             cx.new(|cx| AssetPicker::new(selected, builtins, Some(root), queries, window, cx));
@@ -129,7 +120,7 @@ impl SettingsScreen {
     /// Add Level picker.
     fn render_levels_field(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
         let Some(picker) = self.game_picker(game::LEVELS, window, cx) else {
-            return gpui::div().child("No project is open").into_any_element();
+            return gpui::div().child(self.no_project()).into_any_element();
         };
         let Some(settings) = self.game.as_ref() else {
             return gpui::div().into_any_element();
@@ -189,6 +180,22 @@ impl SettingsScreen {
             .into_any_element()
     }
 
+    fn render_package_files_field(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(settings) = self.game.as_ref() else {
+            return gpui::div().child(self.no_project()).into_any_element();
+        };
+        Switch::new("game-only-used-package-files")
+            .checked(settings.only_used_package_files())
+            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                if let Some(settings) = this.game.as_mut() {
+                    settings.set_only_used_package_files(*checked);
+                    crate::handlers::mark_changed(this, false);
+                    cx.notify();
+                }
+            }))
+            .into_any_element()
+    }
+
     /// The control of a Game page row.
     pub(crate) fn render_game_field(
         &mut self,
@@ -199,8 +206,11 @@ impl SettingsScreen {
         if key == game::LEVELS {
             return self.render_levels_field(window, cx);
         }
+        if key == game::ONLY_USED_PACKAGE_FILES {
+            return self.render_package_files_field(cx);
+        }
         let Some(picker) = self.game_picker(key, window, cx) else {
-            return gpui::div().child("No project is open").into_any_element();
+            return gpui::div().child(self.no_project()).into_any_element();
         };
         let Some(settings) = self.game.as_ref() else {
             return gpui::div().into_any_element();

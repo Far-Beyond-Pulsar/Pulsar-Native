@@ -20,17 +20,20 @@
 //! ([`sdk`]), reads the project into a [`model::ProjectModel`], renders every
 //! generated file in memory ([`render`]), and applies the result against the
 //! generation record ([`apply`]). No Cargo file anywhere holds a path
-//! outside the project. See `.agents/PROJECT_GENERATION_PLAN.md`.
+//! outside the project. See `docs/public/docs/engine-dev/building/game-build.md`.
 
 pub mod apply;
+pub mod credits;
 pub mod descriptor;
 pub mod error;
+pub mod external;
 pub mod generated;
 mod hash;
 mod legacy;
 pub mod local_plugins;
 pub mod model;
 pub mod native;
+pub mod package_plugins;
 pub mod paths;
 pub mod render;
 pub mod sdk;

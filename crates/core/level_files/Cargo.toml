@@ -1,0 +1,22 @@
+[package]
+name = "level_files"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "A level as files: one file, or a header and one file per object, with what each object is at the head of its file."
+
+[dependencies]
+engine_fs  = { workspace = true }
+anyhow     = { workspace = true }
+rayon      = "1"
+serde      = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+sha2       = { workspace = true }
+tracing    = { workspace = true }
+uuid       = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

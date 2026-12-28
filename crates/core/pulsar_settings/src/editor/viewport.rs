@@ -74,6 +74,21 @@ pub fn register(cfg: &'static ConfigManager) {
                 .validator(Validator::float_range(0.01, 10.0)),
         )
         .setting(
+            "max_fps",
+            SchemaEntry::new(
+                "The most frames a second a viewport draws. 0 sets no limit: it draws as fast as the graphics card can, and the window always shows the newest frame. Set your display's rate or less to save power",
+                0.0_f64,
+            )
+            .label("Frame Rate Limit")
+            .page("Viewport")
+            .field_type(FieldType::NumberInput {
+                min: Some(0.0),
+                max: Some(1000.0),
+                step: Some(1.0),
+            })
+            .validator(Validator::float_range(0.0, 1000.0)),
+        )
+        .setting(
             "reduce_unfocused",
             SchemaEntry::new(
                 "Draw a viewport slower while its window is not focused (see Unfocused Viewport FPS). Turn this off to keep every visible window at full rate, for example to watch a second editor beside the one you are using in a shared editing session. A minimized window or a hidden tab always draws nothing",
@@ -101,7 +116,7 @@ pub fn register(cfg: &'static ConfigManager) {
         .setting(
             "ambient_fps",
             SchemaEntry::new(
-                "Frames a second a focused viewport draws when only content that moves on its own changes (wind, water, particles); a camera move, an edit or streaming content always draws at the display's rate. 0 keeps the display's rate: the viewport free-runs",
+                "Frames a second a focused viewport draws when only content that moves on its own changes (wind, water, particles); a camera move, an edit or streaming content always draws at full rate. 0 draws them at full rate too (see Frame Rate Limit)",
                 15.0_f64,
             )
             .label("Idle Animation FPS")
@@ -127,6 +142,16 @@ pub fn register(cfg: &'static ConfigManager) {
                 step: Some(5.0),
             })
             .validator(Validator::float_range(0.0, 3600.0)),
+        )
+        .setting(
+            "free_hidden_while_playing",
+            SchemaEntry::new(
+                "While a game plays in the editor, free the video memory of viewports the Game tab covers, before the game loads. They are built again when shown or when the game stops, which takes seconds. Turn off to switch back and forth without that wait, on a card with room for both",
+                true,
+            )
+            .label("Free Hidden Viewports While Playing")
+            .page("Viewport")
+            .field_type(FieldType::Checkbox),
         );
     let _ = cfg.register(NS, OWNER, schema);
 }

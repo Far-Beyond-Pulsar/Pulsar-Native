@@ -1,5 +1,6 @@
-//! Loading the project's own plugins ([`crate::local_plugins`]) into the
-//! editor: what may be built, how it is built, and how each one stands.
+//! Loading the project's own plugins ([`crate::local_plugins`]) and those of
+//! its packages from GitHub ([`crate::package_plugins`]) into the editor:
+//! what may be built, how it is built, and how each one stands.
 //!
 //! A plugin library only loads into an editor built from the same engine
 //! sources in the same Cargo workspace (its shared libraries' symbols carry
@@ -14,11 +15,18 @@
 //! loads a library already built from the same [`library_key`]
 //! ([`cached_library`]).
 //!
-//! Nothing here builds or loads anything of a project the user has not allowed
-//! ([`plan`] returns `None`), and the permission is the game's
-//! ([`TrustStore`]): no second one, and not a wider one.
+//! Nothing here builds or loads anything the user has not allowed, and each
+//! permission is the game's ([`TrustStore`]): no second one, and not a wider
+//! one. A project's own plugins need the project's; a package's need the
+//! permission for its files, on this engine.
+//!
+//! A package's build also has to compile no crate that permission does not
+//! cover, and the checkout resolves apart from the game. So the builder first
+//! only resolves (`--resolve`: `cargo metadata`, which runs no build script),
+//! the crates are compared here, and the build then takes that lockfile with
+//! `--locked`.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::io::{BufRead, BufReader};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -30,8 +38,14 @@ use engine_fs::virtual_fs;
 use pulsar_plugins::{PluginDescriptor, ProjectPlugins};
 use sha2::{Digest, Sha256};
 
+use crate::external::HOST;
 use crate::local_plugins::{self, LocalPlugin, TrustStore};
+use crate::package_plugins;
 use crate::paths;
+
+/// Where `tools/plugin_builder` copies what it builds, under the checkout
+/// (`plugin_builder::STAGE_DIR`).
+const STAGE_DIR: &str = "plugins/.project";
 
 /// Folder of the app data the built libraries go to, one folder per project.
 /// Outside every project, so a project cannot ship a library to be loaded.
@@ -47,6 +61,24 @@ pub struct Buildable {
     pub path: PathBuf,
     /// Its root crate, which the library is named after.
     pub root: String,
+    /// The package it comes from; `None` for one of the project's own.
+    pub package: Option<PackageBuild>,
+}
+
+/// What building the plugin of a package is held to.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PackageBuild {
+    /// Of the package's files.
+    pub sha256: String,
+    /// The package's folder, which is copied whole but for [`Self::data`]:
+    /// its crates may use each other.
+    pub folder: PathBuf,
+    /// Its folders that hold no code.
+    pub data: Vec<String>,
+    /// The crates from outside the engine it was allowed to compile.
+    pub crates: BTreeSet<String>,
+    /// Those `Pulsar.lock` records: the versions to take.
+    pub locked_crates: BTreeSet<String>,
 }
 
 /// A project plugin the editor cannot load, and why.
@@ -63,19 +95,38 @@ pub struct Plan {
     pub refused: Vec<Refused>,
 }
 
-/// What the editor does with the project's plugins: `None` when the user has
-/// not allowed them, so nothing of them is built or loaded. Reads TOML and
-/// runs nothing. `installed` is every plugin the editor already has, and
-/// `listed` the project's `Pulsar.toml` `[plugins]` list; a plugin turned off
-/// there, or already loaded for this project, is left out. A folder that is
-/// not a plugin is [`local_plugins::discover`]'s to report.
+impl Plan {
+    /// Whether building has anything to do: a plugin of [`Self::build`] that
+    /// waits for it, going by `statuses`. One that was refused earlier and can
+    /// be built now counts; one that cannot be built does not.
+    pub fn offers_build(&self, statuses: &[Status]) -> bool {
+        let building = statuses.iter().any(|s| s.state == LoadState::Building);
+        !building
+            && self.build.iter().any(|plugin| {
+                statuses.iter().any(|status| {
+                    status.id == plugin.id
+                        && matches!(status.state, LoadState::NeedsBuild | LoadState::Failed(_))
+                })
+            })
+    }
+}
+
+/// What the editor does with the project's plugins and its packages': `None`
+/// when the user has allowed neither, so nothing of them is built or loaded.
+/// Reads files and runs nothing. `installed` is every plugin the editor
+/// already has, and `listed` the project's `Pulsar.toml` `[plugins]` list; a
+/// plugin turned off there, or already loaded for this project, is left out.
+/// A folder that is not a plugin is [`local_plugins::discover`]'s to report,
+/// and a package that waits to be allowed [`package_plugins::awaiting`]'s.
 pub fn plan(
     project_root: &Path,
     trust: &TrustStore,
     installed: &[PluginDescriptor],
     listed: &ProjectPlugins,
 ) -> Option<Plan> {
-    if !trust.allows(project_root) {
+    let own = trust.allows(project_root);
+    let packages = package_plugins::allowed(project_root, trust);
+    if !own && packages.is_empty() {
         return None;
     }
     let loaded: Vec<String> = statuses(project_root)
@@ -83,42 +134,114 @@ pub fn plan(
         .filter(|status| status.state == LoadState::Loaded)
         .map(|status| status.id)
         .collect();
+    let wanted = |plugin: &LocalPlugin| {
+        package_plugins::is_on(listed, plugin) && !loaded.contains(&plugin.descriptor.id)
+    };
     let mut plan = Plan::default();
-    for plugin in local_plugins::discover(project_root).plugins {
-        let descriptor = &plugin.descriptor;
-        let wanted = listed
-            .listed
-            .get(&descriptor.id)
-            .copied()
-            .unwrap_or(descriptor.enabled_by_default);
-        if !wanted || loaded.contains(&descriptor.id) {
+    let mut ids = BTreeSet::new();
+    if own {
+        for plugin in local_plugins::discover(project_root).plugins {
+            if wanted(&plugin) {
+                ids.insert(plugin.descriptor.id.clone());
+                add(
+                    &mut plan,
+                    project_root,
+                    trust,
+                    installed,
+                    plugin,
+                    None,
+                    None,
+                );
+            }
+        }
+    }
+    for found in packages {
+        if !wanted(&found.plugin) {
             continue;
         }
-        let path = paths::join(project_root, &plugin.dir);
-        let why = if installed.iter().any(|other| other.id == descriptor.id) {
+        let descriptor = &found.plugin.descriptor;
+        let why = if !trust.runs_on_this_engine(&found.sha256, found.engine.as_ref()) {
+            Some(package_plugins::other_engine(
+                &found.package,
+                found.engine.as_ref(),
+            ))
+        } else if !ids.insert(descriptor.id.clone()) {
+            Some("the project already has a plugin with its id".to_owned())
+        } else {
+            None
+        };
+        // Without a remembered permission there is nothing to hold the build to.
+        let Some(crates) = trust.permitted(&found.sha256) else {
+            continue;
+        };
+        let build = PackageBuild {
+            folder: paths::join(project_root, &found.folder),
+            sha256: found.sha256,
+            data: found.data,
+            crates,
+            locked_crates: found.locked_crates,
+        };
+        add(
+            &mut plan,
+            project_root,
+            trust,
+            installed,
+            found.plugin,
+            Some(build),
+            why,
+        );
+    }
+    Some(plan)
+}
+
+/// Put `plugin` into the plan: to be built, or refused with `why` or with what
+/// stands in the way of any plugin.
+fn add(
+    plan: &mut Plan,
+    project_root: &Path,
+    trust: &TrustStore,
+    installed: &[PluginDescriptor],
+    plugin: LocalPlugin,
+    package: Option<PackageBuild>,
+    why: Option<String>,
+) {
+    let descriptor = &plugin.descriptor;
+    let path = paths::join(project_root, &plugin.dir);
+    let why = why.or_else(|| {
+        if installed.iter().any(|other| other.id == descriptor.id) {
             Some(format!(
                 "a plugin with the id `{}` is already part of this editor (the engine's, or \
                  one loaded for another project: restart the editor)",
                 descriptor.id
             ))
         } else {
-            library_setup(&plugin, &path).err()
-        };
-        match why {
-            Some(why) => plan.refused.push(Refused {
-                id: descriptor.id.clone(),
-                dir: plugin.dir.clone(),
-                why,
-            }),
-            None => plan.build.push(Buildable {
-                id: descriptor.id.clone(),
-                root: descriptor.root.clone(),
-                dir: plugin.dir,
-                path,
-            }),
+            library_setup(&plugin, &path)
+                .err()
+                .or_else(|| trust.external().lacking(descriptor, HOST))
         }
+    });
+    match why {
+        Some(why) => plan.refused.push(Refused {
+            id: descriptor.id.clone(),
+            dir: plugin.dir.clone(),
+            why,
+        }),
+        None => plan.build.push(Buildable {
+            id: descriptor.id.clone(),
+            root: descriptor.root.clone(),
+            dir: plugin.dir,
+            path,
+            package,
+        }),
     }
-    Some(plan)
+}
+
+/// Whether what `plugin` was planned under still holds: a build takes minutes.
+pub fn still_allowed(project_root: &Path, trust: &TrustStore, plugin: &Buildable) -> bool {
+    match &plugin.package {
+        None => trust.allows(project_root),
+        Some(package) => trust.allows_package(&package.sha256),
+    }
 }
 
 /// Whether the plugin's root crate builds as a library.
@@ -143,7 +266,7 @@ fn library_setup(plugin: &LocalPlugin, path: &Path) -> Result<(), String> {
         Err(format!(
             "the game uses it, but to load in the editor its root crate also needs \
              `crate-type = [\"cdylib\", \"rlib\"]` under `[lib]` and a `dll` feature \
-             ({}/Cargo.toml; .agents/PLUGIN_SYSTEM.md, \"A project's own plugins\")",
+             ({}/Cargo.toml; docs/public/docs/engine-dev/foundations/plugin-system.md, \"A project's own plugins\")",
             plugin.dir
         ))
     }
@@ -255,6 +378,12 @@ pub fn build_command(
         .arg("--out")
         .arg(out)
         .env("CARGO_TARGET_DIR", &target.dir);
+    if let Some(package) = &plugin.package {
+        command.arg("--within").arg(&package.folder);
+        for data in &package.data {
+            command.arg("--skip").arg(data);
+        }
+    }
     // An editor started by `cargo run` carries its own package's variables;
     // build scripts read some, so they would rebuild what the editor uses
     // (`tools/plugin_builder` drops them for the same reason).
@@ -291,6 +420,28 @@ pub fn library_key(plugin_dir: &Path, engine: &str, release: bool) -> Result<Str
         hasher.update((content.len() as u64).to_le_bytes());
         hasher.update(&content);
     }
+    Ok(hasher
+        .finalize()
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect())
+}
+
+/// The [`library_key`] of `plugin`. A package's files are the ones its
+/// `sha256` names (discovery verifies them), so they are not read again: its
+/// key is that, the plugin's folder and the recorded versions.
+pub fn key_of(plugin: &Buildable, engine: &str, release: bool) -> Result<String, String> {
+    let Some(package) = &plugin.package else {
+        return library_key(&plugin.path, engine, release);
+    };
+    let mut hasher = Sha256::new();
+    let own = [engine, &package.sha256, &plugin.dir];
+    let crates = package.locked_crates.iter().map(String::as_str);
+    for part in own.into_iter().chain(crates) {
+        hasher.update(part.as_bytes());
+        hasher.update([0]);
+    }
+    hasher.update([u8::from(release)]);
     Ok(hasher
         .finalize()
         .iter()
@@ -407,7 +558,78 @@ pub fn build(
             )
         })?;
     }
-    let mut child = build_command(checkout, target, plugin, out)
+    let mut command = build_command(checkout, target, plugin, out);
+    if let Some(package) = &plugin.package {
+        let lock = allowed_lockfile(checkout, target, plugin, package, out)?;
+        command.arg("--lock").arg(lock);
+    }
+    run_builder(command, || virtual_fs::is_file(&library))?;
+    store_key(out, key)?;
+    Ok(library)
+}
+
+/// Resolve what building the plugin of `package` would compile, without
+/// building anything, and return the lockfile of that resolution when every
+/// crate from outside the engine is one the permission lists.
+fn allowed_lockfile(
+    checkout: &SourceCheckout,
+    target: &BuildTarget,
+    plugin: &Buildable,
+    package: &PackageBuild,
+    out: &Path,
+) -> Result<PathBuf, String> {
+    let folder = out.join("review");
+    virtual_fs::create_dir_all(&folder).map_err(|error| format!("{error:#}"))?;
+    let read = |path: &Path| {
+        virtual_fs::read_to_string(path).map_err(|e| format!("{}: {e:#}", path.display()))
+    };
+    let engine_lock = read(&checkout.root().join(paths::LOCKFILE))?;
+    // The recorded versions, where the checkout does not lock one.
+    let (seeded, _) = package_plugins::taking(&package.locked_crates, &engine_lock, &engine_lock)?;
+    let start = folder.join("start.lock");
+    virtual_fs::write_file_atomically(&start, seeded.as_bytes())
+        .map_err(|error| format!("{error:#}"))?;
+    let metadata = folder.join("metadata.json");
+    let lock = folder.join(paths::LOCKFILE);
+    for stale in [&metadata, &lock] {
+        if virtual_fs::is_file(stale) {
+            virtual_fs::delete_path(stale).map_err(|error| format!("{error:#}"))?;
+        }
+    }
+
+    let mut command = build_command(checkout, target, plugin, out);
+    command
+        .arg("--lock")
+        .arg(&start)
+        .arg("--resolve")
+        .arg(&folder);
+    run_builder(command, || {
+        virtual_fs::is_file(&metadata) && virtual_fs::is_file(&lock)
+    })?;
+    let resolved: serde_json::Value = serde_json::from_str(&read(&metadata)?)
+        .map_err(|error| format!("cargo metadata: {error}"))?;
+    // As large as the engine's workspace, and of no further use.
+    virtual_fs::delete_path(&metadata).map_err(|error| format!("{error:#}"))?;
+    let crates = package_plugins::crates_of(&resolved, &read(&lock)?, &engine_lock, STAGE_DIR)?
+        .ok_or("cargo resolved no crate of the package")?;
+    let more: Vec<&str> = crates
+        .difference(&package.crates)
+        .map(String::as_str)
+        .collect();
+    if !more.is_empty() {
+        return Err(format!(
+            "building it for the editor would compile crates that were not allowed ({}), so \
+             nothing was built",
+            more.join(", ")
+        ));
+    }
+    Ok(lock)
+}
+
+/// Run the plugin builder, giving its errors to the task's log. It has
+/// succeeded when it exits so and `made` what was asked for.
+fn run_builder(mut command: Command, made: impl FnOnce() -> bool) -> Result<(), String> {
+    let mut child = command
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
@@ -428,7 +650,7 @@ pub fn build(
         }
     }
     let status = child.wait().map_err(|error| error.to_string())?;
-    if !status.success() || !virtual_fs::is_file(&library) {
+    if !status.success() || !made() {
         let what = if errors.is_empty() {
             format!("cargo exited with {status}")
         } else {
@@ -436,8 +658,7 @@ pub fn build(
         };
         return Err(format!("it did not build: {what} (see the task's log)"));
     }
-    store_key(out, key)?;
-    Ok(library)
+    Ok(())
 }
 
 /// How a project plugin stands in this editor process.
@@ -482,11 +703,38 @@ pub fn set_status(project_root: &Path, id: &str, dir: &str, state: LoadState) {
     REVISION.fetch_add(1, Ordering::AcqRel);
 }
 
-/// Note that `id` has no library to load. A build that is running or that
-/// failed keeps saying so.
+/// Note that `id` has no library to load and can be built. A build that is
+/// running keeps saying so; why it failed or was refused before no longer
+/// holds.
 pub fn mark_needs_build(project_root: &Path, id: &str, dir: &str) {
-    if statuses(project_root).iter().all(|status| status.id != id) {
+    if statuses(project_root)
+        .iter()
+        .all(|status| status.id != id || matches!(status.state, LoadState::Failed(_)))
+    {
         set_status(project_root, id, dir, LoadState::NeedsBuild);
+    }
+}
+
+/// Forget how the plugins stand that the editor would no longer build or load
+/// (removed, turned off, or their permission was taken back): nobody can act on
+/// that. A loaded library stays loaded, and a running build says how it ended.
+pub fn forget_unplanned(project_root: &Path, plan: Option<&Plan>) {
+    let planned = |id: &str| {
+        plan.is_some_and(|plan| {
+            plan.build.iter().any(|plugin| plugin.id == id)
+                || plan.refused.iter().any(|plugin| plugin.id == id)
+        })
+    };
+    let mut all = all_statuses();
+    let Some(project) = all.get_mut(project_root) else {
+        return;
+    };
+    let before = project.len();
+    project.retain(|id, status| {
+        matches!(status.state, LoadState::Loaded | LoadState::Building) || planned(id)
+    });
+    if project.len() != before {
+        REVISION.fetch_add(1, Ordering::AcqRel);
     }
 }
 

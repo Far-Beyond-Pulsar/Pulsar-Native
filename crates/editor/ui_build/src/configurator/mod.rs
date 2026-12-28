@@ -116,10 +116,25 @@ impl Focusable for BuildConfiguratorWindow {
     }
 }
 
+/// Save the build configurations off the UI thread. Each save writes what
+/// there is when it runs, after the ones asked for before it.
+pub(crate) fn persist_in_background() {
+    // The receiver is not needed: the write happens all the same.
+    drop(editor_task_queue::writes::write(
+        "Save build configurations",
+        persist,
+    ));
+}
+
 impl Drop for BuildConfiguratorWindow {
     fn drop(&mut self) {
-        // Closing within the save delay must not lose the last edit.
-        persist();
+        // Closing within the save delay must not lose the last edit, and the
+        // editor may be quitting: written here.
+        if self.persist_task.is_some() {
+            // After a save on its way, so the two do not write at once.
+            editor_task_queue::writes::wait_for_saves();
+            editor_task_queue::allow_blocking("last build configuration edit", persist);
+        }
     }
 }
 
@@ -273,7 +288,7 @@ impl BuildConfiguratorWindow {
             cx.background_executor().timer(SAVE_DELAY).await;
             _ = this.update(cx, |this, _| {
                 this.persist_task = None;
-                persist();
+                persist_in_background();
             });
         }));
     }

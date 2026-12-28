@@ -9,7 +9,7 @@
 //!   doubles it.
 //! * [`links`]: the connections between the servers.
 //!
-//! See `.agents/MULTIPLAYER_GAME.md`.
+//! See `docs/public/docs/engine-dev/multiplayer/multiplayer-game.md`.
 
 pub(crate) mod desk;
 pub(crate) mod director;

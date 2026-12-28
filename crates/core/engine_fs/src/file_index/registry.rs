@@ -22,6 +22,31 @@ static FAILED_FILE_INDEX_OPENS: OnceLock<
 /// before the next caller tries again.
 const FAILED_OPEN_RETRY: std::time::Duration = std::time::Duration::from_secs(30);
 
+/// The key each project root is held under, by the root as a caller spells it.
+static INDEX_KEYS: OnceLock<parking_lot::Mutex<HashMap<PathBuf, PathBuf>>> = OnceLock::new();
+
+/// The key `project_root`'s index is held under. Working it out asks the disk,
+/// and whoever resolves an asset link every frame asks for the index, so it is
+/// worked out once a root.
+fn index_key(project_root: &Path) -> PathBuf {
+    let keys = INDEX_KEYS.get_or_init(Default::default);
+    if let Some(key) = keys.lock().get(project_root) {
+        return key.clone();
+    }
+    match crate::virtual_fs::canonicalize(project_root) {
+        Ok(canonical) => {
+            let key = normalize_absolute_path(canonical);
+            // A relative root means another folder once the process moves.
+            if project_root.is_absolute() {
+                keys.lock().insert(project_root.to_path_buf(), key.clone());
+            }
+            key
+        }
+        // Not there (yet): ask again next time.
+        Err(_) => normalize_absolute_path(project_root.to_path_buf()),
+    }
+}
+
 /// Get the process-shared index for a local project, creating and populating
 /// the cache the first time it is requested. Remote and P2P projects return
 /// `Ok(None)` so callers can use their provider's native listing path.
@@ -30,13 +55,11 @@ pub fn open_project_file_index(project_root: &Path) -> Result<Option<Arc<Project
     // included, whoever opens it first (the editor's loading screen opens it
     // before the project is published).
     crate::virtual_fs::mount_project(project_root);
+    deferred::catch_up();
     if crate::virtual_fs::is_remote() || crate::is_cloud_path(project_root) {
         return Ok(None);
     }
-    let key = normalize_absolute_path(
-        crate::virtual_fs::canonicalize(project_root)
-            .unwrap_or_else(|_| project_root.to_path_buf()),
-    );
+    let key = index_key(project_root);
     let indexes = SHARED_FILE_INDEXES.get_or_init(|| parking_lot::Mutex::new(HashMap::new()));
     let existing = { indexes.lock().get(&key).cloned() };
     if let Some(index) = existing {
@@ -117,9 +140,14 @@ pub fn project_file_index_for_path(path: &Path) -> Option<Arc<ProjectFileIndex>>
 /// owns its path. Local notify watchers remain responsible for external disk
 /// changes; remote VFS operations must not update this local-only cache.
 pub fn update_open_project_file_indexes(path: &Path, kind: &FsChangeKind, source: &FsEventSource) {
-    if !matches!(source, FsEventSource::Local) {
+    if !matches!(source, FsEventSource::Local) || SHARED_FILE_INDEXES.get().is_none() {
         return;
     }
+    let (path, kind) = (path.to_path_buf(), kind.clone());
+    deferred::apply(move || update_indexes(&path, &kind));
+}
+
+fn update_indexes(path: &Path, kind: &FsChangeKind) {
     let indexes = SHARED_FILE_INDEXES
         .get()
         .map(|indexes| indexes.lock().values().cloned().collect::<Vec<_>>())
@@ -147,9 +175,14 @@ pub fn update_open_project_file_indexes(path: &Path, kind: &FsChangeKind, source
 /// If a move crosses a project boundary, remove it from the old index and
 /// refresh it in the new one.
 pub fn move_open_project_file_indexes(from: &Path, to: &Path, source: &FsEventSource) {
-    if !matches!(source, FsEventSource::Local) {
+    if !matches!(source, FsEventSource::Local) || SHARED_FILE_INDEXES.get().is_none() {
         return;
     }
+    let (from, to) = (from.to_path_buf(), to.to_path_buf());
+    deferred::apply(move || move_in_indexes(&from, &to));
+}
+
+fn move_in_indexes(from: &Path, to: &Path) {
     let indexes = SHARED_FILE_INDEXES
         .get()
         .map(|indexes| indexes.lock().values().cloned().collect::<Vec<_>>())
