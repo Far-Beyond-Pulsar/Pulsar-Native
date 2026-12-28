@@ -88,6 +88,18 @@ impl ScriptHost for Host<'_> {
 }
 
 impl ScriptDriver {
+    /// What plugins find out for their scripts by reading alone
+    /// (`ScriptPhaseRegistration::look`).
+    pub(super) fn look_for_scripts(&self, world: &World) {
+        if !self.authority {
+            return;
+        }
+        profiling::profile_scope!("Script::look");
+        for look in script_phases().into_iter().filter_map(|phase| phase.look) {
+            look(world, self.frame_delta as f32);
+        }
+    }
+
     /// Let plugins run their scripts (`ScriptPhaseRegistration`), where this
     /// game decides.
     pub(super) fn run_script_phases(&mut self, world: &mut World, report: &mut DriverReport) {
