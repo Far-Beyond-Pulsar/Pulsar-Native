@@ -1580,7 +1580,8 @@ mod tests {
         let to = FrameTime(5_000_000_000);
         assert!(pass_time_to_at_rest(&world, to));
         assert_eq!(frame_time(&world), to);
-        assert!(pass_time_to_at_rest(&world, hours(0)));
+        // One that is a little behind.
+        assert!(pass_time_to_at_rest(&world, FrameTime(4_500_000_000)));
         assert_eq!(frame_time(&world), to);
 
         let start = FramePose {
