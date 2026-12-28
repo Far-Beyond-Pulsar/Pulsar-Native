@@ -380,6 +380,7 @@ pub fn preview_add(ctx: &Context<'_>, project: &Path, request: &AddRequest) -> R
             sha256: read.snapshot.sha256.clone(),
             bytes: read.snapshot.bytes,
             requires: chosen.requires.clone(),
+            crates: old.crates_of(id, &read.snapshot.sha256),
         });
         snapshots.insert(id.clone(), read.snapshot.clone());
         plugins.extend(read.plugins.iter().cloned());

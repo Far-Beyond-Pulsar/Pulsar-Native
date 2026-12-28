@@ -11,10 +11,10 @@ pub fn register(cfg: &'static ConfigManager) {
     let schema = NamespaceSchema::new("UI", "How the editor's interface is drawn").setting(
         COMPOSITOR_THREAD,
         SchemaEntry::new(
-            "Present windows from a separate thread, so the 3D viewport keeps updating while the interface is busy. Experimental, Windows only.",
-            false,
+            "Present windows from a separate thread, so neither the interface nor the 3D viewport waits for the display or for each other. Windows only.",
+            true,
         )
-        .label("Compositor thread (experimental)")
+        .label("Compositor thread")
         .page("UI")
         .field_type(FieldType::Checkbox)
         .requires_restart(),

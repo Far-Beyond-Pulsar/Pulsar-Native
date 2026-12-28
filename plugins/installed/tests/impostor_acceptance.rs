@@ -35,6 +35,8 @@ use impostor_scene::*;
 #[path = "common/material_graphs.rs"]
 mod material_graphs;
 use material_graphs::{textured_graph, write_png};
+#[path = "common/settled_frames.rs"]
+mod settled_frames;
 
 /// Reverse-Z: nothing was drawn.
 const DEPTH_CLEAR: f32 = 0.0;
@@ -259,6 +261,7 @@ impl Harness {
         renderer
     }
 
+    /// Renders `frames` frames with every pipeline there and reads the last one back.
     fn frames(
         &self,
         renderer: &mut HelioRenderer,
@@ -267,7 +270,7 @@ impl Harness {
     ) -> Frame {
         let view = self.texture.create_view(&Default::default());
         let mut encoded = false;
-        for frame in 0..frames {
+        settled_frames::settled_frames(frames, |frame| {
             // A still camera lets the renderer skip frames.
             let yaw = camera.yaw + if frame % 2 == 0 { 1e-4 } else { 0.0 };
             renderer.set_editor_camera_state(EditorCameraState { yaw, ..camera });
@@ -278,7 +281,7 @@ impl Harness {
             self.device
                 .poll(wgpu::PollType::wait_indefinitely())
                 .unwrap();
-        }
+        });
         assert!(encoded, "no frame was encoded");
         let depth = renderer
             .debug_depth_texture()

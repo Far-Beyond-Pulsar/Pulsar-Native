@@ -121,6 +121,8 @@ members = [
     "tools/todo_check",
     # The render regression suite (just render-regress): runs the cases the plugins contribute.
     "tools/render_regress",
+    # Flies the editor's viewport camera and measures it (`just editor-flight`).
+    "tools/editor_flight",
     # Load-tests a game's multiplayer server with headless players (`just net-bots`).
     "tools/net_bots",
     # A player in a browser, and a check of one beside a desktop player (`just page-player`).
@@ -461,6 +463,10 @@ debug = "line-tables-only"
 # frame; unoptimized they would misrepresent the editor viewport.
 helio-pass-voxel-planet = { opt-level = 3 }
 helio-voxel-world = { opt-level = 3 }
+# SceneDB's bodies run for every query and every streaming step. Unoptimized, its code also takes the growth of
+# lists from the shared libraries, whose allocator is not the test program's, so its test that a warm streaming
+# grid allocates nothing (`stream_alloc`) counts nothing.
+scenedb_impl = { opt-level = 3 }
 # So does the fluid world, for every column that moves.
 fluids_sim = { opt-level = 3 }
 # And every wheel of every vehicle, many times a physics step.
