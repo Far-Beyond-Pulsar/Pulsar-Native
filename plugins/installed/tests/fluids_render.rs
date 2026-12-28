@@ -163,11 +163,13 @@ impl Level {
         });
     }
 
-    /// Until this part of the air at `point` is gas.
-    fn play_until_smoky(&mut self, point: [f64; 3], part: f32) {
-        self.play_until(&format!("smoke at {point:?}"), |world| {
-            let air = world.air_at(to_sim(point));
-            air.is_some_and(|air| air.parts.iter().map(|(_, part)| part).sum::<f32>() > part)
+    /// Until this part of the air at each of `points` is gas.
+    fn play_until_smoky(&mut self, points: &[[f64; 3]], part: f32) {
+        self.play_until(&format!("smoke at {points:?}"), |world| {
+            points.iter().all(|point| {
+                let air = world.air_at(to_sim(*point));
+                air.is_some_and(|air| air.parts.iter().map(|(_, part)| part).sum::<f32>() > part)
+            })
         });
     }
 }
@@ -529,6 +531,11 @@ fn a_lake_runs_out_where_its_shore_goes() {
 /// The left room and the right one, as the camera sees them.
 const ROOMS: [[u32; 4]; 2] = [[24, 46, 42, 60], [58, 46, 76, 60]];
 
+/// The corners of the room about `x`, near its floor.
+fn corners(x: f64) -> [[f64; 3]; 4] {
+    [(-2.5, -3.5), (2.5, -3.5), (-2.5, -0.5), (2.5, -0.5)].map(|(dx, z)| [x + dx, 0.5, z])
+}
+
 #[test]
 fn smoke_fills_one_room_and_the_next_when_its_door_opens() {
     let Some(screen) = screen() else { return };
@@ -575,12 +582,12 @@ fn smoke_fills_one_room_and_the_next_when_its_door_opens() {
         "FluidPortComponent",
         &leak,
     );
-    level.play_until_smoky([-3.0, 1.5, -2.0], 0.1);
+    level.play_until_smoky(&corners(-3.0), 0.1);
     let shut = screen.frame(&level.editor, &mut renderer, "smoke-shut");
     let door = level.wall;
     level.editor.scene.world_mut().despawn_tree(door);
     let doorless = screen.frame(&level.editor, &mut renderer, "smoke-door");
-    level.play_until_smoky([3.0, 1.5, -2.0], 0.1);
+    level.play_until_smoky(&corners(3.0), 0.1);
     let open = screen.frame(&level.editor, &mut renderer, "smoke-open");
 
     let [left, right] = ROOMS.map(|room| changed(&clear, &shut, room));
@@ -621,7 +628,7 @@ fn a_fire_glows_under_its_smoke() {
         let world = &mut level.editor.scene.world_mut();
         basin::place(world, name, [0.0, height, 0.0], class, properties);
     }
-    level.play_until_smoky([0.0, 6.0, 0.0], 0.05);
+    level.play_until_smoky(&[[0.0, 6.0, 0.0]], 0.05);
     let burning = screen.frame(&level.editor, &mut renderer, "fire-burning");
 
     let [plume, beside] = [PLUME, BESIDE].map(|part| changed(&before, &burning, part));
