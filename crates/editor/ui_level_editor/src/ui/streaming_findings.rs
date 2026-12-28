@@ -217,7 +217,7 @@ fn describe(reason: &KeptReason, name: impl Fn(&str) -> String) -> (String, Stri
         KeptReason::UnknownReach(class) => (
             format!("reach|{class}"),
             format!("`{class}` has no known size"),
-            "A mesh must be a .mesh asset to stream. A directional light always stays.",
+            "Its asset does not say how large it is, or it matters everywhere.",
         ),
         KeptReason::ReferencedBy(id) => (
             format!("referenced|{id}"),
@@ -244,7 +244,8 @@ fn describe(reason: &KeptReason, name: impl Fn(&str) -> String) -> (String, Stri
         KeptReason::NoExtent => (
             "no-extent".into(),
             "nothing says how far they matter".into(),
-            "An object streams when it, or something under it, has a size: a mesh or a light.",
+            "An object streams when it, or something under it, has a component that says how far it \
+             matters.",
         ),
         KeptReason::ReferencedByLevel => (
             "referenced-by-level".into(),
