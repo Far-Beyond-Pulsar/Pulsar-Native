@@ -518,7 +518,7 @@ fn load_with_classes_and_editor_state_progress<P: AsRef<Path>>(
 }
 
 /// Replace what is in `world` with `prepared`, in one go.
-pub(super) fn hydrate(
+pub(crate) fn hydrate(
     world: &mut World,
     prepared: &mut PreparedLevel,
     registry: &ClassRegistry,
@@ -576,6 +576,12 @@ pub(crate) struct PreparedLevel {
 }
 
 impl PreparedLevel {
+    /// Compare with `known` when the level is saved, and not with what its files
+    /// hold by now: these contents are from an editor that knew them so.
+    pub(crate) fn compare_with(&mut self, known: level_files::SplitLevel) {
+        self.split = Some(known);
+    }
+
     /// Leave out what is in the regions `closed` of a split level; nothing when
     /// the level has regions of another size.
     pub(crate) fn close(&mut self, closed: &ClosedRegions) {
@@ -863,12 +869,13 @@ pub(crate) fn prepare_regions(
 /// Bring what [`prepare_regions`] read into the world, beside what is there.
 pub(crate) fn bring(world: &mut World, prepared: &mut PreparedLevel) {
     profiling::profile_scope!("scene_edit::bring_regions");
-    // What came in while the files were read is newer than they are.
-    let is_new = |id: &ObjectId| world.entity_for(id).is_none();
+    // Another read may have opened a region of these meanwhile. What it brought
+    // may be edited or deleted since, so only what is still closed comes in.
+    let closed = super::split_files::closed_objects(world);
+    let is_new = |id: &ObjectId| closed.contains_key(id) && world.entity_for(id).is_none();
     prepared.objects.retain(|object| is_new(&object.id));
     prepared.components.retain(|id, _| is_new(id));
     prepared.object_ids.retain(is_new);
-    let closed = super::split_files::closed_objects(world);
     for object in std::mem::take(&mut prepared.objects) {
         let id = object.id.clone();
         add_hydrated_object(world, object);

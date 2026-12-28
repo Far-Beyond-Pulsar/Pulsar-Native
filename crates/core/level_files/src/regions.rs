@@ -133,7 +133,8 @@ pub struct ReadInPart {
 
 /// The split level `path` without what is in the regions `closed`. With a
 /// `cache` ([`Index::open`]) only the files of what is open are read, and those
-/// that changed since.
+/// that changed since. Like [`crate::read`] it may finish a save or wait for one:
+/// not for the UI thread.
 ///
 /// `None` when something is wrong with the files, the level is in one file, or
 /// `closed` are regions of another size than it has: [`crate::read`] says what

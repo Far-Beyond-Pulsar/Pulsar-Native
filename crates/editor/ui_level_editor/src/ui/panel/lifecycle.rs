@@ -21,15 +21,19 @@ impl LevelEditorPanel {
         cx: &mut Context<Self>,
     ) -> Self {
         let panel = Self::new_internal(window, cx);
-        // The tab is the default level's until the level is chosen: opening that file
-        // before the first frame, while it is prepared or while it is loaded
-        // must find this tab.
-        panel
-            .shared_state
-            .write()
-            .scene
-            .expect_opening(Self::default_level_path());
-        Self::spawn_level_load(saved_level, window, cx);
+        let launched = Self::take_launch_level();
+        // The tab is the launched or the default level's until the level is
+        // chosen: opening that file before the first frame, while it is
+        // prepared or while it is loaded must find this tab.
+        {
+            let mut state = panel.shared_state.write();
+            match launched.clone() {
+                // Chosen already: a restored layout does not change it.
+                Some(level) => state.scene.begin_opening(Some(level)),
+                None => state.scene.expect_opening(Self::default_level_path()),
+            }
+        }
+        Self::spawn_level_load(launched, saved_level, window, cx);
         panel
     }
 
@@ -47,6 +51,17 @@ impl LevelEditorPanel {
         }
     }
 
+    /// The level the process was launched for (`--level`), for the first
+    /// level editor to ask; `None` when no project is open.
+    fn take_launch_level() -> Option<std::path::PathBuf> {
+        let project = std::path::PathBuf::from(engine_state::get_project_path()?);
+        let level = engine_state::EngineContext::global()?
+            .store
+            .get_or_init::<engine_state::LaunchContext>()
+            .update(|launch| launch.level.take())?;
+        Some(project.join(level))
+    }
+
     /// `<project>/scene/default.level`; `None` when no project is open.
     fn default_level_path() -> Option<std::path::PathBuf> {
         let project = engine_state::get_project_path()?;
@@ -57,19 +72,22 @@ impl LevelEditorPanel {
         )
     }
 
-    /// Defers opening the default level until the editor window has painted its
-    /// first frame, so the loading bar is on screen while the level loads (a
-    /// load that starts and ends before that frame never shows it). File
-    /// preparation and scene hydration then run in the background.
+    /// Defers opening `launched`, or else the level [`startup_level`] chooses,
+    /// until the editor window has painted its first frame, so the loading bar
+    /// is on screen while the level loads (a load that starts and ends before
+    /// that frame never shows it). File preparation and scene hydration then
+    /// run in the background.
     pub(super) fn spawn_level_load(
+        launched: Option<std::path::PathBuf>,
         saved_level: Box<dyn FnOnce() -> Option<std::path::PathBuf> + Send>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let this = cx.entity().downgrade();
         window.on_next_frame(move |_, cx| {
-            _ = this.update(cx, |panel, cx| {
-                panel.begin_default_level_load(saved_level, cx)
+            _ = this.update(cx, |panel, cx| match launched {
+                Some(path) => panel.begin_scene_load(path, cx),
+                None => panel.begin_default_level_load(saved_level, cx),
             });
         });
     }
@@ -225,6 +243,9 @@ impl LevelEditorPanel {
                 .spawn(async move {
                     use crate::scene_edit::level_io;
 
+                    // Before the files are read: it may be the same level.
+                    crate::ui::save::saves_done(&loading_state).await;
+
                     // What undo knows the level by: it asks the disk.
                     let document = load_path
                         .as_deref()
@@ -240,9 +261,18 @@ impl LevelEditorPanel {
                         Some(level) => level.unsaved()?,
                         None => None,
                     };
+                    let known = match &continued {
+                        Some(level) => level.known()?,
+                        None => None,
+                    };
                     let mut prepared = match (load_path, unsaved) {
                         (Some(path), Some(contents)) => {
-                            level_io::prepare_level_contents_for_hydration(contents, &path)?
+                            let mut prepared =
+                                level_io::prepare_level_contents_for_hydration(contents, &path)?;
+                            if let Some(known) = known {
+                                prepared.compare_with(known);
+                            }
+                            prepared
                         }
                         (Some(path), None) => {
                             use crate::state::regions;

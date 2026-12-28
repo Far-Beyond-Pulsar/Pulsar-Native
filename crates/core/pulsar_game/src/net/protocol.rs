@@ -3,6 +3,7 @@
 
 use bincode::config::{self, Configuration, Limit, LittleEndian, Varint};
 use bincode::{Decode, Encode};
+use engine_backend::scene::level_streaming::layers::LayerState;
 use pulsar_scene_model::piloted::{Ask, Stand};
 use pulsar_scenedb::cells::Ack;
 
@@ -10,7 +11,7 @@ use super::logs::Piece;
 use super::states;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 13;
+pub(super) const PROTOCOL: u32 = 14;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
@@ -230,10 +231,10 @@ pub(super) enum ServerMessage {
     Destroyed {
         stable_id: String,
     },
-    /// Play turned a layer of the level on or off.
+    /// Play set a layer of the level.
     Layer {
         layer: String,
-        on: bool,
+        state: LayerState,
     },
     /// Object `net` belongs to this player, or does not any more. It may not
     /// be here yet.

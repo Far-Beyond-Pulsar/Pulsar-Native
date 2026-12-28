@@ -1,32 +1,53 @@
-//! A layer of the level that one server turns on or off is so in every zone.
+//! What is one and the same in every zone
+//! ([`replication::SharedStateRegistration`]): each server tells the others
+//! what it has of it when that changed, and all of it to one it meets.
 //!
-//! Each server tells the others of what play set, and all of it to one it
-//! meets. What was set last holds: a setting has a number above every one its
-//! server knew of, and of two with the same number that of the zone further on
-//! in the map. So all servers come to the same, whoever was away.
+//! The layers of the level are such a state: what one server sets a layer to, it
+//! is everywhere. A store keeps what they are set to, and not since when. When
+//! all servers begin anew and their stores differ, a layer is on if one of them
+//! has it on, or else ready if one has it ready, also when that store is the
+//! oldest.
 //!
-//! A store keeps the settings without their numbers. After all servers began
-//! anew they agree in the same way.
+//! **Limit.** A server that has not heard the others since it began, or since
+//! it was cut off, may set a layer with a lower number than theirs. When they
+//! meet, the others' older setting holds.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use engine_backend::scene::level_streaming::layers;
+use pulsar_class::replication::{shared_states, SharedStateRegistration};
 use pulsar_scenedb::World;
 
-use crate::zones::moves::{LayerSet, Word};
+use crate::zones::moves::Word;
 use crate::zones::Zone;
 
-#[derive(Default)]
-pub(super) struct Layers {
-    known: BTreeMap<String, LayerSet>,
-    /// The zones whose servers are there and know who this one is.
-    met: BTreeSet<Zone>,
-    /// What the level began with was read.
-    began: bool,
+pulsar_plugins::inventory::submit! {
+    SharedStateRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "level.layers",
+        class: None,
+        now: layers::told,
+        hear: layers::hear,
+    }
 }
 
-impl Layers {
-    /// Another server said this; it is no parcel.
+/// Whether every server has its own object with a component of this class.
+pub(super) fn is_on_every_server(class: &str) -> bool {
+    shared_states().any(|state| state.class == Some(class))
+}
+
+/// What one server has told of what all share, and whom it tells.
+#[derive(Default)]
+pub(super) struct Shared {
+    /// What was told last, by the name of the state.
+    told: BTreeMap<&'static str, Vec<u8>>,
+    /// The zones whose servers are there and know who this one is.
+    met: BTreeSet<Zone>,
+}
+
+impl Shared {
+    /// Another server said this. Words that are about something else are
+    /// skipped, but its greeting is answered with all that was told.
     pub fn hear(
         &mut self,
         from: Zone,
@@ -37,62 +58,61 @@ impl Layers {
         match word {
             Word::Hello { .. } => {
                 self.met.insert(from);
-                for set in self.known.values() {
-                    say(from, Word::Layer(set.clone()));
+                for (state, bytes) in &self.told {
+                    say(from, word_of(state, bytes));
                 }
             }
-            Word::Layer(set) => {
-                let older = |known: &LayerSet| (known.count, known.by) < (set.count, set.by);
-                if self.known.get(&set.layer).is_none_or(older) {
-                    layers::set_on(world, &set.layer, set.on);
-                    self.known.insert(set.layer.clone(), set.clone());
+            Word::Shared { state, bytes } => {
+                // A server with another set of plugins may tell of more.
+                let Some(known) = shared_states().find(|known| known.name == state) else {
+                    return;
+                };
+                if let Err(why) = (known.hear)(world, bytes) {
+                    tracing::warn!(state, "Another zone told of it what nobody can read: {why}");
                 }
             }
             Word::Parcel { .. } | Word::Kept { .. } => {}
         }
     }
 
+    /// The server of `zone` is gone. It is told everything when it greets again.
     pub fn lost(&mut self, zone: Zone) {
         self.met.remove(&zone);
     }
 
-    /// Tell the others what was set here since the last call. Call it before
-    /// [`hear`](Self::hear).
-    pub fn tell(&mut self, me: Zone, world: &World, mut say: impl FnMut(Zone, Word)) {
-        let newest = self.known.values().map(|set| set.count).max();
-        // What a level begins with is older than what anyone set since.
-        let count = if self.began {
-            newest.unwrap_or(0) + 1
-        } else {
-            0
-        };
-        self.began = true;
-        for (layer, on) in layers::set_by_play(world) {
-            if self.known.get(&layer).is_some_and(|set| set.on == on) {
+    /// Tell the others what is not as it was at the last call.
+    pub fn tell(&mut self, world: &World, mut say: impl FnMut(Zone, Word)) {
+        for state in shared_states() {
+            let Some(now) = (state.now)(world) else {
+                continue;
+            };
+            if self.told.get(state.name) == Some(&now) {
                 continue;
             }
-            let set = LayerSet {
-                layer: layer.clone(),
-                on,
-                count,
-                by: me.0,
-            };
             for zone in &self.met {
-                say(*zone, Word::Layer(set.clone()));
+                say(*zone, word_of(state.name, &now));
             }
-            self.known.insert(layer, set);
+            self.told.insert(state.name, now);
         }
+    }
+}
+
+fn word_of(state: &str, bytes: &[u8]) -> Word {
+    Word::Shared {
+        state: state.to_owned(),
+        bytes: bytes.to_vec(),
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine_backend::scene::level_streaming::layers::LayerState;
 
     struct Server {
         zone: Zone,
         world: World,
-        layers: Layers,
+        shared: Shared,
         /// What waits for it.
         post: Vec<(Zone, Word)>,
     }
@@ -100,12 +120,14 @@ mod tests {
     fn server(zone: u16, saved: &[(&str, bool)]) -> Server {
         let world = World::new();
         let level = ["east".to_owned(), "west".to_owned()];
-        let saved = saved.iter().map(|(layer, on)| (layer.to_string(), *on));
+        let saved = saved
+            .iter()
+            .map(|(layer, on)| (layer.to_string(), (*on).into()));
         layers::begin(&world, &level, &serde_json::Value::Null, saved.collect());
         Server {
             zone: Zone(zone),
             world,
-            layers: Layers::default(),
+            shared: Shared::default(),
             post: Vec::new(),
         }
     }
@@ -126,9 +148,9 @@ mod tests {
             for server in servers.iter_mut() {
                 let from = server.zone;
                 let mut say = |to, word| sent.push((to, from, word));
-                server.layers.tell(from, &server.world, &mut say);
+                server.shared.tell(&server.world, &mut say);
                 for (zone, word) in std::mem::take(&mut server.post) {
-                    server.layers.hear(zone, &word, &server.world, &mut say);
+                    server.shared.hear(zone, &word, &server.world, &mut say);
                 }
             }
             if sent.is_empty() {
@@ -166,6 +188,14 @@ mod tests {
         settle(&mut servers);
         assert_eq!(on(&servers, "east"), [true; 3]);
 
+        // Loaded and not in the world is a setting like the others.
+        layers::set(&servers[1].world, "east", LayerState::Ready);
+        settle(&mut servers);
+        for server in &servers {
+            let east = layers::state(&server.world, "east");
+            assert_eq!(east, Some(LayerState::Ready));
+        }
+
         // Two set one at the same time: all agree.
         layers::set_on(&servers[0].world, "west", false);
         settle(&mut servers);
@@ -189,7 +219,7 @@ mod tests {
         }
         // It ends, and begins anew from a store that has an older setting.
         servers[1] = server(1, &[("east", true)]);
-        servers[0].layers.lost(Zone(1));
+        servers[0].shared.lost(Zone(1));
         layers::set_on(&servers[0].world, "west", false);
         settle(&mut servers);
         meet(&mut servers, 0, 1);

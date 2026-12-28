@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 
 use super::scene::SceneDomain;
 use crate::scene_edit::level_io::{self, PreparedLevel};
-use crate::scene_edit::{classes, split_files, ObjectId};
+use crate::scene_edit::{classes, split_files, split_files::Handle, ObjectId};
 
 /// Why regions do not open or close now.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -68,10 +68,19 @@ impl SceneDomain {
         waits
     }
 
-    /// Put what was read of closed regions into the level.
-    pub(crate) fn open_regions(&mut self, prepared: PreparedLevel) -> Result<(), RegionsBusy> {
+    /// Put what was read of closed regions into the level. `files` is what it was
+    /// read from: when another level is open by now, nothing happens.
+    pub(crate) fn open_regions(
+        &mut self,
+        files: &Handle,
+        prepared: PreparedLevel,
+    ) -> Result<(), RegionsBusy> {
         if let Some(busy) = self.regions_busy() {
             return Err(busy);
+        }
+        let now = split_files::files_of(&self.world());
+        if !now.is_some_and(|now| Arc::ptr_eq(&now, files)) {
+            return Ok(());
         }
         level_io::open_regions(&mut self.world_mut(), prepared);
         self.regions_changed();

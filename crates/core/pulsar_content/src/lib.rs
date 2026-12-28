@@ -27,6 +27,7 @@
 //! | Module | What |
 //! |--------|------|
 //! | [`asset_ids`] | [`AssetIdReader`]: how a plugin's files say their own id, for the file index and the cook |
+//! | [`path_files`] | [`PathFileReader`]: which of a plugin's files are named by path, for the cook |
 //! | [`bundle`] | content carried inside an app package, unpacked on first start |
 //! | [`pak`] | the pak set format: [`write_pak_set`], [`PakSet`], [`ContentKey`] |
 //! | [`root`] | [`ContentRoot`]: where content comes from, found at startup ([`ContentRoot::discover`]) |
@@ -41,6 +42,7 @@ pub mod bundle;
 pub mod device_log;
 pub mod packer;
 pub mod pak;
+pub mod path_files;
 pub mod provider;
 pub mod registry;
 pub mod root;
@@ -53,6 +55,7 @@ pub use pak::{
     ContentKeyError, PackEvent, PackReport, PackSettings, PakEntry, PakError, PakInput, PakSet,
     CONTENT_KEY_FILE, PAK_VERSION, TOC_FILE_NAME,
 };
+pub use path_files::PathFileReader;
 pub use provider::ContentFsProvider;
 pub use registry::{AssetKind, AssetRecord, AssetRegistry, ASSET_REGISTRY_FILE};
 pub use root::{
