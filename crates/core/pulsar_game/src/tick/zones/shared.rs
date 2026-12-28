@@ -2,8 +2,8 @@
 //! ([`replication::SharedStateRegistration`]): each server tells the others
 //! what it has of it when that changed, and all of it to one it meets.
 //!
-//! The layers of the level are such a state: one that a server turns on or off
-//! is so everywhere. A store keeps what they are set to, and not since when.
+//! The layers of the level are such a state: what one server sets a layer to, it
+//! is everywhere. A store keeps what they are set to, and not since when.
 //! After all servers began anew they agree in the same way.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -98,6 +98,7 @@ fn word_of(state: &str, bytes: &[u8]) -> Word {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use engine_backend::scene::level_streaming::layers::LayerState;
 
     struct Server {
         zone: Zone,
@@ -110,7 +111,9 @@ mod tests {
     fn server(zone: u16, saved: &[(&str, bool)]) -> Server {
         let world = World::new();
         let level = ["east".to_owned(), "west".to_owned()];
-        let saved = saved.iter().map(|(layer, on)| (layer.to_string(), *on));
+        let saved = saved
+            .iter()
+            .map(|(layer, on)| (layer.to_string(), (*on).into()));
         layers::begin(&world, &level, &serde_json::Value::Null, saved.collect());
         Server {
             zone: Zone(zone),
@@ -175,6 +178,14 @@ mod tests {
         layers::set_on(&servers[0].world, "east", true);
         settle(&mut servers);
         assert_eq!(on(&servers, "east"), [true; 3]);
+
+        // Loaded and not in the world is a setting like the others.
+        layers::set(&servers[1].world, "east", LayerState::Ready);
+        settle(&mut servers);
+        for server in &servers {
+            let east = layers::state(&server.world, "east");
+            assert_eq!(east, Some(LayerState::Ready));
+        }
 
         // Two set one at the same time: all agree.
         layers::set_on(&servers[0].world, "west", false);
