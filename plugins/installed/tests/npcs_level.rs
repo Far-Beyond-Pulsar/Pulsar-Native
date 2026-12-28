@@ -1,6 +1,7 @@
 //! What an NPC level is made of beside its NPCs, played as the game plays it:
-//! spawners, squads, schedules with the day clock, and spot searches. Each
-//! test writes a project with a level and behaviors and ticks its game.
+//! spawners, squads, schedules with the day clock, spot searches, and a crowd at
+//! a door. Each test writes a project with a level and behaviors and ticks its
+//! game.
 
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -9,19 +10,21 @@ use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SceneWorldExt as _;
 use glam::DVec3;
 use installed_plugins as _;
+use npcs_plugin::npcs_component::agent::{self, Goal};
 use npcs_plugin::npcs_component::controller::{remember, Brain};
 use npcs_plugin::npcs_component::npcs_behavior::tree::Value as Tree;
 use npcs_plugin::npcs_component::{
-    budget, navigation, AiControllerComponent, DayClockComponent, ScheduleComponent,
-    SensesComponent, SpawnerComponent, SquadComponent,
+    budget, navigation, AiControllerComponent, DayClockComponent, NavAgentComponent,
+    ScheduleComponent, SensesComponent, SpawnerComponent, SquadComponent,
 };
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::HEADLESS_STEP;
 use pulsar_game::tick::TickLoop;
 use pulsar_scenedb::{Component, Entity, World};
-use pulsar_world_registry::component_id_for_class;
+use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
 use pulsar_world_registry::pulsar_scene_model::{attachments, Transform};
+use pulsar_world_registry::{component_id_for_class, place_component, ComponentPayload};
 use serde_json::{json, Value};
 
 #[path = "common/blueprint_game.rs"]
@@ -787,4 +790,46 @@ fn an_npc_walks_to_the_best_place_of_a_search() {
     let mut game = archer(hidden, false);
     game.until("it finds none", 3.0, |world| did(world, "found none"));
     assert!(game.see(|world| is_near(world, "archer", [6.0, 0.0, -2.0], 0.2)));
+}
+
+/// 25 people on each side of a 2.4 m door, each to its place on the other
+/// side: how many are through after `seconds`.
+fn through_a_door(with_bodies: bool, seconds: f64) -> usize {
+    let mut level = Level::new();
+    for (id, z) in [("north", -10.6), ("south", 10.6)] {
+        level.block(id, [0.0, 1.5, z], [0.25, 1.5, 9.4]);
+    }
+    let mut all = Vec::new();
+    for (n, side) in (0..25).flat_map(|n| [(n, -1.0), (n, 1.0)]) {
+        let (x, z) = (4.0 + f64::from(n / 5), f64::from(n % 5) - 2.0);
+        let (id, y) = (format!("{n}/{side}"), if with_bodies { 0.95 } else { 0.0 });
+        level.object(&id, [side * x, y, z], &[("NavAgentComponent", json!({}))]);
+        all.push((id, side, DVec3::new(-side * x, 0.0, z)));
+    }
+    let mut game = level.play();
+    game.change(|world| {
+        for (id, _, to) in &all {
+            if with_bodies {
+                let who = object(world, id);
+                let body = NewInstance::new("CharacterComponent");
+                place_component(world, who, body, ComponentPayload::Default).expect("a body");
+            }
+            let (agent, _) = on::<NavAgentComponent>(world, id);
+            agent::move_to(world, agent, Goal::Point(*to)).expect("it can be sent");
+        }
+    });
+    game.pass(seconds);
+    let is_through = |(id, side, _): &&(String, f64, DVec3)| {
+        // A step into the other room.
+        game.see(|world| at(world, id).x) * side < -0.5
+    };
+    all.iter().filter(is_through).count()
+}
+
+#[test]
+fn a_crowd_does_not_jam_at_a_door() {
+    for with_bodies in [false, true] {
+        let count = through_a_door(with_bodies, 40.0);
+        assert_eq!(count, 50, "through after 40 s, with bodies: {with_bodies}");
+    }
 }
