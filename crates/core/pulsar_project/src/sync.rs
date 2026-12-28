@@ -11,7 +11,7 @@
 //! generated files, the lockfile and `.gitignore`, and the generation record
 //! last, so an interrupted sync is redone by the next.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -22,6 +22,7 @@ use crate::descriptor::ProjectDescriptor;
 use crate::error::SyncError;
 use crate::local_plugins::TrustStore;
 use crate::model::ProjectModel;
+use crate::package_plugins::LeftOut;
 use crate::paths;
 use crate::render;
 use crate::sdk::{mirror, EngineSdk, MirrorRecord, MirrorReport};
@@ -130,35 +131,19 @@ pub fn sync_trusting(
     // A permission is for the crates it listed. A package that would now
     // bring in another is generated out before anything names it. Leaving one
     // out changes what the rest resolves to, so this repeats until all pass.
-    let mut without = BTreeSet::new();
-    let mut refusals = Vec::new();
+    let mut left_out = BTreeMap::new();
     while !model.packages_used.is_empty() {
-        // The versions that were allowed, where the lockfile lacks them.
-        let pins: String = model
-            .packages_used
-            .values()
-            .map(|package| trust.pins(&package.sha256))
-            .collect();
         let current = seeded
             .as_deref()
             .or(existing.as_deref())
             .unwrap_or_default();
-        let input = match crate::package_plugins::with_pins(current, &pins) {
-            Ok(Some(pinned)) => pinned,
-            Ok(None) => current.to_owned(),
-            // An unreadable lockfile: what resolves without the pins is
-            // still checked below.
-            Err(error) => {
-                tracing::warn!("{error}");
-                current.to_owned()
-            }
-        };
         let refused = match crate::package_plugins::resolve_generated(
             project_root,
             trust,
             &files,
             &model.packages_used,
-            &input,
+            current,
+            &index.lock,
         ) {
             Ok((metadata, lock)) => {
                 let refused = crate::package_plugins::not_as_allowed(
@@ -179,23 +164,26 @@ pub fn sync_trusting(
             }
             Err(error) => model
                 .packages_used
-                .keys()
-                .map(|id| {
-                    let why = format!(
-                        "`{id}` is left out, since what it would build could not be checked: \
-                         {error}"
-                    );
-                    (id.clone(), why)
+                .iter()
+                .map(|(id, package)| {
+                    let left = LeftOut {
+                        sha256: package.sha256.clone(),
+                        crates: None,
+                        why: crate::package_plugins::not_checked(id, &error),
+                    };
+                    (id.clone(), left)
                 })
                 .collect(),
         };
-        without.extend(refused.keys().cloned());
-        refusals.extend(refused.into_values());
+        left_out.extend(refused);
+        let without: BTreeSet<String> = left_out.keys().cloned().collect();
         model = ProjectModel::resolve_without(project_root, &descriptor, &index, trust, &without)?;
         files = render::render(&model, &index)?;
     }
-    model.problems.extend(refusals);
-    let packages_not_allowed: Vec<String> = without.into_iter().collect();
+    model
+        .problems
+        .extend(left_out.values().map(|left| left.why.clone()));
+    let packages_not_allowed: Vec<String> = left_out.keys().cloned().collect();
 
     let (report, hashes) = apply::plan(project_root, &files, previous.as_ref())?.commit()?;
     if let Some(lock) = &seeded {
@@ -208,6 +196,7 @@ pub fn sync_trusting(
         format: RECORD_FORMAT,
         engine: fingerprint,
         files: hashes,
+        left_out,
     }
     .write(project_root)?;
 
