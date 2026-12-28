@@ -603,6 +603,7 @@ impl Cook<'_> {
         }
         let value: serde_json::Value = serde_json::from_str(&level_text)
             .map_err(|e| PackageError::Cook(format!("{rel}: {e}")))?;
+        drop(level_text);
         let (cooked, level_report) =
             cook::cook_level(value, registry, &self.resolver, &mut self.assets, rel);
         for class in level_report.unresolved_classes {
@@ -627,6 +628,8 @@ impl Cook<'_> {
         }
         self.take_placed(level_report.placed, &rel);
         let bytes = json_bytes(&cooked);
+        // The split decodes the level again, which takes many times its text.
+        drop(cooked);
         // Split here, so that the game need not read all of it to start.
         match engine_backend::scene::level_streaming::cook(&bytes, registry) {
             Ok(Some(cells)) => {
@@ -1257,6 +1260,7 @@ fn selected_pipeline_for_cook(level_json: &str) -> Result<Option<String>, Packag
     let Some(_) = selected else {
         return Ok(None);
     };
+    drop(level);
     let pipeline =
         engine_backend::subsystems::render::helio_renderer::pipelines::render_pipeline_of_level(
             level_json,
