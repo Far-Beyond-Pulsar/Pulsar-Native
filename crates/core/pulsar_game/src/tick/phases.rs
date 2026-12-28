@@ -136,8 +136,8 @@ impl TickLoop {
 
     /// Game time goes on by `step`, or to what the host said, and with it the
     /// frames that move by themselves (`engine_backend::scene::frames::pose`).
-    /// Not while the game is paused or a level is on its way in: no tick gets
-    /// here then.
+    /// Not while the game is paused or a level is partly in the world: no tick
+    /// gets here then.
     pub(super) fn pass_frame_time(&mut self, step: std::time::Duration) {
         profiling::profile_scope!("TickLoop::pass_frame_time");
         // While the next level is loaded, the host may give that one's time.
