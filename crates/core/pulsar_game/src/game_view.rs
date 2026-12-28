@@ -142,9 +142,8 @@ impl GameView {
         let cam = world_camera.unwrap_or_else(|| {
             let position = self.freecam.lock().position();
             let ground = self.renderer.camera_ground(position);
-            let mut freecam = self.freecam.lock();
-            freecam.follow_ground(ground);
-            freecam.to_render_camera()
+            let lens = self.renderer.plain_lens();
+            self.freecam.lock().stand(ground, lens)
         });
         let aspect = self.width as f32 / self.height.max(1) as f32;
         let frame = self

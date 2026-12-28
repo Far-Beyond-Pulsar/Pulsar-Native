@@ -77,8 +77,8 @@ pub struct PackageBuild {
     pub data: Vec<String>,
     /// The crates from outside the engine it was allowed to compile.
     pub crates: BTreeSet<String>,
-    /// Their lockfile entries.
-    pub pins: String,
+    /// Those `Pulsar.lock` records: the versions to take.
+    pub locked_crates: BTreeSet<String>,
 }
 
 /// A project plugin the editor cannot load, and why.
@@ -177,7 +177,7 @@ pub fn plan(
             None
         };
         // Without a remembered permission there is nothing to hold the build to.
-        let Some((crates, pins)) = trust.permitted(&found.sha256) else {
+        let Some(crates) = trust.permitted(&found.sha256) else {
             continue;
         };
         let build = PackageBuild {
@@ -185,7 +185,7 @@ pub fn plan(
             sha256: found.sha256,
             data: found.data,
             crates,
-            pins,
+            locked_crates: found.locked_crates,
         };
         add(
             &mut plan,
@@ -435,13 +435,15 @@ pub fn library_key(plugin_dir: &Path, engine: &str, release: bool) -> Result<Str
 
 /// The [`library_key`] of `plugin`. A package's files are the ones its
 /// `sha256` names (discovery verifies them), so they are not read again: its
-/// key is that, the plugin's folder and the allowed versions.
+/// key is that, the plugin's folder and the recorded versions.
 pub fn key_of(plugin: &Buildable, engine: &str, release: bool) -> Result<String, String> {
     let Some(package) = &plugin.package else {
         return library_key(&plugin.path, engine, release);
     };
     let mut hasher = Sha256::new();
-    for part in [engine, &package.sha256, &plugin.dir, &package.pins] {
+    let own = [engine, &package.sha256, &plugin.dir];
+    let crates = package.locked_crates.iter().map(String::as_str);
+    for part in own.into_iter().chain(crates) {
         hasher.update(part.as_bytes());
         hasher.update([0]);
     }
@@ -588,10 +590,10 @@ fn allowed_lockfile(
         virtual_fs::read_to_string(path).map_err(|e| format!("{}: {e:#}", path.display()))
     };
     let engine_lock = read(&checkout.root().join(paths::LOCKFILE))?;
-    // The allowed versions, where the checkout does not lock one.
-    let seeded = package_plugins::with_pins(&engine_lock, &package.pins)?;
+    // The recorded versions, where the checkout does not lock one.
+    let (seeded, _) = package_plugins::taking(&package.locked_crates, &engine_lock, &engine_lock)?;
     let start = folder.join("start.lock");
-    virtual_fs::write_file_atomically(&start, seeded.as_deref().unwrap_or(&engine_lock).as_bytes())
+    virtual_fs::write_file_atomically(&start, seeded.as_bytes())
         .map_err(|error| format!("{error:#}"))?;
     let metadata = folder.join("metadata.json");
     let lock = folder.join(paths::LOCKFILE);
@@ -716,6 +718,29 @@ pub fn mark_needs_build(project_root: &Path, id: &str, dir: &str) {
         .all(|status| status.id != id || matches!(status.state, LoadState::Failed(_)))
     {
         set_status(project_root, id, dir, LoadState::NeedsBuild);
+    }
+}
+
+/// Forget how the plugins stand that the editor would no longer build or load
+/// (removed, turned off, or their permission was taken back): nobody can act on
+/// that. A loaded library stays loaded, and a running build says how it ended.
+pub fn forget_unplanned(project_root: &Path, plan: Option<&Plan>) {
+    let planned = |id: &str| {
+        plan.is_some_and(|plan| {
+            plan.build.iter().any(|plugin| plugin.id == id)
+                || plan.refused.iter().any(|plugin| plugin.id == id)
+        })
+    };
+    let mut all = all_statuses();
+    let Some(project) = all.get_mut(project_root) else {
+        return;
+    };
+    let before = project.len();
+    project.retain(|id, status| {
+        matches!(status.state, LoadState::Loaded | LoadState::Building) || planned(id)
+    });
+    if project.len() != before {
+        REVISION.fetch_add(1, Ordering::AcqRel);
     }
 }
 
