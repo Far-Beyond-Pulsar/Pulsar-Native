@@ -9377,6 +9377,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_traits",
  "pulsar_world_registry",
+ "rayon",
  "rust-i18n",
  "scenedb_api",
  "serde",
@@ -14616,7 +14617,7 @@ dependencies = [
  "rust-i18n",
  "tempfile",
  "toml 1.1.4+spec-1.1.0",
- "zip 9.5.0",
+ "zip",
 ]
 
 [[package]]
@@ -15765,7 +15766,7 @@ dependencies = [
  "window_manager",
  "windows 0.62.2",
  "winresource",
- "zip 9.5.0",
+ "zip",
 ]
 
 [[package]]
@@ -15918,13 +15919,13 @@ dependencies = [
 [[package]]
 name = "pulsar_image_format"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/PIF-rs?rev=c2cd8c4dfc49e12bebd76812308a7dda1f851452#c2cd8c4dfc49e12bebd76812308a7dda1f851452"
+source = "git+https://github.com/Far-Beyond-Pulsar/PIF-rs?rev=01038358552251f72d9b99ece44d776931a201c3#01038358552251f72d9b99ece44d776931a201c3"
 dependencies = [
  "qoi",
  "serde",
  "serde_json",
  "thiserror 2.0.20",
- "zip 2.4.2",
+ "zip",
 ]
 
 [[package]]
@@ -18599,7 +18600,7 @@ dependencies = [
  "tar",
  "tempfile",
  "tracing",
- "zip 9.5.0",
+ "zip",
 ]
 
 [[package]]
@@ -19797,7 +19798,7 @@ dependencies = [
  "rust-i18n",
  "sky_component",
  "ui_level_editor",
- "zip 9.5.0",
+ "zip",
 ]
 
 [[package]]
@@ -19830,7 +19831,7 @@ dependencies = [
  "tracing",
  "ui_level_editor",
  "wgpu",
- "zip 9.5.0",
+ "zip",
 ]
 
 [[package]]
@@ -20030,7 +20031,7 @@ dependencies = [
  "lz4_flex",
  "solid-rs",
  "thiserror 2.0.20",
- "zip 9.5.0",
+ "zip",
 ]
 
 [[package]]
@@ -26120,23 +26121,6 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 3.0.4",
-]
-
-[[package]]
-name = "zip"
-version = "2.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fabe6324e908f85a1c52063ce7aa26b68dcb7eb6dbc83a2d148403c9bc3eba50"
-dependencies = [
- "arbitrary",
- "crc32fast",
- "crossbeam-utils",
- "displaydoc",
- "flate2",
- "indexmap",
- "memchr",
- "thiserror 2.0.20",
- "zopfli",
 ]
 
 [[package]]
