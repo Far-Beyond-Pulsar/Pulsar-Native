@@ -1,5 +1,5 @@
-//! Fluids in a multiplayer game: the players see the server's water and what
-//! is in its tanks, whenever they join, and move none on their own.
+//! Fluids in a multiplayer game: the players see the server's water and gas and
+//! what is in its tanks, whenever they join, and move none on their own.
 
 use std::time::{Duration, Instant};
 
@@ -29,7 +29,8 @@ fn last_block() -> String {
     format!("block-{}", basin::blocks().len() - 1)
 }
 
-/// The basin of `common/basin.rs`, and a tank with a few litres.
+/// The basin of `common/basin.rs` with the shed beside it, and a tank with a
+/// few litres.
 fn write_level(project: &std::path::Path) {
     let placed = |id: &str, position: [f64; 3]| {
         let mut object = object(id, 0.0);
@@ -47,7 +48,8 @@ fn write_level(project: &std::path::Path) {
             json!({ "capacity_litres": 2000.0, "start_litres": 5.0 }),
         )],
     });
-    for (index, (middle, half_extents)) in basin::blocks().into_iter().enumerate() {
+    let blocks = basin::blocks().into_iter().chain(basin::shed());
+    for (index, (middle, half_extents)) in blocks.enumerate() {
         let id = format!("block-{index}");
         objects.push(placed(&id, middle));
         components[&id] = json!([component(
@@ -150,11 +152,43 @@ fn litres(game: &TickLoop) -> f64 {
     }
 }
 
+/// How much of the air is gas all over the shed, and the m³ of it.
+fn gas(game: &TickLoop) -> (Vec<f32>, f64) {
+    let read = fluids(game, |session| {
+        session.shared().with(|simulation| {
+            let world = simulation.world();
+            assert!(world.balance().is_empty(), "off by {:?}", world.balance());
+            let part = |point: [f64; 3]| {
+                let air = world.air_at(to_sim(point));
+                air.map_or(0.0, |air| air.parts.iter().map(|(_, part)| part).sum())
+            };
+            let all = world.air_contents().total().m3();
+            (basin::in_shed().map(part).collect(), all)
+        })
+    });
+    read.flatten().unwrap_or_default()
+}
+
+/// Lets smoke out in a corner of the shed.
+fn smoke(game: &TickLoop, m3: f64) -> Result<f64, String> {
+    let smoke = fluids_component::fluids::named("smoke").unwrap();
+    let place = fluids_sim::Place {
+        at: to_sim([-13.5, 0.5, 12.0]).into(),
+        radius: 1.0,
+    };
+    let to = Point::Air(place, Some(smoke));
+    let moved = fluids(game, |session| {
+        let shared = session.shared();
+        shared.transfer(Point::Outside(smoke), to, Amount::from_m3(m3))
+    });
+    Ok(moved.expect("fluid is in play")?.total().m3())
+}
+
 /// Scoops litres out of the basin into the tank.
 fn scoop(game: &TickLoop, litres: f64) -> Result<f64, String> {
     let (object, _) = tank(game);
     let at = Point::Ground(fluids_sim::Place {
-        at: to_sim([0.0, 1.0, 0.0]),
+        at: to_sim([0.0, 1.0, 0.0]).into(),
         radius: 2.0,
     });
     let moved = fluids(game, |session| {
@@ -200,6 +234,13 @@ fn players_see_the_flood_of_the_server() {
         litres(&g[1]) == litres(&g[0])
     });
 
+    // So is the air.
+    assert!(smoke(&games[1], 6.0)
+        .unwrap_err()
+        .contains("only the server"));
+    assert_eq!(smoke(&games[0], 6.0), Ok(6.0));
+    assert_eq!(gas(&games[1]).1, 0.0);
+
     // The dam breaks: they see it run, and someone joins while it does.
     {
         let mut store = games[0].scene_store.write_traced();
@@ -236,5 +277,23 @@ fn players_see_the_flood_of_the_server() {
         let (most, only_one) = apart(&surface(&games[0]), &surface(player));
         println!("five seconds later: {most} m apart, {only_one}% wet in one only");
         assert!(most < 0.05 && only_one == 0);
+    }
+
+    // The smoke filled the shed, for everyone alike.
+    let [here, all] = [gas(&games[0]).0, vec![0.0; 36]];
+    let off = |a: &[f32], b: &[f32]| {
+        a.iter()
+            .zip(b)
+            .map(|(a, b)| (a - b).abs())
+            .fold(0.0, f32::max)
+    };
+    assert!(off(&here, &all) > 0.1, "{here:?}");
+    for player in &games[1..] {
+        let (there, m3) = gas(player);
+        println!("smoke: {m3} m3, {} apart", off(&here, &there));
+        assert!(
+            (m3 - 6.0).abs() < 0.2 && off(&here, &there) < 0.03,
+            "{m3} {there:?}"
+        );
     }
 }
