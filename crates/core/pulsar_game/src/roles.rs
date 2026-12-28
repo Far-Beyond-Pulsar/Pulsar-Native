@@ -70,7 +70,7 @@ impl TickLoop {
     /// them against the project at `project_root`. An unreadable level has
     /// no roles; selections that cannot be used are logged.
     pub fn load_world_roles(&mut self, level_path: &Path, project_root: &Path) {
-        let roles = match engine_fs::virtual_fs::read_to_string(level_path) {
+        let roles = match level_files::read_text(level_path) {
             Ok(json) => WorldRoles::for_level(&json, project_root),
             Err(error) => {
                 tracing::debug!(level = %level_path.display(), "No world roles: {error}");

@@ -14,6 +14,8 @@ plugin_manager = { workspace = true }
 plugin_editor_api = { workspace = true, features = ["editor"] }
 gpui-ce = { workspace = true }
 ui = { workspace = true }
+# Reading and writing the file off the UI thread.
+ui_common = { workspace = true }
 image = { workspace = true }
 parking_lot = "0.12"
 serde_json = { workspace = true }
@@ -24,6 +26,7 @@ rust-i18n = { workspace = true }
 
 [dev-dependencies]
 naga = { version = "31", features = ["wgsl-in"] }
+gpui-ce = { workspace = true, features = ["test-support"] }
 
 [lints]
 workspace = true

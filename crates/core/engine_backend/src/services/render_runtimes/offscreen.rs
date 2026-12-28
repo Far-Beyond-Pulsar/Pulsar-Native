@@ -74,6 +74,13 @@ impl FrameTarget for OffscreenTarget {
     }
 
     fn ready(&self) -> bool {
+        if !self.readback.is_pending() {
+            return true;
+        }
+        // The readback ends in a callback that runs only when the device is
+        // polled or submitted to. With nothing else drawing and no
+        // `take_image` caller, asking here is what lets the next frame start.
+        let _ = self.device.poll(wgpu::PollType::Poll);
         !self.readback.is_pending()
     }
 

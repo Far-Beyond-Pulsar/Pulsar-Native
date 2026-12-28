@@ -146,7 +146,7 @@ pub fn discover(project_root: &Path) -> LocalPlugins {
 /// The plugin in `path`, or why the game could not be built with it. What is
 /// checked here is what would stop Cargo from loading the game's whole
 /// workspace; a compile error is the build's to report.
-fn read_plugin(path: &Path, dir: &str) -> Result<LocalPlugin, String> {
+pub(crate) fn read_plugin(path: &Path, dir: &str) -> Result<LocalPlugin, String> {
     let descriptor = virtual_fs::read_to_string(&path.join(DESCRIPTOR_FILE))
         .map_err(|_| format!("it has no {DESCRIPTOR_FILE}"))?;
     let descriptor = PluginDescriptor::parse(&descriptor)
@@ -290,7 +290,7 @@ struct TrustList {
 /// every project, so opening or cloning one never allows anything.
 #[derive(Clone, Debug)]
 pub struct TrustStore {
-    file: PathBuf,
+    pub(crate) file: PathBuf,
 }
 
 impl TrustStore {

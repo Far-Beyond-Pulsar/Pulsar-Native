@@ -189,6 +189,9 @@ fn main() {
 
     prepare_process();
 
+    // A game played in the editor prints from the editor's threads.
+    let _printing = pulsar_std::console::start();
+
     // Name the main thread FIRST
     profiling::set_thread_name("Main Thread");
     // The UI thread is listed in the Tasks window's Threads view, with the

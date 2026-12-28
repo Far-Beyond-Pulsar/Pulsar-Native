@@ -5,6 +5,8 @@ edition = "2021"
 description = "Pulsar game runtime: archetypal ECS, tick loop, async task pool, and actor lifecycle"
 
 [dependencies]
+# A level in one file or many.
+level_files = { workspace = true }
 # Engine origins of the render runtimes it registers.
 pulsar_plugins = { workspace = true }
 editor_task_queue = { workspace = true }
@@ -22,7 +24,8 @@ pulsar_macros = { workspace = true }
 # Profiling + logging
 profiling   = { workspace = true }
 tracing     = { workspace = true }
-# A dedicated server's log (`src/server`).
+# A game's log (`src/log.rs`) and a dedicated server's (`src/server`).
+tracing-appender = "0.2.4"
 tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
 
 # The engine script VM runtime (scripting.rs) and pulsar_std, whose
@@ -70,6 +73,8 @@ pulsar_class    = { workspace = true }
 pulsar_events   = { workspace = true }
 engine_state    = { workspace = true }
 pulsar_settings = { workspace = true }
+# A level that streams says that the world has only part of it.
+pulsar_solids = { workspace = true }
 # Shipped content (#926): the content root (pak or loose files, found from
 # the executable), project settings, and virtual_fs reads of class modules.
 pulsar_content  = { workspace = true }

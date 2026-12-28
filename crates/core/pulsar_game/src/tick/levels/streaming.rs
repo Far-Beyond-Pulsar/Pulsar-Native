@@ -1,29 +1,38 @@
 //! The cells of a streaming level, in and out of the world around the viewer.
 //! See the parent module and `engine_backend::scene::level_streaming`.
 
+use std::collections::HashSet;
 use std::time::Duration;
 
 use engine_backend::scene::hierarchy_transform::world_transform_of;
-use engine_backend::scene::level_streaming::LevelStreaming;
+use engine_backend::scene::level_streaming::{
+    events, sources, AreaState, LevelStreaming, StreamedCells,
+};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{resolve_level_assets, sublevel_display};
-use pulsar_scenedb::World;
+use pulsar_scenedb::{Entity, World};
 
+use super::pace::Who;
 use super::{Incoming, STREAMING_BUDGET};
 use crate::save::sublevels;
 use crate::tick::TickLoop;
 use crate::view_target::ViewTargets;
 
-/// Where the level is seen from: the viewer, and the player's view target.
+/// Where the level is seen from: the viewer, and the local player's view
+/// target.
 pub(in crate::tick) fn viewed_from(world: &World, targets: &ViewTargets) -> Vec<[f64; 3]> {
-    let mut sources = vec![world.asset_focus()];
-    sources.extend(
-        targets
-            .local()
-            .and_then(|target| world_transform_of(world, target))
-            .map(|transform| transform.position),
-    );
-    sources
+    let viewers = viewers(world, targets);
+    viewers.map(|(_, position)| position).collect()
+}
+
+fn viewers(world: &World, targets: &ViewTargets) -> impl Iterator<Item = (Who, [f64; 3])> {
+    let target = targets.local().and_then(|target| place_of(world, target));
+    std::iter::once((Who::Viewer, world.asset_focus())).chain(target)
+}
+
+fn place_of(world: &World, object: Entity) -> Option<(Who, [f64; 3])> {
+    let transform = world_transform_of(world, object)?;
+    Some((Who::Object(object), transform.position))
 }
 
 impl TickLoop {
@@ -46,26 +55,53 @@ impl TickLoop {
         // Until this level's first frame is drawn the viewer is where it
         // starts, not where the last level's camera was.
         store.world.set_asset_focus(sources[0]);
+        streaming.follow_frames(&store.world, Duration::ZERO);
+        streaming.follow_bodies(&store.world);
         streaming.step(&mut store.world, &sources, budget)
     }
 
     /// Bring the level's cells near the viewer and the player's view target in
-    /// and take the others out.
-    pub(in crate::tick) fn stream_level(&mut self) {
-        let Some(streaming) = &mut self.levels.streaming else {
-            return;
-        };
+    /// and take the others out. Physics never steps a body over ground that is
+    /// out: what one may reach before the next tick's cells are solid comes in
+    /// here, over the budget if it has to.
+    pub(in crate::tick) fn stream_level(&mut self, step: Duration) {
         profiling::profile_scope!("TickLoop::stream_level");
-        let sources = {
+        let characters = self.scripts.as_ref().map(|driver| {
+            let driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            driver.characters().map(|(_, it)| it).collect::<Vec<_>>()
+        });
+        let wanted = {
             // Most ticks change nothing: the renderer reads on meanwhile.
             let store = self.scene_store.read_traced();
-            let sources = viewed_from(&store.world, &self.view_targets);
-            if streaming.is_settled(&sources) {
+            // On a server, what is around each player on another machine.
+            let others = characters.into_iter().flatten();
+            let others = others.filter_map(|it| place_of(&store.world, it));
+            let places = viewers(&store.world, &self.view_targets).chain(others);
+            let wanted = self.levels.paces.follow(step, places);
+            let wanted = sources::collect(&store.world, wanted);
+            let Some(streaming) = &mut self.levels.streaming else {
+                // All of it is there.
+                sources::tell_areas(&store.world, |_| AreaState::Ready);
+                return;
+            };
+            streaming.follow_layers(&store.world);
+            streaming.follow_frames(&store.world, step);
+            streaming.follow_bodies(&store.world);
+            let settled = streaming.is_settled(&wanted);
+            // Or there is nothing to do but wait for the disk.
+            if settled || !self.levels.blocking && streaming.is_reading() {
                 self.saves.follow(&store.world);
                 streaming.follow(&store.world);
+                sources::tell_areas(&store.world, |id| streaming.area(id));
+                // What came in while the level started.
+                let changes = streaming.changes();
+                events::tell(&store.world, self.component_runtime.scope_mut(), &changes);
                 return;
             }
-            sources
+            wanted
+        };
+        let Some(streaming) = &mut self.levels.streaming else {
+            return;
         };
         let mut store = self.scene_store.write_traced();
         let world = &mut store.world;
@@ -78,10 +114,31 @@ impl TickLoop {
             world,
             streaming,
             |world, streaming| {
-                streaming.step(world, &sources, budget);
+                streaming.secure_bodies(world);
+                streaming.step(world, &wanted, budget);
             },
             |_, streaming, id| streaming.is_streamed_out(id),
+            |streaming, id| streaming.has_come_back_changed(id),
         );
+        sources::tell_areas(world, |id| streaming.area(id));
+        let changes = streaming.changes();
+        events::tell(world, self.component_runtime.scope_mut(), &changes);
+    }
+
+    /// The object `stable_id` of the level, which stays in the world from now
+    /// on wherever the players are: it is not only scenery any more.
+    pub(crate) fn keep_from_streaming(&mut self, world: &mut World, stable_id: &str) {
+        if let Some(streaming) = &mut self.levels.streaming {
+            streaming.keep(world, stable_id);
+        }
+    }
+
+    /// The server destroyed the object `stable_id` of the level, which may not
+    /// be here.
+    pub(crate) fn destroyed_elsewhere(&mut self, stable_id: &str) {
+        if let Some(streaming) = &mut self.levels.streaming {
+            streaming.destroy(stable_id);
+        }
     }
 
     /// Show what the level's displays ask for now, and take the rest out: the
@@ -107,6 +164,7 @@ impl TickLoop {
                 }
             },
             |world, (), id| sublevels::is_hidden(world, id),
+            |(), _| false,
         );
     }
 
@@ -114,6 +172,25 @@ impl TickLoop {
     /// that draws its world.
     pub(in crate::tick) fn pace_sublevels(&self, paced: bool) {
         sublevel_display::set_game_paced(&self.scene_store.read_traced().world, paced);
+    }
+
+    /// The streaming of a level that is about to begin.
+    pub(super) fn streaming_of(&self, cells: StreamedCells) -> LevelStreaming {
+        let mut streaming = LevelStreaming::new(cells);
+        // Who shares a world, or keeps it on disk as it is played, knows its
+        // changed objects by the ones that are in it.
+        if self.net.is_some() || self.saves.keeps_world() {
+            return streaming;
+        }
+        let scripts = self.scripts.clone();
+        streaming.let_changed_leave(move |world| {
+            let driver = scripts.as_ref().map(|driver| driver.lock());
+            driver.map_or_else(HashSet::new, |driver| {
+                let driver = driver.unwrap_or_else(|poisoned| poisoned.into_inner());
+                driver.held_entities(world)
+            })
+        });
+        streaming
     }
 
     /// The cells of the level in the world; `None` when it does not stream.

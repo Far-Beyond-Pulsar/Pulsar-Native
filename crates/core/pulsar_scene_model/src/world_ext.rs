@@ -30,6 +30,28 @@ fn next_ordinal() -> u64 {
     (crate::runtime::runtime().next_ordinal)()
 }
 
+/// A place after that of every object there is, as the next object to be made
+/// gets it.
+pub fn next_sibling_place() -> SiblingIndex {
+    SiblingIndex(next_ordinal())
+}
+
+/// Bring the indexes behind [`SceneWorldExt::entity_for`],
+/// [`SceneWorldExt::children_of`] and [`crate::attachments::instance_by_id`] up
+/// to date with `world`. Returns whether one of them was behind.
+///
+/// Each of them reads what was written when it is next asked, so one that is
+/// not asked for a while makes its next reader pay for all of it, and for a
+/// scan of the world once a change journal has run over. What writes a lot over
+/// many ticks (a level coming in or going out) calls this in each of them, so
+/// every tick pays for its own.
+pub fn follow_indexes(world: &World) -> bool {
+    let objects = crate::id_index::follow::<StableId>(world);
+    let instances = crate::id_index::follow::<crate::attachments::ComponentMeta>(world);
+    let children = crate::child_index::follow(world);
+    objects || instances || children
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum SceneError {
     #[error("stable id '{0}' is already in use")]
@@ -122,7 +144,20 @@ pub fn clear_id_namespace(world: &World, owner: u64) {
     }
 }
 
-/// `requested` when it is free, a fresh `object_N` id when `None`.
+/// Whether a world's new objects get ids that no other world has.
+#[derive(Default)]
+struct UniqueIds(std::sync::atomic::AtomicBool);
+
+/// Whether every object id `world` generates from now on is unique without
+/// asking anyone. A level that is split into files needs it: two branches add
+/// objects without knowing of each other.
+pub fn set_unique_ids(world: &World, unique: bool) {
+    let ids = world.extension::<UniqueIds>();
+    ids.0.store(unique, std::sync::atomic::Ordering::Relaxed);
+}
+
+/// `requested` when it is free, a fresh `object_N` id when `None`, or a unique
+/// one ([`set_unique_ids`]).
 fn unique_stable_id(world: &World, requested: Option<String>) -> Result<String, SceneError> {
     match requested {
         Some(id) => {
@@ -132,6 +167,10 @@ fn unique_stable_id(world: &World, requested: Option<String>) -> Result<String, 
             Ok(id)
         }
         None => Ok(loop {
+            let unique = world.extension::<UniqueIds>();
+            if unique.0.load(std::sync::atomic::Ordering::Relaxed) {
+                break uuid::Uuid::new_v4().to_string();
+            }
             let namespace = world.extension::<IdNamespace>();
             let prefix = namespace
                 .0

@@ -61,6 +61,7 @@ pub fn start_file_index_watcher(
         return Err(error.into());
     }
 
+    let file_index_root = project_root.clone();
     let thread = editor_task_queue::spawn_service(
         editor_task_queue::ServiceDescription::new(
             format!("Project file index watcher: {}", project_root.display()),
@@ -83,6 +84,8 @@ pub fn start_file_index_watcher(
                 changes.note(&events);
                 ctx.set_phase("Reloading watched files");
                 changes.flush();
+                // Watched output is for its subscribers, not for the index.
+                let events = without_watched_output(&file_index_root, events);
                 let now = Instant::now();
                 let mut ops = coalesce(removals.join(events, now, |from, to| {
                     file_index.holds_same_content(from, to)
@@ -91,6 +94,9 @@ pub fn start_file_index_watcher(
                 if !ops.is_empty() {
                     ctx.set_phase("Applying file changes");
                     apply_events(&file_index, ops);
+                    // A change made outside the editor is on the event bus
+                    // for nobody; what is derived from the project reads this.
+                    crate::events::note_change();
                 }
                 ctx.heartbeat();
             }
@@ -115,10 +121,26 @@ fn wanted(project_root: &Path, mut event: Event) -> Option<Event> {
     // A build writes tens of thousands of files under `target/`; none of
     // them is indexed, so drop them here rather than queue them.
     event.paths.retain(|path| {
-        !crate::file_index::is_unindexed_path(project_root, path)
-            && !is_engine_output(project_root, path)
+        is_watched_output(project_root, path)
+            || !crate::file_index::is_unindexed_path(project_root, path)
+                && !is_engine_output(project_root, path)
     });
     (!event.paths.is_empty()).then_some(event)
+}
+
+/// Build output a reader subscribes to ([`watch_file`]) though the index
+/// does not hold it: the compiled class modules (`pulsar_class::modules`),
+/// which another program may rewrite. A few small files, unlike the rest of
+/// `target/`.
+const WATCHED_OUTPUT: &[&str] = &["target", "pulsar", "scripts"];
+
+fn is_watched_output(project_root: &Path, path: &Path) -> bool {
+    path.strip_prefix(project_root).is_ok_and(|relative| {
+        let mut parts = relative.components().map(|part| part.as_os_str());
+        WATCHED_OUTPUT
+            .iter()
+            .all(|folder| parts.next().is_some_and(|part| part == *folder))
+    })
 }
 
 /// Folders below `.pulsar/` the engine rewrites as it runs. None holds anything
@@ -134,6 +156,16 @@ fn is_engine_output(project_root: &Path, path: &Path) -> bool {
                 .next()
                 .is_some_and(|second| ENGINE_OUTPUT.iter().any(|folder| second == *folder))
     })
+}
+
+fn without_watched_output(project_root: &Path, mut events: Vec<Event>) -> Vec<Event> {
+    events.retain_mut(|event| {
+        event
+            .paths
+            .retain(|path| !is_watched_output(project_root, path));
+        !event.paths.is_empty()
+    });
+    events
 }
 
 /// One change the watcher applies to the index.
@@ -422,8 +454,16 @@ fn apply_move(file_index: &ProjectFileIndex, from: &Path, to: &Path) {
         if let Err(error) = file_index.refresh_path(from) {
             tracing::warn!(%error, path = %from.display(), "Could not update project file index from filesystem event");
         }
-    } else if let Err(error) = file_index.move_path(from, to) {
-        tracing::warn!(%error, from = %from.display(), to = %to.display(), "Could not preserve file-index IDs across external rename");
+    } else {
+        // It can be moved back at any time until the index is locked.
+        let moved = if case_only {
+            file_index.move_path(from, to)
+        } else {
+            file_index.follow_move(from, to)
+        };
+        if let Err(error) = moved {
+            tracing::warn!(%error, from = %from.display(), to = %to.display(), "Could not preserve file-index IDs across external rename");
+        }
     }
     // Refreshing a path with nothing at it drops its ids. A file renamed again
     // within the burst takes them on with the next move; one removed again is
@@ -533,6 +573,17 @@ mod tests {
         ] {
             assert!(!is_engine_output(root, Path::new(path)), "{path}");
         }
+    }
+
+    #[test]
+    fn compiled_modules_reach_their_subscribers_and_not_the_index() {
+        let root = Path::new("/project");
+        let module = "/project/target/pulsar/scripts/a/module.json";
+        let modified = EventKind::Modify(ModifyKind::Any);
+        let taken = wanted(root, event(modified, &[module])).expect("watched");
+        assert!(without_watched_output(root, vec![taken]).is_empty());
+        let other = "/project/target/pulsar/other";
+        assert!(wanted(root, event(modified, &[other])).is_none());
     }
 
     #[test]

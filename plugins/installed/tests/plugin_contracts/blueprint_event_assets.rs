@@ -7,10 +7,12 @@
 
 use std::path::{Path, PathBuf};
 
+use installed_plugins::blueprint_editor_plugin::palette_nodes_from_files;
 use installed_plugins::blueprint_editor_plugin::validation::{
     compile_project_classes, validate_project_classes,
 };
 use installed_plugins::gameplay_plugin::files::FILES;
+use installed_plugins::input_plugin::model::{ActionAsset, Asset};
 use pulsar_class::{ClassEntry, ClassRegistry, ModuleStore};
 use pulsar_reflection::{AssetKind, InputActionAssetKind, InputMapAssetKind};
 use serde_json::{json, Value};
@@ -117,6 +119,27 @@ fn a_class_is_recorded_under_the_action_and_the_mapping_it_listens_to() {
         project.classes_using(InputMapAssetKind::KIND, &mapping),
         hero
     );
+}
+
+/// The palette keeps what it read of the project, but not past a change to it.
+#[test]
+fn a_palette_rebuild_sees_an_action_added_since_the_last_one() {
+    let project = Project::new();
+    project.compile();
+    let class = project.root().join("classes/Hero.class");
+    let offers = || {
+        palette_nodes_from_files(&class)
+            .unwrap()
+            .iter()
+            .any(|node| node.contains("IA_Added"))
+    };
+    assert!(!offers());
+
+    let mut action = ActionAsset::new();
+    action.identifier = "IA_Added".into();
+    let path = project.root().join("input/actions/IA_Added.inputaction");
+    engine_fs::virtual_fs::write_file(&path, Asset::to_text(&action).as_bytes()).unwrap();
+    assert!(offers());
 }
 
 #[test]

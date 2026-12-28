@@ -136,6 +136,19 @@ fn an_on_demand_runtime_draws_its_own_renderer_once_for_each_request() {
     }
 }
 
+/// Nothing else may be polling the device: an owed frame must not wait on a
+/// consumer that never takes the last one.
+#[test]
+fn an_offscreen_output_is_ready_again_without_its_frame_being_taken() {
+    let Some(output) = OffscreenTarget::new(32, 32) else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: render runtimes");
+        return;
+    };
+    let queue = output.queue();
+    assert!(output.draw(&mut |_, _, _| { queue.submit(std::iter::empty::<wgpu::CommandBuffer>()) }));
+    eventually("ready again", || output.ready());
+}
+
 /// A renderer whose first frame waits for the test, as a slow frame is still
 /// drawing when the game ticks again.
 struct HeldFirstFrame {

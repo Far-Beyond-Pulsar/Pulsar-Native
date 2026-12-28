@@ -47,10 +47,12 @@ pub fn process_id() -> u32 {
 ///
 /// # Notes
 /// Use with caution: this will immediately terminate the process and no further nodes will execute.
+/// What the game already printed and logged is given about a second to be written.
 /// # Process Exit
 /// Exits the current process with the specified exit code.
 #[blueprint(type: NodeTypes::fn_, category: "Process", color: "#E74C3C")]
 pub fn process_exit(code: i64) -> ! {
+    crate::console::flush_before_end();
     std::process::exit(code as i32)
 }
 
@@ -64,11 +66,13 @@ pub fn process_exit(code: i64) -> ! {
 ///
 /// # Notes
 /// This is a hard abort: no destructors are run, files may not be flushed, and resources may be leaked.
-/// Use only for unrecoverable errors or debugging.
+/// Use only for unrecoverable errors or debugging. Only what the game already printed
+/// and logged is waited for, about a second at most.
 /// # Process Abort
 /// Aborts the current process immediately without cleanup.
 #[blueprint(type: NodeTypes::fn_, category: "Process", color: "#E74C3C")]
 pub fn process_abort() -> ! {
+    crate::console::flush_before_end();
     std::process::abort()
 }
 

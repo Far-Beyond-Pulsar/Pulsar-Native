@@ -2,6 +2,8 @@ use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::prelude::*;
 use gpui::*;
 use std::path::{Path, PathBuf};
+use ui::notification::Notification;
+use ui::ContextModal as _;
 use ui_common::in_task::InTask as _;
 
 use crate::components::FileManagerDrawer;
@@ -156,51 +158,76 @@ pub fn handle_create_asset(
             None => return,
         },
     };
-    let result = if let Some(def) = ft {
-        // The same creation the agent's `create_file_of_type` tool runs.
-        def.create_asset(&folder, None, |path| {
-            open_tabs::hold_name(path, cx).is_some()
-        })
-        .map(|_| ())
-    } else {
-        let mut fp = crate::utils::cloud_join(
-            &folder,
-            &format!(
-                "New{}.{}",
-                action.display_name.replace(' ', ""),
-                action.extension
-            ),
-        );
-        let mut c = 1;
-        while open_tabs::is_taken(&fp, cx) {
-            fp = crate::utils::cloud_join(
-                &folder,
-                &format!(
-                    "New{}_{}.{}",
-                    action.display_name.replace(' ', ""),
-                    c,
-                    action.extension
-                ),
-            );
-            c += 1;
+    // The file is made on the writer thread, which cannot ask the open tabs:
+    // which of the names it may try they hold is asked here.
+    let held = match ft.as_ref() {
+        Some(def) => open_tabs::open_among(
+            (0..NAMES_ASKED_OF_TABS).map(|number| def.asset_path(&folder, None, number)),
+            cx,
+        ),
+        None => open_tabs::open_among(
+            (0..NAMES_ASKED_OF_TABS).map(|number| unregistered_path(&folder, action, number)),
+            cx,
+        ),
+    };
+    let action = action.clone();
+    let into = folder.clone();
+    // Behind any copy into the folder, which could be taking the same name.
+    let paths = vec![folder.clone()];
+    let created = editor_task_queue::writes::write_to(paths, "Create asset", move || {
+        if let Some(def) = ft {
+            // The same creation the agent's `create_file_of_type` tool runs.
+            return def
+                .create_asset(&into, None, |path| held.contains(path))
+                .map(|_| ());
+        }
+        let mut number = 0;
+        let mut path = unregistered_path(&into, &action, number);
+        while engine_fs::virtual_fs::exists(&path).unwrap_or(false) || held.contains(&path) {
+            number += 1;
+            path = unregistered_path(&into, &action, number);
         }
         let content = if action.default_content.is_null() {
             vec![]
         } else {
             action.default_content.to_string().into_bytes()
         };
-        engine_fs::virtual_fs::write_file(&fp, &content).map_err(|error| error.to_string())
-    };
-    if let Err(e) = result {
-        tracing::error!("create_asset: {}", e);
-    } else {
-        if has_creation_directory {
-            d.selected_folder = Some(folder.clone());
+        engine_fs::virtual_fs::write_file(&path, &content).map_err(|error| error.to_string())
+    });
+    cx.spawn(async move |drawer, cx| {
+        match created.await {
+            Ok(Ok(())) => {}
+            Ok(Err(error)) => {
+                tracing::error!("create_asset: {error}");
+                return;
+            }
+            // The write panicked; its task log says why.
+            Err(_) => return,
         }
-        d.refresh_folder_tree(cx);
-        d.mark_directory_cache_dirty();
-        cx.notify();
-    }
+        let _ = drawer.update(cx, |drawer, cx| {
+            if has_creation_directory {
+                drawer.selected_folder = Some(folder);
+            }
+            drawer.refresh_folder_tree(cx);
+            drawer.mark_directory_cache_dirty();
+            cx.notify();
+        });
+    })
+    .detach();
+}
+
+/// How many of a new asset's candidate names the open tabs are asked about.
+const NAMES_ASKED_OF_TABS: usize = 256;
+
+/// The `number`th path tried for a new file of a type no plugin registered.
+fn unregistered_path(folder: &Path, action: &CreateAsset, number: usize) -> PathBuf {
+    let stem = format!("New{}", action.display_name.replace(' ', ""));
+    let extension = &action.extension;
+    let name = match number {
+        0 => format!("{stem}.{extension}"),
+        number => format!("{stem}_{number}.{extension}"),
+    };
+    crate::utils::cloud_join(folder, &name)
 }
 
 pub fn handle_new_file(
@@ -453,6 +480,22 @@ pub fn handle_check_multiuser_sync(
     tracing::info!("multiuser not impl");
 }
 
+/// `content`, the text of a `.gitignore`, with the line `entry` taken out if
+/// it was there and added if it was not.
+fn toggled_gitignore(content: &str, entry: &str) -> String {
+    if content.lines().any(|line| line.trim() == entry) {
+        content
+            .lines()
+            .filter(|line| line.trim() != entry)
+            .collect::<Vec<_>>()
+            .join("\n")
+    } else if content.is_empty() {
+        entry.to_string()
+    } else {
+        format!("{}\n{}", content.trim_end(), entry)
+    }
+}
+
 pub fn handle_toggle_gitignore(
     d: &mut FileManagerDrawer,
     _: &ToggleGitignore,
@@ -464,32 +507,52 @@ pub fn handle_toggle_gitignore(
     let Some(proj) = &d.project_path else {
         return;
     };
-    let gp = proj.join(".gitignore");
-    let content = engine_fs::virtual_fs::read_to_string(&gp).unwrap_or_default();
-    if let Ok(rel) = item.strip_prefix(proj) {
-        let p = rel.to_string_lossy().replace('\\', "/");
-        if content.lines().any(|l| l.trim() == p) {
-            let _ = engine_fs::virtual_fs::write_file(
-                &gp,
-                content
-                    .lines()
-                    .filter(|l| l.trim() != p)
-                    .collect::<Vec<_>>()
-                    .join("\n")
-                    .as_bytes(),
-            );
-        } else {
-            let _ = engine_fs::virtual_fs::write_file(
-                &gp,
-                if content.is_empty() {
-                    p
-                } else {
-                    format!("{}\n{}", content.trim_end(), p)
-                }
-                .as_bytes(),
-            );
-        }
-        cx.notify();
+    let Ok(rel) = item.strip_prefix(proj) else {
+        return;
+    };
+    let entry = rel.to_string_lossy().replace('\\', "/");
+    let gitignore = proj.join(".gitignore");
+    ui_common::close_hooks::wait_for_writes_on_quit(cx);
+    let window = cx.active_window();
+    // Read and written in one job, so two toggles in a row both count.
+    let paths = vec![gitignore.clone()];
+    let done = editor_task_queue::writes::write_to(paths, "Update .gitignore", move || {
+        let content = match engine_fs::virtual_fs::read_to_string(&gitignore) {
+            Ok(content) => content,
+            // One that is there and cannot be read must not be replaced.
+            Err(error) if engine_fs::virtual_fs::exists(&gitignore).unwrap_or(true) => {
+                return Err(error);
+            }
+            Err(_) => String::new(),
+        };
+        let toggled = toggled_gitignore(&content, &entry);
+        engine_fs::virtual_fs::write_file(&gitignore, toggled.as_bytes())
+    });
+    cx.spawn(async move |drawer, cx| {
+        let Ok(result) = done.await else {
+            return;
+        };
+        let _ = drawer.update(cx, |_, cx| {
+            if let Err(error) = result {
+                show_error(
+                    window,
+                    format!("Could not update .gitignore: {error:#}"),
+                    cx,
+                );
+            }
+            cx.notify();
+        });
+    })
+    .detach();
+}
+
+/// Log `message` and show it in `window`.
+fn show_error(window: Option<AnyWindowHandle>, message: String, cx: &mut App) {
+    tracing::error!("{message}");
+    if let Some(window) = window {
+        let _ = window.update(cx, |_, window, cx| {
+            window.push_notification(Notification::error(message), cx);
+        });
     }
 }
 
@@ -519,19 +582,7 @@ pub fn handle_set_color_override(
 pub fn handle_toggle_deleted_files(d: &mut FileManagerDrawer, cx: &mut Context<FileManagerDrawer>) {
     d.show_deleted_files = !d.show_deleted_files;
     if d.show_deleted_files {
-        if let Some(ref proj) = d.project_path {
-            let commits = git_integration::recent_commits(proj, 30);
-            d.recent_commits = commits.clone();
-            // Update the commit picker's list
-            d.commit_picker.update(cx, |picker, _cx| {
-                picker.set_commits(commits);
-            });
-            let commit = d
-                .selected_deleted_commit
-                .clone()
-                .unwrap_or_else(|| "HEAD".to_string());
-            d.deleted_files = git_integration::deleted_files_in_commit(proj, &commit);
-        }
+        load_deleted_files(d, cx);
     }
     cx.notify();
 }
@@ -542,16 +593,44 @@ pub fn handle_select_deleted_commit(
     cx: &mut Context<FileManagerDrawer>,
 ) {
     d.selected_deleted_commit = Some(action.commit.clone());
-    if let Some(ref proj) = d.project_path {
-        d.deleted_files = git_integration::deleted_files_in_commit(proj, &action.commit);
-    }
+    load_deleted_files(d, cx);
     cx.notify();
+}
+
+/// Ask git, off the UI thread, for the recent commits and what the selected
+/// one deleted. A later ask replaces this one, so an older answer never lands
+/// on a newer one.
+fn load_deleted_files(d: &mut FileManagerDrawer, cx: &mut Context<FileManagerDrawer>) {
+    let Some(proj) = d.project_path.clone() else {
+        return;
+    };
+    let commit = d
+        .selected_deleted_commit
+        .clone()
+        .unwrap_or_else(|| "HEAD".to_string());
+    let read = cx.background_executor().spawn(async move {
+        (
+            git_integration::recent_commits(&proj, 30),
+            git_integration::deleted_files_in_commit(&proj, &commit),
+        )
+    });
+    d.deleted_files_load = Some(cx.spawn(async move |drawer, cx| {
+        let (commits, deleted) = read.await;
+        let _ = drawer.update(cx, |drawer, cx| {
+            drawer.recent_commits = commits.clone();
+            drawer
+                .commit_picker
+                .update(cx, |picker, _cx| picker.set_commits(commits));
+            drawer.deleted_files = deleted;
+            cx.notify();
+        });
+    }));
 }
 
 pub fn handle_restore_file(
     d: &mut FileManagerDrawer,
     action: &RestoreFile,
-    _window: &mut Window,
+    window: &mut Window,
     cx: &mut Context<FileManagerDrawer>,
 ) {
     let proj = match d.project_path.clone() {
@@ -568,40 +647,40 @@ pub fn handle_restore_file(
         action.commit.clone()
     };
 
-    // Read file content from git history
-    match git_integration::read_file_from_commit(&proj, &commit, &restore_path) {
-        Ok(content) => {
-            let full_path = proj.join(&restore_path);
-            // Ensure parent directory exists
+    ui_common::close_hooks::wait_for_writes_on_quit(cx);
+    let window = window.window_handle();
+    let full_path = proj.join(&restore_path);
+    let restored = restore_path.clone();
+    // git reads the history and the file can be large: with the copies.
+    let done =
+        editor_task_queue::writes::copy(vec![full_path.clone()], "Restore file", move || {
+            let content = git_integration::read_file_from_commit(&proj, &commit, &restored)
+                .map_err(|error| format!("not read from commit {commit}: {error}"))?;
             if let Some(parent) = full_path.parent() {
-                if let Err(error) = engine_fs::virtual_fs::create_dir_all(parent) {
-                    tracing::warn!(%error, "restore: could not create {}", parent.display());
-                }
+                engine_fs::virtual_fs::create_dir_all(parent)
+                    .map_err(|error| format!("{error:#}"))?;
             }
-            // Write the file
-            match engine_fs::virtual_fs::write_file(&full_path, &content) {
-                Ok(_) => {
-                    tracing::info!("Restored {} from commit {}", restore_path.display(), commit);
-                    // Remove from deleted list
-                    d.deleted_files.retain(|e| e.path != restore_path);
-                    d.mark_directory_cache_dirty();
-                    d.refresh_folder_tree(cx);
-                    cx.notify();
-                }
-                Err(e) => {
-                    tracing::error!("Failed to restore file {}: {}", restore_path.display(), e);
-                }
+            engine_fs::virtual_fs::write_file(&full_path, &content)
+                .map_err(|error| format!("{error:#}"))
+        });
+    cx.spawn(async move |drawer, cx| {
+        let Ok(result) = done.await else {
+            return;
+        };
+        let _ = drawer.update(cx, |drawer, cx| match result {
+            Ok(()) => {
+                tracing::info!("Restored {}", restore_path.display());
+                drawer.deleted_files.retain(|e| e.path != restore_path);
+                drawer.files_changed(cx);
             }
-        }
-        Err(e) => {
-            tracing::error!(
-                "Failed to read {} from commit {}: {}",
-                restore_path.display(),
-                commit,
-                e
-            );
-        }
-    }
+            Err(error) => show_error(
+                Some(window),
+                format!("Could not restore {}: {error}", restore_path.display()),
+                cx,
+            ),
+        });
+    })
+    .detach();
 }
 
 impl FileManagerDrawer {
@@ -667,5 +746,19 @@ impl FileManagerDrawer {
             self.folder_tree_hidden = hidden;
             cx.notify();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use core::prelude::v1::test;
+
+    #[test]
+    fn a_gitignore_entry_is_added_once_and_taken_out_again() {
+        let added = toggled_gitignore("target\n", "Maps/Old");
+        assert_eq!(added, "target\nMaps/Old");
+        assert_eq!(toggled_gitignore(&added, "Maps/Old"), "target");
+        assert_eq!(toggled_gitignore("", "a.txt"), "a.txt");
     }
 }

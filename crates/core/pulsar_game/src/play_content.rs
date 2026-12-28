@@ -13,7 +13,7 @@ use pulsar_class::ClassRegistry;
 use pulsar_content::ContentRoot;
 use pulsar_traits::{TraitIndex, WorldRoles};
 
-use crate::scripting::driver::ScriptingConfig;
+use crate::scripting::driver::{ClassModules, ScriptingConfig};
 
 /// Each part is taken once, by the step that would have read it.
 #[derive(Clone, Default)]
@@ -23,6 +23,11 @@ pub struct PlayContent {
     // Taken by the in-editor game, which a server build has not.
     #[cfg_attr(not(feature = "client"), allow(dead_code))]
     pub(crate) level: Option<PlayLevel>,
+    /// The game instance class the settings name; the inner `None` is a
+    /// project without one. The outer `None`: the settings were not read.
+    // Taken by the session, which a server build does not start this way.
+    #[cfg_attr(not(feature = "client"), allow(dead_code))]
+    pub(crate) game_instance: Option<Option<String>>,
 }
 
 #[derive(Clone)]
@@ -32,7 +37,7 @@ pub(crate) struct PlayScripts {
     pub(crate) config: ScriptingConfig,
     pub(crate) traits: Arc<TraitIndex>,
     /// The classes' compiled modules, whose events are declared at the start.
-    pub(crate) modules: Vec<pulsar_script_vm::Module>,
+    pub(crate) modules: ClassModules,
 }
 
 #[derive(Clone)]
@@ -53,12 +58,18 @@ impl PlayContent {
         // before they are scanned for.
         crate::tick::export_code_classes(&content);
         let registry = ClassRegistry::scan(content.root());
+        // The level's instances are constructed on the UI thread.
+        for entry in registry.entries() {
+            pulsar_class::construction::read_ahead(entry);
+        }
         // What plugins read as a session begins; each keeps it for that.
         for hook in engine_backend::scene::game_hooks::game_session_prepares() {
             (hook.prepare)(content.root());
         }
+        let settings = content.settings();
+        let game_instance = Some(settings.game_instance_class().map(str::to_owned));
         let scripts = PlayScripts {
-            settings: content.settings(),
+            settings,
             modules: crate::scripting::read_class_modules(content.root(), &registry),
             registry,
             config: ScriptingConfig::load(content.root()),
@@ -67,7 +78,7 @@ impl PlayContent {
                     .unwrap_or_else(|_| TraitIndex::live(content.root())),
             ),
         };
-        let level = match engine_fs::virtual_fs::read_to_string(level) {
+        let level = match level_files::read_text(level) {
             Ok(json) => Some(PlayLevel {
                 roles: WorldRoles::for_level(&json, project_root),
                 pipeline: crate::level_pipeline::level_pipeline_for(project_root, Some(&json)),
@@ -80,6 +91,46 @@ impl PlayContent {
         Self {
             scripts: Some(scripts),
             level,
+            game_instance,
         }
+    }
+
+    /// The game instance class to start: what [`Self::read`] found, else
+    /// read from `content`'s settings now.
+    #[cfg_attr(not(feature = "client"), allow(dead_code))]
+    pub(crate) fn take_game_instance(&mut self, content: &ContentRoot) -> Option<String> {
+        match self.game_instance.take() {
+            Some(read) => read,
+            None => content.settings().game_instance_class().map(str::to_owned),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_game_instance_is_read_with_the_rest_and_not_again() {
+        let project = tempfile::tempdir().unwrap();
+        let settings = project.path().join(pulsar_content::PROJECT_SETTINGS_FILE);
+        std::fs::create_dir_all(settings.parent().unwrap()).unwrap();
+        std::fs::write(&settings, r#"{ "game_instance": "classes/Main.class" }"#).unwrap();
+        let mut read = PlayContent::read(project.path(), &project.path().join("no.level"));
+
+        // Play is built on the UI thread after this: it must not look again.
+        std::fs::write(&settings, r#"{ "game_instance": "classes/Other.class" }"#).unwrap();
+        let content = ContentRoot::project(project.path().to_path_buf());
+        assert_eq!(
+            read.take_game_instance(&content).as_deref(),
+            Some("classes/Main.class")
+        );
+        // Nothing read ahead (a host that did not call `read`): from the file.
+        assert_eq!(
+            PlayContent::default()
+                .take_game_instance(&content)
+                .as_deref(),
+            Some("classes/Other.class")
+        );
     }
 }

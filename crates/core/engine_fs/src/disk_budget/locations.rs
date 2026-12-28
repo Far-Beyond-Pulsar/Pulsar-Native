@@ -77,14 +77,25 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
              Clade editor when it opens a view; sync/: the sync hash cache (rewritten in place) and partial \
              transfers (removed when unused for a week); pipeline_cache.<api>.bin: Helio's driver \
              cache, one file a graphics API, rewritten in place and at most 384 MiB; stale *.tmp \
-             files: the sweep",
+             files: the sweep; level_cells/: the far cells of a streaming level while it plays, one file \
+             a load, deleted as soon as it is open",
         ),
     ),
+    // What the files of split levels start with, one file a level: made again
+    // when it is not there.
+    at("cache/level_heads", capped(256 * MIB, 64, 1, HOUR)),
     at(
         "sync",
         Policy::LimitedByOwner(
             "engine_fs::sync: one state file per project joined, rewritten in place; merge bases \
              trimmed to 512 MiB after each sync",
+        ),
+    ),
+    at(
+        "packages",
+        Policy::LimitedByOwner(
+            "package_manager: the files of the packages Pulsar.lock names, at most 4 GiB each and \
+             16 GiB together; a folder nothing locks and no editor holds is removed after a change",
         ),
     ),
     // What a session sync replaced or deleted. `trash` as a whole is the user's.
@@ -200,6 +211,14 @@ pub const USER_LOCATIONS: &[Location] = &[
     at("mcp", capped(MIB, 32, 8, DAY)),
     // Rewritten copies of plugin libraries, one folder per engine build.
     at("plugin_compat", capped(512 * MIB, 8, 3, DAY)),
+    // Repositories packages were fetched from, one each: fetched again when needed.
+    at("packages", capped(8 * GIB, 512, 0, DAY)),
+    // One small file per package folder of a project that this machine
+    // verified; a lost one means restoring that project again.
+    at("package_records", capped(16 * MIB, 4096, 0, DAY)),
+    // Copies of a game's crates that `cargo metadata` resolves to check what
+    // packages' plugins compile, one folder per process, removed when done.
+    at("package_review", capped(256 * MIB, 16, 0, DAY)),
     // Libraries of projects' own plugins, one folder per project, rebuilt when it opens.
     at("project_plugins", capped(2 * GIB, 16, 2, DAY)),
     settings("configs"),
@@ -207,6 +226,9 @@ pub const USER_LOCATIONS: &[Location] = &[
     settings("themes.lock.json"),
     // Which projects' own plugins the user allowed (`pulsar_project::local_plugins`).
     settings("project_plugin_trust.json"),
+    // What the user allowed of the packages' native code, at most 512 entries
+    // (`pulsar_project::package_plugins`).
+    settings("package_code_trust.json"),
     at(
         "themes",
         Policy::DoesNotAccumulate("themes the user installs, one folder or file each"),

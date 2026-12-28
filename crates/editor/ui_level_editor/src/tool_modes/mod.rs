@@ -27,7 +27,10 @@ use crate::state::LevelEditorState;
 /// Camera snapshot for mode raycasting and spatial math.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CameraFrame {
-    pub position: [f32; 3],
+    /// World position in double precision: a mode takes what it needs
+    /// relative to this, so picking and projection stay exact far from the
+    /// origin.
+    pub position: [f64; 3],
     pub yaw: f32,
     pub pitch: f32,
     /// The vertical field of view the viewport's last frame drew with, in
@@ -224,6 +227,17 @@ pub struct ModePanelContext<'cx, 'window> {
 
 // ── ToolMode Trait ─────────────────────────────────────────────────────────
 
+/// One entry of a tool mode's viewport context menu.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolMenuItem {
+    /// What [`ToolMode::on_menu`] receives. An empty id draws a separator.
+    pub id: &'static str,
+    /// The mode's own (translated) text.
+    pub label: String,
+    /// A disabled entry is shown dimmed, with `label` saying why.
+    pub enabled: bool,
+}
+
 /// Contract implemented by all level editor tool modes.
 pub trait ToolMode: Send + Sync {
     /// Unique identifier for this tool mode.
@@ -296,6 +310,26 @@ pub trait ToolMode: Send + Sync {
     fn on_key(&mut self, _key: &gpui::Keystroke, _ctx: &mut ToolModeContext) -> bool {
         false
     }
+
+    /// The key context the mode's
+    /// [`ModeShortcut`](crate::extend::ModeShortcut)s are bound in, added to
+    /// the level editor's own. Empty: the mode has none.
+    fn key_context(&self, _state: &LevelEditorState) -> &'static str {
+        ""
+    }
+
+    /// A key released, after [`Self::on_key`] saw it pressed: for keys that
+    /// act while held. Not consumable.
+    fn on_key_up(&mut self, _key: &gpui::Keystroke, _ctx: &mut ToolModeContext) {}
+
+    /// The entries of the viewport's right-click menu. Empty (the default)
+    /// leaves the editor's own menu.
+    fn context_menu(&self, _state: &LevelEditorState) -> Vec<ToolMenuItem> {
+        Vec::new()
+    }
+
+    /// An entry of [`Self::context_menu`] was chosen.
+    fn on_menu(&mut self, _id: &str, _ctx: &mut ToolModeContext) {}
 
     /// An editor command, offered before the editor runs it. Return `true` to
     /// consume it.

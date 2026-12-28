@@ -11,9 +11,9 @@ use plugin_editor_api::{EditorMenu, EditorMenuStrip};
 use rust_i18n::t;
 
 use crate::ui::actions::{
-    AddObjectOfType, DeleteObject, DuplicateObject, FocusSelected, NewScene, OpenEnvironmentConfig,
-    OpenHighResScreenshot, OpenScene, SaveScene, SaveSceneAs, ToggleCameraModeSelector, ToggleGrid,
-    ToggleViewportOptions,
+    AddObjectOfType, ConvertToOneFile, DeleteObject, DuplicateObject, FocusSelected, NewScene,
+    OpenEnvironmentConfig, OpenHighResScreenshot, OpenScene, SaveScene, SaveSceneAs,
+    SplitIntoRegions, ToggleCameraModeSelector, ToggleGrid, ToggleViewportOptions,
 };
 use crate::LevelEditorState;
 
@@ -22,6 +22,8 @@ pub struct LevelEditorMenus;
 impl LevelEditorMenus {
     pub fn render(state: &LevelEditorState) -> impl IntoElement {
         let selected = state.scene.selected_object().is_some();
+        let saved = state.scene.current_scene.is_some();
+        let split = state.scene.world_settings.is_split();
         EditorMenuStrip::new("level-editor-menus")
             .menu(
                 EditorMenu::new(t!("LevelEditor.Menu.Edit"))
@@ -64,7 +66,18 @@ impl LevelEditorMenus {
                     .action(t!("LevelEditor.Menu.OpenScene"), OpenScene)
                     .separator()
                     .action(t!("LevelEditor.Menu.SaveScene"), SaveScene)
-                    .action(t!("LevelEditor.Menu.SaveSceneAs"), SaveSceneAs),
+                    .action(t!("LevelEditor.Menu.SaveSceneAs"), SaveSceneAs)
+                    .separator()
+                    .action_if(
+                        t!("LevelEditor.Menu.SplitIntoRegions"),
+                        SplitIntoRegions,
+                        saved && !split,
+                    )
+                    .action_if(
+                        t!("LevelEditor.Menu.ConvertToOneFile"),
+                        ConvertToOneFile,
+                        saved && split,
+                    ),
             )
     }
 

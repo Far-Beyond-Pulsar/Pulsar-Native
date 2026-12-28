@@ -18,6 +18,12 @@ impl ViewportPanel {
         let Some(mailbox) = &self.mailbox else {
             return false;
         };
+        let eye = mailbox.camera().position;
+        if shared.read().editor.view_eye != Some(eye) {
+            if let Some(mut state) = shared.try_write() {
+                state.editor.view_eye = Some(eye);
+            }
+        }
         let overlay = {
             let state = shared.read();
             // A playing game has no tool over it.

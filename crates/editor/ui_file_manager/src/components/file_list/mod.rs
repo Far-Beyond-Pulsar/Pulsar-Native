@@ -77,6 +77,8 @@ pub struct FileManagerDrawer {
     /// Where the copies still running will put their files
     /// ([`Self::start_copies`]): those names are taken already.
     pub(crate) copying: HashSet<PathBuf>,
+    /// The running read of [`Self::deleted_files`]; dropping it skips it.
+    pub(crate) deleted_files_load: Option<gpui::Task<()>>,
     pub(crate) grid_scroll_handle: UniformListScrollHandle,
     pub(crate) list_scroll_handle: UniformListScrollHandle,
     pub(crate) grid_scrollbar_state: ScrollbarState,
@@ -262,6 +264,7 @@ impl FileManagerDrawer {
             show_hidden_files: picking || show_hidden_files,
             clipboard: None,
             copying: HashSet::new(),
+            deleted_files_load: None,
             registered_file_types: Vec::new(),
             grid_scroll_handle: UniformListScrollHandle::new(),
             list_scroll_handle: UniformListScrollHandle::new(),

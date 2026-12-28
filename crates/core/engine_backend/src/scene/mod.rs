@@ -67,6 +67,7 @@ pub mod sublevels;
 // Textures loaded again because the size their groups ask for changed.
 #[cfg(feature = "render")]
 pub mod texture_resize;
+pub mod tool_handle;
 // Relinking components when the file index changes what carries an asset id.
 pub mod asset_links;
 // The host half of GPU texture-demand feedback (read back, decode, submit).

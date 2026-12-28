@@ -128,9 +128,9 @@ fn load_error_text(os_message: &str, absent: &[String], stale: &[MissingSymbols]
     if !absent.is_empty() || !stale.is_empty() {
         out.push_str(
             " The game and this editor were built against different builds of the engine's shared \
-             libraries: rebuild the game. Symbol names depend on the cargo workspace a crate is built in, not only \
-             on its source, so a game built in a workspace of its own does not match an editor \
-             built in the engine's: build both in the same workspace.",
+             libraries. Symbol names depend on the cargo workspace a crate is built in, not only \
+             on its source, and Play builds a project's Rust code in the project's own workspace, \
+             so rebuilding does not help: run the game with Build & Run.",
         );
     }
     out
@@ -165,6 +165,19 @@ pub(super) unsafe fn attach_host_runtimes(lib: &Library) -> Result<(), String> {
         return Err(format!(
             "The game library refused the editor's renderer runtime. {REBUILD}"
         ));
+    }
+    // The editor's mounted packages, for the game's reads of `plugins/...`.
+    // A game built before the entry point still loads, without them.
+    use engine_fs::virtual_fs::mounts;
+    match required::<mounts::AttachFn>(lib, mounts::ATTACH_SYMBOL.as_bytes()) {
+        // SAFETY: the library's mounts entry point; the table lives for the process.
+        Ok(attach) if !unsafe { attach(mounts::export_host_mounts()) } => {
+            tracing::error!("The game library refused the editor's mounts. {REBUILD}");
+        }
+        Ok(_) => {}
+        Err(error) => {
+            tracing::warn!("{error}: the game sees no project packages. {REBUILD}");
+        }
     }
     Ok(())
 }
@@ -334,7 +347,7 @@ mod tests {
             "1 symbol(s) of the crate pulsar_reflection",
             "this editor's reflection_dylib.dll does not export",
             "gone_dylib.dll, which is not beside the editor",
-            "build both in the same workspace",
+            "run the game with Build & Run",
         ] {
             assert!(text.contains(part), "{part:?} in {text}");
         }

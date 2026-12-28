@@ -262,9 +262,22 @@ impl LevelEditorPanel {
                         (Some(path), Some(contents)) => {
                             level_io::prepare_level_contents_for_hydration(contents, &path)?
                         }
-                        (Some(path), None) => level_io::prepare_level_for_hydration(path)?,
+                        (Some(path), None) => {
+                            use crate::state::regions;
+                            let project = engine_state::get_project_path();
+                            let project = project.as_ref().map(std::path::Path::new);
+                            let closed = project.map(|it| regions::remembered(it, &path));
+                            let heads = project.and_then(|it| regions::heads_cache(it, &path));
+                            level_io::prepare_level_in_part(
+                                &path,
+                                &closed.unwrap_or_default(),
+                                heads.as_deref(),
+                            )?
+                        }
                         (None, unsaved) => {
-                            level_io::prepare_new_level_for_hydration(embedded.or(unsaved))?
+                            // What another window hands over is not new.
+                            let split = unsaved.is_none() && new_levels_are_split();
+                            level_io::prepare_new_level_for_hydration(embedded.or(unsaved), split)?
                         }
                     };
                     let total = prepared.total_work() as f32;
@@ -596,6 +609,7 @@ impl LevelEditorPanel {
                 Option<(u64, bool)>,
             )> = None;
             let mut shown_levels = engine_backend::scene::sublevel_display::applied_generation();
+            let mut streaming = crate::ui::streaming_findings::StreamingFindings::default();
             loop {
                 // A shared session moves presence (carets, cameras, selections)
                 // through this loop: a frame, not three, between a key press
@@ -643,11 +657,23 @@ impl LevelEditorPanel {
                         pitch: camera.pitch,
                     });
                 }
+                // What a streaming level keeps loaded, and a finding's
+                // "Select these objects".
+                if let Some(ids) = streaming.follow(&poll_state) {
+                    let mut s = poll_state.write();
+                    s.scene.select_objects(&ids);
+                    s.scene.pending_selection_sync = true;
+                    s.scene.bump_revision(false);
+                    drop(s);
+                    cx.update(|cx| {
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    });
+                }
+                // Viewports added by the split buttons (dropped ones pruned).
+                let extras = poll_extras.live();
                 // Undo/redo from a caller without a renderer handle (the AI
                 // tools) may have changed the selection. Cleared only once
                 // the gizmo follows it.
-                // Viewports added by the split buttons (dropped ones pruned).
-                let extras = poll_extras.live();
                 if poll_state.read().scene.pending_selection_sync {
                     if let Ok(mut engine) = poll_gpu.try_lock() {
                         poll_state.write().scene.pending_selection_sync = false;
@@ -692,6 +718,7 @@ impl LevelEditorPanel {
                         for edit in edits {
                             match edit {
                                 ViewportEdit::Moved(drag) => {
+                                    crate::extend::tool_handles_moved(&mut s, &drag.moved);
                                     s.scene.record_gizmo_drag(&drag.moved);
                                 }
                                 ViewportEdit::Undo => stepped |= step_history(&mut s, false),
@@ -841,4 +868,15 @@ impl LevelEditorPanel {
             warned_static_drags: Default::default(),
         }
     }
+}
+
+/// Whether the project's new levels are split into regions.
+fn new_levels_are_split() -> bool {
+    use pulsar_settings::project::streaming;
+    let split = engine_state::global_config().get(
+        streaming::NS,
+        streaming::OWNER,
+        streaming::SPLIT_NEW_LEVELS,
+    );
+    split.is_ok_and(|split| split.as_bool().unwrap_or(false))
 }

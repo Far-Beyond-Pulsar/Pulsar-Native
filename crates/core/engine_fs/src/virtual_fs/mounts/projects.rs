@@ -2,11 +2,12 @@
 
 use std::path::{Path, PathBuf};
 use std::sync::atomic::Ordering;
-use std::sync::{Arc, OnceLock};
+use std::sync::Arc;
 
 use anyhow::Result;
 use parking_lot::RwLock;
 
+use super::packages::{packages_of, DirectoryFolder};
 use super::*;
 
 /// A project root: every spelling of it that was asked for, as compared
@@ -17,10 +18,12 @@ pub(super) struct ProjectRoot {
     /// canonical one (long names for a Windows 8.3 path, links resolved).
     pub(super) keys: Vec<String>,
     pub(super) path: PathBuf,
+    /// Its package folders ([`set_package_mounts`]).
+    pub(super) packages: Packages,
 }
 
 impl ProjectRoot {
-    fn is(&self, key: &str) -> bool {
+    pub(super) fn is(&self, key: &str) -> bool {
         self.keys.iter().any(|known| known == key)
     }
 
@@ -38,7 +41,7 @@ impl ProjectRoot {
     }
 }
 
-fn comparable(path: &str) -> String {
+pub(super) fn comparable(path: &str) -> String {
     let text = path.replace('\\', "/");
     // A canonical Windows path is verbatim (`\\?\C:\...`, `\\?\UNC\host\...`):
     // the same folder as the path without the prefix.
@@ -56,8 +59,7 @@ fn comparable(path: &str) -> String {
 }
 
 pub(super) fn projects() -> &'static RwLock<Vec<ProjectRoot>> {
-    static PROJECTS: OnceLock<RwLock<Vec<ProjectRoot>>> = OnceLock::new();
-    PROJECTS.get_or_init(|| RwLock::new(Vec::new()))
+    &table().projects
 }
 
 /// The canonical spelling of `root`, compared like any other; `None` when the
@@ -98,6 +100,7 @@ pub fn mount_project(root: &Path) {
         list.push(ProjectRoot {
             keys: std::iter::once(key).chain(canonical).collect(),
             path: root.to_path_buf(),
+            packages: Packages::default(),
         });
     }
     for problem in mount_problems(root) {
@@ -152,21 +155,27 @@ pub fn mount_problems(root: &Path) -> Vec<String> {
     )]
 }
 
-/// Where a path falls relative to the plugin folders.
+/// Where a path falls relative to the plugin and package folders.
 pub(super) enum Located {
     /// Not under any `plugins/`: the active provider's.
     Outside,
     /// A mounted project's root folder (its listing gains `plugins/`).
-    ProjectRoot,
-    /// `<project>/plugins`: one folder per providing plugin.
-    PluginsFolder,
+    ProjectRoot(Packages),
+    /// `<project>/plugins`: one folder per providing plugin and per package.
+    PluginsFolder {
+        project: PathBuf,
+        packages: Packages,
+    },
     /// Inside the folder `owner` of `project`, at `inner` (empty for the
-    /// folder itself); `source` is `None` when no enabled plugin provides it.
+    /// folder itself); `source` is `None` when no enabled plugin or mounted
+    /// package provides it, or `inner` would leave the folder.
     Folder {
         project: PathBuf,
         owner: String,
         inner: String,
         source: Option<Arc<dyn FolderSource>>,
+        /// The folder, when it is a writable package's.
+        writable: Option<Arc<DirectoryFolder>>,
     },
 }
 
@@ -181,6 +190,22 @@ fn resolve_segment<'a>(tree: &'a Tree, segment: &str) -> Option<(&'a String, &'a
                 .iter()
                 .find(|(_, folder)| folder.id.eq_ignore_ascii_case(segment))
         })
+}
+
+/// `inner` with its empty and `.` components dropped, so that no source joins
+/// an absolute path; `None` when it would leave its folder (`..`, or on
+/// Windows a drive prefix).
+fn checked_inner(inner: &str) -> Option<String> {
+    let mut parts = Vec::new();
+    for part in inner.split('/') {
+        match part {
+            "" | "." => {}
+            ".." => return None,
+            _ if cfg!(windows) && part.contains(':') => return None,
+            _ => parts.push(part),
+        }
+    }
+    Some(parts.join("/"))
 }
 
 /// A project-relative path with its plugin folder spelled as shown:
@@ -221,17 +246,21 @@ pub(super) fn locate(path: &Path) -> Located {
         let roots = projects().read();
         roots.iter().find_map(|root| {
             let rest = root.below(&text)?;
-            Some((root.path.clone(), rest.to_owned()))
+            Some((
+                root.path.clone(),
+                rest.to_owned(),
+                Arc::clone(&root.packages),
+            ))
         })
     };
-    let Some((project, rest)) = found else {
+    let Some((project, rest, packages)) = found else {
         return Located::Outside;
     };
     if rest.is_empty() {
-        return Located::ProjectRoot;
+        return Located::ProjectRoot(packages);
     }
     if rest == PLUGINS_FOLDER {
-        return Located::PluginsFolder;
+        return Located::PluginsFolder { project, packages };
     }
     if !rest.starts_with("plugins/") {
         return Located::Outside;
@@ -241,15 +270,144 @@ pub(super) fn locate(path: &Path) -> Located {
     let after = &rest_original[PLUGINS_FOLDER.len() + 1..];
     let (owner, inner) = after.split_once('/').unwrap_or((after, ""));
     let tree = tree();
-    let (owner, source) = match resolve_segment(&tree, owner) {
-        Some((name, folder)) => (name.clone(), Some(Arc::clone(&folder.source))),
-        None => (owner.to_owned(), None),
-    };
+    let mut writable = None;
+    let (owner, source): (String, Option<Arc<dyn FolderSource>>) =
+        match resolve_segment(&tree, owner) {
+            Some((name, folder)) => (name.clone(), Some(Arc::clone(&folder.source))),
+            None => match packages
+                .iter()
+                .find(|(id, _)| id.eq_ignore_ascii_case(owner))
+            {
+                Some((id, folder)) => {
+                    writable = folder.writable.is_some().then(|| Arc::clone(folder));
+                    (id.clone(), Some(folder.clone() as Arc<dyn FolderSource>))
+                }
+                None => (owner.to_owned(), None),
+            },
+        };
+    let inner = checked_inner(inner);
     Located::Folder {
         project,
         owner,
-        inner: inner.to_owned(),
-        source,
+        source: source.filter(|_| inner.is_some()),
+        writable: writable.filter(|_| inner.is_some()),
+        inner: inner.unwrap_or_default(),
+    }
+}
+
+/// Where a changing operation on a path goes.
+pub(super) enum Target {
+    /// The path itself, with the active provider.
+    Base,
+    /// A file of a writable package, at this path on disk.
+    Package(PathBuf),
+}
+
+/// Where a write to `path` goes; refused in a plugin's folder, a read-only
+/// package and for the folders themselves.
+pub(super) fn write_target(path: &Path) -> Result<Target> {
+    match locate(path) {
+        Located::Outside | Located::ProjectRoot(_) => Ok(Target::Base),
+        Located::Folder {
+            project,
+            inner,
+            writable: Some(folder),
+            ..
+        } if !inner.is_empty() => match folder.write_target(&project, &inner) {
+            Some(real) => real.map(Target::Package),
+            None => Err(read_only(path)),
+        },
+        _ => Err(read_only(path)),
+    }
+}
+
+fn read_only(path: &Path) -> anyhow::Error {
+    refuse(path)
+        .err()
+        .unwrap_or_else(|| anyhow::anyhow!("'{}' cannot be written", path.display()))
+}
+
+/// The writable package directories below `path`, relative to it, compared
+/// like any path: what a listing of `path` leaves out.
+pub(super) fn hidden_below(path: &Path) -> Vec<String> {
+    let roots = projects().read();
+    if roots
+        .iter()
+        .all(|root| root.packages.values().all(|f| f.writable.is_none()))
+    {
+        return Vec::new();
+    }
+    let text = comparable(&path.to_string_lossy());
+    let Some((root, rest)) = roots
+        .iter()
+        .find_map(|root| Some((root, root.below(&text)?)))
+    else {
+        return Vec::new();
+    };
+    root.packages
+        .values()
+        .filter_map(|folder| folder.writable.as_deref())
+        .filter_map(|inside| {
+            let inside = comparable(inside);
+            if rest.is_empty() {
+                return Some(inside);
+            }
+            inside
+                .strip_prefix(rest)?
+                .strip_prefix('/')
+                .map(str::to_owned)
+        })
+        .collect()
+}
+
+/// The `plugins/<id>/` path of a file in the real directory of a writable
+/// package (the directory itself included), spelled from `path`'s project.
+pub fn package_alias(path: &Path) -> Option<PathBuf> {
+    let text = comparable(&path.to_string_lossy());
+    let original = path.to_string_lossy().replace('\\', "/");
+    let original = original.trim_end_matches('/');
+    let roots = projects().read();
+    let (root, rest) = roots
+        .iter()
+        .find_map(|root| Some((root, root.below(&text)?)))?;
+    root.packages.iter().find_map(|(id, folder)| {
+        let inside = comparable(folder.writable.as_deref()?);
+        let after = rest.strip_prefix(&inside)?;
+        if !after.is_empty() && !after.starts_with('/') {
+            return None;
+        }
+        let project = &original[..original.len() - rest.len()];
+        // The same span of the path as written (case kept).
+        let tail = &original[original.len() - after.len()..];
+        Some(PathBuf::from(format!(
+            "{project}{PLUGINS_FOLDER}/{id}{tail}"
+        )))
+    })
+}
+
+/// A path inside a package's folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct InPackage {
+    pub id: String,
+    /// Below `plugins/<id>/`; empty for the folder itself.
+    pub inner: String,
+    pub writable: bool,
+}
+
+/// Which package folder `path` (a `plugins/...` path) is in.
+pub fn in_package(path: &Path) -> Option<InPackage> {
+    match locate(path) {
+        Located::Folder {
+            project,
+            owner,
+            inner,
+            ..
+        } => packages_of(&project).get(&owner).map(|folder| InPackage {
+            id: owner,
+            inner,
+            writable: folder.writable.is_some(),
+        }),
+        _ => None,
     }
 }
 
@@ -268,7 +426,7 @@ impl std::fmt::Display for ReadOnlyMount {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         write!(
             f,
-            "'{}' is inside '{}', which only its plugin can change: copy the file into the project to change it",
+            "'{}' is inside '{}', which only its plugin can change (a package's files change with the package): copy the file into the project to change it",
             self.path.display(),
             self.mount
         )
@@ -284,8 +442,8 @@ pub fn is_read_only(error: &anyhow::Error) -> bool {
 
 pub(super) fn refuse(path: &Path) -> Result<()> {
     let mount = match locate(path) {
-        Located::Outside | Located::ProjectRoot => return Ok(()),
-        Located::PluginsFolder => PLUGINS_FOLDER.to_owned(),
+        Located::Outside | Located::ProjectRoot(_) => return Ok(()),
+        Located::PluginsFolder { .. } => PLUGINS_FOLDER.to_owned(),
         Located::Folder { owner, .. } => format!("{PLUGINS_FOLDER}/{owner}"),
     };
     Err(anyhow::Error::new(ReadOnlyMount {
@@ -301,12 +459,28 @@ pub(super) fn not_found(path: &Path) -> anyhow::Error {
     ))
 }
 
-/// The plugin folder a project path is in, if any: `Some("plugins/pulsar.lights")`.
-/// For the file drawer's read-only state.
+/// The read-only folder a project path is in, if any:
+/// `Some("plugins/pulsar.lights")`. For the file drawer's and the editors'
+/// read-only state; a writable package's folder is not one.
 pub fn mount_of(path: &Path) -> Option<String> {
     match locate(path) {
-        Located::Outside | Located::ProjectRoot => None,
-        Located::PluginsFolder => Some(PLUGINS_FOLDER.to_owned()),
+        Located::Folder {
+            writable: Some(_), ..
+        } => None,
+        _ => any_mount_of(path),
+    }
+}
+
+/// Whether `path` is inside the project's virtual `plugins/` folder, writable
+/// or not.
+pub fn is_mounted(path: &Path) -> bool {
+    any_mount_of(path).is_some()
+}
+
+fn any_mount_of(path: &Path) -> Option<String> {
+    match locate(path) {
+        Located::Outside | Located::ProjectRoot(_) => None,
+        Located::PluginsFolder { .. } => Some(PLUGINS_FOLDER.to_owned()),
         Located::Folder { owner, .. } => Some(format!("{PLUGINS_FOLDER}/{owner}")),
     }
 }
