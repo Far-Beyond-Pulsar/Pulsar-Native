@@ -49,7 +49,6 @@ impl Index {
         let cached = cached.filter(|cache| cache.version == CACHE_VERSION);
         let cached = cached.unwrap_or_default().files;
 
-        journal::clear_left_behind(&folder);
         let files = object_files(&folder)?.into_par_iter().map(|file| {
             let key = key_of(&folder, &file);
             let stamp = stamp(&file);

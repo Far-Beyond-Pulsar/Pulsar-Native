@@ -52,7 +52,6 @@ impl SplitLevel {
     /// The level whose header `path` is `header`, as a level in one file.
     pub(crate) fn read(path: &Path, header: Value) -> Result<(Value, Self, Vec<Problem>)> {
         let folder = objects_folder(path);
-        journal::clear_left_behind(&folder);
         let files = object_files(&folder)?;
         let read = files.into_par_iter().map(|file| {
             let object = virtual_fs::read_file(&file).and_then(|bytes| {
@@ -369,15 +368,20 @@ fn with_missing<'a>(
     all
 }
 
-/// Every object file under `folder`, sorted.
+/// Every object file under `folder`, sorted. What killed saves left half written
+/// among them is deleted.
 pub(crate) fn object_files(folder: &Path) -> Result<Vec<PathBuf>> {
     if !virtual_fs::exists(folder)? {
         return Ok(Vec::new());
     }
-    let parts = virtual_fs::list_dir(folder)?.into_par_iter();
+    let parts = virtual_fs::list_dir(folder)?;
+    journal::clear_left_behind(folder, &parts);
+    let parts = parts.into_par_iter();
     let parts = parts.filter(|part| part.is_dir).map(|part| {
         let part = folder.join(part.name);
-        let files = virtual_fs::list_dir(&part)?.into_iter();
+        let files = virtual_fs::list_dir(&part)?;
+        journal::clear_left_behind(&part, &files);
+        let files = files.into_iter();
         let files = files.filter(|file| !file.is_dir && file.name.ends_with(".object"));
         Ok(files.map(|file| part.join(file.name)).collect::<Vec<_>>())
     });

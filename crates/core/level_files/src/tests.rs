@@ -379,8 +379,17 @@ fn what_a_killed_save_left_half_written_goes_when_the_level_opens() {
     let old = objects.join(part).join(format!(".{name}.36240.71.tmp"));
     let journal = objects.join(".save.journal.36240.3.tmp");
     let new = objects.join(part).join(format!(".{name}.36241.72.tmp"));
+    // Not of a save.
+    let note = objects.join(part).join("notes.tmp");
+    let of_another = objects.join(part).join(format!(".{name}.part.tmp"));
     let leave = || {
-        for (file, minutes) in [(&old, 20), (&journal, 20), (&new, 0)] {
+        for (file, minutes) in [
+            (&old, 20),
+            (&journal, 20),
+            (&new, 0),
+            (&note, 20),
+            (&of_another, 20),
+        ] {
             std::fs::write(file, "{").unwrap();
             let written = SystemTime::now() - Duration::from_secs(minutes * 60);
             let file = std::fs::File::options().write(true).open(file).unwrap();
@@ -394,8 +403,11 @@ fn what_a_killed_save_left_half_written_goes_when_the_level_opens() {
         open();
         assert!(!old.exists() && !journal.exists());
         assert!(new.exists(), "a save may still be writing it");
+        assert!(note.exists() && of_another.exists());
     }
-    std::fs::remove_file(&new).unwrap();
+    for file in [&new, &note, &of_another] {
+        std::fs::remove_file(file).unwrap();
+    }
     assert_eq!(files(project.folder.path()), before);
 }
 

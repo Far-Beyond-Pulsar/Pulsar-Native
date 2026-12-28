@@ -5,10 +5,10 @@
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, UNIX_EPOCH};
 
 use anyhow::{Context as _, Result};
-use engine_fs::{disk_budget, virtual_fs};
+use engine_fs::{virtual_fs, FsEntry};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -26,19 +26,40 @@ pub(crate) struct Changes {
     pub delete: Vec<String>,
 }
 
-/// A file is written under another name first. One that nothing has written for
-/// this long is of a save that was killed; a save that still runs may be about
-/// to rename a newer one.
+const JOURNAL: &str = "save.journal";
+
+/// A half written file that nothing has changed for this long is of a save that
+/// was killed. A newer one may be of a save that still runs.
 const LEFT_BEHIND: Duration = Duration::from_secs(10 * 60);
 
-/// Delete what killed saves left half written in `folder`, the level's folder of
-/// objects. What is in the way of that stays until the next time.
-pub(crate) fn clear_left_behind(folder: &Path) {
-    disk_budget::remove_stale_temporaries(folder, LEFT_BEHIND);
+/// Delete what killed saves left half written in `folder`, which holds `entries`.
+/// What cannot be deleted stays until the next time.
+pub(crate) fn clear_left_behind(folder: &Path, entries: &[FsEntry]) {
+    let half_written = |entry: &&FsEntry| !entry.is_dir && is_half_written(&entry.name);
+    for entry in entries.iter().filter(half_written) {
+        let written = entry.modified.map(Duration::from_secs);
+        // Only here: a browser has no such clock, and no such files.
+        let now = UNIX_EPOCH.elapsed().unwrap_or_default();
+        if written.is_some_and(|written| now.saturating_sub(written) >= LEFT_BEHIND) {
+            let _ = virtual_fs::delete_path(&folder.join(&entry.name));
+        }
+    }
+}
+
+/// Whether `virtual_fs::write_file_atomically` gives this name to an object's
+/// file or a journal before it is whole: `.<file>.<process>.<number>.tmp`.
+fn is_half_written(name: &str) -> bool {
+    let number = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
+    let file = || {
+        let (rest, count) = name.strip_suffix(".tmp")?.rsplit_once('.')?;
+        let (file, process) = rest.rsplit_once('.')?;
+        (number(count) && number(process)).then_some(file.strip_prefix('.')?)
+    };
+    file().is_some_and(|file| file == JOURNAL || file.ends_with(".object"))
 }
 
 fn journal_of(folder: &Path) -> PathBuf {
-    folder.join("save.journal")
+    folder.join(JOURNAL)
 }
 
 impl Changes {
