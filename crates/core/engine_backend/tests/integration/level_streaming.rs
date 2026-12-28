@@ -17,6 +17,8 @@ use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
+mod on_the_way;
+
 /// Streams, `radius` around its object. A negative one is not known.
 #[engine_class(
     category = "Test",
@@ -1495,8 +1497,11 @@ fn a_split_that_is_not_of_this_level_is_not_used() {
     let cooked = cook(level.as_bytes(), &classes).unwrap().unwrap();
     std::fs::write(cooked_path(&path), &cooked).unwrap();
     assert!(open_cooked(&path, &classes).unwrap().is_some());
-    std::fs::write(cooked_path(&path), &cooked[..40]).unwrap();
-    assert!(open_cooked(&path, &classes).is_err(), "cut short");
+    // In the plan, and in the last cell.
+    for length in [40, cooked.len() - 1] {
+        std::fs::write(cooked_path(&path), &cooked[..length]).unwrap();
+        assert!(open_cooked(&path, &classes).is_err(), "cut to {length}");
+    }
     std::fs::write(cooked_path(&path), &cooked).unwrap();
     std::fs::write(&path, format!("{level} ")).unwrap();
     assert!(open_cooked(&path, &classes).unwrap().is_none(), "changed");
