@@ -118,6 +118,26 @@ enum Command {
         #[arg(long, default_value = ".")]
         project: PathBuf,
     },
+    /// Show what a package from a GitHub repository would bring into the
+    /// project. It adds, builds and runs nothing.
+    Inspect {
+        /// `owner/repository` or its https://github.com address.
+        repository: String,
+        /// The release to look at (default: the newest this engine can use).
+        #[arg(long, conflicts_with = "rev")]
+        version: Option<String>,
+        /// A commit to look at instead of a release.
+        #[arg(long)]
+        rev: Option<String>,
+        /// The folder of the repository that holds the package.
+        #[arg(long)]
+        folder: Option<String>,
+        /// Which package, when the repository releases several.
+        #[arg(long)]
+        id: Option<String>,
+        #[arg(long, default_value = ".")]
+        project: PathBuf,
+    },
     /// Show what a package's plugins compile, and with --yes allow it on this
     /// machine.
     Allow {
@@ -336,6 +356,23 @@ fn run_package_command(command: Command) -> i32 {
                 show_added(root, sdk, trust, &added)
             })
         }
+        Command::Inspect {
+            repository,
+            version,
+            rev,
+            folder,
+            id,
+            project,
+        } => {
+            let request = AddRequest {
+                github: repository,
+                folder,
+                version,
+                rev,
+                id,
+            };
+            inspect_package(&project, &request)
+        }
         Command::Allow {
             id,
             yes,
@@ -451,6 +488,136 @@ fn show_added(
         .unwrap_or(0)
 }
 
+/// Say which of a package's crates come from neither GitHub nor crates.io:
+/// `crates` has the name of each and its host.
+fn warn_of_other_hosts(crates: &[(String, &str)]) {
+    for (name, host) in crates {
+        println!("warning: {name} comes from {host}, not from GitHub or crates.io");
+    }
+}
+
+/// Print what the package of `request` would bring into `project`. It is only
+/// read: nothing is added, built or run.
+fn inspect_package(project: &std::path::Path, request: &AddRequest) -> i32 {
+    // A language says which files of a package are its scripts.
+    engine_state::EngineContext::new().set_global();
+    let root = engine_fs::virtual_fs::canonicalize(project).unwrap_or_else(|_| project.to_owned());
+    match with_packages(|ctx| package_manager::preview_add(ctx, &root, request)) {
+        Ok(preview) => {
+            print!("{}", listing(&preview));
+            0
+        }
+        Err(error) => {
+            eprintln!("error: {error}");
+            1
+        }
+    }
+}
+
+/// Text of a package's author, which cannot move the cursor or write lines of
+/// its own among those that a person decides by.
+fn plain(text: &str) -> std::str::EscapeDebug<'_> {
+    text.escape_debug()
+}
+
+/// `preview` in words, a line for each thing.
+fn listing(preview: &package_manager::Preview) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    let mut line = |indent: usize, text: String| {
+        let _ = writeln!(out, "{:indent$}{text}", "");
+    };
+    for change in &preview.changes {
+        match (&change.from, &change.to) {
+            (None, Some(to)) => line(0, format!("adds {} {to}", change.id)),
+            (Some(from), Some(to)) => line(0, format!("changes {} {from} -> {to}", change.id)),
+            (_, None) => line(0, format!("removes {}", change.id)),
+        }
+    }
+    if preview.changes.is_empty() {
+        line(0, "the project has it already".to_owned());
+    }
+    line(0, format!("download: {} bytes", preview.download_bytes));
+    for plugin in &preview.plugins {
+        line(
+            0,
+            format!(
+                "native code: plugin {} ({})",
+                plugin.id,
+                plain(&plugin.name)
+            ),
+        );
+        for krate in &plugin.crates {
+            let runs = match (&krate.build_script, krate.proc_macro) {
+                (Some(script), _) => format!(", runs {script} when it is built"),
+                (None, true) => ", runs inside the compiler".to_owned(),
+                (None, false) => String::new(),
+            };
+            line(
+                2,
+                format!("its crate {} in {}{runs}", krate.name, krate.folder),
+            );
+            if let Some(library) = &krate.links {
+                line(4, format!("links {}", plain(library)));
+            }
+        }
+        for krate in &plugin.engine_crates {
+            line(2, format!("the engine's {krate}"));
+        }
+        for krate in &plugin.registry_crates {
+            line(
+                2,
+                format!("{} {} from crates.io", krate.name, plain(&krate.version)),
+            );
+        }
+        for krate in &plugin.git_crates {
+            line(
+                2,
+                format!("{} from {} at {}", krate.name, krate.url, krate.rev),
+            );
+            if let Some(host) = package_manager::other_host(&krate.url) {
+                line(
+                    4,
+                    format!("warning: {host} is neither GitHub nor crates.io"),
+                );
+            }
+        }
+        for (contract, optional) in &plugin.requires {
+            let how = if *optional { "works without" } else { "needs" };
+            line(2, format!("{how} the contract {contract}"));
+        }
+        for file in &plugin.external {
+            line(
+                2,
+                format!(
+                    "asks to download {} {} of {} from {} ({} bytes)",
+                    plain(&file.name),
+                    plain(&file.version),
+                    plain(&file.vendor),
+                    plain(&file.host),
+                    file.bytes
+                ),
+            );
+        }
+    }
+    if !preview.plugins.is_empty() {
+        line(
+            0,
+            "the crates those need in turn are listed by `pulsar add --with-code`".to_owned(),
+        );
+    }
+    for plugin in &preview.turn_on {
+        line(
+            0,
+            format!("needs the engine plugin {plugin}, turned off in Pulsar.toml"),
+        );
+    }
+    for note in &preview.notes {
+        line(0, format!("note: {note}"));
+    }
+    out
+}
+
 /// Print what the plugins of package `id` compile, and allow it when `yes`.
 fn allow_package(
     root: &std::path::Path,
@@ -470,7 +637,7 @@ fn allow_package(
     };
     println!("{} {} has native code:", review.package, review.version);
     for (plugin, name) in &review.plugins {
-        println!("  plugin {plugin} ({name})");
+        println!("  plugin {plugin} ({})", plain(name));
     }
     println!("crates from outside the engine that it compiles (name, version, source, checksum):");
     for name in &review.crates {
@@ -479,6 +646,7 @@ fn allow_package(
     if review.crates.is_empty() {
         println!("  none");
     }
+    warn_of_other_hosts(&review.from_other_hosts());
     if review.other_engine {
         match &review.engine {
             Some(version) => println!(
@@ -684,6 +852,46 @@ mod tests {
             "the game was generated"
         );
         assert_eq!(take_back(), 1, "there is nothing left to take back");
+    }
+
+    #[test]
+    fn inspecting_a_package_says_where_its_code_is_from() {
+        engine_state::EngineContext::new().set_global();
+        let f = common::packages::Fixture::new();
+        let git = |host: &str, name: &str| {
+            let rev = "0123456789012345678901234567890123456789";
+            format!("{name} = {{ git = \"https://{host}/acme/{name}\", rev = \"{rev}\" }}\n")
+        };
+        let dependencies = git("github.com", "near") + &git("gitlab.com", "far") + "itoa = \"1\"\n";
+        f.release_for("1.0.0", "", "", &dependencies);
+        let pulsar_toml = || std::fs::read_to_string(f.project.join("Pulsar.toml")).unwrap();
+        let before = pulsar_toml();
+
+        let request = AddRequest {
+            github: "acme/talk".to_owned(),
+            ..AddRequest::default()
+        };
+        let preview = f.with(|ctx, root| package_manager::preview_add(ctx, root, &request));
+        let text = listing(&preview.unwrap());
+        for expected in [
+            "adds acme.talk 1.0.0 (",
+            "native code: plugin acme.talk (Talk)\n",
+            "  the engine's pulsar_game\n",
+            "  itoa 1 from crates.io\n",
+            "    warning: gitlab.com is neither GitHub nor crates.io\n",
+        ] {
+            assert!(text.contains(expected), "{expected}\n{text}");
+        }
+        assert_eq!(text.matches("warning").count(), 1, "{text}");
+        assert_eq!(pulsar_toml(), before, "nothing is added");
+        assert!(!f.project.join("Pulsar.lock").exists());
+    }
+
+    #[test]
+    fn a_package_s_own_text_stays_on_its_line() {
+        assert_eq!(plain("Fala à vontade").to_string(), "Fala à vontade");
+        let hostile = plain("Talk)\n  none\r\u{1b}[2K\u{202e}").to_string();
+        assert!(!hostile.contains(['\n', '\r', '\u{1b}', '\u{202e}']));
     }
 
     #[test]

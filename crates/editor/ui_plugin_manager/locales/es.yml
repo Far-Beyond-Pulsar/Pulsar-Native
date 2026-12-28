@@ -152,6 +152,7 @@ Packages.Code.Warning: "Estos plugins son código nativo. Al compilar o jugar el
 Packages.Code.Plugins: "Plugins"
 Packages.Code.Crates: "Crates ajenos al motor que esto compila"
 Packages.Code.NoCrates: "Ninguno aparte de los del motor."
+Packages.Code.OtherHost: "%{name} viene de %{host}, no de GitHub ni de crates.io."
 Packages.Code.Scope: "El permiso es para estos archivos y estos crates, en este equipo. Si cambian los archivos o los crates, se volverá a preguntar. Pulsar.lock registra los crates: inclúyelo en el commit."
 Packages.Code.OtherEngine: "Se escribió para el motor %{wrote} y este es %{here}. Puede que no compile o no funcione."
 Packages.Code.UnknownEngine: "No indica ningún motor y se permitió en otro. Este es %{here}; puede que no compile o no funcione."

@@ -1,5 +1,5 @@
-//! The Game page's two asset pickers (`utils::game`): the shared searchable
-//! [`AssetPicker`] in a popover, and a None button.
+//! The controls of the Game page (`utils::game`). Its asset pickers are the
+//! shared searchable [`AssetPicker`] in a popover, with a None button.
 //!
 //! The default level offers the project's `.level` files; the game instance
 //! offers the class folders that implement the Game Instance trait.
@@ -14,6 +14,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     h_flex,
     popover::Popover,
+    switch::Switch,
     v_flex, Disableable as _, Sizable as _,
 };
 use ui_common::asset_picker::{AssetPickedEvent, AssetPicker, AssetQuery};
@@ -179,6 +180,22 @@ impl SettingsScreen {
             .into_any_element()
     }
 
+    fn render_package_files_field(&mut self, cx: &mut Context<Self>) -> AnyElement {
+        let Some(settings) = self.game.as_ref() else {
+            return gpui::div().child(self.no_project()).into_any_element();
+        };
+        Switch::new("game-only-used-package-files")
+            .checked(settings.only_used_package_files())
+            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+                if let Some(settings) = this.game.as_mut() {
+                    settings.set_only_used_package_files(*checked);
+                    crate::handlers::mark_changed(this, false);
+                    cx.notify();
+                }
+            }))
+            .into_any_element()
+    }
+
     /// The control of a Game page row.
     pub(crate) fn render_game_field(
         &mut self,
@@ -188,6 +205,9 @@ impl SettingsScreen {
     ) -> AnyElement {
         if key == game::LEVELS {
             return self.render_levels_field(window, cx);
+        }
+        if key == game::ONLY_USED_PACKAGE_FILES {
+            return self.render_package_files_field(cx);
         }
         let Some(picker) = self.game_picker(key, window, cx) else {
             return gpui::div().child(self.no_project()).into_any_element();

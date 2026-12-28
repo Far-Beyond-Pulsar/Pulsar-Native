@@ -50,6 +50,7 @@ mod preview;
 mod project;
 mod resolve;
 mod samples;
+mod sign_in;
 mod snapshot;
 mod store;
 mod trust;
@@ -59,7 +60,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 pub use apply::{add, add_with_code, apply, record_crates, remove, restore, update};
 pub use check::{check_package, new_package, CheckReport};
-pub use code::{CrateListing, ExternalListing, GitCrate, PluginListing, RegistryCrate};
+pub use code::{other_host, CrateListing, ExternalListing, GitCrate, PluginListing, RegistryCrate};
 pub use content::Limits;
 pub use git::Remotes;
 pub use id::{check_package_id, GitHubRepo};

@@ -81,6 +81,21 @@ pub struct PackagePlugin {
     pub plugin: LocalPlugin,
 }
 
+impl PackagePlugin {
+    /// Whether this machine allows its files and every crate they bring in, as
+    /// `Pulsar.lock` records those and as the last sync, which left out
+    /// `left_out`, found them.
+    fn is_allowed(&self, left_out: &BTreeMap<String, LeftOut>, trust: &TrustStore) -> bool {
+        let found = left_out
+            .get(&self.package)
+            .filter(|left| left.sha256 == self.sha256)
+            .and_then(|left| left.crates.as_ref());
+        trust.allows_package(&self.sha256)
+            && trust.allows_crates(&self.sha256, &self.locked_crates)
+            && found.is_none_or(|crates| trust.allows_crates(&self.sha256, crates))
+    }
+}
+
 /// The engine minor version of `version`, as `0.3`.
 fn minor(version: &Version) -> String {
     format!("{}.{}", version.major, version.minor)
@@ -116,6 +131,22 @@ pub struct Review {
     pub engine: Option<Version>,
     /// This engine is not one it is built by, so allowing it is trying anyway.
     pub other_engine: bool,
+}
+
+impl Review {
+    /// The crates that come from neither GitHub nor crates.io, as `name
+    /// version`, and the host each comes from.
+    pub fn from_other_hosts<'a>(&'a self) -> Vec<(String, &'a str)> {
+        let other = |line: &'a String| {
+            let mut words = line.split(' ');
+            let (name, version, source) = (words.next()?, words.next()?, words.next()?);
+            Some((
+                format!("{name} {version}"),
+                package_manager::other_host(source)?,
+            ))
+        };
+        self.crates.iter().filter_map(other).collect()
+    }
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -347,18 +378,21 @@ pub fn awaiting(project_root: &Path, trust: &TrustStore) -> Vec<String> {
     let waiting: BTreeSet<String> = plugins_on(project_root, trust)
         .into_iter()
         .filter(|p| {
-            let found = left_out
-                .get(&p.package)
-                .filter(|left| left.sha256 == p.sha256)
-                .and_then(|left| left.crates.as_ref());
-            !(trust.allows_package(&p.sha256)
-                && trust.runs_on_this_engine(&p.sha256, p.engine.as_ref())
-                && trust.allows_crates(&p.sha256, &p.locked_crates)
-                && found.is_none_or(|crates| trust.allows_crates(&p.sha256, crates)))
+            !(p.is_allowed(&left_out, trust)
+                && trust.runs_on_this_engine(&p.sha256, p.engine.as_ref()))
         })
         .map(|p| p.package)
         .collect();
     waiting.into_iter().collect()
+}
+
+/// The plugins of downloaded packages that this machine allows, with every
+/// crate they bring in.
+pub(crate) fn allowed(project_root: &Path, trust: &TrustStore) -> Vec<PackagePlugin> {
+    let left_out = last_left_out(project_root);
+    let mut found = discover(project_root, trust).0;
+    found.retain(|p| p.is_allowed(&left_out, trust));
+    found
 }
 
 /// The packages with a plugin that is on and that the last sync left out of
@@ -1245,5 +1279,25 @@ mod tests {
             made["patch"]["crates-io"]["x"]["path"].as_str(),
             Some("/home/me/game/.pulsar/sdk/x")
         );
+    }
+
+    #[test]
+    fn a_review_names_the_crates_from_other_hosts() {
+        let review = Review {
+            package: "acme.talk".into(),
+            version: "1.0.0".into(),
+            sha256: String::new(),
+            plugins: Vec::new(),
+            crates: [
+                format!("extra 1.0.0 {REGISTRY} 00ff"),
+                "far 0.2.0 git+https://gitlab.com/acme/far?rev=01#01".to_owned(),
+                "near 0.1.0 git+https://github.com/acme/near?rev=01#01".to_owned(),
+            ]
+            .into(),
+            engine: None,
+            other_engine: false,
+        };
+        let far = ("far 0.2.0".to_owned(), "gitlab.com");
+        assert_eq!(review.from_other_hosts(), [far]);
     }
 }
