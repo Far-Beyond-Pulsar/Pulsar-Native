@@ -236,6 +236,42 @@ fn a_value_written_before_its_cell_was_left_is_saved() {
     assert_eq!(coins(&game, "n0"), 50);
 }
 
+/// What a script's variable refers to does not leave under it, although nothing
+/// changed it, and leaves once the variable is something else.
+#[test]
+fn what_a_script_refers_to_does_not_leave() {
+    let project = streaming_project();
+    let dt = std::time::Duration::from_secs(1);
+    let mut game = TickLoop::new(TickMode::Fixed { dt }, 0);
+    game.set_blocking_level_loads(true);
+    game.enable_scripting(project.path());
+    game.request_level("test.level");
+    game.process_level_requests().unwrap();
+    game.tick_once();
+    game.tick_once();
+    let friend = entity(&game.scene_store.read().world, "n1");
+    set_variable(&game, "hero", HERO, "friend", Value::Entity(friend));
+    for _ in 0..12 {
+        go_to(&mut game, 900.0);
+    }
+    assert!(!present(&game, "n0") && !present(&game, "n2"));
+    assert!(present(&game, "n1"));
+    assert!(game.scene_store.read().world.is_alive(friend));
+    let away = save(&mut game, "away");
+    assert_eq!(ids(&away.destroyed), [""; 0]);
+
+    let nothing = Value::Entity(Entity::DANGLING);
+    set_variable(&game, "hero", HERO, "friend", nothing);
+    for _ in 0..6 {
+        go_to(&mut game, 900.0);
+    }
+    assert!(!present(&game, "n1"));
+    let left = save(&mut game, "left");
+    assert_eq!(ids(&left.destroyed), [""; 0], "it only left");
+    go_to(&mut game, 0.0);
+    assert!(present(&game, "n1"));
+}
+
 #[test]
 fn a_streamed_game_goes_on_where_it_was_saved() {
     let project = streaming_project();
