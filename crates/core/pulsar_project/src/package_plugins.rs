@@ -5,7 +5,9 @@
 //! ([`TrustStore::allows`]) is not enough: a permission is for exactly the
 //! files of a package (their `sha256`) and the crates from outside the engine
 //! that they bring in. A game is generated with them only while both still
-//! hold, so changed files or a changed set of crates ask again.
+//! hold, so changed files or a changed set of crates ask again. The crates are
+//! also recorded in the committed `Pulsar.lock`, so that every machine takes the
+//! versions that were allowed; that record allows nothing by itself.
 //!
 //! Finding out which crates those are takes `cargo metadata`, which resolves
 //! and downloads and runs no build script. It resolves the whole workspace a
@@ -18,6 +20,7 @@
 //! the engine minor version the package's `engine` names, or on one the person
 //! allowed it on knowing that it names another ("Try anyway").
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -30,6 +33,7 @@ use pulsar_plugins::ProjectPlugins;
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
+use crate::apply::GenerationRecord;
 use crate::descriptor::ProjectDescriptor;
 use crate::local_plugins::{self, BrokenPlugin, LocalPlugin, TrustStore};
 use crate::model::ProjectModel;
@@ -71,8 +75,25 @@ pub struct PackagePlugin {
     pub engine: Option<Version>,
     /// The package's folders that hold no code.
     pub data: Vec<String>,
+    /// The crates `Pulsar.lock` records for it, as [`Review::crates`].
+    pub locked_crates: BTreeSet<String>,
     /// Its `dir` is project-relative.
     pub plugin: LocalPlugin,
+}
+
+impl PackagePlugin {
+    /// Whether this machine allows its files and every crate they bring in, as
+    /// `Pulsar.lock` records those and as the last sync, which left out
+    /// `left_out`, found them.
+    fn is_allowed(&self, left_out: &BTreeMap<String, LeftOut>, trust: &TrustStore) -> bool {
+        let found = left_out
+            .get(&self.package)
+            .filter(|left| left.sha256 == self.sha256)
+            .and_then(|left| left.crates.as_ref());
+        trust.allows_package(&self.sha256)
+            && trust.allows_crates(&self.sha256, &self.locked_crates)
+            && found.is_none_or(|crates| trust.allows_crates(&self.sha256, crates))
+    }
 }
 
 /// The engine minor version of `version`, as `0.3`.
@@ -106,13 +127,26 @@ pub struct Review {
     /// The crates from outside the engine that building them compiles, as
     /// `name version source checksum`.
     pub crates: BTreeSet<String>,
-    /// Their `Cargo.lock` entries, so that a build takes the versions that
-    /// were allowed and not whatever is newest by then.
-    pub pins: String,
     /// The oldest engine the package says it works with.
     pub engine: Option<Version>,
     /// This engine is not one it is built by, so allowing it is trying anyway.
     pub other_engine: bool,
+}
+
+impl Review {
+    /// The crates that come from neither GitHub nor crates.io, as `name
+    /// version`, and the host each comes from.
+    pub fn from_other_hosts<'a>(&'a self) -> Vec<(String, &'a str)> {
+        let other = |line: &'a String| {
+            let mut words = line.split(' ');
+            let (name, version, source) = (words.next()?, words.next()?, words.next()?);
+            Some((
+                format!("{name} {version}"),
+                package_manager::other_host(source)?,
+            ))
+        };
+        self.crates.iter().filter_map(other).collect()
+    }
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -127,17 +161,16 @@ struct Permission {
     sha256: String,
     #[serde(default)]
     crates: BTreeSet<String>,
-    #[serde(default)]
-    pins: String,
     /// The engine minor versions the person allowed these files on.
     #[serde(default)]
     engines: BTreeSet<String>,
 }
 
-/// Package files allowed until this process ends, whatever their crates.
-static THIS_RUN: Mutex<BTreeSet<String>> = Mutex::new(BTreeSet::new());
+/// Package files allowed until this process ends, each with the crates it may
+/// bring in.
+static THIS_RUN: Mutex<BTreeMap<String, BTreeSet<String>>> = Mutex::new(BTreeMap::new());
 
-fn this_run() -> MutexGuard<'static, BTreeSet<String>> {
+fn this_run() -> MutexGuard<'static, BTreeMap<String, BTreeSet<String>>> {
     THIS_RUN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -165,7 +198,7 @@ impl TrustStore {
     /// Whether any permission is for these files. Which crates it covers is
     /// checked against what resolves ([`Self::allows_crates`]).
     pub fn allows_package(&self, sha256: &str) -> bool {
-        this_run().contains(sha256)
+        this_run().contains_key(sha256)
             || self
                 .permissions()
                 .allowed
@@ -175,7 +208,9 @@ impl TrustStore {
 
     /// Whether these files are allowed to bring in every one of `crates`.
     pub fn allows_crates(&self, sha256: &str, crates: &BTreeSet<String>) -> bool {
-        this_run().contains(sha256)
+        this_run()
+            .get(sha256)
+            .is_some_and(|allowed| crates.is_subset(allowed))
             || self
                 .permissions()
                 .allowed
@@ -183,24 +218,14 @@ impl TrustStore {
                 .any(|p| p.sha256 == sha256 && crates.is_subset(&p.crates))
     }
 
-    /// [`Review::pins`] of what was allowed for these files.
-    pub(crate) fn pins(&self, sha256: &str) -> String {
-        self.permissions()
-            .allowed
-            .into_iter()
-            .filter(|p| p.sha256 == sha256)
-            .map(|p| p.pins)
-            .collect()
-    }
-
-    /// The crates these files are allowed to bring in and their lockfile
-    /// entries, when they were allowed and remembered.
-    pub(crate) fn permitted(&self, sha256: &str) -> Option<(BTreeSet<String>, String)> {
+    /// The crates these files are allowed to bring in, when they were allowed
+    /// and remembered.
+    pub(crate) fn permitted(&self, sha256: &str) -> Option<BTreeSet<String>> {
         self.permissions()
             .allowed
             .into_iter()
             .find(|p| p.sha256 == sha256)
-            .map(|p| (p.crates, p.pins))
+            .map(|p| p.crates)
     }
 
     /// Whether this engine builds these files of a package that names
@@ -222,10 +247,23 @@ impl TrustStore {
     }
 
     /// Remember that the user allowed what `review` lists, on this engine
-    /// (with [`Review::other_engine`], that they try anyway). Only call for a
-    /// person's own answer: nothing in a project, and no tool an agent runs
+    /// (with [`Review::other_engine`], that they try anyway), and record the
+    /// crates in the project's `Pulsar.lock`. Only call for a person's own
+    /// answer to the list: nothing in a project, and no tool an agent runs
     /// unasked, may grant it.
-    pub fn allow_package(&self, review: &Review) -> Result<(), String> {
+    pub fn allow_package(&self, project_root: &Path, review: &Review) -> Result<(), String> {
+        // First, since the record alone allows nothing.
+        package_manager::record_crates(
+            project_root,
+            &review.package,
+            &review.sha256,
+            &review.crates,
+        )
+        .map_err(|error| error.to_string())?;
+        self.remember(review)
+    }
+
+    fn remember(&self, review: &Review) -> Result<(), String> {
         let mut list = self.permissions();
         let mut engines: BTreeSet<String> = list
             .allowed
@@ -238,13 +276,48 @@ impl TrustStore {
         list.allowed.push(Permission {
             sha256: review.sha256.clone(),
             crates: review.crates.clone(),
-            pins: review.pins.clone(),
             engines,
         });
         let excess = list.allowed.len().saturating_sub(PERMISSIONS_LIMIT);
         list.allowed.drain(..excess);
+        self.store(&list)
+    }
+
+    /// Take back what allows the files of package `id` that are in the project
+    /// now, on every engine and in every project of this machine that has the
+    /// same files. The next sync leaves them out of the game; a library an
+    /// editor has loaded stays until that editor ends. The crates `Pulsar.lock`
+    /// names stay, since they allow nothing. An error when nothing allows them.
+    pub fn take_back_package(&self, project_root: &Path, id: &str) -> Result<(), String> {
+        let (found, broken) = discover(project_root, self);
+        let files: BTreeSet<String> = found
+            .into_iter()
+            .filter(|p| p.package == id)
+            .map(|p| p.sha256)
+            .collect();
+        if files.is_empty() {
+            let mut why = vec![format!(
+                "the project has no downloaded package `{id}` with plugins"
+            )];
+            why.extend(
+                broken
+                    .into_iter()
+                    .map(|b| format!("{}: {}", b.dir, b.message)),
+            );
+            return Err(why.join("\n"));
+        }
+        if !files.iter().any(|sha256| self.allows_package(sha256)) {
+            return Err(format!("`{id}` is not allowed on this machine"));
+        }
+        this_run().retain(|sha256, _| !files.contains(sha256));
+        let mut list = self.permissions();
+        list.allowed.retain(|p| !files.contains(&p.sha256));
+        self.store(&list)
+    }
+
+    fn store(&self, list: &Permissions) -> Result<(), String> {
         let file = self.permissions_file();
-        let bytes = serde_json::to_vec_pretty(&list).map_err(|error| error.to_string())?;
+        let bytes = serde_json::to_vec_pretty(list).map_err(|error| error.to_string())?;
         LocalFsProvider::new()
             .write_file_atomically(&file, &bytes)
             .map_err(|error| format!("{}: {error:#}", file.display()))
@@ -280,6 +353,7 @@ pub fn discover(
                     folder: package.relative.clone(),
                     engine: package.engine.clone(),
                     data: package.data.clone(),
+                    locked_crates: package.locked_crates.clone(),
                     plugin,
                 }),
                 Err(message) => broken.push(BrokenPlugin { dir, message }),
@@ -295,31 +369,83 @@ pub(crate) fn is_on(listed: &ProjectPlugins, plugin: &LocalPlugin) -> bool {
     on.copied().unwrap_or(plugin.descriptor.enabled_by_default)
 }
 
-/// The packages with a plugin that is on and whose files are not allowed here,
-/// or not on this engine: a game built now would leave it out.
+/// The packages with a plugin that is on and that this machine has to allow
+/// first, since a game built now would leave it out: their files are not
+/// allowed, or not on this engine, or they bring in a crate that is not. Which
+/// crates those are is what `Pulsar.lock` records and what the last sync found.
 pub fn awaiting(project_root: &Path, trust: &TrustStore) -> Vec<String> {
-    let listed = ProjectDescriptor::read(project_root)
-        .map(|descriptor| descriptor.plugins)
-        .unwrap_or_default();
-    let waiting: BTreeSet<String> = discover(project_root, trust)
-        .0
+    let left_out = last_left_out(project_root);
+    let waiting: BTreeSet<String> = plugins_on(project_root, trust)
         .into_iter()
         .filter(|p| {
-            is_on(&listed, &p.plugin)
-                && !(trust.allows_package(&p.sha256)
-                    && trust.runs_on_this_engine(&p.sha256, p.engine.as_ref()))
+            !(p.is_allowed(&left_out, trust)
+                && trust.runs_on_this_engine(&p.sha256, p.engine.as_ref()))
         })
         .map(|p| p.package)
         .collect();
     waiting.into_iter().collect()
 }
 
-/// Allow, until this process ends, the code of exactly the package files
-/// `Pulsar.lock` names that are here now (`pulsar package --allow-packages`,
-/// for build machines). Nothing is remembered.
+/// The plugins of downloaded packages that this machine allows, with every
+/// crate they bring in.
+pub(crate) fn allowed(project_root: &Path, trust: &TrustStore) -> Vec<PackagePlugin> {
+    let left_out = last_left_out(project_root);
+    let mut found = discover(project_root, trust).0;
+    found.retain(|p| p.is_allowed(&left_out, trust));
+    found
+}
+
+/// The packages with a plugin that is on and that the last sync left out of
+/// the game since it could not find out what they would build, with why.
+pub fn unchecked(project_root: &Path, trust: &TrustStore) -> BTreeMap<String, String> {
+    let mut left_out = last_left_out(project_root);
+    plugins_on(project_root, trust)
+        .into_iter()
+        .filter_map(|p| {
+            let left = left_out.remove(&p.package)?;
+            (left.sha256 == p.sha256 && left.crates.is_none()).then_some((p.package, left.why))
+        })
+        .collect()
+}
+
+/// The plugins of downloaded packages that are on in the project.
+fn plugins_on(project_root: &Path, trust: &TrustStore) -> Vec<PackagePlugin> {
+    let listed = ProjectDescriptor::read(project_root)
+        .map(|descriptor| descriptor.plugins)
+        .unwrap_or_default();
+    let mut found = discover(project_root, trust).0;
+    found.retain(|p| is_on(&listed, &p.plugin));
+    found
+}
+
+/// What the last sync of the project left out.
+fn last_left_out(project_root: &Path) -> BTreeMap<String, LeftOut> {
+    GenerationRecord::read(project_root)
+        .ok()
+        .flatten()
+        .map(|record| record.left_out)
+        .unwrap_or_default()
+}
+
+/// Allow, until this process ends, exactly what `Pulsar.lock` names: the
+/// package files that are here now, and the crates it records for them
+/// (`pulsar package --allow-packages`, for build machines). Nothing is
+/// remembered.
 pub fn allow_for_this_run(project_root: &Path, trust: &TrustStore) {
     let found = discover(project_root, trust).0;
-    this_run().extend(found.into_iter().map(|p| p.sha256));
+    this_run().extend(found.into_iter().map(|p| (p.sha256, p.locked_crates)));
+}
+
+/// A package a sync left out of the game although its files are allowed.
+#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
+pub struct LeftOut {
+    /// Of the package's files.
+    pub sha256: String,
+    /// The crates it would build, as [`Review::crates`]; `None` when that could
+    /// not be found out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub crates: Option<BTreeSet<String>>,
+    pub why: String,
 }
 
 /// A package whose plugins a game is being generated with.
@@ -329,6 +455,8 @@ pub struct PackageUse {
     pub sha256: String,
     /// Its folder, project-relative.
     pub folder: String,
+    /// The crates `Pulsar.lock` records for it, as [`Review::crates`].
+    pub locked_crates: BTreeSet<String>,
 }
 
 /// What building the plugins of package `id` would compile, resolved as part of
@@ -372,11 +500,16 @@ pub fn review(
     let lock = paths::join(project_root, paths::LOCKFILE);
     let lock =
         virtual_fs::read_to_string(&lock).map_err(|e| format!("{}: {e:#}", lock.display()))?;
-    let (metadata, lock) =
-        resolve_generated(project_root, trust, &files, &model.packages_used, &lock)?;
+    let (metadata, lock) = resolve_generated(
+        project_root,
+        trust,
+        &files,
+        &model.packages_used,
+        &lock,
+        &index.lock,
+    )?;
     let crates = crates_of(&metadata, &lock, &index.lock, &package.folder)?
         .ok_or_else(|| format!("cargo resolved no crate of `{}`", package.folder))?;
-    let pins = pins_of(&lock, &crates)?;
     Ok(Review {
         package: id.to_owned(),
         version: first.version.clone(),
@@ -389,39 +522,60 @@ pub fn review(
             })
             .collect(),
         crates,
-        pins,
         engine,
         other_engine,
     })
 }
 
-/// The packages of `used` that must not be generated into the game, with why:
-/// those that would compile a crate their permission does not cover. `metadata`
-/// and `lock` are what [`resolve_generated`] made of that game.
+/// The packages of `used` that must not be generated into the game: those that
+/// would compile a crate their permission does not cover. `metadata` and `lock`
+/// are what [`resolve_generated`] made of that game.
 pub(crate) fn not_as_allowed(
     trust: &TrustStore,
     used: &BTreeMap<String, PackageUse>,
     metadata: &Json,
     lock: &str,
     engine_lock: &str,
-) -> BTreeMap<String, String> {
+) -> BTreeMap<String, LeftOut> {
     let mut refused = BTreeMap::new();
     for (id, package) in used {
-        let why = match crates_of(metadata, lock, engine_lock, &package.folder) {
+        let (crates, why) = match crates_of(metadata, lock, engine_lock, &package.folder) {
             Ok(Some(crates)) if trust.allows_crates(&package.sha256, &crates) => continue,
-            Ok(Some(crates)) => format!(
-                "`{id}` is left out: it would build crates that were not allowed ({}). Allow it \
-                 again with `pulsar allow {id}`",
-                crates.into_iter().collect::<Vec<_>>().join(", ")
+            Ok(Some(crates)) => {
+                let why = format!("`{id}` is left out: {}", other_crates(id, &crates));
+                (Some(crates), why)
+            }
+            Ok(None) => (
+                None,
+                format!("`{id}` is left out: cargo resolved no crate of it"),
             ),
-            Ok(None) => format!("`{id}` is left out: cargo resolved no crate of it"),
-            Err(error) => format!(
-                "`{id}` is left out, since what it would build could not be checked: {error}"
-            ),
+            Err(error) => (None, not_checked(id, &error)),
         };
-        refused.insert(id.clone(), why);
+        refused.insert(
+            id.clone(),
+            LeftOut {
+                sha256: package.sha256.clone(),
+                crates,
+                why,
+            },
+        );
     }
     refused
+}
+
+/// Why `id` is left out when finding out what it would build gave `error`.
+pub(crate) fn not_checked(id: &str, error: &str) -> String {
+    format!("`{id}` is left out, since what it would build could not be checked: {error}")
+}
+
+/// Why `id`, which would build `crates`, is not built.
+fn other_crates(id: &str, crates: &BTreeSet<String>) -> String {
+    let crates: Vec<&str> = crates.iter().map(String::as_str).collect();
+    format!(
+        "it would build crates that were not allowed ({}). Look at them with `pulsar allow {id}`, \
+         allow them with `--yes`, and commit Pulsar.lock",
+        crates.join(", ")
+    )
 }
 
 /// Check the workspace of `manifest`, which is about to be built: what a
@@ -448,11 +602,7 @@ pub fn check_build(project_root: &Path, manifest: &Path, trust: &TrustStore) -> 
             continue;
         };
         if !trust.allows_crates(sha256, &crates) {
-            return Err(format!(
-                "`{id}` would build crates that were not allowed ({}). Allow it again with \
-                 `pulsar allow {id}`",
-                crates.into_iter().collect::<Vec<_>>().join(", ")
-            ));
+            return Err(format!("`{id}`: {}", other_crates(id, &crates)));
         }
     }
     Ok(())
@@ -461,13 +611,17 @@ pub fn check_build(project_root: &Path, manifest: &Path, trust: &TrustStore) -> 
 /// `cargo metadata` of the game a sync would write (`files`, with the crates of
 /// the project and of `packages`), copied into the app data so that nothing of
 /// the project configures Cargo. Returns the metadata and the lockfile Cargo
-/// leaves, starting from `lock`.
+/// leaves, starting from `lock` and the versions `Pulsar.lock` records for
+/// `packages`. When Cargo cannot use those (one is gone, or another crate of the
+/// game needs a newer one), it is what resolves without them, so that the caller
+/// sees which crates that would build.
 pub(crate) fn resolve_generated(
     project_root: &Path,
     trust: &TrustStore,
     files: &FileSet,
     packages: &BTreeMap<String, PackageUse>,
     lock: &str,
+    engine_lock: &str,
 ) -> Result<(Json, String), String> {
     // Two resolutions of one process would share the folder.
     static SCRATCH: Mutex<()> = Mutex::new(());
@@ -476,9 +630,23 @@ pub(crate) fn resolve_generated(
         .file
         .with_file_name(REVIEW_DIR)
         .join(std::process::id().to_string());
-    remove(&scratch)?;
-    let result = write_scratch(&scratch, project_root, files, packages, lock)
-        .and_then(|()| resolved(&scratch.join(paths::ROOT_MANIFEST)));
+    let recorded: BTreeSet<String> = packages
+        .values()
+        .flat_map(|package| package.locked_crates.iter().cloned())
+        .collect();
+    let resolve = |lock: &str| {
+        remove(&scratch)?;
+        write_scratch(&scratch, project_root, files, packages, lock)
+            .and_then(|()| resolved(&scratch.join(paths::ROOT_MANIFEST)))
+    };
+    let result = if recorded.is_empty() {
+        resolve(lock)
+    } else {
+        taking(&recorded, lock, engine_lock).and_then(|(with, without)| {
+            // The first error says what is wrong with what was allowed.
+            resolve(&with).or_else(|error| resolve(&without).map_err(|_| error))
+        })
+    };
     remove(&scratch)?;
     result
 }
@@ -512,25 +680,20 @@ fn resolved(manifest: &Path) -> Result<(Json, String), String> {
 /// The locked packages of a `Cargo.lock`: `(name, version, source)` and the
 /// checksum. Crates on disk have no source and are not listed.
 fn locked(lock: &str) -> Result<BTreeMap<(String, String, String), String>, String> {
-    let lock: toml::Table = toml::from_str(lock).map_err(|e| format!("Cargo.lock: {e}"))?;
-    let text = |package: &toml::Value, key: &str| {
-        package
-            .get(key)
-            .and_then(toml::Value::as_str)
-            .unwrap_or_default()
-            .to_owned()
-    };
-    Ok(lock
-        .get("package")
-        .and_then(toml::Value::as_array)
-        .into_iter()
-        .flatten()
+    Ok(entries(lock)?
+        .iter()
         .filter(|p| p.get("source").is_some())
         .map(|p| {
-            let key = (text(p, "name"), text(p, "version"), text(p, "source"));
-            (key, text(p, "checksum"))
+            let checksum = p.get("checksum").and_then(toml::Value::as_str);
+            (entry_key(p), checksum.unwrap_or_default().to_owned())
         })
         .collect())
+}
+
+/// `source` as `cargo metadata` writes it. A lockfile escapes the name of a git
+/// branch (`?branch=helio%2Fv31`), and `cargo metadata` does not.
+fn plain_source(source: &str) -> String {
+    urlencoding::decode(source).map_or_else(|_| source.to_owned(), Cow::into_owned)
 }
 
 /// The crates that the crates below `folder` reach and the engine's own
@@ -588,7 +751,7 @@ pub(crate) fn crates_of(
         let key = (
             text(package, "name"),
             text(package, "version"),
-            text(package, "source"),
+            plain_source(&text(package, "source")),
         );
         // The same files as the engine's, not only the same name and version.
         if engine
@@ -607,7 +770,8 @@ pub(crate) fn crates_of(
     Ok(Some(found))
 }
 
-/// One `(name, version, source)` of a lockfile entry.
+/// The `(name, version, source)` of a lockfile entry, the source as in
+/// [`plain_source`].
 fn entry_key(entry: &toml::Value) -> (String, String, String) {
     let text = |key: &str| {
         entry
@@ -616,7 +780,7 @@ fn entry_key(entry: &toml::Value) -> (String, String, String) {
             .unwrap_or_default()
             .to_owned()
     };
-    (text("name"), text("version"), text("source"))
+    (text("name"), text("version"), plain_source(&text("source")))
 }
 
 fn entries(lock: &str) -> Result<Vec<toml::Value>, String> {
@@ -628,45 +792,58 @@ fn entries(lock: &str) -> Result<Vec<toml::Value>, String> {
         .unwrap_or_default())
 }
 
-fn as_entries(entries: Vec<toml::Value>) -> Result<String, String> {
-    let mut lock = toml::Table::new();
-    if !entries.is_empty() {
-        lock.insert("package".into(), entries.into());
-    }
-    toml::to_string(&lock).map_err(|e| e.to_string())
-}
-
-/// The entries of `lock` that are among `crates`.
-fn pins_of(lock: &str, crates: &BTreeSet<String>) -> Result<String, String> {
-    let listed = |entry: &toml::Value| {
-        let (name, version, source) = entry_key(entry);
-        let start = format!("{name} {version} {source}");
-        crates
-            .iter()
-            .any(|c| *c == start || c.starts_with(&format!("{start} ")))
-    };
-    as_entries(entries(lock)?.into_iter().filter(listed).collect())
-}
-
-/// `lock` with the entries of `pins` it does not have, or `None` when it has
-/// them all.
-pub(crate) fn with_pins(lock: &str, pins: &str) -> Result<Option<String>, String> {
+/// `lock` made to take the crates of `recorded` ([`Review::crates`]), and the
+/// same without either them or what stood in their place. What the engine locks
+/// (`engine_lock`) stays as it is: only one version of a crate is built among
+/// those that are compatible, and the engine's comes first. Cargo finds what each
+/// entry depends on among the others.
+pub(crate) fn taking(
+    recorded: &BTreeSet<String>,
+    lock: &str,
+    engine_lock: &str,
+) -> Result<(String, String), String> {
     let mut document: toml::Table = toml::from_str(lock).map_err(|e| format!("Cargo.lock: {e}"))?;
+    let engine = locked(engine_lock)?;
+    let recorded: Vec<toml::Value> = recorded
+        .iter()
+        .map(|line| {
+            let keys = ["name", "version", "source", "checksum"].map(str::to_owned);
+            let values = line.split(' ').map(toml::Value::from);
+            toml::Value::Table(keys.into_iter().zip(values).collect())
+        })
+        .collect();
+    let places: BTreeSet<_> = recorded
+        .iter()
+        .map(|entry| place(entry_key(entry)))
+        .collect();
     let mut all = entries(lock)?;
-    let mut have: BTreeSet<_> = all.iter().map(entry_key).collect();
-    let before = all.len();
-    for pin in entries(pins)? {
-        if have.insert(entry_key(&pin)) {
-            all.push(pin);
-        }
-    }
-    if all.len() == before {
-        return Ok(None);
-    }
-    document.insert("package".into(), all.into());
-    toml::to_string(&document)
-        .map(Some)
-        .map_err(|e| e.to_string())
+    all.retain(|entry| {
+        let key = entry_key(entry);
+        engine.contains_key(&key) || !places.contains(&place(key))
+    });
+    let mut text = |packages: Vec<toml::Value>| {
+        document.insert("package".into(), packages.into());
+        toml::to_string(&document).map_err(|e| e.to_string())
+    };
+    let without = text(all.clone())?;
+    let have: BTreeSet<_> = all.iter().map(entry_key).collect();
+    all.extend(
+        recorded
+            .into_iter()
+            .filter(|entry| !have.contains(&entry_key(entry))),
+    );
+    Ok((text(all)?, without))
+}
+
+/// What only one version of a build can take: a crate's name and source, and
+/// the part of its version that compatible ones share.
+fn place((name, version, source): (String, String, String)) -> (String, String, String) {
+    let shared = match Version::parse(&version) {
+        Ok(v) if v.major > 0 => v.major.to_string(),
+        Ok(v) if v.minor > 0 => format!("0.{}", v.minor),
+        _ => version,
+    };
+    (name, shared, source)
 }
 
 /// Write the workspace [`resolve_generated`] resolves: the generated files, the
@@ -929,6 +1106,37 @@ mod tests {
     }
 
     #[test]
+    fn a_git_branch_is_the_same_however_cargo_spells_it() {
+        let from = |branch: &str| format!("git+https://host/gfx?branch={branch}#0a1b");
+        let (escaped, plain) = (from("helio%2Fv31"), from("helio/v31"));
+        let lock = |name: &str, source: &str| {
+            format!("[[package]]\nname = \"{name}\"\nversion = \"1.0.0\"\nsource = \"{source}\"\n")
+        };
+        let metadata = serde_json::json!({
+            "packages": [
+                { "id": "talk", "name": "talk", "version": "1.0.0", "source": null,
+                  "manifest_path": format!("/game/{FOLDER}/talk/Cargo.toml") },
+                { "id": "gfx", "name": "gfx", "version": "1.0.0", "source": plain },
+                { "id": "extra", "name": "extra", "version": "1.0.0", "source": plain },
+            ],
+            "resolve": { "nodes": [
+                { "id": "talk", "dependencies": ["gfx", "extra"] },
+            ] },
+        });
+        let engine = lock("gfx", &escaped);
+        let all = format!("{engine}{}", lock("extra", &escaped));
+        let found = crates_of(&metadata, &all, &engine, FOLDER)
+            .unwrap()
+            .unwrap();
+        // The engine's own is not among them.
+        assert_eq!(found, [format!("extra 1.0.0 {plain}")].into());
+        // What was recorded is there already, and not there twice.
+        let (with, _) = taking(&found, &all, &engine).unwrap();
+        assert_eq!(entries(&with).unwrap().len(), 2, "{with}");
+        assert_eq!(plain_source("100%+a%2"), "100%+a%2");
+    }
+
+    #[test]
     fn a_permission_is_for_the_files_and_no_more_crates() {
         let dir = tempfile::tempdir().unwrap();
         let trust = TrustStore::at(dir.path().join("trust.json"));
@@ -937,13 +1145,12 @@ mod tests {
         };
         assert!(!trust.allows_package("files"));
         trust
-            .allow_package(&Review {
+            .remember(&Review {
                 package: "acme.talk".into(),
                 version: "1.0.0".into(),
                 sha256: "files".into(),
                 plugins: Vec::new(),
                 crates: crates(&["a", "b"]),
-                pins: String::new(),
                 engine: None,
                 other_engine: false,
             })
@@ -968,13 +1175,12 @@ mod tests {
         assert!(!trust.runs_on_this_engine("files", Some(&older)));
         // Allowing on this engine is what "Try anyway" remembers.
         trust
-            .allow_package(&Review {
+            .remember(&Review {
                 package: "acme.talk".into(),
                 version: "1.0.0".into(),
                 sha256: "files".into(),
                 plugins: Vec::new(),
                 crates: BTreeSet::new(),
-                pins: String::new(),
                 engine: Some(older.clone()),
                 other_engine: true,
             })
@@ -993,15 +1199,47 @@ mod tests {
     }
 
     #[test]
-    fn allowed_versions_are_put_into_a_lockfile_that_lacks_them() {
-        let resolved = lock(&[("extra", "1.0.0", "e"), ("other", "1.0.0", "o")]);
-        let crates = BTreeSet::from([format!("extra 1.0.0 {REGISTRY} e")]);
-        let pins = pins_of(&resolved, &crates).unwrap();
-        assert_eq!(locked(&pins).unwrap().len(), 1);
-        let project = lock(&[("serde", "1.0.0", "s")]);
-        let pinned = with_pins(&project, &pins).unwrap().unwrap();
-        assert_eq!(locked(&pinned).unwrap().len(), 2);
-        assert_eq!(with_pins(&pinned, &pins).unwrap(), None);
+    fn a_lockfile_takes_the_recorded_versions_but_the_engine_keeps_its_own() {
+        let recorded = |lines: &[&str]| -> BTreeSet<String> {
+            let line = |line: &&str| format!("{line} {REGISTRY} r");
+            lines.iter().map(line).collect()
+        };
+        let versions = |lock: &str| -> Vec<String> {
+            let found = locked(lock).unwrap().into_keys();
+            found
+                .map(|(name, version, _)| format!("{name} {version}"))
+                .collect()
+        };
+        let engine = lock(&[("serde", "1.0.0", "s")]);
+        let project = lock(&[
+            ("serde", "1.0.0", "s"),
+            ("extra", "1.2.0", "e"),
+            ("extra", "2.0.0", "e"),
+            ("other", "0.3.1", "o"),
+        ]);
+        let (with, without) = taking(
+            &recorded(&["extra 1.1.0", "serde 1.0.5"]),
+            &project,
+            &engine,
+        )
+        .unwrap();
+        assert_eq!(
+            versions(&without),
+            ["extra 2.0.0", "other 0.3.1", "serde 1.0.0"]
+        );
+        assert_eq!(
+            versions(&with),
+            [
+                "extra 1.1.0",
+                "extra 2.0.0",
+                "other 0.3.1",
+                "serde 1.0.0",
+                "serde 1.0.5"
+            ]
+        );
+        // `0.3` and `0.4` are not compatible.
+        let (with, _) = taking(&recorded(&["other 0.4.0"]), &project, &engine).unwrap();
+        assert!(versions(&with).contains(&"other 0.3.1".to_owned()));
     }
 
     #[test]
@@ -1041,5 +1279,25 @@ mod tests {
             made["patch"]["crates-io"]["x"]["path"].as_str(),
             Some("/home/me/game/.pulsar/sdk/x")
         );
+    }
+
+    #[test]
+    fn a_review_names_the_crates_from_other_hosts() {
+        let review = Review {
+            package: "acme.talk".into(),
+            version: "1.0.0".into(),
+            sha256: String::new(),
+            plugins: Vec::new(),
+            crates: [
+                format!("extra 1.0.0 {REGISTRY} 00ff"),
+                "far 0.2.0 git+https://gitlab.com/acme/far?rev=01#01".to_owned(),
+                "near 0.1.0 git+https://github.com/acme/near?rev=01#01".to_owned(),
+            ]
+            .into(),
+            engine: None,
+            other_engine: false,
+        };
+        let far = ("far 0.2.0".to_owned(), "gitlab.com");
+        assert_eq!(review.from_other_hosts(), [far]);
     }
 }

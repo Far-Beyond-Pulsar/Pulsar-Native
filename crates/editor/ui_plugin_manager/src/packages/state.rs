@@ -4,7 +4,7 @@
 
 use std::collections::BTreeMap;
 
-use package_manager::{Change, Incoming, Peek};
+use package_manager::{Change, Incoming, Peek, Registry};
 use pulsar_project::package_plugins::Review;
 
 /// One thing the person asked for.
@@ -26,12 +26,19 @@ pub enum Job {
     EditInProject(String),
     /// Use the published package again in place of such a copy.
     ReturnToPublished(String),
+    /// Read which packages the registry lists; with `now`, from GitHub even when
+    /// that was done a moment ago.
+    Browse {
+        now: bool,
+    },
     /// Read what the release in the add form says, downloading nothing else.
     Look,
     /// Work out what building a package's plugins would compile.
     ReviewCode(String),
     /// Allow what that review listed.
     AllowCode(String),
+    /// Take that permission back.
+    TakeBackCode(String),
 }
 
 /// Which message heads a failure.
@@ -136,6 +143,8 @@ pub enum Notice {
     Failed(Failure),
     /// This package's native code was allowed.
     Allowed(String),
+    /// Its permission was taken back.
+    TakenBack(String),
 }
 
 #[derive(Debug)]
@@ -146,6 +155,8 @@ pub struct Session<P> {
     pub updates: BTreeMap<String, String>,
     /// What the last look showed, until another job starts.
     pub peek: Option<Peek>,
+    /// The packages the registry lists, as last read.
+    pub registry: Option<Registry>,
     next: u64,
 }
 
@@ -156,6 +167,7 @@ impl<P> Default for Session<P> {
             notice: None,
             updates: BTreeMap::new(),
             peek: None,
+            registry: None,
             next: 0,
         }
     }
@@ -349,6 +361,18 @@ impl<P> Session<P> {
         }
     }
 
+    /// The registry was read, or was not: then what it said before stays.
+    pub fn browsed(&mut self, from: u64, result: Result<Registry, Stop>) {
+        let Some((_, cancelled, _)) = self.finished(from) else {
+            return;
+        };
+        match result {
+            _ if cancelled => self.stopped(Stop::Cancelled),
+            Ok(registry) => self.registry = Some(registry),
+            Err(stop) => self.stopped(stop),
+        }
+    }
+
     /// What a package would build was worked out, or could not be.
     pub fn reviewed(&mut self, from: u64, result: Result<Box<Review>, Stop>) {
         let Some((_, cancelled, _)) = self.finished(from) else {
@@ -384,14 +408,15 @@ impl<P> Session<P> {
         }
     }
 
-    /// The permission was stored, or the game still cannot include the
-    /// package.
+    /// The permission was stored or taken back, or that failed, or the game
+    /// still cannot include the package.
     pub fn allowed(&mut self, from: u64, result: Result<(), Stop>) {
         let Some((job, _, _)) = self.finished(from) else {
             return;
         };
         match (result, job) {
             (Ok(()), Job::AllowCode(id)) => self.notice = Some(Notice::Allowed(id)),
+            (Ok(()), Job::TakeBackCode(id)) => self.notice = Some(Notice::TakenBack(id)),
             (Ok(()), _) => {}
             (Err(stop), _) => self.stopped(stop),
         }
@@ -476,7 +501,6 @@ mod tests {
                 sha256: "s".into(),
                 plugins: Vec::new(),
                 crates: Default::default(),
-                pins: String::new(),
                 engine: None,
                 other_engine: false,
             })
@@ -501,6 +525,10 @@ mod tests {
         assert_eq!(shown, review());
         session.allowed(token, Ok(()));
         assert_eq!(session.notice, Some(Notice::Allowed("a".into())));
+
+        let token = session.begin(Job::TakeBackCode("a".into())).unwrap();
+        session.allowed(token, Ok(()));
+        assert_eq!(session.notice, Some(Notice::TakenBack("a".into())));
     }
 
     #[test]
@@ -647,6 +675,20 @@ mod tests {
         assert_eq!(session.peek, Some(peek));
         session.begin(Job::Add).unwrap();
         assert_eq!(session.peek, None);
+    }
+
+    #[test]
+    fn a_registry_that_cannot_be_read_again_stays_as_it_was() {
+        let mut session: Session<u8> = Session::default();
+        let token = session.begin(Job::Browse { now: false }).unwrap();
+        session.browsed(token, Ok(Registry::default()));
+        assert!(session.is_idle() && session.notice.is_none());
+        let token = session.begin(Job::Browse { now: true }).unwrap();
+        session.browsed(token, Err(failed(FailureKind::Fetch)));
+        assert_eq!(session.registry, Some(Registry::default()));
+        assert!(matches!(session.notice, Some(Notice::Failed(_))));
+        session.reset();
+        assert_eq!(session.registry, None);
     }
 
     #[test]
