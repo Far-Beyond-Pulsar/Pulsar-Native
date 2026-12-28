@@ -77,10 +77,12 @@ impl Outcome {
         }
     }
 
-    /// The scenario ran its scripts as intended.
+    /// The scenario ran its scripts as intended. Its game ends here as a host
+    /// ends one: what a plugin keeps for a running game is freed now, not in
+    /// the middle of a later scenario, where it would hide a leak.
     fn check(
         mut self,
-        game: &TickLoop,
+        mut game: TickLoop,
         work: impl FnOnce(&TickLoop) -> Result<(), String>,
     ) -> Self {
         let stats = game.script_stats();
@@ -91,9 +93,10 @@ impl Outcome {
                 stats.script_errors, stats.load_errors
             ));
         }
-        if let Err(why) = work(game) {
+        if let Err(why) = work(&game) {
             problems.push(why);
         }
+        game.end_session();
         if !problems.is_empty() {
             self.idle = Some(problems.join("; "));
         }
@@ -598,8 +601,9 @@ fn ticks_run() -> i64 {
 // ---- scenarios ---------------------------------------------------------------------
 
 fn idle() -> Outcome {
-    let mut game = TickLoop::new(TickMode::default(), 0);
-    measure("idle tick loop", &mut game, |_| {})
+    let project = tempfile::tempdir().unwrap();
+    let mut game = standalone(project.path(), None);
+    measure("idle tick loop", &mut game, |_| {}).check(game, |_| Ok(()))
 }
 
 fn scripted_ticks() -> Outcome {
@@ -612,7 +616,7 @@ fn scripted_ticks() -> Outcome {
         &mut game,
         |_| {},
     )
-    .check(&game, |game| {
+    .check(game, |game| {
         let labels = vars(game, "Ticker", "label");
         match labels.first() {
             Some(pulsar_script_vm::Value::Str(label))
@@ -637,7 +641,7 @@ fn spawn_destroy_churn() -> Outcome {
         &mut game,
         |_| {},
     )
-    .check(&game, |game| {
+    .check(game, |game| {
         let stats = game.script_stats();
         let expected = (ticks_run() + i64::from(JOURNAL_WARMUP - WARMUP)) as u64;
         // Every tick spawns one Minion and destroys the previous one.
@@ -665,7 +669,7 @@ fn latent_waits() -> Outcome {
         &mut game,
         |_| {},
     )
-    .check(&game, |game| {
+    .check(game, |game| {
         let frames = vars(game, "Waiter", "frames");
         let all_ran = frames.len() == 50
             && frames
@@ -687,7 +691,7 @@ fn events() -> Outcome {
     measure("20 instances emitting and handling events, a KeyDown every tick", &mut game, |game| {
         game.publish_input(pulsar_events::builtin::KeyDown { key: 7 });
     })
-    .check(&game, |game| {
+    .check(game, |game| {
         // Each instance gets 20 class pings a tick (one per sender) and a key.
         let (pings, keys) = (vars(game, "Listener", "pings"), vars(game, "Listener", "keys"));
         let ok = |values: &[pulsar_script_vm::Value], per_tick: i64| {
@@ -745,7 +749,7 @@ fn light_toggling() -> Outcome {
             last = Some(now);
         },
     );
-    outcome.check(&game, |_| {
+    outcome.check(game, |_| {
         if toggles * 2 > WARMUP {
             Ok(())
         } else {
@@ -771,7 +775,7 @@ fn pie_everything() -> Outcome {
             game.publish_input(pulsar_events::builtin::KeyDown { key: 7 });
         },
     )
-    .check(&game, |game| {
+    .check(game, |game| {
         let (labels, frames) = (
             vars(game, "Ticker", "label"),
             vars(game, "Waiter", "frames"),
@@ -830,7 +834,8 @@ fn whole_sessions() -> Outcome {
 /// Negative control: the measurement flags a leak of one byte every
 /// thousand ticks (9 blocks over the measured window).
 fn control_leak() -> Outcome {
-    let mut game = TickLoop::new(TickMode::default(), 0);
+    let project = tempfile::tempdir().unwrap();
+    let mut game = standalone(project.path(), None);
     measure(
         "control: leaks one byte every 1000 ticks",
         &mut game,
@@ -841,6 +846,7 @@ fn control_leak() -> Outcome {
             }
         },
     )
+    .check(game, |_| Ok(()))
 }
 
 #[test]
