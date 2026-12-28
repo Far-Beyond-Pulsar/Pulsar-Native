@@ -20,6 +20,7 @@
 //! the engine minor version the package's `engine` names, or on one the person
 //! allowed it on knowing that it names another ("Try anyway").
 
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -609,25 +610,20 @@ fn resolved(manifest: &Path) -> Result<(Json, String), String> {
 /// The locked packages of a `Cargo.lock`: `(name, version, source)` and the
 /// checksum. Crates on disk have no source and are not listed.
 fn locked(lock: &str) -> Result<BTreeMap<(String, String, String), String>, String> {
-    let lock: toml::Table = toml::from_str(lock).map_err(|e| format!("Cargo.lock: {e}"))?;
-    let text = |package: &toml::Value, key: &str| {
-        package
-            .get(key)
-            .and_then(toml::Value::as_str)
-            .unwrap_or_default()
-            .to_owned()
-    };
-    Ok(lock
-        .get("package")
-        .and_then(toml::Value::as_array)
-        .into_iter()
-        .flatten()
+    Ok(entries(lock)?
+        .iter()
         .filter(|p| p.get("source").is_some())
         .map(|p| {
-            let key = (text(p, "name"), text(p, "version"), text(p, "source"));
-            (key, text(p, "checksum"))
+            let checksum = p.get("checksum").and_then(toml::Value::as_str);
+            (entry_key(p), checksum.unwrap_or_default().to_owned())
         })
         .collect())
+}
+
+/// `source` as `cargo metadata` writes it. A lockfile escapes the name of a git
+/// branch (`?branch=helio%2Fv31`), and `cargo metadata` does not.
+fn plain_source(source: &str) -> String {
+    urlencoding::decode(source).map_or_else(|_| source.to_owned(), Cow::into_owned)
 }
 
 /// The crates that the crates below `folder` reach and the engine's own
@@ -685,7 +681,7 @@ pub(crate) fn crates_of(
         let key = (
             text(package, "name"),
             text(package, "version"),
-            text(package, "source"),
+            plain_source(&text(package, "source")),
         );
         // The same files as the engine's, not only the same name and version.
         if engine
@@ -704,7 +700,8 @@ pub(crate) fn crates_of(
     Ok(Some(found))
 }
 
-/// One `(name, version, source)` of a lockfile entry.
+/// The `(name, version, source)` of a lockfile entry, the source as in
+/// [`plain_source`].
 fn entry_key(entry: &toml::Value) -> (String, String, String) {
     let text = |key: &str| {
         entry
@@ -713,7 +710,7 @@ fn entry_key(entry: &toml::Value) -> (String, String, String) {
             .unwrap_or_default()
             .to_owned()
     };
-    (text("name"), text("version"), text("source"))
+    (text("name"), text("version"), plain_source(&text("source")))
 }
 
 fn entries(lock: &str) -> Result<Vec<toml::Value>, String> {
@@ -1036,6 +1033,37 @@ mod tests {
         );
         let none = crates_of(&metadata(), &all, &engine, ".pulsar/packages/none").unwrap();
         assert_eq!(none, None);
+    }
+
+    #[test]
+    fn a_git_branch_is_the_same_however_cargo_spells_it() {
+        let from = |branch: &str| format!("git+https://host/gfx?branch={branch}#0a1b");
+        let (escaped, plain) = (from("helio%2Fv31"), from("helio/v31"));
+        let lock = |name: &str, source: &str| {
+            format!("[[package]]\nname = \"{name}\"\nversion = \"1.0.0\"\nsource = \"{source}\"\n")
+        };
+        let metadata = serde_json::json!({
+            "packages": [
+                { "id": "talk", "name": "talk", "version": "1.0.0", "source": null,
+                  "manifest_path": format!("/game/{FOLDER}/talk/Cargo.toml") },
+                { "id": "gfx", "name": "gfx", "version": "1.0.0", "source": plain },
+                { "id": "extra", "name": "extra", "version": "1.0.0", "source": plain },
+            ],
+            "resolve": { "nodes": [
+                { "id": "talk", "dependencies": ["gfx", "extra"] },
+            ] },
+        });
+        let engine = lock("gfx", &escaped);
+        let all = format!("{engine}{}", lock("extra", &escaped));
+        let found = crates_of(&metadata, &all, &engine, FOLDER)
+            .unwrap()
+            .unwrap();
+        // The engine's own is not among them.
+        assert_eq!(found, [format!("extra 1.0.0 {plain}")].into());
+        // What was recorded is there already, and not there twice.
+        let (with, _) = taking(&found, &all, &engine).unwrap();
+        assert_eq!(entries(&with).unwrap().len(), 2, "{with}");
+        assert_eq!(plain_source("100%+a%2"), "100%+a%2");
     }
 
     #[test]
