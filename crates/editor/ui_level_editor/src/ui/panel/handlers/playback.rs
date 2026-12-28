@@ -99,15 +99,9 @@ impl LevelEditorPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        // If no current scene path, do Save As
-        let Some(path) = self.shared_state.read().scene.current_scene.clone() else {
-            cx.dispatch_action(&SaveSceneAs);
-            return;
-        };
         // Runs in the background; the editor stays responsive.
-        crate::ui::save::save_level(
+        crate::ui::save::save_or_ask(
             self.shared_state.clone(),
-            path,
             self.current_editor_camera_state(),
             window,
             cx,
@@ -120,27 +114,11 @@ impl LevelEditorPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let state_arc = self.shared_state.clone();
-        let editor_camera = self.current_editor_camera_state();
-        // The kind of the current file gives the default's extension: a 2D
-        // level saves as `untitled.level2d`, not `untitled.level`.
-        let default_name = crate::extend::save_as_default_name(
-            self.shared_state.read().scene.current_scene.as_deref(),
+        crate::ui::save::save_as(
+            self.shared_state.clone(),
+            self.current_editor_camera_state(),
+            window,
+            cx,
         );
-        let dialog = rfd::AsyncFileDialog::new()
-            .set_title("Save Scene As")
-            .add_filter("Level file", &crate::extend::level_file_extensions())
-            .set_file_name(default_name);
-        cx.spawn_in(window, async move |_this, cx| {
-            if let Some(handle) = dialog.save_file().await {
-                let path = handle.path().to_path_buf();
-                // Background save; on success the level's path becomes `path`.
-                cx.update(|window, cx| {
-                    crate::ui::save::save_level(state_arc, path, editor_camera, window, cx)
-                })
-                .ok();
-            }
-        })
-        .detach();
     }
 }

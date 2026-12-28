@@ -1,7 +1,7 @@
 //! The selection proxy: an entity that stands for the selected sub-objects of an object (a
 //! layer's plants), so the editor's gizmo, which moves entities, can hold them, and the commit
 //! that turns a move of the proxy into an edit of the sub-objects
-//! (`.agents/INSTANCE_PICKING_PLAN.md`, section 5.2).
+//! (`docs/public/docs/engine-dev/geometry/instance-picking.md`, section 5.2).
 //!
 //! The proxy has no `StableId` and no `Parent`, so the hierarchy, the level save and the scene
 //! inspector, which list objects by `StableId`, never see it; it carries the kind-neutral

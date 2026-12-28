@@ -3,7 +3,8 @@
 //! Set `PULSAR_FRAME_STATS` to the seconds between reports (any other value:
 //! 2) and the game logs, at info level under target `pulsar_game::frame_stats`,
 //! once per report interval (`FRAME_STATS`): the frame rate, the mean and worst
-//! time of each CPU stage of [`crate::windowed_app`]'s frame, the render graph's
+//! time of a whole frame (from the end of one to the end of the next), those of
+//! each CPU stage of [`crate::windowed_app`]'s frame, the render graph's
 //! CPU time by pass, and the renderer's GPU time (timestamp queries, a frame or
 //! two late) by pass; every fifth report also wgpu's allocator report by
 //! allocation name (`GPU_MEMORY`). Off, it costs one branch per stage. A
@@ -16,10 +17,10 @@
 //! recording and the queue submit), `acquire` (the swapchain wait: vsync and the
 //! GPU finishing the frame before), `copy_present`, and `between` (from the end
 //! of one frame to the start of the next: the event loop and anything it waits
-//! for).
+//! for). [`crate::tick_stats`] reports the simulation's tick the same way.
 
 use crate::clock::Instant;
-use std::sync::OnceLock;
+use crate::stage_times::{interval, ms, StageTimes};
 use std::time::Duration;
 
 /// The CPU stages of one frame, in order.
@@ -43,33 +44,15 @@ pub const ACQUIRE: usize = 5;
 pub const COPY_PRESENT: usize = 6;
 pub const BETWEEN: usize = 7;
 
-/// The report interval, when `PULSAR_FRAME_STATS` is set.
-pub fn interval() -> Option<Duration> {
-    static INTERVAL: OnceLock<Option<Duration>> = OnceLock::new();
-    *INTERVAL.get_or_init(|| {
-        let raw = std::env::var("PULSAR_FRAME_STATS").ok()?;
-        let seconds = raw
-            .trim()
-            .parse::<f64>()
-            .ok()
-            .filter(|s| *s > 0.0)
-            .unwrap_or(2.0);
-        Some(Duration::from_secs_f64(seconds.clamp(0.25, 60.0)))
-    })
-}
-
-#[derive(Default)]
-struct Stage {
-    total: Duration,
-    worst: Duration,
-}
-
 /// One window's accumulating report.
 pub struct FrameStats {
     interval: Option<Duration>,
     since: Instant,
     frames: u32,
-    stages: [Stage; STAGES.len()],
+    stages: StageTimes<{ STAGES.len() }>,
+    worst: Duration,
+    /// When the last frame ended; [`Self::begin`] takes `frame_end`.
+    last_end: Option<Instant>,
     stage_start: Option<Instant>,
     frame_end: Option<Instant>,
     gpu_total: f64,
@@ -89,7 +72,9 @@ impl FrameStats {
             interval: interval(),
             since: Instant::now(),
             frames: 0,
-            stages: Default::default(),
+            stages: StageTimes::default(),
+            worst: Duration::ZERO,
+            last_end: None,
             stage_start: None,
             frame_end: None,
             gpu_total: 0.0,
@@ -109,9 +94,7 @@ impl FrameStats {
     }
 
     fn add(&mut self, stage: usize, time: Duration) {
-        let stage = &mut self.stages[stage];
-        stage.total += time;
-        stage.worst = stage.worst.max(time);
+        self.stages.add(stage, time);
     }
 
     /// A frame begins: the time since the last one ended is `between`.
@@ -160,6 +143,9 @@ impl FrameStats {
         };
         let now = Instant::now();
         self.frame_end = Some(now);
+        if let Some(last) = self.last_end.replace(now) {
+            self.worst = self.worst.max(now - last);
+        }
         self.frames += 1;
         if self.gpu_generation != timing.gpu_frame_index {
             self.gpu_generation = timing.gpu_frame_index;
@@ -189,32 +175,26 @@ impl FrameStats {
             return false;
         }
         let frames = self.frames.max(1);
-        let ms = |d: Duration| d.as_secs_f64() * 1000.0;
-        let mut cpu = String::new();
-        for (name, stage) in STAGES.iter().zip(&self.stages) {
-            cpu.push_str(&format!(
-                " {name}={:.2}/{:.2}",
-                ms(stage.total) / f64::from(frames),
-                ms(stage.worst)
-            ));
-        }
+        let cpu = self.stages.report(&STAGES, frames);
         let gpu_ms = self.gpu_total / f64::from(self.gpu_samples.max(1));
         let graph_cpu_ms = self.cpu_total / f64::from(self.cpu_samples.max(1));
         let passes = top(&mut self.gpu_passes, 48);
         let cpu_passes = top(&mut self.cpu_passes, 12);
         tracing::info!(
             target: "pulsar_game::frame_stats",
-            "FRAME_STATS {}x{} fps={:.1} frame_ms={:.2} gpu_ms={gpu_ms:.2} (samples {}) | cpu mean/worst ms:{cpu} | graph cpu ms {graph_cpu_ms:.2}:{cpu_passes} | gpu passes ms:{passes}",
+            "FRAME_STATS {}x{} fps={:.1} frame_ms={:.2}/{:.2} gpu_ms={gpu_ms:.2} (samples {}) | cpu mean/worst ms:{cpu} | graph cpu ms {graph_cpu_ms:.2}:{cpu_passes} | gpu passes ms:{passes}",
             size[0],
             size[1],
             f64::from(self.frames) / elapsed.as_secs_f64(),
             ms(elapsed) / f64::from(frames),
+            ms(self.worst),
             self.gpu_samples,
         );
         let reports = self.reports + 1;
         *self = Self::new();
         self.interval = Some(interval);
         self.frame_end = Some(now);
+        self.last_end = Some(now);
         self.reports = reports;
         reports % 5 == 1
     }

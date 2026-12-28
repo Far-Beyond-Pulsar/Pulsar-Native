@@ -76,7 +76,9 @@ const METADATA_TIMEOUT: Duration = Duration::from_secs(120);
 /// names it.
 const GAME_DIR: &str = ".pulsar/build/game";
 const GAME: &str = "game";
-/// The engine crates `pmain.rs` names, from the project's workspace.
+/// The engine crates `pmain.rs` names, from the project's workspace. The one
+/// made here no longer starts its log with `tracing-subscriber`, but a project
+/// that keeps its own from before does.
 const ENTRY_DEPENDENCIES: [&str; 3] = ["pulsar_game", "tracing", "tracing-subscriber"];
 
 const NAMESPACE: &str = "project";
@@ -136,9 +138,7 @@ pub fn standalone_main(key: &str) -> String {
 pub fn standalone_main_after(key: &str, first: &str) -> String {
     format!(
         r#"fn main() {{
-{first}    tracing_subscriber::fmt()
-        .with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "info,psgc=warn".into()))
-        .init();
+{first}    let log = pulsar_game::log::start();
 
     tracing::info!("Starting {{}}", env!("CARGO_PKG_NAME"));
 
@@ -150,7 +150,9 @@ pub fn standalone_main_after(key: &str, first: &str) -> String {
 
     // Content discovery, `game::setup`, then the window (or a
     // headless run: `--headless --frames N`, `--content DIR`).
-    std::process::exit(pulsar_game::standalone::run(game::setup));
+    let code = pulsar_game::standalone::run(game::setup);
+    drop(log);
+    std::process::exit(code);
 }}
 "#
     )
@@ -749,6 +751,7 @@ tracing-subscriber = { workspace = true, features = ["fmt"] }
             dependencies["pulsar_game"]["path"].as_str(),
             Some(under(".pulsar/sdk/pulsar_game").as_str())
         );
+        // For a `pmain.rs` a project kept from before `pulsar_game::log`.
         assert_eq!(
             dependencies["tracing-subscriber"]["features"][0].as_str(),
             Some("fmt")

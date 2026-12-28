@@ -55,6 +55,10 @@ const NOT_WITH_THE_PIPELINE: &[(&str, &str)] = &[
     ),
     (
         SCENE,
+        "meshes/feature/object-batch/shaders/scene_join_motion.wgsl",
+    ),
+    (
+        SCENE,
         "meshes/feature/object-batch/shaders/scene_join_moved.wgsl",
     ),
     (

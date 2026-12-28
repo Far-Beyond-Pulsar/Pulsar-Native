@@ -789,6 +789,9 @@ fn content_tree(ed: &mut Editor, root: &Path, shots: &Screenshots, cx: &mut Test
         nav.paste_into(characters.clone(), cx);
         nav.paste_into(maps.clone(), cx);
     });
+    // Copies run on the writer thread.
+    editor_task_queue::writes::wait();
+    ed.cx.run_until_parked();
     assert!(characters.join("Duel.level").exists());
     assert!(
         maps.join("Duel copy.level").exists(),
@@ -836,6 +839,8 @@ fn content_tree(ed: &mut Editor, root: &Path, shots: &Screenshots, cx: &mut Test
         nav.hover.set_rail(true);
         cx.notify();
     });
+    editor_task_queue::writes::wait();
+    ed.cx.run_until_parked();
     ed.draw();
     let content = ed.bounds("nav-pane-body-Content").expect("content pane");
     ed.cx

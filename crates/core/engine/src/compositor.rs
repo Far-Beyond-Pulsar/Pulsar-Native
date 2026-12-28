@@ -1,5 +1,5 @@
 //! The UI framework's compositor thread: the editor setting that turns it on
-//! and its entry in the Tasks window (`.agents/UI_COMPOSITOR_DESIGN.md`).
+//! and its entry in the Tasks window (`docs/public/docs/engine-dev/editor/ui-compositor.md`).
 
 use std::cell::RefCell;
 use std::time::Duration;

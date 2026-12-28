@@ -140,6 +140,16 @@ fn a_planted_copy_is_caught() {
             "plugins/vendor/fog/feature/src/ports.rs",
             "fn declare(io: &mut Io) {\n    let normal = io.read(\"normal\", gbuffer::NORMAL);\n    let out = io.write(\"normal\", FOG, Access::ColorAttachment);\n    let old = io.read(\"normal\", key(\"pre_aa\"));\n}\n",
         ),
+        // The fields of a JSON message are the message's own words; a key
+        // beside the message is not.
+        source(
+            "plugins/vendor/fog/editor/src/remote.rs",
+            "fn send(&self) {\n    self.write(&json!({ \"pre_aa\": call(1), \"id\": 2 }));\n}\n",
+        ),
+        source(
+            "plugins/vendor/fog/editor/src/upload.rs",
+            "fn send(&self) {\n    pool.write_buffer(json!({ \"id\": call(1) }), \"pre_aa\");\n}\n",
+        ),
         source(
             "plugins/vendor/fog/api/src/lib.rs",
             "pub const FOG: Contract<Texture> = Contract::texture(\"fog_light\", FORMAT);\nconst NORMAL: Contract<Texture> = Contract::texture(\n    \"gbuffer_normal\",\n    FORMAT,\n);\n",
@@ -158,6 +168,7 @@ fn a_planted_copy_is_caught() {
         found,
         [
             "plugins/vendor/fog/api/src/lib.rs | \"gbuffer_normal\"",
+            "plugins/vendor/fog/editor/src/upload.rs | \"pre_aa\"",
             "plugins/vendor/fog/feature/shaders/fog.wgsl | const MEDIA_NEAR",
             "plugins/vendor/fog/feature/shaders/fog.wgsl | fn fog_rng",
             "plugins/vendor/fog/feature/shaders/fog.wgsl | struct Camera",

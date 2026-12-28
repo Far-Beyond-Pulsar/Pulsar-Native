@@ -1,9 +1,10 @@
 //! The World Settings of a level that streams
 //! (`engine_backend::scene::level_streaming`).
 
-use engine_backend::scene::level_streaming::StreamingSettings;
+use engine_backend::scene::level_streaming::{layers, StreamingSettings};
 
 use crate::extend::{WorldSettingField, WorldSettingKind};
+use crate::ui::actions::{ConvertToOneFile, SplitIntoRegions};
 
 fn section_title() -> String {
     rust_i18n::t!("LevelEditor.Streaming.Title").into_owned()
@@ -46,6 +47,25 @@ inventory::submit! {
     )
 }
 
+/// Turned on, the level's files are written another way: a command does that.
+fn split(on: bool) -> Box<dyn gpui::Action> {
+    if on {
+        Box::new(SplitIntoRegions)
+    } else {
+        Box::new(ConvertToOneFile)
+    }
+}
+
+inventory::submit! {
+    field(
+        "streaming.split",
+        || rust_i18n::t!("LevelEditor.Menu.SplitIntoRegions").into_owned(),
+        5,
+        StreamingSettings::SPLIT_KEY,
+        WorldSettingKind::Switch { turn: split },
+    )
+}
+
 inventory::submit! {
     field(
         "streaming.load_range",
@@ -63,5 +83,17 @@ inventory::submit! {
         20,
         StreamingSettings::CELL_SIZE_KEY,
         metres(StreamingSettings::DEFAULT.cell_size),
+    )
+}
+
+inventory::submit! {
+    field(
+        "streaming.layers_off",
+        || rust_i18n::t!("LevelEditor.Streaming.LayersOff").into_owned(),
+        30,
+        layers::OFF_AT_START_KEY,
+        WorldSettingKind::Text {
+            placeholder: || rust_i18n::t!("LevelEditor.Streaming.LayersOffHint").into_owned(),
+        },
     )
 }

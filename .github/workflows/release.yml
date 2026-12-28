@@ -16,7 +16,7 @@ env:
   RUSTUP_MAX_RETRIES: "10"
   # The toolchain action turns debuginfo off through `CARGO_PROFILE_DEV_DEBUG`, which does not reach
   # the copies build scripts and proc-macros link: the shared libraries would be built twice under one
-  # file name (.agents/BUILD_LESSONS.md, section 2).
+  # file name (docs/public/docs/engine-dev/building/build-lessons.md, section 2).
   CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG: "0"
   CARGO_PROFILE_TEST_BUILD_OVERRIDE_DEBUG: "0"
 
@@ -221,7 +221,7 @@ jobs:
           # Tests, benches and examples may touch the real disk (clippy.toml).
           cargo clippy --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --tests --benches --examples -- "${allowed[@]}" -A clippy::disallowed-methods
 
-  # Skipped below 1.0.0 (.agents/CI.md, "Tests below 1.0.0").
+  # Skipped below 1.0.0 (docs/public/docs/engine-dev/building/ci.md, "Tests below 1.0.0").
   unit-tests:
     needs: [check-version, lint-and-test]
     if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true' && !startsWith(needs.check-version.outputs.current_version, '0.')
@@ -582,7 +582,7 @@ jobs:
           name: Release v${{ needs.check-version.outputs.version }}
           body_path: ${{ steps.compose_body.outputs.body_path }}
           draft: true
-          # Version policy (.agents/CI.md, "Release versions"): no suffix, and every 0.x version is a normal
+          # Version policy (docs/public/docs/engine-dev/building/ci.md, "Release versions"): no suffix, and every 0.x version is a normal
           # release. A suffix (0.4.0-beta.1) is only for a declared beta: a pre-release, never Latest. The Hub and
           # the update check follow Latest.
           prerelease: ${{ contains(needs.check-version.outputs.version, '-') }}

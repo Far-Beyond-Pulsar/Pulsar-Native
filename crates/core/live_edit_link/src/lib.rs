@@ -1,5 +1,5 @@
 //! The connection between `just live` (`tools/live_edit`) and the editor it
-//! started: one JSON message a line, over loopback (`.agents/LIVE_EDIT.md`).
+//! started: one JSON message a line, over loopback (`docs/public/docs/engine-dev/building/live-edit.md`).
 //!
 //! The tool owns the state, as it outlives the editor over a new start. No
 //! message carries code, a path to load or a command line.

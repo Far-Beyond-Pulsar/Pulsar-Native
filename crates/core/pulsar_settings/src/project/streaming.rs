@@ -4,6 +4,8 @@ use pulsar_config::{
 
 pub const NS: &str = "project";
 pub const OWNER: &str = "streaming";
+/// Whether a new level is split into regions (`level_files`).
+pub const SPLIT_NEW_LEVELS: &str = "split_new_levels";
 
 pub fn register(cfg: &'static ConfigManager) {
     let schema = NamespaceSchema::new("Streaming", "Asset and level streaming configuration")
@@ -170,6 +172,16 @@ pub fn register(cfg: &'static ConfigManager) {
                     step: Some(256.0),
                 })
                 .validator(Validator::int_range(0, 1048576)),
+        )
+        .setting(
+            SPLIT_NEW_LEVELS,
+            SchemaEntry::new(
+                "What a new level of this project starts as: one file per object, streaming in regions. Levels that exist stay as they are; the File menu and World Settings convert one",
+                false,
+            )
+            .label("Split New Levels into Regions")
+            .page("Levels")
+            .field_type(FieldType::Checkbox),
         );
     let schema = texture_policy_settings(schema);
 
@@ -222,7 +234,7 @@ pub mod defaults {
     pub const PREDICT_HYSTERESIS_PCT: u32 = 50;
     /// The pool of the tiled residency path (`<group>_residency` = tiled, and every texture on a
     /// device without binding arrays), in MB of page memory. About 61 MB held the touched tiles of
-    /// the measured scene at 1080p, 104 MB at 2160p (`.agents/TEXTURE_STREAMING.md`).
+    /// the measured scene at 1080p, 104 MB at 2160p (`docs/public/docs/engine-dev/memory/texture-streaming.md`).
     pub const TILED_POOL_MB: u64 = 64;
     /// How long a tile page nobody asked for stays resident (the hysteresis against thrash).
     pub const TILED_HOLD_MS: u64 = 4_000;

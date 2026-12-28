@@ -16,11 +16,13 @@ pub const SYNC_MODE: &str = "sync_mode";
 /// Listed only for a participant's copy.
 pub const OFFLINE: &str = "offline";
 
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct MultiUserSettings {
     root: PathBuf,
     saved: Option<SyncMode>,
     edited: Option<SyncMode>,
+    /// Read with the rest: the pages are rebuilt on the UI thread.
+    participant: bool,
 }
 
 impl MultiUserSettings {
@@ -30,6 +32,7 @@ impl MultiUserSettings {
             root: root.to_path_buf(),
             saved,
             edited: saved,
+            participant: sync::is_participant_copy(root),
         }
     }
 
@@ -58,12 +61,20 @@ impl MultiUserSettings {
 
     /// Whether this copy may be edited only while connected.
     pub fn is_participant(&self) -> bool {
-        sync::is_participant_copy(&self.root)
+        self.participant
     }
 
     /// Make this copy an ordinary project again, at once.
-    pub fn edit_without_host(&self) -> Result<(), String> {
-        sync::forget_participation(&self.root).map_err(|e| e.to_string())
+    pub fn edit_without_host(&mut self) -> Result<(), String> {
+        sync::forget_participation(&self.root).map_err(|e| e.to_string())?;
+        self.participant = false;
+        Ok(())
+    }
+
+    /// Take what `written`, a copy of this that was saved, now holds as
+    /// saved. A choice made since stays edited.
+    pub fn accept_saved(&mut self, written: &Self) {
+        self.saved = written.saved;
     }
 
     pub fn save(&mut self) -> Result<(), String> {

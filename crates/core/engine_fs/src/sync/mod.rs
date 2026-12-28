@@ -1,4 +1,4 @@
-//! Project-wide file sync for editing sessions (`.agents/PROJECT_SESSION_PLAN.md`,
+//! Project-wide file sync for editing sessions (`docs/public/docs/engine-dev/multiplayer/project-sessions.md`,
 //! "Engine API").
 //!
 //! A [`Replica`] is one copy of the project. The host opens it as the

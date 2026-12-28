@@ -132,6 +132,9 @@ impl Stance {
 pub struct Mirrored {
     /// Metres per second, as it is shown.
     pub velocity: [f32; 3],
+    /// How fast what it stands in carries it (the inside of a ship), where
+    /// whoever simulates it says so: that part of `velocity` is not its own.
+    pub carried: [f32; 3],
 }
 
 /// How long the velocity takes to get most of the way to a new one, seconds.
@@ -140,6 +143,15 @@ const STEADY: f32 = 0.05;
 const A_JUMP: f32 = 3.0;
 
 impl Mirrored {
+    /// How fast it goes by itself. One that is not seen to go (it rests, or
+    /// was just put somewhere) does not.
+    pub fn own_velocity(&self) -> [f32; 3] {
+        if self.velocity == [0.0; 3] {
+            return self.velocity;
+        }
+        (Vec3::from(self.velocity) - Vec3::from(self.carried)).into()
+    }
+
     /// It went `by` in `seconds`.
     pub fn moved(&mut self, by: [f32; 3], seconds: f32) {
         let by = Vec3::from(by);
@@ -178,6 +190,17 @@ mod tests {
             mirrored.moved([0.0; 3], 1.0 / 60.0);
         }
         assert_eq!(mirrored.velocity, [0.0; 3]);
+    }
+
+    #[test]
+    fn what_carries_a_mirrored_object_is_not_its_own_speed() {
+        let mut mirrored = Mirrored {
+            velocity: [21.0, 0.0, 0.0],
+            carried: [20.0, 0.0, 0.0],
+        };
+        assert_eq!(mirrored.own_velocity(), [1.0, 0.0, 0.0]);
+        mirrored.velocity = [0.0; 3];
+        assert_eq!(mirrored.own_velocity(), [0.0; 3]);
     }
 
     #[test]

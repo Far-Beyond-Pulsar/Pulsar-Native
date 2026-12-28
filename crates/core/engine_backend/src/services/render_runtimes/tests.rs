@@ -69,6 +69,12 @@ fn update_modes_decide_whether_a_runtime_wants_frames() {
     assert!(!runtime.wants_frames());
     handle.request_frames(2);
     assert!(runtime.wants_frames());
+    handle.set_mode(UpdateMode::OnDemand(0));
+    for _ in 0..3 {
+        handle.want_frame();
+    }
+    let owed = runtime.demanded.load(std::sync::atomic::Ordering::Acquire);
+    assert_eq!(owed, 1, "asking again does not queue another frame");
     handle.set_mode(UpdateMode::Disabled);
     assert!(!runtime.wants_frames());
 }
@@ -85,6 +91,118 @@ fn a_paused_driven_runtime_draws_nothing() {
     assert!(runtime.begin_frame().is_some());
     let task = task_of("unit: driven").expect("its task");
     assert!(task.beats >= 1, "a frame is a heartbeat");
+}
+
+/// A renderer that is not a `GpuRenderer`, as a game in the editor is.
+#[derive(Default)]
+struct Counting(Arc<std::sync::atomic::AtomicU32>);
+
+impl RuntimeRenderer for Counting {
+    fn render_frame_to_surface(
+        &mut self,
+        _device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        _view: &wgpu::TextureView,
+        _width: u32,
+        _height: u32,
+        _format: wgpu::TextureFormat,
+    ) -> Option<wgpu::SubmissionIndex> {
+        self.0.fetch_add(1, std::sync::atomic::Ordering::AcqRel);
+        queue.submit(std::iter::empty::<wgpu::CommandBuffer>())
+    }
+}
+
+#[test]
+fn an_on_demand_runtime_draws_its_own_renderer_once_for_each_request() {
+    let Some(output) = OffscreenTarget::new(32, 32) else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: render runtimes");
+        return;
+    };
+    let renderer = Counting::default();
+    let drawn = renderer.0.clone();
+    let count = move || drawn.load(std::sync::atomic::Ordering::Acquire);
+    let handle = global().create(
+        description("unit: custom renderer", UpdateMode::OnDemand(0)),
+        Arc::new(Mutex::new(renderer)),
+    );
+    handle.set_output(Arc::new(output));
+    std::thread::sleep(Duration::from_millis(100));
+    assert_eq!(count(), 0, "nothing was asked for");
+    for frame in 1..=3 {
+        handle.request_frames(1);
+        eventually("the requested frame", || count() >= frame);
+        std::thread::sleep(Duration::from_millis(50));
+        assert_eq!(count(), frame, "one frame for one request");
+    }
+}
+
+/// Nothing else may be polling the device: an owed frame must not wait on a
+/// consumer that never takes the last one.
+#[test]
+fn an_offscreen_output_is_ready_again_without_its_frame_being_taken() {
+    let Some(output) = OffscreenTarget::new(32, 32) else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: render runtimes");
+        return;
+    };
+    let queue = output.queue();
+    assert!(output.draw(&mut |_, _, _| { queue.submit(std::iter::empty::<wgpu::CommandBuffer>()) }));
+    eventually("ready again", || output.ready());
+}
+
+/// A renderer whose first frame waits for the test, as a slow frame is still
+/// drawing when the game ticks again.
+struct HeldFirstFrame {
+    drawn: Arc<std::sync::atomic::AtomicU32>,
+    drawing: std::sync::mpsc::Sender<()>,
+    go_on: std::sync::mpsc::Receiver<()>,
+}
+
+impl RuntimeRenderer for HeldFirstFrame {
+    fn render_frame_to_surface(
+        &mut self,
+        _device: &wgpu::Device,
+        queue: &wgpu::Queue,
+        _view: &wgpu::TextureView,
+        _width: u32,
+        _height: u32,
+        _format: wgpu::TextureFormat,
+    ) -> Option<wgpu::SubmissionIndex> {
+        if self.drawn.fetch_add(1, std::sync::atomic::Ordering::AcqRel) == 0 {
+            let _ = self.drawing.send(());
+            let _ = self.go_on.recv_timeout(Duration::from_secs(60));
+        }
+        queue.submit(std::iter::empty::<wgpu::CommandBuffer>())
+    }
+}
+
+#[test]
+fn a_frame_wanted_while_one_is_drawing_is_drawn_after_it() {
+    let Some(output) = OffscreenTarget::new(32, 32) else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: render runtimes");
+        return;
+    };
+    let drawn = Arc::new(std::sync::atomic::AtomicU32::new(0));
+    let (drawing, is_drawing) = std::sync::mpsc::channel();
+    let (go_on, wait) = std::sync::mpsc::channel();
+    let handle = global().create(
+        description("unit: wanted mid-frame", UpdateMode::OnDemand(0)),
+        Arc::new(Mutex::new(HeldFirstFrame {
+            drawn: drawn.clone(),
+            drawing,
+            go_on: wait,
+        })),
+    );
+    handle.set_output(Arc::new(output));
+    handle.want_frame();
+    is_drawing
+        .recv_timeout(Duration::from_secs(60))
+        .expect("the first frame starts");
+    handle.want_frame();
+    go_on.send(()).expect("the frame is waiting");
+    let count = || drawn.load(std::sync::atomic::Ordering::Acquire);
+    eventually("the frame wanted meanwhile", || count() >= 2);
+    std::thread::sleep(Duration::from_millis(50));
+    assert_eq!(count(), 2, "one more frame, not a stream of them");
 }
 
 /// An output whose first frame panics, as drawing on a dying GPU can.
@@ -154,6 +272,16 @@ fn a_panicking_frame_fails_its_runtime_and_a_new_output_draws_again() {
     // The owner can still use its renderer.
     assert!(handle.renderer().lock().is_ok());
 
+    // Pausing does not hide the failure from an owner that looks later.
+    handle.pause();
+    std::thread::sleep(Duration::from_millis(100));
+    assert!(
+        matches!(handle.state(), RuntimeState::Failed(_)),
+        "{:?}",
+        handle.state()
+    );
+    handle.resume();
+
     // The same scheduler thread draws the runtime on a new output.
     let drawn = handle.frames();
     handle.set_output(Arc::new(second));
@@ -191,9 +319,10 @@ fn a_headsets_viewport_shows_its_picture_and_the_others_wait() {
         return;
     };
     let (shown, other) = (Arc::new(shown), Arc::new(other));
+    let watched = renderer();
     let viewport = global().create(
         description("unit: vr viewport", UpdateMode::Always),
-        renderer(),
+        watched.clone(),
     );
     let split = global().create(
         description("unit: vr other", UpdateMode::Always),
@@ -242,7 +371,7 @@ fn a_headsets_viewport_shows_its_picture_and_the_others_wait() {
         view: eye.create_view(&Default::default()),
         size: [4, 4],
     };
-    let claim = global().claim_for_headset(&viewport.renderer());
+    let claim = global().claim_for_headset(&watched);
     // Whichever of red and blue the target stores first, one is full and the
     // other and green empty.
     let red = |image: &[u8]| {
@@ -328,7 +457,7 @@ fn eventually(what: &str, mut done: impl FnMut() -> bool) {
     }
 }
 
-fn is_built(renderer: &SharedRenderer) -> bool {
+fn is_built(renderer: &AnyRenderer) -> bool {
     renderer
         .lock()
         .is_ok_and(|renderer| renderer.is_initialized())

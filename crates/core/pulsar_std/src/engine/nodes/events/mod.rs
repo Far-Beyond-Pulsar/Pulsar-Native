@@ -23,6 +23,17 @@ pub fn main() {
     exec_output!("Body");
 }
 
+/// Construct event - shapes the object's components.
+///
+/// Runs whenever the object is built: placed or loaded in a level, spawned in
+/// the game, and in the Blueprint editor's Viewport after a compile.
+/// # On Construct
+/// Entry point that runs when the object is built.
+#[blueprint(type: NodeTypes::event, category: "Events")]
+pub fn on_construct() {
+    exec_output!("Body");
+}
+
 /// Begin Play event - runs when the program/engine starts.
 ///
 /// This is typically used in game/engine contexts as an initialization point.

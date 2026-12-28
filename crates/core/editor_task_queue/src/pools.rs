@@ -14,7 +14,7 @@
 //!
 //! * tokio gives start, stop, park and unpark hooks, so each worker is
 //!   registered and its running/parked state is exact. Per-task hooks need
-//!   `--cfg tokio_unstable` and are not enabled (see `.agents/EDITOR_TASKS.md`).
+//!   `--cfg tokio_unstable` and are not enabled (see `docs/public/docs/engine-dev/foundations/editor-tasks.md`).
 //! * rayon gives start and exit only, so its workers are registered with
 //!   [`ThreadState::Unknown`](crate::ThreadState).
 

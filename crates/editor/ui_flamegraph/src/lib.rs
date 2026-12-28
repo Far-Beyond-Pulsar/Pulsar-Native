@@ -4,7 +4,7 @@
 //! - [`view`] is the session screen over a recording, however large;
 //! - [`mcp`] and [`profile_db`] are the same for AI agents.
 //!
-//! See `.agents/PROFILER.md`.
+//! See `docs/public/docs/engine-dev/editor/profiler.md`.
 
 // Initialize translations
 rust_i18n::i18n!("locales", fallback = "en");

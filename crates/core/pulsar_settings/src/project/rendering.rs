@@ -496,11 +496,19 @@ mod tests {
             "{}tsr_quality=off",
             super::super::ENABLED_WHEN_PREFIX
         )));
-        assert!(scale
-            .tags
-            .iter()
-            .any(|t| t == super::super::TAG_TAKES_A_MOMENT));
-        assert!(scale.description.ends_with(TAKES_A_MOMENT));
+        // The scale changes in the next frame; its choice rebuilds the renderer, and says so.
+        let says_a_moment = |s: &pulsar_config::SettingInfo| {
+            let tagged = s.tags.iter().any(|t| t == super::super::TAG_TAKES_A_MOMENT);
+            assert_eq!(tagged, s.description.ends_with(TAKES_A_MOMENT), "{}", s.key);
+            tagged
+        };
+        assert!(!says_a_moment(scale));
+        assert!(says_a_moment(
+            settings
+                .iter()
+                .find(|s| s.key == "tsr_quality")
+                .expect("a setting")
+        ));
         let sharpness = settings
             .iter()
             .find(|s| s.key == "upscale_filter_width")
@@ -509,7 +517,7 @@ mod tests {
             .tags
             .iter()
             .any(|t| t == super::super::TAG_ADVANCED));
-        assert!(!sharpness.description.ends_with(TAKES_A_MOMENT));
+        assert!(!says_a_moment(sharpness));
         // Under a fixed upscaling preset the scale is stored and does nothing, and says so.
         let note = || super::super::no_effect_note(cfg, NS, OWNER, "render_scale");
         let quality = |to: &str| {

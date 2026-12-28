@@ -1,6 +1,6 @@
 //! `.level` file save/load, straight between the world and the file format.
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 
 use engine_fs::virtual_fs;
@@ -8,9 +8,11 @@ use pulsar_class::ClassRegistry;
 use pulsar_scenedb::World;
 
 use super::classes::{self, project_registry};
+use super::split_files::ClosedObject;
 use super::{ComponentInstance, ObjectId, SceneObjectData};
 
-use engine_backend::scene::SceneWorldExt;
+use engine_backend::scene::level_streaming::placeless;
+use engine_backend::scene::{SceneWorldExt, SiblingIndex};
 
 use super::components::{get_components, replace_components};
 use super::objects::{add_object, clear, get_all_objects};
@@ -86,6 +88,7 @@ pub(crate) fn level_contents(
         while let Some(parent) = obj.parent.clone().filter(|p| generated.contains(p)) {
             obj.parent = parent_of.get(&parent).cloned().flatten();
         }
+        obj.children.retain(|child| !generated.contains(child));
         let mut list = get_components(world, &obj.id);
         if classes::is_class_root(world, &obj.id) {
             let overrides = classes::current_overrides(world, &obj.id, registry);
@@ -138,6 +141,7 @@ pub(crate) fn save_with_classes_and_settings<P: AsRef<Path>>(
 }
 
 fn read_existing_world_settings(path: &Path) -> WorldSettingsData {
+    // The header is enough of a split level.
     virtual_fs::read_file(path)
         .ok()
         .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
@@ -166,6 +170,17 @@ pub struct LevelSnapshot {
     /// The plugins' editor data by key ([`crate::extend::EditorData`]).
     /// None for world-only saves, which preserve the file's.
     pub editor_data: Option<std::collections::BTreeMap<String, serde_json::Value>>,
+    /// The files of the level, when it is split and this is a save of the
+    /// level itself. A copy is one file.
+    pub split: Option<super::split_files::Handle>,
+    /// The files of the level this is a copy of: it gets the regions that are
+    /// not open too.
+    pub copy_of: Option<super::split_files::Handle>,
+    /// Held until it is written: no region opens or closes in between, which
+    /// would make an object of the files look deleted.
+    pub saving: Option<std::sync::Arc<()>>,
+    /// Of a split level.
+    places: super::split_files::Places,
 }
 
 /// Capture what [`write_level`] writes. `registry` should be the project's
@@ -197,6 +212,10 @@ pub fn snapshot_level(
         editor_camera,
         world_settings,
         editor_data: None,
+        split: None,
+        copy_of: None,
+        saving: None,
+        places: super::split_files::places(world),
     }
 }
 
@@ -210,6 +229,10 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
         editor_camera,
         world_settings,
         editor_data,
+        split,
+        copy_of,
+        saving: _saving,
+        places,
     } = snapshot;
     if let Some(parent_dir) = path.parent() {
         virtual_fs::create_dir_all(parent_dir)
@@ -222,7 +245,8 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
     // destroy it).
     let existing_json = virtual_fs::read_file(path)
         .ok()
-        .and_then(|bytes| String::from_utf8(bytes).ok());
+        .and_then(|bytes| String::from_utf8(bytes).ok())
+        .map(super::split_files::header_as_level);
     let existing_file = existing_json
         .as_deref()
         .and_then(|json| serde_json::from_str::<LevelFile>(json).ok());
@@ -263,11 +287,26 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
             modified: now,
             editor_version: env!("CARGO_PKG_VERSION").into(),
         },
-        world_settings,
+        world_settings: match split {
+            Some(_) => world_settings,
+            None => world_settings.of_one_file(),
+        },
         editor,
     };
-    let json = serde_json::to_string_pretty(&level_file)
-        .map_err(|e| format!("Failed to serialize: {e}"))?;
+    if let Some(split) = split {
+        super::split_files::save(&split, path, &level_file, places)?;
+        tracing::info!("Scene saved to: {} and its objects", path.display());
+        return Ok(());
+    }
+    let json = match copy_of {
+        Some(files) => serde_json::to_string_pretty(&super::split_files::with_closed_regions(
+            &files,
+            &level_file,
+            places,
+        )?),
+        None => serde_json::to_string_pretty(&level_file),
+    };
+    let json = json.map_err(|e| format!("Failed to serialize: {e}"))?;
     // Staged and renamed into place: a crash or a full disk mid-write must
     // not leave the level (the only copy of it) empty or truncated.
     virtual_fs::write_file_atomically(path, json.as_bytes())
@@ -280,7 +319,7 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
 /// Before a save puts a class older editors cannot read
 /// (`pulsar_class::records::NewerFormatClassRegistration`) into a level file
 /// that has none, copy the file as it is to `<file>.bak`. One copy a level,
-/// the first; an existing one is kept (`.agents/DISK_USAGE.md`). A copy that
+/// the first; an existing one is kept (`docs/public/docs/engine-dev/foundations/disk-usage.md`). A copy that
 /// cannot be made stops the save. `existing` is `None` for a file this editor
 /// does not parse, which is then copied too.
 fn keep_older_format(
@@ -473,6 +512,17 @@ fn load_with_classes_and_editor_state_progress<P: AsRef<Path>>(
 ) -> Result<(LevelEditorFileState, WorldSettingsData), String> {
     profiling::profile_scope!("scene_edit::load_from_file");
     let mut prepared = prepare_level_for_hydration_with_registry(path, registry)?;
+    hydrate(world, &mut prepared, registry, progress);
+    Ok((prepared.editor, prepared.world_settings))
+}
+
+/// Replace what is in `world` with `prepared`, in one go.
+pub(super) fn hydrate(
+    world: &mut World,
+    prepared: &mut PreparedLevel,
+    registry: &ClassRegistry,
+    progress: &mut impl FnMut(f32),
+) {
     let total_work = prepared.total_work();
     let mut completed_work = 0usize;
     progress(0.02);
@@ -492,7 +542,7 @@ fn load_with_classes_and_editor_state_progress<P: AsRef<Path>>(
     progress(0.86);
     // This path waits (it is for tools and tests); the interactive loader
     // finishes with `finish_prepared_hydration` and never does.
-    finish_prepared_hydration_with_registry(world, &prepared, registry, false);
+    finish_prepared_hydration_with_registry(world, prepared, registry, false);
     engine_backend::scene::resolve_level_assets(world);
     progress(0.98);
     tracing::info!(
@@ -500,7 +550,6 @@ fn load_with_classes_and_editor_state_progress<P: AsRef<Path>>(
         prepared.path.display(),
         prepared.version
     );
-    Ok((prepared.editor, prepared.world_settings))
 }
 
 /// Parsed level data, ready to be applied in short SceneDB write batches.
@@ -513,9 +562,48 @@ pub(crate) struct PreparedLevel {
     pub(crate) editor: LevelEditorFileState,
     pub(crate) world_settings: WorldSettingsData,
     registry: ClassRegistry,
+    /// The files of a split level.
+    split: Option<level_files::SplitLevel>,
+    /// The objects that hydration has to bring in.
+    object_ids: Vec<ObjectId>,
+    /// Where the objects of a split level are, and which regions stay closed.
+    regions: HashMap<ObjectId, level_files::Region>,
+    closed: BTreeSet<level_files::Region>,
+    closed_objects: BTreeMap<ObjectId, ClosedObject>,
+    /// Every object of a level with closed regions, in the level's order.
+    order: Vec<ObjectId>,
 }
 
 impl PreparedLevel {
+    /// Leave out what is in the regions `closed` of a split level.
+    pub(crate) fn close(&mut self, closed: &BTreeSet<level_files::Region>) {
+        if self.split.is_none() {
+            return;
+        }
+        let there: BTreeSet<_> = self.regions.values().copied().collect();
+        self.closed = closed.intersection(&there).copied().collect();
+        self.order = self.objects.iter().map(|it| it.id.clone()).collect();
+        let regions = &self.regions;
+        for object in &self.objects {
+            let region = regions.get(&object.id).copied();
+            if let Some(region) = region.filter(|it| self.closed.contains(it)) {
+                let closed = ClosedObject {
+                    name: object.name.clone(),
+                    object_type: object.object_type,
+                    parent: object.parent.clone(),
+                    region,
+                    // It gets one when the others are there.
+                    place: 0,
+                };
+                self.closed_objects.insert(object.id.clone(), closed);
+            }
+        }
+        let stays = |id: &ObjectId| !regions.get(id).is_some_and(|it| self.closed.contains(it));
+        self.objects.retain(|object| stays(&object.id));
+        self.components.retain(|id, _| stays(id));
+        self.object_ids.retain(stays);
+    }
+
     pub(crate) fn total_work(&self) -> usize {
         (self.objects.len()
             + self
@@ -527,20 +615,70 @@ impl PreparedLevel {
     }
 }
 
-/// Read and migrate level data without holding the shared SceneDB lock.
-pub(crate) fn prepare_level_for_hydration<P: AsRef<Path>>(
-    path: P,
+/// Read and migrate level data without holding the shared SceneDB lock, but for
+/// what is in the regions `closed`. Of a level that is in order, their files are
+/// not read, except for their heads: `cache` keeps those.
+pub(crate) fn prepare_level_in_part(
+    path: &Path,
+    closed: &BTreeSet<level_files::Region>,
+    cache: Option<&Path>,
 ) -> Result<PreparedLevel, String> {
-    prepare_level_for_hydration_with_registry(path, &project_registry())
+    let registry = project_registry();
+    let read = super::split_files::open_in_part(path, closed, cache);
+    let read = read.and_then(|read| Some((closed_in(&read)?, read)));
+    let Some((closed_objects, read)) = read else {
+        let mut prepared = prepare_level_for_hydration_with_registry(path, &registry)?;
+        prepared.close(closed);
+        return Ok(prepared);
+    };
+    let mut prepared = prepare_level_value_for_hydration(read.level, path, &registry)?;
+    prepared.object_ids = prepared.objects.iter().map(|it| it.id.clone()).collect();
+    prepared.split = Some(read.split);
+    prepared.closed = closed_objects.values().map(|it| it.region).collect();
+    prepared.closed_objects = closed_objects;
+    prepared.regions = read.regions;
+    prepared.order = read.order;
+    Ok(prepared)
+}
+
+/// The objects of `read` that are not open; `None` when what one of them is
+/// cannot be told.
+fn closed_in(read: &level_files::ReadInPart) -> Option<BTreeMap<ObjectId, ClosedObject>> {
+    let closed = read.closed.iter().map(|object| {
+        let closed = ClosedObject {
+            name: object.name.clone(),
+            object_type: serde_json::from_value(object.object_type.clone()).ok()?,
+            parent: object.parent.clone(),
+            region: *read.regions.get(&object.id)?,
+            // It gets one when the others are there.
+            place: 0,
+        };
+        Some((object.id.clone(), closed))
+    });
+    closed.collect()
 }
 
 fn prepare_level_for_hydration_with_registry<P: AsRef<Path>>(
     path: P,
     registry: &ClassRegistry,
 ) -> Result<PreparedLevel, String> {
-    let bytes =
-        virtual_fs::read_file(path.as_ref()).map_err(|e| format!("Failed to read file: {e}"))?;
-    prepare_level_bytes_for_hydration(bytes, path, registry)
+    let files = super::split_files::open(path.as_ref())?;
+    let mut prepared = match files {
+        Some((level, split)) => {
+            let regions = level_files::regions_of(&level, &placeless(&level));
+            let mut prepared = prepare_level_value_for_hydration(level, path, registry)?;
+            prepared.split = Some(split);
+            prepared.regions = regions;
+            prepared
+        }
+        None => {
+            let bytes = virtual_fs::read_file(path.as_ref())
+                .map_err(|e| format!("Failed to read file: {e}"))?;
+            prepare_level_bytes_for_hydration(bytes, path, registry)?
+        }
+    };
+    prepared.object_ids = prepared.objects.iter().map(|it| it.id.clone()).collect();
+    Ok(prepared)
 }
 
 /// Prepare the level at `path` with other contents than the file has.
@@ -548,23 +686,63 @@ pub(crate) fn prepare_level_contents_for_hydration(
     contents: Vec<u8>,
     path: &Path,
 ) -> Result<PreparedLevel, String> {
-    prepare_level_bytes_for_hydration(contents, path, &project_registry())
+    let mut prepared = prepare_level_bytes_for_hydration(contents, path, &project_registry())?;
+    // What the next save writes to.
+    let files = super::split_files::open(path)?;
+    if let Some((level, split)) = files {
+        prepared.regions = level_files::regions_of(&level, &placeless(&level));
+        prepared.split = Some(split);
+    }
+    // Everything in the files that is not in the contents was deleted.
+    if let Some(split) = &prepared.split {
+        prepared.object_ids = split.ids().map(str::to_owned).collect();
+    }
+    Ok(prepared)
 }
 
 /// Prepare an untitled scene on the loader worker, without a temporary file.
+///
+/// `split`: it is one file per object from its first save on. What another
+/// window hands over (`embedded` too) says itself what it is.
 pub(crate) fn prepare_new_level_for_hydration(
     embedded: Option<Vec<u8>>,
+    split: bool,
 ) -> Result<PreparedLevel, String> {
+    let path = Path::new("Untitled.level");
+    let embedded = match embedded {
+        None if split => Some(br#"{"version":"2.0","objects":[]}"#.to_vec()),
+        embedded => embedded,
+    };
     match embedded {
-        Some(bytes) => prepare_level_contents_for_hydration(bytes, Path::new("Untitled.level")),
+        Some(bytes) => {
+            let mut level: serde_json::Value =
+                serde_json::from_slice(&bytes).map_err(|e| format!("Failed to parse JSON: {e}"))?;
+            if split {
+                level_files::make_new_split(&mut level)
+                    .map_err(|e| format!("Failed to split the level: {e:#}"))?;
+            }
+            let mut prepared = prepare_level_value_for_hydration(level, path, &project_registry())?;
+            if prepared.world_settings.is_split() {
+                // It has no files yet: the first save writes them all.
+                prepared.split = Some(level_files::SplitLevel::default());
+                prepared.object_ids = prepared.objects.iter().map(|it| it.id.clone()).collect();
+            }
+            Ok(prepared)
+        }
         None => Ok(PreparedLevel {
-            path: PathBuf::from("Untitled.level"),
+            path: path.to_owned(),
             version: "2.0".into(),
             objects: Vec::new(),
             components: HashMap::new(),
             editor: LevelEditorFileState::default(),
             world_settings: WorldSettingsData::default(),
             registry: ClassRegistry::default(),
+            split: None,
+            object_ids: Vec::new(),
+            regions: HashMap::new(),
+            closed: BTreeSet::new(),
+            closed_objects: BTreeMap::new(),
+            order: Vec::new(),
         }),
     }
 }
@@ -607,8 +785,16 @@ fn prepare_level_bytes_for_hydration<P: AsRef<Path>>(
     registry: &ClassRegistry,
 ) -> Result<PreparedLevel, String> {
     let json = String::from_utf8(bytes).map_err(|e| format!("File is not valid UTF-8: {e}"))?;
-    let mut value: serde_json::Value =
+    let value: serde_json::Value =
         serde_json::from_str(&json).map_err(|e| format!("Failed to parse JSON: {e}"))?;
+    prepare_level_value_for_hydration(value, path, registry)
+}
+
+fn prepare_level_value_for_hydration<P: AsRef<Path>>(
+    mut value: serde_json::Value,
+    path: P,
+    registry: &ClassRegistry,
+) -> Result<PreparedLevel, String> {
     let report = pulsar_class::migrate::migrate_level_value(&mut value, registry);
     if report.changed() {
         tracing::info!(
@@ -638,7 +824,104 @@ fn prepare_level_bytes_for_hydration<P: AsRef<Path>>(
         editor: level_file.editor.unwrap_or_default(),
         world_settings,
         registry: registry.clone(),
+        split: None,
+        object_ids: Vec::new(),
+        regions: HashMap::new(),
+        closed: BTreeSet::new(),
+        closed_objects: BTreeMap::new(),
+        order: Vec::new(),
     })
+}
+
+/// The objects of closed `regions` of the level whose files `open` has, ready
+/// for [`open_regions`]. It needs no lock on the world.
+pub(crate) fn prepare_regions(
+    open: &super::split_files::Handle,
+    regions: &BTreeSet<level_files::Region>,
+    registry: &ClassRegistry,
+) -> Result<PreparedLevel, String> {
+    profiling::profile_scope!("scene_edit::prepare_regions");
+    let (path, level) = super::split_files::read_regions(open, regions)?;
+    let mut prepared = prepare_level_value_for_hydration(level, path, registry)?;
+    prepared.object_ids = prepared.objects.iter().map(|it| it.id.clone()).collect();
+    prepared.closed.clone_from(regions);
+    Ok(prepared)
+}
+
+/// Bring what [`prepare_regions`] read into the world, beside what is there.
+pub(crate) fn bring(world: &mut World, prepared: &mut PreparedLevel) {
+    profiling::profile_scope!("scene_edit::bring_regions");
+    // What came in while the files were read is newer than they are.
+    let is_new = |id: &ObjectId| world.entity_for(id).is_none();
+    prepared.objects.retain(|object| is_new(&object.id));
+    prepared.components.retain(|id, _| is_new(id));
+    prepared.object_ids.retain(is_new);
+    let closed = super::split_files::closed_objects(world);
+    for object in std::mem::take(&mut prepared.objects) {
+        let id = object.id.clone();
+        add_hydrated_object(world, object);
+        // Where it was among its siblings, not after them.
+        if let (Some(entity), Some(closed)) = (world.entity_for(&id), closed.get(&id)) {
+            world.insert(entity, SiblingIndex(closed.place));
+        }
+    }
+    for (id, components) in std::mem::take(&mut prepared.components) {
+        replace_components(world, &id, &components);
+    }
+    engine_backend::scene::frames::sync_spaces(world);
+    engine_backend::scene::sublevel_display::sync_level_instances_deferred(world);
+    for id in &prepared.object_ids {
+        if classes::class_instance(world, id).is_some()
+            && classes::rebuild_instance(world, id, &prepared.registry).is_none()
+        {
+            tracing::warn!(object = %id, "Its class is not in this project");
+        }
+    }
+}
+
+/// Open the regions of `prepared` in `world`.
+pub(crate) fn open_regions(world: &mut World, mut prepared: PreparedLevel) {
+    bring(world, &mut prepared);
+    super::split_files::regions_opened(world, &prepared.closed, &prepared.object_ids);
+}
+
+/// Take what is in `regions` out of `world`. Only right after a save: what is
+/// not in the files is lost. The ids of the topmost objects that went.
+pub(crate) fn close_regions(
+    world: &mut World,
+    regions: &BTreeSet<level_files::Region>,
+) -> Vec<ObjectId> {
+    profiling::profile_scope!("scene_edit::close_regions");
+    let mut tops = Vec::new();
+    let mut gone: BTreeMap<ObjectId, ClosedObject> = BTreeMap::new();
+    // Parents come before their children.
+    for object in get_all_objects(world) {
+        let region = match &object.parent {
+            Some(parent) => gone.get(parent).map(|parent| parent.region),
+            None => super::split_files::region_of(world, &object.id),
+        };
+        let Some(region) = region.filter(|it| regions.contains(it)) else {
+            continue;
+        };
+        if object.parent.is_none() {
+            tops.push(object.id.clone());
+        }
+        let entity = world.entity_for(&object.id);
+        let place = entity.and_then(|entity| world.get::<SiblingIndex>(entity));
+        let closed = ClosedObject {
+            name: object.name,
+            object_type: object.object_type,
+            parent: object.parent,
+            region,
+            place: place.map_or(0, |place| place.0),
+        };
+        gone.insert(object.id, closed);
+    }
+    for top in &tops {
+        super::objects::remove_object(world, top);
+    }
+    super::split_files::regions_closed(world, regions, gone);
+    tops
 }
 
 pub(crate) fn clear_for_hydration(world: &mut World) {
@@ -681,9 +964,29 @@ fn finish_prepared_hydration_with_registry(
     registry: &ClassRegistry,
     deferred: bool,
 ) {
+    let mut closed_objects = prepared.closed_objects.clone();
+    if !closed_objects.is_empty() {
+        for id in &prepared.order {
+            let place = pulsar_scene_model::next_sibling_place();
+            if let Some(closed) = closed_objects.get_mut(id) {
+                closed.place = place.0;
+            } else if let Some(entity) = world.entity_for(id) {
+                world.insert(entity, place);
+            }
+        }
+    }
+    super::split_files::opened(
+        world,
+        &prepared.path,
+        prepared.split.clone(),
+        &prepared.object_ids,
+        prepared.regions.clone(),
+        prepared.closed.clone(),
+        closed_objects,
+    );
     report_invalid_known_data(world, &prepared.path);
     // Everything that defines a space (rigid frames, sublevel placements) gets its
-    // slot (`.agents/FRAMES.md`).
+    // slot (`docs/public/docs/engine-dev/scene-data/frames.md`).
     engine_backend::scene::frames::sync_spaces(world);
     // Objects that show another level get its contents.
     if deferred {
@@ -746,6 +1049,12 @@ mod interactive_hydration_tests {
                 editor: LevelEditorFileState::default(),
                 world_settings: WorldSettingsData::default(),
                 registry: ClassRegistry::default(),
+                split: None,
+                object_ids: Vec::new(),
+                regions: HashMap::new(),
+                closed: BTreeSet::new(),
+                closed_objects: BTreeMap::new(),
+                order: Vec::new(),
             };
             {
                 let mut store = loading_scene.write();

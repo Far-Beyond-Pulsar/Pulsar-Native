@@ -1,4 +1,4 @@
-//! E0: the tiled-residency MEASUREMENT harness (`.agents/TEXTURE_STREAMING.md`,
+//! E0: the tiled-residency MEASUREMENT harness (`docs/public/docs/engine-dev/memory/texture-streaming.md`,
 //! "Measured"). It adds no sampling path and changes no shader the renderer uses.
 //!
 //! Question: if textures were held as visible 128x128 BC7 tiles instead of whole mip

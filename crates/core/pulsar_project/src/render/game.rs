@@ -328,10 +328,10 @@ fn main_rs(model: &ProjectModel) -> String {
 //! reads content from DIR.
 
 fn main() {{
-    tracing_subscriber::fmt()
-        .with_env_filter(std::env::var("RUST_LOG").unwrap_or_else(|_| "info,psgc=warn".into()))
-        .init();
-    std::process::exit(pulsar_game::standalone::run({game}::setup));
+    let log = pulsar_game::log::start();
+    let code = pulsar_game::standalone::run({game}::setup);
+    drop(log);
+    std::process::exit(code);
 }}
 "#,
         game = model.package,
@@ -409,7 +409,7 @@ pub unsafe extern "C" fn pulsar_pie_input(ev: *const InputEvent) {{
     }}));
 }}
 
-/// Tear down the embedded game before the editor unloads the library.
+/// Tear down the embedded game. The editor keeps the library loaded.
 #[no_mangle]
 pub extern "C" fn pulsar_pie_shutdown() {{
     let _ = std::panic::catch_unwind(embed::pie_shutdown);

@@ -18,8 +18,17 @@ pub fn render_plugin_item(
         .take(3)
         .collect::<Vec<_>>()
         .join(" · ");
+    let summary = match &entry.package {
+        Some(row) => match &row.info.version {
+            Some(version) => format!("{version} · {}", entry.source),
+            None => entry.source.clone(),
+        },
+        None => summary,
+    };
     let attention = entry.needs_attention();
-    let badge = if entry.kind == EntryKind::Engine {
+    let badge = if let Some(row) = &entry.package {
+        crate::packages::state_label(row)
+    } else if entry.kind == EntryKind::Engine {
         "Engine".to_string()
     } else if entry.enabled {
         entry.kind.label().to_string()
@@ -121,12 +130,7 @@ fn icon_image(icon: &'static pulsar_plugins::PluginIcon) -> std::sync::Arc<Image
     use std::collections::HashMap;
     use std::sync::{Arc, Mutex, OnceLock};
     static IMAGES: OnceLock<Mutex<HashMap<usize, Arc<Image>>>> = OnceLock::new();
-    let format = match icon.format {
-        pulsar_plugins::IconFormat::Png => ImageFormat::Png,
-        pulsar_plugins::IconFormat::Jpeg => ImageFormat::Jpeg,
-        pulsar_plugins::IconFormat::Webp => ImageFormat::Webp,
-        pulsar_plugins::IconFormat::Svg => ImageFormat::Svg,
-    };
+    let format = ui_common::credits::image_format(icon.format);
     let mut images = IMAGES
         .get_or_init(Default::default)
         .lock()
@@ -167,7 +171,7 @@ pub fn render_plugin_icon(
             .child(
                 Icon::new(match entry.kind {
                     EntryKind::Engine => IconName::Cpu,
-                    EntryKind::Library => IconName::Box,
+                    EntryKind::Library | EntryKind::Package => IconName::Box,
                     _ => IconName::Puzzle,
                 })
                 .size(px(size * 0.5))

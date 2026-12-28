@@ -2,7 +2,7 @@
 
 The server through which people who can't reach each other directly edit one project together. It finds the others in a session,
 carries the session's messages between them (`CollabFrame`, project files), helps two machines connect directly, and delivers
-notifications. What a session is: [`.agents/PROJECT_SESSION_PLAN.md`](../../../.agents/PROJECT_SESSION_PLAN.md).
+notifications. What a session is: [`docs/public/docs/engine-dev/multiplayer/project-sessions.md`](../../../docs/public/docs/engine-dev/multiplayer/project-sessions.md).
 
 It is a program of its own and knows nothing of the editor. Games don't use it yet.
 

@@ -24,7 +24,8 @@ pub struct BuildSettings {
     pub env: Vec<(String, String)>,
 }
 
-/// The game package a build compiled, as Cargo describes it.
+/// The game package a build compiled: what Cargo says of it, and what goes with
+/// it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct GamePackage {
     pub name: String,
@@ -35,6 +36,10 @@ pub struct GamePackage {
     pub library: Option<GameLibrary>,
     /// Its `[package.metadata]`.
     pub metadata: serde_json::Value,
+    /// Files no build makes that a shipped game has beside its program, with
+    /// their paths there: a plugin's vendor's library, the terms it comes
+    /// under.
+    pub beside: Vec<(PathBuf, String)>,
 }
 
 /// The game package's library target.

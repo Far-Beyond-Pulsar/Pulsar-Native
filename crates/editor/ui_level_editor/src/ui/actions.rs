@@ -16,6 +16,8 @@ actions!(
         OpenScene,
         SaveScene,
         SaveSceneAs,
+        SplitIntoRegions,
+        ConvertToOneFile,
         // Object operations
         AddObject,
         DeleteObject,

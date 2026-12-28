@@ -520,13 +520,26 @@ impl TraitIndex {
         self.db.publish(project_root);
     }
 
+    /// The index as a packaged game needs it: with the implementers among the
+    /// plugins' files too. What reads those (the Blueprint editor) is not in a
+    /// game, which would find a plugin's class to implement nothing.
+    pub fn to_ship(&self) -> Result<Vec<u8>> {
+        // A game links its native components, and lists them itself.
+        let is_file = |entry: &&ImplementerEntry| entry.kind != sources::NATIVE_KIND;
+        serde_json::to_vec_pretty(&Persisted {
+            schema_version: SCHEMA_VERSION,
+            traits: self.project.traits.clone(),
+            implementers: self.implementers.iter().filter(is_file).cloned().collect(),
+            problems: self.project.problems.clone(),
+        })
+        .context("Failed to serialize the trait index")
+    }
+
     fn persist(&self, project_root: &Path) -> Result<()> {
         let path = project_root.join(INDEX_RELATIVE_PATH);
         let parent = path
             .parent()
             .context("Trait index path has no parent directory")?;
-        virtual_fs::create_dir_all(parent)
-            .with_context(|| format!("Failed to create '{}'", parent.display()))?;
         let persisted = Persisted {
             schema_version: SCHEMA_VERSION,
             traits: self.project.traits.clone(),
@@ -536,6 +549,14 @@ impl TraitIndex {
         let mut bytes =
             serde_json::to_vec_pretty(&persisted).context("Failed to serialize the trait index")?;
         bytes.push(b'\n');
+        // Every rebuild gets here, most of them with nothing new. Leave the
+        // file alone then: a write waits for the disk, and tells every reader
+        // of the project that it changed.
+        if virtual_fs::read_file(&path).is_ok_and(|held| held == bytes) {
+            return Ok(());
+        }
+        virtual_fs::create_dir_all(parent)
+            .with_context(|| format!("Failed to create '{}'", parent.display()))?;
         replace_file(&path, &bytes)
             .with_context(|| format!("Failed to write derived index '{}'", path.display()))
     }

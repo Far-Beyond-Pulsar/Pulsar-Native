@@ -7,7 +7,7 @@
 //!
 //! It reads only. Scenes come from
 //! `engine_backend::services::scene_directory`, and every read runs on a
-//! background thread (`handlers::refresh`). See `.agents/SCENE_INSPECTOR.md`.
+//! background thread (`handlers::refresh`). See `docs/public/docs/engine-dev/editor/scene-inspector.md`.
 
 mod components;
 mod handlers;

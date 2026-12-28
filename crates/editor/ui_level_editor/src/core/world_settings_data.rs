@@ -39,6 +39,27 @@ pub struct WorldSettingsData {
     pub values: Map<String, Value>,
 }
 
+impl WorldSettingsData {
+    /// Whether the level is split into regions, one file per object.
+    pub fn is_split(&self) -> bool {
+        use engine_backend::scene::level_streaming::StreamingSettings;
+        self.values.get(StreamingSettings::SPLIT_KEY) == Some(&Value::Bool(true))
+    }
+
+    /// The settings of a copy in one file. What is split always streams, and so
+    /// does the copy.
+    pub(crate) fn of_one_file(mut self) -> Self {
+        use engine_backend::scene::level_streaming::StreamingSettings;
+        if self.is_split() {
+            self.values.remove(StreamingSettings::SPLIT_KEY);
+            let on = Value::Bool(true);
+            self.values
+                .insert(StreamingSettings::ENABLED_KEY.into(), on);
+        }
+        self
+    }
+}
+
 impl Default for WorldSettingsData {
     fn default() -> Self {
         Self {

@@ -36,7 +36,7 @@ starting with `#![cfg(test)]`; inside other files it is the body of a
 |---|---|---|
 | `fn_length` | A function longer than 100 lines counts one | A 600-line function cannot be held in a reader's head or reviewed. |
 | `file_length` | A file over 600 lines (tests: 1500); the baseline stores the line count | One file, one job. Storing the size means an over-long file cannot keep growing. |
-| `process_comments` | A comment line with `Phase N`, `P<digit>` (in `//` comments) or a bare issue number (`#1234`, `Pulsar-Native#1234`) | Process belongs in commits and `.agents/` plans; source explains the code. Allowed: `TODO(#1234): what and why`. |
+| `process_comments` | A comment line with `Phase N`, `P<digit>` (in `//` comments) or a bare issue number (`#1234`, `Pulsar-Native#1234`) | Process belongs in commits and pull requests; source explains the code. Allowed: `TODO(#1234): what and why`. |
 | `println` | `println!`/`eprintln!` in non-test library code | The engine logs through `tracing`, which has levels, spans and the Tasks window. |
 | `unwrap` | `.unwrap()` in non-test code | A panic with no message. Use `?`, or `expect("why this cannot fail")`. |
 | `pub_result_string` | `Result<_, String>` in a `pub fn` signature (non-test) | Stringly errors cannot be matched on or chained. Use a `pulsar_error` type. |
@@ -86,7 +86,7 @@ measurement is wrong, by fixing the script.
   table of contents (`mod` lines, docs, curated `pub use`).
 - `process_comments`: delete the reference, keeping any explanation that
   helps a reader of the code. The context lives in the commit message or the
-  `.agents/*_PLAN.md`. A real TODO becomes `TODO(#NNNN): what and why`.
+  the engine documentation (`docs/`). A real TODO becomes `TODO(#NNNN): what and why`.
 - `println`: use `tracing::{info, warn, error, debug}`.
 - `unwrap`: propagate with `?`; where the case really cannot happen, say why
   with `expect("...")`.

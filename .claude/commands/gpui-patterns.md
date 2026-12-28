@@ -195,7 +195,7 @@ if let Some(strong) = weak.upgrade() {
 
 A bare `cx.spawn` is for UI glue only: a short timer, showing a result. Work that loads, scans, builds or waits runs as an
 editor task, so it shows in the Tasks window with its log: `editor_task_queue::global().submit_async(..)`, or
-`editor_task_queue::tracked(description, future)` around the work inside `cx.spawn` (`.agents/EDITOR_TASKS.md`).
+`editor_task_queue::tracked(description, future)` around the work inside `cx.spawn` (`docs/public/docs/engine-dev/foundations/editor-tasks.md`).
 
 ### Inside `Context<T>` (entity method):
 ```rust
