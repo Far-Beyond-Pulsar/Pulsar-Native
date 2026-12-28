@@ -1,5 +1,6 @@
-//! The picture of a simulated pond: the water plugin draws what the fluid
-//! world publishes, still, flowing and falling, smooth and as blocks.
+//! The picture of the fluid world: the water plugin draws its surface, still,
+//! flowing and falling, smooth and as blocks, and the fog plugin its smoke and
+//! flames.
 //!
 //! `SCREEN_DUMP_DIR` writes each frame it looks at as a PNG.
 
@@ -131,10 +132,10 @@ impl Level {
         }
     }
 
-    /// Frames of 1/60 s until there is water at `point`, and those that bring
-    /// it to the picture. The physics thread keeps its own time, and water
-    /// waits for the ground: a fixed number of frames may see neither.
-    fn play_until_wet(&mut self, point: [f64; 3]) {
+    /// Frames of 1/60 s until the fluid world `is_so`, and those that bring it
+    /// to the picture. The physics thread keeps its own time, and fluids wait
+    /// for the ground: a fixed number of frames may see neither.
+    fn play_until(&mut self, what: &str, is_so: impl Fn(&fluids_sim::World) -> bool) {
         let mut after = None;
         for _ in 0..60 * 300 {
             self.frame();
@@ -143,17 +144,33 @@ impl Level {
                 .scope()
                 .resource::<FluidSession>()
                 .expect("fluids are in play");
-            let wet = session
+            let is_so = session
                 .shared()
-                .with(|simulation| simulation.world().sample(to_sim(point)).is_some())
+                .with(|simulation| is_so(simulation.world()))
                 .expect("it runs");
             after = match after {
                 Some(30) => return,
                 Some(frames) => Some(frames + 1),
-                None => wet.then_some(0),
+                None => is_so.then_some(0),
             };
         }
-        panic!("no water at {point:?} in five minutes of play");
+        panic!("no {what} in five minutes of play");
+    }
+
+    fn play_until_wet(&mut self, point: [f64; 3]) {
+        self.play_until(&format!("water at {point:?}"), |world| {
+            world.sample(to_sim(point)).is_some()
+        });
+    }
+
+    /// Until this part of the air at each of `points` is gas.
+    fn play_until_smoky(&mut self, points: &[[f64; 3]], part: f32) {
+        self.play_until(&format!("smoke at {points:?}"), |world| {
+            points.iter().all(|point| {
+                let air = world.air_at(to_sim(*point));
+                air.is_some_and(|air| air.parts.iter().map(|(_, part)| part).sum::<f32>() > part)
+            })
+        });
     }
 }
 
@@ -508,5 +525,118 @@ fn a_lake_runs_out_where_its_shore_goes() {
     assert!(
         ran > 0.5,
         "the water that ran out covers {ran} of the floor"
+    );
+}
+
+/// The left room and the right one, as the camera sees them.
+const ROOMS: [[u32; 4]; 2] = [[24, 46, 42, 60], [58, 46, 76, 60]];
+
+/// The corners of the room about `x`, near its floor.
+fn corners(x: f64) -> [[f64; 3]; 4] {
+    [(-2.5, -3.5), (2.5, -3.5), (-2.5, -0.5), (2.5, -0.5)].map(|(dx, z)| [x + dx, 0.5, z])
+}
+
+#[test]
+fn smoke_fills_one_room_and_the_next_when_its_door_opens() {
+    let Some(screen) = screen() else { return };
+    // Two rooms of 6 x 4 m beside each other. The last block is the door.
+    let blocks = [
+        ([0.0, -0.5, 0.0], [22.0, 0.5, 22.0]),
+        ([0.0, 1.5, -4.1], [6.2, 1.5, 0.1]),
+        ([-6.1, 1.5, -2.0], [0.1, 1.5, 2.0]),
+        ([6.1, 1.5, -2.0], [0.1, 1.5, 2.0]),
+        ([0.0, 1.5, -2.75], [0.1, 1.5, 1.25]),
+        ([0.0, 1.5, -0.75], [0.1, 1.5, 0.75]),
+    ];
+    let mut level = Level::new(&blocks, [0.0, 50.0, 0.0]);
+    level.fill(&["Pond"], false);
+    // The roof and the front are not to be seen, and shut.
+    let glass = [
+        ([0.0, 3.1, -2.0], [6.2, 0.1, 2.2]),
+        ([0.0, 1.5, 0.1], [6.2, 1.5, 0.1]),
+    ];
+    for (index, (middle, half)) in glass.into_iter().enumerate() {
+        basin::place(
+            &mut level.editor.scene.world_mut(),
+            &format!("Glass {index}"),
+            middle,
+            "ColliderComponent",
+            &[("half_extents", json!(half))],
+        );
+    }
+    let camera = EditorCameraState {
+        position: [0.0, 2.0, 9.0],
+        yaw: 0.0,
+        pitch: -0.05,
+    };
+    let mut renderer = stage(&level.editor, camera);
+    let clear = screen.frame(&level.editor, &mut renderer, "smoke-clear");
+    let leak = [
+        ("fluid", json!("smoke")),
+        ("litres_per_second", json!(1000.0)),
+    ];
+    basin::place(
+        &mut level.editor.scene.world_mut(),
+        "Leak",
+        [-3.0, 0.5, -2.0],
+        "FluidPortComponent",
+        &leak,
+    );
+    level.play_until_smoky(&corners(-3.0), 0.1);
+    let shut = screen.frame(&level.editor, &mut renderer, "smoke-shut");
+    let door = level.wall;
+    level.editor.scene.world_mut().despawn_tree(door);
+    let doorless = screen.frame(&level.editor, &mut renderer, "smoke-door");
+    level.play_until_smoky(&corners(3.0), 0.1);
+    let open = screen.frame(&level.editor, &mut renderer, "smoke-open");
+
+    let [left, right] = ROOMS.map(|room| changed(&clear, &shut, room));
+    assert!(left > 0.9, "the smoke covers {left} of its room");
+    assert!(right < 0.05, "{right} of the room behind the door changed");
+    let right = changed(&doorless, &open, ROOMS[1]);
+    assert!(right > 0.9, "the smoke covers {right} of the next room");
+}
+
+/// Over the burning oil, and as high up beside it.
+const FLAMES: [u32; 4] = [46, 48, 54, 56];
+const PLUME: [u32; 4] = [46, 22, 54, 34];
+const BESIDE: [u32; 4] = [10, 22, 22, 34];
+
+#[test]
+fn a_fire_glows_under_its_smoke() {
+    let Some(screen) = screen() else { return };
+    let ground = [([0.0, -0.5, 0.0], [22.0, 0.5, 22.0])];
+    let mut level = Level::new(&ground, [0.0, 50.0, 0.0]);
+    level.fill(&["Pond"], false);
+    let camera = EditorCameraState {
+        position: [0.0, 2.5, 14.0],
+        yaw: 0.0,
+        pitch: 0.05,
+    };
+    let mut renderer = stage(&level.editor, camera);
+    let before = screen.frame(&level.editor, &mut renderer, "fire-before");
+    let oil = [
+        ("fluid", json!("oil")),
+        ("size", json!([2.0, 2.0])),
+        ("depth", json!(0.02)),
+    ];
+    let torch = [("radius", json!(1.5))];
+    for (name, height, class, properties) in [
+        ("Oil", 0.02, "FluidBodyComponent", &oil[..]),
+        ("Torch", 0.1, "FluidFireComponent", &torch[..]),
+    ] {
+        let world = &mut level.editor.scene.world_mut();
+        basin::place(world, name, [0.0, height, 0.0], class, properties);
+    }
+    level.play_until_smoky(&[[0.0, 6.0, 0.0]], 0.05);
+    let burning = screen.frame(&level.editor, &mut renderer, "fire-burning");
+
+    let [plume, beside] = [PLUME, BESIDE].map(|part| changed(&before, &burning, part));
+    assert!(plume > 0.7, "the smoke covers {plume} of the sky over it");
+    assert!(beside < 0.1, "{beside} of the sky beside it changed");
+    let [red, _, blue] = screen::mean(&burning, FLAMES);
+    assert!(
+        red > blue + 40.0,
+        "a flame is orange: {red} of red, {blue} of blue"
     );
 }

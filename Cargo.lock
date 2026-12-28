@@ -5008,6 +5008,7 @@ dependencies = [
  "engine_class_derive",
  "fluids_sim",
  "glam 0.33.5",
+ "helio-fog-api",
  "helio-water-api",
  "parking_lot 0.12.5",
  "profiling_api",
@@ -5130,11 +5131,14 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "engine_class_derive",
+ "glam 0.33.5",
  "helio-feature-api",
+ "helio-fog-api",
  "helio-pass-ray-fog",
  "helio-pass-volumetric-fog",
  "helio-scene-join",
  "helio_component",
+ "profiling_api",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
@@ -5170,6 +5174,7 @@ dependencies = [
  "glam 0.33.5",
  "helio",
  "helio-core",
+ "helio-fog-api",
  "helio-graph-asset",
  "helio-pass-ray-fog",
  "helio-pass-volumetric-fog",
@@ -5178,6 +5183,7 @@ dependencies = [
  "plugin_editor_api",
  "pollster 0.4.0",
  "pulsar_plugins",
+ "pulsar_scene_model",
  "pulsar_settings",
  "pulsar_world_registry",
  "rust-i18n",
@@ -6962,6 +6968,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-fog-api"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "half",
+]
+
+[[package]]
 name = "helio-foliage-api"
 version = "0.1.0"
 dependencies = [
@@ -8269,6 +8283,7 @@ dependencies = [
  "helio-components",
  "helio-core",
  "helio-feature-api",
+ "helio-fog-api",
  "helio-frame-api",
  "helio-light-api",
  "helio-mats",
@@ -9450,6 +9465,7 @@ dependencies = [
  "helio-clade-format",
  "helio-core",
  "helio-feature-api",
+ "helio-fog-api",
  "helio-foliage-api",
  "helio-frame-api",
  "helio-graph-asset",
