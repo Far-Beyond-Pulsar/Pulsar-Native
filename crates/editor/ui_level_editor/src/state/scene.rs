@@ -504,6 +504,12 @@ impl SceneDomain {
         self.opening.as_deref().or(self.current_scene.as_deref())
     }
 
+    /// Whether something would be lost if the level closed now. A save that is
+    /// not over yet may still fail, or leave something out.
+    pub fn is_unsaved(&self) -> bool {
+        self.has_unsaved_changes || self.is_saving()
+    }
+
     /// Use the host's undo histories from now on, keeping the edits made
     /// so far.
     pub fn set_undo_service(&mut self, service: UndoService) {

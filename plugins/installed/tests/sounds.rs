@@ -896,3 +896,57 @@ fn a_character_goes_to_the_portal_a_noise_came_out_of() {
     link(&mut guard.game.world, there, 0);
     assert_eq!(guard.hears(noise, 15.0), None);
 }
+
+/// A level that streams lets go of what loops where nobody hears it, however
+/// its object is scaled, and keeps what would start anew.
+#[test]
+fn a_level_that_streams_lets_go_of_sounds_out_of_earshot() {
+    let _one = one_at_a_time();
+    let project = tempfile::tempdir().unwrap();
+    let at = |id: &str, x: f64, scale: f64, class: &str, data: Value| {
+        json!({
+            "id": id, "name": id, "object_type": "Empty",
+            "transform": {
+                "position": [x, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [scale, scale, scale],
+            },
+            "visible": true, "locked": false, "props": {},
+            "component_instances": [component(class, data)],
+        })
+    };
+    const SOURCE: &str = "AudioSourceComponent";
+    const ZONE: &str = "AmbientSoundComponent";
+    let loops = json!({ "max_distance": 1000.0 });
+    let level = json!({
+        "version": "2.3", "components": {}, "metadata": {},
+        "objects": [
+            at("near", 10.0, 1.0, SOURCE, json!({})),
+            at("far", 2000.0, 1.0, SOURCE, json!({})),
+            at("loud", 1050.0, 0.1, SOURCE, loops),
+            at("once", 2000.0, 1.0, SOURCE, json!({ "looping": false })),
+            at("waits", 2000.0, 1.0, SOURCE, json!({ "play_on_start": false })),
+            at("forest", 2000.0, 1.0, ZONE, json!({ "radius": 50.0 })),
+            at("wind", 2000.0, 1.0, ZONE, json!({ "radius": 0.0 })),
+            at("music", 2000.0, 1.0, "MusicComponent", json!({})),
+            at("steps", 2000.0, 1.0, "FootstepComponent", json!({})),
+        ],
+        "world_settings": {
+            "level_streaming": true, "streaming_cell_size": 32.0, "streaming_load_range": 100.0
+        },
+    });
+    std::fs::write(project.path().join("a.level"), level.to_string()).unwrap();
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 0);
+    game.request_level("a.level");
+    game.process_level_requests().expect("it loads");
+    for _ in 0..30 {
+        game.tick_once();
+    }
+
+    let store = game.scene_store.read();
+    let here = |id: &&str| store.world.entity_for(id).is_some();
+    let all = [
+        "near", "far", "loud", "once", "waits", "forest", "wind", "music", "steps",
+    ];
+    let there: Vec<&str> = all.into_iter().filter(here).collect();
+    assert_eq!(there, ["near", "loud", "once", "waits", "wind", "music"]);
+}

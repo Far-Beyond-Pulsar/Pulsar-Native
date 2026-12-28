@@ -13,10 +13,11 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use engine_fs::virtual_fs;
+use level_files::SplitLevel;
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
-use crate::scene_edit::{level_io, LevelEditorCameraState, ObjectId};
+use crate::scene_edit::{level_io, split_files, LevelEditorCameraState, ObjectId};
 use crate::ui::save::{snapshot, SaveKind};
 use crate::LevelEditorState;
 
@@ -33,6 +34,10 @@ pub(crate) struct Level {
     path: Option<PathBuf>,
     /// The file with its contents, when they are not what `path` has.
     contents: Option<PathBuf>,
+    /// The file with what a save of `contents` compares with; `None` for a level
+    /// in one file.
+    #[serde(default)]
+    known: Option<PathBuf>,
     pub camera: Option<LevelEditorCameraState>,
     pub selection: Vec<ObjectId>,
 }
@@ -46,6 +51,16 @@ impl Level {
     pub fn unsaved(&self) -> Result<Option<Vec<u8>>, String> {
         let read = |file| virtual_fs::read_file(file).map_err(|error| error.to_string());
         self.contents.as_deref().map(read).transpose()
+    }
+
+    /// What was known of the files of a split level when the contents were made.
+    pub fn known(&self) -> Result<Option<SplitLevel>, String> {
+        let Some(file) = &self.known else {
+            return Ok(None);
+        };
+        let bytes = virtual_fs::read_file(file).map_err(|error| error.to_string())?;
+        let known = serde_json::from_slice(&bytes).map_err(|error| error.to_string())?;
+        Ok(Some(known))
     }
 }
 
@@ -77,13 +92,14 @@ fn write_level(
         let state = state.read();
         (
             state.scene.tab_file().map(Path::to_owned),
-            state.scene.has_unsaved_changes,
+            state.scene.is_unsaved(),
             state.scene.selected_objects(),
         )
     };
     if path.is_none() && !unsaved {
         return Ok(None);
     }
+    let mut known = None;
     if unsaved {
         // A save keeps what it does not know of the file it replaces.
         let saved = path
@@ -96,11 +112,21 @@ fn write_level(
             virtual_fs::write_file(file, saved.as_bytes()).map_err(|error| error.to_string())?;
         }
         let snapshot = snapshot(state, file, camera.clone(), SaveKind::Copy)?;
+        let files = snapshot.copy_of.clone();
         level_io::write_level(snapshot, file)?;
+        // After it: it reads the closed regions, whose files are known from then on.
+        if let Some(files) = files {
+            let text = serde_json::to_vec(&split_files::comparison(&files));
+            let text = text.map_err(|error| error.to_string())?;
+            let beside = file.with_extension("known.json");
+            virtual_fs::write_file(&beside, &text).map_err(|error| error.to_string())?;
+            known = Some(beside);
+        }
     }
     Ok(Some(Level {
         path,
         contents: unsaved.then(|| file.to_owned()),
+        known,
         camera,
         selection,
     }))
@@ -115,6 +141,12 @@ fn pass_on(levels: &[Level], folder: &Path) -> Result<Vec<Level>, String> {
             let file = folder.join(format!("left-{index}.level"));
             virtual_fs::create_dir_all(folder).map_err(|error| error.to_string())?;
             virtual_fs::write_file(&file, &contents).map_err(|error| error.to_string())?;
+            if let Some(known) = &level.known {
+                let beside = file.with_extension("known.json");
+                let known = virtual_fs::read_file(known).map_err(|error| error.to_string())?;
+                virtual_fs::write_file(&beside, &known).map_err(|error| error.to_string())?;
+                level.known = Some(beside);
+            }
             level.contents = Some(file);
         }
     }
@@ -224,6 +256,56 @@ mod tests {
         assert_eq!(names, ["House", "Tower"]);
     }
 
+    /// The files changed before the hand-over. The next editor reads them so, and
+    /// must still not take them for what these contents were made from.
+    #[test]
+    fn a_save_after_it_leaves_what_another_program_changed_before() {
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("town.level");
+        let state = Arc::new(RwLock::new(LevelEditorState::new()));
+        add(&state, "House");
+        crate::ui::save::save_now(&state, &path, None).unwrap();
+        level_files::split_into_regions(&path, "town.level", |_| Default::default()).unwrap();
+        let (id, theirs) = {
+            let mut state = state.write();
+            level_io::load_from_file(&mut state.scene.world_mut(), &path).unwrap();
+            state.scene.set_current_scene(Some(path.clone()), false);
+            let world = state.scene.world();
+            let house = crate::scene_edit::objects::get_all_objects(&world).remove(0);
+            let parts = std::fs::read_dir(level_files::objects_folder(&path)).unwrap();
+            let name = format!("{}.object", house.id);
+            let mut files = parts.map(|it| it.unwrap().path().join(&name));
+            let theirs = files.find(|file| file.exists()).unwrap();
+            (house.id, theirs)
+        };
+        let text = std::fs::read_to_string(&theirs).unwrap();
+        let text = text.replace("\"House\"", "\"Theirs\"");
+        std::fs::write(&theirs, &text).unwrap();
+        let name = "Mine".into();
+        execute_command(&mut state.write(), SceneCommand::SetName { id, name });
+        state.write().scene.has_unsaved_changes = true;
+
+        let first = folder.path().join("first");
+        let level = write_level(&state, None, &first.join("0.level")).unwrap();
+        // Another editor in between opens nothing.
+        let level = pass_on(&[level.unwrap()], &folder.path().join("second")).unwrap();
+        std::fs::remove_dir_all(&first).unwrap();
+        let contents = level[0].unsaved().unwrap().unwrap();
+        let mut prepared = level_io::prepare_level_contents_for_hydration(contents, &path).unwrap();
+        prepared.compare_with(level[0].known().unwrap().unwrap());
+        let next = Arc::new(RwLock::new(LevelEditorState::new()));
+        {
+            let mut state = next.write();
+            let registry = Default::default();
+            let mut world = state.scene.world_mut();
+            level_io::hydrate(&mut world, &mut prepared, &registry, &mut |_| {});
+            drop(world);
+            state.scene.set_current_scene(Some(path.clone()), false);
+        }
+        assert!(crate::ui::save::save_now(&next, &path, None).is_err());
+        assert_eq!(std::fs::read_to_string(&theirs).unwrap(), text);
+    }
+
     #[test]
     fn a_level_nobody_opened_again_goes_on_to_the_next_editor() {
         let folder = tempfile::tempdir().unwrap();
@@ -233,6 +315,7 @@ mod tests {
         let level = |contents| Level {
             path: Some("town.level".into()),
             contents,
+            known: None,
             camera: None,
             selection: vec![],
         };

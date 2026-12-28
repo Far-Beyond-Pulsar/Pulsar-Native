@@ -156,7 +156,7 @@ impl LevelEditorPanel {
             return self.decoration.lock().clone();
         };
         let file = state.scene.tab_file().map(ToOwned::to_owned);
-        let unsaved = state.scene.has_unsaved_changes;
+        let unsaved = state.scene.is_unsaved();
         drop(state);
         let mut cached = self.decoration.lock();
         if cached.file != file || cached.icon.is_none() {
