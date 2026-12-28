@@ -6,6 +6,7 @@ use crate::uri;
 use std::path::PathBuf;
 
 const PROJECT_PATH_FLAG: &str = "--project-path";
+const LEVEL_FLAG: &str = "--level";
 const SKIP_NOTICE_FLAG: &str = "--skip-compatibility-notice";
 /// Set to anything but empty, `0` or `false` to act as [`SKIP_NOTICE_FLAG`].
 const SKIP_NOTICE_ENV: &str = "PULSAR_SKIP_COMPATIBILITY_NOTICE";
@@ -15,6 +16,9 @@ const SKIP_NOTICE_ENV: &str = "PULSAR_SKIP_COMPATIBILITY_NOTICE";
 pub struct ParsedArgs {
     pub verbose: bool,
     pub project_path: Option<PathBuf>,
+    /// The level to open instead of the project's default one, absolute or
+    /// relative to the project.
+    pub level: Option<PathBuf>,
     /// Log the startup compatibility notice instead of showing it (scripted runs).
     pub skip_compatibility_notice: bool,
     pub uri_command: Option<uri::UriCommand>,
@@ -24,28 +28,31 @@ pub struct ParsedArgs {
 pub fn parse_args() -> ParsedArgs {
     let args: Vec<String> = std::env::args().collect();
     let verbose = args.iter().any(|a| a == "-v" || a == "--verbose");
-    let project_path = parse_project_path(&args);
+    let project_path = parse_path(&args, PROJECT_PATH_FLAG);
+    let level = parse_path(&args, LEVEL_FLAG);
     let skip_compatibility_notice =
         skips_compatibility_notice(&args, std::env::var(SKIP_NOTICE_ENV).ok().as_deref());
     let uri_command = uri::parse_launch_args().unwrap_or_default();
     ParsedArgs {
         verbose,
         project_path,
+        level,
         skip_compatibility_notice,
         uri_command,
     }
 }
 
-fn parse_project_path(args: &[String]) -> Option<PathBuf> {
+/// The path given as `<flag> <path>` or `<flag>=<path>`.
+fn parse_path(args: &[String], flag: &str) -> Option<PathBuf> {
     args.iter().enumerate().find_map(|(index, arg)| {
-        if arg == PROJECT_PATH_FLAG {
+        if arg == flag {
             return args
                 .get(index + 1)
                 .filter(|value| !value.starts_with('-'))
                 .map(PathBuf::from);
         }
 
-        arg.strip_prefix("--project-path=").map(PathBuf::from)
+        arg.strip_prefix(flag)?.strip_prefix('=').map(PathBuf::from)
     })
 }
 
@@ -61,8 +68,12 @@ fn skips_compatibility_notice(args: &[String], env: Option<&str>) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::{parse_project_path, skips_compatibility_notice};
+    use super::{parse_path, skips_compatibility_notice, LEVEL_FLAG, PROJECT_PATH_FLAG};
     use std::path::PathBuf;
+
+    fn parse_project_path(args: &[String]) -> Option<PathBuf> {
+        parse_path(args, PROJECT_PATH_FLAG)
+    }
 
     fn args(values: &[&str]) -> Vec<String> {
         values.iter().map(|value| (*value).to_string()).collect()
@@ -101,6 +112,21 @@ mod tests {
         assert_eq!(
             parse_project_path(&args(&["pulsar_engine", "--project-path", "--verbose"])),
             None
+        );
+    }
+
+    #[test]
+    fn parses_the_level_beside_the_project() {
+        let given = args(&[
+            "pulsar_engine",
+            "--project-path",
+            "demo",
+            "--level=scene/hall.level",
+        ]);
+        assert_eq!(parse_project_path(&given), Some(PathBuf::from("demo")));
+        assert_eq!(
+            parse_path(&given, LEVEL_FLAG),
+            Some(PathBuf::from("scene/hall.level"))
         );
     }
 
