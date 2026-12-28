@@ -30,6 +30,7 @@ runs:
           libssl-dev
           libudev-dev
           libwayland-dev
+          libx11-dev
           libxkbcommon-x11-dev
           lld
           mesa-vulkan-drivers
