@@ -4,11 +4,11 @@
 //! `SCREEN_DUMP_DIR` writes each frame it looks at as a PNG.
 
 use engine_backend::scene::{SceneWorldExt, Transform};
-use engine_backend::subsystems::render::EditorCameraState;
+use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use installed_plugins::fluids_plugin::fluids_component::ground::to_sim;
 use installed_plugins::fluids_plugin::fluids_component::session::{FluidSession, BLOCKS_SETTING};
 use pulsar_events::{EventHub, FlushPoint};
-use pulsar_scenedb::Entity;
+use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_component_lifecycle::SessionKind;
 use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
 use pulsar_world_registry::{
@@ -32,6 +32,34 @@ struct Level {
     wall: Entity,
 }
 
+/// Gives `object` a grey block of these half extents to be seen as.
+fn draw_as_a_block(world: &mut World, object: Entity, half: [f64; 3]) {
+    let cube = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../assets/meshes/primitives/SM_Cube.fbx"
+    );
+    // The cube is 200 units wide. A collider ignores the scale.
+    world.get_mut::<Transform>(object).unwrap().get_mut().scale =
+        half.map(|half| (half / 100.0) as f32);
+    pulsar_world_registry::place_component(
+        world,
+        object,
+        NewInstance::new("StaticMeshComponent"),
+        ComponentPayload::Json(json!({
+            "mesh_asset": cube,
+            "legacy_material_override": {
+                "base_color": [0.5, 0.42, 0.34, 1.0],
+                "metallic": 0.0,
+                "roughness": 1.0,
+                "emissive_color": [0.0, 0.0, 0.0],
+                "emissive_intensity": 0.0,
+                "alpha": 1.0,
+            },
+        })),
+    )
+    .unwrap();
+}
+
 impl Level {
     /// The pond with a grey block drawn for each solid one, a sun and a sky.
     fn new(blocks: &[([f64; 3], [f64; 3])], pond: [f64; 3]) -> Self {
@@ -39,32 +67,9 @@ impl Level {
         let wall = {
             let world = &mut *editor.scene.world_mut();
             let wall = basin::build_with(world, blocks, pond);
-            let cube = concat!(
-                env!("CARGO_MANIFEST_DIR"),
-                "/../../assets/meshes/primitives/SM_Cube.fbx"
-            );
             for (index, (_, half)) in blocks.iter().enumerate() {
                 let block = world.entity_for(&format!("Block {index}")).unwrap();
-                // The cube is 200 units wide. A collider ignores the scale.
-                world.get_mut::<Transform>(block).unwrap().get_mut().scale =
-                    half.map(|half| (half / 100.0) as f32);
-                pulsar_world_registry::place_component(
-                    world,
-                    block,
-                    NewInstance::new("StaticMeshComponent"),
-                    ComponentPayload::Json(json!({
-                        "mesh_asset": cube,
-                        "legacy_material_override": {
-                            "base_color": [0.5, 0.42, 0.34, 1.0],
-                            "metallic": 0.0,
-                            "roughness": 1.0,
-                            "emissive_color": [0.0, 0.0, 0.0],
-                            "emissive_intensity": 0.0,
-                            "alpha": 1.0,
-                        },
-                    })),
-                )
-                .unwrap();
+                draw_as_a_block(world, block, *half);
             }
             // Straight down, in lux.
             let light = [
@@ -365,4 +370,133 @@ fn a_canal_is_dry_until_it_reaches_the_sea() {
     assert!(in_canal < 0.05, "{in_canal} of the dry pit has water in it");
     let filled = changed(&dry, &canal, CANAL);
     assert!(filled > 0.9, "the sea covers {filled} of the canal");
+}
+
+/// Behind the boat, where it came from, and far off to its side.
+const WAKE: [u32; 4] = [34, 40, 52, 60];
+const ASIDE: [u32; 4] = [2, 4, 14, 14];
+
+/// A flat sea, as the fluid world has it.
+fn a_flat_sea() -> (Level, HelioRenderer) {
+    let bed = [([0.0, -8.5, 0.0], [60.0, 0.5, 60.0])];
+    let mut level = Level::new(&bed, [0.0, 50.0, 0.0]);
+    level.fill(&["Pond"], false);
+    basin::place(
+        &mut level.editor.scene.world_mut(),
+        "Sea",
+        [0.0; 3],
+        "WaterVolumeComponent",
+        &[("wave_amplitude", json!(0.0))],
+    );
+    let camera = EditorCameraState {
+        position: [0.0, 14.0, 16.0],
+        yaw: 0.0,
+        pitch: -0.72,
+    };
+    let renderer = stage(&level.editor, camera);
+    level.play_until_wet([0.0, -1.0, 0.0]);
+    (level, renderer)
+}
+
+/// Two seconds of a boat half as heavy as water, shot over it from left to
+/// right.
+fn shoot_a_boat(level: &mut Level) {
+    let half = [1.5, 0.5, 0.75];
+    {
+        let world = &mut *level.editor.scene.world_mut();
+        let boat = basin::place(
+            world,
+            "Boat",
+            [-9.0, 0.0, 0.0],
+            "ColliderComponent",
+            &[("half_extents", json!(half))],
+        );
+        draw_as_a_block(world, boat, half);
+        let body = ComponentPayload::Json(json!({
+            "mass": 4000.0 * half.iter().product::<f64>(),
+            "linear_velocity": [12.0, 0.0, 0.0],
+        }));
+        let class = NewInstance::new("RigidBodyComponent");
+        pulsar_world_registry::place_component(world, boat, class, body).unwrap();
+    }
+    level.play(2.0);
+}
+
+/// Such a boat leaves waves behind it, and the sea far from it lies as it did.
+#[test]
+fn a_boat_leaves_a_wake_on_the_sea() {
+    let Some(screen) = screen() else { return };
+    let (mut level, mut renderer) = a_flat_sea();
+    let flat = screen.frame(&level.editor, &mut renderer, "wake-flat");
+    shoot_a_boat(&mut level);
+    let wake = screen.frame(&level.editor, &mut renderer, "wake");
+    let [behind, aside] = [WAKE, ASIDE].map(|part| changed(&flat, &wake, part));
+    assert!(
+        behind > 0.3,
+        "waves cover {behind} of the sea behind the boat"
+    );
+    assert!(aside < 0.05, "{aside} of the sea far from it changed");
+}
+
+/// What a sea costs at 1920x1080, flat and with a wake on it.
+#[test]
+#[ignore = "diagnostic: prints GPU timings"]
+fn what_a_wake_costs() {
+    let Some(screen) = screen() else { return };
+    let (mut level, mut renderer) = a_flat_sea();
+    let mut print = |level: &Level, name: &str| {
+        let costs = screen.costs(&level.editor, &mut renderer, [1920, 1080]);
+        assert!(!costs.is_empty(), "no GPU timings");
+        eprintln!("{name}: {:.3} ms in all", costs.values().sum::<f32>());
+        for (pass, ms) in costs.iter().filter(|(pass, _)| pass.contains("Water")) {
+            eprintln!("    {pass} {ms:.3} ms");
+        }
+    };
+    print(&level, "flat");
+    shoot_a_boat(&mut level);
+    print(&level, "with a wake");
+}
+
+/// A lake, a volume in a box, stands in its basin, and runs out over the floor
+/// when a side of it goes.
+#[test]
+fn a_lake_runs_out_where_its_shore_goes() {
+    let Some(screen) = screen() else { return };
+    let mut level = Level::new(&basin::blocks(), [0.0, 50.0, 0.0]);
+    level.fill(&["Pond"], false);
+    let camera = EditorCameraState {
+        position: [0.0, 14.0, 16.0],
+        yaw: 0.0,
+        pitch: -0.72,
+    };
+    let mut renderer = stage(&level.editor, camera);
+    let dry = screen.frame(&level.editor, &mut renderer, "lake-dry");
+    let lake = [
+        ("size", json!([8.0, 3.0, 8.0])),
+        ("surface_height_offset", json!(1.4)),
+        ("bounded", json!(true)),
+        ("wave_amplitude", json!(0.0)),
+    ];
+    basin::place(
+        &mut level.editor.scene.world_mut(),
+        "Lake",
+        [0.0; 3],
+        "WaterVolumeComponent",
+        &lake,
+    );
+    level.play_until_wet([0.0, 1.0, 0.0]);
+    let still = screen.frame(&level.editor, &mut renderer, "lake-still");
+    let wall = level.wall;
+    level.editor.scene.world_mut().despawn_tree(wall);
+    level.play_until_wet([13.0, 0.05, 0.0]);
+    let flowing = screen.frame(&level.editor, &mut renderer, "lake-flowing");
+
+    let [pond, floor] = [BASIN, FLOOR].map(|part| changed(&dry, &still, part));
+    assert!(pond > 0.9, "the still lake covers {pond} of the basin");
+    assert!(floor < 0.05, "{floor} of the dry floor changed");
+    let ran = changed(&still, &flowing, FLOOR);
+    assert!(
+        ran > 0.5,
+        "the water that ran out covers {ran} of the floor"
+    );
 }
