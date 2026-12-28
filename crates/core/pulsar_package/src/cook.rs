@@ -109,7 +109,10 @@ impl AssetResolver {
     /// What a file named by path names in turn.
     pub(crate) fn path_needs(&self, source: &Path, bytes: &[u8]) -> Vec<String> {
         let source = source.to_string_lossy();
-        let readers = self.path_files.iter().filter(|reader| reader.reads(&source));
+        let readers = self
+            .path_files
+            .iter()
+            .filter(|reader| reader.reads(&source));
         readers.flat_map(|reader| (reader.needs)(bytes)).collect()
     }
 
@@ -966,7 +969,8 @@ mod tests {
         std::fs::create_dir_all(root.join("assets/stuff")).unwrap();
         std::fs::write(root.join("assets/stuff/slime.goo"), "stuff/reek.goo").unwrap();
         let resolver = AssetResolver::new(root, None);
-        let placed = || json!({ "what": "stuff/slime.goo", "other": "slime", "all": ["stuff/gone.goo"] });
+        let placed =
+            || json!({ "what": "stuff/slime.goo", "other": "slime", "all": ["stuff/gone.goo"] });
         let (mut value, mut assets) = (placed(), AssetSet::default());
         rewrite_assets(&mut value, &resolver, &mut assets, "level");
         assert_eq!(value, placed());
@@ -976,7 +980,10 @@ mod tests {
         rewrite_assets(&mut value, &resolver, &mut assets, "level");
         assert_eq!(value["what"], "assets/stuff/slime.goo");
         assert_eq!(value["other"], "slime");
-        assert_eq!(assets.unresolved, [("level.all[0]".to_owned(), "stuff/gone.goo".to_owned())]);
+        assert_eq!(
+            assets.unresolved,
+            [("level.all[0]".to_owned(), "stuff/gone.goo".to_owned())]
+        );
         let source = &assets.assets["assets/stuff/slime.goo"];
         let needs = resolver.path_needs(source, &std::fs::read(source).unwrap());
         assert_eq!(needs, ["stuff/reek.goo"]);
