@@ -1,7 +1,7 @@
 //! Cells in and out of the world while the level plays.
 
 use crate::clock::Instant;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
@@ -115,7 +115,7 @@ pub struct LevelStreaming {
     late: HashSet<usize>,
     /// The cells to ask for next for that: at most [`LATE_AT_ONCE`] are in
     /// `late` and `arrived`.
-    late_next: VecDeque<usize>,
+    late_next: BTreeSet<usize>,
     /// Those of `late` that were read, each with its units still to look at
     /// ([`Self::take_late`]).
     arrived: Vec<(usize, Range<usize>)>,
@@ -149,7 +149,7 @@ impl LevelStreaming {
             work: HashMap::new(),
             reading: HashMap::new(),
             late: HashSet::new(),
-            late_next: VecDeque::new(),
+            late_next: BTreeSet::new(),
             arrived: Vec::new(),
             started: Instant::now(),
             now: Duration::ZERO,
@@ -373,8 +373,7 @@ impl LevelStreaming {
     /// Ask for the objects of `cell`, which units that outlasted it need to
     /// leave.
     fn read_late(&mut self, cell: usize) {
-        if !self.late.contains(&cell) && !self.late_next.contains(&cell) {
-            self.late_next.push_back(cell);
+        if !self.late.contains(&cell) && self.late_next.insert(cell) {
             self.ask_late();
         }
     }
@@ -382,10 +381,14 @@ impl LevelStreaming {
     /// Ask for the next of [`Self::late_next`], as many as may be.
     fn ask_late(&mut self) {
         while self.late.len() + self.arrived.len() < LATE_AT_ONCE {
-            let Some(cell) = self.late_next.pop_front() else {
+            let Some(cell) = self.late_next.pop_first() else {
                 return;
             };
             let of = &self.plan.cells[cell];
+            // Its layer may be on again, or the grid may have it back.
+            if !of.units.clone().any(|unit| self.leaves_late(cell, unit)) {
+                continue;
+            }
             if of.file.is_some() {
                 // The grid has brought it meanwhile.
                 self.arrived.push((cell, of.units.clone()));
@@ -399,6 +402,15 @@ impl LevelStreaming {
                 store.ask(cell, extent);
             }
             self.late.insert(cell);
+        }
+    }
+
+    /// Whether `unit` of `cell` is to go although its cell went without it.
+    fn leaves_late(&self, cell: usize, unit: usize) -> bool {
+        match self.units[unit] {
+            Presence::Waits => true,
+            Presence::Stays => self.is_off(cell),
+            Presence::In | Presence::Out => false,
         }
     }
 
@@ -428,12 +440,7 @@ impl LevelStreaming {
                 let Some(unit) = units.next() else {
                     break;
                 };
-                let leaves = match self.units[unit] {
-                    Presence::Waits => true,
-                    Presence::Stays => self.is_off(cell),
-                    Presence::In | Presence::Out => false,
-                };
-                if !leaves {
+                if !self.leaves_late(cell, unit) {
                     continue;
                 }
                 if self.units[unit] == Presence::Waits {

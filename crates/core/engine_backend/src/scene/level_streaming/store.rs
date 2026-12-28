@@ -441,6 +441,29 @@ mod tests {
         assert_eq!(reads.load(Ordering::Relaxed), 2 * count);
     }
 
+    /// A layer that is on again keeps its units, so their cells need no reading.
+    #[test]
+    fn nothing_more_is_read_for_a_layer_that_is_on_again() {
+        const FAR: [[f64; 3]; 1] = [[1.0e6, 0.0, 0.0]];
+        let count = 3 * LATE_AT_ONCE;
+        let (mut cells, reads, let_through) = in_cells(count, 1);
+        cells.kept = (0..count).map(|n| format!("o{n}")).collect();
+        let mut world = World::new();
+        let settings = serde_json::json!({"layers_off_at_start": "quest"});
+        layers::begin(&world, cells.layers(), &settings, Default::default());
+        let mut streaming = LevelStreaming::new(cells);
+        for _ in 0..2 * count {
+            let_through.send(()).unwrap();
+        }
+        streaming.bring_what_is_kept(&mut world);
+        streaming.step(&mut world, &FAR, Duration::ZERO);
+        layers::set_on(&world, "quest", true);
+        until_settled(&mut streaming, &mut world, &FAR);
+        assert_eq!(everything(&world).len(), count, "they stay");
+        let late = reads.load(Ordering::Relaxed) - count;
+        assert!(late <= LATE_AT_ONCE, "{late} were read for nothing");
+    }
+
     /// A server speaks of an object of a layer that is off here. The level's
     /// own is still in the world, and would take the server's with it.
     #[test]
