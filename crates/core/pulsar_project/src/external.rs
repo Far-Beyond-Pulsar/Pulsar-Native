@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::descriptor::ProjectDescriptor;
 use crate::local_plugins::{self, TrustStore};
-use crate::{hash, paths};
+use crate::{hash, package_plugins, paths};
 
 /// Changes with what is accepted and downloaded, for a view that shows it.
 pub fn revision() -> u64 {
@@ -45,8 +45,9 @@ pub const HOST: &str = std::env::consts::OS;
 /// Where a shipped game keeps the terms of others' files, beside its program.
 pub const LICENSES: &str = "Licenses";
 
-/// What the project's game has beside its program on `os` for the project's own
-/// plugins: files no build makes, each with its path there.
+/// What the project's game has beside its program on `os` for the plugins it
+/// is built with, the project's own and its packages': files no build makes,
+/// each with its path there.
 pub fn beside_game(project_root: &Path, trust: &TrustStore, os: &str) -> Vec<(PathBuf, String)> {
     // A project whose descriptor does not read is not built.
     let Ok(project) = ProjectDescriptor::read(project_root) else {
@@ -72,20 +73,27 @@ pub const SUPERSEDED_AFTER: Duration = Duration::from_secs(30 * 24 * 60 * 60);
 const ASKED: &str = "~asked";
 
 /// Remove the vendors' files that the plugins here have moved on from: versions
-/// other than those `installed` and the allowed projects' plugins ask for, of
-/// an external one of them still lists. What no plugin here names at all stays.
+/// other than those `installed`, the allowed projects' plugins and the packages
+/// of the open `project` ask for, of an external one of them still lists. What
+/// no plugin here names at all stays. A project that is opened again within
+/// [`SUPERSEDED_AFTER`] keeps what its packages need.
 ///
 /// Nothing is removed when `installed` is empty (nothing was read) or when an
 /// allowed project's plugins cannot be read.
 pub fn prune_superseded(
     installed: &[PluginDescriptor],
     trust: &TrustStore,
+    project: Option<&Path>,
 ) -> Result<Vec<PathBuf>, String> {
     if installed.is_empty() {
         return Ok(Vec::new());
     }
     let mut asking = installed.to_vec();
     asking.extend(trust.project_descriptors()?);
+    if let Some(project) = project {
+        let packages = package_plugins::needing_files(project, trust);
+        asking.extend(packages.into_iter().map(|(_, plugin)| plugin));
+    }
     Ok(trust.external().prune(&asking, SUPERSEDED_AFTER))
 }
 
@@ -646,10 +654,10 @@ mod tests {
         let installed = [plugin(ID, "2")];
 
         // Nothing read at all.
-        assert_eq!(prune_superseded(&[], &trust), Ok(vec![]));
+        assert_eq!(prune_superseded(&[], &trust, None), Ok(vec![]));
         // Which projects are allowed cannot be read.
         put(&dir.path().join("trust.json"), "not json");
-        assert!(prune_superseded(&installed, &trust).is_err());
+        assert!(prune_superseded(&installed, &trust, None).is_err());
         // Nor what an allowed project's plugin asks for.
         let project = dir.path().join("game");
         let descriptor = project.join("extensions/x/pulsar-plugin.toml");
@@ -657,7 +665,7 @@ mod tests {
         let remove = |path: &Path| LocalFsProvider::new().delete_path(path).unwrap();
         remove(&dir.path().join("trust.json"));
         trust.allow(&project).unwrap();
-        assert!(prune_superseded(&installed, &trust).is_err());
+        assert!(prune_superseded(&installed, &trust, None).is_err());
         assert!(is_there(&old.join("bin/x.dll")));
 
         // Read, and it asks for the old version: that one stays.
@@ -671,13 +679,13 @@ mod tests {
                 sha = hash::sha256_hex(b"f")
             ),
         );
-        assert_eq!(prune_superseded(&installed, &trust), Ok(vec![]));
+        assert_eq!(prune_superseded(&installed, &trust, None), Ok(vec![]));
         assert!(is_there(&old.join("bin/x.dll")));
 
         // Read, and nothing asks for it any more.
         remove(&descriptor);
         put(&old.join(ASKED), "0");
-        assert_eq!(prune_superseded(&installed, &trust), Ok(vec![old]));
+        assert_eq!(prune_superseded(&installed, &trust, None), Ok(vec![old]));
     }
 
     #[test]

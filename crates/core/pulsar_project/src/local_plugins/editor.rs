@@ -165,8 +165,6 @@ pub fn plan(
                 &found.package,
                 found.engine.as_ref(),
             ))
-        } else if !descriptor.external.is_empty() {
-            Some("a package's plugin cannot download files from a vendor yet".to_owned())
         } else if !ids.insert(descriptor.id.clone()) {
             Some("the project already has a plugin with its id".to_owned())
         } else {
