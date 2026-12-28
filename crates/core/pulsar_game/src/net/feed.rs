@@ -10,7 +10,7 @@ use std::collections::{BTreeMap, VecDeque};
 use bincode::{Decode, Encode};
 
 use super::delivery::MAX_DESTROYED;
-use super::orders::{Made, News, Order, Placed, Said, Speaks, Speech};
+use super::orders::{Made, News, Order, Placed, Said, Speaks, Speech, Steps};
 use super::protocol::{Call, ServerMessage};
 
 /// What the server of a zone says to a gateway.
@@ -72,7 +72,7 @@ struct Object {
     /// How it is introduced to those who have it, or to one player.
     made: Option<Made>,
     to_one: Option<(u32, ServerMessage)>,
-    lanes: Option<[i32; 9]>,
+    lanes: Option<Steps>,
     values: BTreeMap<u16, Said>,
     owner: Option<u32>,
 }
@@ -276,7 +276,10 @@ mod tests {
         };
         let at = |net, x| Placed {
             net,
-            lanes: [x, 0, 0, 0, 0, 0, 0, 0, 0],
+            lanes: Steps {
+                position: [x, 0, 0],
+                ..Steps::default()
+            },
         };
         let owns = |net, yours| ServerMessage::Owns { net, yours };
         let speaks = |net| {

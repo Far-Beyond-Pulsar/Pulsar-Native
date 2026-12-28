@@ -23,13 +23,13 @@ mod players;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use pulsar_scenedb::cells::{Place, Publisher};
+use pulsar_scenedb::cells::Place;
 use pulsar_state_sync::Schema;
 use pulsar_traits::builtin::GAME_STATE_ROLE;
 
 use super::feed::{GatewaySays, ZoneSays};
-use super::grid::{self, widen};
-use super::orders::{Heard, Made, News, Order, Placed, Publication, Speaks, Speech, To};
+use super::grid::{widen, Cells, Unplaced};
+use super::orders::{Heard, Made, News, Order, Placed, Publication, Speaks, Speech, Steps, To};
 use super::protocol::{write_ask_bytes, ServerMessage};
 use super::{layout, schema, NetSettings};
 use crate::zones::Zone;
@@ -51,6 +51,8 @@ struct Object {
     there: u32,
     /// Where it is in the grid, if only players near it have it.
     place: Option<Place>,
+    /// It was said that it is too far away for the grid.
+    said_far: bool,
     owner: Option<u32>,
     /// No zone has it since then.
     lost: Option<u64>,
@@ -90,7 +92,7 @@ struct Player {
 pub(super) struct Merge {
     base: u32,
     schema: Arc<Schema>,
-    publisher: Publisher,
+    cells: Cells,
     zones: BTreeMap<Zone, ZoneState>,
     objects: HashMap<u32, Object>,
     ids: HashMap<String, u32>,
@@ -123,7 +125,7 @@ impl Merge {
         Self {
             base: u32::from(number) << PLAYER_BITS,
             schema: schema(settings.position_step),
-            publisher: Publisher::new(&layout),
+            cells: Cells::new(&layout),
             zones: zones.map(|zone| (zone, ZoneState::default())).collect(),
             objects: HashMap::new(),
             ids: HashMap::new(),
@@ -406,6 +408,7 @@ impl Merge {
             zone,
             there,
             place: None,
+            said_far: false,
             owner: None,
             lost: None,
         };
@@ -435,15 +438,19 @@ impl Merge {
         }
     }
 
-    fn put(&mut self, zone: Zone, there: u32, lanes: &[i32; 9]) {
+    fn put(&mut self, zone: Zone, there: u32, lanes: &Steps) {
         let net = self.number(zone, there);
         let Some((net, object)) = net.and_then(|net| Some((net, self.objects.get_mut(&net)?)))
         else {
             return;
         };
         let lanes = widen(&self.schema, lanes);
-        if !grid::put(&mut self.publisher, net, &mut object.place, &lanes) {
-            tracing::error!("Too many replicated objects; players do not see all of them");
+        match self.cells.set(net, &mut object.place, &lanes) {
+            Ok(()) => {}
+            Err(Unplaced::Far(far)) => far.say(&object.stable_id, &mut object.said_far),
+            Err(Unplaced::Full) => {
+                tracing::error!("Too many replicated objects; players do not see all of them");
+            }
         }
     }
 
@@ -462,7 +469,7 @@ impl Merge {
         };
         self.ids.remove(&object.stable_id);
         if let Some(place) = object.place {
-            self.publisher.remove(place);
+            self.cells.remove(place);
         }
         if let Seen::By(player) = object.seen {
             if let Some(player) = self.here(player) {
@@ -505,7 +512,7 @@ impl Merge {
         orders.push(Order::Publish(Box::new(Publication {
             tick,
             slot: newest,
-            frame: Some(self.publisher.publish()),
+            frame: Some(self.cells.publish()),
             news,
         })));
         orders

@@ -56,6 +56,8 @@ pub(super) struct Object {
     pub net: u32,
     /// Where it is in the grid, if only players near it have it.
     pub place: Option<Place>,
+    /// It was said that it is too far away for the grid.
+    pub said_far: bool,
     /// Its transform as last said, if it is not in the grid.
     pub said_place: Vec<u8>,
     pub stable_id: String,
