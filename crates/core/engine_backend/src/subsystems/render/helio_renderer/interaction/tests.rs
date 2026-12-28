@@ -661,7 +661,7 @@ fn a_selected_child_moves_with_its_selected_parent_only_once() {
     assert_eq!(targets.objects[0].0, left);
 }
 
-// ── The pick contract per kind of registration (M0 of `.agents/INSTANCE_PICKING_PLAN.md`) ──
+// ── The pick contract per kind of registration (M0 of `docs/public/docs/engine-dev/geometry/instance-picking.md`) ──
 // Each pins what picking does today, so the migration to one registration changes nothing.
 
 /// A kind whose box is refined by a ray test: it misses the left half of its box.
@@ -840,7 +840,7 @@ fn a_kind_with_a_sphere_shape_is_picked_by_the_sphere_not_its_box() {
     );
 }
 
-// ── Sub-objects and their selection proxy (P2 and P4 of `.agents/INSTANCE_PICKING_PLAN.md`) ──
+// ── Sub-objects and their selection proxy (P2 and P4 of `docs/public/docs/engine-dev/geometry/instance-picking.md`) ──
 
 /// A kind that holds three sub-objects ("things"), the first at (1, 2, 3) in its object's space.
 struct TestThings;

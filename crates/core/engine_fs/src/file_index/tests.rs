@@ -387,3 +387,246 @@ fn refreshing_an_unchanged_directory_writes_nothing() {
     index.refresh_path(&assets).unwrap();
     assert_eq!(rows_written(), before + 1, "only the changed file's row");
 }
+
+#[test]
+fn an_open_index_is_found_again_without_asking_the_disk() {
+    let project = tempfile::tempdir().unwrap();
+    let path = project.path().to_path_buf();
+    super::registry::open_project_file_index(&path)
+        .unwrap()
+        .expect("a local project has an index");
+    let from_registry = || {
+        editor_task_queue::blocking_snapshots()
+            .iter()
+            .filter(|site| site.location.file().ends_with("registry.rs"))
+            .map(|site| site.count)
+            .sum::<u64>()
+    };
+    let before = from_registry();
+    let ui = editor_task_queue::ThreadSpec::new("test-ui", editor_task_queue::ThreadRole::Main);
+    editor_task_queue::spawn_named(ui, move || {
+        for _ in 0..3 {
+            assert!(super::registry::open_project_file_index(&path)
+                .unwrap()
+                .is_some());
+        }
+    })
+    .join()
+    .unwrap();
+    assert_eq!(from_registry(), before);
+}
+
+#[test]
+fn a_packages_ids_stay_in_its_own_table() {
+    use crate::virtual_fs::{self, set_package_mounts, PackageMount};
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = normalize_absolute_path(temp.path().canonicalize().unwrap());
+    let real = root.join("packages").join("me.kit").join("content");
+    virtual_fs::write_file(&real.join("a.png"), b"a").unwrap();
+    virtual_fs::write_file(
+        &real.join("asset_ids.json"),
+        &asset_id_manifest([("a.png", "texture", "id-of-a")]),
+    )
+    .unwrap();
+    let mount = |writable| {
+        set_package_mounts(
+            &root,
+            &[PackageMount {
+                id: "me.kit".into(),
+                dir: real.clone(),
+                writable,
+            }],
+        )
+        .unwrap();
+    };
+    mount(true);
+    let index = ProjectFileIndex::open(root.clone()).unwrap();
+    index
+        .reconcile(&virtual_fs::manifest(&root).unwrap())
+        .unwrap();
+    index.restore_durable_asset_ids().unwrap();
+    let shown = root.join("plugins").join("me.kit");
+    assert_eq!(
+        index.paths_for_asset_id("id-of-a").unwrap(),
+        [shown.join("a.png")]
+    );
+
+    virtual_fs::write_file(&shown.join("b.png"), b"b").unwrap();
+    let id = index
+        .ensure_typed_asset_id("texture", &shown.join("b.png"))
+        .unwrap();
+    // The real path is the same file.
+    assert_eq!(
+        index
+            .ensure_typed_asset_id("texture", &real.join("b.png"))
+            .unwrap(),
+        id
+    );
+    let table = virtual_fs::read_to_string(&real.join("asset_ids.json")).unwrap();
+    assert!(table.contains(&id), "{table}");
+    assert!(!virtual_fs::exists(&root.join(ASSET_ID_MANIFEST)).unwrap());
+
+    // Taking the folder away deletes none of its ids.
+    index.remove_path(&shown).unwrap();
+    assert_eq!(
+        virtual_fs::read_to_string(&real.join("asset_ids.json")).unwrap(),
+        table
+    );
+
+    mount(false);
+    virtual_fs::write_file(&real.join("c.png"), b"c").unwrap();
+    index
+        .reconcile(&virtual_fs::manifest(&root).unwrap())
+        .unwrap();
+    assert!(index
+        .ensure_typed_asset_id("texture", &shown.join("c.png"))
+        .is_err());
+    virtual_fs::unmount_project(&root);
+}
+
+/// A writable package `me.kit` with `a.png`, its id in the package's table, and
+/// the project's index open as the editor opens it, so that file events reach
+/// it.
+fn open_writable_package(temp: &std::path::Path) -> (PathBuf, PathBuf, Arc<ProjectFileIndex>) {
+    use crate::virtual_fs::{self, set_package_mounts, PackageMount};
+
+    let root = normalize_absolute_path(temp.canonicalize().unwrap());
+    let real = root.join("packages").join("me.kit").join("content");
+    virtual_fs::write_file(&real.join("a.png"), b"a").unwrap();
+    virtual_fs::write_file(
+        &real.join("asset_ids.json"),
+        &asset_id_manifest([("a.png", "texture", "id-of-a")]),
+    )
+    .unwrap();
+    set_package_mounts(
+        &root,
+        &[PackageMount {
+            id: "me.kit".into(),
+            dir: real.clone(),
+            writable: true,
+        }],
+    )
+    .unwrap();
+    let index = super::registry::open_project_file_index(&root)
+        .unwrap()
+        .unwrap();
+    (root, real, index)
+}
+
+/// Writing the table reports the file, and that report reads the table.
+#[test]
+fn an_id_is_made_in_a_package_of_an_open_project_without_deadlock() {
+    let temp = tempfile::tempdir().unwrap();
+    let (root, real, index) = open_writable_package(temp.path());
+    let shown = root.join("plugins").join("me.kit");
+    let (done, waited) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        crate::virtual_fs::write_file(&shown.join("b.png"), b"b").unwrap();
+        let id = index.ensure_typed_asset_id("texture", &shown.join("b.png"));
+        done.send(id.unwrap()).unwrap();
+    });
+    let id = waited
+        .recv_timeout(std::time::Duration::from_secs(60))
+        .expect("making an id in a package did not return");
+    let table = crate::virtual_fs::read_to_string(&real.join("asset_ids.json")).unwrap();
+    assert!(table.contains(&id), "{table}");
+    crate::virtual_fs::unmount_project(&root);
+}
+
+#[test]
+fn a_packages_ids_follow_renames_and_removals() {
+    let temp = tempfile::tempdir().unwrap();
+    let (root, real, index) = open_writable_package(temp.path());
+    let shown = root.join("plugins").join("me.kit");
+    let table = || crate::virtual_fs::read_to_string(&real.join("asset_ids.json")).unwrap();
+
+    // Renamed in the editor: the event names the files on disk.
+    crate::virtual_fs::rename(&shown.join("a.png"), &shown.join("z.png")).unwrap();
+    assert_eq!(
+        index.paths_for_asset_id("id-of-a").unwrap(),
+        [shown.join("z.png")]
+    );
+    assert!(table().contains("z.png"), "{}", table());
+
+    // Renamed by another program, as the watcher tells it.
+    std::fs::rename(real.join("z.png"), real.join("y.png")).unwrap();
+    index
+        .move_path(&real.join("z.png"), &real.join("y.png"))
+        .unwrap();
+    assert_eq!(
+        index.paths_for_asset_id("id-of-a").unwrap(),
+        [shown.join("y.png")]
+    );
+
+    // Out of the package: the id moves to the project's table.
+    crate::virtual_fs::rename(&shown.join("y.png"), &root.join("y.png")).unwrap();
+    assert!(!table().contains("id-of-a"), "{}", table());
+    let project = crate::virtual_fs::read_to_string(&root.join(ASSET_ID_MANIFEST)).unwrap();
+    assert!(project.contains("id-of-a"), "{project}");
+
+    // And back, then removed by another program.
+    crate::virtual_fs::rename(&root.join("y.png"), &shown.join("y.png")).unwrap();
+    assert!(table().contains("id-of-a"), "{}", table());
+    std::fs::remove_file(real.join("y.png")).unwrap();
+    index.remove_path(&real.join("y.png")).unwrap();
+    assert!(index.paths_for_asset_id("id-of-a").unwrap().is_empty());
+    assert!(!table().contains("id-of-a"), "{}", table());
+    crate::virtual_fs::unmount_project(&root);
+}
+
+/// The watcher tells of a move only after the file was moved back.
+#[test]
+fn a_late_report_of_a_move_takes_no_ids_away() {
+    let temp = tempfile::tempdir().unwrap();
+    let (root, real, index) = open_writable_package(temp.path());
+    let (inside, outside) = (root.join("plugins/me.kit/a.png"), root.join("a.png"));
+    let place = || index.paths_for_asset_id("id-of-a").unwrap();
+    crate::virtual_fs::rename(&inside, &outside).unwrap();
+    crate::virtual_fs::rename(&outside, &inside).unwrap();
+    let before = place();
+    assert_eq!(before.len(), 1);
+
+    index.follow_move(&inside, &outside).unwrap();
+    assert_eq!(place(), before);
+    let table = crate::virtual_fs::read_to_string(&real.join("asset_ids.json")).unwrap();
+    assert!(table.contains("id-of-a"), "{table}");
+
+    // One that did happen is followed.
+    std::fs::rename(real.join("a.png"), root.join("a.png")).unwrap();
+    index.follow_move(&inside, &outside).unwrap();
+    assert_eq!(place(), [outside]);
+    crate::virtual_fs::unmount_project(&root);
+}
+
+/// Listing a folder of the project as a package hides its files from the
+/// project's rows; that deletes none of the ids the project recorded.
+#[test]
+fn hiding_a_folder_behind_a_package_keeps_the_projects_ids() {
+    use crate::virtual_fs::{self, set_package_mounts, PackageMount};
+
+    let temp = tempfile::tempdir().unwrap();
+    let root = normalize_absolute_path(temp.path().canonicalize().unwrap());
+    let real = root.join("packages").join("me.kit").join("content");
+    virtual_fs::write_file(&real.join("a.png"), b"a").unwrap();
+    let table = asset_id_manifest([("packages/me.kit/content/a.png", "texture", "id-of-a")]);
+    virtual_fs::write_file(&root.join(ASSET_ID_MANIFEST), &table).unwrap();
+    let index = super::registry::open_project_file_index(&root)
+        .unwrap()
+        .unwrap();
+    set_package_mounts(
+        &root,
+        &[PackageMount {
+            id: "me.kit".into(),
+            dir: real.clone(),
+            writable: true,
+        }],
+    )
+    .unwrap();
+    assert_eq!(
+        virtual_fs::read_file(&root.join(ASSET_ID_MANIFEST)).unwrap(),
+        table
+    );
+    drop(index);
+    virtual_fs::unmount_project(&root);
+}

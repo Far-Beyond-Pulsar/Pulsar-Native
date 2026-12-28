@@ -88,12 +88,12 @@ fn write_level(
         // A save keeps what it does not know of the file it replaces.
         let saved = path
             .as_deref()
-            .and_then(|path| virtual_fs::read_file(path).ok());
+            .and_then(|path| level_files::read_text(path).ok());
         if let Some(saved) = saved {
             if let Some(folder) = file.parent() {
                 virtual_fs::create_dir_all(folder).map_err(|error| error.to_string())?;
             }
-            virtual_fs::write_file(file, &saved).map_err(|error| error.to_string())?;
+            virtual_fs::write_file(file, saved.as_bytes()).map_err(|error| error.to_string())?;
         }
         let snapshot = snapshot(state, file, camera.clone(), SaveKind::Copy)?;
         level_io::write_level(snapshot, file)?;

@@ -9,6 +9,7 @@ pulsar_scenedb = { workspace = true }
 glam = { workspace = true }
 bytemuck = { workspace = true, features = ["derive"] }
 inventory = { workspace = true }
+hashbrown = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 thiserror = { workspace = true }

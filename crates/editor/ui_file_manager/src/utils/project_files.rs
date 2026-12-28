@@ -6,7 +6,10 @@
 
 use std::path::{Path, PathBuf};
 
-use gpui::Context;
+use gpui::{AnyWindowHandle, App, Context};
+use ui::notification::Notification;
+use ui::ContextModal as _;
+use ui_common::file_tabs;
 
 use crate::components::FileManagerDrawer;
 use crate::utils::tree::FolderNode;
@@ -22,6 +25,70 @@ fn remote(path: &Path) -> bool {
 
 fn exists(path: &Path) -> bool {
     engine_fs::virtual_fs::exists(path).unwrap_or(false)
+}
+
+/// Copy the file or folder `from` to `to`, which must not exist yet: it may
+/// have appeared since its name was picked. Blocks.
+fn copy_new(from: &Path, to: &Path) -> anyhow::Result<()> {
+    anyhow::ensure!(!exists(to), "{} already exists", to.display());
+    if let Some(folder) = to.parent() {
+        engine_fs::virtual_fs::create_dir_all(folder)?;
+    }
+    if remote(from) || remote(to) {
+        let data = engine_fs::virtual_fs::read_file(from)?;
+        engine_fs::virtual_fs::write_file(to, &data)
+    } else {
+        crate::utils::operations::copy_local(from, to)
+    }
+}
+
+/// Whether moving `from` into `folder` means copying: they are on different
+/// drives (or mounts), so a rename cannot do it.
+#[cfg(unix)]
+pub(crate) fn crosses_volumes(from: &Path, folder: &Path) -> bool {
+    use engine_fs::providers::device;
+    // A move that is a copy deletes the original: between local drives only.
+    if remote(from) || remote(folder) {
+        return false;
+    }
+    match (device(from), device(folder)) {
+        (Some(from), Some(folder)) => from != folder,
+        _ => false,
+    }
+}
+
+/// Whether moving `from` into `folder` means copying: they are on different
+/// drives, so a rename cannot do it.
+#[cfg(not(unix))]
+pub(crate) fn crosses_volumes(from: &Path, folder: &Path) -> bool {
+    // A move that is a copy deletes the original: between local drives only.
+    if remote(from) || remote(folder) {
+        return false;
+    }
+    let drive = |path: &Path| match path.components().next() {
+        Some(std::path::Component::Prefix(prefix)) => Some(prefix.as_os_str().to_ascii_lowercase()),
+        _ => None,
+    };
+    drive(from) != drive(folder)
+}
+
+/// Fails unless every file in `from` is in `to` at the same size. A file can
+/// arrive or grow while a folder is being copied (a download, an unpacking
+/// archive), and deleting the original would lose it.
+fn copied_whole(from: &Path, to: &Path) -> anyhow::Result<()> {
+    if engine_fs::virtual_fs::is_dir(from) {
+        for entry in engine_fs::virtual_fs::list_dir_whole(from)? {
+            copied_whole(&from.join(&entry.name), &to.join(&entry.name))?;
+        }
+        return Ok(());
+    }
+    let size = |path: &Path| engine_fs::virtual_fs::metadata(path).map(|found| found.size);
+    anyhow::ensure!(
+        size(to).is_ok_and(|copied| size(from).is_ok_and(|whole| copied == whole)),
+        "{} changed while it was copied",
+        from.display()
+    );
+    Ok(())
 }
 
 /// Whether `a` and `b` are one local file: on a case-insensitive filesystem
@@ -174,14 +241,127 @@ impl FileManagerDrawer {
         self.clipboard = Some((paths, cut));
     }
 
+    /// Whether nothing may be called `path`: [`open_tabs::is_taken`], or a
+    /// copy that is still running will put its file there.
+    pub(crate) fn name_taken(&self, path: &Path, cx: &mut App) -> bool {
+        self.copying.contains(path) || open_tabs::is_taken(path, cx)
+    }
+
+    /// Copy each `(from, to)` in the background: a paste, duplicate or import
+    /// can be gigabytes. Copies run one at a time, in the order asked, on
+    /// their own thread so saves do not wait for them, and quitting waits for
+    /// them. Failures are shown in `window`; `then` gets the copies that
+    /// worked.
+    pub(crate) fn start_copies(
+        &mut self,
+        copies: Vec<(PathBuf, PathBuf)>,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, Vec<(PathBuf, PathBuf)>, &mut Context<Self>) + 'static,
+    ) {
+        self.start_transfers(copies, false, window, cx, then);
+    }
+
+    /// Move each `(from, to)` that no rename can, as [`Self::start_copies`]
+    /// copies: the original is removed once its copy is whole. `then` gets
+    /// those that worked.
+    pub(crate) fn start_moves(
+        &mut self,
+        moves: Vec<(PathBuf, PathBuf)>,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, Vec<(PathBuf, PathBuf)>, &mut Context<Self>) + 'static,
+    ) {
+        self.start_transfers(moves, true, window, cx, then);
+    }
+
+    fn start_transfers(
+        &mut self,
+        copies: Vec<(PathBuf, PathBuf)>,
+        remove_originals: bool,
+        window: Option<AnyWindowHandle>,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, Vec<(PathBuf, PathBuf)>, &mut Context<Self>) + 'static,
+    ) {
+        if copies.is_empty() {
+            return;
+        }
+        let targets: Vec<PathBuf> = copies.iter().map(|(_, to)| to.clone()).collect();
+        self.copying.extend(targets.iter().cloned());
+        let touched = copies
+            .iter()
+            .flat_map(|(from, to)| [from.clone(), to.clone()])
+            .collect();
+        let done = editor_task_queue::writes::copy(touched, "Copy project files", move || {
+            copies
+                .into_iter()
+                .map(|(from, to)| {
+                    let objects = level_files::objects_beside(&from);
+                    let mut result = match &objects {
+                        Some(objects) => copy_new(objects, &level_files::objects_folder(&to)),
+                        None => Ok(()),
+                    };
+                    result = result.and_then(|()| copy_new(&from, &to));
+                    if remove_originals && result.is_ok() {
+                        let whole = copied_whole(&from, &to).and_then(|()| match &objects {
+                            Some(objects) => {
+                                copied_whole(objects, &level_files::objects_folder(&to))
+                            }
+                            None => Ok(()),
+                        });
+                        result = whole
+                            .and_then(|()| engine_fs::virtual_fs::delete_path(&from))
+                            .and_then(|()| match &objects {
+                                Some(objects) => engine_fs::virtual_fs::delete_path(objects),
+                                None => Ok(()),
+                            })
+                            .map_err(|error| {
+                                anyhow::anyhow!("copied, but the original stays: {error:#}")
+                            });
+                    }
+                    (from, to, result)
+                })
+                .collect::<Vec<_>>()
+        });
+        cx.spawn(async move |drawer, cx| {
+            // Cancelled only when the copy panicked; its task says why.
+            let results = done.await.unwrap_or_default();
+            let _ = drawer.update(cx, |drawer, cx| {
+                for target in &targets {
+                    drawer.copying.remove(target);
+                }
+                let mut copied = Vec::new();
+                for (from, to, result) in results {
+                    match result {
+                        Ok(()) => copied.push((from, to)),
+                        Err(error) => {
+                            tracing::error!(?from, ?to, "copy: {error:#}");
+                            let message = format!("Could not copy to {}: {error:#}", to.display());
+                            if let Some(window) = window {
+                                let _ = window.update(cx, |_, window, cx| {
+                                    window.push_notification(Notification::error(message), cx);
+                                });
+                            }
+                        }
+                    }
+                }
+                drawer.files_changed(cx);
+                then(drawer, copied, cx);
+            });
+        })
+        .detach();
+    }
+
     /// Paste the clipboard into `folder`. A name already taken there gets a
     /// "copy" suffix, so nothing is overwritten; a cut item already in
-    /// `folder` stays put. Returns where the items went.
+    /// `folder` stays put. Returns where the items went, or are going: copies
+    /// are made in the background.
     pub fn paste_into(&mut self, folder: &Path, cx: &mut Context<Self>) -> Vec<PathBuf> {
         let Some((items, is_cut)) = self.clipboard.clone() else {
             return Vec::new();
         };
-        let mut pasted = Vec::new();
+        let (mut pasted, mut refused) = (Vec::new(), Vec::new());
+        let mut copies = Vec::new();
         for item in &items {
             let Some(name) = item.file_name().map(|n| n.to_string_lossy().to_string()) else {
                 continue;
@@ -194,29 +374,37 @@ impl FileManagerDrawer {
                 tracing::error!(?item, ?folder, "paste: cannot paste a folder into itself");
                 continue;
             }
-            let target = free_name_where(folder, &name, |path| open_tabs::is_taken(path, cx));
+            if let Some(reason) = is_cut
+                .then(|| file_tabs::rename_refused(item, cx))
+                .flatten()
+            {
+                file_tabs::say_refused(reason, cx);
+                refused.push(item.clone());
+                continue;
+            }
+            let target = free_name_where(folder, &name, |path| self.name_taken(path, cx));
+            if !is_cut {
+                // Reserved now, so the next item does not pick it too.
+                self.copying.insert(target.clone());
+                copies.push((item.clone(), target.clone()));
+                pasted.push(target);
+                continue;
+            }
             // Through the virtual filesystem, or announced like its operations,
             // so the project's file index lists the result at once.
-            let result = if is_cut {
-                engine_fs::virtual_fs::rename(item, &target)
-            } else if remote(item) {
-                engine_fs::virtual_fs::read_file(item)
-                    .and_then(|data| engine_fs::virtual_fs::write_file(&target, &data))
-            } else {
-                crate::utils::operations::copy_local(item, &target)
-            };
-            match result {
+            match level_files::rename(item, &target) {
                 Ok(()) => {
-                    if is_cut {
-                        open_tabs::renamed(item, &target, cx);
-                    }
+                    open_tabs::renamed(item, &target, cx);
                     pasted.push(target);
                 }
                 Err(error) => tracing::error!("paste: {}", error),
             }
         }
+        let window = cx.active_window();
+        self.start_copies(copies, window, cx, |_, _, _| {});
         if is_cut {
-            self.clipboard = None;
+            // What is refused now can be pasted once its tab is closed.
+            self.clipboard = (!refused.is_empty()).then_some((refused, true));
         }
         self.files_changed(cx);
         pasted
@@ -245,8 +433,9 @@ impl FileManagerDrawer {
             if exists(&new) && !same_file(old, &new) {
                 return Err(format!("{new_name} already exists"));
             }
-            if open_tabs::hold_name(&new, cx) {
-                return Err(format!("{new_name} is still open in an editor"));
+            if let Some(reason) = open_tabs::rename_refused(old, &new, cx) {
+                file_tabs::say_refused(reason.clone(), cx);
+                return Err(reason);
             }
         }
         let new = self
@@ -341,6 +530,29 @@ impl FileManagerDrawer {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn only_another_drive_makes_a_move_a_copy() {
+        let into = |from: &str| crosses_volumes(Path::new(from), Path::new("C:/project/Maps"));
+        assert!(into("D:/textures/rock.png"));
+        assert!(!into("c:/downloads/rock.png"));
+    }
+
+    #[test]
+    fn an_original_with_more_than_was_copied_is_not_whole() {
+        let dir = tempfile::tempdir().unwrap();
+        let (from, to) = (dir.path().join("from"), dir.path().join("to"));
+        std::fs::create_dir(&from).unwrap();
+        std::fs::write(from.join("a.txt"), "one").unwrap();
+        copy_new(&from, &to).unwrap();
+        assert!(copied_whole(&from, &to).is_ok());
+        std::fs::write(from.join("a.txt"), "one and more").unwrap();
+        assert!(copied_whole(&from, &to).is_err());
+        std::fs::write(from.join("a.txt"), "one").unwrap();
+        std::fs::write(from.join("late.txt"), "").unwrap();
+        assert!(copied_whole(&from, &to).is_err());
+    }
 
     #[test]
     fn a_taken_name_gets_a_copy_suffix_before_its_extension() {

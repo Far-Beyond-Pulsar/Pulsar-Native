@@ -12,6 +12,8 @@ mod provider_trait;
 mod remote;
 
 // Re-export all public types
+#[cfg(unix)]
+pub use local::device;
 pub use local::{try_lock_file, LocalFsProvider};
 #[cfg(feature = "p2p")]
 pub use p2p::P2pFsProvider;

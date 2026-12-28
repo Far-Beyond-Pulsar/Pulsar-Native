@@ -40,7 +40,7 @@ use ui_log_viewer::TrackingAllocator;
 // way the project the editor opens enables some of them (`pulsar_plugins`).
 use linked_plugins as _;
 // The shared UI framework and renderer: this binary and every plugin library use these
-// copies (see .agents/PLUGIN_SYSTEM.md, "Shared libraries").
+// copies (see docs/public/docs/engine-dev/foundations/plugin-system.md, "Shared libraries").
 #[cfg(feature = "shared-dylibs")]
 use helio_dylib as _;
 #[cfg(feature = "shared-dylibs")]
@@ -95,6 +95,7 @@ pub mod gpu_policy; // GPU detection and policy enforcement
 pub mod init; // Initialization dependency graph
 pub mod logging; // Logging setup and configuration
 pub mod macos_permissions;
+mod panic_log; // Panics, written to the log file
 #[cfg(all(windows, target_arch = "aarch64"))]
 mod prompts; // Startup prompts, shown by the pulsar-dialog helper (only DXC install prompts them)
 pub mod runtime; // Async runtime setup and management
@@ -188,6 +189,9 @@ fn main() {
 
     prepare_process();
 
+    // A game played in the editor prints from the editor's threads.
+    let _printing = pulsar_std::console::start();
+
     // Name the main thread FIRST
     profiling::set_thread_name("Main Thread");
     // The UI thread is listed in the Tasks window's Threads view, with the
@@ -246,7 +250,7 @@ fn main() {
         // each piece of work it runs here (event, view render, listener,
         // foreground future); any that runs past the budget is recorded as a
         // failed "Slow UI work" task, and the responsiveness watcher names the
-        // piece it caught when the UI stops (.agents/EDITOR_TASKS.md).
+        // piece it caught when the UI stops (docs/public/docs/engine-dev/foundations/editor-tasks.md).
         gpui::ui_work::install(
             std::time::Duration::from_millis(50),
             editor_task_queue::record_slow_ui_work,
@@ -254,6 +258,8 @@ fn main() {
         editor_task_queue::set_ui_activity_source(gpui::ui_work::current);
 
         startup::init_ui_stack(cx);
+        // A save still being written when the editor quits is finished first.
+        ui_common::close_hooks::wait_for_writes_on_quit(cx);
 
         let uri_path = engine_context
             .store
@@ -278,6 +284,8 @@ fn main() {
         })
         .detach();
     });
+    // For a platform that ends the loop without the quit callbacks.
+    editor_task_queue::writes::wait();
 }
 
 /// Process-wide setup that must happen before anything else in `main`: TLS

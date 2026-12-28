@@ -80,6 +80,18 @@ impl FsProvider for ContentFsProvider {
         self.pak_file(path).is_some() || self.local.open_read_streams(path)
     }
 
+    /// A packed file is not a file of its own.
+    fn open_disk_file(&self, path: &Path) -> Option<std::fs::File> {
+        match self.pak_file(path) {
+            Some(_) => None,
+            None => self.local.open_disk_file(path),
+        }
+    }
+
+    fn open_write_stream(&self, path: &Path) -> Result<Option<Box<dyn std::io::Write + Send>>> {
+        self.local.open_write_stream(path)
+    }
+
     fn write_file(&self, path: &Path, content: &[u8]) -> Result<()> {
         self.local.write_file(path, content)
     }
@@ -205,6 +217,16 @@ mod tests {
         );
         assert_eq!(fs.read_file(&root.join("loose.txt")).unwrap(), b"loose");
         assert_eq!(fs.read_file(&outside).unwrap(), b"out");
+        // What a game keeps on disk while it runs, such as the far cells of a
+        // streaming level.
+        let kept = tmp.path().join("kept.tmp");
+        let mut stream = fs.open_write_stream(&kept).unwrap().unwrap();
+        std::io::Write::write_all(&mut stream, b"kept").unwrap();
+        drop(stream);
+        let mut file = fs.open_disk_file(&kept).unwrap();
+        assert_eq!(std::io::read_to_string(&mut file).unwrap(), "kept");
+        let packed = root.join("src/classes/A/prefab.json");
+        assert!(fs.open_disk_file(&packed).is_none());
         assert!(fs.exists(&root.join("src/classes")).unwrap());
         assert!(fs.metadata(&root.join("src/classes/A")).unwrap().is_dir);
         assert!(!fs.exists(&root.join("src/nothing")).unwrap());

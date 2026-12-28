@@ -562,10 +562,12 @@ pub(super) fn execute_tool_calls(
                 let sent = tx.try_send(StreamEvent::ToolApprovalRequest {
                     id: call.id.clone(),
                     name: call.name.clone(),
-                    args_preview: if call.name == "git_commit" {
-                        agent_chat_tools::git_commit_preview(&call.arguments_json)
-                    } else {
-                        preview_args(&call.arguments_json)
+                    args_preview: match call.name.as_str() {
+                        "git_commit" => agent_chat_tools::git_commit_preview(&call.arguments_json),
+                        "packages_apply" => {
+                            agent_chat_tools::packages_apply_preview(&call.arguments_json)
+                        }
+                        _ => preview_args(&call.arguments_json),
                     },
                     risk_label: risk_for(&effective).label().to_owned(),
                     waiter: waiter.clone(),

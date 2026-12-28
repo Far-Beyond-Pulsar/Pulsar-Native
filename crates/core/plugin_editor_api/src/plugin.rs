@@ -325,6 +325,11 @@ macro_rules! export_plugin {
         $crate::engine_state::export_engine_state_attach!();
         $crate::engine_fs::export_sync_status_attach!();
 
+        // Bind the library's copy of `engine_fs` to the editor's mounts:
+        // `_plugin_attach_mounts`, so the plugin folders and the project's
+        // packages (`plugins/...`) are there for the library's reads too.
+        $crate::engine_fs::export_mounts_attach!();
+
         /// Get the plugin's version information. It builds a constant and
         /// cannot panic, so unlike the other entry points it needs no
         /// `catch_unwind`.

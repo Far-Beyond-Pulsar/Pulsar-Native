@@ -1,5 +1,5 @@
 //! Virtual geometry end to end, headless (plan
-//! `.agents/plans/virtual-geometry.md`, T10): a dense mesh with
+//! `docs/public/docs/engine-dev/geometry/virtual-geometry.md`, T10): a dense mesh with
 //! `virtual_geometry` on is built into a `.vgeo` in the background,
 //! streamed in, and then drawn by the cluster pipeline instead of the classic
 //! mesh path, through the editor's real `HelioRenderer`.
@@ -294,6 +294,8 @@ impl Harness {
     fn renderer(&self, state: &LevelEditorState) -> HelioRenderer {
         let mut renderer = HelioRenderer::new(state.scene.shared_scene());
         renderer.set_editor_camera_state(self.camera);
+        // Frames are compared, whichever of the temporal sequence they are.
+        renderer.set_camera_jitter_override(Some([0.0, 0.0]));
         renderer
             .editor_mailbox()
             .set_render_pipeline(Some(shipped_pipeline()));

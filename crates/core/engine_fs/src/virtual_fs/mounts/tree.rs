@@ -20,6 +20,45 @@ pub(super) static PACKAGED: AtomicBool = AtomicBool::new(false);
 pub fn serve_packaged_folders(content_root: Option<PathBuf>) {
     *packaged_content_root().write() = content_root.clone();
     PACKAGED.store(content_root.is_some(), Ordering::Release);
+    forget_packaged_tree();
+}
+
+/// Build the tree again at its next use when it serves a packaged game: its
+/// list of package folders is read through the provider, which a game installs
+/// after it names its content.
+pub(in super::super) fn forget_packaged_tree() {
+    if PACKAGED.load(Ordering::Acquire) {
+        if let Some(cell) = TREE.get() {
+            *cell.write() = None;
+        }
+    }
+}
+
+/// Add the package folders a packaged game lists ([`PACKAGE_LIST_NAME`]),
+/// served from its content like a plugin's snapshot.
+fn add_packaged_packages(folders: &mut BTreeMap<String, Folder>, content_root: &Path) {
+    let list = content_root.join(PLUGINS_FOLDER).join(PACKAGE_LIST_NAME);
+    let Ok(bytes) = super::super::base_provider().read_file(&list) else {
+        return;
+    };
+    for id in String::from_utf8_lossy(&bytes).lines().map(str::trim) {
+        if !valid_package_id(id) || folders.keys().any(|name| name.eq_ignore_ascii_case(id)) {
+            continue;
+        }
+        let source = Arc::new(PackagedFolder {
+            owner: id.to_owned(),
+            segment: id.to_owned(),
+            content_root: Some(content_root.to_path_buf()),
+        });
+        folders.insert(
+            id.to_owned(),
+            Folder {
+                id: id.to_owned(),
+                source,
+                in_game: InGame::Snapshot,
+            },
+        );
+    }
 }
 
 fn packaged_content_root() -> &'static RwLock<Option<PathBuf>> {
@@ -91,6 +130,9 @@ fn build_tree(generation: u64, packaged: bool, packaged_root: Option<PathBuf>) -
                 in_game: provider.in_game,
             },
         );
+    }
+    if let Some(root) = packaged_root.as_deref().filter(|_| packaged) {
+        add_packaged_packages(&mut folders, root);
     }
     Tree {
         generation,

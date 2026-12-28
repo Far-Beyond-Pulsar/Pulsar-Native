@@ -78,7 +78,7 @@ pub fn record_slow_ui_work(what: String, elapsed: Duration) {
         move |ctx| {
             ctx.error(format!(
                 "{what} held the UI thread for {:.1}ms. The UI thread builds and updates views; \
-             anything else runs in a task that sends its result back (.agents/EDITOR_TASKS.md).",
+             anything else runs in a task that sends its result back (docs/public/docs/engine-dev/foundations/editor-tasks.md).",
                 elapsed.as_secs_f64() * 1000.0
             ));
             if held_back > 0 {
@@ -210,7 +210,7 @@ impl Episode {
         let samples = self.samples.max(1);
         let _ = global().scope(TaskDescription::foreground(title.clone(), "ui"), move |ctx| {
             ctx.error(format!(
-                "The UI thread ran no frame for {:.0}ms (more than {}ms). Work that long belongs in an editor task (.agents/EDITOR_TASKS.md).",
+                "The UI thread ran no frame for {:.0}ms (more than {}ms). Work that long belongs in an editor task (docs/public/docs/engine-dev/foundations/editor-tasks.md).",
                 blocked.as_secs_f64() * 1000.0,
                 UNRESPONSIVE_AFTER.as_millis()
             ));

@@ -1,4 +1,4 @@
-//! The script nodes of the gameplay framework (`.agents/GAMEPLAY_FRAMEWORK.md`),
+//! The script nodes of the gameplay framework (`docs/public/docs/engine-dev/gameplay/gameplay-framework.md`),
 //! each compiled from a Blueprint, packaged and run headless.
 
 use std::collections::HashMap;

@@ -11,6 +11,7 @@
 //! generated files, the lockfile and `.gitignore`, and the generation record
 //! last, so an interrupted sync is redone by the next.
 
+use std::collections::BTreeSet;
 use std::path::Path;
 use std::sync::Mutex;
 
@@ -49,6 +50,9 @@ pub struct SyncReport {
     pub gitignore_updated: bool,
     /// What is wrong but does not stop the game building.
     pub problems: Vec<String>,
+    /// Packages whose plugins were left out because what they resolve to is
+    /// not what was allowed.
+    pub packages_not_allowed: Vec<String>,
     /// What was changed in a project of the previous build system.
     pub migrated: Vec<String>,
 }
@@ -104,23 +108,97 @@ pub fn sync_trusting(
 
     // Everything that can refuse the sync is checked before anything is
     // written.
-    let model = ProjectModel::resolve(project_root, &descriptor, &index, trust)?;
-    let files = render::render(&model, &index)?;
+    let mut model = ProjectModel::resolve(project_root, &descriptor, &index, trust)?;
+    let mut files = render::render(&model, &index)?;
     let previous = GenerationRecord::read(project_root)?;
-    let plan = apply::plan(project_root, &files, previous.as_ref())?;
+    apply::plan(project_root, &files, previous.as_ref())?;
 
     let sdk_report = mirror::mirror(sdk.root(), &index, index_key, &mirror_dir, options.force)
         .map_err(SyncError::Sdk)?;
-    let (report, hashes) = plan.commit()?;
 
     let fingerprint = index.fingerprint();
     let lock_path = paths::join(project_root, paths::LOCKFILE);
-    let lock_seeded = options.force
+    let mut lock_seeded = options.force
         || !virtual_fs::is_file(&lock_path)
         || previous.as_ref().is_none_or(|r| r.engine != fingerprint);
-    if lock_seeded {
-        let existing = virtual_fs::read_to_string(&lock_path).ok();
-        let lock = render::lock::seed(&index.lock, existing.as_deref()).map_err(SyncError::Sdk)?;
+    let existing = virtual_fs::read_to_string(&lock_path).ok();
+    let mut seeded = lock_seeded
+        .then(|| render::lock::seed(&index.lock, existing.as_deref()))
+        .transpose()
+        .map_err(SyncError::Sdk)?;
+
+    // A permission is for the crates it listed. A package that would now
+    // bring in another is generated out before anything names it. Leaving one
+    // out changes what the rest resolves to, so this repeats until all pass.
+    let mut without = BTreeSet::new();
+    let mut refusals = Vec::new();
+    while !model.packages_used.is_empty() {
+        // The versions that were allowed, where the lockfile lacks them.
+        let pins: String = model
+            .packages_used
+            .values()
+            .map(|package| trust.pins(&package.sha256))
+            .collect();
+        let current = seeded
+            .as_deref()
+            .or(existing.as_deref())
+            .unwrap_or_default();
+        let input = match crate::package_plugins::with_pins(current, &pins) {
+            Ok(Some(pinned)) => pinned,
+            Ok(None) => current.to_owned(),
+            // An unreadable lockfile: what resolves without the pins is
+            // still checked below.
+            Err(error) => {
+                tracing::warn!("{error}");
+                current.to_owned()
+            }
+        };
+        let refused = match crate::package_plugins::resolve_generated(
+            project_root,
+            trust,
+            &files,
+            &model.packages_used,
+            &input,
+        ) {
+            Ok((metadata, lock)) => {
+                let refused = crate::package_plugins::not_as_allowed(
+                    trust,
+                    &model.packages_used,
+                    &metadata,
+                    &lock,
+                    &index.lock,
+                );
+                if refused.is_empty() {
+                    // The build gets exactly the versions that were checked.
+                    let differs = existing.as_deref() != Some(lock.as_str());
+                    lock_seeded |= differs;
+                    seeded = differs.then_some(lock);
+                    break;
+                }
+                refused
+            }
+            Err(error) => model
+                .packages_used
+                .keys()
+                .map(|id| {
+                    let why = format!(
+                        "`{id}` is left out, since what it would build could not be checked: \
+                         {error}"
+                    );
+                    (id.clone(), why)
+                })
+                .collect(),
+        };
+        without.extend(refused.keys().cloned());
+        refusals.extend(refused.into_values());
+        model = ProjectModel::resolve_without(project_root, &descriptor, &index, trust, &without)?;
+        files = render::render(&model, &index)?;
+    }
+    model.problems.extend(refusals);
+    let packages_not_allowed: Vec<String> = without.into_iter().collect();
+
+    let (report, hashes) = apply::plan(project_root, &files, previous.as_ref())?.commit()?;
+    if let Some(lock) = &seeded {
         apply::write(&lock_path, lock.as_bytes())?;
     }
 
@@ -154,6 +232,7 @@ pub fn sync_trusting(
         lock_seeded,
         gitignore_updated,
         problems: model.problems,
+        packages_not_allowed,
         migrated,
     })
 }

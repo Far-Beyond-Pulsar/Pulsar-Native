@@ -12,6 +12,9 @@ use std::sync::Arc;
 use std::sync::Mutex;
 
 use engine_backend::services::gpu_renderer::GpuRenderer;
+pub use engine_backend::subsystems::render::{
+    OverlayDepth, OverlayLabel, OverlayLine, OverlayPoint, OverlayTriangle, ToolOverlay,
+};
 
 pub use dispatcher::*;
 pub use level_edit::*;
@@ -24,7 +27,10 @@ use crate::state::LevelEditorState;
 /// Camera snapshot for mode raycasting and spatial math.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CameraFrame {
-    pub position: [f32; 3],
+    /// World position in double precision: a mode takes what it needs
+    /// relative to this, so picking and projection stay exact far from the
+    /// origin.
+    pub position: [f64; 3],
     pub yaw: f32,
     pub pitch: f32,
     /// The vertical field of view the viewport's last frame drew with, in
@@ -101,6 +107,22 @@ impl PartialEq for ToolPointerResult {
             _ => false,
         }
     }
+}
+
+// ── Editor Commands ──────────────────────────────────────────────────────
+
+/// An editor command the active mode is offered before the editor runs it.
+/// A mode that edits something inside an object (faces, points) consumes the
+/// ones meant for that.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum EditorCommand {
+    /// Delete, from its menu entries or a bound key.
+    Delete,
+    /// Duplicate, from its menu entries or a bound key.
+    Duplicate,
+    /// Escape: stop the running operation. Unconsumed, the editor clears the
+    /// selection.
+    Cancel,
 }
 
 // ── Declarative Toolbar Widgets ────────────────────────────────────────────
@@ -205,6 +227,17 @@ pub struct ModePanelContext<'cx, 'window> {
 
 // ── ToolMode Trait ─────────────────────────────────────────────────────────
 
+/// One entry of a tool mode's viewport context menu.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ToolMenuItem {
+    /// What [`ToolMode::on_menu`] receives. An empty id draws a separator.
+    pub id: &'static str,
+    /// The mode's own (translated) text.
+    pub label: String,
+    /// A disabled entry is shown dimmed, with `label` saying why.
+    pub enabled: bool,
+}
+
 /// Contract implemented by all level editor tool modes.
 pub trait ToolMode: Send + Sync {
     /// Unique identifier for this tool mode.
@@ -228,6 +261,14 @@ pub trait ToolMode: Send + Sync {
     /// Optional 3D brush cursor ring/mesh to display in the viewport.
     fn brush_cursor(&self, _ctx: &ToolModeContext) -> Option<BrushCursor> {
         None
+    }
+
+    /// Lines, points, triangles and labels to draw over the viewport, from
+    /// the mode's and the editor's state: a selected edge, a manipulator, a
+    /// dimension. Asked on every UI frame while the mode is active, so return
+    /// what is kept rather than deriving it here.
+    fn overlay(&self, _state: &LevelEditorState) -> ToolOverlay {
+        ToolOverlay::default()
     }
 
     /// Declarative widgets to display in the editor toolbar when active.
@@ -260,6 +301,41 @@ pub trait ToolMode: Send + Sync {
         event: &ToolPointerEvent,
         ctx: &mut ToolModeContext,
     ) -> ToolPointerResult;
+
+    /// A key pressed in the level editor, offered before the editor's own
+    /// shortcuts (modified keys included, repeats not). Return `true` to
+    /// consume it. Not called while a text field has the keys or the camera is
+    /// being flown. Escape arrives as [`EditorCommand::Cancel`] instead, and a
+    /// key bound to an action runs that action.
+    fn on_key(&mut self, _key: &gpui::Keystroke, _ctx: &mut ToolModeContext) -> bool {
+        false
+    }
+
+    /// The key context the mode's
+    /// [`ModeShortcut`](crate::extend::ModeShortcut)s are bound in, added to
+    /// the level editor's own. Empty: the mode has none.
+    fn key_context(&self, _state: &LevelEditorState) -> &'static str {
+        ""
+    }
+
+    /// A key released, after [`Self::on_key`] saw it pressed: for keys that
+    /// act while held. Not consumable.
+    fn on_key_up(&mut self, _key: &gpui::Keystroke, _ctx: &mut ToolModeContext) {}
+
+    /// The entries of the viewport's right-click menu. Empty (the default)
+    /// leaves the editor's own menu.
+    fn context_menu(&self, _state: &LevelEditorState) -> Vec<ToolMenuItem> {
+        Vec::new()
+    }
+
+    /// An entry of [`Self::context_menu`] was chosen.
+    fn on_menu(&mut self, _id: &str, _ctx: &mut ToolModeContext) {}
+
+    /// An editor command, offered before the editor runs it. Return `true` to
+    /// consume it.
+    fn on_command(&mut self, _command: EditorCommand, _ctx: &mut ToolModeContext) -> bool {
+        false
+    }
 
     /// Helper for boxing clones in the trait registry.
     fn clone_box(&self) -> Box<dyn ToolMode>;

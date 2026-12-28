@@ -606,7 +606,7 @@ fn records_with(
 struct SplitRecord {
     body: Value,
     id: Option<ComponentInstanceId>,
-    class_slot: Option<ClassSlot>,
+    class_slot: Option<Box<ClassSlot>>,
     parent_index: Option<usize>,
 }
 
@@ -641,9 +641,11 @@ fn split_record(data: &Value) -> SplitRecord {
     SplitRecord {
         body: Value::Object(body),
         id,
-        class_slot: slot_id.map(|slot_id| ClassSlot {
-            slot_id,
-            local_transform,
+        class_slot: slot_id.map(|slot_id| {
+            Box::new(ClassSlot {
+                slot_id,
+                local_transform,
+            })
         }),
         parent_index,
     }

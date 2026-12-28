@@ -308,7 +308,11 @@ impl FsProvider for RemoteFsProvider {
                     .context("RemoteFs exists: JSON parse error")?;
                 Ok(r.exists)
             }
-            Err(_) => Ok(false),
+            // A server may also answer a missing file with 404.
+            Err(ureq::Error::StatusCode(404)) => Ok(false),
+            // A request that failed says nothing. As "not there", it would let
+            // a document that could not be read be replaced by a new one.
+            Err(error) => Err(error).context("RemoteFs exists HTTP call failed"),
         }
     }
 

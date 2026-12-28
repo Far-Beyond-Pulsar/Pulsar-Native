@@ -1,6 +1,6 @@
 //! Sub-objects: things an object holds by the million that are not entities (a foliage layer's
 //! plants), as the world and the editor see them. The kind decides what a handle means; nothing
-//! here knows (`.agents/INSTANCE_PICKING_PLAN.md`, sections 3 and 5).
+//! here knows (`docs/public/docs/engine-dev/geometry/instance-picking.md`, sections 3 and 5).
 
 /// An opaque handle to one sub-object of an object: the kind decides what it is (a plant's index
 /// in its file, a chunk's coordinate).

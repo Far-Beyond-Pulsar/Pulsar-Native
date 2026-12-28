@@ -290,7 +290,11 @@ pub fn run(setup: impl FnOnce(&mut TickLoop) -> Result<(), String>) -> i32 {
             return 2;
         }
     };
-    match run_with(options, setup) {
+    let printing = pulsar_std::console::start();
+    let ran = run_with(options, setup);
+    // What the game printed comes before what is said about its run.
+    drop(printing);
+    match ran {
         Ok(Some(report)) => {
             // The headless report on stdout is the process interface (a parent parses it).
             // style: allow println - standalone runner output is its interface
@@ -365,7 +369,7 @@ pub fn run_with(
         let frames = options.frames.unwrap_or(DEFAULT_HEADLESS_FRAMES);
         return run_headless(&mut game, &content, frames).map(Some);
     }
-    run_windowed(setup, content, threads)
+    run_windowed(setup, content, threads, options.net)
 }
 
 /// Names the file Helio keeps what the driver compiled in, so the next start
@@ -377,15 +381,9 @@ fn keep_pipeline_cache(content: &ContentRoot) {
     if std::env::var_os("PULSAR_PIPELINE_CACHE").is_some() {
         return;
     }
-    let folder = if content.is_packaged() {
-        let name = crate::save::store::game_folder(&content.settings().name);
-        match directories::ProjectDirs::from("", "", &name) {
-            Some(dirs) => dirs.cache_dir().to_path_buf(),
-            // No home folder: the driver's cache is not kept.
-            None => return,
-        }
-    } else {
-        content.root().join(".pulsar/cache")
+    // No home folder: the driver's cache is not kept.
+    let Some(folder) = crate::save::store::cache_folder(content) else {
+        return;
     };
     std::env::set_var("PULSAR_PIPELINE_CACHE", folder.join("pipeline_cache.bin"));
 }
@@ -396,6 +394,7 @@ fn run_windowed(
     _setup: impl FnOnce(&mut TickLoop) -> Result<(), String>,
     _content: ContentRoot,
     _threads: usize,
+    _net: Option<NetLaunch>,
 ) -> Result<Option<HeadlessReport>, String> {
     Err("this program is a server build: it has no window or renderer".to_owned())
 }
@@ -406,9 +405,13 @@ fn run_windowed(
     setup: impl FnOnce(&mut TickLoop) -> Result<(), String>,
     content: ContentRoot,
     threads: usize,
+    net: Option<NetLaunch>,
 ) -> Result<Option<HeadlessReport>, String> {
     let mut game = TickLoop::new(TickMode::default(), threads);
     setup(&mut game).map_err(|e| format!("Level setup failed: {e}"))?;
+    if let Some(net) = net {
+        game.set_net_launch(net);
+    }
     let settings = content.settings();
     let window = crate::window::WindowDescriptor {
         title: settings.window_title(&game_name()),
@@ -566,9 +569,7 @@ pub fn run_headless_with(
 /// game's renderer does before it draws.
 pub(crate) fn step_scene(game: &TickLoop) {
     profiling::profile_scope!("Game::step_scene");
-    let mut scene = game.scene_store.write_traced();
-    pulsar_world_registry::install_scene_subsystems(&mut scene);
-    scene.simulate();
+    engine_backend::scene::step_subsystems(&mut game.scene_store.write_traced());
 }
 
 /// End the session and say what it did: `frames` ticks from `level` on, with

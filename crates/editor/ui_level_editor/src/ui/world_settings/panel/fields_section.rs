@@ -13,7 +13,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     dropdown::{SearchableList, SearchableListEvent},
     h_flex,
-    input::{InputEvent, InputState, NumberInput},
+    input::{InputEvent, InputState, NumberInput, TextInput},
     popover::Popover,
     v_flex, ActiveTheme, Sizable,
 };
@@ -27,6 +27,7 @@ use crate::WorldSettingsPanel;
 /// One field's widgets.
 pub(super) enum FieldWidget {
     Toggle,
+    Text(Entity<InputState>),
     Number(Entity<InputState>),
     Vector3([Entity<InputState>; 3]),
     AssetPath {
@@ -151,6 +152,12 @@ pub(super) fn asset_message(
     }
 }
 
+/// A text field's value: stored, else nothing.
+fn text<'a>(settings: &'a WorldSettingsData, field: &WorldSettingField) -> &'a str {
+    let value = settings.value(field.key);
+    value.and_then(Value::as_str).unwrap_or_default()
+}
+
 fn numeric_input(
     value: f64,
     window: &mut Window,
@@ -236,7 +243,36 @@ impl WorldSettingsPanelImpl {
             .into_iter()
             .map(|field| {
                 let widget = match field.kind {
-                    WorldSettingKind::Toggle { .. } => FieldWidget::Toggle,
+                    WorldSettingKind::Toggle { .. } | WorldSettingKind::Switch { .. } => {
+                        FieldWidget::Toggle
+                    }
+                    WorldSettingKind::Text { placeholder } => {
+                        let input = cx.new(|cx| {
+                            let mut input = InputState::new(window, cx).placeholder(placeholder());
+                            input.set_value(text(&settings, field).to_owned(), window, cx);
+                            input
+                        });
+                        let level = state.clone();
+                        let changed = move |_: &mut WorldSettingsPanel,
+                                            input: Entity<InputState>,
+                                            event: &InputEvent,
+                                            cx: &mut Context<WorldSettingsPanel>| {
+                            if !matches!(event, InputEvent::Change) {
+                                return;
+                            }
+                            let typed = input.read(cx).text().to_string();
+                            let mut state = level.write();
+                            let settings = &mut state.scene.world_settings;
+                            // Showing the stored text is a change too.
+                            if text(settings, field) != typed {
+                                let typed = (!typed.is_empty()).then(|| json!(typed));
+                                settings.set_value(field.key, typed);
+                                mark_world_settings_dirty(&mut state);
+                            }
+                        };
+                        subscriptions.push(cx.subscribe(&input, changed));
+                        FieldWidget::Text(input)
+                    }
                     WorldSettingKind::Number { default, .. } => {
                         let input = numeric_input(number(&settings, field, default), window, cx);
                         subscriptions.push(watch_number(
@@ -411,6 +447,10 @@ impl WorldSettingsPanelImpl {
     ) {
         for state in &self.fields {
             match (&state.widget, state.field.kind) {
+                (FieldWidget::Text(input), WorldSettingKind::Text { .. }) => {
+                    let value = text(settings, state.field).to_owned();
+                    super::sync_numeric_input(input, value, window, cx);
+                }
                 (FieldWidget::Number(input), WorldSettingKind::Number { default, .. }) => {
                     let value = number(settings, state.field, default);
                     super::sync_numeric_input(input, format!("{value:.3}"), window, cx);
@@ -480,6 +520,30 @@ impl WorldSettingsPanelImpl {
                     )
                     .into_any_element()
             }
+            (FieldWidget::Toggle, WorldSettingKind::Switch { turn }) => {
+                let value = toggle(settings, field, false);
+                h_flex()
+                    .w_full()
+                    .justify_between()
+                    .items_center()
+                    .child(label)
+                    .child(
+                        Button::new(format!("field-{}", field.id))
+                            .label(if value { "On" } else { "Off" })
+                            .small()
+                            .when(value, |button| button.primary())
+                            .on_click(move |_, window, cx| {
+                                window.dispatch_action(turn(!value), cx);
+                            }),
+                    )
+                    .into_any_element()
+            }
+            (FieldWidget::Text(input), WorldSettingKind::Text { .. }) => v_flex()
+                .w_full()
+                .gap_1()
+                .child(label)
+                .child(TextInput::new(input).xsmall())
+                .into_any_element(),
             (FieldWidget::Number(input), WorldSettingKind::Number { unit, .. }) => h_flex()
                 .w_full()
                 .gap_2()

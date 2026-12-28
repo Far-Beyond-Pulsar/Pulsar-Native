@@ -1,6 +1,6 @@
 //! Changing the code of a game Build & Run started, while it runs.
 //!
-//! `.agents/HOT_RELOAD.md` has the whole of it: what can be patched and what
+//! `docs/public/docs/engine-dev/building/hot-reload.md` has the whole of it: what can be patched and what
 //! needs a new start, how a patch is built and loaded, what was measured, and
 //! what is not done.
 //!

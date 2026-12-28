@@ -32,6 +32,7 @@
 
 pub mod code;
 pub mod component;
+pub mod construction;
 pub mod id;
 pub mod language;
 pub mod lifecycle;

@@ -28,6 +28,7 @@ pub(super) struct MouseHandles {
     pub(super) state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
     pub(super) gpu_engine: Arc<Mutex<engine_backend::services::gpu_renderer::GpuRenderer>>,
     pub(super) owner_view: EntityId,
+    pub(super) camera_frame: Rc<CameraFrameCache>,
 }
 
 /// The Shift + drag selection box, drawn over the viewport while it is held.
@@ -134,6 +135,7 @@ pub(super) fn bind_mouse_move(el: gpui::Div, m: &MouseHandles) -> gpui::Div {
                 m.pointer_events.clone(),
                 m.element_bounds.clone(),
                 last_mouse_pos.clone(),
+                m.camera_frame.clone(),
             );
         }
     })
@@ -287,6 +289,8 @@ pub(super) fn left_release_handler(
             m.pointer_events.clone(),
             m.state_arc.clone(),
             m.gpu_engine.clone(),
+            m.element_bounds.clone(),
+            m.camera_frame.clone(),
         );
     }
 }
@@ -307,6 +311,7 @@ pub(super) fn bind_left_button(el: gpui::Div, m: &MouseHandles) -> gpui::Div {
                 m.state_arc.clone(),
                 m.gpu_engine.clone(),
                 m.box_select.clone(),
+                m.camera_frame.clone(),
             );
         }
     })

@@ -2,45 +2,47 @@
 
 use crate::clock::Instant;
 use std::collections::{HashMap, HashSet};
+use std::sync::mpsc::TryRecvError;
 use std::time::Duration;
 
-use pulsar_scene::format::SceneObject;
+use pulsar_scene::format::{SceneFile, SceneObject};
 use pulsar_scene_model::attachments;
 use pulsar_scene_model::components::Name;
+use pulsar_scenedb::stream::{ChunkEventKind, ChunkId, ChunkState, EventCursor, Order, Outcome};
+use pulsar_scenedb::ChangeRead;
 use pulsar_scenedb::{Entity, World};
+use pulsar_world_registry::instances::decode_record;
+use pulsar_world_registry::{instance_engine_class, value_engine_class};
 use std::sync::Arc;
 
+use super::bodies::bodies_of;
+use super::changed::{Changed, Held};
+use super::events::{CellChanges, CellId, CellInfo};
+use super::grid::LevelGrid;
+use super::layers;
 use super::plan::{part_of, StreamedCells};
-use super::{length, StreamingSettings};
+use super::sources::{AreaState, SourceId, StreamingSource};
+use super::written::Written;
+use super::{AsLoaded, StreamingClassRegistration, StreamingSettings};
 use crate::scene::runtime_level::{
     component_records_of, persisted_components, ComponentRecord, HydrationProgress, LevelHydration,
-    RuntimeLevelError,
 };
 use crate::scene::{RenderProps, SceneWorldExt, Transform, TransformValue, Visibility};
 
-/// A cell in the world leaves when every source is this many times its range
-/// away, so one at the edge does not come and go.
-const LEAVE_BEYOND: f64 = 1.15;
-/// A source that moved less than this share of a cell changes nothing.
-const NOTICE_MOVES: f64 = 1.0 / 16.0;
-
 /// Whether a unit is in the world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Presence {
+pub(super) enum Presence {
     Out,
     In,
-    /// Play changed it, so it is the world's until the level ends.
+    /// Play changed it, and it cannot leave as it is ([`super::changed`]), so it
+    /// is the world's until the level ends.
     Stays,
 }
 
-/// The cell being worked on.
+/// What is left to do of a cell that is on its way in or out.
 enum Work {
-    Load {
-        cell: usize,
-        hydration: Box<LevelHydration>,
-    },
+    Load(Box<LevelHydration>),
     Unload {
-        cell: usize,
         /// Its next unit to look at.
         unit: usize,
         /// The components the level gives its objects.
@@ -48,39 +50,66 @@ enum Work {
     },
 }
 
+/// How far an order got.
+enum Did {
+    More(Work),
+    Done,
+    Failed,
+}
+
 /// The cells of the level in the world; see the module doc.
 pub struct LevelStreaming {
-    plan: StreamedCells,
-    /// Which cells are in the world.
-    loaded: Vec<bool>,
-    units: Vec<Presence>,
-    /// Each streaming object's unit.
-    unit_of: HashMap<String, usize>,
+    pub(super) plan: StreamedCells,
+    /// Says which cells come and go, and when.
+    grid: LevelGrid,
+    pub(super) units: Vec<Presence>,
+    /// The units play changed that left, as they were then.
+    pub(super) changed: HashMap<usize, Changed>,
+    /// `None`: what play changed does not leave.
+    pub(super) held: Option<Held>,
+    /// What `held` said in this step.
+    held_now: Option<HashSet<Entity>>,
+    /// Whether each layer is on.
+    layers: Vec<bool>,
+    /// Units of layers that were turned off, and those that came in for a save,
+    /// which their cells do not take out: `(cell, unit)`.
+    leftover: Vec<(usize, usize)>,
     /// Objects play took out for good.
     destroyed: HashSet<String>,
-    work: Option<Work>,
-    /// Where the sources were when everything near them was in and the rest
-    /// was out.
-    settled_at: Option<Vec<[f64; 3]>>,
+    /// The component instances play wrote to.
+    written: Written,
+    /// The cells that are partly in the world.
+    work: HashMap<usize, Work>,
+    /// The cells asked of the store and not read yet.
+    reading: HashMap<usize, ChunkId>,
+    /// Up to where [`Self::changes`] has read what the grid did, and the cells
+    /// that are in the world as far as it said.
+    read: EventCursor,
+    told: HashSet<ChunkId>,
+    /// The grid's time: it goes on with every step.
+    started: Instant,
+    now: Duration,
 }
 
 impl LevelStreaming {
     pub fn new(plan: StreamedCells) -> Self {
-        let mut unit_of = HashMap::with_capacity(plan.objects());
-        for cell in &plan.cells {
-            for unit in cell.units.clone() {
-                for object in &cell.file.objects[plan.units[unit].objects.clone()] {
-                    unit_of.insert(object.id.clone(), unit);
-                }
-            }
-        }
+        let grid = LevelGrid::new(&plan);
         Self {
-            loaded: vec![false; plan.cells.len()],
+            read: grid.grid.open_events(),
+            told: HashSet::new(),
+            grid,
             units: vec![Presence::Out; plan.units.len()],
-            unit_of,
+            changed: HashMap::new(),
+            held: None,
+            held_now: None,
+            layers: vec![true; plan.layers.len()],
+            leftover: Vec::new(),
             destroyed: HashSet::new(),
-            work: None,
-            settled_at: None,
+            written: Written::default(),
+            work: HashMap::new(),
+            reading: HashMap::new(),
+            started: Instant::now(),
+            now: Duration::ZERO,
             plan,
         }
     }
@@ -91,131 +120,542 @@ impl LevelStreaming {
 
     /// `(in the world, all)` cells.
     pub fn cells(&self) -> (usize, usize) {
-        let loaded = self.loaded.iter().filter(|loaded| **loaded).count();
-        (loaded, self.loaded.len())
+        let mut loaded = 0;
+        self.grid.grid.visit_loaded(&mut |_, state| {
+            loaded += usize::from(state == ChunkState::Active);
+        });
+        (loaded, self.plan.cells.len())
+    }
+
+    /// How many cells have their objects in memory: with the cells on disk
+    /// ([`StreamedCells::keep_on_disk`]), those in the world and those about to
+    /// be.
+    pub fn cells_in_memory(&self) -> usize {
+        let held = |cell: &&super::plan::Cell| cell.file.is_some();
+        self.plan.cells.iter().filter(held).count()
     }
 
     /// Whether the object `stable_id` is not in the world because its cell is
     /// out. An object that is absent and not streamed out was destroyed by
     /// play; whoever records what play did (a save) must tell the two apart.
     pub fn is_streamed_out(&self, stable_id: &str) -> bool {
-        self.unit_of
+        self.plan
+            .unit_of
             .get(stable_id)
             .is_some_and(|unit| self.units[*unit] == Presence::Out)
             && !self.destroyed.contains(stable_id)
     }
 
-    /// Whether [`Self::step`] has nothing to do for `sources`: they are where
-    /// they were when everything near them was in and the rest was out, or
-    /// next to it.
-    pub fn is_settled(&self, sources: &[[f64; 3]]) -> bool {
-        let notice = self.plan.settings.cell_size * NOTICE_MOVES;
-        let near = |(was, now): (&[f64; 3], &[f64; 3])| {
-            length([0, 1, 2].map(|axis| was[axis] - now[axis])) <= notice
+    /// Whether `stable_id` is one of the level's objects that stream, wherever
+    /// it is now.
+    pub fn is_of_level(&self, stable_id: &str) -> bool {
+        self.plan.unit_of.contains_key(stable_id)
+    }
+
+    /// Whether what the source `id` of the last step wants is in the world.
+    pub fn area(&self, id: SourceId) -> AreaState {
+        self.grid.area(id)
+    }
+
+    /// Which cells came and went since the last call.
+    pub fn changes(&mut self) -> CellChanges {
+        let mut events = Vec::new();
+        let grid = &self.grid.grid;
+        let read = grid.read_events(&mut self.read, &mut events);
+        let mut touched: Vec<ChunkId> = events.iter().map(|event| event.chunk).collect();
+        if read == ChangeRead::Overflowed {
+            touched.extend(&self.told);
+            grid.visit_loaded(&mut |chunk, _| touched.push(chunk));
+        }
+        touched.sort_unstable();
+        touched.dedup();
+        let mut changes = CellChanges::default();
+        for chunk in touched {
+            let here = self.grid.grid.state(chunk) == Some(ChunkState::Active);
+            if here && self.told.insert(chunk) {
+                changes.loaded.push(self.info(chunk));
+            } else if !here && self.told.remove(&chunk) {
+                changes.unloaded.push(self.info(chunk));
+            }
+        }
+        for event in events {
+            if event.kind == ChunkEventKind::Failed {
+                changes.failed.push(self.info(event.chunk));
+            }
+        }
+        changes
+    }
+
+    /// Every cell [`Self::changes`] said is in the world, as gone: the level
+    /// ends.
+    pub fn end(&mut self) -> CellChanges {
+        let mut gone: Vec<ChunkId> = self.told.drain().collect();
+        gone.sort_unstable();
+        CellChanges {
+            unloaded: gone.into_iter().map(|chunk| self.info(chunk)).collect(),
+            ..CellChanges::default()
+        }
+    }
+
+    /// The cells in the world, for a listener that comes late.
+    pub fn loaded_cells(&self) -> Vec<CellInfo> {
+        self.told.iter().map(|chunk| self.info(*chunk)).collect()
+    }
+
+    fn info(&self, chunk: ChunkId) -> CellInfo {
+        let cell = &self.plan.cells[self.grid.cell(chunk)];
+        let frame = cell.frame.checked_sub(1);
+        CellInfo {
+            id: CellId(chunk),
+            frame: frame.map(|frame| self.plan.frames[frame].id.clone()),
+            min: cell.bounds.min,
+            max: cell.bounds.max,
+        }
+    }
+
+    /// Whether [`Self::step`] has nothing to do for `sources`: everything near
+    /// them is in and the rest is out.
+    pub fn is_settled(&mut self, sources: &[impl Copy + Into<StreamingSource>]) -> bool {
+        self.grid.set_sources(sources);
+        self.is_done()
+    }
+
+    fn is_done(&self) -> bool {
+        self.work.is_empty()
+            && self.reading.is_empty()
+            && self.leftover.is_empty()
+            && !self.grid.grid.has_work()
+    }
+
+    /// Look at which layers are on ([`layers`]). [`Self::step`] does it too;
+    /// before [`Self::is_settled`] it says whether there is something to do.
+    pub fn follow_layers(&mut self, world: &World) {
+        if self.layers.is_empty() {
+            return;
+        }
+        let on = layers::are_on(world, &self.plan.layers);
+        for (number, (is, was)) in on.iter().zip(self.layers.clone()).enumerate() {
+            if *is == was {
+                continue;
+            }
+            self.grid.set_layer(number + 1, *is);
+            if !is {
+                self.sweep(number + 1);
+            }
+        }
+        self.layers = on;
+        if self.is_done() {
+            layers::settled(world);
+        }
+    }
+
+    /// What is in the world of `layer` while its cell is not goes too.
+    fn sweep(&mut self, layer: usize) {
+        for (number, cell) in self.plan.cells.iter().enumerate() {
+            if cell.layer == layer {
+                let units = cell.units.clone();
+                let stays = units.filter(|unit| self.units[*unit] == Presence::Stays);
+                self.leftover.extend(stays.map(|unit| (number, unit)));
+            }
+        }
+    }
+
+    /// Bring in, with their whole units, the objects of layers that a save
+    /// speaks of: it puts back what it knows of them in the world. The next
+    /// step takes out what is of a layer that is off. It waits for the disk.
+    pub fn bring_what_is_kept(&mut self, world: &mut World) {
+        for id in std::mem::take(&mut self.plan.kept) {
+            if self.keep(world, &id) {
+                let unit = self.plan.unit_of[&id];
+                if let Some(cell) = self.cell_with(unit) {
+                    self.leftover.push((cell, unit));
+                }
+            }
+        }
+        self.leftover.sort_unstable();
+        self.leftover.dedup();
+    }
+
+    fn cell_with(&self, unit: usize) -> Option<usize> {
+        let mut cells = self.plan.cells.iter();
+        cells.position(|cell| cell.units.contains(&unit))
+    }
+
+    fn is_off(&self, cell: usize) -> bool {
+        let layer = self.plan.cells[cell].layer;
+        layer != 0 && !self.layers[layer - 1]
+    }
+
+    /// Take out what is left of layers that are off.
+    fn take_leftover(&mut self, world: &mut World) {
+        for (cell, unit) in std::mem::take(&mut self.leftover) {
+            if !self.is_off(cell) || self.units[unit] != Presence::Stays {
+                continue;
+            }
+            let was_in_memory = self.plan.cells[cell].file.is_some();
+            let Some(file) = self.objects_of(cell) else {
+                continue;
+            };
+            let authored = persisted_components(&file.components);
+            self.plan.cells[cell].file = Some(file);
+            self.units[unit] = self.take_out(world, cell, unit, &authored);
+            if !was_in_memory {
+                self.plan.cells[cell].file = None;
+            }
+        }
+    }
+
+    /// Read which component values play wrote. For a tick that does not
+    /// [`step`](Self::step): what is not read in time makes every instance of
+    /// its class be compared when its cell leaves.
+    pub fn follow(&mut self, world: &World) {
+        self.written.follow(world);
+    }
+
+    /// Play took the object `stable_id` and all below it out for good,
+    /// although they are not in the world.
+    pub fn destroy(&mut self, stable_id: &str) {
+        if self.is_streamed_out(stable_id) {
+            self.destroyed.insert(stable_id.to_owned());
+        }
+    }
+
+    /// Bring in the unit with the object `stable_id` if it is out, and leave
+    /// it in the world until the level ends. `false` for an object that does
+    /// not stream, or that play destroyed. It waits for the disk.
+    pub fn keep(&mut self, world: &mut World, stable_id: &str) -> bool {
+        let Some(unit) = self.plan.unit_of.get(stable_id).copied() else {
+            return false;
         };
-        let there =
-            |at: &Vec<[f64; 3]>| at.len() == sources.len() && at.iter().zip(sources).all(near);
-        self.work.is_none() && (sources.is_empty() || self.settled_at.as_ref().is_some_and(there))
+        if self.destroyed.contains(stable_id) {
+            return false;
+        }
+        let Some(cell) = self.cell_with(unit) else {
+            return false;
+        };
+        if self.is_off(cell) {
+            return false;
+        }
+        profiling::profile_scope!("level_streaming::keep");
+        self.written.follow(world);
+        self.next_moment();
+        // A cell that is on its way in or out arrives first.
+        while self.work.contains_key(&cell) {
+            let Some(order) = self.grid.grid.next(self.now) else {
+                break;
+            };
+            self.carry_out(world, order, Duration::MAX);
+        }
+        let here = self.units[unit] != Presence::Out || self.bring(world, cell, unit);
+        if here {
+            self.units[unit] = Presence::Stays;
+        }
+        self.written.skip(world);
+        here && world.entity_for(stable_id).is_some()
+    }
+
+    /// Put one unit of a cell that is out into the world.
+    fn bring(&mut self, world: &mut World, cell: usize, unit: usize) -> bool {
+        let Some(all) = self.objects_of(cell) else {
+            return false;
+        };
+        self.forget_orphans(world, unit, &all);
+        let from = self.changed.get(&unit).map(|it| Arc::clone(&it.file));
+        let from = from.as_ref().unwrap_or(&all);
+        let members = self.members(unit, &all);
+        let skipped = self.skipped(unit, members);
+        let here = members.iter();
+        let here = here.filter(|object| !skipped.contains(object.id.as_str()));
+        let part = part_of(from, here.cloned().collect(), from.components.clone());
+        let brought = LevelHydration::of_part(Arc::new(part))
+            .and_then(|mut hydration| hydration.step(world, Duration::MAX));
+        if let Err(error) = &brought {
+            self.failed(cell, &error.to_string());
+        }
+        brought.is_ok()
+    }
+
+    /// The objects of `cell`, read now if they are not in memory.
+    fn objects_of(&mut self, cell: usize) -> Option<Arc<SceneFile>> {
+        if let Some(file) = &self.plan.cells[cell].file {
+            return Some(Arc::clone(file));
+        }
+        let extent = self.plan.cells[cell].stored?;
+        if !self.reading.contains_key(&cell) {
+            self.plan.store.as_ref()?.ask(cell, extent);
+        }
+        loop {
+            let (read, objects) = self.plan.store.as_ref()?.take(true).ok()?;
+            let found = (read == cell).then(|| objects.clone());
+            // Nothing for a cell the grid did not ask for.
+            self.was_read(read, objects);
+            if let Some(found) = found {
+                return found.map_err(|error| self.failed(cell, &error)).ok();
+            }
+        }
+    }
+
+    /// Look at where the rigid frames of the level are: their cells go with
+    /// them, and none comes or goes because its frame moved the viewer along.
+    /// `step` is the game time since the last call. Call it before
+    /// [`Self::follow_bodies`].
+    pub fn follow_frames(&mut self, world: &World, step: Duration) {
+        self.grid.follow_frames(world, step);
+    }
+
+    /// Look at where the bodies of `world` are and go
+    /// ([`super::StreamingBodiesRegistration`]): the solid cells there are
+    /// wanted like those near a source, and before them. Call it before
+    /// [`Self::is_settled`] and [`Self::step`].
+    pub fn follow_bodies(&mut self, world: &World) {
+        if self.grid.has_ground {
+            let bodies = bodies_of(world).into_iter();
+            let bodies: Vec<_> = bodies.map(|body| self.grid.place(body)).collect();
+            self.grid.grid.set_bodies(&bodies);
+        }
+    }
+
+    /// Bring in, whatever it takes, the solid cells a body may touch before
+    /// the next tick's have come in. [`Self::step`] brings them in ahead of
+    /// that, so there is work here only for what appeared, was put somewhere
+    /// else or is faster than the budget. It waits for the disk.
+    pub fn secure_bodies(&mut self, world: &mut World) {
+        if !self.grid.grid.needs_ground() {
+            return;
+        }
+        profiling::profile_scope!("level_streaming::secure");
+        // What play wrote so far is play's; what comes in here is not.
+        self.written.follow(world);
+        self.next_moment();
+        while self.grid.grid.needs_ground() {
+            self.take_read(false);
+            match self.grid.grid.next(self.now) {
+                // What a body needs comes first; others get one step of work
+                // while its cell is read.
+                Some(order) => self.carry_out(world, order, Duration::ZERO),
+                None if self.reading.is_empty() => break,
+                None => self.take_read(true),
+            }
+        }
+        self.written.skip(world);
+    }
+
+    /// Whether [`Self::step`] would only find that the cells it needs are
+    /// still being read, as the last one did.
+    pub fn is_reading(&mut self) -> bool {
+        self.take_read(false);
+        !self.reading.is_empty() && !self.grid.grid.has_work()
     }
 
     /// Bring in what is near `sources` and take out what is far, until
     /// `budget` is spent (at least one step of work). `true` when nothing is
-    /// left to do for where the sources are.
-    pub fn step(&mut self, world: &mut World, sources: &[[f64; 3]], budget: Duration) -> bool {
+    /// left to do for where the sources are. It waits for the disk only when
+    /// the budget is [`Duration::MAX`].
+    pub fn step(
+        &mut self,
+        world: &mut World,
+        sources: &[impl Copy + Into<StreamingSource>],
+        budget: Duration,
+    ) -> bool {
         profiling::profile_scope!("level_streaming::step");
+        self.held_now = None;
         let started = Instant::now();
+        self.written.follow(world);
+        self.follow_layers(world);
+        self.take_leftover(world);
+        self.grid.set_sources(sources);
+        self.next_moment();
+        let settled = self.work_until(world, started, budget);
+        self.written.skip(world);
+        if settled && !self.layers.is_empty() {
+            layers::settled(world);
+        }
+        settled
+    }
+
+    fn work_until(&mut self, world: &mut World, started: Instant, budget: Duration) -> bool {
         loop {
-            let Some(work) = self.work.take().or_else(|| self.next_work(world, sources)) else {
+            self.take_read(false);
+            if let Some(order) = self.grid.grid.next(self.now) {
+                let left = budget.saturating_sub(started.elapsed());
+                self.carry_out(world, order, left);
+                if started.elapsed() >= budget {
+                    return self.is_done();
+                }
+            } else if self.is_done() {
                 return true;
-            };
-            let left = budget.saturating_sub(started.elapsed());
-            self.work = match work {
-                Work::Load { cell, hydration } => self.load(world, cell, hydration, left),
-                Work::Unload {
-                    cell,
-                    unit,
-                    authored,
-                } => self.unload(world, cell, unit, authored),
-            };
-            if started.elapsed() >= budget {
+            } else if budget != Duration::MAX {
                 return false;
+            } else if self.reading.is_empty() {
+                // What leaves is announced a moment before it goes.
+                self.next_moment();
+            } else {
+                self.take_read(true);
             }
         }
     }
 
-    /// The nearest cell that is wanted and out, or else the furthest that is
-    /// in and not wanted.
-    fn next_work(&mut self, world: &World, sources: &[[f64; 3]]) -> Option<Work> {
-        if self.is_settled(sources) {
-            return None;
-        }
-        profiling::profile_scope!("level_streaming::search");
-        let mut nearest = (1.0, None);
-        let mut furthest = (LEAVE_BEYOND, None);
-        for (index, cell) in self.plan.cells.iter().enumerate() {
-            // In units of the cell's own range: a large cell's 500 m is as
-            // near as a small one's 250 m.
-            let distance = sources
-                .iter()
-                .map(|source| cell.bounds.distance_to(*source) / cell.range)
-                .fold(f64::INFINITY, f64::min);
-            if !self.loaded[index] {
-                if distance <= nearest.0 {
-                    nearest = (distance, Some(index));
+    fn next_moment(&mut self) {
+        let least = self.now + Duration::from_nanos(1);
+        self.now = self.started.elapsed().max(least);
+    }
+
+    /// Do what the grid says, for a load until `budget` is spent, and tell it
+    /// how that went.
+    fn carry_out(&mut self, world: &mut World, order: Order, budget: Duration) {
+        let started = Instant::now();
+        let (chunk, did) = match order {
+            Order::Prepare(chunk) => {
+                let cell = self.grid.cell(chunk);
+                let of = &self.plan.cells[cell];
+                if let (None, Some(extent), Some(store)) = (&of.file, of.stored, &self.plan.store) {
+                    // Reported when it is read.
+                    self.reading.insert(cell, chunk);
+                    store.ask(cell, extent);
+                    return;
                 }
-            } else if distance > furthest.0 {
-                furthest = (distance, Some(index));
+                (chunk, Did::Done)
+            }
+            Order::Activate(chunk) => {
+                let cell = self.grid.cell(chunk);
+                (chunk, self.load(world, cell, budget))
+            }
+            Order::Deactivate(chunk) => {
+                let cell = self.grid.cell(chunk);
+                (chunk, self.unload(world, cell))
+            }
+            Order::Release(chunk) => {
+                let of = &mut self.plan.cells[self.grid.cell(chunk)];
+                if of.stored.is_some() {
+                    of.file = None;
+                }
+                (chunk, Did::Done)
+            }
+        };
+        let cell = self.grid.cell(chunk);
+        let outcome = match did {
+            Did::More(work) => {
+                self.work.insert(cell, work);
+                Outcome::More
+            }
+            Did::Done => Outcome::Done {
+                bytes: self.bytes(cell),
+            },
+            Did::Failed => Outcome::Failed,
+        };
+        self.grid.grid.report(order, outcome, started.elapsed());
+    }
+
+    /// What the objects of `cell` take of memory, near enough: as many bytes
+    /// as on disk.
+    fn bytes(&self, cell: usize) -> u64 {
+        let of = &self.plan.cells[cell];
+        match (&of.file, of.stored) {
+            (Some(_), Some(extent)) => extent.bytes(),
+            _ => 0,
+        }
+    }
+
+    /// Take in the cells that were read; `wait` for one if there is none.
+    fn take_read(&mut self, mut wait: bool) {
+        while !self.reading.is_empty() {
+            let Some(store) = &self.plan.store else {
+                return;
+            };
+            match store.take(wait) {
+                Ok((cell, objects)) => self.was_read(cell, objects),
+                Err(TryRecvError::Empty) => return,
+                Err(TryRecvError::Disconnected) => {
+                    let ended = "the thread that reads the level's cells ended";
+                    let left: Vec<usize> = self.reading.keys().copied().collect();
+                    for cell in left {
+                        self.was_read(cell, Err(ended.to_owned()));
+                    }
+                }
+            }
+            wait = false;
+        }
+    }
+
+    fn was_read(&mut self, cell: usize, objects: Result<Arc<SceneFile>, String>) {
+        let Some(chunk) = self.reading.remove(&cell) else {
+            return;
+        };
+        let outcome = match objects {
+            Ok(objects) => {
+                self.plan.cells[cell].file = Some(objects);
+                Outcome::Done {
+                    bytes: self.bytes(cell),
+                }
+            }
+            Err(error) => {
+                self.failed(cell, &error);
+                Outcome::Failed
+            }
+        };
+        let order = Order::Prepare(chunk);
+        self.grid.grid.report(order, outcome, Duration::ZERO);
+    }
+
+    /// Of a unit that is out: what hung under an object that is gone went with
+    /// it.
+    fn forget_orphans(&mut self, world: &World, unit: usize, cell: &SceneFile) {
+        if self.units[unit] != Presence::Out {
+            return;
+        }
+        for tree in &self.plan.units[unit].trees {
+            let members = &cell.objects[tree.clone()];
+            let parent = members[0].parent.as_deref();
+            if parent.is_some_and(|parent| world.entity_for(parent).is_none()) {
+                let ids = members.iter().map(|object| object.id.clone());
+                self.destroyed.extend(ids);
             }
         }
-        if let Some(cell) = nearest.1 {
-            // Out of the search whatever comes of it: a cell that fails is
-            // not tried every tick.
-            self.loaded[cell] = true;
-            return self.begin_load(world, cell);
+    }
+
+    /// The objects of `unit` that do not come in: what play destroyed, with
+    /// all below it, and everything of a unit that is in the world for good.
+    fn skipped<'a>(&self, unit: usize, members: &'a [SceneObject]) -> HashSet<&'a str> {
+        let mut skipped: HashSet<&str> = HashSet::new();
+        for object in members {
+            let parent = object.parent.as_deref();
+            if parent.is_some_and(|parent| skipped.contains(parent))
+                || self.units[unit] == Presence::Stays
+                || self.destroyed.contains(&object.id)
+            {
+                skipped.insert(&object.id);
+            }
         }
-        if let Some(cell) = furthest.1 {
-            let of = &self.plan.cells[cell];
-            return Some(Work::Unload {
-                cell,
-                unit: of.units.start,
-                authored: persisted_components(&of.file.components),
-            });
+        skipped
+    }
+
+    /// The objects of `unit` as they come in: as play left them, or as `cell`
+    /// has them.
+    fn members<'a>(&'a self, unit: usize, cell: &'a SceneFile) -> &'a [SceneObject] {
+        match self.changed.get(&unit) {
+            Some(changed) => &changed.file.objects,
+            None => &cell.objects[self.plan.units[unit].objects()],
         }
-        self.settled_at = Some(sources.to_vec());
-        None
     }
 
     /// The cell's objects that play has not destroyed or kept.
-    fn begin_load(&mut self, world: &World, cell: usize) -> Option<Work> {
-        let of = &self.plan.cells[cell];
+    fn begin_load(
+        &mut self,
+        world: &World,
+        cell: usize,
+        all: Arc<SceneFile>,
+    ) -> Option<Box<LevelHydration>> {
+        let units = self.plan.cells[cell].units.clone();
+        let start = self.plan.units[units.start].objects().start;
         let mut objects: Option<Vec<SceneObject>> = None;
-        for unit in of.units.clone() {
-            let range = self.plan.units[unit].objects.clone();
-            let members = &of.file.objects[range.clone()];
-            // The object it hangs under went, and everything below with it.
-            let orphan = members[0]
-                .parent
-                .as_deref()
-                .is_some_and(|parent| world.entity_for(parent).is_none());
-            if orphan && self.units[unit] == Presence::Out {
-                self.destroyed
-                    .extend(members.iter().map(|object| object.id.clone()));
-            }
-            let mut skipped: HashSet<&str> = HashSet::new();
-            for object in members {
-                let under_skipped = object
-                    .parent
-                    .as_deref()
-                    .is_some_and(|parent| skipped.contains(parent));
-                if under_skipped
-                    || self.units[unit] == Presence::Stays
-                    || self.destroyed.contains(&object.id)
-                {
-                    skipped.insert(&object.id);
-                }
-            }
-            if !skipped.is_empty() && objects.is_none() {
-                objects = Some(of.file.objects[of_start(of, &self.plan)..range.start].to_vec());
+        for unit in units {
+            self.forget_orphans(world, unit, &all);
+            let range = self.plan.units[unit].objects();
+            let members = self.members(unit, &all);
+            let skipped = self.skipped(unit, members);
+            let is_other = !skipped.is_empty() || self.changed.contains_key(&unit);
+            if is_other && objects.is_none() {
+                objects = Some(all.objects[start..range.start].to_vec());
             }
             if let Some(objects) = &mut objects {
                 let kept = members
@@ -225,76 +665,92 @@ impl LevelStreaming {
             }
         }
         let file = match objects {
-            None => Arc::clone(&of.file),
+            None => all,
             Some(objects) => {
-                let components = of.file.components.clone();
-                Arc::new(part_of(&of.file, objects, components))
+                let mut components = all.components.clone();
+                if let serde_json::Value::Object(all) = &mut components {
+                    let units = self.plan.cells[cell].units.clone();
+                    for changed in units.filter_map(|unit| self.changed.get(&unit)) {
+                        let of = changed.file.components.as_object();
+                        let of = of.into_iter().flatten();
+                        all.extend(of.map(|(id, records)| (id.clone(), records.clone())));
+                    }
+                }
+                Arc::new(part_of(&all, objects, components))
             }
         };
         match LevelHydration::of_part(file) {
-            Ok(hydration) => Some(Work::Load {
-                cell,
-                hydration: Box::new(hydration),
-            }),
+            Ok(hydration) => Some(Box::new(hydration)),
             Err(error) => {
-                self.failed(cell, &error);
+                self.failed(cell, &error.to_string());
                 None
             }
         }
     }
 
-    fn load(
-        &mut self,
-        world: &mut World,
-        cell: usize,
-        mut hydration: Box<LevelHydration>,
-        budget: Duration,
-    ) -> Option<Work> {
+    fn load(&mut self, world: &mut World, cell: usize, budget: Duration) -> Did {
+        let begun = match self.work.remove(&cell) {
+            Some(Work::Load(hydration)) => Some(hydration),
+            _ => {
+                let file = self.plan.cells[cell].file.clone();
+                file.and_then(|file| self.begin_load(world, cell, file))
+            }
+        };
+        let Some(mut hydration) = begun else {
+            return Did::Failed;
+        };
         match hydration.step(world, budget) {
-            Ok(HydrationProgress::More) => Some(Work::Load { cell, hydration }),
+            Ok(HydrationProgress::More) => Did::More(Work::Load(hydration)),
             Ok(HydrationProgress::Done(_)) => {
                 for unit in self.plan.cells[cell].units.clone() {
                     if self.units[unit] == Presence::Out {
                         self.units[unit] = Presence::In;
                     }
                 }
-                None
+                Did::Done
             }
             Err(error) => {
                 for entity in hydration.spawned().iter().rev() {
                     world.despawn_tree(*entity);
                 }
-                self.failed(cell, &error);
-                None
+                self.failed(cell, &error.to_string());
+                Did::Failed
             }
         }
     }
 
-    fn failed(&self, cell: usize, error: &RuntimeLevelError) {
+    fn failed(&self, cell: usize, error: &str) {
         tracing::error!(
-            objects = self.plan.cells[cell].file.objects.len(),
+            objects = self.plan.cells[cell].objects,
             at = ?self.plan.cells[cell].bounds.centre(),
             "A part of the level could not be streamed in: {error}"
         );
     }
 
     /// Take one unit out, if it is as the level has it.
-    fn unload(
-        &mut self,
-        world: &mut World,
-        cell: usize,
-        unit: usize,
-        authored: HashMap<String, Vec<ComponentRecord>>,
-    ) -> Option<Work> {
-        if unit >= self.plan.cells[cell].units.end {
-            self.loaded[cell] = false;
-            return None;
-        }
-        if self.units[unit] == Presence::In {
+    fn unload(&mut self, world: &mut World, cell: usize) -> Did {
+        let of = &self.plan.cells[cell];
+        let (unit, authored) = match self.work.remove(&cell) {
+            Some(Work::Unload { unit, authored }) => (unit, authored),
+            _ => {
+                let file = of.file.as_ref();
+                let authored = file.map(|file| persisted_components(&file.components));
+                (of.units.start, authored.unwrap_or_default())
+            }
+        };
+        let end = of.units.end;
+        let leaves = match self.units.get(unit) {
+            Some(Presence::In) => true,
+            Some(Presence::Stays) => self.is_off(cell),
+            _ => false,
+        };
+        if unit < end && leaves {
             self.units[unit] = self.take_out(world, cell, unit, &authored);
         }
-        Some(Work::Unload {
-            cell,
+        if unit + 1 >= end {
+            return Did::Done;
+        }
+        Did::More(Work::Unload {
             unit: unit + 1,
             authored,
         })
@@ -307,47 +763,106 @@ impl LevelStreaming {
         unit: usize,
         authored: &HashMap<String, Vec<ComponentRecord>>,
     ) -> Presence {
-        let file = &self.plan.cells[cell].file;
-        let members = &file.objects[self.plan.units[unit].objects.clone()];
-        let mut here = Vec::with_capacity(members.len());
-        for object in members {
-            match world.entity_for(&object.id) {
-                Some(entity) => here.push((object, entity)),
-                None => {
-                    self.destroyed.insert(object.id.clone());
+        let Some(level) = self.plan.cells[cell].file.clone() else {
+            return Presence::In;
+        };
+        // It is compared with what it came in as.
+        let came = self.changed.get(&unit).cloned();
+        let came_with = came
+            .as_ref()
+            .map(|came| persisted_components(&came.file.components));
+        let authored = came_with.as_ref().unwrap_or(authored);
+        let (file, trees) = match &came {
+            Some(came) => (&came.file, &came.trees),
+            None => (&level, &self.plan.units[unit].trees),
+        };
+        let mut tops = Vec::new();
+        let mut all = Vec::with_capacity(trees.len());
+        let mut as_authored = true;
+        // Nothing but what the level put there, and whole.
+        let mut is_whole = true;
+        for tree in trees {
+            let members = &file.objects[tree.clone()];
+            let mut here = Vec::with_capacity(members.len());
+            for object in members {
+                match world.entity_for(&object.id) {
+                    Some(entity) => here.push((object, entity)),
+                    None => {
+                        self.destroyed.insert(object.id.clone());
+                    }
                 }
             }
+            let Some((top, entity)) = here.first().copied() else {
+                all.push(here);
+                continue;
+            };
+            tops.push(entity);
+            is_whole = is_whole
+                && top.id == members[0].id
+                && world.descendants_of(Some(entity)).len() + 1 == here.len();
+            as_authored = as_authored
+                && is_whole
+                && here.iter().all(|(object, entity)| {
+                    let records = component_records_of(authored, object);
+                    is_as_authored(world, *entity, object, records, &self.written)
+                });
+            all.push(here);
         }
-        let Some((top, entity)) = here.first().copied() else {
-            return Presence::Out;
-        };
-        let as_authored = top.id == members[0].id
-            && world.descendants_of(Some(entity)).len() + 1 == here.len()
-            && here.iter().all(|(object, entity)| {
-                let records = component_records_of(authored, object);
-                let enabled: Vec<bool> = records.iter().map(|record| record.enabled).collect();
-                is_as_authored(world, *entity, object, &enabled)
-            });
         if !as_authored {
-            return Presence::Stays;
+            // A layer that is turned off goes, whoever holds what is in it.
+            let is_off = self.is_off(cell);
+            if !is_whole || !is_off && is_held(&mut self.held, &mut self.held_now, world, &all) {
+                return Presence::Stays;
+            }
+            let range = self.plan.units[unit].objects();
+            let members = level.objects[range].to_vec();
+            let as_level_has_it = part_of(&level, members, level.components.clone());
+            let settings = self.plan.settings;
+            match super::changed::record(world, &all, &level, as_level_has_it, settings, is_off) {
+                Some(changed) => self.changed.insert(unit, changed),
+                None => return Presence::Stays,
+            };
         }
-        world.despawn_tree(entity);
+        if tops.is_empty() {
+            return Presence::Out;
+        }
+        for top in tops {
+            world.despawn_tree(top);
+        }
+        // Unloading does not read all of them, and the next load would pay. A
+        // load does this itself, in each of its steps.
+        pulsar_scene_model::follow_indexes(world);
         Presence::Out
     }
 }
 
-fn of_start(cell: &super::plan::Cell, plan: &StreamedCells) -> usize {
-    plan.units[cell.units.start].objects.start
+/// Whether a script holds something of `objects`, or nobody says what they hold.
+fn is_held(
+    held: &mut Option<Held>,
+    now: &mut Option<HashSet<Entity>>,
+    world: &World,
+    objects: &[Vec<(&SceneObject, Entity)>],
+) -> bool {
+    let Some(held) = held else {
+        return true;
+    };
+    let held = now.get_or_insert_with(|| held(world));
+    let mut entities = objects.iter().flatten().map(|(_, entity)| *entity);
+    entities.any(|entity| {
+        let mut instances = attachments::instances(world, entity).into_iter();
+        held.contains(&entity) || instances.any(|instance| held.contains(&instance))
+    })
 }
 
 /// Whether `entity` is what the level says `object` is, as far as the scene
-/// model goes: place, parent, name, visibility, props and which components it
-/// has. The components' own values are not compared.
+/// model goes: place, parent, name, visibility, props, which components it has
+/// and their values. Only the values play wrote to are compared.
 fn is_as_authored(
     world: &World,
     entity: Entity,
     object: &SceneObject,
-    components_enabled: &[bool],
+    records: Vec<ComponentRecord>,
+    written: &Written,
 ) -> bool {
     let transform = TransformValue {
         position: object.world_position(),
@@ -366,8 +881,54 @@ fn is_as_authored(
         && world
             .get::<RenderProps>(entity)
             .is_some_and(|props| props.props == object.props)
-        && attachments::instances(world, entity)
+        && has_authored_components(world, entity, records, written)
+}
+
+fn has_authored_components(
+    world: &World,
+    entity: Entity,
+    records: Vec<ComponentRecord>,
+    written: &Written,
+) -> bool {
+    let instances = attachments::instances(world, entity);
+    instances.len() == records.len()
+        && instances
             .into_iter()
-            .map(|instance| attachments::is_enabled(world, instance))
-            .eq(components_enabled.iter().copied())
+            .zip(records)
+            .all(|(instance, record)| {
+                attachments::is_enabled(world, instance) == record.enabled
+                    && attachments::meta(world, instance)
+                        .is_some_and(|meta| meta.class_name == record.class_name)
+                    && (!written.contains(instance) || has_authored_value(world, instance, record))
+            })
+}
+
+/// Whether the value of `instance` is what a load makes of `record`, as far as
+/// a level or a save can say it. A system may have written to it and changed
+/// nothing of that, or no more than loading does ([`AsLoaded`]).
+fn has_authored_value(world: &World, instance: Entity, record: ComponentRecord) -> bool {
+    profiling::profile_scope!("level_streaming::compare_value");
+    let record = record.into_instance();
+    let Some(value) = instance_engine_class(world, instance) else {
+        return false;
+    };
+    let now = value.to_json().ok();
+    let authored = decode_record(&record)
+        .ok()
+        .flatten()
+        .and_then(|mut authored| {
+            if let Some(as_loaded) = as_loaded_of(&record.class_name) {
+                as_loaded(value.as_any(), authored.as_mut());
+            }
+            value_engine_class(&record.class_name, authored.as_ref())?
+                .to_json()
+                .ok()
+        });
+    now.is_some() && now == authored
+}
+
+fn as_loaded_of(class_name: &str) -> Option<AsLoaded> {
+    pulsar_plugins::registered::<StreamingClassRegistration>()
+        .find(|class| class.class_name == class_name)?
+        .as_loaded
 }

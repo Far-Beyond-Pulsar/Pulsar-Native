@@ -29,7 +29,8 @@ use serde::{Deserialize, Serialize};
 
 use super::error::SdkError;
 use super::fs::{is_dir, is_file, read_string as read};
-use crate::hash;
+use super::normalize::Source;
+use crate::{hash, paths};
 
 /// Bumped when the index's meaning changes; an index of another format is
 /// rebuilt (checkout) or refused (exported SDK).
@@ -99,6 +100,22 @@ impl SdkIndex {
 
     pub fn has_dir(&self, dir: &str) -> bool {
         self.packages.iter().any(|p| p.dir == dir)
+    }
+
+    /// Whether a game can take the package of `source`: one of this SDK, or
+    /// one that never was the engine's. A repository the engine patches with a
+    /// package of its own is the engine's.
+    pub fn gives_games(&self, source: Source<'_>) -> bool {
+        match source {
+            Source::Dir(dir) => self.has_dir(dir),
+            Source::Git { url, package } => self
+                .workspace
+                .patch
+                .get(url)
+                .and_then(|entries| entries.get(package)?.get("path")?.as_str())
+                .and_then(paths::normalize_rel)
+                .is_none_or(|dir| self.has_dir(&dir)),
+        }
     }
 
     /// The parsed plugin descriptors, sorted by id.
