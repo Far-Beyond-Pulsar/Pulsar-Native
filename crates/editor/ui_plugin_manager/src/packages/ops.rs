@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 
 use editor_task_queue::{TaskDescription, TaskDuration, TaskId};
-use package_manager::{AddRequest, Context, Limits, Peek, Plan, Remotes};
+use package_manager::{AddRequest, Context, Limits, Peek, Plan, Registry, Remotes};
 use pulsar_project::local_plugins::TrustStore;
 use pulsar_project::package_plugins::{self, Review};
 use pulsar_project::EngineSdk;
@@ -21,6 +21,7 @@ pub(crate) enum News {
     Applied(Result<(), Stop>),
     Checked(Result<BTreeMap<String, String>, Stop>),
     Looked(Result<Box<Peek>, Stop>),
+    Browsed(Result<Registry, Stop>),
     Copied(Result<String, Stop>),
     Reviewed(Result<Box<Review>, Stop>),
     Allowed(Result<(), Stop>),
@@ -110,6 +111,7 @@ pub(crate) fn plan(
             | Job::New(_)
             | Job::EditInProject(_)
             | Job::Look
+            | Job::Browse { .. }
             | Job::ReviewCode(_)
             | Job::AllowCode(_)
             | Job::TakeBackCode(_) => {
@@ -236,6 +238,18 @@ fn refused(detail: String) -> Stop {
     Stop::Failed(Failure {
         kind: FailureKind::Refused,
         detail,
+    })
+}
+
+/// Read which packages the registry lists.
+pub(crate) fn browse(title: String, now: bool, news: smol::channel::Sender<News>) -> Running {
+    run(title, news, move |context| {
+        let read = package_manager::registry(context, now).map_err(Stop::from);
+        for problem in read.iter().flat_map(|registry| &registry.problems) {
+            tracing::warn!("a package of the registry is left out: {problem}");
+        }
+        let error = failure_of(&read);
+        (News::Browsed(read), error)
     })
 }
 

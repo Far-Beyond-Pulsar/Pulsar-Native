@@ -6,14 +6,14 @@ use std::path::PathBuf;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use package_manager::{AddRequest, Incoming, Overview, Peek, Plan};
+use package_manager::{AddRequest, Incoming, Listing, Overview, Peek, Plan};
 use pulsar_project::local_plugins::TrustStore;
 use pulsar_project::package_plugins::Review;
 use rust_i18n::t;
 use ui::{
     button::{Button, ButtonVariants as _},
     h_flex,
-    input::{InputState, TextInput},
+    input::{InputEvent, InputState, TextInput},
     v_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
 };
 use ui_common::in_task::InTask as _;
@@ -29,6 +29,9 @@ use editor_task_queue::{TaskDescription, TaskDuration};
 const FILES_SHOWN: usize = 200;
 /// The most lines of a README a look shows.
 const README_LINES: usize = 200;
+
+/// The most packages of the registry shown at once; typing finds the others.
+const LISTED_SHOWN: usize = 100;
 
 /// What the window holds for packages.
 pub(crate) struct Packages {
@@ -59,6 +62,11 @@ pub(crate) struct Packages {
     turn_on: bool,
     /// The sample to copy, as (package, path), until confirmed.
     sample: Option<(String, String)>,
+    /// The packages of the registry are shown.
+    browsing: bool,
+    /// What to find among them.
+    find: Entity<InputState>,
+    _find_changed: Subscription,
     /// The new-package form is open.
     making: bool,
     /// The id typed there.
@@ -73,6 +81,15 @@ pub(crate) struct Packages {
 
 impl Packages {
     pub(crate) fn new(window: &mut Window, cx: &mut Context<PluginManagerWindow>) -> Self {
+        let mut input = |placeholder: &'static str| {
+            cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
+        };
+        let find = input("");
+        let find_changed = cx.subscribe(&find, |_, _, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                cx.notify();
+            }
+        });
         let mut input = |placeholder: &'static str| {
             cx.new(|cx| InputState::new(window, cx).placeholder(placeholder))
         };
@@ -95,6 +112,9 @@ impl Packages {
             new_version: input("2.0.0"),
             turn_on: false,
             sample: None,
+            browsing: false,
+            find,
+            _find_changed: find_changed,
             making: false,
             local_id: input("studio.name"),
             edit: None,
@@ -128,6 +148,7 @@ fn title_of(job: &Job) -> String {
         Job::New(id) => t!("Packages.Progress.New", id = id),
         Job::EditInProject(id) => t!("Packages.Progress.Edit", id = id),
         Job::ReturnToPublished(id) => t!("Packages.Progress.Return", id = id),
+        Job::Browse { .. } => t!("Packages.Progress.Browse"),
         Job::Look => t!("Packages.Progress.Look"),
         Job::ReviewCode(id) => t!("Packages.Progress.ReviewCode", id = id),
         Job::AllowCode(id) => t!("Packages.Progress.AllowCode", id = id),
@@ -169,6 +190,7 @@ impl PluginManagerWindow {
             self.packages.loaded = None;
             self.packages.sample = None;
             self.packages.making = false;
+            self.packages.browsing = false;
             self.packages.edit = None;
             self.packages.stale = false;
             self.packages.watch = self.packages.project.clone().map(|p| Self::watch(p, cx));
@@ -249,8 +271,8 @@ impl PluginManagerWindow {
         let Some(project) = self.packages.project.clone() else {
             return;
         };
-        // Neither changes the project.
-        if !matches!(job, Job::CheckUpdates | Job::Look) {
+        // None of these changes the project.
+        if !matches!(job, Job::CheckUpdates | Job::Look | Job::Browse { .. }) {
             if let Some(kind) = blocked() {
                 self.refuse(kind, cx);
                 return;
@@ -281,6 +303,7 @@ impl PluginManagerWindow {
         self.packages.running = Some(match job {
             Job::CheckUpdates => ops::check_updates(title, project, news),
             Job::Look => ops::look(title, request, news),
+            Job::Browse { now } => ops::browse(title, now, news),
             Job::CopySample(id) => {
                 let path = self.packages.sample.take().map(|(_, path)| path);
                 ops::copy_sample(title, id, path.unwrap_or_default(), project, news)
@@ -359,6 +382,7 @@ impl PluginManagerWindow {
                 self.reload(cx);
             }
             News::Copied(result) => self.packages.session.copied(token, result),
+            News::Browsed(result) => self.packages.session.browsed(token, result),
             News::Looked(result) => self
                 .packages
                 .session
@@ -485,6 +509,7 @@ impl PluginManagerWindow {
         }
         self.packages.session.peek = None;
         self.packages.making = false;
+        self.packages.browsing = false;
         self.packages.adding = true;
         cx.notify();
     }
@@ -494,8 +519,144 @@ impl PluginManagerWindow {
             .local_id
             .update(cx, |input, cx| input.set_value("", window, cx));
         self.packages.adding = false;
+        self.packages.browsing = false;
         self.packages.making = true;
         cx.notify();
+    }
+
+    /// Show what the registry lists. Pressing the button is what asks GitHub.
+    fn open_browse(&mut self, cx: &mut Context<Self>) {
+        self.packages.adding = false;
+        self.packages.making = false;
+        self.packages.browsing = true;
+        self.start_package_job(Job::Browse { now: false }, cx);
+        cx.notify();
+    }
+
+    /// Look at a listed package: the add form, filled in for it.
+    fn open_listing(&mut self, listing: &Listing, window: &mut Window, cx: &mut Context<Self>) {
+        self.open_add_form(window, cx);
+        let request = listing.request();
+        for (input, text) in [
+            (&self.packages.address, Some(request.github)),
+            (&self.packages.folder, request.folder),
+            (&self.packages.id, request.id),
+        ] {
+            input.update(cx, |input, cx| {
+                input.set_value(text.unwrap_or_default(), window, cx)
+            });
+        }
+        self.start_package_job(Job::Look, cx);
+    }
+
+    fn render_browse(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let idle = self.packages.session.is_idle();
+        let mut body = vec![
+            heading(t!("Packages.Browse.Title").into_owned(), cx),
+            text_line(t!("Packages.Browse.Unreviewed").into_owned(), cx),
+            h_flex()
+                .gap_2()
+                .child(
+                    div()
+                        .w(px(320.))
+                        .child(TextInput::new(&self.packages.find).small().cleanable()),
+                )
+                .child(
+                    Button::new("read-registry-again")
+                        .small()
+                        .label(t!("Packages.Button.ReadAgain").into_owned())
+                        .disabled(!idle)
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.start_package_job(Job::Browse { now: true }, cx)
+                        })),
+                )
+                .child(
+                    Button::new("close-browse-packages")
+                        .small()
+                        .ghost()
+                        .label(t!("Packages.Button.Close").into_owned())
+                        .on_click(cx.listener(|this, _, _, cx| {
+                            this.packages.browsing = false;
+                            cx.notify();
+                        })),
+                )
+                .into_any_element(),
+        ];
+        let Some(registry) = &self.packages.session.registry else {
+            return body;
+        };
+        if let Some(why) = &registry.outdated {
+            let text = t!("Packages.Browse.Outdated", why = why).into_owned();
+            body.push(
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().warning)
+                    .child(text)
+                    .into_any_element(),
+            );
+        }
+        let text = self.packages.find.read(cx).text().to_string();
+        let found = registry.search(&text);
+        if found.is_empty() {
+            let why = if registry.packages.is_empty() {
+                t!("Packages.Browse.Empty")
+            } else {
+                t!("Packages.Browse.NothingFound")
+            };
+            body.push(text_line(why.into_owned(), cx));
+        }
+        for (n, listing) in found.iter().take(LISTED_SHOWN).enumerate() {
+            body.push(self.render_listing(n, listing, cx));
+        }
+        if found.len() > LISTED_SHOWN {
+            let more = found.len() - LISTED_SHOWN;
+            body.push(text_line(
+                t!("Packages.Browse.More", count = more).into_owned(),
+                cx,
+            ));
+        }
+        body
+    }
+
+    fn render_listing(&self, n: usize, listing: &Listing, cx: &mut Context<Self>) -> AnyElement {
+        let mut from = vec![listing.id.clone(), listing.repository.clone()];
+        if !listing.author.is_empty() {
+            from.push(listing.author.clone());
+        }
+        let packages = &self.packages.overview.packages;
+        if packages.iter().any(|package| package.id == listing.id) {
+            from.push(t!("Packages.Browse.InProject").into_owned());
+        }
+        let chosen = listing.clone();
+        h_flex()
+            .w_full()
+            .p_3()
+            .gap_3()
+            .items_center()
+            .rounded_md()
+            .border_1()
+            .border_color(cx.theme().border)
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap_1()
+                    .child(heading(listing.name.clone(), cx))
+                    .child(text_line(from.join(" · "), cx))
+                    .when(!listing.description.is_empty(), |this| {
+                        this.child(text_line(listing.description.clone(), cx))
+                    }),
+            )
+            .child(
+                Button::new(("open-listed-package", n))
+                    .small()
+                    .label(t!("Packages.Button.Details").into_owned())
+                    .disabled(!self.packages.session.is_idle())
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.open_listing(&chosen, window, cx)
+                    })),
+            )
+            .into_any_element()
     }
 
     fn create_package(&mut self, cx: &mut Context<Self>) {
@@ -571,6 +732,16 @@ impl PluginManagerWindow {
                 .label(t!("Packages.Button.NewPackage").into_owned())
                 .disabled(!idle)
                 .on_click(cx.listener(|this, _, window, cx| this.open_new_form(window, cx)))
+                .into_any_element(),
+        );
+        buttons.push(
+            Button::new("browse-packages")
+                .ghost()
+                .xsmall()
+                .label(t!("Packages.Button.Browse").into_owned())
+                .tooltip(t!("Packages.Button.BrowseTooltip").into_owned())
+                .disabled(!idle)
+                .on_click(cx.listener(|this, _, _, cx| this.open_browse(cx)))
                 .into_any_element(),
         );
         buttons.push(
@@ -728,13 +899,14 @@ impl PluginManagerWindow {
             .on_click(cx.listener(|this, _, _, cx| this.start_package_job(Job::Restore, cx)))
     }
 
-    /// The add form or the review, in place of the list while one is open.
+    /// The registry, a form or the review, in place of the list while one is open.
     pub(crate) fn render_package_pane(&self, cx: &mut Context<Self>) -> Option<AnyElement> {
         let body = match &self.packages.session.activity {
             Activity::Review { job, preview, .. } => self.render_review(job, preview, cx),
             Activity::Consent { review } => self.render_consent(review, cx),
             _ if self.packages.adding => self.render_add_form(cx),
             _ if self.packages.making => self.render_new_form(cx),
+            _ if self.packages.browsing => self.render_browse(cx),
             _ => return None,
         };
         Some(
@@ -843,6 +1015,7 @@ impl PluginManagerWindow {
             ),
             Job::Restore
             | Job::Look
+            | Job::Browse { .. }
             | Job::CheckUpdates
             | Job::CopySample(_)
             | Job::New(_)
