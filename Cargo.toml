@@ -208,8 +208,10 @@ members = [
     "plugins/vendor/geometry/component",
     "plugins/vendor/fluids",
     "plugins/vendor/fluids/component",
+    "plugins/vendor/fluids/editor",
     "plugins/vendor/fluids/sim",
     "plugins/vendor/fog",
+    "plugins/vendor/fog/api",
     "plugins/vendor/fog/component",
     "plugins/vendor/fog/feature",
     "plugins/vendor/fog/feature/ray",
@@ -605,6 +607,7 @@ geometry_component                 = { path = "plugins/vendor/geometry/component
 geometry_kernel                    = { path = "plugins/vendor/geometry/kernel" }
 fluids_plugin                      = { path = "plugins/vendor/fluids" }
 fluids_component                   = { path = "plugins/vendor/fluids/component" }
+fluids_editor                      = { path = "plugins/vendor/fluids/editor" }
 fluids_sim                         = { path = "plugins/vendor/fluids/sim" }
 fog_plugin                         = { path = "plugins/vendor/fog" }
 fog_editor                         = { path = "plugins/vendor/fog/editor" }
@@ -680,6 +683,7 @@ scenedb_api = { path = "crates/external/scenedb/crates/scenedb_api", features = 
 helio_dylib = { path = "crates/renderer/helio/crates/helio_dylib" }
 engine_state                       = { path = "crates/core/engine_state" }
 pulsar_auth                        = { path = "crates/core/pulsar_auth" }
+pulsar_air                         = { path = "crates/core/pulsar_air" }
 pulsar_gravity                     = { path = "crates/core/pulsar_gravity" }
 pulsar_solids                      = { path = "crates/core/pulsar_solids" }
 pulsar_liquids                     = { path = "crates/core/pulsar_liquids" }
@@ -827,6 +831,7 @@ helio-pass-portal-instances = { path = "plugins/vendor/portals/feature/instances
 # The media and placement kinds' api and feature crates: their plugins'
 # crates, and plugins that read their contracts (voxel reads foliage's and
 # water's apis), use them.
+helio-fog-api = { path = "plugins/vendor/fog/api" }
 helio-pass-volumetric-fog = { path = "plugins/vendor/fog/feature" }
 helio-pass-ray-fog = { path = "plugins/vendor/fog/feature/ray" }
 # Neural Fluids reads fog's obstacle api across plugins (the obstacle source
