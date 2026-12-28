@@ -1,9 +1,9 @@
-//! The Project Settings "Game" page: the default level and the game instance
-//! class.
+//! The Project Settings "Game" page: the default level, the levels a build
+//! includes, the game instance class and what ships of the project's packages.
 //!
-//! These two live in the project's `Pulsar/project.json`, the file a
+//! These live in the project's `Pulsar/project.json`, the file a
 //! packaged game reads, not in the settings database: the window edits the
-//! two keys there and keeps every other key as written
+//! keys there and keeps every other key as written
 //! (`pulsar_content::edit_project_file`). Edits are staged until Save, as
 //! every other setting's are.
 //!
@@ -19,7 +19,7 @@ use std::path::{Path, PathBuf};
 use engine_state::{ConfigValue, FieldType, SettingInfo};
 use serde_json::{Map, Value};
 
-/// The namespace the page's two rows use: not the settings database, so the
+/// The namespace the page's rows use: not the settings database, so the
 /// window reads, writes, resets and saves them through [`GameSettings`].
 pub const NAMESPACE: &str = "project_file";
 /// The owner of the page's rows.
@@ -29,6 +29,15 @@ pub const GAME_INSTANCE: &str = "game_instance";
 /// The levels a packaged game ships besides the default level (a JSON array of
 /// content-relative paths); the packager cooks only these.
 pub const LEVELS: &str = "levels";
+/// Whether a packaged game leaves out the package files it does not use.
+pub const ONLY_USED_PACKAGE_FILES: &str = "only_used_package_files";
+/// The keys of the page.
+const KEYS: [&str; 4] = [
+    STARTUP_LEVEL,
+    GAME_INSTANCE,
+    LEVELS,
+    ONLY_USED_PACKAGE_FILES,
+];
 
 /// What the default level row shows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -41,7 +50,7 @@ pub enum DefaultLevel {
     Level(String),
 }
 
-/// The two keys, as saved and as edited.
+/// The page's keys, as saved and as edited.
 #[derive(Clone, Debug)]
 pub struct GameSettings {
     root: PathBuf,
@@ -59,7 +68,7 @@ impl GameSettings {
     pub fn load(root: &Path) -> Self {
         let keys = |map: Map<String, Value>| {
             map.into_iter()
-                .filter(|(key, _)| key == STARTUP_LEVEL || key == GAME_INSTANCE || key == LEVELS)
+                .filter(|(key, _)| KEYS.contains(&key.as_str()))
                 .collect::<Map<_, _>>()
         };
         let saved = pulsar_content::read_project_file(root)
@@ -182,6 +191,23 @@ impl GameSettings {
         );
     }
 
+    /// Whether a packaged game leaves out the package files it does not use.
+    pub fn only_used_package_files(&self) -> bool {
+        self.edited
+            .get(ONLY_USED_PACKAGE_FILES)
+            .and_then(Value::as_bool)
+            .unwrap_or_default()
+    }
+
+    pub fn set_only_used_package_files(&mut self, only_used: bool) {
+        if only_used {
+            self.edited
+                .insert(ONLY_USED_PACKAGE_FILES.into(), Value::Bool(true));
+        } else {
+            self.edited.shift_remove(ONLY_USED_PACKAGE_FILES);
+        }
+    }
+
     /// Put the key back to its default: absent.
     pub fn reset(&mut self, key: &str) {
         self.edited.shift_remove(key);
@@ -192,13 +218,13 @@ impl GameSettings {
         self.edited.contains_key(key)
     }
 
-    /// Whether there is anything to save.
     /// Take what `written`, a copy of this that was saved, now holds as
     /// saved. Keys edited since stay edited.
     pub fn accept_saved(&mut self, written: &Self) {
         self.saved = written.saved.clone();
     }
 
+    /// Whether there is anything to save.
     pub fn is_dirty(&self) -> bool {
         self.edited != self.saved
     }
@@ -211,7 +237,7 @@ impl GameSettings {
         }
         let (edited, saved) = (&self.edited, &self.saved);
         pulsar_content::edit_project_file(&self.root, |file| {
-            for key in [STARTUP_LEVEL, GAME_INSTANCE, LEVELS] {
+            for key in KEYS {
                 if edited.get(key) == saved.get(key) {
                     continue;
                 }
@@ -284,7 +310,7 @@ pub fn game_instance_classes(root: &Path) -> Vec<String> {
     classes
 }
 
-/// The two rows, as the window's model lists settings.
+/// The rows, as the window's model lists settings.
 pub fn rows() -> Vec<SettingInfo> {
     let row = |key: &str, label: &str, description: &str, order| SettingInfo {
         key: key.into(),
@@ -315,7 +341,9 @@ pub fn rows() -> Vec<SettingInfo> {
         row(
             LEVELS,
             "Included Levels",
-            "The levels the game ships besides the default level, which is always included.              Only these levels are packaged, and only the assets they use ship with them: add              every level a script loads.",
+            "The levels the game ships besides the default level, which is always included. \
+             Only these levels are packaged, and only the assets they use ship with them: add \
+             every level a script loads.",
             1,
         ),
         row(
@@ -325,6 +353,14 @@ pub fn rows() -> Vec<SettingInfo> {
              game starts, before any level, and stays across level loads: main menus and \
              state that outlives a level belong to it.",
             2,
+        ),
+        row(
+            ONLY_USED_PACKAGE_FILES,
+            "Ship Only Used Package Files",
+            "Leave out the files of the project's packages that the game's levels, classes and \
+             assets do not use. The game gets smaller. A package file that only a script names \
+             is then missing from it. Off: every file of every package ships.",
+            3,
         ),
     ]
 }
@@ -439,6 +475,26 @@ mod tests {
             serde_json::json!("classes/Main.class")
         );
         assert_eq!(game.game_instance(), Some("classes/Main.class"));
+    }
+
+    #[test]
+    fn shipping_only_used_package_files_is_written_only_when_on() {
+        let dir = project(r#"{ "name": "G" }"#);
+        let mut game = GameSettings::load(dir.path());
+        assert!(!game.only_used_package_files());
+        game.set_only_used_package_files(true);
+        assert!(game.is_changed(ONLY_USED_PACKAGE_FILES));
+        game.save().unwrap();
+        let read = || {
+            let bytes = std::fs::read(dir.path().join("Pulsar/project.json")).unwrap();
+            pulsar_content::ProjectSettings::from_json(&bytes).unwrap()
+        };
+        assert!(read().only_used_package_files, "the key the packager reads");
+        assert!(GameSettings::load(dir.path()).only_used_package_files());
+        game.set_only_used_package_files(false);
+        game.save().unwrap();
+        assert!(!read().only_used_package_files);
+        assert_eq!(file(&dir), serde_json::json!({ "name": "G" }));
     }
 
     #[test]

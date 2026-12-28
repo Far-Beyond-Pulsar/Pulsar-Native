@@ -1040,6 +1040,10 @@ impl PluginManagerWindow {
                 .child(text_line(line.clone(), cx))
                 .into_any_element()
         }));
+        body.extend(review.from_other_hosts().iter().map(|(name, host)| {
+            let text = t!("Packages.Code.OtherHost", name = name, host = host);
+            warning(text.into_owned(), cx)
+        }));
         body.push(text_line(t!("Packages.Code.Scope").into_owned(), cx));
         body.push(
             h_flex()

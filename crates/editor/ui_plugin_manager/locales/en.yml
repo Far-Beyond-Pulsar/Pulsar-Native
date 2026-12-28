@@ -149,6 +149,7 @@ Packages.Code.Warning: "These plugins are native code. When the project is built
 Packages.Code.Plugins: "Plugins"
 Packages.Code.Crates: "Crates from outside the engine that this compiles"
 Packages.Code.NoCrates: "None beyond the engine's own."
+Packages.Code.OtherHost: "%{name} comes from %{host}, not from GitHub or crates.io."
 Packages.Code.Scope: "The permission is for these files and these crates, on this computer. Changed files or other crates ask again. Pulsar.lock records the crates, so commit it."
 Packages.Code.OtherEngine: "It was written for engine %{wrote}, and this is %{here}. It may not build, or not work."
 Packages.Code.UnknownEngine: "It names no engine and was allowed on another one. This is %{here}; it may not build, or not work."
