@@ -578,12 +578,45 @@ fn without_port_label(arguments: &str) -> &str {
         .unwrap_or(arguments)
 }
 
+/// Where the parenthesis that opens at `open` closes in `code`, or its end.
+fn closing(code: &str, open: usize) -> usize {
+    let mut depth = 0;
+    let mut in_str = false;
+    let mut escaped = false;
+    for (i, c) in code[open..].char_indices() {
+        if in_str {
+            if escaped {
+                escaped = false;
+            } else if c == '\\' {
+                escaped = true;
+            } else if c == '"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match c {
+            '"' => in_str = true,
+            '(' => depth += 1,
+            ')' => {
+                depth -= 1;
+                if depth == 0 {
+                    return open + i;
+                }
+            }
+            _ => {}
+        }
+    }
+    code.len()
+}
+
 /// The string literals passed to a key call on `code`: the literals inside
 /// each [`KEY_CALLS`] call's own parentheses (to the end of the line when
 /// the call continues on the next). A literal elsewhere on the line is not
 /// a resource name, even when it equals a key: in
 /// `analyzer.read(cx).did_open_file(&path, &text, "rust")` the `"rust"`
 /// is a language id handed to `did_open_file`, not an argument of `.read(`.
+/// Nor are a JSON message's fields: `transport.write(&json!({ "method": m }))`
+/// writes a message, not a resource.
 fn key_call_literals(code: &str) -> Vec<&str> {
     let mut out = Vec::new();
     for call in KEY_CALLS {
@@ -602,40 +635,16 @@ fn key_call_literals(code: &str) -> Vec<&str> {
             }) else {
                 continue;
             };
-            let mut depth = 0;
-            let mut in_str = false;
-            let mut escaped = false;
-            let mut close = code.len();
-            for (i, c) in code[open..].char_indices() {
-                if in_str {
-                    if escaped {
-                        escaped = false;
-                    } else if c == '\\' {
-                        escaped = true;
-                    } else if c == '"' {
-                        in_str = false;
-                    }
-                    continue;
-                }
-                match c {
-                    '"' => in_str = true,
-                    '(' => depth += 1,
-                    ')' => {
-                        depth -= 1;
-                        if depth == 0 {
-                            close = open + i;
-                            break;
-                        }
-                    }
-                    _ => {}
-                }
+            let mut arguments = &code[open + 1..closing(code, open)];
+            if PORT_CALLS.contains(call) {
+                arguments = without_port_label(arguments);
             }
-            let arguments = &code[open + 1..close];
-            out.extend(literals(if PORT_CALLS.contains(call) {
-                without_port_label(arguments)
-            } else {
-                arguments
-            }));
+            while let Some(json) = arguments.find("json!(") {
+                out.extend(literals(&arguments[..json]));
+                let end = closing(arguments, json + "json!".len());
+                arguments = arguments.get(end + 1..).unwrap_or_default();
+            }
+            out.extend(literals(arguments));
         }
     }
     out
