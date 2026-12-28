@@ -24,6 +24,7 @@ use std::path::PathBuf;
 pub use pulsar_script_runtime::{InstanceRuntimeStats, RuntimeError, ScriptRuntime};
 pub use pulsar_script_vm::{DebugCommand, DebugSnapshot};
 
+use engine_backend::scene::level_streaming::missed;
 use pulsar_scenedb::Entity;
 
 pub mod commands;
@@ -54,7 +55,8 @@ pub use events::{ScriptEventBridge, ScriptEvents};
 pub use traits::{HookOutcome, TraitCheck};
 
 // Scene-object lookup for scripts. The result is `entity::none()` when no
-// object matches; component references built from it resolve to nothing.
+// object matches; component references built from it resolve to nothing. When
+// the object is only streamed out, the log says so (`missed`).
 inventory::submit! {
     pulsar_script_vm::NativeRegistration {
         build: || {
@@ -64,8 +66,11 @@ inventory::submit! {
                 .attr("category", "World")
                 .params(["stable_id"])
                 .build(|host: &mut pulsar_script_vm::Host<'_>, id: String| {
-                    engine_backend::scene::entity_with_stable_id(host.world(), &id)
-                        .unwrap_or(pulsar_scenedb::Entity::DANGLING)
+                    let world = host.world();
+                    engine_backend::scene::entity_with_stable_id(world, &id).unwrap_or_else(|| {
+                        missed::by_id(world, &id);
+                        Entity::DANGLING
+                    })
                 })
         },
     }
@@ -80,8 +85,11 @@ inventory::submit! {
                 .attr("category", "World")
                 .params(["name"])
                 .build(|host: &mut pulsar_script_vm::Host<'_>, name: String| {
-                    engine_backend::scene::first_entity_named(host.world(), &name)
-                        .unwrap_or(pulsar_scenedb::Entity::DANGLING)
+                    let world = host.world();
+                    engine_backend::scene::first_entity_named(world, &name).unwrap_or_else(|| {
+                        missed::by_name(world, &name);
+                        Entity::DANGLING
+                    })
                 })
         },
     }
