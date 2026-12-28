@@ -27,7 +27,7 @@ use super::layers;
 use super::plan::{part_of, StreamedCells};
 use super::sources::{AreaState, SourceId, StreamingSource};
 use super::written::Written;
-use super::{AsLoaded, StreamingClassRegistration, StreamingSettings};
+use super::{AsLoaded, Box3, StreamingClassRegistration, StreamingSettings};
 use crate::scene::runtime_level::{
     component_records_of, persisted_components, ComponentRecord, HydrationProgress, LevelHydration,
 };
@@ -119,7 +119,7 @@ pub struct LevelStreaming {
     work: HashMap<usize, Work>,
     /// The cells asked of the store and not read yet.
     reading: HashMap<usize, ChunkId>,
-    /// The cells that could not be brought in, until they are tried again.
+    /// The solid cells that could not be brought in, until they are tried again.
     unreadable: HashSet<usize>,
     /// The solid cells on the way of a body that are not in the world yet
     /// ([`Self::follow_bodies`]).
@@ -859,11 +859,18 @@ impl LevelStreaming {
                 bytes: self.bytes(cell),
             },
             Did::Failed => {
-                self.unreadable.insert(cell);
+                self.leave_bodies_without(cell);
                 Outcome::Failed
             }
         };
         self.grid.grid.report(order, outcome, started.elapsed());
+    }
+
+    /// `cell` does not come in. Bodies only miss it if something of it is solid.
+    fn leave_bodies_without(&mut self, cell: usize) {
+        if self.plan.cells[cell].solid != Box3::EMPTY {
+            self.unreadable.insert(cell);
+        }
     }
 
     /// What the objects of `cell` take of memory, near enough: as many bytes
@@ -925,7 +932,7 @@ impl LevelStreaming {
                     self.stay_for_good(cell);
                 }
                 if chunk.is_some() {
-                    self.unreadable.insert(cell);
+                    self.leave_bodies_without(cell);
                 }
                 Outcome::Failed
             }
