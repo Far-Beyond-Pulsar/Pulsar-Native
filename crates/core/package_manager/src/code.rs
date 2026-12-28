@@ -6,7 +6,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use pulsar_plugins::{PluginDescriptor, DESCRIPTOR_FILE};
+use pulsar_plugins::{External, PluginDescriptor, DESCRIPTOR_FILE};
 
 use crate::id::is_commit;
 use crate::manifest::{overlap, Declared};
@@ -75,6 +75,21 @@ pub struct ExternalListing {
     pub version: String,
     pub host: String,
     pub bytes: u64,
+}
+
+impl ExternalListing {
+    pub fn of(external: &External) -> Self {
+        Self {
+            name: external.name.clone(),
+            vendor: external.vendor.clone(),
+            version: external.version.clone(),
+            host: external.host().to_owned(),
+            bytes: external
+                .files
+                .iter()
+                .fold(external.license.size, |sum, f| sum.saturating_add(f.size)),
+        }
+    }
 }
 
 /// The host the code at `source` comes from, when that is neither github.com
@@ -166,16 +181,7 @@ pub(crate) fn read(
             external: descriptor
                 .external
                 .iter()
-                .map(|e| ExternalListing {
-                    name: e.name.clone(),
-                    vendor: e.vendor.clone(),
-                    version: e.version.clone(),
-                    host: e.host().to_owned(),
-                    bytes: e
-                        .files
-                        .iter()
-                        .fold(e.license.size, |sum, f| sum.saturating_add(f.size)),
-                })
+                .map(ExternalListing::of)
                 .collect(),
         };
         roots.insert(folder.clone());

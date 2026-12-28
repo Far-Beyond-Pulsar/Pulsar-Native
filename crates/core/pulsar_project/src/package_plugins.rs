@@ -28,8 +28,8 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use engine_fs::providers::{FsProvider, LocalFsProvider};
 use engine_fs::virtual_fs;
-use package_manager::Version;
-use pulsar_plugins::ProjectPlugins;
+use package_manager::{ExternalListing, Version};
+use pulsar_plugins::{PluginDescriptor, ProjectPlugins};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
 
@@ -127,6 +127,9 @@ pub struct Review {
     /// The crates from outside the engine that building them compiles, as
     /// `name version source checksum`.
     pub crates: BTreeSet<String>,
+    /// The files of others that the plugins ask to download, each under a
+    /// license of its own that allowing the package does not accept.
+    pub external: Vec<ExternalListing>,
     /// The oldest engine the package says it works with.
     pub engine: Option<Version>,
     /// This engine is not one it is built by, so allowing it is trying anyway.
@@ -395,6 +398,17 @@ pub(crate) fn allowed(project_root: &Path, trust: &TrustStore) -> Vec<PackagePlu
     found
 }
 
+/// The plugins that need files of a vendor's, each with its package, among
+/// those this machine allows: nobody is asked to accept a license for code that
+/// is not.
+pub fn needing_files(project_root: &Path, trust: &TrustStore) -> Vec<(String, PluginDescriptor)> {
+    allowed(project_root, trust)
+        .into_iter()
+        .filter(|p| !p.plugin.descriptor.external.is_empty())
+        .map(|p| (p.package, p.plugin.descriptor))
+        .collect()
+}
+
 /// The packages with a plugin that is on and that the last sync left out of
 /// the game since it could not find out what they would build, with why.
 pub fn unchecked(project_root: &Path, trust: &TrustStore) -> BTreeMap<String, String> {
@@ -522,6 +536,10 @@ pub fn review(
             })
             .collect(),
         crates,
+        external: plugins
+            .iter()
+            .flat_map(|p| p.plugin.descriptor.external.iter().map(ExternalListing::of))
+            .collect(),
         engine,
         other_engine,
     })
@@ -1151,6 +1169,7 @@ mod tests {
                 sha256: "files".into(),
                 plugins: Vec::new(),
                 crates: crates(&["a", "b"]),
+                external: Vec::new(),
                 engine: None,
                 other_engine: false,
             })
@@ -1181,6 +1200,7 @@ mod tests {
                 sha256: "files".into(),
                 plugins: Vec::new(),
                 crates: BTreeSet::new(),
+                external: Vec::new(),
                 engine: Some(older.clone()),
                 other_engine: true,
             })
@@ -1294,6 +1314,7 @@ mod tests {
                 "near 0.1.0 git+https://github.com/acme/near?rev=01#01".to_owned(),
             ]
             .into(),
+            external: Vec::new(),
             engine: None,
             other_engine: false,
         };
