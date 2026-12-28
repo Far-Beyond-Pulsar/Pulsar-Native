@@ -10,9 +10,9 @@
 //!
 //! [`run`] reads the command line ([`ServerOptions`]), finds the content as a
 //! game does ([`crate::standalone::install_content`]), listens, loads the
-//! level and ticks at a fixed rate until it is told to stop (Ctrl+C, a
-//! terminate signal, a script that quits, or `--ticks`). It then says goodbye
-//! to its players and ends the session.
+//! level and ticks at a fixed rate until it is told to stop (`stop`: Ctrl+C, a
+//! terminate signal, or a line with `--stdin`; a script that quits; `--ticks`).
+//! It then says goodbye to its players and ends the session.
 //!
 //! With `--world` the world outlives the server: it is written to a file or a
 //! database as it is played, and the next server goes on with it
@@ -32,10 +32,11 @@ mod log;
 mod options;
 mod pace;
 mod part;
+mod stop;
 
 pub use options::{ServerOptions, USAGE};
 
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -50,6 +51,7 @@ use crate::standalone::{self, HeadlessReport, LaunchOptions, HEADLESS_REPORT_PRE
 use crate::tick::TickLoop;
 use pace::Pace;
 use part::Part;
+use stop::stop_signal;
 
 /// How often the server says how it is doing.
 const STATUS_EVERY: Duration = Duration::from_secs(60);
@@ -155,7 +157,7 @@ fn serve_part(
     } else {
         serve_players(&mut game, options)?;
     }
-    let stop = stop_signal();
+    let stop = stop_signal(options.stdin);
     let turn = Turn {
         goes_on: &mut |_, _| !stop.load(Ordering::Relaxed),
         play,
@@ -304,18 +306,4 @@ fn report_status(game: &TickLoop, pace: &mut Pace) {
         ticks_lost = load.lost,
         "Status"
     );
-}
-
-/// Set when the process is told to stop.
-fn stop_signal() -> Arc<AtomicBool> {
-    let stop = Arc::new(AtomicBool::new(false));
-    for signal in [signal_hook::consts::SIGINT, signal_hook::consts::SIGTERM] {
-        // Asked a second time, it stops at once: a tick may never end.
-        let again = signal_hook::flag::register_conditional_shutdown(signal, 1, stop.clone());
-        let first = signal_hook::flag::register(signal, stop.clone());
-        if let Err(error) = again.and(first) {
-            tracing::warn!(signal, "The server cannot be stopped cleanly: {error}");
-        }
-    }
-    stop
 }

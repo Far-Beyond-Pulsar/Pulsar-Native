@@ -133,7 +133,7 @@ pub(crate) fn launch_request(
         "PULSAR_PIPELINE_CACHE".into(),
         cache.to_string_lossy().into_owned(),
     ));
-    request.ready_file = Some(cache);
+    request.ready_files = engine_backend::services::render_runtimes::pipeline_cache_files(&cache);
     // Only the first copy is listed for the profiler: each publisher maps a
     // ring of its own and runs a polling thread.
     request

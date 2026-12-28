@@ -13,7 +13,7 @@ use ui::{
 };
 
 use super::plugin_card::render_plugin_icon;
-use crate::license_window::{megabytes, LicenseRequest, LicenseWindow};
+use crate::license_window::{megabytes, LicenseWindow, VendorFiles};
 use crate::model::{Entry, EntryKind, Extensions, Group, RowState};
 use crate::screen::PluginManagerWindow;
 use ui_common::PulsarWindowExt as _;
@@ -90,10 +90,7 @@ pub fn render_detail_row(
             )
             .into_any_element()
         }
-        DetailRow::External => {
-            let body = render_external(entry, cx);
-            section("Files from its vendor", body, cx).into_any_element()
-        }
+        DetailRow::External => render_external(entry, cx),
         DetailRow::Requires => {
             let body = render_requirements(entry, cx);
             section("Requires", body, cx).into_any_element()
@@ -197,15 +194,14 @@ fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl I
         )
 }
 
-fn render_external(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> AnyElement {
-    v_flex()
-        .gap_2()
-        .children(
-            entry
-                .external
-                .iter()
-                .enumerate()
-                .map(|(n, (external, state))| {
+/// Each set of a vendor's files that `entry` needs, with the way to its license.
+pub(crate) fn render_external(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> AnyElement {
+    let rows =
+        v_flex()
+            .gap_2()
+            .children(entry.external.iter().enumerate().map(
+                |(n, VendorFiles { request, state })| {
+                    let external = &request.external;
                     let (note, action) = match state {
                         State::Ready => ("License accepted, downloaded".to_owned(), "License"),
                         State::NeedsFiles(bytes) => (
@@ -217,11 +213,7 @@ fn render_external(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> AnyE
                             "Read the license",
                         ),
                     };
-                    let request = LicenseRequest {
-                        plugin: entry.id.clone(),
-                        plugin_name: entry.name.clone(),
-                        external: external.clone(),
-                    };
+                    let request = request.clone();
                     h_flex()
                         .w_full()
                         .gap_3()
@@ -257,9 +249,10 @@ fn render_external(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> AnyE
                                     LicenseWindow::open(request.clone(), cx);
                                 }),
                         )
-                }),
-        )
-        .into_any_element()
+                },
+            ))
+            .into_any_element();
+    section("Files from its vendor", rows, cx).into_any_element()
 }
 
 fn render_requirements(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> AnyElement {
