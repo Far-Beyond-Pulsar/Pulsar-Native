@@ -459,7 +459,7 @@ impl TickLoop {
             return;
         }
         profiling::profile_scope!("TickLoop::write_components");
-        let mut store = self.scene_store.write_traced();
+        let mut store = self.scene_store.write_in_turn();
         for hook in hooks {
             (hook.before_save)(&mut store.world, self.component_runtime.scope_mut());
         }

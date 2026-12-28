@@ -109,7 +109,7 @@ impl TickLoop {
 
     fn hydrate(&mut self, mut incoming: Incoming, mut hydration: Box<LevelHydration>) -> Turn {
         let budget = self.hydration_budget();
-        let stepped = hydration.step(&mut self.scene_store.write_traced().world, budget);
+        let stepped = hydration.step(&mut self.scene_store.write_in_turn().world, budget);
         match stepped {
             Ok(HydrationProgress::More) => {
                 self.levels.stage = Stage::Hydrating {
@@ -149,7 +149,7 @@ impl TickLoop {
 
     fn restore(&mut self, incoming: Incoming, mut restore: Restore) -> Turn {
         let budget = self.hydration_budget();
-        let done = restore.step(&mut self.scene_store.write_traced().world, budget);
+        let done = restore.step(&mut self.scene_store.write_in_turn().world, budget);
         self.levels.stage = if done {
             Stage::Surroundings { incoming }
         } else {
@@ -310,7 +310,7 @@ impl TickLoop {
             saved,
         } = incoming;
         {
-            let mut store = self.scene_store.write_traced();
+            let mut store = self.scene_store.write_in_turn();
             if self.levels.blocking {
                 // A blocking load has the whole level, sublevels and assets,
                 // before its first tick.
