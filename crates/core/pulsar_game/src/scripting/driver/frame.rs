@@ -42,6 +42,11 @@ impl ScriptDriver {
     ///    concurrently; the renderer's own readers are not blocked.
     /// 3. **Write lock**: every other instance, then the commands scripts
     ///    queued (spawns, destroys).
+    ///
+    /// The exclusive stretches take a turn with the scene
+    /// (`engine_backend::scene::lock`): plugins' work over all of a kind (NPCs
+    /// that look and decide) is part of the first, so it is as long as they
+    /// are many.
     pub fn run_frame_shared(
         &mut self,
         scene: &engine_backend::scene::SharedScene,
@@ -54,7 +59,7 @@ impl ScriptDriver {
         self.frame_delta = delta_time;
 
         let asked = Instant::now();
-        let mut store = scene.write_traced();
+        let mut store = scene.write_in_turn();
         let held = Instant::now();
         locks.write_wait += held - asked;
         let scope = self.frame_start(&mut store.world, &mut report);
@@ -76,7 +81,7 @@ impl ScriptDriver {
         drop(store);
 
         let asked = Instant::now();
-        let mut store = scene.write_traced();
+        let mut store = scene.write_in_turn();
         let held = Instant::now();
         locks.write_wait += held - asked;
         {
