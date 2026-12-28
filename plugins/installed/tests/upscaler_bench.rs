@@ -5,17 +5,21 @@
 //!
 //! Each upscaler and percentage is compared with a reference: the same view at twice the width and height
 //! (TSR at 100 %, settled), averaged down. For each:
-//!   still    after UPSCALER_BENCH_SETTLE frames at a fixed camera: `error`, the mean difference from the
-//!            reference (0..255 a channel), and `detail`, its share of the reference's local contrast
-//!            (1 = as sharp, less = softer, more = noisier or oversharpened);
+//!   still    at a fixed camera, once the picture stays the same UPSCALER_BENCH_SETTLE frames later: `error`, the
+//!            mean difference from the reference (0..255 a channel), and `detail`, its share of the reference's
+//!            local contrast (1 = as sharp, less = softer, more = noisier or oversharpened);
 //!   flicker  how much a pixel changes from frame to frame at that camera (0..255);
 //!   moving   the same `error` and `detail` on the last frame of a pan that ends at that camera;
-//!   gpu ms   the median of the graph's GPU time. A vendor's own work is in command buffers of its own, which the
-//!            graph's timer may not cover: `frame ms` is the time from submitting a frame to the card being done.
-//! Every picture is written as a PNG.
+//!   gpu ms   the median of the graph's GPU time, from its first command to its last, with the command buffers a
+//!            vendor's upscaler records itself;
+//!   frame ms the mean time a frame took.
+//! Both times are of `TIMED` frames drawn one after another, as a game does. A card that waits for the next frame
+//! lowers its clock.
+//! Every picture is written as a PNG, and each pass's median GPU time to `passes.csv`.
 //!
 //! The reference is drawn once the level has loaded: its voxel worlds are built, no pipeline still compiles and
-//! the picture has stopped changing.
+//! the picture has stopped changing. A level that never does (its water moves) is measured all the same. Its rows
+//! say by how much it moves, which is in their errors too.
 //!
 //! Ignored: it needs a graphics card with Vulkan and a project. Settings are changed in memory only.
 //!
@@ -31,6 +35,7 @@
 
 use installed_plugins::voxel_plugin::voxel_component::runtime::wait_for_voxel_worlds;
 
+use std::collections::{BTreeMap, VecDeque};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
@@ -38,7 +43,8 @@ use engine_backend::subsystems::render::helio_renderer::{pipelines, renderer::Ca
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use engine_state::settings::{global_config, renderer_settings, ConfigValue};
 
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
+/// As the editor's and a game's viewports: the pictures are compared as a display shows them.
+const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 /// Frames of the pan, and how far it goes a frame.
 const PAN: usize = 48;
 const PAN_YAW: f32 = 0.004;
@@ -48,6 +54,15 @@ const TSR: &str = "tsr";
 const LOAD_TIMEOUT: Duration = Duration::from_secs(600);
 /// The most two views of a loaded level differ, `UPSCALER_BENCH_SETTLE` frames apart (0..255): temporal noise.
 const LOADED_DIFFERENCE: f32 = 0.5;
+/// Glittering water never holds so still. There a level has loaded once a round changes it no more than the round
+/// before, and the two together no more than one, but for this margin: noise doesn't add up, loading does.
+const NOISE_MARGIN: f32 = 1.25;
+/// A level that moves by itself is measured anyway, and its rows say so: this long after its last pipeline.
+const MOVING_TIMEOUT: Duration = Duration::from_secs(90);
+/// Frames timed, those drawn before to bring the card up to speed, and how many are on their way at once.
+const TIMED: usize = 192;
+const WARM_UP: usize = 64;
+const IN_FLIGHT: usize = 2;
 
 fn var(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
@@ -69,6 +84,14 @@ struct Gpu {
 struct Picture {
     size: [usize; 2],
     rgb: Vec<f32>,
+}
+
+/// What `TIMED` frames took, in ms: each one's GPU time and its passes', and the mean from frame to frame.
+#[derive(Default)]
+struct Times {
+    gpu: Vec<f32>,
+    passes: BTreeMap<&'static str, Vec<f32>>,
+    frame: f32,
 }
 
 impl Gpu {
@@ -129,14 +152,34 @@ impl Gpu {
         }
     }
 
-    /// Draws one frame. The time until the card was done with it, in ms.
+    /// Draws one frame and waits for it.
     fn frame(
         &self,
         renderer: &mut HelioRenderer,
         target: &wgpu::Texture,
         camera: EditorCameraState,
         i: usize,
-    ) -> f32 {
+    ) {
+        let submitted = self.submit(renderer, target, camera, i);
+        self.wait(submitted);
+    }
+
+    fn wait(&self, submitted: Option<wgpu::SubmissionIndex>) {
+        if submitted.is_some() {
+            let _ = self.device.poll(wgpu::PollType::Wait {
+                submission_index: submitted,
+                timeout: None,
+            });
+        }
+    }
+
+    fn submit(
+        &self,
+        renderer: &mut HelioRenderer,
+        target: &wgpu::Texture,
+        camera: EditorCameraState,
+        i: usize,
+    ) -> Option<wgpu::SubmissionIndex> {
         // A hair of yaw on alternate frames: a frame that looks unchanged could be skipped.
         renderer.set_editor_camera_state(EditorCameraState {
             yaw: camera.yaw + if i % 2 == 0 { 2e-5 } else { 0.0 },
@@ -147,41 +190,70 @@ impl Gpu {
             hide_gizmos: true,
             hide_overlays: true,
         });
-        let started = Instant::now();
         let view = target.create_view(&Default::default());
-        let submitted = renderer.render_frame(
+        renderer.render_frame(
             &self.device,
             &self.queue,
             &view,
             target.width(),
             target.height(),
             FORMAT,
-        );
-        if let Some(index) = submitted {
-            let _ = self.device.poll(wgpu::PollType::Wait {
-                submission_index: Some(index),
-                timeout: None,
-            });
+        )
+    }
+
+    /// Draws frames one after another and times them.
+    fn time(
+        &self,
+        renderer: &mut HelioRenderer,
+        target: &wgpu::Texture,
+        camera: EditorCameraState,
+    ) -> Times {
+        let mut times = Times::default();
+        let mut on_their_way = VecDeque::new();
+        let mut started = Instant::now();
+        for i in 0..WARM_UP + TIMED {
+            if i == WARM_UP {
+                started = Instant::now();
+            }
+            on_their_way.push_back(self.submit(renderer, target, camera, i));
+            if on_their_way.len() > IN_FLIGHT {
+                self.wait(on_their_way.pop_front().unwrap());
+            }
+            if i < WARM_UP {
+                continue;
+            }
+            if let Some((total, passes)) = renderer.gpu_timings() {
+                times.gpu.push(total);
+                for (pass, ms) in passes {
+                    times.passes.entry(pass).or_default().push(ms);
+                }
+            }
         }
-        started.elapsed().as_secs_f32() * 1000.0
+        times.frame = started.elapsed().as_secs_f32() * 1000.0 / TIMED as f32;
+        for submitted in on_their_way {
+            self.wait(submitted);
+        }
+        times
     }
 
     /// Draws until the view holds all of the level: twice in a row, `every` frames apart, no pipeline was on
-    /// its way or asked for, and the picture stayed as it was.
+    /// its way or asked for, and the picture stayed as it was. What still moves, of a level that never does.
     fn load(
         &self,
         renderer: &mut HelioRenderer,
         target: &wgpu::Texture,
         camera: EditorCameraState,
         every: usize,
-    ) {
+    ) -> Option<String> {
         let started = Instant::now();
-        let mut last: Option<Picture> = None;
+        let mut compiled = started;
+        let mut before: [Option<Picture>; 2] = [None, None];
+        let mut before_once = 0.0;
         let mut unchanged = 0;
         while unchanged < 2 {
             assert!(
                 started.elapsed() < LOAD_TIMEOUT,
-                "the view still changes after {LOAD_TIMEOUT:?}"
+                "pipelines still compile after {LOAD_TIMEOUT:?}"
             );
             let idle = helio_core::compile::in_flight() == 0;
             let asked = helio_core::compile::started();
@@ -189,14 +261,29 @@ impl Gpu {
                 self.frame(renderer, target, camera, i);
             }
             let now = self.read(target);
-            let still = idle
-                && helio_core::compile::started() == asked
-                && last
-                    .as_ref()
-                    .is_some_and(|last| last.difference(&now) < LOADED_DIFFERENCE);
+            let [once, twice] = before.each_ref().map(|then| {
+                then.as_ref()
+                    .map_or(f32::INFINITY, |then| then.difference(&now))
+            });
+            let noise = twice.max(once) < once.min(before_once) * NOISE_MARGIN;
+            before_once = once;
+            let [last, _] = before;
+            before = [Some(now), last];
+            if !idle || helio_core::compile::started() != asked {
+                compiled = Instant::now();
+                unchanged = 0;
+                continue;
+            }
+            let still = once < LOADED_DIFFERENCE || noise;
             unchanged = if still { unchanged + 1 } else { 0 };
-            last = Some(now);
+            if !still && compiled.elapsed() > MOVING_TIMEOUT {
+                return Some(format!(
+                    "   moves by {once:.2} in {every} frames, {twice:.2} in {}",
+                    2 * every
+                ));
+            }
         }
+        None
     }
 }
 
@@ -385,7 +472,7 @@ fn upscalers_on_a_level() {
         ConfigValue::String("native".into()),
     );
     let large = gpu.target(size.map(|v| v * 2));
-    gpu.load(&mut renderer, &large, camera, settle);
+    let moves = gpu.load(&mut renderer, &large, camera, settle);
     for i in 0..settle * 3 {
         gpu.frame(&mut renderer, &large, camera, i);
     }
@@ -396,6 +483,12 @@ fn upscalers_on_a_level() {
 
     let target = gpu.target(size);
     let mut missing = Vec::new();
+    let mut pass_table = String::from("mode,pass,gpu ms\n");
+    if let Some(moves) = moves {
+        println!(
+            "The level never holds still, so an error also holds what moved. The reference:{moves}"
+        );
+    }
     println!(
         "{:<18} {:>12} {:>7} {:>8} {:>13} {:>7} {:>7} {:>9}",
         "mode", "still error", "detail", "flicker", "moving error", "detail", "gpu ms", "frame ms"
@@ -417,15 +510,13 @@ fn upscalers_on_a_level() {
             "tsr_quality",
             ConfigValue::String(quality.into()),
         );
-        let (mut gpu_ms, mut frame_ms, mut flicker) = (Vec::new(), Vec::new(), 0.0);
+        let mut flicker = 0.0;
         let mut last: Option<Picture> = None;
-        for i in 0..settle + 16 {
-            let ms = gpu.frame(&mut renderer, &target, camera, i);
-            if i < settle {
-                continue;
-            }
-            frame_ms.push(ms);
-            gpu_ms.extend(renderer.gpu_timings().map(|(total, _)| total));
+        // Another render size asks for other detail, whose making the next row must not pay for.
+        let moves = gpu.load(&mut renderer, &target, camera, settle);
+        let times = gpu.time(&mut renderer, &target, camera);
+        for i in 0..16 {
+            gpu.frame(&mut renderer, &target, camera, i);
             let now = gpu.read(&target);
             flicker += last.as_ref().map_or(0.0, |last| last.difference(&now)) / 15.0;
             last = Some(now);
@@ -433,17 +524,19 @@ fn upscalers_on_a_level() {
         let still = last.unwrap();
         still.save(out.join(format!("{}_still.png", name.replace(' ', "_"))));
         // Which upscaler drew, from the graph itself.
-        let passes: Vec<_> = renderer
-            .gpu_timings()
-            .map_or_else(Vec::new, |(_, passes)| passes);
         let drew = |upscaler: &&&str| {
-            passes
-                .iter()
-                .any(|(pass, _)| pass.to_lowercase().contains(**upscaler))
+            times
+                .passes
+                .keys()
+                .any(|pass| pass.to_lowercase().contains(**upscaler))
         };
         let drawing = vendors.iter().find(drew).copied().unwrap_or(TSR);
         if drawing != upscaler {
             missing.push(name.clone());
+        }
+
+        for (pass, ms) in times.passes {
+            pass_table += &format!("{name},{pass},{:.3}\n", median(ms));
         }
 
         let ahead = |frames: usize| EditorCameraState {
@@ -459,19 +552,21 @@ fn upscalers_on_a_level() {
         let moving = gpu.read(&target);
         moving.save(out.join(format!("{}_moving.png", name.replace(' ', "_"))));
         println!(
-            "{name:<18} {:>12.3} {:>7.2} {flicker:>8.3} {:>13.3} {:>7.2} {:>7.2} {:>9.2}{}",
+            "{name:<18} {:>12.3} {:>7.2} {flicker:>8.3} {:>13.3} {:>7.2} {:>7.2} {:>9.2}{}{}",
             still.difference(&reference),
             still.contrast() / sharp,
             moving.difference(&reference),
             moving.contrast() / sharp,
-            median(gpu_ms),
-            median(frame_ms),
+            median(times.gpu),
+            times.frame,
             match drawing == upscaler {
                 true => String::new(),
                 false => format!("   {drawing} drew"),
             },
+            moves.unwrap_or_default(),
         );
     }
+    std::fs::write(out.join("passes.csv"), pass_table).unwrap();
     if var("UPSCALER_BENCH_REQUIRED").is_some() {
         assert!(missing.is_empty(), "another upscaler drew in {missing:?}");
     }

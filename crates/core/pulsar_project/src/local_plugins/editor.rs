@@ -40,7 +40,7 @@ use sha2::{Digest, Sha256};
 
 use crate::external::HOST;
 use crate::local_plugins::{self, LocalPlugin, TrustStore};
-use crate::package_plugins::{self, PackagePlugin};
+use crate::package_plugins;
 use crate::paths;
 
 /// Where `tools/plugin_builder` copies what it builds, under the checkout
@@ -125,11 +125,7 @@ pub fn plan(
     listed: &ProjectPlugins,
 ) -> Option<Plan> {
     let own = trust.allows(project_root);
-    let packages: Vec<PackagePlugin> = package_plugins::discover(project_root, trust)
-        .0
-        .into_iter()
-        .filter(|found| trust.allows_package(&found.sha256))
-        .collect();
+    let packages = package_plugins::allowed(project_root, trust);
     if !own && packages.is_empty() {
         return None;
     }
@@ -169,8 +165,6 @@ pub fn plan(
                 &found.package,
                 found.engine.as_ref(),
             ))
-        } else if !descriptor.external.is_empty() {
-            Some("a package's plugin cannot download files from a vendor yet".to_owned())
         } else if !ids.insert(descriptor.id.clone()) {
             Some("the project already has a plugin with its id".to_owned())
         } else {
@@ -718,6 +712,29 @@ pub fn mark_needs_build(project_root: &Path, id: &str, dir: &str) {
         .all(|status| status.id != id || matches!(status.state, LoadState::Failed(_)))
     {
         set_status(project_root, id, dir, LoadState::NeedsBuild);
+    }
+}
+
+/// Forget how the plugins stand that the editor would no longer build or load
+/// (removed, turned off, or their permission was taken back): nobody can act on
+/// that. A loaded library stays loaded, and a running build says how it ended.
+pub fn forget_unplanned(project_root: &Path, plan: Option<&Plan>) {
+    let planned = |id: &str| {
+        plan.is_some_and(|plan| {
+            plan.build.iter().any(|plugin| plugin.id == id)
+                || plan.refused.iter().any(|plugin| plugin.id == id)
+        })
+    };
+    let mut all = all_statuses();
+    let Some(project) = all.get_mut(project_root) else {
+        return;
+    };
+    let before = project.len();
+    project.retain(|id, status| {
+        matches!(status.state, LoadState::Loaded | LoadState::Building) || planned(id)
+    });
+    if project.len() != before {
+        REVISION.fetch_add(1, Ordering::AcqRel);
     }
 }
 
