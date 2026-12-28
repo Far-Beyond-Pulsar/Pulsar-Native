@@ -63,8 +63,9 @@ pub(crate) fn clear_left_behind(folder: &Path, entries: &[FsEntry]) {
     }
 }
 
-/// Whether `virtual_fs::write_file_atomically` gives this name to an object's
-/// file or a journal before it is whole: `.<file>.<process>.<number>.tmp`.
+/// Whether `virtual_fs::write_file_atomically` or `virtual_fs::change_files`
+/// gives this name to an object's file or a journal before it is whole:
+/// `.<file>.<process>.<number>.tmp`.
 fn is_half_written(name: &str) -> bool {
     let number = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
     let file = || {
