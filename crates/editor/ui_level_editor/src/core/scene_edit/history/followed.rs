@@ -169,7 +169,7 @@ fn parent_of(world: &World, id: &str) -> Option<Option<ObjectId>> {
 
 /// A change to an object that a step may hold.
 enum Change {
-    Came(State),
+    Came(Box<State>),
     Went,
     Values(Box<Values>),
 }
@@ -216,7 +216,7 @@ impl Outside {
             }
             let change = match (known.parent, here.remove(&id)) {
                 (Some(_), _) if parent.is_none() => Some(Change::Went),
-                (None, Some(state)) => Some(Change::Came(state)),
+                (None, Some(state)) => Some(Change::Came(Box::new(state))),
                 (Some(_), Some(state)) => known
                     .state
                     .and_then(|old| Values::of(old, state))
@@ -330,8 +330,8 @@ impl Change {
                     (Some(before), Some(after)) => !before.is_same(after),
                     _ => true,
                 };
-                before.insert(id, state.clone());
-                after.insert(id, state.clone());
+                before.insert(id, State::clone(state));
+                after.insert(id, State::clone(state));
                 differed
             }
         }
