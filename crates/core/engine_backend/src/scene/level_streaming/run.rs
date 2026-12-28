@@ -124,6 +124,8 @@ pub struct LevelStreaming {
     /// The solid cells on the way of a body that are not in the world yet
     /// ([`Self::follow_bodies`]).
     lacking: Vec<ChunkId>,
+    /// The ground bodies wait for, as [`Self::hold_bodies`] said last.
+    awaited: Vec<(usize, Region)>,
     /// The cells asked of the store for the units that outlasted them. The grid
     /// may have asked for one too: it is read once.
     late: HashSet<usize>,
@@ -161,6 +163,7 @@ impl LevelStreaming {
             reading: HashMap::new(),
             unreadable: HashSet::new(),
             lacking: Vec::new(),
+            awaited: Vec::new(),
             late: HashSet::new(),
             arrived: Vec::new(),
             started: Instant::now(),
@@ -688,7 +691,7 @@ impl LevelStreaming {
     /// not.
     pub fn hold_bodies(&mut self, world: &World) {
         self.pass_over_what_came();
-        let mut awaited = Vec::with_capacity(self.lacking.len());
+        self.awaited.clear();
         for chunk in &self.lacking {
             let cell = self.grid.cell(*chunk);
             if let (true, Some(store)) = (self.reading.contains_key(&cell), &self.plan.store) {
@@ -700,9 +703,9 @@ impl LevelStreaming {
                 min: DVec3::from_array(place.min),
                 max: DVec3::from_array(place.max),
             };
-            awaited.push((cell, place));
+            self.awaited.push((cell, place));
         }
-        set_awaited(world, awaited);
+        set_awaited(world, &self.awaited);
     }
 
     /// Whether [`Self::step`] would only find that the cells it needs are
