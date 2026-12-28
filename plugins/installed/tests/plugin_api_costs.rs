@@ -32,7 +32,7 @@ use physics_plugin::{CharacterControllerComponent, ColliderComponent, RigidBodyC
 use pulsar_events::{EventHub, FlushPoint};
 use pulsar_reflection::EngineClass;
 use pulsar_scenedb::{Component, Entity, World};
-use pulsar_solids::{sources, ColumnArea, SolidColumns};
+use pulsar_solids::{sources, ColumnArea, Owner, SolidColumns};
 use pulsar_world_registry::{attach_value, tick_live_components, ComponentRuntimeState, Property};
 use sprites_api::Sprite;
 use voxel_plugin::voxel_component::{
@@ -327,7 +327,10 @@ fn voxel_ground_is_read_a_region_at_a_time() {
     attach_value(&mut world, ground, VoxelTerrainLayersComponent::flat(2.0)).unwrap();
     assert!(wait_for_voxel_worlds(&mut world, Duration::from_secs(120)));
     let sources = sources(&world);
-    let (_, terrain) = sources.first().expect("the terrain is solid");
+    // A world has others, such as the ground that a level streams in.
+    let is_terrain = |of: Option<Owner>| of.is_some_and(|of| of.object == ground);
+    let terrain = sources.iter().find(|(_, source)| is_terrain(source.of));
+    let (_, terrain) = terrain.expect("the terrain is solid");
     let mut columns = SolidColumns::default();
     costs_with("voxel ground: 16 columns", 2 * 16 + 3, || {
         for i in 0..MANY {
