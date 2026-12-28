@@ -20,9 +20,12 @@ pub(crate) struct Name {
     pub known: bool,
 }
 
-/// The `known` names and those in `text`, in order.
-pub(crate) fn listed(known: &BTreeSet<String>, text: &str) -> Vec<Name> {
-    let chosen: BTreeSet<&str> = names_in(text).collect();
+/// The `known` names and the `chosen` ones, in order.
+pub(crate) fn listed<'a>(
+    known: &'a BTreeSet<String>,
+    chosen: impl IntoIterator<Item = &'a str>,
+) -> Vec<Name> {
+    let chosen: BTreeSet<&str> = chosen.into_iter().collect();
     let mut all = chosen.clone();
     all.extend(known.iter().map(String::as_str));
     all.into_iter()
@@ -92,7 +95,7 @@ mod tests {
     #[test]
     fn a_name_that_nothing_has_is_listed_and_marked() {
         let known = ["Burnt".to_owned(), "Snow".to_owned()].into();
-        let lines = listed(&known, "Brunt, Snow");
+        let lines = listed(&known, ["Brunt", "Snow"]);
         let lines: Vec<_> = lines
             .iter()
             .map(|it| (it.name.as_str(), it.chosen, it.known))

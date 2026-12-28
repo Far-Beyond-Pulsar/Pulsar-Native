@@ -293,6 +293,16 @@ impl StringBoundField {
         }
     }
 
+    /// Show the value that the scene has now, whoever has the focus: something
+    /// beside the field set it.
+    pub fn show(&self, window: &mut Window, cx: &mut App) {
+        if let Some(value) = self.binding.get(&self.object_id, &self.scene_db) {
+            let text = self.binding.to_string(&value);
+            self.input
+                .update(cx, |state, cx| state.set_value_silent(&text, window, cx));
+        }
+    }
+
     /// Update the field when scene data changes externally
     pub fn refresh(&self, window: &mut Window, cx: &mut App) {
         if self.input.read(cx).focus_handle(cx).is_focused(window) {

@@ -27,7 +27,14 @@ fn set_layer(state: &mut LevelEditorState, id: &str, layer: &str) -> bool {
     let Some(mut data) = found else {
         return false;
     };
+    // Lists of layers have commas between them.
+    let layer = layer.replace(',', " ");
     let layer = layer.trim();
+    // Showing the layer in its field is a change to that too.
+    let now = data.props.get(LAYER_PROP).and_then(|now| now.as_str());
+    if now.unwrap_or_default().trim() == layer {
+        return false;
+    }
     if layer.is_empty() {
         data.props.remove(LAYER_PROP);
     } else {
@@ -296,14 +303,12 @@ impl ObjectHeaderSection {
             move || {
                 let scene = scene.read_traced();
                 let own = crate::scene_edit::objects::get_object_layer(&scene.world, &id);
-                listed(
-                    &named_by_objects(&scene.world),
-                    own.as_deref().unwrap_or_default(),
-                )
+                listed(&named_by_objects(&scene.world), own.as_deref())
             }
         };
         let (id, state) = (self.object_id.clone(), self.state.clone());
-        let choose = move |name: &str, _: &mut Window, _: &mut App| {
+        let field = self.layer_field.downgrade();
+        let choose = move |name: &str, window: &mut Window, cx: &mut App| {
             let mut state = state.write();
             let own = crate::scene_edit::objects::get_object_layer(&state.scene.world(), &id);
             let name = if own.as_deref() == Some(name) {
@@ -312,6 +317,8 @@ impl ObjectHeaderSection {
                 name
             };
             set_layer(&mut state, &id, name);
+            drop(state);
+            let _ = field.update(cx, |field, cx| field.show(window, cx));
         };
         h_flex()
             .w_full()

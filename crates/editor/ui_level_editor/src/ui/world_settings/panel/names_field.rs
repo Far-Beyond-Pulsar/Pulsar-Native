@@ -6,6 +6,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
+use engine_backend::scene::level_streaming::layers::names_in;
 use gpui::{prelude::*, *};
 use pulsar_scenedb::World;
 use serde_json::json;
@@ -32,17 +33,21 @@ pub(super) fn names_row(
     let names = move || {
         let state = shown.read();
         let known = known(&state.scene.world());
-        listed(&known, text(&state.scene.world_settings, field))
+        listed(&known, names_in(text(&state.scene.world_settings, field)))
     };
     let level = state.clone();
     let panel = cx.entity().downgrade();
-    let choose = move |name: &str, _: &mut Window, cx: &mut App| {
+    let shows = input.downgrade();
+    let choose = move |name: &str, window: &mut Window, cx: &mut App| {
         let mut state = level.write();
         let settings = &mut state.scene.world_settings;
         let names = turned(text(settings, field), name);
-        settings.set_value(field.key, (!names.is_empty()).then(|| json!(names)));
+        settings.set_value(field.key, (!names.is_empty()).then(|| json!(names.clone())));
         mark_world_settings_dirty(&mut state);
         drop(state);
+        // The panel leaves a field that has the focus alone, and typing on in
+        // the old text would bring that back.
+        let _ = shows.update(cx, |input, cx| input.set_value_silent(names, window, cx));
         let _ = panel.update(cx, |_, cx| cx.notify());
     };
     v_flex()
