@@ -13,7 +13,9 @@
 //! ```
 //!
 //! `NPCS_FRAMES_COUNTS` (default `0,500,2000`), `NPCS_FRAMES_FRAMES` (frames
-//! measured after as many to settle, 600).
+//! measured after as many to settle, 600), `NPCS_FRAMES_SPANS` (how many of the
+//! profiler's spans to print, the longest first, from a run of their own: what
+//! the holds are made of. The profiler costs something itself).
 
 use std::time::{Duration, Instant};
 
@@ -40,7 +42,7 @@ mod blueprint_game;
 #[path = "common/side_by_side.rs"]
 mod side_by_side;
 use blueprint_game::{component, level, object, write};
-use side_by_side::{device, side_by_side, target, InFlight, FORMAT, SIZE, STEP};
+use side_by_side::{device, print_spans, side_by_side, target, InFlight, FORMAT, SIZE, STEP};
 
 /// Metres between NPCs when it begins.
 const APART: f64 = 3.0;
@@ -190,6 +192,8 @@ fn what_a_frame_waits_for_beside_npcs_that_think() {
     let counts = std::env::var("NPCS_FRAMES_COUNTS").unwrap_or_else(|_| "0,500,2000".into());
     let measured: usize = std::env::var("NPCS_FRAMES_FRAMES")
         .map_or(600, |frames| frames.parse().expect("a number of frames"));
+    let spans: usize = std::env::var("NPCS_FRAMES_SPANS")
+        .map_or(0, |spans| spans.parse().expect("a number of spans"));
     let view = target(&device).create_view(&Default::default());
     for count in counts.split(',') {
         let count: usize = count.trim().parse().expect("a count");
@@ -208,17 +212,22 @@ fn what_a_frame_waits_for_beside_npcs_that_think() {
         });
         let mut in_flight = InFlight::default();
         println!("{count} NPCs");
-        side_by_side(
-            measured,
-            || {
-                game.tick_once();
-            },
-            || {
-                renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
-                let frame = renderer.render_frame(&device, &queue, &view, SIZE[0], SIZE[1], FORMAT);
-                in_flight.submitted(&device, frame);
-            },
-        );
+        let mut tick = || {
+            game.tick_once();
+        };
+        let mut draw = || {
+            renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
+            let frame = renderer.render_frame(&device, &queue, &view, SIZE[0], SIZE[1], FORMAT);
+            in_flight.submitted(&device, frame);
+        };
+        side_by_side(measured, &mut tick, &mut draw);
+        if spans > 0 {
+            println!("{count} NPCs, with the profiler");
+            profiling::enable_profiling();
+            profiling::clear_events();
+            side_by_side(measured, &mut tick, &mut draw);
+            print_spans(spans, 2 * measured);
+        }
         println!(
             "    {} of them walk at the end",
             walking(&scene.read_traced().world)

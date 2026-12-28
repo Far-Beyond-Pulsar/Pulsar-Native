@@ -87,6 +87,27 @@ pub fn ms(since: Instant) -> f32 {
     since.elapsed().as_secs_f32() * 1e3
 }
 
+/// Stop the profiler, and print the longest `count` spans it took in `frames`
+/// frames and how often each ran in a frame.
+pub fn print_spans(count: usize, frames: usize) {
+    let mut spans = std::collections::HashMap::<String, (u64, u64)>::new();
+    for event in profiling::collect_events() {
+        let (took, times) = spans.entry(event.name).or_default();
+        *took += event.duration_ns;
+        *times += 1;
+    }
+    profiling::disable_profiling();
+    let mut spans: Vec<_> = spans.into_iter().collect();
+    spans.sort_by_key(|(_, (took, _))| std::cmp::Reverse(*took));
+    for (name, (took, times)) in spans.iter().take(count) {
+        println!(
+            "    {:9.3} ms {:8.1} times {name}",
+            *took as f64 / 1e6 / frames as f64,
+            *times as f64 / frames as f64
+        );
+    }
+}
+
 /// `tick` on a thread of its own, 60 times a second at most, while `draw`
 /// draws `measured` frames to settle and as many more. Prints how long a frame
 /// and a tick took, where in the code the two waited for the scene, and who

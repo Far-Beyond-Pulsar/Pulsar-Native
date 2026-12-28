@@ -56,7 +56,9 @@ use skeletal_assets::skmesh::{MeshLod, MeshSection, SkeletalMeshAsset, SkinnedVe
 
 #[path = "common/side_by_side.rs"]
 mod side_by_side;
-use side_by_side::{device, ms, quantile, side_by_side, target, InFlight, FORMAT, SIZE, STEP};
+use side_by_side::{
+    device, ms, print_spans, quantile, side_by_side, target, InFlight, FORMAT, SIZE, STEP,
+};
 
 /// Metres between people.
 const APART: f64 = 1.5;
@@ -346,26 +348,6 @@ fn read(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> 
         .poll(wgpu::PollType::wait_indefinitely())
         .expect("poll");
     slice.get_mapped_range().expect("mapped").to_vec()
-}
-
-/// The longest `count` spans the profiler took in `frames` frames, and how often each ran in a frame.
-fn print_spans(count: usize, frames: usize) {
-    let mut spans = std::collections::HashMap::<String, (u64, u64)>::new();
-    for event in profiling::collect_events() {
-        let (took, times) = spans.entry(event.name).or_default();
-        *took += event.duration_ns;
-        *times += 1;
-    }
-    profiling::disable_profiling();
-    let mut spans: Vec<_> = spans.into_iter().collect();
-    spans.sort_by_key(|(_, (took, _))| std::cmp::Reverse(*took));
-    for (name, (took, times)) in spans.iter().take(count) {
-        println!(
-            "    {:9.3} ms {:8.1} times {name}",
-            *took as f64 / 1e6 / frames as f64,
-            *times as f64 / frames as f64
-        );
-    }
 }
 
 /// `CROWD_FRAMES_RAYS`' settings of the project's "Ray Tracing" group.
