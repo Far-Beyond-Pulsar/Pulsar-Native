@@ -204,11 +204,9 @@ impl Game {
         if self.request.instances > 1 {
             // The first copy makes what the others then only read.
             let mut waited = Duration::ZERO;
-            while self
-                .request
-                .ready_file
-                .as_deref()
-                .is_some_and(|file| !virtual_fs::is_file(file))
+            let ready = &self.request.ready_files;
+            while !ready.is_empty()
+                && !ready.iter().any(|file| virtual_fs::is_file(file))
                 && waited < READY_WAIT
                 && !copies[0].is_finished()
             {

@@ -1,6 +1,7 @@
 //! What a release says about itself, read before any of its files are
 //! downloaded: its `pulsar-package.toml` and `README.md`, from
-//! raw.githubusercontent.com at the release's commit.
+//! raw.githubusercontent.com at the release's commit. A private repository is
+//! fetched instead, since its sign-in is for github.com only.
 //!
 //! Only for showing. What is installed is decided from the fetched files
 //! ([`crate::plan_add`]), which check everything again.
@@ -177,14 +178,21 @@ fn commit_of(ctx: &Context<'_>, repo: &GitHubRepo, rev: &str) -> Result<String> 
 
 fn manifest_at(ctx: &Context<'_>, source: &Source, commit: &str) -> Result<Declared> {
     ctx.checkpoint()?;
-    let data = ctx.remotes.raw_file(
-        ctx,
-        &source.repo,
-        commit,
-        source.folder.as_deref(),
-        MANIFEST_FILE,
-        MAX_MANIFEST,
-    )?;
+    let read = || {
+        ctx.remotes.raw_file(
+            ctx,
+            &source.repo,
+            commit,
+            source.folder.as_deref(),
+            MANIFEST_FILE,
+            MAX_MANIFEST,
+        )
+    };
+    let mut data = read()?;
+    // GitHub says of a private repository, too, that there is no such file.
+    if data.is_none() && ctx.remotes.is_private(ctx, &source.repo)? {
+        data = read()?;
+    }
     let Some(data) = data else {
         return refused(format!(
             "{} has no {MANIFEST_FILE} at {commit}: this is not a package",
