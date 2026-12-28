@@ -1827,6 +1827,43 @@ fn a_shared_frame_reports_its_lock_times_and_releases_the_scene() {
     assert!(scene.try_read().is_some(), "and the read lock");
 }
 
+/// A frame that reads the scene many times in its turn is not stopped halfway
+/// by the script phase, nor by what plugins do in it.
+#[test]
+fn the_script_phase_waits_for_the_turn_of_a_frame() {
+    use engine_backend::scene::lock::SceneLockExt as _;
+    let project = project();
+    let registry = ClassRegistry::scan(project.path());
+    let mut driver = ScriptDriver::with_parts(
+        super::new_runtime(),
+        project.path(),
+        registry,
+        Default::default(),
+    );
+    let _log = install_log(&mut driver);
+    let scene: engine_backend::scene::SharedScene =
+        std::sync::Arc::new(parking_lot::RwLock::new(engine_backend::scene::new_scene()));
+
+    let frame = scene.turn();
+    std::thread::scope(|threads| {
+        let (started, begins) = std::sync::mpsc::channel();
+        let phase = threads.spawn({
+            let (driver, scene) = (&mut driver, &scene);
+            move || {
+                started.send(()).expect("the test waits for it");
+                driver.run_frame_shared(scene, 0.016)
+            }
+        });
+        begins.recv().expect("the script phase begins");
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert!(!phase.is_finished(), "the script phase got in between");
+        assert!(scene.try_read().is_some(), "nor is it waiting for the lock");
+        drop(frame);
+        let report = phase.join().expect("the script phase");
+        assert!(report.script_errors.is_empty(), "{report:?}");
+    });
+}
+
 // ---- engine roles (traits) ----------------------------------------------------
 
 mod roles {

@@ -338,6 +338,7 @@ impl HeadsetGame {
             .context("taking the headset's image")?;
         {
             let _drawing = render_runtimes::global().drawing();
+            let mut turn = Some(self.eyes[0].begin_frame());
             {
                 profiling::profile_scope!("Game::step_scene");
                 self.eyes[0].step_scene(&mut self.scene.write_traced());
@@ -388,6 +389,7 @@ impl HeadsetGame {
                     },
                     size,
                 );
+                drop(turn.take());
                 let layer = self
                     .gpu
                     .swapchain

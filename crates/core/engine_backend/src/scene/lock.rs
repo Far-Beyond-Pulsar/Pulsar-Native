@@ -25,6 +25,13 @@
 //! kind ([`SceneLockExt::write_in_turn`]). They wait for each other once a
 //! frame, and what the frame does after its upload runs beside the next tick.
 //!
+//! The frame's stretch begins where it first looks at the scene, before it
+//! steps it: a step writes, so a tick that got in ahead of the step made the
+//! frame wait there, and again at the read after it.
+//!
+//! A turn that ends goes to whoever waits for one. The tick has its next phase
+//! ready at once, and would otherwise be back before a waiting frame wakes.
+//!
 //! A turn is taken before the lock, never while holding it, and it excludes
 //! nobody who takes only the lock: an editor's panels read and write as ever.
 //!
@@ -167,7 +174,16 @@ impl SceneLockExt for RwLock<SceneDb> {
 /// A turn with a scene ([`SceneLockExt::turn`]), over when dropped. A thread
 /// that has one may take it again.
 pub struct SceneTurn {
-    _guard: ReentrantMutexGuard<'static, ()>,
+    /// `None` only while it is dropped.
+    guard: Option<ReentrantMutexGuard<'static, ()>>,
+}
+
+impl Drop for SceneTurn {
+    fn drop(&mut self) {
+        if let Some(guard) = self.guard.take() {
+            ReentrantMutexGuard::unlock_fair(guard);
+        }
+    }
 }
 
 /// By lock address: two scenes sharing a slot take turns with each other too.
@@ -179,7 +195,7 @@ fn take_turn(address: usize, access: Access, site: Site) -> SceneTurn {
         Some(guard) => guard,
         None => wait(address, access, site, || turns.lock()),
     };
-    SceneTurn { _guard: guard }
+    SceneTurn { guard: Some(guard) }
 }
 
 /// An exclusive hold of a scene and the turn it was taken in.
@@ -705,6 +721,30 @@ mod tests {
         drop(frame);
         tick.join().expect("the tick");
         assert!(written.load(Ordering::SeqCst));
+    }
+
+    /// A tick goes from one phase to the next without a pause; a frame that
+    /// waits for its turn gets it after the first of them.
+    #[test]
+    fn a_turn_that_ends_goes_to_who_waits_for_it() {
+        let scene: super::super::SharedScene = Arc::new(RwLock::new(crate::scene::new_scene()));
+        let has_turn = Arc::new(std::sync::atomic::AtomicBool::new(false));
+        let (asks, asking) = std::sync::mpsc::channel();
+        let phase = scene.turn();
+        let frame = std::thread::spawn({
+            let (scene, has_turn) = (scene.clone(), has_turn.clone());
+            move || {
+                asks.send(()).expect("the test waits for it");
+                let _turn = scene.turn();
+                has_turn.store(true, Ordering::SeqCst);
+            }
+        });
+        asking.recv().expect("the frame started");
+        std::thread::sleep(Duration::from_millis(200));
+        drop(phase);
+        let _next_phase = scene.turn();
+        assert!(has_turn.load(Ordering::SeqCst), "the tick was first again");
+        frame.join().expect("the frame");
     }
 
     #[test]
