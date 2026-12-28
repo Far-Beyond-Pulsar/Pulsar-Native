@@ -280,6 +280,11 @@ ci-drift-check:
 package project out profile="shipping":
     cargo run -p pulsar_package --bin pulsar -- package --project {{project}} --out {{out}} --profile {{profile}}
 
+# Build the editor's Linux release archive into target/package, for glibc 2.28.
+[linux]
+package-linux:
+    CARGO_TARGET_DIR=target/linux-container scripts/in-linux-container scripts/package-release.sh --platform "linux-{{arch()}}" --out target/package
+
 # Package the smoke-test project, copy it away, run it headless and check
 # begin_play, a spawn and an event handler ran (what CI runs).
 package-smoke:
