@@ -123,9 +123,8 @@ struct Prepared {
     /// The other levels of the saved game.
     left: Vec<SaveData>,
     prepared: PreparedLevelFile,
-    /// Of a world in zones: those of the level's objects that one zone has
-    /// and not all, by their ids.
-    shared_out: HashSet<String>,
+    /// Of a world in zones: how the level is divided.
+    part: super::zones::Part,
     cells: Option<StreamedCells>,
     /// The names of all layers of the level, also of those nothing in this
     /// zone is in.
@@ -354,7 +353,7 @@ fn prepare(
                 saved: None,
                 left: others,
                 prepared,
-                shared_out: HashSet::new(),
+                part: Default::default(),
                 layers: cells.layers().to_vec(),
                 cells: Some(cells),
             });
@@ -362,8 +361,9 @@ fn prepare(
     }
     let (path, mut prepared) = read_level(content, &level, source)?;
     let layers = prepared.layers();
-    let part = shape.zone.as_ref();
-    let shared_out = part.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
+    let zone = shape.zone.as_ref();
+    let part = zone.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
+    let part = part.unwrap_or_default();
     if let Some(saved) = &mut saved {
         saved.sublevels = sublevels::prepare(&saved.save, prepared.registry());
         patch_level(&mut prepared, &saved.save);
@@ -373,16 +373,17 @@ fn prepare(
     let roles = pulsar_traits::WorldRoles::for_level(&json, &root);
     let pipeline = crate::level_pipeline::level_pipeline_for(&root, Some(&json));
     // What the save knows about is there from the start and stays. So does what
-    // only this zone has: no other server could say where it is. The scenery of
-    // a level is on every server, and each has what is around its players.
+    // only this zone has: no other server could say where it is. Its folders
+    // stay too, in every zone, for it to come to. The scenery of a level is on
+    // every server, and each has what is around its players.
     //
     // Limit: what is in a layer leaves with it, also under an object that one
-    // zone has. What is out when that object goes to another zone does not go
-    // with it and is lost there.
+    // zone has and that is no folder. What is out when that object goes to
+    // another zone does not go with it and is lost there.
     let mut kept = saved
         .as_ref()
         .map_or_else(HashSet::new, |saved| saved.save.strings());
-    kept.extend(shared_out.iter().flatten().cloned());
+    kept.extend(part.shared_out.iter().chain(part.folders.ids()).cloned());
     let cells = prepared
         .split_for_streaming(&kept)
         .map(|cells| keep_cells_on_disk(cells, content));
@@ -391,7 +392,7 @@ fn prepare(
         saved,
         left: others,
         prepared,
-        shared_out: shared_out.unwrap_or_default(),
+        part,
         cells,
         layers,
         roles,

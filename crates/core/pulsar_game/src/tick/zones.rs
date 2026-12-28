@@ -8,7 +8,8 @@
 //! share (`shared`), like the time of day.
 //!
 //! A thing goes when it is [`EDGE`] outside, so one that walks along the edge
-//! does not go back and forth, and with all that is under it. A player goes
+//! does not go back and forth, and with all that is under it. The folder it is
+//! in is in every zone and stays (`crate::zones::folders`). A player goes
 //! with what is theirs; one who rides goes when what they ride does.
 //!
 //! It goes with a cut of the world (`tick::saves::keep`), and what came is put
@@ -27,7 +28,7 @@ use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SceneWorldExt;
 
 use look::Look;
-pub(super) use part::take_part;
+pub(super) use part::{take_part, Part};
 use shared::Shared;
 
 use super::TickLoop;
@@ -35,6 +36,7 @@ use crate::clock::Instant;
 use crate::save::format::SaveData;
 use crate::save::keep::{pack, unpack};
 use crate::scripting::driver::{Bundle, DriverReport, Going};
+use crate::zones::folders::Folders;
 use crate::zones::map::FIRST;
 use crate::zones::moves::{Moves, MovesCut};
 use crate::zones::{Heard, Wire, Zone, ZoneError, ZoneMap};
@@ -45,8 +47,9 @@ const EDGE: f64 = 4.0;
 /// How often the server looks for what is outside.
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 
-/// What goes with one cut: so many things under nothing, and a player counts as
-/// [`OF_A_PLAYER`]. When half a zone goes, nobody is to wait for it.
+/// What goes with one cut: so many things, each with all that is under it, and
+/// a player counts as [`OF_A_PLAYER`]. When half a zone goes, nobody is to wait
+/// for it.
 const AT_ONCE: usize = 300;
 const OF_A_PLAYER: usize = 6;
 
@@ -61,6 +64,8 @@ pub(super) struct Zoned {
     looked_at_all: bool,
     /// Those of the level's objects that one zone has and not all.
     level: HashSet<String>,
+    /// The folders of the level those are in.
+    folders: Folders,
     /// Those of them that ended here, wherever they began: who joins later has
     /// to be told.
     ended: BTreeSet<String>,
@@ -168,6 +173,7 @@ impl TickLoop {
             looked: Instant::now(),
             looked_at_all: false,
             level: HashSet::new(),
+            folders: Folders::default(),
             ended: ended.unwrap_or_default(),
             just_ended: Vec::new(),
             ended_went: Vec::new(),
@@ -209,11 +215,17 @@ impl TickLoop {
         Some((Arc::clone(&zoned.map), zoned.me))
     }
 
-    /// A level is on its way whose objects `shared_out` one zone has each.
-    pub(super) fn take_zone_of_level(&mut self, shared_out: HashSet<String>) {
+    /// A level is on its way, which is divided like this.
+    pub(super) fn take_zone_of_level(&mut self, part: Part) {
         if let Some(zoned) = &mut self.zoned {
-            zoned.level = shared_out;
+            (zoned.level, zoned.folders) = (part.shared_out, part.folders);
         }
+    }
+
+    /// The folders of the level in which things of several zones may be; `None`
+    /// when the world is not in zones.
+    pub(crate) fn folders_of_zones(&self) -> Option<&Folders> {
+        Some(&self.zoned.as_ref()?.folders)
     }
 
     /// Objects of the level that players may have to be told are gone, or
