@@ -133,6 +133,9 @@ editor = [
 # END installed plugins
 
 [dev-dependencies]
+# A level that is split into regions, and a disk that is slow (tests/stress_*.rs).
+anyhow = { workspace = true }
+level_files = { workspace = true }
 # Level geometry in the editor (tests/geometry.rs).
 geometry_kernel = { workspace = true }
 # Cars in a level against the bench they are tuned on (tests/vehicles.rs).

@@ -9392,6 +9392,7 @@ name = "installed_plugins"
 version = "0.1.0"
 dependencies = [
  "ai_plugin",
+ "anyhow",
  "asset_import",
  "asset_viewer_plugin",
  "audio_plugin",
@@ -9462,6 +9463,7 @@ dependencies = [
  "input_plugin",
  "inventory",
  "lens_plugin",
+ "level_files",
  "lifecycle_fixture_plugin",
  "light2d_plugin",
  "lights_plugin",
