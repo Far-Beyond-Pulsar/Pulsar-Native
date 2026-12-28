@@ -14,6 +14,7 @@
 mod convert;
 mod index;
 mod journal;
+mod lock;
 mod object;
 mod order;
 mod regions;
@@ -92,6 +93,12 @@ pub fn objects_beside(path: &Path) -> Option<PathBuf> {
     is_split(&header).then_some(folder)
 }
 
+/// The files with what saves of `level` were to write that were interrupted and
+/// are not finished, because the level's files had changed since.
+pub fn unfinished_saves(level: &Path) -> Vec<PathBuf> {
+    journal::kept_in(&objects_folder(level))
+}
+
 /// Rename the file or folder `from`; a split level with its objects.
 pub fn rename(from: &Path, to: &Path) -> Result<()> {
     let Some(objects) = objects_beside(from) else {
@@ -115,7 +122,9 @@ pub fn rename(from: &Path, to: &Path) -> Result<()> {
 }
 
 /// The level in `path`, whichever way it is stored. A save that was
-/// interrupted is finished first.
+/// interrupted is finished first, which writes to the disk, and one that is
+/// still written is waited for: not for the UI thread. One that begins while the
+/// files are read is not: some of them can then be from after it.
 pub fn read(path: &Path) -> Result<Read> {
     journal::recover(path)?;
     let level: Value = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
@@ -177,10 +186,16 @@ pub(crate) fn sorted(value: &Value) -> Value {
     }
 }
 
-/// What a file holds, to tell whether it changed.
+/// What a file of a level holds, to tell whether it changed. Its line ends do not
+/// count: version control may write others. Nothing else is lost, as a JSON text
+/// has no bare `\r` of its own.
 pub(crate) fn hash_of(bytes: &[u8]) -> [u8; 32] {
     use sha2::Digest as _;
-    sha2::Sha256::digest(bytes).into()
+    let mut hash = sha2::Sha256::new();
+    for part in bytes.split(|byte| *byte == b'\r') {
+        hash.update(part);
+    }
+    hash.finalize().into()
 }
 
 #[cfg(test)]

@@ -183,7 +183,9 @@ impl SplitLevel {
     /// an object's file says at its head ([`Descriptor::more`]).
     ///
     /// Interrupted at any point, the next [`crate::read`] finds the level as it
-    /// was or as it is now.
+    /// was or as it is now. After an error it is the same, and the next save
+    /// writes again what this one was to change; an object that only this one
+    /// had is among the level's then, so `deleted` has to say if it is gone.
     pub fn save(
         &mut self,
         path: &Path,
@@ -255,9 +257,34 @@ impl SplitLevel {
         saved.missing.sort_unstable();
         saved.written = changes.write.len();
         saved.deleted = changes.delete.len();
-        changes.carry_out(path, &folder)?;
+        if let Err(error) = changes.carry_out(path, &folder) {
+            self.forget(&changes, next);
+            return Err(error);
+        }
         *self = next;
         Ok(saved)
+    }
+
+    /// The save that was to do `changes`, and to make this `next`, failed. Each of
+    /// their files may hold what it did before or what the save wrote, so the next
+    /// save writes or deletes all of them again.
+    fn forget(&mut self, changes: &Changes, next: Self) {
+        // No text has this hash.
+        const UNKNOWN: [u8; 32] = [0; 32];
+        if changes.header.is_some() {
+            self.header = UNKNOWN;
+        }
+        for (id, known) in &mut self.objects {
+            // What a save neither has nor deletes is in `next` too.
+            if !next.objects.contains_key(id) {
+                known.hash = UNKNOWN;
+            }
+        }
+        for (id, known) in next.objects {
+            if changes.write.contains_key(&file_of(&id)) {
+                self.objects.entry(id).or_insert(known).hash = UNKNOWN;
+            }
+        }
     }
 
     /// `level` as a header and objects, each with the value it is made of. The

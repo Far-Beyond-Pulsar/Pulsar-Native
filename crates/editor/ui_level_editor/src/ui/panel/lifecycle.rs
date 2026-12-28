@@ -243,6 +243,9 @@ impl LevelEditorPanel {
                 .spawn(async move {
                     use crate::scene_edit::level_io;
 
+                    // Before the files are read: it may be the same level.
+                    crate::ui::save::saves_done(&loading_state).await;
+
                     // What undo knows the level by: it asks the disk.
                     let document = load_path
                         .as_deref()
