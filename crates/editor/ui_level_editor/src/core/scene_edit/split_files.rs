@@ -2,6 +2,8 @@
 //!
 //! What a save compares with is kept beside the world the level is open in.
 
+mod read;
+
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -10,12 +12,15 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use engine_backend::scene::level_streaming::heads;
 use engine_backend::scene::{SceneWorldExt as _, SiblingIndex, StableId};
 use engine_fs::virtual_fs;
-use level_files::{ClosedRegions, Region, SplitLevel};
+use level_files::{ClosedRegions, Region, SplitLevel, Stamps};
 use pulsar_scene_model::world_ext::set_unique_ids;
 use pulsar_scenedb::World;
 use pulsar_solids::absent;
 use serde_json::Value;
 
+pub(crate) use self::read::comparison;
+pub(super) use self::read::{changed_in, know_read, read_regions, ReadFrom};
+use super::left_out::left_out;
 use super::{LevelFile, ObjectId, ObjectType};
 
 /// What a world keeps of its level: the files, when it is split. Its lock is
@@ -30,9 +35,11 @@ pub type Handle = Arc<Mutex<Files>>;
 /// The files on the disk. They have a lock of their own: a save holds it for as
 /// long as it writes, and what the editor draws does not wait for that.
 #[derive(Clone)]
-struct OnDisk {
-    path: PathBuf,
-    level: Arc<Mutex<SplitLevel>>,
+pub(super) struct OnDisk {
+    pub path: PathBuf,
+    pub level: Arc<Mutex<SplitLevel>>,
+    /// Only for who looks at what other programs changed ([`super::outside`]).
+    pub stamps: Arc<Mutex<Stamps>>,
 }
 
 impl OnDisk {
@@ -40,28 +47,37 @@ impl OnDisk {
         Self {
             path: path.to_owned(),
             level: Arc::new(Mutex::new(level)),
+            stamps: Arc::default(),
         }
     }
 
-    fn level(&self) -> MutexGuard<'_, SplitLevel> {
+    pub fn level(&self) -> MutexGuard<'_, SplitLevel> {
         self.level.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// [`Self::level`] for who reads many files: an undo may need the lock.
+    fn copy(&self) -> SplitLevel {
+        self.level().clone()
     }
 
     /// `level` with the objects `closed`, which are not open. Copies of a level
     /// are whole. `places`: where the objects are among their siblings, those
-    /// that are not open too.
+    /// that are not open too. With it, the closed objects that another program
+    /// changed: the copy has them as they are in their files.
     fn whole(
         &self,
         mut level: Value,
         closed: &BTreeSet<ObjectId>,
         places: &Places,
-    ) -> Result<Value, String> {
+    ) -> Result<(Value, HashSet<ObjectId>), String> {
         if closed.is_empty() {
-            return Ok(level);
+            return Ok((level, HashSet::new()));
         }
         let failed = |error| format!("Failed to read the closed regions: {error:#}");
-        let rest = self.level().read_some(&self.path, closed);
-        let mut rest = rest.map_err(failed)?;
+        let known = self.copy();
+        let rest = known.read_some(&self.path, closed).map_err(failed)?;
+        let changed = known.differ(&rest.files);
+        let mut rest = rest.level;
         if let (Some(all), Value::Array(rest)) =
             (level["objects"].as_array_mut(), rest["objects"].take())
         {
@@ -74,33 +90,41 @@ impl OnDisk {
         ) {
             all.extend(rest);
         }
-        Ok(level)
+        Ok((level, changed))
     }
 }
 
 /// What the editor knows of the files of a level that is open ([`Handle`]).
 pub struct Files {
-    on_disk: OnDisk,
-    /// Objects the world was given when the level opened, those that a save wrote
-    /// or tried to, and those that were deleted before a hand-over. One of these
-    /// that is not there any more was deleted.
-    came_in: HashSet<ObjectId>,
+    pub(super) on_disk: OnDisk,
+    /// Objects of the files that are or were in the world: the level or a region
+    /// brought them, a save wrote or tried to write them, or a change in the
+    /// files was followed; and those that were deleted before a hand-over. One of
+    /// these that is not there any more was deleted.
+    pub(super) came_in: HashSet<ObjectId>,
     /// The region of every object the files have, but for those that are in
     /// none.
-    regions: HashMap<ObjectId, Region>,
+    pub(super) regions: HashMap<ObjectId, Region>,
     /// Its size is from when the level opened: a change of the setting is for
     /// the next time.
-    closed: ClosedRegions,
+    pub(super) closed: ClosedRegions,
     /// What the Hierarchy shows of objects that are not open.
-    closed_objects: BTreeMap<ObjectId, ClosedObject>,
-    /// Another one after each change of regions.
-    revision: u64,
+    pub(super) closed_objects: BTreeMap<ObjectId, ClosedObject>,
+    /// Another one after each save, each change of regions and each change in
+    /// the files that was followed.
+    pub(super) revision: u64,
     /// See [`closings`].
     closings: u64,
+    /// How often a change in the files was followed: what was read of a closed
+    /// region before the last time may be older than what is known of its files.
+    pub(super) followed: u64,
+    /// Closed objects that another program had changed when a Save As took them
+    /// over. The undo history does not know of it yet.
+    unheard: HashSet<ObjectId>,
 }
 
 /// A number no other call gave.
-fn next_revision() -> u64 {
+pub(super) fn next_revision() -> u64 {
     static LAST: AtomicU64 = AtomicU64::new(0);
     LAST.fetch_add(1, Ordering::Relaxed) + 1
 }
@@ -233,6 +257,8 @@ pub(super) fn opened(
             closed_objects,
             revision: next_revision(),
             closings: 0,
+            followed: 0,
+            unheard: HashSet::new(),
         }))
     });
     let open = world.extension::<Open>();
@@ -277,7 +303,7 @@ pub fn files_of(world: &World) -> Option<Handle> {
     files.clone()
 }
 
-fn lock(files: &Handle) -> MutexGuard<'_, Files> {
+pub(super) fn lock(files: &Handle) -> MutexGuard<'_, Files> {
     files.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
@@ -357,19 +383,9 @@ pub(crate) fn closings(files: &Handle) -> u64 {
     lock(files).closings
 }
 
-/// The objects of `regions` that are not in the world, read from their files,
-/// as a level in one file. It needs no lock on the world.
-pub(super) fn read_regions(
-    open: &Handle,
-    regions: &BTreeSet<Region>,
-) -> Result<(PathBuf, Value), String> {
-    let (on_disk, ids) = {
-        let files = lock(open);
-        (files.on_disk.clone(), files.not_here(regions))
-    };
-    let level = on_disk.level().read_some(&on_disk.path, &ids);
-    let level = level.map_err(|error| format!("Failed to read the region: {error:#}"))?;
-    Ok((on_disk.path, level))
+/// How often a change in the files `open` was followed ([`Files::followed`]).
+pub(super) fn followed(open: &Handle) -> u64 {
+    lock(open).followed
 }
 
 /// The objects `ids` of `regions` came into `world`.
@@ -423,7 +439,7 @@ pub(super) fn with_closed_regions(
         files.add_places(&mut places);
         (files.on_disk.clone(), files.not_here(&files.closed.regions))
     };
-    on_disk.whole(level, &closed, &places)
+    on_disk.whole(level, &closed, &places).map(|it| it.0)
 }
 
 /// What a level that is saved as `path` replaces there: the files of a split one,
@@ -482,10 +498,10 @@ pub(super) fn save(
             files.closed.size,
         )
     };
-    let mut elsewhere = None;
+    let (mut elsewhere, mut unheard) = (None, HashSet::new());
     if on_disk.path != path {
         elsewhere = Some(replaced_at(path)?);
-        level = on_disk.whole(level, &closed, &places)?;
+        (level, unheard) = on_disk.whole(level, &closed, &places)?;
         here.extend(closed.iter().cloned());
     }
     let mut deleted: HashSet<ObjectId> = match &elsewhere {
@@ -531,6 +547,7 @@ pub(super) fn save(
     }
     if let Some(split) = elsewhere {
         files.on_disk = OnDisk::new(path, split);
+        files.unheard.extend(unheard);
     }
     // What has no place any more is in none.
     for id in here.iter().chain(&deleted) {
@@ -554,62 +571,6 @@ thread_local! {
     /// after it read the level it replaces and before it writes.
     pub(super) static BEFORE_SAVE_AS: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
         const { std::cell::Cell::new(None) };
-}
-
-/// What a save of the level with the files `open` compares with, for an editor
-/// that goes on with that level. It waits for a save that is written.
-pub(crate) fn comparison(open: &Handle) -> SplitLevel {
-    let on_disk = lock(open).on_disk.clone();
-    let level = on_disk.level().clone();
-    level
-}
-
-/// How many of the objects that a save left out are named: all of a large
-/// checkout do not fit in a notification.
-const NAMED: usize = 3;
-
-/// An error with what `saved` left out of `level`, because another program
-/// changed it too, and what somebody can do.
-fn left_out(saved: &level_files::Saved, level: &Value) -> Result<(), String> {
-    let count = saved.conflicts.len();
-    if count == 0 && !saved.header_conflict {
-        return Ok(());
-    }
-    let mut what = Vec::new();
-    if saved.header_conflict {
-        what.push("the level's own settings".to_owned());
-    }
-    let is_left = |object: &&Value| {
-        let id = object["id"].as_str().unwrap_or_default();
-        let conflicts = &saved.conflicts;
-        conflicts.binary_search_by(|it| it.as_str().cmp(id)).is_ok()
-    };
-    let objects = level["objects"].as_array().into_iter().flatten();
-    let left: Vec<&Value> = objects.filter(is_left).collect();
-    // What is deleted here is not in `level`.
-    let deleted = count - left.len();
-    let named = left.iter().take(NAMED);
-    let named: Vec<String> = named
-        .filter_map(|object| Some(format!("\"{}\"", object["name"].as_str()?)))
-        .collect();
-    let others = left.len() - named.len();
-    what.extend(named);
-    match others {
-        0 => {}
-        1 => what.push("one more object".to_owned()),
-        others => what.push(format!("{others} more objects")),
-    }
-    match deleted {
-        0 => {}
-        1 => what.push("an object you deleted".to_owned()),
-        deleted => what.push(format!("{deleted} objects you deleted")),
-    }
-    Err(format!(
-        "Not saved, because another program or window changed the same files: {}. Everything \
-         else is saved. To keep your version, use Save As under another name. To take theirs, \
-         open the level again: your changes to these are lost then.",
-        what.join(", ")
-    ))
 }
 
 /// Run `then` as if a save was writing the files of the level.

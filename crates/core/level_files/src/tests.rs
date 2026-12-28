@@ -2,6 +2,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, SystemTime};
 
+use engine_fs::watchers::Touched;
 use serde_json::{json, Value};
 
 use super::journal::Changes;
@@ -556,16 +557,29 @@ fn an_object_that_is_gone_does_not_keep_the_others_out() {
     let Read { level, split, .. } = read(&project.level).unwrap();
     let mut split = split.unwrap();
     let ids = BTreeSet::from(["Town", "Mill", "Lamp"].map(|name| id_of(&level, name)));
-    let town = file_of(&id_of(&level, "Town"));
-    std::fs::remove_file(objects_folder(&project.level).join(town)).unwrap();
+    let town = id_of(&level, "Town");
+    let file = objects_folder(&project.level).join(file_of(&town));
+    let text = std::fs::read(&file).unwrap();
+    std::fs::remove_file(&file).unwrap();
     let some = split.read_some(&project.level, &ids).unwrap();
-    let mut some_names = names(&some);
+    assert_eq!(split.differ(&some.files), HashSet::from([town.clone()]));
+    split.know(&some.files);
+    let mut some_names = names(&some.level);
     some_names.sort_unstable();
     assert_eq!(some_names, ["Lamp", "Mill"]);
     // The file goes on naming the parent, which may come back.
     let before = files(project.folder.path());
-    save(&project, &mut split, &some, &[]);
+    save(&project, &mut split, &some.level, &[]);
     assert_eq!(files(project.folder.path()), before);
+    std::fs::write(&file, text).unwrap();
+    let found = split.outside(&project.level, &Touched::All, &mut Stamps::default());
+    let found = found.unwrap();
+    assert!(found.deleted.is_empty() && !found.look_again);
+    let changed: Vec<&Changed> = found.changed.iter().collect();
+    assert_eq!(changed.len(), 1);
+    let mill = id_of(&level, "Mill");
+    assert!(split.follow(&changed, &[]).contains(&mill));
+    assert_eq!(split.parent_of(&mill), Some(town.as_str()));
 }
 
 /// A copy of the level would lack what is closed, and count as saved.
@@ -574,7 +588,7 @@ fn objects_that_are_all_gone_are_an_error() {
     for one_file in [true, false] {
         let project = split_town();
         let Read { level, split, .. } = read(&project.level).unwrap();
-        let mut split = split.unwrap();
+        let split = split.unwrap();
         let folder = objects_folder(&project.level);
         if one_file {
             // It stays when it has the journal of a save that was not finished.
@@ -586,7 +600,7 @@ fn objects_that_are_all_gone_are_an_error() {
         let ids = BTreeSet::from([id_of(&level, "Lamp")]);
         assert!(split.read_some(&project.level, &ids).is_err());
         let nothing = split.read_some(&project.level, &BTreeSet::new()).unwrap();
-        assert!(names(&nothing).is_empty());
+        assert!(names(&nothing.level).is_empty());
     }
 }
 
@@ -1038,6 +1052,10 @@ fn a_save_after_a_failed_one_writes_its_files_again() {
     std::fs::remove_file(file(&lamp)).unwrap();
 
     // None of that is another program's change.
+    let found = split.outside(&project.level, &Touched::All, &mut Stamps::default());
+    let found = found.unwrap();
+    assert!(found.changed.is_empty() && found.deleted.is_empty());
+    assert!(!found.header && !found.look_again);
     let saved = save(&project, &mut split, &level, &["well"]);
     assert!(saved.conflicts.is_empty() && !saved.header_conflict);
     assert_eq!(read(&project.level).unwrap().level, level);
@@ -1365,7 +1383,9 @@ fn what_is_open_does_not_show_in_the_files() {
         let mut edit = |region: Region, name: &str| {
             let here = regions.iter().filter(|(_, of)| !parts || **of == region);
             let here = here.map(|(id, _)| id.clone()).collect();
-            let mut level = split.read_some(&path, &here).unwrap();
+            let read = split.read_some(&path, &here).unwrap();
+            split.know(&read.files);
+            let mut level = read.level;
             assert_eq!(level["objects"].as_array().unwrap().len(), here.len());
             let objects = level["objects"].as_array_mut().unwrap();
             let first = objects
@@ -1477,7 +1497,39 @@ fn a_closed_region_is_not_read_when_the_level_opens() {
     assert!(none.unwrap().is_none());
     std::fs::write(&file, text).unwrap();
     let some = split.read_some(&project.level, &BTreeSet::from([lamp]));
-    assert_eq!(names(&some.unwrap()), ["Lamp"]);
+    assert_eq!(names(&some.unwrap().level), ["Lamp"]);
+}
+
+/// A copy of the level or a game reads objects too, and the editor does not have
+/// what they read.
+#[test]
+fn a_file_that_is_read_is_only_known_when_that_is_said() {
+    let project = split_town();
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    let mut split = split.unwrap();
+    let inn = id_of(&level, "Inn");
+    let only_inn = BTreeSet::from([inn.clone()]);
+    let same = split.read_some(&project.level, &only_inn).unwrap();
+    assert!(split.differ(&same.files).is_empty());
+
+    let file = objects_folder(&project.level).join(file_of(&inn));
+    let text = std::fs::read_to_string(&file).unwrap();
+    let theirs = text.replace("\"Inn\"", "\"Tavern\"");
+    std::fs::write(&file, &theirs).unwrap();
+    let some = split.read_some(&project.level, &only_inn).unwrap();
+    assert_eq!(names(&some.level), ["Tavern"]);
+    change(&mut level, "Inn")["locked"] = true.into();
+    let saved = save(&project, &mut split, &level, &[]);
+    assert_eq!(saved.conflicts, [inn.clone()]);
+    assert_eq!(std::fs::read_to_string(&file).unwrap(), theirs);
+
+    assert_eq!(split.differ(&some.files), HashSet::from([inn]));
+    split.know(&some.files);
+    assert!(split.differ(&some.files).is_empty());
+    let saved = save(&project, &mut split, &level, &[]);
+    assert_eq!((saved.written, saved.conflicts.len()), (1, 0));
 }
 
 /// What is said to have no place is open with every region closed, and so is
@@ -1487,7 +1539,7 @@ fn what_has_no_place_is_in_no_region() {
     let project = split_town();
     let Read { level, split, .. } = read(&project.level).unwrap();
     let town = id_of(&level, "Town");
-    let placeless = HashSet::from([town]);
+    let placeless = HashSet::from([town.clone()]);
     let regions = regions_of(&level, RegionSize::DEFAULT, &placeless);
     assert_eq!(
         regions.keys().collect::<Vec<_>>(),
@@ -1703,6 +1755,146 @@ fn a_save_that_was_left_is_another_programs_change() {
     assert_eq!(saved.conflicts, [inn]);
     let level = read(&project.level).unwrap().level;
     assert_eq!(names(&level), ["Town", "Mill", "Tavern", "Lamp"]);
+}
+
+#[test]
+fn only_what_another_program_wrote_is_a_change() {
+    let project = split_town();
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    let mut split = split.unwrap();
+    let mut stamps = Stamps::default();
+    let mut look = |split: &SplitLevel| {
+        let mut look = || {
+            let found = split.outside(&project.level, &Touched::All, &mut stamps);
+            found.unwrap()
+        };
+        let first = look();
+        if first.look_again {
+            assert!(first.deleted.is_empty(), "one look is not enough");
+            return look();
+        }
+        first
+    };
+    change(&mut level, "Mill")["visible"] = false.into();
+    save(&project, &mut split, &level, &[]);
+    for _ in 0..2 {
+        let own = look(&split);
+        assert!(own.changed.is_empty() && own.deleted.is_empty() && !own.header);
+    }
+
+    // Another program renames one, deletes one and leaves one half merged.
+    let (town, inn, lamp) = (
+        id_of(&level, "Town"),
+        id_of(&level, "Inn"),
+        id_of(&level, "Lamp"),
+    );
+    let folder = objects_folder(&project.level);
+    let file = |id: &str| folder.join(file_of(id));
+    let text = std::fs::read_to_string(file(&inn)).unwrap();
+    std::fs::write(file(&inn), text.replace("\"Inn\"", "\"Tavern\"")).unwrap();
+    std::fs::remove_file(file(&town)).unwrap();
+    std::fs::write(file(&lamp), "<<<<<<< ours").unwrap();
+    let found = look(&split);
+    assert_eq!(found.changed.len(), 1);
+    assert_eq!(found.changed[0].descriptor.name, "Tavern");
+    assert_eq!(found.deleted, [town.clone()]);
+    assert_eq!(found.unreadable.len(), 1);
+    assert_eq!(found.unreadable[0].0, file(&lamp));
+
+    // The town's houses have no parent then, and still say who it was.
+    let changed: Vec<&Changed> = found.changed.iter().collect();
+    let mut moved = split.follow(&changed, &found.deleted);
+    moved.sort_unstable();
+    let mut houses = vec![inn.clone(), id_of(&level, "Mill")];
+    houses.sort_unstable();
+    assert_eq!(moved, houses);
+    assert_eq!(split.parent_of(&inn), None);
+    let after = look(&split);
+    assert!(after.changed.is_empty() && after.deleted.is_empty());
+
+    // A save that another window left is finished first.
+    let mut left = Changes::default();
+    let text = text.replace("\"Inn\"", "\"Hotel\"");
+    left.write.insert(file_of(&inn), text);
+    left.note(&project.level, &folder).unwrap();
+    let found = look(&split);
+    assert_eq!(found.changed.len(), 1);
+    assert_eq!(found.changed[0].descriptor.name, "Hotel");
+}
+
+/// The files of closed regions are not read to find that nothing changed.
+#[test]
+fn a_closed_object_is_no_change_until_its_file_is_written() {
+    let project = split_town();
+    let level = read(&project.level).unwrap().level;
+    let size = RegionSize::DEFAULT;
+    let regions = regions_of(&level, size, &HashSet::new());
+    let regions = regions.into_values().collect();
+    let closed = ClosedRegions { size, regions };
+    let part = read_in_part(&project.level, &closed, None).unwrap();
+    let split = part.unwrap().split;
+    let look = || {
+        let found = split.outside(&project.level, &Touched::All, &mut Stamps::default());
+        found.unwrap().changed.len()
+    };
+    assert_eq!(look(), 0);
+    let file = objects_folder(&project.level).join(file_of(&id_of(&level, "Lamp")));
+    let text = std::fs::read_to_string(&file).unwrap();
+    std::fs::write(&file, text.replace("\"Lamp\"", "\"Lantern\"")).unwrap();
+    assert_eq!(look(), 1);
+}
+
+/// A save of the editor's own must not cost a look at every file.
+#[test]
+fn a_look_checks_what_was_touched_and_what_differed_before() {
+    let project = split_town();
+    let Read { level, split, .. } = read(&project.level).unwrap();
+    let split = split.unwrap();
+    let folder = objects_folder(&project.level);
+    let file = |name: &str| folder.join(file_of(&id_of(&level, name)));
+    let rename = |name: &str, new: &str| {
+        let text = std::fs::read_to_string(file(name)).unwrap();
+        let text = text.replace(&format!("\"{name}\""), &format!("\"{new}\""));
+        std::fs::write(file(name), text).unwrap();
+    };
+    let mut stamps = Stamps::default();
+    let mut look = |touched: &[&Path]| {
+        let touched = Touched::These(touched.iter().map(|it| it.to_path_buf()).collect());
+        let found = split.outside(&project.level, &touched, &mut stamps);
+        let found = found.unwrap();
+        let mut names: Vec<_> = found.changed.into_iter().collect();
+        names.sort_unstable_by(|a, b| a.descriptor.name.cmp(&b.descriptor.name));
+        let names: Vec<_> = names.into_iter().map(|it| it.descriptor.name).collect();
+        (names, found.deleted, found.look_again)
+    };
+    rename("Inn", "Tavern");
+    rename("Lamp", "Lantern");
+    let nothing = (Vec::new(), Vec::new(), false);
+    assert_eq!(look(&[]), nothing);
+    // The system may name the way to it otherwise, or only its folder.
+    let inn = file("Inn");
+    let part = inn.parent().unwrap().file_name().unwrap();
+    let named = Path::new("elsewhere")
+        .join(part)
+        .join(inn.file_name().unwrap());
+    assert_eq!(look(&[&named]).0, ["Tavern"]);
+    let lamp = file("Lamp");
+    assert_eq!(look(&[lamp.parent().unwrap()]).0, ["Lantern", "Tavern"]);
+    assert_eq!(look(&[]).0, ["Lantern", "Tavern"], "still to be told");
+
+    // Missing once, a file is being replaced; missing twice, it is deleted.
+    let mill = file("Mill");
+    let text = std::fs::read(&mill).unwrap();
+    std::fs::remove_file(&mill).unwrap();
+    let missing = look(&[&mill]);
+    assert_eq!((missing.1, missing.2), (Vec::new(), true));
+    std::fs::write(&mill, text).unwrap();
+    assert_eq!(look(&[]).1, Vec::<String>::new());
+    std::fs::remove_file(&mill).unwrap();
+    assert!(look(&[&mill]).2);
+    assert_eq!(look(&[]).1, [id_of(&level, "Mill")]);
 }
 
 /// Two people paste the same object, and one of them deletes it again.
