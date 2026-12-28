@@ -6,7 +6,7 @@
 //!                [--allow-project-plugins] [--allow-packages]
 //! pulsar build-scripts --project <dir> [--profile dev|shipping]
 //! pulsar add <owner/repository> [--version 1.4.0 | --rev <commit>] [--folder <dir>] [--id <id>]
-//!            [--allow-code]
+//!            [--with-code]
 //! pulsar allow <id> [--yes [--try-anyway]]
 //! pulsar update [<id>]
 //! pulsar remove <id>
@@ -16,8 +16,9 @@
 //! ```
 //!
 //! The package commands work on `--project`, the current folder without it.
-//! Nothing from a package is built until its native code is allowed, by
-//! `--allow-code`, `allow` or, for one run, `--allow-packages`.
+//! Nothing from a package is built until its native code is allowed: by `allow
+//! --yes`, after `add --with-code` or `allow` listed what it compiles, or, for
+//! one run, by `--allow-packages`, as far as Pulsar.lock names it.
 
 use std::path::PathBuf;
 
@@ -69,8 +70,9 @@ enum Command {
         #[arg(long)]
         allow_project_plugins: bool,
         /// For this run only, build the plugins of exactly the packages
-        /// Pulsar.lock names, whatever they compile (for build machines).
-        /// They are native code that runs with your rights.
+        /// Pulsar.lock names, with no crate from outside the engine that it
+        /// does not list (for build machines). They are native code that runs
+        /// with your rights.
         #[arg(long)]
         allow_packages: bool,
         /// Startup level, project-relative (default: Pulsar/project.json's,
@@ -108,10 +110,11 @@ enum Command {
         /// Which package, when the repository releases several.
         #[arg(long)]
         id: Option<String>,
-        /// Also add a package with plugins, and allow their native code to be
-        /// built. It runs with your rights; what it compiles is printed.
+        /// Also add a package with plugins: native code that runs with your
+        /// rights. What they compile is printed; nothing is built until `allow
+        /// <id> --yes`.
         #[arg(long)]
-        allow_code: bool,
+        with_code: bool,
         #[arg(long, default_value = ".")]
         project: PathBuf,
     },
@@ -294,7 +297,7 @@ fn run_package_command(command: Command) -> i32 {
             rev,
             folder,
             id,
-            allow_code,
+            with_code,
             project,
         } => {
             let request = AddRequest {
@@ -304,7 +307,7 @@ fn run_package_command(command: Command) -> i32 {
                 rev,
                 id,
             };
-            if !allow_code {
+            if !with_code {
                 return change_packages(&project, |ctx, root| {
                     package_manager::add(ctx, root, &request)
                 });
@@ -322,14 +325,18 @@ fn run_package_command(command: Command) -> i32 {
             if code != 0 {
                 return code;
             }
-            allow_added(&project, &added)
+            allow_with(&project, |root, sdk, trust| {
+                show_added(root, sdk, trust, &added)
+            })
         }
         Command::Allow {
             id,
             yes,
             try_anyway,
             project,
-        } => allow_package(&project, &id, yes, try_anyway),
+        } => allow_with(&project, |root, sdk, trust| {
+            allow_package(root, sdk, trust, &id, yes, try_anyway)
+        }),
         Command::Update { id, project } => change_packages(&project, |ctx, root| {
             package_manager::update(ctx, root, id.as_deref())
         }),
@@ -379,12 +386,49 @@ fn check_package(folder: &std::path::Path) -> i32 {
     }
 }
 
-/// Allow the plugins of the packages `pulsar add --allow-code` just added.
-fn allow_added(project: &std::path::Path, added: &[String]) -> i32 {
-    let trust = pulsar_project::local_plugins::TrustStore::user();
+/// Run `what` with the folder of `project`, this engine and the permissions of
+/// this machine.
+fn allow_with(
+    project: &std::path::Path,
+    what: impl FnOnce(
+        &std::path::Path,
+        &pulsar_project::EngineSdk,
+        &pulsar_project::local_plugins::TrustStore,
+    ) -> i32,
+) -> i32 {
+    // The languages say what the project's sources generate.
+    if engine_state::EngineContext::global().is_none() {
+        engine_state::EngineContext::new().set_global();
+    }
     let root = engine_fs::virtual_fs::canonicalize(project).unwrap_or_else(|_| project.to_owned());
+    // Cargo cannot read a verbatim path in a manifest.
+    let root = match root.to_str().and_then(|path| path.strip_prefix(r"\\?\")) {
+        Some(rest) if !rest.starts_with("UNC\\") => PathBuf::from(rest),
+        _ => root,
+    };
+    match pulsar_project::EngineSdk::locate() {
+        Ok(sdk) => what(
+            &root,
+            &sdk,
+            &pulsar_project::local_plugins::TrustStore::user(),
+        ),
+        Err(error) => {
+            eprintln!("error: {error}");
+            1
+        }
+    }
+}
+
+/// Print what the plugins of the packages `pulsar add --with-code` just added
+/// compile. Allowing it is another command, for a person who has read the list.
+fn show_added(
+    root: &std::path::Path,
+    sdk: &pulsar_project::EngineSdk,
+    trust: &pulsar_project::local_plugins::TrustStore,
+    added: &[String],
+) -> i32 {
     let with_plugins: std::collections::BTreeSet<String> =
-        pulsar_project::package_plugins::discover(&root, &trust)
+        pulsar_project::package_plugins::discover(root, trust)
             .0
             .into_iter()
             .map(|plugin| plugin.package)
@@ -392,27 +436,21 @@ fn allow_added(project: &std::path::Path, added: &[String]) -> i32 {
             .collect();
     with_plugins
         .iter()
-        .map(|id| allow_package(project, id, true, false))
+        .map(|id| allow_package(root, sdk, trust, id, false, false))
         .max()
         .unwrap_or(0)
 }
 
 /// Print what the plugins of package `id` compile, and allow it when `yes`.
-fn allow_package(project: &std::path::Path, id: &str, yes: bool, try_anyway: bool) -> i32 {
-    // The languages say what the project's sources generate.
-    if engine_state::EngineContext::global().is_none() {
-        engine_state::EngineContext::new().set_global();
-    }
-    let trust = pulsar_project::local_plugins::TrustStore::user();
-    let root = engine_fs::virtual_fs::canonicalize(project).unwrap_or_else(|_| project.to_owned());
-    // Cargo cannot read a verbatim path in a manifest.
-    let root = match root.to_str().and_then(|path| path.strip_prefix(r"\\?\")) {
-        Some(rest) if !rest.starts_with("UNC\\") => PathBuf::from(rest),
-        _ => root,
-    };
-    let review = pulsar_project::EngineSdk::locate()
-        .map_err(|error| error.to_string())
-        .and_then(|sdk| pulsar_project::package_plugins::review(&root, &sdk, &trust, id));
+fn allow_package(
+    root: &std::path::Path,
+    sdk: &pulsar_project::EngineSdk,
+    trust: &pulsar_project::local_plugins::TrustStore,
+    id: &str,
+    yes: bool,
+    try_anyway: bool,
+) -> i32 {
+    let review = pulsar_project::package_plugins::review(root, sdk, trust, id);
     let review = match review {
         Ok(review) => review,
         Err(error) => {
@@ -448,11 +486,20 @@ fn allow_package(project: &std::path::Path, id: &str, yes: bool, try_anyway: boo
         println!("not allowed. Run `pulsar allow {id} --yes --try-anyway` to try it anyway");
         return 1;
     }
-    match trust.allow_package(&review) {
+    match trust.allow_package(root, &review) {
         Ok(()) => {
-            println!("allowed on this machine; changed files or other crates ask again");
+            println!(
+                "allowed on this machine; changed files or other crates ask again. Commit \
+                 {}, which now names these crates",
+                package_manager::LOCK_FILE
+            );
             // Generates the plugins into the project, with the reviewed versions.
-            match pulsar_project::sync(&root) {
+            match pulsar_project::sync_trusting(
+                root,
+                sdk,
+                pulsar_project::SyncOptions::default(),
+                trust,
+            ) {
                 Ok(report) => {
                     for problem in report.problems {
                         eprintln!("warning: {problem}");
@@ -569,4 +616,39 @@ fn restore_packages(
 #[allow(clippy::disallowed_methods)]
 fn write_report(path: &std::path::Path, json: &str) -> std::io::Result<()> {
     std::fs::write(path, json)
+}
+
+/// The engine, project and package the tests of `pulsar_project` are made of.
+#[cfg(test)]
+#[path = "../../pulsar_project/tests/integration/common/mod.rs"]
+mod common;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn adding_a_package_with_code_shows_it_and_allows_nothing() {
+        engine_state::EngineContext::new().set_global();
+        let f = common::packages::Fixture::new();
+        f.release("1.0.0", "// shown");
+        f.sync();
+        f.add();
+        let allowed = || pulsar_project::package_plugins::awaiting(&f.project, &f.trust).is_empty();
+
+        let added = ["acme.talk".to_owned()];
+        assert_eq!(show_added(&f.project, &f.sdk(), &f.trust, &added), 0);
+        assert!(!allowed(), "a person has not said yes to what was printed");
+
+        let code = allow_package(&f.project, &f.sdk(), &f.trust, "acme.talk", true, false);
+        assert_eq!(code, 0);
+        assert!(allowed());
+    }
+
+    #[test]
+    fn adding_code_takes_a_flag_that_does_not_claim_to_allow_it() {
+        let parse = |flag| Cli::try_parse_from(["pulsar", "add", "acme/talk", flag]);
+        assert!(parse("--with-code").is_ok());
+        assert!(parse("--allow-code").is_err());
+    }
 }
