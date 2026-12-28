@@ -3,7 +3,7 @@
 //! `cargo run`, which `just live` is, tells a program about its own package. Build
 //! scripts ask for some of that (`ring`'s does), and Cargo runs them again when it
 //! is not what it was: a build from here would compile most of the editor again, and
-//! so would the next one from a terminal (`.agents/BUILD_LESSONS.md`, section 3).
+//! so would the next one from a terminal (`docs/public/docs/engine-dev/building/build-lessons.md`, section 3).
 
 use std::ffi::OsStr;
 use std::process::Command;

@@ -12,6 +12,8 @@
 //! Everything runs in one `#[test]` so no other test thread allocates while
 //! a scenario is measured; every scenario runs, and the test fails listing
 //! each one that grew.
+//!
+//! No controller or wheel is read ([`read_no_input_devices`]).
 
 #[path = "memory_over_ticks/heap.rs"]
 mod heap;
@@ -19,7 +21,9 @@ mod heap;
 use std::path::Path;
 
 use engine_backend::scene::{RuntimeLevel, SceneWorldExt};
+use engine_state::settings::{global_config, ConfigValue, NS_PROJECT};
 use heap::{heap, Heap};
+use installed_plugins::input_plugin::runtime::settings as input_settings;
 use pulsar_class::ClassRegistry;
 use pulsar_game::scripting::scripting_config_path;
 use pulsar_game::tick::TickLoop;
@@ -144,6 +148,19 @@ fn measure_after(
     })
 }
 
+/// The live heap between two steps, without what another thread holds for a
+/// moment: the lowest of a few reads. What leaked is in every one of them.
+fn settled_heap() -> Heap {
+    let mut lowest = heap();
+    for _ in 0..4 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let now = heap();
+        lowest.bytes = lowest.bytes.min(now.bytes);
+        lowest.blocks = lowest.blocks.min(now.blocks);
+    }
+    lowest
+}
+
 /// The live heap around every `window` of `step`s, past `warmup` of them.
 fn sample(
     name: &'static str,
@@ -155,18 +172,37 @@ fn sample(
         step();
     }
     let mut samples = Vec::with_capacity(SAMPLES);
-    samples.push(heap());
+    samples.push(settled_heap());
     for _ in 1..SAMPLES {
         for _ in 0..window.0 {
             step();
         }
-        samples.push(heap());
+        samples.push(settled_heap());
     }
     Outcome {
         name,
         samples,
         window,
         idle: None,
+    }
+}
+
+/// The first tick of a game starts the input plugin's device threads, and the
+/// wheel one enumerates DirectInput every two seconds, holding kilobytes of the
+/// process heap while it does. A scan in flight at the first sample and gone by
+/// the next hid the control's leak (#2932). What those threads hold depends on
+/// the machine's drivers, not on ticks, so the project's settings turn the
+/// devices off: each session stops its threads on its first frame.
+fn read_no_input_devices() {
+    let config = global_config();
+    input_settings::register(config);
+    let input = config
+        .owner_handle(NS_PROJECT, input_settings::OWNER)
+        .expect("the input settings are registered");
+    for key in ["gamepad_enabled", "wheel_enabled"] {
+        input
+            .set(key, ConfigValue::Bool(false))
+            .expect("an input setting");
     }
 }
 
@@ -777,6 +813,12 @@ fn whole_sessions() -> Outcome {
             }
             played += usize::from(vars(&game, "Ticker", "label").len() == 20);
             game.end_session();
+            drop(game);
+            // The task queue keeps the last 500 finished tasks as history, and
+            // a session finishes a few (the input threads): bounded, but not
+            // full until hundreds of sessions in. It is not the session's to
+            // leave behind, so it is cleared before the heap is counted.
+            editor_task_queue::global().clear_history();
         },
     );
     if played != (SESSION_WARMUP + (SAMPLES as u32 - 1) * SESSIONS) as usize {
@@ -803,6 +845,7 @@ fn control_leak() -> Outcome {
 
 #[test]
 fn heap_does_not_grow_over_ticks() {
+    read_no_input_devices();
     let control = control_leak();
     assert!(
         control.leaked(),

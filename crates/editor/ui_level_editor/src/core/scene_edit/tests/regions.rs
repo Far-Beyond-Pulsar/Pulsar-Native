@@ -1,0 +1,433 @@
+//! Regions of a split level that open and close in the editor.
+
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::path::{Path, PathBuf};
+
+use engine_backend::scene::SceneWorldExt as _;
+use level_files::Region;
+use parking_lot::RwLock;
+use pulsar_class::ClassRegistry;
+use std::sync::Arc;
+
+use crate::core::commands::{execute_command, SceneCommand};
+use crate::extend::ExtensionUndo;
+use crate::scene_edit::level_io::{
+    hydrate, load_from_file, prepare_level_in_part, prepare_regions, PreparedLevel,
+};
+use crate::scene_edit::objects::{add_object, get_all_objects, get_hierarchy_projection};
+use crate::scene_edit::{split_files, ObjectType, SceneObjectData, Transform};
+use crate::state::regions::{bring_closed_regions, RegionsBusy};
+use crate::state::LevelEditorState;
+use crate::state::SceneDomain;
+use crate::ui::save::save_now;
+
+fn object(name: &str, x: f64) -> SceneObjectData {
+    SceneObjectData {
+        id: String::new(),
+        name: name.to_owned(),
+        object_type: ObjectType::Empty,
+        transform: Transform {
+            position: [x, 0.0, 10.0],
+            ..Transform::default()
+        },
+        visible: true,
+        locked: false,
+        parent: None,
+        children: vec![],
+        scene_path: String::new(),
+        props: Default::default(),
+        component_instances: None,
+    }
+}
+
+/// An editor with a split level open.
+struct Editor {
+    state: Arc<RwLock<LevelEditorState>>,
+    level: PathBuf,
+    /// Its regions are opened and closed.
+    in_parts: bool,
+}
+
+impl Editor {
+    fn new(folder: &Path, in_parts: bool) -> Self {
+        let level = folder.join("town.level");
+        let mut state = LevelEditorState::new();
+        {
+            let mut world = state.scene.world_mut();
+            for number in 0..9 {
+                let parent = (number % 3 == 2).then(|| format!("start-{}", number - 1));
+                let x = if parent.is_some() {
+                    1.0
+                } else {
+                    f64::from(number) * 200.0
+                };
+                let mut data = object(&format!("start-{number}"), x);
+                data.id.clone_from(&data.name);
+                add_object(&mut world, data, parent);
+            }
+            crate::scene_edit::level_io::save_to_file(&world, &level).unwrap();
+            level_files::split_into_regions(&level, "town.level", |_| HashSet::new()).unwrap();
+            load_from_file(&mut world, &level).unwrap();
+        }
+        state.scene.set_current_scene(Some(level.clone()), false);
+        let state = Arc::new(RwLock::new(state));
+        let editor = Self {
+            state,
+            level,
+            in_parts,
+        };
+        editor.save();
+        editor
+    }
+
+    fn save(&self) {
+        save_now(&self.state, &self.level, None).unwrap();
+    }
+
+    fn id(&self, name: &str) -> Option<String> {
+        let state = self.state.read();
+        let all = get_all_objects(&state.scene.world());
+        all.into_iter().find(|it| it.name == name).map(|it| it.id)
+    }
+
+    fn open(&self, regions: &BTreeSet<Region>) {
+        let files = split_files::files_of(&self.state.read().scene.world()).unwrap();
+        let read = prepare_regions(&files, regions, &ClassRegistry::default()).unwrap();
+        self.state.write().scene.open_regions(read).unwrap();
+    }
+
+    fn regions(&self) -> Vec<split_files::RegionInfo> {
+        self.state.read().scene.regions()
+    }
+
+    /// The object, for an edit: a person opens where it is.
+    fn find(&self, name: &str) -> String {
+        for info in self.regions() {
+            if let Some(id) = self.id(name) {
+                return id;
+            }
+            if !info.is_open {
+                self.open(&BTreeSet::from([info.region]));
+            }
+        }
+        self.id(name)
+            .unwrap_or_else(|| panic!("{name} is in the level"))
+    }
+
+    fn run(&self, command: SceneCommand) {
+        execute_command(&mut self.state.write(), command);
+        self.state.write().scene.has_unsaved_changes = true;
+    }
+
+    /// Every object file, with names in place of ids.
+    fn files(&self) -> Vec<String> {
+        let read = level_files::read(&self.level).unwrap();
+        let objects = read.level["objects"].as_array().unwrap();
+        let names: HashMap<&str, &str> = objects
+            .iter()
+            .map(|it| (it["id"].as_str().unwrap(), it["name"].as_str().unwrap()))
+            .collect();
+        let mut files = Vec::new();
+        for part in std::fs::read_dir(level_files::objects_folder(&self.level)).unwrap() {
+            for file in std::fs::read_dir(part.unwrap().path()).unwrap() {
+                let mut text = std::fs::read_to_string(file.unwrap().path()).unwrap();
+                for (id, name) in &names {
+                    text = text.replace(id, name);
+                }
+                files.push(text);
+            }
+        }
+        files.sort();
+        files
+    }
+}
+
+#[test]
+fn the_editor_does_not_wait_for_files_that_are_written() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let here = BTreeSet::from([Region { x: 0, z: 0 }]);
+    editor.state.write().scene.close_regions(&here).unwrap();
+    let files = split_files::files_of(&editor.state.read().scene.world()).unwrap();
+    let (say, said) = std::sync::mpsc::channel();
+    let state = Arc::clone(&editor.state);
+    split_files::while_it_is_written(&files, || {
+        std::thread::spawn(move || {
+            let state = state.read();
+            let world = state.scene.world();
+            let _ = split_files::regions_revision(&world);
+            let closed = split_files::closed_objects(&world).len();
+            let open = split_files::regions(&world)
+                .iter()
+                .filter(|it| it.is_open)
+                .count();
+            say.send((closed, open)).unwrap();
+        });
+        let said = said.recv_timeout(std::time::Duration::from_secs(20));
+        let (closed, open) = said.expect("it does not wait for the save");
+        assert!(closed > 0 && open > 0);
+    });
+}
+
+#[test]
+fn a_region_closes_when_saved_and_an_undo_opens_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let before = editor.files();
+    let id = editor.id("start-0").unwrap();
+    let here = BTreeSet::from([Region { x: 0, z: 0 }]);
+    editor.run(SceneCommand::SetName {
+        id: id.clone(),
+        name: "Mill".into(),
+    });
+    let close = || editor.state.write().scene.close_regions(&here);
+    assert_eq!(close(), Err(RegionsBusy::Unsaved));
+    editor.save();
+    {
+        let _saving = Arc::clone(&editor.state.read().scene.saving);
+        assert_eq!(close(), Err(RegionsBusy::Saving));
+    }
+    assert_eq!(close(), Ok(()));
+    assert_eq!(editor.id("Mill"), None);
+    let info = editor.regions();
+    assert!(info
+        .iter()
+        .any(|it| it.region == here.first().copied().unwrap() && !it.is_open));
+
+    // A save keeps what is closed.
+    let saved = editor.files();
+    editor.save();
+    assert_eq!(editor.files(), saved);
+
+    assert!(editor.state.write().scene.undo());
+    assert_eq!(editor.id("start-0"), Some(id));
+    assert!(editor.regions().iter().all(|it| it.is_open));
+    editor.save();
+    assert_eq!(editor.files(), before);
+}
+
+#[test]
+fn a_game_has_closed_regions_and_stop_closes_them() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let all: BTreeSet<_> = editor.regions().iter().map(|it| it.region).collect();
+    editor.state.write().scene.close_regions(&all).unwrap();
+    let count = || get_all_objects(&editor.state.read().scene.world()).len();
+    assert_eq!(count(), 0);
+    editor.state.write().scene.enter_play_mode();
+    // A second time, as when Play is pressed again, nothing comes twice.
+    for _ in 0..2 {
+        bring_closed_regions(&editor.state).unwrap();
+        assert_eq!(count(), 9);
+    }
+    editor.state.write().scene.exit_play_mode();
+    assert_eq!(count(), 0);
+    // Play was stopped before they were read.
+    bring_closed_regions(&editor.state).unwrap();
+    assert_eq!(count(), 0);
+    let before = editor.files();
+    editor.save();
+    assert_eq!(editor.files(), before);
+}
+
+/// What a plugin's tool did to an object.
+#[derive(Debug)]
+struct ToolEdit(String);
+
+impl ExtensionUndo for ToolEdit {
+    fn label(&self) -> String {
+        "Tool".into()
+    }
+
+    fn undo(&mut self, scene: &mut SceneDomain) -> bool {
+        scene.world().entity_for(&self.0).is_some()
+    }
+
+    fn redo(&mut self, scene: &mut SceneDomain) -> bool {
+        self.undo(scene)
+    }
+}
+
+#[test]
+fn an_undo_of_a_plugins_edit_finds_its_object() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let all: BTreeSet<_> = editor.regions().iter().map(|it| it.region).collect();
+    let edit = Box::new(ToolEdit(editor.id("start-4").unwrap()));
+    let mut state = editor.state.write();
+    state.scene.commit_extension_edit(edit);
+    state.scene.close_regions(&all).unwrap();
+    assert!(state.scene.undo());
+    state.scene.close_regions(&all).unwrap();
+    assert!(state.scene.redo());
+}
+
+#[test]
+fn a_closed_object_is_listed_where_it_was() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let rows = || {
+        let state = editor.state.read();
+        let world = state.scene.world();
+        let (mut rows, mut roots) = get_hierarchy_projection(&world);
+        crate::ui::hierarchy::add_closed(&world, &mut rows, &mut roots);
+        let children: HashMap<String, Vec<String>> =
+            rows.into_iter().map(|row| (row.id, row.children)).collect();
+        (roots, children)
+    };
+    let all_open = rows();
+    let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+    editor.state.write().scene.close_regions(&middle).unwrap();
+    assert_eq!(editor.id("start-3"), None);
+    assert_eq!(rows(), all_open);
+}
+
+#[test]
+fn a_level_opens_with_its_closed_regions_unread() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+    let cache = folder.path().join("heads.json");
+    let listed = |mut prepared: PreparedLevel| {
+        let mut state = LevelEditorState::new();
+        let mut world = state.scene.world_mut();
+        let ids: Vec<_> = prepared.objects.iter().map(|it| it.id.clone()).collect();
+        hydrate(
+            &mut world,
+            &mut prepared,
+            &ClassRegistry::default(),
+            &mut |_| {},
+        );
+        let (mut rows, mut roots) = get_hierarchy_projection(&world);
+        crate::ui::hierarchy::add_closed(&world, &mut rows, &mut roots);
+        let rows: Vec<_> = rows.into_iter().map(|row| (row.id, row.children)).collect();
+        let rows: BTreeMap<String, Vec<String>> = rows.into_iter().collect();
+        let regions = split_files::regions(&world);
+        let closed = split_files::closed_objects(&world).len();
+        (ids, roots, rows, regions, closed)
+    };
+    let mut whole = prepare_level_in_part(&editor.level, &BTreeSet::new(), None).unwrap();
+    whole.close(&middle);
+    let part = || prepare_level_in_part(&editor.level, &middle, Some(&cache)).unwrap();
+    let whole = listed(whole);
+    assert_eq!(listed(part()), whole);
+    assert!(whole.4 > 0, "something is closed");
+
+    // The rest of a closed object's file is not looked at.
+    let name = format!("{}.object", editor.id("start-3").unwrap());
+    let mut parts = std::fs::read_dir(level_files::objects_folder(&editor.level)).unwrap();
+    let file =
+        parts.find_map(|part| Some(part.unwrap().path().join(&name)).filter(|it| it.exists()));
+    let file = file.unwrap();
+    let text = std::fs::read_to_string(&file).unwrap();
+    let end = text.find("\n  }").unwrap() + 4;
+    std::fs::write(&file, format!("{}, <<<<<<<", &text[..end])).unwrap();
+    assert_eq!(listed(part()), whole);
+}
+
+#[test]
+fn a_copy_has_what_is_closed() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let all: BTreeSet<_> = editor.regions().iter().map(|it| it.region).collect();
+    editor.state.write().scene.close_regions(&all).unwrap();
+    let before = editor.files();
+    let copy = folder.path().join("copy.level");
+    save_now(&editor.state, &copy, None).unwrap();
+    let read = |path: &Path| level_files::read(path).unwrap().level["objects"].clone();
+    assert_eq!(read(&copy).as_array().unwrap().len(), 9);
+    assert_eq!(read(&copy), read(&editor.level));
+    assert_eq!(editor.files(), before);
+}
+
+/// Random numbers that are the same in every run.
+struct Random(u64);
+
+impl Random {
+    fn below(&mut self, end: usize) -> usize {
+        self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005);
+        self.0 = self.0.wrapping_add(1_442_695_040_888_963_407);
+        ((self.0 >> 33) as usize) % end
+    }
+}
+
+#[test]
+fn random_work_in_parts_gives_the_files_of_work_on_the_whole() {
+    for seed in 0..12 {
+        let (whole, parts) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        let editors = [
+            Editor::new(whole.path(), false),
+            Editor::new(parts.path(), true),
+        ];
+        let mut random = Random(seed);
+        for step in 0..60 {
+            let names: Vec<String> = {
+                let state = editors[0].state.read();
+                let all = get_all_objects(&state.scene.world());
+                all.into_iter().map(|it| it.name).collect()
+            };
+            let what = random.below(10);
+            let name = (!names.is_empty()).then(|| names[random.below(names.len())].clone());
+            let x = random.below(2000) as f64;
+            let under = random.below(2) == 0;
+            let mut undone = Vec::new();
+            for editor in &editors {
+                match (what, &name) {
+                    (0 | 1, _) => {
+                        let parent_id = name.as_ref().filter(|_| under).map(|it| editor.find(it));
+                        let data = object(&format!("new-{step}"), x);
+                        editor.run(SceneCommand::AddObject { data, parent_id });
+                    }
+                    (2, Some(name)) => {
+                        let id = editor.find(name);
+                        editor.run(SceneCommand::RemoveObject { id });
+                    }
+                    (3 | 4, Some(name)) => editor.run(SceneCommand::SetTransform {
+                        id: editor.find(name),
+                        position: Some([x, 1.0, 0.0]),
+                        rotation: None,
+                        scale: None,
+                    }),
+                    (5, Some(name)) => editor.run(SceneCommand::SetName {
+                        id: editor.find(name),
+                        name: format!("named-{step}"),
+                    }),
+                    (6, _) => {
+                        let done = editor.state.write().scene.undo();
+                        editor.state.write().scene.has_unsaved_changes |= done;
+                        undone.push(done);
+                    }
+                    (7, _) => {
+                        let done = editor.state.write().scene.redo();
+                        editor.state.write().scene.has_unsaved_changes |= done;
+                        undone.push(done);
+                    }
+                    _ => editor.save(),
+                }
+            }
+            assert!(undone.windows(2).all(|it| it[0] == it[1]), "{seed} {step}");
+            if what < 8 {
+                continue;
+            }
+            assert_eq!(editors[0].files(), editors[1].files(), "{seed} {step}");
+            for editor in editors.iter().filter(|it| it.in_parts) {
+                for info in editor.regions() {
+                    let region = BTreeSet::from([info.region]);
+                    match (random.below(2) == 0, info.is_open) {
+                        (true, true) => {
+                            editor.state.write().scene.close_regions(&region).unwrap();
+                        }
+                        (true, false) => editor.open(&region),
+                        _ => {}
+                    }
+                }
+                let state = editor.state.read();
+                let world = state.scene.world();
+                for object in get_all_objects(&world) {
+                    let parent = object.parent.as_deref();
+                    assert!(parent.is_none_or(|it| world.entity_for(it).is_some()));
+                }
+            }
+        }
+    }
+}

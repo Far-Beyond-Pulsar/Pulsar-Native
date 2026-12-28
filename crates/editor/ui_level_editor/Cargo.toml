@@ -5,6 +5,8 @@ edition = "2021"
 publish = false
 
 [dependencies]
+# A level in one file or many.
+level_files = { workspace = true }
 # The extension points (`extend`): plugins' editor crates register tool
 # modes, create entries, World Settings sections, undo steps, save hooks and
 # overlays, each naming its origin; a disabled plugin's are skipped.
@@ -36,6 +38,8 @@ pulsar_state_sync = { path = "../../core/pulsar_state_sync" }
 # Engine
 engine_state.workspace = true
 editor_task_queue.workspace = true
+# What a streaming level keeps loaded, listed in the Problems panel.
+pulsar_findings.workspace = true
 engine_backend.workspace = true
 # Play: generates the project's crates and says whether it has code to build.
 pulsar_project.workspace = true
@@ -44,6 +48,8 @@ pulsar_project.workspace = true
 pulsar_scene.workspace = true
 pulsar_class.workspace = true
 pulsar_scene_model = { workspace = true }
+pulsar_settings = { workspace = true }
+pulsar_solids = { workspace = true }
 # Play-In-Editor input ABI (game tab forwards InputEvent to the embedded game)
 pulsar_pie_abi.workspace = true
 pulsar_content = { workspace = true }

@@ -128,8 +128,9 @@ pub(crate) enum TaskStatus {
     Done(Duration),
 }
 
-#[derive(Debug)]
 pub(crate) enum LoadingEvent {
+    /// Whom the project's plugins credit.
+    Credits(ui_common::credits::Credits),
     /// Emitted when a task finishes.
     TaskDone {
         idx: usize,
@@ -300,6 +301,12 @@ fn task_warm_scene(project: &Path) -> TaskResult {
 fn task_open_project(project: &Path) -> TaskResult {
     let t = Instant::now();
     engine_state::open_project(project);
+    // Before anything reads an asset: a level may use a package's files.
+    // Missing ones wait for Restore; nothing is downloaded here.
+    let cache = package_manager::user_cache_dir();
+    if let Err(error) = package_manager::mount_project_packages(&cache, project) {
+        tracing::warn!(%error, project = %project.display(), "the project's packages are not shown");
+    }
     TaskResult {
         elapsed: t.elapsed(),
         detail: Some("loaded".to_string()),

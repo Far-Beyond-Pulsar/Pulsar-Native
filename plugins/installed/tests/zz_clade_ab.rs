@@ -1,7 +1,6 @@
 //! The Clade A/B suite: Clade against the classic mesh for every gate species, at every angle and distance,
-//! still and moving, image and GPU cost. Headless, the real `HelioRenderer`, one process. Not kept in the
-//! repository: bench/clade_ab.sh copies it into plugins/installed/tests for the run and deletes it again
-//! (the same build selection as run.sh, so it shares that build).
+//! still and moving, image and GPU cost. Headless, the real `HelioRenderer`, one process. It needs the bench
+//! project (CLADE_AB_PROJECT) and gate.json, which are not in the repository, so its test is ignored.
 //!
 //! The level (scene/clade_gate.level) holds one plant of each species, 300 m apart, nothing else
 //! (tools: make_gate.js, gate.json). Three modes of its tree layer:
@@ -32,7 +31,8 @@
 //! Environment (clade_ab.sh sets them): CLADE_AB_PROJECT, CLADE_AB_LEVEL (scene/clade_gate.level),
 //! CLADE_AB_GATE (gate.json), CLADE_AB_OUT, CLADE_AB_SPECIES (a,b; default all), CLADE_AB_SIZE (1440: a
 //! square frame; the hand-over depends on the height only), CLADE_AB_SETTLE (12), CLADE_AB_STILL (32),
-//! CLADE_AB_QUICK=1 (8 azimuths, 7 distances, no turn: an iteration run), CLADE_AB_SWITCH_PIXELS (320),
+//! CLADE_AB_QUICK=1 (8 azimuths, 7 distances, no turn: an iteration run), CLADE_AB_SWITCH_PIXELS (the
+//! project's impostors.switch_size at CLADE_AB_VIEW_SCALE),
 //! CLADE_AB_FOV (60), CLADE_AB_VIEW_SCALE (0.75: the graph's view height over the frame's), CLADE_AB_DISSOLVE.
 //!
 //! CLADE_AB_CASE=band: the lighting step at the hand-over (Plugin_Meshes#48). At the middle of the dissolve
@@ -41,8 +41,11 @@
 //! impostor differs from the full geometry. The settings differ per picture and are set before the renderer
 //! is made, so each is a process of its own with one CLADE_AB_OUT: CLADE_AB_BAND=background, full (classic
 //! mesh, impostors off), impostor (everything narrower than 4096 px), clade (impostors off), then score.
-//! CLADE_AB_SWITCH_PIXELS must be the project's switch size in render pixels, or the distance is not the
-//! band's.
+//! The distance comes from the project's switch size as it is before the case's own settings (the impostor
+//! picture raises it), so every picture stands at the same place; CLADE_AB_SWITCH_PIXELS, in render
+//! pixels, overrides it. CLADE_AB_VIEW=<deferred debug view> draws the band's pictures in that view (8: the surfaces'
+//! material and crown occlusion), into a CLADE_AB_OUT of its own: the score then compares what each form
+//! holds there, and its pass or fail says nothing.
 
 use installed_plugins as _;
 use std::collections::BTreeMap;
@@ -425,7 +428,30 @@ fn handover(p: &Plant, size: u32) -> f64 {
     let reach = p.radius.max(p.height / 2.0);
     let fov = numf("CLADE_AB_FOV", 60.0).to_radians();
     reach.max(4.0) / (fov / 2.0).tan() * size as f64 * numf("CLADE_AB_VIEW_SCALE", 0.75)
-        / numf("CLADE_AB_SWITCH_PIXELS", 320.0)
+        / switch_pixels()
+}
+
+/// The impostor switch size in the harness's render pixels, set once: from the project's settings by a
+/// rendering process, from what that process wrote by a scoring one.
+static SWITCH_PIXELS: std::sync::OnceLock<f64> = std::sync::OnceLock::new();
+const SWITCH_PIXELS_FILE: &str = "switch_pixels.txt";
+
+/// Not a number (a report of frames that did not record it) unless set.
+fn switch_pixels() -> f64 {
+    *SWITCH_PIXELS.get_or_init(|| numf("CLADE_AB_SWITCH_PIXELS", f64::NAN))
+}
+
+/// `given` (CLADE_AB_SWITCH_PIXELS), else the project's switch size, which is in display pixels, at the
+/// graph's view height over the frame's.
+fn switch_render_pixels(given: Option<f64>, display: f64, view_scale: f64) -> f64 {
+    given.unwrap_or(display * view_scale)
+}
+
+#[test]
+fn the_hand_over_distance_follows_the_projects_switch_size() {
+    assert_eq!(switch_render_pixels(None, 680.0, 0.75), 510.0);
+    assert_eq!(switch_render_pixels(None, 478.0, 0.75), 358.5);
+    assert_eq!(switch_render_pixels(Some(320.0), 680.0, 0.75), 320.0);
 }
 
 fn d3(x: &[u8], y: &[u8], i: usize) -> i32 {
@@ -1276,6 +1302,13 @@ fn clade_ab() {
     let still_n = numf("CLADE_AB_STILL", 32.0) as usize;
     let azimuths = if quick { 8 } else { 16 };
     let split = var("CLADE_AB_SPLIT");
+    if let Some(recorded) = std::fs::read_to_string(out.join(SWITCH_PIXELS_FILE))
+        .ok()
+        .filter(|_| split.as_deref() == Some("score"))
+        .and_then(|v| v.trim().parse::<f64>().ok())
+    {
+        let _ = SWITCH_PIXELS.set(numf("CLADE_AB_SWITCH_PIXELS", recorded));
+    }
     if split.as_deref() == Some("score") {
         score_split(&out, &plants, size);
         return;
@@ -1311,42 +1344,71 @@ fn clade_ab() {
     // CLADE_AB_SET="owner.key=value,...": project settings over the loaded ones (a fix check without a
     // rebuild, e.g. clade.temporal=false). Values: true/false, a number, else text.
     let mut overrides = var("CLADE_AB_SET").unwrap_or_default();
+    let apply = |list: &str| {
+        for item in list.split(',').filter(|s| !s.trim().is_empty()) {
+            let (path, value) = item
+                .split_once('=')
+                .expect("CLADE_AB_SET item is owner.key=value");
+            let (owner, key) = path
+                .trim()
+                .split_once('.')
+                .expect("CLADE_AB_SET path is owner.key");
+            let value = value.trim();
+            let v = match value {
+                "true" => engine_state::settings::ConfigValue::Bool(true),
+                "false" => engine_state::settings::ConfigValue::Bool(false),
+                _ => match value.parse::<f64>() {
+                    Ok(n) => engine_state::settings::ConfigValue::Float(n),
+                    Err(_) => engine_state::settings::ConfigValue::String(value.to_owned()),
+                },
+            };
+            engine_state::settings::renderer_settings::set(
+                engine_state::settings::global_config(),
+                owner,
+                key,
+                v,
+            )
+            .unwrap_or_else(|e| panic!("set {owner}.{key}: {e:?}"));
+            println!("override {owner}.{key} = {value}");
+        }
+    };
+    apply(&overrides);
+    // The hand-over distance, from the switch size before the band case changes it.
+    let switch_size = match engine_state::settings::renderer_settings::in_effect(
+        engine_state::settings::global_config(),
+        "impostors",
+        "switch_size",
+    ) {
+        Some(engine_state::settings::ConfigValue::Int(n)) => n as f64,
+        Some(engine_state::settings::ConfigValue::Float(n)) => n,
+        other => panic!("impostors.switch_size is {other:?}"),
+    };
+    let switch = switch_render_pixels(
+        var("CLADE_AB_SWITCH_PIXELS").and_then(|v| v.parse().ok()),
+        switch_size,
+        numf("CLADE_AB_VIEW_SCALE", 0.75),
+    );
+    SWITCH_PIXELS.set(switch).expect("set once");
+    std::fs::write(out.join(SWITCH_PIXELS_FILE), format!("{switch}\n")).unwrap();
+    println!("hand-over at {switch} render pixels");
     // The band case's own settings, after CLADE_AB_SET so that they hold.
+    let mut band_settings = "";
     match band.as_deref() {
         None | Some("background") => {}
-        Some("full" | "clade") => overrides.push_str(",impostors.enabled=false"),
-        Some("impostor") => overrides.push_str(
-            ",impostors.enabled=true,impostors.switch_size=4096,impostors.dissolve_band=0",
-        ),
+        Some("full" | "clade") => band_settings = "impostors.enabled=false",
+        Some("impostor") => {
+            band_settings =
+                "impostors.enabled=true,impostors.switch_size=4096,impostors.dissolve_band=0"
+        }
         Some(other) => {
             panic!("CLADE_AB_BAND is background, full, impostor, clade or score, not {other}")
         }
     }
-    for item in overrides.split(',').filter(|s| !s.trim().is_empty()) {
-        let (path, value) = item
-            .split_once('=')
-            .expect("CLADE_AB_SET item is owner.key=value");
-        let (owner, key) = path
-            .trim()
-            .split_once('.')
-            .expect("CLADE_AB_SET path is owner.key");
-        let value = value.trim();
-        let v = match value {
-            "true" => engine_state::settings::ConfigValue::Bool(true),
-            "false" => engine_state::settings::ConfigValue::Bool(false),
-            _ => match value.parse::<f64>() {
-                Ok(n) => engine_state::settings::ConfigValue::Float(n),
-                Err(_) => engine_state::settings::ConfigValue::String(value.to_owned()),
-            },
-        };
-        engine_state::settings::renderer_settings::set(
-            engine_state::settings::global_config(),
-            owner,
-            key,
-            v,
-        )
-        .unwrap_or_else(|e| panic!("set {owner}.{key}: {e:?}"));
-        println!("override {owner}.{key} = {value}");
+    apply(band_settings);
+    if !band_settings.is_empty() {
+        overrides = format!("{overrides},{band_settings}")
+            .trim_start_matches(',')
+            .to_owned();
     }
     let setting = |owner: &str, key: &str| {
         engine_state::settings::renderer_settings::in_effect(
@@ -1481,14 +1543,21 @@ fn clade_ab() {
     }
     // Warm: every species' Clade cooked and landed (the cook is cached beside the source), the impostors baked.
     let t_warm = Instant::now();
+    // The band case's impostor picture switches every plant to its stand-in (switch_size 4096), so Clade
+    // never lands there: warm it on the classic path.
+    let warm = if band.as_deref() == Some("impostor") {
+        Mode::A
+    } else {
+        Mode::B
+    };
     for p in &plants {
         let cam = look(
             [p.at[0], p.at[1] + p.height * 0.55, p.at[2] + 10.0],
             [p.at[0], p.at[1] + p.height * 0.55, p.at[2]],
         );
-        let f = set_mode(&gpu, &state, &mut rd, Mode::B, cam);
+        let f = set_mode(&gpu, &state, &mut rd, warm, cam);
         println!(
-            "warm {}: B settled in {f} frames, vg_instances {}",
+            "warm {}: {warm:?} settled in {f} frames, vg_instances {}",
             p.name,
             stat(&rd, "foliage.stored.vg_instances")
         );
@@ -1635,11 +1704,13 @@ fn clade_ab() {
                 "the impostor picture needs every atlas: {ready} of {want}"
             );
         }
+        let view = numf("CLADE_AB_VIEW", 0.0) as u32;
         for p in &plants {
             NEAR.with(|n| n.set(Some(near_cam(p))));
             let d = band_distance(p, size);
             let list = band_poses(p, d, azimuths);
             set_mode(&gpu, &state, &mut rd, mode, list[0].cam);
+            rd.editor_mailbox().set_viewport_debug_mode(view);
             settle(&gpu, &mut rd, list[0].cam, 120);
             for q in &list {
                 settle(&gpu, &mut rd, q.cam, settle_n.max(32));
@@ -1648,7 +1719,7 @@ fn clade_ab() {
                 image::save_buffer(&path, &gpu.read(), size, size, image::ColorType::Rgb8).unwrap();
             }
             println!(
-                "BAND {picture} {}: {} poses at {d:.1} m ({settings_line})",
+                "BAND {picture} {}: {} poses at {d:.1} m, view {view} ({settings_line})",
                 p.name,
                 list.len()
             );

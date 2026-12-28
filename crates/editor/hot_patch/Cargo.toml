@@ -3,7 +3,7 @@ name = "hot_patch"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Changes the code of a game Build & Run started while it runs: which edits can be patched in, building the patch, and the running game's end of the line. `.agents/HOT_RELOAD.md`."
+description = "Changes the code of a game Build & Run started while it runs: which edits can be patched in, building the patch, and the running game's end of the line. `docs/public/docs/engine-dev/building/hot-reload.md`."
 
 [dependencies]
 anyhow = { workspace = true }

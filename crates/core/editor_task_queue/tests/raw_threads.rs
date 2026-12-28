@@ -10,7 +10,7 @@
 //! listed, with its reason, in `architecture/raw-threads-allowed.txt`. The list
 //! may only shrink: a file that starts creating threads fails here until it
 //! uses the task system, and a listed file that no longer does must be removed
-//! from the list. See `.agents/EDITOR_TASKS.md`.
+//! from the list. See `docs/public/docs/engine-dev/foundations/editor-tasks.md`.
 
 // Reads the source tree itself, outside any project, like engine_fs's own
 // allow-list test.

@@ -159,15 +159,73 @@ pub(super) fn context_remote<'repo>(
     Ok(remote)
 }
 
+/// Read the address of a remote server: a URL, or the scp form
+/// `[user@]host:path` that hosts print for SSH, which libgit2 takes as `ssh://`
+/// on port 22. `None` for a local path.
+pub(super) fn parse_remote_url(address: &str) -> Option<reqwest::Url> {
+    let url = if address.contains("://") {
+        reqwest::Url::parse(address).ok()?
+    } else {
+        reqwest::Url::parse(&scp_server(address)?).ok()?
+    };
+    url.host_str().filter(|host| !host.is_empty())?;
+    Some(url)
+}
+
+/// The server of an scp-style address, as an `ssh://` URL without its path.
+/// Anything whose host is in doubt is `None`, so no password is matched to it.
+fn scp_server(address: &str) -> Option<String> {
+    let (has_user, server) = match address.split_once('@') {
+        Some((user, server)) if !user.contains([':', '/', '\\', '[']) => (true, server),
+        _ => (false, address),
+    };
+    let plain_host = |host: &str| {
+        !host.is_empty()
+            && host
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_'))
+    };
+
+    let (host, path, port) = if let Some(bracketed) = server.strip_prefix('[') {
+        let (inside, rest) = bracketed.split_once(']')?;
+        let path = rest.strip_prefix(':')?;
+        match inside.split_once(':') {
+            // `[host:port]:path`
+            Some((host, port)) if !port.contains(':') => {
+                if !plain_host(host) {
+                    return None;
+                }
+                (host.to_string(), path, port.parse::<u16>().ok()?)
+            }
+            // `[ipv6]:path`; the URL parser checks the address.
+            _ => (format!("[{inside}]"), path, 22),
+        }
+    } else {
+        let (host, path) = server.split_once(':')?;
+        // One letter and no user is a Windows drive.
+        if !plain_host(host) || (!has_user && host.len() == 1) {
+            return None;
+        }
+        (host.to_string(), path, 22)
+    };
+
+    (!path.is_empty()).then(|| format!("ssh://{host}:{port}"))
+}
+
+fn server_port(url: &reqwest::Url) -> Option<u16> {
+    url.port_or_known_default()
+        .or_else(|| (url.scheme() == "ssh").then_some(22))
+}
+
 pub(super) fn same_credential_scope(configured_url: &str, requested_url: &str) -> bool {
     if configured_url == requested_url {
         return true;
     }
 
-    let Ok(configured) = reqwest::Url::parse(configured_url) else {
+    let Some(configured) = parse_remote_url(configured_url) else {
         return false;
     };
-    let Ok(requested) = reqwest::Url::parse(requested_url) else {
+    let Some(requested) = parse_remote_url(requested_url) else {
         return false;
     };
 
@@ -176,7 +234,7 @@ pub(super) fn same_credential_scope(configured_url: &str, requested_url: &str) -
             .host_str()
             .zip(requested.host_str())
             .is_some_and(|(left, right)| left.eq_ignore_ascii_case(right))
-        && configured.port_or_known_default() == requested.port_or_known_default()
+        && server_port(&configured) == server_port(&requested)
 }
 
 #[cfg(test)]
@@ -201,5 +259,44 @@ mod tests {
             "https://evil.example/org/repo.git"
         ));
         assert!(!same_credential_scope(url, "not a url"));
+    }
+
+    #[test]
+    fn scp_addresses_match_the_same_host_and_port_only() {
+        let url = "git@example.com:owner/repo.git";
+        for same in [
+            "git@Example.com:other/repo.git",
+            "ssh://git@example.com/owner/repo.git",
+            "ssh://example.com:22/owner/repo.git",
+            "[example.com:22]:owner/repo.git",
+        ] {
+            assert!(same_credential_scope(url, same), "{same}");
+        }
+        for other in [
+            "git@evil.example:owner/repo.git",
+            "ssh://git@example.com:2222/owner/repo.git",
+            "git@[example.com:2222]:owner/repo.git",
+            "https://example.com/owner/repo.git",
+            "git@evil.example#example.com:repo.git",
+        ] {
+            assert!(!same_credential_scope(url, other), "{other}");
+        }
+    }
+
+    #[test]
+    fn local_paths_name_no_server() {
+        for path in [
+            r"C:\repos\project",
+            "C:/repos/project",
+            "/srv/git/project",
+            "../project",
+            "dir/with:colon",
+            "file:///srv/git/project",
+        ] {
+            assert!(parse_remote_url(path).is_none(), "{path}");
+        }
+        for server in ["host:repo", "git@h:repo", "git@[::1]:repo"] {
+            assert!(parse_remote_url(server).is_some(), "{server}");
+        }
     }
 }

@@ -485,6 +485,7 @@ impl Capture {
         let changed = news_of_level.objects.keys().cloned().collect();
         self.sublevels = std::mem::take(&mut news_of_level.sublevels);
         self.viewed_from = std::mem::take(&mut news_of_level.viewed_from);
+        self.layers = std::mem::take(&mut news_of_level.layers);
         self.away.append(&mut news_of_level.away);
         self.spawn_serial = news_of_level.spawn_serial;
         self.rules = news_of_level.rules;

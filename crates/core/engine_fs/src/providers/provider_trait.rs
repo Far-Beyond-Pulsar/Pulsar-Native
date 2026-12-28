@@ -21,10 +21,16 @@ pub const UNINDEXED_DIRS: &[&str] = &[
     ".gradle",
 ];
 
-/// What a project's build generates, as `(folder, folder in it)`: a mirror of
-/// the engine and its plugins, and the crates of the game. An asset copied
+/// What the engine generates in a project, as `(folder, folder in it)`: a
+/// mirror of the engine and its plugins, the crates of the game, and the files
+/// of its packages. An asset copied
 /// there has the id of its original, and an id two files claim finds neither.
-const GENERATED_DIRS: &[(&str, &str)] = &[(".pulsar", "sdk"), (".pulsar", "build")];
+const GENERATED_DIRS: &[(&str, &str)] = &[
+    (".pulsar", "sdk"),
+    (".pulsar", "build"),
+    // The fetched packages, shown under `plugins/`: indexed once, there.
+    (".pulsar", "packages"),
+];
 
 /// Whether `dir` is a directory a project manifest leaves out: one of
 /// [`UNINDEXED_DIRS`] by its name, or one the project's build generates.

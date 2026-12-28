@@ -1,11 +1,13 @@
 //! Project Switcher - uses GenericPalette for searchable project selection
 
 use directories::ProjectDirs;
-use gpui::EventEmitter;
+use editor_task_queue::{TaskDescription, TaskDuration};
+use gpui::{App, Entity, EventEmitter};
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
 use ui::IconName;
 use ui_common::command_palette::{GenericPalette, PaletteDelegate, PaletteItem};
+use ui_common::in_task::InTask as _;
 
 /// Recent project metadata
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -54,13 +56,6 @@ impl RecentProjectsList {
         ProjectDirs::from("com", "Pulsar", "Pulsar_Engine")
             .map(|proj| proj.data_dir().join("recent_projects.json"))
     }
-
-    pub fn load_from_default_location() -> Self {
-        Self::get_recent_projects_path()
-            .as_ref()
-            .map(|p| Self::load(p.as_path()))
-            .unwrap_or_default()
-    }
 }
 
 /// Event emitted when a project is selected
@@ -76,10 +71,10 @@ pub struct ProjectSwitcherDelegate {
 }
 
 impl ProjectSwitcherDelegate {
+    /// Lists nothing until [`load_recent_projects`] has read the projects.
     pub fn new() -> Self {
-        let list = RecentProjectsList::load_from_default_location();
         Self {
-            projects: list.projects,
+            projects: Vec::new(),
             selected_project: None,
         }
     }
@@ -110,3 +105,70 @@ impl PaletteDelegate for ProjectSwitcherDelegate {
 pub type ProjectSwitcherView = GenericPalette<ProjectSwitcherDelegate>;
 
 impl EventEmitter<ProjectSelected> for ProjectSwitcherView {}
+
+/// Read the recent projects at `path` in a task and list them in `view`.
+pub fn load_recent_projects(
+    view: &Entity<ProjectSwitcherView>,
+    path: Option<PathBuf>,
+    cx: &mut App,
+) {
+    view.update(cx, |_, cx| {
+        cx.in_task(
+            TaskDescription::new("Read recent projects", "projects", TaskDuration::Short),
+            move |_| {
+                path.map(|path| RecentProjectsList::load(&path))
+                    .unwrap_or_default()
+            },
+            |palette, list, cx| {
+                palette.delegate_mut().projects = list.projects;
+                palette.delegate_changed(cx);
+            },
+        )
+        .detach();
+    });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use gpui::AppContext as _;
+
+    #[gpui::test]
+    fn the_recent_projects_arrive_after_the_palette_opens(cx: &mut gpui::TestAppContext) {
+        cx.executor().allow_parking();
+        cx.update(ui::init);
+        let folder = tempfile::tempdir().unwrap();
+        let path = folder.path().join("recent_projects.json");
+        let list = RecentProjectsList {
+            projects: vec![RecentProject {
+                name: "Castle".into(),
+                path: "games/castle".into(),
+                last_opened: None,
+                is_git: false,
+            }],
+        };
+        std::fs::write(&path, serde_json::to_string(&list).unwrap()).unwrap();
+
+        let window = cx.add_window(|_, _| gpui::Empty);
+        let view = window
+            .update(cx, |_, window, cx| {
+                cx.new(|cx| GenericPalette::new(ProjectSwitcherDelegate::new(), window, cx))
+            })
+            .unwrap();
+        cx.update(|cx| load_recent_projects(&view, Some(path), cx));
+        assert!(
+            view.read_with(cx, |view, _| view.delegate().projects.is_empty()),
+            "not read on the UI thread"
+        );
+        for _ in 0..500 {
+            cx.run_until_parked();
+            if view.read_with(cx, |view, _| !view.delegate().projects.is_empty()) {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        view.read_with(cx, |view, _| {
+            assert_eq!(view.delegate().projects[0].name, "Castle");
+        });
+    }
+}

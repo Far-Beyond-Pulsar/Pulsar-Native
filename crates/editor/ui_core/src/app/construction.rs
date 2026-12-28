@@ -77,6 +77,8 @@ pub(super) fn publish_project_path(project_path: Option<&Path>) {
         // the UI thread; anything else opening a window reads them here.
         if !engine_state::is_project_open(path) {
             engine_state::open_project(path);
+            // The loading screen shows them itself.
+            ui_plugin_manager::packages::mount_in_task(path.to_path_buf());
         }
         tracing::info!("Set engine project path to {:?}", path);
         // Let other editors' profilers list and record this one (cheap

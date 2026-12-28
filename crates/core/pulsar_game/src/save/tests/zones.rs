@@ -6,6 +6,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
+use engine_backend::scene::level_streaming::layers;
 use pulsar_world_store::{Batch, Store, StoreError, Visit};
 
 use super::keep::{keep, Shelf};
@@ -295,6 +296,107 @@ fn a_level_is_shared_out() {
     // Who is new begins in the zone with the level's start, and only there.
     land.join(&[(1, "ann")]);
     assert_eq!(land.plays_in(1), [1]);
+}
+
+/// A level of a zone streams: its server has the scenery around who is in it,
+/// and all that only it has.
+#[test]
+fn a_zone_has_the_scenery_around_its_players() {
+    let dir = land_project(1);
+    let path = dir.path().join("test.level");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let mut level: serde_json::Value = serde_json::from_str(&text).unwrap();
+    // `n0` to `n99`, 10 m apart, from 500 m west to 490 m east.
+    let mut scenery = Vec::new();
+    for n in 0..100 {
+        let id = format!("n{n}");
+        let mut object = level["objects"][0].clone();
+        object["id"] = json!(id);
+        object["transform"]["position"] = json!([f64::from(n) * 10.0 - 500.0, 0.0, -30.0]);
+        if n >= 95 {
+            object["props"]["layer"] = json!("east");
+        }
+        level["components"][id] = json!([vault(1, None)]);
+        scenery.push(object);
+    }
+    level["objects"].as_array_mut().unwrap().extend(scenery);
+    // An older one never streams.
+    level["version"] = json!("2.3");
+    let settings = [
+        ("level_streaming", json!(true)),
+        ("streaming_cell_size", json!(10.0)),
+        ("streaming_load_range", json!(100.0)),
+    ];
+    for (key, value) in settings {
+        level["world_settings"][key] = value;
+    }
+    std::fs::write(path, level.to_string()).unwrap();
+
+    let mut land = Land::new(dir);
+    // A layer is on or off in every zone, also in one whose server was away.
+    let set = |land: &mut Land, zone: usize, on: bool| {
+        let store = land.game(zone).scene_store.read();
+        assert!(layers::set_on(&store.world, "east", on));
+    };
+    let is_on = |land: &mut Land, zone: usize| {
+        let store = land.game(zone).scene_store.read();
+        layers::is_on(&store.world, "east")
+    };
+    set(&mut land, 2, false);
+    land.until(|land| (0..3).all(|zone| !is_on(land, zone)));
+    land.crash(1);
+    set(&mut land, 0, true);
+    land.until(|land| is_on(land, 2));
+    land.start(1);
+    set(&mut land, 0, false);
+    land.until(|land| (0..3).all(|zone| !is_on(land, zone)));
+
+    land.join(&[(1, "ann")]);
+    let at = land.plays_in(1)[0];
+    let [hero, _] = roles_of(land.game(at), 1);
+    let walk = |land: &mut Land, x: f64| {
+        let at = land.plays_in(1)[0];
+        land.put(at, &hero, [x, 0.0, -30.0]);
+    };
+    walk(&mut land, 400.0);
+    land.until(|land| land.has(0, "n90"));
+    assert!(!land.has(0, "n95"), "its layer is off");
+    assert!(!land.has(0, "n10") && !land.has(2, "n90") && !land.has(2, "n10"));
+    // One that acts is there whoever is near, and once.
+    land.put(0, "npc0", [250.0, 0.0, -30.0]);
+    land.rest();
+    assert!(land.has(0, "npc0"));
+    land.put(0, "npc0", [-250.0, 0.0, -30.0]);
+    land.until(|land| land.has(2, "npc0"));
+    assert!(!land.has(0, "npc0"));
+
+    // The player goes on in the next zone, and finds its scenery.
+    walk(&mut land, -400.0);
+    land.until(|land| land.plays_in(1) == [2] && land.has(2, "n10"));
+    land.until(|land| !land.has(0, "n90"));
+    assert!(!land.has(0, "n10"), "nobody is there on this server");
+
+    // What play did to it is kept with the zone.
+    {
+        let mut store = land.game(2).scene_store.write();
+        move_to(&store.world, "n10", [-400.0, 5.0, -30.0]);
+        let gone = entity(&store.world, "n11");
+        store.world.despawn_tree(gone);
+    }
+    land.tick();
+    keep(land.game(2));
+    land.crash(2);
+    land.start(2);
+    land.join(&[(1, "ann")]);
+    land.until(|land| land.plays_in(1) == [2] && land.has(2, "n12"));
+    assert!(land.has(2, "n10") && !land.has(2, "n11"));
+    let store = land.game(2).scene_store.read();
+    let n10 = entity(&store.world, "n10");
+    let height = store.world.get::<Transform>(n10).unwrap().load().position[1];
+    assert_eq!(height, 5.0);
+    drop(store);
+    let npcs = (0..3).filter(|zone| land.has(*zone, "npc0")).count();
+    assert_eq!(npcs, 1);
 }
 
 #[test]

@@ -171,7 +171,7 @@ pub fn decode(value: &dyn Any) -> Option<(FieldSet, Vec<Region>)> {
         ));
     }
     if let Some(meta) = value.downcast_ref::<ComponentMeta>() {
-        let slot = meta.class_slot.as_ref().map_or(Value::Null, slot_value);
+        let slot = meta.class_slot.as_deref().map_or(Value::Null, slot_value);
         return Some((
             set(vec![
                 field("class_name", "String", json!(meta.class_name)),

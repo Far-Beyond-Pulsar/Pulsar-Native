@@ -14,7 +14,7 @@ fn fs_delete(path: &Path) -> Result<()> {
 }
 
 fn fs_rename(from: &Path, to: &Path) -> Result<()> {
-    engine_fs::virtual_fs::rename(from, to)
+    level_files::rename(from, to)
 }
 
 fn fs_exists(path: &Path, remote: bool) -> bool {
@@ -92,30 +92,17 @@ impl FileOperations {
                     return Err(error);
                 }
                 // A rename across devices fails: copy, then delete.
+                let objects = level_files::objects_beside(src);
+                if let Some(objects) = &objects {
+                    copy_local(objects, &level_files::objects_folder(&dst))?;
+                }
                 copy_local(src, &dst)?;
                 fs_delete(src)?;
+                if let Some(objects) = objects {
+                    fs_delete(&objects)?;
+                }
             }
             moved.push((src.clone(), dst));
-        }
-        Ok(())
-    }
-
-    pub fn copy_items(sources: &[PathBuf], target_dir: &Path) -> Result<()> {
-        fs_mkdir(target_dir)?;
-        for src in sources {
-            let name = src
-                .file_name()
-                .ok_or_else(|| anyhow::anyhow!("Invalid source path"))?;
-            let dst = target_dir.join(name);
-            if engine_fs::virtual_fs::is_remote()
-                || engine_fs::is_cloud_path(src)
-                || engine_fs::is_cloud_path(target_dir)
-            {
-                let data = engine_fs::virtual_fs::read_file(src)?;
-                engine_fs::virtual_fs::write_file(&dst, &data)?;
-            } else {
-                copy_local(src, &dst)?;
-            }
         }
         Ok(())
     }

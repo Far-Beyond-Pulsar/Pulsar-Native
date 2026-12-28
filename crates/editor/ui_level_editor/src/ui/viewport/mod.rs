@@ -23,6 +23,7 @@ mod input_thread;
 mod overlays;
 pub mod performance;
 pub(crate) mod remote_selection;
+mod tool_overlay;
 pub(crate) mod view_settings;
 
 use std::cell::RefCell;
@@ -157,23 +158,51 @@ fn dispatch_tool_pointer(
     )
 }
 
+/// The last camera frame read for one viewport's renderer. Reading it takes
+/// the renderer's lock without waiting, so while a frame is drawn the tool mode
+/// gets the last one instead of a default camera.
+#[derive(Default)]
+pub(crate) struct CameraFrameCache(std::cell::Cell<crate::tool_modes::CameraFrame>);
+
+impl CameraFrameCache {
+    /// The camera now when `engine` is at hand, else the last one read.
+    pub(crate) fn latest(&self, engine: Option<&GpuRenderer>) -> crate::tool_modes::CameraFrame {
+        self.keep(tool_camera_frame(engine))
+    }
+
+    fn keep(&self, read: Option<crate::tool_modes::CameraFrame>) -> crate::tool_modes::CameraFrame {
+        if let Some(frame) = read {
+            self.0.set(frame);
+        }
+        self.0.get()
+    }
+}
+
+/// Where window point `position` is in the viewport at `bounds`, and the
+/// viewport's size: `(norm_x, norm_y, width, height)`, the first two 0..1 from
+/// the top left (outside that for a point outside the viewport).
+fn pointer_in_viewport(position: Point<Pixels>, bounds: Bounds<Pixels>) -> (f32, f32, f32, f32) {
+    let width: f32 = bounds.size.width.into();
+    let height: f32 = bounds.size.height.into();
+    let x: f32 = (position.x - bounds.origin.x).into();
+    let y: f32 = (position.y - bounds.origin.y).into();
+    (x / width.max(1.0), y / height.max(1.0), width, height)
+}
+
 /// Build a [`CameraFrame`](crate::tool_modes::CameraFrame) from
 /// the renderer's editor camera and the vertical field of view its last frame
 /// drew with (`GpuRenderer::editor_fov_y`: the viewport's setting, or the one
-/// the view's lens sets). Falls back to the default frame when the
-/// state is unavailable, which makes any ray built from it miss -- the correct
-/// failure mode, since a wrong camera would place the brush somewhere the user
-/// did not click.
-pub(crate) fn tool_camera_frame(engine: Option<&GpuRenderer>) -> crate::tool_modes::CameraFrame {
+/// the view's lens sets). `None` when the renderer is not at hand or has
+/// drawn nothing yet; read it through a [`CameraFrameCache`].
+fn tool_camera_frame(engine: Option<&GpuRenderer>) -> Option<crate::tool_modes::CameraFrame> {
     engine
         .and_then(|engine| Some((engine.editor_camera_state()?, engine.editor_fov_y()?)))
         .map(|(c, fov_y)| crate::tool_modes::CameraFrame {
-            position: c.position.map(|coordinate| coordinate as f32),
+            position: c.position,
             yaw: c.yaw,
             pitch: c.pitch,
             fov: fov_y.to_degrees(),
         })
-        .unwrap_or_default()
 }
 
 /// Viewport panel with zero-copy GPU rendering and professional camera controls.
@@ -215,6 +244,12 @@ pub struct ViewportPanel {
 
     /// View-mode picker of a split-off viewport.
     own_picker: Option<view_settings::OwnViewPicker>,
+
+    /// The camera tool modes get while the renderer is drawing a frame.
+    camera_frame: Rc<CameraFrameCache>,
+
+    /// The tool overlay's labels where the renderer last placed them.
+    tool_labels: Vec<engine_backend::subsystems::render::PlacedLabel>,
 
     /// Element bounds for coordinate conversion
     element_bounds: Rc<RefCell<Option<Bounds<Pixels>>>>,
@@ -285,6 +320,12 @@ impl ViewportPanel {
         &self.viewport
     }
 
+    /// The camera for a tool mode: the renderer's now, or the last one read.
+    pub(crate) fn tool_camera(&self) -> crate::tool_modes::CameraFrame {
+        self.camera_frame
+            .latest(self.gpu_engine.try_lock().ok().as_deref())
+    }
+
     pub(crate) fn is_camera_navigating(&self) -> bool {
         ViewportCursorCapture::load(&self.mouse_right_captured, &self.mouse_middle_captured)
             .is_active()
@@ -314,6 +355,8 @@ impl ViewportPanel {
             ui_frames: Rc::default(),
             own_picker: None,
             cached_frame_snapshot: EngineFrameSnapshot::default(),
+            camera_frame: Rc::default(),
+            tool_labels: Vec::new(),
             element_bounds: Rc::new(RefCell::new(None)),
             stats: SharedStats::default(),
             perf_overlay: RefCell::new(None),
@@ -457,8 +500,38 @@ impl Drop for ViewportPanel {
 
 #[cfg(test)]
 mod tests {
-    use super::ViewportCursorCapture;
+    use super::{pointer_in_viewport, CameraFrameCache, ViewportCursorCapture};
+    use crate::tool_modes::CameraFrame;
+    use gpui::{point, px, size, Bounds};
     use std::sync::atomic::{AtomicBool, Ordering};
+
+    #[test]
+    fn a_busy_renderer_leaves_the_last_camera() {
+        let cache = CameraFrameCache::default();
+        assert_eq!(cache.keep(None), CameraFrame::default());
+        let read = CameraFrame {
+            position: [1.0, 2.0, 3.0],
+            yaw: 0.5,
+            pitch: -0.25,
+            fov: 70.0,
+        };
+        assert_eq!(cache.keep(Some(read)), read);
+        assert_eq!(cache.keep(None), read);
+    }
+
+    #[test]
+    fn a_pointer_is_measured_from_the_viewport_corner() {
+        let bounds = Bounds::new(point(px(100.0), px(50.0)), size(px(200.0), px(100.0)));
+        assert_eq!(
+            pointer_in_viewport(point(px(150.0), px(125.0)), bounds),
+            (0.25, 0.75, 200.0, 100.0)
+        );
+        // Released outside: still measured, not clamped.
+        assert_eq!(
+            pointer_in_viewport(point(px(50.0), px(50.0)), bounds).0,
+            -0.25
+        );
+    }
 
     #[test]
     fn cursor_capture_modes_store_exclusive_flags() {

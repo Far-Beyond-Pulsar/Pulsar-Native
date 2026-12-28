@@ -21,6 +21,7 @@ use physics_api::world::{
     Blast, Filter, Found, Hit, LayerMask, PhysicsHere, Placed, Push, Ray, Vec3,
 };
 use pulsar_scenedb::{Entity, World};
+use pulsar_solids::absent;
 use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
 use pulsar_world_registry::{
     attach_value, component_id_for_class, get_component_property, place_component,
@@ -187,6 +188,26 @@ fn a_navmesh_follows_the_level_and_ships_with_it() {
         std::thread::sleep(Duration::from_millis(2));
     }
     assert!((walk(&game, WEST, EAST).unwrap() - straight).abs() < 0.1);
+
+    // The region of a wall closes: its colliders go, its navmesh does not.
+    let across = ([-10.0, 0.0, 11.0], [10.0, 0.0, 11.0]);
+    let around = walk(&world, across.0, across.1).expect("around the wall");
+    assert!(around > 21.0, "{around}");
+    let closed = absent::Area {
+        min: [-5.0, -20.0],
+        max: [5.0, 20.0],
+    };
+    absent::set(&world, &[closed]);
+    world.despawn_tree(wall);
+    settle(&mut builder, &mut world);
+    assert_eq!(walk(&world, across.0, across.1), Some(around));
+    assert!(save(&mut world).is_empty(), "the file is as it was");
+    // It opens, and the wall is not in it any more.
+    absent::set(&world, &[]);
+    object(&mut world, "something", [0.0; 3]);
+    settle(&mut builder, &mut world);
+    let straight = walk(&world, across.0, across.1).expect("through where it was");
+    assert!((straight - 20.0).abs() < 0.1, "{straight}");
 }
 
 /// Call a component's method as a Blueprint does, on the component's entity.

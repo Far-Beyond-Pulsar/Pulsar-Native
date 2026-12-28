@@ -61,6 +61,8 @@ pub(super) struct ConstructState {
     /// Properties a writer named for an instance, delivered with its
     /// construct.
     pub(super) named: HashMap<Entity, BTreeSet<String>>,
+    /// Instances removed since the last pump, whose generated parts go.
+    pub(super) removed: Vec<Entity>,
     pub(super) stats: ConstructStats,
 }
 

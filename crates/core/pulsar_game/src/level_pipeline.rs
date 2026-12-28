@@ -41,7 +41,9 @@ mod drawn {
             Some(json) => pipelines::render_pipeline_of_level(json),
             None => pipelines::fallback_pipeline(),
         };
-        if requested.is_some() {
+        // The editor already registered its open project's graphs and watches
+        // them: Play must not read them all again on the UI thread.
+        if requested.is_some() && !pipelines::project_pipelines_registered(content_root) {
             let report = pipelines::refresh_project_pipelines(content_root);
             for (graph, error) in &report.failed {
                 tracing::warn!(graph = %graph, "Render graph not offered: {error}");
@@ -62,7 +64,7 @@ mod drawn {
     /// own (`tick::levels`).
     pub fn select_level_pipeline(content_root: &Path, level: Option<&Path>) {
         let json = level.and_then(|path| {
-            engine_fs::virtual_fs::read_to_string(path)
+            level_files::read_text(path)
                 .map_err(|error| {
                     tracing::warn!(level = %path.display(), "Level not read for its render pipeline: {error}");
                 })

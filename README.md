@@ -44,7 +44,7 @@ Pulsar is a **Rust-first game engine**. The editor is the program that runs the 
 - **Multiplayer:** Games with a server that decides, and several people editing one project together.
 - **[Helio](https://github.com/Far-Beyond-Pulsar/Helio) renderer:** A GPU-driven renderer that costs what changed or what is visible, not everything that exists.
 
-New to the code? [`ARCHITECTURE.md`](ARCHITECTURE.md) explains on one page how the engine, the renderer and the plugins fit together.
+New to the code? [`ARCHITECTURE.md`](docs/public/docs/engine-dev/architecture.md) explains on one page how the engine, the renderer and the plugins fit together.
 
 For current development priorities, see the [project roadmap](https://github.com/orgs/Far-Beyond-Pulsar/projects/1).
 
@@ -182,9 +182,9 @@ Horizon is a related project focused on multiplayer game server infrastructure.
 
 | Read | For |
 |---|---|
-| [`ARCHITECTURE.md`](ARCHITECTURE.md) | How the parts fit together, on one page |
+| [`ARCHITECTURE.md`](docs/public/docs/engine-dev/architecture.md) | How the parts fit together, on one page |
 | [`CONTRIBUTING.md`](CONTRIBUTING.md) | How to build, test and send changes |
-| [`.agents/INDEX.md`](.agents/INDEX.md) | Every document, by topic |
+| [`docs/public/docs/engine-dev/index.md`](docs/public/docs/engine-dev/index.md) | Every document, by topic |
 
 ## Community & Contributions
 

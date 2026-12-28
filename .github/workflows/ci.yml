@@ -17,7 +17,7 @@ on:
     paths-ignore:
       - "**/*.md"
       - "docs/**"
-      - ".agents/**"
+      - "docs"
       - ".github/FUNDING.yml"
       - "LICENSE*"
   push:
@@ -26,7 +26,7 @@ on:
     paths-ignore:
       - "**/*.md"
       - "docs/**"
-      - ".agents/**"
+      - "docs"
       - ".github/FUNDING.yml"
       - "LICENSE*"
   schedule:
@@ -55,7 +55,7 @@ env:
   RUSTUP_MAX_RETRIES: "10"
   # The toolchain action turns debuginfo off through `CARGO_PROFILE_DEV_DEBUG`, which does not reach
   # the copies build scripts and proc-macros link: the shared libraries would be built twice under one
-  # file name (.agents/BUILD_LESSONS.md, section 2).
+  # file name (docs/public/docs/engine-dev/building/build-lessons.md, section 2).
   CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG: "0"
   CARGO_PROFILE_TEST_BUILD_OVERRIDE_DEBUG: "0"
 

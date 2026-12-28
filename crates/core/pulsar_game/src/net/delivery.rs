@@ -98,6 +98,8 @@ pub(super) struct Delivery {
     /// What plugins simulate, as it is now.
     states: Row,
     destroyed: VecDeque<String>,
+    /// The layers of the level that play turned on or off.
+    layers: BTreeMap<String, bool>,
     level: Option<String>,
     /// The tick at which it began.
     since: u32,
@@ -149,6 +151,7 @@ impl Delivery {
             logs: Vec::new(),
             states: Row::default(),
             destroyed: VecDeque::new(),
+            layers: BTreeMap::new(),
             level: None,
             since: 0,
             due: None,
@@ -230,6 +233,7 @@ impl Delivery {
                 self.calls.clear();
                 self.stood.clear();
                 self.destroyed.clear();
+                self.layers.clear();
                 self.spawns.clear();
                 self.everywhere.clear();
                 self.logs.clear();
@@ -270,6 +274,10 @@ impl Delivery {
                 }
                 self.destroyed.push_back(stable_id.clone());
                 self.tell_all(&ServerMessage::Destroyed { stable_id });
+            }
+            Order::Layer { layer, on } => {
+                self.layers.insert(layer.clone(), on);
+                self.tell_all(&ServerMessage::Layer { layer, on });
             }
         }
     }
@@ -480,6 +488,12 @@ impl Delivery {
         messages.extend(self.destroyed.iter().map(|stable_id| {
             encode(&ServerMessage::Destroyed {
                 stable_id: stable_id.clone(),
+            })
+        }));
+        messages.extend(self.layers.iter().map(|(layer, on)| {
+            encode(&ServerMessage::Layer {
+                layer: layer.clone(),
+                on: *on,
             })
         }));
         messages.extend(self.everywhere.values().cloned());

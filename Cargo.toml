@@ -170,6 +170,7 @@ members = [
     "plugins/vendor/character/api",
     "plugins/vendor/gameplay",
     "plugins/vendor/npcs",
+    "plugins/vendor/npcs/api",
     "plugins/vendor/npcs/behavior",
     "plugins/vendor/npcs/nav",
     "plugins/vendor/npcs/component",
@@ -198,6 +199,11 @@ members = [
     "plugins/vendor/platform_web",
     "plugins/vendor/platform_windows",
     "plugins/vendor/publisher_steam",
+    "plugins/vendor/geometry",
+    "plugins/vendor/geometry/editor",
+    "plugins/vendor/geometry/kernel",
+    "plugins/vendor/geometry/api",
+    "plugins/vendor/geometry/component",
     "plugins/vendor/fluids",
     "plugins/vendor/fluids/component",
     "plugins/vendor/fluids/sim",
@@ -435,7 +441,7 @@ codegen-units = 16
 # repeats the debug info of everything linked into it: 10.2 GB of 27.6 GB for one test binary). Line tables
 # keep what a backtrace, the profiler and the allocation tracker read (function names and, for this
 # workspace, file:line); dependencies keep function names but lose file:line (see `[profile.dev.package]`).
-# Measured in .agents/BUILD_LESSONS.md section 10. For a debugger session that needs more, build once with
+# Measured in docs/public/docs/engine-dev/building/build-lessons.md section 10. For a debugger session that needs more, build once with
 # CARGO_PROFILE_DEV_DEBUG=limited in a scratch CARGO_TARGET_DIR and delete it afterwards.
 debug = "line-tables-only"
 split-debuginfo = "unpacked"
@@ -455,6 +461,10 @@ debug = "line-tables-only"
 # frame; unoptimized they would misrepresent the editor viewport.
 helio-pass-voxel-planet = { opt-level = 3 }
 helio-voxel-world = { opt-level = 3 }
+# SceneDB's bodies run for every query and every streaming step. Unoptimized, its code also takes the growth of
+# lists from the shared libraries, whose allocator is not the test program's, so its test that a warm streaming
+# grid allocates nothing (`stream_alloc`) counts nothing.
+scenedb_impl = { opt-level = 3 }
 # So does the fluid world, for every column that moves.
 fluids_sim = { opt-level = 3 }
 # And every wheel of every vehicle, many times a physics step.
@@ -527,6 +537,7 @@ arc-swap                           = "1.9"
 # wgpui as well.
 profiling-v1                       = { package = "profiling", version = "1", default-features = false }
 engine_fs                          = { path = "crates/core/engine_fs", default-features = false }
+level_files                        = { path = "crates/core/level_files" }
 pulsar_traits                      = { path = "crates/core/pulsar_traits" }
 editor_task_queue                  = { path = "crates/core/editor_task_queue" }
 asset_preparation = { path = "crates/core/asset_preparation" }
@@ -585,6 +596,11 @@ vehicles_editor                    = { path = "plugins/vendor/vehicles/editor" }
 audio_component = { path = "plugins/vendor/audio/component" }
 audio_editor = { path = "plugins/vendor/audio/editor" }
 audio_plugin = { path = "plugins/vendor/audio" }
+geometry_editor                    = { path = "plugins/vendor/geometry/editor" }
+geometry_plugin                    = { path = "plugins/vendor/geometry" }
+geometry_api                       = { path = "plugins/vendor/geometry/api" }
+geometry_component                 = { path = "plugins/vendor/geometry/component" }
+geometry_kernel                    = { path = "plugins/vendor/geometry/kernel" }
 fluids_plugin                      = { path = "plugins/vendor/fluids" }
 fluids_component                   = { path = "plugins/vendor/fluids/component" }
 fluids_sim                         = { path = "plugins/vendor/fluids/sim" }
@@ -621,6 +637,7 @@ lights_editor                      = { path = "plugins/vendor/lights/editor" }
 pulsar_std                         = { path = "crates/core/pulsar_std" }
 pulsar_plugins                     = { path = "crates/core/pulsar_plugins" }
 pulsar_project                     = { path = "crates/core/pulsar_project" }
+package_manager                    = { path = "crates/core/package_manager" }
 # Plugins whose crate is the plugin (the editor tools and the pre-rewrite
 # plugins), linked by the installed set (plugins/installed). `builtin` drops
 # the dynamic-loader exports a plugin library carries for a DLL build.
@@ -828,6 +845,7 @@ helio-gi-api = { path = "plugins/vendor/gi/api" }
 helio-pass-gi = { path = "plugins/vendor/gi/feature" }
 helio-pass-sky = { path = "plugins/vendor/sky/feature" }
 helio-pass-tsr = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-tsr" }
+helio-pass-external-upscaler = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-external-upscaler" }
 helio-pass-billboard = { path = "plugins/vendor/view_icons/feature" }
 view-icons-api = { path = "plugins/vendor/view_icons/api" }
 view_icons_plugin = { path = "plugins/vendor/view_icons" }
@@ -967,7 +985,9 @@ open = "5.0"
 quote = "1.0"
 rust-embed = { version = "8", features = ["interpolate-folder-path", "include-exclude"] }
 crossbeam-channel = "0.5"
-git2 = "0.21"
+# `https` is optional since 0.21: without it no `https://` remote can be reached
+# ("there is no TLS stream available"), so fetch and push in the Git panel fail.
+git2 = { version = "0.21", features = ["https"] }
 walkdir = "2.4"
 rfd = "0.17"
 # Pulsar's dialogs: the request/response types and the client of the pulsar-dialog
@@ -978,6 +998,7 @@ thiserror = "2.0"
 pulsar_reflection_derive = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection_derive" }
 dashmap = "6.1.0"
 inventory = "0.3"
+hashbrown = { version = "0.16.1", default-features = false, features = ["default-hasher", "inline-more"] }
 flume = "0.12"
 futures = "0.3"
 axum = { version = "0.8", features = ["ws", "macros"] }
@@ -1012,6 +1033,12 @@ once_cell = "1.20"
 tower-http = { version = "0.7", features = ["cors", "trace"] }
 lazy_static = "1.4"
 toml = "1.0"
+# The features `proc-macro-crate` takes it with. Its `default` adds nothing to
+# them but is another set, and a build with it replaces the shared libraries of
+# one without: they no longer fit what was linked to them.
+toml_edit = { version = "0.22", default-features = false, features = ["display", "parse"] }
+semver = "1"
+unicode-normalization = "0.1"
 proc-macro2 = { version = "1.0", features = ["span-locations"] }
 regex = "1"
 pulsar_script_module = { path = "crates/core/pulsar_script_module" }

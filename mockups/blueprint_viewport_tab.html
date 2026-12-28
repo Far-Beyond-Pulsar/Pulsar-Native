@@ -1,0 +1,412 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Blueprint editor: Viewport tab (mockup)</title>
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* Tokens: themes/default.json, "Default Dark". */
+:root{color-scheme:dark;--bg:#0a0a0a;--fg:#fafafa;--soft:#d4d4d4;--mut:#8f8f8f;--line:#262626;--sec:#171717;--hover:#262626;--sel:#1e40af55;--selline:#1d4ed8;--blue:#3b82f6;--green:#22c55e;--red:#ef4444;--yellow:#eab308;--violet:#a78bfa;--cyan:#22b8cf;--orange:#f97316;--r:6px}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--fg);font:14px/1.35 Arial,"Helvetica Neue",Helvetica,sans-serif;display:flex;flex-direction:column;overflow:hidden}
+button,input,select{font:inherit;color:inherit}button{background:none;border:0;padding:0;cursor:pointer;text-align:left}
+:focus-visible{outline:1px solid #d4d4d4;outline-offset:-1px}
+.mut{color:var(--mut)}.sp{flex:1}
+#tabs{display:flex;height:36px;flex:none;border-bottom:1px solid var(--line);padding:2px 8px 0}
+#tabs span{display:flex;align-items:center;gap:7px;padding:0 13px;border:1px solid var(--line);border-bottom:0;border-radius:var(--r) var(--r) 0 0;background:var(--sec)}
+i.dot{width:8px;height:8px;border-radius:2px;flex:none;display:inline-block}
+#cmd,.bar{display:flex;align-items:center;min-height:38px;padding:4px 8px;gap:6px;flex:none;border-bottom:1px solid var(--line);white-space:nowrap;overflow:auto;scrollbar-width:none}
+.v{width:1px;height:20px;background:var(--line);flex:none}
+.b{display:inline-flex;align-items:center;gap:6px;height:28px;padding:0 10px;border-radius:var(--r);flex:none}
+.b:hover{background:var(--hover)}.b.on{background:#303030}.b.pri{background:#fafafa;color:#171717}.b.out{border:1px solid var(--line)}
+.seg{display:inline-flex;background:var(--sec);border-radius:var(--r);padding:2px;gap:2px;flex:none}.seg .b{height:24px;font-size:12px;color:var(--mut)}.seg .b.on{color:#fff}
+#body{flex:1;display:grid;grid-template-columns:260px minmax(0,1fr) 312px;min-height:0}
+.dock{display:flex;flex-direction:column;min-height:0;overflow:hidden}
+#L{border-right:1px solid var(--line)}#R{border-left:1px solid var(--line)}
+.pt{display:flex;height:30px;background:var(--sec);flex:none;align-items:stretch;font-size:13px}
+.pt button,.pt span{padding:0 12px;display:flex;align-items:center;gap:7px;color:var(--mut)}.pt .on{background:var(--bg);color:var(--fg)}
+.scroll{flex:1;overflow:auto;min-height:0;scrollbar-width:thin;scrollbar-color:#525252 transparent}
+.tr{display:flex;align-items:center;gap:8px;min-height:28px;padding:3px 12px;font-size:13px;width:100%;border:1px solid transparent}
+.tr:hover{background:var(--sec)}.tr.on{background:var(--sel);border-color:var(--selline)}
+.tr .n{flex:1;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tr .d{font-size:12px;color:var(--mut)}
+.gh{padding:10px 12px 4px;font-size:12px;font-weight:600;color:var(--soft)}
+.sec{border-bottom:1px solid #1c1c1c;padding:8px 12px 12px;display:grid;gap:7px}.sec h3{font-size:12px;margin:2px 0}
+.pr{display:grid;grid-template-columns:92px minmax(0,1fr);gap:8px;align-items:center;min-height:26px;font-size:12px}.pr>span:first-child{color:var(--mut)}
+.f{height:26px;border:1px solid var(--line);border-radius:4px;background:#0f0f0f;padding:0 8px;width:100%;font-size:12.5px}
+.f:disabled{color:var(--mut)}
+.xyz{display:grid;grid-template-columns:repeat(3,1fr);gap:4px}
+.xyz .f{border-left:2px solid var(--red);padding:0 5px}.xyz .f:nth-child(2){border-left-color:var(--green)}.xyz .f:nth-child(3){border-left-color:var(--blue)}
+.note{font-size:12px;color:var(--mut);line-height:1.45}
+#C{display:flex;flex-direction:column;min-height:0}
+#stage{flex:1;position:relative;min-height:0;overflow:hidden}
+#view{position:absolute;inset:0;width:100%;height:100%;display:block;touch-action:none;cursor:grab;background:linear-gradient(#1b2330,#0d1015 55%,#0a0a0a)}
+.ft{position:absolute;display:flex;align-items:center;gap:3px;padding:3px;background:#0a0a0aeb;border:1px solid var(--line);border-radius:var(--r);white-space:nowrap}
+.info{position:absolute;left:8px;bottom:8px;font-size:12px;color:var(--mut);background:#0a0a0ad9;padding:5px 9px;border-radius:var(--r);pointer-events:none}
+#graph{position:absolute;inset:0;overflow:auto;background-image:radial-gradient(#ffffff14 1px,transparent 1px);background-size:20px 20px}
+#graph svg{position:absolute;left:0;top:0}
+.card{position:absolute;width:210px;background:#171717;border:1px solid #2c2c2e;border-radius:6px;box-shadow:0 3px 10px #0008;font-size:12px}
+.card b{display:block;padding:6px 9px;background:#202020;border-radius:6px 6px 0 0}.card div{padding:4px 9px;border-top:1px solid #0a0a0a;color:var(--soft)}
+pre{margin:0;padding:16px 20px;font:13px/1.6 Consolas,monospace;color:#CACCCA;position:absolute;inset:0;overflow:auto}
+pre .k{color:#93c5fd}pre .c{color:#737373}
+.hide{display:none!important}
+@media(max-width:900px){#body{grid-template-columns:190px minmax(0,1fr)}#R{display:none}}
+</style>
+</head>
+<body>
+<div id="tabs"><span><i class="dot" style="background:var(--blue)"></i>Doorway.blueprint</span></div>
+<div id="cmd">
+  <button class="b">Save</button><button class="b pri">Compile</button><span class="v"></span>
+  <button class="b">Comment</button><button class="b">Find</button><span class="sp"></span>
+  <span class="mut" style="font-size:12px">Mockup. Sample data; the viewport is a stand-in for Helio.</span>
+</div>
+<div id="body">
+  <div class="dock" id="L">
+    <div class="pt"><span class="on">Components</span><span>Find</span></div>
+    <div class="bar"><button class="b out" id="add">+ Add component</button></div>
+    <div class="scroll" id="tree" style="flex:1.3"></div>
+    <div class="pt"><span class="on">Variables</span><span>Macros</span><span>Events</span></div>
+    <div class="scroll" id="vars"></div>
+  </div>
+
+  <div id="C">
+    <div class="pt" id="ctabs">
+      <button class="on" data-t="vp">Viewport</button>
+      <button data-t="con">Construction</button>
+      <button data-t="ev">Event Graph</button>
+    </div>
+    <div class="bar" id="vbar">
+      <span class="seg" id="tool"><button class="b on">Move W</button><button class="b">Rotate E</button><button class="b">Scale R</button></span>
+      <button class="b on" id="snap">Snap 0.25 m</button><span class="v"></span>
+      <span class="seg hide" id="elem"><button class="b" data-e="v">Vertex 1</button><button class="b" data-e="e">Edge 2</button><button class="b" data-e="f">Face 3</button><button class="b on" data-e="o">Object 4</button></span>
+      <button class="b out hide" id="open">Opening D</button><button class="b hide" id="ghost">Player guide</button>
+      <span class="sp"></span>
+      <span class="seg" id="shade"><button class="b on">Lit</button><button class="b">Wireframe</button></span>
+      <button class="b" id="frame">Frame F</button>
+    </div>
+    <div class="bar hide" id="hbar">
+      <span class="mut">Construction hook</span>
+      <span class="seg" id="lang"><button class="b on" data-l="bp">Blueprint</button><button class="b" data-l="rs">Rust</button><button class="b" data-l="ts">TypeScript</button></span>
+      <span class="mut" style="font-size:12px">Runs when the class is placed and when a property changes.</span>
+    </div>
+    <div id="stage">
+      <canvas id="view"></canvas>
+      <div id="graph" class="hide"></div>
+      <pre id="code" class="hide"></pre>
+      <div class="info" id="info">Drag to orbit, wheel to zoom, click a part to select it.</div>
+    </div>
+  </div>
+
+  <div class="dock" id="R">
+    <div class="pt"><span class="on">Properties</span><span>Compiler</span><span>Data</span></div>
+    <div class="scroll" id="props"></div>
+  </div>
+</div>
+
+<script>
+const $=s=>document.querySelector(s), $$=s=>[...document.querySelectorAll(s)];
+// Exposed variables: the construction hook turns them into the parts below.
+const vars={Width:1.2,Height:2.2,'Wall length':4,'Door open':25,Lamp:true};
+const extra=[];                       // components added by hand
+let sel='Door', elem='o', wire=false, tab='vp', lang='bp';
+const offset={};                      // hand edits per component, on top of the hook
+
+// The wall is one shape with openings in it. The hook owns the doorway; the rest is modelled by hand.
+const wall={x0:-2,x1:2,h:3,zb:-.12,zf:.12};
+const openings=[];                    // hand-made: {x0,x1,y0,y1}
+let pick=null, tool=null, box=null, ghost=false;
+const holes=()=>[{x0:-vars.Width/2,x1:vars.Width/2,y0:0,y1:vars.Height,hook:true},...openings];
+// A grid of cells around the openings. Sides shared by two cells are listed so they are never drawn.
+function wallBoxes(){
+  const hs=holes(), cuts=(lo,hi,v)=>[...new Set([lo,hi,...v.filter(n=>n>lo&&n<hi)])].sort((a,b)=>a-b);
+  const xs=cuts(wall.x0,wall.x1,hs.flatMap(h=>[h.x0,h.x1])), ys=cuts(0,wall.h,hs.flatMap(h=>[h.y0,h.y1]));
+  const solid=(i,j)=>i>=0&&j>=0&&i<xs.length-1&&j<ys.length-1&&!hs.some(h=>{const x=(xs[i]+xs[i+1])/2,y=(ys[j]+ys[j+1])/2;return x>h.x0&&x<h.x1&&y>h.y0&&y<h.y1;});
+  const out=[];
+  for(let i=0;i<xs.length-1;i++)for(let j=0;j<ys.length-1;j++)if(solid(i,j))
+    out.push([xs[i],ys[j],wall.zb,xs[i+1]-xs[i],ys[j+1]-ys[j],wall.zf-wall.zb,
+      [solid(i-1,j)&&2,solid(i+1,j)&&3,solid(i,j+1)&&4,solid(i,j-1)&&5].filter(Boolean)]);
+  return out;
+}
+function parts(){
+  const W=vars.Width,H=vars.Height,a=vars['Door open']*Math.PI/180;
+  const list=[
+    {n:'Wall',t:'Geometry',c:[111,116,128],boxes:wallBoxes()},
+    {n:'Frame',t:'Static Mesh',c:[176,139,94],boxes:[[-W/2-.08,0,-.16,.08,H+.08,.32],[W/2,0,-.16,.08,H+.08,.32],[-W/2,H,-.16,W,.08,.32]]},
+    {n:'Door',t:'Static Mesh',c:[150,96,62],boxes:[[0,0,-.04,W-.02,H-.02,.08]],hinge:[-W/2+.01,0,0],yaw:a},
+    ...(vars.Lamp?[{n:'Lamp',t:'Point Light',c:[250,215,120],boxes:[[-.09,H+.3,.14,.18,.18,.18]]}]:[]),
+    {n:'Trigger',t:'Box Collider',c:[80,200,120],ghost:true,boxes:[[-W/2,0,-.9,W,H,1.8]]},
+    ...extra];
+  return list;
+}
+
+/* ---- a small software view standing in for the Helio viewport ---- */
+const cv=$('#view'),g=cv.getContext('2d');
+let yaw=.6,pitch=.32,dist=7,hits=[];
+function project(p){
+  const cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+  const x=p[0]*cy-p[2]*sy, z0=p[0]*sy+p[2]*cy, y0=p[1]-1.3;
+  const y=y0*cp-z0*sp, z=y0*sp+z0*cp, d=dist-z, f=cv.clientHeight*1.25/Math.max(d,.2);
+  return [cv.clientWidth/2+x*f, cv.clientHeight/2-y*f, d];
+}
+function corners(part,b){
+  const [x,y,z,w,h,d]=b, o=offset[part.n]||[0,0,0];
+  return [0,1,2,3,4,5,6,7].map(i=>{
+    let p=[x+(i&1?w:0), y+(i&2?h:0), z+(i&4?d:0)];
+    if(part.hinge){const c=Math.cos(part.yaw),s=Math.sin(part.yaw);
+      p=[part.hinge[0]+p[0]*c+p[2]*s, p[1], part.hinge[2]-p[0]*s+p[2]*c];}
+    return [p[0]+o[0],p[1]+o[1],p[2]+o[2]];
+  });
+}
+const FACES=[[0,1,3,2,.55],[4,6,7,5,1],[0,2,6,4,.7],[1,5,7,3,.8],[2,3,7,6,1.12],[0,4,5,1,.4]];
+function line(a,b,color,width){const p=project(a),q=project(b);g.strokeStyle=color;g.lineWidth=width;g.beginPath();g.moveTo(p[0],p[1]);g.lineTo(q[0],q[1]);g.stroke();}
+function draw(){
+  const r=devicePixelRatio||1;cv.width=cv.clientWidth*r;cv.height=cv.clientHeight*r;g.setTransform(r,0,0,r,0,0);
+  for(let i=-5;i<=5;i++){line([i,0,-5],[i,0,5],i?'#ffffff12':'#3b82f655',1);line([-5,0,i],[5,0,i],i?'#ffffff12':'#ef444455',1);}
+  const faces=[];hits=[];
+  for(const part of parts()){
+    for(const b of part.boxes){
+      const c=corners(part,b);
+      if(part.ghost){
+        for(const [i,j] of [[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]])
+          line(c[i],c[j],sel===part.n?'#4ade80':'#22c55e66',sel===part.n?1.6:1);
+        continue;
+      }
+      for(const f of FACES){
+        if(part.t==='Geometry'&&b[6].includes(FACES.indexOf(f)))continue;
+        const world=f.slice(0,4).map(i=>c[i]), pts=world.map(project);
+        const area=pts.reduce((s,p,i)=>{const q=pts[(i+1)%4];return s+p[0]*q[1]-q[0]*p[1]},0);
+        if(area>0) faces.push({pts,z:pts.reduce((s,p)=>s+p[2],0)/4,k:f[4],part,side:FACES.indexOf(f),b});
+      }
+    }
+  }
+  faces.sort((a,b)=>b.z-a.z);
+  for(const f of faces){
+    g.beginPath();f.pts.forEach((p,i)=>i?g.lineTo(p[0],p[1]):g.moveTo(p[0],p[1]));g.closePath();
+    const geo=f.part.t==='Geometry', on=f.part.n===sel&&!geo;
+    if(!wire){g.fillStyle=`rgb(${f.part.c.map(v=>Math.min(255,v*f.k)|0)})`;g.fill();}
+    if(geo&&elem==='f'&&sel===f.part.n&&pick?.face&&faceName(f)===pick.face){g.fillStyle='#3b82f6aa';g.fill();}
+    if(geo&&!wire){g.strokeStyle=g.fillStyle=`rgb(${f.part.c.map(v=>Math.min(255,v*f.k)|0)})`;g.lineWidth=1;g.stroke();
+      if(elem==='f'&&sel===f.part.n&&pick?.face&&faceName(f)===pick.face){g.fillStyle='#3b82f6aa';g.fill();}
+      hits.push(f);continue;}
+    g.strokeStyle=on?(elem==='e'?'#fafafa':'#f59e0b'):(wire?'#8f8f8f':'#00000040');g.lineWidth=on?1.6:1;g.stroke();
+    if(on&&elem==='v')for(const p of f.pts){g.fillStyle='#fafafa';g.fillRect(p[0]-3,p[1]-3,6,6);}
+    hits.push(f);
+  }
+  if(sel==='Wall')wallOverlay();
+  if(ghost)player();
+  const s=parts().find(p=>p.n===sel);
+  if(s&&elem==='o'){
+    const all=s.boxes.flatMap(b=>corners(s,b)), c=[0,1,2].map(i=>all.reduce((t,p)=>t+p[i],0)/all.length);
+    [['#ef4444',[1,0,0],'X'],['#22c55e',[0,1,0],'Y'],['#3b82f6',[0,0,1],'Z']].forEach(([col,v,l])=>{
+      const end=c.map((x,i)=>x+v[i]*.9);line(c,end,col,3);const p=project(end);g.fillStyle=col;g.font='bold 12px Arial';g.fillText(l,p[0]+4,p[1]);});
+  }
+}
+/* ---- modelling on the wall ---- */
+const front=()=>Math.cos(yaw)>0?wall.zf:wall.zb;
+function faceName(f){
+  const [x,y,,w,h]=f.b, near=(a,b)=>Math.abs(a-b)<1e-5;
+  if(f.side===1)return 'Front';if(f.side===0)return 'Back';
+  if(f.side===2&&near(x,wall.x0))return 'Left end';if(f.side===3&&near(x+w,wall.x1))return 'Right end';
+  if(f.side===4&&near(y+h,wall.h))return 'Top';return 'Opening side';
+}
+// Every side that can be dragged: the wall's outline, then each opening's.
+function sides(){
+  const z=front(), list=[];
+  const add=(o,key,a,b,axis)=>list.push({o,key,axis,a:[...a,z],b:[...b,z]});
+  for(const o of [wall,...openings]){
+    const y0=o===wall?0:o.y0, y1=o===wall?o.h:o.y1, top=o===wall?'h':'y1';
+    add(o,'x0',[o.x0,y0],[o.x0,y1],0);add(o,'x1',[o.x1,y0],[o.x1,y1],0);add(o,top,[o.x0,y1],[o.x1,y1],1);
+    if(o!==wall)add(o,'y0',[o.x0,y0],[o.x1,y0],1);
+  }
+  return list;
+}
+function wallOverlay(){
+  const z=front(), rect=(x0,y0,x1,y1,c,w)=>{const P=[[x0,y0,z],[x1,y0,z],[x1,y1,z],[x0,y1,z]];P.forEach((p,i)=>line(p,P[(i+1)%4],c,w));return P;};
+  const verts=[...rect(wall.x0,0,wall.x1,wall.h,'#f59e0b',1.4)];
+  for(const h of holes())verts.push(...rect(h.x0,h.y0,h.x1,h.y1,h.hook?'#a78bfa':'#f59e0b',1.4));
+  if(elem==='v')for(const v of verts){const p=project(v);g.fillStyle='#fafafa';g.fillRect(p[0]-3,p[1]-3,6,6);}
+  for(const s of pick?.sides||[]){const now=sides().find(x=>x.o===s.o&&x.key===s.key);if(now){line(now.a,now.b,'#3b82f6',4);}}
+  if(box){rect(box.x0,box.y0,box.x1,box.y1,refusal(box)?'#ef4444':'#22c55e',2);
+    const p=project([box.x0,box.y1,z]);g.fillStyle='#fafafa';g.font='12px Arial';g.fillText(`${(box.x1-box.x0).toFixed(2)} x ${(box.y1-box.y0).toFixed(2)} m`,p[0]+4,p[1]-6);}
+}
+function player(){
+  const x=vars.Width/2+.7, z=front()+(front()>0?.6:-.6), c=[0,1,2,3,4,5,6,7].map(i=>[x+(i&1?.35:-.35),i&2?1.8:0,z+(i&4?.35:-.35)]);
+  for(const [i,j] of [[0,1],[2,3],[4,5],[6,7],[0,2],[1,3],[4,6],[5,7],[0,4],[1,5],[2,6],[3,7]])line(c[i],c[j],'#22b8cf',1);
+}
+function refusal(r){
+  if(r.x1-r.x0<.2||r.y1-r.y0<.2)return 'The opening is too small.';
+  if(r.x0<wall.x0+.05||r.x1>wall.x1-.05||r.y1>wall.h-.05)return 'The rectangle crosses the edge of the wall.';
+  if(holes().some(h=>h!==r.self&&r.x0<h.x1&&r.x1>h.x0&&r.y0<h.y1&&r.y1>h.y0))return 'It would run into another opening.';
+  return '';
+}
+const grid=()=>$('#snap').classList.contains('on')?.25:.01;
+const snapped=v=>Math.round(v/grid())*grid();
+// Where the pointer's ray meets the plane of the wall.
+function onWall(x,y){
+  const F=cv.clientHeight*1.25, cy=Math.cos(yaw),sy=Math.sin(yaw),cp=Math.cos(pitch),sp=Math.sin(pitch);
+  const at=d=>{const cx=(x-cv.clientWidth/2)*d/F,c=(cv.clientHeight/2-y)*d/F,cz=dist-d,y0=c*cp+cz*sp,z0=-c*sp+cz*cp;return [cx*cy+z0*sy,y0+1.3,-cx*sy+z0*cy];};
+  const a=at(1),b=at(9),t=(front()-a[2])/((b[2]-a[2])||1e-6);
+  return [a[0]+(b[0]-a[0])*t, a[1]+(b[1]-a[1])*t];
+}
+function segDistance(px,py,a,b){const dx=b[0]-a[0],dy=b[1]-a[1],t=Math.max(0,Math.min(1,((px-a[0])*dx+(py-a[1])*dy)/(dx*dx+dy*dy||1)));return Math.hypot(px-a[0]-t*dx,py-a[1]-t*dy);}
+function faceAt(x,y){
+  for(let i=hits.length-1;i>=0;i--){const p=hits[i].pts;let inside=false;
+    for(let a=0,b=3;a<4;b=a++)if((p[a][1]>y)!==(p[b][1]>y)&&x<(p[b][0]-p[a][0])*(y-p[a][1])/(p[b][1]-p[a][1])+p[a][0])inside=!inside;
+    if(inside)return hits[i];}
+}
+// What a press on the wall starts to drag, or null to orbit instead.
+function grab(x,y){
+  if(sel!=='Wall'||elem==='o')return null;
+  if(elem==='f'){const f=faceAt(x,y);if(f?.part.n!=='Wall')return null;pick={face:faceName(f)};return {kind:'push',face:pick.face,start:{...wall},y,x};}
+  const near=sides().map(s=>({...s,d:segDistance(x,y,project(s.a),project(s.b))})).sort((a,b)=>a.d-b.d);
+  if(elem==='e'){if(!(near[0]?.d<12))return null;pick={sides:[near[0]]};}
+  else{
+    const ends=near.flatMap(s=>[s.a,s.b].map(v=>({s,v,d:Math.hypot(x-project(v)[0],y-project(v)[1])}))).sort((a,b)=>a.d-b.d);
+    if(!(ends[0]?.d<14))return null;
+    const {s,v}=ends[0];
+    pick={sides:sides().filter(t=>t.o===s.o&&[t.a,t.b].some(u=>u[0]===v[0]&&u[1]===v[1]))};
+  }
+  return {kind:'sides'};
+}
+function dragTo(d,x,y){
+  const [wx,wy]=onWall(x,y);
+  if(d.kind==='open'){
+    box={x0:snapped(Math.min(d.at[0],wx)),x1:snapped(Math.max(d.at[0],wx)),y0:Math.max(0,snapped(Math.min(d.at[1],wy))),y1:snapped(Math.max(d.at[1],wy))};
+    if(box.y0<=grid()+1e-6)box.y0=0;
+  }else if(d.kind==='sides'){
+    for(const s of pick.sides){
+      const o=s.o, before=o[s.key], v=snapped(s.axis?wy:wx);
+      o[s.key]=v;
+      const bad=o===wall
+        ? wall.x1-wall.x0<1||wall.h<1||holes().some(h=>h.x0<wall.x0+.05||h.x1>wall.x1-.05||h.y1>wall.h-.05)
+        : refusal({...o,self:o});
+      if(bad){o[s.key]=before;say(o===wall?'An opening would cross the edge of the wall.':bad,true);}
+    }
+  }else{
+    const move=snapped(((d.y-y)+(x-d.x))*.006), w={...d.start};
+    if(d.face==='Top')w.h=Math.max(Math.max(...holes().map(h=>h.y1))+.25,d.start.h+snapped((d.y-y)*.008));
+    if(d.face==='Front')w.zf=Math.max(w.zb+.05,d.start.zf+move*.3);
+    if(d.face==='Back')w.zb=Math.min(w.zf-.05,d.start.zb-move*.3);
+    if(d.face==='Left end')w.x0=Math.min(Math.min(...holes().map(h=>h.x0))-.25,d.start.x0-move);
+    if(d.face==='Right end')w.x1=Math.max(Math.max(...holes().map(h=>h.x1))+.25,d.start.x1+move);
+    Object.assign(wall,w);
+  }
+}
+function say(text,bad){$('#info').textContent=text;$('#info').style.color=bad?'#fca5a5':'';}
+function cut(){
+  if(!box)return;
+  const why=refusal(box);
+  if(why)say(why,true);
+  else{openings.push(box);say(`${box.y0?'Window':'Door'} cut: ${(box.x1-box.x0).toFixed(2)} x ${(box.y1-box.y0).toFixed(2)} m${box.x1-box.x0<.7||!box.y0&&box.y1<1.8?'. The player would not fit.':''}`);}
+  box=null;setTool(null);
+}
+function setTool(t){tool=t;$('#open').classList.toggle('on',t==='open');cv.style.cursor=t?'crosshair':'grab';if(t)say('Drag a rectangle on the wall. Let go near the floor for a door.');}
+function removeOpening(i){openings.splice(i,1);pick=null;props();draw();}
+
+let down=null,drag=null;
+cv.onpointerdown=e=>{down=[e.clientX,e.clientY,false];cv.setPointerCapture(e.pointerId);
+  const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+  drag=tool==='open'?{kind:'open',at:onWall(x,y)}:grab(x,y);if(drag){say('Editing the wall.');draw();}};
+cv.onpointermove=e=>{if(!down)return;
+  if(drag){const r=cv.getBoundingClientRect();dragTo(drag,e.clientX-r.left,e.clientY-r.top);draw();return;}
+  const dx=e.clientX-down[0],dy=e.clientY-down[1];
+  if(Math.abs(dx)+Math.abs(dy)>3||down[2]){yaw-=dx*.008;pitch=Math.max(-.2,Math.min(1.3,pitch+dy*.008));down=[e.clientX,e.clientY,true];draw();}};
+cv.onpointerup=e=>{if(drag){cut();drag=null;down=null;props();draw();return;}
+  if(down&&!down[2]){const r=cv.getBoundingClientRect(),x=e.clientX-r.left,y=e.clientY-r.top;
+  for(let i=hits.length-1;i>=0;i--){const p=hits[i].pts;let inside=false;
+    for(let a=0,b=3;a<4;b=a++)if((p[a][1]>y)!==(p[b][1]>y)&&x<(p[b][0]-p[a][0])*(y-p[a][1])/(p[b][1]-p[a][1])+p[a][0])inside=!inside;
+    if(inside){select(hits[i].part.n);break;}}}down=null;};
+cv.onwheel=e=>{e.preventDefault();dist=Math.max(2.5,Math.min(16,dist*(1+Math.sign(e.deltaY)*.1)));draw();};
+
+/* ---- panels ---- */
+const colour=p=>`rgb(${p.c})`;
+function tree(){
+  $('#tree').innerHTML=`<button class="tr"><i class="dot" style="background:var(--violet)"></i><span class="n">Doorway</span><span class="d">Class root</span></button>`+
+    parts().map(p=>`<button class="tr ${p.n===sel?'on':''}" data-n="${p.n}" style="padding-left:28px"><i class="dot" style="background:${colour(p)}"></i><span class="n">${p.n}</span><span class="d">${p.t}</span></button>`).join('');
+  $$('#tree [data-n]').forEach(b=>b.onclick=()=>select(b.dataset.n));
+}
+function varPanel(){
+  $('#vars').innerHTML='<div class="gh">Exposed: change one and the hook runs</div>'+Object.entries(vars).map(([k,v])=>
+    `<div class="pr" style="padding:2px 12px"><span>${k}</span>${typeof v==='boolean'
+      ?`<input type="checkbox" data-v="${k}" ${v?'checked':''} style="justify-self:start">`
+      :`<input class="f" type="number" data-v="${k}" value="${v}" step="${k==='Door open'?5:.1}">`}</div>`).join('');
+  $$('#vars [data-v]').forEach(i=>i.oninput=()=>{const k=i.dataset.v;
+    if(i.type==='checkbox')vars[k]=i.checked;else{const n=parseFloat(i.value);if(!Number.isFinite(n))return;
+      vars[k]=k==='Door open'?Math.max(0,Math.min(120,n)):k==='Width'?Math.max(.4,Math.min(3,n)):k==='Height'?Math.max(1,Math.min(2.9,n)):Math.max(3.2,Math.min(10,n));}
+    if(k==='Wall length'){wall.x0=-vars[k]/2;wall.x1=vars[k]/2;}
+    tree();props();draw();say(`Construction hook ran: ${k} changed.`);});
+}
+function props(){
+  const p=parts().find(p=>p.n===sel)||parts()[0];const o=offset[p.n]||[0,0,0];
+  const kind={Geometry:`<div class="sec"><h3>Shape</h3><div class="pr"><span>Length</span><input class="f" disabled value="${(wall.x1-wall.x0).toFixed(2)} m"></div><div class="pr"><span>Height</span><input class="f" disabled value="${wall.h.toFixed(2)} m"></div><div class="pr"><span>Thickness</span><input class="f" disabled value="${(wall.zf-wall.zb).toFixed(2)} m"></div></div>
+    <div class="sec"><h3>Openings</h3><div class="pr"><span style="color:var(--violet)">Doorway</span><span>${vars.Width} x ${vars.Height} m, from the hook</span></div>${openings.map((o,i)=>`<div class="pr"><span>${o.y0?'Window':'Door'} ${i+1}</span><span style="display:flex;justify-content:space-between;align-items:center">${(o.x1-o.x0).toFixed(2)} x ${(o.y1-o.y0).toFixed(2)} m <button class="b" data-del="${i}">Delete</button></span></div>`).join('')}
+    <div class="note">${elem==='o'?'Press 1, 2 or 3 to edit vertices, edges or faces.':elem==='f'?(pick?.face?pick.face+' selected. Drag to push or pull it.':'Drag a face to push or pull it.'):'Drag '+(elem==='v'?'a vertex':'an edge')+' of the wall or of an opening.'}</div></div>`,
+    'Static Mesh':`<div class="sec"><h3>Static Mesh</h3><div class="pr"><span>Mesh</span><input class="f" value="${p.n.toLowerCase()}.mesh"></div><div class="pr"><span>Material</span><input class="f" value="oak.material"></div></div>`,
+    'Point Light':`<div class="sec"><h3>Light</h3><div class="pr"><span>Intensity</span><input class="f" value="800 lm"></div><div class="pr"><span>Colour</span><input type="color" value="#fad778"></div></div>`,
+    'Box Collider':`<div class="sec"><h3>Collider</h3><div class="pr"><span>Is trigger</span><input type="checkbox" checked style="justify-self:start"></div><div class="note">Events: On Overlap Begin, On Overlap End.</div></div>`}[p.t]||'';
+  $('#props').innerHTML=`<div class="sec"><h3>${p.n} <span class="mut">${p.t}</span></h3><div class="pr"><span>Offset</span><div class="xyz">${o.map((v,i)=>`<input class="f" type="number" step=".25" data-o="${i}" value="${v}">`).join('')}</div></div><div class="note">A hand edit is kept on top of what the hook sets.</div></div>`+kind;
+  $$('[data-del]').forEach(b=>b.onclick=()=>removeOpening(+b.dataset.del));
+  $$('[data-o]').forEach(i=>i.oninput=()=>{const n=parseFloat(i.value);(offset[p.n]??=[0,0,0])[+i.dataset.o]=Number.isFinite(n)?n:0;draw();});
+}
+function setElem(e){elem=e;pick=null;$$('#elem .b').forEach(b=>b.classList.toggle('on',b.dataset.e===e));if(sel==='Wall')props();draw();}
+function select(n){sel=n;const geo=parts().find(p=>p.n===n)?.t==='Geometry';for(const id of ['#elem','#open','#ghost'])$(id).classList.toggle('hide',!geo);if(!geo){setTool(null);setElem('o');}tree();props();draw();}
+
+/* ---- the other two tabs ---- */
+function graph(nodes){
+  const w=210;let wires='';
+  for(let i=0;i<nodes.length-1;i++){const [x,y]=nodes[i],[X,Y]=nodes[i+1];
+    wires+=`<path d="M${x+w} ${y+14}C${x+w+50} ${y+14} ${X-50} ${Y+14} ${X} ${Y+14}" fill="none" stroke="#fafafa99" stroke-width="2"/>`;}
+  $('#graph').innerHTML=`<svg width="1000" height="420">${wires}</svg>`+nodes.map(([x,y,t,rows])=>`<div class="card" style="left:${x}px;top:${y}px"><b>${t}</b>${rows.map(r=>`<div>${r}</div>`).join('')}</div>`).join('');
+}
+const CODE={
+rs:`<span class="c">// Proposed hook: the same parts, moved from Rust.</span>
+<span class="k">impl</span> Class <span class="k">for</span> Doorway {
+    <span class="k">fn</span> construct(&amp;<span class="k">mut</span> self, parts: &amp;<span class="k">mut</span> Parts) {
+        <span class="k">let</span> half = self.width / 2.0;
+        parts.geometry("Wall").opening(self.width, self.height);
+        parts.transform("Frame").scale = [self.width, self.height, 1.0];
+        parts.transform("Door").position = [-half, 0.0, 0.0];
+        parts.set_enabled("Lamp", self.lamp);
+    }
+}`,
+ts:`<span class="c">// Proposed hook: the same parts, moved from TypeScript.</span>
+<span class="k">export class</span> Doorway {
+  construct(parts: Parts) {
+    <span class="k">const</span> half = <span class="k">this</span>.width / 2;
+    parts.geometry("Wall").opening(<span class="k">this</span>.width, <span class="k">this</span>.height);
+    parts.transform("Frame").scale = [<span class="k">this</span>.width, <span class="k">this</span>.height, 1];
+    parts.transform("Door").position = [-half, 0, 0];
+    parts.setEnabled("Lamp", <span class="k">this</span>.lamp);
+  }
+}`};
+function show(){
+  $('#view').classList.toggle('hide',tab!=='vp');$('#vbar').classList.toggle('hide',tab!=='vp');$('#info').classList.toggle('hide',tab!=='vp');
+  $('#hbar').classList.toggle('hide',tab!=='con');
+  const code=tab==='con'&&lang!=='bp';
+  $('#code').classList.toggle('hide',!code);$('#graph').classList.toggle('hide',tab==='vp'||code);
+  if(code)$('#code').innerHTML=CODE[lang];
+  if(tab==='con'&&lang==='bp')graph([[30,60,'On Construct',['Then']],[290,60,'Cut Opening',['Target: Wall','Width: Width','Height: Height']],[550,60,'Set Relative Transform',['Target: Door','X: -Width / 2','Yaw: Door open']],[550,230,'Set Enabled',['Target: Lamp','Value: Lamp']]]);
+  if(tab==='ev')graph([[30,80,'On Overlap Begin',['Component: Trigger','Other']],[290,80,'Timeline: Open Door',['0 to 100 over 0.6 s']],[550,80,'Set Relative Rotation',['Target: Door','Yaw: Value']]]);
+  if(tab==='vp')draw();
+}
+$$('#ctabs button').forEach(b=>b.onclick=()=>{tab=b.dataset.t;$$('#ctabs button').forEach(x=>x.classList.toggle('on',x===b));show();});
+$$('#lang .b').forEach(b=>b.onclick=()=>{lang=b.dataset.l;$$('#lang .b').forEach(x=>x.classList.toggle('on',x===b));show();});
+$$('#elem .b').forEach(b=>b.onclick=()=>setElem(b.dataset.e));
+$$('#tool .b').forEach(b=>b.onclick=()=>$$('#tool .b').forEach(x=>x.classList.toggle('on',x===b)));
+$$('#shade .b').forEach((b,i)=>b.onclick=()=>{wire=i===1;$$('#shade .b').forEach(x=>x.classList.toggle('on',x===b));draw();});
+$('#snap').onclick=e=>e.currentTarget.classList.toggle('on');
+$('#open').onclick=()=>setTool(tool?null:'open');
+$('#ghost').onclick=e=>{ghost=!ghost;e.currentTarget.classList.toggle('on',ghost);draw();};
+$('#frame').onclick=()=>{yaw=.6;pitch=.32;dist=7;draw();};
+$('#add').onclick=()=>{const n='Cube '+(extra.length+1);extra.push({n,t:'Static Mesh',c:[140,150,170],boxes:[[1.2+extra.length*.6,0,.5,.45,.45,.45]]});select(n);};
+addEventListener('keydown',e=>{if(e.target.matches('input'))return;if(e.key==='f')$('#frame').click();
+  const i='wer'.indexOf(e.key);if(i>=0)$$('#tool .b')[i].click();
+  if(sel==='Wall'&&e.key==='d')$('#open').click();
+  if(e.key==='Escape'){box=null;drag=null;if(tool)setTool(null);else if(pick){pick=null;draw();}else setElem('o');}
+  if(e.key==='Delete'&&pick?.sides){const i=openings.indexOf(pick.sides[0].o);if(i>=0)removeOpening(i);}
+  if(!$('#elem').classList.contains('hide')&&'1234'.includes(e.key))setElem('vefo'[+e.key-1]);});
+addEventListener('resize',()=>tab==='vp'&&draw());
+varPanel();select('Door');
+</script>
+</body>
+</html>

@@ -108,6 +108,11 @@ impl ShippedFile {
         }
     }
 
+    /// The file at `path` as it is, read as `bytes`, which are let go.
+    pub fn on_disk(path: &Path, bytes: &[u8]) -> Self {
+        Self::known(path, bytes.len() as u64, content_hash(bytes))
+    }
+
     /// The file `cook` made at `path` with `bytes`, which are let go.
     pub fn cooked(cook: &AssetCook, path: &Path, bytes: &[u8]) -> Self {
         Self {

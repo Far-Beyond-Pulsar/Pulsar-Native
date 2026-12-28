@@ -27,9 +27,9 @@ gpui-ce = { workspace = true }
 # (2026-08-15, Pulsar-Native#561 Phase D) -- back to `workspace = true` now,
 # collapsing to the same single copy every other consumer resolves, per the
 # root Cargo.toml's own "unify to one copy" pattern for this exact situation.
-# `telemetry` as the other builds have it: this proc-macro's dev dependencies are built for the host, and
-# without it `scenedb_api.dll` is built twice under one file name (.agents/BUILD_LESSONS.md section 2).
-pulsar_scenedb = { workspace = true, features = ["gpu", "telemetry"] }
+# `gpu` only, what `--features scenedb_impl/gpu` gives the workspace's test builds: a feature turned on
+# here reaches `scenedb_api` in all of them, and `scenedb_impl` then does not compile.
+pulsar_scenedb = { workspace = true, features = ["gpu"] }
 pulsar_reflection = { workspace = true }
 # Every `#[derive(EngineClass)]`-processed struct now also gets a generated
 # `pulsar_world_registry::GpuMirrored` impl (Pulsar-Native#561's auto-derived
