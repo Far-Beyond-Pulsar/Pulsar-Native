@@ -721,6 +721,29 @@ pub fn mark_needs_build(project_root: &Path, id: &str, dir: &str) {
     }
 }
 
+/// Forget how the plugins stand that the editor would no longer build or load
+/// (removed, turned off, or their permission was taken back): nobody can act on
+/// that. A loaded library stays loaded, and a running build says how it ended.
+pub fn forget_unplanned(project_root: &Path, plan: Option<&Plan>) {
+    let planned = |id: &str| {
+        plan.is_some_and(|plan| {
+            plan.build.iter().any(|plugin| plugin.id == id)
+                || plan.refused.iter().any(|plugin| plugin.id == id)
+        })
+    };
+    let mut all = all_statuses();
+    let Some(project) = all.get_mut(project_root) else {
+        return;
+    };
+    let before = project.len();
+    project.retain(|id, status| {
+        matches!(status.state, LoadState::Loaded | LoadState::Building) || planned(id)
+    });
+    if project.len() != before {
+        REVISION.fetch_add(1, Ordering::AcqRel);
+    }
+}
+
 /// Take `id` to build or load it: false while that is running or once it is
 /// loaded, so two windows never do it twice.
 pub fn claim(project_root: &Path, id: &str, dir: &str) -> bool {

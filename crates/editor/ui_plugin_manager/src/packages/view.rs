@@ -131,6 +131,7 @@ fn title_of(job: &Job) -> String {
         Job::Look => t!("Packages.Progress.Look"),
         Job::ReviewCode(id) => t!("Packages.Progress.ReviewCode", id = id),
         Job::AllowCode(id) => t!("Packages.Progress.AllowCode", id = id),
+        Job::TakeBackCode(id) => t!("Packages.Progress.TakeBackCode", id = id),
     }
     .into_owned()
 }
@@ -287,6 +288,7 @@ impl PluginManagerWindow {
             Job::New(id) => ops::in_project(title, id, false, project, news),
             Job::EditInProject(id) => ops::in_project(title, id, true, project, news),
             Job::ReviewCode(id) => ops::review_code(title, id, project, news),
+            Job::TakeBackCode(id) => ops::take_back_code(title, id, project, news),
             job => ops::plan(title, job, request, project, news),
         });
         Self::listen(token, heard, cx);
@@ -348,7 +350,7 @@ impl PluginManagerWindow {
             }
             News::Allowed(result) => {
                 self.packages.session.allowed(token, result);
-                // Its plugins can now be built for the editor.
+                // Its plugins can now be built for the editor, or no longer.
                 crate::load_project_plugins(cx);
                 self.reload(cx);
             }
@@ -617,6 +619,11 @@ impl PluginManagerWindow {
                     None,
                     muted,
                 ),
+                Notice::TakenBack(id) => (
+                    t!("Packages.Notice.TakenBack", id = id).into_owned(),
+                    Some(t!("Packages.Notice.StillLoaded").into_owned()),
+                    muted,
+                ),
                 Notice::Done => (t!("Packages.Notice.Done").into_owned(), None, muted),
                 Notice::Copied(folder) => (
                     t!("Packages.Notice.Copied", folder = folder).into_owned(),
@@ -841,7 +848,8 @@ impl PluginManagerWindow {
             | Job::New(_)
             | Job::EditInProject(_)
             | Job::ReviewCode(_)
-            | Job::AllowCode(_) => (
+            | Job::AllowCode(_)
+            | Job::TakeBackCode(_) => (
                 t!("Packages.Review.Title.Restore"),
                 t!("Packages.Button.Confirm.Restore"),
             ),
@@ -1128,6 +1136,20 @@ impl PluginManagerWindow {
                 self.review_code_button("review-package-code", &info.id, cx)
                     .into_any_element(),
             );
+            if code.allowed {
+                let id = info.id.clone();
+                actions.push(
+                    Button::new("take-back-package-code")
+                        .small()
+                        .ghost()
+                        .label(t!("Packages.Button.TakeBackCode").into_owned())
+                        .disabled(!idle)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            this.start_package_job(Job::TakeBackCode(id.clone()), cx)
+                        }))
+                        .into_any_element(),
+                );
+            }
         }
         if let PackageState::Update(version) = &row.state {
             let id = info.id.clone();
