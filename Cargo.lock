@@ -5013,6 +5013,7 @@ dependencies = [
  "glam 0.33.5",
  "gpui-ce",
  "helio-fog-api",
+ "helio-light-api",
  "helio-water-api",
  "parking_lot 0.12.5",
  "profiling_api",
@@ -8027,11 +8028,13 @@ name = "helio-pass-shadow-dirty"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam 0.33.5",
  "helio-core",
  "helio-frame-api",
  "helio-light-api",
  "helio-mesh-api",
  "naga",
+ "pollster 0.4.0",
  "wgpu",
 ]
 
@@ -10416,6 +10419,7 @@ dependencies = [
  "helio-scene-join",
  "helio_component",
  "image",
+ "profiling_api",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",

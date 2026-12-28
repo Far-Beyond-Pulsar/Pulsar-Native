@@ -399,6 +399,56 @@ fn a_zone_has_the_scenery_around_its_players() {
     assert_eq!(npcs, 1);
 }
 
+/// Change the level of `dir`, which is as old as the players' tests, to one
+/// that may stream.
+fn change_level(dir: &Project, change: impl FnOnce(&mut serde_json::Value)) {
+    let path = dir.path().join("test.level");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let mut level: serde_json::Value = serde_json::from_str(&text).unwrap();
+    level["version"] = json!("2.3");
+    change(&mut level);
+    std::fs::write(path, level.to_string()).unwrap();
+}
+
+/// Whether the layer "quest" is on in each zone.
+fn quest_is_on(land: &mut Land) -> [bool; 3] {
+    std::array::from_fn(|zone| {
+        let store = land.game(zone).scene_store.read();
+        layers::is_on(&store.world, "quest")
+    })
+}
+
+/// Every zone knows a layer whose only object one of them has, and can turn it
+/// off and on; whether or not anything of the level streams there.
+#[test]
+fn a_zone_knows_a_layer_that_has_nothing_there() {
+    for streams in [false, true] {
+        let dir = land_project(1);
+        change_level(&dir, |level| {
+            level["world_settings"]["level_streaming"] = json!(streams);
+            level["components"]["wall"] = json!([vault(1, None)]);
+            let objects = level["objects"].as_array_mut().unwrap();
+            let npc = objects.iter_mut().find(|object| object["id"] == "npc0");
+            npc.unwrap()["props"]["layer"] = json!("quest");
+        });
+        let mut land = Land::new(dir);
+        assert_eq!(land.game(2).level_streaming().is_some(), streams);
+        assert!(land.has(0, "npc0") && !land.has(2, "npc0"));
+        assert_eq!(quest_is_on(&mut land), [true; 3]);
+        for on in [false, true] {
+            let store = land.game(2).scene_store.read();
+            assert!(layers::set_on(&store.world, "quest", on));
+            drop(store);
+            land.until(|land| quest_is_on(land) == [on; 3]);
+            land.tick();
+            for zone in 0..3 {
+                let store = land.game(zone).scene_store.read();
+                assert!(layers::is_ready(&store.world, "quest"), "in {zone}");
+            }
+        }
+    }
+}
+
 #[test]
 fn a_thing_goes_on_in_the_next_zone() {
     let mut land = Land::new(land_project(2));

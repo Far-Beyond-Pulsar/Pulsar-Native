@@ -36,7 +36,7 @@ pub(crate) struct Capture {
     pub appeared: HashSet<String>,
     pub objects: HashMap<String, CapturedObject>,
     /// Objects of the level that play changed and that are not in the world
-    /// now, because nobody is near them.
+    /// now: nobody is near them, or their layer is off.
     pub changed_out: Vec<ChangedPart>,
     /// Script variables, by script instance id.
     pub scripts: Vec<(String, CapturedState)>,
