@@ -22,7 +22,8 @@
 //!   handed over relative to the frame's world origin as f32.
 //!
 //! A rigid frame is also something to be in: it has a [`FrameKey`], the same
-//! everywhere ([`keys`]), and a [`FramePose`] in f64 ([`pose`]).
+//! everywhere ([`keys`]), and a [`FramePose`] in f64 ([`pose`]). [`record`] is
+//! what saves and other machines are told of it.
 //!
 //! A rigid frame is authored with a prop on its object ([`FRAME_PROP`]) so it
 //! survives save and load with no file-format change.
@@ -36,12 +37,15 @@ use crate::hierarchy_transform::{world_matrix_of, MAX_DEPTH};
 
 pub mod keys;
 pub mod pose;
+pub mod record;
 
 pub use keys::{frame_key, frame_key_of, frame_of, FrameKey, FramesRead, LEVEL_FRAME};
 pub use pose::{
-    convert, convert_pose, frame_time, pass_time, pass_time_at_rest, pose_at, pose_of,
-    restart_time, set_pose, world_pose_of, FramePose, FrameTime, ObjectPose, Place,
+    convert, convert_pose, follow, frame_time, pass_time, pass_time_at_rest, pass_time_to,
+    pass_time_to_at_rest, place_of, pose_at, pose_in_frame, pose_of, restart_time, set_pose,
+    world_pose_of, FramePose, FrameTime, ObjectPose, Place,
 };
+pub use record::{frame_records, keep_frames, put_back_frames, FrameRecord, KeptFrames, KeptPose};
 
 /// Spaces the table can hold. A space id travels in 8 bits of an instance's
 /// flags (`helio_mesh_api::INSTANCE_COORDINATE_SPACE_*`), and slot 0 is

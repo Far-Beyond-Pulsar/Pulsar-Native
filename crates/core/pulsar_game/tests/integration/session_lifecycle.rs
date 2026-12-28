@@ -239,9 +239,21 @@ fn frames_go_by_game_time() {
     drop(reloaded);
 
     let mut again = TickLoop::with_scene_store(Arc::clone(&store), fixed(), 0);
-    again.start_frame_time();
+    again.start_frame_time(FrameTime(0));
     assert_eq!(now(), (2400.0, FrameTime(0)), "a new game");
     set_pose(&mut store.write().world, planet, start).unwrap();
     again.tick_once();
     assert_eq!(now(), (600.0, FrameTime(TICK)), "from where it was put");
+
+    // By a clock that this server shares with others.
+    let second = FrameTime(1_000_000_000);
+    again.set_frame_time(second);
+    again.tick_once();
+    assert_eq!(now(), (30_000.0, second));
+    again.set_frame_time(FrameTime(TICK));
+    again.tick_once();
+    assert_eq!(now(), (30_000.0, second), "never back");
+    again.tick_once();
+    let next = FrameTime(second.0 + TICK);
+    assert_eq!(now(), (30_600.0, next), "nobody said a time");
 }

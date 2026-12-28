@@ -7,7 +7,9 @@
 //! reading the scene does not wait for one after the other.
 
 use super::{TickLoop, MAX_KEPT_PROBLEMS};
+use engine_backend::scene::frames::{self, FrameTime};
 use engine_backend::scene::lock::SceneLockExt as _;
+use engine_backend::scene::Name;
 use pulsar_core::GameTime;
 use std::sync::Arc;
 
@@ -20,24 +22,42 @@ impl TickLoop {
         }
     }
 
-    /// A new game begins in the world: its frames are at time 0, whatever was
-    /// played in it before. Call it before anything of the game is set up,
-    /// which may put frames where they are at time 0, and not when a running
-    /// game got new code, whose time goes on.
-    pub fn start_frame_time(&mut self) {
-        use engine_backend::scene::frames;
-        frames::restart_time(&mut self.scene_store.write_traced().world);
+    /// A game begins in the world at `time`, whatever was played in it before:
+    /// 0 for a new one. Its frames stay where they are. Call it before anything
+    /// of the game is set up, which may say where frames are at that time, and
+    /// not when a running game got new code, whose time goes on.
+    pub fn start_frame_time(&mut self, time: FrameTime) {
+        frames::restart_time(&mut self.scene_store.write_traced().world, time);
     }
 
-    /// Game time goes on by `step`, and with it the frames that move by
-    /// themselves (`engine_backend::scene::frames::pose`). Not while the game
-    /// is paused or a level is on its way in: no tick gets here then.
+    /// The next tick is at `time`: for a host whose clock is shared with others.
+    /// Without it, and when it is not called again before a tick, time goes on
+    /// by that tick's length. It never goes back.
+    pub fn set_frame_time(&mut self, time: FrameTime) {
+        self.frame_time = Some(time);
+    }
+
+    /// Game time goes on by `step`, or to what the host said, and with it the
+    /// frames that move by themselves (`engine_backend::scene::frames::pose`).
+    /// Not while the game is paused or a level is on its way in: no tick gets
+    /// here then.
     pub(super) fn pass_frame_time(&mut self, step: std::time::Duration) {
-        use engine_backend::scene::frames;
         profiling::profile_scope!("TickLoop::pass_frame_time");
-        let at_rest = frames::pass_time_at_rest(&self.scene_store.read_traced().world, step);
-        if !at_rest {
-            frames::pass_time(&mut self.scene_store.write_in_turn().world, step);
+        let told = self.frame_time.take();
+        let (to, at_rest) = {
+            let world = &self.scene_store.read_traced().world;
+            let to = told.unwrap_or_else(|| frames::frame_time(world).after(step));
+            (to, frames::pass_time_to_at_rest(world, to))
+        };
+        if at_rest {
+            return;
+        }
+        let world = &mut self.scene_store.write_in_turn().world;
+        for owner in frames::pass_time_to(world, to) {
+            let name = world.get::<Name>(owner).map_or("", |name| name.0.as_str());
+            tracing::warn!(
+                "the frame '{name}' is led by another server: what moved it here was undone"
+            );
         }
     }
 

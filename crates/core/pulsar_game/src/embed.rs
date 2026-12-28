@@ -27,6 +27,7 @@
 //! app owns all GPU state on the main thread and sidesteps `Send`/`Sync` bounds
 //! on Helio's renderer.
 
+use engine_backend::scene::frames::FrameTime;
 use engine_backend::scene::lock::SceneLockExt as _;
 use std::cell::RefCell;
 use std::path::PathBuf;
@@ -643,7 +644,7 @@ impl EmbeddedGame {
             let msg = "PiE hot reload: actor registrations will re-bind to existing entities";
             (ctx.log)(ctx.userdata, LOG_INFO, msg.as_ptr(), msg.len());
         } else {
-            tick_loop.start_frame_time();
+            tick_loop.start_frame_time(FrameTime(0));
         }
         // The project's content is the editor's project, as loose files:
         // `setup()`'s `enable_project_scripting` reads its classes and
@@ -1045,7 +1046,7 @@ impl InEditorGame {
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
         let mut tick_loop = TickLoop::with_scene_store(start.world, TickMode::default(), threads);
         tick_loop.set_session_kind(SessionKind::PlayInEditor);
-        tick_loop.start_frame_time();
+        tick_loop.start_frame_time(FrameTime(0));
         tick_loop.play_content = start.content;
         tick_loop.enable_project_scripting()?;
         this.game = Some(EmbeddedGame::assemble(

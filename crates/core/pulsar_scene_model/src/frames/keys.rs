@@ -14,6 +14,21 @@ use crate::journal_follower::{Behind, JournalFollower};
 /// The level itself: what is in no other frame is in this one.
 pub const LEVEL_FRAME: FrameKey = FrameKey(0);
 
+/// A key is written as its number: `#[serde(with = "key_as_number")]`.
+pub(super) mod key_as_number {
+    use serde::{Deserialize as _, Deserializer, Serializer};
+
+    use super::FrameKey;
+
+    pub fn serialize<S: Serializer>(key: &FrameKey, to: S) -> Result<S::Ok, S::Error> {
+        to.serialize_u64(key.0)
+    }
+
+    pub fn deserialize<'de, D: Deserializer<'de>>(from: D) -> Result<FrameKey, D::Error> {
+        u64::deserialize(from).map(FrameKey)
+    }
+}
+
 /// The key of the frame whose object has the id `stable_id`. The one place it
 /// is worked out: streaming, physics and the network have to agree on it.
 pub fn frame_key(stable_id: &str) -> FrameKey {
