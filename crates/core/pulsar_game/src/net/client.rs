@@ -262,9 +262,9 @@ impl Client {
                         None => game.destroyed_elsewhere(&stable_id),
                     }
                 }
-                ServerMessage::Layer { layer, on } => {
+                ServerMessage::Layer { layer, state } => {
                     let store = store.read_traced();
-                    if !layers::set_on(&store.world, &layer, on) {
+                    if !layers::set(&store.world, &layer, state) {
                         tracing::warn!(layer, "The level here does not have this layer");
                     }
                 }

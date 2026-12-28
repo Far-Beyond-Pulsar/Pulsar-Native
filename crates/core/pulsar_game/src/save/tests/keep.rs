@@ -5,6 +5,7 @@ use std::collections::BTreeMap;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use engine_backend::scene::level_streaming::layers;
 use pulsar_world_store::{Batch, Store, StoreError, Visit};
 
 use super::left::{enter, world_of};
@@ -12,6 +13,7 @@ use super::players::{
     assert_has, begin, play_as, project, put_under, roles_of, seat, set_coins, theirs, ticks,
     FIGHTER,
 };
+use super::streaming::{coins, despawn, present, streaming_project};
 use super::*;
 
 const LONG: Duration = Duration::from_secs(3600);
@@ -171,6 +173,55 @@ fn a_server_goes_on_where_the_last_one_was() {
     drop(game);
     let game = serve(dir.path(), &shelf);
     assert!(!world_of(&game).contains_key("crate"), "gone for good");
+}
+
+/// A layer that is off is off in the next server's world too, and what play
+/// changed in it is there when it is turned on.
+#[test]
+fn a_layer_that_is_off_is_kept_with_what_play_changed_in_it() {
+    let dir = streaming_project();
+    let file = dir.path().join("test.level");
+    let text = std::fs::read_to_string(&file).unwrap();
+    let mut level: serde_json::Value = serde_json::from_str(&text).unwrap();
+    for n in 1..=3 {
+        level["objects"][n]["props"] = json!({ "layer": "quest" });
+    }
+    std::fs::write(&file, level.to_string()).unwrap();
+    let turn = |game: &mut TickLoop, on: bool| {
+        assert!(layers::set_on(&game.scene_store.read().world, "quest", on));
+        ticks(game);
+    };
+    let shelf = Shelf::default();
+    let mut game = serve(dir.path(), &shelf);
+    set_coins(&game, "n1", 50);
+    despawn(&game, "n2");
+    keep(&mut game);
+    drop(game);
+
+    // Nothing was said of a layer: they are as the level has them.
+    let mut game = serve(dir.path(), &shelf);
+    assert!(present(&game, "n3"));
+    assert_eq!(coins(&game, "n1"), 50);
+    turn(&mut game, false);
+    assert!(!present(&game, "n1") && !present(&game, "n3"));
+    keep(&mut game);
+    drop(game);
+
+    // The second one writes what it was given, and never had it in its world.
+    for _ in 0..2 {
+        let mut game = serve(dir.path(), &shelf);
+        assert!(present(&game, "n0"));
+        assert!(!present(&game, "n1") && !present(&game, "n3"));
+        keep(&mut game);
+    }
+    let mut game = serve(dir.path(), &shelf);
+    turn(&mut game, true);
+    assert!(present(&game, "n3") && !present(&game, "n2"));
+    assert_eq!(coins(&game, "n1"), 50);
+    keep(&mut game);
+    drop(game);
+    let game = serve(dir.path(), &shelf);
+    assert!(present(&game, "n1"), "it is on again");
 }
 
 #[test]

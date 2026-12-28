@@ -23,6 +23,7 @@ mod players;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
+use engine_backend::scene::level_streaming::layers::LayerState;
 use pulsar_scenedb::cells::Place;
 use pulsar_state_sync::Schema;
 use pulsar_traits::builtin::GAME_STATE_ROLE;
@@ -100,7 +101,7 @@ pub(super) struct Merge {
     last_number: u32,
     players: BTreeMap<u32, Player>,
     destroyed: HashSet<String>,
-    layers: BTreeMap<String, bool>,
+    layers: BTreeMap<String, LayerState>,
     level: Option<String>,
     /// The tick at which it began.
     since: u32,
@@ -222,9 +223,9 @@ impl Merge {
                 self.take(zone, *news, now);
             }
             ZoneSays::Speech(speech) => self.take_speech(speech),
-            ZoneSays::Layer { layer, on } => {
-                if self.layers.insert(layer.clone(), on) != Some(on) {
-                    self.orders.push(Order::Layer { layer, on });
+            ZoneSays::Layer { layer, state } => {
+                if self.layers.insert(layer.clone(), state) != Some(state) {
+                    self.orders.push(Order::Layer { layer, state });
                 }
             }
             ZoneSays::Destroyed { stable_id } => {

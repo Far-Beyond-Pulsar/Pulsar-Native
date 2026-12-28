@@ -3,6 +3,7 @@
 //! world in zones ([`super::feed`]).
 
 use bincode::{Decode, Encode};
+use engine_backend::scene::level_streaming::layers::LayerState;
 use pulsar_scene_model::piloted::Ask;
 use pulsar_scenedb::cells::{Audience, Frame, Value};
 
@@ -30,8 +31,8 @@ pub(super) enum Order {
     },
     /// An object of the level was destroyed.
     Destroyed { stable_id: String },
-    /// Play turned a layer of the level on or off.
-    Layer { layer: String, on: bool },
+    /// Play set a layer of the level.
+    Layer { layer: String, state: LayerState },
     /// Packets of what the player on this machine says.
     Say(Vec<Vec<u8>>),
     /// What players at the other gateways of the world say.

@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use editor_task_queue::{ServiceDescription, ServiceHandle, ThreadRole};
-use engine_backend::scene::level_streaming::layers;
+use engine_backend::scene::level_streaming::layers::{self, LayerState};
 use engine_backend::scene::StableId;
 use parking_lot::Mutex;
 use pulsar_class::replication::{self, PlayerId};
@@ -131,8 +131,8 @@ pub(super) struct Server {
     /// The objects the level came with, which clients have too: what they must
     /// be told about when one is destroyed. `None` before the first tick.
     pub(super) placed: Option<HashSet<String>>,
-    /// The layers of the level that play turned on or off, as last told.
-    layers: BTreeMap<String, bool>,
+    /// The layers of the level that play set, as last told.
+    layers: BTreeMap<String, LayerState>,
     pub(super) next_id: u32,
     pub(super) tick: u32,
     pub(super) next_send_us: u64,
@@ -498,16 +498,16 @@ impl Server {
         }
     }
 
-    /// Tell the players of the layers play turned on or off since the last time.
+    /// Tell the players of the layers play set since the last time.
     fn tell_layers(&mut self, game: &TickLoop) {
         let set = layers::set_by_play(&game.scene_store.read_traced().world);
         if set == self.layers {
             return;
         }
-        for (layer, on) in &set {
-            if self.layers.get(layer) != Some(on) {
-                let (layer, on) = (layer.clone(), *on);
-                self.order(Order::Layer { layer, on });
+        for (layer, state) in &set {
+            if self.layers.get(layer) != Some(state) {
+                let (layer, state) = (layer.clone(), *state);
+                self.order(Order::Layer { layer, state });
             }
         }
         self.layers = set;

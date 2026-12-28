@@ -23,6 +23,28 @@ pub fn blocks() -> Vec<([f64; 3], [f64; 3])> {
     blocks
 }
 
+/// A shut shed on that floor, 4 x 3 m and 3 m high inside, its walls 20 cm
+/// thick. Middles and half extents.
+#[allow(dead_code)]
+pub fn shed() -> Vec<([f64; 3], [f64; 3])> {
+    let [x, z] = [-12.0, 13.0];
+    vec![
+        ([x, 3.1, z], [2.2, 0.1, 1.7]),
+        ([x - 2.1, 1.5, z], [0.1, 1.5, 1.7]),
+        ([x + 2.1, 1.5, z], [0.1, 1.5, 1.7]),
+        ([x, 1.5, z - 1.6], [2.0, 1.5, 0.1]),
+        ([x, 1.5, z + 1.6], [2.0, 1.5, 0.1]),
+    ]
+}
+
+/// Points all over the shed, half a metre from its walls and more.
+#[allow(dead_code)]
+pub fn in_shed() -> impl Iterator<Item = [f64; 3]> {
+    let along = |from: f64, count: i32| (0..count).map(move |index| from + f64::from(index));
+    along(-13.5, 4)
+        .flat_map(move |x| along(12.0, 3).flat_map(move |z| along(0.5, 3).map(move |y| [x, y, z])))
+}
+
 /// An object with one component, as the editor places it.
 pub fn place(
     world: &mut World,
@@ -39,6 +61,17 @@ pub fn place(
         .unwrap()
         .get_mut()
         .position = position;
+    attach(world, object, class, properties);
+    object
+}
+
+/// One more component on an object.
+pub fn attach(
+    world: &mut World,
+    object: Entity,
+    class: &str,
+    properties: &[(&str, serde_json::Value)],
+) {
     pulsar_world_registry::place_component(
         world,
         object,
@@ -57,7 +90,6 @@ pub fn place(
         )
         .unwrap();
     }
-    object
 }
 
 #[allow(dead_code)] // Not every test file that has this module builds one.

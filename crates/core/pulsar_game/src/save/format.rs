@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use engine_backend::scene::level_streaming::layers::LayerState;
 use engine_backend::scene::TransformValue;
 use pulsar_script_runtime::SavedState;
 use serde::{Deserialize, Serialize};
@@ -42,9 +43,9 @@ pub struct SaveData {
     /// object is a player's who is away.
     #[serde(skip_serializing_if = "is_none")]
     pub spawn_serial: u64,
-    /// The layers of the level that play turned on or off.
+    /// The layers of the level that play set.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub layers: BTreeMap<String, bool>,
+    pub layers: BTreeMap<String, LayerState>,
     /// How the level's rules stood.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rules: Option<RulesState>,
