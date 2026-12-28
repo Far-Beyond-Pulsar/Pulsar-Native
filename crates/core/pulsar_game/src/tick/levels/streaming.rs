@@ -36,6 +36,12 @@ fn place_of(world: &World, object: Entity) -> Option<(Who, [f64; 3])> {
     Some((Who::Object(object), transform.position))
 }
 
+/// Scenery comes in from as far as the project says now.
+fn follow_scenery_distance(streaming: &mut LevelStreaming) {
+    let settings = engine_state::settings::global_config();
+    streaming.set_scenery_distance(SceneryDistance::from_config(settings).part());
+}
+
 impl TickLoop {
     /// Bring in the cells around where the level starts. `true` when they are
     /// in.
@@ -86,8 +92,7 @@ impl TickLoop {
                 return;
             };
             // It may change while the level plays.
-            let settings = engine_state::settings::global_config();
-            streaming.set_scenery_distance(SceneryDistance::from_config(settings).part());
+            follow_scenery_distance(streaming);
             streaming.follow_layers(&store.world);
             streaming.follow_frames(&store.world, step);
             streaming.follow_bodies(&store.world);
@@ -181,6 +186,8 @@ impl TickLoop {
     /// The streaming of a level that is about to begin.
     pub(super) fn streaming_of(&self, cells: StreamedCells) -> LevelStreaming {
         let mut streaming = LevelStreaming::new(cells);
+        // Before the surroundings come in, which are not to bring in more.
+        follow_scenery_distance(&mut streaming);
         // Who shares a world, or keeps it on disk as it is played, knows its
         // changed objects by the ones that are in it.
         if self.net.is_some() || self.saves.keeps_world() {
