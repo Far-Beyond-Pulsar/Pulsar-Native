@@ -23160,6 +23160,7 @@ dependencies = [
  "reqwest 0.13.4",
  "rust-i18n",
  "smol",
+ "tempfile",
  "tracing",
  "ui",
  "ui_common",

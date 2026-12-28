@@ -111,25 +111,38 @@ fn stale_problem(cache: &Path, project: &Path) -> Option<Problem> {
     })
 }
 
-/// When the two files of the project were written, and the revision.
-type Seen = (PathBuf, Option<u128>, Option<u128>, u64);
+/// When the files were written that say how a project's packages stand: its
+/// `Pulsar.toml` and `Pulsar.lock`, what the last sync generated, and what this
+/// computer allows.
+type Written = [Option<u128>; 4];
 
-/// What is wrong with the packages of `project`. Blocks, so call it off the UI
-/// thread. The store is looked at again only when `Pulsar.toml`,
-/// `Pulsar.lock` or the packages changed, so it can be polled.
-pub fn project_problem(project: &Path) -> Option<Problem> {
-    static LAST: Mutex<Option<(Seen, Option<Problem>)>> = Mutex::new(None);
-    let written = |name: &str| {
-        engine_fs::virtual_fs::metadata(&project.join(name))
+fn written(project: &Path, trust: &TrustStore) -> Written {
+    [
+        project.join("Pulsar.toml"),
+        project.join(package_manager::LOCK_FILE),
+        project.join(pulsar_project::paths::GENERATION_RECORD),
+        trust.permissions_file(),
+    ]
+    .map(|path| {
+        engine_fs::virtual_fs::metadata(&path)
             .ok()
             .and_then(|m| m.modified_ns)
-    };
-    let seen = (
-        project.to_path_buf(),
-        written("Pulsar.toml"),
-        written(package_manager::LOCK_FILE),
-        revision(),
-    );
+    })
+}
+
+/// What an answer about a project's packages was made from, with the revision.
+type Seen = (PathBuf, Written, u64);
+
+fn seen(project: &Path, trust: &TrustStore) -> Seen {
+    (project.to_path_buf(), written(project, trust), revision())
+}
+
+/// What is wrong with the packages of `project`. Blocks, so call it off the UI
+/// thread. The store is looked at again only when one of the files of
+/// [`written`] or the packages changed, so it can be polled.
+pub fn project_problem(project: &Path) -> Option<Problem> {
+    static LAST: Mutex<Option<(Seen, Option<Problem>)>> = Mutex::new(None);
+    let seen = seen(project, &TrustStore::user());
     let mut last = LAST.lock().unwrap_or_else(|poison| poison.into_inner());
     if let Some((before, problem)) = last.as_ref() {
         if *before == seen {
@@ -203,33 +216,17 @@ fn unchecked_problem_of(unchecked: &BTreeMap<String, String>) -> Option<Problem>
 
 /// The packages of `project` whose native code waits to be allowed, or was left
 /// out of the game. Blocks, so call it off the UI thread; like
-/// [`project_problem`] it can be polled, and also looks again when the
-/// permissions change or the project was synced.
+/// [`project_problem`] it can be polled.
 pub fn code_problem(project: &Path) -> Option<Problem> {
-    type Key = (Seen, Option<u128>, Option<u128>);
-    static LAST: Mutex<Option<(Key, Option<Problem>)>> = Mutex::new(None);
-    let written = |path: PathBuf| {
-        engine_fs::virtual_fs::metadata(&path)
-            .ok()
-            .and_then(|m| m.modified_ns)
-    };
-    let seen = (
-        (
-            project.to_path_buf(),
-            written(project.join("Pulsar.toml")),
-            written(project.join(package_manager::LOCK_FILE)),
-            revision(),
-        ),
-        written(TrustStore::user().permissions_file()),
-        written(project.join(pulsar_project::paths::GENERATION_RECORD)),
-    );
+    static LAST: Mutex<Option<(Seen, Option<Problem>)>> = Mutex::new(None);
+    let trust = TrustStore::user();
+    let seen = seen(project, &trust);
     let mut last = LAST.lock().unwrap_or_else(|poison| poison.into_inner());
     if let Some((before, problem)) = last.as_ref() {
         if *before == seen {
             return problem.clone();
         }
     }
-    let trust = TrustStore::user();
     let problem = code_problem_of(&package_plugins::awaiting(project, &trust))
         .or_else(|| unchecked_problem_of(&package_plugins::unchecked(project, &trust)));
     *last = Some((seen, problem.clone()));
@@ -405,6 +402,28 @@ mod tests {
         let problem = unchecked_problem_of(&left_out).unwrap();
         assert!(problem.title.contains("acme.pack"));
         assert_eq!(problem.detail, "no network");
+    }
+
+    #[test]
+    fn a_build_that_generated_the_game_is_noticed() {
+        let dir = tempfile::tempdir().unwrap();
+        let (project, trust) = (
+            dir.path().join("game"),
+            TrustStore::at(dir.path().join("data/trust.json")),
+        );
+        let mut before = written(&project, &trust);
+        for file in [
+            project.join("Pulsar.toml"),
+            project.join("Pulsar.lock"),
+            project.join(".pulsar/build/generated.json"),
+            trust.permissions_file(),
+        ] {
+            engine_fs::virtual_fs::create_dir_all(file.parent().unwrap()).unwrap();
+            engine_fs::virtual_fs::write_file(&file, b"{}").unwrap();
+            let now = written(&project, &trust);
+            assert_ne!(now, before, "{}", file.display());
+            before = now;
+        }
     }
 
     #[test]
