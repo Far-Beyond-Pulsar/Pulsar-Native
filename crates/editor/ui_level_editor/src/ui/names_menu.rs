@@ -20,12 +20,13 @@ pub(crate) struct Name {
     pub known: bool,
 }
 
-/// The `known` names and the `chosen` ones, in order.
+/// The `known` names and the `chosen` ones, in order. An empty one is none.
 pub(crate) fn listed<'a>(
     known: &'a BTreeSet<String>,
     chosen: impl IntoIterator<Item = &'a str>,
 ) -> Vec<Name> {
-    let chosen: BTreeSet<&str> = chosen.into_iter().collect();
+    let chosen = chosen.into_iter().map(str::trim);
+    let chosen: BTreeSet<&str> = chosen.filter(|name| !name.is_empty()).collect();
     let mut all = chosen.clone();
     all.extend(known.iter().map(String::as_str));
     all.into_iter()
@@ -108,5 +109,13 @@ mod tests {
                 ("Snow", true, true)
             ]
         );
+    }
+
+    #[test]
+    fn an_object_without_a_layer_chooses_none() {
+        assert!(listed(&Default::default(), [""]).is_empty());
+        let lines = listed(&["Old".to_owned()].into(), [" Old "]);
+        assert_eq!(lines.len(), 1);
+        assert!(lines[0].chosen && lines[0].known);
     }
 }

@@ -264,19 +264,14 @@ impl StringBoundField {
                         });
                     }
                     InputEvent::Blur => {
-                        // On blur, update and reformat
-                        this.input.update(cx, |state, cx| {
-                            let text = state.text().to_string();
-                            if let Ok(value) = this.binding.from_string(&text) {
-                                if this.binding.validate(&value).is_ok() {
-                                    // Reformat BEFORE updating (so we can use value after)
-                                    let formatted = this.binding.to_string(&value);
-                                    this.binding.set(&this.object_id, value, &this.scene_db);
-                                    // Update display with canonical form (e.g., trim whitespace)
-                                    state.set_value(&formatted, window, cx);
-                                }
+                        let text = this.input.read(cx).text().to_string();
+                        if let Ok(value) = this.binding.from_string(&text) {
+                            if this.binding.validate(&value).is_ok() {
+                                this.binding.set(&this.object_id, value, &this.scene_db);
+                                // The scene may keep another text than was typed.
+                                this.show(window, cx);
                             }
-                        });
+                        }
                     }
                     _ => {}
                 }

@@ -17,6 +17,19 @@ use crate::state::LevelEditorState;
 use crate::ui::names_menu::{listed, names_button};
 use engine_backend::scene::{SceneWorldExt, SharedScene};
 
+/// The layer that `text` puts an object in, empty for none. `None` when the
+/// object, in the layer `now`, is in that already.
+fn layer_from(text: &str, now: &str) -> Option<String> {
+    if text == now {
+        // Also one with a comma, which a level may have.
+        return None;
+    }
+    // Lists of layers have commas between them.
+    let layer = text.replace(',', " ").trim().to_owned();
+    // Showing the layer in its field is a change to that too.
+    (now.trim() != layer).then_some(layer)
+}
+
 /// Put the object `id` in `layer`, or in none when that is empty. Whether
 /// anything changed.
 fn set_layer(state: &mut LevelEditorState, id: &str, layer: &str) -> bool {
@@ -27,18 +40,14 @@ fn set_layer(state: &mut LevelEditorState, id: &str, layer: &str) -> bool {
     let Some(mut data) = found else {
         return false;
     };
-    // Lists of layers have commas between them.
-    let layer = layer.replace(',', " ");
-    let layer = layer.trim();
-    // Showing the layer in its field is a change to that too.
     let now = data.props.get(LAYER_PROP).and_then(|now| now.as_str());
-    if now.unwrap_or_default().trim() == layer {
+    let Some(layer) = layer_from(layer, now.unwrap_or_default()) else {
         return false;
-    }
+    };
     if layer.is_empty() {
         data.props.remove(LAYER_PROP);
     } else {
-        let layer = serde_json::Value::String(layer.to_owned());
+        let layer = serde_json::Value::String(layer);
         data.props.insert(LAYER_PROP.to_owned(), layer);
     }
     execute_command(state, SceneCommand::UpdateObject { data }).changed
@@ -311,7 +320,7 @@ impl ObjectHeaderSection {
         let choose = move |name: &str, window: &mut Window, cx: &mut App| {
             let mut state = state.write();
             let own = crate::scene_edit::objects::get_object_layer(&state.scene.world(), &id);
-            let name = if own.as_deref() == Some(name) {
+            let name = if own.as_deref().map(str::trim) == Some(name) {
                 ""
             } else {
                 name
@@ -382,5 +391,21 @@ impl Render for ObjectHeaderSection {
                         .child(row),
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::layer_from;
+
+    #[test]
+    fn a_layer_changes_only_when_another_one_is_typed() {
+        let layer = |text, now| layer_from(text, now);
+        assert_eq!(layer("Night", ""), Some("Night".to_owned()));
+        assert_eq!(layer("Night ", "Night"), None);
+        assert_eq!(layer("", "Night"), Some(String::new()));
+        assert_eq!(layer("A,B", "A"), Some("A B".to_owned()));
+        assert_eq!(layer("A,B", "A B"), None);
+        assert_eq!(layer("A,B", "A,B"), None, "nobody typed anything");
     }
 }

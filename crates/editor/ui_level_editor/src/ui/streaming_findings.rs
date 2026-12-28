@@ -113,6 +113,9 @@ fn report(state: &StateArc, path: PathBuf, asked: u64, latest: Arc<AtomicU64>) {
                 }
                 Err(error) => {
                     tracing::warn!("Level streaming was not checked: {error}");
+                    if latest.load(Ordering::Relaxed) == asked {
+                        state.write().scene.picked_sizes = None;
+                    }
                     Vec::new()
                 }
             };
