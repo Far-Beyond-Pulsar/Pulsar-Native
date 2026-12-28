@@ -983,6 +983,15 @@ fn a_level_that_does_not_stream_has_layers() {
     go(&mut streaming, &mut world, 0.0);
     // Nothing says that a class nobody declared may leave.
     assert_eq!(ids(&world), ["far", "kept"]);
+    // Its layer is on and it is not in yet. That is not because nothing is near.
+    missed::listen(&world, true);
+    layers::set_on(&world, "quest", true);
+    streaming.follow_layers(&world);
+    assert_eq!(ids(&world), ["far", "kept"]);
+    let said = looked_for(&mut streaming, &world, "tent", "tent");
+    assert!(said.is_empty(), "{said:?}");
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["far", "kept", "tent"]);
 }
 
 /// A value play wrote is there when its cell was left and entered again; one a

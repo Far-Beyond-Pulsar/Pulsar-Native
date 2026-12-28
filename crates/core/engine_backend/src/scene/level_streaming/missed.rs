@@ -8,6 +8,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::sync::{Mutex, PoisonError};
 
+use pulsar_scenedb::stream::ChunkId;
 use pulsar_scenedb::World;
 
 use super::run::Presence;
@@ -163,9 +164,13 @@ impl LevelStreaming {
         }
     }
 
-    /// Whether `unit` is out, and not because its layer is not on.
+    /// Whether `unit` is out because nothing is near it. A cell that only its
+    /// layer holds back is wanted from everywhere: when its layer is on, it is
+    /// about to come.
     fn is_far(&self, unit: usize) -> bool {
-        self.units[unit] == Presence::Out
-            && self.cell_with(unit).is_some_and(|cell| self.is_on(cell))
+        let is_far = |cell: usize| {
+            self.is_on(cell) && self.plan.cells[cell].place.0 != i32::from(ChunkId::FIXED)
+        };
+        self.units[unit] == Presence::Out && self.cell_with(unit).is_some_and(is_far)
     }
 }
