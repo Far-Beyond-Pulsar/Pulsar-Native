@@ -221,7 +221,7 @@ impl FlamegraphWindow {
 
     fn selected_label(&self) -> String {
         match self.selected_target() {
-            Some(target) => format!("{} (pid {})", target.name, target.pid),
+            Some(target) => target_label(&target.name, target.pid),
             None => t!("Flamegraph.ThisEditor").to_string(),
         }
     }
@@ -741,5 +741,30 @@ impl window_manager::PulsarWindow for FlamegraphWindow {
 
     fn build(_: (), window: &mut gpui::Window, cx: &mut gpui::App) -> gpui::Entity<Self> {
         FlamegraphWindow::new(window, cx)
+    }
+}
+
+/// Longest process name shown in a target's label: the label is the Record
+/// button's text, which does not shorten itself.
+const MAX_TARGET_NAME: usize = 24;
+
+fn target_label(name: &str, pid: u32) -> String {
+    if name.chars().count() <= MAX_TARGET_NAME {
+        return format!("{name} (pid {pid})");
+    }
+    let kept: String = name.chars().take(MAX_TARGET_NAME - 1).collect();
+    format!("{}… (pid {pid})", kept.trim_end())
+}
+
+#[cfg(test)]
+mod target_label_tests {
+    use super::target_label;
+
+    #[test]
+    fn a_long_process_name_is_shortened_and_keeps_its_pid() {
+        assert_eq!(target_label("game", 7), "game (pid 7)");
+        let label = target_label(&"a_very_long_game_name_".repeat(3), 12345);
+        assert!(label.ends_with("… (pid 12345)"), "{label}");
+        assert!(label.chars().count() < 40);
     }
 }

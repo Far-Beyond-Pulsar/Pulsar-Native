@@ -42,16 +42,20 @@ pub enum DefaultLevel {
 }
 
 /// The two keys, as saved and as edited.
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct GameSettings {
     root: PathBuf,
     saved: Map<String, Value>,
     edited: Map<String, Value>,
+    /// Which of the levels the game could load on its own are files
+    /// ([`Self::probe`]): kept, so that showing the row reads nothing.
+    found: Vec<String>,
 }
 
 impl GameSettings {
     /// Read the project at `root`. A file that cannot be read shows no keys
-    /// (saving it then fails and leaves it as it is).
+    /// (saving it then fails and leaves it as it is). Reads the disk: not for
+    /// the UI thread.
     pub fn load(root: &Path) -> Self {
         let keys = |map: Map<String, Value>| {
             map.into_iter()
@@ -68,7 +72,24 @@ impl GameSettings {
             root: root.to_path_buf(),
             edited: saved.clone(),
             saved,
+            found: Self::probe(root, default_map().as_deref()),
         }
+    }
+
+    /// The levels the game could load on its own that the project at `root`
+    /// has: `default_map`, then the usual places. Reads the disk.
+    pub fn probe(root: &Path, default_map: Option<&str>) -> Vec<String> {
+        default_map
+            .into_iter()
+            .chain(pulsar_content::DEFAULT_LEVELS)
+            .filter(|rel| !rel.is_empty() && engine_fs::virtual_fs::is_file(&root.join(rel)))
+            .map(str::to_owned)
+            .collect()
+    }
+
+    /// Take a newer [`Self::probe`]. What was edited stays.
+    pub fn set_found(&mut self, found: Vec<String>) {
+        self.found = found;
     }
 
     pub fn root(&self) -> &Path {
@@ -85,7 +106,7 @@ impl GameSettings {
     pub fn default_level(&self, default_map: Option<&str>) -> DefaultLevel {
         match self.text(STARTUP_LEVEL).map(str::trim) {
             None => DefaultLevel::Automatic(pulsar_content::default_level(default_map, |rel| {
-                engine_fs::virtual_fs::is_file(&self.root.join(rel))
+                self.found.iter().any(|found| found == rel)
             })),
             Some("") => DefaultLevel::None,
             Some(level) => DefaultLevel::Level(level.to_owned()),
@@ -172,6 +193,12 @@ impl GameSettings {
     }
 
     /// Whether there is anything to save.
+    /// Take what `written`, a copy of this that was saved, now holds as
+    /// saved. Keys edited since stay edited.
+    pub fn accept_saved(&mut self, written: &Self) {
+        self.saved = written.saved.clone();
+    }
+
     pub fn is_dirty(&self) -> bool {
         self.edited != self.saved
     }
@@ -201,6 +228,17 @@ impl GameSettings {
         self.saved = self.edited.clone();
         Ok(())
     }
+}
+
+/// The editor's `project.default_map` setting, which the game consults when
+/// the project names no default level.
+pub fn default_map() -> Option<String> {
+    engine_state::global_config()
+        .get(engine_state::NS_PROJECT, "project", "default_map")
+        .ok()?
+        .as_str()
+        .ok()
+        .map(str::to_owned)
 }
 
 static LEVEL_EXTENSIONS: std::sync::OnceLock<fn() -> Vec<String>> = std::sync::OnceLock::new();
@@ -360,6 +398,20 @@ mod tests {
         game.save().unwrap();
         assert!(file(&dir).get("startup_level").is_none());
         assert_eq!(file(&dir)["name"], serde_json::json!("G"));
+    }
+
+    #[test]
+    fn showing_the_default_level_reads_nothing_from_disk() {
+        let dir = project(r#"{ "name": "G" }"#);
+        let mut game = GameSettings::load(dir.path());
+        std::fs::remove_file(dir.path().join("scene/default.level")).unwrap();
+        assert_eq!(
+            game.default_level(None),
+            DefaultLevel::Automatic(Some("scene/default.level".into())),
+            "what was found when it was read"
+        );
+        game.set_found(GameSettings::probe(dir.path(), None));
+        assert_eq!(game.default_level(None), DefaultLevel::Automatic(None));
     }
 
     #[test]

@@ -51,7 +51,15 @@ impl Deletion {
         let folder = new_folder(root);
         let mut items = Vec::new();
         let mut failures = Failures::new();
+        // The objects of a split level go with it.
+        let with_level: Vec<PathBuf> = paths
+            .iter()
+            .filter_map(|path| level_files::objects_beside(path))
+            .collect();
         for path in outermost(paths) {
+            if with_level.iter().any(|objects| path.starts_with(objects)) {
+                continue;
+            }
             let moved = slot(&folder, root, path).and_then(|slot| {
                 move_item(path, &slot)?;
                 Ok(slot)
@@ -130,7 +138,7 @@ fn move_item(from: &Path, to: &Path) -> anyhow::Result<()> {
     if let Some(parent) = to.parent() {
         virtual_fs::create_dir_all(parent)?;
     }
-    virtual_fs::rename(from, to)
+    level_files::rename(from, to)
 }
 
 /// A folder in the trash no other delete uses.
@@ -174,18 +182,16 @@ impl FileManagerDrawer {
             .cloned()
             .partition(|path| path.starts_with(&trash));
 
-        let mut failures = Failures::new();
-        let mut deleted = Vec::new();
-        for path in outermost(&gone) {
-            match virtual_fs::delete_path(path) {
-                Ok(()) => deleted.push(path.to_path_buf()),
-                Err(error) => failures.push((path.to_path_buf(), format!("{error:#}"))),
-            }
-        }
-        let (deletion, not_moved) = Deletion::apply(&root, &kept);
-        failures.extend(not_moved);
+        self.remove_for_good(
+            outermost(&gone).map(Path::to_path_buf).collect(),
+            window,
+            cx,
+        );
+        // Renames into the trash, so they happen here: the tabs of what moved
+        // close before anything can save to the old path.
+        let (deletion, failures) = Deletion::apply(&root, &kept);
         let moved = deletion.iter().flat_map(|deletion| &deletion.items);
-        deleted.extend(moved.map(|item| item.path.clone()));
+        let deleted: Vec<PathBuf> = moved.map(|item| item.path.clone()).collect();
         open_tabs::deleted(&deleted, cx);
 
         for path in paths {
@@ -198,6 +204,49 @@ impl FileManagerDrawer {
         }
         report_deletes(&failures, window, cx);
         self.files_changed(cx);
+    }
+
+    /// Delete `paths`, which are in the trash already. A folder can hold
+    /// gigabytes, so it goes with the copies.
+    fn remove_for_good(
+        &mut self,
+        paths: Vec<PathBuf>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if paths.is_empty() {
+            return;
+        }
+        ui_common::close_hooks::wait_for_writes_on_quit(cx);
+        let gone = paths.clone();
+        let done = editor_task_queue::writes::copy(paths, "Delete from the trash", move || {
+            let mut deleted = Vec::new();
+            let mut failures = Failures::new();
+            for path in gone {
+                let objects = level_files::objects_beside(&path);
+                let gone = virtual_fs::delete_path(&path).and_then(|()| match objects {
+                    Some(objects) => virtual_fs::delete_path(&objects),
+                    None => Ok(()),
+                });
+                match gone {
+                    Ok(()) => deleted.push(path),
+                    Err(error) => failures.push((path, format!("{error:#}"))),
+                }
+            }
+            (deleted, failures)
+        });
+        cx.spawn_in(window, async move |drawer, cx| {
+            // Cancelled only when the delete panicked; its task says why.
+            let Ok((deleted, failures)) = done.await else {
+                return;
+            };
+            let _ = drawer.update_in(cx, |drawer, window, cx| {
+                open_tabs::deleted(&deleted, cx);
+                report_deletes(&failures, window, cx);
+                drawer.files_changed(cx);
+            });
+        })
+        .detach();
     }
 
     fn offer_undo(&self, deletion: &Deletion, window: &mut Window, cx: &mut Context<Self>) {
@@ -472,6 +521,8 @@ mod tests {
             drawer.delete_paths(&[trash.join("old.txt")], window, cx);
             assert!(!drawer.history.can_undo());
         });
+        editor_task_queue::writes::wait();
+        cx.run_until_parked();
         assert!(!trash.join("old.txt").exists());
     }
 }

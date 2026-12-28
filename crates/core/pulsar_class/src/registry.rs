@@ -2,6 +2,7 @@
 //! `<project>/src/classes/*` and, anywhere in the project, in Blueprint
 //! class folders named `<Name>.class/` (what the content browser creates).
 
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 use engine_fs::virtual_fs::{self, is_plugin_examples_path};
@@ -40,6 +41,9 @@ impl ClassEntry {
         let slot_aliases = crate::id::ClassMeta::read(&self.dir)
             .map(|meta| meta.slot_aliases)
             .unwrap_or_default();
+        // Definitions are read off the UI thread to build instances on it; a
+        // construction hook's module is read with them.
+        crate::construction::read_ahead(self);
         Ok(ClassDefinition {
             id: self.id.clone(),
             name: self.name.clone(),
@@ -237,6 +241,31 @@ pub fn class_name_of_dir(dir: &Path) -> String {
     strip_class_ext(name).to_string()
 }
 
+/// An id for a class whose name is not enough to tell it apart. A mounted
+/// class is named by its place under `plugins/`, the same on every scan and
+/// every machine; any other (its `class.json` could not be written) by a
+/// number after its name.
+fn distinct_fallback_id(name: &str, dir: &Path, taken: &HashMap<ClassId, usize>) -> ClassId {
+    let plugins = dir
+        .ancestors()
+        .filter(|at| virtual_fs::is_mounted(at))
+        .last();
+    if let Some(place) = plugins.and_then(|plugins| dir.strip_prefix(plugins).ok()) {
+        return ClassId(format!(
+            "name:{}",
+            place.to_string_lossy().replace('\\', "/")
+        ));
+    }
+    let mut number = 2;
+    loop {
+        let id = ClassId(format!("name:{name}#{number}"));
+        if !taken.contains_key(&id) {
+            return id;
+        }
+        number += 1;
+    }
+}
+
 /// Directories never searched for classes.
 fn skip_when_searching(name: &str) -> bool {
     name.starts_with('.')
@@ -316,7 +345,7 @@ pub fn project_root_of_class_dir(class_dir: &Path) -> Option<PathBuf> {
     // folder, which looks like a project's `Pulsar/`, is never the project.
     if let Some(plugins) = class_dir
         .ancestors()
-        .filter(|dir| virtual_fs::mount_of(dir).is_some())
+        .filter(|dir| virtual_fs::is_mounted(dir))
         .last()
     {
         return plugins.parent().map(Path::to_path_buf);
@@ -449,30 +478,61 @@ impl ClassRegistry {
 
     /// A registry of these class directories, assigning a GUID to any
     /// that has none yet.
+    ///
+    /// When two share an id the later one gets another, except that a class of
+    /// a mounted folder (a plugin's or a package's, `plugins/...`) always
+    /// gives way to the project's own, whatever their order: its files are
+    /// read-only, and no id of theirs may make the project's be rewritten.
     pub fn from_dirs(mut dirs: Vec<PathBuf>) -> Self {
         dirs.sort();
         dirs.dedup();
         let mut registry = Self::default();
-        let scanned = dirs.clone();
-        for dir in dirs {
-            let name = class_name_of_dir(&dir);
-            let id = ensure_class_id(&dir);
-            if registry.by_id(&id).is_some() {
-                // A copied class dir brought its class.json along. Keep the
-                // first (sorted) one; the copy gets a fresh id.
-                tracing::warn!(dir = %dir.display(), %id, "Duplicate class id; assigning a new one");
-                let mut meta = crate::id::ClassMeta::read(&dir).unwrap_or_default();
-                meta.class_id = ClassId::new_random();
-                let id = match meta.write(&dir) {
-                    Ok(()) => meta.class_id,
-                    Err(_) => crate::id::fallback_class_id(&name),
-                };
-                registry.entries.push(ClassEntry { id, name, dir });
-                continue;
+        let mounted: Vec<bool> = dirs.iter().map(|dir| virtual_fs::is_mounted(dir)).collect();
+        // The project's own classes claim their ids first; the entries keep
+        // the sorted order.
+        let mut claim: Vec<usize> = (0..dirs.len()).collect();
+        claim.sort_by_key(|&index| mounted[index]);
+        let mut found: Vec<Option<ClassEntry>> = vec![None; dirs.len()];
+        let mut taken: HashMap<ClassId, usize> = HashMap::new();
+        for index in claim {
+            let dir = &dirs[index];
+            let name = class_name_of_dir(dir);
+            let mut id = ensure_class_id(dir);
+            if let Some(&first) = taken.get(&id) {
+                if mounted[index] {
+                    tracing::warn!(
+                        dir = %dir.display(),
+                        other = %dirs[first].display(),
+                        %id,
+                        "Duplicate class id; the read-only class is known by its name"
+                    );
+                    id = crate::id::fallback_class_id(&name);
+                } else {
+                    // A copied class dir brought its class.json along. Keep the
+                    // first (sorted) one; the copy gets a fresh id.
+                    tracing::warn!(dir = %dir.display(), %id, "Duplicate class id; assigning a new one");
+                    let mut meta = crate::id::ClassMeta::read(dir).unwrap_or_default();
+                    meta.class_id = ClassId::new_random();
+                    id = match meta.write(dir) {
+                        Ok(()) => meta.class_id,
+                        Err(_) => crate::id::fallback_class_id(&name),
+                    };
+                }
             }
-            registry.entries.push(ClassEntry { id, name, dir });
+            // A name-derived id can be held too: two read-only classes of one
+            // name, say a copy of a class in each of two packages.
+            if taken.contains_key(&id) {
+                id = distinct_fallback_id(&name, dir, &taken);
+            }
+            taken.insert(id.clone(), index);
+            found[index] = Some(ClassEntry {
+                id,
+                name,
+                dir: dir.clone(),
+            });
         }
-        registry.problems = crate::language::problems_of_dirs(&scanned);
+        registry.entries = found.into_iter().flatten().collect();
+        registry.problems = crate::language::problems_of_dirs(&dirs);
         registry
     }
 

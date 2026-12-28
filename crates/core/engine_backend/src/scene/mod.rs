@@ -67,6 +67,7 @@ pub mod sublevels;
 // Textures loaded again because the size their groups ask for changed.
 #[cfg(feature = "render")]
 pub mod texture_resize;
+pub mod tool_handle;
 // Relinking components when the file index changes what carries an asset id.
 pub mod asset_links;
 // The host half of GPU texture-demand feedback (read back, decode, submit).
@@ -144,6 +145,15 @@ pub fn resolve_level_assets(world: &mut pulsar_scenedb::World) {
             LEVEL_ASSET_WAIT
         );
     }
+}
+
+/// Advance what plugins added to the scene (a voxel terrain's solids) one
+/// step: what a renderer does before it draws, and what a host that does not
+/// draw on the thread that ticks does itself. The GPU mirror is not flushed
+/// here (the renderer's upload does that, under a shared lock).
+pub fn step_subsystems(scene: &mut pulsar_scenedb::SceneDb) {
+    pulsar_world_registry::install_scene_subsystems(scene);
+    scene.simulate();
 }
 
 /// Advance asset loading in the shared scene within a frame's budget: start

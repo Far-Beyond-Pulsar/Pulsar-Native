@@ -29,11 +29,13 @@ pub mod mounts;
 pub mod path_utils;
 
 pub use mounts::{
-    canonical_mount_path, folder_segments, is_plugin_examples_path, is_read_only, mount_of,
-    mount_owner_id, mount_problems, mount_project, plugin_snapshot, provided_files,
-    serve_packaged_folders, unmount_project, CacheFolder, EmbeddedFile, FileProvider, FolderSource,
-    InGame, MemoryFolder, MountedFs, PluginFolder, ReadOnlyMount, CACHE_FOLDER, ENGINE_FOLDER,
-    ENGINE_FOLDER_NAME, PLUGINS_FOLDER,
+    canonical_mount_path, folder_segments, in_package, is_mounted, is_plugin_examples_path,
+    is_read_only, mount_of, mount_owner_id, mount_problems, mount_project, package_alias,
+    package_files, package_mounts, plugin_snapshot, provided_files, serve_packaged_folders,
+    set_package_mounts, unmount_project, CacheFolder, EmbeddedFile, FileProvider, FolderSource,
+    InGame, InPackage, MemoryFolder, MountedFs, PackageMount, PackageMountError, PluginFolder,
+    ReadOnlyMount, CACHE_FOLDER, ENGINE_FOLDER, ENGINE_FOLDER_NAME, PACKAGE_LIST_NAME,
+    PLUGINS_FOLDER,
 };
 // Re-export commonly used path utilities
 pub use path_utils::{cloud_join, is_cloud_path, normalize_path};
@@ -63,6 +65,7 @@ fn layer() -> Arc<MountedFs> {
 /// The change is process-wide and takes effect immediately.
 pub fn set_provider(provider: Arc<dyn FsProvider>) {
     *global().write() = Arc::new(MountedFs::new(provider));
+    mounts::forget_packaged_tree();
 }
 
 /// Restore the default local-disk provider (e.g. when disconnecting).
@@ -231,8 +234,13 @@ pub fn open_read(path: &Path) -> Result<Box<dyn ReadSeek>> {
 pub fn open_write(path: &Path) -> Result<FsWriter> {
     editor_task_queue::blocking_call("virtual_fs::open_write");
     let layer = layer();
+    // A writable package's file: staged beside the real file and renamed over
+    // it, and reported at the path it was written by.
+    if let Some(real) = layer.package_write_target(path)? {
+        return open_staged_write(layer, &real, Some(path.to_path_buf()));
+    }
     if crate::sync::gate::shared(path).is_some() && !layer.is_remote() {
-        return open_staged_write(layer, path);
+        return open_staged_write(layer, path, None);
     }
     if let Some(stream) = layer.open_write_stream(path)? {
         return Ok(FsWriter::direct(stream));
@@ -245,7 +253,11 @@ pub fn open_write(path: &Path) -> Result<FsWriter> {
 
 /// Stream a shared file into a staging file beside it, so the save stays
 /// atomic without holding the file in memory.
-fn open_staged_write(layer: Arc<MountedFs>, path: &Path) -> Result<FsWriter> {
+fn open_staged_write(
+    layer: Arc<MountedFs>,
+    path: &Path,
+    announce: Option<PathBuf>,
+) -> Result<FsWriter> {
     static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
     crate::sync::gate::check(path)?;
     let name = path
@@ -255,7 +267,7 @@ fn open_staged_write(layer: Arc<MountedFs>, path: &Path) -> Result<FsWriter> {
     let number = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     let staging = path.with_file_name(format!(".{name}.{}.{number}.tmp", std::process::id()));
     let Some(stream) = layer.base().open_write_stream(&staging)? else {
-        let path = path.to_path_buf();
+        let path = announce.unwrap_or_else(|| path.to_path_buf());
         return Ok(FsWriter::buffered(move |bytes| {
             layer.write_file(&path, &bytes)
         }));
@@ -266,6 +278,9 @@ fn open_staged_write(layer: Arc<MountedFs>, path: &Path) -> Result<FsWriter> {
         crate::sync::gate::check(&path)?;
         layer.base().rename(&staging, &path)?;
         crate::sync::gate::written(&path);
+        if let Some(announce) = announce {
+            events::emit(announce, FsChangeKind::Modified);
+        }
         Ok(())
     }))
 }
@@ -301,6 +316,15 @@ pub fn is_symlink(path: &Path) -> Result<bool> {
 pub fn list_dir(path: &Path) -> Result<Vec<FsEntry>> {
     editor_task_queue::blocking_call("virtual_fs::list_dir");
     layer().list_dir(path)
+}
+
+/// [`list_dir`] for copying a folder: it also lists the real folder of a
+/// writable package, which [`list_dir`] leaves out because its files are shown
+/// under `plugins/`. A copy without it would be missing them.
+#[track_caller]
+pub fn list_dir_whole(path: &Path) -> Result<Vec<FsEntry>> {
+    editor_task_queue::blocking_call("virtual_fs::list_dir_whole");
+    layer().list_dir_whole(path)
 }
 
 /// Recursively create a directory and all missing parents.

@@ -1,0 +1,9 @@
+# level_files
+
+A level as files on disk.
+
+- Owns: the two forms of a level (one `.level` file, or a header and one file per object), turning one into the other, writing only what changed, the journal that finishes or undoes an interrupted save, and the index of what a level's objects are.
+- Entry points: `read`, `SplitLevel::save`, `split_into_regions`, `convert_to_one_file`, `Index::open`.
+- Layer: kernel.
+- Must not depend on: the scene, reflection or any plugin. Component data is JSON here.
+- See: `docs/public/docs/engine-dev/scene-data/level-files.md`.

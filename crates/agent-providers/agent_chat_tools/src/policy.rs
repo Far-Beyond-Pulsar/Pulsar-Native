@@ -2,7 +2,7 @@
 //!
 //! The chat agent has no general filesystem or shell access: every capability
 //! is a tool call, and file mutations end in an inline review (see
-//! `.agents/CODE_EDITOR_AI.md`). This module decides which of those calls may
+//! `docs/public/docs/engine-dev/editor/code-editor-ai.md`). This module decides which of those calls may
 //! run on their own and which must wait for the user's approval.
 //!
 //! The model, agreed with the project owner:
@@ -87,6 +87,8 @@ const CHANGES_NOTHING: &[&str] = &[
     "git_status",
     "git_diff",
     "git_log",
+    // `packages_plan` downloads into the user's cache, so it is not here.
+    "packages_list",
     // Code editor reads. Proposals are edits, review or not.
     "code_editor_list_open_files",
     "code_editor_read",
@@ -139,7 +141,9 @@ pub fn is_read_only(name: &str) -> bool {
 /// Tools that ask on every call, in every mode. No allow rule, old or new,
 /// covers them; a deny rule still refuses them.
 pub fn always_asks(name: &str) -> bool {
-    name == "git_commit"
+    // A package change brings in (or takes out) what someone else wrote; an
+    // approval covers the changes on that one card.
+    matches!(name, "git_commit" | "packages_apply")
 }
 
 /// The curated classification of every tool the engine registers itself.
@@ -175,6 +179,9 @@ fn curated_risk(name: &str) -> Option<ToolRisk> {
         "git_status",
         "git_diff",
         "git_log",
+        // Package reads (`package_tools`): a plan writes only the user's cache.
+        "packages_list",
+        "packages_plan",
     ])
     .is_some()
     {
@@ -283,6 +290,8 @@ fn curated_risk(name: &str) -> Option<ToolRisk> {
         "create_file_of_type",
         // Writes to the repository; also on `always_asks`.
         "git_commit",
+        // Changes the project's packages; also on `always_asks`.
+        "packages_apply",
         // `git_restore` overwrites working-tree content with an older revision and
         // deletes files added since — destructive by design, so it asks.
         "git_restore",
@@ -488,6 +497,17 @@ mod tests {
         assert_eq!(decide_with(&rules, "git_commit"), PolicyDecision::Ask);
         rules.deny.push("git_commit".into());
         assert_eq!(decide_with(&rules, "git_commit"), PolicyDecision::Deny);
+    }
+
+    #[test]
+    fn package_changes_ask_every_time() {
+        let mut rules = PermissionRules::default();
+        rules.allow.push("packages_apply".into());
+        assert_eq!(decide_with(&rules, "packages_apply"), PolicyDecision::Ask);
+        assert!(is_read_only("packages_list"));
+        assert_eq!(risk_for("packages_plan"), ToolRisk::ReadOnly);
+        assert!(!is_read_only("packages_plan"));
+        assert!(!is_read_only("packages_apply"));
     }
 
     #[test]

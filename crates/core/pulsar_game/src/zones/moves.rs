@@ -57,6 +57,20 @@ pub(crate) enum Word {
     Kept {
         number: u64,
     },
+    /// Not about what moves: a layer of the level was turned on or off
+    /// (`tick::zones::layers`).
+    Layer(LayerSet),
+}
+
+/// What play last set a layer of the level to.
+#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
+pub(crate) struct LayerSet {
+    pub layer: String,
+    pub on: bool,
+    /// The higher one is newer.
+    pub count: u64,
+    /// The zone it was set in.
+    pub by: u16,
 }
 
 /// What the store knows of the zone it keeps.
@@ -346,7 +360,9 @@ impl Moves {
                     other.known.life = life;
                     // Its numbers begin again, also for the cut on its way.
                     (other.known.came, other.kept) = (0, 0);
-                    self.cut.retain(|(of, _)| *of != zone);
+                    // That cut still has what goes there.
+                    let cut = self.cut.iter_mut().filter(|(of, _)| *of == zone);
+                    cut.for_each(|(_, came)| *came = 0);
                 }
                 // What it had from another store than this one is not from here.
                 let kept = if yours == self.own.life { kept } else { 0 };
@@ -375,6 +391,7 @@ impl Moves {
                 other.known.came = number;
                 Ok(Some(bytes))
             }
+            Word::Layer(_) => Ok(None),
         }
     }
 

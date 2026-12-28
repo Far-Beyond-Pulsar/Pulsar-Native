@@ -124,7 +124,7 @@ profile-tracy = [
 # Off (the default) the editor links render_bps only and loads the rest as libraries
 # (tools/plugin_builder). Not a different editor: the same shared libraries and the same
 # plugin set, so a plugin library built for one editor loads in the other (see
-# .agents/PLUGIN_SYSTEM.md, "Linked mode"). A library of a linked plugin is skipped by the loader;
+# docs/public/docs/engine-dev/foundations/plugin-system.md, "Linked mode"). A library of a linked plugin is skipped by the loader;
 # a library of a plugin that is not linked (hub-installed, third party) still loads.
 link-plugins = ["linked_plugins/all"]
 # The six shared Rust libraries (`*_dylib`) the editor and every plugin library link, and `std` as a
@@ -141,7 +141,7 @@ shared-dylibs = [
 # One self-contained executable: every installed plugin (`link-plugins`) and every framework crate
 # linked statically, `std` included, so no `*_dylib` library and no `std-<hash>.dll` sits beside it.
 # Build with `just build-static`, i.e. `--no-default-features --features static-bundle` and the
-# `-C prefer-dynamic=no` override (.agents/PLUGIN_SYSTEM.md, "Static bundle"). It is not a feature to
+# `-C prefer-dynamic=no` override (docs/public/docs/engine-dev/foundations/plugin-system.md, "Static bundle"). It is not a feature to
 # add to a default build: with `shared-dylibs` also on, the six libraries are linked again.
 static-bundle = ["link-plugins"]
 

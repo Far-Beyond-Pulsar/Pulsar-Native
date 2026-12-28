@@ -6,4 +6,4 @@ The editor binary (package `pulsar_engine`): process setup, the startup graph, a
 - Entry points: `main` in `src/main.rs`, the GPUI application setup in `src/startup.rs`; `init::InitGraph` and the `init_task!` macro.
 - Layer: host. A host may depend on any layer (`architecture/layers.toml`).
 - Must not depend on: nothing is forbidden here: this is the host that links the installed plugins and the optional tools.
-- See: [`.agents/ENGINE_LIFECYCLE.md`](../../../.agents/ENGINE_LIFECYCLE.md).
+- See: [`docs/public/docs/engine-dev/foundations/engine-lifecycle.md`](../../../docs/public/docs/engine-dev/foundations/engine-lifecycle.md).

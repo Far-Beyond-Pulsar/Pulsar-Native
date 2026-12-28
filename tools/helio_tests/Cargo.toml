@@ -15,6 +15,10 @@ name = "pass_scopes"
 path = "../../crates/renderer/helio/crates/helio-core/tests/pass_scopes.rs"
 
 [[test]]
+name = "own_commands"
+path = "../../crates/renderer/helio/crates/helio-core/tests/own_commands.rs"
+
+[[test]]
 name = "scene_membership"
 path = "../../crates/renderer/helio/crates/helio-core/tests/scene_membership.rs"
 
@@ -42,6 +46,10 @@ path = "../../crates/renderer/helio/crates/helio-presets/tests/graph_parity.rs"
 [[test]]
 name = "tsr"
 path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-tsr/src/lib.rs"
+
+[[test]]
+name = "external_upscaler"
+path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-external-upscaler/tests/frame.rs"
 
 [[test]]
 name = "air_light"
@@ -103,6 +111,7 @@ helio-pass-air-light = { workspace = true }
 helio-graph-asset = { workspace = true }
 helio-pass-debug-overlay = { workspace = true }
 helio-pass-denoise = { workspace = true }
+helio-pass-external-upscaler = { workspace = true }
 helio-pass-fxaa = { workspace = true }
 helio-pass-history = { workspace = true }
 helio-pass-light-tree = { workspace = true }

@@ -1,7 +1,7 @@
 //! The MCP server's settings (Editor Settings > MCP Server).
 //!
 //! The server lets an external AI client call the editor's tools over the
-//! Model Context Protocol (`crates/core/pulsar_mcp`, `.agents/MCP.md`). It binds
+//! Model Context Protocol (`crates/core/pulsar_mcp`, `docs/public/docs/engine-dev/building/mcp.md`). It binds
 //! loopback only and requires a bearer token it writes to an endpoint file in the
 //! app data folder, but it can build, delete and save: it is **off** until a person
 //! turns it on. `PULSAR_MCP=1` in the environment turns it on for one editor

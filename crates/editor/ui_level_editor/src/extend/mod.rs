@@ -103,6 +103,108 @@ pub fn tool_modes() -> Vec<&'static ToolModeRegistration> {
     sorted::<ToolModeRegistration>(|mode| mode.order)
 }
 
+/// Keys that enter a tool mode from the selection: pressed in Level Edit with
+/// an object `applies` to selected, the mode is selected and given the key.
+pub struct SelectionModeKey {
+    pub origin: &'static str,
+    pub id: &'static str,
+    /// Unmodified key names (`"1"`).
+    pub keys: &'static [&'static str],
+    /// The mode's [`crate::tool_modes::ToolModeId`] string.
+    pub mode: &'static str,
+    pub applies: fn(&World, Entity) -> bool,
+}
+
+/// The mode `key` enters for the object `selected`, if any registration says so.
+pub fn selection_mode_for_key(
+    world: &World,
+    selected: Entity,
+    key: &str,
+) -> Option<&'static SelectionModeKey> {
+    pulsar_plugins::registered::<SelectionModeKey>()
+        .find(|entry| entry.keys.contains(&key) && (entry.applies)(world, selected))
+}
+
+/// Rewrites what a finished gizmo drag did to an object, as part of the same
+/// undo step: a kind whose geometry takes a scale into its shape, leaving the
+/// object's scale at one.
+pub struct TransformBake {
+    pub origin: &'static str,
+    pub id: &'static str,
+    /// `before` is the transform the drag started from; the object holds the
+    /// dragged one. Returns whether it wrote anything.
+    pub bake: fn(&mut World, Entity, &engine_backend::scene::TransformValue) -> bool,
+}
+
+/// Every registered bake, for a finished drag.
+pub fn transform_bakes() -> impl Iterator<Item = &'static TransformBake> {
+    pulsar_plugins::registered::<TransformBake>()
+}
+
+/// Hears that the gizmo moved a tool's handle
+/// ([`engine_backend::scene::tool_handle`]): `before` is where the drag began.
+/// The handle of another tool is not its business.
+pub struct ToolHandleMoved {
+    pub origin: &'static str,
+    pub id: &'static str,
+    pub moved: fn(&mut LevelEditorState, Entity, &engine_backend::scene::TransformValue),
+}
+
+/// Tells the tools which of their handles a finished gizmo drag moved.
+pub fn tool_handles_moved(
+    state: &mut LevelEditorState,
+    moved: &[(Entity, engine_backend::scene::TransformValue)],
+) {
+    for heard in pulsar_plugins::registered::<ToolHandleMoved>() {
+        for (entity, before) in moved {
+            (heard.moved)(state, *entity, before);
+        }
+    }
+}
+
+/// A key of a tool mode that the Keyboard Shortcuts window can change: an
+/// action with its default keystroke. It works while the mode is selected and
+/// the keys are the editor's (no text field has them). A key that only acts
+/// while held stays in [`ToolMode::on_key`](crate::tool_modes::ToolMode::on_key).
+pub struct ModeShortcut {
+    pub origin: &'static str,
+    pub id: &'static str,
+    /// The mode's id.
+    pub mode: &'static str,
+    pub keys: &'static str,
+    /// The key context the default binding holds in, matched against
+    /// [`ToolMode::key_context`](crate::tool_modes::ToolMode::key_context).
+    pub context: &'static str,
+    pub action: fn() -> Box<dyn gpui::Action>,
+    /// Whether the key was taken; if not, it goes on to the editor.
+    pub run: fn(&mut LevelEditorState) -> bool,
+}
+
+/// The shortcuts of the mode `mode`.
+pub fn mode_shortcuts(mode: &'static str) -> impl Iterator<Item = &'static ModeShortcut> {
+    pulsar_plugins::registered::<ModeShortcut>().filter(move |s| s.mode == mode)
+}
+
+/// Binds every mode shortcut's default key. Called once, at startup.
+pub fn bind_mode_shortcuts(cx: &mut gpui::App) {
+    let bindings: Vec<gpui::KeyBinding> = pulsar_plugins::registered::<ModeShortcut>()
+        .filter_map(|shortcut| {
+            let context = gpui::KeyBindingContextPredicate::parse(shortcut.context).ok()?;
+            gpui::KeyBinding::load(
+                shortcut.keys,
+                (shortcut.action)(),
+                Some(context.into()),
+                false,
+                None,
+                cx.keyboard_mapper().as_ref(),
+            )
+            .map_err(|error| tracing::warn!("shortcut {}: {error}", shortcut.id))
+            .ok()
+        })
+        .collect();
+    cx.bind_keys(bindings);
+}
+
 // ── Level kinds ─────────────────────────────────────────────────────────────
 
 /// A kind of level a plugin brings, with its own file extension: the level
@@ -634,6 +736,11 @@ pub fn ai_tool_namespaces() -> impl Iterator<Item = &'static AiToolNamespace> {
 pub enum WorldSettingKind {
     /// On or off.
     Toggle { default: bool },
+    /// On or off, by a command of the level editor instead of a change of the
+    /// value: what it does to the level is more than that.
+    Switch {
+        turn: fn(on: bool) -> Box<dyn gpui::Action>,
+    },
     /// One number, with its unit (`"s"`) and the least value it accepts.
     Number {
         default: f64,
@@ -645,6 +752,8 @@ pub enum WorldSettingKind {
         default: [f64; 3],
         unit: &'static str,
     },
+    /// One line of text; empty clears it.
+    Text { placeholder: fn() -> String },
     /// A project file of one of these extensions (without the dot), stored as
     /// its project-relative path; `None` clears it.
     AssetPath {
@@ -709,6 +818,10 @@ extension_point!(
         format!("{}.{}", r.class_name, r.property);
     CameraFraming: "editor.camera_framing", |r| r.id, r.id;
     AiToolNamespace: "editor.ai_tools", |r| r.namespace, r.namespace;
+    SelectionModeKey: "editor.selection_mode_key", |r| r.id, r.mode;
+    TransformBake: "editor.transform_bake", |r| r.id, r.id;
+    ModeShortcut: "editor.mode_shortcut", |r| r.id, r.mode;
+    ToolHandleMoved: "editor.tool_handle", |r| r.id, r.id;
 );
 
 /// The shared editor state the panels hold.

@@ -5,7 +5,7 @@
 //! listed with one in [`locations`], and `tests/disk_budget_gate.rs` fails on a
 //! folder that is not. A [`Policy::Capped`] folder is trimmed to its [`Budget`]
 //! by [`sweep_project`] and [`sweep_user`]; a log that grows while it is
-//! written is a [`CappedLog`]. See `.agents/DISK_USAGE.md`.
+//! written is a [`CappedLog`]. See `docs/public/docs/engine-dev/foundations/disk-usage.md`.
 
 // Trims the engine's own generated folders on the local disk, in the per-user
 // app data too, which is outside any project the virtual file system serves.
@@ -181,6 +181,18 @@ fn sweep(root: &Path, locations: &[Location]) {
                     tracing::warn!(
                         "{} holds {} MiB, over {} MiB. It is your data, so the engine does not \
                          delete it: remove what you no longer need",
+                        dir.display(),
+                        bytes / MIB,
+                        warn_bytes / MIB
+                    );
+                }
+            }
+            Policy::PrunedByOwner { by, warn_bytes } => {
+                let (bytes, _) = measure(&dir);
+                if bytes > warn_bytes {
+                    tracing::warn!(
+                        "{} holds {} MiB, over {} MiB. Only superseded entries are removed ({by}): \
+                         remove what you no longer need",
                         dir.display(),
                         bytes / MIB,
                         warn_bytes / MIB

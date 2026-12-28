@@ -55,20 +55,24 @@ pub fn strings(text: &str) -> impl Iterator<Item = (usize, &str)> {
         .map(|(start, end)| (start, &text[start + 1..end - 1]))
 }
 
-/// Where the `#[cfg(test)]` items of `code` ([`code_of`]) are.
+/// Where the `#[cfg(test)]` and `#[cfg(doctest)]` items of `code` ([`code_of`]) are.
 pub fn test_items(code: &str) -> Result<Vec<Range<usize>>> {
-    let test = Regex::new(r"#\s*\[\s*cfg\s*\(\s*(?:test\b|all\s*\(\s*test\b)")?;
+    let test = Regex::new(r"#\s*\[\s*cfg\s*\(\s*(?:(?:doc)?test\b|all\s*\(\s*test\b)")?;
     let (mut items, mut from) = (Vec::new(), 0);
     while let Some(found) = test.find_at(code, from) {
-        let mut at = found.start();
-        while code[at..].starts_with('#') {
-            at = group_end(code, at + code[at..].find('[').unwrap_or(0));
-            at = code.len() - code[at..].trim_start().len();
-        }
-        from = item_end(code, at).max(found.end());
+        from = attributed_end(code, found.start()).max(found.end());
         items.push(found.start()..from);
     }
     Ok(items)
+}
+
+/// The end of the item whose attributes start at `at`.
+pub fn attributed_end(code: &str, mut at: usize) -> usize {
+    while code[at..].starts_with('#') {
+        at = group_end(code, at + code[at..].find('[').unwrap_or(0));
+        at = code.len() - code[at..].trim_start().len();
+    }
+    item_end(code, at)
 }
 
 fn word_byte(byte: u8) -> bool {

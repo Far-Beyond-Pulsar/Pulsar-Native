@@ -2,7 +2,7 @@
 //!
 //! Several things define a **space** the renderer draws a group of objects
 //! through, with one matrix in the coordinate-space table instead of one row per
-//! member (see `.agents/FRAMES.md`): a **rigid frame** an author makes of a
+//! member (see `docs/public/docs/engine-dev/scene-data/frames.md`): a **rigid frame** an author makes of a
 //! folder ([`RigidFrame`]), a placed sublevel, a ship or room. They are
 //! different authored things with one runtime need, so none of them knows about
 //! the others and none numbers the table itself:

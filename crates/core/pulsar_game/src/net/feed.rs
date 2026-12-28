@@ -30,6 +30,8 @@ pub(super) enum ZoneSays {
     },
     /// An object of the level was destroyed.
     Destroyed { stable_id: String },
+    /// Play turned a layer of the level on or off.
+    Layer { layer: String, on: bool },
     /// Whether the world has other gateways than the one that hears it.
     Others(bool),
     /// What players at another gateway say.
@@ -81,6 +83,7 @@ pub(super) struct Feed {
     level: Option<String>,
     start: bool,
     destroyed: VecDeque<String>,
+    layers: BTreeMap<String, bool>,
     objects: BTreeMap<u32, Object>,
     /// What each player controls, and how many they had with it.
     controls: BTreeMap<u32, (u32, u32)>,
@@ -111,6 +114,10 @@ impl Feed {
                 }
                 self.destroyed.push_back(stable_id.clone());
                 ZoneSays::Destroyed { stable_id }
+            }
+            Order::Layer { layer, on } => {
+                self.layers.insert(layer.clone(), on);
+                ZoneSays::Layer { layer, on }
             }
             Order::Publish(publication) => {
                 self.hear(&publication.news);
@@ -212,6 +219,8 @@ impl Feed {
         let slot = self.slot;
         let mut all = vec![self.begin()];
         all.extend(destroyed);
+        let layers = self.layers.clone().into_iter();
+        all.extend(layers.map(|(layer, on)| ZoneSays::Layer { layer, on }));
         all.push(ZoneSays::News {
             slot,
             news: Box::new(news),

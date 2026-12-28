@@ -301,32 +301,41 @@ fn near_ground_pose(target: &Target) -> EditorCameraState {
         .collect();
     spots.sort_by(|a, b| b.dot(sun).total_cmp(&a.dot(sun)));
     for up in spots {
-        let probe = up * (PLANET_RADIUS + 9_000.0);
-        renderer.set_editor_camera_state(EditorCameraState {
-            position: probe.to_array(),
-            yaw: 0.0,
-            pitch: 0.0,
-        });
-        // The ground height is the generator's: known once the world is
-        // built, at any detail.
-        let mut altitude = None;
-        for _ in 0..240 {
-            renderer.render_frame(
-                &target.device,
-                &target.queue,
-                &target.view,
-                WIDTH,
-                HEIGHT,
-                FORMAT,
-            );
-            target.wait();
-            altitude = renderer.camera_ground().altitude;
-            if altitude.is_some() {
+        // A camera's altitude is a guess at first, and off by a share of itself
+        // from high up: come down until it stays the same near the ground.
+        let mut height = 9_000.0;
+        let mut above_radius = None;
+        for _ in 0..20 {
+            renderer.set_editor_camera_state(EditorCameraState {
+                position: (up * (PLANET_RADIUS + height)).to_array(),
+                yaw: 0.0,
+                pitch: 0.0,
+            });
+            for _ in 0..30 {
+                renderer.render_frame(
+                    &target.device,
+                    &target.queue,
+                    &target.view,
+                    WIDTH,
+                    HEIGHT,
+                    FORMAT,
+                );
+                target.wait();
+            }
+            let Some(altitude) = renderer.camera_ground().altitude else {
+                continue;
+            };
+            let now = height - altitude;
+            let before = above_radius.replace(now);
+            if altitude.abs() < 400.0
+                && before.is_some_and(|before: f64| (before - now).abs() < 1.0)
+            {
                 break;
             }
+            height = now.max(-12_000.0) + 200.0;
         }
-        let altitude = altitude.expect("the planet reports the camera's altitude");
-        let ground = probe.length() - altitude;
+        let above_radius = above_radius.expect("the planet reports the camera's altitude");
+        let ground = PLANET_RADIUS + above_radius;
         println!(
             "VOXEL PARITY probe up {:?} (sun {:.0} degrees up): ground {:.1} m above the radius",
             up.to_array(),

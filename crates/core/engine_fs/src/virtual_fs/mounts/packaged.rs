@@ -5,7 +5,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 
-use crate::providers::{FsEntry, FsMetadata, FsProvider};
+use crate::providers::{FsEntry, FsMetadata, FsProvider, ReadSeek};
 
 use super::*;
 
@@ -68,6 +68,24 @@ impl PackagedFolder {
 impl FolderSource for PackagedFolder {
     fn read_file(&self, project: &Path, path: &str) -> Result<Vec<u8>> {
         self.first(project, path, |base, real| base.read_file(real))
+    }
+
+    fn open_read(&self, project: &Path, path: &str) -> Result<Box<dyn ReadSeek>> {
+        self.first(project, path, |base, real| base.open_read(real))
+    }
+
+    fn open_read_streams(&self, project: &Path, path: &str) -> bool {
+        let base = super::super::base_provider();
+        self.candidates(project, path)
+            .iter()
+            .any(|real| base.metadata(real).is_ok() && base.open_read_streams(real))
+    }
+
+    fn open_disk_file(&self, project: &Path, path: &str) -> Option<std::fs::File> {
+        let base = super::super::base_provider();
+        self.candidates(project, path)
+            .iter()
+            .find_map(|real| base.open_disk_file(real))
     }
 
     fn list_dir(&self, project: &Path, path: &str) -> Result<Vec<FsEntry>> {

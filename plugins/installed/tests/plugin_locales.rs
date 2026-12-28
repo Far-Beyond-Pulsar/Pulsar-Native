@@ -1,4 +1,4 @@
-//! Plugin translations (`.agents/PLUGIN_SYSTEM.md`, "Translations"): every key
+//! Plugin translations (`docs/public/docs/engine-dev/foundations/plugin-system.md`, "Translations"): every key
 //! a plugin crate uses exists in its English file, the other locales only
 //! translate keys English has, with the same placeholders, every locales
 //! folder has every language, the text a plugin's settings register as plain
