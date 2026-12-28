@@ -255,23 +255,23 @@ impl SplitLevel {
             }
         }
         saved.missing.sort_unstable();
-        saved.written = changes.write.len();
-        saved.deleted = changes.delete.len();
         if let Err(error) = changes.carry_out(path, &folder) {
-            self.forget(&changes, next);
+            self.forget(next);
             return Err(error);
         }
+        saved.written = changes.write.len();
+        saved.deleted = changes.delete.len();
         *self = next;
         Ok(saved)
     }
 
-    /// The save that was to do `changes`, and to make this `next`, failed. Each of
-    /// their files may hold what it did before or what the save wrote, so the next
-    /// save writes or deletes all of them again.
-    fn forget(&mut self, changes: &Changes, next: Self) {
+    /// The save that was to make this `next` failed. Each file that differs between
+    /// the two may hold what it did before or what the save has, so the next save
+    /// writes or deletes all of them again.
+    fn forget(&mut self, next: Self) {
         // No text has this hash.
         const UNKNOWN: [u8; 32] = [0; 32];
-        if changes.header.is_some() {
+        if next.header != self.header {
             self.header = UNKNOWN;
         }
         for (id, known) in &mut self.objects {
@@ -281,7 +281,8 @@ impl SplitLevel {
             }
         }
         for (id, known) in next.objects {
-            if changes.write.contains_key(&file_of(&id)) {
+            let before = self.objects.get(&id);
+            if before.is_none_or(|before| before.hash != known.hash) {
                 self.objects.entry(id).or_insert(known).hash = UNKNOWN;
             }
         }

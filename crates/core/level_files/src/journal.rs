@@ -15,6 +15,7 @@ use engine_fs::virtual_fs;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::object::Object;
 use crate::{hash_of, lock, objects_folder};
 
 /// Files of a level to write and to delete. The paths are in its folder of
@@ -77,8 +78,32 @@ impl Changes {
         if let Err(error) = finish(path, folder) {
             tracing::warn!(level = %path.display(), "{error:#}");
         }
+        self.leave_out_what_is_there(folder);
+        // One that could not be finished would undo this save when it is. A journal
+        // of nothing takes its place, for a removal alone may not reach the disk.
+        if self.is_empty() && !virtual_fs::exists(&journal_of(folder))? {
+            return Ok(());
+        }
         self.note(path, folder)?;
         self.apply(path, folder)
+    }
+
+    /// Do not write a file whose object is the same already and only written in
+    /// another way: with other spaces, or its keys in another order. A level made
+    /// outside the editor has such files. One whose head is not first stays so too:
+    /// an index without a cache then reads all of it whenever the level opens.
+    fn leave_out_what_is_there(&mut self, folder: &Path) {
+        let is_there = |file: &str, text: &str| {
+            let held = virtual_fs::read_file(&folder.join(file));
+            let held = held.and_then(|held| Object::from_text(&held)?.text());
+            held.is_ok_and(|held| held == text.as_bytes())
+        };
+        let there = self.write.par_iter();
+        let there = there.filter(|(file, text)| is_there(file, text));
+        let there: Vec<String> = there.map(|(file, _)| file.clone()).collect();
+        for file in there {
+            self.write.remove(&file);
+        }
     }
 
     /// Write the journal: from here on the save counts.
@@ -97,7 +122,7 @@ impl Changes {
         let hash = hash_text(&text);
         text.push(b'\n');
         text.extend_from_slice(hash.as_bytes());
-        virtual_fs::write_file_atomically(&journal_of(folder), &text)
+        virtual_fs::change_files(&[(journal_of(folder), text.as_slice())], &[])
             .context("the journal of the save could not be written")
     }
 
@@ -108,19 +133,18 @@ impl Changes {
         for part in parts {
             virtual_fs::create_dir_all(&folder.join(part))?;
         }
-        self.write.par_iter().try_for_each(|(file, text)| {
-            virtual_fs::write_file_atomically(&folder.join(file), text.as_bytes())
-        })?;
-        for file in &self.delete {
-            let file = folder.join(file);
-            if virtual_fs::exists(&file)? {
-                virtual_fs::delete_path(&file)?;
-            }
-        }
+        let write = self.write.iter();
+        let write: Vec<(PathBuf, &[u8])> = write
+            .map(|(file, text)| (folder.join(file), text.as_bytes()))
+            .collect();
+        let delete: Vec<PathBuf> = self.delete.iter().map(|file| folder.join(file)).collect();
+        virtual_fs::change_files(&write, &delete)?;
         // Last: a level that is split by this save is not one before.
         if let Some(header) = &self.header {
-            virtual_fs::write_file_atomically(path, header.as_bytes())?;
+            virtual_fs::change_files(&[(path.to_owned(), header.as_bytes())], &[])?;
         }
+        // Only now: the journal cannot be gone from the disk before the files that
+        // it has are there.
         let journal = journal_of(folder);
         // All is written: it does not matter who took it away.
         if virtual_fs::exists(&journal)? {
