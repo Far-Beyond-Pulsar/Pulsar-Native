@@ -217,7 +217,10 @@ impl Outside {
             let change = match (known.parent, here.remove(&id)) {
                 (Some(_), _) if parent.is_none() => Some(Change::Went),
                 (None, Some(state)) => Some(Change::Came(state)),
-                (Some(_), Some(state)) => known.state.and_then(|old| Values::of(old, state)),
+                (Some(_), Some(state)) => known
+                    .state
+                    .and_then(|old| Values::of(old, state))
+                    .map(|values| Change::Values(Box::new(values))),
                 _ => None,
             };
             if let Some(change) = change {
