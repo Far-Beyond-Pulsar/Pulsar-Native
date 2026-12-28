@@ -16,6 +16,7 @@ use installed_plugins::fluids_plugin::fluids_component::simulation::Simulation;
 use installed_plugins::npcs_plugin::npcs_component::{
     agent, budget, build, NavAgentComponent, NavmeshComponent,
 };
+use installed_plugins::physics_plugin::wait_idle;
 use installed_plugins::voxel_plugin::voxel_component::{
     runtime::wait_for_voxel_worlds, VoxelTerrainComponent, VoxelTerrainLayersComponent,
 };
@@ -157,6 +158,7 @@ fn a_crate_floats_in_the_pond_and_goes_with_it() {
             level.hub.flush(FlushPoint::AfterSystems);
             let fluids = level.state.scope().resource::<FluidSession>();
             fluids.expect("fluids are in play").wait();
+            wait_idle(&level.state);
         }
         level
             .world
