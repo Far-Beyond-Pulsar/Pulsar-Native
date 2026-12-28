@@ -6,4 +6,5 @@ pub mod plugin_details;
 
 pub use empty_state::render_empty_state;
 pub use plugin_card::render_plugin_item;
+pub(crate) use plugin_details::render_external;
 pub use plugin_details::{detail_rows, render_detail_row, DetailRow};
