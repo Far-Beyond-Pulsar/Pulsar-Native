@@ -247,7 +247,7 @@ impl LevelStreaming {
         self.is_done()
     }
 
-    fn is_done(&self) -> bool {
+    pub(super) fn is_done(&self) -> bool {
         self.work.is_empty()
             && self.reading.is_empty()
             && self.leftover.is_empty()
