@@ -284,6 +284,7 @@ LevelEditor.Regions.Lost: "What you changed while the level was converted is not
 LevelEditor.Regions.Problems: "%{count} of the level's files have a problem; the log says which. Nothing was changed."
 LevelEditor.Streaming.Title: "Потокове завантаження рівня"
 LevelEditor.Streaming.StreamDistant: "Підвантажувати далекі об'єкти"
+LevelEditor.Streaming.RegionSize: "Розмір регіону"
 LevelEditor.Streaming.LoadRange: "Дальність завантаження"
 LevelEditor.Streaming.CellSize: "Розмір комірки"
 LevelEditor.Streaming.LayersOff: "Layers Off at Start"

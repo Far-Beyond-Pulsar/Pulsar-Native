@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use engine_backend::scene::level_streaming::heads;
 use engine_backend::scene::{SceneWorldExt as _, SiblingIndex, StableId};
 use engine_fs::virtual_fs;
-use level_files::{Region, SplitLevel};
+use level_files::{ClosedRegions, Region, SplitLevel};
 use pulsar_scene_model::world_ext::set_unique_ids;
 use pulsar_scenedb::World;
 use pulsar_solids::absent;
@@ -88,7 +88,9 @@ pub struct Files {
     /// The region of every object the files have, but for those that are in
     /// none.
     regions: HashMap<ObjectId, Region>,
-    closed: BTreeSet<Region>,
+    /// Its size is from when the level opened: a change of the setting is for
+    /// the next time.
+    closed: ClosedRegions,
     /// What the Hierarchy shows of objects that are not open.
     closed_objects: BTreeMap<ObjectId, ClosedObject>,
     /// Another one after each change of regions.
@@ -162,10 +164,12 @@ pub struct ClosedObject {
 }
 
 /// A region with something in it, as the Regions tab shows it.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RegionInfo {
     /// Which one it is.
     pub region: Region,
+    /// Its corner with the lowest x and z, in metres.
+    pub corner: [f64; 2],
     /// How many objects it has in the files.
     pub objects: usize,
     /// Whether its objects are in the world.
@@ -188,10 +192,10 @@ pub(super) fn open(path: &Path) -> Result<Option<(Value, SplitLevel)>, String> {
 /// not read. `None` when it has to be read whole ([`open`]).
 pub(super) fn open_in_part(
     path: &Path,
-    closed: &BTreeSet<Region>,
+    closed: &ClosedRegions,
     cache: Option<&Path>,
 ) -> Option<level_files::ReadInPart> {
-    if closed.is_empty() {
+    if closed.regions.is_empty() {
         return None;
     }
     match level_files::read_in_part(path, closed, cache) {
@@ -211,7 +215,7 @@ pub(super) fn opened(
     level: Option<SplitLevel>,
     objects: &[ObjectId],
     regions: HashMap<ObjectId, Region>,
-    closed: BTreeSet<Region>,
+    closed: ClosedRegions,
     closed_objects: BTreeMap<ObjectId, ClosedObject>,
 ) {
     set_unique_ids(world, level.is_some());
@@ -256,13 +260,13 @@ pub(super) fn were_deleted(world: &World, ids: &[ObjectId]) {
 }
 
 /// What is solid in closed regions is not known, for who asks (a navmesh).
-fn say_what_is_absent(world: &World, closed: &BTreeSet<Region>) {
+fn say_what_is_absent(world: &World, closed: &ClosedRegions) {
     let area = |region: &Region| {
-        let min = region.corner();
-        let max = min.map(|at| at + Region::SIZE);
+        let min = closed.size.corner(*region);
+        let max = min.map(|at| at + closed.size.metres());
         absent::Area { min, max }
     };
-    let areas: Vec<_> = closed.iter().map(area).collect();
+    let areas: Vec<_> = closed.regions.iter().map(area).collect();
     absent::set(world, &areas);
 }
 
@@ -290,8 +294,9 @@ pub fn regions(world: &World) -> Vec<RegionInfo> {
     }
     let info = |(region, objects)| RegionInfo {
         region,
+        corner: files.closed.size.corner(region),
         objects,
-        is_open: !files.closed.contains(&region),
+        is_open: !files.closed.regions.contains(&region),
     };
     counted.into_iter().map(info).collect()
 }
@@ -315,7 +320,8 @@ pub fn closed_regions_of(world: &World, ids: &[ObjectId]) -> BTreeSet<Region> {
     let files = lock(&files);
     let of = ids.iter().filter(|id| !files.came_in.contains(*id));
     let of = of.filter_map(|id| files.regions.get(id).copied());
-    of.filter(|region| files.closed.contains(region)).collect()
+    of.filter(|region| files.closed.regions.contains(region))
+        .collect()
 }
 
 /// The region the object `id` was in when the level was saved last. `None`: it
@@ -328,12 +334,19 @@ pub(super) fn region_of(world: &World, id: &str) -> Option<Region> {
 
 /// Every closed region.
 pub fn closed_regions(world: &World) -> BTreeSet<Region> {
-    files_of(world).map_or_else(BTreeSet::new, |files| closed_in(&files))
+    closed_with_size(world).map_or_else(BTreeSet::new, |closed| closed.regions)
+}
+
+/// [`closed_regions`] and the size they are of; `None` when the level is in one
+/// file.
+pub fn closed_with_size(world: &World) -> Option<ClosedRegions> {
+    files_of(world).map(|files| closed_in(&files))
 }
 
 /// Every closed region of the level whose files these are, whether it is still
-/// the open one or not. It needs no lock on the world.
-pub(crate) fn closed_in(files: &Handle) -> BTreeSet<Region> {
+/// the open one or not, and the size of its regions. It needs no lock on the
+/// world.
+pub(crate) fn closed_in(files: &Handle) -> ClosedRegions {
     lock(files).closed.clone()
 }
 
@@ -365,7 +378,10 @@ pub(super) fn regions_opened(world: &World, regions: &BTreeSet<Region>, ids: &[O
         return;
     };
     let mut files = lock(&files);
-    files.closed.retain(|region| !regions.contains(region));
+    files
+        .closed
+        .regions
+        .retain(|region| !regions.contains(region));
     let is_closed = |object: &ClosedObject| !regions.contains(&object.region);
     files.closed_objects.retain(|_, object| is_closed(object));
     files.revision = next_revision();
@@ -385,7 +401,7 @@ pub(super) fn regions_closed(
         return;
     };
     let mut files = lock(&files);
-    files.closed.extend(regions);
+    files.closed.regions.extend(regions);
     say_what_is_absent(world, &files.closed);
     for id in gone.keys() {
         files.came_in.remove(id);
@@ -405,7 +421,7 @@ pub(super) fn with_closed_regions(
     let (on_disk, closed) = {
         let files = lock(open);
         files.add_places(&mut places);
-        (files.on_disk.clone(), files.not_here(&files.closed))
+        (files.on_disk.clone(), files.not_here(&files.closed.regions))
     };
     on_disk.whole(level, &closed, &places)
 }
@@ -456,13 +472,14 @@ pub(super) fn save(
         .collect();
 
     // The editor asks for its regions while this goes on: see `OnDisk`.
-    let (on_disk, came_in, closed) = {
+    let (on_disk, came_in, closed, size) = {
         let files = lock(open);
         files.add_places(&mut places);
         (
             files.on_disk.clone(),
             files.came_in.clone(),
-            files.not_here(&files.closed),
+            files.not_here(&files.closed.regions),
+            files.closed.size,
         )
     };
     let mut elsewhere = None;
@@ -501,7 +518,7 @@ pub(super) fn save(
         }
         tracing::warn!("The object {id} did not come into the editor; its file is as it was");
     }
-    let regions = level_files::regions_of(&level, &heads.placeless);
+    let regions = level_files::regions_of(&level, size, &heads.placeless);
 
     let mut files = lock(open);
     // Another save may have put the level somewhere else by now.

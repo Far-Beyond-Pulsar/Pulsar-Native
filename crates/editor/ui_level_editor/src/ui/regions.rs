@@ -107,7 +107,7 @@ fn remember(state: &StateArc, cx: &mut App) {
     };
     let write = async move {
         let _remembers = REMEMBERS.lock();
-        let closed = split_files::closed_in(&files);
+        let closed = Some(split_files::closed_in(&files));
         if let Err(error) = regions::remember(project.as_ref(), &level, closed) {
             tracing::warn!("Which regions are closed is not remembered: {error:#}");
         }

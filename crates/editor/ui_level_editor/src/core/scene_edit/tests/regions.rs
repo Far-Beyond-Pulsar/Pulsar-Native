@@ -5,7 +5,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
 use engine_backend::scene::{new_scene, SceneWorldExt as _};
-use level_files::Region;
+use level_files::{ClosedRegions, Region, RegionSize};
 use parking_lot::RwLock;
 use pulsar_class::ClassRegistry;
 use std::sync::Arc;
@@ -539,6 +539,10 @@ fn a_level_opens_with_its_closed_regions_unread() {
     let folder = tempfile::tempdir().unwrap();
     let editor = Editor::new(folder.path(), true);
     let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+    let closed = ClosedRegions {
+        size: RegionSize::DEFAULT,
+        regions: middle,
+    };
     let cache = folder.path().join("heads.json");
     let listed = |mut prepared: PreparedLevel| {
         let mut state = LevelEditorState::new();
@@ -558,9 +562,9 @@ fn a_level_opens_with_its_closed_regions_unread() {
         let closed = split_files::closed_objects(&world).len();
         (ids, roots, rows, regions, closed)
     };
-    let mut whole = prepare_level_in_part(&editor.level, &BTreeSet::new(), None).unwrap();
-    whole.close(&middle);
-    let part = || prepare_level_in_part(&editor.level, &middle, Some(&cache)).unwrap();
+    let mut whole = prepare_level_in_part(&editor.level, None, None).unwrap();
+    whole.close(&closed);
+    let part = || prepare_level_in_part(&editor.level, Some(&closed), Some(&cache)).unwrap();
     let whole = listed(whole);
     assert_eq!(listed(part()), whole);
     assert!(whole.4 > 0, "something is closed");
@@ -575,6 +579,54 @@ fn a_level_opens_with_its_closed_regions_unread() {
     let end = text.find("\n  }").unwrap() + 4;
     std::fs::write(&file, format!("{}, <<<<<<<", &text[..end])).unwrap();
     assert_eq!(listed(part()), whole);
+}
+
+/// The setting counts from the next time the level is opened.
+#[test]
+fn an_open_level_keeps_its_region_size() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let (before, regions) = (editor.files(), editor.regions());
+    let size = Some(serde_json::json!(100.0));
+    let mut state = editor.state.write();
+    state.scene.world_settings.set_value(RegionSize::KEY, size);
+    drop(state);
+    editor.save();
+    let now = RegionSize::of(&level_files::read(&editor.level).unwrap().level);
+    assert_eq!(now.metres(), 100.0);
+    assert_eq!(editor.files(), before);
+    assert_eq!(editor.regions(), regions);
+
+    // It moves from the second region of 512 m into the first, with its child.
+    editor.run(SceneCommand::SetTransform {
+        id: editor.id("start-4").unwrap(),
+        position: Some([300.0, 0.0, 10.0]),
+        rotation: None,
+        scale: None,
+    });
+    editor.save();
+    let first = BTreeSet::from([Region { x: 0, z: 0 }]);
+    editor.state.write().scene.close_regions(&first).unwrap();
+    let is_here = |name: &str| editor.id(name).is_some();
+    assert_eq!(
+        ["start-1", "start-4", "start-3"].map(is_here),
+        [false, false, true]
+    );
+    let closed = split_files::closed_with_size(&editor.state.read().scene.world()).unwrap();
+    assert_eq!(closed.size, RegionSize::DEFAULT);
+
+    // Opened again, what was closed is of another size.
+    let opened = |closed: &ClosedRegions| {
+        let prepared = prepare_level_in_part(&editor.level, Some(closed), None);
+        prepared.unwrap().objects.len()
+    };
+    assert_eq!(opened(&closed), 9);
+    let regions = BTreeSet::from([Region { x: 3, z: 0 }]);
+    assert_eq!(opened(&ClosedRegions { size: now, regions }), 7);
+
+    assert!(editor.state.write().scene.undo());
+    editor.save();
+    assert_eq!(editor.files(), before);
 }
 
 #[test]

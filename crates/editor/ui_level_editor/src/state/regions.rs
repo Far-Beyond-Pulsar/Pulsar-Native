@@ -12,9 +12,10 @@ use std::time::{Duration, Instant};
 use engine_backend::scene::lock::{SceneLockExt as _, SceneWriteGuard};
 use engine_backend::scene::SceneWorldExt as _;
 use engine_fs::virtual_fs;
-use level_files::Region;
+use level_files::{ClosedRegions, Region, RegionSize};
 use parking_lot::RwLock;
 use plugin_editor_api::undo::lock;
+use serde::{Deserialize, Serialize};
 
 use super::scene::{SceneDomain, SceneEdit};
 use super::{EditorLoadingTask, LevelEditorState};
@@ -343,7 +344,15 @@ pub(crate) async fn bring_closed_regions(
 const MOST_LEVELS: usize = 64;
 
 /// By level, project-relative.
-type Remembered = BTreeMap<String, BTreeSet<Region>>;
+type Remembered = BTreeMap<String, Closed>;
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Closed {
+    /// From when all regions had the size that is the default now.
+    WithoutSize(BTreeSet<Region>),
+    WithSize(ClosedRegions),
+}
 
 fn file(project: &Path) -> PathBuf {
     project
@@ -371,12 +380,17 @@ pub(crate) fn heads_cache(project: &Path, level: &Path) -> Option<PathBuf> {
     Some(folder.join(name).with_extension("json"))
 }
 
-/// The regions that were closed in this level when it was open last. Empty when
+/// The regions that were closed in this level when it was open last. `None` when
 /// none was closed, or nothing is remembered. It reads the disk.
-pub(crate) fn remembered(project: &Path, level: &Path) -> BTreeSet<Region> {
-    let key = key(project, level);
-    key.and_then(|key| read(project).remove(&key))
-        .unwrap_or_default()
+pub(crate) fn remembered(project: &Path, level: &Path) -> Option<ClosedRegions> {
+    let closed = read(project).remove(&key(project, level)?)?;
+    Some(match closed {
+        Closed::WithoutSize(regions) => ClosedRegions {
+            size: RegionSize::DEFAULT,
+            regions,
+        },
+        Closed::WithSize(closed) => closed,
+    })
 }
 
 /// Held from reading the file to writing it, so that no other level's regions
@@ -384,12 +398,12 @@ pub(crate) fn remembered(project: &Path, level: &Path) -> BTreeSet<Region> {
 /// may be forgotten, which then opens whole.
 static WRITES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
-/// Remember, for this user, that `closed` are closed in `level`. It writes to
-/// the disk.
+/// Remember, for this user, that `closed` are closed in `level`; `None`:
+/// nothing is. It writes to the disk.
 pub(crate) fn remember(
     project: &Path,
     level: &Path,
-    closed: BTreeSet<Region>,
+    closed: Option<ClosedRegions>,
 ) -> anyhow::Result<()> {
     let Some(key) = key(project, level) else {
         return Ok(());
@@ -400,8 +414,8 @@ pub(crate) fn remember(
     while all.len() >= MOST_LEVELS {
         all.pop_first();
     }
-    if !closed.is_empty() {
-        all.insert(key, closed);
+    if let Some(closed) = closed.filter(|it| !it.regions.is_empty()) {
+        all.insert(key, Closed::WithSize(closed));
     }
     let file = file(project);
     if let Some(folder) = file.parent() {
@@ -419,12 +433,15 @@ mod tests {
         let project = tempfile::tempdir().unwrap();
         let project = project.path();
         let (town, sea) = (project.join("scene/town.level"), project.join("sea.level"));
-        let closed = BTreeSet::from([Region { x: 1, z: -2 }]);
+        let closed = Some(ClosedRegions {
+            size: RegionSize::LOWEST,
+            regions: BTreeSet::from([Region { x: 1, z: -2 }]),
+        });
         remember(project, &town, closed.clone()).unwrap();
         assert_eq!(remembered(project, &town), closed);
-        assert!(remembered(project, &sea).is_empty());
-        remember(project, &town, BTreeSet::new()).unwrap();
-        assert!(remembered(project, &town).is_empty());
+        assert_eq!(remembered(project, &sea), None);
+        remember(project, &town, None).unwrap();
+        assert_eq!(remembered(project, &town), None);
         for number in 0..100 {
             let level = project.join(format!("{number}.level"));
             remember(project, &level, closed.clone()).unwrap();
@@ -433,10 +450,30 @@ mod tests {
     }
 
     #[test]
+    fn what_was_remembered_without_a_size_still_counts() {
+        let project = tempfile::tempdir().unwrap();
+        let project = project.path();
+        let (town, sea) = (project.join("town.level"), project.join("sea.level"));
+        std::fs::create_dir_all(file(project).parent().unwrap()).unwrap();
+        std::fs::write(file(project), r#"{"town.level":[{"x":1,"z":-2}]}"#).unwrap();
+        let closed = Some(ClosedRegions {
+            size: RegionSize::DEFAULT,
+            regions: BTreeSet::from([Region { x: 1, z: -2 }]),
+        });
+        assert_eq!(remembered(project, &town), closed);
+        // It stays when another level is remembered.
+        remember(project, &sea, closed.clone()).unwrap();
+        assert_eq!(remembered(project, &town), closed);
+    }
+
+    #[test]
     fn levels_that_are_remembered_at_once_are_all_kept() {
         let project = tempfile::tempdir().unwrap();
         let project = project.path();
-        let closed = BTreeSet::from([Region { x: 1, z: -2 }]);
+        let closed = Some(ClosedRegions {
+            size: RegionSize::DEFAULT,
+            regions: BTreeSet::from([Region { x: 1, z: -2 }]),
+        });
         std::thread::scope(|scope| {
             for number in 0..32 {
                 let (level, closed) = (project.join(format!("{number}.level")), closed.clone());

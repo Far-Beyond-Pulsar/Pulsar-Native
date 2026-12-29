@@ -95,7 +95,11 @@ impl Arriving {
 
     /// All steps are done: the regions are open.
     pub fn have_opened(&self, world: &World) {
-        split_files::regions_opened(world, &self.prepared.closed, &self.prepared.object_ids);
+        split_files::regions_opened(
+            world,
+            &self.prepared.closed.regions,
+            &self.prepared.object_ids,
+        );
     }
 
     /// Take out again what is in the world. The regions are as closed as before.
