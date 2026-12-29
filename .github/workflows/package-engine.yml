@@ -6,8 +6,20 @@ name: Package engine
 
 # jactionlint ignore=concurrency-limits
 on:
+  # Also called by the Nightly repository, with the commit to build.
   workflow_call:
+    inputs:
+      ref:
+        description: The Pulsar-Native commit to build (default, the one that started the run)
+        type: string
+        default: ""
+      build_relay: &build_relay
+        description: Build the relay too
+        type: boolean
+        default: true
   workflow_dispatch:
+    inputs:
+      build_relay: *build_relay
 
 permissions:
   contents: read
@@ -23,9 +35,6 @@ jobs:
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
     timeout-minutes: 300
-    # Experimental platforms report but do not fail the run: the shared libraries have not been built
-    # with `cross`. There is no 32-bit Windows editor: wgpu's DX12 shader compiler has no build for it.
-    continue-on-error: ${{ matrix.experimental || false }}
     strategy:
       fail-fast: false
       matrix:
@@ -35,65 +44,18 @@ jobs:
           - { platform: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, smoke: true }
           - { platform: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, smoke: true }
           - { platform: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, smoke: true }
-          - { platform: macos-x86_64, os: macos-latest, target: x86_64-apple-darwin }
-          - { platform: linux-i686, os: ubuntu-latest, target: i686-unknown-linux-gnu, builder: cross, deb_arch: i386, multiarch: i386-linux-gnu, experimental: true }
-          - { platform: linux-armv7, os: ubuntu-latest, target: armv7-unknown-linux-gnueabihf, builder: cross, deb_arch: armhf, multiarch: arm-linux-gnueabihf, experimental: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          repository: Far-Beyond-Pulsar/Pulsar-Native
+          ref: ${{ inputs.ref || github.sha }}
           submodules: recursive
           persist-credentials: false
 
-      - name: Free disk space
-        if: runner.os == 'Linux'
-        run: sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
-
-      # rust-toolchain.toml pins the toolchain; the target must be installed for that one.
-      - name: Install the target for the pinned toolchain
-        shell: bash
-        run: rustup target add "${{ matrix.target }}"
-
-      - name: Install Linux dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libssl-dev libglib2.0-dev libgtk-3-dev \
-            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
-            libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev libudev-dev \
-            clang libclang-dev cmake lld
-
-      - name: Install macOS dependencies
-        if: runner.os == 'macOS'
-        run: |
-          brew install cmake pkg-config openssl@3 protobuf
-          echo "OPENSSL_DIR=$(brew --prefix openssl@3)" >> "$GITHUB_ENV"
-
-      # The image has the cross compiler only. It needs lld (.cargo/config.toml), the host tools of the
-      # Linux step above and the target's copy of each system library the editor links. A failed install
-      # fails the job here. No package that runs a target binary when installed (libglib2.0-dev pulls
-      # python3): the image cannot run one.
-      - name: Install cross
-        if: matrix.builder == 'cross'
-        env:
-          TARGET: ${{ matrix.target }}
-          MULTIARCH: ${{ matrix.multiarch }}
-        run: |
-          cargo install cross --locked --git https://github.com/cross-rs/cross
-          cat > Cross.toml <<EOF
-          [target.${{ matrix.target }}]
-          pre-build = [
-              "dpkg --add-architecture ${{ matrix.deb_arch }}",
-              "apt-get update",
-              "apt-get install -y --no-install-recommends lld clang libclang-dev",
-              "apt-get install -y --no-install-recommends libasound2-dev:${{ matrix.deb_arch }} libudev-dev:${{ matrix.deb_arch }} libfontconfig-dev:${{ matrix.deb_arch }} libxkbcommon-x11-dev:${{ matrix.deb_arch }}"
-          ]
-
-          [target.${{ matrix.target }}.env]
-          passthrough = ["PKG_CONFIG_ALLOW_CROSS", "PKG_CONFIG_PATH_${TARGET//-/_}"]
-          EOF
-          echo "PKG_CONFIG_ALLOW_CROSS=1" >> "$GITHUB_ENV"
-          echo "PKG_CONFIG_PATH_${TARGET//-/_}=/usr/lib/$MULTIARCH/pkgconfig" >> "$GITHUB_ENV"
+      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-rust
+        with:
+          target: ${{ matrix.target }}
 
       # No shared-library SDK: it serves crates compiled from the Helio commit it was released at,
       # also when the engine's pin has moved on without a version bump, and the build then fails
@@ -101,7 +63,6 @@ jobs:
       - name: Build and package
         shell: bash
         env:
-          BUILDER: ${{ matrix.builder || 'cargo' }}
           RUST_BACKTRACE: "1"
         run: scripts/package-release.sh --target "${{ matrix.target }}" --platform "${{ matrix.platform }}" --out release-artifacts
 
@@ -123,6 +84,7 @@ jobs:
   # asset names avoid the engine's platform words: Hubs already installed match any asset that has them.
   relay:
     name: relay ${{ matrix.platform }}
+    if: inputs.build_relay
     runs-on: ${{ matrix.os }}
     timeout-minutes: 90
     strategy:
@@ -136,18 +98,15 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          repository: Far-Beyond-Pulsar/Pulsar-Native
+          ref: ${{ inputs.ref || github.sha }}
           submodules: recursive
           persist-credentials: false
 
-      - name: Install the target for the pinned toolchain
-        shell: bash
-        run: rustup target add "${{ matrix.target }}"
-
-      - name: Install Linux dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends pkg-config libssl-dev protobuf-compiler lld
+      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-rust
+        with:
+          target: ${{ matrix.target }}
 
       - name: Build
         shell: bash
