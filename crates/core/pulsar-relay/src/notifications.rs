@@ -503,6 +503,12 @@ impl NotificationStore {
     }
 }
 
+impl Default for NotificationStore {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod home_server_tests {
     use super::validated_home_server;
