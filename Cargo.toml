@@ -476,6 +476,8 @@ helio-network-fit = { opt-level = 3 }
 fluids_sim = { opt-level = 3 }
 # And the weather of a planet, for every cell of its air.
 weather_sim = { opt-level = 3 }
+# What it is at each of thousands of places a second, for the fog (`helio_pass_sky::weather`).
+helio-pass-sky = { opt-level = 3 }
 # And every wheel of every vehicle, many times a physics step.
 vehicles_sim = { opt-level = 3 }
 # The lens pass's bundled prescriptions are traced at renderer start-up

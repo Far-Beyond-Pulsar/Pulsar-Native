@@ -5142,6 +5142,7 @@ dependencies = [
  "helio-pass-ray-fog",
  "helio-pass-volumetric-fog",
  "helio-scene-join",
+ "helio-tasks",
  "helio_component",
  "profiling_api",
  "pulsar_air",
@@ -8289,6 +8290,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam 0.33.5",
+ "half",
  "helio-components",
  "helio-core",
  "helio-feature-api",
