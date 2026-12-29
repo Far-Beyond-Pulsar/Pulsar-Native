@@ -12,6 +12,9 @@ use pulsar_scenedb::World;
 pub struct Weather {
     /// Of the air, K.
     pub warmth: f32,
+    /// How near the air at the ground is to dew, 0 to 1: its relative humidity.
+    /// 0 where it has no vapour at all.
+    pub damp: f32,
     /// The mean wind, m/s, in the world's axes. For the gusts in it ask
     /// [`crate::wind_at`].
     pub wind: Vec3,
@@ -21,6 +24,13 @@ pub struct Weather {
     pub snow: f32,
     /// Dust over it, kg/m²: what is in the air, not what lies.
     pub dust: f32,
+    /// How much of the light from straight above that dust takes: its optical
+    /// depth. 1 leaves a third of it.
+    pub dims: f32,
+    /// How far up from the ground most of that dust reaches, m.
+    pub dust_reaches: f32,
+    /// Dust that the wind lifts from it, kg/m² a second.
+    pub lifts: f32,
     /// Dust that settles on it, kg/m² a second.
     pub settles: f32,
     /// How much of the sky the clouds hide, 0 to 1.
