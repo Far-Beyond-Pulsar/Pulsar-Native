@@ -11,12 +11,17 @@
 //! or decoded: a delta restore keeps every
 //! surviving instance's entity and writes its value back as a clone, so undo
 //! never reloads an asset.
+//!
+//! What another program changes in the level's files goes into the recorded
+//! states too ([`followed`]), so undo does not take it back.
 
-use std::collections::HashMap;
+pub(crate) mod followed;
+
+use std::collections::{HashMap, HashSet};
 
 use engine_backend::scene::classes::CarriedSlots;
 use engine_backend::scene::SceneWorldExt;
-use pulsar_scenedb::World;
+use pulsar_scenedb::{Entity, World};
 
 use pulsar_world_registry::InstanceSnapshot;
 
@@ -59,6 +64,9 @@ pub struct SceneHistoryDelta {
     pub(crate) after: SceneHistorySnapshot,
     /// What the Edit menu calls it ("Undo Move").
     pub(crate) label: Option<UndoLabel>,
+    /// Another program replaced a part of what it changed, and the person is
+    /// not told yet that undo leaves that part out.
+    pub(crate) overtaken: bool,
 }
 
 /// An undo entry's name: the shell's locale key, or a plugin's own
@@ -127,7 +135,7 @@ pub fn capture_history_snapshot(world: &World) -> SceneHistorySnapshot {
 /// stands for its root, and a restore rebuilds the instance from the class
 /// as it is then.
 pub fn capture_history_subset(world: &World, ids: &[ObjectId]) -> SceneHistorySnapshot {
-    let mut wanted = std::collections::HashSet::new();
+    let mut wanted = HashSet::new();
     let mut entities = Vec::new();
     let mut class_roots = Vec::new();
     for id in ids {
@@ -152,6 +160,23 @@ pub fn capture_history_subset(world: &World, ids: &[ObjectId]) -> SceneHistorySn
             }
         }
     }
+    capture_entities(world, &entities, &class_roots)
+}
+
+/// Capture the objects `ids` that are in `world`, without what is under them.
+fn capture_objects(world: &World, ids: &HashSet<ObjectId>) -> SceneHistorySnapshot {
+    let entities: Vec<Entity> = ids.iter().filter_map(|id| world.entity_for(id)).collect();
+    let is_root = |entity: &Entity| pulsar_class::world::is_class_root(world, *entity);
+    let class_roots: Vec<Entity> = entities.iter().copied().filter(is_root).collect();
+    capture_entities(world, &entities, &class_roots)
+}
+
+/// Capture `entities`, of which `class_roots` are placed classes.
+fn capture_entities(
+    world: &World,
+    entities: &[Entity],
+    class_roots: &[Entity],
+) -> SceneHistorySnapshot {
     let mut class_instances = HashMap::new();
     let mut class_held = HashMap::new();
     let mut class_built = HashMap::new();
@@ -160,7 +185,7 @@ pub fn capture_history_subset(world: &World, ids: &[ObjectId]) -> SceneHistorySn
         // Every edit of a placed class is captured here, on the UI thread: the
         // project is only scanned for an instance that was never built.
         let mut registry = None;
-        for root in class_roots {
+        for &root in class_roots {
             let Some(id) = world.stable_id_of(root) else {
                 continue;
             };

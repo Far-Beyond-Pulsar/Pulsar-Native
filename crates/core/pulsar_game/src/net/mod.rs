@@ -533,8 +533,14 @@ impl TickLoop {
         if !store.world.is_alive(entity) {
             return;
         }
+        let mut entity = entity;
         if let Some(id) = SceneWorldExt::stable_id_of(&store.world, entity).map(str::to_owned) {
             self.keep_from_streaming(&mut store.world, &id);
+            // Another entity, if its layer was unloaded.
+            let Some(kept) = store.world.entity_for(&id) else {
+                return;
+            };
+            entity = kept;
         }
         store.world.insert(entity, Replicated);
     }

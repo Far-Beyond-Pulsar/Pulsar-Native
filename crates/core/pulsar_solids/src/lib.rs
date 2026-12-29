@@ -18,7 +18,8 @@
 //! ([`SolidSource::ball`]), and what goes on all the way round it asks it for
 //! those ([`SolidSource::round_columns`], [`SolidSource::round_footing`]), and
 //! the other sources for what they have standing there
-//! ([`SolidSource::columns_around`]).
+//! ([`SolidSource::columns_around`]). Who wants the whole planet at once asks
+//! for its map ([`SolidSource::round_map`]).
 //!
 //! What is thinner than a reader's columns stands between two of them as often
 //! as not. A reader to whom that matters asks for it as it is
@@ -430,6 +431,30 @@ pub trait SolidSource: Send + Sync {
     /// from its middle. What changed since is in [`Self::block_changes`],
     /// and moving or turning it changes nothing.
     fn round_columns(&self, _area: &round::RoundArea, _out: &mut SolidColumns) -> bool {
+        true
+    }
+
+    /// The land of a ball as a map of it shows it, for who wants to know all of
+    /// a planet at once: `tops` gets how high its ground is in each column of
+    /// `area`, and of what. A source that can smooths that over the width of a
+    /// column, and leaves out caves, and what was dug or built. None where there
+    /// is no ground. False while the source does not know yet; then `tops` is of
+    /// no use.
+    ///
+    /// Unless a source says otherwise, these are the tops of its
+    /// [`Self::round_columns`]. One whose columns take long to tell should.
+    fn round_map(&self, area: &round::RoundArea, tops: &mut Vec<Option<round::Top>>) -> bool {
+        tops.clear();
+        let mut columns = SolidColumns::default();
+        if !self.round_columns(area, &mut columns) {
+            return false;
+        }
+        columns.solid(area.len(), |solids| {
+            tops.push(solids.last().map(|solid| round::Top {
+                height: solid.top,
+                surface: solid.surface,
+            }));
+        });
         true
     }
 

@@ -12,8 +12,6 @@ plugin_editor_api = { workspace = true }
 # their origin.
 pulsar_plugins = { workspace = true }
 inventory = { workspace = true }
-# The import options' field types (`options`).
-pulsar_reflection = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 twox-hash = { workspace = true }

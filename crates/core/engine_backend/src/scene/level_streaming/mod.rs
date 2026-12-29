@@ -28,6 +28,7 @@ mod plan;
 mod run;
 pub mod sources;
 mod store;
+mod unload;
 mod written;
 
 pub use bodies::{StreamingBodiesRegistration, StreamingBody};
@@ -35,16 +36,24 @@ pub use changed::ChangedPart;
 pub use cooked::{cook, cooked_path, open_cooked};
 pub(super) use plan::part_of;
 pub use plan::{
-    placeless, KeptGroup, KeptReason, StreamedCells, StreamingReport, StreamingSettings,
+    heads, placeless, KeptGroup, KeptReason, StreamedCells, StreamingReport, StreamingSettings,
 };
 pub use run::LevelStreaming;
 pub use sources::{AreaState, SourceId, StreamingSource, StreamingSourceRegistration};
+pub use unload::Unloaded;
 
 /// How far a component matters around its object, in the object's own units (a
 /// mesh's bounding radius, a light's range) or in metres, as its class is
 /// registered. `None`: this one has no known
 /// reach, so its object stays in the world.
 pub type Reach = fn(&dyn Any) -> Option<f32>;
+
+/// The assets a component's [`Reach`] is read from, such as a mesh and its
+/// skeleton, as paths in the project (`meshes/house.mesh`): a level's files have
+/// them, and are the same on every machine. All of them, or a change of one that
+/// is left out goes unseen. The reach has to be that of the files as they are
+/// when it is asked for, and not one remembered for a while.
+pub type ReachAssets = fn(&dyn Any) -> Vec<String>;
 
 /// Does to the value a level gives (the second) what the class's own loading
 /// did to the one in the world (the first), such as a mesh that lists the
@@ -61,6 +70,8 @@ pub struct StreamingClassRegistration {
     pub reach: Reach,
     /// The reach does not grow with the object's scale.
     pub in_metres: bool,
+    /// `None` for a class whose reach follows from its own values alone.
+    pub reach_assets: Option<ReachAssets>,
     /// `None` for a class whose loading changes nothing a level saves.
     pub as_loaded: Option<AsLoaded>,
 }

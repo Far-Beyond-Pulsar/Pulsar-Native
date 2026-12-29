@@ -5,7 +5,7 @@ edition = "2021"
 description = "Scene collaboration: a field-level document adapter over the editor's scene, for the collab protocol"
 
 [dependencies]
-collab = { path = "../../ui/wgpui-component/crates/collab" }
+collab = { workspace = true }
 serde_json = { workspace = true }
 
 [lints]

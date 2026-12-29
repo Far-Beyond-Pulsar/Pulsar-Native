@@ -1,5 +1,6 @@
 //! Splitting a prepared level into what stays and the cells that stream.
 
+use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -27,9 +28,11 @@ use pulsar_scene_model::partitions::CONTENT_SPACE_PROP;
 use pulsar_scenedb::stream::ChunkId;
 
 mod groups;
+mod heads;
 mod placeless;
 mod report;
 
+pub use heads::heads;
 pub use placeless::placeless;
 pub use report::{KeptGroup, KeptReason, StreamingReport};
 
@@ -84,6 +87,8 @@ pub struct StreamedCells {
     /// order: they come in for the save to be put back
     /// ([`super::LevelStreaming::bring_what_is_kept`]).
     pub(super) kept: Vec<usize>,
+    /// Objects that play destroyed before: see [`StreamedCells::without`].
+    pub(super) gone: HashSet<String>,
     pub(super) cells: Vec<Cell>,
     pub(super) units: Vec<Unit>,
     /// Each streaming object's unit.
@@ -166,6 +171,14 @@ impl StreamedCells {
         self.cells.is_empty()
     }
 
+    /// These, but the objects of `gone` do not come in: play destroyed them
+    /// before. When their layer is unloaded they are there again.
+    pub fn without(mut self, gone: &HashSet<String>) -> Self {
+        let gone = gone.iter().filter(|id| self.unit_of.contains_key(*id));
+        self.gone = gone.cloned().collect();
+        self
+    }
+
     /// How many objects stream.
     pub fn objects(&self) -> usize {
         self.cells.iter().map(|cell| cell.objects).sum()
@@ -173,6 +186,20 @@ impl StreamedCells {
 }
 
 impl PreparedLevelFile {
+    /// The ids of the objects that are in a layer, their own or the one of what
+    /// they are under.
+    pub fn objects_in_layers(&self) -> HashSet<String> {
+        let mut found = HashSet::new();
+        // The file lists parents before children.
+        for object in self.objects() {
+            let above = object.parent.as_ref().is_some_and(|it| found.contains(it));
+            if above || layer_of(object).is_some() {
+                found.insert(object.id.clone());
+            }
+        }
+        found
+    }
+
     /// The names of the level's layers ([`super::layers`]), in order, whether or
     /// not anything in them can leave the world. An older level that never
     /// [streams](Self::split_for_streaming) has none.
@@ -355,6 +382,26 @@ impl Own {
     }
 }
 
+/// The value `record` holds; `None` when its class is not there or cannot read
+/// it.
+fn decoded(record: &ComponentRecord) -> Option<Box<dyn Any + Send + Sync>> {
+    let record = pulsar_scene_model::ComponentInstance {
+        class_name: record.class_name.clone(),
+        enabled: record.enabled,
+        data: record.data.clone(),
+    };
+    pulsar_world_registry::instances::decode_record(&record).ok()?
+}
+
+/// How far `value`, of a class that `declared` this, matters.
+fn reach_of(value: &dyn Any, declared: Declared) -> Option<f32> {
+    let (Declared::Scaled(reach) | Declared::Metres(reach) | Declared::Solid(reach)) = declared
+    else {
+        return None;
+    };
+    reach(value).filter(|reach| reach.is_finite())
+}
+
 fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> Own {
     let reason = if object_type(object.object_type) == ObjectType::Camera {
         Some(KeptReason::Camera)
@@ -388,21 +435,8 @@ fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> 
             own.streams = false;
             break;
         }
-        let reach = declared.and_then(|declared| {
-            let (Declared::Scaled(reach) | Declared::Metres(reach) | Declared::Solid(reach)) =
-                declared
-            else {
-                return None;
-            };
-            let record = pulsar_scene_model::ComponentInstance {
-                class_name: record.class_name.clone(),
-                enabled: record.enabled,
-                data: record.data.clone(),
-            };
-            let value = pulsar_world_registry::instances::decode_record(&record);
-            reach(value.ok()??.as_ref())
-        });
-        match (reach.filter(|reach| reach.is_finite()), declared) {
+        let reach = declared.and_then(|declared| reach_of(decoded(record)?.as_ref(), declared));
+        match (reach, declared) {
             (Some(reach), Some(Declared::Scaled(_))) => {
                 own.has_extent = true;
                 own.reach = own.reach.max(reach);
@@ -784,6 +818,7 @@ fn take_units(
         frames: tree.frames,
         layers: tree.layers,
         kept: Vec::new(),
+        gone: HashSet::new(),
         cells,
         units,
         unit_of,

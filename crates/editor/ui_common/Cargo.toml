@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[package.metadata.cargo-shear]
+ignored = ["reflection_dylib"]
+
 [dependencies]
 level_files = { workspace = true }
 ui_shell = { workspace = true }
@@ -21,8 +24,6 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 anyhow.workspace = true
 rust-i18n.workspace = true
-rust-i18n-macro = "=4.2.1"
-rust-i18n-support = "=4.2.1"
 tracing.workspace = true
 parking_lot = { workspace = true }
 image.workspace = true
@@ -56,7 +57,6 @@ pulsar_reflection = { workspace = true, features = ["prims-gpui"] }
 # The shared reflection library then takes GPUI from the UI libraries. Asked for by editor crates only:
 # a game links reflection without the UI framework.
 reflection_dylib = { workspace = true, features = ["gpui"] }
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "charset", "http2", "rustls-no-provider", "system-proxy"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }

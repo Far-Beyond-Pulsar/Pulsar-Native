@@ -127,6 +127,9 @@ fn cargo_tree(root: &Path, target: &str, args: &[String]) -> Result<Vec<(Package
         .current_dir(root)
         .args([
             "tree",
+            // CI forces colour on, and `parse_line` reads plain text.
+            "--color",
+            "never",
             "--target",
             target,
             "-e",

@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[package.metadata.cargo-shear]
+ignored = ["window_manager"]
+
 [dependencies]
 # UI framework
 gpui-ce.workspace = true

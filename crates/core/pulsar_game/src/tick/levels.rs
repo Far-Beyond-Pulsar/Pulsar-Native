@@ -66,7 +66,7 @@ use pulsar_solids::absent;
 use super::TickLoop;
 use crate::game_control::LevelEvent;
 use crate::save::format::SaveData;
-use crate::save::restore::{patch_level, Restore};
+use crate::save::restore::{patch_all_but, Restore};
 use crate::save::sublevels::{self, Sublevel};
 use crate::save::{SaveStore, SlotInfo};
 use crate::zones::{Zone, ZoneMap};
@@ -382,9 +382,11 @@ fn prepare(
     let layers = prepared.layers();
     let part = shape.zone.as_ref();
     let shared_out = part.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
+    let mut gone = HashSet::new();
     if let Some(saved) = &mut saved {
         saved.sublevels = sublevels::prepare(&saved.save, prepared.registry());
-        patch_level(&mut prepared, &saved.save);
+        let layered = prepared.objects_in_layers();
+        gone = patch_all_but(&mut prepared, &saved.save, &layered);
     }
     prepared.validate().map_err(|e| e.to_string())?;
     let json = level_files::read_text(&path).map_err(|e| format!("{e:#}"))?;
@@ -403,7 +405,11 @@ fn prepare(
     kept.extend(shared_out.iter().flatten().cloned());
     let cells = prepared
         .split_for_streaming(&kept)
-        .map(|cells| keep_cells_on_disk(cells, content));
+        .map(|cells| keep_cells_on_disk(cells.without(&gone), content));
+    if !gone.is_empty() {
+        // Those that are in no cell never come back.
+        prepared.patch_objects(&|object| gone.contains(&object.id), Vec::new());
+    }
     Ok(Prepared {
         level,
         saved,

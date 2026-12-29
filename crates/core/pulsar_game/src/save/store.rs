@@ -28,7 +28,8 @@ use serde::{Deserialize, Serialize};
 use super::format::SaveData;
 
 const MAGIC: &[u8; 8] = b"PULSAVE\0";
-const FORMAT_VERSION: u32 = 1;
+/// 2: a layer that was unloaded is an object, not a word.
+const FORMAT_VERSION: u32 = 2;
 const HEADER: usize = 8 + 4 + 4 + 8 + 16;
 /// Longest slot name, in characters.
 const MAX_SLOT_NAME: usize = 64;

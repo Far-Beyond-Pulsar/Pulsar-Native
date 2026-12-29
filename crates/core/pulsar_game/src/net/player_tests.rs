@@ -517,7 +517,7 @@ fn a_player_asks_only_of_their_own_character() {
     assert_eq!(east(asked_of(&games[0], 2)), 0);
 }
 
-/// A row of a hundred lamps, 10 m apart, that streams.
+/// A row of a hundred lamps, 10 m apart, in a level that is split into regions.
 fn street(root: &Path) {
     let lamps: Vec<_> = (0..100)
         .map(|n| {
@@ -540,7 +540,9 @@ fn street(root: &Path) {
             "level_streaming": true, "streaming_cell_size": 10.0, "streaming_load_range": 100.0
         },
     });
-    std::fs::write(root.join("street.level"), level.to_string()).expect("a level file");
+    let file = root.join("street.level");
+    std::fs::write(&file, level.to_string()).expect("a level file");
+    fixtures::split_into_regions(&file);
 }
 
 fn has(game: &TickLoop, lamp: usize) -> bool {
@@ -726,6 +728,109 @@ fn a_layer_is_off_for_everyone() {
     run_until(&mut games, "it is back", |g| {
         has(&g[1], 61) && has(&g[2], 61)
     });
+}
+
+/// The server unloads a layer and turns it on again: it is as the level has it
+/// for those who are there and who joins later, also what had been destroyed.
+#[test]
+fn an_unloaded_layer_is_as_the_level_has_it_for_everyone() {
+    use engine_backend::scene::level_streaming::layers;
+
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = project();
+    street(project.path());
+    let content = pulsar_content::ContentRoot::project(project.path());
+    let _installed = Installed::new(content);
+    let (server, address) = street_server(project.path());
+    let mut games = vec![server];
+    join_street(&mut games, project.path(), &address, 1);
+    let lamp = |game: &TickLoop, n: usize| {
+        let store = game.scene_store.read_traced();
+        store.world.entity_for(&format!("lamp{n}"))
+    };
+    let x = |game: &TickLoop, n: usize| {
+        let store = game.scene_store.read_traced();
+        let lamp = store.world.entity_for(&format!("lamp{n}"))?;
+        let transform = store.world.get::<pulsar_scene_model::Transform>(lamp)?;
+        Some(transform.load().position[0])
+    };
+    let character = role(&games[0], PLAYER_CHARACTER_ROLE, 1).expect("there");
+    stand(&games[0], character, 620.0);
+    view(&games[1], 620.0);
+    run_until(&mut games, "the player is there", |g| {
+        has(&g[0], 61) && has(&g[1], 61) && has(&g[1], 62)
+    });
+    let shared = lamp(&games[0], 61).expect("there");
+    games[0].replicate(shared);
+    wait(&mut games);
+    games[0]
+        .scene_store
+        .write_traced()
+        .world
+        .despawn_tree(shared);
+    run_until(&mut games, "it is destroyed for everyone", |g| {
+        !has(&g[0], 61) && !has(&g[1], 61)
+    });
+    for game in &games {
+        stand(game, lamp(game, 62).expect("there"), 625.0);
+    }
+
+    {
+        let store = games[0].scene_store.read_traced();
+        assert!(layers::unload(&store.world, "east"));
+        assert!(layers::set_on(&store.world, "east", true));
+    }
+    run_until(&mut games, "it is as it was", |g| {
+        g.iter()
+            .all(|game| has(game, 61) && x(game, 62) == Some(620.0))
+    });
+    wait(&mut games);
+    assert!(games.iter().all(|game| has(game, 61)));
+    join_street(&mut games, project.path(), &address, 2);
+    view(&games[2], 620.0);
+    run_until(&mut games, "the second player has all of it", |g| {
+        has(&g[2], 61) && has(&g[2], 62)
+    });
+    wait(&mut games);
+    assert!(games.iter().all(|game| has(game, 61)));
+}
+
+/// Something of a layer is to be told to the players when the layer was unloaded
+/// a moment ago: it is the object the level brings in again.
+#[test]
+fn what_an_unloaded_layer_brings_back_can_be_replicated_at_once() {
+    use engine_backend::scene::level_streaming::layers;
+
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = project();
+    street(project.path());
+    let content = pulsar_content::ContentRoot::project(project.path());
+    let _installed = Installed::new(content);
+    let (server, _) = street_server(project.path());
+    let mut games = vec![server];
+    view(&games[0], 620.0);
+    run_until(&mut games, "it is there", |g| has(&g[0], 61));
+    let lamp = |game: &TickLoop| {
+        let store = game.scene_store.read_traced();
+        store.world.entity_for("lamp61").expect("there")
+    };
+    let before = lamp(&games[0]);
+    {
+        let store = games[0].scene_store.read_traced();
+        assert!(layers::unload(&store.world, "east"));
+        assert!(layers::set_on(&store.world, "east", true));
+    }
+    games[0].replicate(before);
+    let now = lamp(&games[0]);
+    assert_ne!(now, before);
+    wait(&mut games);
+    assert_eq!(lamp(&games[0]), now);
+    let store = games[0].scene_store.read_traced();
+    assert!(store.world.get::<super::Replicated>(now).is_some());
 }
 
 /// Play changed a part of the level and everyone left it: who joins later finds

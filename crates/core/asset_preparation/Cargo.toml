@@ -5,6 +5,9 @@ edition = "2024"
 publish = false
 description = "Preparing assets in the editor: the AssetPreparer registration through which a plugin declares what has to be made for an asset, and the one preparation thread that makes it, each job a task with its own log. Shipped games link none of it."
 
+[package.metadata.cargo-shear]
+ignored = ["inventory"]
+
 [dependencies]
 # Each job is a task, on one registered service thread.
 editor_task_queue = { workspace = true }
@@ -16,7 +19,7 @@ parking_lot = { workspace = true }
 # The setting for how many jobs run at once, and free memory, which bounds it.
 engine_state = { workspace = true }
 pulsar_settings = { workspace = true }
-sysinfo = { version = "0.39", default-features = false, features = ["system"] }
+sysinfo = { workspace = true, features = ["system"] }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 

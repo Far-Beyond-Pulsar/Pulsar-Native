@@ -22,7 +22,7 @@ uuid = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
-pulsar_traits = { path = ".", features = ["test-roles"] }
+pulsar_traits = { workspace = true, features = ["test-roles"] }
 
 [features]
 # The engine's four gameplay roles (`GAME_MODE_ROLE`, ...) as engine-owned

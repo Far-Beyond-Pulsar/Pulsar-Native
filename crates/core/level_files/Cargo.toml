@@ -8,7 +8,7 @@ description = "A level as files: one file, or a header and one file per object, 
 [dependencies]
 engine_fs  = { workspace = true }
 anyhow     = { workspace = true }
-rayon      = "1"
+rayon      = { workspace = true }
 serde      = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 sha2       = { workspace = true }

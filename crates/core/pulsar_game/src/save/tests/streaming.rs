@@ -12,6 +12,7 @@ pulsar_plugins::inventory::submit! {
         class_name: "VaultComponent",
         reach: |_| Some(1.0),
         in_metres: false,
+        reach_assets: None,
         as_loaded: None,
     }
 }
@@ -161,29 +162,108 @@ fn a_play_through_saves_the_same_with_streaming_on_and_off() {
     assert!(!on.objects.is_empty());
 }
 
+/// [`streaming_project`], in which `n1` to `n3` are in the layer `quest`. If it
+/// `streams` it is split into regions.
+fn quest_project(streams: bool) -> Project {
+    let project = streaming_project();
+    let file = project.path().join("test.level");
+    let mut level: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
+    level["world_settings"]["level_streaming"] = json!(streams);
+    for n in 1..=3 {
+        level["objects"][n]["props"] = json!({ "layer": "quest" });
+    }
+    std::fs::write(&file, level.to_string()).unwrap();
+    if streams {
+        split_into_regions(&file);
+    }
+    project
+}
+
+fn put_coins(game: &TickLoop, id: &str, coins: i32) {
+    let mut store = game.scene_store.write();
+    let vault = vaults(&store.world, id)[0].0;
+    let mut vault = store.world.get_mut::<VaultComponent>(vault).unwrap();
+    vault.coins = coins;
+}
+
+/// A layer that was unloaded has nothing of what play changed in it, in the game
+/// and in a save of the same tick. What play changes after that is saved again.
+#[test]
+fn a_saved_game_forgets_what_was_unloaded() {
+    for streams in [true, false] {
+        let project = quest_project(streams);
+        let mut game = play(project.path());
+        let turn = |game: &mut TickLoop, on: bool| {
+            let known = layers::set_on(&game.scene_store.read().world, "quest", on);
+            assert!(known);
+            go_to(game, 0.0);
+            go_to(game, 0.0);
+        };
+        put_coins(&game, "n1", 50);
+        despawn(&game, "n2");
+        game.tick_once();
+        // Once from a save that knows of the changes.
+        let before = save(&mut game, "before");
+        assert_eq!(ids(&before.destroyed), ["n2"]);
+        drop(game);
+        let mut game = load(project.path(), "before");
+        assert_eq!(coins(&game, "n1"), 50);
+        despawn(&game, "n3");
+
+        assert!(layers::unload(&game.scene_store.read().world, "quest"));
+        let unloaded = save(&mut game, "unloaded");
+        assert_eq!(ids(&unloaded.destroyed), [""; 0]);
+        assert_eq!(unloaded.objects.len(), 0, "{:?}", unloaded.objects);
+        assert_eq!(unloaded.layers["quest"].state, LayerState::Off);
+        let mut loaded = load(project.path(), "unloaded");
+        for game in [&mut game, &mut loaded] {
+            go_to(game, 0.0);
+            assert!((1..=3).all(|n| !present(game, &format!("n{n}"))));
+            let later = save(game, "later");
+            assert_eq!(later.destroyed, unloaded.destroyed);
+            assert_eq!(later.objects, unloaded.objects);
+            turn(game, true);
+            assert!((1..=3).all(|n| present(game, &format!("n{n}"))));
+            assert_eq!(coins(game, "n1"), 1);
+        }
+        drop(loaded);
+
+        put_coins(&game, "n1", 70);
+        game.tick_once();
+        turn(&mut game, false);
+        let kept = save(&mut game, "kept");
+        assert_eq!(ids(kept.objects.keys()), ["n1"]);
+        assert_eq!(kept.layers, unloaded.layers, "how often it was is kept");
+        let mut game = load(project.path(), "kept");
+        turn(&mut game, true);
+        assert_eq!(coins(&game, "n1"), 70);
+
+        // It is gone from where nobody is, too.
+        turn(&mut game, false);
+        assert!(layers::unload(&game.scene_store.read().world, "quest"));
+        assert!(layers::set_on(
+            &game.scene_store.read().world,
+            "quest",
+            true
+        ));
+        go_to(&mut game, 900.0);
+        let far = save(&mut game, "far");
+        assert_eq!(far.objects.len(), 0, "{:?}", far.objects);
+        assert_eq!(ids(&far.destroyed), [""; 0]);
+    }
+}
+
 /// What the layers are set to is saved, and what play changed in one that is not on.
 #[test]
 fn a_saved_game_knows_its_layers() {
     use LayerState::{Off, On, Ready};
 
     for (streams, out) in [(true, Off), (false, Off), (true, Ready), (false, Ready)] {
-        let project = streaming_project();
-        let file = project.path().join("test.level");
-        let mut level: serde_json::Value =
-            serde_json::from_str(&std::fs::read_to_string(&file).unwrap()).unwrap();
-        level["world_settings"]["level_streaming"] = json!(streams);
-        for n in 1..=3 {
-            level["objects"][n]["props"] = json!({ "layer": "quest" });
-        }
-        std::fs::write(&file, level.to_string()).unwrap();
+        let project = quest_project(streams);
         let mut game = play(project.path());
         assert!(present(&game, "n1") && present(&game, "n3"));
-        {
-            let mut store = game.scene_store.write();
-            let vault = vaults(&store.world, "n1")[0].0;
-            let mut vault = store.world.get_mut::<VaultComponent>(vault).unwrap();
-            vault.coins = 50;
-        }
+        put_coins(&game, "n1", 50);
         despawn(&game, "n2");
         game.tick_once();
         let turn = |game: &mut TickLoop, to: LayerState| {

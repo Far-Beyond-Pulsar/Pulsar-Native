@@ -346,6 +346,7 @@ LevelEditor.Regions.Lost: "What you changed while the level was converted is not
 LevelEditor.Regions.Problems: "%{count} of the level's files have a problem; the log says which. Nothing was changed."
 LevelEditor.Streaming.Title: "Level Streaming"
 LevelEditor.Streaming.StreamDistant: "Stream Distant Objects"
+LevelEditor.Streaming.RegionSize: "Region Size"
 LevelEditor.Streaming.LoadRange: "Load Range"
 LevelEditor.Streaming.CellSize: "Cell Size"
 LevelEditor.Streaming.LayersOff: "Layers Off at Start"

@@ -280,11 +280,11 @@ impl LevelEditorPanel {
                             use crate::state::regions;
                             let project = engine_state::get_project_path();
                             let project = project.as_ref().map(std::path::Path::new);
-                            let closed = project.map(|it| regions::remembered(it, &path));
+                            let closed = project.and_then(|it| regions::remembered(it, &path));
                             let heads = project.and_then(|it| regions::heads_cache(it, &path));
                             level_io::prepare_level_in_part(
                                 &path,
-                                &closed.unwrap_or_default(),
+                                closed.as_ref(),
                                 heads.as_deref(),
                             )?
                         }
@@ -628,6 +628,7 @@ impl LevelEditorPanel {
             )> = None;
             let mut shown_levels = engine_backend::scene::sublevel_display::applied_generation();
             let mut streaming = crate::ui::streaming_findings::StreamingFindings::default();
+            let mut outside = crate::ui::outside_changes::OutsideChanges::default();
             loop {
                 // A shared session moves presence (carets, cameras, selections)
                 // through this loop: a frame, not three, between a key press
@@ -687,6 +688,8 @@ impl LevelEditorPanel {
                         let _ = this.update(cx, |_, cx| cx.notify());
                     });
                 }
+                // Another program changed the level's files.
+                outside.follow(&poll_state);
                 // Viewports added by the split buttons (dropped ones pruned).
                 let extras = poll_extras.live();
                 // Undo/redo from a caller without a renderer handle (the AI

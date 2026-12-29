@@ -5,6 +5,9 @@ edition = "2021"
 publish = false
 description = "Loads every plugin library of an install, each in a process of its own, through the editor's own loader."
 
+[package.metadata.cargo-shear]
+ignored = ["plugin_editor_api", "pulsar_workspace_hack"]
+
 # Build it in the same cargo invocation as the plugin libraries (`just load-test`), or its types are not theirs:
 #   cargo run -p plugin_builder -- --release --out <dir> --with load_tester
 [dependencies]
@@ -26,7 +29,7 @@ profiling = { workspace = true }
 reflection_dylib = { workspace = true }
 scenedb_api = { workspace = true }
 helio_dylib = { workspace = true }
-pulsar_workspace_hack = { path = "../workspace_hack" }
+pulsar_workspace_hack = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

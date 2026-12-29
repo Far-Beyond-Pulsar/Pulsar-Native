@@ -11,7 +11,6 @@ description = "What is solid in a scene: the contract through which whoever owns
 pulsar_plugins = { workspace = true }
 pulsar_scenedb = { workspace = true }
 glam = { workspace = true }
-inventory = { workspace = true }
 
 [lints]
 workspace = true
