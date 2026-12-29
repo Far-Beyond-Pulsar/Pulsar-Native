@@ -69,6 +69,10 @@ name = "wind"
 path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-wind/tests/wind.rs"
 
 [[test]]
+name = "shelter"
+path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-shelter/tests/shelter.rs"
+
+[[test]]
 name = "pipeline_status"
 path = "../../crates/renderer/helio/crates/helio/tests/pipeline_status.rs"
 
@@ -106,6 +110,7 @@ helio-feature-api = { workspace = true }
 helio-frame-api = { workspace = true }
 helio-pass-air-light = { workspace = true }
 helio-pass-wind = { workspace = true }
+helio-pass-shelter = { workspace = true }
 helio-graph-asset = { workspace = true }
 helio-pass-debug-overlay = { workspace = true }
 helio-pass-denoise = { workspace = true }

@@ -29,14 +29,15 @@ pub struct Screen {
 }
 
 impl Screen {
-    /// With `rays`, the frame traces its shadows where the adapter can.
-    fn new(rays: bool) -> Option<Self> {
+    /// With `rays`, the frame traces its shadows where the adapter can. Without
+    /// `water` in its levels a software adapter will do.
+    fn new(rays: bool, water: bool) -> Option<Self> {
         let instance =
             wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle_from_env());
         let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
         // Lavapipe (Mesa 25.2) crashes in the water's underwater shaders,
         // which run until the GPU has said the eye is out of the water.
-        if adapter.get_info().device_type == wgpu::DeviceType::Cpu {
+        if water && adapter.get_info().device_type == wgpu::DeviceType::Cpu {
             return None;
         }
         let features = helio::usable_adapter_features(&adapter);
@@ -113,10 +114,22 @@ impl Screen {
         renderer: &mut HelioRenderer,
         name: &str,
     ) -> image::RgbaImage {
+        self.frame_after(level, renderer, name, u32::MAX)
+    }
+
+    /// [`Self::frame`], after `most` frames where it takes more until all the
+    /// light has settled.
+    pub fn frame_after(
+        &self,
+        level: &LevelEditorState,
+        renderer: &mut HelioRenderer,
+        name: &str,
+        most: u32,
+    ) -> image::RgbaImage {
         let view = self.target.create_view(&Default::default());
         let started = Instant::now();
         let mut settled = 0;
-        while settled <= renderer.capture_settling_frames() {
+        while settled <= renderer.capture_settling_frames().min(most) {
             assert!(
                 started.elapsed() < Duration::from_secs(600),
                 "{name}: still loading or compiling after ten minutes"
@@ -290,22 +303,27 @@ pub fn level(objects: &[Object]) -> LevelEditorState {
 
 /// `None` (and the test says so) without a hardware GPU.
 pub fn screen() -> Option<Screen> {
-    screen_with(true)
+    screen_with(true, true)
 }
 
 /// One whose frames draw shadow maps.
 pub fn screen_without_rays() -> Option<Screen> {
-    screen_with(false)
+    screen_with(false, true)
 }
 
-fn screen_with(rays: bool) -> Option<Screen> {
+/// One for levels without water, which a software adapter draws too.
+pub fn screen_of_dry_land() -> Option<Screen> {
+    screen_with(true, false)
+}
+
+fn screen_with(rays: bool, water: bool) -> Option<Screen> {
     let _ = tracing_subscriber::fmt()
         .with_max_level(tracing::Level::WARN)
         .with_test_writer()
         .try_init();
-    let screen = Screen::new(rays);
+    let screen = Screen::new(rays, water);
     if screen.is_none() {
-        eprintln!("skipping: no hardware GPU");
+        eprintln!("skipping: no GPU that draws it");
     }
     engine_state::EngineContext::new().set_global();
     engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
