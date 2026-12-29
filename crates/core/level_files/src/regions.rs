@@ -16,7 +16,7 @@ use serde_json::Value;
 
 use crate::index::Index;
 use crate::object::{file_of, Descriptor, Object};
-use crate::split::{join, SplitLevel};
+use crate::split::{join, SplitLevel, UNKNOWN};
 use crate::{hash_of, is_split, is_split_now, journal, objects_folder};
 
 /// A region, by its number along x and z. Which ground that is depends on the
@@ -245,13 +245,50 @@ fn region_of(transform: &Value, size: RegionSize) -> Option<Region> {
     Some(size.region_at([at(0)?, at(1)?, at(2)?]))
 }
 
+impl Descriptor {
+    /// The region it is in when it is a topmost object of a level with regions of
+    /// this `size`; `None` when it has no place.
+    pub fn region(&self, size: RegionSize) -> Option<Region> {
+        region_of(&self.transform, size).filter(|_| !self.placeless)
+    }
+}
+
+/// What [`SplitLevel::read_some`] read.
+pub struct ReadSome {
+    /// The objects, as a level in one file.
+    pub level: Value,
+    pub files: ReadFiles,
+}
+
+/// What the files of some objects held when they were read.
+#[derive(Clone, Debug, Default)]
+pub struct ReadFiles {
+    files: Vec<(Descriptor, [u8; 32])>,
+    /// Those of them that are at the top of the level, as the files of the
+    /// objects they are under are gone.
+    lost: Vec<String>,
+    /// Objects whose files are not there.
+    gone: Vec<String>,
+}
+
+impl ReadFiles {
+    /// Leave out the objects whose ids `keep` refuses.
+    pub fn retain(&mut self, keep: impl Fn(&str) -> bool) {
+        self.files.retain(|(descriptor, _)| keep(&descriptor.id));
+        self.lost.retain(|id| keep(id));
+        self.gone.retain(|id| keep(id));
+    }
+}
+
 impl SplitLevel {
-    /// The objects `ids` of the level `path` alone, read now, as a level in one
-    /// file. Ids the level does not have are left out, and objects whose files
-    /// are gone: they do not keep the others out. A file that cannot be read is
-    /// an error, and so is it when all objects are gone: the folder, or the level
-    /// is one file by now.
-    pub fn read_some(&mut self, path: &Path, ids: &BTreeSet<String>) -> Result<Value> {
+    /// The objects `ids` of the level `path` alone, read now. Ids the level does
+    /// not have are left out, and objects whose files are gone: they do not keep
+    /// the others out. A file that cannot be read is an error, and so is it when
+    /// all objects are gone: the folder, or the level is one file by now.
+    ///
+    /// Who goes on with what was read has to call [`Self::know`]. Until then what
+    /// another program changed in these files still counts as a change.
+    pub fn read_some(&self, path: &Path, ids: &BTreeSet<String>) -> Result<ReadSome> {
         let folder = objects_folder(path);
         anyhow::ensure!(
             ids.is_empty() || virtual_fs::is_dir(&folder),
@@ -262,12 +299,12 @@ impl SplitLevel {
             let file = folder.join(file_of(id));
             if !virtual_fs::exists(&file)? {
                 tracing::warn!("The object {id} is left out: {} is gone", file.display());
-                return Ok(None);
+                return Ok((id, None));
             }
             let bytes = virtual_fs::read_file(&file)?;
-            Ok(Some((Object::from_text(&bytes)?, hash_of(&bytes))))
+            Ok((id, Some((Object::from_text(&bytes)?, hash_of(&bytes)))))
         });
-        let read: Vec<Option<(Object, [u8; 32])>> = read.collect::<Result<_>>()?;
+        let read: Vec<(&String, Option<(Object, [u8; 32])>)> = read.collect::<Result<_>>()?;
         // After the objects: they are deleted once the level is one file.
         let header: Value = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
         anyhow::ensure!(
@@ -275,22 +312,71 @@ impl SplitLevel {
             "{} is one file by now: open it again",
             path.display()
         );
-        let read: Vec<(Object, [u8; 32])> = read.into_iter().flatten().collect();
+        let gone = read.iter().filter(|(_, object)| object.is_none());
+        let gone = gone.map(|(id, _)| (*id).clone()).collect();
+        let read: Vec<(Object, [u8; 32])> = read.into_iter().filter_map(|it| it.1).collect();
         let here: HashSet<String> = read.iter().map(|it| it.0.descriptor.id.clone()).collect();
         let mut objects = Vec::with_capacity(read.len());
+        let mut files = Vec::with_capacity(read.len());
+        let mut lost = Vec::new();
         for (mut object, hash) in read {
             let of = &mut object.descriptor;
-            self.was_read(of, hash);
-            if of.parent.as_ref().is_some_and(|it| !ids.contains(it)) {
+            files.push((of.clone(), hash));
+            // Of a ring of parents one is at the top.
+            let is_lost = self.parent_of(&of.id).is_none();
+            if is_lost || of.parent.as_ref().is_some_and(|it| !ids.contains(it)) {
                 of.parent = None;
             }
             // Its parent is one of those that are gone.
             if of.parent.as_ref().is_some_and(|it| !here.contains(it)) {
                 of.parent = None;
-                self.lost_its_parent(&of.id);
+                lost.push(of.id.clone());
             }
             objects.push(object);
         }
-        Ok(join(header, objects))
+        Ok(ReadSome {
+            level: join(header, objects),
+            files: ReadFiles { files, lost, gone },
+        })
+    }
+
+    /// The objects whose files were not read yet: [`read_in_part`] leaves those of
+    /// closed regions.
+    pub fn unread(&self) -> BTreeSet<String> {
+        let all = self.objects.iter();
+        let unread = all.filter(|(_, known)| known.hash == UNKNOWN);
+        unread.map(|(id, _)| id.clone()).collect()
+    }
+
+    /// The objects of `files` that another program changed or deleted: their files
+    /// held something else than is known of them, or were gone. Nothing can be said
+    /// of what a file holds that was not read before, so its object is none of
+    /// these.
+    pub fn differ(&self, files: &ReadFiles) -> HashSet<String> {
+        let differs = |id: &str, hash: [u8; 32]| {
+            let known = self.objects.get(id).filter(|known| known.hash != UNKNOWN);
+            known.is_some_and(|known| !known.fits(Some(hash)))
+        };
+        let differ = files.files.iter();
+        let differ = differ.filter(|(of, hash)| differs(&of.id, *hash));
+        let gone = files.gone.iter().filter(|id| self.has(id));
+        let differ = differ.map(|(of, _)| &of.id).chain(gone);
+        differ.cloned().collect()
+    }
+
+    /// The level goes on with what `files` held: a save compares with that, and
+    /// [`Self::outside`] tells of later changes only: also when the file of an
+    /// object that was gone comes back. [`Self::differ`] says before what others
+    /// changed.
+    pub fn know(&mut self, files: &ReadFiles) {
+        for (descriptor, hash) in &files.files {
+            self.was_read(descriptor, *hash);
+        }
+        for id in &files.lost {
+            self.lost_its_parent(id);
+        }
+        for id in &files.gone {
+            self.objects.remove(id);
+        }
     }
 }

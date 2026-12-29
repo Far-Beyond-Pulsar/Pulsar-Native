@@ -34,10 +34,26 @@ use crate::scripting::driver::PlayerSpawn;
 /// Leave the save's destroyed objects out of the level, and put its spawned
 /// ones in.
 pub(crate) fn patch_level(level: &mut PreparedLevelFile, save: &SaveData) {
+    patch_all_but(level, save, &HashSet::new());
+}
+
+/// [`patch_level`], but destroyed objects that are in `layers` stay in the
+/// level, for a layer that is unloaded brings them back. Returns their ids. One
+/// goes all the same when something that was under it is still there, or when
+/// what it was under goes.
+pub(crate) fn patch_all_but(
+    level: &mut PreparedLevelFile,
+    save: &SaveData,
+    layers: &HashSet<String>,
+) -> HashSet<String> {
     // What was under a destroyed object went with it, unless play moved it
     // first (the save then says where): also what a newer version of the
     // level put there. Parents come before children in the file.
     let mut gone: HashSet<String> = HashSet::new();
+    let is_replaced = |id: &str| {
+        let state = save.objects.get(id);
+        state.is_some_and(|state| state.spawned.is_some())
+    };
     for object in level.objects() {
         let moved = save
             .objects
@@ -45,11 +61,30 @@ pub(crate) fn patch_level(level: &mut PreparedLevelFile, save: &SaveData) {
             .is_some_and(|state| state.parent.is_some());
         let under_gone = object.parent.as_ref().is_some_and(|p| gone.contains(p));
         // One a player took away and brought back is put in below.
-        let replaced = (save.objects.get(&object.id)).is_some_and(|state| state.spawned.is_some());
+        let replaced = is_replaced(&object.id);
         if save.destroyed.contains(&object.id) || replaced || (under_gone && !moved) {
             gone.insert(object.id.clone());
         }
     }
+    let mut above_the_living: HashSet<&str> = HashSet::new();
+    for object in level.objects().iter().rev() {
+        if !gone.contains(&object.id) || above_the_living.contains(object.id.as_str()) {
+            above_the_living.extend(object.parent.as_deref());
+        }
+    }
+    let mut stay: HashSet<String> = HashSet::new();
+    for object in level.objects() {
+        let above = object.parent.as_ref();
+        if gone.contains(&object.id)
+            && layers.contains(&object.id)
+            && !is_replaced(&object.id)
+            && !above_the_living.contains(object.id.as_str())
+            && above.is_none_or(|above| !gone.contains(above) || stay.contains(above))
+        {
+            stay.insert(object.id.clone());
+        }
+    }
+    gone.retain(|id| !stay.contains(id));
     let spawned = save
         .objects
         .iter()
@@ -87,6 +122,7 @@ pub(crate) fn patch_level(level: &mut PreparedLevelFile, save: &SaveData) {
         })
         .collect();
     level.patch_objects(&|object| gone.contains(&object.id), spawned);
+    stay
 }
 
 /// A save being put onto a world whose level was patched with it.

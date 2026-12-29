@@ -334,6 +334,22 @@ impl ChangeTracker {
         }
     }
 
+    /// Of the level's objects that play took out, those that `is_forgotten` says
+    /// so of come back as the level has them.
+    pub(crate) fn forget_the_gone(&mut self, world: &World, is_forgotten: &dyn Fn(&str) -> bool) {
+        self.gone_before.retain(|id| !is_forgotten(id));
+        self.level
+            .retain(|entity, id| world.is_alive(*entity) || !is_forgotten(id));
+        self.cut_whole();
+    }
+
+    /// The next cut of a world that is kept says all there is.
+    pub(crate) fn cut_whole(&mut self) {
+        if let Some(recent) = &mut self.recent {
+            recent.incomplete = true;
+        }
+    }
+
     /// Everything of `entity` may be other than the level has it.
     fn touch(&mut self, world: &World, entity: Entity) {
         self.moved.insert(entity);

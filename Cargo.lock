@@ -9558,6 +9558,7 @@ dependencies = [
  "input_plugin",
  "inventory",
  "lens_plugin",
+ "level_files",
  "lifecycle_fixture_plugin",
  "light2d_plugin",
  "lights_plugin",

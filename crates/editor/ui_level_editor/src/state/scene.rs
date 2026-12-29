@@ -7,6 +7,7 @@
 //! (running on the GPUI main thread) can detect changes made by background
 //! threads (AI tools, asset import, etc.) and trigger a re-render.
 
+use crate::scene_edit::history::followed::Before;
 use crate::scene_edit::{self, ObjectId, SceneHistoryDelta, SceneHistorySnapshot, SceneObjectData};
 use crate::world_settings_data::WorldSettingsData;
 use engine_backend::scene::lock::SceneLockExt as _;
@@ -108,7 +109,10 @@ pub struct SceneDomain {
     /// edit (a sculpt stroke), in the order they were made, bounded at
     /// [`MAX_UNDO_HISTORY`]. Registered with the host's `UndoService` under
     /// the level's file (see [`Self::set_current_scene`]).
-    history: SharedHistory<SceneEdit>,
+    pub(super) history: SharedHistory<SceneEdit>,
+    /// Objects in closed regions that another program changed, as the history
+    /// knows them ([`Self::bring_history_up_to_date`]).
+    pub(super) unfollowed: Before,
     /// The host's undo histories, when the editor was given them: the
     /// level's history is registered there under its file.
     pub undo_service: Option<UndoService>,
@@ -175,6 +179,9 @@ impl UndoEntry for SceneEdit {
 
 const OVERTAKEN_UNDO_NOTICE: &str = "Someone else changed this object after your edit, \
      and undo would take their change back too. Undo again to do it anyway.";
+
+const PARTLY_LEFT_OUT_NOTICE: &str = "Another program changed some of the same values after \
+     your edit. They stay as they are in the files.";
 
 const STALE_SELECTION_NOTICE: &str = "The selection inside this object was dropped: what it \
     held has been replaced since (its file changed). Nothing was changed; select again.";
@@ -274,6 +281,7 @@ impl Default for SceneDomain {
             collab: None,
             shared_level: Default::default(),
             pending_notice: None,
+            unfollowed: Before::default(),
             saving: Arc::default(),
             held: Arc::default(),
             converting: Arc::default(),
@@ -313,6 +321,7 @@ impl SceneDomain {
             collab: self.collab.clone(),
             shared_level: Default::default(),
             pending_notice: None,
+            unfollowed: Before::default(),
             saving: Arc::default(),
             held: Arc::default(),
             converting: Arc::default(),
@@ -454,6 +463,7 @@ impl SceneDomain {
         self.current_scene = path;
         if !keep_history {
             self.history = new_history();
+            self.unfollowed = Before::default();
             self.level_epoch = self.level_epoch.wrapping_add(1);
             self.held = Arc::default();
             self.is_converted = false;
@@ -562,6 +572,7 @@ impl SceneDomain {
             before: pre_state,
             after: post_state,
             label,
+            overtaken: false,
         })));
         history.seal();
     }
@@ -859,6 +870,7 @@ impl SceneDomain {
             let stepped = session.lock().undo();
             return self.after_collab_step(stepped, "undo");
         }
+        // The step stays: the files may be repaired.
         if !self.open_for_next_step(false) {
             return false;
         }
@@ -877,6 +889,9 @@ impl SceneDomain {
                     // keeps the ids it names in scope, so redoing a removal
                     // removes the object.
                     delta.after = current;
+                    if std::mem::take(&mut delta.overtaken) {
+                        self.pending_notice = Some(PARTLY_LEFT_OUT_NOTICE.to_owned());
+                    }
                     true
                 }
             })
@@ -919,6 +934,9 @@ impl SceneDomain {
                     // Undo returns to the state just left; `after` keeps its
                     // ids in scope, so undoing a redone add removes the object.
                     delta.before = current;
+                    if std::mem::take(&mut delta.overtaken) {
+                        self.pending_notice = Some(PARTLY_LEFT_OUT_NOTICE.to_owned());
+                    }
                     true
                 }
             })
@@ -1169,6 +1187,7 @@ impl SceneDomain {
             session.lock().close();
         }
         self.history = new_history();
+        self.unfollowed = Before::default();
     }
 
     /// The scene as a collaboration backend.
