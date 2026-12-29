@@ -16,7 +16,7 @@ use super::{
 };
 
 /// The set is cleared of what is gone when it has grown to this, and then
-/// each time it has doubled.
+/// each time it has doubled. A guess: so few cost next to nothing.
 const TIDY_FROM: usize = 1024;
 
 /// See the module doc.
