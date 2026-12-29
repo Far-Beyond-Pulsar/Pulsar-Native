@@ -114,6 +114,7 @@ impl SplitLevel {
                 order: String::new(),
                 parent: None,
                 lost_parent: None,
+                more: Box::default(),
             });
             known.hash = hash;
             known.maybe = None;
