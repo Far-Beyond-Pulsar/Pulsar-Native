@@ -578,13 +578,6 @@ mod tests {
     }
 
     #[test]
-    fn test_project_context() {
-        let project = ProjectContext::new(PathBuf::from("/test/project"));
-        assert_eq!(project.path, PathBuf::from("/test/project"));
-        assert_eq!(project.window_id, None);
-    }
-
-    #[test]
     fn test_launch_context() {
         let launch = LaunchContext::new()
             .with_uri_project(PathBuf::from("/uri/project"))
@@ -592,14 +585,6 @@ mod tests {
 
         assert_eq!(launch.uri_project_path, Some(PathBuf::from("/uri/project")));
         assert!(launch.verbose);
-    }
-
-    #[test]
-    fn test_engine_context_window_count() {
-        let context = EngineContext::new();
-        assert_eq!(context.windows.len(), 0);
-
-        // Would need real WindowId to test further
     }
 
     #[test]

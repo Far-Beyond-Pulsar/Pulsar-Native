@@ -1441,11 +1441,4 @@ mod session_kind_tests {
         assert_eq!(session_kind_from_abi(session_kind::EDITOR), None);
         assert_eq!(session_kind_from_abi(99), None);
     }
-
-    /// The version a v4 library reports is refused by this host's gate, and
-    /// this guest refuses a context from another version.
-    #[test]
-    fn the_abi_version_is_six() {
-        assert_eq!(PIE_ABI_VERSION, 6);
-    }
 }

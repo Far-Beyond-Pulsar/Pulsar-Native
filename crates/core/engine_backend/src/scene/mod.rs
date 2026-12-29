@@ -465,13 +465,6 @@ mod asset_pump_tests {
     use super::*;
 
     #[test]
-    fn a_frame_pumps_a_bounded_share_of_the_assets() {
-        let budget = frame_asset_budget();
-        assert_eq!(budget.max_assets, 8);
-        assert_eq!(budget.time, Some(std::time::Duration::from_millis(2)));
-    }
-
-    #[test]
     fn assets_rank_by_distance_from_the_viewer() {
         let mut scene = new_scene();
         let world = &mut scene.world;

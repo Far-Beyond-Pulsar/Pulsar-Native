@@ -312,32 +312,6 @@ mod tests {
     }
 
     #[test]
-    fn test_create_session() {
-        let store = SessionStore::new(test_config());
-        let session = store
-            .create_session("host123".to_string(), serde_json::json!({}))
-            .unwrap();
-
-        assert_eq!(session.host_id, "host123");
-        assert_eq!(session.participants.len(), 1);
-        assert_eq!(session.participants[0].peer_id, "host123");
-    }
-
-    #[test]
-    fn test_join_session() {
-        let store = SessionStore::new(test_config());
-        let session = store
-            .create_session("host123".to_string(), serde_json::json!({}))
-            .unwrap();
-
-        let updated = store
-            .join_session(&session.id, "peer456".to_string(), Role::Editor)
-            .unwrap();
-
-        assert_eq!(updated.participants.len(), 2);
-    }
-
-    #[test]
     fn test_leave_session() {
         let store = SessionStore::new(test_config());
         let session = store

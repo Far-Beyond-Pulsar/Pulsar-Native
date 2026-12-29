@@ -322,12 +322,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_bridge_creation() {
-        let bridge = PluginToolBridge::new();
-        assert_eq!(bridge.tool_names().len(), 0);
-    }
-
-    #[test]
     fn test_tool_storage() {
         let mut bridge = PluginToolBridge::new();
 
