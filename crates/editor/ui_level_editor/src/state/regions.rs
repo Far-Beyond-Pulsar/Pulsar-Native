@@ -87,6 +87,26 @@ impl SceneDomain {
         waits
     }
 
+    /// Put `prepared`, just read from `files`, into the level in one go. The undo
+    /// history must not be locked.
+    fn bring_regions(&mut self, files: &Handle, prepared: PreparedLevel) {
+        self.note_what_differs(files, &prepared);
+        level_io::open_regions(&mut self.world_mut(), prepared);
+        self.bring_history_up_to_date();
+    }
+
+    /// Note for the undo history what another program had changed in `prepared`,
+    /// read from `files`, before any of it comes in: only what is closed is noted
+    /// as the history has it. [`Self::bring_history_up_to_date`] uses it once the
+    /// regions are open; if they do not open, it waits for the next time.
+    fn note_what_differs(&mut self, files: &Handle, prepared: &PreparedLevel) {
+        let changed = level_io::changed_in(files, prepared);
+        if !changed.is_empty() {
+            let before = self.note_for_history(&changed);
+            self.unfollowed.extend(before);
+        }
+    }
+
     /// Take `regions` out of the editor. The level has to be saved.
     pub fn close_regions(&mut self, regions: &BTreeSet<Region>) -> Result<(), RegionsBusy> {
         if let Some(busy) = self.regions_busy() {
@@ -97,6 +117,13 @@ impl SceneDomain {
         }
         let selected = self.selected_objects();
         level_io::close_regions(&mut self.world_mut(), regions);
+        self.keep_selected(&selected);
+        self.regions_changed();
+        Ok(())
+    }
+
+    /// Select what is left of `selected`, after others went.
+    pub(super) fn keep_selected(&mut self, selected: &[ObjectId]) {
         let left: Vec<ObjectId> = {
             let world = self.world();
             let is_here = |id: &ObjectId| world.entity_for(id).is_some();
@@ -105,11 +132,9 @@ impl SceneDomain {
         if left.len() != selected.len() {
             self.select_objects(&left);
         }
-        self.regions_changed();
-        Ok(())
     }
 
-    fn regions_changed(&mut self) {
+    pub(super) fn regions_changed(&mut self) {
         self.construct_pump.request_rescan();
         self.bump_revision(false);
     }
@@ -119,9 +144,9 @@ impl SceneDomain {
     /// what it changes.
     pub(crate) fn regions_of_next_step(&self, redo: bool) -> BTreeSet<Region> {
         let needs = {
-            let mut history = lock(self.history());
+            let history = lock(self.history());
             let next = if redo {
-                history.redo_entries_mut().next().map(|edit| &*edit)
+                history.redo_entries().next()
             } else {
                 history.undo_entries().next_back()
             };
@@ -138,10 +163,18 @@ impl SceneDomain {
     }
 
     /// Open what the next step needs, now. `false` when it cannot be read: the
-    /// step has to stay in the history, as it may be read later.
+    /// step has to stay in the history, as it may be read later. The history must
+    /// not be locked: what opens may change the step, or drop it.
     pub(super) fn open_for_next_step(&mut self, redo: bool) -> bool {
-        let regions = self.regions_of_next_step(redo);
-        self.read_and_open(&regions)
+        loop {
+            let revision = lock(&self.history).revision();
+            let regions = self.regions_of_next_step(redo);
+            let is_open = self.read_and_open(&regions);
+            // Another step is next when this one was dropped.
+            if !is_open || lock(&self.history).revision() == revision {
+                return is_open;
+            }
+        }
     }
 
     fn read_and_open(&mut self, regions: &BTreeSet<Region>) -> bool {
@@ -154,7 +187,7 @@ impl SceneDomain {
         };
         let registry = classes::project_registry();
         match level_io::prepare_regions(&files, regions, &registry) {
-            Ok(prepared) => level_io::open_regions(&mut self.world_mut(), prepared),
+            Ok(prepared) => self.bring_regions(&files, prepared),
             Err(error) => {
                 tracing::error!("{error}");
                 self.pending_notice = Some(error);
@@ -184,8 +217,9 @@ fn is_open(scene: &SceneDomain, files: &Handle) -> bool {
 /// happens when another level is open by now. The error is for the person.
 ///
 /// It reads the files, which may take long: not for the UI thread. The level can
-/// be edited meanwhile. Then it is held while the objects come in, a slice at a
-/// time.
+/// be edited meanwhile, and follow what another program changes in its files;
+/// what was read may be too old then, and is read again. Then it is held while the
+/// objects come in, a slice at a time.
 pub(crate) async fn open_in_steps(
     state: &RwLock<LevelEditorState>,
     files: &Handle,
@@ -202,8 +236,8 @@ pub(crate) async fn open_in_steps(
 }
 
 /// [`open_in_steps`] with what was read of `files` when they had these
-/// [`split_files::closings`]. `false` when there were more since: nothing has
-/// opened, and the files have to be read again.
+/// [`split_files::closings`]. `false` when there were more since, or a change in
+/// the files was followed: nothing has opened, and they have to be read again.
 pub(crate) async fn open_prepared(
     state: &RwLock<LevelEditorState>,
     files: &Handle,
@@ -214,13 +248,17 @@ pub(crate) async fn open_prepared(
     let _one = ONE_AT_A_TIME.lock().await;
     let (_held, loading) = {
         // Nobody else finds the level free between the question and the hold.
-        let state = state.write();
+        let mut state = state.write();
         if let Some(busy) = state.scene.regions_busy() {
             return Err(busy.text());
         }
-        // No region closes from here on.
-        if split_files::closings(files) != closings {
+        // No region closes from here on, and nothing is followed.
+        let is_same = split_files::closings(files) == closings;
+        if !is_same || !level_io::is_up_to_date(files, &prepared) {
             return Ok(false);
+        }
+        if is_open(&state.scene, files) {
+            state.scene.note_what_differs(files, &prepared);
         }
         (state.scene.hold(), begin_loading(&state))
     };
@@ -237,6 +275,7 @@ pub(crate) async fn open_prepared(
         return Ok(true);
     }
     arriving.have_opened(&state.scene.world());
+    state.scene.bring_history_up_to_date();
     state.scene.regions_changed();
     Ok(true)
 }

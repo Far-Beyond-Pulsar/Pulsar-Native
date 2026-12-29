@@ -41,7 +41,9 @@ pub(crate) fn open(state: StateArc, regions: BTreeSet<Region>, window: &mut Wind
 /// Undo, or with `redo` redo, the last edit, and whether that changed anything.
 /// When the edit is in closed regions they open first, on another thread, and the
 /// step follows there: this is then `false`, and the panel hears of the step from
-/// `pending_selection_sync`. It is dropped when there is another edit by then.
+/// `pending_selection_sync`. It is left when there is another edit by then, or when
+/// another program's changes in these regions took it out of the history, which the
+/// person is told.
 pub(crate) fn step_history(state: &StateArc, redo: bool, executor: &BackgroundExecutor) -> bool {
     let mut open = state.write();
     if !redo {
