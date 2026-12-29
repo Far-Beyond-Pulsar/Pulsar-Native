@@ -25,6 +25,8 @@
 //!
 //! Traits and gameplay roles are `pulsar_traits`', not this crate's.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 pub mod disk_budget;
 pub mod edit_journal;
 pub mod events;

@@ -1,5 +1,7 @@
 //! The tree keeps one owner per concept, and the check catches a copy.
 
+#![expect(clippy::disallowed_methods)]
+
 use one_owner::{copies, exceptions, read_tree, Source};
 
 fn root() -> std::path::PathBuf {

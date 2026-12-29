@@ -4,11 +4,13 @@
 //! respawns them at a checkpoint, they die again, the match is lost and the
 //! level restarts with the score and the health back to where they began.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::{Arc, Mutex};
 
 use installed_plugins as _;
 
-use engine_backend::scene::{attachments, SceneWorldExt, Transform};
+use engine_backend::scene::{attachments, Transform};
 use installed_plugins::gameplay_plugin::health::HealthComponent;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;

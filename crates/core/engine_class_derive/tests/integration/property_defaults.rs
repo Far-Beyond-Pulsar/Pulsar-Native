@@ -2,7 +2,7 @@
 //! (`pulsar_reflection::PropertyDefaults`).
 
 use engine_class_derive::engine_class;
-use pulsar_reflection::{EngineClass, PropertyDefaults};
+use pulsar_reflection::EngineClass;
 
 #[engine_class(category = "Test", default, clone, debug, no_register)]
 pub struct Quality {

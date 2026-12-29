@@ -862,7 +862,7 @@ mod tests {
     use gpui::{Boundary, FontFeatures, FontStyle, FontWeight, px};
 
     #[test]
-    #[allow(clippy::single_range_in_vec_init)] // a one-range slice is the value under test
+    #[expect(clippy::single_range_in_vec_init)] // a one-range slice is the value under test
     fn test_update() {
         let font = gpui::Font {
             family: "Arial".into(),
@@ -1090,7 +1090,7 @@ mod tests {
 
     /// Editing the last line and deleting everything must keep the tree consistent.
     #[test]
-    #[allow(clippy::single_range_in_vec_init)] // a one-range slice is the value under test
+    #[expect(clippy::single_range_in_vec_init)] // a one-range slice is the value under test
     fn test_edit_last_line_and_full_delete() {
         let mut wrapper = TextWrapper::new(test_font(), px(14.), None);
         let mut text = Rope::from("one\ntwo\nthree");

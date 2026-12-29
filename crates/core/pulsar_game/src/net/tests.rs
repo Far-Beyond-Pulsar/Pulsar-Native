@@ -10,8 +10,7 @@ use pulsar_scenedb::Entity;
 
 use crate::tick::TickLoop;
 
-#[path = "../scripting/test_fixtures.rs"]
-mod fixtures;
+use crate::scripting::test_fixtures as fixtures;
 
 /// A level with a door and a lamp, both at `x`.
 pub(super) fn write_level(project: &std::path::Path, name: &str, x: f64) {

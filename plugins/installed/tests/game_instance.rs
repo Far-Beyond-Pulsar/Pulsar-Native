@@ -23,6 +23,8 @@
 //! - Play-in-Editor of a level that streams
 //!   (`play_in_editor_streams_the_open_level_and_stop_restores`).
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 

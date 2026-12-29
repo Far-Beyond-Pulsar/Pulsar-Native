@@ -79,7 +79,7 @@ fn ms(start: Instant) -> f64 {
 }
 
 fn run(cx: &mut TestAppContext, n_cards: usize, n_props: usize) {
-    cx.update(|cx| ui::init(cx));
+    cx.update(ui::init);
     let window = cx.open_window(size(px(380.), px(1000.)), |window, cx| {
         let host = cx.new(|cx| Host {
             inspector: Inspector::new(
@@ -260,7 +260,7 @@ fn typed_host(
     ty: &'static pulsar_reflection::RuntimeTypeInfo,
     value: Box<dyn std::any::Any>,
 ) -> (VisualTestContext, gpui::Entity<ArrayHost>) {
-    cx.update(|cx| ui::init(cx));
+    cx.update(ui::init);
     let window = cx.open_window(size(px(380.), px(1000.)), |window, cx| {
         let host = cx.new(|cx| {
             let mut state = PropertyStateManager::new();

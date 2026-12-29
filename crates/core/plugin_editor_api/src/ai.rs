@@ -165,6 +165,40 @@ pub fn strip_verbatim(path: std::path::PathBuf) -> std::path::PathBuf {
     }
 }
 
+// ============================================================================
+// AI Tools Extension Trait
+// ============================================================================
+
+/// Optional trait for plugins that provide AI-accessible tools.
+///
+/// Implement this on your [`EditorPlugin`](crate::plugin::EditorPlugin) type
+/// to expose custom AI tools that can be invoked by the AI assistant.
+pub trait EditorPluginAi: crate::plugin::EditorPlugin {
+    /// Get AI-accessible tools provided by this plugin.
+    fn ai_tools(&self) -> Vec<AiToolDefinition> {
+        Vec::new()
+    }
+
+    /// Execute an AI tool provided by this plugin.
+    fn execute_ai_tool(
+        &self,
+        file_path: &std::path::Path,
+        tool_name: &str,
+        tool_args: JsonValue,
+    ) -> Result<JsonValue, PluginError> {
+        let _ = (file_path, tool_name, tool_args);
+        Err(PluginError::Other {
+            message: "Tool execution not supported by this plugin".to_string(),
+        })
+    }
+
+    /// Get capabilities for a specific file.
+    fn capabilities_for_file(&self, file_path: &std::path::Path) -> Vec<String> {
+        let _ = file_path;
+        Vec::new()
+    }
+}
+
 #[cfg(test)]
 mod fs_context_tests {
     use super::*;
@@ -200,39 +234,5 @@ mod fs_context_tests {
             strip_verbatim(r"\\?\UNC\srv\share\x".into()),
             std::path::PathBuf::from(r"\\srv\share\x")
         );
-    }
-}
-
-// ============================================================================
-// AI Tools Extension Trait
-// ============================================================================
-
-/// Optional trait for plugins that provide AI-accessible tools.
-///
-/// Implement this on your [`EditorPlugin`](crate::plugin::EditorPlugin) type
-/// to expose custom AI tools that can be invoked by the AI assistant.
-pub trait EditorPluginAi: crate::plugin::EditorPlugin {
-    /// Get AI-accessible tools provided by this plugin.
-    fn ai_tools(&self) -> Vec<AiToolDefinition> {
-        Vec::new()
-    }
-
-    /// Execute an AI tool provided by this plugin.
-    fn execute_ai_tool(
-        &self,
-        file_path: &std::path::Path,
-        tool_name: &str,
-        tool_args: JsonValue,
-    ) -> Result<JsonValue, PluginError> {
-        let _ = (file_path, tool_name, tool_args);
-        Err(PluginError::Other {
-            message: "Tool execution not supported by this plugin".to_string(),
-        })
-    }
-
-    /// Get capabilities for a specific file.
-    fn capabilities_for_file(&self, file_path: &std::path::Path) -> Vec<String> {
-        let _ = file_path;
-        Vec::new()
     }
 }

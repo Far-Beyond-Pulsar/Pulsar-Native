@@ -8,6 +8,8 @@
 //! -sin a).
 //! Its own test binary: the project path is a process global.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::any::Any;
 use std::time::Duration;
 

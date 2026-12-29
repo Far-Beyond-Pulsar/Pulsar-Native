@@ -370,6 +370,37 @@ fn is_older(a: &Path, b: &Path) -> bool {
     matches!((modified(a), modified(b)), (Some(a), Some(b)) if a < b)
 }
 
+// The languages linked into this tool: `scripting` links the installed set's
+// editor tools (`lib.rs` links the set), and each language registers itself
+// (one `pulsar_language::Language` carrying its compiler), so this names none of them and
+// finds exactly the ids and compilers the editor uses.
+#[cfg(feature = "scripting")]
+fn run_languages(
+    project: &Path,
+    natives: &pulsar_script_vm::NativeRegistry,
+    component_events: &[plugin_editor_api::ComponentEventMetadata],
+    optimization: plugin_editor_api::CookOptimization,
+    output: &mut CompileOutput,
+) {
+    for (language, compiler) in pulsar_language::LanguageRegistry::current().compilers() {
+        tracing::info!(language = language.display_name, "Compiling scripts");
+        for diagnostic in
+            compiler.compile_project_for_cook(project, natives, component_events, optimization)
+        {
+            output.problems.push(ScriptProblem {
+                error: diagnostic.is_error(),
+                class: diagnostic.class.clone(),
+                file: diagnostic.file.clone(),
+                message: match &diagnostic.location {
+                    Some(location) => format!("{} ({location})", diagnostic.message),
+                    None => diagnostic.message.clone(),
+                },
+            });
+        }
+        output.languages.push(language.id.to_owned());
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -423,37 +454,6 @@ mod tests {
             unclaimed_source(dir.path()),
             Some(dir.path().join("class.ts"))
         );
-    }
-}
-
-// The languages linked into this tool: `scripting` links the installed set's
-// editor tools (`lib.rs` links the set), and each language registers itself
-// (one `pulsar_language::Language` carrying its compiler), so this names none of them and
-// finds exactly the ids and compilers the editor uses.
-#[cfg(feature = "scripting")]
-fn run_languages(
-    project: &Path,
-    natives: &pulsar_script_vm::NativeRegistry,
-    component_events: &[plugin_editor_api::ComponentEventMetadata],
-    optimization: plugin_editor_api::CookOptimization,
-    output: &mut CompileOutput,
-) {
-    for (language, compiler) in pulsar_language::LanguageRegistry::current().compilers() {
-        tracing::info!(language = language.display_name, "Compiling scripts");
-        for diagnostic in
-            compiler.compile_project_for_cook(project, natives, component_events, optimization)
-        {
-            output.problems.push(ScriptProblem {
-                error: diagnostic.is_error(),
-                class: diagnostic.class.clone(),
-                file: diagnostic.file.clone(),
-                message: match &diagnostic.location {
-                    Some(location) => format!("{} ({location})", diagnostic.message),
-                    None => diagnostic.message.clone(),
-                },
-            });
-        }
-        output.languages.push(language.id.to_owned());
     }
 }
 

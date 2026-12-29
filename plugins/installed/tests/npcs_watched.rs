@@ -1,6 +1,8 @@
 //! The behavior editor watches an NPC of a game it started: it asks over the
 //! game's line, and the game answers between its ticks, also while paused.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::time::{Duration, Instant};
 
 use engine_backend::services::game_line;

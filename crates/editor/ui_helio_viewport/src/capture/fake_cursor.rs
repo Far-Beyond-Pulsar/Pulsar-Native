@@ -99,7 +99,7 @@ pub fn end_relative_mouse_mode() {
 pub fn uses_raw_mouse_input() -> bool {
     with(|s| s.raw)
 }
-#[allow(dead_code)]
+#[cfg(not(any(target_os = "windows", target_os = "macos")))]
 pub fn uses_relative_deltas() -> bool {
     with(|s| s.raw)
 }

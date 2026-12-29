@@ -545,7 +545,7 @@ fn a_level_opens_with_its_closed_regions_unread() {
     };
     let cache = folder.path().join("heads.json");
     let listed = |mut prepared: PreparedLevel| {
-        let mut state = LevelEditorState::new();
+        let state = LevelEditorState::new();
         let mut world = state.scene.world_mut();
         let ids: Vec<_> = prepared.objects.iter().map(|it| it.id.clone()).collect();
         hydrate(

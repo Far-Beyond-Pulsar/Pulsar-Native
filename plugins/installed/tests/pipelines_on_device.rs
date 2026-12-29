@@ -17,6 +17,8 @@
 //! `cargo test -p installed_plugins --test pipelines_on_device`. A device takes
 //! the first error of a build only: fix it and run again.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::io::Write;
 use std::path::Path;
 use std::sync::{Arc, Mutex};

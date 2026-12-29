@@ -1,6 +1,8 @@
 //! The foliage front page over every plugin's groups: what each choice sets in the groups of other
 //! plugins, and what becomes of a project saved before the choices and the display-pixel sizes existed.
 
+#![expect(clippy::disallowed_methods)]
+
 // The project's settings groups come from every plugin.
 use installed_plugins as _;
 

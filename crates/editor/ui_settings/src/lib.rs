@@ -4,6 +4,8 @@
 //! to it). Both are one `SettingsScreen`: a searchable navigation tree and a
 //! virtualized page of sections.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 use ui::confirm::ConfirmHost;
 
 rust_i18n::i18n!("locales", fallback = "en");

@@ -1252,7 +1252,7 @@ mod tests {
             world.get::<Transform>(sun).unwrap().load().position,
             [1.0, 5.0, 2.0]
         );
-        assert_eq!(world.get::<Visibility>(sun).unwrap().visible, true);
+        assert!(world.get::<Visibility>(sun).unwrap().visible);
 
         let cube = world.entity_for("cube").expect("cube loaded");
         assert_eq!(

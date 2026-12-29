@@ -1482,7 +1482,7 @@ unknown_extension = "keep me"
 
         let policy = set(keys::MAX_FRAME_LATENCY, ConfigValue::Int(3));
         assert_eq!(policy.max_frame_latency, 3);
-        assert_eq!(policy.hardware_ray_queries, false, "the earlier key stayed");
+        assert!(!policy.hardware_ray_queries, "the earlier key stayed");
     }
 
     /// A build packs the project as the editor shows it: `save_changed` writes

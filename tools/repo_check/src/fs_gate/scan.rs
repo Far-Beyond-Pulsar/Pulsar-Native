@@ -1,7 +1,8 @@
 //! Where a file's attributes lift the ban on the disk: `allow`, `expect` or `warn` of the lint,
 //! of a group that holds it, or of all warnings.
 //!
-//! Not findings: `#[cfg(test)]` items; an attribute on one item that calls
+//! Not findings: `#[cfg(test)]` items; what holds in test builds only (`cfg_attr(test, ..)`: Clippy
+//! checks the same code without it too); an attribute on one item that calls
 //! `create_shader_module`, the other method Helio bans, and nothing of the disk; and a group
 //! allowed on an item that denies the ban again (`#[allow(clippy::all)]
 //! #[deny(clippy::disallowed_methods)]`, generated code).
@@ -18,6 +19,7 @@ struct Patterns {
     lifts: Regex,
     restores: Regex,
     cfg_test: Regex,
+    only_in_tests: Regex,
     /// What reaches the disk in an item's text (RustEmbed's derive does in a debug build).
     disk: Regex,
     attribute: Regex,
@@ -33,6 +35,7 @@ impl Patterns {
                 r"\b(?:deny|forbid)\s*\([^()]*clippy\s*::\s*disallowed_methods\b",
             )?,
             cfg_test: Regex::new(r"cfg\s*\(\s*(?:test\b|all\s*\(\s*test\b)")?,
+            only_in_tests: Regex::new(r"^#\s*!?\s*\[\s*cfg_attr\s*\(\s*test\s*,")?,
             disk: Regex::new(&format!(
                 r"\bfs\s*::|\bfs\b\s*[,;}}]|\bFile\s*::|\bOpenOptions\b|\bDirBuilder\b|\bMmap\w*|\bRustEmbed\b|\.\s*(?:{paths})\s*\(|\bPath\s*::\s*(?:{paths})\b"
             ))?,
@@ -95,10 +98,11 @@ pub fn lifted(text: &str) -> Result<Vec<usize>> {
             continue;
         }
         for (k, (place, attribute)) in attributes.iter().enumerate() {
-            let lifts = patterns
-                .lifts
-                .captures_iter(attribute)
-                .any(|m| patterns.lint.is_match(&m[1]));
+            let lifts = !patterns.only_in_tests.is_match(attribute)
+                && patterns
+                    .lifts
+                    .captures_iter(attribute)
+                    .any(|m| patterns.lint.is_match(&m[1]));
             if lifts
                 && !attributes[k + 1..]
                     .iter()

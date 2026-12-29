@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_methods)]
+
 mod api_statics;
 mod blueprint_event_assets;
 mod component_event_sources;

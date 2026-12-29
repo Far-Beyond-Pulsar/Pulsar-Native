@@ -302,7 +302,7 @@ pub fn submit_export(
 
 #[cfg(test)]
 // The fixtures are set up with `std::fs`, outside the filesystem under test.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 mod tests {
     use super::*;
 

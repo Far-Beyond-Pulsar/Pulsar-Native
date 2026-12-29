@@ -107,7 +107,7 @@ fn recording_a_shortcut_saves_to_the_project_and_rebinds_live(cx: &mut TestAppCo
 
     // Change Alpha from ctrl-a to ctrl-j, with real keystrokes.
     let old = view.read_with(&cx, |window, _| {
-        window.entries[action_index(&view, &cx_ref(&cx), "kbwin::Alpha")].bindings[0]
+        window.entries[action_index(&view, cx_ref(&cx), "kbwin::Alpha")].bindings[0]
             .binding
             .clone()
     });
@@ -235,6 +235,6 @@ fn an_action_with_many_shortcuts_opens_a_details_dialog(cx: &mut TestAppContext)
     view.read_with(&cx, |window, _| {
         assert_eq!(window.details.as_deref(), Some("kbwin::Alpha"))
     });
-    view.update(&mut cx, |window, cx| handlers::close_details(window, cx));
+    view.update(&mut cx, handlers::close_details);
     view.read_with(&cx, |window, _| assert!(window.details.is_none()));
 }

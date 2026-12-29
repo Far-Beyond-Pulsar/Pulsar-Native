@@ -8,15 +8,20 @@
 //!
 //! `cargo test -p linked_plugins` and `cargo test -p linked_plugins --features all`.
 
+#![cfg_attr(feature = "all", expect(clippy::disallowed_methods))]
+
 use std::collections::BTreeSet;
+#[cfg(feature = "all")]
 use std::path::PathBuf;
 
+#[cfg(feature = "all")]
 use pulsar_plugins::PluginDescriptor;
 
 // Linked, so the plugins' root crates install their descriptors in this binary.
 use linked_plugins as _;
 
 /// Every plugin id under `plugins/vendor` (a `pulsar-plugin.toml` each).
+#[cfg(feature = "all")]
 fn vendor_ids() -> BTreeSet<String> {
     let vendor = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../vendor");
     let mut ids = BTreeSet::new();
@@ -59,7 +64,7 @@ fn every_installed_plugin_is_linked() {
         .map(|descriptor| descriptor.id.clone())
         .collect();
     assert_eq!(linked, installed);
-    assert!(linked_plugins::ALL);
+    const { assert!(linked_plugins::ALL) };
 }
 
 #[cfg(not(feature = "all"))]
@@ -69,5 +74,5 @@ fn only_render_bps_is_linked_by_default() {
         linked_ids().into_iter().collect::<Vec<_>>(),
         vec!["pulsar.render_graph".to_string()]
     );
-    assert!(!linked_plugins::ALL);
+    const { assert!(!linked_plugins::ALL) };
 }

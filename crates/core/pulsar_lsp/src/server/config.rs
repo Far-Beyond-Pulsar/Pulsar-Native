@@ -232,7 +232,7 @@ mod tests {
         assert!(rx.is_empty(), "the engine's own write restarts nothing");
 
         disk.write_file_atomically(&path, b"edited").unwrap();
-        baseline.absorb(|| changed());
+        baseline.absorb(changed);
         assert!(matches!(rx.try_recv(), Ok(Msg::ConfigChanged)));
         disk.delete_path(&path).unwrap();
     }

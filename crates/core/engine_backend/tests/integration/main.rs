@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_methods)]
+
 mod class_rebuild_carry_over;
 mod level_streaming;
 mod renderer_mailbox_scene_boundary;

@@ -1064,6 +1064,100 @@ impl SceneDomain {
     }
 }
 
+// ── Shared editing ─────────────────────────────────────────────────────────
+
+impl SceneDomain {
+    /// Open a shared editing session over this scene. Local history is not
+    /// used while it is open (undo is the participant's own, see
+    /// [`Self::undo`]).
+    pub fn start_collab(
+        &mut self,
+        mut session: crate::core::collab::LevelCollab,
+    ) -> Result<(), String> {
+        // The session runs on its own thread; the editor drains it when it is woken.
+        session.set_wake(Arc::new(|| {
+            let _ = crate::core::collab::wake_channel().0.try_send(());
+        }));
+        session
+            .spawn()
+            .map_err(|e| format!("could not start the shared editing thread: {e}"))?;
+        self.collab = Some(Arc::new(parking_lot::Mutex::new(session)));
+        Ok(())
+    }
+
+    /// Leave the session. The scene stays as it is.
+    pub fn stop_collab(&mut self) {
+        if let Some(session) = self.collab.take() {
+            session.lock().close();
+        }
+        self.history = new_history();
+        self.unfollowed = Before::default();
+    }
+
+    /// The scene as a collaboration backend.
+    pub fn live_scene(&self) -> scene_edit::collab::LiveScene {
+        scene_edit::collab::LiveScene::new(Arc::clone(&self.scene))
+    }
+
+    /// What the net thread has for the editor: flags and results, taken
+    /// without waiting for anything (the session runs on its own thread and
+    /// applies remote edits, interpolates drags and marks selections in the
+    /// world itself). `None` when no session is open or the handle is busy.
+    pub fn pump_collab(&mut self, selection: &[ObjectId]) -> Option<crate::core::collab::Pump> {
+        profiling::profile_scope!("collab::ui::apply_remote");
+        let session = self.collab.clone()?;
+        let mut session = session.try_lock()?;
+        session.sync_selection(selection);
+        let pump = session.pump();
+        drop(session);
+        if pump.remote_changed {
+            self.bump_revision(true);
+            if !pump.moves_only {
+                self.pending_selection_sync = true;
+                self.construct_pump.request_rescan();
+            }
+        }
+        Some(pump)
+    }
+
+    /// The objects an edit of `ids` may change, before it runs (`None` when
+    /// no session is open).
+    pub(crate) fn collab_capture(&self, ids: &[ObjectId]) -> Option<crate::core::collab::Capture> {
+        let session = self.collab.as_ref()?;
+        Some(session.lock().capture(&self.world(), ids))
+    }
+
+    /// Tell the session what an edit did, given its [`Self::collab_capture`].
+    pub(crate) fn collab_record(
+        &self,
+        before: Option<crate::core::collab::Capture>,
+        ids: &[ObjectId],
+    ) {
+        let (Some(session), Some(before)) = (&self.collab, before) else {
+            return;
+        };
+        let mut session = session.lock();
+        let after = session.capture(&self.world(), ids);
+        if let Err(error) = session.record(&before, &after) {
+            tracing::warn!("a shared edit was not accepted: {error:?}");
+        }
+    }
+
+    fn after_collab_step(&mut self, stepped: Result<bool, collab::LocalError>, what: &str) -> bool {
+        match stepped {
+            Ok(true) => {
+                self.pending_selection_sync = true;
+                true
+            }
+            Ok(false) => false,
+            Err(error) => {
+                tracing::warn!("shared {what} was not accepted: {error:?}");
+                false
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
@@ -1183,99 +1277,5 @@ mod tests {
         );
         reader.join().unwrap();
         writer.join().unwrap();
-    }
-}
-
-// ── Shared editing ─────────────────────────────────────────────────────────
-
-impl SceneDomain {
-    /// Open a shared editing session over this scene. Local history is not
-    /// used while it is open (undo is the participant's own, see
-    /// [`Self::undo`]).
-    pub fn start_collab(
-        &mut self,
-        mut session: crate::core::collab::LevelCollab,
-    ) -> Result<(), String> {
-        // The session runs on its own thread; the editor drains it when it is woken.
-        session.set_wake(Arc::new(|| {
-            let _ = crate::core::collab::wake_channel().0.try_send(());
-        }));
-        session
-            .spawn()
-            .map_err(|e| format!("could not start the shared editing thread: {e}"))?;
-        self.collab = Some(Arc::new(parking_lot::Mutex::new(session)));
-        Ok(())
-    }
-
-    /// Leave the session. The scene stays as it is.
-    pub fn stop_collab(&mut self) {
-        if let Some(session) = self.collab.take() {
-            session.lock().close();
-        }
-        self.history = new_history();
-        self.unfollowed = Before::default();
-    }
-
-    /// The scene as a collaboration backend.
-    pub fn live_scene(&self) -> scene_edit::collab::LiveScene {
-        scene_edit::collab::LiveScene::new(Arc::clone(&self.scene))
-    }
-
-    /// What the net thread has for the editor: flags and results, taken
-    /// without waiting for anything (the session runs on its own thread and
-    /// applies remote edits, interpolates drags and marks selections in the
-    /// world itself). `None` when no session is open or the handle is busy.
-    pub fn pump_collab(&mut self, selection: &[ObjectId]) -> Option<crate::core::collab::Pump> {
-        profiling::profile_scope!("collab::ui::apply_remote");
-        let session = self.collab.clone()?;
-        let mut session = session.try_lock()?;
-        session.sync_selection(selection);
-        let pump = session.pump();
-        drop(session);
-        if pump.remote_changed {
-            self.bump_revision(true);
-            if !pump.moves_only {
-                self.pending_selection_sync = true;
-                self.construct_pump.request_rescan();
-            }
-        }
-        Some(pump)
-    }
-
-    /// The objects an edit of `ids` may change, before it runs (`None` when
-    /// no session is open).
-    pub(crate) fn collab_capture(&self, ids: &[ObjectId]) -> Option<crate::core::collab::Capture> {
-        let session = self.collab.as_ref()?;
-        Some(session.lock().capture(&self.world(), ids))
-    }
-
-    /// Tell the session what an edit did, given its [`Self::collab_capture`].
-    pub(crate) fn collab_record(
-        &self,
-        before: Option<crate::core::collab::Capture>,
-        ids: &[ObjectId],
-    ) {
-        let (Some(session), Some(before)) = (&self.collab, before) else {
-            return;
-        };
-        let mut session = session.lock();
-        let after = session.capture(&self.world(), ids);
-        if let Err(error) = session.record(&before, &after) {
-            tracing::warn!("a shared edit was not accepted: {error:?}");
-        }
-    }
-
-    fn after_collab_step(&mut self, stepped: Result<bool, collab::LocalError>, what: &str) -> bool {
-        match stepped {
-            Ok(true) => {
-                self.pending_selection_sync = true;
-                true
-            }
-            Ok(false) => false,
-            Err(error) => {
-                tracing::warn!("shared {what} was not accepted: {error:?}");
-                false
-            }
-        }
     }
 }

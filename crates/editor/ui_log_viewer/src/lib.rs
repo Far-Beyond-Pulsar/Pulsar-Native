@@ -1,5 +1,6 @@
 //! Mission Control - Engine monitoring and logging interface
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 rust_i18n::i18n!("locales", fallback = "en");

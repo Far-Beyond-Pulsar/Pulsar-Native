@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_methods)]
+
 mod common;
 
 mod binary_format;

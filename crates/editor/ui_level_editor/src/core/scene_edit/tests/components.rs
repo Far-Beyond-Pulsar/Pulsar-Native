@@ -155,7 +155,7 @@ fn physics_component_data_is_owned_by_the_scene_db_world() {
     let metadata = components::get_components_metadata(world, &id);
     assert_eq!(metadata.len(), 1);
     assert!(metadata_only(&metadata[0].data));
-    assert_eq!(collision_enabled(world, &id, 0), false);
+    assert!(!collision_enabled(world, &id, 0));
     let entity = components::instance_at(world, &id, 0).unwrap();
     assert!(
         !world
@@ -184,7 +184,7 @@ fn physics_world_edits_survive_object_updates_and_save_projection() {
     updated.transform.position = [1.0, 2.0, 3.0];
     assert!(objects::update_object(world, updated));
 
-    assert_eq!(collision_enabled(world, &id, 0), false);
+    assert!(!collision_enabled(world, &id, 0));
     assert!(metadata_only(
         &components::get_components_metadata(world, &id)[0].data
     ));
@@ -216,7 +216,7 @@ fn disabling_and_reenabling_physics_preserves_the_canonical_value() {
     ));
 
     assert!(components::set_component_enabled(world, &id, 0, true));
-    assert_eq!(collision_enabled(world, &id, 0), false);
+    assert!(!collision_enabled(world, &id, 0));
     assert!(metadata_only(
         &components::get_components_metadata(world, &id)[0].data
     ));
@@ -297,7 +297,7 @@ fn rigidbody_add_edit_undo_and_save_are_typed() {
     let id = objects::add_object(world, object("Crate"), None);
     components::add_component_value(world, &id, "RigidbodyComponent", None);
     let instance = components::instance_at(world, &id, 0).unwrap();
-    let before = history::capture_history_subset(world, &[id.clone()]);
+    let before = history::capture_history_subset(world, std::slice::from_ref(&id));
 
     components::update_live_component_property(
         world,
@@ -322,7 +322,7 @@ fn rigidbody_add_edit_undo_and_save_are_typed() {
         "the save record carries the typed value in the class shape"
     );
 
-    history::restore_history_delta(world, &before, &[id.clone()]).unwrap();
+    history::restore_history_delta(world, &before, std::slice::from_ref(&id)).unwrap();
     assert_eq!(
         components::instance_at(world, &id, 0),
         Some(instance),

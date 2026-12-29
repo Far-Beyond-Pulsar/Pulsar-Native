@@ -158,7 +158,7 @@ mod tests {
                 allocation("Scene Texture", 64 * mb),
                 allocation("Scene Texture", 64 * mb),
                 allocation("Scene Texture", 64 * mb),
-                allocation("", 1 * mb),
+                allocation("", mb),
             ],
             blocks: vec![
                 MemoryBlockReport {

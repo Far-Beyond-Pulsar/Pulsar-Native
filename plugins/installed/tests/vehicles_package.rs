@@ -2,6 +2,8 @@
 //! its vehicle file names, moved since the file was saved, and drives. And the
 //! example project `vehicle_yard` cooks and its car drives.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 

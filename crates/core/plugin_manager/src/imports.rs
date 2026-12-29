@@ -348,7 +348,7 @@ mod symbol_tests {
                 ("gone_dylib.dll", &["x"]),
             ],
         );
-        let (absent, stale) = diagnose(&plugin, &[dir.clone()]);
+        let (absent, stale) = diagnose(&plugin, std::slice::from_ref(&dir));
         assert_eq!(absent, ["gone_dylib.dll"]);
         assert_eq!(stale.len(), 1);
         assert_eq!(stale[0].total, 2);
