@@ -98,8 +98,8 @@ fn configs() -> Vec<(&'static str, RendererConfig)> {
         helio_mats::feedback::DECIMATE,
     ));
     let no_rq = base.clone().with_hardware_ray_queries(false);
-    let analytic = base.clone().with_feature(helio_light_api::DirectSettings {
-        quality: helio_light_api::DirectQuality::Analytic,
+    let resampled = base.clone().with_feature(helio_light_api::DirectSettings {
+        quality: helio_light_api::DirectQuality::Resampled,
         ..Default::default()
     });
     vec![
@@ -109,9 +109,17 @@ fn configs() -> Vec<(&'static str, RendererConfig)> {
         ("no_portals_foliage", lean),
         (FEEDBACK_OFF, feedback_off),
         ("no_rq", no_rq),
-        ("analytic", analytic),
+        ("resampled", resampled),
     ]
 }
+
+const SHADOW_ATLAS_PASSES: [&str; 5] = [
+    "ShadowMatrix",
+    "ShadowAtlas",
+    "ShadowDirty",
+    "MeshShadow",
+    "ShadowAtlasRetire",
+];
 
 #[test]
 fn the_engines_presets_carry_the_plugins_passes() {
@@ -226,30 +234,10 @@ fn the_engines_presets_carry_the_plugins_passes() {
                         "{name} is missing from the engine's deferred preset"
                     );
                 }
-                // Step 10 conditional membership: on the ray tier with default
-                // `DirectQuality::Resampled` and no captures demanding `SHADOW_ATLAS`,
-                // the shadow atlas passes do NOT build unused.
-                let atlas_passes = [
-                    "ShadowMatrix",
-                    "ShadowAtlas",
-                    "ShadowDirty",
-                    "MeshShadow",
-                    "ShadowAtlasRetire",
-                ];
-                if ray_queries {
-                    for name in atlas_passes {
-                        assert!(
-                            !has(name),
-                            "{name} must NOT be scheduled unused on the ray tier with Resampled direct lighting"
-                        );
-                    }
-                } else {
-                    for name in atlas_passes {
-                        assert!(
-                            has(name),
-                            "{name} must be scheduled on hardware without ray queries"
-                        );
-                    }
+                // Step 10 conditional membership: the default
+                // `DirectQuality::Analytic` shadows its lamps with the atlas.
+                for name in SHADOW_ATLAS_PASSES {
+                    assert!(has(name), "{name} is missing with analytic direct lighting");
                 }
                 // GI builds where some kind's tracer answers ray streams
                 // (`helio_frame_api::rays::stream::traced`): the installed
@@ -282,16 +270,10 @@ fn the_engines_presets_carry_the_plugins_passes() {
                 assert!(passes.iter().all(|(pass, _)| pass.name != "Unlit"));
             }
             if matches!(preset, Preset::Deferred)
-                && matches!(config_name, "no_rq" | "analytic" | "reflections")
+                && matches!(config_name, "no_rq" | "default" | "reflections")
             {
                 let has = |name: &str| passes.iter().any(|(pass, _)| pass.name == name);
-                for name in [
-                    "ShadowMatrix",
-                    "ShadowAtlas",
-                    "ShadowDirty",
-                    "MeshShadow",
-                    "ShadowAtlasRetire",
-                ] {
+                for name in SHADOW_ATLAS_PASSES {
                     assert!(
                         has(name),
                         "{name} must be scheduled in deferred / {config_name}"
@@ -317,10 +299,26 @@ fn the_engines_presets_carry_the_plugins_passes() {
                         "no_rq deferred graph must not schedule hardware MeshRays passes"
                     );
                 }
-                if config_name == "analytic" {
+                if config_name == "default" {
                     assert!(
                         !has("DirectCandidates"),
                         "analytic deferred graph must not schedule ReSTIR DI candidates"
+                    );
+                }
+            }
+            // On the ray tier the resampled method shadows with rays, so
+            // the atlas passes do not build unused.
+            if matches!(preset, Preset::Deferred)
+                && config_name == "resampled"
+                && device
+                    .features()
+                    .contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY)
+                && device.limits().max_tlas_instance_count > 0
+            {
+                for name in SHADOW_ATLAS_PASSES {
+                    assert!(
+                        passes.iter().all(|(pass, _)| pass.name != name),
+                        "{name} must NOT be scheduled with resampled direct lighting"
                     );
                 }
             }

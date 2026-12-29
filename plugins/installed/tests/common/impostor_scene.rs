@@ -349,7 +349,7 @@ pub fn shadowed_scene(with_ground: bool) -> LevelEditorState {
         pulsar_world_registry::attach_value(&mut world, object, mesh).expect("attach mesh");
     }
     let mut sun = Transform::default();
-    sun.rotation = [-50.0, 35.0, 0.0].into();
+    sun.rotation = [-50.0, 35.0, 0.0];
     add_sun(&mut state, sun);
     state
 }

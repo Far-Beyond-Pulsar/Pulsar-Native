@@ -1,6 +1,8 @@
 //! Digging in a multiplayer game: the server digs, its players have the same
 //! ground, whenever they join, and cannot dig on their own.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::lock::SceneLockExt as _;

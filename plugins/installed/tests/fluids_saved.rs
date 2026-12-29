@@ -1,6 +1,8 @@
 //! A pond that is draining and a shed with gas in it, in a packaged game: saved and loaded, in a level
 //! that was left, and on a server that keeps its world.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;

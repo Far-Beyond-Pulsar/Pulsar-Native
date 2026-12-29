@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_methods)]
+
 mod blueprint_compile;
 mod cooked_level;
 mod project_natives;

@@ -2,6 +2,8 @@
 //! the widget offers, and hears its button, in a packaged game run headless
 //! (Pulsar-Native#1176). Two objects with the same class stay independent.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::{Arc, Mutex};
 
 use installed_plugins as _;

@@ -1,6 +1,8 @@
 //! Navmeshes over real colliders: the physics plugin's component, read by the
 //! NPC plugin through its class contract alone.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::Path;
 use std::time::{Duration, Instant};
 

@@ -1,6 +1,8 @@
 //! The file manager: the drawer and window, preloading of the folder tree, and the
 //! file-browser keyboard shortcuts (`init`).
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 rust_i18n::i18n!("locales", fallback = "en");
 
 pub mod components;

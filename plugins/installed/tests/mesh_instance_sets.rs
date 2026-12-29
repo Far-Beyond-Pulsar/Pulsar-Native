@@ -8,6 +8,8 @@
 //! No adapter, or one without the virtual-geometry device limits: skipped. Set
 //! `RENDER_ACCEPTANCE_DUMP_DIR` to write the frames as PNGs.
 
+#![expect(clippy::disallowed_methods)]
+
 #[path = "common/impostor_scene.rs"]
 mod impostor_scene;
 
@@ -50,7 +52,6 @@ fn write_mesh(path: &Path, mesh: &StaticMeshComponent, content: u128) {
                 name: format!("half {i}"),
                 surface: slot
                     .surface_override
-                    .clone()
                     .expect("the scene's mesh has its own surfaces"),
                 ..Default::default()
             })
@@ -66,12 +67,10 @@ fn placements() -> Vec<Transform> {
         .map(|i| {
             let (column, row) = ((i % 5) as f32, (i / 5) as f32);
             let mut at = Transform::default();
-            at.position = [(column - 2.0) * 44.0, row * 22.0 - 20.0, -row * 50.0]
-                .map(Into::into)
-                .into();
-            at.rotation = [i as f32 * 37.0, i as f32 * 71.0, i as f32 * 13.0].into();
+            at.position = [(column - 2.0) * 44.0, row * 22.0 - 20.0, -row * 50.0].map(Into::into);
+            at.rotation = [i as f32 * 37.0, i as f32 * 71.0, i as f32 * 13.0];
             let mirror = if i % 3 == 1 { -1.0 } else { 1.0 };
-            at.scale = [mirror * (0.2 + column * 0.08), 0.45, 0.25 + row * 0.1].into();
+            at.scale = [mirror * (0.2 + column * 0.08), 0.45, 0.25 + row * 0.1];
             at
         })
         .collect()
@@ -92,7 +91,7 @@ fn state_and_sun() -> (LevelEditorState, String) {
         pulsar_world_registry::attach_value(&mut world, object, ground()).expect("attach ground");
     }
     let mut at = Transform::default();
-    at.rotation = SUN.into();
+    at.rotation = SUN;
     let sun = add_sun(&mut state, at);
     (state, sun)
 }
@@ -127,8 +126,8 @@ fn set(
     reversed: bool,
 ) {
     let mut at = Transform::default();
-    at.position = [120.0, 4.0, -60.0].map(Into::into).into();
-    at.rotation = [10.0, 50.0, 0.0].into();
+    at.position = [120.0, 4.0, -60.0].map(Into::into);
+    at.rotation = [10.0, 50.0, 0.0];
     let id = add_object_at(state, "set", at);
     let mut world = state.scene.world_mut();
     let object = world.entity_for(&id).expect("object exists");
@@ -265,7 +264,7 @@ impl Harness {
         let view = self.texture.create_view(&Default::default());
         for frame in 0..frames {
             // A still camera lets the renderer skip frames.
-            let turned = (frames - frame) % 2 == 0;
+            let turned = (frames - frame).is_multiple_of(2);
             let yaw = camera.yaw + if turned { self.swing.get() } else { 0.0 };
             renderer.set_editor_camera_state(EditorCameraState { yaw, ..camera });
             renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
@@ -635,10 +634,9 @@ fn a_dense_set_casts_the_shadows_its_pieces_cast_as_objects() {
             4.0 + (i % 3) as f32,
             90.0 - (i / 50) as f32 * 5.0,
         ]
-        .map(Into::into)
-        .into();
-        at.rotation = [i as f32 * 37.0, i as f32 * 71.0, 0.0].into();
-        at.scale = [0.06, 0.05, 0.07].into();
+        .map(Into::into);
+        at.rotation = [i as f32 * 37.0, i as f32 * 71.0, 0.0];
+        at.scale = [0.06, 0.05, 0.07];
         let id = add_object_at(&mut many, "piece", at);
         let mut world = many.scene.world_mut();
         let object = world.entity_for(&id).expect("object exists");
@@ -928,10 +926,9 @@ fn shadows_past_the_budget_look_like_those_of_objects() {
             24.0 * size - RADIUS,
             20.0 - (i / 80) as f32 * 1.5,
         ]
-        .map(Into::into)
-        .into();
-        at.rotation = [i as f32 * 37.0, i as f32 * 71.0, 0.0].into();
-        at.scale = [size, size * 0.7, size * 1.2].into();
+        .map(Into::into);
+        at.rotation = [i as f32 * 37.0, i as f32 * 71.0, 0.0];
+        at.scale = [size, size * 0.7, size * 1.2];
         let id = add_object_at(&mut many, "piece", at);
         let mut world = many.scene.world_mut();
         let object = world.entity_for(&id).expect("object exists");

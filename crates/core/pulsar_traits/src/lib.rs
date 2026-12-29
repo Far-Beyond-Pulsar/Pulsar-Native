@@ -22,6 +22,8 @@
 //! `pulsar_game`'s `RuntimeTraits`, to a script class's handler or a native
 //! component's method alike. See `docs/public/docs/engine-dev/gameplay/traits.md`.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 pub mod builtin;
 pub mod catalog;
 pub mod conformance;

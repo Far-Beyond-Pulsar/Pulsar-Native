@@ -3,6 +3,8 @@
 //! a door. Each test writes a project with a level and behaviors and ticks its
 //! game.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 

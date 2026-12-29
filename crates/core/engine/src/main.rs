@@ -17,6 +17,7 @@
 //! Windows are managed by GPUI. After the graph has run, `startup` builds the
 //! GPUI application and opens the first window.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 // `#![windows_subsystem = "windows"]` is deliberately not set: the binary keeps

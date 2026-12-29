@@ -255,7 +255,7 @@ fn remove(copy: &Path) {
 }
 
 #[cfg(test)]
-#[allow(clippy::disallowed_methods)] // real files, as the loader uses them
+#[expect(clippy::disallowed_methods)] // real files, as the loader uses them
 mod tests {
     use super::*;
 

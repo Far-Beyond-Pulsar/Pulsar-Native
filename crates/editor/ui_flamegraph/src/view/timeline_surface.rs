@@ -1,11 +1,11 @@
-//! The timeline's GPU surface: made when the view renders, drawn when the
-//! window paints it, and redrawn alone while the user pans or zooms.
+//! The timeline's GPU surface ([`ui_gpu_canvas`]): made when the view
+//! renders, drawn when the window paints it, and redrawn alone while the user
+//! pans or zooms.
 
 use gpui::{Bounds, Context, Pixels, WgpuSurfaceHandle, Window};
 use profiling_store::Request;
-use ui::PixelsExt as _;
+use ui_gpu_canvas::GpuCanvas;
 
-use super::gpu::{DrawList, GraphRenderer, Instance, TextCache};
 use super::{timeline, SessionView};
 
 /// How long after the last wheel step the rest of the window catches up.
@@ -13,53 +13,16 @@ const SETTLE: std::time::Duration = std::time::Duration::from_millis(150);
 
 #[derive(Default)]
 pub struct GraphState {
-    renderer: Option<GraphRenderer>,
-    text: TextCache,
-    shapes: Vec<Instance>,
-    /// Where the window last put the timeline.
-    bounds: Option<Bounds<Pixels>>,
+    canvas: GpuCanvas,
 }
 
 impl GraphState {
-    /// The surface to show, made on the window's device and made anew after
-    /// that device is lost.
     pub fn surface(&mut self, window: &mut Window) -> Option<WgpuSurfaceHandle> {
-        if self
-            .renderer
-            .as_ref()
-            .is_some_and(|r| r.surface().is_device_lost())
-        {
-            self.renderer = None;
-            // The glyphs were in the lost device's texture.
-            self.text.forget_glyphs();
-        }
-        if self.renderer.is_none() {
-            let scale = window.scale_factor();
-            let (width, height) = self.bounds.map_or((1280.0, 640.0), |b| {
-                (b.size.width.as_f32(), b.size.height.as_f32())
-            });
-            // The window composites these bytes as they are, as it draws the
-            // rest of the UI: no sRGB encoding.
-            let surface = window
-                .create_wgpu_surface(
-                    (width * scale).round().max(1.0) as u32,
-                    (height * scale).round().max(1.0) as u32,
-                    wgpu::TextureFormat::Bgra8Unorm,
-                )
-                // Until the window has a new device, a new surface is on the
-                // lost one too.
-                .filter(|s| !s.is_device_lost())?;
-            self.renderer = Some(GraphRenderer::new(surface));
-            self.text.forget_glyphs();
-        }
-        self.renderer.as_ref().map(|r| r.surface().clone())
+        self.canvas.surface(window)
     }
 
-    /// Take what only a paint of the window knows.
     pub fn prepare(&mut self, bounds: Bounds<Pixels>, window: &Window) {
-        self.bounds = Some(bounds);
-        self.text
-            .prepare(window.text_style().font(), window.scale_factor());
+        self.canvas.prepare(bounds, window);
     }
 
     /// Draw the scene into the surface. The flag is false when what shows is
@@ -69,29 +32,12 @@ impl GraphState {
         scene: &timeline::Scene,
         window: &Window,
     ) -> (timeline::Painted, Vec<Request>, bool) {
-        let (Some(bounds), Some(renderer)) = (self.bounds, self.renderer.as_mut()) else {
-            return (timeline::Painted::default(), Vec::new(), false);
-        };
-        let scale = window.scale_factor();
-        let mut result;
-        let mut attempts = 0;
-        loop {
-            let mut list = DrawList::new(window, &mut self.text, &mut self.shapes, bounds, scale);
-            result = timeline::paint(scene, bounds, &mut list);
-            attempts += 1;
-            // A full glyph texture starts over, with only what this view needs.
-            if !self.text.full || attempts > 1 {
-                break;
-            }
-            self.text.forget_glyphs();
-        }
-        let drawn = renderer.draw(&self.shapes, &mut self.text, scene.palette.background);
-        let wanted = (
-            (bounds.size.width.as_f32() * scale).round() as u32,
-            (bounds.size.height.as_f32() * scale).round() as u32,
-        );
-        let complete = drawn && renderer.surface().size() == wanted;
-        (result.0, result.1, complete)
+        let ((painted, missing), complete) =
+            self.canvas
+                .draw(window, scene.palette.background, |list, bounds| {
+                    timeline::paint(scene, bounds, list)
+                });
+        (painted, missing, complete)
     }
 }
 

@@ -14,7 +14,7 @@ use installed_plugins as _;
 
 use std::path::PathBuf;
 
-use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
+use engine_backend::subsystems::render::HelioRenderer;
 use installed_plugins::meshes_plugin::meshes_component::host_part::impostor_runtime;
 
 #[path = "../tests/common/impostor_scene.rs"]

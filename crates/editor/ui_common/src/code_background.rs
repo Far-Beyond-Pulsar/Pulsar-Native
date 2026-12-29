@@ -212,41 +212,6 @@ impl Background {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use image::{codecs::bmp::BmpEncoder, ExtendedColorType};
-    use std::{io::Cursor, path::Path};
-
-    #[test]
-    fn prepares_transparency_without_changing_unblurred_color() {
-        let original = image::Rgba([120, 80, 40, 200]);
-        let pixels = RgbaImage::from_pixel(2, 2, original);
-        let image = prepare_image(&pixels, 0., 0.25);
-        assert_eq!(
-            &image.as_bytes(0).expect("first frame")[..4],
-            &[120, 80, 40, 50]
-        );
-        assert_eq!(*pixels.get_pixel(0, 0), original);
-    }
-
-    #[test]
-    fn decodes_a_background_larger_than_the_old_file_limit() -> anyhow::Result<()> {
-        let (width, height) = (4096, 2800);
-        let pixels = vec![128; width as usize * height as usize * 3];
-        let mut bmp = Vec::new();
-        BmpEncoder::new(&mut bmp).encode(&pixels, width, height, ExtendedColorType::Rgb8)?;
-        assert!(bmp.len() > 32 * 1024 * 1024);
-        let decoded = decode_image(Cursor::new(bmp), Path::new("background.bmp"))?;
-        let image = prepare_image(&decoded, 0., 1.);
-        assert_eq!(
-            image.as_bytes(0).map(<[u8]>::len),
-            Some(width as usize * height as usize * 4)
-        );
-        Ok(())
-    }
-}
-
 fn decode(path: PathBuf) -> anyhow::Result<RgbaImage> {
     let source = BufReader::new(LocalFsProvider::new().open_read(&path)?);
     decode_image(source, &path)
@@ -313,4 +278,39 @@ fn prepare_image(source: &RgbaImage, blur: f32, opacity: f32) -> Arc<RenderImage
     Arc::new(RenderImage::new(smallvec::smallvec![image::Frame::new(
         pixels
     )]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use image::{codecs::bmp::BmpEncoder, ExtendedColorType};
+    use std::{io::Cursor, path::Path};
+
+    #[test]
+    fn prepares_transparency_without_changing_unblurred_color() {
+        let original = image::Rgba([120, 80, 40, 200]);
+        let pixels = RgbaImage::from_pixel(2, 2, original);
+        let image = prepare_image(&pixels, 0., 0.25);
+        assert_eq!(
+            &image.as_bytes(0).expect("first frame")[..4],
+            &[120, 80, 40, 50]
+        );
+        assert_eq!(*pixels.get_pixel(0, 0), original);
+    }
+
+    #[test]
+    fn decodes_a_background_larger_than_the_old_file_limit() -> anyhow::Result<()> {
+        let (width, height) = (4096, 2800);
+        let pixels = vec![128; width as usize * height as usize * 3];
+        let mut bmp = Vec::new();
+        BmpEncoder::new(&mut bmp).encode(&pixels, width, height, ExtendedColorType::Rgb8)?;
+        assert!(bmp.len() > 32 * 1024 * 1024);
+        let decoded = decode_image(Cursor::new(bmp), Path::new("background.bmp"))?;
+        let image = prepare_image(&decoded, 0., 1.);
+        assert_eq!(
+            image.as_bytes(0).map(<[u8]>::len),
+            Some(width as usize * height as usize * 4)
+        );
+        Ok(())
+    }
 }

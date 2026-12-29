@@ -31,6 +31,8 @@
 //! A run whose frames lack the scene's passes fails: a loading or status
 //! screen is cheap, and its numbers would look like a great speed-up.
 
+#![expect(clippy::disallowed_methods)]
+
 // A host of every plugin, as the editor is.
 use installed_plugins as _;
 

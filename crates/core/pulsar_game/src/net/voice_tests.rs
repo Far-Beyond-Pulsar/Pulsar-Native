@@ -11,8 +11,7 @@ use pulsar_traits::builtin::PLAYER_CHARACTER_ROLE;
 
 use crate::tick::TickLoop;
 
-#[path = "../scripting/test_fixtures.rs"]
-mod fixtures;
+use crate::scripting::test_fixtures as fixtures;
 
 fn run_until(games: &mut [TickLoop], what: &str, mut done: impl FnMut(&[TickLoop]) -> bool) {
     let deadline = Instant::now() + Duration::from_secs(20);

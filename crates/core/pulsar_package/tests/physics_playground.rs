@@ -18,6 +18,8 @@
 //! the standalone entry (`pulsar_game::standalone`) and asserts what the
 //! level is built to show. No window, no GPU: rendering is not covered.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

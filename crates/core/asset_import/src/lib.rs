@@ -18,6 +18,8 @@
 //! - [`state`] is each file's relation to the database (linked, out of date,
 //!   ignored, …), for UI that offers import actions per file.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 pub mod companion;
 pub mod db;
 pub mod importer;

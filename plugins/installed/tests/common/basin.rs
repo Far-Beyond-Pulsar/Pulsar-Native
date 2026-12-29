@@ -1,6 +1,9 @@
 //! A pond in a basin of physics colliders, for the tests of fluids with the
 //! plugins they meet.
 
+// What is unused depends on the test that has this module, so this is not `expect`.
+#![allow(dead_code)]
+
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
@@ -25,7 +28,6 @@ pub fn blocks() -> Vec<([f64; 3], [f64; 3])> {
 
 /// A shut shed on that floor, 4 x 3 m and 3 m high inside, its walls 20 cm
 /// thick. Middles and half extents.
-#[allow(dead_code)]
 pub fn shed() -> Vec<([f64; 3], [f64; 3])> {
     let [x, z] = [-12.0, 13.0];
     vec![
@@ -38,7 +40,6 @@ pub fn shed() -> Vec<([f64; 3], [f64; 3])> {
 }
 
 /// Points all over the shed, half a metre from its walls and more.
-#[allow(dead_code)]
 pub fn in_shed() -> impl Iterator<Item = [f64; 3]> {
     let along = |from: f64, count: i32| (0..count).map(move |index| from + f64::from(index));
     along(-13.5, 4)
@@ -92,7 +93,6 @@ pub fn attach(
     }
 }
 
-#[allow(dead_code)] // Not every test file that has this module builds one.
 /// The blocks, and the basin filled 1.5 m deep. Returns one of its walls.
 pub fn build(world: &mut World) -> Entity {
     build_with(world, &blocks(), [0.0, 1.5, 0.0])

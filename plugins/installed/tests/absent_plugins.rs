@@ -18,6 +18,8 @@
 //! One test: the plugin set is process-wide. Needs a GPU adapter for the
 //! render part (skipped without one).
 
+#![expect(clippy::disallowed_methods)]
+
 #[path = "common/graph_passes.rs"]
 mod graph_passes;
 
@@ -352,7 +354,7 @@ fn preset_passes(
         (std::mem::size_of::<GpuCameraUniforms>() * 2) as u64,
     );
     let debug_camera = buffer("Debug Camera Buffer", 64);
-    let stats = helio::FrameStats::new(&device);
+    let stats = helio::FrameStats::new(device);
     let gpu_context = EngineGpuContext::new(Arc::clone(device), Arc::clone(queue));
     let store = SceneGpuStore::new(
         &gpu_context,

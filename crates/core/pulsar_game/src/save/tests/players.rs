@@ -378,15 +378,14 @@ fn what_stays_behind_is_not_in_the_record() {
         {
             let mut driver = game.scripts.as_ref().unwrap().lock().unwrap();
             let native = NativeFn::builder("test::event").params(["name"]);
-            driver.runtime_mut().register_native(native.build(
-                move |host: &mut Host<'_>, name: String| {
-                    if name == moment {
-                        let object = entity(host.world(), "crate");
-                        let world = host.world_mut().unwrap();
-                        world.reparent(object, None).unwrap();
-                    }
-                },
-            ));
+            let native = native.build(move |host: &mut Host<'_>, name: String| {
+                if name == moment {
+                    let object = entity(host.world(), "crate");
+                    let world = host.world_mut().unwrap();
+                    world.reparent(object, None).unwrap();
+                }
+            });
+            driver.runtime_mut().register_native(native).unwrap();
         }
         begin(&mut game, None);
         seat(&mut game, &[(1, "ann")]);

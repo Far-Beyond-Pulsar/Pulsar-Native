@@ -6,6 +6,8 @@
 //!
 //! Skipped without a GPU adapter; a software one will do.
 
+#![expect(clippy::disallowed_methods)]
+
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use installed_plugins::cables_plugin::cables_component::{
     CableComponent, CableConnectorComponent, CableRenderMode, CableSurface,

@@ -1,6 +1,6 @@
-// Everything the timeline draws is one instance of this: a box (filled,
+// Everything a canvas draws is one instance of this: a box (filled,
 // bordered, rounded, optionally dashed), a glyph, a line segment or a
-// triangle. `apply_contrast_and_gamma_correction` is the UI's own, appended to
+// triangle, picture or diamond. `apply_contrast_and_gamma_correction` is the UI's own, appended to
 // this source, so glyphs come out as the rest of the window draws them.
 
 struct Globals {
@@ -12,12 +12,16 @@ struct Globals {
 
 @group(0) @binding(0) var<uniform> globals: Globals;
 @group(0) @binding(1) var atlas: texture_2d<f32>;
+@group(0) @binding(2) var pictures: texture_2d<f32>;
+@group(0) @binding(3) var smoothing: sampler;
 
 const BOX: u32 = 0u;
 const DASHED: u32 = 1u;
 const GLYPH: u32 = 2u;
 const SEGMENT: u32 = 3u;
 const TRIANGLE: u32 = 4u;
+const IMAGE: u32 = 5u;
+const DIAMOND: u32 = 6u;
 
 struct Instance {
     // Box and glyph: x, y, width, height. Segment: both ends. Triangle: two
@@ -102,12 +106,25 @@ fn fs_main(in: Varying) -> @location(0) vec4<f32> {
     let coverage = textureLoad(atlas, texel, 0).r;
     let corrected = apply_contrast_and_gamma_correction(
         coverage, in.color.rgb, globals.contrast, globals.gamma_ratios);
+    let across = clamp((pixel - in.rect.xy) / max(in.rect.zw, vec2<f32>(1.0)), vec2<f32>(0.0), vec2<f32>(1.0));
+    let picture = textureSampleLevel(pictures, smoothing, mix(in.extra.xy, in.extra.zw, across), 0.0);
     if pixel.x < in.clip.x || pixel.y < in.clip.y || pixel.x > in.clip.z || pixel.y > in.clip.w {
         discard;
     }
     let kind = u32(in.shape.z);
     if kind == GLYPH {
         return vec4<f32>(in.color.rgb, in.color.a * corrected);
+    }
+    if kind == IMAGE {
+        let inside = clamp(in.rect.zw * 0.5 - abs(pixel - in.rect.xy - in.rect.zw * 0.5) + vec2<f32>(0.5),
+            vec2<f32>(0.0), vec2<f32>(1.0));
+        return vec4<f32>(picture.rgb, in.color.a * inside.x * inside.y);
+    }
+    if kind == DIAMOND {
+        let reach = max(in.rect.zw * 0.5, vec2<f32>(0.5));
+        let offset = abs(pixel - in.rect.xy - reach);
+        let dist = (offset.x * reach.y + offset.y * reach.x - reach.x * reach.y) / length(reach);
+        return vec4<f32>(in.color.rgb, in.color.a * clamp(0.5 - dist, 0.0, 1.0));
     }
     if kind == SEGMENT {
         let dist = to_segment(pixel, in.rect.xy, in.rect.zw) - in.shape.y * 0.5;

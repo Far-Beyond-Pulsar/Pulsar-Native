@@ -3,6 +3,8 @@
 //! folder (`<project>/plugins/<name>/`, `engine_fs`); a `plugins/` folder on
 //! disk is hidden behind it, so the fixture provides them as a plugin does.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::Path;
 use std::sync::Arc;
 

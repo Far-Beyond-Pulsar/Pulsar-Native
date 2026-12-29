@@ -20,6 +20,8 @@
 //!
 //! No controller or wheel is read ([`read_no_input_devices`]).
 
+#![expect(clippy::disallowed_methods)]
+
 #[path = "memory_over_ticks/heap.rs"]
 mod heap;
 

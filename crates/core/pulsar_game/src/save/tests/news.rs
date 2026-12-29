@@ -80,12 +80,12 @@ fn happen(game: &TickLoop, random: &mut Random, made: &mut u32) -> String {
             let (_, parent) = any(random);
             // Not under itself; and a character would go with whoever has it.
             if world.get::<crate::roles::RoleEntity>(object).is_none() {
-                let _ = world.reparent(object, (number % 4 != 0).then_some(parent));
+                let _ = world.reparent(object, (!number.is_multiple_of(4)).then_some(parent));
             }
         }
         12 => {
             if let Some(vault) = vault {
-                attachments::set_enabled(world, vault, number % 2 == 0);
+                attachments::set_enabled(world, vault, number.is_multiple_of(2));
             }
         }
         13 => {
@@ -103,7 +103,7 @@ fn happen(game: &TickLoop, random: &mut Random, made: &mut u32) -> String {
         15 | 16 => {
             *made += 1;
             let object = SpawnObject::new("Made").with_id(format!("made{made}"));
-            let parent = (number % 2 == 0).then_some(any(random).1);
+            let parent = (number.is_multiple_of(2)).then_some(any(random).1);
             world.spawn_object(object.with_parent(parent)).unwrap();
         }
         17 => {
@@ -111,7 +111,7 @@ fn happen(game: &TickLoop, random: &mut Random, made: &mut u32) -> String {
         }
         18 => {
             let rule = pulsar_class::SaveGameComponent {
-                saved: number % 2 == 0,
+                saved: number.is_multiple_of(2),
             };
             pulsar_world_registry::attach_value(world, object, rule).unwrap();
         }

@@ -127,3 +127,9 @@ pub struct RemoteSelected {
 pub struct RenderProps {
     pub props: std::collections::HashMap<String, serde_json::Value>,
 }
+
+/// On an object: the frame looks through it (its camera, or its transform if
+/// it has none), over the view target and camera priority. Whoever takes the
+/// view inserts it and removes it to give the view back.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct ViewOverride;

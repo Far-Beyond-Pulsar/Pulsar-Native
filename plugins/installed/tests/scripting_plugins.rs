@@ -5,6 +5,8 @@
 //! linked a second copy of `pulsar_game` into the unit-test binary, and two
 //! copies of its components cannot share a world.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::Path;
 use std::sync::Arc;
 

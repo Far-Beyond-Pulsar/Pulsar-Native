@@ -29,66 +29,6 @@ pub(super) struct PreparedConnection {
     built_in_config: Option<HashMap<String, String>>,
 }
 
-#[cfg(test)]
-mod tests {
-    use super::{AgentChatPanel, ProviderEntry, ProviderInstanceConfig, ProviderState};
-    use agent_chat_core::ProviderKind;
-    use std::collections::HashMap;
-
-    #[test]
-    fn native_chat_catalog_keeps_templates_and_named_connections_distinct() {
-        let template = ProviderEntry {
-            id: "lm_studio",
-            display_name: "LM Studio",
-            kind: ProviderKind::Local,
-            default_endpoint: Some("http://localhost:1234/v1"),
-            config_fields: vec![],
-            template: true,
-        };
-        let unconfigured = ProviderEntry {
-            id: "test_cloud",
-            display_name: "Test cloud",
-            kind: ProviderKind::Cloud,
-            default_endpoint: None,
-            config_fields: vec![],
-            template: false,
-        };
-        let first = ProviderInstanceConfig::new(template.id, "Desk", HashMap::new(), &[]);
-        let second =
-            ProviderInstanceConfig::new(template.id, "Laptop", HashMap::new(), &[&first.id]);
-        let saved = vec![first, second];
-        let mut entries = HashMap::from([
-            (template.id.to_owned(), template.clone()),
-            (unconfigured.id.to_owned(), unconfigured),
-        ]);
-        let mut states = HashMap::from([
-            (template.id.to_owned(), ProviderState::Template),
-            ("test_cloud".into(), ProviderState::Unconfigured),
-        ]);
-        for instance in &saved {
-            entries.insert(
-                instance.id.clone(),
-                AgentChatPanel::instance_entry(&template, instance),
-            );
-            states.insert(instance.id.clone(), ProviderState::Ready);
-        }
-        let catalog =
-            AgentChatPanel::build_provider_catalog(&entries, &states, &saved, &HashMap::new(), &[]);
-        assert_eq!(catalog.len(), 4);
-        assert!(catalog
-            .iter()
-            .any(|provider| provider.id == "test_cloud" && !provider.deletable));
-        assert!(catalog
-            .iter()
-            .any(|provider| provider.id == "lm_studio" && !provider.deletable));
-        for instance in saved {
-            assert!(catalog.iter().any(|provider| provider.id == instance.id
-                && provider.label == instance.name
-                && provider.deletable));
-        }
-    }
-}
-
 impl AgentChatPanel {
     /// The steps of the config flow for `id`: a template asks for a name first.
     pub(super) fn config_fields_for(&self, id: &str) -> Vec<ConfigField> {
@@ -501,5 +441,65 @@ impl AgentChatPanel {
             count = self.provider_catalog.len(),
             "refresh_provider_catalog: built"
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{AgentChatPanel, ProviderEntry, ProviderInstanceConfig, ProviderState};
+    use agent_chat_core::ProviderKind;
+    use std::collections::HashMap;
+
+    #[test]
+    fn native_chat_catalog_keeps_templates_and_named_connections_distinct() {
+        let template = ProviderEntry {
+            id: "lm_studio",
+            display_name: "LM Studio",
+            kind: ProviderKind::Local,
+            default_endpoint: Some("http://localhost:1234/v1"),
+            config_fields: vec![],
+            template: true,
+        };
+        let unconfigured = ProviderEntry {
+            id: "test_cloud",
+            display_name: "Test cloud",
+            kind: ProviderKind::Cloud,
+            default_endpoint: None,
+            config_fields: vec![],
+            template: false,
+        };
+        let first = ProviderInstanceConfig::new(template.id, "Desk", HashMap::new(), &[]);
+        let second =
+            ProviderInstanceConfig::new(template.id, "Laptop", HashMap::new(), &[&first.id]);
+        let saved = vec![first, second];
+        let mut entries = HashMap::from([
+            (template.id.to_owned(), template.clone()),
+            (unconfigured.id.to_owned(), unconfigured),
+        ]);
+        let mut states = HashMap::from([
+            (template.id.to_owned(), ProviderState::Template),
+            ("test_cloud".into(), ProviderState::Unconfigured),
+        ]);
+        for instance in &saved {
+            entries.insert(
+                instance.id.clone(),
+                AgentChatPanel::instance_entry(&template, instance),
+            );
+            states.insert(instance.id.clone(), ProviderState::Ready);
+        }
+        let catalog =
+            AgentChatPanel::build_provider_catalog(&entries, &states, &saved, &HashMap::new(), &[]);
+        assert_eq!(catalog.len(), 4);
+        assert!(catalog
+            .iter()
+            .any(|provider| provider.id == "test_cloud" && !provider.deletable));
+        assert!(catalog
+            .iter()
+            .any(|provider| provider.id == "lm_studio" && !provider.deletable));
+        for instance in saved {
+            assert!(catalog.iter().any(|provider| provider.id == instance.id
+                && provider.label == instance.name
+                && provider.deletable));
+        }
     }
 }
