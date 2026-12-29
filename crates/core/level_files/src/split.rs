@@ -330,8 +330,15 @@ impl SplitLevel {
                 next.objects.insert(id.clone(), known.clone());
             }
         }
+        let same = changes.look(path, folder)?;
+        changes.leave_out(&same.iter().map(|id| file_of(id)).collect());
+        for id in same {
+            if let Some(known) = next.objects.get(&id) {
+                // This is so even if the save fails.
+                self.objects.insert(id, known.clone());
+            }
+        }
         if self.has_files() {
-            changes.look(path, folder)?;
             saved.conflicts = self.conflicts(&changes, &next);
             let files = saved.conflicts.iter().map(|id| file_of(id));
             changes.leave_out(&files.collect());
@@ -343,12 +350,12 @@ impl SplitLevel {
             }
         }
         saved.missing.sort_unstable();
-        saved.written = changes.write.len();
-        saved.deleted = changes.delete.len();
         if let Err(error) = changes.carry_out(path, folder) {
             self.forget(&changes, on_disk, next);
             return Err(error);
         }
+        saved.written = changes.write.len();
+        saved.deleted = changes.delete.len();
         *self = next;
         Ok(saved)
     }

@@ -230,6 +230,27 @@ pub trait FsProvider: Send + Sync + 'static {
         )
     }
 
+    /// Replace each file of `write` atomically with its content, then remove those
+    /// of `delete` that are there.
+    ///
+    /// If it stops anywhere, by a loss of power too, each file is as it was or as
+    /// it is to be. Once it is back, whatever is changed after it cannot be on the
+    /// disk without all of this. A provider for local files keeps to that as far as
+    /// the file system does: on Windows, a file that was removed can come back after
+    /// a loss of power anywhere but on a local NTFS disk. After an error some of it
+    /// may be done.
+    fn change_files(&self, write: &[(PathBuf, &[u8])], delete: &[PathBuf]) -> Result<()> {
+        for (path, content) in write {
+            self.write_file_atomically(path, content)?;
+        }
+        for path in delete {
+            if self.exists(path)? {
+                self.delete_path(path)?;
+            }
+        }
+        Ok(())
+    }
+
     /// Create `path` with `content`, failing if it already exists.
     fn create_file(&self, path: &Path, content: &[u8]) -> Result<()>;
 

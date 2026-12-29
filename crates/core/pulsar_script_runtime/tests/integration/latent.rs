@@ -486,6 +486,58 @@ fn a_call_waiting_on_frames_survives_a_reload_that_keeps_its_code_shape() {
     assert_eq!(state(&rt), 2, "the countdown carried over");
 }
 
+/// What a script refers to is seen in its variables, and in the locals of a
+/// call for as long as that waits.
+#[test]
+fn what_variables_and_waiting_calls_refer_to_is_held() {
+    let mut module = class(
+        vec![import("wait::frames", vec![Type::Int], Type::Unit)],
+        vec![Constant::Int(3)],
+        vec![],
+        vec![],
+    );
+    module.variables.push(Variable {
+        name: "party".into(),
+        ty: Type::list(Type::Entity),
+        default: None,
+        id: None,
+    });
+    module.functions[0] = function(
+        "go",
+        vec![Type::Entity],
+        Type::Unit,
+        vec![Type::Int],
+        vec![
+            Const { dst: 1, index: 2 },
+            CallNative {
+                import: 0,
+                args: vec![1],
+                dst: None,
+            },
+            Return { value: None },
+        ],
+    );
+    let (mut rt, mut world) = start(module);
+    let [friend, passer_by] = [(); 2].map(|_| world.spawn());
+    let held = |rt: &ScriptRuntime| {
+        let mut held = Vec::new();
+        rt.each_entity_held(&mut |entity| held.push(entity));
+        held
+    };
+    assert!(held(&rt).is_empty());
+    let party = Value::list(vec![Value::Entity(friend)]);
+    rt.set_variable("a", "party", party).unwrap();
+    assert_eq!(held(&rt), [friend]);
+
+    rt.send_event("a", "go", &[Value::Entity(passer_by)], &mut world)
+        .unwrap();
+    assert_eq!(rt.waiting_calls("a"), 1);
+    assert_eq!(held(&rt), [friend, passer_by]);
+    tick(&mut rt, &mut world, 3);
+    assert_eq!(rt.waiting_calls("a"), 0);
+    assert_eq!(held(&rt), [friend]);
+}
+
 #[test]
 fn the_construction_hook_runs_only_when_asked() {
     let mut module = class(Vec::new(), Vec::new(), Vec::new(), Vec::new());
