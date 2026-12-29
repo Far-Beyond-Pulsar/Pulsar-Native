@@ -232,26 +232,33 @@ mod session {
         assert_eq!(delivered, 0);
     }
 
-    /// A system that asks for it runs in the editor too, only where it has something
-    /// to do, and no time goes by. The others run in play alone.
+    /// A system that asks for it runs in the editor too: when the world was written,
+    /// when the view moved, and while it waits. The others run in play alone.
     #[test]
-    fn a_system_runs_while_editing_where_it_is_wanted() {
+    fn a_system_runs_while_editing_when_there_is_something_to_do() {
         let _guard = ACTIVATION.lock().unwrap_or_else(|p| p.into_inner());
         reset();
         take_steps();
         let scene = scene();
         let (_, instance) = probe(&mut scene.write().world);
         let pump = EditorConstructPump::new();
-        pump.pump(&scene);
-        assert!(take_steps().is_empty(), "nothing for it yet");
+        let runs = || {
+            pump.pump(&scene);
+            let steps = take_steps();
+            assert!(steps
+                .iter()
+                .all(|(label, seconds)| { *label == "edits" && (0.0..=0.1).contains(seconds) }));
+            steps.len()
+        };
+        assert_eq!([runs(), runs(), runs()], [1, 0, 0], "a level is there");
+        write(&scene, instance, 1);
+        assert_eq!([runs(), runs()], [1, 0], "it is edited");
+        engine_backend::scene::set_asset_focus(&scene, [0.0, 0.0, 500.0]);
+        assert_eq!([runs(), runs()], [1, 0], "the view moved");
         write(&scene, instance, 101);
-        pump.pump(&scene);
-        // Nothing was written since.
-        pump.pump(&scene);
-        assert_eq!(take_steps(), [("edits", 0.0); 2]);
+        assert_eq!([runs(), runs(), runs()], [1; 3], "it waits");
         pump.suspend_for_play();
-        pump.pump(&scene);
-        assert!(take_steps().is_empty(), "the game has the world");
+        assert_eq!(runs(), 0, "the game has the world");
     }
 
     /// Exit criterion 5: `kind()` per host path, through the real registry.

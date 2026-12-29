@@ -8,6 +8,8 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::lock::SceneLockExt as _;
+use engine_backend::scene::runtime_level::RuntimeLevel;
+use engine_backend::scene::{EditorConstructPump, SharedScene};
 use fog_plugin::fog_component::weather::publish_weather;
 use fog_plugin::fog_component::{GlobalFogComponent, OfWeather};
 use glam::{DMat4, DQuat, DVec3, Vec3};
@@ -21,7 +23,7 @@ use pulsar_game::standalone::HEADLESS_STEP;
 use pulsar_game::tick::TickLoop;
 use pulsar_scene_model::{attachments, hierarchy_transform};
 use serde_json::json;
-use sky_plugin::sky_component::AtmosphereComponent;
+use sky_plugin::sky_component::{AtmosphereComponent, ClimateComponent, ClimateKind};
 use voxel_plugin::voxel_component::{VoxelAir, VoxelTerrainComponent, VoxelTerrainLayersComponent};
 use water_plugin::water_component::sea::{publish_waves, Raised, Sea};
 use water_plugin::water_component::WaterVolumeComponent;
@@ -72,14 +74,14 @@ fn begin(folder: &std::path::Path) -> TickLoop {
     game
 }
 
-fn blows(game: &TickLoop) -> Vec3 {
-    let store = game.scene_store.read_traced();
+fn blows(scene: &SharedScene) -> Vec3 {
+    let store = scene.read_traced();
     pulsar_air::wind(&store.world).expect("a wind").velocity
 }
 
 /// The weather where the game is seen from.
-fn weather(game: &TickLoop) -> Option<pulsar_air::weather::Weather> {
-    let store = game.scene_store.read_traced();
+fn weather(scene: &SharedScene) -> Option<pulsar_air::weather::Weather> {
+    let store = scene.read_traced();
     pulsar_air::weather::at(&store.world, DVec3::ZERO)
 }
 
@@ -153,7 +155,7 @@ fn stands_still(game: &mut TickLoop) {
 fn play(game: &mut TickLoop) {
     let began = Instant::now();
     game.tick_once();
-    assert_eq!(blows(game), OWN_WIND, "until there is weather");
+    assert_eq!(blows(&game.scene_store), OWN_WIND, "until there is weather");
     let mut left = 70;
     while left > 0 {
         assert!(
@@ -161,7 +163,7 @@ fn play(game: &mut TickLoop) {
             "no weather comes"
         );
         game.tick_once();
-        left -= u32::from(weather(game).is_some());
+        left -= u32::from(weather(&game.scene_store).is_some());
         std::thread::sleep(Duration::from_millis(1));
     }
 }
@@ -276,6 +278,66 @@ fn a_level_has_the_weather_of_its_wind_and_of_its_ground() {
     rain_wets_the_land_and_snow_lies_where_it_is_cold();
     mist_lies_on_a_planets_own_land();
     the_waves_are_those_that_the_wind_raises_on_each_water();
+    a_level_that_is_edited_shows_the_weather_that_a_game_begins_with();
+}
+
+/// Nobody plays, and the wind, the fog and the sea are the weather's: once, and
+/// then the level is at rest until something in it changes.
+fn a_level_that_is_edited_shows_the_weather_that_a_game_begins_with() {
+    let folder = tempfile::tempdir().expect("a folder");
+    wet(folder.path());
+    pulsar_content::set_current(Some(ContentRoot::project(folder.path())));
+    let mut store = engine_backend::scene::new_scene();
+    RuntimeLevel::load_into(&folder.path().join("a.level"), &mut store.world).expect("a level");
+    let scene: SharedScene = Arc::new(parking_lot::RwLock::new(store));
+    let pump = EditorConstructPump::new();
+    let revision = || scene.read_traced().world.revision();
+    // Frames until nothing is written for longer than anything waits.
+    let settle = || {
+        let began = Instant::now();
+        let (mut last, mut since) = (revision(), Instant::now());
+        while weather(&scene).is_none() || since.elapsed() < Duration::from_secs(3) {
+            assert!(began.elapsed() < Duration::from_secs(90), "it never rests");
+            pump.pump(&scene);
+            if revision() != last {
+                (last, since) = (revision(), Instant::now());
+            }
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    };
+    let is_the_weathers = || {
+        let near = weather(&scene).expect("weather");
+        let off = (blows(&scene) - near.wind).length();
+        assert!(off < 1.0e-3, "{off} m/s off {near:?}");
+        assert_ne!(blows(&scene), OWN_WIND);
+        let all = seas(&scene);
+        assert!(matches!(all[..], [(1.0, _), _]), "{all:?}");
+        let store = scene.read_traced();
+        let round = publish_weather(&store.world, &mut Vec::new()).expect("its fog");
+        assert!(round.downcast::<WeatherRound>().is_ok());
+        near
+    };
+    settle();
+    let first = is_the_weathers();
+
+    // Another climate is other weather, with all that follows it.
+    {
+        let mut store = scene.write_traced();
+        let sky = store
+            .world
+            .query::<&ClimateComponent>()
+            .next()
+            .expect("a climate")
+            .0;
+        let mut climate = store.world.get_mut::<ClimateComponent>(sky).unwrap();
+        climate.kind = ClimateKind::Desert;
+    }
+    settle();
+    let then = is_the_weathers();
+    assert!(
+        then.warmth < first.warmth - 10.0,
+        "{first:?}, then {then:?}"
+    );
 }
 
 /// The weather asks the terrain for its ground and the water for its sea, and
@@ -415,18 +477,18 @@ fn the_wind_and_the_fog_are_the_weathers_where_they_follow_it() {
     let folder = tempfile::tempdir().expect("a folder");
     let mut game = windy(folder.path(), true);
     play(&mut game);
-    let near = weather(&game).expect("weather");
+    let near = weather(&game.scene_store).expect("weather");
     // It asks once a second, and the weather goes ten minutes on in that.
-    let off = (blows(&game) - near.wind).length();
+    let off = (blows(&game.scene_store) - near.wind).length();
     assert!(off < 0.5, "{off} m/s off {near:?}");
-    assert_ne!(blows(&game), OWN_WIND);
+    assert_ne!(blows(&game.scene_store), OWN_WIND);
     // A desert like Mars: cold, dry, and dust in the air.
     assert!((180.0..260.0).contains(&near.warmth), "{near:?}");
     assert_eq!((near.rain, near.snow), (0.0, 0.0));
     assert!(near.dust >= 0.0 && near.settles >= 0.0);
     assert_eq!(near.damp, 0.0);
     stands_still(&mut game);
-    is_the_weathers(&game, &weather(&game).expect("weather"));
+    is_the_weathers(&game, &weather(&game.scene_store).expect("weather"));
     // Its gusts go as much faster as it blows harder.
     {
         let store = game.scene_store.read_traced();
@@ -442,15 +504,15 @@ fn the_wind_and_the_fog_are_the_weathers_where_they_follow_it() {
     let folder = tempfile::tempdir().expect("a folder");
     let mut game = windy(folder.path(), false);
     play(&mut game);
-    assert_eq!(blows(&game), OWN_WIND);
+    assert_eq!(blows(&game.scene_store), OWN_WIND);
     let (own, made) = fogs(&game);
     assert_eq!((own.of_weather, made.len()), (None, 0));
 }
 
 /// The sea of each water that follows the weather, by how high its waves are of
 /// the level's highest.
-fn seas(game: &TickLoop) -> Vec<(f32, Sea)> {
-    let store = game.scene_store.read_traced();
+fn seas(scene: &SharedScene) -> Vec<(f32, Sea)> {
+    let store = scene.read_traced();
     let all = store.world.query::<(&WaterVolumeComponent, &Raised)>();
     let mut seas: Vec<_> = all
         .map(|(_, (water, raised))| (water.share.expect("a share"), raised.sea))
@@ -459,8 +521,8 @@ fn seas(game: &TickLoop) -> Vec<(f32, Sea)> {
     seas
 }
 
-fn the_waves_are_those_that_the_wind_raises_on_each_water() {
-    let folder = tempfile::tempdir().expect("a folder");
+/// A level with weather over a sea, a pond, and a sea with waves of its own.
+fn wet(folder: &std::path::Path) {
     let water = |of: serde_json::Value| component("WaterVolumeComponent", of);
     let components = json!({
         "sky": [
@@ -469,21 +531,32 @@ fn the_waves_are_those_that_the_wind_raises_on_each_water() {
             })),
             component("ClimateComponent", json!({ "kind": "Earth" })),
         ],
-        "wind": [component("WindComponent", json!({ "follows_weather": true }))],
+        "wind": [component("WindComponent", json!({
+            "direction": OWN_WIND.to_array(), "speed": OWN_WIND.length(),
+            "follows_weather": true,
+        }))],
+        "fog": [component("GlobalFogComponent", json!({
+            "mode": "HeightBased", "extinction": OWN_HAZE, "follows_weather": true,
+        }))],
         "sea": [water(json!({ "bounded": false }))],
         "pond": [water(json!({ "bounded": true, "size": [100.0, 8.0, 100.0] }))],
         "own": [water(json!({ "bounded": false, "follows_weather": false }))],
     });
-    let objects = ["sky", "wind", "sea", "pond", "own"].map(|name| object(name, 0.0));
+    let objects = ["sky", "wind", "fog", "sea", "pond", "own"].map(|name| object(name, 0.0));
     write(
-        &folder.path().join("a.level"),
+        &folder.join("a.level"),
         &level(objects.to_vec(), components, json!({})),
     );
+}
+
+fn the_waves_are_those_that_the_wind_raises_on_each_water() {
+    let folder = tempfile::tempdir().expect("a folder");
+    wet(folder.path());
     let mut game = begin(folder.path());
     game.tick_once();
-    assert!(seas(&game).is_empty(), "until there is weather");
+    assert!(seas(&game.scene_store).is_empty(), "until there is weather");
     let began = Instant::now();
-    while weather(&game).is_none() {
+    while weather(&game.scene_store).is_none() {
         assert!(began.elapsed() < Duration::from_secs(90), "no weather");
         game.tick_once();
         std::thread::sleep(Duration::from_millis(1));
@@ -492,8 +565,8 @@ fn the_waves_are_those_that_the_wind_raises_on_each_water() {
     for _ in 0..(24.0 * 3600.0 / 600.0 / HEADLESS_STEP.as_secs_f64()) as u32 {
         game.tick_once();
     }
-    let wind = blows(&game).as_dvec3();
-    let all = seas(&game);
+    let wind = blows(&game.scene_store).as_dvec3();
+    let all = seas(&game.scene_store);
     println!("{wind}: {all:?}");
     let [(1.0, sea), (share, pond)] = all[..] else {
         panic!("{all:?}");

@@ -13,8 +13,7 @@
 //! systems around them by label, never by link or name order.
 //!
 //! In a level that is edited no game runs, and neither do its systems, but for
-//! those that also show there what a game begins with ([`System::while_editing`]),
-//! with 0 seconds gone by.
+//! those that also show there what a game begins with ([`System::while_editing`]).
 //!
 //! A label no registered system has (an optional plugin's, disabled) orders
 //! nothing; with every plugin enabled each label must exist
@@ -71,18 +70,15 @@ impl System {
         }
     }
 
-    /// Runs it in the editor before Play too, once for each frame that a viewport
-    /// draws, where `wanted` says that the world has something for it.
-    /// `wanted` is asked in every one of these frames, so it only looks whether
-    /// there is any. Each write of the system wakes a viewport that rests: it
-    /// writes only what is new.
-    pub const fn while_editing(mut self, wanted: fn(&World) -> bool) -> Self {
-        self.while_editing = Some(wanted);
+    /// Runs it in the editor before Play too: in the frames that a viewport draws
+    /// after the world was written or the view moved, and in all of them while
+    /// one of these systems says that it `waits`, for its thread for example.
+    /// What it writes then keeps the viewport drawing, so it may not wait for
+    /// ever. `delta_seconds` is the real time since the last frame, and the
+    /// game's stands still: `runtime` says that nobody plays.
+    pub const fn while_editing(mut self, waits: fn(&World) -> bool) -> Self {
+        self.while_editing = Some(waits);
         self
-    }
-
-    pub(crate) fn is_wanted_while_editing(&self, world: &World) -> bool {
-        self.while_editing.is_some_and(|wanted| wanted(world))
     }
 
     pub const fn after(mut self, labels: &'static [&'static str]) -> Self {

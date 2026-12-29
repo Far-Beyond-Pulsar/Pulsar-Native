@@ -102,7 +102,7 @@ pub fn tick_live_components(
     // An editing session never plays (the editor pump).
     if !state.kind().is_playing() {
         pump_construct(world, events, state);
-        step_while_editing(world, events, state);
+        step_while_editing(world, events, delta_seconds, state);
         return;
     }
 
@@ -169,26 +169,42 @@ fn run(
     });
 }
 
-/// Whether a system has something to do in a level that is edited
-/// ([`crate::System::while_editing`]).
-pub fn is_wanted_while_editing(world: &World) -> bool {
+/// Whether a system that also runs in a level that is edited waits for something
+/// there ([`crate::System::while_editing`]).
+pub fn waits_while_editing(world: &World) -> bool {
     let mut systems = crate::runtime::systems().iter();
-    systems.any(|registration| registration.system.is_wanted_while_editing(world))
+    systems.any(|registration| {
+        registration
+            .system
+            .while_editing
+            .is_some_and(|waits| waits(world))
+    })
 }
 
-/// The systems that also run in a level that is edited, those that have
-/// something to do there. No time goes by.
-pub fn step_while_editing(world: &mut World, events: &EventHub, state: &mut ComponentRuntimeState) {
-    if state.construct.suspended || !is_wanted_while_editing(world) {
+/// The systems that also run in a level that is edited, `delta_seconds` of real
+/// time later, and the `construct`s of what they wrote.
+pub fn step_while_editing(
+    world: &mut World,
+    events: &EventHub,
+    delta_seconds: f32,
+    state: &mut ComponentRuntimeState,
+) {
+    if state.construct.suspended {
         return;
     }
+    let revision = world.revision();
     for step in steps(state) {
-        let crate::systems::Step::System(registration) = step else {
-            continue;
-        };
-        if registration.system.is_wanted_while_editing(world) {
-            run(registration, world, events, 0.0, state);
+        match step {
+            crate::systems::Step::System(registration)
+                if registration.system.while_editing.is_some() =>
+            {
+                run(registration, world, events, delta_seconds, state);
+            }
+            _ => {}
         }
+    }
+    if world.revision() != revision {
+        pump_construct(world, events, state);
     }
 }
 

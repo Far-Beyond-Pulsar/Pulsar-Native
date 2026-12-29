@@ -27,6 +27,10 @@ use pulsar_events::EventHub;
 use pulsar_scenedb::Entity;
 use pulsar_world_registry::{ConstructStats, Session, SessionKind};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// The longest a frame is to a system: a viewport may have rested for hours.
+const LONGEST_FRAME: Duration = Duration::from_millis(100);
 
 struct Inner {
     session: Session,
@@ -35,6 +39,9 @@ struct Inner {
     /// written, including by this pump's own `construct`s) costs a read
     /// lock and no more.
     last_revision: Option<u64>,
+    /// Where the view was then, and when that was.
+    last_view: [f64; 3],
+    last_ran: Instant,
 }
 
 /// A handle to the editor's construct pump. Clones share one session.
@@ -53,32 +60,39 @@ impl EditorConstructPump {
             session: Session::new(SessionKind::Editor),
             events: EventHub::new(),
             last_revision: None,
+            last_view: [0.0; 3],
+            last_ran: Instant::now(),
         })))
     }
 
     /// Deliver the `construct`s of what was written to `scene` since the last
-    /// pump, then run the systems that are wanted while editing. Returns how many
-    /// `construct`s ran. Cheap when nothing changed and no system is wanted.
+    /// pump. Returns how many ran. The systems that run while editing follow,
+    /// also when the view alone moved or one of them waits. Cheap when nothing
+    /// changed.
     pub fn pump(&self, scene: &SharedScene) -> usize {
         let mut inner = self.0.lock();
         if inner.session.construct_suspended() {
             return 0;
         }
-        let (is_written, is_wanted) = {
-            let store = scene.read_traced();
-            let revision = Some(store.world.revision());
+        let (is_written, view, waits) = {
+            let world = &scene.read_traced().world;
             (
-                inner.last_revision != revision || inner.session.rescan_pending(),
-                pulsar_world_registry::is_wanted_while_editing(&store.world),
+                inner.last_revision != Some(world.revision()) || inner.session.rescan_pending(),
+                world.asset_focus(),
+                pulsar_world_registry::waits_while_editing(world),
             )
         };
-        if !is_written && !is_wanted {
+        let now = Instant::now();
+        let went = now.duration_since(std::mem::replace(&mut inner.last_ran, now));
+        let moved = std::mem::replace(&mut inner.last_view, view) != view;
+        if !(is_written || moved || waits) {
             return 0;
         }
         let Inner {
             session,
             events,
             last_revision,
+            ..
         } = &mut *inner;
         let mut store = scene.write_traced();
         let delivered = if is_written {
@@ -86,7 +100,8 @@ impl EditorConstructPump {
         } else {
             0
         };
-        pulsar_world_registry::step_while_editing(&mut store.world, events, session);
+        let seconds = went.min(LONGEST_FRAME).as_secs_f32();
+        pulsar_world_registry::step_while_editing(&mut store.world, events, seconds, session);
         // After the pump: its own constructs' and systems' writes are not new work.
         *last_revision = Some(store.world.revision());
         delivered

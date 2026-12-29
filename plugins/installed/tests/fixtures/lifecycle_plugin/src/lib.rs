@@ -111,7 +111,7 @@ const PLAYS: System = System::new("pulsar.test_lifecycle.plays", |cx| {
     stepped("plays", cx.delta_seconds);
 });
 
-/// Runs while a level with a probe above 100 is edited, too.
+/// Runs while a level is edited, too. It waits where a probe is above 100.
 const EDITS: System = System::new("pulsar.test_lifecycle.edits", |cx| {
     stepped("edits", cx.delta_seconds);
 })
