@@ -153,7 +153,9 @@ fn what_the_rain_costs() {
         let (level, mut renderer) = house();
         rain(&level, rate);
         let costs = screen.costs(&level, &mut renderer, [1920, 1080]);
-        let all: f32 = costs.values().sum();
+        // The timers round all passes of a queue: the others are in them.
+        let all = costs.iter().filter(|(name, _)| name.starts_with("__graph"));
+        let all: f32 = all.map(|(_, ms)| ms).sum();
         let dry = dry.get_or_insert_with(|| costs.clone());
         // What each pass takes more than in the dry.
         let mut more: Vec<(&str, f32)> = costs
