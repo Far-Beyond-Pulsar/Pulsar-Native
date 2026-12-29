@@ -1,5 +1,5 @@
-//! What gives way under a tread: snow, mud, sand, or whatever else a plugin
-//! has lying on the ground.
+//! What lies on the ground under a tread: snow, mud, sand, water, ice, or
+//! whatever else a plugin has there.
 //!
 //! Whoever walks or drives asks how deep it would sink where it is
 //! ([`SoftGrounds::at`]) and goes slower for it; whoever has the soft ground
@@ -8,8 +8,26 @@
 
 use std::sync::Arc;
 
-use glam::DVec3;
+use glam::{DVec3, Vec3};
 use pulsar_scenedb::World;
+
+/// What presses on the ground, and where.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Foot {
+    /// Where, in the world.
+    pub place: DVec3,
+    /// Which way the solid ground faces there.
+    pub normal: Vec3,
+    /// How hard, N/m².
+    pub pascals: f32,
+}
+
+/// Whether nothing solid is over a foot. Only asked where it matters, as
+/// where rain fell: it costs a ray.
+pub type Sky<'a> = &'a dyn Fn() -> bool;
+
+/// The [`Soft::surface`] that who walks slides on.
+pub const ICE: &str = "ice";
 
 /// The soft ground at a place.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -22,10 +40,12 @@ pub struct Soft {
     /// 0 is dry, 1 soaked.
     pub wet: f32,
     /// What it is, by the name physics materials give it (`snow`, `mud`,
-    /// `sand`): tires and sounds know such names. Empty where none lies.
+    /// `sand`, `ice`, `water`): tires and sounds know such names. Empty where
+    /// none lies, and where the ground is only wet.
     pub surface: &'static str,
     /// What holds in it against a push along the ground, as a share of what
     /// does on dry, hard ground. For who does not know `surface` better.
+    /// Where nothing sinks in it, that ground still counts too.
     pub grip: f32,
 }
 
@@ -44,10 +64,9 @@ impl Default for Soft {
 
 /// Soft ground of a scene.
 pub trait SoftGround: Send + Sync {
-    /// What lies at `place`, in the world, for something that presses with
-    /// `pascals`. `None` where it is not known (yet): whoever asks keeps to
-    /// what it was told last.
-    fn at(&self, place: DVec3, pascals: f32) -> Option<Soft>;
+    /// What lies under `foot`. `None` where it is not known (yet): whoever
+    /// asks keeps to what it was told last.
+    fn at(&self, foot: &Foot, sky: Sky<'_>) -> Option<Soft>;
 }
 
 /// The soft grounds of a scene as they are now.
@@ -67,10 +86,12 @@ impl SoftGrounds {
         self.0.is_empty()
     }
 
-    /// The one of them at `place` that something sinks deepest in.
-    pub fn at(&self, place: DVec3, pascals: f32) -> Option<Soft> {
-        let there = self.0.iter().filter_map(|ground| ground.at(place, pascals));
-        there.max_by(|a, b| a.sinks.total_cmp(&b.sinks))
+    /// The one of them under `foot` that it sinks deepest in, or that lies
+    /// highest where it sinks in none.
+    pub fn at(&self, foot: &Foot, sky: Sky<'_>) -> Option<Soft> {
+        let there = self.0.iter().filter_map(|ground| ground.at(foot, sky));
+        let deeper = |a: f32, b: f32| a.total_cmp(&b);
+        there.max_by(|a, b| deeper(a.sinks, b.sinks).then(deeper(a.depth, b.depth)))
     }
 }
 
@@ -118,8 +139,8 @@ mod tests {
     struct Lies(f64, Soft);
 
     impl SoftGround for Lies {
-        fn at(&self, place: DVec3, _: f32) -> Option<Soft> {
-            (place.x < self.0).then_some(self.1)
+        fn at(&self, foot: &Foot, _: Sky<'_>) -> Option<Soft> {
+            (foot.place.x < self.0).then_some(self.1)
         }
     }
 
@@ -135,11 +156,31 @@ mod tests {
             Arc::new(Lies(5.0, soft(0.3))),
         ];
         let grounds = SoftGrounds(grounds);
-        let sinks = |x| grounds.at(DVec3::X * x, 3.0e4).map(|soft: Soft| soft.sinks);
+        let at = |grounds: &SoftGrounds, x| {
+            let foot = Foot {
+                place: DVec3::X * x,
+                normal: Vec3::Y,
+                pascals: 3.0e4,
+            };
+            grounds.at(&foot, &|| true)
+        };
+        let sinks = |x| at(&grounds, x).map(|soft| soft.sinks);
         assert_eq!(
             [sinks(0.0), sinks(7.0), sinks(20.0)],
             [Some(0.3), Some(0.1), None]
         );
+        // A trodden path in the snow is over the puddle below it.
+        let lies = |depth, surface| Soft {
+            depth,
+            surface,
+            ..Soft::default()
+        };
+        let firm: [Arc<dyn SoftGround>; 2] = [
+            Arc::new(Lies(10.0, lies(0.1, "snow"))),
+            Arc::new(Lies(10.0, lies(0.008, "water"))),
+        ];
+        let top = at(&SoftGrounds(firm.to_vec()), 0.0);
+        assert_eq!(top.map(|soft| soft.surface), Some("snow"));
     }
 
     #[test]
