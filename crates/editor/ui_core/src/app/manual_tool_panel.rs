@@ -125,7 +125,7 @@ impl ManualToolPanel {
         }
 
         let first = tool_catalog.first();
-        let selected_tool_key = first.map(|t| Self::tool_key(t));
+        let selected_tool_key = first.map(Self::tool_key);
         let selected_tool_description = first
             .map(|t| t.description.clone())
             .unwrap_or_else(|| "Select a tool to configure inputs.".to_string());

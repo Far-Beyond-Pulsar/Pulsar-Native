@@ -348,7 +348,7 @@ fn run_companions(
         let found: usize = imported.surfaces.iter().map(|s| s.images.len()).sum();
         task.report_progress(
             0.8,
-            &format!(
+            format!(
                 "Import companions made nothing ({} surface(s), {found} matching image(s))",
                 imported.surfaces.len()
             ),

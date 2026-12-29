@@ -28,7 +28,7 @@ impl Default for TabSize {
 
 impl TabSize {
     // Inherent `to_string` kept for upstream API compatibility (`TabSize` is not `Display`).
-    #[allow(clippy::wrong_self_convention)]
+    #[expect(clippy::wrong_self_convention)]
     pub(super) fn to_string(&self) -> SharedString {
         if self.hard_tabs {
             "\t".into()

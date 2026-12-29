@@ -29,12 +29,10 @@ use crate::scene_edit::{ObjectType, SceneObjectData, Transform};
 ///
 /// F's inspector/menu work consumes these helpers (E3 landed the data model
 /// only); until then they are deliberately allowed dead.
-#[allow(dead_code)]
 pub const NATIVE_SCRIPT_CLASS: &str = pulsar_class::native_script::NATIVE_SCRIPT_COMPONENT;
 
 /// Build the `component_instances` array entry binding an object to a Rust
 /// actor from a script crate.
-#[allow(dead_code)]
 pub fn rust_script_instance(crate_name: &str, actor_type: &str) -> Value {
     json!({
         "class_name": NATIVE_SCRIPT_CLASS,
@@ -50,7 +48,6 @@ pub fn rust_script_instance(crate_name: &str, actor_type: &str) -> Value {
 /// `NativeScriptComponent` entry; other components yield `None`. Tolerates
 /// missing/foreign shapes — discovery data must never make scene loading
 /// fragile.
-#[allow(dead_code)]
 pub fn find_rust_script_binding(component_instances: Option<&Value>) -> Option<(String, String)> {
     let arr = component_instances?.as_array()?;
     arr.iter()
@@ -67,7 +64,6 @@ pub fn find_rust_script_binding(component_instances: Option<&Value>) -> Option<(
 /// type, carrying its `NativeScriptComponent`. Consumed by the
 /// add-object flow (F wires the menu; this owns the DATA so both the menu and
 /// tests agree on one shape).
-#[allow(dead_code)]
 pub fn rust_script_object_data(crate_name: &str, actor_type: &str) -> SceneObjectData {
     SceneObjectData {
         id: String::new(),

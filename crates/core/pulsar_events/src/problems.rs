@@ -103,7 +103,7 @@ impl ScriptProblem {
 /// What travels on the bus.
 // One event at a time, serialized to JSON for the bus: never held in bulk, so
 // the size difference between the variants costs nothing worth a `Box`.
-#[allow(clippy::large_enum_variant)]
+#[expect(clippy::large_enum_variant)]
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum ScriptProblemsEvent {
     /// A new problem.

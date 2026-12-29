@@ -59,9 +59,9 @@ pub fn short_type_name(path: &str) -> String {
     base.rsplit("::").next().unwrap_or(base).to_string()
 }
 
-fn ids<T: 'static>(id_of: impl Fn(&T) -> ComponentId) -> BTreeSet<ComponentId>
+fn ids<T>(id_of: impl Fn(&T) -> ComponentId) -> BTreeSet<ComponentId>
 where
-    T: inventory::Collect,
+    T: inventory::Collect + 'static,
 {
     inventory::iter::<T>.into_iter().map(id_of).collect()
 }

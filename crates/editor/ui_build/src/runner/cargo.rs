@@ -378,12 +378,11 @@ pub fn run_compiling(
                 if let Some(rendered) = m["rendered"].as_str() {
                     log_compiler_message(m["level"].as_str(), rendered);
                 }
-                if m["level"].as_str() == Some("error") {
-                    if let Some(rendered) = m["rendered"].as_str() {
-                        if !errors.iter().any(|e| e == rendered) {
-                            errors.push(rendered.to_owned());
-                        }
-                    }
+                if m["level"].as_str() == Some("error")
+                    && let Some(rendered) = m["rendered"].as_str()
+                    && !errors.iter().any(|e| e == rendered)
+                {
+                    errors.push(rendered.to_owned());
                 }
             }
             Some("compiler-artifact") => {

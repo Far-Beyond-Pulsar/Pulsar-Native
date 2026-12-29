@@ -41,7 +41,7 @@ pub fn install(cx: &mut App) {
             None,
         );
         while let Ok(job) = receive.recv().await {
-            let _ = cx.update(|app| job(app));
+            cx.update(|app| job(app));
         }
     })
     .detach();

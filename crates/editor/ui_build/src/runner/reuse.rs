@@ -121,10 +121,10 @@ impl Reuse {
     /// Before Cargo runs: forget the last build, which it is about to
     /// overwrite, and read the inputs as it will find them.
     pub(super) fn snapshot(&self, manifest: Option<&Path>) -> Option<Snapshot> {
-        if virtual_fs::is_file(&self.path) {
-            if let Err(error) = virtual_fs::delete_path(&self.path) {
-                tracing::warn!(target: "build", "{}: {error}", self.path.display());
-            }
+        if virtual_fs::is_file(&self.path)
+            && let Err(error) = virtual_fs::delete_path(&self.path)
+        {
+            tracing::warn!(target: "build", "{}: {error}", self.path.display());
         }
         native::snapshot(
             &self.project_root,

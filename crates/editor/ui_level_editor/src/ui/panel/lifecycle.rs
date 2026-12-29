@@ -149,7 +149,7 @@ impl LevelEditorPanel {
                             starter.install_assets(root);
                         }
                         if let Some(bytes) = starter.level.as_deref() {
-                            engine_fs::virtual_fs::write_file(&prepare_path, &bytes).map_err(
+                            engine_fs::virtual_fs::write_file(&prepare_path, bytes).map_err(
                                 |e| format!("Failed to write embedded default level: {e}"),
                             )?;
                         } else {
@@ -193,6 +193,11 @@ impl LevelEditorPanel {
         cx: &mut Context<Self>,
     ) -> Result<Self, String> {
         let panel = Self::new_internal(window, cx);
+        panel
+            .shared_state
+            .write()
+            .scene
+            .begin_opening(Some(path.clone()));
         // Not now: the caller may still have synchronous construction to do
         // before the window paints, and a load that starts (and can finish)
         // before the first frame never shows its progress bar.
@@ -708,13 +713,8 @@ impl LevelEditorPanel {
                 }
                 // The level's render pipeline (World Settings) reaches every
                 // viewport's renderer; a change rebuilds it at a frame boundary.
-                {
-                    let pipeline = poll_state
-                        .read()
-                        .scene
-                        .world_settings
-                        .render_pipeline
-                        .clone();
+                let pipeline = poll_state.read().scene.render_pipeline();
+                if let Some(pipeline) = pipeline {
                     for mailbox in poll_mailbox
                         .iter()
                         .chain(extras.iter().map(|extra| &extra.mailbox))

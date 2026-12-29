@@ -206,14 +206,14 @@ fn source_build_root() -> Option<PathBuf> {
 
 // Allowed std::fs: checks the engine's own source checkout on this machine,
 // which is outside any project.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn engine_source_entry_exists(entry: &std::path::Path) -> bool {
     entry.is_file()
 }
 
 // Allowed std::fs: OS process plumbing. Copies the running executable into the
 // temp dir so the sidecar can replace it, and removes that copy on failure.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn start_engine_bootstrap_sidecar(workspace: &std::path::Path) -> std::io::Result<()> {
     const SIDECAR_ARG: &str = "--pulsar-bootstrap-sidecar-run";
 

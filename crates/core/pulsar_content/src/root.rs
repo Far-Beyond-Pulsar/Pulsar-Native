@@ -277,7 +277,7 @@ impl ContentRoot {
     /// [`asset_root`](Self::asset_root) with an explicit cache directory.
     // std::fs allowed: unpacks into a cache directory on the real machine (the system temp
     // directory by default) for loaders that open files by OS path; not a project file
-    #[allow(clippy::disallowed_methods)]
+    #[expect(clippy::disallowed_methods)]
     pub fn asset_root_in(&self, base: &Path) -> io::Result<PathBuf> {
         let Some(pak) = self.pak() else {
             return Ok(self.root.clone());
@@ -335,7 +335,7 @@ impl ContentRoot {
     /// does not keep a copy of its assets for every build it has run. Only for
     /// a cache that is one game's alone: a shared one holds other games'.
     // std::fs allowed: the same real cache directory `asset_root_in` writes
-    #[allow(clippy::disallowed_methods)]
+    #[expect(clippy::disallowed_methods)]
     pub fn remove_other_assets(&self, base: &Path) -> io::Result<()> {
         let current = self.pak().map(|pak| format!("{:032x}", pak.content_id()));
         let entries = match std::fs::read_dir(base) {

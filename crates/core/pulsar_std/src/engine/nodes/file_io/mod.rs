@@ -378,9 +378,7 @@ pub fn file_modified_time(path: String) -> Result<u64, String> {
 /// Checks if a path exists and is a file.
 #[blueprint(type: NodeTypes::pure, category: "File I/O", color: "#E67E22")]
 pub fn file_is_file(path: String) -> bool {
-    resolve_read_path(&path).map_or(false, |p| {
-        virtual_fs::metadata(&p).map_or(false, |m| !m.is_dir)
-    })
+    resolve_read_path(&path).is_ok_and(|p| virtual_fs::metadata(&p).is_ok_and(|m| !m.is_dir))
 }
 
 /// Check if a path is a directory.
@@ -397,9 +395,7 @@ pub fn file_is_file(path: String) -> bool {
 /// Checks if a path exists and is a directory.
 #[blueprint(type: NodeTypes::pure, category: "File I/O", color: "#E67E22")]
 pub fn file_is_dir(path: String) -> bool {
-    resolve_read_path(&path).map_or(false, |p| {
-        virtual_fs::metadata(&p).map_or(false, |m| m.is_dir)
-    })
+    resolve_read_path(&path).is_ok_and(|p| virtual_fs::metadata(&p).is_ok_and(|m| m.is_dir))
 }
 
 /// Read a file and return its lines as a vector.
@@ -522,9 +518,7 @@ pub fn dir_remove(path: String) -> Result<(), String> {
 /// Checks if a directory exists at the specified path.
 #[blueprint(type: NodeTypes::pure, category: "File I/O", color: "#E67E22")]
 pub fn dir_exists(path: String) -> bool {
-    resolve_read_path(&path).map_or(false, |p| {
-        virtual_fs::metadata(&p).map_or(false, |m| m.is_dir)
-    })
+    resolve_read_path(&path).is_ok_and(|p| virtual_fs::metadata(&p).is_ok_and(|m| m.is_dir))
 }
 
 /// List the contents of a directory.

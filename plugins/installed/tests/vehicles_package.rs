@@ -17,7 +17,6 @@ use pulsar_world_registry::pulsar_scene_model::attachments;
 use serde_json::{json, Value};
 
 #[path = "common/blueprint_game.rs"]
-#[allow(dead_code)]
 mod blueprint_game;
 use blueprint_game::{component, level, object, package_loose, write};
 

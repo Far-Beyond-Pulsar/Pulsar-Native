@@ -114,7 +114,7 @@ pub fn sync_editor(cfg: &ConfigManager) -> SyncReport {
         SettingsGroup {
             origin: settings.origin,
             id: settings.id,
-            schema: Arc::new(move || schema()),
+            schema: Arc::new(schema),
         }
     });
     sync_namespace(
@@ -248,7 +248,7 @@ impl From<&PluginSettings> for SettingsGroup {
         Self {
             origin: settings.origin,
             id: settings.id,
-            schema: Arc::new(move || schema()),
+            schema: Arc::new(schema),
         }
     }
 }
@@ -467,7 +467,7 @@ pub struct PluginSettingsHandle {
 }
 
 /// Keeps a change listener alive; dropping it unsubscribes.
-pub struct Subscription(#[allow(dead_code)] ListenerId);
+pub struct Subscription(#[expect(dead_code)] ListenerId);
 
 /// The handle of the group `origin`/`id` contributes, or `None` while it is
 /// not registered (the plugin is disabled, or [`sync`] has not run).

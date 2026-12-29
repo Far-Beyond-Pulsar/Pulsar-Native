@@ -21,6 +21,7 @@ use super::{global, FrameTarget, RenderRuntimes, RuntimeState};
 struct FineTimerResolution;
 
 impl FineTimerResolution {
+    #[cfg(windows)]
     const PERIOD_MS: u32 = 1;
 
     fn acquire() -> Self {

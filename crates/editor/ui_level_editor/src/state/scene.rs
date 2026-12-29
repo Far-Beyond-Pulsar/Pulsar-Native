@@ -517,6 +517,14 @@ impl SceneDomain {
         }
     }
 
+    /// The render pipeline the level asks for (World Settings), or that it asks
+    /// for none; `None` while the level is chosen or read and nobody knows yet.
+    pub fn render_pipeline(&self) -> Option<Option<String>> {
+        let pipeline = self.world_settings.render_pipeline.clone();
+        let known = pipeline.is_some() || !(self.choosing || self.loading);
+        known.then_some(pipeline)
+    }
+
     /// Whether a level is being loaded into the scene.
     pub fn is_loading(&self) -> bool {
         self.loading
@@ -1122,6 +1130,24 @@ mod tests {
         scene.stop_choosing();
         assert!(!scene.is_loading());
         assert_eq!(scene.tab_file(), None);
+    }
+
+    /// The renderer is ready before the level is read: "none" would be an error.
+    #[test]
+    fn a_level_asks_for_no_pipeline_only_once_it_is_read() {
+        let level = Path::new("a.level");
+        let mut scene = SceneDomain::default();
+        assert_eq!(scene.render_pipeline(), Some(None));
+        scene.expect_opening(Some(level.to_path_buf()));
+        assert_eq!(scene.render_pipeline(), None);
+        scene.begin_opening(Some(level.to_path_buf()));
+        assert_eq!(scene.render_pipeline(), None);
+        let lit = Some("a.rendergraph".to_string());
+        scene.world_settings.render_pipeline.clone_from(&lit);
+        assert_eq!(scene.render_pipeline(), Some(lit));
+        scene.world_settings.render_pipeline = None;
+        scene.finish_opening(Some(level));
+        assert_eq!(scene.render_pipeline(), Some(None));
     }
 
     /// A `world()` guard held while a writer waits must not stop a second

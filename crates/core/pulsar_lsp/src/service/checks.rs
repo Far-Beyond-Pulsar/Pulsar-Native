@@ -272,7 +272,7 @@ impl LanguageServers {
         .detach();
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn finish_check(
         &mut self,
         key: &str,

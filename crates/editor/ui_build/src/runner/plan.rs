@@ -282,10 +282,8 @@ fn plan_with(
     }
 
     let needs_cargo_target = steps.check || steps.build;
-    if needs_cargo_target {
-        if let Some(&bad) = config.platforms.iter().find(|p| !p.is_buildable()) {
-            return Err(PlanError::UnbuildablePlatform(bad));
-        }
+    if needs_cargo_target && let Some(&bad) = config.platforms.iter().find(|p| !p.is_buildable()) {
+        return Err(PlanError::UnbuildablePlatform(bad));
     }
 
     // No platforms selected means "this machine": cargo's default target.

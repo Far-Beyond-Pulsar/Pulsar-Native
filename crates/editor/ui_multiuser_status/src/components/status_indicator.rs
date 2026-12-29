@@ -25,22 +25,21 @@ pub fn render_status_bar_indicator(cx: &App) -> AnyElement {
                     })
                     .collect()
             };
-            if let Some(local) = engine.auth_profile() {
-                if !participants
+            if let Some(local) = engine.auth_profile()
+                && !participants
                     .iter()
                     .any(|p| p.github_login.as_deref() == Some(local.login.as_str()))
-                {
-                    participants.insert(
-                        0,
-                        MultiuserParticipant {
-                            peer_id: "local".to_string(),
-                            display_name: local.display_name.clone().or(Some(local.login.clone())),
-                            avatar_url: local.avatar_url.clone(),
-                            github_login: Some(local.login),
-                            ping_ms: session.latency_ms,
-                        },
-                    );
-                }
+            {
+                participants.insert(
+                    0,
+                    MultiuserParticipant {
+                        peer_id: "local".to_string(),
+                        display_name: local.display_name.clone().or(Some(local.login.clone())),
+                        avatar_url: local.avatar_url.clone(),
+                        github_login: Some(local.login),
+                        ping_ms: session.latency_ms,
+                    },
+                );
             }
 
             let participant_count = participants.len();

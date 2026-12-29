@@ -86,7 +86,7 @@ fn numbered(english: &str, find: impl Fn(&str) -> Option<String>) -> Option<Stri
 /// needs `rust-i18n`.
 #[macro_export]
 // `crate::` is meant: the lookup is the calling crate's, generated at its root.
-#[allow(clippy::crate_in_macro_def)]
+#[expect(clippy::crate_in_macro_def)]
 macro_rules! translations {
     ($builder:expr) => {
         $builder.add($crate::Translations {

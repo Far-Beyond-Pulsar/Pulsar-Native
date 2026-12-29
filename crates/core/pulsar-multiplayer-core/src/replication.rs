@@ -25,9 +25,7 @@ pub trait Replicator: Send + Sync {
             .ok_or_else(|| SessionError::Protocol("No session channel".into()))?;
         let msg = SessionMessage::StateUpdate(StateUpdate {
             element_id: self.replication_id().to_string(),
-            state: self
-                .serialize_state()
-                .map_err(|e| SessionError::Protocol(e))?,
+            state: self.serialize_state().map_err(SessionError::Protocol)?,
             timestamp: crate::clock::SystemTime::now()
                 .duration_since(crate::clock::UNIX_EPOCH)
                 .map_err(|e| SessionError::Protocol(e.to_string()))?

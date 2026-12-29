@@ -24,7 +24,7 @@ use std::hash::{BuildHasher, Hash, Hasher};
 pub fn random_int() -> i64 {
     let state = RandomState::new();
 
-    state.hash_one(&std::time::SystemTime::now()) as i64
+    state.hash_one(std::time::SystemTime::now()) as i64
 }
 
 /// Generate a pseudo-random integer in a range.
@@ -46,7 +46,7 @@ pub fn random_int_range(min: i64, max: i64) -> i64 {
     let state = RandomState::new();
 
     let range = (max - min) as u64;
-    min + ((state.hash_one(&std::time::SystemTime::now()) % range) as i64)
+    min + ((state.hash_one(std::time::SystemTime::now()) % range) as i64)
 }
 
 /// Generate a pseudo-random float between 0.0 and 1.0.
@@ -60,7 +60,7 @@ pub fn random_int_range(min: i64, max: i64) -> i64 {
 pub fn random_float() -> f64 {
     let state = RandomState::new();
 
-    (state.hash_one(&std::time::SystemTime::now()) as f64) / (u64::MAX as f64)
+    (state.hash_one(std::time::SystemTime::now()) as f64) / (u64::MAX as f64)
 }
 
 /// Generate a pseudo-random float in a range.
@@ -81,7 +81,7 @@ pub fn random_float_range(min: f64, max: f64) -> f64 {
     }
     let state = RandomState::new();
 
-    let t = (state.hash_one(&std::time::SystemTime::now()) as f64) / (u64::MAX as f64);
+    let t = (state.hash_one(std::time::SystemTime::now()) as f64) / (u64::MAX as f64);
     min + (max - min) * t
 }
 
@@ -96,7 +96,7 @@ pub fn random_float_range(min: f64, max: f64) -> f64 {
 pub fn random_bool() -> bool {
     let state = RandomState::new();
 
-    (state.hash_one(&std::time::SystemTime::now()) & 1) == 1
+    (state.hash_one(std::time::SystemTime::now()) & 1) == 1
 }
 
 /// Generate a pseudo-random boolean with custom probability.
@@ -113,7 +113,7 @@ pub fn random_bool() -> bool {
 pub fn random_bool_probability(probability: f64) -> bool {
     let state = RandomState::new();
 
-    let t = (state.hash_one(&std::time::SystemTime::now()) as f64) / (u64::MAX as f64);
+    let t = (state.hash_one(std::time::SystemTime::now()) as f64) / (u64::MAX as f64);
     t < probability.clamp(0.0, 1.0)
 }
 
@@ -128,7 +128,7 @@ pub fn random_bool_probability(probability: f64) -> bool {
 pub fn random_angle_degrees() -> f64 {
     let state = RandomState::new();
 
-    ((state.hash_one(&std::time::SystemTime::now()) as f64) / (u64::MAX as f64)) * 360.0
+    ((state.hash_one(std::time::SystemTime::now()) as f64) / (u64::MAX as f64)) * 360.0
 }
 
 /// Generate a random angle in radians (0-2π).
@@ -142,7 +142,7 @@ pub fn random_angle_degrees() -> f64 {
 pub fn random_angle_radians() -> f64 {
     let state = RandomState::new();
 
-    ((state.hash_one(&std::time::SystemTime::now()) as f64) / (u64::MAX as f64))
+    ((state.hash_one(std::time::SystemTime::now()) as f64) / (u64::MAX as f64))
         * std::f64::consts::TAU
 }
 
@@ -157,7 +157,7 @@ pub fn random_angle_radians() -> f64 {
 pub fn random_sign() -> i64 {
     let state = RandomState::new();
 
-    if (state.hash_one(&std::time::SystemTime::now()) & 1) == 1 {
+    if (state.hash_one(std::time::SystemTime::now()) & 1) == 1 {
         1
     } else {
         -1
@@ -204,7 +204,7 @@ pub fn random_normal(mean: f64, std_dev: f64) -> f64 {
 pub fn shuffle_seed(value: i64) -> i64 {
     let state = RandomState::new();
 
-    state.hash_one(&value) as i64
+    state.hash_one(value) as i64
 }
 
 /// Generate a random color component (0-255).
@@ -218,7 +218,7 @@ pub fn shuffle_seed(value: i64) -> i64 {
 pub fn random_color_component() -> i64 {
     let state = RandomState::new();
 
-    (state.hash_one(&std::time::SystemTime::now()) % 256) as i64
+    (state.hash_one(std::time::SystemTime::now()) % 256) as i64
 }
 
 /// Generate a random percentage (0-100).
@@ -232,7 +232,7 @@ pub fn random_color_component() -> i64 {
 pub fn random_percentage() -> i64 {
     let state = RandomState::new();
 
-    (state.hash_one(&std::time::SystemTime::now()) % 101) as i64
+    (state.hash_one(std::time::SystemTime::now()) % 101) as i64
 }
 
 /// Generate a random dice roll (1-6).
@@ -246,7 +246,7 @@ pub fn random_percentage() -> i64 {
 pub fn random_dice() -> i64 {
     let state = RandomState::new();
 
-    ((state.hash_one(&std::time::SystemTime::now()) % 6) + 1) as i64
+    ((state.hash_one(std::time::SystemTime::now()) % 6) + 1) as i64
 }
 
 /// Generate a random dice roll with custom sides.
@@ -266,7 +266,7 @@ pub fn random_dice_custom(sides: i64) -> i64 {
     }
     let state = RandomState::new();
 
-    ((state.hash_one(&std::time::SystemTime::now()) % (sides as u64)) + 1) as i64
+    ((state.hash_one(std::time::SystemTime::now()) % (sides as u64)) + 1) as i64
 }
 
 /// Flip a coin (heads or tails).
@@ -280,7 +280,7 @@ pub fn random_dice_custom(sides: i64) -> i64 {
 pub fn coin_flip() -> bool {
     let state = RandomState::new();
 
-    (state.hash_one(&std::time::SystemTime::now()) & 1) == 1
+    (state.hash_one(std::time::SystemTime::now()) & 1) == 1
 }
 
 // ── Seeded (deterministic) random ───────────────────────────────────────────
