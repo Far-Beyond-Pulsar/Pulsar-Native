@@ -24,7 +24,7 @@ pub struct Foot {
 
 /// Whether nothing solid is over a foot. Only asked where it matters, as
 /// where rain fell: it costs a ray.
-pub type Sky<'a> = &'a dyn Fn() -> bool;
+pub type IsOpen<'a> = &'a dyn Fn() -> bool;
 
 /// The [`Soft::surface`] that who walks slides on.
 pub const ICE: &str = "ice";
@@ -66,7 +66,7 @@ impl Default for Soft {
 pub trait SoftGround: Send + Sync {
     /// What lies under `foot`. `None` where it is not known (yet): whoever
     /// asks keeps to what it was told last.
-    fn at(&self, foot: &Foot, sky: Sky<'_>) -> Option<Soft>;
+    fn at(&self, foot: &Foot, is_open: IsOpen<'_>) -> Option<Soft>;
 }
 
 /// The soft grounds of a scene as they are now.
@@ -88,8 +88,8 @@ impl SoftGrounds {
 
     /// The one of them under `foot` that it sinks deepest in, or that lies
     /// highest where it sinks in none.
-    pub fn at(&self, foot: &Foot, sky: Sky<'_>) -> Option<Soft> {
-        let there = self.0.iter().filter_map(|ground| ground.at(foot, sky));
+    pub fn at(&self, foot: &Foot, is_open: IsOpen<'_>) -> Option<Soft> {
+        let there = self.0.iter().filter_map(|ground| ground.at(foot, is_open));
         let deeper = |a: f32, b: f32| a.total_cmp(&b);
         there.max_by(|a, b| deeper(a.sinks, b.sinks).then(deeper(a.depth, b.depth)))
     }
@@ -139,7 +139,7 @@ mod tests {
     struct Lies(f64, Soft);
 
     impl SoftGround for Lies {
-        fn at(&self, foot: &Foot, _: Sky<'_>) -> Option<Soft> {
+        fn at(&self, foot: &Foot, _: IsOpen<'_>) -> Option<Soft> {
             (foot.place.x < self.0).then_some(self.1)
         }
     }
