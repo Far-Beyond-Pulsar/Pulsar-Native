@@ -310,6 +310,44 @@ impl<E: UndoEntry> History<E> {
         self.undo.iter_mut()
     }
 
+    /// The entries that can be redone, next first.
+    pub fn redo_entries(&self) -> impl DoubleEndedIterator<Item = &E> {
+        self.redo.iter().rev()
+    }
+
+    /// Give every entry, undone ones too, to `keep`, which may rewrite it, and
+    /// drop those for which it answers `false`. Returns how many went. For
+    /// entries that have nothing left to revert because the document changed in
+    /// another way; the save point moves with those that went before it.
+    pub fn retain_mut(&mut self, mut keep: impl FnMut(&mut E) -> bool) -> usize {
+        let saved_at = self.saved_at;
+        let undo_len = self.undo.len();
+        let mut count = 0;
+        let mut before_save = 0;
+        let mut keep_at = |at: usize, entry: &mut E| {
+            let kept = keep(entry);
+            if !kept {
+                count += 1;
+                before_save += usize::from(saved_at.is_some_and(|saved| at < saved));
+            }
+            kept
+        };
+        let mut at = 0;
+        self.undo.retain_mut(|entry| {
+            at += 1;
+            keep_at(at - 1, entry)
+        });
+        // The last one is redone first: it is the next after the undo stack.
+        let mut left = self.redo.len();
+        self.redo.retain_mut(|entry| {
+            left -= 1;
+            keep_at(undo_len + left, entry)
+        });
+        self.saved_at = saved_at.map(|saved| saved - before_save);
+        self.revision += u64::from(count > 0);
+        count
+    }
+
     /// The entries that can be redone, next first, mutably.
     pub fn redo_entries_mut(&mut self) -> impl DoubleEndedIterator<Item = &mut E> {
         self.redo.iter_mut().rev()
@@ -725,4 +763,28 @@ mod tests {
     }
 
     impl UndoEntry for u8 {}
+
+    /// Dropping entries keeps the save point on the state that was saved.
+    #[test]
+    fn entries_with_nothing_left_go_from_both_stacks() {
+        let mut history = History::<usize>::default();
+        for entry in 1..=6 {
+            history.push(entry);
+            history.seal();
+            if entry == 5 {
+                history.mark_saved();
+            }
+        }
+        for _ in 0..3 {
+            history.undo(|_| true);
+        }
+        let revision = history.revision();
+        assert_eq!(history.retain_mut(|entry| *entry % 2 == 0), 3);
+        assert_ne!(history.revision(), revision);
+        assert_eq!(history.undo_entries().copied().collect::<Vec<_>>(), [2]);
+        assert_eq!(history.redo_entries().copied().collect::<Vec<_>>(), [4, 6]);
+        assert!(history.is_dirty());
+        history.redo(|_| true);
+        assert!(!history.is_dirty(), "the save is after 4, as 5 went");
+    }
 }

@@ -169,7 +169,7 @@ fn what_is_destroyed_while_its_cell_comes_in_does_not_come() {
     let mut streaming = LevelStreaming::new(cells.unwrap());
     load_until(&mut streaming, &mut world, "o1");
     assert!(!has(&world, "o3"));
-    streaming.destroy("o3");
+    streaming.destroy(&world, "o3");
     for x in [0.0, 5000.0, 0.0] {
         go(&mut streaming, &mut world, x);
         assert!(!has(&world, "o3"), "at {x}");
@@ -263,7 +263,7 @@ fn what_was_made_anew_does_not_keep_the_rest_of_its_tree_out() {
         ]);
         let mut streaming = LevelStreaming::new(cells.unwrap());
         go(&mut streaming, &mut world, 5000.0);
-        streaming.destroy("wheel");
+        streaming.destroy(&world, "wheel");
         assert!(!streaming.keep(&mut world, "wheel"));
         let anew = world.spawn_object(SpawnObject::new("anew").with_id("wheel"));
         let anew = anew.unwrap();

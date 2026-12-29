@@ -308,6 +308,7 @@ fn save_blocking(
         .and_then(|snapshot| write_coalesced(path, snapshot, number));
     if written.is_err() && kind == SaveKind::Level {
         state.write().scene.has_unsaved_changes = true;
+        crate::ui::outside_changes::save_failed();
     }
     let outcome = written?;
     if kind == SaveKind::Level {

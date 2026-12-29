@@ -87,6 +87,8 @@ pub struct StreamedCells {
     /// order: they come in for the save to be put back
     /// ([`super::LevelStreaming::bring_what_is_kept`]).
     pub(super) kept: Vec<usize>,
+    /// Objects that play destroyed before: see [`StreamedCells::without`].
+    pub(super) gone: HashSet<String>,
     pub(super) cells: Vec<Cell>,
     pub(super) units: Vec<Unit>,
     /// Each streaming object's unit.
@@ -169,6 +171,14 @@ impl StreamedCells {
         self.cells.is_empty()
     }
 
+    /// These, but the objects of `gone` do not come in: play destroyed them
+    /// before. When their layer is unloaded they are there again.
+    pub fn without(mut self, gone: &HashSet<String>) -> Self {
+        let gone = gone.iter().filter(|id| self.unit_of.contains_key(*id));
+        self.gone = gone.cloned().collect();
+        self
+    }
+
     /// How many objects stream.
     pub fn objects(&self) -> usize {
         self.cells.iter().map(|cell| cell.objects).sum()
@@ -176,6 +186,20 @@ impl StreamedCells {
 }
 
 impl PreparedLevelFile {
+    /// The ids of the objects that are in a layer, their own or the one of what
+    /// they are under.
+    pub fn objects_in_layers(&self) -> HashSet<String> {
+        let mut found = HashSet::new();
+        // The file lists parents before children.
+        for object in self.objects() {
+            let above = object.parent.as_ref().is_some_and(|it| found.contains(it));
+            if above || layer_of(object).is_some() {
+                found.insert(object.id.clone());
+            }
+        }
+        found
+    }
+
     /// The names of the level's layers ([`super::layers`]), in order, whether or
     /// not anything in them can leave the world. An older level that never
     /// [streams](Self::split_for_streaming) has none.
@@ -794,6 +818,7 @@ fn take_units(
         frames: tree.frames,
         layers: tree.layers,
         kept: Vec::new(),
+        gone: HashSet::new(),
         cells,
         units,
         unit_of,
