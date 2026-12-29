@@ -132,6 +132,14 @@ pub struct SceneDomain {
     pub pending_notice: Option<String>,
     /// Shared with every snapshot that is still to be written.
     pub(crate) saving: Arc<()>,
+    /// Shared with whoever needs the level to stay as it is
+    /// ([`super::held::Held`]).
+    pub(super) held: Arc<()>,
+    /// Shared with who writes the level's files in the other form. Another level
+    /// that opens keeps it: its load waits for them too.
+    pub(super) converting: Arc<()>,
+    /// See [`Self::have_converted`].
+    pub(super) is_converted: bool,
 }
 
 /// One undoable change to a level.
@@ -267,6 +275,9 @@ impl Default for SceneDomain {
             shared_level: Default::default(),
             pending_notice: None,
             saving: Arc::default(),
+            held: Arc::default(),
+            converting: Arc::default(),
+            is_converted: false,
         }
     }
 }
@@ -303,6 +314,9 @@ impl SceneDomain {
             shared_level: Default::default(),
             pending_notice: None,
             saving: Arc::default(),
+            held: Arc::default(),
+            converting: Arc::default(),
+            is_converted: false,
         }
     }
 
@@ -441,6 +455,8 @@ impl SceneDomain {
         if !keep_history {
             self.history = new_history();
             self.level_epoch = self.level_epoch.wrapping_add(1);
+            self.held = Arc::default();
+            self.is_converted = false;
         }
         self.document = document;
         self.adopt_history();
@@ -824,9 +840,10 @@ impl SceneDomain {
     /// were made. Returns `true` if something was undone (the caller should
     /// then bump the revision/mark unsaved, which this method deliberately
     /// leaves to the caller since it has no `cx` to notify with here). An
-    /// edit that can no longer be reverted is dropped.
+    /// edit that can no longer be reverted is dropped; one whose closed regions
+    /// cannot be read stays. Those are read here, on the calling thread.
     pub fn undo(&mut self) -> bool {
-        if self.waits_for_a_save() {
+        if self.history_waits() {
             return false;
         }
         if let Some(session) = self.collab.clone() {
@@ -842,16 +859,16 @@ impl SceneDomain {
             let stepped = session.lock().undo();
             return self.after_collab_step(stepped, "undo");
         }
+        if !self.open_for_next_step(false) {
+            return false;
+        }
         let history = Arc::clone(&self.history);
         let mut history = lock(&history);
         history
             .undo(|edit| match edit {
-                SceneEdit::Extension(edit) => self.open_all_regions() && edit.undo(self),
+                SceneEdit::Extension(edit) => edit.undo(self),
                 SceneEdit::Scene(delta) => {
                     let ids = delta.ids();
-                    if !self.open_regions_of(&delta.needs()) {
-                        return false;
-                    }
                     let current = scene_edit::history::capture_history_subset(&self.world(), &ids);
                     if !self.restore_delta(&delta.before, &ids) {
                         return false;
@@ -878,23 +895,23 @@ impl SceneDomain {
     /// Redo the last undone edit. See [`Self::undo`]'s doc for the caller's
     /// responsibilities on success.
     pub fn redo(&mut self) -> bool {
-        if self.waits_for_a_save() {
+        if self.history_waits() {
             return false;
         }
         if let Some(session) = self.collab.clone() {
             let stepped = session.lock().redo();
             return self.after_collab_step(stepped, "redo");
         }
+        if !self.open_for_next_step(true) {
+            return false;
+        }
         let history = Arc::clone(&self.history);
         let mut history = lock(&history);
         history
             .redo(|edit| match edit {
-                SceneEdit::Extension(edit) => self.open_all_regions() && edit.redo(self),
+                SceneEdit::Extension(edit) => edit.redo(self),
                 SceneEdit::Scene(delta) => {
                     let ids = delta.ids();
-                    if !self.open_regions_of(&delta.needs()) {
-                        return false;
-                    }
                     let current = scene_edit::history::capture_history_subset(&self.world(), &ids);
                     if !self.restore_delta(&delta.after, &ids) {
                         return false;

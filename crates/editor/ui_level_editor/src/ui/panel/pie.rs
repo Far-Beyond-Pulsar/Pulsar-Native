@@ -7,10 +7,11 @@
 //! crate-name probing). Re-exported at the `panel` level so existing
 //! `crate::ui::panel::begin_pie` paths keep compiling.
 
-use engine_backend::scene::level_streaming::StreamingSettings;
+use engine_backend::scene::level_streaming::{layers, StreamingSettings};
 use engine_backend::scene::lock::SceneLockExt as _;
 use gpui::{App, Window};
 use rust_i18n::t;
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
 use ui::{notification::Notification, ContextModal as _};
@@ -40,7 +41,14 @@ pub(crate) fn begin_pie(
         );
         return;
     }
-    enter_play(&mut shared_state.write());
+    {
+        // One lock: nobody holds the level between the question and the snapshot.
+        let mut state = shared_state.write();
+        if state.scene.refuses_play() {
+            return;
+        }
+        enter_play(&mut state);
+    }
 
     let Some(root) = engine_state::get_project_path().map(std::path::PathBuf::from) else {
         window.push_notification(
@@ -119,7 +127,8 @@ pub(crate) fn begin_pie(
             let written = if keeps_snapshot(game_had_world, &scene_path) {
                 Ok(())
             } else {
-                crate::state::regions::bring_closed_regions(&shared).and_then(|()| {
+                let world = crate::ui::save::world_for_play(&shared);
+                smol::block_on(world).and_then(|()| {
                     let registry = crate::scene_edit::classes::project_registry();
                     let snapshot = {
                         let scene = play_scene.read_traced();
@@ -204,24 +213,36 @@ fn enter_play(state: &mut LevelEditorState) {
 }
 
 /// Whether a Play uses the level written at `path` as it is, instead of
-/// writing the world there. A game of a level that streams leaves only part of
-/// it in the world, also when it failed to start or a reload stopped it: the
-/// level this Play session began with stays.
+/// writing the world there. A game of a level that streams or has layers leaves
+/// only part of it in the world, also when it failed to start or a reload
+/// stopped it: the level this Play session began with stays.
 fn keeps_snapshot(game_had_world: bool, path: &Path) -> bool {
     game_had_world && snapshot_streams(path)
 }
 
-/// Whether the level written for Play at `path` streams.
+/// Whether objects of the level written for Play at `path` come and go in a
+/// game: it streams by distance, or an object of it is in a layer.
 fn snapshot_streams(path: &Path) -> bool {
     #[derive(serde::Deserialize)]
-    struct Settings {
+    struct Level {
         #[serde(default)]
         world_settings: serde_json::Value,
+        #[serde(default)]
+        objects: Vec<Object>,
+    }
+    #[derive(serde::Deserialize)]
+    struct Object {
+        #[serde(default)]
+        props: HashMap<String, serde_json::Value>,
     }
     engine_fs::virtual_fs::read_to_string(path)
         .ok()
-        .and_then(|json| serde_json::from_str::<Settings>(&json).ok())
-        .is_some_and(|level| StreamingSettings::of(&level.world_settings).is_some())
+        .and_then(|json| serde_json::from_str::<Level>(&json).ok())
+        .is_some_and(|level| {
+            let mut objects = level.objects.iter();
+            StreamingSettings::of(&level.world_settings).is_some()
+                || objects.any(|it| layers::named_in(&it.props).is_some())
+        })
 }
 
 /// Ask the viewport to tear down the embedded game, then exit play mode.
@@ -709,6 +730,15 @@ mod tests {
             std::fs::write(&path, level).unwrap();
             assert_eq!(snapshot_streams(&path), streams, "{settings}");
         }
+        for (props, streams) in [
+            (r#"{"layer": "quest"}"#, true),
+            (r#"{"layer": " "}"#, false),
+            ("{}", false),
+        ] {
+            let level = format!(r#"{{"objects": [{{"props": {{}}}}, {{"props": {props}}}]}}"#);
+            std::fs::write(&path, level).unwrap();
+            assert_eq!(snapshot_streams(&path), streams, "{props}");
+        }
     }
 
     /// Play, a game that fails to start or stops at a failed reload, and Play
@@ -736,6 +766,9 @@ mod tests {
         assert!(keeps_snapshot(state.play.pie.game_had_world, &path));
         level(false);
         assert!(!keeps_snapshot(state.play.pie.game_had_world, &path));
+        // The objects of a layer that is off are not in the world either.
+        std::fs::write(&path, r#"{"objects": [{"props": {"layer": "quest"}}]}"#).unwrap();
+        assert!(keeps_snapshot(state.play.pie.game_had_world, &path));
 
         // Stop restores the world, so the next Play writes it.
         level(true);

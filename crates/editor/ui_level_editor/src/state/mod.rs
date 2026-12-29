@@ -28,6 +28,7 @@
 
 pub mod build;
 pub mod editor;
+mod held;
 pub mod hierarchy;
 pub mod overlays;
 pub mod play;

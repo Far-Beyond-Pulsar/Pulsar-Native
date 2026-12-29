@@ -78,6 +78,20 @@ fn journal_of(folder: &Path) -> PathBuf {
     folder.join(JOURNAL)
 }
 
+/// Whether a save of the objects in `folder` is not finished.
+pub(crate) fn is_there(folder: &Path) -> bool {
+    virtual_fs::exists(&journal_of(folder)).unwrap_or(false)
+}
+
+/// Drop the journal of a save that is not to be finished. Only for who holds the
+/// lock.
+pub(crate) fn discard(folder: &Path) -> Result<()> {
+    if !is_there(folder) {
+        return Ok(());
+    }
+    virtual_fs::delete_path(&journal_of(folder))
+}
+
 /// The hash of a file's content, as a journal has it.
 fn hash_text(content: &[u8]) -> String {
     hash_as_text(&hash_of(content))
@@ -260,7 +274,7 @@ pub(crate) fn kept_in(folder: &Path) -> Vec<PathBuf> {
 /// written, here or in another window, is waited for.
 pub(crate) fn recover(path: &Path) -> Result<()> {
     let folder = objects_folder(path);
-    if !virtual_fs::exists(&journal_of(&folder)).unwrap_or(false) {
+    if !is_there(&folder) {
         return Ok(());
     }
     let _held = lock::hold(&folder)?;
