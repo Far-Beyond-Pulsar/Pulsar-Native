@@ -20,6 +20,7 @@ pub struct StreamingBody {
 
 /// A plugin's bodies ([`StreamingBody`]).
 pub struct StreamingBodiesRegistration {
+    /// The plugin that registers it.
     pub origin: &'static str,
     /// Stable id within the plugin.
     pub name: &'static str,

@@ -193,6 +193,21 @@ impl World {
         }
     }
 
+    /// Whoever goes on from the store of `zone` sends nothing to a zone that its
+    /// server does not wait for: that one may rest.
+    fn check_waits(&self, zone: usize) {
+        let Some(server) = &self.servers[zone] else {
+            return;
+        };
+        let waits = server.moves.waits_for();
+        let parcels = &self.disks[zone].kept.parcels;
+        for (to, number) in parcels.keys() {
+            let to = self.map.named(to).unwrap();
+            assert!(waits.contains(&to), "{number} would go to {to:?} again");
+        }
+        assert!(parcels.len() <= server.moves.waiting());
+    }
+
     /// Where the stores have everything, if every server ended now.
     fn check(&self) {
         let mut found = vec![0; THINGS as usize];
@@ -228,6 +243,8 @@ impl World {
             500..=699 => self.talk(a),
             _ => self.deliver(a, b),
         }
+        self.check_waits(a);
+        self.check_waits(b);
     }
 
     /// Let everything arrive, and count.
@@ -402,4 +419,31 @@ fn what_goes_is_sent_when_the_other_greets_during_the_cut() {
     here.say(|zone, word| said.push((zone, word)));
     let (number, bytes) = (1, packed(&[7]));
     assert_eq!(said, [(Zone(1), Word::Parcel { number, bytes })]);
+}
+
+/// A zone rests when no other waits for it. One that waited for it and crashed
+/// after that would send once more what had arrived, to nobody, and as long as it
+/// waits it can't rest itself.
+#[test]
+fn a_zone_is_waited_for_until_the_store_has_that_all_arrived() {
+    let map = map();
+    let mut here = Moves::new(&map, Zone(0), None, 1).unwrap();
+    let mut there = Moves::new(&map, Zone(1), None, 2).unwrap();
+    here.met(Zone(1));
+    here.hear(Zone(1), there.met(Zone(0)).unwrap()).unwrap();
+    here.send(Zone(1), packed(&[7]));
+    here.cut();
+    here.kept();
+    assert_eq!((here.waits_for(), here.waiting()), (vec![Zone(1)], 1));
+
+    here.hear(Zone(1), Word::Kept { number: 1 }).unwrap();
+    assert_eq!((here.waits_for(), here.waiting()), (vec![Zone(1)], 1));
+    let done = [("b".to_owned(), 1)];
+    assert_eq!(here.cut().done, done);
+    assert_eq!((here.waits_for(), here.waiting()), (vec![Zone(1)], 1));
+    // That cut failed: the next one has it too.
+    assert_eq!(here.cut().done, done);
+    here.kept();
+    assert_eq!((here.waits_for(), here.waiting()), (vec![], 0));
+    assert!(here.cut().done.is_empty());
 }

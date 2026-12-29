@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_class::replication::Copied;
+use pulsar_scene_model::piloted::{Ask, Held, Piloted, Stand, Step, STEP_SECONDS};
 use pulsar_scene_model::talk::{self, Speaker};
 use pulsar_scenedb::SharedCell;
 
@@ -18,6 +19,12 @@ pub(super) const NORTH: usize = 0;
 pub(super) const SOUTH: usize = 1;
 pub(super) const WEST: usize = 2;
 pub(super) const NAMES: [&str; 3] = ["north", "south", "west"];
+
+/// In the south, further out than the cells of a gateway go.
+const FAR: f64 = 2e11;
+/// How far one step of [`walk`] goes, and where that ends: near the start.
+const STRIDE: f64 = 2e9;
+const BACK: f64 = 20.0;
 
 pub(super) struct World {
     dir: Project,
@@ -214,6 +221,97 @@ fn hear(world: &mut World, from: usize, to: usize, packet: u8) -> Option<talk::H
         }
     }
     None
+}
+
+/// Ann goes to `far`, where no player can be told that she is, and Bob stays.
+fn go_out_of_reach(world: &mut World, [ann, bob]: [&str; 2], far: f64) {
+    let sees = |world: &World, player: usize, id| which(&world.players[player], id).is_some();
+    world.until("they see each other", |world| {
+        sees(world, 0, bob) && sees(world, 1, ann)
+    });
+    world.put(SOUTH, ann, [far, 0.0, 60.0]);
+    // Her machine hears of both in one message.
+    world.until("they do not any more", |world| {
+        !sees(world, 0, bob) && !sees(world, 1, ann)
+    });
+    world.rest();
+}
+
+/// The first player asks `id` to go west, or to stand, for one step, and the
+/// character does so on their machine and on the server in the south: what a
+/// character's script and the physics do in a game.
+fn walk(world: &World, id: &str, west: f32) {
+    let ask = Ask::new([-west, 0.0, 0.0], 0.0, 0.0, Held::default());
+    for game in [&world.players[0], world.zone(SOUTH)] {
+        let mut store = game.scene_store.write_traced();
+        let character = entity(&store.world, id);
+        let transform = store.world.get::<Transform>(character).unwrap().load();
+        let mut at = transform.position;
+        {
+            let piloted = store.world.get_mut::<Piloted>(character);
+            let mut piloted = piloted.expect("their player controls them");
+            for (number, ask) in piloted.next_asks(STEP_SECONDS, ask) {
+                let [x, _, z] = ask.direction();
+                piloted.step(Step {
+                    number,
+                    direction: [x, z],
+                    ..Step::default()
+                });
+            }
+            let orders = piloted.take_orders();
+            at = orders.back_to.map_or(at, |stand| stand.position);
+            let mut stood = Vec::new();
+            for step in &orders.steps {
+                at[0] = (at[0] + f64::from(step.direction[0]) * STRIDE).max(BACK);
+                let stand = Stand {
+                    position: at,
+                    ..Stand::default()
+                };
+                stood.push((step.number, stand));
+            }
+            piloted.finish(orders.branch, stood);
+        }
+        move_to(&store.world, id, at);
+    }
+    // A player sends no more asks than there are steps.
+    std::thread::sleep(Duration::from_secs_f32(STEP_SECONDS));
+}
+
+#[test]
+fn a_character_out_of_reach_stays_on_the_machine_of_its_player() {
+    let mut world = World::new();
+    let (ann, bob) = (world.join(), world.join());
+    let before = which(&world.players[0], &ann);
+    assert!(before.is_some());
+    // Beyond the cells of the gateway, and beyond what the zone tells it.
+    for far in [FAR, 1e13] {
+        go_out_of_reach(&mut world, [&ann, &bob], far);
+        assert_eq!(which(&world.players[0], &ann), before);
+        assert_eq!(pawn(&world.players[0]).as_ref(), Some(&ann));
+        world.put(SOUTH, &ann, [30.0, 0.0, 60.0]);
+        world.until("she is back", |world| all_see(world, &ann, 30.0));
+        assert_eq!(which(&world.players[0], &ann), before);
+        assert_eq!(pawn(&world.players[0]).as_ref(), Some(&ann));
+    }
+}
+
+#[test]
+fn a_player_walks_their_character_back_into_reach() {
+    let mut world = World::new();
+    let (ann, bob) = (world.join(), world.join());
+    go_out_of_reach(&mut world, [&ann, &bob], FAR);
+    // What the server answers to their asks says where she is.
+    world.until("her machine has her where she is", |world| {
+        walk(world, &ann, 0.0);
+        x(&world.players[0], &ann).is_some_and(|x| (x - FAR).abs() < 0.01)
+    });
+    assert!(which(&world.players[1], &ann).is_none(), "out of reach");
+    // Only what the player asks moves her on the server.
+    world.until("she walks back", |world| {
+        walk(world, &ann, 1.0);
+        all_see(world, &ann, BACK)
+    });
+    assert_eq!(world.has(&ann), [SOUTH]);
 }
 
 #[test]

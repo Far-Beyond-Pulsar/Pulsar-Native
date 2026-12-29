@@ -7,12 +7,18 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::time::{Duration, Instant};
 
+use engine_backend::scene::lock::{SceneLockExt as _, SceneWriteGuard};
 use engine_backend::scene::SceneWorldExt as _;
 use engine_fs::virtual_fs;
 use level_files::Region;
+use parking_lot::RwLock;
+use plugin_editor_api::undo::lock;
 
-use super::scene::SceneDomain;
+use super::scene::{SceneDomain, SceneEdit};
+use super::{EditorLoadingTask, LevelEditorState};
+use crate::scene_edit::arrival::Arriving;
 use crate::scene_edit::level_io::{self, PreparedLevel};
 use crate::scene_edit::{classes, split_files, split_files::Handle, ObjectId};
 
@@ -25,30 +31,40 @@ pub enum RegionsBusy {
     InUse,
     /// The level is being written.
     Saving,
+    /// The level has to stay as it is: it is being converted, or regions open.
+    Held,
+    /// It was converted, and has to open again first.
+    Converted,
 }
 
 impl RegionsBusy {
+    /// For the person, in the editor's language.
     pub fn text(self) -> String {
         match self {
             Self::Unsaved => rust_i18n::t!("LevelEditor.RegionsPanel.SaveFirst"),
             Self::InUse => rust_i18n::t!("LevelEditor.RegionsPanel.InUse"),
             Self::Saving => rust_i18n::t!("LevelEditor.RegionsPanel.Saving"),
+            Self::Held => rust_i18n::t!("LevelEditor.Regions.Held"),
+            Self::Converted => rust_i18n::t!("LevelEditor.Regions.Converted"),
         }
         .into_owned()
     }
 }
 
 impl SceneDomain {
+    /// The regions with something in them. Goes through every object: not for
+    /// each frame.
     pub fn regions(&self) -> Vec<split_files::RegionInfo> {
         split_files::regions(&self.world())
     }
 
     /// Why no region opens or closes now, if so.
-    fn regions_busy(&self) -> Option<RegionsBusy> {
+    pub(crate) fn regions_busy(&self) -> Option<RegionsBusy> {
         if self.collab.is_some() || self.is_play_mode() || self.is_loading() {
             Some(RegionsBusy::InUse)
         } else {
-            self.is_saving().then_some(RegionsBusy::Saving)
+            let saving = self.is_saving().then_some(RegionsBusy::Saving);
+            self.why_held().or(saving)
         }
     }
 
@@ -57,33 +73,17 @@ impl SceneDomain {
         Arc::strong_count(&self.saving) > 1
     }
 
-    /// Whether an undo has to wait: it may have to open a region, and a save
-    /// is running. The person is told.
-    pub(super) fn waits_for_a_save(&mut self) -> bool {
+    /// Whether an undo has to wait: the level loads or is held, or a save is
+    /// running and the undo may have to open a region. The person is told.
+    pub(super) fn history_waits(&mut self) -> bool {
+        if self.refuses_edits() {
+            return true;
+        }
         let waits = self.is_saving() && !split_files::closed_regions(&self.world()).is_empty();
         if waits {
             self.pending_notice = Some(RegionsBusy::Saving.text());
         }
         waits
-    }
-
-    /// Put what was read of closed regions into the level. `files` is what it was
-    /// read from: when another level is open by now, nothing happens.
-    pub(crate) fn open_regions(
-        &mut self,
-        files: &Handle,
-        prepared: PreparedLevel,
-    ) -> Result<(), RegionsBusy> {
-        if let Some(busy) = self.regions_busy() {
-            return Err(busy);
-        }
-        let now = split_files::files_of(&self.world());
-        if !now.is_some_and(|now| Arc::ptr_eq(&now, files)) {
-            return Ok(());
-        }
-        level_io::open_regions(&mut self.world_mut(), prepared);
-        self.regions_changed();
-        Ok(())
     }
 
     /// Take `regions` out of the editor. The level has to be saved.
@@ -113,17 +113,33 @@ impl SceneDomain {
         self.bump_revision(false);
     }
 
-    /// Open the closed regions that the objects `ids` are in, now: an edit is
-    /// about to change them. `false` when they cannot be read.
-    pub(super) fn open_regions_of(&mut self, ids: &[ObjectId]) -> bool {
-        let regions = split_files::closed_regions_of(&self.world(), ids);
-        self.read_and_open(&regions)
+    /// The closed regions that have to be open before the next undo, or with
+    /// `redo` the next redo. Every one for a plugin's edit, which does not say
+    /// what it changes.
+    pub(crate) fn regions_of_next_step(&self, redo: bool) -> BTreeSet<Region> {
+        let needs = {
+            let mut history = lock(self.history());
+            let next = if redo {
+                history.redo_entries_mut().next().map(|edit| &*edit)
+            } else {
+                history.undo_entries().next_back()
+            };
+            match next {
+                None => return BTreeSet::new(),
+                Some(SceneEdit::Extension(_)) => None,
+                Some(SceneEdit::Scene(delta)) => Some(delta.needs()),
+            }
+        };
+        match needs {
+            None => split_files::closed_regions(&self.world()),
+            Some(ids) => split_files::closed_regions_of(&self.world(), &ids),
+        }
     }
 
-    /// Open every region: a plugin's edit does not say what it changes. `false`
-    /// when they cannot be read.
-    pub(super) fn open_all_regions(&mut self) -> bool {
-        let regions = split_files::closed_regions(&self.world());
+    /// Open what the next step needs, now. `false` when it cannot be read: the
+    /// step has to stay in the history, as it may be read later.
+    pub(super) fn open_for_next_step(&mut self, redo: bool) -> bool {
+        let regions = self.regions_of_next_step(redo);
         self.read_and_open(&regions)
     }
 
@@ -149,52 +165,181 @@ impl SceneDomain {
     }
 }
 
+/// How long the scene is held before others get at it, while regions come in. As
+/// long as a load holds it.
+pub(crate) const SLICE: Duration = Duration::from_millis(8);
+
+/// Held while regions come in, in any editor: who opens another one in the
+/// meantime waits, without a thread. It is taken before the state, never under it.
+static ONE_AT_A_TIME: smol::lock::Mutex<()> = smol::lock::Mutex::new(());
+
+/// Whether the level whose files these are is still the one in the world.
+fn is_open(scene: &SceneDomain, files: &Handle) -> bool {
+    let now = split_files::files_of(&scene.world());
+    !scene.is_loading() && now.is_some_and(|now| Arc::ptr_eq(&now, files))
+}
+
+/// Open the regions `regions` of the level whose files are `files`. Nothing
+/// happens when another level is open by now. The error is for the person.
+///
+/// It reads the files, which may take long: not for the UI thread. The level can
+/// be edited meanwhile. Then it is held while the objects come in, a slice at a
+/// time.
+pub(crate) async fn open_in_steps(
+    state: &RwLock<LevelEditorState>,
+    files: &Handle,
+    regions: &BTreeSet<Region>,
+) -> Result<(), String> {
+    loop {
+        // Before the files are read: they change while a region is open.
+        let closings = split_files::closings(files);
+        let prepared = level_io::prepare_regions(files, regions, &classes::project_registry())?;
+        if open_prepared(state, files, prepared, closings, SLICE).await? {
+            return Ok(());
+        }
+    }
+}
+
+/// [`open_in_steps`] with what was read of `files` when they had these
+/// [`split_files::closings`]. `false` when there were more since: nothing has
+/// opened, and the files have to be read again.
+pub(crate) async fn open_prepared(
+    state: &RwLock<LevelEditorState>,
+    files: &Handle,
+    prepared: PreparedLevel,
+    closings: u64,
+    slice: Duration,
+) -> Result<bool, String> {
+    let _one = ONE_AT_A_TIME.lock().await;
+    let (_held, loading) = {
+        // Nobody else finds the level free between the question and the hold.
+        let state = state.write();
+        if let Some(busy) = state.scene.regions_busy() {
+            return Err(busy.text());
+        }
+        // No region closes from here on.
+        if split_files::closings(files) != closings {
+            return Ok(false);
+        }
+        (state.scene.hold(), begin_loading(&state))
+    };
+    let stays = |scene: &SceneDomain| {
+        is_open(scene, files) && !scene.is_play_mode() && scene.collab.is_none()
+    };
+    let arriving = bring_in(state, prepared, slice, &loading, &stays);
+    let Some(arriving) = arriving else {
+        return Ok(true);
+    };
+    let mut state = state.write();
+    if !stays(&state.scene) {
+        arriving.take_back(&mut state.scene.world_mut());
+        return Ok(true);
+    }
+    arriving.have_opened(&state.scene.world());
+    state.scene.regions_changed();
+    Ok(true)
+}
+
+fn begin_loading(state: &LevelEditorState) -> EditorLoadingTask {
+    state.editor_loading.begin("Opening regions…")
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What the person does after this thread's next slice that is not the last.
+    pub(crate) static AFTER_SLICE: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+/// Bring `prepared` into the world. The scene and the state are free for others
+/// after each `slice`, of one step at least. The spaces and the shown levels are
+/// brought up to date in one step, which in a large level takes longer than a
+/// slice. `None`: `stays` said that this is no longer wanted, and what had come in
+/// is out again.
+fn bring_in(
+    state: &RwLock<LevelEditorState>,
+    prepared: PreparedLevel,
+    slice: Duration,
+    loading: &EditorLoadingTask,
+    stays: &dyn Fn(&SceneDomain) -> bool,
+) -> Option<Arriving> {
+    // It looks at every object: the state is free meanwhile. `stays` is asked
+    // before the first step, so another level by then is no harm.
+    let shared = state.read().scene.shared_scene();
+    let mut arriving = Arriving::new(&shared.read_traced().world, prepared);
+    loop {
+        // Nobody opens, plays or stops while this is held.
+        let open = state.read();
+        // Before the write lock: it reads the world.
+        let stays = stays(&open.scene);
+        let mut scene = shared.write_traced();
+        if !stays {
+            arriving.take_back(&mut scene.world);
+            return None;
+        }
+        let start = Instant::now();
+        let mut is_more = arriving.step(&mut scene.world);
+        while is_more && start.elapsed() < slice {
+            is_more = arriving.step(&mut scene.world);
+        }
+        SceneWriteGuard::unlock_fair(scene);
+        loading.set_progress(arriving.progress());
+        if !is_more {
+            return Some(arriving);
+        }
+        drop(open);
+        #[cfg(test)]
+        if let Some(then) = AFTER_SLICE.take() {
+            then();
+        }
+    }
+}
+
 /// Every closed region into the world, for a game to play in. They are still
 /// closed for the editor, which takes them out with the rest of what the game
-/// leaves. Runs on a worker, once for each time Play starts; it does nothing
-/// when Play stopped meanwhile.
-pub(crate) fn bring_closed_regions(
-    state: &parking_lot::RwLock<crate::state::LevelEditorState>,
+/// leaves. Runs on a worker, in slices as [`open_in_steps`]. It is done once for
+/// each time Play starts, and not at all when Play stops meanwhile.
+pub(crate) async fn bring_closed_regions(
+    state: &RwLock<LevelEditorState>,
+    slice: Duration,
 ) -> Result<(), String> {
-    let closed = |scene: &SceneDomain| {
-        let world = scene.world();
-        (
-            split_files::files_of(&world),
-            split_files::closed_regions(&world),
-        )
-    };
-    let (files, regions) = {
+    // A Play that was stopped may still be reading: the next one waits until it
+    // has seen that.
+    let _one = ONE_AT_A_TIME.lock().await;
+    let (files, regions, epoch) = {
         let state = state.read();
         if !state.scene.lacks_closed_regions {
             return Ok(());
         }
-        closed(&state.scene)
+        let world = state.scene.world();
+        let files = split_files::files_of(&world);
+        let regions = split_files::closed_regions(&world);
+        (files, regions, state.scene.rebuild_epoch)
     };
-    let prepared = match &files {
-        Some(files) if !regions.is_empty() => {
-            let registry = classes::project_registry();
-            Some(level_io::prepare_regions(files, &regions, &registry)?)
+    if let Some(files) = files.filter(|_| !regions.is_empty()) {
+        let registry = classes::project_registry();
+        let prepared = level_io::prepare_regions(&files, &regions, &registry)?;
+        let (_held, loading) = {
+            let state = state.read();
+            (state.scene.hold(), begin_loading(&state))
+        };
+        // Stop gives the world another epoch; Play may have started again since.
+        let stays = |scene: &SceneDomain| {
+            scene.lacks_closed_regions && scene.rebuild_epoch == epoch && is_open(scene, &files)
+        };
+        if bring_in(state, prepared, slice, &loading, &stays).is_none() {
+            return Ok(());
         }
-        _ => None,
-    };
-    let mut state = state.write();
-    let scene = &mut state.scene;
-    let now = closed(scene);
-    let same_files = match (&files, &now.0) {
-        (Some(files), Some(now)) => Arc::ptr_eq(files, now),
-        (files, now) => files.is_none() && now.is_none(),
-    };
-    if !scene.lacks_closed_regions || !same_files || now.1 != regions {
-        return Ok(());
     }
-    scene.lacks_closed_regions = false;
-    if let Some(mut prepared) = prepared {
-        level_io::bring(&mut scene.world_mut(), &mut prepared);
+    let mut state = state.write();
+    if state.scene.rebuild_epoch == epoch {
+        state.scene.lacks_closed_regions = false;
     }
     Ok(())
 }
 
-/// The most levels whose closed regions are remembered.
+/// The most levels whose closed regions are remembered, so that the file stays
+/// small. A guess.
 const MOST_LEVELS: usize = 64;
 
 /// By level, project-relative.
@@ -226,13 +371,18 @@ pub(crate) fn heads_cache(project: &Path, level: &Path) -> Option<PathBuf> {
     Some(folder.join(name).with_extension("json"))
 }
 
-/// The regions that were closed in this level when it was open last. It reads
-/// the disk.
+/// The regions that were closed in this level when it was open last. Empty when
+/// none was closed, or nothing is remembered. It reads the disk.
 pub(crate) fn remembered(project: &Path, level: &Path) -> BTreeSet<Region> {
     let key = key(project, level);
     key.and_then(|key| read(project).remove(&key))
         .unwrap_or_default()
 }
+
+/// Held from reading the file to writing it, so that no other level's regions
+/// are lost. Another window is not kept out: of two that write at once one level
+/// may be forgotten, which then opens whole.
+static WRITES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
 /// Remember, for this user, that `closed` are closed in `level`. It writes to
 /// the disk.
@@ -244,6 +394,7 @@ pub(crate) fn remember(
     let Some(key) = key(project, level) else {
         return Ok(());
     };
+    let _writes = WRITES.lock();
     let mut all = read(project);
     all.remove(&key);
     while all.len() >= MOST_LEVELS {
@@ -279,5 +430,19 @@ mod tests {
             remember(project, &level, closed.clone()).unwrap();
         }
         assert_eq!(read(project).len(), MOST_LEVELS);
+    }
+
+    #[test]
+    fn levels_that_are_remembered_at_once_are_all_kept() {
+        let project = tempfile::tempdir().unwrap();
+        let project = project.path();
+        let closed = BTreeSet::from([Region { x: 1, z: -2 }]);
+        std::thread::scope(|scope| {
+            for number in 0..32 {
+                let (level, closed) = (project.join(format!("{number}.level")), closed.clone());
+                scope.spawn(move || remember(project, &level, closed).unwrap());
+            }
+        });
+        assert_eq!(read(project).len(), 32);
     }
 }

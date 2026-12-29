@@ -18,6 +18,8 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod on_the_way;
+
 /// Streams, `radius` around its object. A negative one is not known.
 #[engine_class(
     category = "Test",
@@ -1078,6 +1080,7 @@ fn a_lookup_of_what_is_out_is_told_of_once_with(load: Load) {
         called(object("mill 1", 5000.0, None, block(1.0)), "Mill"),
         called(object("mill 2", 5000.0, None, block(1.0)), "Mill"),
         object("gone", 5000.0, None, block(1.0)),
+        object("barn", 5000.0, None, block(1.0)),
         in_layer(object("tent", 0.0, None, block(1.0)), "quest"),
     ]);
     let cells = cells.unwrap();
@@ -1104,6 +1107,17 @@ fn a_lookup_of_what_is_out_is_told_of_once_with(load: Load) {
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].contains("\"Mill\""));
     assert!(looked_for(&mut streaming, &world, "mill 2", "Mill").is_empty());
+    // One that is on its way is not far, and does not hide one that is.
+    layers::set_on(&world, "quest", true);
+    streaming.follow_layers(&world);
+    missed::by_id(&world, "barn");
+    assert!(looked_for(&mut streaming, &world, "tent", "tent").is_empty());
+    assert!(!ids(&world).contains(&"tent".to_owned()));
+    go(&mut streaming, &mut world, 0.0);
+    assert!(ids(&world).contains(&"tent".to_owned()));
+    let said = streaming.missed(&world);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("\"barn\""));
 }
 
 /// A script that looks for everything does not fill the log.
@@ -1151,6 +1165,15 @@ fn a_level_that_does_not_stream_has_layers() {
     go(&mut streaming, &mut world, 0.0);
     // Nothing says that a class nobody declared may leave.
     assert_eq!(ids(&world), ["far", "kept"]);
+    // Its layer is on and it is not in yet. That is not because nothing is near.
+    missed::listen(&world, true);
+    layers::set_on(&world, "quest", true);
+    streaming.follow_layers(&world);
+    assert_eq!(ids(&world), ["far", "kept"]);
+    let said = looked_for(&mut streaming, &world, "tent", "tent");
+    assert!(said.is_empty(), "{said:?}");
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["far", "kept", "tent"]);
 }
 
 /// A value play wrote is there when its cell was left and entered again; one a
@@ -1663,8 +1686,11 @@ fn a_split_that_is_not_of_this_level_is_not_used() {
     let cooked = cook(level.as_bytes(), &classes).unwrap().unwrap();
     std::fs::write(cooked_path(&path), &cooked).unwrap();
     assert!(open_cooked(&path, &classes).unwrap().is_some());
-    std::fs::write(cooked_path(&path), &cooked[..40]).unwrap();
-    assert!(open_cooked(&path, &classes).is_err(), "cut short");
+    // In the plan, and in the last cell.
+    for length in [40, cooked.len() - 1] {
+        std::fs::write(cooked_path(&path), &cooked[..length]).unwrap();
+        assert!(open_cooked(&path, &classes).is_err(), "cut to {length}");
+    }
     std::fs::write(cooked_path(&path), &cooked).unwrap();
     std::fs::write(&path, format!("{level} ")).unwrap();
     assert!(open_cooked(&path, &classes).unwrap().is_none(), "changed");

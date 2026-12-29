@@ -630,6 +630,16 @@ status = "unverified"
 
 
 
+[[buffer]]
+key = "level_wind"
+producers = []
+consumers = ["helio-frame-api", "helio-pass-foliage-place", "helio-pass-wind"]
+owner = "the foliage plugin's row join (helio_pass_foliage_place::scene_rows; execution output, one row)"
+disposition = "keep: the frame's own contract (helio_frame_api::wind::LEVEL): the join packs the level's wind into one row, none without one; the wind pass makes the frame's wind of it"
+target_contract = "Phase 4; 09-component-structure-and-graph-boundary.md"
+test = "plugins/vendor/foliage/tests/scene_rows.rs (the_frames_wind_is_the_games)"
+status = "verified"
+
 [[pass]]
 crate = "helio-pass-air-light"
 in_default_graph = true
@@ -1301,4 +1311,14 @@ disposition = "keep: the frame's light tree over every light kind's records (hel
 target_contract = "Phase 6; 03-gpu-reflection-and-rendering.md"
 test = "crates/renderer/helio/crates/passes/3d/helio-pass-light-tree/tests/light_tree_gpu.rs"
 status = "unverified"
+
+[[pass]]
+crate = "helio-pass-wind"
+in_default_graph = true
+reads = ["level_wind"]
+owner = "helio-pass-wind"
+disposition = "keep: the frame's wind (helio_frame_api::wind), whose gusts it carries on between what the game says of them; in the frame while a pass asked for it, and run while the level has a wind"
+target_contract = "Phase 6; 03-gpu-reflection-and-rendering.md"
+test = "crates/renderer/helio/crates/passes/3d/helio-pass-wind/tests/wind.rs"
+status = "verified"
 

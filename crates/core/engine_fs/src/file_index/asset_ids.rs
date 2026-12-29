@@ -64,6 +64,15 @@ pub(super) fn count(connection: &rusqlite::Connection) -> rusqlite::Result<i64> 
     connection.query_row("SELECT count(*) FROM asset_ids", [], |row| row.get(0))
 }
 
+/// Whether the file at `path`, or one below the folder there, carries an id.
+pub(super) fn any_below(connection: &rusqlite::Connection, path: &str) -> rusqlite::Result<bool> {
+    connection
+        .prepare_cached(
+            "SELECT 1 FROM asset_ids WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/'",
+        )?
+        .exists([path])
+}
+
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct DurableAssetIdManifest {
@@ -374,7 +383,7 @@ impl ProjectFileIndex {
     }
 
     /// Whether the index has a `files` row for `path`.
-    fn lists(&self, path: &Path) -> Result<bool> {
+    pub(super) fn lists(&self, path: &Path) -> Result<bool> {
         let Some(relative) = self.relative_path(path) else {
             return Ok(false);
         };

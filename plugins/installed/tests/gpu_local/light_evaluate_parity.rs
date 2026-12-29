@@ -199,10 +199,7 @@ impl RenderPass for SeedQueriesPass {
         Ok(())
     }
 
-    fn execute(&mut self, ctx: &mut PassContext) -> HelioResult<()> {
-        let mut cmds = ctx.graphics_cmds();
-        self.draw_bufs.clear(&mut cmds);
-        self.at_bufs.clear(&mut cmds);
+    fn execute(&mut self, _: &mut PassContext) -> HelioResult<()> {
         Ok(())
     }
 

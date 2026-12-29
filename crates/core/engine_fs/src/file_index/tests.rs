@@ -599,6 +599,27 @@ fn a_late_report_of_a_move_takes_no_ids_away() {
     crate::virtual_fs::unmount_project(&root);
 }
 
+/// The watcher listed the file a save writes to, and tells of its rename over
+/// the asset only after whoever saved recorded the asset's id.
+#[test]
+fn a_late_report_of_a_save_takes_no_ids_away() {
+    let temp = tempfile::tempdir().unwrap();
+    let index = ProjectFileIndex::open(temp.path().to_path_buf()).unwrap();
+    let staging = temp.path().join(".person.skmesh.1.0.tmp");
+    let person = temp.path().join("person.skmesh");
+    std::fs::write(&staging, "a person").unwrap();
+    index.refresh_path(&staging).unwrap();
+    std::fs::rename(&staging, &person).unwrap();
+    index.refresh_path(&person).unwrap();
+    index
+        .record_typed_asset_id("skmesh", "id-of-person", &person)
+        .unwrap();
+
+    index.follow_move(&staging, &person).unwrap();
+    assert_eq!(index.paths_for_asset_id("id-of-person").unwrap(), [person]);
+    assert!(!index.lists(&staging).unwrap());
+}
+
 /// Listing a folder of the project as a package hides its files from the
 /// project's rows; that deletes none of the ids the project recorded.
 #[test]
