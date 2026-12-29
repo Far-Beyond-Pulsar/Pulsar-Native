@@ -5,7 +5,7 @@
 
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use glam::DVec3;
-use installed_plugins as _;
+use installed_plugins::post_plugin::post_component::PostProcessVolumeComponent;
 use pulsar_air::lightning::Flash;
 use serde_json::{json, Value};
 use sky_plugin::sky_component::{lightning, AtmosphereComponent, CloudStateSource, FlashSource};
@@ -37,6 +37,11 @@ fn matt(colour: [f32; 3]) -> Value {
 /// A plain with some towers on it, under a moon behind clouds.
 fn plain() -> (LevelEditorState, HelioRenderer) {
     let stone = || matt([0.25, 0.24, 0.22]);
+    // An eye that is used to the dark: 16 times as much as by day.
+    let mut dark_eye = PostProcessVolumeComponent::default();
+    dark_eye.unbound = true;
+    dark_eye.overrides.override_exposure = true;
+    dark_eye.settings.exposure_compensation = 4.0;
     let mut objects = vec![
         Object {
             rotation: [-50.0, 30.0, 0.0],
@@ -54,6 +59,7 @@ fn plain() -> (LevelEditorState, HelioRenderer) {
             [0.0; 3],
             json!({ "clouds_enabled": true, "cloud_coverage": 0.8 }),
         ),
+        Object::new("PostProcessVolumeComponent", [0.0; 3], json!(dark_eye)),
         Object::block(
             [0.0, -0.5, 0.0],
             [4000.0, 1.0, 4000.0],
