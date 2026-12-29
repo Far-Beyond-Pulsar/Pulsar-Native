@@ -8,13 +8,13 @@ use glam::DVec3;
 use installed_plugins as _;
 use pulsar_air::lightning::Flash;
 use serde_json::{json, Value};
-use sky_plugin::sky_component::{lightning, AtmosphereComponent, FlashSource};
+use sky_plugin::sky_component::{lightning, AtmosphereComponent, CloudStateSource, FlashSource};
 use ui_level_editor::LevelEditorState;
 
 #[path = "common/screen.rs"]
 mod screen;
 
-use screen::{level, mean, screen_of_dry_land, stage, Object, Screen};
+use screen::{compared, level, mean, screen_of_dry_land, stage, Object, Screen};
 
 /// Enough for the frame's history to forget the time before.
 const FRAMES: u32 = 60;
@@ -78,17 +78,51 @@ fn plain() -> (LevelEditorState, HelioRenderer) {
     (level, renderer)
 }
 
+/// The level's sky, and its planet's radius in m.
+fn sky_of(world: &pulsar_scenedb::World) -> (pulsar_scenedb::Entity, f64) {
+    let mut skies = world.query::<&AtmosphereComponent>();
+    let (sky, of) = skies.next().expect("a sky");
+    (sky, f64::from(of.planet_radius_km) * 1000.0)
+}
+
+/// As many towers of storms as a sky can have, side by side over the plain.
+fn storms(level: &LevelEditorState) {
+    let mut world = level.scene.world_mut();
+    let (sky, radius) = sky_of(&world);
+    // `CloudStateRow`s: the sky's word, then a tower each.
+    let mut rows = [[0u32; 8]; 48];
+    let owner = sky.index() + 1;
+    rows[0][5..7].copy_from_slice(&[owner, 1]);
+    for (i, row) in rows[1..].iter_mut().enumerate() {
+        let along = |cell: usize| (cell as f32 - 3.0) * 24.0;
+        let height = (radius * 0.001) as f32 + 3.0;
+        let tower = [along(i % 7), height, along(i / 7), 12.0, 0.0];
+        row[..5].copy_from_slice(&tower.map(f32::to_bits));
+        (row[5], row[7]) = (owner, 0.8f32.to_bits());
+    }
+    let mut words = [[0; 48]; 8];
+    let flat = words.as_flattened_mut();
+    flat.copy_from_slice(rows.as_flattened());
+    world.insert(sky, CloudStateSource { words });
+}
+
 /// Shows the level's sky with `flashes`, as a game does in each of its frames.
 fn strike(level: &LevelEditorState, flashes: &[Flash]) {
     let mut world = level.scene.world_mut();
-    let (sky, radius) = {
-        let mut skies = world.query::<&AtmosphereComponent>();
-        let (sky, of) = skies.next().expect("a sky");
-        (sky, f64::from(of.planet_radius_km) * 1000.0)
-    };
+    let (sky, radius) = sky_of(&world);
     let rows = lightning::rows_of(flashes, DVec3::NEG_Y * radius);
     world.insert(sky, FlashSource::of(&rows));
     lightning::shine(&mut world, flashes);
+}
+
+fn flash() -> Flash {
+    Flash {
+        seed: 0x3a5d_9c41_77e2_1b06,
+        age: 0.0,
+        at: DVec3::new(300.0, 3_500.0, -3_300.0),
+        ground: Some(DVec3::new(0.0, 0.0, -3_000.0)),
+        strength: 1.0,
+    }
 }
 
 #[test]
@@ -101,18 +135,43 @@ fn lightning_lights_the_clouds_and_the_ground() {
         strike(&level, flashes);
         screen.frame_after(&level, &mut renderer, name, FRAMES)
     };
-    let flash = Flash {
-        seed: 0x3a5d_9c41_77e2_1b06,
-        age: 0.0,
-        at: DVec3::new(300.0, 3_500.0, -3_300.0),
-        ground: Some(DVec3::new(0.0, 0.0, -3_000.0)),
-        strength: 1.0,
-    };
     let dark = draw(&screen, "night", &[]);
-    let lit = draw(&screen, "lightning", &[flash]);
+    let lit = draw(&screen, "lightning", &[flash()]);
     for (name, part) in [("clouds", CLOUDS), ("ground", GROUND)] {
         let [before, now] = [&dark, &lit].map(|image| mean(image, part).iter().sum::<f64>() / 3.0);
         eprintln!("the {name}: {before:.3} in the dark, {now:.3} by the flash");
         assert!(now > 1.2 * before, "the {name}: {now} after {before}");
+    }
+}
+
+#[test]
+#[ignore = "a measurement: run it on the graphics card it is for"]
+fn what_a_storm_costs() {
+    let Some(screen) = screen_of_dry_land() else {
+        return;
+    };
+    let other = Flash {
+        at: DVec3::new(-2_300.0, 3_500.0, -5_000.0),
+        ground: None,
+        ..flash()
+    };
+    let mut first = None;
+    // The first again at the end: what it differs by then is noise.
+    for (name, towers, flashes) in [
+        ("no storm", false, vec![]),
+        ("47 towers", true, vec![]),
+        ("47 towers and a flash", true, vec![flash()]),
+        ("47 towers and two flashes", true, vec![flash(), other]),
+        ("no storm again", false, vec![]),
+    ] {
+        let (level, mut renderer) = plain();
+        if towers {
+            storms(&level);
+        }
+        strike(&level, &flashes);
+        screen.frame_after(&level, &mut renderer, name, FRAMES);
+        let costs = screen.costs(&level, &mut renderer, [1920, 1080]);
+        let first = first.get_or_insert_with(|| costs.clone());
+        eprintln!("{name}: {}", compared(&costs, first));
     }
 }

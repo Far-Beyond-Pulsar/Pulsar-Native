@@ -14,7 +14,7 @@ use ui_level_editor::LevelEditorState;
 #[path = "common/screen.rs"]
 mod screen;
 
-use screen::{changed, level, screen_of_dry_land, stage, Object, Screen};
+use screen::{changed, compared, level, screen_of_dry_land, stage, Object, Screen};
 
 /// Enough for the frame to know where the roof is, and for its history to forget
 /// the time before. The bounced light settles later, and the same in both.
@@ -153,17 +153,7 @@ fn what_the_rain_costs() {
         let (level, mut renderer) = house();
         rain(&level, rate);
         let costs = screen.costs(&level, &mut renderer, [1920, 1080]);
-        // The timers round all passes of a queue: the others are in them.
-        let all = costs.iter().filter(|(name, _)| name.starts_with("__graph"));
-        let all: f32 = all.map(|(_, ms)| ms).sum();
         let dry = dry.get_or_insert_with(|| costs.clone());
-        // What each pass takes more than in the dry.
-        let mut more: Vec<(&str, f32)> = costs
-            .iter()
-            .map(|(name, ms)| (*name, ms - dry.get(name).copied().unwrap_or(0.0)))
-            .filter(|(_, ms)| ms.abs() > 0.005)
-            .collect();
-        more.sort_by(|a, b| b.1.total_cmp(&a.1));
-        eprintln!("{rate} mm an hour: {all:.3} ms, more than in the dry: {more:.3?}");
+        eprintln!("{rate} mm an hour: {}", compared(&costs, dry));
     }
 }
