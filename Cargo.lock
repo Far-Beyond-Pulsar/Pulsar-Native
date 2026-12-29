@@ -19895,7 +19895,9 @@ dependencies = [
  "engine_fs",
  "image",
  "rust-i18n",
+ "scenedb_api",
  "sky_component",
+ "ui_common",
  "ui_level_editor",
  "zip",
 ]
