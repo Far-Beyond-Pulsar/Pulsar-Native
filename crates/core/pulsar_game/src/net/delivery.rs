@@ -4,7 +4,7 @@
 //! was overtaken is left out.
 
 use crate::clock::Instant;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
@@ -276,9 +276,29 @@ impl Delivery {
                 self.destroyed.push_back(stable_id.clone());
                 self.tell_all(&ServerMessage::Destroyed { stable_id });
             }
-            Order::Layer { layer, state } => {
-                self.layers.insert(layer.clone(), state);
-                self.tell_all(&ServerMessage::Layer { layer, state });
+            Order::Layer {
+                layer,
+                to,
+                is_unloaded,
+                objects,
+            } => {
+                let state = to.state;
+                let before = self.layers.insert(layer.clone(), state);
+                if !objects.back.is_empty() {
+                    let back: HashSet<&String> = objects.back.iter().collect();
+                    self.destroyed.retain(|id| !back.contains(id));
+                }
+                if is_unloaded || before != Some(state) {
+                    self.tell_all(&ServerMessage::Layer {
+                        layer,
+                        state,
+                        unloaded: is_unloaded,
+                    });
+                }
+                // Their own level brought these back with the layer.
+                for stable_id in objects.elsewhere {
+                    self.tell_all(&ServerMessage::Destroyed { stable_id });
+                }
             }
         }
     }
@@ -495,6 +515,8 @@ impl Delivery {
             encode(&ServerMessage::Layer {
                 layer: layer.clone(),
                 state: *state,
+                // Who joins has the level as its file has it.
+                unloaded: false,
             })
         }));
         messages.extend(self.everywhere.values().cloned());

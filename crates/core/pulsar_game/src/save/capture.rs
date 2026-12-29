@@ -6,7 +6,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
-use engine_backend::scene::level_streaming::layers::LayerState;
+use engine_backend::scene::level_streaming::layers::{LayerSetting, LayersShared};
 use engine_backend::scene::level_streaming::ChangedPart;
 use engine_backend::scene::{
     attachments, level_instances, sublevel_display, Name, ObjectType, RenderProps, SceneWorldExt,
@@ -45,7 +45,9 @@ pub(crate) struct Capture {
     /// Where the level is seen from ([`super::format::SaveData::viewed_from`]).
     pub viewed_from: Vec<[f64; 3]>,
     /// The layers play set ([`super::format::SaveData::layers`]).
-    pub layers: BTreeMap<String, LayerState>,
+    pub layers: BTreeMap<String, LayerSetting>,
+    /// See [`super::format::SaveData::layers_shared`].
+    pub layers_shared: LayersShared,
     /// The levels shown inside this one.
     pub sublevels: Shown,
     /// The players on other machines, by who they are.
@@ -58,6 +60,15 @@ pub(crate) struct Capture {
     pub spawn_serial: u64,
     /// The checkpoint and the match ([`super::format::SaveData::rules`]).
     pub rules: Option<RulesState>,
+}
+
+impl Capture {
+    /// Say nothing of the objects of the level that `is_forgotten` names: they are
+    /// as its file has them.
+    pub(crate) fn leave_out(&mut self, is_forgotten: impl Fn(&str) -> bool) {
+        self.gone.retain(|id| !is_forgotten(id));
+        self.objects.retain(|id, _| !is_forgotten(id));
+    }
 }
 
 /// An object a script variable refers to.

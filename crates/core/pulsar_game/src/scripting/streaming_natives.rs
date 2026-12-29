@@ -156,8 +156,24 @@ inventory::submit! {
 inventory::submit! {
     NativeRegistration {
         build: || {
+            NativeFn::builder("streaming::unload_layer")
+                .doc("Turn a layer of the level off and forget what play changed in it: when Set Layer turns it on again, also right after this, its objects are as the level has them, and those that were destroyed are back. That includes objects that play moved and those that a player carries: they are taken away. For something that a player is to keep, give them an object made in play in its place, as that is of no layer. Set Layer with false keeps the changes instead, and leaves a player what they carry. An object with something under it that the level does not have there stays as it is, and so does one that does not stream, such as one with a script or one that is Always Loaded: Unload Layer does not reset it. False when the level has no such layer.")
+                .attr("category", "Level Streaming")
+                .attr("display_name", "Unload Layer")
+                .attr("outputs", "found")
+                .params(["layer"])
+                .build(|host: &mut Host<'_>, layer: String| {
+                    layers::unload(host.world(), &layer)
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
             NativeFn::builder("streaming::is_layer_on")
-                .doc("Whether a layer is on, or was just turned on. False for one that is only prepared.")
+                .doc("Whether a layer is on, or was just turned on. False for one that is only prepared. While `Is Layer Waiting`, it says how the layer was before.")
                 .side_effect_free()
                 .attr("category", "Level Streaming")
                 .attr("display_name", "Is Layer On")
@@ -174,7 +190,7 @@ inventory::submit! {
     NativeRegistration {
         build: || {
             NativeFn::builder("streaming::is_layer_ready")
-                .doc("Whether what was last asked of a layer is done: it is on and what of it is near is in the world, it is prepared and that is loaded, or it is off and gone. It waits for everything else that is streaming in, and is also true when a part of the layer could not be read (the log says which).")
+                .doc("Whether what was last asked of a layer is done: it is on and what of it is near is in the world, it is prepared and that is loaded, or it is off and gone. It waits for everything else that is streaming in, and is also true when a part of the layer could not be read (the log says which). In a world of several servers, on all of them that are running. The first server has to say so: on one that starts while the first is away it is false for every layer until the first is back.")
                 .side_effect_free()
                 .attr("category", "Level Streaming")
                 .attr("display_name", "Is Layer Ready")
@@ -182,6 +198,23 @@ inventory::submit! {
                 .params(["layer"])
                 .build(|host: &mut Host<'_>, layer: String| {
                     layers::is_ready(host.world(), &layer)
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("streaming::is_layer_waiting")
+                .doc("Whether something asked of a layer has yet to be decided. In a world of several servers the first one decides about layers. Until it answers, and that is until it is back when it is away, the layer stays as it was on every server; only the last thing that was asked is done then. Always false in a world with one server.")
+                .side_effect_free()
+                .attr("category", "Level Streaming")
+                .attr("display_name", "Is Layer Waiting")
+                .attr("outputs", "waiting")
+                .params(["layer"])
+                .build(|host: &mut Host<'_>, layer: String| {
+                    layers::is_waiting(host.world(), &layer)
                 })
         },
     }

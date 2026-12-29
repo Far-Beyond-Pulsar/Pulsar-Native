@@ -23,14 +23,16 @@ mod players;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
-use engine_backend::scene::level_streaming::layers::LayerState;
+use engine_backend::scene::level_streaming::layers::LayerSetting;
 use pulsar_scenedb::cells::Place;
 use pulsar_state_sync::Schema;
 use pulsar_traits::builtin::GAME_STATE_ROLE;
 
 use super::feed::{GatewaySays, ZoneSays};
 use super::grid::{widen, Cells, Complaints};
-use super::orders::{Heard, Made, News, Order, Placed, Publication, Speaks, Speech, Steps, To};
+use super::orders::{
+    Heard, Made, News, Order, Placed, Publication, Speaks, Speech, Steps, To, Unloaded,
+};
 use super::protocol::{write_ask_bytes, ServerMessage};
 use super::{layout, schema, NetSettings};
 use crate::zones::Zone;
@@ -75,6 +77,9 @@ struct ZoneState {
     start: bool,
     /// The number here of what it numbers.
     numbers: HashMap<u32, u32>,
+    /// How often each layer was unloaded when it last said which objects are
+    /// back. Kept while it is away.
+    unloads: HashMap<String, u32>,
     /// The last send that is in [`Merge::next`], or was published.
     slot: u64,
 }
@@ -101,7 +106,7 @@ pub(super) struct Merge {
     last_number: u32,
     players: BTreeMap<u32, Player>,
     destroyed: HashSet<String>,
-    layers: BTreeMap<String, LayerState>,
+    layers: BTreeMap<String, LayerSetting>,
     level: Option<String>,
     /// The tick at which it began.
     since: u32,
@@ -223,9 +228,38 @@ impl Merge {
                 self.take(zone, *news, now);
             }
             ZoneSays::Speech(speech) => self.take_speech(speech),
-            ZoneSays::Layer { layer, state } => {
-                if self.layers.insert(layer.clone(), state) != Some(state) {
-                    self.orders.push(Order::Layer { layer, state });
+            ZoneSays::Layer {
+                layer,
+                to,
+                mut objects,
+            } => {
+                let before = self.layers.get(&layer).copied();
+                let unloads = before.map_or(0, |before| before.unloads);
+                // Every zone says it, and players hear it once, also when this was
+                // cut off as it happened.
+                let is_unloaded = to.unloads > unloads;
+                // Each knows only its own objects.
+                let zone = self.zones.get_mut(&zone);
+                let heard = zone.map(|zone| zone.unloads.insert(layer.clone(), to.unloads));
+                if to.unloads > heard.flatten().unwrap_or(0) {
+                    objects.back.retain(|id| self.destroyed.remove(id));
+                    let destroyed = &self.destroyed;
+                    objects.elsewhere.retain(|id| destroyed.contains(id));
+                } else {
+                    objects = Unloaded::default();
+                }
+                let to = LayerSetting {
+                    unloads: to.unloads.max(unloads),
+                    ..to
+                };
+                self.layers.insert(layer.clone(), to);
+                if before != Some(to) || objects != Unloaded::default() {
+                    self.orders.push(Order::Layer {
+                        layer,
+                        to,
+                        is_unloaded,
+                        objects,
+                    });
                 }
             }
             ZoneSays::Destroyed { stable_id } => {

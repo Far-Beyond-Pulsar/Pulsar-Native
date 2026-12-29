@@ -389,10 +389,19 @@ impl TickLoop {
     /// none.
     fn gather_news(&mut self) -> Option<News> {
         let started = Instant::now();
-        let keep = self.saves.keep.as_mut()?;
-        let tracker = self.saves.tracker.as_mut()?;
         let scene = self.scene_store.read_traced();
         let world = &scene.world;
+        if let Some(streaming) = &mut self.levels.streaming {
+            self.saves.follow_unloads(world, streaming, &mut self.zoned);
+        }
+        let streaming = self.levels.streaming.as_ref();
+        let forgets = streaming.filter(|streaming| streaming.has_to_forget());
+        let keep = self.saves.keep.as_mut()?;
+        let tracker = self.saves.tracker.as_mut()?;
+        if forgets.is_some() {
+            // What is left out was in the cut before.
+            tracker.cut_whole();
+        }
         tracker.follow(world);
         let driver = self.scripts.as_ref();
         let driver = driver.map(|d| d.lock().unwrap_or_else(|poisoned| poisoned.into_inner()));
@@ -403,6 +412,13 @@ impl TickLoop {
             news.capture.changed_out = streaming.changed_out();
         }
         news.capture.layers = layers::set_by_play(world);
+        news.capture.layers_shared = layers::shared(world);
+        if let Some(streaming) = forgets {
+            news.capture
+                .leave_out(|id| streaming.is_to_be_forgotten(id));
+            // One that stays all the same is in the next.
+            tracker.cut_whole();
+        }
         if let Some(driver) = &driver {
             driver.add_to_news(world, &places, &mut news);
         }

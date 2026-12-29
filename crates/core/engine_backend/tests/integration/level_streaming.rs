@@ -20,6 +20,8 @@ use std::time::Duration;
 
 mod on_the_way;
 
+mod unload;
+
 /// Streams, `radius` around its object. A negative one is not known.
 #[engine_class(
     category = "Test",
@@ -1127,8 +1129,8 @@ fn a_lookup_of_what_is_out_is_told_of_once_with(load: Load) {
     let mut streaming = LevelStreaming::new(cells);
     layers::set_on(&world, "quest", false);
     go(&mut streaming, &mut world, 0.0);
-    streaming.destroy("gone");
-    streaming.destroy("mill 1");
+    streaming.destroy(&world, "gone");
+    streaming.destroy(&world, "mill 1");
 
     // Before a level that streams began, nothing is noted.
     assert!(looked_for(&mut streaming, &world, "tower", "Far Tower").is_empty());

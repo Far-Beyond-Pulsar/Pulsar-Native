@@ -257,13 +257,22 @@ impl Client {
                 }
                 ServerMessage::Destroyed { stable_id } => {
                     let mut store = store.write_traced();
-                    match store.world.entity_for(&stable_id) {
-                        Some(entity) => Self::remove(game, &mut store.world, entity),
-                        None => game.destroyed_elsewhere(&stable_id),
+                    if let Some(entity) = store.world.entity_for(&stable_id) {
+                        Self::remove(game, &mut store.world, entity);
                     }
+                    // Also one that was here: its layer may be about to bring it
+                    // back.
+                    game.destroyed_elsewhere(&store.world, &stable_id);
                 }
-                ServerMessage::Layer { layer, state } => {
+                ServerMessage::Layer {
+                    layer,
+                    state,
+                    unloaded,
+                } => {
                     let store = store.read_traced();
+                    if unloaded {
+                        layers::unload(&store.world, &layer);
+                    }
                     if !layers::set(&store.world, &layer, state) {
                         tracing::warn!(layer, "The level here does not have this layer");
                     }
