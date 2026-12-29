@@ -1,0 +1,43 @@
+diff --git a/examples/Cargo.toml b/examples/Cargo.toml
+index d6d6a7b..2cba9a9 100644
+--- a/examples/Cargo.toml
++++ b/examples/Cargo.toml
+@@ -17,6 +17,10 @@ path = "volumetric_fog_demo.rs"
+ name = "ray_fog_probe"
+ path = "ray_fog_probe.rs"
+ 
++[[bin]]
++name = "gpufix_probe"
++path = "gpufix_probe.rs"
++
+ [dependencies]
+ helio-light-host = { workspace = true }
+ helio-light-api = { workspace = true }
+@@ -35,6 +39,7 @@ helio-pass-object-batch = { workspace = true }
+ helio-pass-post-volumes = { workspace = true, features = ["host-rows"] }
+ helio-pass-shadow-matrix = { workspace = true }
+ helio-pass-volumetric-fog = { workspace = true, features = ["host-rows"] }
++helio-pass-postprocess = { workspace = true }
+ helio-pass-ray-fog = { workspace = true, features = ["host-rows"] }
+ helio-pass-gi = { workspace = true }
+ helio-pass-sky = { workspace = true, features = ["host-rows"] }
+diff --git a/feature/src/lib.rs b/feature/src/lib.rs
+index 002cdcf..a770420 100644
+--- a/feature/src/lib.rs
++++ b/feature/src/lib.rs
+@@ -1514,6 +1514,7 @@ impl RenderPass for VolumetricFogPass {
+         // Inject and integrate are dispatched with zero groups in that case,
+         // so nothing below reads the zeroed range.
+         cmds.copy_buffer_to_buffer(&self.indirect_buf, 36, &self.fog_uniform_buf, 20, 4);
++        ctx.begin_gpu_scope(&mut cmds, "gpufix: cs_cull");
+         {
+             let mut pass = cmds.begin_compute_pass(&wgpu::ComputePassDescriptor {
+                 label: Some("Fog Cluster Lights"),
+@@ -1523,6 +1524,7 @@ impl RenderPass for VolumetricFogPass {
+             pass.set_bind_group(0, inject_bg, &[]);
+             pass.dispatch_workgroups_indirect(&self.indirect_buf, 12);
+         }
++        ctx.end_gpu_scope(&mut cmds, "gpufix: cs_cull");
+         if let Some(query) = &self.timing_query {
+             cmds.write_timestamp(query, 1);
+         }

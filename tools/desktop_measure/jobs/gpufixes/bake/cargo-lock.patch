@@ -1,0 +1,28 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 344eadfec..ad3590519 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -7533,7 +7533,6 @@ dependencies = [
+  "helio-mats",
+  "helio-mesh-api",
+  "helio-settings",
+- "helio-tasks",
+  "log",
+  "naga",
+  "pollster 0.4.0",
+@@ -8211,7 +8210,6 @@ dependencies = [
+  "helio-pass-hiz",
+  "helio-pass-vg-cull",
+  "helio-portal-api",
+- "helio-tasks",
+  "helio-vg-format",
+  "log",
+  "naga",
+@@ -8233,7 +8231,6 @@ dependencies = [
+  "helio-pass-gbuffer",
+  "helio-pass-vg-cull",
+  "helio-pass-vg-raster",
+- "helio-tasks",
+  "helio-vg-format",
+  "helio-vg-stream",
+  "log",

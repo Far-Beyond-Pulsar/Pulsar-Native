@@ -1,0 +1,12 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index bd7f8747b..96f60d359 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -5090,6 +5090,7 @@ dependencies = [
+  "helio-pass-gi",
+  "helio-pass-object-batch",
+  "helio-pass-post-volumes",
++ "helio-pass-postprocess",
+  "helio-pass-ray-fog",
+  "helio-pass-shadow-matrix",
+  "helio-pass-sky",

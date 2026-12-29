@@ -1,0 +1,3 @@
+cd D:/pulsar-builds/results/gpufixes; $p=(pwd).Path
+$l='A1/jitter-move/f0398.png|A1/jitter-move/f0399.png','A1/jitter-move/f0399.png|A1/jitter-move/f0400.png','A1/jitter-move/f0400.png|A1/jitter-move/f0401.png','B1/jitter-move/f0399.png|B1/jitter-move/f0400.png','A1/jitter-still/f0199.png|A1/jitter-still/f0200.png','B1/jitter-still/f0201.png|B1/jitter-still/f0202.png','A1/motion-60/f0025.png|B1/motion-60/f0025.png|d-m60.png','A1/motion-30/f0025.png|B1/motion-30/f0025.png|d-m30.png','A1/motion-60-blur/f0025.png|B1/motion-60-blur/f0025.png|d-m60b.png','A1/motion-5/f0025.png|B1/motion-5/f0025.png|d-m5.png'
+./diff.ps1 -Pairs ($l | % { ($_ -split '\|' | % { "$p\" + ($_ -replace '/','\') }) -join '|' })

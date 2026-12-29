@@ -1,0 +1,13 @@
+diff --git a/crates/helio/src/renderer/render.rs b/crates/helio/src/renderer/render.rs
+index d5801dc0..bdeaffc6 100644
+--- a/crates/helio/src/renderer/render.rs
++++ b/crates/helio/src/renderer/render.rs
+@@ -111,7 +111,7 @@ impl Renderer {
+ 
+         let (jitter_mat, jx, jy) = if self.enable_jitter || self.camera_jitter_override.is_some() {
+             let jitter = self.camera_jitter_override.unwrap_or_else(|| {
+-                (self.camera_sampling().jitter)(self.frame_count, self.render_scale)
++                (self.camera_sampling().jitter)(if std::env::var_os("GPUFIX_OLD_JITTER").is_some() { (self.frame_count + 1) % 200 } else { self.frame_count }, self.render_scale)
+             });
+             let jx = jitter[0] * 2.0 / (internal_w as f32);
+             let jy = jitter[1] * 2.0 / (internal_h as f32);

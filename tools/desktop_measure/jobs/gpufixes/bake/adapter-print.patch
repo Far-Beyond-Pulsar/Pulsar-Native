@@ -1,0 +1,24 @@
+diff --git a/host/tests/common/mod.rs b/host/tests/common/mod.rs
+index d537a32..5cddded 100644
+--- a/host/tests/common/mod.rs
++++ b/host/tests/common/mod.rs
+@@ -111,6 +111,7 @@ pub fn gpu() -> Option<(Arc<wgpu::Device>, Arc<wgpu::Queue>)> {
+         ..Default::default()
+     }))
+     .ok()?;
++    eprintln!("adapter {:?}", adapter.get_info().backend);
+     let features = required_wgpu_features(helio::usable_adapter_features(&adapter));
+     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
+         required_features: features,
+diff --git a/vendor/nebula/crates/nebula-visibility/tests/pvs_bake.rs b/vendor/nebula/crates/nebula-visibility/tests/pvs_bake.rs
+index 080b495..12aa407 100644
+--- a/vendor/nebula/crates/nebula-visibility/tests/pvs_bake.rs
++++ b/vendor/nebula/crates/nebula-visibility/tests/pvs_bake.rs
+@@ -15,6 +15,7 @@ fn context() -> Option<BakeContext> {
+     let instance =
+         wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle().with_env());
+     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
++    eprintln!("adapter {:?}", adapter.get_info().backend);
+     let (device, queue) = pollster::block_on(adapter.request_device(&Default::default())).ok()?;
+     let limits = device.limits();
+     Some(BakeContext::from_wgpu(
