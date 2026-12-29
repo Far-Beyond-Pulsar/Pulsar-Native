@@ -1140,6 +1140,8 @@ zstd = "0.13"
 ###################################
 
 [workspace.lints.clippy]
+# `#[expect]` warns when there is nothing left to suppress.
+allow_attributes = "warn"
 arc_with_non_send_sync = "allow"
 chunks_exact_to_as_chunks = "allow"
 dbg_macro = "deny"
@@ -1147,9 +1149,11 @@ dbg_macro = "deny"
 # architecture/std-fs-allowed.txt the files allowed to touch the disk).
 disallowed_methods = "deny"
 len_without_is_empty = "allow"
+result_large_err = "allow"
 # An error by default, and the voxel plugin has one.
 reversed_empty_ranges = "allow"
 todo = "deny"
+too_many_arguments = "allow"
 type_complexity = "allow"
 wrong_self_convention = "allow"
 
