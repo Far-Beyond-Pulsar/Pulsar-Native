@@ -56,8 +56,8 @@ use ui_level_editor::scene_edit::components;
 use ui_level_editor::scene_edit::{ObjectType, Transform};
 use ui_level_editor::{LevelEditorState, SceneObjectData};
 
-#[path = "common/settled_frames.rs"]
-mod settled_frames;
+mod common;
+use common::settled_frames;
 
 const SIZE: u32 = 256;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;

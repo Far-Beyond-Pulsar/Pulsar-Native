@@ -651,3 +651,79 @@ fn hiding_a_folder_behind_a_package_keeps_the_projects_ids() {
     drop(index);
     virtual_fs::unmount_project(&root);
 }
+
+/// A convert-in-place import, the file manager and a session sync keep
+/// replaced files under `.pulsar/trash/`. A copy there has its original's id,
+/// and must not stop the original resolving.
+#[test]
+fn a_copy_in_the_trash_does_not_claim_its_originals_id() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = crate::virtual_fs::canonicalize(temp.path()).unwrap();
+    let root = normalize_absolute_path(root);
+    let original = root.join("Assets/hero.skmesh");
+    let copy = root.join(".pulsar/trash/1/Assets/hero.skmesh");
+    for path in [&original, &copy] {
+        crate::virtual_fs::create_dir_all(path.parent().unwrap()).unwrap();
+        crate::virtual_fs::write_file(path, b"x").unwrap();
+    }
+    let manifest = crate::virtual_fs::manifest(&root).unwrap();
+    {
+        let index = ProjectFileIndex::open(root.clone()).unwrap();
+        index.reconcile(&manifest).unwrap();
+        for path in [&original, &copy] {
+            index.record_typed_asset_id("skmesh", "hero", path).unwrap();
+        }
+    }
+
+    // Reopened: the rows are ones an existing index already holds.
+    let index = ProjectFileIndex::open(root.clone()).unwrap();
+    index.reconcile(&manifest).unwrap();
+    let only = vec![original.clone()];
+    assert_eq!(
+        index.path_for_asset_id_kind("skmesh", "hero").unwrap(),
+        Some(original.clone())
+    );
+    assert_eq!(
+        index.paths_for_asset_ids_kind("skmesh", ["hero"]).unwrap()["hero"],
+        original
+    );
+    assert_eq!(
+        index.paths_for_asset_id_kind("skmesh", "hero").unwrap(),
+        only
+    );
+    assert_eq!(index.paths_for_asset_id("hero").unwrap(), only);
+    assert_eq!(
+        index.assets_of_kind("skmesh").unwrap(),
+        vec![("hero".to_owned(), original.clone())]
+    );
+    assert_eq!(index.all_asset_ids().unwrap().len(), 1);
+}
+
+/// An asset moved to the trash stops resolving, and resolves again with the
+/// same id when it is moved back.
+#[test]
+fn an_asset_keeps_its_id_through_the_trash() {
+    let temp = tempfile::tempdir().unwrap();
+    let root = crate::virtual_fs::canonicalize(temp.path()).unwrap();
+    let root = normalize_absolute_path(root);
+    let original = root.join("wood.png");
+    let trashed = root.join(".pulsar/trash/1/wood.png");
+    crate::virtual_fs::create_dir_all(trashed.parent().unwrap()).unwrap();
+    crate::virtual_fs::write_file(&original, b"x").unwrap();
+    let index = ProjectFileIndex::open(root.clone()).unwrap();
+    index
+        .reconcile(&crate::virtual_fs::manifest(&root).unwrap())
+        .unwrap();
+    let id = index.ensure_typed_asset_id("texture", &original).unwrap();
+
+    crate::virtual_fs::rename(&original, &trashed).unwrap();
+    index.move_path(&original, &trashed).unwrap();
+    assert_eq!(index.path_for_asset_id_kind("texture", &id).unwrap(), None);
+
+    crate::virtual_fs::rename(&trashed, &original).unwrap();
+    index.move_path(&trashed, &original).unwrap();
+    assert_eq!(
+        index.path_for_asset_id_kind("texture", &id).unwrap(),
+        Some(original)
+    );
+}

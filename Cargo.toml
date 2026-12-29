@@ -370,13 +370,13 @@ members = [
     "tools/hack_gen",
     "tools/workspace_hack",
     "tools/sdk_roots",
-    # The plugin catalog's fixture plugin (plugins/installed/tests/catalog.rs).
+    # The plugin catalog's fixture plugin (plugins/installed/tests/projects/catalog.rs).
     "plugins/installed/tests/fixtures/catalog_plugin",
     "plugins/installed/tests/fixtures/catalog_plugin/component",
     "plugins/installed/tests/fixtures/catalog_plugin/editor",
-    # The trait proof's fixture plugin (plugins/installed/tests/traits.rs).
+    # The trait proof's fixture plugin (plugins/installed/tests/projects/traits.rs).
     "plugins/installed/tests/fixtures/trait_plugin",
-    # The component lifecycle proof's fixture plugin (plugins/installed/tests/lifecycle.rs).
+    # The component lifecycle proof's fixture plugin (plugins/installed/tests/projects/lifecycle.rs).
     "plugins/installed/tests/fixtures/lifecycle_plugin",
     # Fixtures for plugin_manager's world-component plugin tests (#1083):
     # members so they build against this workspace's patched SceneDB and

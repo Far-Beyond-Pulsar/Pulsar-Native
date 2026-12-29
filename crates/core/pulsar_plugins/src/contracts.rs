@@ -20,7 +20,7 @@
 //!
 //! A *linked* kind is reached through a Cargo dependency, so the plugin
 //! graph a descriptor declares and the one Cargo builds must agree
-//! (`plugins/installed/tests/contracts.rs`); a runtime kind is reached by
+//! (`plugins/installed/tests/projects/contracts.rs`); a runtime kind is reached by
 //! name and needs no crate edge.
 //!
 //! How others do it: another engine's plugin descriptor `Plugins` list and Unity's package
