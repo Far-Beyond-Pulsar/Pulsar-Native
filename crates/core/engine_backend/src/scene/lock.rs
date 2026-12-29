@@ -32,6 +32,13 @@
 //! A turn that ends goes to whoever waits for one. The tick has its next phase
 //! ready at once, and would otherwise be back before a waiting frame wakes.
 //!
+//! Whoever holds a turn for long and can stop in between asks now and then
+//! whether somebody waits for one ([`SceneTurnWriteGuard::give_way`]): the tick
+//! between the pieces of a phase. A frame then waits for a part of it and not
+//! for the whole crowd. The holder keeps the scene for as long as it had to wait
+//! for it, so frames that follow each other without a pause cannot keep a tick
+//! from ending: they get half of the time at most.
+//!
 //! A turn is taken before the lock, never while holding it, and it excludes
 //! nobody who takes only the lock: an editor's panels read and write as ever.
 //!
@@ -48,7 +55,7 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::ops::{Deref, DerefMut};
 use std::panic::Location;
-use std::sync::atomic::{AtomicPtr, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicPtr, AtomicU32, AtomicU64, Ordering};
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
@@ -162,12 +169,7 @@ impl SceneLockExt for RwLock<SceneDb> {
 
     #[track_caller]
     fn write_in_turn(&self) -> SceneTurnWriteGuard<'_> {
-        let site = Location::caller();
-        let turn = take_turn(address(self), Access::Write, site);
-        SceneTurnWriteGuard {
-            guard: self.write_at(site),
-            _turn: turn,
-        }
+        SceneTurnWriteGuard::take(self, Location::caller())
     }
 }
 
@@ -189,11 +191,20 @@ impl Drop for SceneTurn {
 /// By lock address: two scenes sharing a slot take turns with each other too.
 static TURNS: [ReentrantMutex<()>; SLOTS] = [const { ReentrantMutex::new(()) }; SLOTS];
 
+/// How many wait for a turn, by the same slot.
+static WAITING: [AtomicU32; SLOTS] = [const { AtomicU32::new(0) }; SLOTS];
+
 fn take_turn(address: usize, access: Access, site: Site) -> SceneTurn {
-    let turns = &TURNS[slot(address)];
+    let slot = slot(address);
+    let turns = &TURNS[slot];
     let guard = match turns.try_lock() {
         Some(guard) => guard,
-        None => wait(address, access, site, || turns.lock()),
+        None => {
+            WAITING[slot].fetch_add(1, Ordering::Relaxed);
+            let guard = wait(address, access, site, || turns.lock());
+            WAITING[slot].fetch_sub(1, Ordering::Relaxed);
+            guard
+        }
     };
     SceneTurn { guard: Some(guard) }
 }
@@ -203,6 +214,36 @@ pub struct SceneTurnWriteGuard<'a> {
     // Declaration order is drop order: unlock first, then end the turn.
     guard: SceneWriteGuard<'a>,
     _turn: SceneTurn,
+    lock: &'a RwLock<SceneDb>,
+    /// How long it took to get both.
+    waited: Duration,
+}
+
+impl<'a> SceneTurnWriteGuard<'a> {
+    fn take(lock: &'a RwLock<SceneDb>, site: Site) -> Self {
+        let asked = Instant::now();
+        let turn = take_turn(address(lock), Access::Write, site);
+        Self {
+            guard: lock.write_at(site),
+            _turn: turn,
+            lock,
+            waited: asked.elapsed(),
+        }
+    }
+
+    /// Let whoever waits for a turn have one, and take the next. The scene may
+    /// be another afterwards. Nothing happens while nobody waits, or while this
+    /// hold is shorter than the wait for it was.
+    pub fn give_way(self) -> Self {
+        let wanted = WAITING[slot(address(self.lock))].load(Ordering::Relaxed) > 0;
+        let held = self.guard.hold.started.map(|started| started.elapsed());
+        if !wanted || held.is_some_and(|held| held < self.waited) {
+            return self;
+        }
+        let (lock, site) = (self.lock, self.guard.hold.site);
+        drop(self);
+        Self::take(lock, site)
+    }
 }
 
 impl Deref for SceneTurnWriteGuard<'_> {
@@ -744,6 +785,62 @@ mod tests {
         drop(phase);
         let _next_phase = scene.turn();
         assert!(has_turn.load(Ordering::SeqCst), "the tick was first again");
+        frame.join().expect("the frame");
+    }
+
+    /// A tick between two pieces of a phase lets a frame draw that waits, and
+    /// keeps the scene while none does.
+    #[test]
+    fn a_long_hold_gives_way_to_who_waits_for_a_turn() {
+        let scene: super::super::SharedScene = Arc::new(RwLock::new(crate::scene::new_scene()));
+        let mut phase = scene.write_in_turn();
+        let revision = phase.world.revision();
+        let (tells, told) = std::sync::mpsc::channel();
+        let frame = std::thread::spawn({
+            let (scene, tells) = (scene.clone(), tells.clone());
+            move || {
+                let _turn = scene.turn();
+                let seen = scene.read_traced().world.revision();
+                tells.send(seen).expect("the test waits for it");
+            }
+        });
+        // Another test's scene may have the same slot: this one may have waited
+        // for that one's turn, and who waits is only a hint.
+        phase.waited = Duration::ZERO;
+        let slot = slot(address(&scene));
+        while WAITING[slot].load(Ordering::Relaxed) == 0 {
+            std::thread::yield_now();
+        }
+        // Long enough for it to sleep on the turn it asked for.
+        std::thread::sleep(Duration::from_millis(50));
+        assert!(told.try_recv().is_err(), "the tick has the scene");
+        phase = phase.give_way();
+        phase.world.spawn();
+        assert_eq!(told.try_recv(), Ok(revision), "the frame was not let in");
+        frame.join().expect("the frame");
+
+        // It waited long for the scene now: it keeps it as long.
+        let phase = SceneTurnWriteGuard {
+            waited: Duration::from_secs(3600),
+            ..phase
+        };
+        let frame = std::thread::spawn({
+            let scene = scene.clone();
+            move || {
+                let _turn = scene.turn();
+                tells.send(0).expect("the test waits for it");
+            }
+        });
+        while WAITING[slot].load(Ordering::Relaxed) == 0 {
+            std::thread::yield_now();
+        }
+        std::thread::sleep(Duration::from_millis(50));
+        let phase = phase.give_way();
+        assert!(
+            told.try_recv().is_err(),
+            "the tick kept the scene too short"
+        );
+        drop(phase);
         frame.join().expect("the frame");
     }
 
