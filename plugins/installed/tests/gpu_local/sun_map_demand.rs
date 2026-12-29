@@ -289,7 +289,9 @@ fn water_asks_for_the_maps_while_the_level_has_water() {
     use helio_pass_water_sim::{WaterSettings, WaterSimPass};
     let mut rig = Rig::new();
     let settings = WaterSettings::default();
-    let mut water = WaterSimPass::new_for(&rig.device, &rig.storage, 64, 64, HDR, &settings);
+    let inputs = helio_frame_api::lighting::InputsOrder::default();
+    let mut water =
+        WaterSimPass::new_for(&rig.device, &rig.storage, 64, 64, HDR, &settings, inputs);
     rig.follows_rows(&mut water, &["water_volumes"]);
 }
 
