@@ -30,10 +30,9 @@ use pulsar_world_registry::{
 };
 use serde_json::json;
 
-const FILL_BUCKET: &str = include_str!("fixtures/fill_bucket.blueprint.json");
+use crate::basin;
 
-#[path = "common/basin.rs"]
-mod basin;
+const FILL_BUCKET: &str = include_str!("../fixtures/fill_bucket.blueprint.json");
 
 struct Level {
     world: World,

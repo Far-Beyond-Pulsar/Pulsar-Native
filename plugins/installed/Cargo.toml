@@ -133,7 +133,7 @@ editor = [
 # END installed plugins
 
 [dev-dependencies]
-# Level geometry in the editor (tests/geometry.rs).
+# Level geometry in the editor (tests/integration/geometry.rs).
 geometry_kernel = { workspace = true }
 # Cars in a level against the bench they are tuned on (tests/vehicles.rs).
 pulsar_findings = { workspace = true }
@@ -144,7 +144,7 @@ fluids_sim = { workspace = true }
 toml = { workspace = true }
 # What a microphone sends (tests/multiplayer.rs).
 quasar-voice = { workspace = true }
-# A project's dedicated server, generated and built (tests/server_build.rs).
+# A project's dedicated server, generated and built (tests/integration/server_build.rs).
 pulsar_project = { workspace = true }
 pulsar_platforms = { workspace = true }
 # The absent-plugins test (tests/absent_plugins.rs): a project's levels,
@@ -156,7 +156,7 @@ pulsar_settings = { workspace = true }
 pulsar_scenedb = { workspace = true }
 # The wind and the weather of a level (tests/weather.rs).
 pulsar_air = { workspace = true }
-# What is solid, as water reads it (tests/voxel_physics.rs).
+# What is solid, as water reads it (tests/integration/voxel_physics.rs).
 pulsar_solids = { workspace = true }
 helio = { workspace = true }
 helio-core = { workspace = true }
@@ -170,7 +170,7 @@ engine_fs = { workspace = true }
 render_bps_plugin = { workspace = true }
 helio-mats = { workspace = true, features = ["host-rows"] }
 helio-light-api = { workspace = true }
-# The consumers of the sun's shadow maps beside their allocator (tests/sun_map_demand.rs).
+# The consumers of the sun's shadow maps beside their allocator (tests/gpu_local/sun_map_demand.rs).
 helio-pass-deferred-light = { workspace = true }
 helio-pass-flare = { workspace = true }
 helio-pass-ray-fog = { workspace = true }
@@ -199,7 +199,7 @@ profiling_store = { workspace = true }
 # The skinned frames (tests/skinned_frames.rs): a procedural rig.
 skeletal_assets = { workspace = true }
 # The Clade regression case (examples/clade_regress.rs) and its fixture test
-# (tests/clade_regress_fixture.rs): the generated plant, the stored layer, the cook.
+# (tests/integration/clade_regress_fixture.rs): the generated plant, the stored layer, the cook.
 plant_species_gen = { workspace = true }
 helio-foliage-api = { workspace = true }
 helio-clade-format = { workspace = true }
