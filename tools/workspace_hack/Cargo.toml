@@ -243,6 +243,7 @@ helio-pass-planar-reflection = { path = "../../crates/renderer/helio/crates/pass
 helio-pass-postprocess = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-postprocess", default-features = false, features = [] }
 helio-pass-reference = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-reference", default-features = false, features = [] }
 helio-pass-selection-outline = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-selection-outline", default-features = false, features = [] }
+helio-pass-shelter = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-shelter", default-features = false, features = [] }
 helio-pass-ssr = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-ssr", default-features = false, features = [] }
 helio-pass-status-screen = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-status-screen", default-features = false, features = [] }
 helio-pass-tsr = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-tsr", default-features = false, features = [] }
@@ -1312,6 +1313,7 @@ helio-pass-planar-reflection = { path = "../../crates/renderer/helio/crates/pass
 helio-pass-postprocess = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-postprocess", default-features = false, features = [] }
 helio-pass-reference = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-reference", default-features = false, features = [] }
 helio-pass-selection-outline = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-selection-outline", default-features = false, features = [] }
+helio-pass-shelter = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-shelter", default-features = false, features = [] }
 helio-pass-ssr = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-ssr", default-features = false, features = [] }
 helio-pass-status-screen = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-status-screen", default-features = false, features = [] }
 helio-pass-tsr = { path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-tsr", default-features = false, features = [] }
