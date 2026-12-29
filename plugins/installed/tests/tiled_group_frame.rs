@@ -29,9 +29,8 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use ui_level_editor::LevelEditorState;
 
-#[path = "common/material_graphs.rs"]
-mod material_graphs;
-use material_graphs::{textured_graph, write_png};
+mod common;
+use common::material_graphs::{textured_graph, write_png};
 
 const SIZE: u32 = 512;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;

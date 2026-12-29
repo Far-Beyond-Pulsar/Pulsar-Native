@@ -8,27 +8,21 @@
 
 use installed_plugins as _;
 
-#[path = "common/clade_plant.rs"]
-mod clade_plant;
-#[path = "common/impostor_scene.rs"]
-mod impostor_scene;
-
+mod common;
+use common::clade_plant;
+use common::impostor_scene::{self, add_object, add_object_at, add_sun, device, shipped_pipeline};
+use common::regress_target::Target;
 use engine_backend::scene::SceneWorldExt;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use engine_state::settings::ConfigValue;
 use glam::{EulerRot, Quat, Vec3};
 use helio_foliage_api::stats::{STORED_AS_IMPOSTORS, STORED_VG_INSTANCES};
 use helio_foliage_api::PlacedInstance;
-use impostor_scene::{add_object, add_object_at, add_sun, device, shipped_pipeline};
 use installed_plugins::foliage_plugin::foliage_component::FoliageVolume;
 use installed_plugins::meshes_plugin::meshes_component::host_part::impostor_runtime;
 use installed_plugins::meshes_plugin::meshes_component::StaticMeshComponent;
-use regress_target::Target;
 use ui_level_editor::scene_edit::Transform;
 use ui_level_editor::LevelEditorState;
-
-#[path = "common/regress_target.rs"]
-mod regress_target;
 
 struct Pose {
     name: &'static str,

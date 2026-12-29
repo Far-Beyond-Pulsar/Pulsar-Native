@@ -1,4 +1,4 @@
-# A test plugin for the trait proofs (plugins/installed/tests/traits.rs): it
+# A test plugin for the trait proofs (plugins/installed/tests/projects/traits.rs): it
 # defines a trait and a role and implements the trait with a component.
 id = "pulsar.test_traits"
 name = "Trait fixture"

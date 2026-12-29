@@ -6,8 +6,7 @@ use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use std::time::Duration;
 use ui_level_editor::LevelEditorState;
 
-#[path = "settled_frames.rs"]
-mod settled_frames;
+use super::settled_frames;
 
 pub const SIDE: u32 = 256;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;

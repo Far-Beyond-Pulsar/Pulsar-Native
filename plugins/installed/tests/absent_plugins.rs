@@ -20,8 +20,8 @@
 
 #![expect(clippy::disallowed_methods)]
 
-#[path = "common/graph_passes.rs"]
-mod graph_passes;
+mod common;
+use common::graph_passes;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};

@@ -1,9 +1,6 @@
 //! A pond in a basin of physics colliders, for the tests of fluids with the
 //! plugins they meet.
 
-// What is unused depends on the test that has this module, so this is not `expect`.
-#![allow(dead_code)]
-
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;

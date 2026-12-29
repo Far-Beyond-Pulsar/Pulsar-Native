@@ -58,6 +58,32 @@ pub(super) fn holds_id_tables() -> bool {
     HOLDS_ID_TABLES.get()
 }
 
+/// Create `live_asset_ids`, the ids every lookup by id reads: `asset_ids`
+/// without the files under `.pulsar/trash/`. A replaced or deleted file kept
+/// there has the id of the asset that replaced it, or of the original it was
+/// copied from, and an id two files claim finds neither. The rows stay, so an
+/// asset moved back out of the trash has its id.
+pub(super) fn create_live_view(connection: &rusqlite::Connection) -> rusqlite::Result<()> {
+    connection.execute_batch(
+        "CREATE TEMP VIEW live_asset_ids AS
+            SELECT asset_id, kind, path FROM asset_ids
+            WHERE substr(path, 1, 14) != '.pulsar/trash/'",
+    )
+}
+
+/// Report an id that resolves to no file because two claim it, once.
+fn report_claimed_twice(kind: &str, id: &str, first: &str, second: &str) {
+    if first_unresolved(&format!("claimed twice: {kind}"), id, false) {
+        tracing::warn!(
+            kind,
+            id,
+            first,
+            second,
+            "two files claim this asset id, so it resolves to neither; remove one of them or give it another id"
+        );
+    }
+}
+
 /// How many id associations the index holds: a deletion of files cascades to
 /// them, which is how it knows whether links went with it.
 pub(super) fn count(connection: &rusqlite::Connection) -> rusqlite::Result<i64> {
@@ -108,8 +134,9 @@ impl ProjectFileIndex {
     pub fn all_asset_ids(&self) -> Result<Vec<(String, String, PathBuf)>> {
         editor_task_queue::blocking_call("file_index::all_asset_ids");
         let connection = self.connection.lock();
-        let mut statement = connection
-            .prepare("SELECT kind, asset_id, path FROM asset_ids ORDER BY path, kind, asset_id")?;
+        let mut statement = connection.prepare(
+            "SELECT kind, asset_id, path FROM live_asset_ids ORDER BY path, kind, asset_id",
+        )?;
         let rows = statement.query_map([], |row| {
             Ok((
                 row.get::<_, String>(0)?,
@@ -423,7 +450,7 @@ impl ProjectFileIndex {
         editor_task_queue::blocking_call("file_index::paths_for_asset_id");
         let connection = self.connection.lock();
         let mut statement = connection
-            .prepare_cached("SELECT path FROM asset_ids WHERE asset_id = ?1 ORDER BY path")?;
+            .prepare_cached("SELECT path FROM live_asset_ids WHERE asset_id = ?1 ORDER BY path")?;
         let rows = statement.query_map([id], |row| row.get::<_, String>(0))?;
         rows.map(|row| {
             row.map(|relative| {
@@ -441,14 +468,19 @@ impl ProjectFileIndex {
         editor_task_queue::blocking_call("file_index::path_for_asset_id_kind");
         let connection = self.connection.lock();
         let mut statement = connection.prepare_cached(
-            "SELECT path FROM asset_ids WHERE kind = ?1 AND asset_id = ?2 ORDER BY path LIMIT 2",
+            "SELECT path FROM live_asset_ids WHERE kind = ?1 AND asset_id = ?2 ORDER BY path LIMIT 2",
         )?;
         let mut rows = statement.query(params![kind, id])?;
         let Some(first) = rows.next()? else {
             return Ok(None);
         };
         let relative: String = first.get(0)?;
-        if rows.next()?.is_some() {
+        if let Some(second) = rows.next()? {
+            let second: String = second.get(0)?;
+            drop(rows);
+            drop(statement);
+            drop(connection);
+            report_claimed_twice(kind, id, &relative, &second);
             return Ok(None);
         }
         Ok(Some(self.project_root.join(
@@ -470,9 +502,10 @@ impl ProjectFileIndex {
         editor_task_queue::blocking_call("file_index::paths_for_asset_ids_kind");
         let connection = self.connection.lock();
         let mut statement = connection.prepare_cached(
-            "SELECT path FROM asset_ids WHERE kind = ?1 AND asset_id = ?2 ORDER BY path LIMIT 2",
+            "SELECT path FROM live_asset_ids WHERE kind = ?1 AND asset_id = ?2 ORDER BY path LIMIT 2",
         )?;
         let mut found = BTreeMap::new();
+        let mut contested = Vec::new();
         for id in ids {
             if found.contains_key(id) {
                 continue;
@@ -482,7 +515,8 @@ impl ProjectFileIndex {
                 continue;
             };
             let relative: String = first.get(0)?;
-            if rows.next()?.is_some() {
+            if let Some(second) = rows.next()? {
+                contested.push((id.to_owned(), relative, second.get::<_, String>(0)?));
                 continue;
             }
             found.insert(
@@ -490,6 +524,11 @@ impl ProjectFileIndex {
                 self.project_root
                     .join(relative.replace('/', std::path::MAIN_SEPARATOR_STR)),
             );
+        }
+        drop(statement);
+        drop(connection);
+        for (id, first, second) in &contested {
+            report_claimed_twice(kind, id, first, second);
         }
         Ok(found)
     }
@@ -500,7 +539,7 @@ impl ProjectFileIndex {
         editor_task_queue::blocking_call("file_index::paths_for_asset_id_kind");
         let connection = self.connection.lock();
         let mut statement = connection.prepare_cached(
-            "SELECT path FROM asset_ids WHERE kind = ?1 AND asset_id = ?2 ORDER BY path",
+            "SELECT path FROM live_asset_ids WHERE kind = ?1 AND asset_id = ?2 ORDER BY path",
         )?;
         let rows = statement.query_map(params![kind, id], |row| row.get::<_, String>(0))?;
         rows.map(|row| {
@@ -520,7 +559,7 @@ impl ProjectFileIndex {
         editor_task_queue::blocking_call("file_index::assets_of_kind");
         let connection = self.connection.lock();
         let mut statement = connection.prepare(
-            "SELECT asset_id, path FROM asset_ids WHERE kind = ?1 ORDER BY path, asset_id",
+            "SELECT asset_id, path FROM live_asset_ids WHERE kind = ?1 ORDER BY path, asset_id",
         )?;
         let rows = statement.query_map([kind], |row| {
             Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))

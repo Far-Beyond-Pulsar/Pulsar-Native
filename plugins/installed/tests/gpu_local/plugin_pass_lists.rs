@@ -10,8 +10,9 @@
 //! snapshot), to diff against a snapshot of the presets from before the
 //! move; skips without the variable. Also checks, always, that the plugins'
 //! passes are in the default preset.
-#[path = "../common/graph_passes.rs"]
-mod graph_passes;
+
+use crate::common::graph_passes;
+use crate::common::session::session;
 
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
@@ -123,6 +124,7 @@ const SHADOW_ATLAS_PASSES: [&str; 5] = [
 
 #[test]
 fn the_engines_presets_carry_the_plugins_passes() {
+    let _session = session();
     let Some((device, queue)) = device() else {
         eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: plugin pass lists");
         return;

@@ -3,7 +3,7 @@ name = "lifecycle_fixture_plugin"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "The component lifecycle proof's fixture plugin: a class with an ActorTable (plugins/installed/tests/lifecycle.rs)"
+description = "The component lifecycle proof's fixture plugin: a class with an ActorTable (plugins/installed/tests/projects/lifecycle.rs)"
 
 [package.metadata.cargo-shear]
 ignored = [

@@ -1,5 +1,4 @@
-//! Frames that drew with every pipeline they asked for (include this file with
-//! `#[path]`). Pipelines compile beside the frames, which draw without the ones
+//! Frames that drew with every pipeline they asked for. Pipelines compile beside the frames, which draw without the ones
 //! that are not there yet, so a count of frames alone says nothing about what is
 //! on them: a driver without a shader cache takes seconds for a pipeline.
 
