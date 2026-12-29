@@ -284,6 +284,7 @@ LevelEditor.Regions.Lost: "What you changed while the level was converted is not
 LevelEditor.Regions.Problems: "%{count} of the level's files have a problem; the log says which. Nothing was changed."
 LevelEditor.Streaming.Title: "लेवल स्ट्रीमिंग"
 LevelEditor.Streaming.StreamDistant: "दूर के ऑब्जेक्ट स्ट्रीम करें"
+LevelEditor.Streaming.RegionSize: "क्षेत्र का आकार"
 LevelEditor.Streaming.LoadRange: "लोड सीमा"
 LevelEditor.Streaming.CellSize: "सेल का आकार"
 LevelEditor.Streaming.LayersOff: "Layers Off at Start"

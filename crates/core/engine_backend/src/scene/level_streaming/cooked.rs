@@ -289,6 +289,7 @@ fn of_plan(
         frames: frames.collect(),
         layers: plan.layers,
         kept: Vec::new(),
+        gone: Default::default(),
         cells,
         units,
         unit_of,

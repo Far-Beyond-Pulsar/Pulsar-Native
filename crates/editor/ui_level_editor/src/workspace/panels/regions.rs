@@ -103,10 +103,10 @@ impl RegionsPanel {
             .map(|(number, info)| {
                 let RegionInfo {
                     region,
+                    corner: [x, z],
                     objects,
                     is_open,
                 } = *info;
-                let [x, z] = region.corner();
                 let what =
                     t!("LevelEditor.RegionsPanel.Square", x => x, z => z, objects => objects);
                 let what = SharedString::from(what.into_owned());

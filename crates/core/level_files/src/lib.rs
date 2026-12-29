@@ -36,8 +36,10 @@ pub use convert::{
 pub use heads::{stamp_of, Heads};
 pub use index::Index;
 pub use object::{is_unique_id, Descriptor};
-
-pub use regions::{read_in_part, regions_of, ReadInPart, Region};
+pub use outside::{Changed, Outside, Stamps, Unsaved};
+pub use regions::{
+    read_in_part, regions_of, ClosedRegions, ReadFiles, ReadInPart, ReadSome, Region, RegionSize,
+};
 pub use split::{Saved, SplitLevel};
 
 /// The format of a split level's header. Engines that do not know it refuse

@@ -80,9 +80,7 @@ impl Arriving {
         let Some(id) = self.to_rebuild.next() else {
             return false;
         };
-        if classes::class_instance(world, &id).is_some()
-            && classes::rebuild_instance(world, &id, &self.prepared.registry).is_none()
-        {
+        if classes::class_instance(world, &id).is_some() && !self.prepared.rebuild(world, &id) {
             tracing::warn!(object = %id, "Its class is not in this project");
         }
         true
@@ -93,9 +91,14 @@ impl Arriving {
         self.done.min(self.steps) as f32 / self.steps as f32
     }
 
-    /// All steps are done: the regions are open.
-    pub fn have_opened(&self, world: &World) {
-        split_files::regions_opened(world, &self.prepared.closed, &self.prepared.object_ids);
+    /// All steps are done: the regions are open, and a save compares with the
+    /// files as they were read.
+    pub fn have_opened(self, world: &World) {
+        let prepared = self.prepared;
+        if let Some(files) = split_files::files_of(world) {
+            split_files::know_read(&files, prepared.from);
+        }
+        split_files::regions_opened(world, &prepared.closed.regions, &prepared.object_ids);
     }
 
     /// Take out again what is in the world. The regions are as closed as before.
