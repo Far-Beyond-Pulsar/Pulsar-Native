@@ -47,6 +47,7 @@ pulsar_plugins::inventory::submit! {
         class_name: "LevelFlowStreamed",
         reach: |value| Some(value.downcast_ref::<LevelFlowStreamed>()?.radius),
         in_metres: false,
+        reach_assets: None,
         as_loaded: None,
     }
 }
@@ -467,7 +468,7 @@ fn write_planet_level(root: &Path, name: &str) {
     });
     let file = root.join(name);
     std::fs::write(&file, level.to_string()).unwrap();
-    level_files::split_into_regions(&file, name, |_| HashSet::new()).unwrap();
+    level_files::split_into_regions(&file, name, |_| Default::default()).unwrap();
 }
 
 fn seconds(seconds: i64) -> FrameTime {
