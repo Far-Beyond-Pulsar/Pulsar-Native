@@ -1,8 +1,8 @@
 //! How a zone does, for the director (`crate::zones::director`), and where it
 //! could be split.
 
+use engine_backend::scene::hierarchy_transform::world_transform_of;
 use engine_backend::scene::lock::SceneLockExt as _;
-use engine_backend::scene::Transform;
 use pulsar_scenedb::{Entity, World};
 
 use crate::tick::TickLoop;
@@ -64,7 +64,7 @@ impl TickLoop {
 }
 
 fn place_of(world: &World, object: Entity) -> Option<[f64; 3]> {
-    Some(world.get::<Transform>(object)?.load().position)
+    Some(world_transform_of(world, object)?.position)
 }
 
 /// Where to split `area` so that both halves have the most alike to do: across
