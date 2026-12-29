@@ -22,23 +22,39 @@ use pulsar_scenedb::{Entity, World};
 use std::collections::HashMap;
 
 use crate::components::{Parent, Transform, TransformValue};
+use crate::frames::pose::{local_matrix, pose_under, put_under};
 use crate::world_ext::{SceneError, SceneWorldExt};
 
 /// Deepest parent chain walked. Matches the GPU resolve; reparenting refuses
 /// cycles, so this only bounds a corrupt world.
 pub const MAX_DEPTH: usize = 64;
 
-/// `t` as a matrix.
-pub fn to_matrix(t: &TransformValue) -> DMat4 {
-    let q = DQuat::from_euler(
+/// How `t` is turned.
+pub(crate) fn rotation_of(t: &TransformValue) -> DQuat {
+    DQuat::from_euler(
         EulerRot::YXZ,
         f64::from(t.rotation[1]).to_radians(),
         f64::from(t.rotation[0]).to_radians(),
         f64::from(t.rotation[2]).to_radians(),
-    );
+    )
+}
+
+/// `rotation` as a [`TransformValue`] has it.
+pub(crate) fn euler_degrees(rotation: DQuat) -> [f32; 3] {
+    let (y, x, z) = rotation.to_euler(EulerRot::YXZ);
+    [
+        x.to_degrees() as f32,
+        y.to_degrees() as f32,
+        z.to_degrees() as f32,
+    ]
+}
+
+/// `t` as a matrix. Of a frame's owner, `t` is only its rounded pose
+/// ([`crate::frames::pose_of`]).
+pub fn to_matrix(t: &TransformValue) -> DMat4 {
     DMat4::from_scale_rotation_translation(
         DVec3::from_array(t.scale.map(f64::from)),
-        q,
+        rotation_of(t),
         DVec3::from_array(t.position),
     )
 }
@@ -46,22 +62,25 @@ pub fn to_matrix(t: &TransformValue) -> DMat4 {
 /// The nearest [`Transform`] value to `m`.
 pub fn from_matrix(m: DMat4) -> TransformValue {
     let (scale, rotation, translation) = m.to_scale_rotation_translation();
-    let (y, x, z) = rotation.to_euler(EulerRot::YXZ);
     TransformValue {
         position: translation.to_array(),
-        rotation: [
-            x.to_degrees() as f32,
-            y.to_degrees() as f32,
-            z.to_degrees() as f32,
-        ],
+        rotation: euler_degrees(rotation),
         scale: scale.as_vec3().to_array(),
     }
 }
 
+/// The matrix taking `entity`'s space to its parent's. A frame is where its pose
+/// says, which its `Transform` only has rounded.
+pub fn local_matrix_of(world: &World, entity: Entity) -> Option<DMat4> {
+    let transform = world.get::<Transform>(entity)?.load();
+    Some(local_matrix(world, entity, &transform))
+}
+
 /// The matrix taking `entity`'s space to the world: its own transform under
-/// every ancestor's.
+/// every ancestor's. Frames are where their poses say.
 pub fn world_matrix_of(world: &World, entity: Entity) -> Option<DMat4> {
-    let mut matrix = to_matrix(&world.get::<Transform>(entity)?.load());
+    let own = world.get::<Transform>(entity)?.load();
+    let mut matrix = local_matrix(world, entity, &own);
     let mut at = world.get::<Parent>(entity).map(|parent| parent.0);
     for _ in 0..MAX_DEPTH {
         let Some(parent) = at else {
@@ -70,13 +89,16 @@ pub fn world_matrix_of(world: &World, entity: Entity) -> Option<DMat4> {
         let Some(transform) = world.get::<Transform>(parent) else {
             break;
         };
-        matrix = to_matrix(&transform.load()) * matrix;
+        matrix = local_matrix(world, parent, &transform.load()) * matrix;
         at = world.get::<Parent>(parent).map(|p| p.0);
     }
     Some(matrix)
 }
 
-/// `entity`'s transform in world space.
+/// `entity`'s transform in world space. Its angles are `f32`: a point at Earth's
+/// radius is up to 0.85 m from where the object and its children have it. What
+/// needs a place on something large asks
+/// [`world_pose_of`](crate::frames::world_pose_of).
 pub fn world_transform_of(world: &World, entity: Entity) -> Option<TransformValue> {
     let own = world.get::<Transform>(entity)?.load();
     if world.get::<Parent>(entity).is_none() {
@@ -139,16 +161,19 @@ pub fn write_transforms(world: &World, moves: &[(Entity, TransformValue)]) {
 }
 
 /// Reparent `entity` without moving it in the world: its local transform is
-/// rewritten for the new parent. Refuses cycles like
-/// [`SceneWorldExt::reparent`].
+/// rewritten for the new parent. A frame goes on as it went. Refuses cycles
+/// like [`SceneWorldExt::reparent`].
 pub fn reparent_keeping_world(
     world: &mut World,
     entity: Entity,
     new_parent: Option<Entity>,
 ) -> Result<(), SceneError> {
     let pose = world_transform_of(world, entity);
+    let as_frame = pose_under(world, entity, new_parent);
     world.reparent(entity, new_parent)?;
-    if let Some(pose) = pose {
+    if let Some(there) = as_frame {
+        put_under(world, entity, there);
+    } else if let Some(pose) = pose {
         let local = local_for_world(world, new_parent, &pose);
         if let Some(mut transform) = world.get_mut::<Transform>(entity) {
             transform.set(local);

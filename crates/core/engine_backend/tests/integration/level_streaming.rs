@@ -15,7 +15,10 @@ use pulsar_scene_model::attachments;
 use pulsar_scenedb::World;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
+
+mod on_the_way;
 
 /// Streams, `radius` around its object. A negative one is not known.
 #[engine_class(
@@ -701,7 +704,8 @@ fn what_play_changed_leaves_and_comes_back_with(load: Load) {
         object("same", 6.0, None, block(1.0)),
     ]);
     let mut streaming = LevelStreaming::new(cells.unwrap());
-    streaming.let_changed_leave(|world| world.entity_for("held").into_iter().collect());
+    streaming.let_changed_leave();
+    hold(&mut streaming).lock().unwrap().push("held");
     go(&mut streaming, &mut world, 0.0);
     let at = |world: &World, id: &str| world.entity_for(id).unwrap();
     let height = |world: &World, id: &str| {
@@ -754,6 +758,172 @@ fn what_play_changed_leaves_and_comes_back_with(load: Load) {
     go(&mut streaming, &mut world, 5000.0);
     go(&mut streaming, &mut world, 0.0);
     assert_eq!(height(&world, "moved"), 1.0);
+}
+
+/// The objects that scripts hold from now on, by their ids.
+fn hold(streaming: &mut LevelStreaming) -> Arc<Mutex<Vec<&'static str>>> {
+    let held: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let asked = Arc::clone(&held);
+    streaming.ask_what_is_held(move |world| {
+        let ids = asked.lock().unwrap().clone();
+        ids.into_iter()
+            .filter_map(|id| world.entity_for(id))
+            .collect()
+    });
+    held
+}
+
+/// So much game time goes by that what a script held is looked at again.
+fn wait_for_a_look(streaming: &mut LevelStreaming, world: &World) {
+    streaming.follow_frames(world, Duration::from_secs(5));
+}
+
+fn lift(world: &mut World, id: &str, to: f64) {
+    let object = world.entity_for(id).unwrap();
+    let mut transform = world.get_mut::<Transform>(object).unwrap();
+    transform.get_mut().position[1] = to;
+}
+
+/// What a script holds stays, whether or not play changed it, and leaves some
+/// time after the script let go of it. Meanwhile there is nothing to do.
+#[test]
+fn what_a_script_holds_stays_until_it_lets_go() {
+    WAYS.into_iter()
+        .for_each(what_a_script_holds_stays_until_it_lets_go_with);
+}
+
+fn what_a_script_holds_stays_until_it_lets_go_with(load: Load) {
+    let (mut world, cells) = load(vec![
+        object("same", 0.0, None, block(1.0)),
+        object("moved", 1.0, None, block(1.0)),
+        object("tree", 2.0, None, block(1.0)),
+        object("leaf", 1.0, Some("tree"), block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    streaming.let_changed_leave();
+    let held = hold(&mut streaming);
+    held.lock().unwrap().extend(["moved", "leaf"]);
+    let far = [[5000.0, 0.0, 0.0]];
+    go(&mut streaming, &mut world, 0.0);
+    lift(&mut world, "moved", 0.5);
+
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["leaf", "moved", "tree"]);
+    assert!(!streaming.is_streamed_out("leaf") && !streaming.is_streamed_out("moved"));
+    assert!(streaming.is_settled(&far), "it waits, and that is no work");
+
+    wait_for_a_look(&mut streaming, &world);
+    assert!(!streaming.is_settled(&far), "it is time to look");
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["leaf", "moved", "tree"], "still held");
+    assert!(streaming.is_settled(&far));
+
+    held.lock().unwrap().clear();
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["leaf", "moved", "tree"], "not looked at yet");
+    wait_for_a_look(&mut streaming, &world);
+    go(&mut streaming, &mut world, 5000.0);
+    assert!(ids(&world).is_empty());
+    assert!(streaming.is_streamed_out("leaf") && streaming.is_streamed_out("moved"));
+    assert!(streaming.is_settled(&far));
+    wait_for_a_look(&mut streaming, &world);
+    assert!(streaming.is_settled(&far), "nothing waits any more");
+
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["leaf", "moved", "same", "tree"]);
+    let moved = world.entity_for("moved").unwrap();
+    let height = world.get::<Transform>(moved).unwrap().load().position[1];
+    assert_eq!(height, 0.5);
+}
+
+/// Near again before the script let go of it, it is in like all the others:
+/// the same object, once.
+#[test]
+fn what_was_held_is_there_when_its_cell_comes_back() {
+    WAYS.into_iter()
+        .for_each(what_was_held_is_there_when_its_cell_comes_back_with);
+}
+
+fn what_was_held_is_there_when_its_cell_comes_back_with(load: Load) {
+    let (mut world, cells) = load(vec![
+        object("held", 0.0, None, block(1.0)),
+        object("same", 1.0, None, block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let held = hold(&mut streaming);
+    held.lock().unwrap().push("held");
+    go(&mut streaming, &mut world, 0.0);
+    let object = world.entity_for("held");
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["held"]);
+
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["held", "same"]);
+    assert_eq!(world.entity_for("held"), object);
+    held.lock().unwrap().clear();
+    wait_for_a_look(&mut streaming, &world);
+    assert!(streaming.is_settled(&[[0.0; 3]]), "it does not wait");
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["held", "same"]);
+
+    go(&mut streaming, &mut world, 5000.0);
+    assert!(ids(&world).is_empty());
+}
+
+/// Where what play changed may not leave, everything else still does, and what
+/// is only held does later.
+#[test]
+fn where_changes_stay_the_rest_leaves() {
+    let (mut world, cells) = load(vec![
+        object("moved", 0.0, None, block(1.0)),
+        object("held", 1.0, None, block(1.0)),
+        object("both", 2.0, None, block(1.0)),
+        object("same", 3.0, None, block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let held = hold(&mut streaming);
+    held.lock().unwrap().extend(["held", "both"]);
+    go(&mut streaming, &mut world, 0.0);
+    lift(&mut world, "moved", 0.5);
+    lift(&mut world, "both", 0.5);
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["both", "held", "moved"]);
+
+    held.lock().unwrap().clear();
+    wait_for_a_look(&mut streaming, &world);
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["both", "moved"]);
+}
+
+/// A layer that is turned off takes what scripts hold with it, near or far.
+#[test]
+fn a_layer_that_is_off_goes_whoever_holds_it() {
+    WAYS.into_iter()
+        .for_each(a_layer_that_is_off_goes_whoever_holds_it_with);
+}
+
+fn a_layer_that_is_off_goes_whoever_holds_it_with(load: Load) {
+    for viewer in [0.0, 5000.0] {
+        let (mut world, cells) = load(vec![
+            in_layer(object("tent", 0.0, None, block(1.0)), "quest"),
+            object("house", 1.0, None, block(1.0)),
+        ]);
+        let cells = cells.unwrap();
+        layers::begin(&world, cells.layers(), &json!({}), Default::default());
+        let mut streaming = LevelStreaming::new(cells);
+        hold(&mut streaming).lock().unwrap().push("tent");
+        go(&mut streaming, &mut world, 0.0);
+        go(&mut streaming, &mut world, viewer);
+        assert!(has(&world, "tent"), "held, seen from {viewer}");
+        layers::set_on(&world, "quest", false);
+        go(&mut streaming, &mut world, viewer);
+        assert!(!has(&world, "tent"), "off, seen from {viewer}");
+        assert!(streaming.is_streamed_out("tent"));
+
+        layers::set_on(&world, "quest", true);
+        go(&mut streaming, &mut world, 0.0);
+        assert_eq!(ids(&world), ["house", "tent"]);
+    }
 }
 
 /// What someone set to stay does, with everything under it.
@@ -815,7 +985,7 @@ fn a_layer_goes_and_comes_back_as_it_was_with(load: Load) {
     assert!(layers::is_on(&world, "quest") && !layers::is_on(&world, "winter"));
     assert!(layers::is_ready(&world, "quest") && layers::is_ready(&world, "winter"));
 
-    // Far from where it was, and nothing says that no script holds it.
+    // Far from where it was, and nothing lets what changed leave.
     let tent = world.entity_for("tent").unwrap();
     let mut transform = world.get_mut::<Transform>(tent).unwrap();
     transform.get_mut().position[1] = 700.0;
@@ -949,6 +1119,7 @@ fn a_lookup_of_what_is_out_is_told_of_once_with(load: Load) {
         called(object("mill 1", 5000.0, None, block(1.0)), "Mill"),
         called(object("mill 2", 5000.0, None, block(1.0)), "Mill"),
         object("gone", 5000.0, None, block(1.0)),
+        object("barn", 5000.0, None, block(1.0)),
         in_layer(object("tent", 0.0, None, block(1.0)), "quest"),
     ]);
     let cells = cells.unwrap();
@@ -975,6 +1146,17 @@ fn a_lookup_of_what_is_out_is_told_of_once_with(load: Load) {
     assert_eq!(said.len(), 1, "{said:?}");
     assert!(said[0].contains("\"Mill\""));
     assert!(looked_for(&mut streaming, &world, "mill 2", "Mill").is_empty());
+    // One that is on its way is not far, and does not hide one that is.
+    layers::set_on(&world, "quest", true);
+    streaming.follow_layers(&world);
+    missed::by_id(&world, "barn");
+    assert!(looked_for(&mut streaming, &world, "tent", "tent").is_empty());
+    assert!(!ids(&world).contains(&"tent".to_owned()));
+    go(&mut streaming, &mut world, 0.0);
+    assert!(ids(&world).contains(&"tent".to_owned()));
+    let said = streaming.missed(&world);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("\"barn\""));
 }
 
 /// A script that looks for everything does not fill the log.
@@ -1022,6 +1204,15 @@ fn a_level_that_does_not_stream_has_layers() {
     go(&mut streaming, &mut world, 0.0);
     // Nothing says that a class nobody declared may leave.
     assert_eq!(ids(&world), ["far", "kept"]);
+    // Its layer is on and it is not in yet. That is not because nothing is near.
+    missed::listen(&world, true);
+    layers::set_on(&world, "quest", true);
+    streaming.follow_layers(&world);
+    assert_eq!(ids(&world), ["far", "kept"]);
+    let said = looked_for(&mut streaming, &world, "tent", "tent");
+    assert!(said.is_empty(), "{said:?}");
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["far", "kept", "tent"]);
 }
 
 /// A value play wrote is there when its cell was left and entered again; one a
@@ -1534,8 +1725,11 @@ fn a_split_that_is_not_of_this_level_is_not_used() {
     let cooked = cook(level.as_bytes(), &classes).unwrap().unwrap();
     std::fs::write(cooked_path(&path), &cooked).unwrap();
     assert!(open_cooked(&path, &classes).unwrap().is_some());
-    std::fs::write(cooked_path(&path), &cooked[..40]).unwrap();
-    assert!(open_cooked(&path, &classes).is_err(), "cut short");
+    // In the plan, and in the last cell.
+    for length in [40, cooked.len() - 1] {
+        std::fs::write(cooked_path(&path), &cooked[..length]).unwrap();
+        assert!(open_cooked(&path, &classes).is_err(), "cut to {length}");
+    }
     std::fs::write(cooked_path(&path), &cooked).unwrap();
     std::fs::write(&path, format!("{level} ")).unwrap();
     assert!(open_cooked(&path, &classes).unwrap().is_none(), "changed");
@@ -1665,6 +1859,47 @@ fn what_is_on_a_moving_planet_streams_there() {
     streaming.follow_frames(&world, DT);
     assert!(streaming.step(&mut world, &[viewer], Duration::MAX));
     assert!(!has(&world, "n200"));
+}
+
+/// Nobody writes its transform: it goes by its pose alone, and spins.
+#[test]
+fn what_is_on_a_planet_that_goes_by_itself_streams_there() {
+    use engine_backend::scene::frames;
+    const DT: Duration = Duration::from_millis(16);
+    const FAR: f64 = 1.496e11;
+    let (mut world, mut streaming) = planet(FAR);
+    let owner = world.entity_for("planet").unwrap();
+    let pose = frames::FramePose {
+        position: glam::DVec3::new(FAR, 0.0, 0.0),
+        velocity: glam::DVec3::new(0.0, 0.0, 30_000.0),
+        spin: glam::DVec3::new(0.0, 1.0, 0.0),
+        ..Default::default()
+    };
+    frames::set_pose(&mut world, owner, pose).unwrap();
+    let viewer = |world: &World, on: f64| {
+        let on = frames::Place {
+            frame: frames::frame_key("planet"),
+            at: glam::DVec3::new(on, 0.0, 0.0),
+        };
+        let time = frames::frame_time(world);
+        let place = frames::convert(world, on, frames::LEVEL_FRAME, time).unwrap();
+        place.at.to_array()
+    };
+    streaming.follow_frames(&world, Duration::ZERO);
+    let start = viewer(&world, 1000.0);
+    assert!(streaming.step(&mut world, &[start], Duration::MAX));
+    assert!(has(&world, "n100") && !has(&world, "n200"));
+    let before = ids(&world);
+    for tick in 1..100 {
+        frames::pass_time(&mut world, DT);
+        let viewer = viewer(&world, 1000.0);
+        streaming.follow_frames(&world, DT);
+        assert!(streaming.is_settled(&[viewer]), "in tick {tick}");
+        streaming.step(&mut world, &[viewer], Duration::MAX);
+        assert_eq!(ids(&world), before, "in tick {tick}");
+    }
+    let went = glam::DVec3::from_array(viewer(&world, 0.0)).z;
+    assert!((went - 30_000.0 * 99.0 * 0.016).abs() < 1e-3, "{went}");
 }
 
 #[test]

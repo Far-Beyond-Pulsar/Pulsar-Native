@@ -25,6 +25,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashMap};
 
+pub(crate) mod arrival;
 pub mod classes;
 pub mod collab;
 pub mod components;

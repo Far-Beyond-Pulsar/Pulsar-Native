@@ -436,6 +436,39 @@ mod values {
     }
 
     #[test]
+    fn an_object_out_of_reach_leaves_its_players_and_comes_back() {
+        let project = project();
+        let mut server = start(project.path());
+        let object = SpawnObject::new("ship").with_id("ship");
+        let ship = {
+            let world = &mut server.scene_store.write_traced().world;
+            world.spawn_object(object).expect("a new id")
+        };
+        server.replicate(ship);
+        server.tick_once();
+        let address = server
+            .host(([127, 0, 0, 1], 0).into(), None)
+            .expect("listens")
+            .to_string();
+        let mut client = start(project.path());
+        client.connect(&address, None).expect("connects");
+        let mut games = vec![server, client];
+        let go = |games: &[TickLoop], x: f64| {
+            let mut store = games[0].scene_store.write_traced();
+            let mut transform = store.world.get_mut::<Transform>(ship).expect("alive");
+            transform.get_mut().position[0] = x;
+        };
+        run_until(&mut games, "the ship is seen", |g| {
+            x(&g[1], "ship") == Some(0.0)
+        });
+        // No cells are so large that they reach there.
+        go(&games, 1e13);
+        run_until(&mut games, "it leaves", |g| x(&g[1], "ship").is_none());
+        go(&games, 20.0);
+        run_until(&mut games, "it is back", |g| x(&g[1], "ship") == Some(20.0));
+    }
+
+    #[test]
     fn an_object_a_script_makes_arrives_with_its_values() {
         let project = project();
         let mut server = start(project.path());

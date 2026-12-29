@@ -570,6 +570,27 @@ impl Cook<'_> {
         virtual_fs::is_file(&self.project.join(&rel)).then_some(rel)
     }
 
+    /// The level `rel` as one: a game needs no file for each object of a split
+    /// level. It fails when an object cannot be read, as after a merge with
+    /// conflicts: the game would lack it.
+    fn read_level(&mut self, path: &Path, rel: &str) -> Result<serde_json::Value, PackageError> {
+        let read =
+            level_files::read(path).map_err(|e| PackageError::Cook(format!("{rel}: {e:#}")))?;
+        let (unreadable, others): (Vec<_>, Vec<_>) = read
+            .problems
+            .iter()
+            .partition(|it| matches!(it, level_files::Problem::Unreadable { .. }));
+        if let Some(first) = unreadable.first() {
+            return Err(PackageError::Cook(format!(
+                "{rel}: {} of its objects cannot be read. {first}",
+                unreadable.len()
+            )));
+        }
+        let others = others.iter().map(|problem| format!("{rel}: {problem}"));
+        self.report.warnings.extend(others);
+        Ok(read.level)
+    }
+
     /// Cook one level. `listed` is false for one that ships only because it is
     /// shown: its world settings (pipeline, input mapping) do not apply.
     fn cook_level(
@@ -579,9 +600,8 @@ impl Cook<'_> {
         listed: bool,
     ) -> Result<(), PackageError> {
         let path = self.project.join(rel);
-        // A split level ships as one: a game needs no file for each object.
-        let level_text = level_files::read_text(&path)
-            .map_err(|e| PackageError::Cook(format!("{rel}: {e:#}")))?;
+        let value = self.read_level(&path, rel)?;
+        let level_text = value.to_string();
         if let Some(pipeline) =
             selected_pipeline_for_cook(&level_text)?.filter(|_| listed && !self.options.server)
         {
@@ -589,8 +609,6 @@ impl Cook<'_> {
                 .entry(pipeline.clone())
                 .or_insert_with(|| self.project.join(&pipeline));
         }
-        let value: serde_json::Value = serde_json::from_str(&level_text)
-            .map_err(|e| PackageError::Cook(format!("{rel}: {e}")))?;
         drop(level_text);
         let (cooked, level_report) =
             cook::cook_level(value, registry, &self.resolver, &mut self.assets, rel);
@@ -1667,6 +1685,56 @@ mod asset_dependency_tests {
             "{:?}",
             report.warnings
         );
+    }
+
+    /// A merge left a conflict in the file of an object. The game would lack
+    /// it, so there is no game.
+    #[test]
+    fn a_level_with_an_unreadable_object_is_not_packaged() {
+        let _lock = PROCESS_LOCK.lock().unwrap();
+        engine_fs::virtual_fs::reset_to_local();
+        engine_fs::virtual_fs::serve_packaged_folders(None);
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("town.level");
+        let level = serde_json::json!({ "objects": [{ "id": "lamp", "name": "Lamp" }] });
+        std::fs::write(&path, level.to_string()).unwrap();
+        level_files::split_into_regions(&path, "town.level", |_| Default::default()).unwrap();
+        let folder = level_files::objects_folder(&path);
+        let part = std::fs::read_dir(&folder).unwrap().next().unwrap().unwrap();
+        let mut files = std::fs::read_dir(part.path()).unwrap();
+        let lamp = files.next().unwrap().unwrap().path();
+
+        let options = PackageOptions::new(project.path(), project.path().join("out"));
+        let mut report = PackageReport::default();
+        let mut cook = Cook {
+            project: project.path(),
+            options: &options,
+            report: &mut report,
+            resolver: cook::AssetResolver::new(project.path(), None),
+            assets: cook::AssetSet::default(),
+            files: BTreeMap::new(),
+            package_files: Content::new(),
+            problems: BTreeMap::new(),
+            selected_pipelines: BTreeMap::new(),
+            input_mappings: Vec::new(),
+            placed: Vec::new(),
+            shown_levels: Vec::new(),
+            shipped_ids: Vec::new(),
+        };
+        // One more file of an object does not keep any out of the game.
+        std::fs::copy(&lamp, part.path().join("copy.object")).unwrap();
+        let read = cook.read_level(&path, "town.level").unwrap();
+        assert_eq!(read["objects"][0]["name"], "Lamp");
+        let warned = &cook.report.warnings;
+        assert!(
+            warned.iter().any(|it| it.contains("copy.object")),
+            "{warned:?}"
+        );
+
+        std::fs::write(&lamp, "<<<<<<< mine").unwrap();
+        let error = cook.read_level(&path, "town.level").unwrap_err();
+        let lamp = lamp.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(error.to_string().contains(&lamp), "{error}");
     }
 
     #[test]

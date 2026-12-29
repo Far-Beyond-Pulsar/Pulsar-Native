@@ -73,7 +73,7 @@ struct Object {
     /// How it is introduced to those who have it, or to one player.
     made: Option<Made>,
     to_one: Option<(u32, ServerMessage)>,
-    lanes: Option<[i32; 9]>,
+    placed: Option<Placed>,
     values: BTreeMap<u16, Said>,
     owner: Option<u32>,
 }
@@ -142,8 +142,8 @@ impl Feed {
         for made in &news.made {
             self.object(made.net).made = Some(made.clone());
         }
-        for Placed { net, lanes } in &news.placed {
-            self.object(*net).lanes = Some(*lanes);
+        for placed in &news.placed {
+            self.object(placed.net).placed = Some(*placed);
         }
         for said in &news.values {
             self.object(said.net)
@@ -194,11 +194,10 @@ impl Feed {
     /// All there is, for a gateway that knows nothing.
     pub fn whole(&self) -> Vec<ZoneSays> {
         let mut news = News::default();
-        for (net, object) in &self.objects {
+        for object in self.objects.values() {
             news.made.extend(object.made.clone());
             news.mail.extend(object.to_one.clone());
-            let placed = object.lanes.map(|lanes| Placed { net: *net, lanes });
-            news.placed.extend(placed);
+            news.placed.extend(object.placed);
             news.values.extend(object.values.values().cloned());
         }
         for (net, object) in &self.objects {
@@ -232,7 +231,7 @@ impl Feed {
 
 #[cfg(test)]
 mod tests {
-    use super::super::orders::{Publication, To};
+    use super::super::orders::{Publication, Steps, To};
     use super::*;
 
     fn spawn(net: u32) -> ServerMessage {
@@ -277,7 +276,15 @@ mod tests {
         };
         let at = |net, x| Placed {
             net,
-            lanes: [x, 0, 0, 0, 0, 0, 0, 0, 0],
+            lanes: Some(Steps {
+                position: [x, 0, 0],
+                ..Steps::default()
+            }),
+        };
+        // A gateway that was cut off may still have it where it was.
+        let nowhere = Placed {
+            net: 3,
+            lanes: None,
         };
         let owns = |net, yours| ServerMessage::Owns { net, yours };
         let speaks = |net| {
@@ -304,7 +311,7 @@ mod tests {
         };
         feed.take(publish(10, first));
         let second = News {
-            placed: vec![at(1, 9)],
+            placed: vec![at(1, 9), nowhere],
             values: vec![said(3, 4)],
             gone: vec![2],
             went: vec![4],
@@ -318,7 +325,7 @@ mod tests {
         });
         let whole = News {
             made: vec![made(1)],
-            placed: vec![at(1, 9)],
+            placed: vec![at(1, 9), nowhere],
             values: vec![said(0, 1), said(3, 4)],
             mail: vec![(7, spawn(3)), (6, owns(1, true)), (7, controls(1, 1))],
             speaks: vec![(7, speaks(1)), (9, speaks(4))],

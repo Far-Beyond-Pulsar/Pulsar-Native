@@ -17,7 +17,7 @@ use serde_json::Value;
 use crate::index::Index;
 use crate::object::{file_of, Descriptor, Object};
 use crate::split::{join, SplitLevel};
-use crate::{hash_of, is_split, journal, objects_folder};
+use crate::{hash_of, is_split, is_split_now, journal, objects_folder};
 
 /// A region, by its number along x and z.
 #[derive(
@@ -107,6 +107,8 @@ pub fn read_in_part(
     if !is_split(&header) {
         return Ok(None);
     }
+    #[cfg(test)]
+    crate::header_was_read();
     let (index, problems) = Index::open(path, cache)?;
     if !problems.is_empty() {
         return Ok(None);
@@ -167,6 +169,10 @@ pub fn read_in_part(
         object
     });
     let objects = objects.collect();
+    // It became one file meanwhile, and objects may be deleted already.
+    if !is_split_now(path)? {
+        return Ok(None);
+    }
     Ok(Some(ReadInPart {
         level: join(header, objects),
         split,
@@ -197,21 +203,47 @@ fn region_of(transform: &Value) -> Option<Region> {
 
 impl SplitLevel {
     /// The objects `ids` of the level `path` alone, read now, as a level in one
-    /// file. Ids the level does not have are left out.
+    /// file. Ids the level does not have are left out, and objects whose files
+    /// are gone: they do not keep the others out. A file that cannot be read is
+    /// an error, and so is it when all objects are gone: the folder, or the level
+    /// is one file by now.
     pub fn read_some(&mut self, path: &Path, ids: &BTreeSet<String>) -> Result<Value> {
-        let header = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
         let folder = objects_folder(path);
+        anyhow::ensure!(
+            ids.is_empty() || virtual_fs::is_dir(&folder),
+            "{} is gone",
+            folder.display()
+        );
         let read = ids.par_iter().filter(|id| self.has(id)).map(|id| {
-            let bytes = virtual_fs::read_file(&folder.join(file_of(id)))?;
-            Ok((Object::from_text(&bytes)?, hash_of(&bytes)))
+            let file = folder.join(file_of(id));
+            if !virtual_fs::exists(&file)? {
+                tracing::warn!("The object {id} is left out: {} is gone", file.display());
+                return Ok(None);
+            }
+            let bytes = virtual_fs::read_file(&file)?;
+            Ok(Some((Object::from_text(&bytes)?, hash_of(&bytes))))
         });
-        let read: Vec<(Object, [u8; 32])> = read.collect::<Result<_>>()?;
+        let read: Vec<Option<(Object, [u8; 32])>> = read.collect::<Result<_>>()?;
+        // After the objects: they are deleted once the level is one file.
+        let header: Value = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
+        anyhow::ensure!(
+            ids.is_empty() || is_split(&header),
+            "{} is one file by now: open it again",
+            path.display()
+        );
+        let read: Vec<(Object, [u8; 32])> = read.into_iter().flatten().collect();
+        let here: HashSet<String> = read.iter().map(|it| it.0.descriptor.id.clone()).collect();
         let mut objects = Vec::with_capacity(read.len());
         for (mut object, hash) in read {
             let of = &mut object.descriptor;
             self.was_read(of, hash);
             if of.parent.as_ref().is_some_and(|it| !ids.contains(it)) {
                 of.parent = None;
+            }
+            // Its parent is one of those that are gone.
+            if of.parent.as_ref().is_some_and(|it| !here.contains(it)) {
+                of.parent = None;
+                self.lost_its_parent(&of.id);
             }
             objects.push(object);
         }

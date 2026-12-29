@@ -14,6 +14,8 @@ use std::time::Duration;
 use super::provider_trait::{FsEntry, FsMetadata, FsProvider};
 use crate::{events, FsChangeKind};
 
+mod change_files;
+
 static STAGING_FILE_COUNTER: AtomicU64 = AtomicU64::new(0);
 
 /// Take the exclusive lock of the file at `path`, creating it: `None` while
@@ -195,37 +197,7 @@ impl LocalFsProvider {
 
     fn write_file_atomically_impl(&self, path: &Path, content: &[u8]) -> Result<()> {
         self.check_write_allowed(path)?;
-        let parent = path
-            .parent()
-            .filter(|parent| !parent.as_os_str().is_empty())
-            .unwrap_or(Path::new("."));
-        std::fs::create_dir_all(parent)?;
-        let file_name = path
-            .file_name()
-            .context("Atomic destination must include a file name")?
-            .to_string_lossy();
-
-        let (staged_path, mut staged_file) = loop {
-            let sequence = STAGING_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
-            let candidate = parent.join(format!(
-                ".{file_name}.{}.{}.tmp",
-                std::process::id(),
-                sequence
-            ));
-            match OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(&candidate)
-            {
-                Ok(file) => break (candidate, file),
-                Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
-                Err(error) => {
-                    return Err(error).with_context(|| {
-                        format!("Failed to create staged file '{}'", candidate.display())
-                    });
-                }
-            }
-        };
+        let (staged_path, mut staged_file) = create_staged(path)?;
 
         let result = (|| -> Result<()> {
             staged_file.write_all(content).with_context(|| {
@@ -235,7 +207,7 @@ impl LocalFsProvider {
                 format!("Failed to sync staged file '{}'", staged_path.display())
             })?;
             drop(staged_file);
-            replace_file(&staged_path, path)
+            replace_file(&staged_path, path, true)
                 .with_context(|| format!("Failed to atomically replace '{}'", path.display()))
         })();
 
@@ -357,6 +329,41 @@ impl LocalFsProvider {
 
         events::emit(path.to_path_buf(), FsChangeKind::Created);
         Ok(())
+    }
+}
+
+/// An empty new file beside `path`, to be written and then to take its place.
+fn create_staged(path: &Path) -> Result<(PathBuf, std::fs::File)> {
+    let parent = path
+        .parent()
+        .filter(|parent| !parent.as_os_str().is_empty())
+        .unwrap_or(Path::new("."));
+    std::fs::create_dir_all(parent)?;
+    let file_name = path
+        .file_name()
+        .context("Atomic destination must include a file name")?
+        .to_string_lossy();
+
+    loop {
+        let sequence = STAGING_FILE_COUNTER.fetch_add(1, Ordering::Relaxed);
+        let candidate = parent.join(format!(
+            ".{file_name}.{}.{}.tmp",
+            std::process::id(),
+            sequence
+        ));
+        match OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(&candidate)
+        {
+            Ok(file) => return Ok((candidate, file)),
+            Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => continue,
+            Err(error) => {
+                return Err(error).with_context(|| {
+                    format!("Failed to create staged file '{}'", candidate.display())
+                });
+            }
+        }
     }
 }
 
@@ -485,6 +492,12 @@ impl LocalFsProvider {
         Ok(())
     }
 
+    /// Flush what was made, renamed or removed in a folder.
+    #[cfg(unix)]
+    fn sync_folder(&self, path: &Path) -> std::io::Result<()> {
+        std::fs::File::open(path)?.sync_all()
+    }
+
     /// Cut or extend an existing file to `len`, and flush it to disk.
     pub(crate) fn set_len_and_sync(&self, path: &Path, len: u64) -> Result<()> {
         let file = OpenOptions::new()
@@ -547,7 +560,7 @@ fn publish_new_file(staged_path: &Path, destination: &Path) -> std::io::Result<(
 }
 
 #[cfg(unix)]
-fn replace_file(staged_path: &Path, destination: &Path) -> std::io::Result<()> {
+fn replace_file(staged_path: &Path, destination: &Path, _through: bool) -> std::io::Result<()> {
     std::fs::rename(staged_path, destination)
 }
 
@@ -574,16 +587,22 @@ extern "system" {
 
 #[cfg(windows)]
 fn publish_new_file(staged_path: &Path, destination: &Path) -> std::io::Result<()> {
-    move_file_ex(staged_path, destination, false)
+    move_file_ex(staged_path, destination, false, true)
+}
+
+/// `through`: not back before it is on the disk.
+#[cfg(windows)]
+fn replace_file(staged_path: &Path, destination: &Path, through: bool) -> std::io::Result<()> {
+    move_file_ex(staged_path, destination, true, through)
 }
 
 #[cfg(windows)]
-fn replace_file(staged_path: &Path, destination: &Path) -> std::io::Result<()> {
-    move_file_ex(staged_path, destination, true)
-}
-
-#[cfg(windows)]
-fn move_file_ex(staged_path: &Path, destination: &Path, replace: bool) -> std::io::Result<()> {
+fn move_file_ex(
+    staged_path: &Path,
+    destination: &Path,
+    replace: bool,
+    through: bool,
+) -> std::io::Result<()> {
     use std::os::windows::ffi::OsStrExt as _;
 
     let staged_path = staged_path.canonicalize()?;
@@ -613,12 +632,8 @@ fn move_file_ex(staged_path: &Path, destination: &Path, replace: bool) -> std::i
     let staged_path = encode_path(&staged_path)?;
     let destination = encode_path(&destination_path)?;
 
-    let flags = MOVEFILE_WRITE_THROUGH
-        | if replace {
-            MOVEFILE_REPLACE_EXISTING
-        } else {
-            0
-        };
+    let flag = |wanted: bool, flag: u32| if wanted { flag } else { 0 };
+    let flags = flag(through, MOVEFILE_WRITE_THROUGH) | flag(replace, MOVEFILE_REPLACE_EXISTING);
     // Windows refuses to replace a file while anything has it open, a reader
     // that shares deletion too. Viewers, indexers and virus scanners hold one
     // for a moment, so a refused replacement is tried again before it is lost.
@@ -655,7 +670,7 @@ fn publish_new_file(staged_path: &Path, destination: &Path) -> std::io::Result<(
 }
 
 #[cfg(not(any(unix, windows)))]
-fn replace_file(staged_path: &Path, destination: &Path) -> std::io::Result<()> {
+fn replace_file(staged_path: &Path, destination: &Path, _through: bool) -> std::io::Result<()> {
     std::fs::rename(staged_path, destination)
 }
 
@@ -764,6 +779,10 @@ impl FsProvider for LocalFsProvider {
 
     fn write_file_atomically(&self, path: &Path, content: &[u8]) -> Result<()> {
         self.write_file_atomically_impl(path, content)
+    }
+
+    fn change_files(&self, write: &[(PathBuf, &[u8])], delete: &[PathBuf]) -> Result<()> {
+        self.change_files_impl(write, delete)
     }
 
     fn create_file(&self, path: &Path, content: &[u8]) -> Result<()> {

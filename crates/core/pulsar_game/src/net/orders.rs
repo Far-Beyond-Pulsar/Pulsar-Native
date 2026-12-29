@@ -118,11 +118,20 @@ pub(super) struct Made {
     pub everywhere: bool,
 }
 
-/// Where an object is, rounded as it is sent.
+/// Where an object is now, rounded as it is sent; `None`: where no player can
+/// be told of.
 #[derive(Clone, Copy, Debug, PartialEq, Encode, Decode)]
 pub(super) struct Placed {
     pub net: u32,
-    pub lanes: [i32; 9],
+    pub lanes: Option<Steps>,
+}
+
+/// [`Lanes`](super::Lanes) in whole steps.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Encode, Decode)]
+pub(super) struct Steps {
+    pub position: [i64; 3],
+    /// Rotation and scale.
+    pub rest: [i32; 6],
 }
 
 /// [`Value`], as it goes from one process to another.

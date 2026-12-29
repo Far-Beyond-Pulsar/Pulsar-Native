@@ -6,10 +6,13 @@
 //! the level as it does the objects in the world ([`ChangedPart`]).
 //!
 //! Only a unit of which that is all there is to know may leave: everything in
-//! it is of classes that stream, it is about where the level has it, nothing
-//! else was put into it, and no script holds one of its objects
-//! ([`LevelStreaming::let_changed_leave`]). Any other stays until the level
-//! ends.
+//! it is of classes that stream, it is about where the level has it, and nothing
+//! else was put into it ([`LevelStreaming::let_changed_leave`]). Any other stays
+//! until the level ends or its layer is turned off. That takes a unit out
+//! wherever it is and whoever holds it; only one that is not whole stays.
+//!
+//! A unit that a script holds something of stays too, changed or not, until no
+//! script does ([`LevelStreaming::ask_what_is_held`]).
 
 use std::collections::HashSet;
 use std::ops::Range;
@@ -25,6 +28,11 @@ use super::plan::{part_of, StreamingSettings, Tree};
 use super::{Box3, LevelStreaming};
 use crate::scene::runtime_level::{component_records_of, persisted_components, ComponentRecord};
 use crate::scene::{attachments, Name, RenderProps, SceneWorldExt as _, Transform, Visibility};
+
+/// How far a changed unit may be outside its place in the level and still
+/// leave, in smallest cells. A guess: from further away, its cell would come in
+/// too late.
+const MOVED_AT_MOST: f64 = 0.25;
 
 /// What scripts hold now: objects and component instances.
 pub(super) type Held = Box<dyn FnMut(&World) -> HashSet<Entity> + Send>;
@@ -56,9 +64,15 @@ impl ChangedPart {
 
 impl LevelStreaming {
     /// Let units that play changed leave the world and come back as they were.
-    /// `held` says what scripts refer to; it is asked at most once in a step,
-    /// and only when such a unit is to leave. Without this they stay.
-    pub fn let_changed_leave(
+    /// Without this they stay.
+    pub fn let_changed_leave(&mut self) {
+        self.changed_leaves = true;
+    }
+
+    /// `held` says what scripts refer to, which stays in the world while they
+    /// do. It is asked at most once in a step, and only when something is to
+    /// leave. Without this nothing is held.
+    pub fn ask_what_is_held(
         &mut self,
         held: impl FnMut(&World) -> HashSet<Entity> + Send + 'static,
     ) {
@@ -84,7 +98,8 @@ impl LevelStreaming {
 
 /// The objects `here` of each tree of a unit, as they are in `world`. `None`
 /// for one that has to stay; see the module doc. `authored` is the unit as the
-/// level has it; with `from_anywhere` it need not be near there.
+/// level has it; with `from_anywhere` it need not be near there. That is for a
+/// layer that is turned off: it takes its units out wherever they are.
 pub(super) fn record(
     world: &World,
     here: &[Vec<(&SceneObject, Entity)>],
@@ -127,7 +142,7 @@ pub(super) fn record(
     let file = part_of(level, objects, Value::Object(components));
     let (now, streams) = extent(&file);
     let (then, _) = extent(&authored);
-    let near = then.grown(settings.cell_size * 0.25);
+    let near = then.grown(settings.cell_size * MOVED_AT_MOST);
     (streams && (from_anywhere || near.has(now))).then(|| Changed {
         file: Arc::new(file),
         trees,

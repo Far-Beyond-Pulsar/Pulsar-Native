@@ -8,6 +8,7 @@
 use std::collections::{BTreeSet, HashSet};
 use std::sync::{Mutex, PoisonError};
 
+use pulsar_scenedb::stream::ChunkId;
 use pulsar_scenedb::World;
 
 use super::run::Presence;
@@ -101,9 +102,13 @@ impl LevelStreaming {
     /// What to warn of, since the last call: objects that scripts looked for
     /// and that are in the level, but out of the world because nothing is near
     /// them. Each is told of once. Nothing is said of an object that play
-    /// destroyed or that is in a layer that is off: that is play's doing.
+    /// destroyed or that is in a layer that is off: that is play's doing. While
+    /// cells still come and go, the lookups wait: their object may be on its way.
     /// Call it before [`Self::step`], while the world is as the scripts saw it.
     pub fn missed(&mut self, world: &World) -> Vec<String> {
+        if !self.is_done() {
+            return Vec::new();
+        }
         let missed = with_state(world, |state| std::mem::take(&mut state.missed));
         let mut warnings = Vec::new();
         for missed in missed {
@@ -163,9 +168,13 @@ impl LevelStreaming {
         }
     }
 
-    /// Whether `unit` is out, and not because its layer is not on.
+    /// Whether `unit` is out because nothing is near it, once all that is wanted
+    /// is in. A cell that only its layer holds back is wanted from everywhere: if
+    /// it is still out, it could not be loaded, and the log has that already.
     fn is_far(&self, unit: usize) -> bool {
-        self.units[unit] == Presence::Out
-            && self.cell_with(unit).is_some_and(|cell| self.is_on(cell))
+        let is_far = |cell: usize| {
+            self.is_on(cell) && self.plan.cells[cell].place.0 != i32::from(ChunkId::FIXED)
+        };
+        self.units[unit] == Presence::Out && self.cell_with(unit).is_some_and(is_far)
     }
 }

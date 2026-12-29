@@ -13,8 +13,9 @@ use serde_json::{Map, Value};
 
 use super::placeless::placeless_with;
 use super::{decoded, own_reaches, reach_of, Declared, Reaches};
-use super::{ALWAYS_LOADED_PROP, CONTENT_SPACE_PROP, FRAME_PROP, LAYER_PROP};
+use super::{ALWAYS_LOADED_PROP, CONTENT_SPACE_PROP, FRAME_PROP};
 use crate::clock::UNIX_EPOCH;
+use crate::scene::level_streaming::layers::LAYER_PROP;
 use crate::scene::level_streaming::{ReachAssets, StreamingClassRegistration};
 use crate::scene::runtime_level::records_in;
 

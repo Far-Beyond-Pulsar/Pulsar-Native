@@ -38,6 +38,7 @@ use serde_json::Value;
 
 use pulsar_scenedb::{Entity, World};
 
+use crate::scene::frames::{FrameError, FramesRead};
 use crate::scene::hierarchy_transform;
 use crate::scene::{
     ObjectType, RenderProps, SceneWorldExt, SharedScene, SpawnObject, TransformValue, Visibility,
@@ -58,6 +59,8 @@ pub enum RuntimeLevelError {
         class_name: String,
         message: String,
     },
+    #[error(transparent)]
+    Frame(#[from] FrameError),
 }
 
 /// Editor camera state persisted in the level file (`editor.camera`) --
@@ -265,18 +268,20 @@ impl PreparedLevelFile {
     }
 
     /// Check, without a world, what hydrating this level would refuse: its
-    /// version, its objects' ids and parent order, and that every registered
-    /// component's data decodes. A level switch calls it on the worker, so a
-    /// level that cannot load leaves the one being played as it is. (Ids that
-    /// collide with objects already in a world are only checked by the
-    /// hydration itself.) Slow for a large level: not for a frame thread.
+    /// version, its objects' ids and parent order, its frames' keys, and that
+    /// every registered component's data decodes. A level switch calls it on
+    /// the worker, so a level that cannot load leaves the one being played as
+    /// it is. (Ids that collide with objects already in a world are only
+    /// checked by the hydration itself.) Slow for a large level: not for a frame thread.
     pub fn validate(&self) -> Result<(), RuntimeLevelError> {
         profiling::profile_scope!("runtime_level::validate");
         check_version(&version_string(&self.file.version))?;
         let nothing = World::new();
         let mut seen = HashSet::new();
+        let mut frames = FramesRead::default();
         for obj in &self.file.objects {
             validate_object(&nothing, &mut seen, obj)?;
+            frames.add(&nothing, &obj.id, &obj.name, &obj.props)?;
         }
         let persisted = persisted_components(&self.file.components);
         for obj in &self.file.objects {
@@ -347,6 +352,8 @@ pub struct LevelHydration {
     spawned: Vec<Entity>,
     /// Stable ids validated so far (the duplicate check spans the whole file).
     seen: HashSet<String>,
+    /// The rigid frames validated so far.
+    frames: FramesRead,
     persisted: HashMap<String, Vec<ComponentRecord>>,
     roots: Vec<Entity>,
     extras: LevelExtras,
@@ -388,6 +395,7 @@ impl LevelHydration {
             cursor: 0,
             spawned: Vec::new(),
             seen: HashSet::new(),
+            frames: FramesRead::default(),
             roots: Vec::new(),
             extras,
             part: false,
@@ -442,6 +450,7 @@ impl LevelHydration {
                         continue;
                     };
                     validate_object(world, &mut self.seen, obj)?;
+                    self.frames.add(world, &obj.id, &obj.name, &obj.props)?;
                     self.cursor += 1;
                 }
                 HydrationStage::Objects => {
@@ -1308,6 +1317,28 @@ mod tests {
         }
         let cube = world.entity_for("cube").unwrap();
         assert_eq!(world.parent_of(cube), world.entity_for("group"));
+    }
+
+    /// Nothing of the level comes in, and the message names both.
+    #[test]
+    fn two_frames_with_one_key_do_not_load() {
+        let mut file: SceneFile = serde_json::from_str(SAMPLE_LEVEL).expect("sample parses");
+        // Two ids with one FNV-1a hash.
+        for (object, id) in [(0, "8yn0iYCKYHlIj4-BwPqk"), (2, "GReLUrM4wMqfg9yzV3KQ")] {
+            file.objects[object].id = id.to_string();
+            let mark = crate::scene::frames::FRAME_PROP.to_string();
+            file.objects[object].props.insert(mark, Value::Bool(true));
+        }
+        let registry = pulsar_class::ClassRegistry::default();
+        let prepared = RuntimeLevel::prepare_from_file_for_test(file, &registry);
+        let mut world = crate::scene::new_scene().world;
+        let on_worker = prepared.validate().unwrap_err();
+        let in_world = prepared.add_to(&mut world).unwrap_err();
+        for error in [on_worker, in_world] {
+            let error = error.to_string();
+            assert!(error.contains("Sun") && error.contains("Cube"), "{error}");
+        }
+        assert!(world.entity_for("group").is_none());
     }
 
     #[test]

@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use engine_backend::scene::SceneWorldExt;
+use engine_backend::scene::{frames, SceneWorldExt};
 use pulsar_class::save_rule;
 use pulsar_events::builtin::GameLoaded;
 use pulsar_scenedb::{Entity, World};
@@ -68,19 +68,15 @@ impl ScriptDriver {
         capture.rules = self.rules_state(world);
     }
 
-    /// Every entity a script's variables refer to.
+    /// Every entity the scripts refer to, in variables and in calls that wait.
     pub(crate) fn held_entities(&self, world: &World) -> HashSet<Entity> {
         profiling::profile_scope!("Script::held_entities");
         let mut held = HashSet::new();
-        for id in self.runtime.instance_ids() {
-            if let Some(state) = self.runtime.capture_state(id) {
-                state.each_entity(&mut |entity| {
-                    if world.is_alive(entity) {
-                        held.insert(entity);
-                    }
-                });
+        self.runtime.each_entity_held(&mut |entity| {
+            if world.is_alive(entity) {
+                held.insert(entity);
             }
-        }
+        });
         held
     }
 
@@ -209,6 +205,9 @@ impl ScriptDriver {
             return;
         };
         self.restore_again(world, scope, &save, &|_, _| true);
+        for problem in frames::put_back_again(world) {
+            tracing::warn!("{problem}");
+        }
         if let Some(rules) = save.rules {
             // `begin_play` set the game up as new: its match and checkpoint
             // give way to the saved ones.

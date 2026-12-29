@@ -129,9 +129,11 @@ fn can_save(ty: &Type, entities: bool) -> bool {
     }
 }
 
-fn each_entity(value: &Value, visit: &mut dyn FnMut(Entity)) {
+/// Visit every entity in `value`, that of a component reference too.
+pub(crate) fn each_entity(value: &Value, visit: &mut dyn FnMut(Entity)) {
     match value {
         Value::Entity(entity) => visit(*entity),
+        Value::Component(component) => visit(component.entity),
         Value::List(items) => items.iter().for_each(|item| each_entity(item, visit)),
         Value::Tuple(items) => items.iter().for_each(|item| each_entity(item, visit)),
         // A key is never an entity (`MapKey`).
@@ -396,8 +398,31 @@ impl ScriptRuntime {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::BTreeMap;
+
+    use pulsar_scenedb::ComponentRef;
+    use pulsar_script_vm::MapKey;
+
     use super::*;
     use crate::value_from_json;
+
+    /// Wherever in a value an entity is, it is found, and so is the one a
+    /// component reference is about.
+    #[test]
+    fn every_entity_in_a_value_is_found() {
+        let mut world = World::new();
+        let [plain, part, listed, mapped] = [(); 4].map(|_| world.spawn());
+        let entries = BTreeMap::from([(MapKey::Int(1), Value::Entity(mapped))]);
+        let value = Value::tuple(vec![
+            Value::Entity(plain),
+            Value::Component(ComponentRef::of::<u8>(part)),
+            Value::list(vec![Value::Entity(listed), Value::Int(3)]),
+            Value::Map(Arc::new(entries)),
+        ]);
+        let mut found = Vec::new();
+        each_entity(&value, &mut |entity| found.push(entity));
+        assert_eq!(found, [plain, part, listed, mapped]);
+    }
 
     /// NaN and the infinities have no JSON number; they must still save
     /// and load as themselves, alone and inside a collection.

@@ -16,9 +16,12 @@ use serde_json::{Map, Value};
 /// while it is loaded.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Descriptor {
+    /// Unique in all levels when [`crate::is_unique_id`] says so.
     pub id: String,
+    /// What the person calls it; others may have the same.
     #[serde(default)]
     pub name: String,
+    /// The id of the object it is under; `None` at the top of the level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
     /// Its place among its siblings ([`crate::order`]).
@@ -59,7 +62,8 @@ pub(crate) struct Object {
 /// Follow from the other objects, so they are in no file.
 pub(crate) const DERIVED: [&str; 2] = ["children", "scene_path"];
 const HEAD: &str = "descriptor";
-/// How much of a file is read for its head at first.
+/// Bytes of a file that are read for its head at first. Meant to hold the head of
+/// most objects; a longer one costs a second read. A guess.
 const HEAD_LENGTH: usize = 4096;
 
 /// Where in the objects folder the file of `id` is.

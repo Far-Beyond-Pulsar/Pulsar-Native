@@ -5,14 +5,19 @@ use std::path::Path;
 
 use anyhow::{Context as _, Result};
 use engine_fs::virtual_fs;
+use rayon::prelude::*;
 use serde_json::{Map, Value};
 
-use crate::object::is_unique_id;
-use crate::{is_split, objects_folder, Heads, Problem, SplitLevel};
+use crate::object::{file_of, is_unique_id, object_files};
+use crate::{
+    is_split, is_split_now, journal, lock, objects_beside, objects_folder, Heads, Problem,
+    SplitLevel,
+};
 
 /// What [`split_into_regions`] did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Converted {
+    /// How many objects the level has.
     pub objects: usize,
     /// The ids that changed, and what they are now: for saved games and
     /// whatever else names an object of the level.
@@ -42,27 +47,68 @@ fn unique_id(level: &str, id: &str) -> String {
 /// Every id that is not unique by itself is replaced, with all that names it.
 /// An id is a text like any other, so a text that is the same as an id by
 /// chance is replaced too. `heads` is given the level with its new ids.
+///
+/// After an error the level is one file as before. What was written of its new
+/// files is deleted then, as far as that works. It is an error when the file
+/// changes meanwhile: what another window saved would be lost.
 pub fn split_into_regions(
     path: &Path,
     name: &str,
     heads: impl FnOnce(&Value) -> Heads<'_>,
 ) -> Result<Converted> {
-    let mut level: Value = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
+    let before = virtual_fs::read_file(path)?;
+    let mut level: Value = serde_json::from_slice(&before)?;
     anyhow::ensure!(!is_split(&level), "the level is split already");
-    let folder = objects_folder(path);
-    anyhow::ensure!(
-        !virtual_fs::exists(&folder)?,
-        "{} is there already",
-        folder.display()
-    );
+    ensure_no_objects(path)?;
     let bindings = level.get("blueprint_bindings").and_then(Value::as_object);
     anyhow::ensure!(
         bindings.is_none_or(Map::is_empty),
         "the level has classes in an old form: open it in the editor and save it first"
     );
     let converted = make_split(&mut level, name)?;
-    SplitLevel::default().save(path, &level, &HashSet::new(), &heads(&level))?;
+    let (mut split, nothing) = (SplitLevel::default(), HashSet::new());
+    let texts = split.texts(&level, &nothing, &HashMap::new(), &heads(&level))?;
+
+    let folder = objects_folder(path);
+    let _held = journal::begin(path, &folder)?;
+    anyhow::ensure!(
+        virtual_fs::read_file(path)? == before,
+        "another program or window changed the level meanwhile: open it again and split it then"
+    );
+    // Again: a level that shares the folder may have been split meanwhile.
+    ensure_no_objects(path)?;
+    if let Err(error) = split.write(path, &folder, texts, &nothing) {
+        if let Err(left) = take_back(path, &folder, &level) {
+            tracing::warn!(
+                "{} is not split, and some of its new files are left: {left:#}",
+                path.display()
+            );
+        }
+        return Err(error);
+    }
     Ok(converted)
+}
+
+/// Delete what an attempt to split the level `path` into the objects of `level`
+/// wrote before it failed. The header is written last, so nothing of it counts
+/// while the level is one file. Whatever else is in the folder stays. For who holds
+/// the lock since before that attempt: else the files may be another window's.
+fn take_back(path: &Path, folder: &Path, level: &Value) -> Result<()> {
+    // Only its journal could not be deleted.
+    if is_split_now(path)? {
+        return Ok(());
+    }
+    // First: with the journal the next reader would write the rest.
+    journal::discard(folder)?;
+    let objects = level["objects"].as_array().map_or(&[][..], Vec::as_slice);
+    let ids = objects.par_iter().filter_map(|it| it["id"].as_str());
+    ids.try_for_each(|id| {
+        let file = folder.join(file_of(id));
+        if virtual_fs::is_file(&file) {
+            virtual_fs::delete_path(&file)?;
+        }
+        Ok(())
+    })
 }
 
 /// Give `level`, which is in no file yet, the ids and the setting of a split
@@ -143,10 +189,88 @@ fn rename(value: &mut Value, ids: &HashMap<String, String>) {
     }
 }
 
-/// Write the split level `path` as one file. It is refused while something is
-/// wrong with its files, which would be lost.
+/// An error when the folder for the objects of `path`, which is not split, has
+/// some: another level left them there, or shares the folder
+/// ([`objects_folder`]). They would be in this level too once it is split. A
+/// journal counts as objects, but for the ones that are kept; an empty folder is
+/// in nobody's way.
+pub fn ensure_no_objects(path: &Path) -> Result<()> {
+    let folder = objects_folder(path);
+    anyhow::ensure!(
+        !journal::is_there(&folder) && object_files(&folder)?.is_empty(),
+        "{} has objects that do not belong to this level: move or delete it first",
+        folder.display()
+    );
+    Ok(())
+}
+
+/// Delete `folder` with the objects of a level. What saves that were not finished
+/// were to write stays ([`crate::unfinished_saves`]): the person has it nowhere
+/// else.
+fn delete_objects(folder: &Path) -> Result<()> {
+    if journal::kept_in(folder).is_empty() {
+        return virtual_fs::delete_path(folder);
+    }
+    for part in virtual_fs::list_dir(folder)? {
+        if part.is_dir {
+            virtual_fs::delete_path(&folder.join(part.name))?;
+        }
+    }
+    Ok(())
+}
+
+/// Write `text`, a level in one file, to `path`. When a split level was there,
+/// its objects are deleted: a level that is split there later would have them.
+/// For a level that replaces another one; [`save_one_file`] for one that is saved
+/// where it is.
+///
+/// It waits while others write that level. Once the file is written the level
+/// is in it, so objects that cannot be deleted are left and logged.
+pub fn write_one_file(path: &Path, text: &[u8]) -> Result<()> {
+    let _held = lock::hold(&objects_folder(path))?;
+    match objects_beside(path) {
+        Some(folder) => write_and_delete(path, &folder, text),
+        None => virtual_fs::write_file_atomically(path, text),
+    }
+}
+
+/// Write `text` to `path`, the level in one file that it is a newer version of.
+/// `false`, and nothing is written, when that level is split by now: its files may
+/// have newer edits. It waits while others write the level.
+pub fn save_one_file(path: &Path, text: &[u8]) -> Result<bool> {
+    // This finishes a split that another window left when it ended.
+    let _held = journal::begin(path, &objects_folder(path))?;
+    // Somebody may have deleted the file: it is written again.
+    if virtual_fs::exists(path)? && is_split_now(path)? {
+        return Ok(false);
+    }
+    virtual_fs::write_file_atomically(path, text)?;
+    Ok(true)
+}
+
+/// [`write_one_file`] over a split level, for who holds its lock.
+fn write_and_delete(path: &Path, folder: &Path, text: &[u8]) -> Result<()> {
+    virtual_fs::write_file_atomically(path, text)?;
+    // Not before the level is whole without them.
+    if let Err(error) = delete_objects(folder) {
+        tracing::warn!(
+            "{} is one file, but {} cannot be deleted: {error:#}",
+            path.display(),
+            folder.display()
+        );
+    }
+    Ok(())
+}
+
+/// Write the split level `path` as one file ([`write_one_file`]). It is refused
+/// while something is wrong with its files, which would be lost. It waits while
+/// others write the level.
 pub fn convert_to_one_file(path: &Path) -> Result<Vec<Problem>> {
-    let mut read = crate::read(path)?;
+    let folder = objects_folder(path);
+    // From the first read to the last delete: what another window saves in
+    // between would be in neither form.
+    let _held = journal::begin(path, &folder)?;
+    let mut read = crate::read_files(path)?;
     anyhow::ensure!(read.split.is_some(), "the level is one file already");
     if !read.problems.is_empty() {
         return Ok(read.problems);
@@ -155,8 +279,6 @@ pub fn convert_to_one_file(path: &Path) -> Result<Vec<Problem>> {
     if let Some(settings) = settings.and_then(Value::as_object_mut) {
         settings.remove("split_into_regions");
     }
-    virtual_fs::write_file_atomically(path, &crate::text(&read.level)?)?;
-    // Not before the level is whole without them.
-    virtual_fs::delete_path(&objects_folder(path))?;
+    write_and_delete(path, &folder, &crate::text(&read.level)?)?;
     Ok(Vec::new())
 }
