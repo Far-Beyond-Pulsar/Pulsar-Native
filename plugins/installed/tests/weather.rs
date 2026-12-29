@@ -35,7 +35,10 @@ fn windy(folder: &std::path::Path, follows: bool) -> TickLoop {
         }))],
     });
     let objects = vec![object("sky", 0.0), object("wind", 0.0)];
-    write(&folder.join("a.level"), &level(objects, components, json!({})));
+    write(
+        &folder.join("a.level"),
+        &level(objects, components, json!({})),
+    );
     pulsar_content::set_current(Some(ContentRoot::project(folder)));
     pulsar_settings::register_all_settings(engine_state::settings::global_config());
     let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
@@ -62,7 +65,10 @@ fn play(game: &mut TickLoop) {
     assert_eq!(blows(game), OWN_WIND, "until there is weather");
     let mut left = 70;
     while left > 0 {
-        assert!(began.elapsed() < Duration::from_secs(90), "no weather comes");
+        assert!(
+            began.elapsed() < Duration::from_secs(90),
+            "no weather comes"
+        );
         game.tick_once();
         left -= u32::from(weather(game).is_some());
         std::thread::sleep(Duration::from_millis(1));
@@ -89,7 +95,10 @@ fn the_wind_of_a_level_is_the_weathers_where_it_follows_it() {
         let store = game.scene_store.read_traced();
         let wind = pulsar_air::wind(&store.world).unwrap();
         let faster = wind.velocity.length() / OWN_WIND.length();
-        assert!((wind.gust_frequency / 0.25 - faster).abs() < 1e-3, "{wind:?}");
+        assert!(
+            (wind.gust_frequency / 0.25 - faster).abs() < 1e-3,
+            "{wind:?}"
+        );
     }
     drop(game);
 
