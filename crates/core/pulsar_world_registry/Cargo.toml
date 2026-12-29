@@ -28,7 +28,7 @@ pulsar_script_math = { workspace = true }
 pulsar_scene_model = { workspace = true }
 
 [dev-dependencies]
-pollster = "=1.0.1"
+pollster = "=0.4.0"
 wgpu = { workspace = true }
 glam = { workspace = true }
 serde = { workspace = true, features = ["derive"] }

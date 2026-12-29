@@ -32,8 +32,8 @@ gpui = { package = "gpui-ce", path = "../wgpui", features = ["inspector", "flame
 instant = { version = "0.1", features = ["wasm-bindgen"] }
 lsp-types = "0.97"
 markdown = { version = "1.0.0", features = ["serde"] }
-html5ever = "0.27"
-markup5ever_rcdom = "0.3.0"
+html5ever = "0.39"
+markup5ever_rcdom = "0.39"
 ropey = { version = "=2.0.0-beta.1", features = ["metric_utf16", "metric_lines_lf"] }
 regex = "1"
 schemars = "1.2"
