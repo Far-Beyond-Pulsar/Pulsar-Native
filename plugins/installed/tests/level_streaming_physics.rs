@@ -5,6 +5,7 @@
 use installed_plugins as _;
 
 use engine_backend::scene::hierarchy_transform::write_transforms;
+use engine_backend::scene::level_streaming::layers;
 use engine_backend::scene::{SceneWorldExt, Transform};
 use installed_plugins::meshes_plugin::meshes_component::StaticMeshComponent;
 use pulsar_content::ContentRoot;
@@ -168,6 +169,69 @@ fn what_moves_has_ground_under_it_wherever_it_goes() {
         most < cells / 2,
         "most of the level was out: {most} of {cells}"
     );
+}
+
+/// A layer that is unloaded and turned on again is made anew under what stands on
+/// it: physics finds the ground there in every tick.
+#[test]
+fn what_stands_on_a_layer_that_is_reset_stays_up() {
+    let _project = PROJECT.lock().unwrap_or_else(|failed| failed.into_inner());
+    let project = tempfile::tempdir().unwrap();
+    let mut objects: Vec<Value> = (-10..10)
+        .map(|n| {
+            let half = TILE * 0.5;
+            let collider = json!({ "half_extents": [half, 0.5, half] });
+            let mut tile = at(
+                &format!("tile{n}"),
+                [f64::from(n) * TILE, -0.5, 0.0],
+                vec![component("ColliderComponent", collider)],
+            );
+            tile["props"] = json!({ "layer": "quest" });
+            tile
+        })
+        .collect();
+    objects.push(at("ball", [0.0, 0.5, 0.0], vec![ball(), body(json!({}))]));
+    let level = json!({
+        "version": "2.3", "objects": objects, "components": {}, "metadata": {},
+        "world_settings": { "streaming_cell_size": 32.0, "streaming_load_range": 100.0 },
+    });
+    let file = project.path().join("a.level");
+    std::fs::write(&file, level.to_string()).unwrap();
+    let split = level_files::split_into_regions(&file, "a.level", |_| Default::default());
+    let ids = split.unwrap().ids;
+    let (floor, ball) = (ids["tile0"].as_str(), ids["ball"].as_str());
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+
+    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 0);
+    game.request_level("a.level");
+    game.process_level_requests().expect("it loads");
+    assert!(game.level_streaming().is_some(), "it streams");
+    for _ in 0..30 {
+        tick(&mut game);
+    }
+    let entity = |game: &TickLoop| game.scene_store.read().world.entity_for(floor);
+    let before = entity(&game);
+    assert!(before.is_some(), "under the ball");
+    {
+        let store = game.scene_store.read();
+        assert!(layers::unload(&store.world, "quest"));
+        assert!(layers::set_on(&store.world, "quest", true));
+    }
+    let mut ticks_after = 0;
+    for n in 0.. {
+        assert!(n < 1000, "it never ends");
+        tick(&mut game);
+        assert!(in_world(&game, floor), "after tick {n}");
+        let [_, y, _] = position(&game, ball);
+        assert!(y > 0.45, "it fell: {y} in tick {n}");
+        if layers::is_ready(&game.scene_store.read().world, "quest") {
+            ticks_after += 1;
+        }
+        if ticks_after == 30 {
+            break;
+        }
+    }
+    assert_ne!(entity(&game), before, "it was made anew");
 }
 
 /// Streaming takes nothing from what moves. A body that flies low over the

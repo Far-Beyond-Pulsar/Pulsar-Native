@@ -810,7 +810,15 @@ impl LevelStreaming {
         // What play wrote so far is play's; what comes in here is not.
         self.written.follow(world);
         self.next_moment();
-        while self.grid.grid.needs_ground() {
+        self.bring_ground(world);
+        self.written.skip(world);
+    }
+
+    /// Bring in what bodies need now. The grid sees what a layer that was just
+    /// turned on has for them only when it is asked for an order, so it is asked
+    /// at least once.
+    fn bring_ground(&mut self, world: &mut World) {
+        loop {
             self.take_read(false);
             match self.grid.grid.next(self.now) {
                 // What a body needs comes first; others get one step of work
@@ -819,8 +827,10 @@ impl LevelStreaming {
                 None if self.reading.is_empty() => break,
                 None => self.take_read(true),
             }
+            if !self.grid.grid.needs_ground() {
+                break;
+            }
         }
-        self.written.skip(world);
     }
 
     /// Whether [`Self::step`] would only find that the cells it needs are
@@ -837,7 +847,10 @@ impl LevelStreaming {
     /// Bring in what is near `sources` and take out what is far, until
     /// `budget` is spent (at least one step of work). `true` when nothing is
     /// left to do for where the sources are. It waits for the disk only when
-    /// the budget is [`Duration::MAX`].
+    /// the budget is [`Duration::MAX`], or for a layer that is unloaded and turned
+    /// on again under a body: that goes out, and the ground of bodies comes back,
+    /// in one step, whatever the budget. What scripts let go of and is due, and what
+    /// is left over of other layers that are off, goes out in that step too.
     pub fn step(
         &mut self,
         world: &mut World,
@@ -849,11 +862,32 @@ impl LevelStreaming {
         let started = Instant::now();
         self.written.follow(world);
         self.follow_layers(world);
-        self.take_leftover(world, started, budget);
-        self.look_again(world, started, budget);
+        // Physics must not step a body while the ground under it is only out to
+        // come back: then both are done now, over the budget.
+        let under_a_body = self.layers_to_reset_now(world);
+        let until_out = if under_a_body.is_empty() {
+            budget
+        } else {
+            Duration::MAX
+        };
+        self.take_leftover(world, started, until_out);
+        self.look_again(world, started, until_out);
         self.let_go_of_lent();
         self.grid.set_sources(sources);
         self.next_moment();
+        if !under_a_body.is_empty() {
+            let put_off = self.take_layers_out(world, &under_a_body);
+            self.follow_layers(world);
+            self.bring_ground(world);
+            for order in put_off {
+                match order {
+                    Order::Prepare(_) => self.carry_out(world, order, Duration::ZERO),
+                    // The grid gives it again.
+                    _ => self.grid.grid.report(order, Outcome::More, Duration::ZERO),
+                }
+            }
+            self.take_leftover(world, started, budget);
+        }
         let mut settled = self.work_until(world, started, budget);
         if settled && self.unloads.any() {
             // All of it is out: it is what was asked for since.
@@ -866,6 +900,56 @@ impl LevelStreaming {
             layers::settled(world);
         }
         settled
+    }
+
+    /// Take all of `layers`, which are being unloaded, out of the world, whatever
+    /// it takes. Gives the orders for cells of others that are to come in or go out:
+    /// nothing was done for them.
+    fn take_layers_out(&mut self, world: &mut World, layers: &[usize]) -> Vec<Order> {
+        let started = Instant::now();
+        let mut put_off = Vec::new();
+        let is_left = |it: &Self| layers.iter().any(|layer| it.is_partly_in(*layer));
+        let mut goes_on = is_left(self);
+        while goes_on {
+            // What leaves is announced a moment before it goes.
+            self.next_moment();
+            self.take_read(false);
+            self.take_late(world, started, Duration::ZERO);
+            let Some(order) = self.grid.grid.next(self.now) else {
+                let mut late = self.late.iter().chain(&self.late_next);
+                if late.any(|cell| layers.contains(&self.plan.cells[*cell].layer)) {
+                    self.take_read(true);
+                }
+                goes_on = is_left(self);
+                continue;
+            };
+            let (Order::Prepare(chunk)
+            | Order::Activate(chunk)
+            | Order::Deactivate(chunk)
+            | Order::Release(chunk)) = order;
+            let cell = self.grid.cell(chunk);
+            if layers.contains(&self.plan.cells[cell].layer) {
+                self.carry_out(world, order, Duration::ZERO);
+                // It looks at every cell that is in, so not after each unit.
+                if !self.work.contains_key(&cell) {
+                    goes_on = is_left(self);
+                }
+                continue;
+            }
+            match order {
+                Order::Release(_) => self.carry_out(world, order, Duration::ZERO),
+                Order::Deactivate(_) => {
+                    // For the grid it is not in any more: this says that it is.
+                    if !self.work.contains_key(&cell) {
+                        let work = self.begin_unload(cell);
+                        self.work.insert(cell, work);
+                    }
+                    put_off.push(order);
+                }
+                Order::Prepare(_) | Order::Activate(_) => put_off.push(order),
+            }
+        }
+        put_off
     }
 
     fn work_until(&mut self, world: &mut World, started: Instant, budget: Duration) -> bool {
@@ -1189,18 +1273,25 @@ impl LevelStreaming {
         );
     }
 
+    fn begin_unload(&self, cell: usize) -> Work {
+        let of = &self.plan.cells[cell];
+        let file = of.file.as_ref();
+        let authored = file.map(|file| persisted_components(&file.components));
+        Work::Unload {
+            unit: of.units.start,
+            authored: authored.unwrap_or_default(),
+        }
+    }
+
     /// Take one unit out, if it may leave.
     fn unload(&mut self, world: &mut World, cell: usize) -> Did {
-        let of = &self.plan.cells[cell];
-        let (unit, authored) = match self.work.remove(&cell) {
-            Some(Work::Unload { unit, authored }) => (unit, authored),
-            _ => {
-                let file = of.file.as_ref();
-                let authored = file.map(|file| persisted_components(&file.components));
-                (of.units.start, authored.unwrap_or_default())
-            }
+        let begun = self.work.remove(&cell);
+        let begun = begun.filter(|work| matches!(work, Work::Unload { .. }));
+        let work = begun.unwrap_or_else(|| self.begin_unload(cell));
+        let Work::Unload { unit, authored } = work else {
+            return Did::Failed;
         };
-        let end = of.units.end;
+        let end = self.plan.cells[cell].units.end;
         let leaves = match self.units.get(unit) {
             Some(Presence::In) => true,
             Some(Presence::Waits | Presence::Stays) => self.goes_with_layer(cell, unit),

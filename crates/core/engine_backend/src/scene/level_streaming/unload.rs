@@ -2,7 +2,8 @@
 //! is forgotten, and then it is what was asked for since ([`layers::unload`]).
 //!
 //! It goes out through the grid, as a layer that is turned off does, so whoever
-//! listens hears that its cells left and came back. Only when all of it is out
+//! listens hears that its cells left and came back, but not of a cell that did
+//! both in one step ([`super::events::CellChanges`]). Only when all of it is out
 //! is it turned on again: a cell that is partly in the world is never both.
 
 use std::collections::HashSet;
@@ -10,6 +11,7 @@ use std::collections::HashSet;
 use pulsar_scenedb::stream::{ChunkState, Keep};
 use pulsar_scenedb::World;
 
+use super::bodies::bodies_of;
 use super::layers::{self, LayerState};
 use super::run::{Presence, Work};
 use super::LevelStreaming;
@@ -123,17 +125,7 @@ impl LevelStreaming {
         if !self.unloads.is_in(layer) {
             return false;
         }
-        let of_layer = |cell: usize| self.plan.cells[cell].layer == layer;
-        let mut is_in = self.work.keys().any(|cell| of_layer(*cell))
-            || self.leftover.iter().any(|(cell, _)| of_layer(*cell));
-        // What outlasted its cell waits for that to be read again.
-        let late = self.late.iter().chain(&self.late_next);
-        let late = late.chain(self.arrived.iter().map(|(cell, _)| cell));
-        is_in |= late.copied().any(of_layer);
-        self.grid.grid.visit_loaded(&mut |chunk, state| {
-            is_in |= state == ChunkState::Active && of_layer(self.grid.cell(chunk));
-        });
-        if is_in {
+        if self.is_partly_in(layer) {
             return true;
         }
         self.unloads.now[layer - 1] = false;
@@ -153,10 +145,50 @@ impl LevelStreaming {
         false
     }
 
+    /// Whether something of `layer`, which is being unloaded, is still to be
+    /// taken out.
+    pub(super) fn is_partly_in(&self, layer: usize) -> bool {
+        let of_layer = |cell: usize| self.plan.cells[cell].layer == layer;
+        let mut is_in = self.work.keys().any(|cell| of_layer(*cell))
+            || self.leftover.iter().any(|(cell, _)| of_layer(*cell));
+        // What outlasted its cell waits for that to be read again.
+        let late = self.late.iter().chain(&self.late_next);
+        let late = late.chain(self.arrived.iter().map(|(cell, _)| cell));
+        is_in |= late.copied().any(of_layer);
+        self.grid.grid.visit_loaded(&mut |chunk, state| {
+            is_in |= state == ChunkState::Active && of_layer(self.grid.cell(chunk));
+        });
+        is_in
+    }
+
     /// Whether the layer of `cell` is on its way out only to be on again.
     pub(super) fn comes_back(&self, world: &World, cell: usize) -> bool {
         let layer = self.plan.cells[cell].layer;
         self.unloads.is_in(layer) && layers::is_on(world, &self.plan.layers[layer - 1])
+    }
+
+    /// The layers on their way out only to be on again that have something solid
+    /// where a body is.
+    pub(super) fn layers_to_reset_now(&self, world: &World) -> Vec<usize> {
+        if !self.unloads.any() || !self.grid.has_ground {
+            return Vec::new();
+        }
+        let names = (1..).zip(&self.plan.layers);
+        let back =
+            names.filter(|(layer, name)| self.unloads.is_in(*layer) && layers::is_on(world, name));
+        let mut back: Vec<usize> = back.map(|(layer, _)| layer).collect();
+        if back.is_empty() {
+            return back;
+        }
+        let reaches = self.grid.reaches(&bodies_of(world));
+        back.retain(|layer| {
+            let mut cells = self.plan.cells.iter().filter(|cell| cell.layer == *layer);
+            cells.any(|cell| {
+                let mut reaches = reaches[cell.frame].iter();
+                reaches.any(|(at, reach)| cell.solid.distance_to(*at) <= *reach)
+            })
+        });
+        back
     }
 
     /// Whether the object `stable_id` is in the world, or was, as play left it,

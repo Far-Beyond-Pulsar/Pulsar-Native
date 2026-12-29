@@ -393,3 +393,210 @@ fn what_was_destroyed_on_its_way_in_comes_back_with_its_layer() {
     assert_eq!(ids(&world), ["leaf0", "leaf1", "leaf2", "leaf3", "tree"]);
     assert!(streaming.changes().failed.is_empty());
 }
+
+/// Physics runs between two ticks, so after each of them the body has its ground,
+/// however little time there is and wherever the cells wait. With many floors one
+/// tick's time is not enough to take all of them out.
+#[test]
+fn a_body_keeps_its_ground_while_its_layer_is_unloaded_and_turned_on_again() {
+    for load in WAYS {
+        let floors = (0..8).map(|n| {
+            let floor = object(&format!("f{n}"), f64::from(n) * 10.0, None, floor(4.0));
+            in_layer(floor, "quest")
+        });
+        let (mut world, cells) = load(floors.collect());
+        let mut streaming = begin(&world, cells.unwrap());
+        let crate_ = world.spawn();
+        world.insert(crate_, body(30.0, 0.0));
+        tick(&mut streaming, &mut world, Duration::MAX);
+        // The second time the cells are there from the first.
+        for _ in 0..2 {
+            lift(&mut world, "f3");
+            anew(&world);
+            for n in 0.. {
+                assert!(n < 1000, "it never ends");
+                tick(&mut streaming, &mut world, Duration::ZERO);
+                assert!(has(&world, "f3"), "after tick {n}");
+                if layers::is_ready(&world, "quest") {
+                    break;
+                }
+            }
+            assert_eq!(height(&world, "f3"), 0.0);
+        }
+
+        // It is asked for on again when a part of it is on its way out.
+        layers::unload(&world, "quest");
+        tick(&mut streaming, &mut world, Duration::ZERO);
+        layers::set_on(&world, "quest", true);
+        tick(&mut streaming, &mut world, Duration::ZERO);
+        assert!(has(&world, "f3"));
+    }
+}
+
+/// Nobody waits for a layer that no body stands on.
+#[test]
+fn a_layer_under_nobody_is_unloaded_within_the_budget() {
+    let floors = (0..8).map(|n| {
+        let floor = object(&format!("f{n}"), f64::from(n) * 10.0, None, floor(4.0));
+        in_layer(floor, "quest")
+    });
+    let (mut world, cells) = load(floors.collect());
+    let mut streaming = begin(&world, cells.unwrap());
+    let crate_ = world.spawn();
+    world.insert(crate_, body(-50.0, 0.0));
+    tick(&mut streaming, &mut world, Duration::MAX);
+    anew(&world);
+    tick(&mut streaming, &mut world, Duration::ZERO);
+    assert!(!layers::is_ready(&world, "quest"));
+    assert!(streaming.has_to_forget());
+}
+
+/// Eight floors of the layer `quest`, 10 m apart from the middle on.
+fn quest_floors(parent: Option<&str>) -> Vec<Value> {
+    let floors = (0..8).map(|n| {
+        let floor = object(&format!("f{n}"), f64::from(n) * 10.0, parent, floor(4.0));
+        in_layer(floor, "quest")
+    });
+    floors.collect()
+}
+
+/// What scripts let go of is due in the step that resets the ground of a body,
+/// and more of it than there is time for.
+#[test]
+fn a_reset_under_a_body_ends_while_what_was_held_is_due() {
+    let mut objects = quest_floors(None);
+    objects.push(object("a", 5000.0, None, block(1.0)));
+    objects.push(object("b", 5020.0, None, block(1.0)));
+    let (mut world, cells) = load(objects);
+    let mut streaming = begin(&world, cells.unwrap());
+    let held = hold(&mut streaming);
+    held.lock().unwrap().extend(["a", "b"]);
+    let crate_ = world.spawn();
+    world.insert(crate_, body(30.0, 0.0));
+    go(&mut streaming, &mut world, 5000.0);
+    go(&mut streaming, &mut world, 0.0);
+    assert!(has(&world, "a") && has(&world, "b"), "they wait");
+    held.lock().unwrap().clear();
+    wait_for_a_look(&mut streaming, &world);
+
+    lift(&mut world, "f3");
+    anew(&world);
+    tick(&mut streaming, &mut world, Duration::ZERO);
+    assert_eq!(height(&world, "f3"), 0.0);
+    tick(&mut streaming, &mut world, Duration::MAX);
+    assert!(!has(&world, "a") && !has(&world, "b"));
+    assert!(layers::is_ready(&world, "quest"));
+}
+
+/// The ground of a body is reset at once. It waits neither for what the viewer
+/// wants where it has just come to, nor for what it left behind to go. Another layer
+/// that is unloaded at the same time still goes out, and is forgotten.
+#[test]
+fn a_reset_under_a_body_does_not_wait_for_other_cells() {
+    for load in WAYS {
+        let mut objects = quest_floors(None);
+        objects.push(in_layer(object("leaf", 0.0, None, block(1.0)), "autumn"));
+        let others = (0..8).map(|n| format!("n{n}"));
+        let others: Vec<String> = others.collect();
+        let place = |n: usize| 5000.0 + n as f64 * 10.0;
+        objects.extend((0..8).map(|n| object(&others[n], place(n), None, block(1.0))));
+        let left: Vec<String> = (0..8).map(|n| format!("m{n}")).collect();
+        objects.extend((0..8).map(|n| object(&left[n], n as f64 * 10.0, None, block(1.0))));
+        let (mut world, cells) = load(objects);
+        let mut streaming = begin(&world, cells.unwrap());
+        let crate_ = world.spawn();
+        world.insert(crate_, body(30.0, 0.0));
+        tick(&mut streaming, &mut world, Duration::MAX);
+        assert!(left.iter().all(|id| has(&world, id)));
+
+        lift(&mut world, "leaf");
+        lift(&mut world, "f3");
+        anew(&world);
+        layers::unload(&world, "autumn");
+        let there = [[5000.0, 0.0, 0.0]];
+        streaming.follow_bodies(&world);
+        streaming.secure_bodies(&mut world);
+        assert!(!streaming.step(&mut world, &there, Duration::ZERO));
+        assert_eq!(height(&world, "f3"), 0.0);
+        let came = others.iter().filter(|id| has(&world, id)).count();
+        assert!(came <= 1, "{came} of the others");
+        let stayed = left.iter().filter(|id| has(&world, id)).count();
+        assert!(stayed >= 7, "{stayed} of those left behind");
+
+        assert!(streaming.step(&mut world, &there, Duration::MAX));
+        assert!(others.iter().all(|id| has(&world, id)));
+        assert!(left.iter().all(|id| !has(&world, id)));
+        assert!(has(&world, "f3") && !has(&world, "leaf"));
+        assert!(layers::is_ready(&world, "quest") && layers::is_ready(&world, "autumn"));
+        layers::set_on(&world, "autumn", true);
+        go(&mut streaming, &mut world, 0.0);
+        assert_eq!(height(&world, "leaf"), 0.0);
+    }
+}
+
+/// It is further off than what it could be pushed over, but gets there before the
+/// next tick.
+#[test]
+fn a_fast_body_keeps_the_ground_it_comes_to() {
+    let (mut world, cells) = load(quest_floors(None));
+    let mut streaming = begin(&world, cells.unwrap());
+    let crate_ = world.spawn();
+    world.insert(crate_, body(-13.0, 100.0));
+    tick(&mut streaming, &mut world, Duration::MAX);
+    anew(&world);
+    for n in 0.. {
+        assert!(n < 1000, "it never ends");
+        streaming.follow_frames(&world, Duration::from_millis(100));
+        tick(&mut streaming, &mut world, Duration::ZERO);
+        assert!(has(&world, "f0"), "after tick {n}");
+        if layers::is_ready(&world, "quest") {
+            break;
+        }
+    }
+}
+
+/// What counts is how fast it goes over the ground, not how fast the ground does.
+#[test]
+fn a_fast_body_on_a_moving_planet_keeps_the_ground_it_comes_to() {
+    const DT: Duration = Duration::from_millis(100);
+    const SPEED: f64 = 30_000.0;
+    let mut planet = object("planet", 1.0e9, None, undeclared(""));
+    planet["props"] = json!({"rigid_frame": true});
+    let mut objects = vec![planet];
+    objects.extend(quest_floors(Some("planet")));
+    let (mut world, cells) = load(objects);
+    let mut streaming = begin(&world, cells.unwrap());
+    let rider = world.spawn();
+    let mut x = 1.0e9;
+    let mut tick_at = |streaming: &mut LevelStreaming, world: &mut World, on, budget| {
+        x += SPEED * DT.as_secs_f64();
+        let position = carry(world, x, on);
+        let rides = StreamingBody {
+            position,
+            velocity: [SPEED + 100.0, 0.0, 0.0],
+            radius: 1.0,
+        };
+        world.insert(rider, TestBody(rides));
+        streaming.follow_frames(world, DT);
+        streaming.follow_bodies(world);
+        streaming.secure_bodies(world);
+        streaming.step(world, &[position], budget);
+    };
+    tick_at(&mut streaming, &mut world, -13.0, Duration::MAX);
+    assert!(has(&world, "f0") && has(&world, "f7"));
+    anew(&world);
+    for n in 0.. {
+        assert!(n < 1000, "it never ends");
+        tick_at(&mut streaming, &mut world, -13.0, Duration::ZERO);
+        assert!(has(&world, "f0"), "after tick {n}");
+        if layers::is_ready(&world, "quest") {
+            break;
+        }
+    }
+
+    // Too far to get there: it is not hurried.
+    tick_at(&mut streaming, &mut world, -60.0, Duration::MAX);
+    anew(&world);
+    tick_at(&mut streaming, &mut world, -60.0, Duration::ZERO);
+    assert!(streaming.has_to_forget());
+}

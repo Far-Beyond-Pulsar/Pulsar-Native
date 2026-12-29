@@ -24,6 +24,13 @@ const OBJECTS: Channel = Channel(0);
 /// and go. The value is a guess.
 const LEAVE_BEYOND: f64 = 1.15;
 
+/// A body so near to something solid may touch it before the next step, metres, besides the way it goes: for what
+/// pushes it all of a sudden. A guess.
+const AT_GROUND: f64 = 4.0;
+/// The steps a body goes on for before the next look at it. Physics runs beside the game, so where it is said to be is
+/// one step old.
+const STEPS_AHEAD: f64 = 2.0;
+
 /// A space of the level that moves as a whole ([`super::plan::Frame`]).
 struct Moving {
     id: String,
@@ -154,27 +161,11 @@ impl LevelGrid {
             if !is_near || frame.content.diagonal() < across {
                 continue;
             }
-            // Some bodies say how fast they go in the world, and some how fast
-            // over the ground they stand on, whatever that does. Nothing goes
-            // over ground at the speed of a planet: it is the smaller one. A
-            // source that says nothing of its speed has 0, which is right too.
-            // It is wrong only for who goes against a moving ground about as
-            // fast as it moves: then too little is looked ahead for.
-            let ground = if self.step > 0.0 {
-                (position - frame.before.transform_point3(here)) / self.step
-            } else {
-                DVec3::ZERO
-            };
-            let over = velocity - ground;
-            let slower = if over.length_squared() < velocity.length_squared() {
-                over
-            } else {
-                velocity
-            };
+            let over = self.over_ground(frame, position, here, velocity);
             return Body {
                 frame: frame.key,
                 position: here.to_array(),
-                velocity: into.transform_vector3(slower).to_array(),
+                velocity: into.transform_vector3(over).to_array(),
                 radius: body.radius,
             };
         }
@@ -184,6 +175,56 @@ impl LevelGrid {
             velocity: body.velocity,
             radius: body.radius,
         }
+    }
+
+    /// How fast something goes over the ground of `frame`, in the world's axes. It
+    /// is at `position`, which is `here` in the axes of `frame`, and says that its
+    /// speed is `velocity`.
+    fn over_ground(&self, frame: &Moving, position: DVec3, here: DVec3, velocity: DVec3) -> DVec3 {
+        // Some bodies say how fast they go in the world, and some how fast over
+        // the ground they stand on, whatever that does. Nothing goes over ground
+        // at the speed of a planet: it is the smaller one. A source that says
+        // nothing of its speed has 0, which is right too. It is wrong only for
+        // who goes against a moving ground about as fast as it moves: then too
+        // little is looked ahead for.
+        let ground = if self.step > 0.0 {
+            (position - frame.before.transform_point3(here)) / self.step
+        } else {
+            DVec3::ZERO
+        };
+        let over = velocity - ground;
+        if over.length_squared() < velocity.length_squared() {
+            over
+        } else {
+            velocity
+        }
+    }
+
+    /// Of each space of the level, by [`Cell::frame`]: where each of `bodies` is in
+    /// its axes, and how near something solid is that it may touch before the next
+    /// step.
+    pub(super) fn reaches(&self, bodies: &[StreamingBody]) -> Vec<Vec<([f64; 3], f64)>> {
+        let in_space = |frame: Option<&Moving>| {
+            let into = frame.map(|frame| (frame, frame.at.inverse()));
+            let reach = |body: &StreamingBody| {
+                let position = DVec3::from_array(body.position);
+                let velocity = DVec3::from_array(body.velocity);
+                let (here, over) = match into {
+                    Some((frame, into)) => {
+                        let here = into.transform_point3(position);
+                        (here, self.over_ground(frame, position, here, velocity))
+                    }
+                    None => (position, velocity),
+                };
+                let way = over.length() * self.step * STEPS_AHEAD;
+                let way = if way.is_finite() { way } else { 0.0 };
+                let reach = body.radius.max(0.0) + AT_GROUND + way;
+                here.is_finite().then_some((here.to_array(), reach))
+            };
+            bodies.iter().filter_map(reach).collect()
+        };
+        let spaces = std::iter::once(None).chain(self.frames.iter().map(Some));
+        spaces.map(in_space).collect()
     }
 
     /// A layer that is not on is out of the world, wherever its cells are. `keep`
