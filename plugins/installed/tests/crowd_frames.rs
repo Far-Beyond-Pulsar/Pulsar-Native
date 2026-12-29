@@ -440,10 +440,19 @@ fn the_cost_of_looking_at_a_crowd() {
                     .get::<AnimationComponent>(p.animator)
                     .is_some_and(|a| a.loaded_graph.is_some() && a.animation().is_some())
             });
+            let bodies = (world.query::<&SkeletalMeshComponent>())
+                .filter(|(_, body)| body.loaded_mesh.is_some())
+                .count();
+            let ready = ready && bodies == people.len();
             if ready {
                 break;
             }
-            assert!(started.elapsed() < Duration::from_secs(60), "never loaded");
+            assert!(
+                started.elapsed() < Duration::from_secs(60),
+                "never loaded, {bodies} bodies did: {:?}",
+                (world.query::<&SkeletalMeshComponent>().next())
+                    .map(|(_, body)| (body.mesh.clone(), body.diagnostics.clone()))
+            );
             std::thread::yield_now();
         }
         {

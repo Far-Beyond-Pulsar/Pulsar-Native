@@ -41,6 +41,10 @@ use classify::registered_file_type;
 
 const SCHEMA_VERSION: i64 = 4;
 
+/// Removes the file or folder `?1` and everything below it.
+const DELETE_SUBTREE: &str =
+    "DELETE FROM files WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/'";
+
 /// What the write-ahead log is truncated back to once SQLite reuses it.
 const WAL_SIZE_LIMIT_BYTES: i64 = 64 * 1024 * 1024;
 
@@ -115,10 +119,7 @@ impl ProjectFileIndex {
         }
         let connection = self.connection.lock();
         let linked = asset_ids::count(&connection)?;
-        connection.execute(
-            "DELETE FROM files WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/'",
-            [&relative],
-        )?;
+        connection.execute(DELETE_SUBTREE, [&relative])?;
         let unlinked = asset_ids::count(&connection)? != linked;
         drop(connection);
         self.remove_durable_asset_ids(&relative)?;
@@ -137,15 +138,17 @@ impl ProjectFileIndex {
     }
 
     /// [`Self::move_path`] for a rename that somebody else reports, maybe late:
-    /// with a file at `from` again nothing moves. Whoever renames records it
-    /// after the rename, so under the lock the disk and the rows agree.
+    /// with a file at `from` again nothing moves, and a file without ids that
+    /// was renamed over an asset (a save) leaves the asset its ids. Whoever
+    /// renames records it after the rename, so under the lock the disk and the
+    /// rows agree.
     #[track_caller]
     pub(crate) fn follow_move(&self, from: &Path, to: &Path) -> Result<()> {
         editor_task_queue::blocking_call("file_index::follow_move");
         self.move_rows(from, to, true)
     }
 
-    fn move_rows(&self, from: &Path, to: &Path, only_if_gone: bool) -> Result<()> {
+    fn move_rows(&self, from: &Path, to: &Path, reported: bool) -> Result<()> {
         let source = from;
         let (Some(mut old), Some(new)) = (self.relative_path(from), self.relative_path(to)) else {
             anyhow::bail!("file-index move paths must be inside the project root");
@@ -178,7 +181,7 @@ impl ProjectFileIndex {
         // watcher reports the same rename, and whichever call finds the rows
         // moved already returns only once the other has written.
         let tables = asset_ids::lock_id_tables();
-        if only_if_gone && crate::virtual_fs::exists(source).unwrap_or(false) {
+        if reported && crate::virtual_fs::exists(source).unwrap_or(false) {
             return Ok(());
         }
         let mut connection = self.connection.lock();
@@ -225,6 +228,14 @@ impl ProjectFileIndex {
             }
         }
 
+        // Asked here and not before the lock: whoever saved may record the ids
+        // while the rename is on its way to the watcher.
+        if reported && asset_ids.is_empty() && asset_ids::any_below(&tx, &to)? {
+            tx.execute(DELETE_SUBTREE, [&from])?;
+            tx.commit()?;
+            return Ok(());
+        }
+
         let mut asset_deps = Vec::new();
         {
             let mut statement = tx.prepare(
@@ -251,14 +262,8 @@ impl ProjectFileIndex {
 
         // Replacing an indexed destination is consistent with filesystem
         // rename semantics: the old destination and its IDs are discarded.
-        tx.execute(
-            "DELETE FROM files WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/'",
-            [&to],
-        )?;
-        tx.execute(
-            "DELETE FROM files WHERE path = ?1 OR substr(path, 1, length(?1) + 1) = ?1 || '/'",
-            [&from],
-        )?;
+        tx.execute(DELETE_SUBTREE, [&to])?;
+        tx.execute(DELETE_SUBTREE, [&from])?;
 
         for entry in &moved {
             let suffix = entry.path.strip_prefix(&from).unwrap_or_default();

@@ -280,6 +280,7 @@ members = [
     "plugins/vendor/gi/examples",
     "plugins/vendor/sky",
     "plugins/vendor/sky/component",
+    "plugins/vendor/sky/weather",
     "plugins/vendor/sky/feature",
     "plugins/vendor/sky/editor",
     "plugins/vendor/sky/examples",
@@ -473,6 +474,8 @@ scenedb_impl = { opt-level = 3 }
 helio-network-fit = { opt-level = 3 }
 # The fluid world runs every frame too, for every column that moves.
 fluids_sim = { opt-level = 3 }
+# And the weather of a planet, for every cell of its air.
+weather_sim = { opt-level = 3 }
 # And every wheel of every vehicle, many times a physics step.
 vehicles_sim = { opt-level = 3 }
 # The lens pass's bundled prescriptions are traced at renderer start-up
@@ -628,6 +631,7 @@ foliage_editor                     = { path = "plugins/vendor/foliage/editor" }
 # The lighting plugins, the same way.
 bake_plugin                        = { path = "plugins/vendor/bake" }
 gi_plugin                          = { path = "plugins/vendor/gi" }
+weather_sim                        = { path = "plugins/vendor/sky/weather" }
 sky_component                      = { path = "plugins/vendor/sky/component" }
 sky_plugin                         = { path = "plugins/vendor/sky" }
 default_pipelines_plugin            = { path = "plugins/vendor/default_pipelines" }
