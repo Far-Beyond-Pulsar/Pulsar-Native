@@ -1,0 +1,24 @@
+[package]
+name = "pulsar_movie"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Offline movie rendering, without the renderer: the job a render process runs, the driver a plugin registers to put the world at a time, the image sequence it writes and the progress it reports. Names no kind."
+
+[dependencies]
+# The plugin gate: a driver names its origin and is offered only while its
+# plugin is enabled.
+pulsar_plugins = { workspace = true }
+inventory = { workspace = true }
+pulsar_scenedb = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+png = { workspace = true }
+# How much room the output's disk has left.
+sysinfo = { workspace = true, features = ["disk"] }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true

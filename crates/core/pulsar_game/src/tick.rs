@@ -470,6 +470,19 @@ impl TickLoop {
         self.run_tick(time)
     }
 
+    /// One tick that advances game time by exactly `delta`, whatever the mode
+    /// and whether or not the loop is paused: a host whose clock is not the
+    /// wall's (a movie render steps by frames and parts of frames).
+    pub fn tick_by(&mut self, delta: std::time::Duration) -> GameTime {
+        self.clock.tick_counter += 1;
+        let time = GameTime {
+            elapsed: self.last_time.elapsed + delta,
+            delta,
+            tick: self.last_time.tick + 1,
+        };
+        self.run_tick(time)
+    }
+
     /// Pause or resume the simulation (Play-in-Editor's pause button).
     /// Rendering is the host's business and goes on.
     pub fn set_paused(&mut self, paused: bool) {

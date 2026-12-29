@@ -15805,6 +15805,7 @@ dependencies = [
  "pulsar_hot_reload",
  "pulsar_language",
  "pulsar_macros",
+ "pulsar_movie",
  "pulsar_net",
  "pulsar_pie_abi",
  "pulsar_platforms",
@@ -15983,6 +15984,20 @@ dependencies = [
  "tempfile",
  "tracing",
  "uuid 1.25.0",
+]
+
+[[package]]
+name = "pulsar_movie"
+version = "0.1.0"
+dependencies = [
+ "inventory",
+ "png",
+ "pulsar_plugins",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "sysinfo",
+ "tempfile",
 ]
 
 [[package]]
