@@ -8085,6 +8085,7 @@ dependencies = [
  "scenedb_api",
  "serde_json",
  "tracing",
+ "weather_sim",
  "wgpu",
 ]
 
@@ -19841,7 +19842,9 @@ dependencies = [
 name = "sky_component"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "bytemuck",
+ "editor_task_queue",
  "engine_backend",
  "engine_class_derive",
  "engine_fs",
@@ -19852,6 +19855,8 @@ dependencies = [
  "helio-pass-sky",
  "helio-scene-join",
  "helio_component",
+ "parking_lot 0.12.5",
+ "profiling_api",
  "pulsar_air",
  "pulsar_class",
  "pulsar_component_lifecycle",
@@ -19863,6 +19868,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "weather_sim",
  "wgpu",
 ]
 
@@ -24458,6 +24464,10 @@ dependencies = [
  "once_cell",
  "pkg-config",
 ]
+
+[[package]]
+name = "weather_sim"
+version = "0.1.0"
 
 [[package]]
 name = "web-sys"
