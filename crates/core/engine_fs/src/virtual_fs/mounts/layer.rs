@@ -166,6 +166,34 @@ impl FsProvider for MountedFs {
         gated(&path, || self.base.write_file_atomically(&path, content))
     }
 
+    fn change_files(&self, write: &[(PathBuf, &[u8])], delete: &[PathBuf]) -> Result<()> {
+        let written = write.iter().map(|(path, _)| (path, FsChangeKind::Modified));
+        let deleted = delete.iter().map(|path| (path, FsChangeKind::Deleted));
+        let mut real = Vec::with_capacity(write.len() + delete.len());
+        // As they are called in a package, which the base does not know.
+        let mut in_packages = Vec::new();
+        for (path, kind) in written.chain(deleted) {
+            let (to, package) = self.real(path)?;
+            gate::check(&to)?;
+            if package {
+                in_packages.push((path, kind));
+            }
+            real.push(to);
+        }
+        let to_delete = real.split_off(write.len());
+        let contents = write.iter().map(|(_, content)| *content);
+        let to_write: Vec<(PathBuf, &[u8])> = real.into_iter().zip(contents).collect();
+        let result = self.base.change_files(&to_write, &to_delete);
+        // After an error too: some of them may be done.
+        for path in to_write.iter().map(|(path, _)| path).chain(&to_delete) {
+            gate::written(path);
+        }
+        for (path, kind) in in_packages {
+            events::emit(path.clone(), kind);
+        }
+        result
+    }
+
     fn create_file(&self, path: &Path, content: &[u8]) -> Result<()> {
         let (path, _) = self.real(path)?;
         gated(&path, || self.base.create_file(&path, content))
