@@ -1088,6 +1088,16 @@ status = "unverified"
 
 [[site]]
 pattern = "change-cursor"
+file = "crates/core/pulsar_scene_model/src/frames/keys.rs"
+count = 2
+owner = "pulsar_scene_model::frames"
+disposition = "keep: which frame a key names, followed from the journals of rigid frames and of ids, so it costs work only when one changes"
+target_contract = "docs/public/docs/engine-dev/scene-data/frames.md"
+test = "none: no test names this row"
+status = "unverified"
+
+[[site]]
+pattern = "change-cursor"
 file = "crates/core/pulsar_scene_model/src/id_index.rs"
 count = 1
 owner = "crates/core/pulsar_scene_model/src/id_index.rs"
