@@ -20,7 +20,9 @@ pub struct CellInfo {
     pub max: [f64; 3],
 }
 
-/// What changed in one tick. A cell that came and went in it is not in here.
+/// What changed in one tick. A cell that came and went in it is not in here, nor
+/// is one that went and came back, although its objects are other entities then:
+/// a layer that is unloaded and turned on again does that.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct CellChanges {
     /// Every object is in the world with its components. Their meshes and
@@ -43,6 +45,7 @@ impl CellChanges {
 /// is near, follow [`super::sources::streaming_sources`] in its place: a level
 /// that does not stream has no cells.
 pub struct CellEventsRegistration {
+    /// The plugin that registers it.
     pub origin: &'static str,
     /// Stable id within the plugin; they run in the order of their names.
     pub name: &'static str,

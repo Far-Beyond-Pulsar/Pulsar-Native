@@ -7,6 +7,7 @@
 //! (running on the GPUI main thread) can detect changes made by background
 //! threads (AI tools, asset import, etc.) and trigger a re-render.
 
+use crate::scene_edit::history::followed::Before;
 use crate::scene_edit::{self, ObjectId, SceneHistoryDelta, SceneHistorySnapshot, SceneObjectData};
 use crate::world_settings_data::WorldSettingsData;
 use engine_backend::scene::lock::SceneLockExt as _;
@@ -108,7 +109,10 @@ pub struct SceneDomain {
     /// edit (a sculpt stroke), in the order they were made, bounded at
     /// [`MAX_UNDO_HISTORY`]. Registered with the host's `UndoService` under
     /// the level's file (see [`Self::set_current_scene`]).
-    history: SharedHistory<SceneEdit>,
+    pub(super) history: SharedHistory<SceneEdit>,
+    /// Objects in closed regions that another program changed, as the history
+    /// knows them ([`Self::bring_history_up_to_date`]).
+    pub(super) unfollowed: Before,
     /// The host's undo histories, when the editor was given them: the
     /// level's history is registered there under its file.
     pub undo_service: Option<UndoService>,
@@ -132,6 +136,14 @@ pub struct SceneDomain {
     pub pending_notice: Option<String>,
     /// Shared with every snapshot that is still to be written.
     pub(crate) saving: Arc<()>,
+    /// Shared with whoever needs the level to stay as it is
+    /// ([`super::held::Held`]).
+    pub(super) held: Arc<()>,
+    /// Shared with who writes the level's files in the other form. Another level
+    /// that opens keeps it: its load waits for them too.
+    pub(super) converting: Arc<()>,
+    /// See [`Self::have_converted`].
+    pub(super) is_converted: bool,
 }
 
 /// One undoable change to a level.
@@ -167,6 +179,9 @@ impl UndoEntry for SceneEdit {
 
 const OVERTAKEN_UNDO_NOTICE: &str = "Someone else changed this object after your edit, \
      and undo would take their change back too. Undo again to do it anyway.";
+
+const PARTLY_LEFT_OUT_NOTICE: &str = "Another program changed some of the same values after \
+     your edit. They stay as they are in the files.";
 
 const STALE_SELECTION_NOTICE: &str = "The selection inside this object was dropped: what it \
     held has been replaced since (its file changed). Nothing was changed; select again.";
@@ -266,7 +281,11 @@ impl Default for SceneDomain {
             collab: None,
             shared_level: Default::default(),
             pending_notice: None,
+            unfollowed: Before::default(),
             saving: Arc::default(),
+            held: Arc::default(),
+            converting: Arc::default(),
+            is_converted: false,
         }
     }
 }
@@ -302,7 +321,11 @@ impl SceneDomain {
             collab: self.collab.clone(),
             shared_level: Default::default(),
             pending_notice: None,
+            unfollowed: Before::default(),
             saving: Arc::default(),
+            held: Arc::default(),
+            converting: Arc::default(),
+            is_converted: false,
         }
     }
 
@@ -440,7 +463,10 @@ impl SceneDomain {
         self.current_scene = path;
         if !keep_history {
             self.history = new_history();
+            self.unfollowed = Before::default();
             self.level_epoch = self.level_epoch.wrapping_add(1);
+            self.held = Arc::default();
+            self.is_converted = false;
         }
         self.document = document;
         self.adopt_history();
@@ -546,6 +572,7 @@ impl SceneDomain {
             before: pre_state,
             after: post_state,
             label,
+            overtaken: false,
         })));
         history.seal();
     }
@@ -824,9 +851,10 @@ impl SceneDomain {
     /// were made. Returns `true` if something was undone (the caller should
     /// then bump the revision/mark unsaved, which this method deliberately
     /// leaves to the caller since it has no `cx` to notify with here). An
-    /// edit that can no longer be reverted is dropped.
+    /// edit that can no longer be reverted is dropped; one whose closed regions
+    /// cannot be read stays. Those are read here, on the calling thread.
     pub fn undo(&mut self) -> bool {
-        if self.waits_for_a_save() {
+        if self.history_waits() {
             return false;
         }
         if let Some(session) = self.collab.clone() {
@@ -842,16 +870,17 @@ impl SceneDomain {
             let stepped = session.lock().undo();
             return self.after_collab_step(stepped, "undo");
         }
+        // The step stays: the files may be repaired.
+        if !self.open_for_next_step(false) {
+            return false;
+        }
         let history = Arc::clone(&self.history);
         let mut history = lock(&history);
         history
             .undo(|edit| match edit {
-                SceneEdit::Extension(edit) => self.open_all_regions() && edit.undo(self),
+                SceneEdit::Extension(edit) => edit.undo(self),
                 SceneEdit::Scene(delta) => {
                     let ids = delta.ids();
-                    if !self.open_regions_of(&delta.needs()) {
-                        return false;
-                    }
                     let current = scene_edit::history::capture_history_subset(&self.world(), &ids);
                     if !self.restore_delta(&delta.before, &ids) {
                         return false;
@@ -860,6 +889,9 @@ impl SceneDomain {
                     // keeps the ids it names in scope, so redoing a removal
                     // removes the object.
                     delta.after = current;
+                    if std::mem::take(&mut delta.overtaken) {
+                        self.pending_notice = Some(PARTLY_LEFT_OUT_NOTICE.to_owned());
+                    }
                     true
                 }
             })
@@ -878,23 +910,23 @@ impl SceneDomain {
     /// Redo the last undone edit. See [`Self::undo`]'s doc for the caller's
     /// responsibilities on success.
     pub fn redo(&mut self) -> bool {
-        if self.waits_for_a_save() {
+        if self.history_waits() {
             return false;
         }
         if let Some(session) = self.collab.clone() {
             let stepped = session.lock().redo();
             return self.after_collab_step(stepped, "redo");
         }
+        if !self.open_for_next_step(true) {
+            return false;
+        }
         let history = Arc::clone(&self.history);
         let mut history = lock(&history);
         history
             .redo(|edit| match edit {
-                SceneEdit::Extension(edit) => self.open_all_regions() && edit.redo(self),
+                SceneEdit::Extension(edit) => edit.redo(self),
                 SceneEdit::Scene(delta) => {
                     let ids = delta.ids();
-                    if !self.open_regions_of(&delta.needs()) {
-                        return false;
-                    }
                     let current = scene_edit::history::capture_history_subset(&self.world(), &ids);
                     if !self.restore_delta(&delta.after, &ids) {
                         return false;
@@ -902,6 +934,9 @@ impl SceneDomain {
                     // Undo returns to the state just left; `after` keeps its
                     // ids in scope, so undoing a redone add removes the object.
                     delta.before = current;
+                    if std::mem::take(&mut delta.overtaken) {
+                        self.pending_notice = Some(PARTLY_LEFT_OUT_NOTICE.to_owned());
+                    }
                     true
                 }
             })
@@ -1152,6 +1187,7 @@ impl SceneDomain {
             session.lock().close();
         }
         self.history = new_history();
+        self.unfollowed = Before::default();
     }
 
     /// The scene as a collaboration backend.

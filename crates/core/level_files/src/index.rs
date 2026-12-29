@@ -149,8 +149,15 @@ impl Index {
         self.objects.remove(id)
     }
 
+    /// The object `id`, open or not; `None` when the level has none.
     pub fn get(&self, id: &str) -> Option<&Descriptor> {
         self.objects.get(id)
+    }
+
+    /// The size and time of each object's file.
+    pub(crate) fn stamps(&self) -> impl Iterator<Item = (String, (u64, u128))> + '_ {
+        let files = self.files.values();
+        files.map(|head| (head.id.clone(), head.stamp))
     }
 
     /// Every object, by id.
@@ -158,10 +165,12 @@ impl Index {
         self.objects.values()
     }
 
+    /// How many objects the level has, open or not.
     pub fn len(&self) -> usize {
         self.objects.len()
     }
 
+    /// Whether the level has no objects.
     pub fn is_empty(&self) -> bool {
         self.objects.is_empty()
     }
@@ -188,7 +197,7 @@ fn key_of(folder: &Path, file: &Path) -> String {
 
 /// Its size and when it was written; `None` when the disk does not say it
 /// precisely enough to tell two writes apart.
-fn stamp(file: &Path) -> Option<(u64, u128)> {
+pub(crate) fn stamp(file: &Path) -> Option<(u64, u128)> {
     let metadata = virtual_fs::metadata(file).ok()?;
     Some((metadata.size, metadata.modified_ns?))
 }

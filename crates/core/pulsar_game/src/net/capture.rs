@@ -206,6 +206,7 @@ impl Server {
         let object = Object {
             net: self.next_id,
             place: None,
+            complained: false,
             said_place: Vec::new(),
             stable_id: stable_id.to_owned(),
             seen,
@@ -435,6 +436,8 @@ impl Server {
             let went = went.contains(&object.stable_id) && !world.is_alive(entity);
             let destroyed = !world.is_alive(entity)
                 && !went
+                // Its part of the level left and came back since.
+                && world.entity_for(&object.stable_id).is_none()
                 && self.is_placed(game, &object.stable_id)
                 // Absent, but only because the server's own view is elsewhere.
                 && !game
@@ -476,9 +479,11 @@ impl Server {
                     });
                     object.said_place = place;
                 }
-            } else if !self.grid.set(object.net, &mut object.place, &lanes) && !self.full {
-                self.full = true;
-                tracing::error!("Too many replicated objects; players do not see all of them");
+                continue;
+            }
+            if let Err(why) = self.grid.set(object.net, &mut object.place, &lanes) {
+                let said = &mut object.complained;
+                self.complaints.hear(why, &object.stable_id, said);
             }
         }
     }

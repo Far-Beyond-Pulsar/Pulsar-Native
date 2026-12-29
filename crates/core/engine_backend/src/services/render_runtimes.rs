@@ -41,7 +41,8 @@
 //! (`pulsar_plugins::origin!()`); when the plugin set changes, the runtimes
 //! of a plugin that is no longer enabled are destroyed. Dropping the last
 //! handle destroys a runtime; [`RenderRuntimes::shutdown`] stops the scheduler
-//! and joins it.
+//! and joins it, which the editor does last: a process that ends while it draws
+//! or frees a renderer unloads the graphics driver under it.
 
 mod device;
 mod driven;

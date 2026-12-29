@@ -11,8 +11,6 @@ pulsar_plugins = { workspace = true }
 pulsar-config.workspace = true
 # The renderer's settings, described by Helio.
 helio-settings.workspace = true
-# Plugins' settings groups (`project::rendering::SettingsGroupRegistration`).
-inventory.workspace = true
 tracing.workspace = true
 
 [lints]

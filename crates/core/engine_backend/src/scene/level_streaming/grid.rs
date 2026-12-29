@@ -14,16 +14,22 @@ use super::layers::LayerState;
 use super::plan::{rigid, Cell, StreamedCells};
 use super::sources::{AreaState, SourceId, StreamingSource};
 use super::{Box3, StreamingBody};
+use crate::scene::frames::{frame_key, LEVEL_FRAME as LEVEL};
 use crate::scene::hierarchy_transform::world_matrix_of;
 use crate::scene::SceneWorldExt;
 
-/// The level's own frame.
-pub(super) const LEVEL: FrameKey = FrameKey(0);
 /// What the cells hold: ordinary objects.
 const OBJECTS: Channel = Channel(0);
 /// A cell in the world leaves when every source is this many times its range away, so one at the edge does not come
-/// and go.
+/// and go. The value is a guess.
 const LEAVE_BEYOND: f64 = 1.15;
+
+/// A body so near to something solid may touch it before the next step, metres, besides the way it goes: for what
+/// pushes it all of a sudden. A guess.
+const AT_GROUND: f64 = 4.0;
+/// The steps a body goes on for before the next look at it. Physics runs beside the game, so where it is said to be is
+/// one step old.
+const STEPS_AHEAD: f64 = 2.0;
 
 /// A space of the level that moves as a whole ([`super::plan::Frame`]).
 struct Moving {
@@ -48,6 +54,8 @@ pub(super) struct LevelGrid {
     /// How far around its content a space is where a body is.
     near: f64,
     cells: HashMap<ChunkId, usize>,
+    /// The chunk that each cell is.
+    chunks: Vec<ChunkId>,
     /// Whether something in it is solid.
     pub(super) has_ground: bool,
     /// The sources that were given last.
@@ -69,7 +77,7 @@ impl LevelGrid {
         for frame in &plan.frames {
             frames.push(Moving {
                 id: frame.id.clone(),
-                key: key_of(&frame.id),
+                key: frame_key(&frame.id),
                 within: frame.within,
                 at: frame.at,
                 before: frame.at,
@@ -97,6 +105,7 @@ impl LevelGrid {
             near: plan.settings.load_range,
             has_ground: chunks.iter().any(|chunk| chunk.solid.is_some()),
             cells: chunks.iter().map(|chunk| chunk.id).zip(0..).collect(),
+            chunks: chunks.iter().map(|chunk| chunk.id).collect(),
             sources: Vec::new(),
         }
     }
@@ -104,6 +113,13 @@ impl LevelGrid {
     /// The cell that is `chunk`.
     pub(super) fn cell(&self, chunk: ChunkId) -> usize {
         self.cells[&chunk]
+    }
+
+    /// How far in `cell` is. One that leaves is not active any more once its
+    /// objects begin to go.
+    pub(super) fn state(&self, cell: usize) -> ChunkState {
+        let state = self.grid.state(self.chunks[cell]);
+        state.unwrap_or(ChunkState::Out)
     }
 
     /// Where the spaces of the level are now, `step` after the last time.
@@ -130,32 +146,26 @@ impl LevelGrid {
 
     /// `body` in the innermost space it is in or next to.
     pub(super) fn place(&self, body: StreamingBody) -> Body {
+        self.place_in(body, 0.0)
+    }
+
+    /// As [`Self::place`], only in a space whose content is `across` metres or
+    /// more from corner to corner.
+    fn place_in(&self, body: StreamingBody, across: f64) -> Body {
         let position = DVec3::from_array(body.position);
         let velocity = DVec3::from_array(body.velocity);
         for frame in self.frames.iter().rev() {
             let into = frame.at.inverse();
             let here = into.transform_point3(position);
-            if frame.content.distance_to(here.to_array()) > self.near {
+            let is_near = frame.content.distance_to(here.to_array()) <= self.near;
+            if !is_near || frame.content.diagonal() < across {
                 continue;
             }
-            // Some bodies say how fast they go in the world, and some how fast
-            // over the ground they stand on, whatever that does. Nothing goes
-            // over ground at the speed of a planet: it is the smaller one.
-            let ground = if self.step > 0.0 {
-                (position - frame.before.transform_point3(here)) / self.step
-            } else {
-                DVec3::ZERO
-            };
-            let over = velocity - ground;
-            let slower = if over.length_squared() < velocity.length_squared() {
-                over
-            } else {
-                velocity
-            };
+            let over = self.over_ground(frame, position, here, velocity);
             return Body {
                 frame: frame.key,
                 position: here.to_array(),
-                velocity: into.transform_vector3(slower).to_array(),
+                velocity: into.transform_vector3(over).to_array(),
                 radius: body.radius,
             };
         }
@@ -167,14 +177,65 @@ impl LevelGrid {
         }
     }
 
-    /// A layer that is not on is out of the world, wherever its cells are.
-    pub(super) fn set_layer(&mut self, layer: usize, to: LayerState) {
+    /// How fast something goes over the ground of `frame`, in the world's axes. It
+    /// is at `position`, which is `here` in the axes of `frame`, and says that its
+    /// speed is `velocity`.
+    fn over_ground(&self, frame: &Moving, position: DVec3, here: DVec3, velocity: DVec3) -> DVec3 {
+        // Some bodies say how fast they go in the world, and some how fast over
+        // the ground they stand on, whatever that does. Nothing goes over ground
+        // at the speed of a planet: it is the smaller one. A source that says
+        // nothing of its speed has 0, which is right too. It is wrong only for
+        // who goes against a moving ground about as fast as it moves: then too
+        // little is looked ahead for.
+        let ground = if self.step > 0.0 {
+            (position - frame.before.transform_point3(here)) / self.step
+        } else {
+            DVec3::ZERO
+        };
+        let over = velocity - ground;
+        if over.length_squared() < velocity.length_squared() {
+            over
+        } else {
+            velocity
+        }
+    }
+
+    /// Of each space of the level, by [`Cell::frame`]: where each of `bodies` is in
+    /// its axes, and how near something solid is that it may touch before the next
+    /// step.
+    pub(super) fn reaches(&self, bodies: &[StreamingBody]) -> Vec<Vec<([f64; 3], f64)>> {
+        let in_space = |frame: Option<&Moving>| {
+            let into = frame.map(|frame| (frame, frame.at.inverse()));
+            let reach = |body: &StreamingBody| {
+                let position = DVec3::from_array(body.position);
+                let velocity = DVec3::from_array(body.velocity);
+                let (here, over) = match into {
+                    Some((frame, into)) => {
+                        let here = into.transform_point3(position);
+                        (here, self.over_ground(frame, position, here, velocity))
+                    }
+                    None => (position, velocity),
+                };
+                let way = over.length() * self.step * STEPS_AHEAD;
+                let way = if way.is_finite() { way } else { 0.0 };
+                let reach = body.radius.max(0.0) + AT_GROUND + way;
+                here.is_finite().then_some((here.to_array(), reach))
+            };
+            bodies.iter().filter_map(reach).collect()
+        };
+        let spaces = std::iter::once(None).chain(self.frames.iter().map(Some));
+        spaces.map(in_space).collect()
+    }
+
+    /// A layer that is not on is out of the world, wherever its cells are. `keep`
+    /// says what becomes of the grid's own records of it.
+    pub(super) fn set_layer(&mut self, layer: usize, to: LayerState, keep: Keep) {
         let limit = match to {
             LayerState::Off => ChunkState::Out,
             LayerState::Ready => ChunkState::Ready,
             LayerState::On => ChunkState::Active,
         };
-        self.grid.set_tag(tag_of(layer), limit, Keep::Changes);
+        self.grid.set_tag(tag_of(layer), limit, keep);
     }
 
     /// Where the level is seen from. None at all changes nothing.
@@ -187,10 +248,22 @@ impl LevelGrid {
             let source: StreamingSource = (*source).into();
             let key = source.id.map_or(SourceKey(number as u64), added);
             keys.push(key);
-            let source = Source {
-                frame: LEVEL,
+            // What lies ahead is on the ground it goes over, not on the way of
+            // the planet under it. A space smaller than the range, such as a
+            // train, is no ground: all of it is near, and what comes towards it
+            // is outside. The gap: from a moving space larger than the range,
+            // such as a carrier, what the level has ahead comes in at the range
+            // and not before.
+            let viewer = StreamingBody {
                 position: source.position,
                 velocity: source.velocity,
+                radius: 0.0,
+            };
+            let at = self.place_in(viewer, self.near);
+            let source = Source {
+                frame: at.frame,
+                position: at.position,
+                velocity: at.velocity,
                 range_scale: source.range_scale.clamp(0.1, 4.0),
                 priority: source.priority,
                 channels: 1 << OBJECTS.0,
@@ -223,18 +296,9 @@ fn frame_in(frames: &mut [Moving], number: usize) -> Option<&mut Moving> {
     frames.get_mut(number.checked_sub(1)?)
 }
 
-/// The same on every machine and in every run.
-fn key_of(id: &str) -> FrameKey {
-    let hash = id.bytes().fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-    });
-    // `LEVEL` is taken.
-    FrameKey(hash.max(1))
-}
-
 /// Tell the grid where a frame is in its parent. It is not told how fast it
-/// goes: sources say nothing of their speed, and [`LevelGrid::place`] says that
-/// of bodies in their own space.
+/// goes: [`LevelGrid::place`] gives sources and bodies their speed over the
+/// ground of the space they are in.
 fn put_frame(grid: &mut StreamGrid, frames: &[Moving], number: usize) {
     let frame = &frames[number];
     let (parent, at) = match frame.within.checked_sub(1) {

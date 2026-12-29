@@ -6,7 +6,7 @@
 //! its physics material says it is made of, and a portal lets it through.
 
 use std::collections::BTreeSet;
-use std::sync::{Arc, Mutex};
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
@@ -25,7 +25,7 @@ use installed_plugins::voxel_plugin::voxel_component::{
 };
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
-use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
+use pulsar_game::standalone::{self, HeadlessHooks, HeadlessReport, HEADLESS_STEP};
 use pulsar_game::tick::TickLoop;
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
@@ -46,14 +46,14 @@ fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// Mixes for headphones, plays a long loop at once and stops it on tick 40.
+/// Mixes for headphones, plays a long loop at once and stops it at a key.
 fn player_graph() -> Value {
     let mut g = Graph::default();
     g.event("begin", "begin_play", &[]);
     g.native(
         "play",
         "audio::play_sound",
-        json!({ "sound": "assets/hum.wav", "looping": true }),
+        json!({ "sound": "audio/bell.wav", "looping": true }),
         &[("sound", "String"), ("looping", "bool")],
     );
     g.native(
@@ -65,10 +65,7 @@ fn player_graph() -> Value {
     g.then("begin", "Body", "listen");
     g.then("listen", "exec_out", "play");
 
-    g.event("tick", "on_tick", &[("delta_time", "f64")]);
-    g.increment("counted", "ticks");
-    g.then("tick", "Body", "counted");
-    g.when_equals("at_forty", "ticks", 40);
+    g.global_event("key", "event::on::KeyDown", &[("key", "i64")]);
     g.native(
         "stop",
         "audio::stop_sound",
@@ -76,9 +73,39 @@ fn player_graph() -> Value {
         json!({ "handle": 1, "fade": 0.0 }),
         &[("handle", "i64"), ("fade", "f64")],
     );
-    g.then("counted", "exec_out", "at_forty");
-    g.then("at_forty", "True", "stop");
-    g.blueprint(&[("ticks", "i64", "0")], &[])
+    g.then("key", "Body", "stop");
+    g.blueprint(&[], &[])
+}
+
+/// Runs the packaged game until `is_done` says so after a tick. Files are read
+/// by threads and the mixer runs on the clock, so no tick of the game is the one
+/// by which something is heard.
+fn run_until(
+    content: &ContentRoot,
+    what: &str,
+    mut is_done: impl FnMut(&mut TickLoop) -> bool,
+) -> HeadlessReport {
+    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
+    game.enable_project_scripting().expect("scripting starts");
+    let control = game.control();
+    let deadline = Instant::now() + Duration::from_secs(30);
+    let after_tick = move |game: &mut TickLoop, _: u64| {
+        if is_done(game) {
+            control.request_quit();
+            return;
+        }
+        let stats = system::stats(game.session().scope()).map(|it| (it.playing, it.held));
+        assert!(Instant::now() < deadline, "{what}: {stats:?}");
+        std::thread::sleep(Duration::from_millis(5));
+    };
+    let hooks = HeadlessHooks {
+        after_load: None,
+        after_tick: Some(Box::new(after_tick)),
+    };
+    let report = standalone::run_headless_with(&mut game, content, u64::MAX, hooks)
+        .expect("the headless run completes");
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    report
 }
 
 /// Half a minute as a 16-bit mono WAV: longer than a sound decoded whole.
@@ -113,6 +140,10 @@ fn a_packaged_games_sounds_play_from_a_blueprint_and_its_level_and_hold_while_it
     );
     std::fs::create_dir_all(root.join("assets")).unwrap();
     std::fs::write(root.join("assets/hum.wav"), hum()).unwrap();
+    // Named by the Blueprint and by nothing else, where the editor makes new
+    // sounds. A package has it under `assets/`.
+    std::fs::create_dir_all(root.join("audio")).unwrap();
+    std::fs::write(root.join("audio/bell.wav"), hum()).unwrap();
     // Named by the graph and by nothing else.
     std::fs::write(root.join("assets/wind.wav"), hum()).unwrap();
     let graph = json!({ "output": { "from": "wind" }, "nodes": {
@@ -149,48 +180,42 @@ fn a_packaged_games_sounds_play_from_a_blueprint_and_its_level_and_hold_while_it
         content.join("assets/wind.wav").is_file(),
         "what a graph plays"
     );
+    assert!(
+        content.join("assets/audio/bell.wav").is_file(),
+        "what only the Blueprint names"
+    );
     let content = ContentRoot::open(content).unwrap();
     content.install();
 
-    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
-    game.enable_project_scripting().expect("scripting starts");
-    // How many sounds play after each tick, and whether they are held. What a
-    // graph is made of plays once its file is found.
-    let seen: Arc<Mutex<Vec<(usize, bool)>>> = Arc::default();
-    let sink = Arc::clone(&seen);
-    let report = standalone::run_headless_with(
-        &mut game,
-        &content,
-        60,
-        HeadlessHooks {
-            after_load: None,
-            after_tick: Some(Box::new(move |game: &mut TickLoop, _| {
-                let stats = |game: &TickLoop| {
-                    system::stats(game.session().scope())
-                        .map_or((0, false), |stats| (stats.playing, stats.held))
-                };
-                // The mixer runs on the clock, the test's ticks do not.
-                std::thread::sleep(Duration::from_millis(10));
-                let mut seen = sink.lock().unwrap();
-                seen.push(stats(game));
-                if seen.len() == 30 {
-                    let stage = system::stage(game.session().scope()).unwrap();
-                    assert_eq!(format!("{stage:?}"), "Headphones", "as the script asked");
-                    game.set_paused(true);
-                    seen.push(stats(game));
-                    game.set_paused(false);
-                }
-            })),
-        },
-    )
-    .expect("the headless run completes");
-    assert!(report.problems.is_empty(), "{:?}", report.problems);
-    let seen = seen.lock().unwrap().clone();
-    assert_eq!(seen[29], (3, false), "all play: {seen:?}");
-    assert_eq!(seen[30], (3, true), "held as it is paused: {seen:?}");
-    assert_eq!(seen[31].1, false, "the next tick lets them go on: {seen:?}");
-    assert_eq!(seen.last(), Some(&(2, false)), "one was stopped: {seen:?}");
+    // How many sounds play, and whether they are held.
+    let stats = |game: &TickLoop| {
+        system::stats(game.session().scope())
+            .map_or((0, false), |stats| (stats.playing, stats.held))
+    };
+    let mut is_stopping = false;
+    run_until(&content, "three sounds, then two", |game| {
+        let now = stats(game);
+        if is_stopping {
+            // One was stopped, and the others go on.
+            return now == (2, false);
+        }
+        // What a graph is made of plays once its file is found.
+        if now == (3, false) {
+            let stage = system::stage(game.session().scope()).unwrap();
+            assert_eq!(format!("{stage:?}"), "Headphones", "as the script asked");
+            game.set_paused(true);
+            assert_eq!(stats(game), (3, true), "held as it is paused");
+            game.set_paused(false);
+            game.publish_input(pulsar_events::builtin::KeyDown { key: 1 });
+            is_stopping = true;
+        }
+        false
+    });
 }
+
+/// Beats a minute of the music, and how long one is.
+const TEMPO: f64 = 200.0;
+const BEAT: f64 = 60.0 / TEMPO;
 
 /// Plays a sound on the beat, once the music on its own object is in its
 /// second bar.
@@ -235,7 +260,7 @@ fn a_packaged_games_music_tells_a_blueprint_its_bars_and_a_sound_waits_for_its_b
     std::fs::write(root.join("assets/hum.wav"), hum()).unwrap();
     // Named by the piece and by nothing else.
     std::fs::write(root.join("assets/drums.wav"), hum()).unwrap();
-    let piece = json!({ "tempo": 200, "beats": 2, "sections": [
+    let piece = json!({ "tempo": TEMPO, "beats": 2, "sections": [
         { "name": "Fight", "bars": 40, "layers": [{ "files": ["assets/drums.wav"] }] },
     ]});
     write(&root.join("assets/fight.music"), &piece.to_string());
@@ -271,34 +296,33 @@ fn a_packaged_games_music_tells_a_blueprint_its_bars_and_a_sound_waits_for_its_b
         content.join("assets/drums.wav").is_file(),
         "what a piece plays"
     );
+    assert!(
+        content.join("assets/hum.wav").is_file(),
+        "what only the Blueprint names"
+    );
     let content = ContentRoot::open(content).unwrap();
     content.install();
 
-    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
-    game.enable_project_scripting().expect("scripting starts");
-    // How many sounds play after each tick.
-    let seen: Arc<Mutex<Vec<usize>>> = Arc::default();
-    let sink = Arc::clone(&seen);
-    let report = standalone::run_headless_with(
-        &mut game,
-        &content,
-        160,
-        HeadlessHooks {
-            after_load: None,
-            after_tick: Some(Box::new(move |game: &mut TickLoop, _| {
-                let stats = system::stats(game.session().scope());
-                sink.lock().unwrap().push(stats.map_or(0, |s| s.playing));
-                // The music runs on the clock, the test's ticks do not.
-                std::thread::sleep(Duration::from_millis(10));
-            })),
-        },
-    )
-    .expect("the headless run completes");
-    assert!(report.problems.is_empty(), "{:?}", report.problems);
-    let mut seen = seen.lock().unwrap().clone();
-    seen.dedup();
-    // Nothing plays while the file is read.
-    assert_eq!(seen, [0, 1, 2], "the music, then the sound with it");
+    let report = run_until(&content, "the music, and the sound with it", |_| {
+        let Some(shown) = live::sessions().last().map(|session| session.watch()) else {
+            return false;
+        };
+        let played = |asset: &str| {
+            let sound = shown.sounds.iter().find(|sound| sound.asset == asset);
+            sound.map_or(0.0, |sound| sound.seconds)
+        };
+        let sound = played("assets/hum.wav");
+        // The script hears of the second bar on its first beat, the third of the
+        // piece. The sound waits for the fourth, which is three beats in. The
+        // mixer may go on between the two numbers, which makes the music seem
+        // less far ahead of the sound, never more. On a machine that takes over
+        // half a beat to tell the script, a sound that did not wait passes too.
+        let ahead = played("assets/fight.music") - sound;
+        sound > 0.0 && ahead > 2.5 * BEAT
+    });
+    let drummer = report.instance_of("Drummer").expect("one drummer");
+    let bar = drummer.variables["at"].as_i64().unwrap();
+    assert!(bar >= 2, "told of bar {bar}");
 }
 
 /// Adds a component to an object and sets its `properties`.

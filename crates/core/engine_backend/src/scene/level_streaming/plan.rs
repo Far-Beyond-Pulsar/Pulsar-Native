@@ -1,5 +1,6 @@
 //! Splitting a prepared level into what stays and the cells that stream.
 
+use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
@@ -8,7 +9,7 @@ use glam::{DMat4, DVec3};
 use pulsar_scene::format::{SceneFile, SceneObject};
 use serde_json::Value;
 
-use super::layers::LAYER_PROP;
+use super::layers::named_in;
 use super::missed::{hash_of, Named};
 use super::store::{CellStore, Extent};
 use super::ALWAYS_LOADED_PROP;
@@ -27,9 +28,11 @@ use pulsar_scene_model::partitions::CONTENT_SPACE_PROP;
 use pulsar_scenedb::stream::ChunkId;
 
 mod groups;
+mod heads;
 mod placeless;
 mod report;
 
+pub use heads::heads;
 pub use placeless::placeless;
 pub use report::{KeptGroup, KeptReason, StreamingReport};
 
@@ -48,6 +51,7 @@ impl StreamingSettings {
     pub const SPLIT_KEY: &'static str = "split_into_regions";
     pub const CELL_SIZE_KEY: &'static str = "streaming_cell_size";
     pub const LOAD_RANGE_KEY: &'static str = "streaming_load_range";
+    /// What a level has that sets neither. Both are guesses.
     pub const DEFAULT: Self = Self {
         cell_size: 64.0,
         load_range: 256.0,
@@ -79,9 +83,12 @@ pub struct StreamedCells {
     pub(super) frames: Vec<Frame>,
     /// The names of the level's layers ([`super::layers`]), in order.
     pub(super) layers: Vec<String>,
-    /// Objects a save speaks of whose layer may be off: they come in for the
-    /// save to be put back ([`super::LevelStreaming::bring_what_is_kept`]).
-    pub(super) kept: Vec<String>,
+    /// The units with objects a save speaks of whose layer may be off, in
+    /// order: they come in for the save to be put back
+    /// ([`super::LevelStreaming::bring_what_is_kept`]).
+    pub(super) kept: Vec<usize>,
+    /// Objects that play destroyed before: see [`StreamedCells::without`].
+    pub(super) gone: HashSet<String>,
     pub(super) cells: Vec<Cell>,
     pub(super) units: Vec<Unit>,
     /// Each streaming object's unit.
@@ -159,8 +166,17 @@ impl StreamedCells {
         &self.layers
     }
 
+    /// Whether nothing streams.
     pub fn is_empty(&self) -> bool {
         self.cells.is_empty()
+    }
+
+    /// These, but the objects of `gone` do not come in: play destroyed them
+    /// before. When their layer is unloaded they are there again.
+    pub fn without(mut self, gone: &HashSet<String>) -> Self {
+        let gone = gone.iter().filter(|id| self.unit_of.contains_key(*id));
+        self.gone = gone.cloned().collect();
+        self
     }
 
     /// How many objects stream.
@@ -170,6 +186,20 @@ impl StreamedCells {
 }
 
 impl PreparedLevelFile {
+    /// The ids of the objects that are in a layer, their own or the one of what
+    /// they are under.
+    pub fn objects_in_layers(&self) -> HashSet<String> {
+        let mut found = HashSet::new();
+        // The file lists parents before children.
+        for object in self.objects() {
+            let above = object.parent.as_ref().is_some_and(|it| found.contains(it));
+            if above || layer_of(object).is_some() {
+                found.insert(object.id.clone());
+            }
+        }
+        found
+    }
+
     /// The names of the level's layers ([`super::layers`]), in order, whether or
     /// not anything in them can leave the world. An older level that never
     /// [streams](Self::split_for_streaming) has none.
@@ -184,7 +214,7 @@ impl PreparedLevelFile {
     /// objects whose ids are in `kept`: they stay in the world. `None`, and the
     /// level unchanged, when it does not opt in or nothing in it streams. What
     /// is in a layer may leave in any level, and is in cells even when it is
-    /// `kept`.
+    /// `kept`, but for the folders there, which stay without what is in them.
     /// Decodes every component: for the worker that prepared it.
     pub fn split_for_streaming(&mut self, kept: &HashSet<String>) -> Option<StreamedCells> {
         profiling::profile_scope!("level_streaming::split");
@@ -221,9 +251,10 @@ impl PreparedLevelFile {
         let file = Arc::make_mut(&mut self.file);
         let mut cells = take_units(file, tree, units, settings);
         if !cells.layers.is_empty() {
-            let kept = kept.iter().filter(|id| cells.unit_of.contains_key(*id));
-            cells.kept = kept.cloned().collect();
+            let kept = kept.iter().filter_map(|id| cells.unit_of.get(id).copied());
+            cells.kept = kept.collect();
             cells.kept.sort_unstable();
+            cells.kept.dedup();
         }
         Some(cells)
     }
@@ -231,8 +262,7 @@ impl PreparedLevelFile {
 
 /// The layer `object` itself is put in.
 fn layer_of(object: &SceneObject) -> Option<&str> {
-    let layer = object.props.get(LAYER_PROP)?.as_str()?.trim();
-    (!layer.is_empty()).then_some(layer)
+    named_in(&object.props)
 }
 
 /// The layers `objects` are put in, in order.
@@ -352,6 +382,26 @@ impl Own {
     }
 }
 
+/// The value `record` holds; `None` when its class is not there or cannot read
+/// it.
+fn decoded(record: &ComponentRecord) -> Option<Box<dyn Any + Send + Sync>> {
+    let record = pulsar_scene_model::ComponentInstance {
+        class_name: record.class_name.clone(),
+        enabled: record.enabled,
+        data: record.data.clone(),
+    };
+    pulsar_world_registry::instances::decode_record(&record).ok()?
+}
+
+/// How far `value`, of a class that `declared` this, matters.
+fn reach_of(value: &dyn Any, declared: Declared) -> Option<f32> {
+    let (Declared::Scaled(reach) | Declared::Metres(reach) | Declared::Solid(reach)) = declared
+    else {
+        return None;
+    };
+    reach(value).filter(|reach| reach.is_finite())
+}
+
 fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> Own {
     let reason = if object_type(object.object_type) == ObjectType::Camera {
         Some(KeptReason::Camera)
@@ -385,21 +435,8 @@ fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> 
             own.streams = false;
             break;
         }
-        let reach = declared.and_then(|declared| {
-            let (Declared::Scaled(reach) | Declared::Metres(reach) | Declared::Solid(reach)) =
-                declared
-            else {
-                return None;
-            };
-            let record = pulsar_scene_model::ComponentInstance {
-                class_name: record.class_name.clone(),
-                enabled: record.enabled,
-                data: record.data.clone(),
-            };
-            let value = pulsar_world_registry::instances::decode_record(&record);
-            reach(value.ok()??.as_ref())
-        });
-        match (reach.filter(|reach| reach.is_finite()), declared) {
+        let reach = declared.and_then(|declared| reach_of(decoded(record)?.as_ref(), declared));
+        match (reach, declared) {
             (Some(reach), Some(Declared::Scaled(_))) => {
                 own.has_extent = true;
                 own.reach = own.reach.max(reach);
@@ -542,8 +579,13 @@ impl Tree {
                 reasons[*object].get_or_insert(KeptReason::BlueprintBinding);
             }
         }
+        // An object without a component, under nothing but such objects.
+        let mut is_folder: Vec<bool> = Vec::with_capacity(objects.len());
         for (index, object) in objects.iter().enumerate() {
-            if in_layer[index] == 0 && kept.contains(&object.id) {
+            let in_folder = parent[index].is_none_or(|parent| is_folder[parent]);
+            is_folder.push(in_folder && !subtree[index].has_components);
+            let stays = in_layer[index] == 0 || is_folder[index];
+            if stays && kept.contains(&object.id) {
                 subtree[index].streams = false;
                 reasons[index].get_or_insert(KeptReason::KeptBySave);
             }
@@ -675,7 +717,7 @@ impl<'a> References<'a> {
 /// The grid level of what reaches further than any world.
 const LARGEST: f64 = 100.0;
 
-/// How much further than it is heard a sound is brought in.
+/// How much further than it is heard a sound is brought in. A guess.
 const HEARD_EARLY: f64 = 1.25;
 
 /// A cell's key: its grid level, then its place.
@@ -781,12 +823,23 @@ fn take_units(
         frames: tree.frames,
         layers: tree.layers,
         kept: Vec::new(),
+        gone: HashSet::new(),
         cells,
         units,
         unit_of,
         names,
         store: None,
     }
+}
+
+/// What `components` of a level's file says of `objects`. A small part of a
+/// large cell is made of this, and not of a copy of everything in the cell.
+pub(super) fn components_of(components: &Value, objects: &[SceneObject]) -> Value {
+    let records = objects.iter().filter_map(|object| {
+        let records = components.get(&object.id)?;
+        Some((object.id.clone(), records.clone()))
+    });
+    Value::Object(records.collect())
 }
 
 /// `objects` as a level file of their own, in `level`'s format.

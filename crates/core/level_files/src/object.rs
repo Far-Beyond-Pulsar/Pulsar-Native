@@ -1,6 +1,6 @@
 //! One object's file.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::fmt;
 use std::path::{Path, PathBuf};
 
@@ -11,14 +11,19 @@ use serde::de::{Deserializer as _, Error as _, IgnoredAny, MapAccess, Visitor};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use crate::Problem;
+
 /// What an object is, without what is in its components: the head of its file.
 /// It is written from the object at every save, and the object is the truth
 /// while it is loaded.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Descriptor {
+    /// Unique in all levels when [`crate::is_unique_id`] says so.
     pub id: String,
+    /// What the person calls it; others may have the same.
     #[serde(default)]
     pub name: String,
+    /// The id of the object it is under; `None` at the top of the level.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub parent: Option<String>,
     /// Its place among its siblings ([`crate::order`]).
@@ -40,7 +45,8 @@ pub struct Descriptor {
     /// a sky, music. Whoever writes the file says it.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub placeless: bool,
-    /// What the engine and plugins add (bounds, role, layer), by key.
+    /// What the engine adds, by key ([`crate::Heads::more`]). It is as of the last
+    /// time this file was written.
     #[serde(flatten)]
     pub more: Map<String, Value>,
 }
@@ -58,7 +64,8 @@ pub(crate) struct Object {
 /// Follow from the other objects, so they are in no file.
 pub(crate) const DERIVED: [&str; 2] = ["children", "scene_path"];
 const HEAD: &str = "descriptor";
-/// How much of a file is read for its head at first.
+/// Bytes of a file that are read for its head at first. Meant to hold the head of
+/// most objects; a longer one costs a second read. A guess.
 const HEAD_LENGTH: usize = 4096;
 
 /// Where in the objects folder the file of `id` is.
@@ -88,19 +95,66 @@ pub(crate) fn object_files(folder: &Path) -> Result<Vec<PathBuf>> {
     }
     let parts = virtual_fs::list_dir(folder)?;
     crate::journal::clear_left_behind(folder, &parts);
-    let parts = parts.into_par_iter();
-    let parts = parts.filter(|part| part.is_dir).map(|part| {
-        let part = folder.join(part.name);
-        let files = virtual_fs::list_dir(&part)?;
-        crate::journal::clear_left_behind(&part, &files);
-        let files = files.into_iter();
-        let files = files.filter(|file| !file.is_dir && file.name.ends_with(".object"));
-        Ok(files.map(|file| part.join(file.name)).collect::<Vec<_>>())
-    });
+    let parts = parts.into_par_iter().filter(|part| part.is_dir);
+    let parts = parts.map(|part| files_in(&folder.join(part.name)));
     let parts: Vec<Vec<PathBuf>> = parts.collect::<Result<_>>()?;
     let mut files: Vec<PathBuf> = parts.into_iter().flatten().collect();
     files.sort_unstable();
     Ok(files)
+}
+
+/// The object files of `part`, one of the folders in the objects folder. What
+/// killed saves left half written there is deleted.
+pub(crate) fn files_in(part: &Path) -> Result<Vec<PathBuf>> {
+    let files = virtual_fs::list_dir(part)?;
+    crate::journal::clear_left_behind(part, &files);
+    let files = files.into_iter();
+    let files = files.filter(|file| !file.is_dir && file.name.ends_with(".object"));
+    Ok(files.map(|file| part.join(file.name)).collect())
+}
+
+/// The objects whose parent is not there, or that are under themselves, and
+/// the parent they name. Of a ring only the one with the lowest id.
+pub(crate) fn lost_parents(
+    parents: &BTreeMap<&str, Option<&str>>,
+) -> Vec<(String, String, Problem)> {
+    let mut lost = Vec::new();
+    let mut fine: HashSet<&str> = HashSet::with_capacity(parents.len());
+    for start in parents.keys() {
+        let mut way: Vec<&str> = Vec::new();
+        let mut on_way: HashSet<&str> = HashSet::new();
+        let mut next = *start;
+        while !fine.contains(next) {
+            if !on_way.insert(next) {
+                let ring = way.iter().skip_while(|id| **id != next).min();
+                if let Some((id, parent)) = ring.and_then(|id| Some((*id, parents[id]?))) {
+                    let (id, parent) = (id.to_owned(), parent.to_owned());
+                    let problem = Problem::UnderItself {
+                        id: id.clone(),
+                        parent: parent.clone(),
+                    };
+                    lost.push((id, parent, problem));
+                }
+                break;
+            }
+            way.push(next);
+            match parents[next] {
+                Some(parent) if parents.contains_key(parent) => next = parent,
+                Some(parent) => {
+                    let (id, parent) = (next.to_owned(), parent.to_owned());
+                    let problem = Problem::NoParent {
+                        id: id.clone(),
+                        parent: parent.clone(),
+                    };
+                    lost.push((id, parent, problem));
+                    break;
+                }
+                None => break,
+            }
+        }
+        fine.extend(way);
+    }
+    lost
 }
 
 impl Object {

@@ -30,7 +30,8 @@
 //! A level that streams (`engine_backend::scene::level_streaming`) hydrates what
 //! always stays and then the cells around where it starts; from then on each
 //! tick brings cells in and out ([`TickLoop::stream_level`]). The level the
-//! editor has open does too when it is played: it is taken out of the editor's
+//! editor has open does too when it is played, and so does one that has only
+//! layers: it is taken out of the editor's
 //! world and loaded from the snapshot of it
 //! ([`TickLoop::take_out_streaming_level`]).
 //!
@@ -43,6 +44,7 @@
 //! Unity's `SceneManager.LoadSceneAsync` loads on a worker and activates in
 //! one frame, with `DontDestroyOnLoad` objects surviving.
 
+use engine_backend::scene::frames;
 use engine_backend::scene::lock::SceneLockExt as _;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -64,7 +66,7 @@ use pulsar_solids::absent;
 use super::TickLoop;
 use crate::game_control::LevelEvent;
 use crate::save::format::SaveData;
-use crate::save::restore::{patch_level, Restore};
+use crate::save::restore::{patch_all_but, Restore};
 use crate::save::sublevels::{self, Sublevel};
 use crate::save::{SaveStore, SlotInfo};
 use crate::zones::{Zone, ZoneMap};
@@ -80,7 +82,7 @@ pub(super) use streaming::viewed_from;
 pub const HYDRATION_BUDGET: Duration = Duration::from_millis(4);
 
 /// What one tick spends bringing cells of a streaming level in and out, while
-/// the game runs.
+/// the game runs. A guess: an eighth of a frame at 60 frames a second.
 pub const STREAMING_BUDGET: Duration = Duration::from_millis(2);
 
 /// A saved game, read.
@@ -123,9 +125,8 @@ struct Prepared {
     /// The other levels of the saved game.
     left: Vec<SaveData>,
     prepared: PreparedLevelFile,
-    /// Of a world in zones: those of the level's objects that one zone has
-    /// and not all, by their ids.
-    shared_out: HashSet<String>,
+    /// Of a world in zones: how the level is divided.
+    part: super::zones::Part,
     cells: Option<StreamedCells>,
     /// The names of all layers of the level, also of those nothing in this
     /// zone is in.
@@ -185,12 +186,28 @@ pub(crate) struct LevelFlow {
     pub(super) streaming: Option<LevelStreaming>,
     /// How fast the places it streams around move.
     paces: pace::Paces,
+    /// Do as little as possible of a load in each tick.
+    #[cfg(test)]
+    is_slow: bool,
 }
 
 impl LevelFlow {
     /// Whether a level is in the world.
     pub(super) fn has_level(&self) -> bool {
         self.active
+    }
+
+    /// Whether a level that is played, or comes into the world already, makes
+    /// way for another one.
+    pub(super) fn is_before_another(&self) -> bool {
+        let is_asked_for = self.requested.is_some();
+        match self.stage {
+            Stage::Idle => self.active && is_asked_for,
+            Stage::Preparing { .. } => self.active,
+            Stage::Hydrating { .. } | Stage::Restoring { .. } | Stage::Surroundings { .. } => {
+                is_asked_for
+            }
+        }
     }
 
     /// The level in the world, content-relative.
@@ -354,7 +371,7 @@ fn prepare(
                 saved: None,
                 left: others,
                 prepared,
-                shared_out: HashSet::new(),
+                part: Default::default(),
                 layers: cells.layers().to_vec(),
                 cells: Some(cells),
             });
@@ -362,36 +379,44 @@ fn prepare(
     }
     let (path, mut prepared) = read_level(content, &level, source)?;
     let layers = prepared.layers();
-    let part = shape.zone.as_ref();
-    let shared_out = part.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
+    let zone = shape.zone.as_ref();
+    let part = zone.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
+    let part = part.unwrap_or_default();
+    let mut gone = HashSet::new();
     if let Some(saved) = &mut saved {
         saved.sublevels = sublevels::prepare(&saved.save, prepared.registry());
-        patch_level(&mut prepared, &saved.save);
+        let layered = prepared.objects_in_layers();
+        gone = patch_all_but(&mut prepared, &saved.save, &layered);
     }
     prepared.validate().map_err(|e| e.to_string())?;
     let json = level_files::read_text(&path).map_err(|e| format!("{e:#}"))?;
     let roles = pulsar_traits::WorldRoles::for_level(&json, &root);
     let pipeline = crate::level_pipeline::level_pipeline_for(&root, Some(&json));
     // What the save knows about is there from the start and stays. So does what
-    // only this zone has: no other server could say where it is. The scenery of
-    // a level is on every server, and each has what is around its players.
+    // only this zone has: no other server could say where it is. Its folders
+    // stay too, in every zone, for it to come to. The scenery of a level is on
+    // every server, and each has what is around its players.
     //
     // Limit: what is in a layer leaves with it, also under an object that one
-    // zone has. What is out when that object goes to another zone does not go
-    // with it and is lost there.
+    // zone has and that is no folder. What is out when that object goes to
+    // another zone does not go with it and is lost there.
     let mut kept = saved
         .as_ref()
         .map_or_else(HashSet::new, |saved| saved.save.strings());
-    kept.extend(shared_out.iter().flatten().cloned());
+    kept.extend(part.shared_out.iter().chain(part.folders.ids()).cloned());
     let cells = prepared
         .split_for_streaming(&kept)
-        .map(|cells| keep_cells_on_disk(cells, content));
+        .map(|cells| keep_cells_on_disk(cells.without(&gone), content));
+    if !gone.is_empty() {
+        // Those that are in no cell never come back.
+        prepared.patch_objects(&|object| gone.contains(&object.id), Vec::new());
+    }
     Ok(Prepared {
         level,
         saved,
         left: others,
         prepared,
-        shared_out: shared_out.unwrap_or_default(),
+        part,
         cells,
         layers,
         roles,
@@ -519,13 +544,15 @@ impl TickLoop {
     }
 
     /// Take the level the host put into the world out of it again when it
-    /// streams, so that it can be loaded a cell at a time like any other
+    /// streams or has layers, so that it can be loaded a cell at a time like any other
     /// (Play-in-Editor: from the snapshot, [`Self::set_level_source`]; Stop
     /// restores the editor's world). Its settings are the session's already
     /// ([`Self::load_world_roles`]). Call it before anything of the level
-    /// played. `false`, and the world untouched, when it does not stream.
+    /// played. `false`, and the world untouched, when nothing in it comes and
+    /// goes.
     pub(crate) fn take_out_streaming_level(&mut self) -> bool {
-        let streams = StreamingSettings::of(self.world_roles.settings()).is_some();
+        let streams = StreamingSettings::of(self.world_roles.settings()).is_some()
+            || layers::are_named_in(&self.scene_store.read_traced().world);
         if !streams {
             return false;
         }
@@ -602,6 +629,9 @@ impl TickLoop {
 
     /// The request came to nothing, and the level being played goes on.
     fn request_failed(&mut self, request: Request, error: String) {
+        if !self.levels.active && self.levels.requested.is_none() {
+            self.forget_start();
+        }
         match request {
             Request::Level(level) => self.level_failed(level, error),
             Request::SavedGame(slot, _) => {
@@ -629,6 +659,10 @@ impl TickLoop {
 
     /// Tell the host that `level` is not coming.
     fn no_new_level(&mut self, level: String, error: String) {
+        if self.levels.requested.is_none() && self.frames_to_come.take().is_some() {
+            // It was that level's time.
+            self.frame_time = None;
+        }
         // With no level in the world, the game draws its fallback pipeline.
         if !self.levels.active {
             crate::level_pipeline::set_level_pipeline(crate::level_pipeline::no_level_pipeline());
@@ -655,6 +689,7 @@ impl TickLoop {
         }
         sources::clear(world);
         layers::clear(world);
+        frames::forget_kept(world);
         missed::listen(world, false);
         absent::set(world, &[]);
         let mut keep = HashSet::new();
@@ -701,6 +736,7 @@ impl TickLoop {
         );
         self.levels.current = None;
         self.levels.active = false;
+        self.frames_started = None;
         self.forget_changes();
     }
 
@@ -709,6 +745,7 @@ impl TickLoop {
     pub(super) fn cancel_level_requests(&mut self) {
         self.levels.requested = None;
         self.levels.stage = Stage::Idle;
+        self.frames_to_come = None;
     }
 }
 

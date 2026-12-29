@@ -24,54 +24,24 @@ jobs:
       pull-requests: write # report the guard result on pull requests
     steps:
       - name: Scan PR commits for force-release marker
-        id: scan
-        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9
-        with:
-          script: |
-            const marker = '[FORCE-RELEASE]';
-            const commits = await github.paginate(github.rest.pulls.listCommits, {
-              owner: context.repo.owner,
-              repo: context.repo.repo,
-              pull_number: context.payload.pull_request.number,
-              per_page: 100,
-            });
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          commits=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/commits" --jq \
+            '.[] | select(.commit.message | contains("[FORCE-RELEASE]")) | "- \(.sha[:7]): \(.commit.message | split("\n")[0])"')
+          [ -n "$commits" ] || exit 0
 
-            const offendingCommits = commits
-              .filter((commit) => (commit.commit?.message || '').includes(marker))
-              .map((commit) => ({
-                sha: commit.sha,
-                message: commit.commit.message.split('\n')[0],
-              }));
+          cat > comment.md <<COMMENT
+          This pull request contains one or more commits with the force-release marker \`[FORCE-RELEASE]\`.
 
-            core.setOutput('has_forced_release', offendingCommits.length > 0 ? 'true' : 'false');
-            core.setOutput('offending_commits', JSON.stringify(offendingCommits));
+          That marker is reserved for release commits only. Remove it before merging.
 
-            if (offendingCommits.length > 0) {
-              const summary = offendingCommits
-                .map((commit) => `- ${commit.sha.slice(0, 7)}: ${commit.message}`)
-                .join('\n');
-
-              const body = [
-                'This pull request contains one or more commits with the force-release marker `[FORCE-RELEASE]`.',
-                '',
-                'That marker is reserved for release commits only. Remove it before merging.',
-                '',
-                'Offending commits:',
-                summary,
-              ].join('\n');
-
-              // A PR from a fork gets a read-only token, so the comment can fail; the check still fails below.
-              try {
-                await github.rest.issues.createComment({
-                  owner: context.repo.owner,
-                  repo: context.repo.repo,
-                  issue_number: context.payload.pull_request.number,
-                  body,
-                });
-              } catch (error) {
-                core.warning(`Could not comment on the pull request: ${error.message}`);
-                await core.summary.addRaw(body).write();
-              }
-
-              core.setFailed('Force-release marker found in PR commit history.');
-            }
+          Offending commits:
+          $commits
+          COMMENT
+          # A PR from a fork gets a read-only token, so the comment can fail; the check still fails below.
+          gh pr comment "$PR" --body-file comment.md || cat comment.md >> "$GITHUB_STEP_SUMMARY"
+          echo "::error::Force-release marker found in PR commit history."
+          exit 1

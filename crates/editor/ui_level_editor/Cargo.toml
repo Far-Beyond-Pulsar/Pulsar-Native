@@ -4,6 +4,23 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[package.metadata.cargo-shear]
+ignored = [
+    "base64",
+    "core-foundation-sys",
+    "core-graphics2",
+    "objc2",
+    "objc2-app-kit",
+    "objc2-foundation",
+    "pulsar_studio_client",
+    "raw-window-handle",
+    "rustls",
+    "tokio",
+    "wayland-backend",
+    "wayland-client",
+    "wayland-protocols",
+]
+
 [dependencies]
 # A level in one file or many.
 level_files = { workspace = true }
@@ -23,7 +40,6 @@ ui_common.workspace = true
 # VR preview.
 ui_vr = { workspace = true }
 plugin_manager = { workspace = true }
-ui_types_common.workspace = true
 window_manager.workspace = true
 plugin_editor_api = { workspace = true, features = ["editor"] }
 anyhow.workspace = true
@@ -32,8 +48,8 @@ tool_registry_macros = { workspace = true }
 pulsar_scenedb = { workspace = true }
 pulsar_world_registry = { workspace = true }
 engine_collaboration = { workspace = true }
-collab = { path = "../../ui/wgpui-component/crates/collab" }
-pulsar_state_sync = { path = "../../core/pulsar_state_sync" }
+collab = { workspace = true }
+pulsar_state_sync = { workspace = true }
 
 # Engine
 engine_state.workspace = true
@@ -68,9 +84,6 @@ pulsar_platforms.workspace = true
 pulsar_reflection = { workspace = true, features = ["prims-gpui"] }
 helio_component.workspace = true
 helio.workspace = true
-# No plugin's crate: every kind's editor UI is its plugin's editor crate,
-# registered through `extend` (Phase C step 3).
-helio-pass-buffer-view.workspace = true
 engine_fs.workspace = true
 # Roles and the trait index (World Settings' role pickers).
 pulsar_traits = { workspace = true }
@@ -90,15 +103,15 @@ tracing.workspace = true
 sha2 = { workspace = true }
 # The direct connection's transport (core/collab/tcp.rs adapts it to the session's wires).
 project_session = { workspace = true }
-pulsar_net = { path = "../../core/pulsar_net" }
+pulsar_net = { workspace = true }
 ureq = "2.12"
 chrono = { workspace = true, features = ["serde"] }
 schemars = { workspace = true }
-device_query = "4.0.1"
+device_query = { workspace = true }
 # The viewport's game controller input (`ui/viewport/controller`), with the
 # version and features the input plugin reads controllers with in a game.
-gilrs = "0.11.2"
-raw-window-handle = "0.6"
+gilrs = { workspace = true }
+raw-window-handle = { workspace = true }
 rust-i18n.workspace = true
 wgpu.workspace = true
 smol = { workspace = true }
@@ -129,7 +142,7 @@ pulsar_studio_client = { workspace = true }
 base64 = { workspace = true }
 tokio = { workspace = true }
 futures = { workspace = true }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { workspace = true, features = ["ring", "std", "tls12"] }
 pulsar_language.workspace = true
 # The engine's four roles, as the gameplay plugin registers them in a game.
 pulsar_traits = { workspace = true, features = ["test-roles"] }

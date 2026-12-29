@@ -1,6 +1,8 @@
 use super::*;
-use engine_backend::scene::level_streaming::placeless;
+use crate::state::regions::RegionsBusy;
+use engine_backend::scene::level_streaming::heads;
 use rust_i18n::t;
+use std::path::PathBuf;
 use ui::confirm::Confirmation;
 use ui::ContextModal as _;
 
@@ -95,6 +97,7 @@ impl LevelEditorPanel {
             return;
         };
         let this = cx.entity().downgrade();
+        let state = self.shared_state.clone();
         let converted = path.clone();
         crate::ui::save::save_in_background(
             self.shared_state.clone(),
@@ -108,10 +111,40 @@ impl LevelEditorPanel {
                 if !matches!(saved, Ok(crate::ui::save::SaveOutcome::Saved)) {
                     return;
                 }
-                let files = converted.clone();
-                let work = cx
-                    .background_executor()
-                    .spawn(async move { convert_files(&files, split) });
+                let converting = {
+                    let state = state.read();
+                    // Another level may be open by now.
+                    if state.scene.tab_file() != Some(&*converted) {
+                        return;
+                    }
+                    let converting = state.scene.begin_converting(&converted);
+                    converting.map(|it| (it, state.editor_loading.begin("Converting the level…")))
+                };
+                let (converting, loading) = match converting {
+                    Ok(converting) => converting,
+                    Err(busy) => {
+                        let why = match busy {
+                            RegionsBusy::Unsaved => t!("LevelEditor.Regions.NoFile").into_owned(),
+                            RegionsBusy::InUse => t!("LevelEditor.Regions.InUse").into_owned(),
+                            RegionsBusy::Saving | RegionsBusy::Held | RegionsBusy::Converted => {
+                                busy.text()
+                            }
+                        };
+                        notify(why, false, window, cx);
+                        return;
+                    }
+                };
+                let (held, files) = (converting.held, converting.files);
+                let level = converted.clone();
+                let work = cx.background_executor().spawn(async move {
+                    let result = convert_files(&level, split);
+                    if result.is_ok() {
+                        state.write().scene.have_converted();
+                    }
+                    // Not earlier: a load that waits for this ends the hold.
+                    drop(files);
+                    result
+                });
                 window
                     .spawn(cx, async move |cx| {
                         let result = work.await;
@@ -119,9 +152,7 @@ impl LevelEditorPanel {
                             _ = this.update(cx, |panel, cx| match result {
                                 Ok(message) => {
                                     notify(message, true, window, cx);
-                                    // Its objects may have other ids: a load
-                                    // starts a new undo history too.
-                                    panel.begin_scene_load(converted, cx);
+                                    panel.open_converted(converted, window, cx);
                                 }
                                 Err(error) => {
                                     tracing::error!("{}: {error}", converted.display());
@@ -130,10 +161,35 @@ impl LevelEditorPanel {
                             });
                         })
                         .ok();
+                        // Not before the load has begun: edits are refused while it
+                        // runs too.
+                        drop((held, loading));
                     })
                     .detach();
             },
         );
+    }
+
+    /// Open the level `path` again, whose files have another form since. When
+    /// another one is on its way that one stays, or if it cannot be opened,
+    /// `path` is opened then (`SceneDomain::to_open_again`).
+    fn open_converted(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let (is_open, is_changed) = {
+            let state = self.shared_state.read();
+            let scene = &state.scene;
+            let is_open = scene.tab_file() == Some(&*path) && !scene.is_loading();
+            (is_open, scene.has_unsaved_changes)
+        };
+        if !is_open {
+            return;
+        }
+        // By a plugin's tool or a gizmo, which are not stopped.
+        if is_changed {
+            let lost = t!("LevelEditor.Regions.Lost").into_owned();
+            notify(lost, false, window, cx);
+        }
+        // Its objects may have other ids: a load starts a new undo history too.
+        self.begin_scene_load(path, cx);
     }
 
     pub(in crate::ui::panel) fn on_open_scene(
@@ -259,8 +315,7 @@ fn focus_camera(
 fn convert_files(path: &std::path::Path, split: bool) -> Result<String, String> {
     // It opens whole: what was closed in it before was of its old files.
     if let Some(project) = engine_state::get_project_path() {
-        let nothing = std::collections::BTreeSet::new();
-        if let Err(error) = crate::state::regions::remember(project.as_ref(), path, nothing) {
+        if let Err(error) = crate::state::regions::remember(project.as_ref(), path, None) {
             tracing::warn!("Which regions were closed is not forgotten: {error:#}");
         }
     }
@@ -269,8 +324,8 @@ fn convert_files(path: &std::path::Path, split: bool) -> Result<String, String> 
             .and_then(|project| Some(path.strip_prefix(project).ok()?.to_owned()))
             .unwrap_or_else(|| path.to_owned());
         let name = name.to_string_lossy().replace('\\', "/");
-        let done = level_files::split_into_regions(path, &name, placeless)
-            .map_err(|e| format!("{e:#}"))?;
+        let done =
+            level_files::split_into_regions(path, &name, heads).map_err(|e| format!("{e:#}"))?;
         for (old, new) in &done.ids {
             tracing::debug!("The object {old} is {new} now");
         }

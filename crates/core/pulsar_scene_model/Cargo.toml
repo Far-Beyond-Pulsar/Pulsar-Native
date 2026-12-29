@@ -4,9 +4,12 @@ version = "0.1.0"
 edition = "2021"
 description = "The engine's scene vocabulary: plain components (StableId, Name, Transform, Parent, ...) stored directly in pulsar_scenedb::World, plus stateless helpers for identity, hierarchy and selection derived from them."
 
+[package.metadata.cargo-shear]
+ignored = ["pulsar_reflection"]
+
 [dependencies]
 pulsar_scenedb = { workspace = true }
-glam = { workspace = true }
+glam = { workspace = true, features = ["serde"] }
 bytemuck = { workspace = true, features = ["derive"] }
 inventory = { workspace = true }
 hashbrown = { workspace = true }

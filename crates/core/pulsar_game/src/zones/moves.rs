@@ -29,6 +29,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use bincode::{Decode, Encode};
+use engine_backend::scene::level_streaming::layers::{Done, Here};
 use serde::{Deserialize, Serialize};
 
 use super::map::{Zone, ZoneMap};
@@ -63,7 +64,17 @@ pub(crate) enum Word {
         state: String,
         bytes: Vec<u8>,
     },
+    /// To the first zone, which decides about the layers of the level: what this
+    /// side asks for and has done (`tick::zones::shared`).
+    Layers(Here),
+    /// From the first zone: what all have done.
+    LayersDone(Done),
 }
+
+/// How a level is divided among zones (`tick::zones::part`). Raise it when that
+/// changes: in a store of another number, things are in zones that do not have
+/// them by the rules of this one. A store without a number has 0.
+const DIVISION: u32 = 1;
 
 /// What the store knows of the zone it keeps.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -72,6 +83,8 @@ pub(crate) struct Own {
     pub zone: String,
     pub ground: String,
     pub life: u64,
+    /// The [`DIVISION`] of the game that began the store.
+    pub division: u32,
 }
 
 /// What the store knows of another zone.
@@ -123,6 +136,10 @@ pub enum ZoneError {
         "the zones are not those this world was begun with: what each has cannot be shared out anew"
     )]
     OtherGround,
+    #[error(
+        "this store is of a version of the game that divided the level among the zones in another way: go on with that version, or give every zone an empty store, which begins the world anew and loses what was kept"
+    )]
+    OtherDivision,
     #[error("this store keeps a world that is not divided into zones")]
     Undivided,
     #[error("a zone needs a store: without one, what moves is lost when a server ends")]
@@ -180,6 +197,7 @@ impl Moves {
             zone: map.name(me).to_owned(),
             ground: map.identity(),
             life,
+            division: DIVISION,
         };
         let mut kept = kept.unwrap_or_else(|| Kept {
             own: own.clone(),
@@ -193,6 +211,11 @@ impl Moves {
         }
         if kept.own.ground != own.ground {
             return Err(ZoneError::OtherGround);
+        }
+        // No server knows what the stores of the others have, so none can say
+        // which of its things are lost or doubled by the rules of today.
+        if kept.own.division != own.division {
+            return Err(ZoneError::OtherDivision);
         }
         let others = map.zones().filter(|zone| *zone != me).map(|zone| {
             let known = kept.known.remove(map.name(zone)).unwrap_or_default();
@@ -393,7 +416,7 @@ impl Moves {
                 other.known.came = number;
                 Ok(Some(bytes))
             }
-            Word::Shared { .. } => Ok(None),
+            Word::Shared { .. } | Word::Layers(_) | Word::LayersDone(_) => Ok(None),
         }
     }
 

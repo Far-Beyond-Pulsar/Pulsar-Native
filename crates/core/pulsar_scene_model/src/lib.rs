@@ -46,7 +46,7 @@ pub use components::{
     Name, NotShown, Parent, RemoteSelected, RenderProps, Selected, SiblingIndex, StableId,
     Transform, TransformValue, Visibility,
 };
-pub use frames::{RigidFrame, SpaceSlot};
+pub use frames::{FrameKey, FramePose, FrameTime, RigidFrame, SpaceSlot};
 #[cfg(feature = "gpu")]
 pub use gpu_rows::{
     ObjectFrame, ObjectHidden, ObjectParent, ObjectRemoteSelected, ObjectSelected, TransformRow,

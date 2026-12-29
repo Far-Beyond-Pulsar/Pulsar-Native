@@ -26,8 +26,8 @@ system packages (written for Ubuntu 24.04).
 |---|---|
 | `just check` | `cargo check` |
 | `just build` | build `pulsar_engine` |
-| `just test` | `cargo test --workspace` |
-| `just clippy` | clippy over the workspace with `-D warnings` |
+| `just test` | this repository's tests, as CI runs them; `just test-all` adds the submodules' |
+| `just clippy` | lint this repository's crates, as CI does; `just clippy-all` adds the submodules' |
 | `just arch` | layer gate: core and editor depend on no plugin or tool and name no kind beyond `architecture/kind-names.txt`; file access; plugins use each other only through contracts they require, and never by name in a frame (`docs/public/docs/engine-dev/foundations/plugin-system.md`, "Using another plugin"); a game has every file its crates embed (`Cargo.toml`, `sdk-files`) |
 | `just check-submodule-pins` | every submodule is pinned to a commit on its upstream main |
 | `just fmt-check` | check formatting in Pulsar-Native's own crates, excluding submodules |
@@ -74,8 +74,7 @@ Details: "Submodule pins" in `docs/public/docs/engine-dev/foundations/crates.md`
 
 - `scripts/`: shell scripts for CI and setup, among them `fmt-check.sh` (rustfmt over
   non-submodule crates), `submodule-pins.sh` (the pin check),
-  `no-pulsar-native-git-deps.sh` (no manifest may take a git dependency on
-  this repo), `install-linux-deps`, `sync-revs` (update `rev` pins in
+  `install-linux-deps`, `sync-revs` (update `rev` pins in
   `Cargo.toml` to submodule HEADs) and `bootstrap` (deprecated).
 - `tools/`: developer utilities that are not part of the build. Among the Rust tools
   are `todo_check` (the CI TODO check), `repo_check` (the layer, file access and

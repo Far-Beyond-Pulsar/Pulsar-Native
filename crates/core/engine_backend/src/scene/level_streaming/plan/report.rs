@@ -59,6 +59,7 @@ pub struct KeptGroup {
 /// others cost next to nothing.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct StreamingReport {
+    /// How many objects with components stream.
     pub streaming: usize,
     /// In the order of their reasons.
     pub kept: Vec<KeptGroup>,

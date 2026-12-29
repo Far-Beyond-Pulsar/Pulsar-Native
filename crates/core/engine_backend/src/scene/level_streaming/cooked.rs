@@ -33,7 +33,9 @@ const MAX_PLAN: u64 = 1 << 32;
 
 #[derive(Serialize, Deserialize)]
 struct Plan {
-    /// Of the level's file: a level that was changed since is split again.
+    /// Of the level's file: a level that has another size since is split again.
+    /// One that was changed and kept its size is not noticed, so whoever
+    /// replaces a level in a package replaces its cells too.
     level_size: u64,
     version: Value,
     world_settings: Value,
@@ -198,6 +200,13 @@ pub fn open_cooked(
         return Ok(None);
     }
     let data = file.stream_position().map_err(|e| e.to_string())?;
+    let ends = plan.cells.iter();
+    let ends = ends.map(|cell| cell.at.saturating_add(cell.len as u64));
+    let end = data.saturating_add(ends.max().unwrap_or(0));
+    let whole = virtual_fs::metadata(&path).map_err(|e| format!("{e:#}"))?;
+    if whole.size < end {
+        return Err("it is cut short".into());
+    }
     of_plan(plan, data, Source::shared(file), registry).map(Some)
 }
 
@@ -280,6 +289,7 @@ fn of_plan(
         frames: frames.collect(),
         layers: plan.layers,
         kept: Vec::new(),
+        gone: Default::default(),
         cells,
         units,
         unit_of,

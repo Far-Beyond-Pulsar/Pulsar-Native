@@ -5,6 +5,9 @@ description = "A modern high-performance game engine backend written in Rust"
 publish = false
 version = "0.1.34"
 
+[package.metadata.cargo-shear]
+ignored = ["crossbeam-channel", "pulsar_content", "pulsar_script_object_model", "ui"]
+
 [dev-dependencies]
 pulsar_language = { workspace = true }
 pulsar_library_image = { workspace = true, features = ["test-support"] }
@@ -32,20 +35,16 @@ pulsar_findings = { workspace = true }
 helio-scene-join = { workspace = true, optional = true }
 inventory = { workspace = true }
 helio-core = { workspace = true, optional = true }
-toml.workspace = true
-ui_gen_macros = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 # What a session says of the level's layers (`scene::level_streaming::layers`).
 bincode = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 editor_task_queue = { workspace = true }
+rayon = "1"
 # What the editor asks of a game it started (`services::game_line`).
 pulsar_game_link = { workspace = true }
 tracing = { workspace = true }
 thiserror = { workspace = true }
-pulsar_error = { path = "../pulsar_error" }
-dashmap = { workspace = true }
-bitflags = "2"
 
 # Reflection system
 pulsar_reflection.workspace = true
@@ -98,7 +97,7 @@ helio-feature-api = { workspace = true, optional = true }
 # Opt-in live SceneDB inspector bridge; inert unless launched by scenedb_inspector.
 scenedb-inspector-agent = { workspace = true, optional = true }
 glam.workspace = true
-bytemuck = { version = "1.14", optional = true }
+bytemuck = { workspace = true, optional = true }
 
 wgpu = { workspace = true, optional = true }
 # Play-In-Editor embedding: load a game project cdylib and drive it (issue #243)
@@ -109,8 +108,7 @@ pulsar_library_image = { workspace = true, optional = true }
 crossbeam-channel = { workspace = true, optional = true }
 parking_lot = { workspace = true }
 # Play-in-Editor shares the editor's parking lot with the game library.
-parking_lot_core = "0.9"
-anyhow = { workspace = true }
+parking_lot_core = { workspace = true }
 # `float_roundtrip`: a level's cells are written and read again
 # (`scene::level_streaming`), and must come back exactly.
 serde_json = { workspace = true, features = ["float_roundtrip"] }
@@ -148,7 +146,6 @@ tokio = { version = "1", default-features = false, features = ["sync"] }
 [target.'cfg(windows)'.dependencies]
 # `services::gpu_clock` reads a DX12 queue's clock calibration, `services::card_memory` its adapter's memory.
 windows = { workspace = true, optional = true, features = ["Win32_Foundation", "Win32_Media", "Win32_Graphics_Direct3D12", "Win32_Graphics_Dxgi"] }
-winapi = { workspace = true, features = ["winuser"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 # `services::gpu_clock` reads CLOCK_MONOTONIC.

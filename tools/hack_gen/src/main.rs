@@ -119,7 +119,6 @@ const TARGETS: &[&str] = &[
     "x86_64-pc-windows-msvc",
     "i686-pc-windows-msvc",
     "aarch64-pc-windows-msvc",
-    "x86_64-apple-darwin",
     "aarch64-apple-darwin",
 ];
 
@@ -128,6 +127,9 @@ fn cargo_tree(root: &Path, target: &str, args: &[String]) -> Result<Vec<(Package
         .current_dir(root)
         .args([
             "tree",
+            // CI forces colour on, and `parse_line` reads plain text.
+            "--color",
+            "never",
             "--target",
             target,
             "-e",

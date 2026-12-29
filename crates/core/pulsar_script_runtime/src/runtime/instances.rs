@@ -10,6 +10,7 @@ use pulsar_script_vm::{Debugger, Latent, Module, Value};
 use super::ScriptRuntime;
 use crate::class::{ScriptInstance, END_PLAY};
 use crate::json::value_from_json_with;
+use crate::state::each_entity;
 use crate::watched;
 use crate::RuntimeError;
 
@@ -194,6 +195,25 @@ impl ScriptRuntime {
                 Some((variable.name.as_str(), program.var(state, index)?))
             })
         })
+    }
+
+    /// Visit every entity that scripts refer to in their variables and in the
+    /// locals of their suspended calls. Not what a native object keeps inside.
+    pub fn each_entity_held(&self, visit: &mut dyn FnMut(Entity)) {
+        for instance in self.instances.values() {
+            if let Some(class) = self.classes.get(&instance.class) {
+                let count = class.program.module().variables.len();
+                let values = (0..count).filter_map(|at| class.program.var(&instance.state, at));
+                values.for_each(|value| each_entity(value, visit));
+            }
+            let waiting = instance.waiting.iter().map(|(_, call)| call);
+            let blocked = instance.blocked.iter().map(|(_, call)| call);
+            let paused = instance.paused.iter().map(|(_, call)| call);
+            for call in waiting.chain(blocked).chain(paused) {
+                let values = call.registers().iter();
+                values.for_each(|value| each_entity(value, visit));
+            }
+        }
     }
 
     pub fn set_variable(

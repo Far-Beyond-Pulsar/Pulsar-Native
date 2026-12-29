@@ -1,37 +1,16 @@
 //! A project's dedicated server, made from this engine with every plugin a
-//! project has: it holds nothing that draws, opens a window or plays sound.
-//!
-//! [`its_server_runs_a_thousand_ticks`] also builds it and runs it (minutes on
-//! a cold target directory), so it is ignored by default:
+//! project has, built and run. It takes minutes on a cold target directory, so
+//! it is ignored by default. That it holds nothing that draws is
+//! `pulsar_project`'s to test (`tests/integration/server_build.rs`).
 //!
 //! ```text
-//! cargo test -p installed_plugins --test server_build -- --ignored --nocapture
+//! cargo test -p installed_plugins --test integration server_build:: -- --ignored --nocapture
 //! ```
 
-use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
-use pulsar_project::{sync_with, EngineSdk, SyncOptions, SyncReport};
-
-/// What a server must not be built from. Crates of the renderer that only hold
-/// data a component keeps (`helio-mats`, a pass's row defaults) are not here:
-/// they need no GPU.
-const CLIENT_CRATES: &[&str] = &[
-    "ash",
-    "cpal",
-    "gpui-ce",
-    "helio",
-    "helio-core",
-    "helio-feature-api",
-    "naga",
-    "openxr",
-    "rodio",
-    "wgpu",
-    "wgpu-core",
-    "wgpu-hal",
-    "winit",
-];
+use pulsar_project::{sync_with, EngineSdk, SyncOptions};
 
 fn write(path: &Path, text: &str) {
     std::fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -43,64 +22,19 @@ fn engine() -> PathBuf {
 }
 
 /// Make the project in `project` from this checkout.
-fn generate(project: &Path) -> SyncReport {
+fn generate(project: &Path) {
     if !project.join("Pulsar.toml").exists() {
         write(&project.join("Pulsar.toml"), "");
     }
     let sdk = EngineSdk::at(&engine()).expect("this checkout is an SDK");
     let report = sync_with(project, &sdk, SyncOptions::default()).expect("the project syncs");
     assert!(report.problems.is_empty(), "{:?}", report.problems);
-    report
 }
 
 fn cargo(project: &Path) -> Command {
     let mut command = Command::new(std::env::var_os("CARGO").unwrap_or_else(|| "cargo".into()));
     command.current_dir(project);
     command
-}
-
-/// The names of the crates the game `package` is built from, with `features`.
-fn graph(project: &Path, package: &str, features: &[&str]) -> BTreeSet<String> {
-    let output = cargo(project)
-        .args(["tree", "-p", package, "-e", "normal", "--prefix", "none"])
-        .args(["--format", "{p}"])
-        .args(features)
-        .output()
-        .unwrap();
-    assert!(
-        output.status.success(),
-        "cargo tree -p {package}:\n{}",
-        String::from_utf8_lossy(&output.stderr)
-    );
-    String::from_utf8(output.stdout)
-        .unwrap()
-        .lines()
-        .filter_map(|line| line.split(' ').next())
-        .map(str::to_owned)
-        .collect()
-}
-
-#[test]
-fn a_projects_server_has_nothing_that_draws() {
-    let project = tempfile::tempdir().unwrap();
-    let package = generate(project.path()).package;
-
-    let game = graph(project.path(), &package, &[]);
-    let server = graph(project.path(), &package, &["--no-default-features"]);
-    for shared in ["pulsar_game", "meshes_plugin", "physics_plugin"] {
-        assert!(server.contains(shared), "the server lacks {shared}");
-    }
-    assert!(game.contains("wgpu") && game.contains("winit"));
-    let client: Vec<&str> = CLIENT_CRATES
-        .iter()
-        .copied()
-        .filter(|name| server.contains(*name))
-        .collect();
-    assert!(
-        client.is_empty(),
-        "the server is built from {client:?}: `cargo tree --no-default-features -p <game> -i \
-         <crate>` in a generated project shows what brings each in"
-    );
 }
 
 #[test]

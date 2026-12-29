@@ -5,6 +5,17 @@ edition = "2021"
 publish = false
 description = "The six shared libraries and the feature pin, as one package: `cargo build -p sdk_roots` builds exactly what a library release cuts its SDK from (cargo sdk pack)."
 
+[package.metadata.cargo-shear]
+ignored = [
+    "helio_dylib",
+    "profiling",
+    "pulsar_workspace_hack",
+    "reflection_dylib",
+    "scenedb_api",
+    "ui_dylib",
+    "wgpui_dylib",
+]
+
 [dependencies]
 wgpui_dylib = { workspace = true }
 ui_dylib = { workspace = true }
@@ -13,4 +24,4 @@ profiling = { workspace = true }
 reflection_dylib = { workspace = true, features = ["gpui"] }
 scenedb_api = { workspace = true }
 helio_dylib = { workspace = true }
-pulsar_workspace_hack = { path = "../workspace_hack" }
+pulsar_workspace_hack = { workspace = true }

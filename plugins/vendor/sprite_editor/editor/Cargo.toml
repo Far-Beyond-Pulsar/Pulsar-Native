@@ -6,6 +6,9 @@ publish = false
 license = "MPL-2.0"
 description = "The sprite editor (pulsar.sprite_editor): the dock panel that opens .sprite assets (canvas, tools, layers, timeline, palette, preview, slices, export)."
 
+[package.metadata.cargo-shear]
+ignored = ["image", "parking_lot"]
+
 [dependencies]
 sprite_format = { workspace = true }
 engine_fs = { workspace = true }
@@ -17,7 +20,7 @@ ui = { workspace = true }
 # Reading and writing the file off the UI thread.
 ui_common = { workspace = true }
 image = { workspace = true }
-parking_lot = "0.12"
+parking_lot = { workspace = true }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 wgpu = { workspace = true }
@@ -25,7 +28,7 @@ bytemuck = { workspace = true }
 rust-i18n = { workspace = true }
 
 [dev-dependencies]
-naga = { version = "31", features = ["wgsl-in"] }
+naga = { workspace = true, features = ["wgsl-in"] }
 gpui-ce = { workspace = true, features = ["test-support"] }
 
 [lints]
