@@ -938,6 +938,7 @@ helio-pass-denoise = { path = "crates/renderer/helio/crates/passes/3d/helio-pass
 helio-pass-history = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-history" }
 helio-pass-air-light = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-air-light" }
 helio-pass-wind = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-wind" }
+helio-pass-shelter = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-shelter" }
 helio-pass-media-composite = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-media-composite" }
 helio-pass-transparent = { path = "plugins/vendor/meshes/feature/transparent" }
 helio-pass-shadow = { path = "plugins/vendor/meshes/feature/shadow" }

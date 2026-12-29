@@ -994,6 +994,16 @@ impl SceneRenderer {
             self.spaces
                 .sync(&self.scene, origin, &mut self.renderer, &mut payloads);
         }
+        // Which way is up where the view is, for what comes from above.
+        {
+            let gravity = pulsar_gravity::Gravity {
+                wells: pulsar_gravity::wells(&self.scene.read_traced().world),
+                ..Default::default()
+            };
+            if let Some(up) = gravity.up(view.eye) {
+                payloads.insert(&helio_frame_api::shelter::UP, Arc::new(up));
+            }
+        }
         self.renderer.set_scene_payloads(payloads);
 
         let errors = published.problems;
