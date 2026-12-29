@@ -17,7 +17,7 @@ use voxel_plugin::voxel_component::data::{VoxelBrushEdit, VoxelBrushOp, VoxelBru
 use voxel_plugin::voxel_component::runtime::wait_for_voxel_worlds;
 use voxel_plugin::voxel_component::world::{append_edits, terrain_world};
 use voxel_plugin::voxel_component::{
-    AsteroidFieldComponent, VoxelTerrainComponent, VoxelTerrainLayersComponent,
+    AsteroidFieldComponent, VoxelLayerKind, VoxelTerrainComponent, VoxelTerrainLayersComponent,
 };
 
 #[path = "common/blueprint_game.rs"]
@@ -208,4 +208,75 @@ fn players_have_the_ground_the_server_dug() {
     run_until(&mut games, "the rock is dug everywhere", |g| {
         g[1..].iter().all(|player| rocks(player) == dug)
     });
+}
+
+/// A storm moves the server's dunes, and its players walk on the same ones.
+#[test]
+fn players_have_the_dunes_the_storm_moved() {
+    let project = tempfile::tempdir().expect("a folder");
+    let mut desert = VoxelTerrainComponent::plane(4_000.0);
+    desert.dune_speed = 60.0;
+    let mut layers = VoxelTerrainLayersComponent::desert();
+    layers.stack.layers.retain_mut(|layer| {
+        layer.coverage = 1.0;
+        layer.kind == VoxelLayerKind::Dunes
+    });
+    let components = json!({
+        "ground": [
+            component("VoxelTerrainComponent", json!(desert)),
+            component("VoxelTerrainLayersComponent", json!(layers)),
+        ],
+        "wind": [component("WindComponent", json!({
+            "direction": [1.0, 0.0, 0.0], "speed": 20.0, "follows_weather": false,
+        }))],
+    });
+    let objects = vec![object("ground", 0.0), object("wind", 0.0)];
+    write(
+        &project.path().join("a.level"),
+        &level(objects, components, json!({})),
+    );
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+
+    let mut server = game();
+    server.request_level("a.level");
+    server.tick_once();
+    let address = server
+        .host(([127, 0, 0, 1], 0).into(), None)
+        .expect("listens")
+        .to_string();
+    let mut client = game();
+    client.connect(&address, None).expect("connects");
+    let moved = |game: &TickLoop| {
+        let store = game.scene_store.read_traced();
+        let ground = store.world.query::<&VoxelTerrainComponent>().next();
+        ground.map_or(0.0, |(_, terrain)| terrain.dunes_moved)
+    };
+    let mut games = [server, client];
+    run_until(&mut games, "the player's dunes move", |g| {
+        moved(&g[1]) > 0.5
+    });
+    // The storm is over.
+    {
+        let mut store = games[0].scene_store.write_traced();
+        let terrain = ground(&store.world);
+        let mut ground = store
+            .world
+            .get_mut::<VoxelTerrainComponent>(terrain)
+            .unwrap();
+        ground.dune_speed = 0.0;
+    }
+    let came = moved(&games[0]);
+    run_until(&mut games, "the player has all of it", |g| {
+        moved(&g[1]) == came
+    });
+    assert_eq!(moved(&games[0]), came);
+    let points: Vec<_> = (0..400)
+        .map(|n| [f64::from(n) - 200.0, f64::from(n % 20) - 8.0, 3.0])
+        .collect();
+    let [of_server, of_player] = [0, 1].map(|n| cells(&games[n], &points));
+    assert_eq!(of_server, of_player);
+    assert!(of_server.contains(&0) && of_server.iter().any(|c| *c != 0));
+    let store = games[1].scene_store.read_traced();
+    let planet = terrain_world(&store.world, ground(&store.world)).unwrap();
+    assert!(planet.drift() > 0, "{came} m");
 }

@@ -23918,6 +23918,7 @@ dependencies = [
  "helio-voxel-data",
  "helio-voxel-world",
  "helio_component",
+ "pulsar_air",
  "pulsar_class",
  "pulsar_events",
  "pulsar_gravity",
