@@ -19147,7 +19147,6 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "profiling_api",
- "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_world_registry",
