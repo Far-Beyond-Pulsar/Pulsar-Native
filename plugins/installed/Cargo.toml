@@ -55,6 +55,7 @@ post_plugin = { workspace = true }
 publisher_steam_plugin = { workspace = true, optional = true }
 render_bps_plugin = { workspace = true, optional = true }
 rust_plugin = { workspace = true, optional = true }
+sequencer_plugin = { workspace = true }
 sky_plugin = { workspace = true }
 splines_plugin = { workspace = true }
 sprite_editor_plugin = { workspace = true }
@@ -119,6 +120,7 @@ editor = [
     "dep:publisher_steam_plugin",
     "dep:render_bps_plugin",
     "dep:rust_plugin",
+    "sequencer_plugin/editor",
     "sky_plugin/editor",
     "splines_plugin/editor",
     "sprite_editor_plugin/editor",

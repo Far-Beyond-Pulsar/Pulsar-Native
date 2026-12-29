@@ -85,6 +85,7 @@ pub use render_bps_plugin;
 pub use rust_plugin;
 #[cfg(feature = "editor")]
 pub use script_editor_plugin;
+pub use sequencer_plugin;
 pub use skeletal_animation_plugin;
 pub use sky_plugin;
 pub use splines_plugin;
