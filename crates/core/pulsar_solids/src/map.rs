@@ -203,6 +203,12 @@ impl Land {
 }
 
 impl Grid {
+    /// The number of its first point along each side: a point keeps its number
+    /// while the land is the same.
+    pub fn first(&self) -> [i64; 2] {
+        self.first
+    }
+
     /// Points along each side.
     pub fn side(&self) -> usize {
         self.side as usize
