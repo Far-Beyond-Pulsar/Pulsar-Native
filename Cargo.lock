@@ -8039,7 +8039,6 @@ dependencies = [
  "helio-components",
  "helio-core",
  "helio-feature-api",
- "helio-foliage-api",
  "helio-frame-api",
  "helio-light-api",
  "helio-network-fit",
