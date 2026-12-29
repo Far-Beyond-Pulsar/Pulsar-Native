@@ -20,6 +20,8 @@ fn a_participant_writes_nothing_until_synced_and_then_every_write_is_reported() 
     let refused = [
         vfs::write_file(&file, b"x"),
         vfs::write_file_atomically(&file, b"x"),
+        vfs::change_files(&[(file.clone(), &b"x"[..])], &[]),
+        vfs::change_files(&[], std::slice::from_ref(&file)),
         vfs::create_file(&root.join("new"), b"x"),
         vfs::append_file(&file, b"x"),
         vfs::copy(&file, &root.join("copy")),
@@ -69,6 +71,15 @@ fn a_participant_writes_nothing_until_synced_and_then_every_write_is_reported() 
         store().take_writes(),
         ["src/a.txt", "streamed", "streamed", "renamed"]
     );
+    let gone = root.join("renamed");
+    vfs::change_files(
+        &[(file.clone(), &b"again"[..])],
+        std::slice::from_ref(&gone),
+    )
+    .unwrap();
+    assert_eq!(vfs::read_file(&file).unwrap(), b"again");
+    assert!(!gone.exists());
+    assert_eq!(store().take_writes(), ["src/a.txt", "renamed"]);
     // A writer outside the filesystem layer asks and reports the same way.
     engine_fs::sync::external_write(&file, || Ok(())).unwrap();
     assert_eq!(store().take_writes(), ["src/a.txt"]);

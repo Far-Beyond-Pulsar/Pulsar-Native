@@ -7,7 +7,7 @@
 //! The journal is there during every save. Only who holds the level's lock
 //! writes one or carries it out, so one that is found then was left behind.
 
-use std::collections::{BTreeMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::time::{Duration, UNIX_EPOCH};
 
@@ -16,6 +16,7 @@ use engine_fs::{virtual_fs, FsEntry};
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
+use crate::object::Object;
 use crate::{hash_of, lock, objects_folder};
 
 /// Files of a level to write and to delete. The paths are in its folder of
@@ -32,6 +33,20 @@ pub(crate) struct Changes {
     /// earlier versions of the engine wrote those.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     before: Option<Before>,
+    /// By file: the hash of the object it held, as a save would write that.
+    #[serde(skip)]
+    held: HashMap<String, [u8; 32]>,
+}
+
+/// What [`Changes::look`] finds in one file.
+#[derive(Default)]
+struct Found {
+    /// The hash of its content; `None`: no file.
+    content: Option<String>,
+    /// The id of the object it holds, and the hash of that as a save writes it.
+    object: Option<(String, [u8; 32])>,
+    /// It is the object to write.
+    is_same: bool,
 }
 
 /// What the files of a save held when its journal was written, by their hashes;
@@ -62,8 +77,9 @@ pub(crate) fn clear_left_behind(folder: &Path, entries: &[FsEntry]) {
     }
 }
 
-/// Whether `virtual_fs::write_file_atomically` gives this name to an object's
-/// file or a journal before it is whole: `.<file>.<process>.<number>.tmp`.
+/// Whether `virtual_fs::write_file_atomically` or `virtual_fs::change_files`
+/// gives this name to an object's file or a journal before it is whole:
+/// `.<file>.<process>.<number>.tmp`.
 fn is_half_written(name: &str) -> bool {
     let number = |text: &str| !text.is_empty() && text.bytes().all(|byte| byte.is_ascii_digit());
     let file = || {
@@ -104,10 +120,32 @@ fn hash_as_text(hash: &[u8; 32]) -> String {
 /// The hash of what `file` holds now; `None` when there is no such file. A
 /// folder in its place is none.
 fn held_by(file: &Path) -> Result<Option<String>> {
+    Ok(content_of(file)?.as_deref().map(hash_text))
+}
+
+fn content_of(file: &Path) -> Result<Option<Vec<u8>>> {
     if !virtual_fs::exists(file)? || virtual_fs::is_dir(file) {
         return Ok(None);
     }
-    Ok(Some(hash_text(&virtual_fs::read_file(file)?)))
+    virtual_fs::read_file(file).map(Some)
+}
+
+/// Read `file`, which is to become `text` or to go.
+fn look_at(file: &Path, text: Option<&str>) -> Result<Found> {
+    let Some(content) = content_of(file)? else {
+        return Ok(Found::default());
+    };
+    let mut found = Found {
+        content: Some(hash_text(&content)),
+        ..Found::default()
+    };
+    // What is no object is not known here either.
+    if let Ok(object) = Object::from_text(&content) {
+        let hash = hash_of(&object.text()?);
+        found.is_same = text.is_some_and(|text| hash_of(text.as_bytes()) == hash);
+        found.object = Some((object.descriptor.id, hash));
+    }
+    Ok(found)
 }
 
 impl Changes {
@@ -116,14 +154,13 @@ impl Changes {
     }
 
     /// Carry them out on the level `path`, whose objects are in `folder`. Only
-    /// for who [`begin`] let in.
-    pub fn carry_out(&mut self, path: &Path, folder: &Path) -> Result<()> {
+    /// for who [`begin`] let in, so that no other save's journal is there, and after
+    /// [`Self::look`].
+    pub fn carry_out(&self, path: &Path, folder: &Path) -> Result<()> {
         if self.is_empty() {
             return Ok(());
         }
-        if self.before.is_none() {
-            self.look(path, folder)?;
-        }
+        debug_assert!(self.before.is_some(), "the files were not looked at");
         self.write_journal(folder)?;
         self.apply(path, folder)
     }
@@ -131,23 +168,46 @@ impl Changes {
     /// Read what the files hold that they are for. The journal says it, and a
     /// save compares with it before ([`Self::finds`]): what another program
     /// writes after this is written over.
-    pub fn look(&mut self, path: &Path, folder: &Path) -> Result<()> {
-        let written = self.write.par_iter().map(|(file, _)| file);
-        let files = written.chain(self.delete.par_iter());
-        let files = files.map(|file| Ok((file.clone(), held_by(&folder.join(file))?)));
-        let files: BTreeMap<_, _> = files.collect::<Result<_>>()?;
+    ///
+    /// The result are the ids of the objects to write that their files have already,
+    /// for [`Self::leave_out`]: a level made outside the editor has them with other
+    /// spaces or their keys in another order. One whose head is not first stays so
+    /// too: an index without a cache then reads all of it whenever the level opens.
+    pub fn look(&mut self, path: &Path, folder: &Path) -> Result<Vec<String>> {
+        let written = self.write.par_iter();
+        let written = written.map(|(file, text)| (file, Some(text)));
+        let all = written.chain(self.delete.par_iter().map(|file| (file, None)));
+        let found = all.map(|(file, text)| {
+            let found = look_at(&folder.join(file), text.map(String::as_str))?;
+            Ok((file.clone(), found))
+        });
+        let found: Vec<(String, Found)> = found.collect::<Result<_>>()?;
+        let mut files = BTreeMap::new();
+        let mut same = Vec::new();
+        self.held.clear();
+        for (file, found) in found {
+            if let Some((id, hash)) = found.object {
+                if found.is_same {
+                    same.push(id);
+                }
+                self.held.insert(file.clone(), hash);
+            }
+            files.insert(file, found.content);
+        }
         let header = match &self.header {
             Some(_) => held_by(path)?,
             None => None,
         };
         self.before = Some(Before { header, files });
-        Ok(())
+        Ok(same)
     }
 
-    /// Whether [`Self::look`] found this hash in `file`; `None`: no file.
+    /// Whether [`Self::look`] found this in `file`: the hash of its content, or of
+    /// its object as a save writes it; `None`: no file.
     pub fn finds(&self, file: &str, hash: Option<[u8; 32]>) -> bool {
         let found = self.before.as_ref().and_then(|it| it.files.get(file));
         found.is_some_and(|found| *found == hash.map(|hash| hash_as_text(&hash)))
+            || hash.is_some_and(|hash| self.held.get(file) == Some(&hash))
     }
 
     /// Leave `files` as they are.
@@ -173,7 +233,7 @@ impl Changes {
         let hash = hash_text(&text);
         text.push(b'\n');
         text.extend_from_slice(hash.as_bytes());
-        virtual_fs::write_file_atomically(&journal_of(folder), &text)
+        virtual_fs::change_files(&[(journal_of(folder), text.as_slice())], &[])
             .context("the journal of the save could not be written")
     }
 
@@ -184,19 +244,18 @@ impl Changes {
         for part in parts {
             virtual_fs::create_dir_all(&folder.join(part))?;
         }
-        self.write.par_iter().try_for_each(|(file, text)| {
-            virtual_fs::write_file_atomically(&folder.join(file), text.as_bytes())
-        })?;
-        for file in &self.delete {
-            let file = folder.join(file);
-            if virtual_fs::exists(&file)? {
-                virtual_fs::delete_path(&file)?;
-            }
-        }
+        let write = self.write.iter();
+        let write: Vec<(PathBuf, &[u8])> = write
+            .map(|(file, text)| (folder.join(file), text.as_bytes()))
+            .collect();
+        let delete: Vec<PathBuf> = self.delete.iter().map(|file| folder.join(file)).collect();
+        virtual_fs::change_files(&write, &delete)?;
         // Last: a level that is split by this save is not one before.
         if let Some(header) = &self.header {
-            virtual_fs::write_file_atomically(path, header.as_bytes())?;
+            virtual_fs::change_files(&[(path.to_owned(), header.as_bytes())], &[])?;
         }
+        // Only now: the journal cannot be gone from the disk before the files that
+        // it has are there.
         let journal = journal_of(folder);
         // All is written: it does not matter who took it away.
         if virtual_fs::exists(&journal)? {
