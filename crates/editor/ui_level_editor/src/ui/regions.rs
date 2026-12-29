@@ -4,33 +4,30 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use gpui::{App, Window};
+use gpui::{App, BackgroundExecutor, Window};
 use level_files::Region;
+use plugin_editor_api::undo::lock;
 use ui::{notification::Notification, ContextModal as _};
 
-use crate::scene_edit::{classes, level_io, split_files};
+use crate::scene_edit::split_files;
 use crate::state::{regions, LevelEditorState};
 
 type StateArc = Arc<parking_lot::RwLock<LevelEditorState>>;
 
-/// Open `regions`: their files are read on another thread.
+/// Open `regions`, on another thread.
 pub(crate) fn open(state: StateArc, regions: BTreeSet<Region>, window: &mut Window, cx: &mut App) {
     let files = split_files::files_of(&state.read().scene.world());
     let Some(files) = files.filter(|_| !regions.is_empty()) else {
         return;
     };
-    let read_from = Arc::clone(&files);
-    let read = cx.background_executor().spawn(async move {
-        level_io::prepare_regions(&read_from, &regions, &classes::project_registry())
-    });
+    let work_state = Arc::clone(&state);
+    let work = cx
+        .background_executor()
+        .spawn(async move { regions::open_in_steps(&work_state, &files, &regions).await });
     window
         .spawn(cx, async move |cx| {
-            let read = read.await;
+            let opened = work.await;
             let _ = cx.update(|window, cx| {
-                let opened = read.and_then(|prepared| {
-                    let opened = state.write().scene.open_regions(&files, prepared);
-                    opened.map_err(regions::RegionsBusy::text)
-                });
                 match opened {
                     Ok(()) => remember(&state, cx),
                     Err(error) => window.push_notification(Notification::error(error), cx),
@@ -39,6 +36,44 @@ pub(crate) fn open(state: StateArc, regions: BTreeSet<Region>, window: &mut Wind
             });
         })
         .detach();
+}
+
+/// Undo, or with `redo` redo, the last edit, and whether that changed anything.
+/// When the edit is in closed regions they open first, on another thread, and the
+/// step follows there: this is then `false`, and the panel hears of the step from
+/// `pending_selection_sync`. It is dropped when there is another edit by then.
+pub(crate) fn step_history(state: &StateArc, redo: bool, executor: &BackgroundExecutor) -> bool {
+    let mut open = state.write();
+    if !redo {
+        // A plugin's interaction still open is the newest edit.
+        crate::extend::finish_interactions(&mut open, true);
+    }
+    let regions = open.scene.regions_of_next_step(redo);
+    let files = split_files::files_of(&open.scene.world());
+    // When it has to wait, the step itself says for what.
+    let files = files.filter(|_| !regions.is_empty() && open.scene.regions_busy().is_none());
+    let Some(files) = files else {
+        return crate::ui::panel::step_history(&mut open, redo);
+    };
+    let history = Arc::clone(open.scene.history());
+    let revision = lock(&history).revision();
+    drop(open);
+    let state = Arc::clone(state);
+    let step = async move {
+        let opened = regions::open_in_steps(&state, &files, &regions).await;
+        let mut state = state.write();
+        if let Err(error) = opened {
+            state.scene.pending_notice = Some(error);
+            return;
+        }
+        let is_same =
+            Arc::ptr_eq(&history, state.scene.history()) && lock(&history).revision() == revision;
+        if is_same && crate::ui::panel::step_history(&mut state, redo) {
+            state.scene.pending_selection_sync = true;
+        }
+    };
+    executor.spawn(step).detach();
+    false
 }
 
 /// Close `regions`, or say why not.
@@ -56,6 +91,10 @@ pub(crate) fn close(
     window.refresh();
 }
 
+/// Held while what is closed is read and remembered. Of two quick clicks the
+/// later one is then remembered last.
+static REMEMBERS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 /// The level opens like this the next time.
 fn remember(state: &StateArc, cx: &mut App) {
     let state = state.read();
@@ -63,8 +102,12 @@ fn remember(state: &StateArc, cx: &mut App) {
     let (Some(level), Some(project)) = (state.scene.current_scene.clone(), project) else {
         return;
     };
-    let closed = split_files::closed_regions(&state.scene.world());
+    let Some(files) = split_files::files_of(&state.scene.world()) else {
+        return;
+    };
     let write = async move {
+        let _remembers = REMEMBERS.lock();
+        let closed = split_files::closed_in(&files);
         if let Err(error) = regions::remember(project.as_ref(), &level, closed) {
             tracing::warn!("Which regions are closed is not remembered: {error:#}");
         }

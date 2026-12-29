@@ -5279,6 +5279,7 @@ dependencies = [
  "helio-core",
  "helio-feature-api",
  "helio-foliage-api",
+ "helio-frame-api",
  "helio-mesh-api",
  "helio-pass-foliage-gbuffer",
  "helio-pass-foliage-place",
@@ -5329,6 +5330,7 @@ dependencies = [
  "helio",
  "helio-core",
  "helio-foliage-api",
+ "helio-frame-api",
  "helio-graph-asset",
  "helio-mesh-api",
  "helio-pass-foliage-place",
@@ -5339,6 +5341,7 @@ dependencies = [
  "pollster 0.4.0",
  "pulsar_air",
  "pulsar_class",
+ "pulsar_events",
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
@@ -6837,6 +6840,7 @@ dependencies = [
  "image",
  "log",
  "scenedb_api",
+ "serde_json",
  "solid-fbx",
  "solid-gltf",
  "solid-obj",
@@ -7217,6 +7221,10 @@ dependencies = [
  "twox-hash",
  "wgpu",
 ]
+
+[[package]]
+name = "helio-network-fit"
+version = "0.1.0"
 
 [[package]]
 name = "helio-pass-air-light"
@@ -7789,6 +7797,7 @@ dependencies = [
  "helio-light-api",
  "helio-mats",
  "helio-mesh-api",
+ "helio-network-fit",
  "helio-pass-media-composite",
  "helio-scene-join",
  "helio-settings",
@@ -8079,6 +8088,7 @@ dependencies = [
  "scenedb_api",
  "serde_json",
  "tracing",
+ "weather_sim",
  "wgpu",
 ]
 
@@ -8412,6 +8422,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-pass-wind"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "wgpu",
+]
+
+[[package]]
 name = "helio-portal-api"
 version = "0.1.0"
 dependencies = [
@@ -8449,6 +8470,7 @@ dependencies = [
  "helio-pass-reference",
  "helio-pass-selection-outline",
  "helio-pass-ssr",
+ "helio-pass-wind",
  "helio-spine",
  "image",
  "log",
@@ -8818,6 +8840,7 @@ dependencies = [
  "helio-pass-ssr",
  "helio-pass-status-screen",
  "helio-pass-tsr",
+ "helio-pass-wind",
  "helio-presets",
  "helio-settings",
  "helio-spine",
@@ -19835,7 +19858,9 @@ dependencies = [
 name = "sky_component"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "bytemuck",
+ "editor_task_queue",
  "engine_backend",
  "engine_class_derive",
  "engine_fs",
@@ -19846,6 +19871,8 @@ dependencies = [
  "helio-pass-sky",
  "helio-scene-join",
  "helio_component",
+ "parking_lot 0.12.5",
+ "profiling_api",
  "pulsar_air",
  "pulsar_class",
  "pulsar_component_lifecycle",
@@ -19857,6 +19884,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "weather_sim",
  "wgpu",
 ]
 
@@ -24452,6 +24480,10 @@ dependencies = [
  "once_cell",
  "pkg-config",
 ]
+
+[[package]]
+name = "weather_sim"
+version = "0.1.0"
 
 [[package]]
 name = "web-sys"

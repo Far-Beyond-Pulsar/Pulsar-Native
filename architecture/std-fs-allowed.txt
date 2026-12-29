@@ -73,7 +73,7 @@ crates/editor/ui_level_editor/src/ui/panel/pie.rs | cargo's output dylib and the
 crates/editor/ui_level_editor/src/ui/viewport/helio_viewport/mod.rs | the high-res screenshot's OS temp file and its copy to a save-dialog path
 crates/editor/ui_level_editor/src/ui/viewport/helio_viewport/thumbnail.rs | a PNG the `png` encoder streams into an OS temp file
 crates/editor/ui_log_viewer/src/utils/gpu_info.rs | reads the Linux kernel's /proc and /sys GPU driver files (cfg linux)
-plugins/vendor/meshes/asset-compat/src/texture_loader.rs | Helio-layer format crate (no engine_fs): solid_rs opens the model by real path, so its texture lookups read real paths (3 fns)
+plugins/vendor/meshes/asset-compat/src/texture_loader.rs | Helio-layer format crate (no engine_fs): solid_rs opens the model by real path, so its texture lookups and its glTF document are read by real paths (4 fns)
 plugins/vendor/meshes/snapshot/src/renderer.rs | Helio-layer tool crate (no engine_fs): the caller passes a real model path; its sidecar base-colour scan (1 fn)
 plugins/vendor/meshes/vg/stream/src/source.rs | Helio-layer: VgeoBytes::open takes a real path from a tool or example; Pulsar reads through open_reader (1 fn)
 plugins/vendor/sky/feature/src/sky_texture.rs | Helio-layer feature crate: polls the mtime of the real file the sky component registered, for hot reload (1 fn)

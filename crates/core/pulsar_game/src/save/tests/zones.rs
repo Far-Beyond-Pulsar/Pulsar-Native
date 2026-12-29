@@ -543,11 +543,13 @@ fn a_player_goes_on_in_the_next_zone_with_what_is_theirs() {
     land.rest();
     assert_has(land.game(0), 1, &ann, &roles);
     keep(land.game(0));
-    land.until(|land| land.game(1).parcels_waiting() == 0);
+    land.until(|land| {
+        keep(land.game(1));
+        land.game(1).parcels_waiting() == 0
+    });
 
     // She joins again: where she began does not take her for a new one, not
     // even after it ended.
-    keep(land.game(1));
     land.crash(1);
     land.start(1);
     land.join(&[]);

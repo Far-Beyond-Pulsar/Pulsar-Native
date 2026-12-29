@@ -144,6 +144,223 @@ fn there_and_back_changes_nothing() {
     assert_eq!(files(project.folder.path()), split);
 }
 
+/// What another window saves after the level was read would be lost.
+#[test]
+fn a_level_is_held_from_reading_it_to_writing_it_as_one_file() {
+    let project = split_town();
+    let file = lock::lock_file_of(&objects_folder(&project.level));
+    let is_held = std::rc::Rc::new(std::cell::Cell::new(false));
+    let seen = std::rc::Rc::clone(&is_held);
+    AFTER_HEADER.set(Some(Box::new(move || {
+        let taken = engine_fs::providers::try_lock_file(&file).unwrap();
+        seen.set(taken.is_none());
+    })));
+    assert_eq!(convert_to_one_file(&project.level).unwrap(), []);
+    assert!(is_held.get(), "another window could write it");
+}
+
+/// A package or a game would be without the objects, and nothing would say so.
+#[test]
+fn a_level_that_becomes_one_file_while_it_is_read_is_whole() {
+    let becomes_one_file = |level: &Path| {
+        let level = level.to_owned();
+        AFTER_HEADER.set(Some(Box::new(move || {
+            assert_eq!(convert_to_one_file(&level).unwrap(), []);
+        })));
+    };
+    let project = split_town();
+    becomes_one_file(&project.level);
+    let read = read(&project.level).unwrap();
+    assert!(read.split.is_none() && read.problems.is_empty());
+    assert_eq!(names(&read.level), ["Town", "Mill", "Inn", "Lamp"]);
+
+    let project = split_town();
+    becomes_one_file(&project.level);
+    let closed = BTreeSet::from([Region { x: 5, z: 5 }]);
+    let in_part = read_in_part(&project.level, &closed, None).unwrap();
+    assert!(in_part.is_none(), "it has to be read whole");
+}
+
+/// The disk is full, or another program is in the way.
+#[test]
+fn a_split_that_failed_can_be_done_again() {
+    let project = split_town();
+    let level = read(&project.level).unwrap().level;
+    assert_eq!(convert_to_one_file(&project.level).unwrap(), []);
+    let before = std::fs::read(&project.level).unwrap();
+    let folder = objects_folder(&project.level);
+    // Not where a file is written: it is nothing of the split.
+    let note = folder.join("note.txt");
+    let in_the_way = folder.join(file_of(&id_of(&level, "Lamp")));
+    std::fs::create_dir_all(in_the_way.join("folder")).unwrap();
+    std::fs::write(&note, "keep").unwrap();
+
+    let split = || split_into_regions(&project.level, "town.level", |_| HashSet::new());
+    assert!(split().is_err());
+    assert_eq!(std::fs::read(&project.level).unwrap(), before);
+    assert_eq!(files(&folder), [(note, "keep".to_owned())]);
+    std::fs::remove_dir_all(&in_the_way).unwrap();
+    split().unwrap();
+    assert!(unfinished_saves(&project.level).is_empty());
+    assert_eq!(names(&read(&project.level).unwrap().level).len(), 4);
+}
+
+/// The level in one file, as another window that has it open saves it.
+fn town_with_tavern() -> Vec<u8> {
+    let mut level = town();
+    change(&mut level, "Inn")["name"] = "Tavern".into();
+    text(&level).unwrap()
+}
+
+#[test]
+fn a_split_does_not_lose_what_another_window_saves_meanwhile() {
+    let folder = tempfile::tempdir().unwrap();
+    let level = folder.path().join("town.level");
+    std::fs::write(&level, town().to_string()).unwrap();
+    let theirs = town_with_tavern();
+    let split = split_into_regions(&level, "town.level", |_| {
+        assert!(save_one_file(&level, &theirs).unwrap());
+        HashSet::new()
+    });
+    assert!(split.is_err());
+    assert_eq!(std::fs::read(&level).unwrap(), theirs);
+    assert!(object::object_files(&objects_folder(&level))
+        .unwrap()
+        .is_empty());
+}
+
+/// Both give the objects the same ids, so what the one takes back would be the
+/// other's. `town.level2d` has its objects in the same folder.
+#[test]
+fn of_two_windows_that_split_at_once_one_does() {
+    for other in ["town.level", "town.level2d"] {
+        let folder = tempfile::tempdir().unwrap();
+        let level = folder.path().join("town.level");
+        let other = folder.path().join(other);
+        std::fs::write(&level, town().to_string()).unwrap();
+        std::fs::write(&other, town().to_string()).unwrap();
+        let mut theirs = Vec::new();
+        let split = split_into_regions(&level, "town.level", |_| {
+            split_into_regions(&other, "town.level", |_| HashSet::new()).unwrap();
+            theirs = files(folder.path());
+            HashSet::new()
+        });
+        assert!(split.is_err());
+        assert_eq!(files(folder.path()), theirs);
+        assert_eq!(names(&read(&other).unwrap().level).len(), 4);
+    }
+}
+
+#[test]
+fn a_level_in_one_file_is_saved_only_while_it_is_one() {
+    let project = split_town();
+    let before = files(project.folder.path());
+    let theirs = town_with_tavern();
+    assert!(!save_one_file(&project.level, &theirs).unwrap());
+    assert_eq!(files(project.folder.path()), before);
+
+    // It replaces the level: what was split there is gone.
+    write_one_file(&project.level, &theirs).unwrap();
+    assert!(!objects_folder(&project.level).exists());
+    std::fs::remove_file(&project.level).unwrap();
+    assert!(save_one_file(&project.level, &theirs).unwrap());
+    assert_eq!(std::fs::read(&project.level).unwrap(), theirs);
+}
+
+/// Another window ended after its split began to count, and before the header.
+#[test]
+fn a_save_as_one_file_finishes_a_split_that_was_left() {
+    let project = split_town();
+    let header = std::fs::read_to_string(&project.level).unwrap();
+    std::fs::write(&project.level, town().to_string()).unwrap();
+    let mut changes = Changes::default();
+    changes.header = Some(header.clone());
+    let folder = objects_folder(&project.level);
+    changes.note(&project.level, &folder).unwrap();
+    assert!(!save_one_file(&project.level, &town_with_tavern()).unwrap());
+    assert_eq!(std::fs::read_to_string(&project.level).unwrap(), header);
+}
+
+/// Somebody may be splitting the level, which has no objects until that is done.
+#[test]
+fn a_level_in_one_file_waits_for_who_writes_it() {
+    let save: fn(&Path, &[u8]) -> Result<()> = |path, text| save_one_file(path, text).map(|_| ());
+    for write in [write_one_file, save] {
+        let folder = tempfile::tempdir().unwrap();
+        let level = folder.path().join("town.level");
+        std::fs::write(&level, town().to_string()).unwrap();
+        let theirs = town_with_tavern();
+        let held = lock::hold(&objects_folder(&level)).unwrap();
+        let (say, said) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            // Of the closure, so that a failure in it lets the writer go.
+            let held = held;
+            let (level, theirs) = (&level, &theirs);
+            scope.spawn(move || say.send(write(level, theirs).is_ok()).unwrap());
+            // Right code never says anything here, however slow it is.
+            let early = said.recv_timeout(Duration::from_millis(300));
+            assert!(early.is_err(), "it does not wait");
+            drop(held);
+            assert!(said.recv().unwrap());
+        });
+        assert_eq!(std::fs::read(&level).unwrap(), theirs);
+    }
+}
+
+/// Another program has one of the objects' files open.
+#[cfg(windows)]
+#[test]
+fn a_level_is_one_file_though_its_objects_cannot_be_deleted() {
+    use std::os::windows::fs::OpenOptionsExt as _;
+    let project = split_town();
+    let level = read(&project.level).unwrap().level;
+    let lamp = objects_folder(&project.level).join(file_of(&id_of(&level, "Lamp")));
+    // Others may read it, not delete it.
+    let read_only = 1;
+    let mut open = std::fs::OpenOptions::new();
+    let open = open.read(true).share_mode(read_only).open(&lamp).unwrap();
+    assert_eq!(convert_to_one_file(&project.level).unwrap(), []);
+    assert!(lamp.exists() && read(&project.level).unwrap().split.is_none());
+
+    let split = || split_into_regions(&project.level, "town.level", |_| HashSet::new());
+    let error = split().unwrap_err().to_string();
+    assert!(error.contains("town.objects"), "{error}");
+    drop(open);
+    // What else a save may leave in the folder is no object.
+    let folder = objects_folder(&project.level);
+    std::fs::remove_dir_all(&folder).unwrap();
+    std::fs::create_dir_all(folder.join("00")).unwrap();
+    std::fs::write(folder.join("save.journal.old"), "").unwrap();
+    split().unwrap();
+}
+
+/// The header holds what plugins keep with a level, which has no limit.
+#[test]
+fn a_large_header_is_one_of_a_split_level() {
+    let project = split_town();
+    let mut header: Value =
+        serde_json::from_slice(&std::fs::read(&project.level).unwrap()).unwrap();
+    header["editor"]["paint"] = "x".repeat(3 << 20).into();
+    std::fs::write(&project.level, header.to_string()).unwrap();
+    let text: Value = serde_json::from_str(&read_text(&project.level).unwrap()).unwrap();
+    assert_eq!(names(&text).len(), 4);
+}
+
+/// The person may still need what a save was to write that was not finished.
+#[test]
+fn what_an_unfinished_save_left_is_kept_beside_one_file() {
+    let project = split_town();
+    let folder = objects_folder(&project.level);
+    let kept = folder.join("save.journal.old");
+    std::fs::write(&kept, "Tavern").unwrap();
+    assert_eq!(convert_to_one_file(&project.level).unwrap(), []);
+    assert_eq!(unfinished_saves(&project.level), [kept]);
+    assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
+    // It is no object: the level may be split again.
+    split_into_regions(&project.level, "town.level", |_| HashSet::new()).unwrap();
+    assert_eq!(names(&read(&project.level).unwrap().level).len(), 4);
+}
+
 #[test]
 fn a_save_writes_only_what_changed() {
     let project = split_town();
@@ -303,6 +520,71 @@ fn what_is_wrong_is_said_and_kept() {
     let level = read(&project.level).unwrap().level;
     assert_eq!(names(&level), ["Town", "Mill", "Inn"]);
     assert_eq!(named(&level, "Inn")["locked"], true);
+}
+
+/// Its parent is not there, and it gets another one before it goes to the top.
+#[test]
+fn an_object_that_gets_a_parent_forgets_the_one_it_lost() {
+    let project = split_town();
+    let level = read(&project.level).unwrap().level;
+    let town = file_of(&id_of(&level, "Town"));
+    std::fs::remove_file(objects_folder(&project.level).join(town)).unwrap();
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    let mut split = split.unwrap();
+    let mill = id_of(&level, "Mill");
+    for parent in [Value::from(mill), Value::Null] {
+        change(&mut level, "Inn")["parent"] = parent;
+        assert_eq!(save(&project, &mut split, &level, &[]).written, 1);
+    }
+    let inn = id_of(&level, "Inn");
+    let file = objects_folder(&project.level).join(file_of(&inn));
+    let object: Value = serde_json::from_slice(&std::fs::read(file).unwrap()).unwrap();
+    assert_eq!(object["parent"], Value::Null);
+    let lost = |it: &Problem| matches!(it, Problem::NoParent { id, .. } if *id == inn);
+    assert!(!read(&project.level).unwrap().problems.iter().any(lost));
+}
+
+/// Someone deleted the file of a closed object.
+#[test]
+fn an_object_that_is_gone_does_not_keep_the_others_out() {
+    let project = split_town();
+    let Read { level, split, .. } = read(&project.level).unwrap();
+    let mut split = split.unwrap();
+    let ids = BTreeSet::from(["Town", "Mill", "Lamp"].map(|name| id_of(&level, name)));
+    let town = file_of(&id_of(&level, "Town"));
+    std::fs::remove_file(objects_folder(&project.level).join(town)).unwrap();
+    let some = split.read_some(&project.level, &ids).unwrap();
+    let mut some_names = names(&some);
+    some_names.sort_unstable();
+    assert_eq!(some_names, ["Lamp", "Mill"]);
+    // The file goes on naming the parent, which may come back.
+    let before = files(project.folder.path());
+    save(&project, &mut split, &some, &[]);
+    assert_eq!(files(project.folder.path()), before);
+}
+
+/// A copy of the level would lack what is closed, and count as saved.
+#[test]
+fn objects_that_are_all_gone_are_an_error() {
+    for one_file in [true, false] {
+        let project = split_town();
+        let Read { level, split, .. } = read(&project.level).unwrap();
+        let mut split = split.unwrap();
+        let folder = objects_folder(&project.level);
+        if one_file {
+            // It stays when it has the journal of a save that was not finished.
+            std::fs::write(folder.join("save.journal.old"), "Tavern").unwrap();
+            assert_eq!(convert_to_one_file(&project.level).unwrap(), []);
+        } else {
+            std::fs::remove_dir_all(&folder).unwrap();
+        }
+        let ids = BTreeSet::from([id_of(&level, "Lamp")]);
+        assert!(split.read_some(&project.level, &ids).is_err());
+        let nothing = split.read_some(&project.level, &BTreeSet::new()).unwrap();
+        assert!(names(&nothing).is_empty());
+    }
 }
 
 /// Two branches put two objects under each other.
