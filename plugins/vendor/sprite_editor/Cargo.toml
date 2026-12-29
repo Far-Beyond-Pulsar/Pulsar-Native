@@ -8,9 +8,6 @@ description = "Sprite editor (pulsar.sprite_editor): the plugin's root crate, th
 # `examples/` would be the plugin's examples crate, not this package's examples.
 autoexamples = false
 
-[package.metadata.cargo-shear]
-ignored = ["pulsar_world_registry"]
-
 [features]
 # The plugin as a library of its own, loaded by the editor from plugins/editor:
 # cargo build -p <this package> --release --features dll
