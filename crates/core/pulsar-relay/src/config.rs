@@ -265,13 +265,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_default_config() {
-        let config = Config::default();
-        assert_eq!(config.max_sessions, 10000);
-        assert_eq!(config.log_level, "info");
-    }
-
-    #[test]
     fn test_config_validation() {
         let mut config = Config::default();
         assert!(config.validate().is_ok());

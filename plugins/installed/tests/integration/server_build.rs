@@ -5,7 +5,7 @@
 //! a cold target directory), so it is ignored by default:
 //!
 //! ```text
-//! cargo test -p installed_plugins --test server_build -- --ignored --nocapture
+//! cargo test -p installed_plugins --test integration server_build:: -- --ignored --nocapture
 //! ```
 
 use std::collections::BTreeSet;

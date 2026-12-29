@@ -1,7 +1,7 @@
 //! The fixture of the Clade render regression case is the same every time: its files, and what the
 //! Clade cook makes of them. A case whose plant changed between runs would measure the plant.
 
-#[path = "common/clade_plant.rs"]
+#[path = "../common/clade_plant.rs"]
 mod clade_plant;
 
 use helio_clade_build::cook::{cook_layered, CookOptions};
