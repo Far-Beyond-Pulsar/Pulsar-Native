@@ -38,6 +38,7 @@ helio-core = { workspace = true, optional = true }
 serde = { workspace = true, features = ["derive"] }
 # What a session says of the level's layers (`scene::level_streaming::layers`).
 bincode = { workspace = true }
+uuid = { workspace = true, features = ["v4"] }
 editor_task_queue = { workspace = true }
 rayon = "1"
 # What the editor asks of a game it started (`services::game_line`).

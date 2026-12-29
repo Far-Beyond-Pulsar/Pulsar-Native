@@ -4380,6 +4380,7 @@ dependencies = [
  "tokio",
  "tracing",
  "ui",
+ "uuid 1.25.0",
  "web-time",
  "wgpu",
  "windows 0.62.2",
