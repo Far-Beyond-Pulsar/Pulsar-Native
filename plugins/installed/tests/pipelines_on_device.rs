@@ -158,7 +158,6 @@ fn refused(
     let eye = glam::Vec3::new(0.0, 2.0, 6.0);
     let camera = FrameView {
         coordinate_space: None,
-        identity: None,
         eye: eye.as_dvec3(),
         forward: (-eye).normalize(),
         up: glam::Vec3::Y,

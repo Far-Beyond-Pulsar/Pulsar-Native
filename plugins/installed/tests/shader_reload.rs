@@ -230,7 +230,6 @@ fn an_edit_of_any_shader_of_the_default_pipeline_reaches_it() {
     let eye = glam::Vec3::new(0.0, radius, radius * 4.0);
     let camera = FrameView {
         coordinate_space: None,
-        identity: None,
         eye: eye.as_dvec3(),
         forward: (-eye).normalize(),
         up: glam::Vec3::Y,

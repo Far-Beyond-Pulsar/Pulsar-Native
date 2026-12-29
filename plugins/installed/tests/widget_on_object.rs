@@ -291,7 +291,6 @@ fn a_marker_is_drawn_where_the_frame_shows_its_object() {
         renderer.step_scene(&mut scene.write());
         let view = FrameView {
             coordinate_space: None,
-            identity: None,
             eye,
             forward: Vec3::NEG_Z,
             up: Vec3::Y,
