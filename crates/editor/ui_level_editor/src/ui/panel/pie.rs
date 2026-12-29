@@ -47,7 +47,10 @@ pub(crate) fn begin_pie(
         if state.scene.refuses_play() {
             return;
         }
-        state.scene.is_edit_mode().then(|| state.scene.shared_scene())
+        state
+            .scene
+            .is_edit_mode()
+            .then(|| state.scene.shared_scene())
     };
     if let Some(scene) = edited {
         crate::extend::run_play_hooks(&scene);

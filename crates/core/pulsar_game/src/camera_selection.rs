@@ -26,9 +26,7 @@
 
 use crate::render_camera::RenderCamera;
 use engine_backend::scene::game_hooks::ViewTurn;
-use engine_backend::scene::{
-    hierarchy_transform::world_matrix_of, SceneWorldExt, ViewOverride,
-};
+use engine_backend::scene::{hierarchy_transform::world_matrix_of, SceneWorldExt, ViewOverride};
 use helio_component::components::{
     camera_on_object, highest_priority_camera, CameraRig, ResolvedProjection, SelectedCamera,
 };
@@ -193,7 +191,10 @@ fn select_world_camera_turned(
 ) -> Option<RenderCamera> {
     let world = &store.world;
     // A held view (`ViewOverride`, a cutscene for one) is above the view target.
-    let held = world.query::<&ViewOverride>().next().map(|(entity, _)| entity);
+    let held = world
+        .query::<&ViewOverride>()
+        .next()
+        .map(|(entity, _)| entity);
     if let Some(target) = held {
         let camera = view_target_camera(world, target, None)
             .or_else(|| render_camera(world, target, None, None));
@@ -292,11 +293,11 @@ mod tests {
             store.world.insert(entity, ObjectType::Camera);
             store.world.insert(
                 entity,
-                Transform {
+                Transform::new(TransformValue {
                     position: [x, 0.0, 0.0],
                     rotation: [0.0; 3],
                     scale: [1.0; 3],
-                },
+                }),
             );
             entity
         };
