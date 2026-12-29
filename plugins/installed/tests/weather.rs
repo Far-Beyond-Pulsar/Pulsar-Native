@@ -6,12 +6,14 @@ use std::time::{Duration, Instant};
 
 use engine_backend::scene::lock::SceneLockExt as _;
 use fog_plugin::fog_component::{GlobalFogComponent, OfWeather};
-use glam::{DVec3, Vec3};
+use glam::{DMat4, DQuat, DVec3, Vec3};
 use installed_plugins as _;
+use lights_plugin::lights_component::LightComponent;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::HEADLESS_STEP;
 use pulsar_game::tick::TickLoop;
+use pulsar_scene_model::{attachments, hierarchy_transform};
 use serde_json::json;
 use voxel_plugin::voxel_component::{VoxelAir, VoxelTerrainComponent, VoxelTerrainLayersComponent};
 
@@ -128,6 +130,7 @@ fn planet(
     let sky = json!({
         "placement": "PlanetAtOwner", "planet_radius_km": RADIUS / 1000.0,
         "clouds_enabled": true, "cloud_coverage": 0.5, "weather_speed": 600.0,
+        "cloud_pole": [0.0, 1.0, 0.0],
     });
     let mut ground = VoxelTerrainComponent::planet(RADIUS);
     ground.gravity = 3.7;
@@ -143,25 +146,33 @@ fn planet(
                 "bounded": false, "surface_height_offset": sea,
             })),
         ],
+        "sun": [component("LightComponent", json!({
+            "general": { "light_type": "Directional" },
+        }))],
     });
+    let objects = vec![object("planet", 0.0), object("sun", 0.0)];
     write(
         &folder.join("a.level"),
-        &level(vec![object("planet", 0.0)], components, json!({})),
+        &level(objects, components, json!({})),
     );
     begin(folder)
 }
 
-/// The weather of places all round the planet from its south to its north, once
-/// it is there.
-fn all_round(game: &mut TickLoop) -> Vec<pulsar_air::weather::Weather> {
-    let began = Instant::now();
-    let places: Vec<DVec3> = (0..400)
+/// Places all round the planet from its south to its north.
+fn places() -> Vec<DVec3> {
+    (0..400)
         .map(|i| {
             let (y, a) = ((f64::from(i) + 0.5) / 200.0 - 1.0, f64::from(i) * 2.399_963);
             let across = (1.0 - y * y).sqrt();
             DVec3::new(across * a.cos(), y, across * a.sin()) * RADIUS
         })
-        .collect();
+        .collect()
+}
+
+/// The weather of those, once it is there.
+fn all_round(game: &mut TickLoop) -> Vec<pulsar_air::weather::Weather> {
+    let began = Instant::now();
+    let places = places();
     let mut near = Vec::new();
     while near.iter().all(Option::is_none) {
         assert!(
@@ -224,7 +235,9 @@ fn no_dust_rises_from_a_sea() {
 fn rain_wets_the_land_and_snow_lies_where_it_is_cold() {
     let folder = tempfile::tempdir().expect("a folder");
     let green = VoxelTerrainLayersComponent::earth();
-    let all = all_round(&mut planet(folder.path(), green, "Earth", 0.0));
+    let mut game = planet(folder.path(), green, "Earth", 0.0);
+    let all = all_round(&mut game);
+    the_light_that_is_the_sun_tells_the_hour(&mut game);
     assert!(all.iter().all(|near| (0.0..=1.0).contains(&near.soaked)));
     let damp = mean(&all, |near| near.damp);
     assert!((0.4..0.95).contains(&damp), "{damp}: Earth's air is damp");
@@ -236,6 +249,89 @@ fn rain_wets_the_land_and_snow_lies_where_it_is_cold() {
     let (cold, warm) = (mean(&poles, |n| n.lies), mean(tropics, |n| n.lies));
     println!("{wettest} of the top is wet, snow: {cold} and {warm} kg/m²");
     assert!(cold > 1.0 && warm < 0.1 * cold, "{cold} and {warm} kg/m²");
+}
+
+/// The light of the level is turned, and with it goes the day: the land is warm
+/// after noon and has mist at dawn. The sea stays as it is.
+fn the_light_that_is_the_sun_tells_the_hour(game: &mut TickLoop) {
+    // Eight places of the sun round the equator, from +x to +z.
+    let sun = |i: u32| {
+        let (sine, cosine) = (f64::from(i) * std::f64::consts::FRAC_PI_4).sin_cos();
+        DVec3::new(cosine, 0.0, sine)
+    };
+    let east = |at: DVec3| at.x.atan2(at.z).to_degrees();
+    let mut with_sun = |toward: DVec3| {
+        {
+            let store = game.scene_store.write_traced();
+            let (light, _) = store
+                .world
+                .query::<&LightComponent>()
+                .next()
+                .expect("a light");
+            let object = attachments::owner_of(&store.world, light).expect("its object");
+            let mut pose = hierarchy_transform::world_transform_of(&store.world, object).unwrap();
+            // It shines down its object.
+            let turned = DQuat::from_rotation_arc(DVec3::Y, toward);
+            pose.rotation = hierarchy_transform::from_matrix(DMat4::from_quat(turned)).rotation;
+            hierarchy_transform::set_world_transform(&store.world, object, pose);
+            let sun = pulsar_air::sun::toward(&store.world)
+                .expect("a sun")
+                .as_dvec3();
+            assert!(sun.distance(toward) < 1.0e-3, "{sun} is not {toward}");
+        }
+        game.tick_once();
+        let store = game.scene_store.read_traced();
+        let mut near = Vec::new();
+        pulsar_air::weather::at_all(&store.world, &places(), &mut near);
+        near.into_iter()
+            .map(|near| near.expect("weather"))
+            .collect::<Vec<_>>()
+    };
+    let hours: Vec<_> = (0..8).map(|i| with_sun(sun(i))).collect();
+    let range = |place: usize| {
+        let warmth = hours.iter().map(|all| all[place].warmth);
+        warmth.clone().fold(0.0, f32::max) - warmth.fold(1.0e3, f32::min)
+    };
+    let ranges: Vec<f32> = (0..400).map(range).collect();
+    let most = ranges.iter().copied().fold(0.0, f32::max);
+    let still = ranges.iter().filter(|range| **range < 0.5).count();
+    println!("{most} K from night to day on land, {still} of 400 places have none");
+    assert!((8.0..20.0).contains(&most), "{most} K");
+    // Where that is most, it is warmest some way past noon.
+    let place = (0..400)
+        .max_by(|a, b| ranges[*a].total_cmp(&ranges[*b]))
+        .unwrap();
+    let hour = |i: u32| {
+        let past_noon = east(places()[place]) - east(sun(i));
+        (12.0 + past_noon / 15.0).rem_euclid(24.0)
+    };
+    let at = |better: fn(f32, f32) -> bool| {
+        let warmth = |i: u32| hours[i as usize][place].warmth;
+        (0..8)
+            .reduce(|a, b| if better(warmth(b), warmth(a)) { b } else { a })
+            .map(hour)
+            .unwrap()
+    };
+    let (warmest, coldest) = (at(|b, a| b > a), at(|b, a| b < a));
+    assert!((12.0..17.0).contains(&warmest), "warmest at {warmest}");
+    assert!((2.0..8.0).contains(&coldest), "coldest at {coldest}");
+    // Mist that one sees is there in the dark or at dawn, if anywhere.
+    for (i, all) in (0..).zip(&hours) {
+        for (near, at) in all.iter().zip(places()) {
+            assert!(
+                near.mist < 2.0e-5 || at.normalize().dot(sun(i)) < 0.3,
+                "{near:?}"
+            );
+        }
+    }
+    let misty = |all: &Vec<pulsar_air::weather::Weather>| {
+        all.iter().filter(|near| near.mist > 2.0e-5).count()
+    };
+    println!(
+        "places with mist: {:?}",
+        hours.iter().map(misty).collect::<Vec<_>>()
+    );
+    assert!(hours.iter().map(misty).sum::<usize>() > 0);
 }
 
 fn the_wind_and_the_fog_are_the_weathers_where_they_follow_it() {
