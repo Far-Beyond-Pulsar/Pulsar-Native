@@ -151,6 +151,7 @@ fn frames_until_installed(gpu: &Gpu, renderer: &mut Renderer) -> usize {
 
 #[test]
 fn a_pipeline_builds_while_frames_draw_and_installs_when_done() {
+    let _session = crate::session::session();
     let Some(gpu) = gpu() else {
         eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: pipeline build off the frame thread");
         return;
@@ -191,6 +192,7 @@ fn a_pipeline_builds_while_frames_draw_and_installs_when_done() {
 
 #[test]
 fn a_pipeline_replacing_one_that_renders_builds_while_that_one_draws() {
+    let _session = crate::session::session();
     let Some(gpu) = gpu() else {
         eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: pipeline swap off the frame thread");
         return;
@@ -223,6 +225,7 @@ fn a_pipeline_replacing_one_that_renders_builds_while_that_one_draws() {
 
 #[test]
 fn a_pipeline_assigned_again_while_building_replaces_the_build() {
+    let _session = crate::session::session();
     let Some(gpu) = gpu() else {
         eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: pipeline reassigned while building");
         return;
@@ -247,6 +250,7 @@ fn a_pipeline_assigned_again_while_building_replaces_the_build() {
 
 #[test]
 fn apply_pending_pipeline_still_waits_for_the_build() {
+    let _session = crate::session::session();
     let Some(gpu) = gpu() else {
         eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: blocking pipeline apply");
         return;

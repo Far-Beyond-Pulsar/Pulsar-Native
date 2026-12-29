@@ -2,15 +2,59 @@
 
 #[path = "../common/basin.rs"]
 mod basin;
+#[path = "../common/blueprint_game.rs"]
+mod blueprint_game;
+#[path = "../common/clade_plant.rs"]
+mod clade_plant;
+#[path = "../common/session.rs"]
+mod session;
+#[path = "../common/widget_nodes.rs"]
+mod widget_nodes;
 
+mod asset_reload;
+mod bare_ragdoll;
+mod character;
 mod clade_regress_fixture;
 mod fluids;
 mod fluids_gas;
+mod fluids_online;
+mod fluids_own;
+mod fluids_planets;
+mod fluids_saved;
+mod game_instance;
+mod game_loop;
+mod gameplay_framework;
 mod geometry;
+mod level_streaming_physics;
+mod mesh_reimport;
+mod multiplayer;
+mod node_animations;
+mod npcs_behaviors;
+mod npcs_level;
+mod npcs_multiplayer;
+mod npcs_package;
+mod npcs_planets;
+mod npcs_presets;
 mod npcs_swim;
+mod npcs_voxel;
+mod npcs_watched;
+mod npcs_zones;
+mod overlap_events;
 mod plugin_locales;
 mod random_world_blueprint;
+mod save_game;
+mod scripting_plugins;
 mod server_build;
+mod sounds;
+mod vehicles;
+mod vehicles_bones;
+mod vehicles_package;
 mod voxel_asteroids;
 mod voxel_hidden;
+mod voxel_online;
 mod voxel_physics;
+mod voxel_sea;
+mod voxel_worlds;
+mod weather;
+mod widget_calls;
+mod widget_typescript;

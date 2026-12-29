@@ -1,5 +1,4 @@
-//! Blueprints written node by node and the projects around them, for the end-to-end tests (each includes
-//! this file with `#[path]`).
+//! Blueprints written node by node and the projects around them, for the end-to-end tests.
 
 #![allow(dead_code)]
 

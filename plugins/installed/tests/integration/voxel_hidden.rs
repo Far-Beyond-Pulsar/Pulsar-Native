@@ -19,6 +19,7 @@ fn show(world: &mut World, object: Entity, visible: bool) {
 
 #[test]
 fn a_hidden_parent_hides_the_terrain_and_the_sun_under_it() {
+    let _session = crate::session::session();
     let mut world = World::new();
     let under = |world: &mut World, name: &str| {
         let folder = world.spawn_object(SpawnObject::new(name)).unwrap();

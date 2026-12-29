@@ -1,4 +1,4 @@
-# A consumer whose requirement no installed plugin provides (tests/contracts.rs).
+# A consumer whose requirement no installed plugin provides (tests/projects/contracts.rs).
 id = "pulsar.test_missing"
 name = "Missing provider fixture"
 root = "test_missing_plugin"

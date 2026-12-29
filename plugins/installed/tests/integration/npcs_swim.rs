@@ -127,6 +127,7 @@ impl Level {
 
 #[test]
 fn an_npc_crosses_a_basin_of_the_engines_water() {
+    let _session = crate::session::session();
     budget::take_the_time_it_needs();
     let mut level = Level::new();
     let npc = level.object("npc", [-20.0, 0.0, 0.0]);
@@ -143,6 +144,7 @@ fn an_npc_crosses_a_basin_of_the_engines_water() {
 /// way and the speed.
 #[test]
 fn a_character_crosses_a_basin_of_the_engines_water() {
+    let _session = crate::session::session();
     budget::take_the_time_it_needs();
     let mut level = Level::new();
     let npc = level.object("npc", [-20.0, 1.0, 0.0]);

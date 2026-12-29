@@ -109,6 +109,7 @@ fn build(program: &Program, seed: i64) -> (VoxelTerrainStack, VoxelAir) {
 
 #[test]
 fn the_random_world_example_builds_varied_reproducible_worlds() {
+    let _session = crate::session::session();
     let program = program();
     let mut styles = std::collections::BTreeSet::new();
     let mut crater_sizes = Vec::new();

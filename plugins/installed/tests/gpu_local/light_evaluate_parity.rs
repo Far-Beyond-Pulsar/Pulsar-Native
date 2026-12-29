@@ -593,6 +593,7 @@ fn spawn_light(world: &mut pulsar_scenedb::World, row: GpuLight) {
 
 #[test]
 fn inline_evaluation_matches_batch_for_every_shape_and_emitter() {
+    let _session = crate::session::session();
     let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor());
     let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,

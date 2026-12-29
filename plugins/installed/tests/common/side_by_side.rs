@@ -1,6 +1,5 @@
 //! A game that ticks on a thread of its own while frames are drawn, as a game
-//! runs, and where in the code the two waited for the scene (each test that
-//! measures this includes this file with `#[path]`).
+//! runs, and where in the code the two waited for the scene.
 
 use std::collections::VecDeque;
 use std::sync::atomic::{AtomicBool, Ordering};

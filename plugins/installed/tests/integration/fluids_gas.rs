@@ -181,6 +181,7 @@ impl Level {
 
 #[test]
 fn smoke_waits_for_a_door_and_leaves_by_a_broken_window() {
+    let _session = crate::session::session();
     let mut level = Level::new();
     let door = level.door();
     let glass = level.block("Glass", GLASS);
@@ -262,6 +263,7 @@ fn smoke_waits_for_a_door_and_leaves_by_a_broken_window() {
 /// is, and takes them away when the play ends.
 #[test]
 fn smoke_and_flames_are_handed_to_the_fog() {
+    let _session = crate::session::session();
     let mut level = Level::of(SessionKind::Standalone);
     level.door();
     level.block("Glass", GLASS);
@@ -344,6 +346,7 @@ fn smoke_and_flames_are_handed_to_the_fog() {
 /// house, and puts it out before the oil is gone.
 #[test]
 fn oil_burns_until_its_smoke_puts_it_out() {
+    let _session = crate::session::session();
     let mut level = Level::new();
     level.block("Glass", GLASS);
     let pool = [

@@ -273,6 +273,7 @@ fn tabled_keys<'a>(source: &'a str, english: &BTreeMap<String, String>) -> Vec<&
 
 #[test]
 fn every_key_a_plugin_uses_exists_in_english() {
+    let _session = crate::session::session();
     let mut crates = Vec::new();
     crates_under(&vendor(), &mut crates);
     let mut problems = Vec::new();
@@ -333,6 +334,7 @@ fn every_key_a_plugin_uses_exists_in_english() {
 
 #[test]
 fn every_locales_folder_has_every_language() {
+    let _session = crate::session::session();
     let mut crates = Vec::new();
     crates_under(&vendor(), &mut crates);
     let mut problems = Vec::new();
@@ -371,6 +373,7 @@ fn every_locales_folder_has_every_language() {
 /// in the `translations!` of the plugin that registered them.
 #[test]
 fn plain_english_settings_text_has_a_translation() {
+    let _session = crate::session::session();
     let mut problems = Vec::new();
     let mut untranslated = BTreeSet::new();
     for plugin in std::fs::read_dir(vendor()).unwrap().flatten() {
@@ -432,6 +435,7 @@ fn plain_english_settings_text_has_a_translation() {
 /// one the host sets only when both take that crate from the shared libraries.
 #[test]
 fn every_plugin_library_links_the_shared_libraries() {
+    let _session = crate::session::session();
     let mut problems = Vec::new();
     for entry in std::fs::read_dir(vendor()).unwrap().flatten() {
         let Ok(text) = std::fs::read_to_string(entry.path().join("Cargo.toml")) else {
