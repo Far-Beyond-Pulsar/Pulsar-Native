@@ -7,6 +7,10 @@ description = "Runs Helio's GPU tests inside this workspace, where their dev-dep
 
 # Each target is a test file of a Helio crate, unchanged; the dev-dependencies are what that file imports.
 [[test]]
+name = "finished_frames"
+path = "../../crates/renderer/helio/crates/helio-core/tests/finished_frames.rs"
+
+[[test]]
 name = "reference_gpu"
 path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-reference/tests/reference_gpu.rs"
 
@@ -136,8 +140,3 @@ wgpu = { workspace = true, features = ["noop"] }
 
 [lints]
 workspace = true
-
-
-[[test]]
-name = "finished_frames"
-path = "../../crates/renderer/helio/crates/helio-core/tests/finished_frames.rs"
