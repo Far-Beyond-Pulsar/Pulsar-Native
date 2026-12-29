@@ -16372,6 +16372,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulsar_timeline"
+version = "0.1.0"
+dependencies = [
+ "pulsar_plugins",
+ "scenedb_api",
+]
+
+[[package]]
 name = "pulsar_traits"
 version = "0.1.0"
 dependencies = [
