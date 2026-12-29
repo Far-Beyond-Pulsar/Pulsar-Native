@@ -4392,6 +4392,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_traits",
  "pulsar_world_registry",
+ "rayon",
  "scenedb-inspector-agent",
  "scenedb_api",
  "serde",

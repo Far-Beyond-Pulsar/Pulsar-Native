@@ -56,6 +56,18 @@ pub trait RenderHostPart: Any + Send {
     /// wider than the picture (a lens's overscan).
     fn set_view(&mut self, _view: &DrawnView) {}
 
+    /// Whether it is worth calling [`Self::look`] this frame.
+    fn looks(&self) -> bool {
+        false
+    }
+
+    /// In a frame where [`Self::looks`], before [`Self::publish_frame`]: what
+    /// that needs to know of the scene alone. It runs beside the scene's flush to
+    /// the GPU, on a compute thread, so nothing of the mirror may be read here;
+    /// what it finds is the scene that is flushed. `camera`: as
+    /// `publish_frame`'s.
+    fn look(&mut self, _world: &pulsar_scenedb::World, _camera: Option<&helio::Camera>) {}
+
     /// Once a frame, after the scene is flushed to the GPU and before the
     /// frame renders: what the part publishes from the uploaded scene for
     /// the frame's passes (`Renderer::set_scene_payload`), such as the
