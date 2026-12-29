@@ -8,7 +8,7 @@
 //! tick loop after the script phase.
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard};
 
 use engine_backend::scene::EditorCamera;
@@ -95,6 +95,9 @@ struct State {
     quit: AtomicBool,
     in_background: AtomicBool,
     ejected: AtomicBool,
+    input_locked: AtomicBool,
+    /// Bits of the game time's factor, `^` 1.0's: zero is undilated.
+    time_scale: AtomicU32,
     landing: Mutex<Option<DVec3>>,
     /// 0: the game has not set a cap; else the cap plus one.
     frame_rate_cap: AtomicU64,
@@ -123,6 +126,29 @@ impl GameControl {
         self.0
             .input_mode
             .store(u8::from(mode == InputMode::Ui), Ordering::SeqCst);
+    }
+
+    /// Whether something staging the game holds its input
+    /// (`presentation::Presentation::lock_input`): the hosts' free cameras and
+    /// late look stand still.
+    pub fn input_locked(&self) -> bool {
+        self.0.input_locked.load(Ordering::SeqCst)
+    }
+
+    pub(crate) fn set_input_locked(&self, locked: bool) {
+        self.0.input_locked.store(locked, Ordering::SeqCst);
+    }
+
+    /// The factor game time ran at in the last tick, for a host that advances
+    /// the renderer's clock by wall time.
+    pub fn time_scale(&self) -> f32 {
+        f32::from_bits(self.0.time_scale.load(Ordering::SeqCst) ^ 1.0f32.to_bits())
+    }
+
+    pub(crate) fn set_time_scale(&self, scale: f32) {
+        self.0
+            .time_scale
+            .store(scale.to_bits() ^ 1.0f32.to_bits(), Ordering::SeqCst);
     }
 
     /// Whether a click in [`InputMode::Game`] leaves the cursor alone.

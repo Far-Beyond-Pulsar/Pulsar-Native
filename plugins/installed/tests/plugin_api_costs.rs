@@ -23,6 +23,7 @@ use character_plugin::CharacterComponent;
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use engine_fs::virtual_fs;
 use glam::{DVec3, Vec3};
+use installed_plugins::splines_plugin::splines_component::SplineComponent;
 use installed_plugins::sprites_plugin::sprites_component::SpriteComponent;
 use installed_plugins::{character_plugin, physics_plugin, voxel_plugin};
 use physics_api::body::RigidBody;
@@ -34,6 +35,7 @@ use pulsar_reflection::EngineClass;
 use pulsar_scenedb::{Component, Entity, World};
 use pulsar_solids::{sources, ColumnArea, SolidColumns};
 use pulsar_world_registry::{attach_value, tick_live_components, ComponentRuntimeState, Property};
+use splines_api::{ArcTable, Curve, CurveAlgorithm, SplineCurve, SplinePoint};
 use sprites_api::Sprite;
 use voxel_plugin::voxel_component::{
     runtime::wait_for_voxel_worlds, VoxelTerrainComponent, VoxelTerrainLayersComponent,
@@ -97,6 +99,7 @@ const EDITOR: &str = "used by an editor or a build, not by a frame";
 const MEASURED: &[&str] = &[
     "pulsar.character.api",
     "pulsar.physics.api",
+    "pulsar.splines.api",
     "pulsar.sprites.api",
 ];
 
@@ -287,6 +290,36 @@ fn a_component_costs_others_what_it_costs_its_plugin() {
         |sprite| &mut sprite.atlas_frame,
         [1, 2],
     );
+    let splines = SplineCurve::resolve().unwrap();
+    hold::<SplineComponent, _>(
+        "spline",
+        |world, object| splines.on(world, object),
+        splines.tension,
+        |spline| &mut spline.tension,
+        [0.25, 0.5],
+    );
+}
+
+/// A follower asks where a distance along a measured curve is, each frame.
+#[test]
+fn a_point_along_a_spline_is_found_without_allocating() {
+    let points = [
+        SplinePoint::new([0.0; 3]),
+        SplinePoint::new([4.0, 0.0, 0.0]),
+        SplinePoint::new([4.0, 0.0, 4.0]),
+    ];
+    let curve = Curve {
+        points: &points,
+        algorithm: CurveAlgorithm::CatmullRom,
+        closed: true,
+        tension: 0.0,
+    };
+    let table = ArcTable::new(&curve, 24, glam::Mat3::IDENTITY);
+    costs("splines: a point along a curve", || {
+        for i in 0..MANY {
+            black_box(table.at(black_box(i as f32 * 0.01)));
+        }
+    });
 }
 
 #[test]

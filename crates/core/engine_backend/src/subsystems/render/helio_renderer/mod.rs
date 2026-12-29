@@ -1,5 +1,6 @@
 //! Helio renderer — wgpu-based, renders directly into a WgpuSurface each frame.
 
+mod accumulation;
 mod animated_content;
 pub mod camera_flight;
 pub mod camera_ground;
@@ -27,6 +28,7 @@ pub mod render_features;
 pub mod renderer;
 pub mod scene_renderer;
 mod tool_overlay;
+mod view_transition;
 
 pub use animated_content::AnimatedContentRegistration;
 pub use camera_ground::{altitude_speed_scale, flight_freedom, CameraGround};
@@ -39,7 +41,8 @@ pub use host_parts::{RenderHostPart, RenderHostPartRegistration};
 pub use pad_control::{PadAction, PadInput};
 pub use render_features::{
     DrawnFieldOfView, DrawnResolution, EditorLines, EditorLinesRegistration,
-    RenderFeatureRegistration, ViewFieldOfViewRegistration, ViewOverscanRegistration,
+    RenderFeatureRegistration, ViewCamera, ViewFieldOfViewRegistration, ViewOverscanRegistration,
+    ViewSelectionRegistration,
 };
 pub use renderer::{
     CameraSync, CaptureView, CompletedDrag, EditorCameraState, EyeView, HelioEditorMailbox,

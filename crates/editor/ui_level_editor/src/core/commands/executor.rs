@@ -90,6 +90,12 @@ pub fn execute_command(state: &mut LevelEditorState, cmd: SceneCommand) -> Comma
     }
     let scope = command_scope(&state.scene.world(), &cmd);
     let label = command_label(&cmd);
+    if is_undoable {
+        // A previewed pose is not the level's: take it off before capturing.
+        let shared = state.scene.shared_scene();
+        crate::extend::run_edit_hooks(&shared, Some(&scope));
+        crate::extend::begin_recording(&shared, &scope);
+    }
     let pre_state = is_undoable.then(|| capture_history_subset(&state.scene.world(), &scope));
     // A shared session learns what the command did from the objects it touches.
     let shared_before = is_undoable
@@ -116,7 +122,13 @@ pub fn execute_command(state: &mut LevelEditorState, cmd: SceneCommand) -> Comma
         }
     }
 
-    if result.changed {
+    // A tool may keep the edit (auto-key): then it is not the level's.
+    let taken = result.changed
+        && is_undoable
+        && crate::extend::take_recorded(&state.scene.shared_scene(), &scope);
+    if taken {
+        state.scene.bump_revision(false);
+    } else if result.changed {
         if let Some(pre) = pre_state {
             let mut post_scope = scope;
             for id in &result.affected_ids {

@@ -12,7 +12,7 @@ impl HelioRenderer {
     pub fn set_stand_in(&mut self, picture: Option<Picture>) {
         if picture.is_none() && self.stand_in.is_some() {
             // The level moved on unseen: a clean start.
-            self.reset_taa_next_frame = true;
+            self.cut_next_frame = true;
             self.gizmo_dirty = true;
             self.blit = None;
         }

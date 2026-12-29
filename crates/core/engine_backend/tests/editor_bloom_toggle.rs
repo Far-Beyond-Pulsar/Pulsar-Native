@@ -112,6 +112,7 @@ fn a_game_draws_over_the_editors_baseline() {
     );
     let view = FrameView {
         coordinate_space: None,
+        identity: None,
         eye: glam::DVec3::ZERO,
         forward: glam::Vec3::NEG_Z,
         up: glam::Vec3::Y,

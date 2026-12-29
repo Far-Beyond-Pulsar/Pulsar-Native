@@ -39,6 +39,8 @@ pub use script_ref_bridge::{entity_with_stable_id, first_entity_named};
 
 pub mod asset_event_sources;
 pub mod component_events;
+// Changes to the drawn view, registered by plugins.
+pub mod view_modifier;
 // A plugin's component classes, registered from its root's build.
 pub mod class_spec;
 pub mod construct_pump;
@@ -99,6 +101,29 @@ pub fn install_scenedb_inspector(_world: &mut pulsar_scenedb::World) -> bool {
     false
 }
 pub use level_part::LevelPart;
+
+/// Which scene camera a view looks through. It travels with the frame's
+/// camera to the renderer: a change of it is a camera cut, and what is on
+/// `object` (its lens, its post-process) is the view's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct CameraIdentity {
+    /// The object the camera is on.
+    pub object: pulsar_scenedb::Entity,
+    /// The camera component instance; `None` for an object that is the
+    /// camera by itself (`ObjectType::Camera`).
+    pub component: Option<pulsar_scenedb::Entity>,
+}
+
+impl CameraIdentity {
+    /// The identity as `helio::Camera::identity` carries it.
+    pub fn bits(self) -> [u64; 2] {
+        [
+            self.object.bits(),
+            self.component
+                .map_or(u64::MAX, pulsar_scenedb::Entity::bits),
+        ]
+    }
+}
 pub use pulsar_scene_model::{
     attachments, components, frames, hierarchy_transform, instance, level_instances, partitions,
     pivots, shown, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId, Name,

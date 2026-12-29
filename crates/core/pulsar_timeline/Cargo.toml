@@ -1,0 +1,15 @@
+[package]
+name = "pulsar_timeline"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Clips on a timeline: the contract through which whoever owns a kind of asset plays, scrubs and bakes a stretch of it at the time a sequence says, headless and naming no kind."
+
+[dependencies]
+# The plugin gate: a registration names its origin and is asked only while
+# its plugin is enabled.
+pulsar_plugins = { workspace = true }
+pulsar_scenedb = { workspace = true }
+
+[lints]
+workspace = true
