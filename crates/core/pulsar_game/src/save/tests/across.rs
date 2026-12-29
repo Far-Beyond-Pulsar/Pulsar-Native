@@ -4,7 +4,7 @@ use pulsar_class::replication::Copied;
 use pulsar_script_vm::{ModuleBuilder, NativeRegistry, ReplicateTo, RunsOn};
 
 use super::gateway::{which, x, World, NORTH, SOUTH, WEST};
-use super::zones::land_project;
+use super::zones::{change_level, land_project};
 use super::*;
 
 const DOOR: &str = "Door-guid";
@@ -156,6 +156,75 @@ fn a_zone_knows_what_stands_across_its_edge() {
     store.write().world.despawn_tree(doomed);
     world.until("it is gone", |world| {
         which(world.zone(NORTH), "door").is_none()
+    });
+}
+
+/// The copy of a thing in a folder stands where the thing does in the world,
+/// whatever becomes of the folder in either zone.
+#[test]
+fn a_copy_of_a_thing_in_a_folder_is_in_none() {
+    let dir = door_project();
+    change_level(&dir, |level| {
+        let objects = level["objects"].as_array_mut().unwrap();
+        let mut door = objects.pop().unwrap();
+        let mut yard = door.clone();
+        yard["id"] = json!("yard");
+        yard["transform"]["position"] = json!([60.0, 0.0, -5.0]);
+        door["parent"] = json!("yard");
+        door["transform"]["position"] = json!([30.0, 0.0, -5.0]);
+        objects.extend([yard, door]);
+    });
+    let mut world = World::of(dir);
+    world.until("the south sees the door", |w| is_copy(w, SOUTH, "door"));
+    assert!(!is_copy(&world, SOUTH, "yard"));
+    let store = world.zone(SOUTH).scene_store.read();
+    let door = entity(&store.world, "door");
+    assert_eq!(store.world.parent_of(door), None);
+    drop(store);
+    // The yard goes in the north only, and the door in the south with it.
+    let stands_at = |world: &World, at: [f64; 3]| {
+        let store = world.zone(SOUTH).scene_store.read();
+        let door = store.world.entity_for("door");
+        let place = door.and_then(|it| hierarchy_transform::world_transform_of(&store.world, it));
+        place.is_some_and(|place| (0..3).all(|axis| (place.position[axis] - at[axis]).abs() < 0.01))
+    };
+    world.put(NORTH, "yard", [50.0, 0.0, -5.0]);
+    world.until("the copy follows", |w| stands_at(w, [80.0, 0.0, -10.0]));
+    assert_eq!(x(world.zone(SOUTH), "yard"), Some(60.0));
+    // In a flat one it can still be followed.
+    let store = world.zone(NORTH).scene_store.read();
+    let yard = entity(&store.world, "yard");
+    let mut flat = store.world.get::<Transform>(yard).unwrap().load();
+    flat.scale[1] = 0.0;
+    hierarchy_transform::write_transforms(&store.world, &[(yard, flat)]);
+    drop(store);
+    world.put(NORTH, "door", [31.0, 0.0, -5.0]);
+    world.until("the copy follows", |w| stands_at(w, [81.0, 0.0, -10.0]));
+    let store = world.zone(SOUTH).scene_store.read();
+    let door = entity(&store.world, "door");
+    let place = store.world.get::<Transform>(door).unwrap().load();
+    assert!(place.rotation.iter().all(|angle| angle.is_finite()));
+    drop(store);
+    // A copy that is made after that stands there from the start.
+    world.put(NORTH, "door", [30.0, 0.0, -75.0]);
+    world.until("it is gone", |world| {
+        which(world.zone(SOUTH), "door").is_none()
+    });
+    world.put(NORTH, "door", [30.0, 0.0, -5.0]);
+    world.until("it is back", |w| is_copy(w, SOUTH, "door"));
+    assert!(stands_at(&world, [80.0, 0.0, -10.0]));
+    // Nor does the copy go when the south moves its yard, or destroys it.
+    world.put(SOUTH, "yard", [0.0, 0.0, 200.0]);
+    world.rest();
+    assert!(stands_at(&world, [80.0, 0.0, -10.0]));
+    let yard = which(world.zone(SOUTH), "yard").unwrap();
+    let store = &world.zone(SOUTH).scene_store;
+    store.write().world.despawn_tree(yard);
+    world.rest();
+    assert!(is_copy(&world, SOUTH, "door") && stands_at(&world, [80.0, 0.0, -10.0]));
+    world.put(NORTH, "door", [30.0, 0.0, -75.0]);
+    world.until("it is gone", |world| {
+        which(world.zone(SOUTH), "door").is_none()
     });
 }
 
