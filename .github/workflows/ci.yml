@@ -179,6 +179,22 @@ jobs:
         run: |
           cargo run -p todo_check
 
+      # The shared libraries' feature pins must match the current dependency graph.
+      - name: workspace hack check
+        run: cargo run --locked -p hack_gen -- --check
+
+      # In-tree manifests must inherit registry dependencies from the workspace.
+      - name: Install dependency tools
+        uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
+        with:
+          tool: cargo-autoinherit@0.1.6,cargo-shear@1.14.1,cargo-deny@0.22.3
+      - name: workspace dependencies check
+        run: python3 scripts/workspace-deps.py --check
+      - name: unused dependencies check
+        run: python3 scripts/workspace-shear.py
+      - name: dependency policy check
+        run: cargo deny check bans sources
+
       - name: Validate workspace dependency modes
         shell: pwsh
         run: |

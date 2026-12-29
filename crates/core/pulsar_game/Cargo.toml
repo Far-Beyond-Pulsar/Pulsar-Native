@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2021"
 description = "Pulsar game runtime: archetypal ECS, tick loop, async task pool, and actor lifecycle"
 
+[package.metadata.cargo-shear]
+ignored = ["uuid"]
+
 [dependencies]
 # A level in one file or many.
 level_files = { workspace = true }

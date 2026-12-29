@@ -5,6 +5,9 @@ edition = "2021"
 publish = false
 description = "The installed plugins: every plugin under plugins/vendor that describes itself (pulsar-plugin.toml), by its root crate; with `editor`, the roots' editor registrations and the editor tools. Generated from the descriptors. The editor links it; a project enables its plugins (pulsar_plugins); a game built for a project links only that project's roots."
 
+[package.metadata.cargo-shear]
+ignored = ["helio-pass-shadow", "pulsar_plugins", "serde"]
+
 [dependencies]
 pulsar_plugins = { workspace = true }
 # BEGIN installed plugins: generated from plugins/vendor/*/pulsar-plugin.toml

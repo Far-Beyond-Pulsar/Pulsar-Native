@@ -11,7 +11,6 @@ description = "Whether a point is in a liquid, how deep, which way is up from th
 pulsar_plugins = { workspace = true }
 pulsar_scenedb = { workspace = true }
 glam = { workspace = true }
-inventory = { workspace = true }
 
 [lints]
 workspace = true

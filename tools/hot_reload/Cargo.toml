@@ -5,6 +5,9 @@ edition = "2021"
 publish = false
 description = "Build & Run with hot reload, without the editor: generates, builds and runs a project's game here and brings the edits of its src/ into it. Run: cargo run -p hot_reload -- <project>"
 
+[package.metadata.cargo-shear]
+ignored = ["pulsar_workspace_hack"]
+
 [dependencies]
 engine_fs = { workspace = true }
 hot_patch = { workspace = true }
@@ -17,12 +20,12 @@ toml = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter"] }
 # What it generates and builds: a project's Rust code, for this machine.
-rust_plugin = { path = "../../plugins/vendor/rust" }
-platform_linux_plugin = { path = "../../plugins/vendor/platform_linux" }
-platform_windows_plugin = { path = "../../plugins/vendor/platform_windows" }
+rust_plugin = { workspace = true }
+platform_linux_plugin = { workspace = true }
+platform_windows_plugin = { workspace = true }
 
 # The shared libraries built as every other program has them.
-pulsar_workspace_hack = { path = "../workspace_hack" }
+pulsar_workspace_hack = { workspace = true }
 
 [lints]
 workspace = true

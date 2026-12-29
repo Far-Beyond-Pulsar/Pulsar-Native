@@ -7,7 +7,7 @@ description = "Builds every installed plugin as a library of its own and install
 
 [dependencies]
 engine_fs = { workspace = true }
-pulsar_install_layout = { path = "../../crates/core/pulsar_install_layout" }
+pulsar_install_layout = { workspace = true }
 serde_json = { workspace = true }
 toml = { workspace = true }
 

@@ -4,13 +4,15 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[package.metadata.cargo-shear]
+ignored = ["ui_common"]
+
 [dependencies]
 # UI framework
 gpui-ce.workspace = true
 ui.workspace = true
 ui_common.workspace = true
 window_manager.workspace = true
-inventory.workspace = true
 plugin_manager.workspace = true
 # The project's enabled plugins (`generation`): the window reloads when they change.
 pulsar_plugins = { workspace = true }
@@ -20,7 +22,7 @@ engine_state = { workspace = true }
 tracing.workspace = true
 # The files of a vendor's that a plugin needs, downloaded in a task.
 editor_task_queue = { workspace = true }
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider", "system-proxy"] }
+reqwest = { workspace = true, features = ["blocking", "rustls-no-provider", "system-proxy"] }
 smol = { workspace = true }
 # The project's packages from GitHub: what is listed, added and removed.
 package_manager = { workspace = true }

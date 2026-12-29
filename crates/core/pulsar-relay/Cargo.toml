@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2021"
 description = "Pulsar Relay - P2P rendezvous, relay, and signaling server"
 
+[package.metadata.cargo-shear]
+ignored = ["bytes"]
+
 [[bin]]
 name = "pulsar-relay"
 path = "src/main.rs"
@@ -88,12 +91,6 @@ base64 = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
-
-[dev-dependencies]
-criterion = { version = "=0.8.2", features = ["async_tokio"] }
-proptest = "=1.11.0"
-mockall = "=0.15.0"
-tempfile = { workspace = true }
 
 # [[bench]]
 # name = "relay_throughput"

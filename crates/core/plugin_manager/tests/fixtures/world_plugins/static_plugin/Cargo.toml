@@ -7,6 +7,9 @@ version = "0.0.0"
 edition = "2021"
 publish = false
 
+[package.metadata.cargo-shear]
+ignored = ["pulsar_reflection", "serde", "serde_json", "tracing"]
+
 [lib]
 crate-type = ["cdylib"]
 test = false

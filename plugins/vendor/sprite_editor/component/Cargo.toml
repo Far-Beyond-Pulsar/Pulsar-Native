@@ -4,6 +4,9 @@ version = "0.1.0"
 edition = "2024"
 description = "Sprite animation (pulsar.sprite_editor): the SpriteAnimatorComponent that plays a .sprite file's tags on the object's SpriteComponent"
 
+[package.metadata.cargo-shear]
+ignored = ["pulsar_reflection", "serde", "serde_json", "ui_common"]
+
 # The plugin's root crate (`sprite_editor_plugin`) submits the class this
 # crate defines.
 [lib]

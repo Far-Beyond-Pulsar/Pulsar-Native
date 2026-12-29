@@ -14,9 +14,9 @@ pulsar_hot_reload = { workspace = true }
 source_changes = { workspace = true }
 # Reads the program and the compiled crate, and writes the stand-ins for what a
 # patch uses of the program.
-object = { version = "0.39", default-features = false, features = ["read", "std", "write"] }
+object = { workspace = true, features = ["read", "std", "write"] }
 # A Windows program's symbols are in its .pdb.
-pdb = "0.8"
+pdb = { workspace = true }
 serde_json = { workspace = true }
 thiserror = { workspace = true }
 tracing = { workspace = true }

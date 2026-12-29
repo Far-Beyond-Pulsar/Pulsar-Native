@@ -5,6 +5,9 @@ edition = "2021"
 publish = false
 description = "The one owner of every file the engine generates in a game project: the project model (Pulsar.toml, scripts crates, classes), the engine SDK mirrored into .pulsar/sdk, the generated Cargo workspace and game crate, and sync, which brings them up to date."
 
+[package.metadata.cargo-shear]
+ignored = ["pulsar_language"]
+
 [dependencies]
 # Every project file is read and written through the filesystem library.
 engine_fs = { workspace = true }

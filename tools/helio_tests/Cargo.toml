@@ -114,7 +114,7 @@ path = "../../crates/renderer/helio/crates/helio-frame-api/tests/far_occlusion_p
 [dev-dependencies]
 bytemuck = { workspace = true }
 glam = { workspace = true }
-half = { version = "2", features = ["bytemuck"] }
+half = { workspace = true, features = ["bytemuck"] }
 helio = { workspace = true }
 helio-core = { workspace = true }
 helio-feature-api = { workspace = true }
@@ -140,7 +140,7 @@ image = { workspace = true, features = ["png"] }
 pollster = "0.4"
 profiling = { workspace = true }
 pulsar_scenedb = { workspace = true }
-serde_json = "1"
+serde_json = { workspace = true }
 wgpu = { workspace = true, features = ["noop"] }
 
 [lints]

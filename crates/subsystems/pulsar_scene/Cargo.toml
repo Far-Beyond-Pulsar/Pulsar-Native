@@ -8,8 +8,6 @@ description = "Scene file format and Helio loader for the Pulsar game runtime"
 serde      = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 tracing    = { workspace = true }
-# Same reflection + component registrations the engine uses — ensures identical dispatch
-pulsar_reflection  = { workspace = true }
 engine_fs          = { workspace = true }
 
 [lints]
