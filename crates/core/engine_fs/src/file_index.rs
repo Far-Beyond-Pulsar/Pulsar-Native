@@ -89,6 +89,7 @@ impl ProjectFileIndex {
         // was seen beside a 47 MB database).
         connection.pragma_update(None, "journal_size_limit", WAL_SIZE_LIMIT_BYTES)?;
         Self::initialize_schema(&connection)?;
+        asset_ids::create_live_view(&connection)?;
         Ok(Self {
             project_root,
             connection: parking_lot::Mutex::new(connection),
