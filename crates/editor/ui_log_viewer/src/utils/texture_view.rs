@@ -16,6 +16,7 @@ use std::fmt::Write as _;
 
 /// Rows an exported report lists when the setting is untouched (the largest by
 /// resident bytes); the totals always cover every texture.
+#[cfg(test)]
 pub const REPORT_ROWS: usize =
     pulsar_settings::editor::memory_explorer::defaults::TEXTURES_REPORT_ROWS as usize;
 

@@ -8,7 +8,6 @@ cd "$(git rev-parse --show-toplevel)"
 
 # Later flags win, so these stay allowed after `-D warnings`.
 allowed=(
-  -A dead_code
   -A clippy::too_many_arguments
   -A clippy::type_complexity
   -A clippy::result_large_err

@@ -30,6 +30,7 @@ impl SceneDomain {
     }
 
     /// Whether the level has to stay as it is ([`Held`]).
+    #[cfg(test)]
     pub(crate) fn is_held(&self) -> bool {
         self.why_held().is_some()
     }

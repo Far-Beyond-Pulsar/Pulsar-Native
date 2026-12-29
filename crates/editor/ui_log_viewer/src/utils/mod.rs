@@ -13,6 +13,7 @@ pub mod memory_database;
 pub mod memory_report;
 pub mod memory_tracking;
 pub mod performance_metrics;
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 pub mod process_memory;
 pub mod system_info;
 pub mod texture_view;
