@@ -469,7 +469,9 @@ helio-voxel-world = { opt-level = 3 }
 # lists from the shared libraries, whose allocator is not the test program's, so its test that a warm streaming
 # grid allocates nothing (`stream_alloc`) counts nothing.
 scenedb_impl = { opt-level = 3 }
-# So does the fluid world, for every column that moves.
+# Training a small network takes seconds optimized and many minutes unoptimized.
+helio-network-fit = { opt-level = 3 }
+# The fluid world runs every frame too, for every column that moves.
 fluids_sim = { opt-level = 3 }
 # And every wheel of every vehicle, many times a physics step.
 vehicles_sim = { opt-level = 3 }
@@ -930,6 +932,7 @@ meshes-examples = { path = "plugins/vendor/meshes/examples" }
 helio-web-demos = { path = "plugins/vendor/meshes/web-demos" }
 helio-controls = { path = "crates/renderer/helio/crates/helio-controls" }
 helio-capture = { path = "crates/renderer/helio/crates/helio-capture" }
+helio-network-fit = { path = "crates/renderer/helio/crates/helio-network-fit" }
 helio-pass-fxaa = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-fxaa" }
 helio-pass-ssr = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-ssr" }
 helio-spine = { path = "crates/renderer/helio/crates/helio-spine" }

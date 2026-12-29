@@ -6837,6 +6837,7 @@ dependencies = [
  "image",
  "log",
  "scenedb_api",
+ "serde_json",
  "solid-fbx",
  "solid-gltf",
  "solid-obj",
@@ -7217,6 +7218,10 @@ dependencies = [
  "twox-hash",
  "wgpu",
 ]
+
+[[package]]
+name = "helio-network-fit"
+version = "0.1.0"
 
 [[package]]
 name = "helio-pass-air-light"
@@ -7789,6 +7794,7 @@ dependencies = [
  "helio-light-api",
  "helio-mats",
  "helio-mesh-api",
+ "helio-network-fit",
  "helio-pass-media-composite",
  "helio-scene-join",
  "helio-settings",
