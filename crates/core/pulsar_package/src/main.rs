@@ -20,6 +20,8 @@
 //! --yes`, after `add --with-code` or `allow` listed what it compiles, or, for
 //! one run, by `--allow-packages`, as far as Pulsar.lock names it.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 use std::path::PathBuf;
 
 use clap::{Parser, Subcommand};

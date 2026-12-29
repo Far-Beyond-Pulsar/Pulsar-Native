@@ -1,5 +1,8 @@
 //! A built graph's passes and frame inputs, as these tests read them.
 
+// What is unused depends on the test that has this module, so this is not `expect`.
+#![allow(dead_code)]
+
 use helio_core::graph::ports::{Direction, Source};
 use helio_core::graph::{RenderGraph, RunState};
 

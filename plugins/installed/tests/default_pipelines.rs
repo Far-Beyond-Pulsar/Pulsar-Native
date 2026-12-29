@@ -9,6 +9,8 @@
 //! requires the passes the deferred preset builds with every plugin's
 //! features: the sky, the voxel terrain and the lights are in the frame.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::{Arc, Mutex};
 
 use engine_backend::subsystems::render::helio_renderer::{pipelines, render_features};
@@ -196,7 +198,7 @@ fn passes(
         (std::mem::size_of::<GpuCameraUniforms>() * 2) as u64,
     );
     let debug_camera = buffer("Debug Camera Buffer", 64);
-    let stats = helio::FrameStats::new(&device);
+    let stats = helio::FrameStats::new(device);
     let store = SceneGpuStore::new(
         &EngineGpuContext::new(Arc::clone(device), Arc::clone(queue)),
         SceneGpuConfig {

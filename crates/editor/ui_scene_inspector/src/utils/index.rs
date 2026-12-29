@@ -365,7 +365,7 @@ mod tests {
     use super::*;
 
     struct Marker;
-    #[allow(dead_code)]
+    #[expect(dead_code)]
     struct Value(u64);
 
     fn object(world: &mut World, id: &str, name: &str, order: u64) -> Entity {

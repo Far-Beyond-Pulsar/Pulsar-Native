@@ -1,6 +1,8 @@
 //! What someone new gets: a guard from the Create menu patrols and chases the
 //! player with nothing else set up, and one NPC becomes a group.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 

@@ -12,6 +12,8 @@
 //!   `tests/fixtures/contracts/`, resolved with the real installed set), and
 //!   the editor's activation of a real project names the disabled provider.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;

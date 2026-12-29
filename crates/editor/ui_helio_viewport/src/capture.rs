@@ -281,7 +281,9 @@ pub fn ends(active: bool, interrupt: Interrupt) -> bool {
 
 #[cfg(test)]
 mod tests {
-    use super::fake_cursor::{self as fake, Call};
+    use super::fake_cursor as fake;
+    #[cfg(target_os = "windows")]
+    use super::fake_cursor::Call;
     use super::*;
     use gpui::{point, px, TestAppContext, VisualTestContext};
 

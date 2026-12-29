@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_methods)]
+
 mod disk_budget_gate;
 mod file_index_concurrent_refresh;
 mod file_index_lock_order;

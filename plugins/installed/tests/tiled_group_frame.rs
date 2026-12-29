@@ -12,6 +12,8 @@
 //! Skips without an adapter that binds texture arrays; `PULSAR_REQUIRE_GPU=1`
 //! makes that a failure. `TILED_FRAME_DUMP_DIR` writes the frames as PNGs.
 
+#![expect(clippy::disallowed_methods)]
+
 use engine_backend::scene::SceneWorldExt;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use engine_state::settings::{global_config, NS_PROJECT};

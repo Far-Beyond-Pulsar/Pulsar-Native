@@ -12,6 +12,8 @@
 //!
 //! Needs hardware ray queries: without them it prints `skipped`.
 
+#![expect(clippy::disallowed_methods)]
+
 use engine_backend::scene::SceneWorldExt;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use helio_component::skinning::SharedPose;

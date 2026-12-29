@@ -275,7 +275,7 @@ fn a_character_capsule_rests_on_a_static_collider() {
     while Instant::now() < deadline && still < 120 {
         pulsar_world_registry::tick_live_components(&mut world, &hub, 1.0 / 60.0, 1, &mut state);
         hub.flush(pulsar_events::FlushPoint::AfterSystems);
-        let y = f64::from(world.get::<Transform>(owner).unwrap().load().position[1]);
+        let y = world.get::<Transform>(owner).unwrap().load().position[1];
         lowest = lowest.min(y);
         still = if (y - last).abs() < 1e-4 {
             still + 1

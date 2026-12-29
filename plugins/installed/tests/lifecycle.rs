@@ -274,7 +274,7 @@ mod session {
             .map(|index| {
                 let mut world = state.scene.world_mut();
                 let owner = world
-                    .spawn_object(SpawnObject::new("Probe").with_id(&format!("probe{index}")))
+                    .spawn_object(SpawnObject::new("Probe").with_id(format!("probe{index}")))
                     .unwrap();
                 pulsar_world_registry::place_component(
                     &mut world,

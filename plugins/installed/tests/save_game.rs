@@ -3,6 +3,8 @@
 //! while a physics body falls, plays on, and loads with the `Load Game` node; and
 //! it goes to another level and comes back, to a sublevel as it was left.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::{Arc, Mutex};
 
 use glam::DVec3;

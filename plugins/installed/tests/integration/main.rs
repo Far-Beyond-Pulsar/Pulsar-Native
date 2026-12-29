@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_methods)]
+
 #[path = "../common/basin.rs"]
 mod basin;
 

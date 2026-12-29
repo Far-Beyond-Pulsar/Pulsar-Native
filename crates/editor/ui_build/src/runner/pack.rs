@@ -176,6 +176,17 @@ fn with_library_hint(error: &str, report: &plugin_manager::LoadReport) -> String
     format!("{error}{hint}")
 }
 
+/// `<target dir>[/<triple>]/<profile dir>/Content`: beside the binary the
+/// build makes. The target directory is Cargo's own answer (it honours
+/// `CARGO_TARGET_DIR` and `.cargo/config.toml`).
+fn content_dir(
+    project_root: &Path,
+    platform: Option<TargetPlatform>,
+    profile: BuildProfile,
+) -> Result<std::path::PathBuf, String> {
+    Ok(artifact_dir(project_root, platform, profile)?.join(pulsar_content::CONTENT_DIR_NAME))
+}
+
 #[cfg(test)]
 mod hint_tests {
     use super::*;
@@ -207,15 +218,4 @@ mod hint_tests {
         // Other failures are left alone.
         assert_eq!(with_library_hint("disk full", &report), "disk full");
     }
-}
-
-/// `<target dir>[/<triple>]/<profile dir>/Content`: beside the binary the
-/// build makes. The target directory is Cargo's own answer (it honours
-/// `CARGO_TARGET_DIR` and `.cargo/config.toml`).
-fn content_dir(
-    project_root: &Path,
-    platform: Option<TargetPlatform>,
-    profile: BuildProfile,
-) -> Result<std::path::PathBuf, String> {
-    Ok(artifact_dir(project_root, platform, profile)?.join(pulsar_content::CONTENT_DIR_NAME))
 }

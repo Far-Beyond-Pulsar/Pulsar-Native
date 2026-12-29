@@ -134,7 +134,10 @@ fn requests_without_the_token_or_from_elsewhere_are_refused() {
     let host = ("Host", format!("127.0.0.1:{port}"));
 
     // No token, a wrong token, a token of the wrong scheme.
-    assert_eq!(exchange(port, "POST", &[host.clone()], &ping).status, 401);
+    assert_eq!(
+        exchange(port, "POST", std::slice::from_ref(&host), &ping).status,
+        401
+    );
     let wrong = ("Authorization", "Bearer nope".to_owned());
     assert_eq!(
         exchange(port, "POST", &[host.clone(), wrong], &ping).status,

@@ -632,7 +632,7 @@ mod tests {
         let broken = named("d", ServerStatus::Error("boom".into()));
         let both_broken = named("e", ServerStatus::Error("bang".into()));
 
-        let all_ready = aggregate(&[ready.clone()]).unwrap();
+        let all_ready = aggregate(std::slice::from_ref(&ready)).unwrap();
         assert_eq!(
             (all_ready.health, all_ready.text.as_str()),
             (Health::Ready, "Ready")
@@ -819,6 +819,6 @@ mod tests {
             labels.iter().all(|l| l.chars().count() <= WRAP_COLUMNS),
             "{labels:?}"
         );
-        assert!(MENU_MAX_WIDTH <= 420.0);
+        const { assert!(MENU_MAX_WIDTH <= 420.0) };
     }
 }

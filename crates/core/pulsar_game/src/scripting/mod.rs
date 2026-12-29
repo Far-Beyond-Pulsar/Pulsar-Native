@@ -38,6 +38,8 @@ mod player_natives;
 pub mod remote;
 mod streaming_natives;
 #[cfg(test)]
+pub(crate) mod test_fixtures;
+#[cfg(test)]
 mod tests;
 mod traits;
 mod view_natives;

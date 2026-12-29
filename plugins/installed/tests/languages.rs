@@ -15,6 +15,8 @@
 //! These tests need the plugins, so they are here (a kernel crate's tests
 //! never link one: `architecture/layers.toml`).
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::Duration;

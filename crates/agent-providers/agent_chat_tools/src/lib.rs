@@ -1,5 +1,7 @@
 //! The chat's tool registry: workspace file tools, editor and plugin tools, subagents and the task list.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 /// The workspace file tools (`cd`, `list_files`, `tree`, ...): the chat's view of
 /// the project through `engine_fs::virtual_fs`.
 pub mod fs_tools;

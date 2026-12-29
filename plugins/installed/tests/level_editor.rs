@@ -8,6 +8,8 @@
 //! shell: linking them into the shell's own unit tests would link a second
 //! copy of it.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::{Arc, Mutex, PoisonError};
 
 use engine_backend::scene::SceneWorldExt as _;
@@ -17,7 +19,7 @@ use installed_plugins::voxel_plugin::voxel_component::{
 use installed_plugins::voxel_plugin::voxel_editor::level_editor::add_world::AddVoxelWorld;
 use ui_level_editor::commands::{execute_command, SceneCommand};
 use ui_level_editor::extend;
-use ui_level_editor::scene_edit::{components, level_io, objects, LevelEditorCameraState};
+use ui_level_editor::scene_edit::{components, level_io, objects};
 use ui_level_editor::LevelEditorState;
 
 /// The process has one open project: held by the test that opens one.
@@ -245,7 +247,8 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
 
 #[test]
 fn the_mixer_adds_each_volume_in_one_undo_step() {
-    for class in ["FluidVolumeComponent"] {
+    {
+        let class = "FluidVolumeComponent";
         let entry = extend::environment_listings()
             .into_iter()
             .find(|listing| listing.class_name == class)
@@ -583,7 +586,6 @@ fn a_level_save_files_the_voxel_edits_beside_it() {
     let mut journals: Vec<_> = loaded
         .world
         .query::<&VoxelTerrainComponent>()
-        .into_iter()
         .map(|(_, terrain)| terrain.edits.clone())
         .collect();
     assert_eq!(journals.len(), 1);

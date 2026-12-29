@@ -18,6 +18,8 @@
 //! This crate is GPUI-free so the class registry (`pulsar_class`), the
 //! packager and command-line tools use it without the editor.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 pub mod alternative;
 pub mod lsp_edits;
 pub mod native;

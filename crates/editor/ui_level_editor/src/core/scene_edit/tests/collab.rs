@@ -289,7 +289,7 @@ fn deleting_a_subtree_replicates_and_my_undo_brings_it_back() {
         .host_scene
         .with_world(|w| w.entity_for(&root).is_none() && w.entity_for(&kid).is_none()));
     assert!(p.guest.can_undo());
-    assert_eq!(p.guest.undo().unwrap(), true);
+    assert!(p.guest.undo().unwrap());
     p.settle();
     assert!(
         p.host_scene
@@ -319,7 +319,7 @@ fn undo_only_takes_back_my_edit_and_leaves_theirs_on_the_same_object() {
         objects::set_transform(w, &i, None, None, Some([2.0, 2.0, 2.0]));
     });
     p.settle();
-    assert_eq!(p.guest.undo().unwrap(), true);
+    assert!(p.guest.undo().unwrap());
     p.settle();
     let n = node(&p.host_scene, &id);
     assert_eq!(n["name"], json!("cube"), "the guest's rename is undone");
@@ -743,14 +743,14 @@ fn drag(p: &mut Pair, host_sends: bool, id: &str, t0: u64, ms: u64, pump_every: 
     let end = t0 + ms + 500;
     while t <= end {
         at(p, t);
-        if t % 16 == 0 && t <= t0 + ms {
+        if t.is_multiple_of(16) && t <= t0 + ms {
             write_x(&ss, id, start_x + SPEED_PER_MS * (t - t0) as f64);
         }
-        if t % pump_every == 0 {
+        if t.is_multiple_of(pump_every) {
             p.host.pump();
             p.guest.pump();
         }
-        if t % 16 == 0 {
+        if t.is_multiple_of(16) {
             frames.push((t, read_x(&ss, id), read_x(&rs, id)));
         }
         t += 2;
@@ -887,9 +887,9 @@ fn the_world_ends_on_the_exact_value_and_the_release_is_one_undo_step() {
     // The release: one recorded edit from where the drag began to where it ended.
     let hs = p.host_scene.clone();
     write_x(&hs, &id, start);
-    let before = hs.with_world(|w| capture_ids(w, &[id.clone()]));
+    let before = hs.with_world(|w| capture_ids(w, std::slice::from_ref(&id)));
     write_x(&hs, &id, end_x);
-    let after = hs.with_world(|w| capture_ids(w, &[id.clone()]));
+    let after = hs.with_world(|w| capture_ids(w, std::slice::from_ref(&id)));
     assert!(!p.host.can_undo(), "the streamed frames are not steps");
     p.host.record(&before, &after).expect("recorded");
     for k in 0..60 {
@@ -1269,11 +1269,11 @@ fn a_remote_move_journals_the_transform_and_nothing_else() {
     scene.write(&id, &moved).expect("written");
     scene.with_world(|w| {
         let mut out = Vec::new();
-        w.read_changes(&mut transform, &mut out);
+        let _ = w.read_changes(&mut transform, &mut out);
         assert_eq!(out.len(), 1, "the move is journaled");
         for cursor in &mut others {
             out.clear();
-            w.read_changes(cursor, &mut out);
+            let _ = w.read_changes(cursor, &mut out);
             assert!(out.is_empty(), "nothing else was written");
         }
         assert_eq!(

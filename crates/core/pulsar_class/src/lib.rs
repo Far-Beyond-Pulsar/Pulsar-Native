@@ -30,6 +30,8 @@
 //! This crate is GPUI-free so the editor, the game runtime and command-line
 //! tools can all use it.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 pub mod code;
 pub mod component;
 pub mod construction;

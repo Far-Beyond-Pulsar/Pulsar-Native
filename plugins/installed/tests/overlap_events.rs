@@ -4,6 +4,8 @@
 //! another has its collider disabled while overlapping. With no physics
 //! plugin the project does not package, and says why.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::{Arc, Mutex};
 
 use installed_plugins as _;

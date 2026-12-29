@@ -9,6 +9,8 @@
 //! `prepare_plugins_in_dir_except`, with a lock and an integrity manifest as
 //! `tools/plugin_builder` writes them.
 
+#![expect(clippy::disallowed_methods)]
+
 use plugin_manager::{LibraryOutcome, LinkedPlugin, PluginManager};
 use pulsar_install_layout::{InstallLayout, PluginRecord};
 use std::path::PathBuf;

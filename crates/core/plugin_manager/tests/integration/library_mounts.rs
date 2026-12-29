@@ -51,7 +51,7 @@ fn a_library_reads_a_package_the_host_mounted() {
     let path = file.to_str().unwrap();
     assert_eq!(virtual_fs::read_file(&file).unwrap(), b"alpha");
 
-    let library = PermanentLibrary::new(&fixture_library()).unwrap();
+    let library = PermanentLibrary::new(fixture_library()).unwrap();
     // SAFETY: the fixture declares this symbol with this signature.
     let reads: libloading::Symbol<Reads> = unsafe { library.get(b"_fixture_reads") }.unwrap();
     let read_in_library =

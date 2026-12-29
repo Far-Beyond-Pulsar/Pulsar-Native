@@ -115,7 +115,7 @@ fn level() -> Result<LevelEditorState, String> {
         .map_err(|_| "virtual_geometry was not set")?;
     }
     let mut sun = Transform::default();
-    sun.rotation = [-50.0, 35.0, 0.0].into();
+    sun.rotation = [-50.0, 35.0, 0.0];
     add_sun(&mut state, sun);
     Ok(state)
 }

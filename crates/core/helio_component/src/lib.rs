@@ -6,6 +6,8 @@
 //!
 //! No object kind's component lives here: every kind is its plugin's
 //! (meshes: `meshes_component`, materials: `materials_component`, ...).
+
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
 #![cfg_attr(not(test), warn(clippy::unwrap_used))]
 
 /// The clock: `std::time`, except in a browser, where reading it panics.

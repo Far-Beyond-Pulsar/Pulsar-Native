@@ -76,6 +76,7 @@
 //! }
 //! ```
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 // ── Modules ──────────────────────────────────────────────────────────────────

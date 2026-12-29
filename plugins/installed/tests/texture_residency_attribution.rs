@@ -25,6 +25,8 @@
 //! before the level loads), `RES_CSV` (one row per texture at the end),
 //! `RES_PIPELINE` (a pipeline id such as `helio.forward_only`, default the deferred one), `RES_SIZE` (frame size, default 960, the feedback test's).
 
+#![expect(clippy::disallowed_methods)]
+
 use installed_plugins as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
