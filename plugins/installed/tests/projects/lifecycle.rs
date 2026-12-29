@@ -232,7 +232,7 @@ mod session {
     /// when the view moved, and while it waits. The others run in play alone.
     #[test]
     fn a_system_runs_while_editing_when_there_is_something_to_do() {
-        let _guard = ACTIVATION.lock().unwrap_or_else(|p| p.into_inner());
+        let _guard = session();
         reset();
         take_steps();
         let scene = scene();
