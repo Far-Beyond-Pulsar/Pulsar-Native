@@ -188,12 +188,18 @@ impl TickLoop {
     /// schedule, so physics (which runs inside it) reads this frame's pose.
     /// Parameters and Montage commands written by scripts later in the frame
     /// apply at the next frame's animation phase.
+    ///
+    /// A frame that waits for the scene is drawn between two pieces of it
+    /// (`game_hooks::Pieces`).
     pub(super) fn run_before_systems(&self, time: GameTime) {
         profiling::profile_scope!("TickLoop::before_systems");
         let mut store = self.scene_store.write_in_turn();
         for phase in engine_backend::scene::game_hooks::tick_phases() {
             if let Some(before_systems) = phase.before_systems {
-                before_systems(&mut store.world, time.delta.as_secs_f32());
+                let mut pieces = before_systems(time.delta.as_secs_f32());
+                while pieces(&mut store.world).is_continue() {
+                    store = store.give_way();
+                }
             }
         }
     }
