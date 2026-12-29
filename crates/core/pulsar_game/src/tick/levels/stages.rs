@@ -243,13 +243,13 @@ impl TickLoop {
             saved,
             left,
             prepared,
-            shared_out,
+            part,
             cells,
             layers,
             roles,
             pipeline,
         } = prepared;
-        self.take_zone_of_level(shared_out);
+        self.take_zone_of_level(part);
         let editor_camera = prepared.editor_camera();
         let world_settings = prepared.world_settings().clone();
         let hydration = match prepared.begin_hydration() {
