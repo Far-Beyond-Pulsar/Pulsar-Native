@@ -41,13 +41,27 @@ pub fn encode(
         "{}/{}",
         job.frame_rate.numerator, job.frame_rate.denominator
     );
-    let output = ffmpeg()
+    let mut command = ffmpeg();
+    command
         .args(["-y", "-framerate", &rate])
         .args(["-start_number", &frames.start.to_string()])
         .arg("-i")
-        .arg(&pattern)
+        .arg(&pattern);
+    if job.audio {
+        // The WAV is cut to the same range as the frames.
+        command
+            .arg("-i")
+            .arg(files.folder().join(format!("{}.wav", job.name)));
+    }
+    let output = command
         .args(["-frames:v", &(frames.end - frames.start).to_string()])
         .args(["-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p"])
+        .args(
+            job.audio
+                .then(|| ["-c:a", "aac", "-b:a", "256k"])
+                .into_iter()
+                .flatten(),
+        )
         .arg(&staging)
         .stderr(Stdio::piped())
         .output()

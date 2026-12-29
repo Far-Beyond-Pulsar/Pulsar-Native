@@ -194,6 +194,7 @@ impl HelioRenderer {
         if self.requested_pipeline.state() == super::super::pipelines::PipelineState::Awaited {
             scene.set_pipeline_state(super::super::pipelines::PipelineState::Awaited);
         }
+        scene.view_transitions = self.view_transitions;
         scene.renderer.set_clear_color([0.15, 0.18, 0.25, 1.0]);
         if std::mem::take(&mut self.lost_last_device) {
             scene.step_after_device_loss();

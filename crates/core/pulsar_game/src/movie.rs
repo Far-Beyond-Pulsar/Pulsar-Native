@@ -28,7 +28,7 @@ use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::subsystems::render::{DeviceOwner, SceneRenderer, SceneRendererOptions};
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
-use pulsar_movie::{ImageSequence, MovieDriver, MovieJob, Pose, Progress};
+use pulsar_movie::{ImageSequence, Listener, MovieDriver, MovieJob, MovieSound, Pose, Progress};
 
 use crate::camera_selection::select_world_camera;
 use crate::render_camera::RenderCamera;
@@ -96,6 +96,15 @@ fn run(
     let mut driver = pulsar_movie::driver::create(&job.driver, &job.driver_input)?;
     driver.prepare(&mut game.scene_store.write_traced().world)?;
     let range = job.frames(driver.length())?;
+    // Before the first tick: what is mixed starts at time 0.
+    let sound = job
+        .audio
+        .then(pulsar_movie::sound::create)
+        .transpose()?
+        .map(|mut sound| {
+            sound.prepare(&mut game.scene_store.write_traced().world);
+            sound
+        });
     if job.video {
         pulsar_movie::video::find_encoder()?;
     }
@@ -112,9 +121,15 @@ fn run(
         skipped,
         estimated_bytes,
     });
-    if skipped < total {
+    // The sound is mixed by simulating, so it needs the run even when every
+    // picture is on disk.
+    if skipped < total || job.audio {
         let mut movie = Movie::new(game, driver, &job)?;
+        movie.sound = sound;
         movie.render(&files, range.clone(), total, skipped)?;
+        if job.audio {
+            movie.write_sound(&files, range.clone())?;
+        }
         movie.end();
     }
     if job.video {
@@ -148,6 +163,11 @@ struct Movie<'a> {
     time: f64,
     /// The driver told of a cut since the last one was handled.
     cut: bool,
+    /// The plugin mixing the movie's sound, and what it mixed from time 0.
+    sound: Option<Box<dyn MovieSound>>,
+    mixed: Vec<[f32; 2]>,
+    /// Where the movie is heard from.
+    listener: Option<Listener>,
     /// The moment of the last picture kept, and its camera.
     drawn: f64,
     shown: Option<engine_backend::scene::CameraIdentity>,
@@ -217,6 +237,9 @@ impl<'a> Movie<'a> {
             camera: None,
             time: 0.0,
             cut: false,
+            sound: None,
+            mixed: Vec::new(),
+            listener: None,
             drawn: 0.0,
             shown: None,
         })
@@ -300,6 +323,7 @@ impl<'a> Movie<'a> {
         self.shown = camera;
         self.sample(accumulating.then_some(0));
         self.draw_final(frame, &shot, jumped, seconds)?;
+        self.converge(&shot)?;
         self.drawn = self.time;
         if accumulating && self.renderer.accumulated_image().is_none() {
             return Err(
@@ -321,7 +345,26 @@ impl<'a> Movie<'a> {
             self.sample(Some(index));
             let seconds = time - self.drawn;
             self.draw_final(frame, &shot, false, seconds)?;
+            self.converge(&shot)?;
             self.drawn = time;
+        }
+        Ok(())
+    }
+
+    /// Draw the moment further, the game standing still, until the job's
+    /// draws are spent.
+    fn converge(&mut self, shot: &Shot) -> Result<(), String> {
+        if let Some(view) = self.job.debug_view {
+            let views = self.renderer.renderer.available_debug_views();
+            if !views.iter().any(|known| known.debug_mode == view) {
+                return Err(format!(
+                    "the level's render pipeline has no debug view {view} (the reference path \
+                     tracer's node is in the Deferred pipelines)"
+                ));
+            }
+        }
+        for _ in 1..self.job.draws_per_moment {
+            self.draw(&shot.camera, 0.0)?;
         }
         Ok(())
     }
@@ -333,6 +376,21 @@ impl<'a> Movie<'a> {
             .filter(|_| self.job.samples > 1)
             .map(|index| [halton(index + 1, 2) - 0.5, halton(index + 1, 3) - 0.5]);
         self.renderer.renderer.set_camera_jitter_override(jitter);
+    }
+
+    /// Mix to the end of the last frame and write `<name>.wav` beside the
+    /// frames.
+    fn write_sound(
+        &mut self,
+        files: &ImageSequence,
+        range: std::ops::Range<u64>,
+    ) -> Result<(), String> {
+        let rate = self.job.frame_rate;
+        let (from, to) = (rate.time_of(range.start), rate.time_of(range.end));
+        self.advance(to)?;
+        let path = files.folder().join(format!("{}.wav", self.job.name));
+        files.check_room((to - from) as u64 * 192_000 + 44)?;
+        pulsar_movie::sound::write_wav(&path, &self.mixed, from, to)
     }
 
     /// Read back the finished picture and write the frame's files.
@@ -356,8 +414,16 @@ impl<'a> Movie<'a> {
     /// Tick the game to `time` and pose it there.
     fn advance(&mut self, time: f64) -> Result<Option<Shot>, String> {
         if time > self.time {
+            if let Some(sound) = &mut self.sound {
+                let mut scene = self.game.scene_store.write_traced();
+                sound.advance_to(&mut scene.world, time, self.listener);
+            }
             self.game.tick_by(Duration::from_secs_f64(time - self.time));
             self.time = time;
+            if let Some(sound) = &mut self.sound {
+                let mut scene = self.game.scene_store.write_traced();
+                sound.take(&mut scene.world, &mut self.mixed);
+            }
         }
         self.pose(time)
     }
@@ -375,6 +441,11 @@ impl<'a> Movie<'a> {
         };
         self.cut |= cut;
         self.camera = camera.identity;
+        self.listener = Some(Listener {
+            position: camera.position.to_array(),
+            forward: camera.forward.to_array(),
+            up: camera.up.to_array(),
+        });
         let source = StreamingSource::at(camera.position.to_array());
         let store = self.game.scene_store.read_traced();
         match self.viewer {
@@ -390,6 +461,9 @@ impl<'a> Movie<'a> {
     fn draw(&mut self, camera: &RenderCamera, seconds: f64) -> Result<(), String> {
         self.renderer.follow_level_pipeline();
         let renderer = &mut self.renderer.renderer;
+        if let Some(view) = self.job.debug_view {
+            renderer.set_debug_mode(view);
+        }
         renderer.set_frame_clock_delta(Some(seconds as f32));
         // The filters need a time above zero even while the clock stands.
         let sample_seconds = self.job.frame_rate.frame_seconds() / f64::from(self.job.samples);

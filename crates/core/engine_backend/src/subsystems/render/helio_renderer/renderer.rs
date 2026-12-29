@@ -968,6 +968,8 @@ pub struct HelioRenderer {
     build_monitor: helio_core::shader::BuildMonitor,
     /// Draw what only the editor shows (helpers, debug views) over the scene.
     editor_overlays: bool,
+    /// Whether the world's fade and dissolve are drawn.
+    view_transitions: bool,
     /// The editor's `construct` pump, run by the scene renderer each frame.
     construct_pump: Option<crate::scene::EditorConstructPump>,
     /// What `inner` was built from: the pipeline, or why none runs.
@@ -1187,6 +1189,14 @@ impl HelioRenderer {
         self.editor_overlays = on;
     }
 
+    /// Whether this renderer draws the world's fade and dissolve (on by
+    /// default). Off for renderers that picture one camera on its own, such
+    /// as a filmstrip: a dissolve mixes from the view drawn last. Set before
+    /// it first draws.
+    pub fn set_view_transitions(&mut self, on: bool) {
+        self.view_transitions = on;
+    }
+
     pub fn new(scene_store: crate::scene::SharedScene) -> Self {
         let (command_sender, command_receiver) = mpsc::channel();
         Self {
@@ -1244,6 +1254,7 @@ impl HelioRenderer {
             pipeline_build: super::scene_renderer::PipelineBuildMode::Blocking,
             build_monitor: Default::default(),
             editor_overlays: true,
+            view_transitions: true,
             construct_pump: None,
             applied_pipeline: None,
             pending_errors: Arc::new(Mutex::new(Vec::new())),

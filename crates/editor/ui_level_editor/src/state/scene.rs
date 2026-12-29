@@ -632,7 +632,8 @@ impl SceneDomain {
         let ids: Vec<String> = changed.iter().map(|(_, id, _, _)| id.clone()).collect();
         // A previewed pose is not the level's: take it off before capturing.
         crate::extend::run_edit_hooks(&self.scene, Some(&ids));
-        let (pre, post) = {
+        crate::extend::begin_recording(&self.scene, &ids);
+        let (pre, shared_pre, starts) = {
             let mut world = self.world_mut();
             let pre = scene_edit::history::capture_history_subset(&world, &ids);
             let shared_pre = self.collab.as_ref().map(|s| s.lock().capture(&world, &ids));
@@ -655,6 +656,14 @@ impl SceneDomain {
                     starts.push((entity, start));
                 }
             }
+            (pre, shared_pre, starts)
+        };
+        // A tool may keep the drag (auto-key, recording).
+        if crate::extend::take_recorded(&self.scene, &ids) {
+            return true;
+        }
+        let post = {
+            let mut world = self.world_mut();
             // A kind may take the drag into its own data (scale into the
             // shape), in this same step.
             for (entity, start) in &starts {
@@ -672,7 +681,7 @@ impl SceneDomain {
                         .unwrap_or_default(),
                 )
             });
-            (pre, post)
+            post
         };
         self.commit_labeled_checkpoint(
             pre,

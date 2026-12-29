@@ -235,6 +235,8 @@ pub struct SceneRenderer {
     camera: Option<Camera>,
     /// Starts the world's dissolves ([`super::view_transition`]).
     outgoing: super::view_transition::OutgoingView,
+    /// Whether the world's fade and dissolve are drawn.
+    pub(super) view_transitions: bool,
     /// The object of the scene camera it looked through, if one.
     view_object: Option<pulsar_scenedb::Entity>,
     /// Where that camera was and what it saw, for ranking loads and texture
@@ -425,6 +427,7 @@ impl SceneRenderer {
             last_errors: Vec::new(),
             camera: None,
             outgoing: Default::default(),
+            view_transitions: true,
             view_object: None,
             asset_view: None,
             ground: GroundQueries::default(),
@@ -830,8 +833,11 @@ impl SceneRenderer {
         }
         // The world's fade and dissolve. The first frame of a dissolve draws
         // the view shown before.
-        let transition =
-            pulsar_scene_model::view_transition::view_transition(&self.scene.read_traced().world);
+        let transition = if self.view_transitions {
+            pulsar_scene_model::view_transition::view_transition(&self.scene.read_traced().world)
+        } else {
+            Default::default()
+        };
         let (view, transition) = self.outgoing.frame(transition, *view);
         let view = &view;
         if transition.fade > 0.0 || transition.dissolve > 0.0 {

@@ -663,6 +663,14 @@ impl GpuRenderer {
         }
     }
 
+    /// Draw the world's fade and dissolve or not
+    /// (`HelioRenderer::set_view_transitions`).
+    pub fn set_view_transitions(&mut self, on: bool) {
+        if let Some(renderer) = self.helio_renderer.as_mut() {
+            renderer.set_view_transitions(on);
+        }
+    }
+
     /// Draw from a headset's eye (`HelioRenderer::set_eye_view`).
     pub fn set_eye_view(&mut self, view: Option<crate::subsystems::render::EyeView>) {
         if let Some(renderer) = self.helio_renderer.as_mut() {

@@ -235,14 +235,68 @@ fn select_world_camera_turned(
     let held = world
         .query::<&ViewOverride>()
         .next()
-        .map(|(entity, _)| entity);
-    if let Some(target) = held {
+        .map(|(entity, held)| (entity, held.weight));
+    if let Some((target, weight)) = held {
         let camera = view_target_camera(world, target, None)
             .or_else(|| render_camera(world, target, None, None));
-        if camera.is_some() {
-            return camera;
+        if let Some(camera) = camera {
+            if weight >= 1.0 {
+                return Some(camera);
+            }
+            // With no camera under it (the host's free camera) there is
+            // nothing to blend from.
+            return Some(match unheld_camera(world, view_target, turn) {
+                Some(under) => blended(under, camera, weight),
+                None => camera,
+            });
         }
     }
+    unheld_camera(world, view_target, turn)
+}
+
+/// `from` moved `weight` of the way to `to`: the eye and lens straight, the
+/// orientation along the shortest turn. The nearer side gives what cannot be
+/// mixed: identity (its post-process), clip planes, and, where the two differ
+/// in projection or coordinate space, the whole camera.
+fn blended(from: RenderCamera, to: RenderCamera, weight: f32) -> RenderCamera {
+    let weight = if weight.is_finite() {
+        weight.clamp(0.0, 1.0)
+    } else {
+        1.0
+    };
+    let near = if weight < 0.5 { from } else { to };
+    if from.coordinate_space != to.coordinate_space
+        || from.orthographic_half_height.is_some() != to.orthographic_half_height.is_some()
+    {
+        return near;
+    }
+    let orientation = |c: &RenderCamera| {
+        let forward = c.forward.normalize_or(glam::Vec3::NEG_Z);
+        let right = forward.cross(c.up).normalize_or(forward.any_orthonormal_vector());
+        let up = right.cross(forward);
+        glam::Quat::from_mat3(&glam::Mat3::from_cols(right, up, -forward))
+    };
+    let turned = orientation(&from).slerp(orientation(&to), weight);
+    let mix = |a: f32, b: f32| a + (b - a) * weight;
+    RenderCamera {
+        position: from.position.lerp(to.position, f64::from(weight)),
+        forward: turned * glam::Vec3::NEG_Z,
+        up: turned * glam::Vec3::Y,
+        fov_y: mix(from.fov_y, to.fov_y),
+        orthographic_half_height: from
+            .orthographic_half_height
+            .zip(to.orthographic_half_height)
+            .map(|(a, b)| mix(a, b)),
+        ..near
+    }
+}
+
+/// The camera with no held view.
+fn unheld_camera(
+    world: &World,
+    view_target: Option<Entity>,
+    turn: Option<&ViewTurn>,
+) -> Option<RenderCamera> {
     if let Some(camera) = view_target.and_then(|target| view_target_camera(world, target, turn)) {
         return Some(camera);
     }
@@ -344,7 +398,7 @@ mod tests {
             assert_eq!(camera.frame_view(1.5).identity, camera.identity);
             camera.identity.expect("a scene camera")
         };
-        store.world.insert(first, ViewOverride);
+        store.world.insert(first, ViewOverride::default());
         let before = seen(&store);
         assert_eq!(before.object, first);
         assert_eq!(before.component, None);
@@ -358,7 +412,7 @@ mod tests {
         );
         assert_eq!(seen(&store), before, "a moved camera is the same one");
         store.world.remove::<ViewOverride>(first);
-        store.world.insert(second, ViewOverride);
+        store.world.insert(second, ViewOverride::default());
         let after = seen(&store);
         assert_eq!(after.object, second);
         assert_ne!(after.bits(), before.bits());
@@ -386,11 +440,49 @@ mod tests {
         let _other = at("other", 1.0);
         let held = at("held", 2.0);
 
-        store.world.insert(held, ViewOverride);
+        store.world.insert(held, ViewOverride::default());
         let camera = select_world_camera(&store, None).expect("held camera");
         assert_eq!(camera.position.x, 2.0);
         store.world.remove::<ViewOverride>(held);
         assert!(select_world_camera(&store, None).is_some());
+    }
+
+    /// A held view with less than all the weight stands between the camera
+    /// that would show without it and its own.
+    #[test]
+    fn a_held_view_blends_from_the_camera_under_it() {
+        let mut store = engine_backend::scene::new_scene();
+        let under = placed(&mut store, "Under", [0.0; 3]);
+        give_camera(
+            &mut store,
+            under,
+            CameraComponent {
+                fov_y_deg: 40.0,
+                ..Default::default()
+            },
+        );
+        let held = placed(&mut store, "Held", [10.0, 0.0, 0.0]);
+        store.world.insert(held, ObjectType::Camera);
+        store.world.insert(
+            held,
+            Transform::new(TransformValue {
+                position: [10.0, 0.0, 0.0],
+                rotation: [0.0, 90.0, 0.0],
+                scale: [1.0; 3],
+            }),
+        );
+        let mut at = |weight| {
+            store.world.insert(held, ViewOverride { weight });
+            select_world_camera(&store, None).unwrap()
+        };
+        assert_eq!(at(0.0).position.x, 0.0);
+        assert_eq!(at(1.0).position.x, 10.0);
+        let half = at(0.5);
+        assert_eq!(half.position.x, 5.0);
+        // Halfway between looking down -Z and down -X.
+        let diagonal = glam::Vec3::new(-1.0, 0.0, -1.0).normalize();
+        assert!(half.forward.abs_diff_eq(diagonal, 1e-5), "{:?}", half.forward);
+        assert!(half.up.abs_diff_eq(glam::Vec3::Y, 1e-5));
     }
 
     #[test]

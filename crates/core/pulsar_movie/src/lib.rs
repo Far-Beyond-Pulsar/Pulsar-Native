@@ -10,6 +10,7 @@
 //! - [`MovieDriver`]: what moves the world; a plugin registers one
 //!   ([`MovieDriverRegistration`], [`driver`]).
 //! - [`video`]: the frames encoded with the user's own `ffmpeg`.
+//! - [`sound`]: the movie's sound, from a plugin, into a WAV.
 //! - [`ImageSequence`]: the files, written so that a run can be resumed
 //!   ([`sequence`]).
 //! - [`Progress`]: the lines the process prints for whoever launched it
@@ -22,9 +23,11 @@ pub mod driver;
 pub mod job;
 pub mod progress;
 pub mod sequence;
+pub mod sound;
 pub mod video;
 
 pub use driver::{MovieDriver, MovieDriverRegistration, Pose};
 pub use job::{FrameRate, MovieJob};
 pub use progress::Progress;
 pub use sequence::ImageSequence;
+pub use sound::{Listener, MovieSound, MovieSoundRegistration};

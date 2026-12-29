@@ -111,6 +111,22 @@ pub struct MovieJob {
     /// machine's `PATH` (nothing is downloaded).
     #[serde(default)]
     pub video: bool,
+    /// Also write the sound of the frames to `<name>.wav`, mixed by the
+    /// audio plugin without a device, and put it in the video.
+    #[serde(default)]
+    pub audio: bool,
+    /// A renderer debug view whose picture is the frame (the reference path
+    /// tracer's). `None`: the pipeline's own picture.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub debug_view: Option<u32>,
+    /// Times each moment is drawn, the game standing still, before it is
+    /// kept: what a view that sums over frames needs to converge.
+    #[serde(default = "one", skip_serializing_if = "is_one")]
+    pub draws_per_moment: u32,
+}
+
+fn is_one(n: &u32) -> bool {
+    *n == 1
 }
 
 fn default_shutter() -> f32 {
@@ -183,6 +199,9 @@ impl MovieJob {
         if !(self.settle_timeout_seconds > 0.0) {
             return Err("settle_timeout_seconds must be above 0".into());
         }
+        if !(1..=65536).contains(&self.draws_per_moment) {
+            return Err("draws_per_moment must be 1 to 65536".into());
+        }
         if !(1..=1024).contains(&self.samples) {
             return Err("samples must be 1 to 1024".into());
         }
@@ -242,6 +261,7 @@ impl MovieJob {
                 // Further files of the same pictures.
                 "exr",
                 "video",
+                "audio",
             ] {
                 settings.remove(name);
             }

@@ -643,6 +643,33 @@ pub fn run_edit_hooks(scene: &engine_backend::scene::SharedScene, objects: Optio
     }
 }
 
+/// A tool that keeps edits of the level for itself (auto-key, recording): an
+/// edit it takes is not the level's, so it is neither undone, shared nor
+/// saved as an edit.
+pub struct EditRecorder {
+    pub origin: &'static str,
+    /// Stable id within the plugin (`"sequencer.record"`).
+    pub id: &'static str,
+    /// The objects `ids` are about to be edited: remember what they hold.
+    /// Runs after the edit hooks, with no lock on the scene.
+    pub begin: fn(&engine_backend::scene::SharedScene, &[String]),
+    /// The edit is applied. `true`: the tool took it, and left the scene as
+    /// the level is to hold it until the tool is done. No lock on the scene.
+    pub take: fn(&engine_backend::scene::SharedScene, &[String]) -> bool,
+}
+
+/// Tell the recorders that `ids` are about to be edited.
+pub fn begin_recording(scene: &engine_backend::scene::SharedScene, ids: &[String]) {
+    for recorder in pulsar_plugins::registered::<EditRecorder>() {
+        (recorder.begin)(scene, ids);
+    }
+}
+
+/// Whether a recorder takes the edit just applied to `ids`.
+pub fn take_recorded(scene: &engine_backend::scene::SharedScene, ids: &[String]) -> bool {
+    pulsar_plugins::registered::<EditRecorder>().any(|recorder| (recorder.take)(scene, ids))
+}
+
 // ── Play ────────────────────────────────────────────────────────────────────
 
 /// Work Play does first, on the scene it is about to snapshot: whatever a
@@ -890,6 +917,7 @@ extension_point!(
     SaveHook: "editor.save_hook", |r| r.id, r.id;
     PlayHook: "editor.play_hook", |r| r.id, r.id;
     EditHook: "editor.edit_hook", |r| r.id, r.id;
+    EditRecorder: "editor.edit_recorder", |r| r.id, r.id;
     EditorData: "editor.level_data", |r| r.key, r.key;
     Interaction: "editor.interaction", |r| r.id, r.id;
     SelectionFollowUp: "editor.selection_follow_up", |r| r.id, r.id;
