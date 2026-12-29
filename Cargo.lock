@@ -19281,7 +19281,6 @@ dependencies = [
 name = "sequencer_runtime"
 version = "0.1.0"
 dependencies = [
- "bytemuck",
  "editor_task_queue",
  "engine_backend",
  "engine_class_derive",
@@ -19306,7 +19305,6 @@ dependencies = [
  "serde_json",
  "tracing",
  "ui_common",
- "wgpu",
 ]
 
 [[package]]
