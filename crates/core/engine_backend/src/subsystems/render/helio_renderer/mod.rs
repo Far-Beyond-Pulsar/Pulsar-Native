@@ -39,7 +39,8 @@ pub use host_parts::{RenderHostPart, RenderHostPartRegistration};
 pub use pad_control::{PadAction, PadInput};
 pub use render_features::{
     DrawnFieldOfView, DrawnResolution, EditorLines, EditorLinesRegistration,
-    RenderFeatureRegistration, ViewFieldOfViewRegistration, ViewOverscanRegistration,
+    RenderFeatureRegistration, ViewCamera, ViewFieldOfViewRegistration, ViewOverscanRegistration,
+    ViewSelectionRegistration,
 };
 pub use renderer::{
     CameraSync, CaptureView, CompletedDrag, EditorCameraState, EyeView, HelioEditorMailbox,

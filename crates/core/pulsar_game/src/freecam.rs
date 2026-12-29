@@ -308,6 +308,7 @@ impl FreeCam {
     /// Produce a [`RenderCamera`] for this frame.
     pub fn to_render_camera(&self) -> RenderCamera {
         RenderCamera {
+            identity: None,
             position: self.pose.position,
             coordinate_space: self.coordinate_space,
             forward: self.pose.forward(),

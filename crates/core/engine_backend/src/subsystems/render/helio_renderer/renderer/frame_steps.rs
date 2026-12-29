@@ -146,6 +146,7 @@ impl HelioRenderer {
                 &FrameView {
                     eye: view.eye,
                     coordinate_space: None,
+                    identity: None,
                     forward: view.forward,
                     up: view.up,
                     aspect: width as f32 / height.max(1) as f32,
@@ -171,6 +172,7 @@ impl HelioRenderer {
                 coordinate_space: (!self.active_view.is_orthographic()
                     && self.active_space_traversal)
                     .then_some(self.camera_space),
+                identity: None,
                 forward,
                 up: frame_up,
                 aspect: crop.map_or(width as f32 / height.max(1) as f32, |crop| {
@@ -255,12 +257,14 @@ impl HelioRenderer {
         self.tool_overlay.set_labels(geometry.labels);
     }
 
-    /// Reset the upscaler's history when a capture tile or a camera jump asked for it.
-    pub(super) fn reset_taa_history_if_requested(&mut self, inner: &mut HelioInner, capture: bool) {
-        if capture {
-            self.reset_taa_next_frame = true;
+    /// Tell the renderer about a jump of the editor's camera (a camera cut),
+    /// and reset the upscaler alone where the shot goes on but its pixels do
+    /// not: a capture tile, a camera carried through an aperture.
+    pub(super) fn apply_history_resets(&mut self, inner: &mut HelioInner, capture: bool) {
+        if std::mem::take(&mut self.cut_next_frame) {
+            inner.scene.renderer.cut();
         }
-        if self.reset_taa_next_frame {
+        if std::mem::take(&mut self.reset_upscaler_next_frame) || capture {
             if let Some(upscaler) = inner
                 .scene
                 .renderer
@@ -268,7 +272,6 @@ impl HelioRenderer {
             {
                 upscaler.reset_history();
             }
-            self.reset_taa_next_frame = false;
         }
     }
 

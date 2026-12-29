@@ -59,7 +59,7 @@ impl HelioRenderer {
                 CameraMove::Jump | CameraMove::Step => self.place_camera(queued.state),
             }
             self.view_changed = true;
-            self.reset_taa_next_frame |= queued.how == CameraMove::Jump;
+            self.cut_next_frame |= queued.how == CameraMove::Jump;
         }
     }
 
@@ -93,7 +93,7 @@ impl HelioRenderer {
                 );
                 inner.scene.set_pipeline_state(wanted_pipeline.clone());
                 self.applied_pipeline = Some(wanted_pipeline);
-                self.reset_taa_next_frame = true;
+                self.cut_next_frame = true;
             }
         }
     }
@@ -116,7 +116,7 @@ impl HelioRenderer {
                 .as_ref()
                 .is_some_and(crate::services::device_loss::DeviceLoss::is_lost);
             self.inner = None;
-            self.reset_taa_next_frame = true;
+            self.cut_next_frame = true;
             self.reported_device_loss = false;
         } else if self
             .device_loss

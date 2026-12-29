@@ -51,7 +51,7 @@ impl HelioRenderer {
         if let Some(view) = view {
             self.cam.set_pose(view.eye, view.forward);
         } else if self.eye_view.is_some() {
-            self.reset_taa_next_frame = true;
+            self.cut_next_frame = true;
         }
         // The head always moves: every frame is drawn.
         self.keep_rendering = view.is_some();

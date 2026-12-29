@@ -649,6 +649,7 @@ fn render_with_stand_ins(scene: &SharedScene) {
     let camera = FrameView {
         eye: eye.as_dvec3(),
         coordinate_space: None,
+        identity: None,
         forward: (-eye).normalize(),
         up: glam::Vec3::Y,
         aspect: 1.0,

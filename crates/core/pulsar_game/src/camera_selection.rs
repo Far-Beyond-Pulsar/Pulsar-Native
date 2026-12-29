@@ -20,13 +20,16 @@
 //! the next frame. Which `CameraComponent` is the better one, and what its
 //! projection means, is Helio's (`helio_component::components::camera_component`).
 //!
-//! Where the lens and the camera post-process come from is not decided here:
-//! they are matched to the render view (`view_id`, 0 for these windows), not
-//! to the camera that is the view.
+//! The camera's identity goes with the frame ([`RenderCamera::identity`]):
+//! the lens and camera post-process on its object are the view's (those
+//! matched to the render view's `view_id`, 0 for these windows, where it has
+//! none), and a change of camera is a camera cut to the renderer.
 
 use crate::render_camera::RenderCamera;
 use engine_backend::scene::game_hooks::ViewTurn;
-use engine_backend::scene::{hierarchy_transform::world_matrix_of, SceneWorldExt, ViewOverride};
+use engine_backend::scene::{
+    hierarchy_transform::world_matrix_of, CameraIdentity, SceneWorldExt, ViewOverride,
+};
 use helio_component::components::{
     camera_on_object, highest_priority_camera, CameraRig, ResolvedProjection, SelectedCamera,
 };
@@ -83,6 +86,10 @@ fn render_camera(
     let space = engine_backend::scene::frames::space_of(world, owner);
     let mut camera = RenderCamera {
         position,
+        identity: Some(CameraIdentity {
+            object: owner,
+            component: None,
+        }),
         coordinate_space: (space != 0).then_some(space),
         forward: rotation * glam::Vec3::NEG_Z,
         up: rotation * glam::Vec3::Y,
@@ -122,12 +129,19 @@ fn component_camera(
         Some(turn) => turned_rig(rig, &selected.camera, turn),
         None => rig,
     };
-    render_camera(
+    let camera = render_camera(
         world,
         selected.owner,
         Some(selected.camera.resolved_projection()),
         Some(rig),
-    )
+    )?;
+    Some(RenderCamera {
+        identity: Some(CameraIdentity {
+            object: selected.owner,
+            component: Some(selected.instance),
+        }),
+        ..camera
+    })
 }
 
 /// The camera `view_target` looks through, if it (or an object beneath it)
@@ -280,6 +294,47 @@ mod tests {
             resolved.up
         );
         assert!(resolved.forward.abs_diff_eq(glam::Vec3::NEG_Z, 1e-5));
+    }
+
+    /// Each scene camera is its own identity, which the camera keeps as it
+    /// moves: the renderer cuts on a change of camera, not on motion.
+    #[test]
+    fn the_cameras_identity_travels_with_the_view() {
+        let mut store = engine_backend::scene::new_scene();
+        let mut at = |id: &str| {
+            let entity = store
+                .world
+                .spawn_object(engine_backend::scene::SpawnObject::new(id).with_id(id))
+                .unwrap();
+            store.world.insert(entity, ObjectType::Camera);
+            entity
+        };
+        let first = at("first");
+        let second = at("second");
+
+        let seen = |store: &pulsar_scenedb::SceneDb| {
+            let camera = select_world_camera(store, None).expect("camera");
+            assert_eq!(camera.frame_view(1.5).identity, camera.identity);
+            camera.identity.expect("a scene camera")
+        };
+        store.world.insert(first, ViewOverride);
+        let before = seen(&store);
+        assert_eq!(before.object, first);
+        assert_eq!(before.component, None);
+        store.world.insert(
+            first,
+            Transform::new(TransformValue {
+                position: [5.0, 0.0, 0.0],
+                rotation: [0.0; 3],
+                scale: [1.0; 3],
+            }),
+        );
+        assert_eq!(seen(&store), before, "a moved camera is the same one");
+        store.world.remove::<ViewOverride>(first);
+        store.world.insert(second, ViewOverride);
+        let after = seen(&store);
+        assert_eq!(after.object, second);
+        assert_ne!(after.bits(), before.bits());
     }
 
     #[test]
