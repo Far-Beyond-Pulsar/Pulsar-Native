@@ -3,11 +3,16 @@
 //! Every live heap block and byte in the process is counted, whichever library
 //! allocated it ([`heap`]). Each scenario runs a real [`TickLoop`] past a
 //! warm-up (so caches, queues and collections reach their steady capacity),
-//! then samples the live heap every [`WINDOW`] ticks. Between the first and the
-//! last sample the loop runs `(SAMPLES - 1) * WINDOW` ticks; a leak of even one
-//! block per few thousand ticks, or of a byte per few dozen ticks, shows up as
-//! growth beyond the tolerance. The last scenario repeats whole sessions
-//! instead: a level loaded, played and closed again must leave nothing behind.
+//! then samples the live heap every [`WINDOW`] ticks. Together the windows
+//! between the samples are `WINDOWS * WINDOW` ticks; a leak of even one block
+//! per few thousand ticks, or of a byte per few dozen ticks, shows up as growth
+//! beyond the tolerance. The last scenario repeats whole sessions instead: a
+//! level loaded, played and closed again must leave nothing behind.
+//!
+//! A window in which a thread started or ended is set aside, and another one is
+//! run in its place. What the loaded libraries keep for each thread comes and
+//! goes with it, and Windows replaces the workers of its own thread pool
+//! whenever it likes: 79 blocks more on one run, none on the next (#2932).
 //!
 //! Everything runs in one `#[test]` so no other test thread allocates while
 //! a scenario is measured; every scenario runs, and the test fails listing
@@ -22,7 +27,7 @@ use std::path::Path;
 
 use engine_backend::scene::{RuntimeLevel, SceneWorldExt};
 use engine_state::settings::{global_config, ConfigValue, NS_PROJECT};
-use heap::{heap, Heap};
+use heap::{heap, threads, Heap};
 use installed_plugins::input_plugin::runtime::settings as input_settings;
 use pulsar_class::ClassRegistry;
 use pulsar_game::scripting::scripting_config_path;
@@ -47,21 +52,33 @@ const JOURNAL_WARMUP: u32 =
     pulsar_scenedb::change_journal::DEFAULT_JOURNAL_CAPACITY as u32 + WARMUP;
 /// Ticks between samples.
 const WINDOW: u32 = 1_000;
-const SAMPLES: usize = 10;
+/// Windows counted.
+const WINDOWS: u32 = 9;
+/// Windows run before a scenario gives up on finding [`WINDOWS`] of them in
+/// which no thread started or ended. One that starts threads all the time is a
+/// fault of its own.
+const MOST_WINDOWS: u32 = 3 * WINDOWS;
 /// Sessions between samples of a scenario that repeats whole sessions.
 const SESSIONS: u32 = 10;
 /// Sessions before the first sample: the thread registry remembers the last 64
 /// threads that ended (`editor_task_queue::threads`), and a session ends one.
 const SESSION_WARMUP: u32 = 80;
-/// Growth allowed between the first and last sample. Instance ids of
+/// Growth allowed over all counted windows together. Instance ids of
 /// runtime spawns (`<Class>_rt<n>`) legitimately gain a digit at 10^k, a
 /// few bytes in total; a real leak over 9 000 ticks is far above this.
 const TOLERANCE_BYTES: isize = 256;
 const TOLERANCE_BLOCKS: isize = 2;
 
+struct Sample {
+    heap: Heap,
+    /// Whether the window that ended here counts: the process had the same
+    /// threads at both ends of it.
+    counts: bool,
+}
+
 struct Outcome {
     name: &'static str,
-    samples: Vec<Heap>,
+    samples: Vec<Sample>,
     /// How many of what ran between two samples.
     window: (u32, &'static str),
     /// Why the scenario did not do the work it measures, if it didn't.
@@ -70,30 +87,46 @@ struct Outcome {
 
 impl Outcome {
     fn growth(&self) -> Heap {
-        let (first, last) = (self.samples[0], self.samples[self.samples.len() - 1]);
-        Heap {
-            bytes: last.bytes - first.bytes,
-            blocks: last.blocks - first.blocks,
+        let mut growth = Heap {
+            bytes: 0,
+            blocks: 0,
+        };
+        for ends in self.samples.windows(2).filter(|ends| ends[1].counts) {
+            growth.bytes += ends[1].heap.bytes - ends[0].heap.bytes;
+            growth.blocks += ends[1].heap.blocks - ends[0].heap.blocks;
         }
+        growth
     }
 
-    /// The scenario ran its scripts as intended.
+    /// The windows run, counted or not.
+    fn windows(&self) -> u32 {
+        self.samples.len() as u32 - 1
+    }
+
+    fn counted(&self) -> u32 {
+        self.samples.iter().filter(|sample| sample.counts).count() as u32
+    }
+
+    /// The scenario ran its scripts as intended. Its game ends here as a host
+    /// ends one: what a plugin keeps for a running game is freed now, not in
+    /// the middle of a later scenario, where it would hide a leak.
     fn check(
         mut self,
-        game: &TickLoop,
+        mut game: TickLoop,
         work: impl FnOnce(&TickLoop) -> Result<(), String>,
     ) -> Self {
         let stats = game.script_stats();
-        let mut problems = Vec::new();
+        let mut problems: Vec<String> = self.idle.take().into_iter().collect();
         if stats.script_errors > 0 || stats.load_errors > 0 {
             problems.push(format!(
                 "{} script errors, {} load errors",
                 stats.script_errors, stats.load_errors
             ));
         }
-        if let Err(why) = work(game) {
+        if let Err(why) = work(&game) {
             problems.push(why);
         }
+        game.end_session();
         if !problems.is_empty() {
             self.idle = Some(problems.join("; "));
         }
@@ -108,9 +141,20 @@ impl Outcome {
     fn report(&self) -> String {
         let g = self.growth();
         let (window, unit) = self.window;
-        let steps = (SAMPLES as u32 - 1) * window;
-        let bytes: Vec<String> = self.samples.iter().map(|s| s.bytes.to_string()).collect();
-        let blocks: Vec<String> = self.samples.iter().map(|s| s.blocks.to_string()).collect();
+        let steps = self.counted() * window;
+        // `|` stands for a window that was set aside.
+        let list = |value: fn(&Heap) -> isize| {
+            let mut list = String::new();
+            for (i, sample) in self.samples.iter().enumerate() {
+                list += match (i, sample.counts) {
+                    (0, _) => "",
+                    (_, true) => " ",
+                    (_, false) => " | ",
+                };
+                list += &value(&sample.heap).to_string();
+            }
+            list
+        };
         let idle = self
             .idle
             .as_ref()
@@ -122,8 +166,8 @@ impl Outcome {
             g.bytes,
             g.blocks,
             g.bytes as f64 / f64::from(steps),
-            bytes.join(" "),
-            blocks.join(" "),
+            list(|heap| heap.bytes),
+            list(|heap| heap.blocks),
         )
     }
 }
@@ -161,6 +205,20 @@ fn settled_heap() -> Heap {
     lowest
 }
 
+/// The live heap, and the threads it belongs to: `None` if one started or ended
+/// during every try.
+fn heap_and_threads() -> (Heap, Option<u64>) {
+    let mut now = heap();
+    for _ in 0..10 {
+        let before = threads();
+        now = settled_heap();
+        if threads() == before {
+            return (now, Some(before));
+        }
+    }
+    (now, None)
+}
+
 /// The live heap around every `window` of `step`s, past `warmup` of them.
 fn sample(
     name: &'static str,
@@ -171,19 +229,33 @@ fn sample(
     for _ in 0..warmup {
         step();
     }
-    let mut samples = Vec::with_capacity(SAMPLES);
-    samples.push(settled_heap());
-    for _ in 1..SAMPLES {
+    let mut samples = Vec::with_capacity(MOST_WINDOWS as usize + 1);
+    let (heap, mut had) = heap_and_threads();
+    samples.push(Sample {
+        heap,
+        counts: false,
+    });
+    let mut counted = 0;
+    for _ in 0..MOST_WINDOWS {
         for _ in 0..window.0 {
             step();
         }
-        samples.push(settled_heap());
+        let (heap, has) = heap_and_threads();
+        let counts = has.is_some() && has == had;
+        samples.push(Sample { heap, counts });
+        had = has;
+        counted += u32::from(counts);
+        if counted == WINDOWS {
+            break;
+        }
     }
     Outcome {
         name,
         samples,
         window,
-        idle: None,
+        idle: (counted < WINDOWS).then(|| {
+            format!("threads started or ended in all but {counted} of {MOST_WINDOWS} windows")
+        }),
     }
 }
 
@@ -591,15 +663,12 @@ fn vars(game: &TickLoop, class: &str, var: &str) -> Vec<pulsar_script_vm::Value>
         .collect()
 }
 
-fn ticks_run() -> i64 {
-    i64::from(WARMUP + (SAMPLES as u32 - 1) * WINDOW)
-}
-
 // ---- scenarios ---------------------------------------------------------------------
 
 fn idle() -> Outcome {
-    let mut game = TickLoop::new(TickMode::default(), 0);
-    measure("idle tick loop", &mut game, |_| {})
+    let project = tempfile::tempdir().unwrap();
+    let mut game = standalone(project.path(), None);
+    measure("idle tick loop", &mut game, |_| {}).check(game, |_| Ok(()))
 }
 
 fn scripted_ticks() -> Outcome {
@@ -612,7 +681,7 @@ fn scripted_ticks() -> Outcome {
         &mut game,
         |_| {},
     )
-    .check(&game, |game| {
+    .check(game, |game| {
         let labels = vars(game, "Ticker", "label");
         match labels.first() {
             Some(pulsar_script_vm::Value::Str(label))
@@ -637,9 +706,9 @@ fn spawn_destroy_churn() -> Outcome {
         &mut game,
         |_| {},
     )
-    .check(&game, |game| {
+    .check(game, |game| {
         let stats = game.script_stats();
-        let expected = (ticks_run() + i64::from(JOURNAL_WARMUP - WARMUP)) as u64;
+        let expected = game.ticks();
         // Every tick spawns one Minion and destroys the previous one.
         if stats.spawned + 1 >= expected
             && stats.destroyed + 2 >= expected
@@ -665,12 +734,13 @@ fn latent_waits() -> Outcome {
         &mut game,
         |_| {},
     )
-    .check(&game, |game| {
+    .check(game, |game| {
         let frames = vars(game, "Waiter", "frames");
+        let ticks = game.ticks() as i64;
         let all_ran = frames.len() == 50
             && frames
                 .iter()
-                .all(|f| matches!(f, pulsar_script_vm::Value::Int(n) if *n + 2 >= ticks_run()));
+                .all(|f| matches!(f, pulsar_script_vm::Value::Int(n) if *n + 2 >= ticks));
         if all_ran {
             Ok(())
         } else {
@@ -687,12 +757,13 @@ fn events() -> Outcome {
     measure("20 instances emitting and handling events, a KeyDown every tick", &mut game, |game| {
         game.publish_input(pulsar_events::builtin::KeyDown { key: 7 });
     })
-    .check(&game, |game| {
+    .check(game, |game| {
         // Each instance gets 20 class pings a tick (one per sender) and a key.
         let (pings, keys) = (vars(game, "Listener", "pings"), vars(game, "Listener", "keys"));
+        let ticks = game.ticks() as i64;
         let ok = |values: &[pulsar_script_vm::Value], per_tick: i64| {
             values.len() == 20
-                && values.iter().all(|v| matches!(v, pulsar_script_vm::Value::Int(n) if *n + 3 * per_tick >= per_tick * ticks_run()))
+                && values.iter().all(|v| matches!(v, pulsar_script_vm::Value::Int(n) if *n + 3 * per_tick >= per_tick * ticks))
         };
         if ok(&pings, 20) && ok(&keys, 1) { Ok(()) } else { Err(format!("pings {:?} keys {:?}", pings.first(), keys.first())) }
     })
@@ -745,7 +816,7 @@ fn light_toggling() -> Outcome {
             last = Some(now);
         },
     );
-    outcome.check(&game, |_| {
+    outcome.check(game, |_| {
         if toggles * 2 > WARMUP {
             Ok(())
         } else {
@@ -771,16 +842,13 @@ fn pie_everything() -> Outcome {
             game.publish_input(pulsar_events::builtin::KeyDown { key: 7 });
         },
     )
-    .check(&game, |game| {
+    .check(game, |game| {
         let (labels, frames) = (
             vars(game, "Ticker", "label"),
             vars(game, "Waiter", "frames"),
         );
         let spawned = game.script_stats().spawned;
-        if labels.len() == 20
-            && frames.len() == 1
-            && spawned as i64 + 1 >= ticks_run() + i64::from(JOURNAL_WARMUP - WARMUP)
-        {
+        if labels.len() == 20 && frames.len() == 1 && spawned + 1 >= game.ticks() {
             Ok(())
         } else {
             Err(format!(
@@ -821,17 +889,23 @@ fn whole_sessions() -> Outcome {
             editor_task_queue::global().clear_history();
         },
     );
-    if played != (SESSION_WARMUP + (SAMPLES as u32 - 1) * SESSIONS) as usize {
+    if played != (SESSION_WARMUP + outcome.windows() * SESSIONS) as usize {
         outcome.idle = Some(format!("the scripts ran in {played} sessions"));
     }
     outcome
 }
 
+/// Blocks held by the thread that [`control_leak`] starts.
+const THREAD_BLOCKS: isize = 100;
+
 /// Negative control: the measurement flags a leak of one byte every
-/// thousand ticks (9 blocks over the measured window).
+/// thousand ticks (9 blocks over the measured windows), and does not count
+/// what a thread holds that starts in the middle of them.
 fn control_leak() -> Outcome {
-    let mut game = TickLoop::new(TickMode::default(), 0);
-    measure(
+    let project = tempfile::tempdir().unwrap();
+    let mut game = standalone(project.path(), None);
+    let mut thread = None;
+    let outcome = measure(
         "control: leaks one byte every 1000 ticks",
         &mut game,
         |game| {
@@ -839,8 +913,24 @@ fn control_leak() -> Outcome {
                 // Seen by the optimizer as used, or a release build drops the allocation.
                 std::hint::black_box(Box::leak(Box::new(0u8)));
             }
+            // On macOS the threads are not looked at (`heap::threads`).
+            if cfg!(not(target_os = "macos")) && game.ticks() == u64::from(WARMUP + 3 * WINDOW / 2)
+            {
+                let (end, ended) = std::sync::mpsc::channel::<()>();
+                let held = std::thread::spawn(move || {
+                    let blocks: Vec<Box<u8>> = (0..THREAD_BLOCKS).map(|_| Box::new(0)).collect();
+                    let _ = ended.recv();
+                    drop(std::hint::black_box(blocks));
+                });
+                thread = Some((end, held));
+            }
         },
-    )
+    );
+    if let Some((end, held)) = thread {
+        drop(end);
+        held.join().expect("the control's thread ends");
+    }
+    outcome.check(game, |_| Ok(()))
 }
 
 #[test]
@@ -850,6 +940,11 @@ fn heap_does_not_grow_over_ticks() {
     assert!(
         control.leaked(),
         "the measurement must catch a slow leak:\n{}",
+        control.report()
+    );
+    assert!(
+        control.idle.is_none() && control.growth().blocks < THREAD_BLOCKS,
+        "what a thread holds that started in a window must not count:\n{}",
         control.report()
     );
     let outcomes = [
@@ -862,7 +957,10 @@ fn heap_does_not_grow_over_ticks() {
         pie_everything(),
         whole_sessions(),
     ];
-    let report: Vec<String> = outcomes.iter().map(Outcome::report).collect();
+    let report: Vec<String> = std::iter::once(&control)
+        .chain(&outcomes)
+        .map(Outcome::report)
+        .collect();
     println!("{}", report.join("\n"));
     let leaks: Vec<String> = outcomes
         .iter()
