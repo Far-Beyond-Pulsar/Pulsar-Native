@@ -322,7 +322,7 @@ fn what_has_something_of_plays_under_it_stays() {
     lift(&mut world, "tent");
     let tent = world.entity_for("tent");
     let guest = SpawnObject::new("guest").with_id("guest");
-    world.spawn_object(guest.with_parent(tent));
+    world.spawn_object(guest.with_parent(tent)).unwrap();
     layers::unload(&world, "quest");
     go(&mut streaming, &mut world, 0.0);
     assert_eq!(ids(&world), ["guest", "tent"]);
