@@ -1822,6 +1822,47 @@ fn what_is_on_a_moving_planet_streams_there() {
     assert!(!has(&world, "n200"));
 }
 
+/// Nobody writes its transform: it goes by its pose alone, and spins.
+#[test]
+fn what_is_on_a_planet_that_goes_by_itself_streams_there() {
+    use engine_backend::scene::frames;
+    const DT: Duration = Duration::from_millis(16);
+    const FAR: f64 = 1.496e11;
+    let (mut world, mut streaming) = planet(FAR);
+    let owner = world.entity_for("planet").unwrap();
+    let pose = frames::FramePose {
+        position: glam::DVec3::new(FAR, 0.0, 0.0),
+        velocity: glam::DVec3::new(0.0, 0.0, 30_000.0),
+        spin: glam::DVec3::new(0.0, 1.0, 0.0),
+        ..Default::default()
+    };
+    frames::set_pose(&mut world, owner, pose).unwrap();
+    let viewer = |world: &World, on: f64| {
+        let on = frames::Place {
+            frame: frames::frame_key("planet"),
+            at: glam::DVec3::new(on, 0.0, 0.0),
+        };
+        let time = frames::frame_time(world);
+        let place = frames::convert(world, on, frames::LEVEL_FRAME, time).unwrap();
+        place.at.to_array()
+    };
+    streaming.follow_frames(&world, Duration::ZERO);
+    let start = viewer(&world, 1000.0);
+    assert!(streaming.step(&mut world, &[start], Duration::MAX));
+    assert!(has(&world, "n100") && !has(&world, "n200"));
+    let before = ids(&world);
+    for tick in 1..100 {
+        frames::pass_time(&mut world, DT);
+        let viewer = viewer(&world, 1000.0);
+        streaming.follow_frames(&world, DT);
+        assert!(streaming.is_settled(&[viewer]), "in tick {tick}");
+        streaming.step(&mut world, &[viewer], Duration::MAX);
+        assert_eq!(ids(&world), before, "in tick {tick}");
+    }
+    let went = glam::DVec3::from_array(viewer(&world, 0.0)).z;
+    assert!((went - 30_000.0 * 99.0 * 0.016).abs() < 1e-3, "{went}");
+}
+
 #[test]
 fn a_body_on_a_moving_planet_has_only_its_ground() {
     const DT: Duration = Duration::from_millis(16);
