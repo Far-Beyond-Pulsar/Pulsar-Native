@@ -99,6 +99,10 @@ impl Seen {
                 .collect();
         }
         // Every watch is taken, so one change is one check.
+        #[expect(
+            clippy::unnecessary_fold,
+            reason = "`any` would stop at the first change"
+        )]
         let edited = self
             .settings
             .iter()

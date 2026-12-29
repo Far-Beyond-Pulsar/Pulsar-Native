@@ -128,14 +128,6 @@ pub use tool_bridge::PluginToolBridge;
 // Plugin Container
 // ============================================================================
 
-/// A loaded plugin with its library handle.
-///
-/// # Memory Model
-///
-/// Because plugins are never unloaded:
-/// - The `plugin` reference has `'static` lifetime (safe because library never unloads)
-/// - The `library` handle is wrapped in `PermanentLibrary` (prevents dlclose/FreeLibrary)
-/// - All plugin code, vtables, and drop glue remain valid forever
 /// A plugin library that is loaded and verified but has not run any of its own
 /// code yet; see [`PluginManager::prepare_plugin`].
 pub struct PreparedPlugin {
@@ -156,6 +148,14 @@ pub struct PluginDetails {
     pub ai_tools: Vec<String>,
 }
 
+/// A loaded plugin with its library handle.
+///
+/// # Memory Model
+///
+/// Because plugins are never unloaded:
+/// - The `plugin` reference has `'static` lifetime (safe because library never unloads)
+/// - The `library` handle is wrapped in `PermanentLibrary` (prevents dlclose/FreeLibrary)
+/// - All plugin code, vtables, and drop glue remain valid forever
 struct LoadedPlugin {
     /// Reference to the plugin instance.
     ///

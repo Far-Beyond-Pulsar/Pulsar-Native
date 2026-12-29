@@ -11,7 +11,6 @@ use crate::utils::types::*;
 
 pub fn render_folder_tree(
     d: &mut FileManagerDrawer,
-    w: &mut Window,
     cx: &mut Context<FileManagerDrawer>,
 ) -> impl IntoElement {
     let query = d.search_query.trim().to_lowercase();
@@ -112,7 +111,7 @@ pub fn render_folder_tree(
                             .p_2()
                             .gap_px()
                             .scrollable(gpui::Axis::Vertical)
-                            .child(render_folder_node(d, &tree, 0, w, cx)),
+                            .child(render_folder_node(d, &tree, 0, cx)),
                     )
                 })
                 .when(no_matches, |this| {
@@ -183,7 +182,6 @@ pub fn render_folder_node(
     d: &mut FileManagerDrawer,
     node: &FolderNode,
     depth: usize,
-    w: &mut Window,
     cx: &mut Context<FileManagerDrawer>,
 ) -> impl IntoElement {
     let sel = d.selected_folder.as_ref() == Some(&node.path);
@@ -356,7 +354,7 @@ pub fn render_folder_node(
         .children(if exp {
             node.children
                 .iter()
-                .map(|c| render_folder_node(d, c, depth + 1, w, cx).into_any_element())
+                .map(|c| render_folder_node(d, c, depth + 1, cx).into_any_element())
                 .collect()
         } else {
             Vec::new()

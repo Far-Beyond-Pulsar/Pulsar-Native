@@ -117,10 +117,9 @@ impl Scanner {
             } else if matches!(syntax, Syntax::Slash) && bytes.get(i..i + 2) == Some(b"//") {
                 comment.push_str(&line[i + 2..]);
                 break;
-            } else if matches!(syntax, Syntax::Slash) && bytes.get(i..i + 2) == Some(b"/*") {
-                self.block_depth = 1;
-                i += 2;
-            } else if matches!(syntax, Syntax::PowerShell) && bytes.get(i..i + 2) == Some(b"<#") {
+            } else if (matches!(syntax, Syntax::Slash) && bytes.get(i..i + 2) == Some(b"/*"))
+                || (matches!(syntax, Syntax::PowerShell) && bytes.get(i..i + 2) == Some(b"<#"))
+            {
                 self.block_depth = 1;
                 i += 2;
             } else if matches!(syntax, Syntax::Hash | Syntax::PowerShell) && bytes[i] == b'#' {

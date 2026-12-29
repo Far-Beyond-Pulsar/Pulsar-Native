@@ -89,11 +89,7 @@ pub fn system_family() -> String {
 pub fn system_hostname() -> Result<String, String> {
     use std::process::Command;
 
-    let output = if cfg!(target_os = "windows") {
-        Command::new("hostname").output()
-    } else {
-        Command::new("hostname").output()
-    };
+    let output = Command::new("hostname").output();
 
     match output {
         Ok(output) => {

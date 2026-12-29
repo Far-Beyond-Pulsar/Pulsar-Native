@@ -253,19 +253,21 @@ fn query_sql(arguments: &str) -> ToolResult {
 
 fn top_scopes(arguments: &str) -> ToolResult {
     reading(arguments, |conn, a| {
-        let mut p = TopParams::default();
-        p.by_thread = match text(a, "group") {
-            None | Some("name") => false,
-            Some("thread") | Some("thread_and_name") => true,
-            Some(o) => return Err(format!("group must be name or thread, not {o}")),
+        let mut p = TopParams {
+            by_thread: match text(a, "group") {
+                None | Some("name") => false,
+                Some("thread") | Some("thread_and_name") => true,
+                Some(o) => return Err(format!("group must be name or thread, not {o}")),
+            },
+            limit: uint(a, "limit").unwrap_or(25),
+            thread: text(a, "thread").map(str::to_owned),
+            name: text(a, "name").map(str::to_owned),
+            frame_scope: text(a, "frame_scope").map(str::to_owned),
+            ..TopParams::default()
         };
         if let Some(s) = text(a, "sort") {
             p.sort = s.to_owned();
         }
-        p.limit = uint(a, "limit").unwrap_or(25);
-        p.thread = text(a, "thread").map(str::to_owned);
-        p.name = text(a, "name").map(str::to_owned);
-        p.frame_scope = text(a, "frame_scope").map(str::to_owned);
         db::top_scopes(conn, &p)
     })
 }

@@ -317,9 +317,9 @@ impl<K: StateKey> StateSender<K> {
                 }
             }
             put_varint(&mut body, u64::from(mask));
-            for l in 0..n {
+            for (l, &diff) in diffs.iter().enumerate().take(n) {
                 if mask & (1 << l) != 0 {
-                    put_zigzag(&mut body, diffs[l]);
+                    put_zigzag(&mut body, diff);
                 }
             }
             let dstart = self.defs.len();
