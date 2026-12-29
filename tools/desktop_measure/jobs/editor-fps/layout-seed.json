@@ -1,0 +1,71 @@
+{
+  "version": 2,
+  "windows": {
+    "0": {
+      "dock": {
+        "version": 1,
+        "center": {
+          "panel_name": "TabPanel",
+          "children": [
+            {
+              "panel_name": "Level Editor",
+              "children": [],
+              "info": {
+                "panel": {
+                  "file": "scene/mobile_test.level"
+                }
+              }
+            }
+          ],
+          "info": {
+            "tabs": {
+              "active_index": 0
+            }
+          }
+        },
+        "left_dock": {
+          "panel": {
+            "panel_name": "TabPanel",
+            "children": [
+              {
+                "panel_name": "agent_chat",
+                "children": [],
+                "info": {
+                  "panel": null
+                }
+              },
+              {
+                "panel_name": "manual_tool_runner",
+                "children": [],
+                "info": {
+                  "panel": null
+                }
+              }
+            ],
+            "info": {
+              "tabs": {
+                "active_index": 0
+              }
+            }
+          },
+          "placement": "left",
+          "size": 420.0,
+          "open": false
+        }
+      },
+      "window": {
+        "state": "Windowed",
+        "bounds": {
+          "origin": {
+            "x": 50.0,
+            "y": 50.0
+          },
+          "size": {
+            "width": 1600.0,
+            "height": 900.0
+          }
+        }
+      }
+    }
+  }
+}

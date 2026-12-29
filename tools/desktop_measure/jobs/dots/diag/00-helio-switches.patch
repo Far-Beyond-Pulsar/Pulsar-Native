@@ -1,0 +1,29 @@
+diff --git a/crates/helio-core/src/shader/mod.rs b/crates/helio-core/src/shader/mod.rs
+index e7e987ff7..c504ebafc 100644
+--- a/crates/helio-core/src/shader/mod.rs
++++ b/crates/helio-core/src/shader/mod.rs
+@@ -550,6 +550,7 @@ pub(crate) fn resolve_from<'a>(
+         out.push('\n');
+     }
+     out.push_str(&body);
++    out = local_subst(out);
+     // Mark what was expanded as done (`//!used ...`, a comment like the
+     // marker, one line for one line), so a composed source resolved again
+     // (a template composed into a program, then built into a module) never
+@@ -832,3 +833,16 @@ mod tests {
+         );
+     }
+ }
++
++// LOCAL ONLY: blocks of the file LOCAL_SUBST, "<<<<\nold\n====\nnew\n>>>>".
++fn local_subst(mut out: String) -> String {
++    let Ok(path) = std::env::var("LOCAL_SUBST") else { return out };
++    let text = std::fs::read_to_string(path).unwrap().replace("\r\n", "\n");
++    out = out.replace("\r\n", "\n");
++    for block in text.split("<<<<\n").skip(1) {
++        let (old, rest) = block.split_once("\n====\n").unwrap();
++        let new = rest.split_once("\n>>>>").unwrap().0;
++        if out.contains(old) { eprintln!("LOCAL subst {}", old.lines().next().unwrap()); out = out.replace(old, new); }
++    }
++    out
++}

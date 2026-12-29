@@ -1,0 +1,31 @@
+<<<<
+    return select(1.0, most / brings, brings > most && most > 0.0);
+====
+    return 1.0;
+>>>>
+<<<<
+    if one <= others || others <= 0.0 { return GuideHad(light, over); }
+====
+    if true || others <= 0.0 { return GuideHad(light, over); }
+>>>>
+<<<<
+    return ray.t_max == GUIDE_RAY_REACH;
+====
+    return false;
+>>>>
+<<<<
+    if one > others && others > 0.0 { indirect *= (all - one + others) / all; }
+====
+    // none
+>>>>
+<<<<
+ || c.history.x < CACHE_LEAST);
+====
+);
+>>>>
+<<<<
+    let front = gi_hit_cell(at, side, s.normal, space, footprint, mark && !(specular_apart && dark), leaf, filtered && !dark);
+====
+    var front = gi_hit_cell(at, side, s.normal, space, footprint, mark && !(specular_apart && dark), leaf, filtered && !dark);
+    if specular_apart { front.fine = true; }
+>>>>

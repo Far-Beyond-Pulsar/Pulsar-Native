@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# cathbuild.sh: the cathedral of both sides once more, in slot 2, without its baked visibility (.with_pvs() hides 18 of 56 batches), with one line that keeps the path tracer's display running so HELIO_REFERENCE_DUMP writes the raw picture (interior_walk had the same line in dump-walk.rs). Commits nothing; slot 2 ends clean at the branch.
+B=/d/pulsar-builds; L=$B/locks; J=$B/jobs/dots; G=plugins/vendor/gi; LOG=$B/logs/build-cath.log; cd $B/slots/2 || exit 1; : > $LOG
+at() { git checkout -q --detach $1 && git submodule sync -q --recursive && git submodule update --init --recursive -q; }
+one() { R=$(cygpath "$CARGO_TARGET_DIR")/release; f=$G/examples/indoor_cathedral_gi.rs
+  sed -i 's/^\( *\)if dump.is_some() && self.capture.upcoming() + 1 == self.capture.at() {/\1if let Some(display) = dump.as_ref().and_then(|_| renderer.offered(helio_pass_reference::REFERENCE_HANDLE)) { display.keep_tracing(true); }\n&/; /^ *\.with_pvs(),$/d' $f; [ "$(git -C $G diff --numstat | cut -f1,2 | tr '\t' ' ')" = "1 1" ] || { echo "patch did not fit"; git -C $G checkout -q -- examples; return 1; }
+  cargo build --release --locked -p gi-examples --lib --bin interior_walk --bin indoor_cathedral_gi --bin outdoor_gi -p helio-voxel-examples --bin voxel_craft --bin render_regress -p render_regress -p profiling_impl -p scenedb_impl -p pulsar_workspace_hack --features scenedb_impl/gpu,scenedb_impl/telemetry >> $LOG 2>&1; r=$?; git -C $G checkout -q -- examples; [ $r = 0 ] || return $r
+  K=$B/kept/dots-$S-nopvs; mkdir -p $K; cp $R/{indoor_cathedral_gi,interior_walk,outdoor_gi,voxel_craft,render_regress}.exe $R/*_dylib.dll $R/{scenedb,profiling}_{api,impl}.dll $K/; git rev-parse HEAD > $K/commit.txt; }
+export -f one; export B G LOG S
+[ -z "$(git status --short)" ] || { echo "slot 2 has changes"; exit 1; }
+for S in branch main; do [ $S = main ] && C=efcfe2ee5 || C=db33f7004; at $C || { echo "checkout $S failed"; exit 1; }; LOCK_SINCE='2026-12-28 04:15:32' bash $L/build.sh dots bash -c one; r=$?; echo "$S at $(git log -1 --format=%h), gi $(git -C $G log -1 --format=%h): exit $r $(date +%T)"; [ $r = 0 ] || { grep -E '^error' -A8 $LOG | head -20; at db33f7004; exit 1; }; done
+at db33f7004; git status --short; for S in main branch; do LOCK_SINCE='2026-12-28 04:15:32' bash $L/gpu.sh dots bash $J/regress-nopvs.sh $S; done
+LOCK_SINCE='2026-12-28 04:15:32' bash $L/gpu.sh dots bash $J/cathraw.sh; echo "cathedral raw done $(date +%T)"; cd $B; python jobs/dots/compare.py cathedral; cd results; python ../jobs/dots/regdiff.py dots/regress-nopvs/main/out/report.md dots/regress-nopvs/branch/out/report.md

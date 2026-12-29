@@ -1,0 +1,37 @@
+<<<<
+    return select(1.0, most / brings, brings > most && most > 0.0);
+====
+    return 1.0;
+>>>>
+<<<<
+    if one <= others || others <= 0.0 { return GuideHad(light, over); }
+====
+    if true || others <= 0.0 { return GuideHad(light, over); }
+>>>>
+<<<<
+    return ray.t_max == GUIDE_RAY_REACH;
+====
+    return false;
+>>>>
+<<<<
+    if one > others && others > 0.0 { indirect *= (all - one + others) / all; }
+====
+    // none
+>>>>
+<<<<
+ || c.history.x < CACHE_LEAST);
+====
+);
+>>>>
+<<<<
+    let drawn = light_sample_evaluate(light, p, q.random, light_evaluate_eye());
+====
+    let drawn = light_sample_evaluate(light, select(p - q.width * scene_unpack_unit(q.normal), p, light_has_extent(light) || light.light_type == LIGHT_DIRECTIONAL), q.random, light_evaluate_eye());
+>>>>
+<<<<
+    let at = light_shape_at(light, p, point, light_evaluate_eye());
+    let distance
+====
+    let at = light_shape_at(light, select(p - q.width * scene_unpack_unit(q.normal), p, light_has_extent(light) || light.light_type == LIGHT_DIRECTIONAL), point, light_evaluate_eye());
+    let distance
+>>>>

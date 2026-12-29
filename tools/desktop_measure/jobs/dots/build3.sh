@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# build3.sh <main|branch>, slot 2: main efcfe2ee5 without the cathedral's .with_pvs(), or the branch at 4364fefde (which has it out already). The walk and the cathedral keep the path tracer's display running for raw pictures. Kept in kept/dots-<side>. Commits nothing, leaves the checkout clean.
+B=/d/pulsar-builds; L=$B/locks; S=$1; [ $S = main ] && C=efcfe2ee5 || C=6803e49b2; K=$B/kept/dots-$S; G=plugins/vendor/gi; LOG=$B/logs/build3-dots-$S.log; cd $B/slots/2 || exit 1; : > $LOG
+at() { git checkout -q --detach $1 && git submodule sync -q --recursive && git submodule update --init --recursive -q; }
+# the checkout moves inside the build place: the P, H and W builds use this slot too
+one() { [ -z "$(git status --short)" ] || { echo "slot 2 has changes"; git status --short; return 1; }; at $C || { echo "checkout failed"; return 1; }; echo "at $(git log -1 --format=%h), gi $(git -C $G log -1 --format=%h), voxel $(git -C plugins/vendor/voxel log -1 --format=%h)"; mkdir -p $K; R=$(cygpath "$CARGO_TARGET_DIR")/release; f=$G/examples/indoor_cathedral_gi.rs; cp $B/jobs/dots/dump-walk.rs $G/examples/interior_walk.rs
+  sed -i 's/^\( *\)if dump.is_some() && self.capture.upcoming() + 1 == self.capture.at() {/\1if let Some(display) = dump.as_ref().and_then(|_| renderer.offered(helio_pass_reference::REFERENCE_HANDLE)) { display.keep_tracing(true); }\n&/; /^ *\.with_pvs(),$/d' $f
+  grep -q 'keep_tracing(true)' $f && ! grep -q '^ *\.with_pvs()' $f || { echo "the edit did not fit"; git -C $G checkout -q -- examples; return 1; }; git -C $G diff --numstat
+  cargo build --release --locked -p gi-examples --lib --bin interior_walk --bin indoor_cathedral_gi --bin outdoor_gi -p helio-voxel-examples --bin voxel_craft --bin render_regress -p render_regress -p profiling_impl -p scenedb_impl -p pulsar_workspace_hack --features scenedb_impl/gpu,scenedb_impl/telemetry >> $LOG 2>&1; r=$?; git -C $G checkout -q -- examples; [ $r = 0 ] || return $r
+  cp $R/{interior_walk,indoor_cathedral_gi,outdoor_gi,voxel_craft,render_regress}.exe $R/*_dylib.dll $R/{scenedb,profiling}_{api,impl}.dll $K/; git rev-parse HEAD > $K/commit.txt; }
+export -f one at; export B K G LOG C; LOCK_SINCE='2026-12-28 04:15:32' bash $L/build.sh dots bash -c one; r=$?; echo "$S: exit $r $(date +%T)"; [ $r = 0 ] || grep -E '^error' -A8 $LOG | head -30; exit $r

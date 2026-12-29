@@ -1,0 +1,36 @@
+<<<<
+    return select(1.0, most / brings, brings > most && most > 0.0);
+====
+    return 1.0;
+>>>>
+<<<<
+    if one <= others || others <= 0.0 { return GuideHad(light, over); }
+====
+    if true || others <= 0.0 { return GuideHad(light, over); }
+>>>>
+<<<<
+    return ray.t_max == GUIDE_RAY_REACH;
+====
+    return false;
+>>>>
+<<<<
+    if one > others && others > 0.0 { indirect *= (all - one + others) / all; }
+====
+    // none
+>>>>
+<<<<
+ || c.history.x < CACHE_LEAST);
+====
+);
+>>>>
+<<<<
+            let guided = guide_draw(g, choice(i, 1u), u);
+====
+            var guided = guide_draw(g, choice(i, 1u), u);
+            guided.w = 0.0;
+>>>>
+<<<<
+            if alone > 0.0 { counts = alone / guide_density(g, alone, along); } else if guided.w > 0.0 { counts = 0.0; } else { counts = 1.0 / (1.0 - g.part); }
+====
+            counts = 1.0;
+>>>>

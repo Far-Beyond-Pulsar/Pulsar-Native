@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# cathraw.sh, inside gpu.sh: raw pictures of the cathedral, both sides, full and bounced light; named as compare.py reads them
+B=/d/pulsar-builds; LD=$(cygpath "$(rustc --print target-libdir)"); export HELIO_SHADER_HOT_RELOAD=0 RUST_LOG=info WGPU_BACKEND=dx12 HELIO_WINDOW_WIDTH=2240 HELIO_WINDOW_HEIGHT=1260 HELIO_STILL=1 HELIO_CAPTURE_FRAME=600 HELIO_CAPTURE_FRAMES=1
+for m in 250 23; do for s in main branch; do o=$B/results/dots/cathedral-dx12/$s/raw-view$m; [ -d $B/results/dots/cathedral-dx12-pvs ] || cp -r $B/results/dots/cathedral-dx12 $B/results/dots/cathedral-dx12-pvs; cd $B/kept/dots-$s-nopvs || exit 1; HELIO_DEBUG_MODE=$m HELIO_CAPTURE=$(cygpath -m $o.png) HELIO_REFERENCE_DUMP=$(cygpath -m $o) PATH="$PWD:$LD:$PATH" timeout -k 5 300 ./indoor_cathedral_gi.exe > $o.log 2>&1; echo "$s view$m: exit $? $(grep -c realtime $o.log)"; done; done

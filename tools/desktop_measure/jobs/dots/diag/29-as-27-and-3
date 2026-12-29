@@ -1,0 +1,145 @@
+<<<<
+    return select(1.0, most / brings, brings > most && most > 0.0);
+====
+    return 1.0;
+>>>>
+<<<<
+    if one <= others || others <= 0.0 { return GuideHad(light, over); }
+====
+    if true || others <= 0.0 { return GuideHad(light, over); }
+>>>>
+<<<<
+    return ray.t_max == GUIDE_RAY_REACH;
+====
+    return false;
+>>>>
+<<<<
+    if one > others && others > 0.0 { indirect *= (all - one + others) / all; }
+====
+    // none
+>>>>
+<<<<
+ || c.history.x < CACHE_LEAST);
+====
+);
+>>>>
+<<<<
+fn lights_draw(q: LightQuery, light_id_val: u32) -> LightDraw {
+    let row = light_id_local(light_id_val);
+    if row >= arrayLength(&lights) { return light_draw_none(); }
+    let light = lights[row];
+    let p = q.position;
+    let air = lights_air(light, p);
+    let drawn = light_sample_evaluate(light, p, q.random, light_evaluate_eye());
+    let distance = select(drawn.distance, LIGHT_SAMPLE_FAR, light.light_type == LIGHT_DIRECTIONAL);
+    return LightDraw(drawn.radiance * air, distance, drawn.L, drawn.pdf, drawn.point, !light_traces_shadows(light));
+}
+
+fn lights_at(q: LightQuery, light_id_val: u32, point: u32) -> LightDraw {
+    let row = light_id_local(light_id_val);
+    if row >= arrayLength(&lights) { return light_draw_none(); }
+    let light = lights[row];
+    let p = q.position;
+    let air = lights_air(light, p);
+    let at = light_shape_at(light, p, point, light_evaluate_eye());
+    let distance = select(at.distance, LIGHT_SAMPLE_FAR, light.light_type == LIGHT_DIRECTIONAL);
+    return LightDraw(at.seen * at.measure * air, distance, at.L, 0.0, point, !light_traces_shadows(light));
+}
+====
+// What a query's point stands for, `width` wide, of a light without an extent:
+// where its light is evaluated from, and what that is worth along the light's
+// true direction.
+struct LightsSeen {
+    place: vec3<f32>,
+    share: f32,
+}
+
+// 1 / sqrt(2 pi): the distance a point light is moved off a surface by, over the
+// side of a square of it, for its brightest point to be as bright as the mean of
+// that square (as a disc of its area) under a light on the surface.
+const LIGHTS_WIDTH_OFF: f32 = 0.39894228;
+
+// The light a patch of surface gets from a point light is not the light at one
+// of its points: a centimetre off a wall it is ten thousand times that of a
+// metre, on a spot no wider than it is far, and a ray whose hit stands for half
+// a metre of that wall brought its receiver the spot's. The irradiance of a
+// point light on a plane, h / (h^2 + r^2)^1.5, is 2 pi times the half space's
+// Poisson kernel, so its mean under a kernel of width `w` is the light of the
+// same light `w` further off the plane: exact, and the plane gets as much light in all.
+// The light keeps its own direction and distance (its shadow, its highlight):
+// the share is the two cosines' ratio, for the receiver's own to cancel.
+// A light of an extent is as bright as its radiance at most, and a directional
+// one is as bright everywhere.
+fn lights_seen(light: GpuLight, q: LightQuery) -> LightsSeen {
+    let p = q.position;
+    if !(q.width > 0.0) || light.light_type == LIGHT_DIRECTIONAL || light_has_extent(light) { return LightsSeen(p, 1.0); }
+    let to_light = light.position_range.xyz - p;
+    let n = scene_unpack_unit(q.normal);
+    // (A point lit from every side: off the side the light is on.)
+    let h = dot(to_light, n);
+    let off = LIGHTS_WIDTH_OFF * q.width;
+    let near = max(off - abs(h), 0.0);
+    let far = to_light + select(-n, n, h >= 0.0) * near;
+    let height = max(abs(h), 1e-6 * length(to_light));
+    return LightsSeen(light.position_range.xyz - far, (height + near) * length(to_light) / (height * length(far)));
+}
+
+// Toward the light from `p` (unit, and how far): an evaluation's own `dir` and
+// `distance`, or the light's place where it was evaluated from beside `p`.
+fn lights_way(light: GpuLight, seen: LightsSeen, p: vec3<f32>, dir: vec3<f32>, distance: f32) -> vec4<f32> {
+    if light.light_type == LIGHT_DIRECTIONAL { return vec4<f32>(dir, LIGHT_SAMPLE_FAR); }
+    if all(seen.place == p) { return vec4<f32>(dir, distance); }
+    let to_light = light.position_range.xyz - p;
+    let far = length(to_light);
+    return vec4<f32>(to_light / max(far, 1e-6), far);
+}
+
+fn lights_draw(q: LightQuery, light_id_val: u32) -> LightDraw {
+    let row = light_id_local(light_id_val);
+    if row >= arrayLength(&lights) { return light_draw_none(); }
+    let light = lights[row];
+    let p = q.position;
+    let air = lights_air(light, p);
+    let seen = lights_seen(light, q);
+    let drawn = light_sample_evaluate(light, seen.place, q.random, light_evaluate_eye());
+    let way = lights_way(light, seen, p, drawn.L, drawn.distance);
+    return LightDraw(drawn.radiance * seen.share * air, way.w, way.xyz, drawn.pdf, drawn.point, !light_traces_shadows(light));
+}
+
+fn lights_at(q: LightQuery, light_id_val: u32, point: u32) -> LightDraw {
+    let row = light_id_local(light_id_val);
+    if row >= arrayLength(&lights) { return light_draw_none(); }
+    let light = lights[row];
+    let p = q.position;
+    let air = lights_air(light, p);
+    let seen = lights_seen(light, q);
+    let at = light_shape_at(light, seen.place, point, light_evaluate_eye());
+    let way = lights_way(light, seen, p, at.L, at.distance);
+    return LightDraw(at.seen * at.measure * seen.share * air, way.w, way.xyz, 0.0, point, !light_traces_shadows(light));
+}
+>>>>
+<<<<
+light_query_at(query_pos, query_footprint,
+====
+light_query_at(query_pos, 0.0,
+>>>>
+<<<<
+light_query_point(query_pos, query_footprint,
+====
+light_query_point(query_pos, 0.0,
+>>>>
+<<<<
+hit_query = light_query_point(at + eye, footprint,
+====
+hit_query = light_query_point(at + eye, select(radiance_cache_size(radiance_cache_entries[cache_list[r / CACHE_RAYS]].key.tag & 31u), 0.0, probe),
+>>>>
+<<<<
+out.own_query = light_query_point(point, footprint, s.normal
+====
+out.own_query = light_query_point(point, footprint, s.normal
+>>>>
+<<<<
+    let gets = guide_gets(g, was.x, was.y);
+====
+    let gets = max(g.even, 0.0);
+>>>>

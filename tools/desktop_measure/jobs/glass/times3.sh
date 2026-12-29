@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# times3.sh, inside timing.sh: 2747 at abb8168eb (glass) against 7f2750788 (glass2), A B B A on each API, bar standing
+B=/d/pulsar-builds; T=$B/results/glass/times3; mkdir -p $T; LD=$(cygpath "$(rustc --print target-libdir)"); export B LD HELIO_SHADER_HOT_RELOAD=0 RUST_LOG=info HELIO_CAPTURE_TIMINGS=1 HELIO_WINDOW_WIDTH=2240 HELIO_WINDOW_HEIGHT=1260 HELIO_CAPTURE_FRAME=600 HELIO_CAPTURE_FRAMES=1
+nvidia-smi --query-gpu=timestamp,clocks.sm,utilization.gpu,power.draw --format=csv,noheader,nounits -lms 500 > $T/clock.csv & c=$!; trap "kill $c" EXIT
+for a in dx12 vulkan; do for w in bar; do for m in standing; do i=0; for s in glass glass2 glass2 glass; do i=$((i+1)); o=$T/$a/$w-$m-$i-$s; mkdir -p $T/$a; grep -qs '^DONE$' $o.log && continue
+  ( [ $w = cathedral ] || export HELIO_WALK_SCENE=D:/pulsar-builds/jobs/dots/bistro/bistro_mr/bistro.gltf HELIO_WALK_AT=-5.5,0.4,12.6,152; [ $m = walking ] || export HELIO_STAND_AT=240; export WGPU_BACKEND=$a HELIO_CAPTURE=$(cygpath -m $o.png); cd $B/kept/$s; PATH="$PWD:$LD:$PATH" timeout -k 5 300 ./interior_walk.exe > $o.log 2>&1 ) && echo DONE >> $o.log; echo "$a $w $m $i $s $(tail -1 $o.log | cut -c1-100) $(date +%T)"; done; done; done; done; echo "glass times done"

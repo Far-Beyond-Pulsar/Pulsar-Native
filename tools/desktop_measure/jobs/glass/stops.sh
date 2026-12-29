@@ -1,0 +1,5 @@
+#!/usr/bin/env bash
+# stops.sh, inside gpu.sh, DirectX 12, 2240x1260: main (glassmain) and 2747 (glass), the ten frames just after a stop at frame 240 and the settled frame 600, bar and cathedral, normal picture and views 23 and 250
+B=/d/pulsar-builds; LD=$(cygpath "$(rustc --print target-libdir)"); export HELIO_SHADER_HOT_RELOAD=0 RUST_LOG=info WGPU_BACKEND=dx12 HELIO_WINDOW_WIDTH=2240 HELIO_WINDOW_HEIGHT=1260 HELIO_STOP_AT=240
+for w in bar cathedral; do for q in "stop 241 10" "settled 600 1"; do set -- $q; for v in normal 23 250; do for s in glassmain glass; do o=$B/results/glass/stops/$w-$1-$v-$s; mkdir -p $(dirname $o); grep -qs '^DONE$' $o.log && continue
+  ( [ $w = cathedral ] || export HELIO_WALK_SCENE=D:/pulsar-builds/jobs/dots/bistro/bistro_mr/bistro.gltf HELIO_WALK_AT=-5.5,0.4,12.6,152; [ $v = normal ] || export HELIO_DEBUG_MODE=$v; export HELIO_CAPTURE=$(cygpath -m $o.png) HELIO_CAPTURE_FRAME=$2 HELIO_CAPTURE_FRAMES=$3; cd $B/kept/$s; PATH="$PWD:$LD:$PATH" timeout -k 5 600 ./interior_walk.exe > $o.log 2>&1 ); e=$?; [ $e = 0 ] && echo DONE >> $o.log; echo "$(basename $o): exit $e"; done; done; done; done; echo "stops done"
