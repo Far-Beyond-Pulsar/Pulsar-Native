@@ -10639,6 +10639,7 @@ dependencies = [
 name = "loose_ground_component"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "engine_class_derive",
  "engine_state",
  "glam 0.33.5",
@@ -10680,6 +10681,7 @@ dependencies = [
  "pulsar_world_registry",
  "rust-i18n",
  "scenedb_api",
+ "serde_json",
 ]
 
 [[package]]
@@ -14444,6 +14446,7 @@ version = "0.1.0"
 dependencies = [
  "glam 0.33.5",
  "pulsar_reflection",
+ "pulsar_treads",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
@@ -16469,6 +16472,7 @@ name = "pulsar_treads"
 version = "0.1.0"
 dependencies = [
  "glam 0.33.5",
+ "pulsar_plugins",
  "scenedb_api",
 ]
 

@@ -3,9 +3,12 @@ name = "pulsar_treads"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Where feet, wheels and bodies press on the ground, how hard, and how they slide over it: a log that whoever has them on the ground writes and whoever shows or hears it reads, headless and naming no kind."
+description = "Where feet, wheels and bodies press on the ground, how hard, and how they slide over it: a log that whoever has them on the ground writes and whoever shows or hears it reads; and how deep they sink where it is soft. Headless and naming no kind."
 
 [dependencies]
+# The plugin gate: a registration names its origin and is asked only while
+# its plugin is enabled.
+pulsar_plugins = { workspace = true }
 pulsar_scenedb = { workspace = true }
 glam = { workspace = true }
 

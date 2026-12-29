@@ -145,7 +145,7 @@ fn walk(surface: VoxelSurface) {
     }
     println!(
         "{surface:?}: {} tiles, all in {:.0?}, the slowest frame {worst:.2?}, {prints} prints of {}",
-        marks.tiles().count(),
+        marks.count(),
         start.elapsed(),
         feet.len(),
     );

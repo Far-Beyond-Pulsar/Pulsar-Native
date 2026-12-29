@@ -25,12 +25,16 @@
 //!
 //! Most of what walks has no feet that anybody knows the place of. Where they
 //! come down follows from how it goes: [`strides`].
+//!
+//! How deep something sinks where it treads is asked the other way round:
+//! [`soft`].
 
 use std::collections::VecDeque;
 
 use glam::{DVec3, Vec3};
 use pulsar_scenedb::{Entity, World};
 
+pub mod soft;
 pub mod strides;
 
 /// Treads that are kept. A reader that comes later than this many misses the
