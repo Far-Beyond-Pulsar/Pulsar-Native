@@ -101,6 +101,8 @@ ui_vram_map = { workspace = true }
 ui_scene_inspector = { workspace = true }
 ui_fab_search = { workspace = true }
 pulsar_std = { workspace = true }
+# The movie render process (`--render-movie`).
+pulsar_game = { workspace = true }
 tracing-appender = { workspace = true }
 
 # Optional heap profiler for tracking down memory leaks. Enable with

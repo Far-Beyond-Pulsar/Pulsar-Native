@@ -142,6 +142,7 @@ fn cache_dir() -> Result<PathBuf> {
 fn activate(dir: &Path) -> Result<()> {
     use windows::core::HSTRING;
     use windows::Win32::System::LibraryLoader::SetDllDirectoryW;
+    // SAFETY: the path is a NUL-terminated UTF-16 string that lives through the call.
     unsafe { SetDllDirectoryW(&HSTRING::from(dir.as_os_str()))? };
     // Explicit, so a load failure is an error and never a quiet FXC fallback.
     std::env::set_var(COMPILER_ENV, "dxc");

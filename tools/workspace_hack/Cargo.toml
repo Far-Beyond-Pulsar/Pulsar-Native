@@ -146,7 +146,7 @@ errno = { version = "=0.3.14", default-features = false, features = ["default", 
 etagere = { version = "=0.2.15", default-features = false, features = [] }
 euclid = { version = "=0.22.14", default-features = false, features = ["default", "std"] }
 event-listener = { version = "=5.4.2", default-features = false, features = ["default", "parking", "std"] }
-exr = { version = "=1.74.2", default-features = false, features = [] }
+exr = { version = "=1.74.2", default-features = false, features = ["default", "rayon"] }
 fallible-iterator = { version = "=0.3.0", default-features = false, features = ["alloc", "default"] }
 fallible-streaming-iterator = { version = "=0.1.9", default-features = false, features = [] }
 fast-float2 = { version = "=0.2.4", default-features = false, features = ["default", "std"] }
@@ -1216,7 +1216,7 @@ errno = { version = "=0.3.14", default-features = false, features = ["default", 
 etagere = { version = "=0.2.15", default-features = false, features = [] }
 euclid = { version = "=0.22.14", default-features = false, features = ["default", "std"] }
 event-listener = { version = "=5.4.2", default-features = false, features = ["default", "parking", "std"] }
-exr = { version = "=1.74.2", default-features = false, features = [] }
+exr = { version = "=1.74.2", default-features = false, features = ["default", "rayon"] }
 fallible-iterator = { version = "=0.3.0", default-features = false, features = ["alloc", "default"] }
 fallible-streaming-iterator = { version = "=0.1.9", default-features = false, features = [] }
 fast-float2 = { version = "=0.2.4", default-features = false, features = ["default", "std"] }
