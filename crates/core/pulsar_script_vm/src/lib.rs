@@ -51,6 +51,7 @@ pub mod value;
 /// build script can use them without linking SceneDB.
 pub use pulsar_script_module::{error, module, verify};
 
+pub use adapters::{call_command_method, command_methods};
 pub use capability::{CapabilityPolicy, CAPABILITY_ATTR};
 pub use class_schema::{ClassSchema, DeclaredField, SchemaField};
 pub use debugger::{

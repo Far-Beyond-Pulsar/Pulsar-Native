@@ -21,14 +21,41 @@ use pulsar_reflection::methods::{
     methods_of, MethodInfo, PassMode, Receiver, ReceiverKind, ReflectedMethod,
 };
 use pulsar_reflection::{FieldInfo, TypeStructure, RUNTIME_TYPE_REGISTRY};
-use pulsar_scenedb::component_methods::component_methods_of_type;
-use pulsar_scenedb::{ComponentMethod, ComponentRef, Entity, World};
+use pulsar_scenedb::component_methods::{component_methods, component_methods_of_type};
+use pulsar_scenedb::{ComponentId, ComponentMethod, ComponentRef, Entity, World};
 
 use crate::error::ScriptError;
 use crate::module::{Param, Signature};
 use crate::native::{NativeFn, NativeRegistry};
 use crate::types::{ComponentBinding, Type, TypeBinding, TypeRegistry};
 use crate::value::Value;
+
+/// The methods of component `cid` that take no arguments and return nothing:
+/// what data can name and run with nothing else to say, such as a call on a
+/// sequence's event track.
+pub fn command_methods(cid: ComponentId) -> impl Iterator<Item = ComponentMethod> {
+    component_methods(cid)
+        .iter()
+        .copied()
+        .filter(|method| method.info().params.is_empty() && method.info().ret.is_none())
+}
+
+/// Run the [command method](command_methods) `name` of `entity`'s component
+/// `cid`, at its newest version as a script's call would be.
+pub fn call_command_method(
+    world: &mut World,
+    entity: Entity,
+    cid: ComponentId,
+    name: &str,
+) -> Result<(), String> {
+    let method = command_methods(cid)
+        .find(|method| method.info().name == name)
+        .ok_or_else(|| format!("no method `{name}` without parameters"))?;
+    world
+        .invoke_component_method(entity, cid, current_method(method), &mut [])
+        .map(drop)
+        .map_err(|error| error.to_string())
+}
 
 pub(crate) fn register(registry: &mut NativeRegistry) {
     let types = TypeRegistry::global();
