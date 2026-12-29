@@ -5,12 +5,14 @@
 //! (`helio_frame_api::lighting::indirect_occlusion`): no setting of theirs.
 
 // The project's settings groups come from every plugin.
+use crate::common::session::session;
+
 use installed_plugins as _;
 use std::path::Path;
 
 #[test]
 fn the_example_planet_keeps_open_ground_probe_spacing() {
-    let _session = crate::session::session();
+    let _session = session();
     let config = engine_state::settings::global_config();
     pulsar_settings::project::register_all(config);
     let project = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/examples/voxel_planet");

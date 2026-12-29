@@ -1,6 +1,8 @@
 //! The project's texture settings are what a new component starts with, and
 //! nothing else: an existing or saved component keeps its own choice.
 
+use crate::common::session::session;
+
 use engine_state::settings::{global_config, ConfigValue, NS_PROJECT};
 use helio_component::asset_component::{new_component_value, seed_new_component};
 use installed_plugins as _;
@@ -45,7 +47,7 @@ fn choice(sprite: &SpriteComponent) -> (bool, i32) {
 // One test: the settings are process-wide.
 #[test]
 fn a_new_component_copies_the_project_defaults_and_keeps_them() {
-    let _session = crate::session::session();
+    let _session = session();
     set_project(false, 512);
     let first = new_sprite();
     assert_eq!(choice(&first), (false, 512));

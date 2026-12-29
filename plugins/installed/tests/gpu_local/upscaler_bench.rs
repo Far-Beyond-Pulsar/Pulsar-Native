@@ -33,6 +33,8 @@
 //! `UPSCALER_BENCH_SETTLE` (96), `UPSCALER_BENCH_VENDORS` (the linked plugins' settings, `dlss,fsr`),
 //! `UPSCALER_BENCH_REQUIRED=1`: fail where a vendor's does not draw.
 
+use crate::common::session::session;
+
 use installed_plugins::voxel_plugin::voxel_component::runtime::wait_for_voxel_worlds;
 
 use std::collections::{BTreeMap, VecDeque};
@@ -382,7 +384,7 @@ fn camera(level: &std::path::Path) -> EditorCameraState {
 #[test]
 #[ignore = "needs a graphics card and a project"]
 fn upscalers_on_a_level() {
-    let _session = crate::session::session();
+    let _session = session();
     let root = PathBuf::from(var("PULSAR_BENCH_PROJECT").expect("PULSAR_BENCH_PROJECT"));
     let _ = tracing_subscriber::fmt()
         .with_env_filter(

@@ -6,7 +6,8 @@ use installed_plugins as _;
 use pulsar_language::LanguageRegistry;
 use serde_json::json;
 
-use crate::blueprint_game::{write, write_class, Graph};
+use crate::common::blueprint_game::{write, write_class, Graph};
+use crate::common::session::session;
 
 const EVENTS: [&str; 5] = [
     "HealthChanged",
@@ -26,7 +27,7 @@ fn offered() -> Vec<String> {
 
 #[test]
 fn without_the_gameplay_plugin_its_events_are_gone_and_named() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = tempfile::tempdir().unwrap();
     let root = project.path();
     write(

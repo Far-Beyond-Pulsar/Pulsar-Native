@@ -1,6 +1,8 @@
 //! What a packaged game gets of a level with NPCs: the navmesh, the behavior
 //! and the ones it runs, their graphs compiled, and the navigation types.
 
+use crate::common::session::session;
+
 use std::path::Path;
 
 use installed_plugins as _;
@@ -15,7 +17,7 @@ const READY_MADE: &str = "plugins/NPCs/behaviors/Guard.behavior";
 
 #[test]
 fn a_packaged_level_has_everything_its_npcs_need() {
-    let _session = crate::session::session();
+    let _session = session();
     let (project, out) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
     let root = project.path();
     write(

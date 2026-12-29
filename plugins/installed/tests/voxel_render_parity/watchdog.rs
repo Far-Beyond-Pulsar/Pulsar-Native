@@ -1,4 +1,4 @@
-//! A time limit for tests that render (include this file with `#[path]`). A
+//! A time limit for tests that render. A
 //! GPU wait that never returns, a driver deadlock or a channel nobody answers
 //! can't be unwound, so a watchdog thread prints where the test stopped and
 //! aborts the process. While the test runs it prints the same once a minute,

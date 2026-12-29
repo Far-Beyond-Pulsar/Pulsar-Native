@@ -36,6 +36,8 @@
 //!   [TILE_FOV_DEG=60] [TILE_HOLD_S=4] [TILE_CSV=<file>]
 //!   cargo test --release -p installed_plugins --test gpu_local tile_residency_probe:: -- --nocapture
 
+use crate::common::session::session;
+
 use installed_plugins as _;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -645,7 +647,7 @@ struct Series {
 
 #[test]
 fn tile_residency_probe() {
-    let _session = crate::session::session();
+    let _session = session();
     // TILE_SELFTEST=1: one 4096 x 4096 quad filling the frame, whose tile counts are known.
     let selftest = std::env::var("TILE_SELFTEST").is_ok();
     let (project, level) = match (std::env::var("TILE_PROJECT"), std::env::var("TILE_LEVEL")) {

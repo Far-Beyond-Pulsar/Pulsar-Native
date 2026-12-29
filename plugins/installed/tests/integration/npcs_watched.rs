@@ -13,7 +13,8 @@ use pulsar_game::tick::TickLoop;
 use serde::de::DeserializeOwned;
 use serde_json::json;
 
-use crate::blueprint_game::{component, level, object, write};
+use crate::common::blueprint_game::{component, level, object, write};
+use crate::common::session::session;
 
 const LIMIT: Duration = Duration::from_secs(30);
 
@@ -47,7 +48,7 @@ impl Asked {
 
 #[test]
 fn an_npc_of_a_running_game_is_watched() {
-    let _session = crate::session::session();
+    let _session = session();
     const BEHAVIOR: &str = "behaviors/pace.behavior";
     let project = tempfile::tempdir().unwrap();
     let root = project.path();

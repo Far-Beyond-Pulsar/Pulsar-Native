@@ -20,7 +20,8 @@ use voxel_plugin::voxel_component::{
     AsteroidFieldComponent, VoxelTerrainComponent, VoxelTerrainLayersComponent,
 };
 
-use crate::blueprint_game::{component, level, object, write};
+use crate::common::blueprint_game::{component, level, object, write};
+use crate::common::session::session;
 
 /// Level ground at 2 m that lets go of what hangs, and a field of rocks.
 fn write_level(project: &std::path::Path) {
@@ -123,7 +124,7 @@ fn run_until(games: &mut [TickLoop], what: &str, done: impl Fn(&[TickLoop]) -> b
 
 #[test]
 fn players_have_the_ground_the_server_dug() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = tempfile::tempdir().expect("a folder");
     write_level(project.path());
     pulsar_content::set_current(Some(ContentRoot::project(project.path())));

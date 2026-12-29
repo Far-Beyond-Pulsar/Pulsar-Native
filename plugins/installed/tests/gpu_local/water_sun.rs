@@ -8,7 +8,8 @@ use engine_backend::subsystems::render::EditorCameraState;
 use installed_plugins as _;
 use serde_json::json;
 
-use crate::screen::{level, mean, screen, screen_without_rays, stage, Object, Screen};
+use crate::common::screen::{level, mean, screen, screen_without_rays, stage, Object, Screen};
+use crate::common::session::session;
 
 /// Looks into a sun 30 degrees up, over a sea. A wall stands to the left, and
 /// its shadow comes toward the eye.
@@ -70,7 +71,7 @@ fn a_wall_takes_the_sun_from_the_water(screen: &Screen, tier: &str) {
 
 #[test]
 fn a_wall_takes_the_sun_from_the_water_by_rays() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else {
         return;
     };
@@ -83,7 +84,7 @@ fn a_wall_takes_the_sun_from_the_water_by_rays() {
 
 #[test]
 fn a_wall_takes_the_sun_from_the_water_by_maps() {
-    let _session = crate::session::session();
+    let _session = session();
     if let Some(screen) = screen_without_rays() {
         a_wall_takes_the_sun_from_the_water(&screen, "maps");
     }

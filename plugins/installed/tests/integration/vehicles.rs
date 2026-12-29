@@ -1,6 +1,8 @@
 //! Cars in a level: the vehicles plugin over the real physics, meshes and
 //! input plugins, without a window.
 
+use crate::common::session::session;
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -50,7 +52,7 @@ fn project() -> &'static Path {
 
 /// The process with [`project`] open in it.
 fn open() -> std::sync::MutexGuard<'static, ()> {
-    let session = crate::session::session();
+    let session = session();
     let root = project();
     engine_state::EngineContext::new().set_global();
     engine_state::set_project_path(root.display().to_string());

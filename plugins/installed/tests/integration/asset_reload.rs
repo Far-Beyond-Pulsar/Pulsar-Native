@@ -3,6 +3,8 @@
 //! rebinds every static mesh showing it. Headless, no editor subscription.
 
 // A game built for a project with every plugin links them all.
+use crate::common::session::session;
+
 use installed_plugins as _;
 use std::path::Path;
 use std::time::Duration;
@@ -44,7 +46,7 @@ fn resolve(game: &TickLoop) {
 
 #[test]
 fn a_game_world_reloads_a_reimported_mesh_without_the_editor() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = tempfile::tempdir().unwrap();
     let meshes = project.path().join("meshes");
     std::fs::create_dir_all(&meshes).unwrap();

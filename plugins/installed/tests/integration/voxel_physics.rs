@@ -3,6 +3,8 @@
 //! plugin knows no terrain and the terrain no body: they meet through
 //! `pulsar_solids`.
 
+use crate::common::session::session;
+
 use std::time::Duration;
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
@@ -116,7 +118,7 @@ impl Level {
 
 #[test]
 fn bodies_and_characters_stand_on_voxel_ground_until_it_is_dug() {
-    let _session = crate::session::session();
+    let _session = session();
     for surface in [VoxelSurface::Blocks, VoxelSurface::Smooth] {
         let mut level = Level::new(surface, std::iter::empty());
         let cube = level.cube(DVec3::new(0.0, 5.0, 0.0));
@@ -171,7 +173,7 @@ fn bodies_and_characters_stand_on_voxel_ground_until_it_is_dug() {
 /// anything that moves, on the block that is there after a dig.
 #[test]
 fn a_far_ray_ends_on_voxel_ground() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut level = Level::new(VoxelSurface::Blocks, std::iter::empty());
     let cube = level.cube(DVec3::new(0.0, 5.0, 0.0));
     level.play(1.0);
@@ -201,7 +203,7 @@ fn a_far_ray_ends_on_voxel_ground() {
 /// ground (water) hears of it from the terrain alone.
 #[test]
 fn ground_under_a_body_is_told_of_once() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut level = Level::new(VoxelSurface::Blocks, std::iter::empty());
     level.cube(DVec3::new(0.0, 3.0, 0.0));
     level.play(1.0);
@@ -247,7 +249,7 @@ fn ground_under_a_body_is_told_of_once() {
 /// The plan's measure: ground with 100,000 edits holds what falls on it.
 #[test]
 fn a_hundred_thousand_edits_hold_what_falls_on_them() {
-    let _session = crate::session::session();
+    let _session = session();
     let edit = |n: usize| VoxelBrushEdit {
         center: [
             (n as f64 * 0.618_034).fract() * 40.0 - 20.0,
@@ -285,7 +287,7 @@ fn a_hundred_thousand_edits_hold_what_falls_on_them() {
 /// component, and lies there as the ground's shape has it.
 #[test]
 fn a_block_whose_stem_is_dug_falls_to_the_ground() {
-    let _session = crate::session::session();
+    let _session = session();
     let add = |center: [f64; 3], radius: f64| VoxelBrushEdit {
         center,
         radius,
@@ -331,7 +333,7 @@ fn a_block_whose_stem_is_dug_falls_to_the_ground() {
 /// alike, and none of them knows the others.
 #[test]
 fn every_voxel_material_is_of_a_surface_type_that_physics_knows() {
-    let _session = crate::session::session();
+    let _session = session();
     use physics_plugin::assets::material::SurfaceType;
     use voxel_plugin::voxel_component::materials::{built_in, surface_of};
     for (id, name) in built_in() {

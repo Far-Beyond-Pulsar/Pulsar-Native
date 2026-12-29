@@ -1,6 +1,8 @@
 //! Natives follow the enabled plugins, for callers that never start a script
 //! runtime (the editor's compilers, checks and language servers).
 
+use crate::common::session::session;
+
 use installed_plugins as _;
 
 use pulsar_script_vm::{NativeRegistry, TypeRegistry};
@@ -9,7 +11,7 @@ const NATIVE: &str = "ScoreComponent::of";
 
 #[test]
 fn natives_and_types_follow_the_enabled_plugins() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = tempfile::tempdir().unwrap();
     let root = project.path();
     std::fs::write(

@@ -5,6 +5,8 @@
 //! linked a second copy of `pulsar_game` into the unit-test binary, and two
 //! copies of its components cannot share a world.
 
+use crate::common::session::session;
+
 use std::path::Path;
 use std::sync::Arc;
 
@@ -36,7 +38,7 @@ use fixtures::*;
 /// no fallback to the root.
 #[test]
 fn class_slot_handles_are_resolved_once_at_bind() {
-    let _session = crate::session::session();
+    let _session = session();
     use installed_plugins::lights_plugin::lights_component::LightComponent;
 
     let root = std::env::temp_dir().join(format!(
@@ -124,7 +126,7 @@ fn class_slot_handles_are_resolved_once_at_bind() {
 /// and binds its component slots again against the rebuilt components.
 #[test]
 fn class_reload_rebinds_slots_of_live_instances() {
-    let _session = crate::session::session();
+    let _session = session();
     use installed_plugins::lights_plugin::lights_component::LightComponent;
 
     let project = tempfile::tempdir().unwrap();
@@ -226,7 +228,7 @@ fn class_reload_rebinds_slots_of_live_instances() {
 /// gets an ordinary script error, not a panic, in debug builds too.
 #[test]
 fn component_natives_on_none_are_errors_not_panics() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut runtime = scripting::new_runtime();
     let of = runtime
         .natives()
@@ -310,7 +312,7 @@ fn component_natives_on_none_are_errors_not_panics() {
 /// component type.
 #[test]
 fn json_component_references_resolve_by_stable_id() {
-    let _session = crate::session::session();
+    let _session = session();
     use pulsar_script_runtime::value_from_json_with;
     let object = Entity::from_bits(7);
     let entity_for = |stable_id: &str| (stable_id == "lamp").then_some(object);
@@ -483,7 +485,7 @@ fn end_possession(game: &TickLoop) -> pulsar_game::scripting::DriverReport {
 
 #[test]
 fn possession_attaches_the_controllers_mapping_to_the_pawn_and_its_blueprint_hears_the_player() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = input_project();
     let (mut game, log) = possess(project.path(), Some("input/Game.inputmap"));
     let pawn = hero(&game);
@@ -540,7 +542,7 @@ fn possession_attaches_the_controllers_mapping_to_the_pawn_and_its_blueprint_hea
 
 #[test]
 fn unpossessing_detaches_the_input_and_tells_both_sides() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = input_project();
     let (mut game, log) = possess(project.path(), Some("input/Game.inputmap"));
     game.tick_once();
@@ -579,7 +581,7 @@ fn unpossessing_detaches_the_input_and_tells_both_sides() {
 
 #[test]
 fn the_controller_hears_on_input_each_frame_only_while_possessing() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = input_project();
     let level = level(project.path(), &[]);
     let (mut game, log) = standalone(project.path(), &level);
@@ -603,7 +605,7 @@ fn the_controller_hears_on_input_each_frame_only_while_possessing() {
 /// every frame.
 #[test]
 fn a_controller_without_an_on_input_handler_does_not_spam() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = input_project();
     write_role_class(
         project.path(),
@@ -634,7 +636,7 @@ fn a_controller_without_an_on_input_handler_does_not_spam() {
 
 #[test]
 fn a_level_without_a_mapping_possesses_without_input_and_without_failing() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = input_project();
     let (game, log) = possess(project.path(), None);
     assert!(input_components(&game).is_empty());
@@ -647,7 +649,7 @@ fn a_level_without_a_mapping_possesses_without_input_and_without_failing() {
 
 #[test]
 fn ending_the_game_ends_the_possession_then_the_game_before_scripts_end() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = input_project();
     let (mut game, log) = possess(project.path(), Some("input/Game.inputmap"));
     game.tick_once();
@@ -671,7 +673,7 @@ fn ending_the_game_ends_the_possession_then_the_game_before_scripts_end() {
 
 #[test]
 fn a_destroyed_pawn_ends_its_possession() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = input_project();
     let (mut game, log) = possess(project.path(), Some("input/Game.inputmap"));
     game.tick_once();
@@ -693,7 +695,7 @@ fn a_destroyed_pawn_ends_its_possession() {
 /// it re-binds; the next possession replaces it instead of doubling it.
 #[test]
 fn a_reload_does_not_leave_two_input_components_on_the_pawn() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = input_project();
     let level = level(project.path(), &[]);
     let (mut first, _) = pie(project.path(), &level);
@@ -759,7 +761,7 @@ fn frame_camera(game: &TickLoop) -> Option<pulsar_game::window::RenderCamera> {
 
 #[test]
 fn possession_makes_the_pawn_the_view_target_and_its_camera_follows_it() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = input_project();
     let (game, _) = possess(project.path(), Some("input/Game.inputmap"));
     let pawn = hero(&game);
@@ -812,7 +814,7 @@ fn possession_makes_the_pawn_the_view_target_and_its_camera_follows_it() {
 
 #[test]
 fn the_view_target_outranks_every_other_camera_until_possession_ends() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = input_project();
     let (game, _) = possess(project.path(), Some("input/Game.inputmap"));
     let pawn = hero(&game);
@@ -859,7 +861,7 @@ fn the_view_target_outranks_every_other_camera_until_possession_ends() {
 
 #[test]
 fn ending_the_session_clears_the_view_target() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = input_project();
     let (mut game, _) = possess(project.path(), Some("input/Game.inputmap"));
     assert!(view_target(&game).is_some());
@@ -869,7 +871,7 @@ fn ending_the_session_clears_the_view_target() {
 
 #[test]
 fn a_pawn_without_a_camera_is_still_possessed_and_leaves_the_view_to_the_free_camera() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = input_project();
     let (game, _) = possess(project.path(), None);
     let pawn = hero(&game);
@@ -884,7 +886,7 @@ fn a_pawn_without_a_camera_is_still_possessed_and_leaves_the_view_to_the_free_ca
 
 #[test]
 fn gameplay_can_retarget_the_view_and_a_dead_target_is_refused() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = input_project();
     let (game, _) = possess(project.path(), Some("input/Game.inputmap"));
     let pawn = hero(&game);

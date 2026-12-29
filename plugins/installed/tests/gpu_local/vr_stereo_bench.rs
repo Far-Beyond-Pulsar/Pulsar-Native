@@ -32,6 +32,8 @@
 //! screen is cheap, and its numbers would look like a great speed-up.
 
 // A host of every plugin, as the editor is.
+use crate::common::session::session;
+
 use installed_plugins as _;
 
 use std::collections::{BTreeMap, HashMap, VecDeque};
@@ -533,7 +535,7 @@ fn report(configs: &[Config], stats: &[Stats], images: &[Option<(f64, f64)>]) ->
 #[test]
 #[ignore = "needs a GPU, PULSAR_BENCH_PROJECT and a closed editor"]
 fn stereo_cost_of_a_real_level() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(project) = std::env::var_os("PULSAR_BENCH_PROJECT").map(PathBuf::from) else {
         panic!("set PULSAR_BENCH_PROJECT to a project folder");
     };

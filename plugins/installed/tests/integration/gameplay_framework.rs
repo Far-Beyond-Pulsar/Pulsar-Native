@@ -14,7 +14,10 @@ use pulsar_script_vm::Value as Script;
 use pulsar_traits::builtin::{GAME_MODE_ROLE, GAME_STATE_ROLE};
 use serde_json::{json, Value};
 
-use crate::blueprint_game::{component, level, object, package_loose, write, write_class, Graph};
+use crate::common::blueprint_game::{
+    component, level, object, package_loose, write, write_class, Graph,
+};
+use crate::common::session::session;
 
 /// What the roles' variables hold after a run, by `(role, variable)`.
 type Variables = HashMap<(&'static str, String), Script>;
@@ -43,7 +46,7 @@ fn run(
     ticks: u64,
     watch: &[(&'static str, &str)],
 ) -> Variables {
-    let _one = crate::session::session();
+    let _one = session();
     let source = tempfile::tempdir().unwrap();
     let root = source.path();
     write(
@@ -647,7 +650,7 @@ fn a_trait_method_is_called_on_another_object() {
 
 #[test]
 fn a_call_of_a_method_the_trait_does_not_have_is_refused() {
-    let _one = crate::session::session();
+    let _one = session();
     let source = tempfile::tempdir().unwrap();
     let root = source.path();
     write(

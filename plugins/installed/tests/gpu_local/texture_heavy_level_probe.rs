@@ -6,6 +6,8 @@
 //! Run with PROBE_PROJECT and PROBE_LEVEL set; `PROBE_FRAME_BUDGET_MS` fails the
 //! test when the worst frame past warm-up exceeds it.
 
+use crate::common::session::session;
+
 use installed_plugins as _;
 use std::path::Path;
 use std::sync::Arc;
@@ -19,7 +21,7 @@ const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 #[test]
 fn probe_texture_heavy_level() {
-    let _session = crate::session::session();
+    let _session = session();
     let (Ok(project), Ok(level)) = (std::env::var("PROBE_PROJECT"), std::env::var("PROBE_LEVEL"))
     else {
         eprintln!("PROBE_PROJECT/PROBE_LEVEL unset; skipping");

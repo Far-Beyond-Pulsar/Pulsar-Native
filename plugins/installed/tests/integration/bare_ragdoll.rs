@@ -4,6 +4,8 @@
 //! The example person is a ragdoll only in a project that asks for one.
 //! Headless: the engine's own frame loop, no window and no GPU.
 
+use crate::common::session::session;
+
 use std::sync::MutexGuard;
 use std::time::Duration;
 
@@ -123,7 +125,7 @@ fn write_project(root: &std::path::Path) -> SkeletalMeshAsset {
 }
 
 fn open(project: &tempfile::TempDir) -> (MutexGuard<'static, ()>, std::path::PathBuf) {
-    let one = crate::session::session();
+    let one = session();
     let root = project.path().canonicalize().unwrap();
     engine_state::EngineContext::new().set_global();
     engine_state::set_project_path(root.display().to_string());

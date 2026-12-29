@@ -10,7 +10,8 @@ use installed_plugins::sky_plugin::sky_component::AtmosphereComponent;
 use serde_json::json;
 use ui_level_editor::LevelEditorState;
 
-use crate::screen::{changed, level, mean, screen, stage, Object, Screen};
+use crate::common::screen::{changed, level, mean, screen, stage, Object, Screen};
+use crate::common::session::session;
 
 /// A sea under a sun and a clouded sky, with `objects` in it, and a renderer
 /// that looks at it.
@@ -114,7 +115,7 @@ const MIDDLE: [u32; 4] = [47, 36, 53, 44];
 /// it, and it stands in front of smoke behind it.
 #[test]
 fn smoke_and_glass_hide_each_other_by_distance() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     let draw = |name, objects: Vec<Object>| draw(&screen, name, objects);
     let near = [0.0, 3.0, 0.0];
@@ -148,7 +149,7 @@ fn smoke_and_glass_hide_each_other_by_distance() {
 /// lies under it (here nothing, so the fog would hide the whole sea).
 #[test]
 fn fog_lies_between_the_eye_and_the_water() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     let foggy = draw(&screen, "fog", [fog(0.03)]);
     // Where the sea meets the sky there is only fog to see.
@@ -167,7 +168,7 @@ fn fog_lies_between_the_eye_and_the_water() {
 /// the sun makes: a dense bank is bright, and bluer than white.
 #[test]
 fn fog_out_of_the_sun_holds_the_light_of_the_sky() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     let sun = json!({
         "general": { "light_type": "Directional" },
@@ -241,7 +242,7 @@ fn without_and_with_smoke(screen: &Screen, name: &str, air: Option<f32>) -> [ima
 /// Smoke casts a shadow, on the floor and on the fog between.
 #[test]
 fn smoke_shades_what_lies_under_it() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     // How bright a part of the frame is with the smoke, of what it was.
     let kept = |[without, with]: &[image::RgbaImage; 2], part| {
@@ -382,7 +383,7 @@ fn agree(
 /// else lights them, so a picture is only what comes through what.
 #[test]
 fn the_media_show_through_each_other_as_light_does() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     let camera = EditorCameraState {
         position: [0.0, 3.0, 14.0],
@@ -437,7 +438,7 @@ fn low_clouds() -> Object {
 /// clouds do not take the glow of other media, which the traced ones would.
 #[test]
 fn the_clouds_hide_what_lies_behind_them_as_light_does() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     // Looking up through the bank.
     let camera = EditorCameraState {
@@ -501,7 +502,7 @@ const LIT_CAMERA: EditorCameraState = EditorCameraState {
 /// the other, are about as bright as the reference path tracer finds.
 #[test]
 fn the_media_are_lit_as_light_does() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     let [near, far] = [0.0, -9.0].map(|z| [0.0, 3.0, z]);
     let levels = [
@@ -529,7 +530,7 @@ fn the_media_are_lit_as_light_does() {
 #[test]
 #[ignore = "diagnostic: prints ratios"]
 fn what_lights_the_media() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     // The middle and the lower left blob of the smoke, and fog.
     let parts = [[45, 40, 55, 50], [37, 58, 41, 64]];
@@ -559,7 +560,7 @@ fn what_lights_the_media() {
 #[test]
 #[ignore = "diagnostic: prints GPU timings"]
 fn what_the_media_cost() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     let near = [0.0, 3.0, 0.0];
     let far = [0.0, 3.0, -12.0];
@@ -588,7 +589,7 @@ fn what_the_media_cost() {
 #[test]
 #[ignore = "diagnostic: writes pictures"]
 fn what_the_clouds_hide() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     let camera = EditorCameraState {
         position: [0.0, 3.0, 40.0],

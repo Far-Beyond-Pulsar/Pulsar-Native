@@ -12,6 +12,8 @@
 //!   class is named like a lifecycle event, and no class registers a
 //!   lifecycle twice.
 
+use crate::common::session::session;
+
 use engine_backend::scene::{SceneWorldExt, SpawnObject};
 use lifecycle_fixture_plugin::{take_log, LifecycleProbe, CLASS_NAME};
 use pulsar_events::EventHub;
@@ -45,7 +47,7 @@ fn tick(world: &mut World, events: &EventHub, state: &mut ComponentRuntimeState)
 
 #[test]
 fn a_class_with_a_table_gets_begin_tick_and_end_in_order() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     take_log();
     let mut world = World::new();
@@ -90,7 +92,7 @@ fn a_class_with_a_table_gets_begin_tick_and_end_in_order() {
 
 #[test]
 fn a_disabled_plugins_table_is_not_returned_or_driven() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     take_log();
     let mut world = World::new();
@@ -131,7 +133,7 @@ fn a_disabled_plugins_table_is_not_returned_or_driven() {
 
 #[test]
 fn no_lifecycle_name_reaches_the_blueprint_surface() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let problems = pulsar_world_registry::find_lifecycle_problems();
     assert!(problems.is_empty(), "{problems:#?}");
@@ -173,7 +175,7 @@ mod session {
     /// criterion 3: a write inside `construct` does not re-enter it.
     #[test]
     fn the_editor_pump_coalesces_and_does_not_re_enter() {
-        let _guard = crate::session::session();
+        let _guard = session();
         reset();
         let scene = scene();
         let (_, instance) = probe(&mut scene.write().world);
@@ -213,7 +215,7 @@ mod session {
     /// A disabled plugin's class gets no `construct` either.
     #[test]
     fn a_disabled_plugin_constructs_nothing() {
-        let _guard = crate::session::session();
+        let _guard = session();
         reset();
         let scene = scene();
         probe(&mut scene.write().world);
@@ -229,7 +231,7 @@ mod session {
     /// Exit criterion 5: `kind()` per host path, through the real registry.
     #[test]
     fn a_callback_sees_the_kind_of_its_session() {
-        let _guard = crate::session::session();
+        let _guard = session();
         for kind in [
             SessionKind::PlayInEditor,
             SessionKind::Standalone,
@@ -261,7 +263,7 @@ mod session {
     /// with one rescan, not one construct per touched component.
     #[test]
     fn the_play_session_owns_the_world_and_ends_before_the_restore() {
-        let _guard = crate::session::session();
+        let _guard = session();
         reset();
         let mut state = ui_level_editor::LevelEditorState::new();
         let instances: Vec<Entity> = (0..3)

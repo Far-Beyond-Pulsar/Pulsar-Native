@@ -18,7 +18,9 @@ use pulsar_game::tick::TickLoop;
 use pulsar_world_registry::pulsar_scene_model::attachments;
 use serde_json::json;
 
-use crate::blueprint_game::{component, level, object, package_loose, write};
+use crate::common::basin;
+use crate::common::blueprint_game::{component, level, object, package_loose, write};
+use crate::common::session::session;
 
 const SLIME: &str = "fluids/slime.fluid";
 const REEK: &str = "fluids/reek.fluid";
@@ -58,7 +60,7 @@ fn package(out: &Path) -> ContentRoot {
         "pond": [component("FluidBodyComponent", pond)],
         "tank": [component("FluidContainerComponent", tank)],
     });
-    for (index, (middle, half_extents)) in crate::basin::blocks().into_iter().enumerate() {
+    for (index, (middle, half_extents)) in basin::blocks().into_iter().enumerate() {
         let id = format!("block-{index}");
         objects.push(placed(&id, middle));
         let collider = json!({ "half_extents": half_extents });
@@ -110,7 +112,7 @@ fn litres(game: &mut TickLoop, of: &str) -> f64 {
 
 #[test]
 fn a_games_own_fluids_ship_flow_and_are_saved() {
-    let _session = crate::session::session();
+    let _session = session();
     let out = tempfile::tempdir().unwrap();
     let content = package(out.path());
     // What the level names and what that burns to, and nothing else.

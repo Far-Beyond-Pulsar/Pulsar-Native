@@ -1,6 +1,8 @@
 //! Navmeshes over real colliders: the physics plugin's component, read by the
 //! NPC plugin through its class contract alone.
 
+use crate::common::session::session;
+
 use std::path::Path;
 use std::time::{Duration, Instant};
 
@@ -92,7 +94,7 @@ const EAST: [f64; 3] = [10.0, 0.0, 0.0];
 
 #[test]
 fn a_navmesh_follows_the_level_and_ships_with_it() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = tempfile::tempdir().unwrap();
     engine_state::EngineContext::new().set_global();
     engine_state::set_project_path(project.path().to_string_lossy().into_owned());
@@ -261,7 +263,7 @@ fn until_still(world: &mut World, agents: &[Entity], limit: f32) -> f32 {
 /// the level changes.
 #[test]
 fn trying_a_path_asks_for_the_steps_it_needs() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut world = world();
     let mut builder = NavmeshBuilder::default();
     collider(&mut world, "floor", [0.0, -0.5, 0.0], [20.0, 0.5, 20.0]);
@@ -303,7 +305,7 @@ fn trying_a_path_asks_for_the_steps_it_needs() {
 
 #[test]
 fn agents_walk_where_they_are_sent_and_say_how_it_ended() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut world = world();
     let mut builder = NavmeshBuilder::default();
     // Two floors with a gap between them, and a wall on the first.
@@ -388,7 +390,7 @@ fn agents_walk_where_they_are_sent_and_say_how_it_ended() {
 
 #[test]
 fn a_crowd_shares_one_goal_and_one_doorway() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut world = world();
     let mut builder = NavmeshBuilder::default();
     collider(&mut world, "floor", [0.0, -0.5, 0.0], [20.0, 0.5, 20.0]);
@@ -447,7 +449,7 @@ fn a_crowd_shares_one_goal_and_one_doorway() {
 /// less often, and nobody is seen to jump.
 #[test]
 fn a_crowd_without_time_walks_in_steps_nobody_sees() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut world = world();
     let mut builder = NavmeshBuilder::default();
     collider(&mut world, "floor", [0.0, -0.5, 0.0], [100.0, 0.5, 100.0]);
@@ -575,7 +577,7 @@ impl physics_api::world::Physics for Wall {
 
 #[test]
 fn an_npc_sees_hears_and_forgets() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut world = world();
     let physics = world.spawn();
     world.insert(physics, PhysicsHere(std::sync::Arc::new(Wall)));

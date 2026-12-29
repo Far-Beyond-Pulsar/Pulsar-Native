@@ -2,6 +2,8 @@
 //! plugins, and what becomes of a project saved before the choices and the display-pixel sizes existed.
 
 // The project's settings groups come from every plugin.
+use crate::common::session::session;
+
 use installed_plugins as _;
 
 use engine_backend::subsystems::render::helio_renderer::project_settings;
@@ -10,7 +12,7 @@ use helio::helio_settings::{HostValues, Resolved};
 
 /// One settings database a process: the tests here take turns and start from the defaults.
 fn fresh() -> std::sync::MutexGuard<'static, ()> {
-    let turn = crate::session::session();
+    let turn = session();
     pulsar_settings::project::register_all(global_config());
     for group in renderer_settings::groups() {
         let handle = global_config()

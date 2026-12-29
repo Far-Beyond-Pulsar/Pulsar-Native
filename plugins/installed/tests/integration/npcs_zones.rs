@@ -27,7 +27,8 @@ use pulsar_world_registry::pulsar_scene_model::attachments;
 use pulsar_world_registry::pulsar_scene_model::Transform;
 use serde_json::{json, Value};
 
-use crate::blueprint_game::{component, level, object, write};
+use crate::common::blueprint_game::{component, level, object, write};
+use crate::common::session::session;
 
 const WEST: usize = 0;
 const EAST: usize = 1;
@@ -183,7 +184,7 @@ struct Shared {
 
 impl Shared {
     fn new(write_level: impl FnOnce(&std::path::Path)) -> Self {
-        let alone = crate::session::session();
+        let alone = session();
         // An unoptimized build gets too little done in a frame's share.
         budget::take_the_time_it_needs();
         let folder = tempfile::tempdir().expect("a folder");

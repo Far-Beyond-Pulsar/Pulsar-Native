@@ -16,7 +16,8 @@ use pulsar_game::tick::TickLoop;
 use pulsar_world_registry::pulsar_scene_model::attachments;
 use serde_json::{json, Value};
 
-use crate::blueprint_game::{component, level, object, package_loose, write};
+use crate::common::blueprint_game::{component, level, object, package_loose, write};
+use crate::common::session::session;
 
 /// Package `project` and play it with the pedal down: how far the object `car`
 /// got, by frame.
@@ -65,7 +66,7 @@ fn vendor(path: &str) -> PathBuf {
 
 #[test]
 fn a_packaged_car_finds_files_that_were_moved() {
-    let _one = crate::session::session();
+    let _one = session();
     let project = tempfile::tempdir().unwrap();
     let root = project.path();
     write(
@@ -124,7 +125,7 @@ fn a_packaged_car_finds_files_that_were_moved() {
 
 #[test]
 fn the_vehicle_yard_plays() {
-    let _one = crate::session::session();
+    let _one = session();
     let yard = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/examples/vehicle_yard");
     let (_out, path) = drive(&yard, 400);
     assert!(*path.last().unwrap() > 15.0, "{path:?} {:?}", findings());

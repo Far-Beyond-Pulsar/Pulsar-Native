@@ -24,7 +24,8 @@ use voxel_plugin::voxel_component::{VoxelAir, VoxelTerrainComponent, VoxelTerrai
 use water_plugin::water_component::sea::{publish_waves, Raised, Sea};
 use water_plugin::water_component::WaterVolumeComponent;
 
-use crate::blueprint_game::{component, level, object, write};
+use crate::common::blueprint_game::{component, level, object, write};
+use crate::common::session::session;
 
 const OWN_WIND: Vec3 = Vec3::new(2.0, 0.0, 0.0);
 /// How much of the light the level's own haze takes in a metre.
@@ -267,7 +268,7 @@ fn mean(
 /// One test: the installed content is the process's.
 #[test]
 fn a_level_has_the_weather_of_its_wind_and_of_its_ground() {
-    let _session = crate::session::session();
+    let _session = session();
     the_wind_and_the_fog_are_the_weathers_where_they_follow_it();
     no_dust_rises_from_a_sea();
     rain_wets_the_land_and_snow_lies_where_it_is_cold();

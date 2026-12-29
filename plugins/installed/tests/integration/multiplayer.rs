@@ -24,7 +24,10 @@ use pulsar_world_registry::SessionKind;
 use quasar_voice::{Opens, Talker};
 use serde_json::{json, Value};
 
-use crate::blueprint_game::{component, level, object, package_loose, write, write_class, Graph};
+use crate::common::blueprint_game::{
+    component, level, object, package_loose, write, write_class, Graph,
+};
+use crate::common::session::session;
 
 const PLAYERS: usize = 4;
 const LINK: LinkQuality = LinkQuality {
@@ -449,7 +452,7 @@ fn talk_to_each_other(session: &mut Session) {
 
 #[test]
 fn four_players_run_over_a_bad_network() {
-    let _session = crate::session::session();
+    let _session = session();
     let out = tempfile::tempdir().expect("a folder");
     let content = content(out.path());
     content.install();

@@ -15,6 +15,8 @@
 //! These tests need the plugins, so they are here (a kernel crate's tests
 //! never link one: `architecture/layers.toml`).
 
+use crate::common::session::session;
+
 use std::path::Path;
 use std::time::Duration;
 
@@ -88,7 +90,7 @@ fn class(root: &Path, name: &str, files: &[&str]) -> std::path::PathBuf {
 
 #[test]
 fn both_plugins_register_one_language_each() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let registry = LanguageRegistry::current();
     let blueprint = registry
@@ -109,7 +111,7 @@ fn both_plugins_register_one_language_each() {
 
 #[test]
 fn a_class_with_two_markers_is_one_multiple_languages_problem() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(root.path().join("Pulsar")).unwrap();
@@ -145,7 +147,7 @@ fn a_class_with_two_markers_is_one_multiple_languages_problem() {
 
 #[test]
 fn neither_plugin_compiles_a_class_that_is_two_languages() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(root.path().join("Pulsar")).unwrap();
@@ -176,7 +178,7 @@ fn neither_plugin_compiles_a_class_that_is_two_languages() {
 
 #[test]
 fn a_third_language_needs_no_change_in_either_plugin() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(root.path().join("Pulsar")).unwrap();
@@ -212,7 +214,7 @@ fn a_third_language_needs_no_change_in_either_plugin() {
 
 #[test]
 fn disabling_a_plugin_removes_its_markers_language_and_server() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let root = tempfile::tempdir().unwrap();
     std::fs::create_dir_all(root.path().join("Pulsar")).unwrap();
@@ -270,7 +272,7 @@ fn disabling_a_plugin_removes_its_markers_language_and_server() {
 
 #[test]
 fn a_disabled_plugins_server_settings_group_is_withdrawn() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     // The standard group of a language's server is derived from its
     // registration and follows its plugin.
@@ -338,7 +340,7 @@ fn a_disabled_plugins_server_settings_group_is_withdrawn() {
 
 #[test]
 fn rust_is_a_default_plugin_that_registers_the_rust_language() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let plugin = pulsar_plugins::descriptor(RUST).expect("pulsar.rust is installed");
     assert!(plugin.enabled_by_default && plugin.editor_only);
@@ -384,7 +386,7 @@ fn rust_is_a_default_plugin_that_registers_the_rust_language() {
 
 #[test]
 fn with_rust_disabled_a_rs_file_has_no_server_and_no_settings_group() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     enabled_but(&[RUST]);
     let registry = LanguageRegistry::current();
@@ -415,7 +417,7 @@ fn choosing_another_rust_server_replaces_the_running_one(cx: &mut gpui::TestAppC
     use gpui::AppContext as _;
     use pulsar_lsp::{LanguageServers, LanguageServersEvent};
 
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     // Even when another test's project registered the group: this lets the service hear its changes.
     pulsar_settings::register_all_settings(engine_state::global_config());
@@ -500,7 +502,7 @@ fn disabling_rust_stops_its_server_and_clears_its_diagnostics(cx: &mut gpui::Tes
     use gpui::AppContext as _;
     use pulsar_lsp::{DiagnosticSource, DiagnosticsEvent, LanguageServers, LanguageServersEvent};
 
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     static BOUND: std::sync::Once = std::sync::Once::new();
     BOUND.call_once(|| pulsar_settings::register_all_settings(engine_state::global_config()));

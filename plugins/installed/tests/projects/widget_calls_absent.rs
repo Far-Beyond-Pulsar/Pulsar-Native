@@ -12,7 +12,9 @@ use installed_plugins::ui_editor_plugin::model::ValueClass;
 use pulsar_language::LanguageRegistry;
 use serde_json::{json, Value};
 
-use crate::blueprint_game::{write, write_class};
+use crate::common::blueprint_game::{write, write_class};
+use crate::common::session::session;
+use crate::common::widget_nodes;
 
 /// The compile problems of the project's Blueprints.
 fn problems(root: &std::path::Path) -> String {
@@ -45,7 +47,7 @@ fn nodes(asset: &BlueprintAsset) -> Value {
 
 #[test]
 fn widget_nodes_survive_without_their_plugin_and_say_why_they_fail() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = tempfile::tempdir().unwrap();
     let root = project.path();
     let toml = |ui: bool| {
@@ -56,10 +58,10 @@ fn widget_nodes_survive_without_their_plugin_and_say_why_they_fail() {
     };
     write(&root.join("Pulsar.toml"), &toml(true));
     pulsar_plugins::activate_project(root, engine_state::project_plugins(root));
-    let mut widget = crate::widget_nodes::widget();
-    crate::widget_nodes::write_widget(root, &widget);
-    let graph = crate::widget_nodes::graph(&crate::widget_nodes::offered(root))
-        .blueprint(&crate::widget_nodes::VARIABLES, &[]);
+    let mut widget = widget_nodes::widget();
+    widget_nodes::write_widget(root, &widget);
+    let graph =
+        widget_nodes::graph(&widget_nodes::offered(root)).blueprint(&widget_nodes::VARIABLES, &[]);
     write_class(
         root,
         "Hud",
@@ -68,16 +70,16 @@ fn widget_nodes_survive_without_their_plugin_and_say_why_they_fail() {
         json!([{
             "slot_id": "9e000000-0000-4000-8000-0000000000a2",
             "class_name": "WidgetComponent", "enabled": true,
-            "data": { "widget_asset": crate::widget_nodes::WIDGET }
+            "data": { "widget_asset": widget_nodes::WIDGET }
         }]),
     );
     assert_eq!(problems(root), "", "it compiles with the plugin");
 
     // The parameter is renamed: nothing to fix.
     widget.parameters[0].name = "Fill".into();
-    crate::widget_nodes::write_widget(root, &widget);
+    widget_nodes::write_widget(root, &widget);
     engine_fs::events::emit(
-        root.join(crate::widget_nodes::WIDGET),
+        root.join(widget_nodes::WIDGET),
         engine_fs::events::FsChangeKind::Modified,
     );
     assert_eq!(problems(root), "", "a rename keeps the nodes");
@@ -90,14 +92,14 @@ fn widget_nodes_survive_without_their_plugin_and_say_why_they_fail() {
             let id = widget.parameters[0].id;
             widget.remove_parameter(id);
         }
-        crate::widget_nodes::write_widget(root, &widget);
+        widget_nodes::write_widget(root, &widget);
         engine_fs::events::emit(
-            root.join(crate::widget_nodes::WIDGET),
+            root.join(widget_nodes::WIDGET),
             engine_fs::events::FsChangeKind::Modified,
         );
         let all = problems(root);
         assert!(all.contains("Set Percent"), "{change}: {all}");
-        assert!(all.contains(crate::widget_nodes::WIDGET), "{change}: {all}");
+        assert!(all.contains(widget_nodes::WIDGET), "{change}: {all}");
     }
 
     // Disabled: the file is left alone, loads and saves with its nodes, and

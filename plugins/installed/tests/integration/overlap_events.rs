@@ -17,7 +17,10 @@ use pulsar_game::tick::TickLoop;
 use pulsar_script_vm::Value as Script;
 use serde_json::{json, Value};
 
-use crate::blueprint_game::{component, level, object, package_loose, write, write_class, Graph};
+use crate::common::blueprint_game::{
+    component, level, object, package_loose, write, write_class, Graph,
+};
+use crate::common::session::session;
 
 /// Counts the overlaps it hears of.
 fn counter_graph() -> Value {
@@ -240,7 +243,7 @@ struct Seen {
 
 #[test]
 fn a_packaged_game_hears_overlaps_and_hits_from_both_simulations() {
-    let _one = crate::session::session();
+    let _one = session();
     let source = project("");
     let out = tempfile::tempdir().unwrap();
     package_loose(source.path(), out.path());
@@ -354,7 +357,7 @@ fn a_packaged_game_hears_overlaps_and_hits_from_both_simulations() {
 
 #[test]
 fn without_a_physics_plugin_the_events_are_not_there_and_the_build_says_why() {
-    let _one = crate::session::session();
+    let _one = session();
     let source = project(
         "[plugins]\n\"pulsar.physics\" = false\n\"pulsar.physics2d\" = false\n\"pulsar.character\" = false\n",
     );

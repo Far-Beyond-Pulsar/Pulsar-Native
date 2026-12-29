@@ -10,6 +10,8 @@
 //! By default, the server path names a missing file. The opt-in live test
 //! takes a local CLI from PULSAR_TEST_TS_CLI and never installs packages.
 
+use crate::common::session::session;
+
 use std::time::{Duration, Instant};
 
 use gpui::{AppContext as _, TestAppContext};
@@ -149,7 +151,7 @@ fn discover(cx: &mut TestAppContext, s: &Setup) -> gpui::Entity<pulsar_lsp::Lang
 
 #[gpui::test]
 fn discovery_offers_install_before_first_open(cx: &mut TestAppContext) {
-    let _serial = crate::session::session();
+    let _serial = session();
     let s = setup(cx);
     let offer = discover(cx, &s);
     s.service.update(cx, |service, cx| {
@@ -163,7 +165,7 @@ fn discovery_offers_install_before_first_open(cx: &mut TestAppContext) {
 #[gpui::test]
 #[ignore = "requires Node.js and PULSAR_TEST_TS_CLI pointing at a local cli.mjs"]
 fn live_typescript_reports_and_clears_a_type_error(cx: &mut TestAppContext) {
-    let _serial = crate::session::session();
+    let _serial = session();
     let s = setup(cx);
     let cli = std::env::var("PULSAR_TEST_TS_CLI").expect("set the TypeScript server CLI path");
     let bad = "export const value: number = 'oops';";
@@ -208,7 +210,7 @@ fn live_typescript_reports_and_clears_a_type_error(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn disabling_typescript_clears_both_sources_and_removes_the_server(cx: &mut TestAppContext) {
-    let _serial = crate::session::session();
+    let _serial = session();
     let s = setup(cx);
 
     // Opening a class routes to the plugin's server (which cannot be found: a
@@ -286,7 +288,7 @@ fn disabling_typescript_clears_both_sources_and_removes_the_server(cx: &mut Test
 
 #[gpui::test]
 fn the_plugins_own_setting_turns_the_compiler_source_off_and_on(cx: &mut TestAppContext) {
-    let _serial = crate::session::session();
+    let _serial = session();
     let s = setup(cx);
     s.service
         .update(cx, |service, cx| service.check_source(&s.class, ARROW, cx));

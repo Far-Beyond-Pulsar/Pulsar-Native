@@ -12,11 +12,13 @@ use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
 use pulsar_game::tick::TickLoop;
 use serde_json::json;
 
-use crate::blueprint_game::{component, level, object, package_loose, write, write_class};
+use crate::common::blueprint_game::{component, level, object, package_loose, write, write_class};
+use crate::common::session::session;
+use crate::common::widget_nodes;
 
 #[test]
 fn a_blueprint_drives_a_widget_through_its_typed_nodes() {
-    let _session = crate::session::session();
+    let _session = session();
     let source = tempfile::tempdir().unwrap();
     let root = source.path();
     write(
@@ -27,19 +29,19 @@ fn a_blueprint_drives_a_widget_through_its_typed_nodes() {
         &root.join("Pulsar/project.json"),
         r#"{ "startup_level": "scene/a.level", "levels": [] }"#,
     );
-    crate::widget_nodes::write_widget(root, &crate::widget_nodes::widget());
-    let offered = crate::widget_nodes::offered(root);
-    let graph = crate::widget_nodes::graph(&offered);
-    let event = crate::widget_nodes::clicked(&offered);
+    widget_nodes::write_widget(root, &widget_nodes::widget());
+    let offered = widget_nodes::offered(root);
+    let graph = widget_nodes::graph(&offered);
+    let event = widget_nodes::clicked(&offered);
     write_class(
         root,
         "Hud",
         "9e000000-0000-4000-8000-000000000011",
-        &graph.blueprint(&crate::widget_nodes::VARIABLES, &[]),
+        &graph.blueprint(&widget_nodes::VARIABLES, &[]),
         json!([{
             "slot_id": "9e000000-0000-4000-8000-0000000000a1",
             "class_name": "WidgetComponent", "enabled": true,
-            "data": { "widget_asset": crate::widget_nodes::WIDGET }
+            "data": { "widget_asset": widget_nodes::WIDGET }
         }]),
     );
     let class = || component("ClassInstance", json!({ "class": "", "class_name": "Hud" }));
@@ -71,12 +73,12 @@ fn a_blueprint_drives_a_widget_through_its_typed_nodes() {
             after_tick: Some(Box::new(move |game: &mut TickLoop, _| {
                 tick += 1;
                 if tick == 10 {
-                    crate::widget_nodes::click(game, "first", &event);
+                    widget_nodes::click(game, "first", &event);
                 }
                 if tick == 40 {
                     *sink.lock().unwrap() = vec![
-                        crate::widget_nodes::state(game, "first"),
-                        crate::widget_nodes::state(game, "second"),
+                        widget_nodes::state(game, "first"),
+                        widget_nodes::state(game, "second"),
                     ];
                 }
             })),

@@ -17,7 +17,9 @@ use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
 use pulsar_game::tick::TickLoop;
 use serde_json::{json, Value};
 
-use crate::blueprint_game::{component, level, object, package_loose, write};
+use crate::common::basin;
+use crate::common::blueprint_game::{component, level, object, package_loose, write};
+use crate::common::session::session;
 
 fn placed(id: &str, position: [f64; 3]) -> Value {
     let mut object = object(id, 0.0);
@@ -50,9 +52,7 @@ fn package(out: &Path) -> ContentRoot {
         "FluidBodyComponent",
         json!({ "fluid": "poison", "size": [2.0, 3.0], "depth": 2.0 }),
     )]);
-    let blocks = crate::basin::blocks()
-        .into_iter()
-        .chain(crate::basin::shed());
+    let blocks = basin::blocks().into_iter().chain(basin::shed());
     for (index, (middle, half_extents)) in blocks.enumerate() {
         let id = format!("block-{index}");
         objects.push(placed(&id, middle));
@@ -103,10 +103,7 @@ fn poison(game: &TickLoop) -> (Vec<f32>, f64) {
                 air.map_or(0.0, |air| air.parts.iter().map(|(_, part)| part).sum())
             };
             let gases = world.air_contents();
-            (
-                crate::basin::in_shed().map(part).collect(),
-                gases.total().m3(),
-            )
+            (basin::in_shed().map(part).collect(), gases.total().m3())
         })
     });
     read.flatten().unwrap_or_default()
@@ -149,7 +146,7 @@ fn assert_same(before: &[Option<f64>], after: &[Option<f64>]) {
 
 fn open_the_basin(game: &mut TickLoop) {
     let mut store = game.scene_store.write();
-    let last = crate::basin::blocks().len() - 1;
+    let last = basin::blocks().len() - 1;
     let wall = store.world.entity_for(&format!("block-{last}")).unwrap();
     store.world.despawn_tree(wall);
 }
@@ -205,7 +202,7 @@ const SPILLED: u64 = 120;
 
 #[test]
 fn a_saved_game_has_the_flood_as_it_was() {
-    let _one = crate::session::session();
+    let _one = session();
     let out = tempfile::tempdir().unwrap();
     let content = package(out.path());
     let saves = tempfile::tempdir().unwrap();
@@ -238,7 +235,7 @@ fn a_saved_game_has_the_flood_as_it_was() {
 
 #[test]
 fn a_level_that_was_left_has_its_flood() {
-    let _one = crate::session::session();
+    let _one = session();
     let out = tempfile::tempdir().unwrap();
     let content = package(out.path());
     let mut game = new_game();
@@ -263,7 +260,7 @@ fn a_level_that_was_left_has_its_flood() {
 
 #[test]
 fn a_server_that_keeps_its_world_keeps_the_flood() {
-    let _one = crate::session::session();
+    let _one = session();
     let out = tempfile::tempdir().unwrap();
     let content = package(out.path());
     let place = tempfile::tempdir().unwrap();
@@ -297,7 +294,7 @@ fn a_server_that_keeps_its_world_keeps_the_flood() {
 /// It is not let out again with the level, and goes on where it was.
 #[test]
 fn a_saved_game_has_the_gas_where_it_was() {
-    let _one = crate::session::session();
+    let _one = session();
     let out = tempfile::tempdir().unwrap();
     let content = package(out.path());
     let saves = tempfile::tempdir().unwrap();

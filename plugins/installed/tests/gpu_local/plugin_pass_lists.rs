@@ -11,6 +11,9 @@
 //! move; skips without the variable. Also checks, always, that the plugins'
 //! passes are in the default preset.
 
+use crate::common::graph_passes;
+use crate::common::session::session;
+
 use std::fmt::Write as _;
 use std::sync::{Arc, Mutex};
 
@@ -121,7 +124,7 @@ const SHADOW_ATLAS_PASSES: [&str; 5] = [
 
 #[test]
 fn the_engines_presets_carry_the_plugins_passes() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some((device, queue)) = device() else {
         eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: plugin pass lists");
         return;
@@ -160,7 +163,7 @@ fn the_engines_presets_carry_the_plugins_passes() {
                 owns_device: false,
                 scene_db: scene_db.clone(),
             });
-            let passes = crate::graph_passes::passes(&graph);
+            let passes = graph_passes::passes(&graph);
             // Every shipped preset runs the frame's feedback slot: the kinds'
             // texture feedback passes (`Slot::Feedback`) are in it, whichever
             // shading model it has, unless the feedback is off. A preset that dropped
@@ -256,12 +259,12 @@ fn the_engines_presets_carry_the_plugins_passes() {
                         "LightSample is missing from the engine's deferred preset"
                     );
                 }
-                assert!(crate::graph_passes::inputs(&graph)
+                assert!(graph_passes::inputs(&graph)
                     .iter()
                     .any(|input| input == "corona_emitters"));
                 // The materials supply the material texture table every
                 // drawer binds (a frame input, no pass).
-                assert!(crate::graph_passes::inputs(&graph)
+                assert!(graph_passes::inputs(&graph)
                     .iter()
                     .any(|input| input == helio_mats::MATERIAL_TEXTURES));
                 // The lights' lighting model resolves the G-buffer: the
@@ -349,7 +352,7 @@ fn the_engines_presets_carry_the_plugins_passes() {
                 }
             }
             writeln!(text, "### {} / {config_name}", preset.name()).unwrap();
-            let mut inputs = crate::graph_passes::inputs(&graph);
+            let mut inputs = graph_passes::inputs(&graph);
             inputs.sort_unstable();
             writeln!(text, "inputs: {inputs:?}").unwrap();
             for (pass, member) in passes {

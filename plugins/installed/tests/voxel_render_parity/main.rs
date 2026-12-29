@@ -25,7 +25,6 @@
 // A game built for a project with every plugin links them all.
 use installed_plugins as _;
 
-#[path = "common/watchdog.rs"]
 mod watchdog;
 
 use std::path::Path;

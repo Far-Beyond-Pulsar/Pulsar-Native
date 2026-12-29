@@ -3,6 +3,8 @@
 //! editor's world loads that file again and rebinds every static mesh
 //! showing it; a mesh naming another file is left alone.
 
+use crate::common::session::session;
+
 use std::path::Path;
 use std::sync::Arc;
 
@@ -81,7 +83,7 @@ fn vertices(state: &LevelEditorState, id: &str) -> usize {
 
 #[test]
 fn a_reimported_mesh_reloads_every_mesh_naming_it() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = tempfile::tempdir().unwrap();
     let meshes = project.path().join("meshes");
     std::fs::create_dir_all(&meshes).unwrap();

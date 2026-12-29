@@ -5,6 +5,8 @@
 //!
 //! One test: the plugin set is process-wide.
 
+use crate::common::session::session;
+
 use engine_backend::scene::game_hooks::PointerClaimRegistration;
 use engine_backend::scene::{attachments, RuntimeLevel, SceneWorldExt};
 use engine_backend::subsystems::render::helio_renderer::{
@@ -53,7 +55,7 @@ fn registered() -> (bool, bool, bool, bool, bool) {
 
 #[test]
 fn widgets_are_in_every_shipped_pipeline_and_absent_when_disabled() {
-    let _session = crate::session::session();
+    let _session = session();
     engine_state::EngineContext::new().set_global();
     let on = project(true);
     engine_state::set_project_path(on.path().display().to_string());

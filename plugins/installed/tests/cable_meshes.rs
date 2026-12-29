@@ -19,9 +19,8 @@ use installed_plugins::meshes_plugin::meshes_component::mesh_cache::{
 };
 use ui_level_editor::LevelEditorState;
 
-#[path = "common/pictures.rs"]
-mod pictures;
-use pictures::{device, picture, SIDE};
+mod common;
+use common::pictures::{device, picture, SIDE};
 
 /// Writes a mesh 4 long along z and 2 wide: a block in its first quarter and
 /// one in its last.

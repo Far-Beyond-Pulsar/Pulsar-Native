@@ -7,6 +7,8 @@
 //! unit along x from its hinge, so at an angle `a` it is at (2 + cos a, 0,
 //! -sin a).
 
+use crate::common::session::session;
+
 use std::any::Any;
 use std::time::Duration;
 
@@ -58,7 +60,7 @@ fn assert_open(world: &World, mesh: Entity, degrees: f32) {
 
 #[test]
 fn a_door_without_a_skin_plays_and_scrubs_its_clip_on_a_mesh_component() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = tempfile::tempdir().unwrap();
     let root = project.path().canonicalize().unwrap();
     engine_state::EngineContext::new().set_global();

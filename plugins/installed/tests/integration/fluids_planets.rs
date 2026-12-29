@@ -29,7 +29,9 @@ use pulsar_world_registry::pulsar_scene_model::hierarchy_transform::{
 };
 use serde_json::{json, Value};
 
-use crate::blueprint_game::{component, level, object, write};
+use crate::common::basin;
+use crate::common::blueprint_game::{component, level, object, write};
+use crate::common::session::session;
 
 const RADIUS: f64 = 1200.0;
 
@@ -85,7 +87,7 @@ fn on_planet(id: &str, at: DVec3) -> Value {
 /// The basin's walls (`common/basin.rs`), on the planet's own ground: it falls
 /// away from under them, so they go 2 m into it.
 fn walls() -> Vec<(DVec3, DVec3)> {
-    let walls = crate::basin::blocks().into_iter().skip(1);
+    let walls = basin::blocks().into_iter().skip(1);
     walls
         .map(|(middle, half)| (DVec3::from(middle) - DVec3::Y, DVec3::from(half) + DVec3::Y))
         .collect()
@@ -103,7 +105,7 @@ struct Project {
 /// A level with the planet, `ground` metres higher than its radius, and
 /// these.
 fn level_of(ground: f64, edits: Value, others: Vec<(Value, Value)>) -> Project {
-    let one = crate::session::session();
+    let one = session();
     let mut terrain = VoxelTerrainComponent::planet(RADIUS);
     terrain.gravity = 9.81;
     let mut terrain = json!(terrain);

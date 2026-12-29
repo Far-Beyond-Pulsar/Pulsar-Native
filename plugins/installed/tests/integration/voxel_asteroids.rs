@@ -2,6 +2,8 @@
 //! physics plugin knows no asteroid and the field no body: they meet through
 //! `pulsar_solids::loose`.
 
+use crate::common::session::session;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -110,7 +112,7 @@ fn lone_rock() -> AsteroidFieldComponent {
 
 #[test]
 fn a_rock_that_is_hit_drifts_off_and_comes_to_rest() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut space = Space::new(lone_rock());
     let from = DVec3::new(0.0, 60.0, 0.0);
     let (top, _) = space.below(from).unwrap();
@@ -143,7 +145,7 @@ fn a_rock_that_is_hit_drifts_off_and_comes_to_rest() {
 
 #[test]
 fn a_character_stands_on_a_rock_until_it_is_dug() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut space = Space::new(lone_rock());
     let from = DVec3::new(0.0, 60.0, 0.0);
     let (top, _) = space.below(from).unwrap();

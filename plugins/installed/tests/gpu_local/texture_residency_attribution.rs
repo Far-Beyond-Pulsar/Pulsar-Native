@@ -25,6 +25,8 @@
 //! before the level loads), `RES_CSV` (one row per texture at the end),
 //! `RES_PIPELINE` (a pipeline id such as `helio.forward_only`, default the deferred one), `RES_SIZE` (frame size, default 960, the feedback test's).
 
+use crate::common::session::session;
+
 use installed_plugins as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -198,7 +200,7 @@ fn print_buckets(label: &str, b: &Buckets) {
 
 #[test]
 fn residency_attribution_and_settle_time() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some((project, level)) = project() else {
         eprintln!("RES_PROJECT/RES_LEVEL unset and no reference project; skipping");
         return;

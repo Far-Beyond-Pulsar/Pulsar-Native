@@ -11,6 +11,8 @@
 //!   any type is handed out, while the catalog still lists them.
 //! - Every installed plugin: its contributions come from its root.
 
+use crate::common::session::session;
+
 use std::collections::BTreeMap;
 
 use engine_backend::subsystems::render::helio_renderer::render_features;
@@ -33,7 +35,7 @@ fn fixture_features() -> BTreeMap<&'static str, Vec<&'static str>> {
 
 #[test]
 fn a_plugins_runtime_and_editor_registrations_resolve_to_its_id() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let catalog = CatalogSnapshot::snapshot();
     let fixture = catalog.plugin(FIXTURE).expect("the fixture is installed");
@@ -74,7 +76,7 @@ fn a_plugins_runtime_and_editor_registrations_resolve_to_its_id() {
 
 #[test]
 fn the_catalog_reports_feature_to_node_ownership_and_the_graph_has_the_same_nodes() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let catalog = CatalogSnapshot::snapshot();
     let fixture = catalog.plugin(FIXTURE).unwrap();
@@ -111,7 +113,7 @@ fn the_catalog_reports_feature_to_node_ownership_and_the_graph_has_the_same_node
 
 #[test]
 fn a_disabled_plugin_has_every_registration_filtered() {
-    let _guard = crate::session::session();
+    let _guard = session();
     let everything_but_the_fixture = Resolution {
         enabled: pulsar_plugins::installed()
             .iter()
@@ -162,7 +164,7 @@ fn a_disabled_plugin_has_every_registration_filtered() {
 
 #[test]
 fn every_contribution_is_a_plugins_or_the_engines() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let catalog = CatalogSnapshot::snapshot();
     for plugin in &catalog.plugins {

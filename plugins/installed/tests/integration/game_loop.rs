@@ -18,7 +18,8 @@ use pulsar_script_vm::Value as Script;
 use pulsar_traits::builtin::{GAME_MODE_ROLE, PLAYER_CHARACTER_ROLE};
 use serde_json::{json, Value};
 
-use crate::blueprint_game::{level, package_loose, write, write_class, Graph};
+use crate::common::blueprint_game::{level, package_loose, write, write_class, Graph};
+use crate::common::session::session;
 
 /// The rules: hurt the player at set ticks, score their deaths, respawn them
 /// after the first and lose at the second, then restart.
@@ -178,7 +179,7 @@ fn see(game: &TickLoop) -> Seen {
 
 #[test]
 fn a_blueprint_game_loop_without_polling_or_rust() {
-    let _one = crate::session::session();
+    let _one = session();
     let source = tempfile::tempdir().unwrap();
     let root = source.path();
     write(

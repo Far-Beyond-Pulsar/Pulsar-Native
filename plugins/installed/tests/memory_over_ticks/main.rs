@@ -22,7 +22,6 @@
 
 #![expect(clippy::disallowed_methods)]
 
-#[path = "memory_over_ticks/heap.rs"]
 mod heap;
 
 use std::path::Path;

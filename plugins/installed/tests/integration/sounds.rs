@@ -31,10 +31,13 @@ use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
 use pulsar_world_registry::{ComponentPayload, ComponentRuntimeState, SessionKind, ViewPose};
 use serde_json::{json, Value};
 
-use crate::blueprint_game::{component, level, object, package_loose, write, write_class, Graph};
+use crate::common::blueprint_game::{
+    component, level, object, package_loose, write, write_class, Graph,
+};
+use crate::common::session::session;
 
 fn one_at_a_time() -> std::sync::MutexGuard<'static, ()> {
-    crate::session::session()
+    session()
 }
 
 /// Mixes for headphones, plays a long loop at once and stops it at a key.

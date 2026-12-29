@@ -7,6 +7,8 @@
 //! cargo test -p installed_plugins --test integration server_build:: -- --ignored --nocapture
 //! ```
 
+use crate::common::session::session;
+
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -40,7 +42,7 @@ fn cargo(project: &Path) -> Command {
 #[test]
 #[ignore = "heavy: builds a generated project's server, the engine included"]
 fn its_server_runs_a_thousand_ticks() {
-    let _session = crate::session::session();
+    let _session = session();
     // The same folders in every run, so that only the first one is cold.
     let work = Path::new(env!("CARGO_TARGET_TMPDIR")).join("server_build");
     let project = work.join("project");

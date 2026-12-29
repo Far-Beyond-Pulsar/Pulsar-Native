@@ -1,8 +1,6 @@
 //! A widget with two parameters and a button, and the nodes its events and
 //! calls make, for the widget script tests.
 
-#![allow(dead_code)]
-
 use std::path::Path;
 
 use engine_backend::scene::{attachments, SceneWorldExt};
@@ -13,7 +11,7 @@ use pulsar_game::tick::TickLoop;
 use pulsar_script_vm::Value as Script;
 use serde_json::json;
 
-use crate::blueprint_game::{write, Graph};
+use super::blueprint_game::{write, Graph};
 
 pub const WIDGET: &str = "ui/Hud.widget";
 

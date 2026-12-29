@@ -1,7 +1,5 @@
 //! Blueprints written node by node and the projects around them, for the end-to-end tests.
 
-#![allow(dead_code)]
-
 use std::path::Path;
 
 use serde_json::{json, Map, Value};

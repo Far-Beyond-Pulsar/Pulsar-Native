@@ -3,6 +3,9 @@
 //! a player who flies there in Play-in-Editor is (`GameControl::land`), to stand
 //! and walk there too, each planet's own way up.
 
+use crate::common::blueprint_game;
+use crate::common::session::session;
+
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -81,12 +84,12 @@ struct Walk {
 
 #[test]
 fn the_player_walks_on_every_planet() {
-    let _session = crate::session::session();
+    let _session = session();
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/examples/voxel_worlds");
     let project = tempfile::tempdir().unwrap();
     copy(&example, project.path());
     let out = tempfile::tempdir().unwrap();
-    crate::blueprint_game::package_loose(project.path(), out.path());
+    blueprint_game::package_loose(project.path(), out.path());
     let content = ContentRoot::open(out.path().join("Content")).unwrap();
     content.install();
     let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);

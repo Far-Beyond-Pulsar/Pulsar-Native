@@ -30,7 +30,8 @@ use pulsar_world_registry::{
 };
 use serde_json::json;
 
-use crate::basin;
+use crate::common::basin;
+use crate::common::session::session;
 
 const FILL_BUCKET: &str = include_str!("../fixtures/fill_bucket.blueprint.json");
 
@@ -127,7 +128,7 @@ fn fills_the_basin(simulation: &Simulation) -> bool {
 
 #[test]
 fn a_pond_held_by_colliders_drains_when_a_wall_goes() {
-    let _session = crate::session::session();
+    let _session = session();
     let (mut level, wall) = Level::with_a_basin();
     level.play_until("the basin fills", fills_the_basin);
     level.play_until("it lies still", |simulation| {
@@ -156,7 +157,7 @@ fn a_pond_held_by_colliders_drains_when_a_wall_goes() {
 /// goes.
 #[test]
 fn a_crate_floats_in_the_pond_and_goes_with_it() {
-    let _session = crate::session::session();
+    let _session = session();
     let (mut level, wall) = Level::with_a_basin();
     level.play_until("the basin fills", fills_the_basin);
     let crate_ = basin::place(
@@ -225,7 +226,7 @@ fn a_crate_floats_in_the_pond_and_goes_with_it() {
 /// and stands on its floor when it runs out.
 #[test]
 fn an_npc_swims_in_the_pond_and_stands_when_it_drains() {
-    let _session = crate::session::session();
+    let _session = session();
     budget::take_the_time_it_needs();
     let (mut level, wall) = Level::with_a_basin();
     level.play_until("the basin fills", fills_the_basin);
@@ -278,7 +279,7 @@ fn an_npc_swims_in_the_pond_and_stands_when_it_drains() {
 
 #[test]
 fn a_blueprint_fills_a_bucket() {
-    let _session = crate::session::session();
+    let _session = session();
     assert!(!pulsar_std::get_all_nodes().is_empty());
     let asset = deserialize_blueprint(FILL_BUCKET).expect("the graph parses");
     let graph = expand_graph(&asset.main_graph, std::iter::empty()).expect("the graph lowers");
@@ -334,7 +335,7 @@ fn a_blueprint_fills_a_bucket() {
 /// into a pond for as long as there is one.
 #[test]
 fn a_bucket_harvests_a_cloud_of_the_sky() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut level = Level::new(World::new());
     let sky = basin::place(
         &mut level.world,
@@ -415,7 +416,7 @@ fn dig(world: &mut World, terrain: Entity, [x, y, z]: [f64; 3], half_size: f64) 
 
 #[test]
 fn a_pond_in_voxel_ground_drains_through_a_dug_channel() {
-    let _session = crate::session::session();
+    let _session = session();
     // Level ground at 2 m, in it a pit 6 m wide down to -2 m, and 6 m of
     // land further one 10 m wide down to -6 m.
     let mut world = World::new();

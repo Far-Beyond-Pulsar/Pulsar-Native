@@ -11,6 +11,8 @@
 //! Skips (with a message) when there is no GPU adapter. `RENDER_2D_DUMP_DIR`
 //! writes each observed frame as a PNG.
 
+use crate::common::session::session;
+
 use std::collections::HashMap;
 use std::time::{Duration, Instant};
 
@@ -311,7 +313,7 @@ const BLUE: [u8; 3] = [0, 0, 255];
 /// light is the plain unlit image.
 #[test]
 fn a_sprite_appears_at_its_place_and_a_level_without_lights_is_unlit() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(gpu) = gpu("a_sprite_appears_at_its_place") else {
         return;
     };
@@ -329,7 +331,7 @@ fn a_sprite_appears_at_its_place_and_a_level_without_lights_is_unlit() {
 
 #[test]
 fn a_higher_sorting_layer_and_order_draw_over_lower_ones() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(gpu) = gpu("a_higher_sorting_layer_draws_over") else {
         return;
     };
@@ -368,7 +370,7 @@ fn test_image() -> String {
 
 #[test]
 fn flips_mirror_the_image() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(gpu) = gpu("flips_mirror_the_image") else {
         return;
     };
@@ -442,7 +444,7 @@ fn brightness(image: &Image, at: [f64; 2]) -> i32 {
 
 #[test]
 fn a_light_brightens_its_surroundings() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(gpu) = gpu("a_light_brightens_its_surroundings") else {
         return;
     };
@@ -480,7 +482,7 @@ fn a_light_brightens_its_surroundings() {
 
 #[test]
 fn an_occluder_casts_a_shadow() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(gpu) = gpu("an_occluder_casts_a_shadow") else {
         return;
     };

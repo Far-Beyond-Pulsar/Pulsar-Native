@@ -1,6 +1,8 @@
 //! Cars whose wheels are bones of a skinned body: the vehicles plugin drives
 //! the pose the meshes hold, over the real physics. Headless.
 
+use crate::common::session::session;
+
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;
@@ -62,7 +64,7 @@ fn project() -> &'static Project {
 
 /// The process with [`project`] open in it.
 fn open() -> std::sync::MutexGuard<'static, ()> {
-    let session = crate::session::session();
+    let session = session();
     let root = &project().root;
     engine_state::EngineContext::new().set_global();
     engine_state::set_project_path(root.display().to_string());

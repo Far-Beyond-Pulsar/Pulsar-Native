@@ -9,6 +9,8 @@
 //!   selection (what World Settings stores when a level picks it).
 //! - Input events on the possessed pawn's entity channel move its character.
 
+use crate::common::session::session;
+
 use installed_plugins as _;
 
 use gameplay_plugin::files::{FILES, PLAYER_CHARACTER_GRAPH};
@@ -31,7 +33,7 @@ fn everything_on() {
 
 #[test]
 fn the_plugin_registers_the_four_roles_and_no_native_default() {
-    let _guard = crate::session::session();
+    let _guard = session();
     everything_on();
     let ids: Vec<_> = pulsar_traits::roles::roles().iter().map(|r| r.id).collect();
     for role in [
@@ -46,7 +48,7 @@ fn the_plugin_registers_the_four_roles_and_no_native_default() {
 
 #[test]
 fn the_shipped_class_is_a_player_character_blueprint() {
-    let _session = crate::session::session();
+    let _session = session();
     let file = |name: &str| {
         let file = FILES
             .iter()
@@ -77,7 +79,7 @@ fn the_shipped_class_is_a_player_character_blueprint() {
 
 #[test]
 fn the_mounted_class_can_be_selected_for_the_player_character_role() {
-    let _guard = crate::session::session();
+    let _guard = session();
     everything_on();
     let project = tempfile::tempdir().unwrap();
     let root = project.path();
@@ -139,7 +141,7 @@ fn the_mounted_class_is_found_and_compiled_without_the_project_being_mounted_fir
     use pulsar_class::{find_class_dirs, ClassRegistry, ModuleStore};
     use pulsar_language::LanguageRegistry;
 
-    let _guard = crate::session::session();
+    let _guard = session();
     everything_on();
     let project = tempfile::tempdir().unwrap();
     let root = project.path();
@@ -199,7 +201,7 @@ fn a_level_that_selects_the_mounted_class_spawns_it_through_the_roles_system() {
     use pulsar_language::LanguageRegistry;
     use pulsar_world_registry::pulsar_scene_model::attachments;
 
-    let _guard = crate::session::session();
+    let _guard = session();
     everything_on();
     let project = tempfile::tempdir().unwrap();
     let root = project.path();
@@ -398,7 +400,7 @@ fn a_level_that_selects_nothing_spawns_no_character() {
     use pulsar_class::ClassRegistry;
     use pulsar_game::scripting::{new_runtime, ScriptDriver};
 
-    let _guard = crate::session::session();
+    let _guard = session();
     everything_on();
     let project = tempfile::tempdir().unwrap();
     let root = project.path();
@@ -424,7 +426,7 @@ fn a_level_that_selects_nothing_spawns_no_character() {
 /// curve or threshold that drops slow movements.
 #[test]
 fn the_look_action_adds_no_delay_and_drops_no_slow_movement() {
-    let _session = crate::session::session();
+    let _session = session();
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../vendor/gameplay/assets/input/actions/IA_Look.inputaction");
     let action: serde_json::Value =
@@ -449,7 +451,7 @@ fn the_look_action_adds_no_delay_and_drops_no_slow_movement() {
 /// new method.
 #[test]
 fn gameplay_pins_the_character_contract_version_its_graph_needs() {
-    let _session = crate::session::session();
+    let _session = session();
     let vendor = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../vendor");
     let read = |name: &str| -> toml::Value {
         toml::from_str(

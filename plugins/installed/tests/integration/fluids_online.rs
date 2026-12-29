@@ -18,11 +18,13 @@ use pulsar_scenedb::Entity;
 use pulsar_world_registry::pulsar_scene_model::attachments;
 use serde_json::json;
 
-use crate::blueprint_game::{component, level, object, write};
+use crate::common::basin;
+use crate::common::blueprint_game::{component, level, object, write};
+use crate::common::session::session;
 
 /// One of the basin's walls.
 fn last_block() -> String {
-    format!("block-{}", crate::basin::blocks().len() - 1)
+    format!("block-{}", basin::blocks().len() - 1)
 }
 
 /// The basin of `common/basin.rs` with the shed beside it, and a tank with a
@@ -44,9 +46,7 @@ fn write_level(project: &std::path::Path) {
             json!({ "capacity_litres": 2000.0, "start_litres": 5.0 }),
         )],
     });
-    let blocks = crate::basin::blocks()
-        .into_iter()
-        .chain(crate::basin::shed());
+    let blocks = basin::blocks().into_iter().chain(basin::shed());
     for (index, (middle, half_extents)) in blocks.enumerate() {
         let id = format!("block-{index}");
         objects.push(placed(&id, middle));
@@ -161,7 +161,7 @@ fn gas(game: &TickLoop) -> (Vec<f32>, f64) {
                 air.map_or(0.0, |air| air.parts.iter().map(|(_, part)| part).sum())
             };
             let all = world.air_contents().total().m3();
-            (crate::basin::in_shed().map(part).collect(), all)
+            (basin::in_shed().map(part).collect(), all)
         })
     });
     read.flatten().unwrap_or_default()
@@ -199,7 +199,7 @@ fn scoop(game: &TickLoop, litres: f64) -> Result<f64, String> {
 
 #[test]
 fn players_see_the_flood_of_the_server() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = tempfile::tempdir().expect("a folder");
     write_level(project.path());
     pulsar_content::set_current(Some(ContentRoot::project(project.path())));

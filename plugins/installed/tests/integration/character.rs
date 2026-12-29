@@ -14,6 +14,8 @@
 //!   the members stay their plugins' live components.
 //! - A requirement of a class whose plugin is not required is refused.
 
+use crate::common::session::session;
+
 use std::time::{Duration, Instant};
 
 use character_plugin::{CharacterComponent, CHARACTER_CLASS_NAME, MEMBERS};
@@ -58,7 +60,7 @@ fn classes(world: &World, owner: Entity) -> Vec<String> {
 
 #[test]
 fn placing_a_character_places_what_it_is_built_from() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let registration = pulsar_world_registry::world_component(CHARACTER_CLASS_NAME).unwrap();
     assert_eq!(registration.presentation, Presentation::Facade);
@@ -102,7 +104,7 @@ fn placing_a_character_places_what_it_is_built_from() {
 
 #[test]
 fn without_the_input_plugin_a_character_places_without_input() {
-    let _guard = crate::session::session();
+    let _guard = session();
     enabled_but(&["pulsar.input"]);
     let mut world = World::new();
     let (owner, _) = character(&mut world);
@@ -123,7 +125,7 @@ fn without_the_input_plugin_a_character_places_without_input() {
 
 #[test]
 fn a_required_class_of_a_plugin_not_required_is_refused() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let character = pulsar_world_registry::world_component(CHARACTER_CLASS_NAME).unwrap();
     // The lights provide no class contract the character requires.
@@ -139,7 +141,7 @@ fn a_required_class_of_a_plugin_not_required_is_refused() {
 
 #[test]
 fn a_character_walks_when_played() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let hub = pulsar_events::EventHub::new();
     let mut world = World::new();
@@ -180,7 +182,7 @@ fn a_character_walks_when_played() {
 
 #[test]
 fn without_the_character_plugin_its_data_is_kept() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let mut world = World::new();
     let (owner, instance) = character(&mut world);
@@ -225,7 +227,7 @@ fn without_the_character_plugin_its_data_is_kept() {
 /// character path rests on the box.
 #[test]
 fn a_character_capsule_rests_on_a_static_collider() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let hub = pulsar_events::EventHub::new();
     let mut world = World::new();
@@ -297,7 +299,7 @@ fn a_character_capsule_rests_on_a_static_collider() {
 /// after letting go, and stands up by itself past it with the eye back where it was.
 #[test]
 fn a_character_crouches_under_a_beam_and_stands_up_past_it() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let hub = pulsar_events::EventHub::new();
     let mut world = World::new();
@@ -425,7 +427,7 @@ fn a_character_crouches_under_a_beam_and_stands_up_past_it() {
 /// each frame then brings the result of a step, also the one that jumps.
 #[test]
 fn a_walking_character_jumps_whenever_it_is_asked() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let hub = pulsar_events::EventHub::new();
     let mut world = World::new();
@@ -505,7 +507,7 @@ pulsar_plugins::inventory::submit! {
 /// and its camera stand away from the centre and look level along its way.
 #[test]
 fn a_character_walks_around_a_planet_upright() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let hub = pulsar_events::EventHub::new();
     let mut scene = engine_backend::scene::new_scene();
@@ -603,7 +605,7 @@ fn a_character_walks_around_a_planet_upright() {
 #[test]
 fn a_character_swims_around_a_planet() {
     use installed_plugins::water_plugin::water_component::WATER_VOLUME_CLASS_NAME;
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let hub = pulsar_events::EventHub::new();
     let mut world = World::new();
@@ -691,7 +693,7 @@ fn a_character_swims_around_a_planet() {
 /// Swimming, it goes where it looks; a little off level is level.
 #[test]
 fn swimming_goes_where_the_view_looks() {
-    let _session = crate::session::session();
+    let _session = session();
     use character_plugin::swim_velocity;
     let ahead = character_plugin::movement_direction(90.0, [0.0, 1.0]);
     let level = swim_velocity(ahead, 90.0, -10.0, false, 2.0);
@@ -770,7 +772,7 @@ fn near(got: &[f64], want: [f64; 3]) {
 
 #[test]
 fn movement_is_relative_to_the_control_yaw_and_not_the_pitch() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let hub = pulsar_events::EventHub::new();
     let mut world = World::new();
@@ -818,7 +820,7 @@ fn movement_is_relative_to_the_control_yaw_and_not_the_pitch() {
 
 #[test]
 fn a_character_gets_to_its_speed_and_says_where_it_goes() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let hub = pulsar_events::EventHub::new();
     let mut world = World::new();
@@ -852,7 +854,7 @@ fn a_character_gets_to_its_speed_and_says_where_it_goes() {
 
 #[test]
 fn the_body_turns_toward_its_movement_at_the_rotation_rate() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let hub = pulsar_events::EventHub::new();
     let mut world = World::new();
@@ -908,7 +910,7 @@ fn the_body_turns_toward_its_movement_at_the_rotation_rate() {
 
 #[test]
 fn use_controller_rotation_yaw_makes_the_body_follow_the_look_direction() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let hub = pulsar_events::EventHub::new();
     let mut world = World::new();
@@ -1073,7 +1075,7 @@ fn walked_while_turning(turn: f32, seconds: f32, flood: u32) -> f32 {
 /// object were dropped as stale and the capsule hardly advanced.
 #[test]
 fn walking_while_the_view_turns_is_not_stalled() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let straight = walked_while_turning(0.0, 3.0, 0);
     let turning = walked_while_turning(2.0, 3.0, 0);

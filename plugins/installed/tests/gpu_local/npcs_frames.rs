@@ -38,10 +38,11 @@ use pulsar_scenedb::World;
 use pulsar_world_registry::pulsar_scene_model::attachments;
 use serde_json::{json, Value};
 
-use crate::blueprint_game::{component, level, object, write};
-use crate::side_by_side::{
+use super::side_by_side::{
     device, print_spans, side_by_side, target, InFlight, FORMAT, SIZE, STEP,
 };
+use crate::common::blueprint_game::{component, level, object, write};
+use crate::common::session::session;
 
 /// Metres between NPCs when it begins.
 const APART: f64 = 3.0;
@@ -184,7 +185,7 @@ fn begin(project: &std::path::Path, npcs: &[String]) -> (TickLoop, SharedScene) 
 #[test]
 #[ignore = "a measurement"]
 fn what_a_frame_waits_for_beside_npcs_that_think() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some((device, queue)) = device(true) else {
         eprintln!("no GPU adapter: skipped");
         return;

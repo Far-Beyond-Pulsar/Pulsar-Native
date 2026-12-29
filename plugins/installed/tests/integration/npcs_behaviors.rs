@@ -1,6 +1,8 @@
 //! NPCs that run a behavior: the file read from the project, decided in the
 //! script driver's frame, walked by the agent.
 
+use crate::common::session::session;
+
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
@@ -106,7 +108,7 @@ fn guard(within: f64) -> String {
 
 #[test]
 fn a_guard_patrols_chases_what_it_is_told_of_and_goes_back() {
-    let _one = crate::session::session();
+    let _one = session();
     let project = tempfile::tempdir().unwrap();
     engine_state::EngineContext::new().set_global();
     engine_state::set_project_path(project.path().to_string_lossy().into_owned());
@@ -302,7 +304,7 @@ fn fetch() -> String {
 
 #[test]
 fn a_plan_fetches_the_nearest_thing_and_is_made_anew_after_a_load() {
-    let _one = crate::session::session();
+    let _one = session();
     let project = tempfile::tempdir().unwrap();
     engine_state::EngineContext::new().set_global();
     engine_state::set_project_path(project.path().to_string_lossy().into_owned());

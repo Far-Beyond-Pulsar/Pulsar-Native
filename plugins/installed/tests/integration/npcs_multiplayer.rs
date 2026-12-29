@@ -21,7 +21,8 @@ use pulsar_world_registry::pulsar_scene_model::attachments;
 use pulsar_world_registry::pulsar_scene_model::Transform;
 use serde_json::{json, Value};
 
-use crate::blueprint_game::{component, level, object, write};
+use crate::common::blueprint_game::{component, level, object, write};
+use crate::common::session::session;
 
 const LINK: LinkQuality = LinkQuality {
     loss: 0.05,
@@ -171,7 +172,7 @@ impl Session {
 
 #[test]
 fn players_see_every_npc_and_group_where_the_server_has_them() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = tempfile::tempdir().expect("a folder");
     write(
         &project.path().join("Pulsar.toml"),

@@ -1,6 +1,8 @@
 //! NPCs in the engine's own water: the NPC plugin knows no water volume and
 //! the water plugin no NPC; they meet through `pulsar_liquids`.
 
+use crate::common::session::session;
+
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
@@ -127,7 +129,7 @@ impl Level {
 
 #[test]
 fn an_npc_crosses_a_basin_of_the_engines_water() {
-    let _session = crate::session::session();
+    let _session = session();
     budget::take_the_time_it_needs();
     let mut level = Level::new();
     let npc = level.object("npc", [-20.0, 0.0, 0.0]);
@@ -144,7 +146,7 @@ fn an_npc_crosses_a_basin_of_the_engines_water() {
 /// way and the speed.
 #[test]
 fn a_character_crosses_a_basin_of_the_engines_water() {
-    let _session = crate::session::session();
+    let _session = session();
     budget::take_the_time_it_needs();
     let mut level = Level::new();
     let npc = level.object("npc", [-20.0, 1.0, 0.0]);

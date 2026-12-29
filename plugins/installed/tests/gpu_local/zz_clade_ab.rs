@@ -47,6 +47,8 @@
 //! material and crown occlusion), into a CLADE_AB_OUT of its own: the score then compares what each form
 //! holds there, and its pass or fail says nothing.
 
+use crate::common::session::session;
+
 use installed_plugins as _;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -445,7 +447,7 @@ fn switch_render_pixels(given: Option<f64>, display: f64, view_scale: f64) -> f6
 
 #[test]
 fn the_hand_over_distance_follows_the_projects_switch_size() {
-    let _session = crate::session::session();
+    let _session = session();
     assert_eq!(switch_render_pixels(None, 680.0, 0.75), 510.0);
     assert_eq!(switch_render_pixels(None, 478.0, 0.75), 358.5);
     assert_eq!(switch_render_pixels(Some(320.0), 680.0, 0.75), 320.0);
@@ -850,7 +852,7 @@ fn score_band(out: &Path, plants: &[Plant], size: u32, azimuths: u32, slack: f64
 /// The gate passes a Clade step no larger than the impostor's own, and fails a larger one.
 #[test]
 fn the_band_gate_compares_clade_to_the_impostors_own_step() {
-    let _session = crate::session::session();
+    let _session = session();
     let out = Path::new(env!("CARGO_TARGET_TMPDIR")).join("band_gate");
     let plant = Plant {
         name: "square",
@@ -1251,7 +1253,7 @@ fn score_split(out: &Path, plants: &[Plant], size: u32) {
 #[test]
 #[ignore = "needs the bench project; run through bench/clade_ab.sh"]
 fn clade_ab() {
-    let _session = crate::session::session();
+    let _session = session();
     let t_process = Instant::now();
     let _ = tracing_subscriber::fmt()
         .with_env_filter(

@@ -2,6 +2,8 @@
 //! moves and turns. The NPC plugin knows no planet and the terrain no NPC:
 //! they meet through `pulsar_solids` and `pulsar_gravity`.
 
+use crate::common::session::session;
+
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
@@ -177,7 +179,7 @@ impl Play {
 
 #[test]
 fn a_planet_has_ground_where_people_are_and_what_stands_on_it_is_walked_round() {
-    let _session = crate::session::session();
+    let _session = session();
     // An unoptimized build gets too little done in a frame's share.
     budget::take_the_time_it_needs();
     let mut level = Level::new();
@@ -277,7 +279,7 @@ fn a_planet_has_ground_where_people_are_and_what_stands_on_it_is_walked_round() 
 
 #[test]
 fn people_walk_round_a_planet_that_goes_and_turns_past_each_other() {
-    let _session = crate::session::session();
+    let _session = session();
     // An unoptimized build gets too little done in a frame's share.
     budget::take_the_time_it_needs();
     let mut level = Level::new();
@@ -335,7 +337,7 @@ fn people_walk_round_a_planet_that_goes_and_turns_past_each_other() {
 
 #[test]
 fn those_who_fly_go_round_a_planet_that_goes_and_turns() {
-    let _session = crate::session::session();
+    let _session = session();
     // An unoptimized build gets too little done in a frame's share.
     budget::take_the_time_it_needs();
     let mut level = Level::new();
@@ -403,7 +405,7 @@ fn those_who_fly_go_round_a_planet_that_goes_and_turns() {
 
 #[test]
 fn what_comes_to_a_planet_while_it_is_played_is_flown_round() {
-    let _session = crate::session::session();
+    let _session = session();
     // An unoptimized build gets too little done in a frame's share.
     budget::take_the_time_it_needs();
     let mut level = Level::new();
@@ -463,7 +465,7 @@ fn what_comes_to_a_planet_while_it_is_played_is_flown_round() {
 
 #[test]
 fn a_guard_on_the_side_of_a_planet_sees_who_is_before_it() {
-    let _session = crate::session::session();
+    let _session = session();
     // An unoptimized build gets too little done in a frame's share.
     budget::take_the_time_it_needs();
     let mut level = Level::new();
@@ -507,7 +509,7 @@ fn a_guard_on_the_side_of_a_planet_sees_who_is_before_it() {
 /// Ground comes as it walks: no more than a part of its way is there at once.
 #[test]
 fn a_far_place_is_reached_over_ground_that_comes_on_the_way() {
-    let _session = crate::session::session();
+    let _session = session();
     // An unoptimized build gets too little done in a frame's share.
     budget::take_the_time_it_needs();
     let mut level = Level::new();
@@ -544,7 +546,7 @@ fn a_far_place_is_reached_over_ground_that_comes_on_the_way() {
 /// people walk down the bank, swim, and walk up the other.
 #[test]
 fn people_swim_a_river_on_a_planet_that_goes_and_turns() {
-    let _session = crate::session::session();
+    let _session = session();
     budget::take_the_time_it_needs();
     let mut level = Level::new();
     let bed = (-6..=6).map(|n| VoxelBrushEdit {
@@ -644,7 +646,7 @@ pulsar_plugins::inventory::submit! {
 /// A character walks by itself: it is told which way in the world.
 #[test]
 fn a_character_is_led_round_a_ball() {
-    let _session = crate::session::session();
+    let _session = session();
     // An unoptimized build gets too little done in a frame's share.
     budget::take_the_time_it_needs();
     let mut world = World::new();

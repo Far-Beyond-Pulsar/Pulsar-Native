@@ -17,6 +17,8 @@
 //! (`FEEDBACK_FRAMES median ... mean ...`), which an A/B between builds
 //! compares (`FEEDBACK_OFF=1` runs it with the feedback passes off, `texture_feedback.enabled`).
 
+use crate::common::session::session;
+
 use installed_plugins as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -46,7 +48,7 @@ fn totals() -> pulsar_scenedb::gpu::shared_textures::TextureTotals {
 
 #[test]
 fn demand_measured_by_the_feedback_passes_trims_resident_textures() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some((project, level)) = project() else {
         eprintln!("FEEDBACK_PROJECT/FEEDBACK_LEVEL unset and no reference project; skipping");
         return;

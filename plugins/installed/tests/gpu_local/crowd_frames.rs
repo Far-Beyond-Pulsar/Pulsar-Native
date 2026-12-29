@@ -56,9 +56,10 @@ use pulsar_reflection::AssetRef;
 use pulsar_scenedb::Entity;
 use skeletal_assets::skmesh::{MeshLod, MeshSection, SkeletalMeshAsset, SkinnedVertex};
 
-use crate::side_by_side::{
+use super::side_by_side::{
     device, ms, print_spans, quantile, side_by_side, target, InFlight, FORMAT, SIZE, STEP,
 };
+use crate::common::session::session;
 
 /// Metres between people.
 const APART: f64 = 1.5;
@@ -386,7 +387,7 @@ fn set_rays() {
 #[test]
 #[ignore = "a measurement"]
 fn the_cost_of_looking_at_a_crowd() {
-    let _session = crate::session::session();
+    let _session = session();
     let rays = std::env::var("CROWD_FRAMES_RAYS").map_or(true, |rays| rays.trim() != "0");
     let Some((device, queue)) = device(rays) else {
         eprintln!("no GPU adapter: skipped");

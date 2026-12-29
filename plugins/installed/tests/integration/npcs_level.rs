@@ -27,7 +27,8 @@ use pulsar_world_registry::pulsar_scene_model::{attachments, Transform};
 use pulsar_world_registry::{component_id_for_class, place_component, ComponentPayload};
 use serde_json::{json, Value};
 
-use crate::blueprint_game::{component, level, write};
+use crate::common::blueprint_game::{self, component, level, write};
+use crate::common::session::session;
 
 /// A project with one level: a floor 80 m a side with its navmesh, and what a
 /// test puts on it.
@@ -51,7 +52,7 @@ impl Level {
     }
 
     fn object(&mut self, id: &str, at: [f64; 3], components: &[(&str, Value)]) {
-        let mut object = crate::blueprint_game::object(id, 0.0);
+        let mut object = blueprint_game::object(id, 0.0);
         object["transform"]["position"] = json!(at);
         self.objects.push(object);
         let all = components.iter().cloned();
@@ -83,7 +84,7 @@ impl Level {
     }
 
     fn play(self) -> Game {
-        let one = crate::session::session();
+        let one = session();
         // An unoptimized build gets too little done in a frame's share.
         budget::take_the_time_it_needs();
         let project = tempfile::tempdir().expect("a folder");

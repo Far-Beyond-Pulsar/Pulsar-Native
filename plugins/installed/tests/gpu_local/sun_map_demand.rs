@@ -12,6 +12,8 @@
 //! crates: transparent surfaces (`helio-pass-transparent`) and the atlas's transmittance
 //! (`helio-pass-shadow-matrix`, with the allocator's own cases).
 
+use crate::common::session::session;
+
 use helio_core::render_environment::ENVIRONMENT;
 use helio_core::{
     BufferHandle, GpuCameraUniforms, PassRead, PrepareContext, RenderEnvironment, RenderPass,
@@ -240,14 +242,14 @@ impl RenderPass for Nothing {
 
 #[test]
 fn with_no_consumer_a_traced_suns_maps_are_not_drawn() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut rig = Rig::new();
     assert!((0..4).all(|_| !rig.frame(&mut Nothing, &[])));
 }
 
 #[test]
 fn volumetric_fog_asks_for_the_maps_while_the_level_has_a_medium() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut rig = Rig::new();
     let mut fog = helio_pass_volumetric_fog::VolumetricFogPass::new(&rig.device);
     rig.follows_rows(&mut fog, &["global_fog_media", "local_fog_media"]);
@@ -257,7 +259,7 @@ fn volumetric_fog_asks_for_the_maps_while_the_level_has_a_medium() {
 /// that kind needs ray hardware to be made.
 #[test]
 fn ray_fog_without_ray_queries_asks_for_the_maps_while_it_has_shafts() {
-    let _session = crate::session::session();
+    let _session = session();
     use helio_pass_ray_fog::{RayFogPass, RAY_FOG_GLOBAL, RAY_FOG_VOLUMES};
     let mut rig = Rig::new();
     let mut fog = RayFogPass::new(&rig.device, Default::default());
@@ -266,7 +268,7 @@ fn ray_fog_without_ray_queries_asks_for_the_maps_while_it_has_shafts() {
 
 #[test]
 fn lens_flare_asks_for_the_maps_while_a_camera_has_a_lens() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut rig = Rig::new();
     let mut flare = helio_pass_flare::LensFlarePass::new_hdr(&rig.device, 64, 64);
     rig.follows_rows(&mut flare, &["camera_lenses"]);
@@ -274,7 +276,7 @@ fn lens_flare_asks_for_the_maps_while_a_camera_has_a_lens() {
 
 #[test]
 fn deferred_lighting_asks_for_the_maps_while_it_does_not_trace_the_sun() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut rig = Rig::new();
     let mut lighting = helio_pass_deferred_light::DeferredLightPass::new(
         &rig.device,
@@ -291,7 +293,7 @@ fn deferred_lighting_asks_for_the_maps_while_it_does_not_trace_the_sun() {
 /// Built for a frame that traces its shadows, it asks its rays instead.
 #[test]
 fn water_asks_for_the_maps_while_the_level_has_water() {
-    let _session = crate::session::session();
+    let _session = session();
     use helio_pass_water_sim::{WaterSettings, WaterSimPass};
     let mut rig = Rig::new();
     let settings = WaterSettings::default();
@@ -304,7 +306,7 @@ fn water_asks_for_the_maps_while_the_level_has_water() {
 /// Fresh, so nothing transparent was drawn.
 #[test]
 fn transparent_surfaces_leave_the_maps_alone_while_nothing_is_drawn() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut rig = Rig::new();
     let mut glass = helio_pass_transparent::TransparentPass::new(&rig.device, HDR);
     assert!(!rig.frame(&mut glass, &[]));

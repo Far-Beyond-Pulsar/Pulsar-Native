@@ -9,6 +9,8 @@
 //! Software ray queries will do (lavapipe): one effect's pass is small. Without
 //! ray queries every test prints `skipped` and returns.
 
+use crate::common::session::session;
+
 use std::sync::{Arc, MutexGuard};
 
 use bytemuck::Zeroable;
@@ -308,7 +310,7 @@ struct Rig {
 
 impl Rig {
     fn new(effect: Effect) -> Option<Self> {
-        let serial = crate::session::session();
+        let serial = session();
         let gpu = gpu()?;
         let (device, queue) = &gpu;
         let init = |contents: &[u8], usage| {

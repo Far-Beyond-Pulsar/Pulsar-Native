@@ -3,6 +3,9 @@
 //! side. Voxel terrain, water, physics, the character and a script each do their
 //! part of that, and know only the contracts between them.
 
+use crate::common::blueprint_game;
+use crate::common::session::session;
+
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -74,12 +77,12 @@ struct Day {
 
 #[test]
 fn the_raft_sails_and_the_far_side_is_swum() {
-    let _session = crate::session::session();
+    let _session = session();
     let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/examples/voxel_sea");
     let project = tempfile::tempdir().unwrap();
     copy(&example, project.path());
     let out = tempfile::tempdir().unwrap();
-    crate::blueprint_game::package_loose(project.path(), out.path());
+    blueprint_game::package_loose(project.path(), out.path());
     let content = ContentRoot::open(out.path().join("Content")).unwrap();
     content.install();
     let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);

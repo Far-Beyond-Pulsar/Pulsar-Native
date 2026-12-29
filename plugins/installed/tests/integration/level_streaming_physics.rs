@@ -14,7 +14,8 @@ use pulsar_game::standalone::HEADLESS_STEP;
 use pulsar_game::tick::TickLoop;
 use serde_json::{json, Value};
 
-use crate::blueprint_game::component;
+use crate::common::blueprint_game::component;
+use crate::common::session::session;
 
 /// Floor tiles are this long, and their top is at 0.
 const TILE: f64 = 20.0;
@@ -62,7 +63,7 @@ fn tick(game: &mut TickLoop) {
 
 #[test]
 fn what_moves_has_ground_under_it_wherever_it_goes() {
-    let _project = crate::session::session();
+    let _project = session();
     let project = tempfile::tempdir().unwrap();
     // 6 km of floor along x, every other tile with a body that never moves.
     let mut objects: Vec<Value> = (-150..150)
@@ -169,7 +170,7 @@ fn what_moves_has_ground_under_it_wherever_it_goes() {
 /// it: physics finds the ground there in every tick.
 #[test]
 fn what_stands_on_a_layer_that_is_reset_stays_up() {
-    let _project = crate::session::session();
+    let _project = session();
     let project = tempfile::tempdir().unwrap();
     let mut objects: Vec<Value> = (-10..10)
         .map(|n| {
@@ -235,7 +236,7 @@ fn what_stands_on_a_layer_that_is_reset_stays_up() {
 /// for its first seams, and stays on the floor to the end.
 #[test]
 fn what_moves_goes_the_same_way_with_streaming_and_without() {
-    let _project = crate::session::session();
+    let _project = session();
     let go = |streams: bool| {
         let project = tempfile::tempdir().unwrap();
         let mut objects: Vec<Value> = (-60..60)
@@ -310,7 +311,7 @@ fn what_moves_goes_the_same_way_with_streaming_and_without() {
 /// in, which is nothing play changed: the object leaves when it is far away.
 #[test]
 fn a_mesh_whose_slots_the_level_does_not_list_leaves() {
-    let _project = crate::session::session();
+    let _project = session();
     let project = tempfile::tempdir().unwrap();
     let cube = concat!(
         env!("CARGO_MANIFEST_DIR"),

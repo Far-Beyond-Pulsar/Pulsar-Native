@@ -12,6 +12,8 @@
 //!   `tests/fixtures/contracts/`, resolved with the real installed set), and
 //!   the editor's activation of a real project names the disabled provider.
 
+use crate::common::session::session;
+
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
@@ -96,7 +98,7 @@ fn normal_dependencies(manifest: &toml::Table) -> Vec<String> {
 
 #[test]
 fn descriptors_require_what_their_crates_link() {
-    let _session = crate::session::session();
+    let _session = session();
     let plugins = plugins();
     let mut owner: BTreeMap<String, String> = BTreeMap::new();
     let mut manifests: Vec<(String, toml::Table)> = Vec::new();
@@ -164,7 +166,7 @@ fn descriptors_require_what_their_crates_link() {
 
 #[test]
 fn an_api_contract_names_its_providers_packages() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut wrong = Vec::new();
     for (_, descriptor, paths) in plugins() {
         let packages: BTreeSet<String> = paths
@@ -192,7 +194,7 @@ fn an_api_contract_names_its_providers_packages() {
 
 #[test]
 fn every_feature_read_links_to_a_provider_its_plugin_requires() {
-    let _guard = crate::session::session();
+    let _guard = session();
     pulsar_plugins::deactivate();
     let catalog = CatalogSnapshot::snapshot();
     let contract_problems: Vec<String> = catalog
@@ -249,7 +251,7 @@ fn resolve_with(consumer: PluginDescriptor, project: &ProjectPlugins) -> Vec<Pro
 
 #[test]
 fn a_missing_a_disabled_and_an_incompatible_provider_are_named() {
-    let _session = crate::session::session();
+    let _session = session();
     let missing = resolve_with(fixture("missing_provider"), &ProjectPlugins::default());
     assert_eq!(
         missing,
@@ -287,7 +289,7 @@ fn a_missing_a_disabled_and_an_incompatible_provider_are_named() {
 /// shows the named error on both.
 #[test]
 fn opening_a_project_names_a_disabled_provider() {
-    let _guard = crate::session::session();
+    let _guard = session();
     let project = tempfile::tempdir().unwrap();
     let resolution = pulsar_plugins::activate_project(
         project.path(),

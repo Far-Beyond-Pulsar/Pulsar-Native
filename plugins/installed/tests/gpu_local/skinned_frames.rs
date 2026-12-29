@@ -12,6 +12,8 @@
 //!
 //! Needs hardware ray queries: without them it prints `skipped`.
 
+use crate::common::session::session;
+
 use engine_backend::scene::SceneWorldExt;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use helio_component::skinning::SharedPose;
@@ -348,7 +350,7 @@ fn save(dir: Option<&std::path::Path>, name: &str, rgba: &[u8]) {
 
 #[test]
 fn skinned_frames() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some((device, queue)) = device() else {
         return;
     };

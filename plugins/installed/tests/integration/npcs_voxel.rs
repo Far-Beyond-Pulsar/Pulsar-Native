@@ -2,6 +2,8 @@
 //! is dug out of it, in the editor and while playing. The NPC plugin knows no
 //! terrain and the terrain no NPC: they meet through `pulsar_solids`.
 
+use crate::common::session::session;
+
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
@@ -110,7 +112,7 @@ const HOLE: DVec3 = DVec3::new(0.0, 2.0, 0.0);
 
 #[test]
 fn a_navmesh_follows_voxel_ground_and_is_read_again_as_it_was_saved() {
-    let _session = crate::session::session();
+    let _session = session();
     let project = tempfile::tempdir().unwrap();
     engine_state::EngineContext::new().set_global();
     engine_state::set_project_path(project.path().to_string_lossy().into_owned());
@@ -157,7 +159,7 @@ fn a_navmesh_follows_voxel_ground_and_is_read_again_as_it_was_saved() {
 
 #[test]
 fn an_npc_walks_around_a_hole_dug_while_playing() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut level = Level::new(40.0, VoxelTerrainComponent::plane(512.0));
     let npc = level.object("npc", WEST);
     let agent = attach_value(&mut level.world, npc, NavAgentComponent::default()).unwrap();
@@ -211,7 +213,7 @@ fn an_npc_walks_around_a_hole_dug_while_playing() {
 
 #[test]
 fn trees_stand_in_the_way() {
-    let _session = crate::session::session();
+    let _session = session();
     // Oaks on every place there is for one.
     let woods = serde_json::json!({
         "growths": [{ "form": "Tree", "species": "Oak" }], "spacing_m": 8.0, "density": 1.0

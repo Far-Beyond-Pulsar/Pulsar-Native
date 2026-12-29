@@ -2,6 +2,8 @@
 //! the component building its generated part through the editor's construct
 //! pump, and the editor's own undo, save, load and duplicate over it.
 
+use crate::common::session::session;
+
 use engine_backend::scene::level_instances::InternalPart;
 use engine_backend::scene::{EditorConstructPump, SceneWorldExt as _, Transform};
 use geometry_kernel::Operation;
@@ -57,7 +59,7 @@ impl Level {
 
 #[test]
 fn a_block_builds_a_hidden_part_with_a_mesh_and_a_collider() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut level = Level::new();
     let id = level.block();
     let parts = level.parts();
@@ -78,7 +80,7 @@ fn a_block_builds_a_hidden_part_with_a_mesh_and_a_collider() {
 
 #[test]
 fn an_edit_replaces_the_part_and_undo_brings_the_shape_back() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut level = Level::new();
     let id = level.block();
     let before = target::find(&level.state, &id).unwrap();
@@ -102,7 +104,7 @@ fn an_edit_replaces_the_part_and_undo_brings_the_shape_back() {
 
 #[test]
 fn a_duplicated_shape_has_its_own_part_and_a_removed_one_none() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut level = Level::new();
     let id = level.block();
     let copy = execute_command(
@@ -128,7 +130,7 @@ fn a_duplicated_shape_has_its_own_part_and_a_removed_one_none() {
 
 #[test]
 fn a_saved_level_holds_the_shape_and_not_the_part() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut level = Level::new();
     let id = level.block();
     let saved = target::find(&level.state, &id).unwrap();
@@ -157,7 +159,7 @@ fn a_saved_level_holds_the_shape_and_not_the_part() {
 
 #[test]
 fn a_gizmo_scale_is_taken_into_the_shape() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut level = Level::new();
     let id = level.block();
     let entity = level.state.scene.world().entity_for(&id).unwrap();
@@ -190,7 +192,7 @@ fn a_gizmo_scale_is_taken_into_the_shape() {
 
 #[test]
 fn the_assistants_tools_are_registered() {
-    let _session = crate::session::session();
+    let _session = session();
     assert!(pulsar_plugins::contributions()
         .iter()
         .any(|c| c.category == "editor.ai_tools" && c.id == ai_tools::AI_TOOL_NAMESPACE));

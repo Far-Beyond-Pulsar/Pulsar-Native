@@ -14,6 +14,8 @@
 //!   absent, and the Blueprint's reference to the trait is left unresolved
 //!   (the "Missing trait" the Blueprint trait panel shows).
 
+use crate::common::session::session;
+
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 
@@ -46,7 +48,7 @@ const HERO_LOG: &str = "hero:greeted";
 const NATIVE_IMPLEMENTER: &str = "component:GreeterComponent";
 
 fn lock() -> std::sync::MutexGuard<'static, ()> {
-    crate::session::session()
+    session()
 }
 
 // ---- the Blueprint class ----------------------------------------------------

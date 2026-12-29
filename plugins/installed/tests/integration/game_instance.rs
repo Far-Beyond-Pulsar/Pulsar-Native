@@ -35,10 +35,13 @@ use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
 use pulsar_game::tick::TickLoop;
 use serde_json::{json, Value};
 
-use crate::blueprint_game::{component, level, object, package_loose, write, write_class, Graph};
+use crate::common::blueprint_game::{
+    component, level, object, package_loose, write, write_class, Graph,
+};
+use crate::common::session::session;
 
 fn lock() -> std::sync::MutexGuard<'static, ()> {
-    crate::session::session()
+    session()
 }
 
 // ── The Blueprint graphs ────────────────────────────────────────────────────
@@ -967,7 +970,7 @@ fn play_in_editor_streams_the_open_level_and_stop_restores() {
 /// registered (the Blueprint pin editor uses them).
 #[test]
 fn the_game_nodes_are_in_the_palette_with_pin_editors() {
-    let _session = crate::session::session();
+    let _session = session();
     let natives = pulsar_script_vm::NativeRegistry::with_engine_natives();
     let nodes = blueprint_compiler::palette::native_nodes(&natives);
     for (node_type, title) in [

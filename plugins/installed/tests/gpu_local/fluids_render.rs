@@ -20,7 +20,9 @@ use pulsar_world_registry::{
 use serde_json::json;
 use ui_level_editor::LevelEditorState;
 
-use crate::screen::{changed, screen, stage};
+use crate::common::basin;
+use crate::common::screen::{self, changed, screen, stage};
+use crate::common::session::session;
 
 struct Level {
     editor: LevelEditorState,
@@ -63,7 +65,7 @@ impl Level {
         let editor = LevelEditorState::new();
         let wall = {
             let world = &mut *editor.scene.world_mut();
-            let wall = crate::basin::build_with(world, blocks, pond);
+            let wall = basin::build_with(world, blocks, pond);
             for (index, (_, half)) in blocks.iter().enumerate() {
                 let block = world.entity_for(&format!("Block {index}")).unwrap();
                 draw_as_a_block(world, block, *half);
@@ -73,8 +75,8 @@ impl Level {
                 ("light_type", json!("Directional")),
                 ("intensity", json!(20.0)),
             ];
-            crate::basin::place(world, "Sun", [0.0, 500.0, 0.0], "LightComponent", &light);
-            crate::basin::place(world, "Sky", [0.0; 3], "AtmosphereComponent", &[]);
+            basin::place(world, "Sun", [0.0, 500.0, 0.0], "LightComponent", &light);
+            basin::place(world, "Sky", [0.0; 3], "AtmosphereComponent", &[]);
             wall
         };
         let mut state = ComponentRuntimeState::default();
@@ -177,9 +179,9 @@ const FLOOR: [u32; 4] = [68, 40, 78, 55];
 
 #[test]
 fn a_pond_is_drawn_where_it_lies_and_where_it_flows() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
-    let mut level = Level::new(&crate::basin::blocks(), [0.0, 1.5, 0.0]);
+    let mut level = Level::new(&basin::blocks(), [0.0, 1.5, 0.0]);
     let camera = EditorCameraState {
         position: [0.0, 14.0, 16.0],
         yaw: 0.0,
@@ -213,7 +215,7 @@ const FACE: [u32; 4] = [84, 36, 96, 46];
 
 #[test]
 fn water_that_falls_is_seen_from_below() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     // A shelf 5 m over the floor, and a pond on it that nothing holds in
     // front, towards an eye lower than the shelf.
@@ -254,7 +256,7 @@ const MOUTH: [u32; 4] = [22, 72, 34, 80];
 
 #[test]
 fn two_pools_at_two_heights_are_drawn_smooth_and_as_blocks() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     // A basin on the floor, and to its right one on a shelf 3 m high.
     let basin = |x: f64, floor: f64| {
@@ -273,7 +275,7 @@ fn two_pools_at_two_heights_are_drawn_smooth_and_as_blocks() {
     blocks.extend(basin(-7.0, 0.0));
     let mut level = Level::new(&blocks, [-7.0, 1.5, 0.0]);
     let size = [("size", json!([8.0, 8.0])), ("depth", json!(1.5))];
-    crate::basin::place(
+    basin::place(
         &mut level.editor.scene.world_mut(),
         "High pond",
         [7.0, 4.5, 0.0],
@@ -326,7 +328,7 @@ const SEA: [u32; 4] = [30, 88, 70, 98];
 /// dug under its level is dry, and a canal to it full.
 #[test]
 fn a_canal_is_dry_until_it_reaches_the_sea() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     // Land 1 m over the sea and a bed 4 m under it. A canal through the land
     // is still full of earth, in two parts.
@@ -345,7 +347,7 @@ fn a_canal_is_dry_until_it_reaches_the_sea() {
         ("size", json!([100.0, 20.0, 100.0])),
         ("wave_amplitude", json!(0.0)),
     ];
-    crate::basin::place(
+    basin::place(
         &mut level.editor.scene.world_mut(),
         "Sea",
         [0.0; 3],
@@ -400,7 +402,7 @@ fn a_flat_sea() -> (Level, HelioRenderer) {
     let bed = [([0.0, -8.5, 0.0], [60.0, 0.5, 60.0])];
     let mut level = Level::new(&bed, [0.0, 50.0, 0.0]);
     level.fill(&["Pond"], false);
-    crate::basin::place(
+    basin::place(
         &mut level.editor.scene.world_mut(),
         "Sea",
         [0.0; 3],
@@ -432,7 +434,7 @@ fn shoot_a_boat(level: &mut Level) {
     let half = [1.5, 0.5, 0.75];
     {
         let world = &mut *level.editor.scene.world_mut();
-        let boat = crate::basin::place(
+        let boat = basin::place(
             world,
             "Boat",
             [-5.0, 0.0, -8.0],
@@ -453,7 +455,7 @@ fn shoot_a_boat(level: &mut Level) {
 /// Such a boat leaves waves behind it, and the sea far from it lies as it did.
 #[test]
 fn a_boat_leaves_a_wake_on_the_sea() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     let (mut level, mut renderer) = a_flat_sea();
     let flat = screen.frame(&level.editor, &mut renderer, "wake-flat");
@@ -471,7 +473,7 @@ fn a_boat_leaves_a_wake_on_the_sea() {
 #[test]
 #[ignore = "diagnostic: prints GPU timings"]
 fn what_a_wake_costs() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     let (mut level, mut renderer) = a_flat_sea();
     let mut print = |level: &Level, name: &str| {
@@ -491,9 +493,9 @@ fn what_a_wake_costs() {
 /// when a side of it goes.
 #[test]
 fn a_lake_runs_out_where_its_shore_goes() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
-    let mut level = Level::new(&crate::basin::blocks(), [0.0, 50.0, 0.0]);
+    let mut level = Level::new(&basin::blocks(), [0.0, 50.0, 0.0]);
     level.fill(&["Pond"], false);
     let camera = EditorCameraState {
         position: [0.0, 14.0, 16.0],
@@ -508,7 +510,7 @@ fn a_lake_runs_out_where_its_shore_goes() {
         ("bounded", json!(true)),
         ("wave_amplitude", json!(0.0)),
     ];
-    crate::basin::place(
+    basin::place(
         &mut level.editor.scene.world_mut(),
         "Lake",
         [0.0; 3],
@@ -559,7 +561,7 @@ fn two_rooms() -> (Level, EditorCameraState) {
         ([0.0, 1.5, 0.1], [6.2, 1.5, 0.1]),
     ];
     for (index, (middle, half)) in glass.into_iter().enumerate() {
-        crate::basin::place(
+        basin::place(
             &mut level.editor.scene.world_mut(),
             &format!("Glass {index}"),
             middle,
@@ -581,7 +583,7 @@ fn fill_the_left_room(level: &mut Level) {
         ("fluid", json!("smoke")),
         ("litres_per_second", json!(1000.0)),
     ];
-    crate::basin::place(
+    basin::place(
         &mut level.editor.scene.world_mut(),
         "Leak",
         [-3.0, 0.5, -2.0],
@@ -593,7 +595,7 @@ fn fill_the_left_room(level: &mut Level) {
 
 #[test]
 fn smoke_fills_one_room_and_the_next_when_its_door_opens() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     let (mut level, camera) = two_rooms();
     let mut renderer = stage(&level.editor, camera);
@@ -618,7 +620,7 @@ fn smoke_fills_one_room_and_the_next_when_its_door_opens() {
 #[test]
 #[ignore = "diagnostic: prints GPU timings"]
 fn what_smoke_costs() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     let (mut level, outside) = two_rooms();
     let within = EditorCameraState {
@@ -652,7 +654,7 @@ const BESIDE: [u32; 4] = [10, 22, 22, 34];
 
 #[test]
 fn a_fire_glows_under_its_smoke() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     let ground = [([0.0, -0.5, 0.0], [22.0, 0.5, 22.0])];
     let mut level = Level::new(&ground, [0.0, 50.0, 0.0]);
@@ -675,7 +677,7 @@ fn a_fire_glows_under_its_smoke() {
         ("Torch", 0.1, "FluidFireComponent", &torch[..]),
     ] {
         let world = &mut level.editor.scene.world_mut();
-        crate::basin::place(world, name, [0.0, height, 0.0], class, properties);
+        basin::place(world, name, [0.0, height, 0.0], class, properties);
     }
     level.play_until_smoky(&[[0.0, 6.0, 0.0]], 0.05);
     let burning = screen.frame(&level.editor, &mut renderer, "fire-burning");
@@ -683,7 +685,7 @@ fn a_fire_glows_under_its_smoke() {
     let [plume, beside] = [PLUME, BESIDE].map(|part| changed(&before, &burning, part));
     assert!(plume > 0.7, "the smoke covers {plume} of the sky over it");
     assert!(beside < 0.1, "{beside} of the sky beside it changed");
-    let [red, _, blue] = crate::screen::mean(&burning, FLAMES);
+    let [red, _, blue] = screen::mean(&burning, FLAMES);
     assert!(
         red > blue + 40.0,
         "a flame is orange: {red} of red, {blue} of blue"
@@ -720,7 +722,7 @@ fn a_wall_at_night() -> (Level, EditorCameraState) {
 
 #[test]
 fn a_fire_lights_the_wall_and_a_pillar_shades_it() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     let (mut level, camera) = a_wall_at_night();
     let oil = [
@@ -728,7 +730,7 @@ fn a_fire_lights_the_wall_and_a_pillar_shades_it() {
         ("size", json!([3.0, 3.0])),
         ("depth", json!(0.02)),
     ];
-    crate::basin::place(
+    basin::place(
         &mut level.editor.scene.world_mut(),
         "Oil",
         [0.0, 0.02, 0.0],
@@ -737,7 +739,7 @@ fn a_fire_lights_the_wall_and_a_pillar_shades_it() {
     );
     let mut renderer = stage(&level.editor, camera);
     let before = screen.frame(&level.editor, &mut renderer, "night-before");
-    crate::basin::place(
+    basin::place(
         &mut level.editor.scene.world_mut(),
         "Torch",
         [0.0, 0.1, 0.0],
@@ -747,9 +749,9 @@ fn a_fire_lights_the_wall_and_a_pillar_shades_it() {
     level.play_until_smoky(&[[0.0, 6.0, 0.0]], 0.05);
     let burning = screen.frame(&level.editor, &mut renderer, "night-burning");
 
-    let [lit, _, blue] = crate::screen::mean(&burning, LIT);
-    let [dark, ..] = crate::screen::mean(&before, LIT);
-    let [shaded, ..] = crate::screen::mean(&burning, SHADED);
+    let [lit, _, blue] = screen::mean(&burning, LIT);
+    let [dark, ..] = screen::mean(&before, LIT);
+    let [shaded, ..] = screen::mean(&burning, SHADED);
     assert!(
         lit > dark + 40.0 && lit > blue + 20.0,
         "the wall goes from {dark} to {lit} of red, {blue} of blue"
@@ -765,7 +767,7 @@ const LAVA: [u32; 4] = [45, 66, 55, 72];
 
 #[test]
 fn lava_glows_and_lights_the_wall() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     let (mut level, camera) = a_wall_at_night();
     let mut renderer = stage(&level.editor, camera);
@@ -775,7 +777,7 @@ fn lava_glows_and_lights_the_wall() {
         ("size", json!([4.0, 4.0])),
         ("depth", json!(0.3)),
     ];
-    crate::basin::place(
+    basin::place(
         &mut level.editor.scene.world_mut(),
         "Lava",
         [0.0, 0.3, 0.0],
@@ -787,9 +789,9 @@ fn lava_glows_and_lights_the_wall() {
     level.play(4.0);
     let after = screen.frame(&level.editor, &mut renderer, "lava-after");
 
-    let [dark, ..] = crate::screen::mean(&before, LIT);
-    let [lit, _, blue] = crate::screen::mean(&after, LIT);
-    let [red, _, less] = crate::screen::mean(&after, LAVA);
+    let [dark, ..] = screen::mean(&before, LIT);
+    let [lit, _, blue] = screen::mean(&after, LIT);
+    let [red, _, less] = screen::mean(&after, LAVA);
     assert!(
         red > 90.0 && red > less + 60.0,
         "lava is {red} of red, {less} of blue"
@@ -798,7 +800,7 @@ fn lava_glows_and_lights_the_wall() {
         lit > dark + 15.0 && lit > blue + 10.0,
         "the wall goes from {dark} to {lit} of red, {blue} of blue"
     );
-    let [shaded, ..] = crate::screen::mean(&after, SHADED);
+    let [shaded, ..] = screen::mean(&after, SHADED);
     assert!(
         shaded < 0.6 * lit,
         "behind the pillar it is {shaded}, beside it {lit}"
@@ -811,7 +813,7 @@ const SUNNY: [u32; 4] = [8, 71, 16, 75];
 
 #[test]
 fn smoke_shades_the_ground_under_it() {
-    let _session = crate::session::session();
+    let _session = session();
     let Some(screen) = screen() else { return };
     let ground = [([0.0, -0.5, 0.0], [22.0, 0.5, 22.0])];
     let mut level = Level::new(&ground, [0.0, 50.0, 0.0]);
@@ -827,7 +829,7 @@ fn smoke_shades_the_ground_under_it() {
         ("fluid", json!("smoke")),
         ("litres_per_second", json!(4000.0)),
     ];
-    crate::basin::place(
+    basin::place(
         &mut level.editor.scene.world_mut(),
         "Leak",
         [0.0, 5.0, 0.0],
@@ -837,7 +839,7 @@ fn smoke_shades_the_ground_under_it() {
     level.play_until_smoky(&[[0.0, 9.0, 0.0]], 0.2);
     let smoky = screen.frame(&level.editor, &mut renderer, "shade-smoky");
 
-    let left = |part| crate::screen::mean(&smoky, part)[1] / crate::screen::mean(&clear, part)[1];
+    let left = |part| screen::mean(&smoky, part)[1] / screen::mean(&clear, part)[1];
     let [under, aside] = [UNDER, SUNNY].map(left);
     println!("{under} of the light is left under the smoke, {aside} beside it");
     assert!(

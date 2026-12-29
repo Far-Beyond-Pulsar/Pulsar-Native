@@ -1,6 +1,8 @@
 //! What someone new gets: a guard from the Create menu patrols and chases the
 //! player with nothing else set up, and one NPC becomes a group.
 
+use crate::common::session::session;
+
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
@@ -130,7 +132,7 @@ fn player(world: &mut World, position: [f64; 3]) -> Entity {
 
 #[test]
 fn a_new_guard_patrols_and_chases_and_a_group_strolls() {
-    let _one = crate::session::session();
+    let _one = session();
     let project = project();
     let mut world = level();
     let mut builder = NavmeshBuilder::default();
@@ -241,7 +243,7 @@ fn a_new_guard_patrols_and_chases_and_a_group_strolls() {
 /// nobody opened an animation yet, and walks as fast as the NPC goes.
 #[test]
 fn a_new_npc_is_a_person_who_walks() {
-    let _one = crate::session::session();
+    let _one = session();
     let project = project();
     // As the editor does when it opens the project; again, there is nothing new.
     let read = pulsar_content::index_asset_ids(project.path()).unwrap();
@@ -324,7 +326,7 @@ fn npc(world: &mut World, behavior: &str) -> Entity {
 
 #[test]
 fn one_chases_and_one_flees_out_of_sight() {
-    let _one = crate::session::session();
+    let _one = session();
     let project = project();
     let there = DVec3::new(0.0, 0.9, -9.0);
     for behavior in ["Chase", "Flee"] {

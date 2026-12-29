@@ -1,6 +1,8 @@
 //! A hidden parent hides the voxel world and the sun under it: the terrain
 //! asks the scene model whether an object is shown, not the object's own flag.
 
+use crate::common::session::session;
+
 use std::time::Duration;
 
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Visibility};
@@ -19,7 +21,7 @@ fn show(world: &mut World, object: Entity, visible: bool) {
 
 #[test]
 fn a_hidden_parent_hides_the_terrain_and_the_sun_under_it() {
-    let _session = crate::session::session();
+    let _session = session();
     let mut world = World::new();
     let under = |world: &mut World, name: &str| {
         let folder = world.spawn_object(SpawnObject::new(name)).unwrap();

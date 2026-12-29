@@ -22,7 +22,10 @@ use pulsar_world_registry::pulsar_scene_model::hierarchy_transform::{
 use pulsar_world_registry::pulsar_scene_model::TransformValue;
 use serde_json::{json, Value};
 
-use crate::blueprint_game::{component, level, object, package_loose, write, write_class, Graph};
+use crate::common::blueprint_game::{
+    component, level, object, package_loose, write, write_class, Graph,
+};
+use crate::common::session::session;
 
 /// `begin_play` starts a new game with one coin. The second tick finds 41
 /// more; tick 5 saves; tick 20 (tick 5 is restored, so it comes again) loads.
@@ -117,7 +120,7 @@ fn play<T: Clone + Send + 'static>(
     mut components: Value,
     look: fn(&World) -> T,
 ) -> (Vec<(Seen, T)>, Vec<SlotInfo>) {
-    let _one = crate::session::session();
+    let _one = session();
     let source = tempfile::tempdir().unwrap();
     let root = source.path();
     write(
@@ -365,7 +368,7 @@ fn where_is(game: &TickLoop) -> Option<(&'static str, i64, Option<f64>)> {
 
 #[test]
 fn a_packaged_game_comes_back_to_a_level_and_its_sublevel() {
-    let _one = crate::session::session();
+    let _one = session();
     let source = tempfile::tempdir().unwrap();
     let root = source.path();
     write(

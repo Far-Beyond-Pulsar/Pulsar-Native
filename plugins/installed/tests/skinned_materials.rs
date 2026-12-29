@@ -16,9 +16,8 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use ui_level_editor::LevelEditorState;
 
-#[path = "common/pictures.rs"]
-mod pictures;
-use pictures::{debug_picture, device, picture, SIDE};
+mod common;
+use common::pictures::{debug_picture, device, picture, SIDE};
 
 /// Metres above the ground where the materials change.
 const WAIST: f32 = 0.95;
