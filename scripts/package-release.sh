@@ -10,6 +10,7 @@
 #   scripts/package-release.sh --platform <name> [--target <triple>] [--out <dir>] [--skip-build]
 #
 # Without --target it builds for this machine, in the target directory's ordinary release folder.
+# On Linux run it through scripts/in-linux-container.
 #
 # Environment:
 #   SDK_DIR   a fetched shared-library SDK; the build then runs under `cargo sdk exec`
@@ -129,6 +130,14 @@ elif [[ "$target" == *windows* ]] && [ -f "$built/DirectML.dll" ]; then
   cp "$built/DirectML.dll" "$bin/"
 fi
 
+# Not every distribution has these, or this version of them.
+if [[ "$target" == *linux* ]]; then
+  need "$ORT_LIB_PATH/libonnxruntime.so.1"
+  need /usr/lib64/libcrypto.so.3
+  need /usr/lib64/libssl.so.3
+  needs="It needs glibc 2.28 or newer, libstdc++, X11, fontconfig, ALSA, udev, zlib, xkbcommon and a Vulkan driver."
+fi
+
 cp LICENSE.md "$docs/"
 if [[ "$target" == *apple* ]]; then
   start="open Pulsar.app --args --project-path <project folder>"
@@ -140,6 +149,7 @@ Pulsar Engine $version ($platform)
 
 Keep the editor and the libraries beside it together: it does not start without them.
 Every plugin is built into the executable.
+${needs:-}
 
 Open a project:
 

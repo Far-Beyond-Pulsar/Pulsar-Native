@@ -41,8 +41,8 @@ jobs:
         include:
           - { platform: windows-x86_64, os: windows-latest, target: x86_64-pc-windows-msvc, smoke: true }
           - { platform: windows-arm64, os: windows-latest, target: aarch64-pc-windows-msvc }
-          - { platform: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, smoke: true }
-          - { platform: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, smoke: true }
+          - { platform: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, smoke: true, container: scripts/in-linux-container }
+          - { platform: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, smoke: true, container: scripts/in-linux-container }
           - { platform: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, smoke: true }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -53,7 +53,9 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/setup-build
+        if: ${{ !matrix.container }}
       - uses: ./.github/actions/setup-rust
+        if: ${{ !matrix.container }}
         with:
           target: ${{ matrix.target }}
 
@@ -64,14 +66,14 @@ jobs:
         shell: bash
         env:
           RUST_BACKTRACE: "1"
-        run: scripts/package-release.sh --target "${{ matrix.target }}" --platform "${{ matrix.platform }}" --out release-artifacts
+        run: ${{ matrix.container }} scripts/package-release.sh --target "${{ matrix.target }}" --platform "${{ matrix.platform }}" --out release-artifacts
 
       - name: Check the package loads
         if: matrix.smoke
         shell: bash
         run: |
           for archive in release-artifacts/*.zip release-artifacts/*.tar.gz; do
-            if [ -f "$archive" ]; then scripts/smoke-release.sh "$archive"; fi
+            if [ -f "$archive" ]; then ${{ matrix.container }} scripts/smoke-release.sh "$archive"; fi
           done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
@@ -92,8 +94,8 @@ jobs:
       matrix:
         include:
           - { platform: win-x64, os: windows-latest, target: x86_64-pc-windows-msvc, extension: .exe }
-          - { platform: gnu-x64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu }
-          - { platform: gnu-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu }
+          - { platform: gnu-x64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, container: scripts/in-linux-container }
+          - { platform: gnu-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, container: scripts/in-linux-container }
           - { platform: darwin-arm64, os: macos-latest, target: aarch64-apple-darwin }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -104,14 +106,16 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/setup-build
+        if: ${{ !matrix.container }}
       - uses: ./.github/actions/setup-rust
+        if: ${{ !matrix.container }}
         with:
           target: ${{ matrix.target }}
 
       - name: Build
         shell: bash
         run: |
-          cargo build --release --locked --target "${{ matrix.target }}" -p pulsar-relay --config .cargo/static-bundle.toml
+          ${{ matrix.container }} cargo build --release --locked --target "${{ matrix.target }}" -p pulsar-relay --config .cargo/static-bundle.toml
           mkdir -p release-artifacts
           asset="pulsar-relay-${{ matrix.platform }}${{ matrix.extension }}"
           cp "target/${{ matrix.target }}/release/pulsar-relay${{ matrix.extension }}" "release-artifacts/$asset"

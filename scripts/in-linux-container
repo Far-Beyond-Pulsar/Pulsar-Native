@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Run a command in the Linux release container (scripts/linux.Dockerfile), at the root of the checkout.
+#
+#   scripts/in-linux-container cargo build --release
+set -euo pipefail
+cd "$(dirname "$0")/.."
+engine=$(command -v podman || command -v docker) || { echo "podman or docker is needed" >&2; exit 1; }
+"$engine" build -t pulsar-linux - < scripts/linux.Dockerfile >&2
+# The volume keeps the Rust toolchain and downloaded crates.
+exec "$engine" run --rm --security-opt label=disable -v "$PWD:/src" -v pulsar-linux-home:/root \
+  -e CARGO_TARGET_DIR -e CARGO_NET_RETRY -e RUST_BACKTRACE pulsar-linux "$@"
