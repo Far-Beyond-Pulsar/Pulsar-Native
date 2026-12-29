@@ -113,6 +113,17 @@ impl RoundArea {
     }
 }
 
+/// The top of a ball's ground in one place, as a map of the ball shows it
+/// ([`crate::SolidSource::round_map`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Top {
+    /// Metres from the ball's middle.
+    pub height: f64,
+    /// The surface type of what lies on top: turf, where a [`crate::Solid`] may
+    /// say what is under it.
+    pub surface: &'static str,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
