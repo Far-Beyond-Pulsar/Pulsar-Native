@@ -263,7 +263,9 @@ unless they say otherwise.
 
 | Command | Checks |
 |---|---|
-| `just check`, `just clippy`, `just test` | the workspace |
+| `just check` | the editor compiles |
+| `just clippy`, `just test` | this repository's crates, as CI does |
+| `just clippy-all`, `just test-all` | the submodules' crates too |
 | `just test-crate <name>` | one crate, with the libraries its tests load |
 | `just arch` | layers, names of kinds, access to the disk |
 | `cargo test -p one_owner` | no copied shader function or key: every concept has one owner |
