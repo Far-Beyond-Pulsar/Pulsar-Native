@@ -8073,6 +8073,7 @@ dependencies = [
  "helio-foliage-api",
  "helio-frame-api",
  "helio-light-api",
+ "helio-network-fit",
  "helio-pass-sky",
  "helio-scene-join",
  "helio-settings",
