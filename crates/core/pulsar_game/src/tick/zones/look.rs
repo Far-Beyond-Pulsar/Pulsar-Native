@@ -2,7 +2,8 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use engine_backend::scene::{is_one_servers, SceneWorldExt, Transform};
+use engine_backend::scene::hierarchy_transform::world_transform_of;
+use engine_backend::scene::{is_one_servers, SceneWorldExt};
 use pulsar_class::replication::{self, ReplicationComponent};
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments;
@@ -22,7 +23,7 @@ pub(super) struct Look<'w> {
     pub world: &'w World,
     pub tracker: &'w ChangeTracker,
     pub going: BTreeMap<Zone, Going>,
-    /// Objects under nothing that were looked at.
+    /// Objects that go by themselves, and were looked at.
     pub seen: HashSet<Entity>,
     /// For what goes with this cut.
     pub room: usize,
@@ -32,22 +33,22 @@ impl Look<'_> {
     /// The zone `object` is in, if that is another one and it is well inside.
     fn elsewhere(&self, object: Entity) -> Option<Zone> {
         let Zoned { map, me, .. } = self.zoned;
-        let Some(transform) = self.world.get::<Transform>(object) else {
+        let Some(transform) = world_transform_of(self.world, object) else {
             // It is nowhere, and belongs to whoever has it.
             return self.zoned.is_bare().then_some(FIRST);
         };
-        let place = transform.load().position;
+        let place = transform.position;
         let outside = map.area(*me).distance(place) > EDGE;
         outside.then(|| map.at(place)).filter(|zone| zone != me)
     }
 
-    fn above_all(&self, object: Entity) -> Entity {
-        let parents = std::iter::successors(Some(object), |object| self.world.parent_of(*object));
-        parents.last().unwrap_or(object)
+    /// What `object` goes with.
+    fn top_of(&self, object: Entity) -> Entity {
+        self.zoned.folders.top_of(self.world, object)
     }
 
     pub fn at_player(&mut self, player: replication::PlayerId, character: Entity) {
-        let top = self.above_all(character);
+        let top = self.top_of(character);
         // Who rides with one who goes does not stay behind.
         if self.room == 0 && !self.seen.contains(&top) {
             return;
@@ -59,14 +60,22 @@ impl Look<'_> {
         }
     }
 
+    /// Look at `object`, or at each thing in it if it is a folder that things
+    /// of several zones are in.
     pub fn at_thing(&mut self, object: Entity) {
-        if self.room > 0 && self.world.is_alive(object) {
-            self.look_at(object);
+        if self.room == 0 || !self.world.is_alive(object) {
+            return;
+        }
+        if !self.zoned.folders.has(self.world, object) {
+            return self.look_at(object);
+        }
+        for inside in self.world.children_of(Some(object)) {
+            self.at_thing(inside);
         }
     }
 
     fn look_at(&mut self, object: Entity) {
-        let top = self.above_all(object);
+        let top = self.top_of(object);
         if !self.seen.insert(top) {
             return;
         }

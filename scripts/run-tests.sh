@@ -1,20 +1,16 @@
 #!/usr/bin/env bash
-# Run the workspace's tests as CI and a release do. In two parts, or the linked test binaries fill a
-# runner's disk: each `*-examples` package links the whole renderer.
+# Run this repository's tests as CI and a release do. Needs cargo-nextest and jq.
 #
-#   scripts/run-tests.sh workspace   everything but the examples
-#   scripts/run-tests.sh examples    the plugins' examples
+#   scripts/run-tests.sh         without the submodules' crates: their own repositories test them
+#   scripts/run-tests.sh --all   the submodules' crates too. Their test programs take a lot of disk
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
-case "${1:-}" in
-  workspace) selection=(--workspace --exclude '*-examples' --features scenedb_impl/gpu) ;;
-  examples)
-    selection=(--package '*-examples' --package scenedb_impl --package profiling_impl
-      --package pulsar_workspace_hack --features scenedb_impl/telemetry)
-    ;;
-  *) echo "usage: scripts/run-tests.sh workspace|examples" >&2; exit 2 ;;
-esac
+selection=(--workspace --exclude pulsar_docs --features scenedb_impl/gpu)
+if [ "${1:-}" != --all ]; then
+  names=$(scripts/submodule-crates.sh)
+  for name in $names; do selection+=(--exclude "$name"); done
+fi
 
 # A debug `wgpui_dylib` passes the Windows linker's 65535 export limit (LNK1189).
 if [ "${RUNNER_OS:-}" = Windows ]; then selection+=(--release); fi

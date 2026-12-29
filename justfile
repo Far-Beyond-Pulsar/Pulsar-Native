@@ -175,9 +175,13 @@ page-player *args:
 
 # ── Test ──────────────────────────────────────────────────────────────────────
 
-# Run all workspace tests
+# Run this repository's tests, as CI does. Submodules are tested in their own repos.
 test:
-    cargo test --workspace
+    bash scripts/run-tests.sh
+
+# Run the submodules' tests too.
+test-all:
+    bash scripts/run-tests.sh --all
 
 # Interpreted vs generated Rust: both profiles, since overflow and wrapping
 # behaviour is where a debug and a release build could disagree
@@ -231,8 +235,13 @@ test-crate-release name *args:
 
 # ── Lint ──────────────────────────────────────────────────────────────────────
 
+# Lint this repository's crates, as CI does. Submodules are linted in their own repos.
 clippy:
-    cargo clippy --workspace -- -D warnings
+    bash scripts/clippy.sh
+
+# Lint the submodules' crates too.
+clippy-all:
+    bash scripts/clippy.sh --all
 
 # Layer gate (architecture/layers.toml): core and editor depend on no plugin or
 # tool and name no kind beyond architecture/kind-names.txt; `--update` records
