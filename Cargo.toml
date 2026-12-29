@@ -210,6 +210,9 @@ members = [
     "plugins/vendor/fluids/component",
     "plugins/vendor/fluids/editor",
     "plugins/vendor/fluids/sim",
+    "plugins/vendor/loose_ground",
+    "plugins/vendor/loose_ground/component",
+    "plugins/vendor/loose_ground/sim",
     "plugins/vendor/fog",
     "plugins/vendor/fog/api",
     "plugins/vendor/fog/component",
@@ -474,6 +477,8 @@ scenedb_impl = { opt-level = 3 }
 helio-network-fit = { opt-level = 3 }
 # The fluid world runs every frame too, for every column that moves.
 fluids_sim = { opt-level = 3 }
+# And the cells of loose ground under every foot and wheel.
+loose_ground_sim = { opt-level = 3 }
 # And the weather of a planet, for every cell of its air.
 weather_sim = { opt-level = 3 }
 # And every wheel of every vehicle, many times a physics step.
@@ -614,6 +619,9 @@ fluids_plugin                      = { path = "plugins/vendor/fluids" }
 fluids_component                   = { path = "plugins/vendor/fluids/component" }
 fluids_editor                      = { path = "plugins/vendor/fluids/editor" }
 fluids_sim                         = { path = "plugins/vendor/fluids/sim" }
+loose_ground_plugin                = { path = "plugins/vendor/loose_ground" }
+loose_ground_component             = { path = "plugins/vendor/loose_ground/component" }
+loose_ground_sim                   = { path = "plugins/vendor/loose_ground/sim" }
 fog_plugin                         = { path = "plugins/vendor/fog" }
 fog_editor                         = { path = "plugins/vendor/fog/editor" }
 neural_fluids_component = { path = "plugins/vendor/neural_fluids/component" }

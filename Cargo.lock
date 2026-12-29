@@ -9562,6 +9562,7 @@ dependencies = [
  "lifecycle_fixture_plugin",
  "light2d_plugin",
  "lights_plugin",
+ "loose_ground_plugin",
  "materials_plugin",
  "meshes_plugin",
  "mocap_plugin",
@@ -9619,6 +9620,7 @@ dependencies = [
  "pulsar_solids",
  "pulsar_std",
  "pulsar_traits",
+ "pulsar_treads",
  "pulsar_world_registry",
  "quasar-voice",
  "render_bps_plugin",
@@ -10645,6 +10647,52 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
 ]
+
+[[package]]
+name = "loose_ground_component"
+version = "0.1.0"
+dependencies = [
+ "engine_class_derive",
+ "engine_state",
+ "glam 0.33.5",
+ "loose_ground_sim",
+ "parking_lot 0.12.5",
+ "profiling_api",
+ "pulsar_reflection",
+ "pulsar_scene_model",
+ "pulsar_solids",
+ "pulsar_treads",
+ "pulsar_world_registry",
+ "rayon",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "loose_ground_plugin"
+version = "0.1.0"
+dependencies = [
+ "engine_backend",
+ "glam 0.33.5",
+ "inventory",
+ "loose_ground_component",
+ "plugin_editor_api",
+ "pulsar_events",
+ "pulsar_plugins",
+ "pulsar_scene_model",
+ "pulsar_settings",
+ "pulsar_solids",
+ "pulsar_treads",
+ "pulsar_world_registry",
+ "rust-i18n",
+ "scenedb_api",
+]
+
+[[package]]
+name = "loose_ground_sim"
+version = "0.1.0"
 
 [[package]]
 name = "loro"

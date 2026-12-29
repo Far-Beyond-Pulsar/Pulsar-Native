@@ -30,6 +30,7 @@ input_plugin = { workspace = true }
 lens_plugin = { workspace = true }
 light2d_plugin = { workspace = true }
 lights_plugin = { workspace = true }
+loose_ground_plugin = { workspace = true }
 materials_plugin = { workspace = true }
 plugin_matter = { workspace = true, optional = true }
 meshes_plugin = { workspace = true }
@@ -94,6 +95,7 @@ editor = [
     "lens_plugin/editor",
     "light2d_plugin/editor",
     "lights_plugin/editor",
+    "loose_ground_plugin/editor",
     "materials_plugin/editor",
     "dep:plugin_matter",
     "meshes_plugin/editor",
@@ -158,6 +160,8 @@ pulsar_scenedb = { workspace = true }
 pulsar_air = { workspace = true }
 # What is solid, as water reads it (tests/voxel_physics.rs).
 pulsar_solids = { workspace = true }
+# Who treads on loose ground (tests/loose_ground.rs).
+pulsar_treads = { workspace = true }
 helio = { workspace = true }
 helio-core = { workspace = true }
 helio-presets = { workspace = true }
