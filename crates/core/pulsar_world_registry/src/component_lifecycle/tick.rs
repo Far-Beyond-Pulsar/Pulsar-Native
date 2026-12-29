@@ -99,9 +99,10 @@ pub fn tick_live_components(
     }
     state.scene_identity = Some(scene_identity);
 
-    // An editing session never plays: it only constructs (the editor pump).
+    // An editing session never plays (the editor pump).
     if !state.kind().is_playing() {
         pump_construct(world, events, state);
+        step_while_editing(world, events, state);
         return;
     }
 
@@ -116,8 +117,25 @@ pub fn tick_live_components(
             .or_insert_with(|| world.open_change_cursor_id(component_type));
     }
 
-    // The registered classes' systems around the component lifecycles, in
-    // their labelled order (`crate::systems`).
+    for step in steps(state) {
+        match step {
+            crate::systems::Step::Components => {
+                profiling::profile_scope!("Lifecycle::Step::pulsar.components");
+                // The fixed pump point: every `construct` of the frame's
+                // writes, before any `begin_play` or `tick`.
+                pump_construct(world, events, state);
+                tick_component_lifecycles(world, events, delta_seconds, &registrations, state)
+            }
+            crate::systems::Step::System(registration) => {
+                run(registration, world, events, delta_seconds, state);
+            }
+        }
+    }
+}
+
+/// The registered classes' systems around the component lifecycles, in their
+/// labelled order (`crate::systems`).
+fn steps(state: &mut ComponentRuntimeState) -> Vec<crate::systems::Step> {
     let systems = crate::runtime::systems();
     let key = (systems.as_ptr() as usize, systems.len());
     if state
@@ -131,30 +149,45 @@ pub fn tick_live_components(
         }
         state.order = Some((key, steps));
     }
-    let steps = state
-        .order
-        .as_ref()
-        .map(|(_, steps)| steps.clone())
-        .unwrap_or_default();
-    for step in steps {
-        match step {
-            crate::systems::Step::Components => {
-                profiling::profile_scope!("Lifecycle::Step::pulsar.components");
-                // The fixed pump point: every `construct` of the frame's
-                // writes, before any `begin_play` or `tick`.
-                pump_construct(world, events, state);
-                tick_component_lifecycles(world, events, delta_seconds, &registrations, state)
-            }
-            crate::systems::Step::System(registration) => {
-                let _scope =
-                    profiling::interned_scope("Lifecycle::System::", registration.system.label);
-                (registration.system.run)(&mut crate::systems::SystemContext {
-                    world: &mut *world,
-                    events,
-                    delta_seconds,
-                    runtime: &mut *state,
-                });
-            }
+    let order = state.order.as_ref();
+    order.map(|(_, steps)| steps.clone()).unwrap_or_default()
+}
+
+fn run(
+    registration: &crate::SystemRegistration,
+    world: &mut World,
+    events: &EventHub,
+    delta_seconds: f32,
+    runtime: &mut ComponentRuntimeState,
+) {
+    let _scope = profiling::interned_scope("Lifecycle::System::", registration.system.label);
+    (registration.system.run)(&mut crate::systems::SystemContext {
+        world,
+        events,
+        delta_seconds,
+        runtime,
+    });
+}
+
+/// Whether a system has something to do in a level that is edited
+/// ([`crate::System::while_editing`]).
+pub fn is_wanted_while_editing(world: &World) -> bool {
+    let mut systems = crate::runtime::systems().iter();
+    systems.any(|registration| registration.system.is_wanted_while_editing(world))
+}
+
+/// The systems that also run in a level that is edited, those that have
+/// something to do there. No time goes by.
+pub fn step_while_editing(world: &mut World, events: &EventHub, state: &mut ComponentRuntimeState) {
+    if state.construct.suspended || !is_wanted_while_editing(world) {
+        return;
+    }
+    for step in steps(state) {
+        let crate::systems::Step::System(registration) = step else {
+            continue;
+        };
+        if registration.system.is_wanted_while_editing(world) {
+            run(registration, world, events, 0.0, state);
         }
     }
 }

@@ -150,7 +150,7 @@ fn no_lifecycle_name_reaches_the_blueprint_surface() {
 mod session {
     use super::*;
     use engine_backend::scene::{EditorConstructPump, SharedScene};
-    use lifecycle_fixture_plugin::{set_construct_writes, take_constructs, take_kinds};
+    use lifecycle_fixture_plugin::{set_construct_writes, take_constructs, take_kinds, take_steps};
     use pulsar_world_registry::{ConstructReason, Session, SessionKind};
     use std::sync::Arc;
 
@@ -230,6 +230,28 @@ mod session {
         let delivered = EditorConstructPump::new().pump(&scene);
         pulsar_plugins::deactivate();
         assert_eq!(delivered, 0);
+    }
+
+    /// A system that asks for it runs in the editor too, only where it has something
+    /// to do, and no time goes by. The others run in play alone.
+    #[test]
+    fn a_system_runs_while_editing_where_it_is_wanted() {
+        let _guard = ACTIVATION.lock().unwrap_or_else(|p| p.into_inner());
+        reset();
+        take_steps();
+        let scene = scene();
+        let (_, instance) = probe(&mut scene.write().world);
+        let pump = EditorConstructPump::new();
+        pump.pump(&scene);
+        assert!(take_steps().is_empty(), "nothing for it yet");
+        write(&scene, instance, 101);
+        pump.pump(&scene);
+        // Nothing was written since.
+        pump.pump(&scene);
+        assert_eq!(take_steps(), [("edits", 0.0); 2]);
+        pump.suspend_for_play();
+        pump.pump(&scene);
+        assert!(take_steps().is_empty(), "the game has the world");
     }
 
     /// Exit criterion 5: `kind()` per host path, through the real registry.

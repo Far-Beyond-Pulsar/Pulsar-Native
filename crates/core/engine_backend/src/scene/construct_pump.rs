@@ -1,5 +1,6 @@
 //! The editor's `construct` pump: a [`SessionKind::Editor`] session over the
-//! editor's own scene.
+//! editor's own scene. It also runs the systems that show there what a game
+//! begins with (`System::while_editing`).
 //!
 //! # Where it runs, and why there
 //!
@@ -56,14 +57,22 @@ impl EditorConstructPump {
     }
 
     /// Deliver the `construct`s of what was written to `scene` since the last
-    /// pump. Returns how many ran. Cheap when nothing changed.
+    /// pump, then run the systems that are wanted while editing. Returns how many
+    /// `construct`s ran. Cheap when nothing changed and no system is wanted.
     pub fn pump(&self, scene: &SharedScene) -> usize {
         let mut inner = self.0.lock();
         if inner.session.construct_suspended() {
             return 0;
         }
-        let revision = scene.read_traced().world.revision();
-        if inner.last_revision == Some(revision) && !inner.session.rescan_pending() {
+        let (is_written, is_wanted) = {
+            let store = scene.read_traced();
+            let revision = Some(store.world.revision());
+            (
+                inner.last_revision != revision || inner.session.rescan_pending(),
+                pulsar_world_registry::is_wanted_while_editing(&store.world),
+            )
+        };
+        if !is_written && !is_wanted {
             return 0;
         }
         let Inner {
@@ -72,8 +81,13 @@ impl EditorConstructPump {
             last_revision,
         } = &mut *inner;
         let mut store = scene.write_traced();
-        let delivered = pulsar_world_registry::pump_construct(&mut store.world, events, session);
-        // After the pump: its own constructs' writes are not new work.
+        let delivered = if is_written {
+            pulsar_world_registry::pump_construct(&mut store.world, events, session)
+        } else {
+            0
+        };
+        pulsar_world_registry::step_while_editing(&mut store.world, events, session);
+        // After the pump: its own constructs' and systems' writes are not new work.
         *last_revision = Some(store.world.revision());
         delivered
     }

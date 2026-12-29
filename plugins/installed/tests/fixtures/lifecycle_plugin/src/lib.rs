@@ -12,6 +12,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use engine_backend::scene::class_spec::{Actor, ActorCx, ActorTable, ConstructInfo, SessionKind};
 use engine_backend::scene::{ClassSpec, ComponentsBuilder};
 use engine_class_derive::{engine_class, world_component};
+use pulsar_world_registry::System;
 
 /// The class name scripts and level files use.
 pub const CLASS_NAME: &str = "LifecycleProbe";
@@ -19,6 +20,7 @@ pub const CLASS_NAME: &str = "LifecycleProbe";
 static LOG: Mutex<Vec<&'static str>> = Mutex::new(Vec::new());
 static CONSTRUCTS: Mutex<Vec<ConstructInfo>> = Mutex::new(Vec::new());
 static KINDS: Mutex<Vec<(&'static str, SessionKind)>> = Mutex::new(Vec::new());
+static STEPS: Mutex<Vec<(&'static str, f32)>> = Mutex::new(Vec::new());
 static CONSTRUCT_WRITES: AtomicBool = AtomicBool::new(false);
 
 /// The events since the last call, in order.
@@ -94,10 +96,35 @@ impl Actor for LifecycleProbe {
     }
 }
 
+/// Seconds that each run of a system was told, since the last call.
+pub fn take_steps() -> Vec<(&'static str, f32)> {
+    std::mem::take(&mut *STEPS.lock().unwrap_or_else(|p| p.into_inner()))
+}
+
+fn stepped(label: &'static str, seconds: f32) {
+    let mut steps = STEPS.lock().unwrap_or_else(|p| p.into_inner());
+    steps.push((label, seconds));
+}
+
+/// Runs in play alone.
+const PLAYS: System = System::new("pulsar.test_lifecycle.plays", |cx| {
+    stepped("plays", cx.delta_seconds);
+});
+
+/// Runs while a level with a probe above 100 is edited, too.
+const EDITS: System = System::new("pulsar.test_lifecycle.edits", |cx| {
+    stepped("edits", cx.delta_seconds);
+})
+.while_editing(|world| {
+    let mut probes = world.query::<&LifecycleProbe>();
+    probes.any(|(_, probe)| probe.value > 100)
+});
+
 /// Everything the plugin registers.
 pub fn build(p: &mut pulsar_plugins::PluginBuilder) {
     p.components().class::<LifecycleProbe>(ClassSpec {
         actor: Some(ActorTable::of::<LifecycleProbe>()),
+        systems: &[PLAYS, EDITS],
         ..ClassSpec::default()
     });
 }
