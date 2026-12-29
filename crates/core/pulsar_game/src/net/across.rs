@@ -13,7 +13,6 @@ use std::time::Duration;
 use bincode::{Decode, Encode};
 use engine_backend::scene::SceneWorldExt;
 use pulsar_class::replication::Copied;
-use pulsar_scene_model::hierarchy_transform::world_transform_of;
 use pulsar_scene_model::motion::Mirrored;
 use pulsar_scenedb::{Entity, World};
 
@@ -221,13 +220,14 @@ impl Across {
             return says;
         }
         profiling::profile_scope!("Net::tell_neighbours");
-        let roots: HashMap<Entity, [f64; 3]> = shown
-            .objects
-            .keys()
-            .filter_map(|object| {
-                let root = self.folders.top_of(shown.world, *object);
-                Some((root, place_of(shown.world, root)?))
-            })
+        let objects = shown.objects.keys();
+        let roots: HashSet<Entity> = objects
+            .map(|object| self.folders.top_of(shown.world, *object))
+            .collect();
+        // A place in a folder is worked out, so once for each root.
+        let roots: HashMap<Entity, [f64; 3]> = roots
+            .into_iter()
+            .filter_map(|root| Some((root, place_in_world(shown.world, root)?.position)))
             .collect();
         let reach = self.map.border();
         for (zone, neighbour) in &mut self.neighbours {
@@ -349,10 +349,6 @@ fn near(map: &ZoneMap, me: Zone) -> impl Iterator<Item = Zone> + '_ {
     let gap = move |zone: Zone| map.area(me).gap(&map.area(zone));
     map.zones()
         .filter(move |zone| *zone != me && gap(*zone) <= reach)
-}
-
-fn place_of(world: &World, object: Entity) -> Option<[f64; 3]> {
-    Some(world_transform_of(world, object)?.position)
 }
 
 impl Neighbour {

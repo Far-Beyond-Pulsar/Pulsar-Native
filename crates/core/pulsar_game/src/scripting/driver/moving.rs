@@ -11,7 +11,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use engine_backend::scene::hierarchy_transform::{
-    local_for_entity, set_world_transform, world_transform_of,
+    local_for_entity, world_transform_of, write_transforms,
 };
 use engine_backend::scene::SceneWorldExt;
 use pulsar_class::replication::{self, PlayerId};
@@ -360,7 +360,7 @@ impl ScriptDriver {
                 // this one: it keeps the one it had in the folder.
                 let local = local_for_entity(world, object, place);
                 if TransformState::of(&local).is_some() {
-                    set_world_transform(world, object, place);
+                    write_transforms(world, &[(object, local)]);
                 }
             }
         }
