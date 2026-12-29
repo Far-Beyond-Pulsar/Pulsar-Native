@@ -20,6 +20,40 @@ fn renderer() -> SharedRenderer {
     Arc::new(Mutex::new(GpuRendererBuilder::new(1, 1).build()))
 }
 
+/// A test's runtime that draws on the GPU. Dropping it waits until its renderer
+/// is freed: the scheduler does that, and a test program that ends meanwhile
+/// unloads the graphics driver under it.
+struct Drawing(Option<RuntimeHandle>);
+
+fn draw_with<R: RuntimeRenderer>(
+    label: &str,
+    mode: UpdateMode,
+    renderer: Arc<Mutex<R>>,
+) -> Drawing {
+    Drawing(Some(global().create(description(label, mode), renderer)))
+}
+
+impl std::ops::Deref for Drawing {
+    type Target = RuntimeHandle;
+
+    fn deref(&self) -> &RuntimeHandle {
+        self.0.as_ref().expect("held until dropped")
+    }
+}
+
+impl Drop for Drawing {
+    fn drop(&mut self) {
+        let renderer = self.renderer().clone();
+        self.0 = None;
+        if !std::thread::panicking() {
+            eventually("its renderer is freed", || {
+                let retired = global().retired.lock();
+                !retired.iter().any(|held| Arc::ptr_eq(held, &renderer))
+            });
+        }
+    }
+}
+
 fn task_of(label: &str) -> Option<editor_task_queue::TaskSnapshot> {
     let title = format!("Helio runtime: {label}");
     editor_task_queue::global()
@@ -121,8 +155,9 @@ fn an_on_demand_runtime_draws_its_own_renderer_once_for_each_request() {
     let renderer = Counting::default();
     let drawn = renderer.0.clone();
     let count = move || drawn.load(std::sync::atomic::Ordering::Acquire);
-    let handle = global().create(
-        description("unit: custom renderer", UpdateMode::OnDemand(0)),
+    let handle = draw_with(
+        "unit: custom renderer",
+        UpdateMode::OnDemand(0),
         Arc::new(Mutex::new(renderer)),
     );
     handle.set_output(Arc::new(output));
@@ -184,8 +219,9 @@ fn a_frame_wanted_while_one_is_drawing_is_drawn_after_it() {
     let drawn = Arc::new(std::sync::atomic::AtomicU32::new(0));
     let (drawing, is_drawing) = std::sync::mpsc::channel();
     let (go_on, wait) = std::sync::mpsc::channel();
-    let handle = global().create(
-        description("unit: wanted mid-frame", UpdateMode::OnDemand(0)),
+    let handle = draw_with(
+        "unit: wanted mid-frame",
+        UpdateMode::OnDemand(0),
         Arc::new(Mutex::new(HeldFirstFrame {
             drawn: drawn.clone(),
             drawing,
@@ -258,7 +294,7 @@ fn a_panicking_frame_fails_its_runtime_and_a_new_output_draws_again() {
         inner: first,
         panicked: Default::default(),
     });
-    let handle = global().create(description("unit: panic", UpdateMode::Always), renderer());
+    let handle = draw_with("unit: panic", UpdateMode::Always, renderer());
     handle.set_output(first);
     let deadline = Instant::now() + Duration::from_secs(120);
     while !matches!(handle.state(), RuntimeState::Failed(_)) && Instant::now() < deadline {
@@ -320,14 +356,8 @@ fn a_headsets_viewport_shows_its_picture_and_the_others_wait() {
     };
     let (shown, other) = (Arc::new(shown), Arc::new(other));
     let watched = renderer();
-    let viewport = global().create(
-        description("unit: vr viewport", UpdateMode::Always),
-        watched.clone(),
-    );
-    let split = global().create(
-        description("unit: vr other", UpdateMode::Always),
-        renderer(),
-    );
+    let viewport = draw_with("unit: vr viewport", UpdateMode::Always, watched.clone());
+    let split = draw_with("unit: vr other", UpdateMode::Always, renderer());
     viewport.set_output(shown.clone());
     split.set_output(other.clone());
     let wait_until = |what: &str, done: &dyn Fn() -> bool| {
@@ -472,10 +502,7 @@ fn a_destroyed_runtime_frees_its_renderer_even_while_it_is_still_held() {
         return;
     };
     let target = Arc::new(target);
-    let handle = global().create(
-        description("unit: closed viewport", UpdateMode::Always),
-        renderer(),
-    );
+    let handle = draw_with("unit: closed viewport", UpdateMode::Always, renderer());
     handle.set_output(target.clone());
     eventually("it draws", || handle.frames() > 0);
     // As a view that outlives its tab would.
@@ -498,10 +525,7 @@ fn a_lost_output_frees_the_renderer_and_is_let_go() {
         inner: first,
         lost: Default::default(),
     });
-    let handle = global().create(
-        description("unit: lost and freed", UpdateMode::Always),
-        renderer(),
-    );
+    let handle = draw_with("unit: lost and freed", UpdateMode::Always, renderer());
     handle.set_output(first.clone());
     eventually("it draws", || handle.frames() > 0);
     // Hidden: it draws no more, and must still let go.
@@ -549,10 +573,7 @@ fn the_scheduler_draws_an_offscreen_runtime_and_stop_frees_its_renderer() {
         return;
     };
     let target = Arc::new(target);
-    let handle = global().create(
-        description("unit: offscreen", UpdateMode::Always),
-        renderer(),
-    );
+    let handle = draw_with("unit: offscreen", UpdateMode::Always, renderer());
     handle.set_output(target.clone());
     let deadline = Instant::now() + Duration::from_secs(120);
     let mut image = None;
@@ -590,10 +611,7 @@ fn a_hidden_or_minimized_runtime_draws_nothing_until_shown() {
         return;
     };
     let target = Arc::new(target);
-    let handle = global().create(
-        description("unit: asleep", UpdateMode::WhenVisible),
-        renderer(),
-    );
+    let handle = draw_with("unit: asleep", UpdateMode::WhenVisible, renderer());
     handle.set_output(target.clone());
     eventually("it draws", || handle.frames() > 0);
     // Takes the last frame (an output holding one draws nothing anyway) and
