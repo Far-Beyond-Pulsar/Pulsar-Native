@@ -286,6 +286,8 @@ fn main() {
     });
     // For a platform that ends the loop without the quit callbacks.
     editor_task_queue::writes::wait();
+    // Returning unloads the graphics driver: nothing may still be drawing.
+    engine_backend::services::render_runtimes::global().shutdown();
 }
 
 /// Process-wide setup that must happen before anything else in `main`: TLS
