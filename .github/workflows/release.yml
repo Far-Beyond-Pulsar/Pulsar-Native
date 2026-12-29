@@ -8,16 +8,6 @@ env:
   CRATES_TO_BUILD: |
     crates/core/engine
 
-  # RUSTFLAGS must stay unset: set, even empty, it replaces the flags of .cargo/config.toml
-  # (`prefer-dynamic`, without which the shared libraries do not link).
-  CARGO_INCREMENTAL: "0"
-  CARGO_NET_RETRY: "10"
-  RUSTUP_MAX_RETRIES: "10"
-  # setup-rust turns debuginfo off through `CARGO_PROFILE_DEV_DEBUG`, which does not reach
-  # the copies build scripts and proc-macros link: the shared libraries would be built twice under one
-  # file name (docs/public/docs/engine-dev/building/build-lessons.md, section 2).
-  CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG: "0"
-  CARGO_PROFILE_TEST_BUILD_OVERRIDE_DEBUG: "0"
 
   # Send a Discord notification when a release is published (set to 'false' to disable)
   DISCORD_NOTIFY: "true"

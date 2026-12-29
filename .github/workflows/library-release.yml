@@ -53,10 +53,6 @@ permissions:
   contents: read
 
 env:
-  CARGO_TERM_COLOR: always
-  CARGO_INCREMENTAL: "0"
-  CARGO_NET_RETRY: "10"
-  RUSTUP_MAX_RETRIES: "10"
   PACKAGE: ${{ inputs.package }}
   CRATE_DIR: ${{ inputs.crate_dir }}
   MONO_PATH: ${{ inputs.mono_path }}
