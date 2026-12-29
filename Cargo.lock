@@ -8395,6 +8395,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam 0.33.5",
+ "half",
  "helio-components",
  "helio-core",
  "helio-feature-api",
@@ -24303,6 +24304,7 @@ dependencies = [
  "helio-feature-api",
  "helio-pass-water-sim",
  "helio-scene-join",
+ "helio-tasks",
  "helio-water-api",
  "helio_component",
  "profiling_api",
@@ -24312,6 +24314,7 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
+ "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",

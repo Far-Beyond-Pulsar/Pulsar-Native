@@ -21,6 +21,9 @@
 //! ([`SolidSource::columns_around`]). Who wants the whole planet at once asks
 //! for its map ([`SolidSource::round_map`]).
 //!
+//! Who works something out about many places round an eye (the weather's mist,
+//! the depth of a sea) keeps them in a map that moves with it ([`map`]).
+//!
 //! What is thinner than a reader's columns stands between two of them as often
 //! as not. A reader to whom that matters asks for it as it is
 //! ([`SolidSource::panels`]).
@@ -61,6 +64,7 @@ use pulsar_scenedb::{Entity, World};
 
 pub mod absent;
 pub mod loose;
+pub mod map;
 pub mod round;
 
 /// The surface of what does not say what it is made of.
