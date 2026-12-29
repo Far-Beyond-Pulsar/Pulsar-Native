@@ -161,10 +161,10 @@ fn read(project_root: &Path, manifest: Option<&Path>) -> Result<CargoLayout, Str
             }
         }
     }
-    if binary_names.is_empty() {
-        if let Some(name) = &package_name {
-            binary_names.push(name.clone());
-        }
+    if binary_names.is_empty()
+        && let Some(name) = &package_name
+    {
+        binary_names.push(name.clone());
     }
     // Cargo normalises `my-game` to `my_game` for some target kinds; look for
     // both spellings rather than betting on one.

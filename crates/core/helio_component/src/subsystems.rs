@@ -10,7 +10,7 @@ fn project_exists(path: &Path) -> bool {
 
 // std::fs allowed: the working directory and the engine's own built-in assets are real
 // machine paths, outside any project (and outside the project's provider)
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn exists_on_machine(path: &Path) -> bool {
     path.exists()
 }

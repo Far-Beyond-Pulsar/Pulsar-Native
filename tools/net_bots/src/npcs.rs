@@ -155,7 +155,7 @@ pub fn outside(mut at: [f64; 3]) -> [f64; 3] {
 
 /// What gives the NPC `number` a mind. A guard goes up and down the street.
 pub fn mind(number: usize) -> Vec<Component> {
-    let guards = number % 4 == 0;
+    let guards = number.is_multiple_of(4);
     let behavior = if guards { "Guard" } else { "Wander" };
     let behavior = format!("plugins/NPCs/behaviors/{behavior}.behavior");
     let mut mind = vec![

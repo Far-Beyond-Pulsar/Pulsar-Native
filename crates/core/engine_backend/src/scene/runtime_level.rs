@@ -831,7 +831,7 @@ impl RuntimeLevel {
 /// (where presence means enabled).
 #[derive(Clone, Debug)]
 pub(super) struct ComponentRecord {
-    #[allow(dead_code)]
+    #[expect(dead_code)]
     index: usize,
     pub(super) class_name: String,
     pub(super) data: Value,

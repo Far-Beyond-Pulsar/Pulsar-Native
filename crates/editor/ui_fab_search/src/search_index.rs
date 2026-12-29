@@ -16,7 +16,7 @@ pub(crate) struct SearchPage {
     pub next: Option<String>,
 }
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 pub(crate) enum CacheValue {
     Page {
         models: Vec<SketchfabModel>,

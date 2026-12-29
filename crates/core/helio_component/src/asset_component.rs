@@ -268,12 +268,11 @@ pub fn asset_source(path: &str) -> Option<String> {
     if normal.as_os_str().is_empty() {
         return None;
     }
-    if normal.is_absolute() {
-        if let Some(root) = engine_state::get_project_path() {
-            if let Ok(relative) = normal.strip_prefix(normalize(&root)) {
-                return Some(relative.to_string_lossy().replace('\\', "/"));
-            }
-        }
+    if normal.is_absolute()
+        && let Some(root) = engine_state::get_project_path()
+        && let Ok(relative) = normal.strip_prefix(normalize(&root))
+    {
+        return Some(relative.to_string_lossy().replace('\\', "/"));
     }
     Some(normal.to_string_lossy().replace('\\', "/"))
 }

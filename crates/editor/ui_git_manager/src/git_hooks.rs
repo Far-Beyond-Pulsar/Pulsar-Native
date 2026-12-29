@@ -402,7 +402,7 @@ fn is_windows_reserved_file_name(name: &str) -> bool {
         .split('.')
         .next()
         .unwrap_or(name)
-        .trim_end_matches(|character| character == '.' || character == ' ');
+        .trim_end_matches(['.', ' ']);
     let stem = stem.to_ascii_uppercase();
     if matches!(
         stem.as_str(),

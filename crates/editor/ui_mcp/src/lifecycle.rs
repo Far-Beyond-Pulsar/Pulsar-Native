@@ -62,10 +62,10 @@ fn endpoint_project_out_of_step() -> bool {
 fn sync_endpoint_project() {
     let wanted = open_project();
     let mut slot = SERVER.lock();
-    if let Some(running) = slot.as_mut() {
-        if running.server.endpoint_project() != wanted.as_deref() {
-            running.server.set_endpoint_project(wanted);
-        }
+    if let Some(running) = slot.as_mut()
+        && running.server.endpoint_project() != wanted.as_deref()
+    {
+        running.server.set_endpoint_project(wanted);
     }
 }
 
@@ -109,11 +109,9 @@ fn apply(enabled: bool, port: u16) {
         Some(running) => !enabled || running.port_wanted != port,
         None => false,
     };
-    if restart {
-        if let Some(running) = slot.take() {
-            tracing::info!("Stopping the MCP server");
-            running.server.stop();
-        }
+    if restart && let Some(running) = slot.take() {
+        tracing::info!("Stopping the MCP server");
+        running.server.stop();
     }
     if enabled && slot.is_none() {
         match McpServer::start(McpConfig {
@@ -163,21 +161,21 @@ pub(crate) fn install(cx: &mut App) {
                     },
                 );
             }
-            if let Some((enabled, port)) = out_of_step() {
-                if !APPLYING.swap(true, std::sync::atomic::Ordering::AcqRel) {
-                    editor_task_queue::global().submit(
-                        editor_task_queue::TaskDescription::new(
-                            "Apply MCP server settings",
-                            "mcp",
-                            editor_task_queue::TaskDuration::Short,
-                        ),
-                        move |_| {
-                            apply(enabled, port);
-                            APPLYING.store(false, std::sync::atomic::Ordering::Release);
-                            Ok::<(), String>(())
-                        },
-                    );
-                }
+            if let Some((enabled, port)) = out_of_step()
+                && !APPLYING.swap(true, std::sync::atomic::Ordering::AcqRel)
+            {
+                editor_task_queue::global().submit(
+                    editor_task_queue::TaskDescription::new(
+                        "Apply MCP server settings",
+                        "mcp",
+                        editor_task_queue::TaskDuration::Short,
+                    ),
+                    move |_| {
+                        apply(enabled, port);
+                        APPLYING.store(false, std::sync::atomic::Ordering::Release);
+                        Ok::<(), String>(())
+                    },
+                );
             }
             cx.background_executor().timer(POLL).await;
         }

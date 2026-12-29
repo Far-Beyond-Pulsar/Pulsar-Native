@@ -94,20 +94,19 @@ fn next_credential(
         };
     }
 
-    if let Some((user, pass)) = creds {
-        if (http || !offered.password)
-            && same_credential_scope(credential_url, url)
-            && allowed_types.contains(git2::CredentialType::USER_PASS_PLAINTEXT)
-        {
-            offered.password = true;
-            // libgit2 refuses an SSH login whose user differs from the one in
-            // the address, so that one wins over the typed one.
-            let user = match username {
-                Some(from_address) if !http => from_address,
-                _ => user,
-            };
-            return git2::Cred::userpass_plaintext(user, pass);
-        }
+    if let Some((user, pass)) = creds
+        && (http || !offered.password)
+        && same_credential_scope(credential_url, url)
+        && allowed_types.contains(git2::CredentialType::USER_PASS_PLAINTEXT)
+    {
+        offered.password = true;
+        // libgit2 refuses an SSH login whose user differs from the one in
+        // the address, so that one wins over the typed one.
+        let user = match username {
+            Some(from_address) if !http => from_address,
+            _ => user,
+        };
+        return git2::Cred::userpass_plaintext(user, pass);
     }
 
     if !offered.ssh_agent && allowed_types.contains(git2::CredentialType::SSH_KEY) {
@@ -117,10 +116,10 @@ fn next_credential(
         }
     }
 
-    if allowed_types.contains(git2::CredentialType::DEFAULT) {
-        if let Ok(credential) = git2::Cred::default() {
-            return Ok(credential);
-        }
+    if allowed_types.contains(git2::CredentialType::DEFAULT)
+        && let Ok(credential) = git2::Cred::default()
+    {
+        return Ok(credential);
     }
 
     // A server that takes keys only: a username and password prompt cannot

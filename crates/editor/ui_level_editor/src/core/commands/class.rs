@@ -57,7 +57,7 @@ pub(super) fn apply(
 
 fn instantiate_class(
     state: &mut LevelEditorState,
-    class_dir: &std::path::PathBuf,
+    class_dir: &std::path::Path,
     transform: &crate::scene_edit::Transform,
     parent_id: Option<&str>,
 ) -> CommandResult {
@@ -81,8 +81,8 @@ fn instantiate_class(
 
 fn set_class_variable(
     state: &mut LevelEditorState,
-    id: &String,
-    name: &String,
+    id: &str,
+    name: &str,
     value: Option<&serde_json::Value>,
 ) -> CommandResult {
     let changed = match value {
@@ -121,7 +121,7 @@ fn set_class_variable(
     };
     if changed {
         state.scene.bump_revision(true);
-        CommandResult::ok(vec![id.clone()])
+        CommandResult::ok(vec![id.to_owned()])
     } else {
         CommandResult::noop("Not a class instance, or nothing to revert")
     }
@@ -129,8 +129,8 @@ fn set_class_variable(
 
 fn revert_class_slot(
     state: &mut LevelEditorState,
-    id: &String,
-    slot_id: &String,
+    id: &str,
+    slot_id: &str,
     path: Option<&str>,
 ) -> CommandResult {
     // Its own statement, so the world is released before the fallback takes
@@ -156,19 +156,19 @@ fn revert_class_slot(
     };
     if changed {
         state.scene.bump_revision(true);
-        CommandResult::ok(vec![id.clone()])
+        CommandResult::ok(vec![id.to_owned()])
     } else {
         CommandResult::noop("Not a class instance, or nothing to revert")
     }
 }
 
-fn reset_class_overrides(state: &mut LevelEditorState, id: &String) -> CommandResult {
+fn reset_class_overrides(state: &mut LevelEditorState, id: &str) -> CommandResult {
     use crate::scene_edit::classes;
     let built = classes::reset_overrides_built(&mut state.scene.world_mut(), id);
     if let Some(changed) = built {
         return if changed {
             state.scene.bump_revision(true);
-            CommandResult::ok(vec![id.clone()])
+            CommandResult::ok(vec![id.to_owned()])
         } else {
             CommandResult::noop("Nothing overridden")
         };
@@ -194,7 +194,7 @@ fn reset_class_overrides(state: &mut LevelEditorState, id: &String) -> CommandRe
     }
     if changed {
         state.scene.bump_revision(true);
-        CommandResult::ok(vec![id.clone()])
+        CommandResult::ok(vec![id.to_owned()])
     } else {
         CommandResult::noop("Nothing overridden")
     }

@@ -60,7 +60,6 @@ impl Default for LayoutMode {
     }
 }
 
-#[allow(unused)]
 impl LayoutMode {
     /// Create a plain input mode with default settings.
     pub(super) fn plain_text() -> Self {
@@ -239,7 +238,7 @@ impl LayoutMode {
     }
 
     /// At least 1 row be return.
-    #[allow(unused)]
+    #[expect(unused)]
     pub(super) fn min_rows(&self) -> usize {
         match self {
             LayoutMode::AutoGrow { min_rows, .. } => *min_rows,
@@ -248,7 +247,6 @@ impl LayoutMode {
         .max(1)
     }
 
-    #[allow(unused)]
     pub(super) fn max_rows(&self) -> usize {
         match self {
             LayoutMode::AutoGrow { max_rows, .. } => *max_rows,
@@ -308,7 +306,6 @@ impl LayoutMode {
         }
     }
 
-    #[allow(unused)]
     pub(super) fn diagnostics(&self) -> Option<&DiagnosticSet> {
         match self {
             LayoutMode::CodeEditor { diagnostics, .. } => Some(diagnostics),
@@ -324,7 +321,7 @@ impl LayoutMode {
     }
 
     /// Get a reference to the highlighter (if available)
-    #[allow(clippy::type_complexity)] // callback signature; an alias would not clarify it
+    #[expect(clippy::type_complexity)] // callback signature; an alias would not clarify it
     pub(super) fn highlighter(&self) -> Option<&Rc<RefCell<Option<Box<dyn InputHighlighter>>>>> {
         match self {
             LayoutMode::CodeEditor { highlighter, .. } => Some(highlighter),

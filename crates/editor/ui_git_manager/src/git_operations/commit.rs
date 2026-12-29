@@ -32,10 +32,11 @@ pub fn commit_staged_changes(repo_path: &Path, message: &str) -> Result<(), git2
         Err(e) if e.code() == ErrorCode::UnbornBranch || e.code() == ErrorCode::NotFound => {}
         Err(e) => return Err(e),
     }
-    if let Some(parent) = parents.first() {
-        if parent.tree_id() == tree_id && repo.state() == git2::RepositoryState::Clean {
-            return Err(git2::Error::from_str("Nothing staged to commit"));
-        }
+    if let Some(parent) = parents.first()
+        && parent.tree_id() == tree_id
+        && repo.state() == git2::RepositoryState::Clean
+    {
+        return Err(git2::Error::from_str("Nothing staged to commit"));
     }
     for oid in merge_heads {
         parents.push(repo.find_commit(oid)?);

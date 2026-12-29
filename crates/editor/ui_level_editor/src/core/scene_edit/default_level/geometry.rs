@@ -1,6 +1,5 @@
 use super::architectural_mesh::Mesh;
 use glam::Vec3;
-#[allow(clippy::type_complexity)]
 pub type MatProps = ([f32; 4], f32, f32, [f32; 3], f32);
 pub fn build() -> (Vec<Mesh>, Vec<Mesh>, [MatProps; 8], [[f32; 3]; 6]) {
     // Limestone, mouldings, basalt, marble, oak, bronze, wax, luminous flame.

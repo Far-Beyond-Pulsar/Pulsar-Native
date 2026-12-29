@@ -255,7 +255,6 @@ impl DiagnosticSet {
         self.range(offset..offset + 1).next()
     }
 
-    #[allow(unused)]
     pub fn iter(&self) -> impl Iterator<Item = &DiagnosticEntry> {
         self.diagnostics.iter()
     }

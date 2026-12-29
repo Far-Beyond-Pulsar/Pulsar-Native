@@ -30,14 +30,12 @@ pub fn switch_branch(repo_path: &Path, branch_name: &str) -> Result<(), git2::Er
         let sig = repo
             .signature()
             .or_else(|_| git2::Signature::now("Pulsar", "pulsar@local"))?;
-        match repo.stash_save(
+        repo.stash_save(
             &sig,
             "pulsar: auto-stash before branch switch",
             Some(git2::StashFlags::INCLUDE_UNTRACKED),
-        ) {
-            Ok(_) => true,
-            Err(_) => false,
-        }
+        )
+        .is_ok()
     } else {
         false
     };

@@ -1140,23 +1140,22 @@ zstd = "0.13"
 ###################################
 
 [workspace.lints.clippy]
-almost_complete_range = "allow"
+# `#[expect]` warns when there is nothing left to suppress.
+allow_attributes = "warn"
 arc_with_non_send_sync = "allow"
-borrowed_box = "allow"
+chunks_exact_to_as_chunks = "allow"
 dbg_macro = "deny"
 # File IO goes through `engine_fs` (the root clippy.toml lists the methods;
 # architecture/std-fs-allowed.txt the files allowed to touch the disk).
 disallowed_methods = "deny"
-let_underscore_future = "allow"
-map_entry = "allow"
-module_inception = "allow"
-non_canonical_partial_ord_impl = "allow"
+len_without_is_empty = "allow"
+result_large_err = "allow"
+# An error by default, and the voxel plugin has one.
 reversed_empty_ranges = "allow"
-single_range_in_vec_init = "allow"
-manual_is_multiple_of = "allow"
-type_complexity = "allow"
 todo = "deny"
-style = { level = "allow", priority = -1 }
+too_many_arguments = "allow"
+type_complexity = "allow"
+wrong_self_convention = "allow"
 
 ###################################
 # Typos

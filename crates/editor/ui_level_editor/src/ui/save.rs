@@ -443,6 +443,10 @@ fn stamp_of(path: &std::path::Path) -> Option<FileStamp> {
 /// Whether the level at `path` is, as far as can be told, what the editor
 /// itself last wrote (or is writing right now), so a reload on a file change
 /// should be skipped: the scene already holds those contents.
+#[cfg_attr(
+    not(test),
+    expect(dead_code, reason = "no reload on a file change asks yet")
+)]
 pub(crate) fn is_own_write(path: &std::path::Path) -> bool {
     if WRITERS.lock().contains_key(path) {
         return true;

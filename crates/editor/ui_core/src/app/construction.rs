@@ -376,7 +376,7 @@ pub(super) fn create_plugin_manager(
     // (compat path) they load in the background below.
     let staged_manager = plugin_manager::take_staged_manager();
     let plugins_staged = staged_manager.is_some();
-    let mut plugin_manager = staged_manager.unwrap_or_else(PluginManager::new);
+    let mut plugin_manager = staged_manager.unwrap_or_default();
     // Every editor -- built-in or a plugin library -- is created with a handle
     // to the engine's language servers and its one set of undo
     // histories (one per document).

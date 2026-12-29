@@ -94,7 +94,7 @@ pub trait EditorPluginFull:
 ///
 /// The returned reference has `'static` lifetime because the plugin is never unloaded.
 /// This is safe because the plugin code remains valid for the process lifetime.
-#[allow(improper_ctypes_definitions)]
+#[expect(improper_ctypes_definitions)]
 pub type PluginCreate = unsafe extern "C" fn(
     theme_ptr: *const std::ffi::c_void,
 ) -> Option<&'static mut dyn EditorPluginFull>;

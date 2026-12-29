@@ -185,7 +185,7 @@ pub(crate) fn gather(
         ..now
     };
     // Not before their deaths were followed.
-    if cuts % 64 == 0 {
+    if cuts.is_multiple_of(64) {
         tracker.forget_the_dead(world);
         last.forget_the_dead(world);
     }

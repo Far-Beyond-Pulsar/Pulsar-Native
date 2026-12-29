@@ -89,11 +89,11 @@ impl Render for AboutWindow {
                             .border_1()
                             .border_color(theme.border)
                             .shadow_2xl()
-                            .child(crate::components::render_logo_section(&self.logo, &theme))
-                            .child(crate::components::render_title_version(&theme))
-                            .child(crate::components::render_divider(&theme))
-                            .child(crate::components::render_description(&theme))
-                            .child(crate::components::render_feature_cards(&theme))
+                            .child(crate::components::render_logo_section(&self.logo, theme))
+                            .child(crate::components::render_title_version(theme))
+                            .child(crate::components::render_divider(theme))
+                            .child(crate::components::render_description(theme))
+                            .child(crate::components::render_feature_cards(theme))
                             .children(
                                 self.credits
                                     .as_ref()
@@ -102,7 +102,7 @@ impl Render for AboutWindow {
                                         crate::components::render_credits(credits, theme)
                                     }),
                             )
-                            .child(crate::components::render_copyright(&theme))
+                            .child(crate::components::render_copyright(theme))
                             .child(
                                 h_flex()
                                     .w_full()

@@ -762,7 +762,7 @@ impl Document {
         self.edit_cel("Delete", |px, w, h, m| {
             for y in 0..h as i32 {
                 for x in 0..w as i32 {
-                    if m.map_or(true, |m| m.contains(x, y)) {
+                    if m.is_none_or(|m| m.contains(x, y)) {
                         raster::put(px, w, h, x, y, [0; 4]);
                     }
                 }
@@ -775,7 +775,7 @@ impl Document {
         self.edit_cel("Fill selection", |px, w, h, m| {
             for y in 0..h as i32 {
                 for x in 0..w as i32 {
-                    if m.map_or(true, |m| m.contains(x, y)) {
+                    if m.is_none_or(|m| m.contains(x, y)) {
                         raster::put(px, w, h, x, y, c);
                     }
                 }
@@ -829,7 +829,7 @@ impl Document {
         for y in 0..region[3] {
             for x in 0..region[2] {
                 let (sx, sy) = (region[0] + x, region[1] + y);
-                if self.selection.as_ref().map_or(true, |m| m.contains(sx, sy)) {
+                if self.selection.as_ref().is_none_or(|m| m.contains(sx, sy)) {
                     let c = raster::get(&cel.pixels, w, h, sx, sy);
                     raster::put(&mut pixels, region[2] as u32, region[3] as u32, x, y, c);
                 }

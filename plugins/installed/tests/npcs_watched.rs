@@ -14,7 +14,6 @@ use serde::de::DeserializeOwned;
 use serde_json::json;
 
 #[path = "common/blueprint_game.rs"]
-#[allow(dead_code)]
 mod blueprint_game;
 use blueprint_game::{component, level, object, write};
 

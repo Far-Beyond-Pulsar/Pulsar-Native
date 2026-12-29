@@ -150,7 +150,7 @@ fn row(
     cx: &mut Context<BuildConfiguratorWindow>,
 ) -> AnyElement {
     let offer = (!matches!(requirement.state, RequirementState::Met(_)))
-        .then(|| requirement.install.as_ref())
+        .then_some(requirement.install.as_ref())
         .flatten()
         .map(|offer| install_offer(platform, &requirement.name, offer, installs, p, cx));
     let (icon, color, lines) = match &requirement.state {

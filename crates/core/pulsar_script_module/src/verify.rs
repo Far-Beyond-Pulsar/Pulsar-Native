@@ -544,7 +544,7 @@ impl FunctionVerifier<'_> {
             }
             CollOp::MakeMap => {
                 let (key, value) = map_of(dst)?;
-                if args.len() % 2 != 0 {
+                if !args.len().is_multiple_of(2) {
                     return Err(self.err(Some(pc), "MakeMap takes key and value pairs"));
                 }
                 for pair in args.chunks(2) {

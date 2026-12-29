@@ -879,7 +879,7 @@ fn restore_packages(
 }
 
 // std::fs allowed: the CLI writes its JSON report to the path the user gave, a real machine path
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn write_report(path: &std::path::Path, json: &str) -> std::io::Result<()> {
     std::fs::write(path, json)
 }

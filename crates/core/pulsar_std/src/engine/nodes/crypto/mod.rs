@@ -47,7 +47,7 @@ pub fn hash_string(text: String) -> String {
 pub fn hash_int(value: i64) -> String {
     let state = RandomState::new();
 
-    format!("{:x}", state.hash_one(&value))
+    format!("{:x}", state.hash_one(value))
 }
 
 /// Generate a hash with a seed.
@@ -114,7 +114,7 @@ pub fn generate_short_id() -> String {
 
     format!(
         "{:08x}",
-        (state.hash_one(&std::time::SystemTime::now()) as u32)
+        (state.hash_one(std::time::SystemTime::now()) as u32)
     )
 }
 

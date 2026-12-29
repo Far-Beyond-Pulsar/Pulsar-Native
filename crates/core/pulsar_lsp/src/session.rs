@@ -366,13 +366,13 @@ impl Session {
         force: bool,
         out: &mut Vec<ServerEvent>,
     ) {
-        let interval_elapsed = self.last_emit.map_or(true, |last| {
-            now.duration_since(last) >= PROGRESS_EMIT_MIN_INTERVAL
-        });
+        let interval_elapsed = self
+            .last_emit
+            .is_none_or(|last| now.duration_since(last) >= PROGRESS_EMIT_MIN_INTERVAL);
         let milestone = |p: f32| (p.clamp(0.0, 1.0) / PROGRESS_EMIT_MILESTONE_STEP) as u32;
         let crossed = self
             .last_emitted
-            .map_or(true, |last| milestone(progress) > milestone(last));
+            .is_none_or(|last| milestone(progress) > milestone(last));
         if force || interval_elapsed || crossed {
             self.last_emit = Some(now);
             self.last_emitted = Some(progress);

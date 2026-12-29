@@ -395,7 +395,7 @@ impl FlamegraphWindow {
 
     /// Shared row chrome: selection, hover, click to select, double-click
     /// to record.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn render_row(
         &self,
         key: Option<u32>,

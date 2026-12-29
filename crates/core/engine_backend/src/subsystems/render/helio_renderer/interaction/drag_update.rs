@@ -65,9 +65,9 @@ fn scaled(drag: &DragState, delta: Vec2, axis_travel: f32) -> [f32; 3] {
         })
     .max(0.001);
     let mut scale = drag.initial.scale;
-    for i in 0..3 {
+    for (i, scale) in scale.iter_mut().enumerate() {
         if drag.handle == Handle::Center || drag.handle == Handle::Axis(i) {
-            scale[i] = (drag.initial.scale[i] * factor).max(0.001);
+            *scale = (*scale * factor).max(0.001);
         }
     }
     scale

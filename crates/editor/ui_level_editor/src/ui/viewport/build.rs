@@ -283,7 +283,7 @@ fn context_menu_builder(
                             label.clone(),
                             Box::new(AddObjectOfType {
                                 object_type: object_type.clone(),
-                                world_position: world_position,
+                                world_position,
                             }),
                         );
                     }

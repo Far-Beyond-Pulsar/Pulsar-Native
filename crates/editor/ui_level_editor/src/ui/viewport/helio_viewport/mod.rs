@@ -156,7 +156,7 @@ impl HelioViewport {
         }
         // The camera input is sampled as late as possible: right before the
         // frame reads it.
-        runtime.set_before_frame(Box::new(|| crate::ui::viewport::input_latch::latch_now()));
+        runtime.set_before_frame(Box::new(crate::ui::viewport::input_latch::latch_now));
         Self {
             gpu_engine,
             shared_state,
@@ -297,13 +297,13 @@ impl Render for HelioViewport {
 // Allowed std::fs: the high-resolution screenshot is rendered to a temp file in
 // the OS temp dir and copied to a path the user picked in a native save dialog
 // on this machine; neither is a project file.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn copy_screenshot(from: &std::path::Path, to: &std::path::Path) -> std::io::Result<u64> {
     std::fs::copy(from, to)
 }
 
 // Allowed std::fs: removes the screenshot's temp file from the OS temp dir.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn remove_temp_screenshot(path: &std::path::Path) {
     if let Err(error) = std::fs::remove_file(path) {
         if error.kind() != std::io::ErrorKind::NotFound {

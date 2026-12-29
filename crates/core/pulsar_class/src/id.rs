@@ -86,7 +86,7 @@ impl ClassMeta {
         let text = serde_json::to_string_pretty(self)
             .map_err(|e| std::io::Error::new(std::io::ErrorKind::InvalidData, e))?;
         engine_fs::virtual_fs::write_file(&dir.join(CLASS_META_FILE), text.as_bytes())
-            .map_err(|e| std::io::Error::new(std::io::ErrorKind::Other, e.to_string()))
+            .map_err(|e| std::io::Error::other(e.to_string()))
     }
 
     /// Merge replaced slot ids into `<dir>/class.json` and write it.

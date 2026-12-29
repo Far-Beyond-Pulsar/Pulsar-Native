@@ -452,7 +452,7 @@ impl PulsarApp {
     ) {
         tracing::info!("Opening editor {:?}", editor_id);
 
-        let path = file_path.clone().unwrap_or_else(PathBuf::new);
+        let path = file_path.clone().unwrap_or_default();
 
         // Find which plugin owns this editor
         if let Some(pm_lock) = plugin_manager::global() {

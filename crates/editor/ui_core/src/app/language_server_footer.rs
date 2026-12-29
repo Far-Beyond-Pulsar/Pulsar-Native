@@ -417,7 +417,7 @@ fn perform(
                     return;
                 };
                 set_path(origin, group, path);
-                let _ = cx.update(|cx| servers.update(cx, |servers, cx| servers.restart(&id, cx)));
+                cx.update(|cx| servers.update(cx, |servers, cx| servers.restart(&id, cx)));
             })
             .detach();
         }
