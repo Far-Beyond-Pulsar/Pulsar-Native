@@ -1,8 +1,5 @@
 //! A level as the editor draws it, read back as a picture.
 
-// Every test binary compiles this module and uses its own part of it.
-#![allow(dead_code)]
-
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 

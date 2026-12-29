@@ -1,6 +1,5 @@
 //! The scenes the impostor tests (`impostor_acceptance.rs`) and the impostor
 //! regression frames (`examples/impostor_regress.rs`) draw.
-#![allow(dead_code)]
 
 use std::collections::HashMap;
 

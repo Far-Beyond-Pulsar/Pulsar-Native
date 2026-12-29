@@ -24,15 +24,11 @@ use installed_plugins::meshes_plugin::meshes_component::host_part::impostor_runt
 use ui_level_editor::scene_edit::Transform;
 use ui_level_editor::LevelEditorState;
 
-#[path = "../tests/common/clade_plant.rs"]
-mod clade_plant;
-#[path = "../tests/common/impostor_scene.rs"]
-mod impostor_scene;
-#[path = "../tests/common/regress_target.rs"]
-mod regress_target;
-
-use impostor_scene::{add_object, add_sun, device, shipped_pipeline};
-use regress_target::Target;
+#[path = "../tests/common/mod.rs"]
+mod common;
+use common::clade_plant;
+use common::impostor_scene::{add_object, add_sun, device, shipped_pipeline};
+use common::regress_target::Target;
 
 /// Frames for the temporal resolve and the cluster stream to settle at a camera.
 const SETTLE: usize = 96;

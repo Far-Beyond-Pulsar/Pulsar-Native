@@ -3,7 +3,7 @@ name = "catalog_fixture_plugin"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "The plugin catalog's fixture plugin: its root crate (plugins/installed/tests/catalog.rs)"
+description = "The plugin catalog's fixture plugin: its root crate (plugins/installed/tests/projects/catalog.rs)"
 
 [features]
 editor = ["dep:catalog_fixture_editor", "dep:ui_level_editor", "dep:ui_common"]

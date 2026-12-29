@@ -5,7 +5,6 @@
 //! (the birch preset made smaller and sparser, a fixed seed) written into the run's project the way
 //! the species panel saves it (`.plantsrc` and the `.mesh` beside it), with a stored foliage file
 //! (`.foliage`) that stands three of it. No wind component: the stand is still.
-#![allow(dead_code)]
 
 use std::path::Path;
 
