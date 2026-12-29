@@ -96,7 +96,7 @@ fn run_due(cx: &mut App) -> bool {
         if subscriber.handle.upgrade().is_none() {
             return false;
         }
-        now % subscriber.every != 0 || (subscriber.run)(cx)
+        !now.is_multiple_of(subscriber.every) || (subscriber.run)(cx)
     });
     let ticker = cx.default_global::<Ticker>();
     subscribers.append(&mut ticker.subscribers);

@@ -162,7 +162,9 @@ impl LoadedTexture {
     /// The format to cook for a request of `format`: BC7 needs a width and
     /// height divisible by 4, so other sizes are cooked uncompressed.
     fn effective_format(&self, format: CookFormat) -> CookFormat {
-        if format.is_block_compressed() && (self.width % 4 != 0 || self.height % 4 != 0) {
+        if format.is_block_compressed()
+            && (!self.width.is_multiple_of(4) || !self.height.is_multiple_of(4))
+        {
             CookFormat::Rgba8
         } else {
             format

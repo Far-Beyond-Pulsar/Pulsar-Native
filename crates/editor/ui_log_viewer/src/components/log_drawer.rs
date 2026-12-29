@@ -420,7 +420,7 @@ impl TableDelegate for LogTableDelegate {
         cx: &mut Context<Table<Self>>,
     ) -> Stateful<Div> {
         let theme = cx.theme();
-        let base_bg = if row_ix % 2 == 0 {
+        let base_bg = if row_ix.is_multiple_of(2) {
             theme.background
         } else {
             theme.background.opacity(0.96)
