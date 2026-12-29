@@ -105,7 +105,7 @@ fn parse_args(attr: TokenStream) -> syn::Result<RuntimeArgs> {
 fn component_type_ident(impl_block: &ItemImpl) -> syn::Result<syn::Ident> {
     if impl_block.trait_.is_some() || !impl_block.generics.params.is_empty() {
         return Err(syn::Error::new_spanned(
-            &impl_block,
+            impl_block,
             "#[register_component_runtime] requires a non-generic inherent impl block",
         ));
     }
@@ -254,7 +254,7 @@ fn validate_lifecycle(impl_block: &ItemImpl) -> syn::Result<()> {
     let tick = find_method(impl_block, "tick");
     let Some(tick) = tick else {
         return Err(syn::Error::new_spanned(
-            &impl_block,
+            impl_block,
             "the impl must define `fn tick(&mut self, context: &mut ComponentContext, delta_seconds: f32)`",
         ));
     };

@@ -15,11 +15,11 @@ use std::time::UNIX_EPOCH;
 use super::error::SdkError;
 
 pub fn read(path: &Path) -> Result<Vec<u8>, SdkError> {
-    std::fs::read(path).map_err(|e| SdkError::io(&path, e))
+    std::fs::read(path).map_err(|e| SdkError::io(path, e))
 }
 
 pub fn read_string(path: &Path) -> Result<String, SdkError> {
-    std::fs::read_to_string(path).map_err(|e| SdkError::io(&path, e))
+    std::fs::read_to_string(path).map_err(|e| SdkError::io(path, e))
 }
 
 /// The file's bytes, or `None` when it does not exist.
@@ -34,7 +34,7 @@ pub fn read_if_exists(path: &Path) -> Result<Option<Vec<u8>>, SdkError> {
 /// `path` absolute, with `.`/`..` and links resolved, without the Windows
 /// verbatim (`\\?\`) prefix Cargo does not print.
 pub fn canonical(path: &Path) -> Result<PathBuf, SdkError> {
-    let resolved = std::fs::canonicalize(path).map_err(|e| SdkError::io(&path, e))?;
+    let resolved = std::fs::canonicalize(path).map_err(|e| SdkError::io(path, e))?;
     let text = resolved.to_string_lossy();
     Ok(match text.strip_prefix(r"\\?\") {
         Some(rest) if !rest.starts_with("UNC\\") => PathBuf::from(rest),
@@ -52,7 +52,7 @@ pub fn is_dir(path: &Path) -> bool {
 
 /// Size and modification time (nanoseconds since the epoch) of a file.
 pub fn stamp(path: &Path) -> Result<(u64, u128), SdkError> {
-    let meta = std::fs::metadata(path).map_err(|e| SdkError::io(&path, e))?;
+    let meta = std::fs::metadata(path).map_err(|e| SdkError::io(path, e))?;
     let modified = meta
         .modified()
         .ok()
@@ -75,7 +75,7 @@ pub fn write(path: &Path, bytes: &[u8]) -> Result<(), SdkError> {
     let parent = path.parent().ok_or_else(|| SdkError::NoParent {
         path: path.to_path_buf(),
     })?;
-    std::fs::create_dir_all(parent).map_err(|e| SdkError::io(&parent, e))?;
+    std::fs::create_dir_all(parent).map_err(|e| SdkError::io(parent, e))?;
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())

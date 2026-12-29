@@ -51,7 +51,7 @@ pub fn render_add_friend_bar(
                                         screen
                                             .add_friend_input
                                             .as_ref()
-                                            .map(|input| ui::input::TextInput::new(input)),
+                                            .map(ui::input::TextInput::new),
                                     ),
                                 ),
                         ),

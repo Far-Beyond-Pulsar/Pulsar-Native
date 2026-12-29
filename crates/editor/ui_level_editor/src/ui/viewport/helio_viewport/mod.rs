@@ -156,7 +156,7 @@ impl HelioViewport {
         }
         // The camera input is sampled as late as possible: right before the
         // frame reads it.
-        runtime.set_before_frame(Box::new(|| crate::ui::viewport::input_latch::latch_now()));
+        runtime.set_before_frame(Box::new(crate::ui::viewport::input_latch::latch_now));
         Self {
             gpu_engine,
             shared_state,

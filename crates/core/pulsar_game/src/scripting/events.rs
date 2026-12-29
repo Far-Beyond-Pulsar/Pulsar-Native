@@ -730,7 +730,7 @@ impl ScriptEvents {
             }
             if !changed_variables.is_empty() {
                 self.lock_calls().retain(|call| {
-                    if &*call.instance != id {
+                    if *call.instance != id {
                         return true;
                     }
                     let Some(source) = call.component_source else {

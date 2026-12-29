@@ -196,7 +196,7 @@ fn status_json(root: &Path) -> Result<Value> {
         }
         Ok(head) => (
             head.target()
-                .map(|oid| short_hash(oid))
+                .map(short_hash)
                 .unwrap_or_else(|| "HEAD".to_string()),
             true,
             true,
@@ -271,7 +271,7 @@ fn render_patch(diff: &git2::Diff) -> Result<(String, bool)> {
     diff.print(git2::DiffFormat::Patch, |delta, _hunk, line| {
         let path_of = |file: git2::DiffFile<'_>| {
             file.path()
-                .map(|p| to_posix(p))
+                .map(to_posix)
                 .unwrap_or_else(|| "<unknown>".to_string())
         };
         seen_files.insert((path_of(delta.old_file()), path_of(delta.new_file())));
@@ -299,7 +299,7 @@ fn render_patch(diff: &git2::Diff) -> Result<(String, bool)> {
         }
         let path_of = |file: git2::DiffFile<'_>| {
             file.path()
-                .map(|p| to_posix(p))
+                .map(to_posix)
                 .unwrap_or_else(|| "<unknown>".to_string())
         };
         let key = (path_of(delta.old_file()), path_of(delta.new_file()));

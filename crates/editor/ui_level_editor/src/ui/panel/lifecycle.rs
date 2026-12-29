@@ -149,7 +149,7 @@ impl LevelEditorPanel {
                             starter.install_assets(root);
                         }
                         if let Some(bytes) = starter.level.as_deref() {
-                            engine_fs::virtual_fs::write_file(&prepare_path, &bytes).map_err(
+                            engine_fs::virtual_fs::write_file(&prepare_path, bytes).map_err(
                                 |e| format!("Failed to write embedded default level: {e}"),
                             )?;
                         } else {

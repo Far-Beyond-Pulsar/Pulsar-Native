@@ -162,7 +162,7 @@ impl Reflectable for ActorRef {
 
     fn deserialize(deserializer: &mut dyn TypeDeserializer) -> ReflectResult<Self> {
         let boxed = deserializer.deserialize_registered(&ACTOR_REF_TYPE_INFO)?;
-        let found = format!("{:?}", (&*boxed).type_id());
+        let found = format!("{:?}", (*boxed).type_id());
         boxed
             .downcast::<ActorRef>()
             .map(|value| *value)

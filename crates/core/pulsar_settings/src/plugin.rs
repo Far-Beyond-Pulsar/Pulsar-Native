@@ -114,7 +114,7 @@ pub fn sync_editor(cfg: &ConfigManager) -> SyncReport {
         SettingsGroup {
             origin: settings.origin,
             id: settings.id,
-            schema: Arc::new(move || schema()),
+            schema: Arc::new(schema),
         }
     });
     sync_namespace(
@@ -248,7 +248,7 @@ impl From<&PluginSettings> for SettingsGroup {
         Self {
             origin: settings.origin,
             id: settings.id,
-            schema: Arc::new(move || schema()),
+            schema: Arc::new(schema),
         }
     }
 }
