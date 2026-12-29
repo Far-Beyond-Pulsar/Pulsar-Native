@@ -4,8 +4,10 @@
 //!
 //! `SCREEN_DUMP_DIR` writes each frame it looks at as a PNG.
 
+use engine_backend::scene::StableId;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use installed_plugins as _;
+use pulsar_world_registry::set_component_property;
 use serde_json::{json, Value};
 use ui_level_editor::LevelEditorState;
 
@@ -16,6 +18,8 @@ use screen::{changed, level, screen_of_dry_land, stage, Object, Screen};
 
 /// Enough for the frame to know where the roof is, and for its history to forget
 /// the time before. The bounced light settles later, and the same in both.
+/// The rain begins after as many: one that began while the map of the roofs is
+/// not there yet would leave its drops in that history.
 const FRAMES: u32 = 60;
 /// The part of the picture where one sees out of the house, and the wall and the
 /// ceiling beside it, in hundredths.
@@ -45,9 +49,10 @@ fn lamp(position: [f64; 3], intensity: f32) -> Object {
     )
 }
 
-/// A house without a front, under clouds that hide all of the sky and give so
-/// many millimetres of rain an hour.
-fn house(rain: f32) -> (LevelEditorState, HelioRenderer) {
+const SKY: &str = "AtmosphereComponent";
+
+/// A house without a front, under clouds that hide all of the sky.
+fn house() -> (LevelEditorState, HelioRenderer) {
     let wall = || matt([0.12, 0.1, 0.09]);
     let level = level(&[
         Object {
@@ -62,11 +67,11 @@ fn house(rain: f32) -> (LevelEditorState, HelioRenderer) {
             )
         },
         Object::new(
-            "AtmosphereComponent",
+            SKY,
             [0.0; 3],
             json!({
                 "clouds_enabled": true, "cloud_coverage": 1.0,
-                "rain_mm_per_hour": rain, "rain_cloud_cover": 0.1,
+                "rain_cloud_cover": 0.1,
             }),
         ),
         Object::block(
@@ -97,8 +102,22 @@ fn house(rain: f32) -> (LevelEditorState, HelioRenderer) {
     (level, renderer)
 }
 
-fn draw(screen: &Screen, name: &str, rain: f32) -> image::RgbaImage {
-    let (level, mut renderer) = house(rain);
+/// The clouds give so many millimetres of rain an hour from now on.
+fn rain(level: &LevelEditorState, rate: f32) {
+    let world = &mut *level.scene.world_mut();
+    let sky = world
+        .query::<&StableId>()
+        .find(|(_, id)| id.0.starts_with(SKY))
+        .map(|(sky, _)| sky)
+        .expect("the sky");
+    set_component_property(world, sky, SKY, 0, "rain_mm_per_hour", json!(rate)).unwrap();
+}
+
+/// The house after a dry time and then so much rain.
+fn draw(screen: &Screen, name: &str, rate: f32) -> image::RgbaImage {
+    let (level, mut renderer) = house();
+    screen.frame_after(&level, &mut renderer, "before", FRAMES);
+    rain(&level, rate);
     screen.frame_after(&level, &mut renderer, name, FRAMES)
 }
 
@@ -107,7 +126,7 @@ fn it_rains_beside_a_house_and_not_in_it() {
     let Some(screen) = screen_of_dry_land() else {
         return;
     };
-    let [dry, wet] = [("dry", 0.0), ("wet", 60.0)].map(|(name, rain)| draw(&screen, name, rain));
+    let [dry, wet] = [("dry", 0.0), ("wet", 60.0)].map(|(name, rate)| draw(&screen, name, rate));
     let [outside, wall, ceiling] = [OUTSIDE, WALL, CEILING].map(|part| changed(&dry, &wet, part));
     eprintln!(
         "the rain changes {outside} of the view, {wall} of the wall, {ceiling} of the ceiling"
@@ -129,12 +148,20 @@ fn what_the_rain_costs() {
     let Some(screen) = screen_of_dry_land() else {
         return;
     };
-    for rain in [0.0, 5.0, 60.0] {
-        let (level, mut renderer) = house(rain);
+    let mut dry = None;
+    for rate in [0.0, 5.0, 60.0] {
+        let (level, mut renderer) = house();
+        rain(&level, rate);
         let costs = screen.costs(&level, &mut renderer, [1920, 1080]);
         let all: f32 = costs.values().sum();
-        let of = |name: &&str| ["Corona", "Shelter"].iter().any(|part| name.contains(part));
-        let rains: Vec<_> = costs.iter().filter(|(name, _)| of(name)).collect();
-        eprintln!("{rain} mm an hour: {all:.3} ms, of it {rains:.3?}");
+        let dry = dry.get_or_insert_with(|| costs.clone());
+        // What each pass takes more than in the dry.
+        let mut more: Vec<(&str, f32)> = costs
+            .iter()
+            .map(|(name, ms)| (*name, ms - dry.get(name).copied().unwrap_or(0.0)))
+            .filter(|(_, ms)| ms.abs() > 0.005)
+            .collect();
+        more.sort_by(|a, b| b.1.total_cmp(&a.1));
+        eprintln!("{rate} mm an hour: {all:.3} ms, more than in the dry: {more:.3?}");
     }
 }
