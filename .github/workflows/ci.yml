@@ -116,63 +116,19 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo deny check bans sources
 
-  # The one full build-and-test lane. Every PR gets this; nothing else is
-  # replicated per platform.
-  linux:
-    name: build, lint and test (linux)
-    if: ${{ github.event.pull_request.draft != true }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 120
-    env:
-      # Minutes of build script that no lint or test needs.
-      PULSAR_SKIP_DIALOG_HELPER: "1"
-      AUTO_GENERATE_DOCS: "false"
-    outputs:
-      tests: ${{ steps.version.outputs.tests }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          submodules: recursive
-          persist-credentials: false
-
-      # Below 1.0.0 no tests run, here or in release.yml, but one (plugin-costs):
-      # the other steps and jobs that test are skipped. Formatting, clippy, the
-      # guards and the compile checks run.
-      - name: Tests run from 1.0.0
-        id: version
-        run: |
-          version=$(grep -m1 '^version' crates/core/engine/Cargo.toml | cut -d '"' -f2)
-          if [ "${version%%.*}" = "0" ]; then tests=false; else tests=true; fi
-          echo "version $version: tests=$tests"
-          echo "tests=$tests" >> "$GITHUB_OUTPUT"
-
-      - uses: ./.github/actions/setup-build
-        with:
-          free-disk: ${{ steps.version.outputs.tests }}
-      - uses: ./.github/actions/setup-rust
-        with:
-          cache: "true"
-
-      # clippy is a superset of `cargo check`, so it replaces it here.
-      - name: clippy (includes cargo check)
-        run: scripts/clippy.sh
-
-      # Warnings in Pulsar-Native's own crates (not the submodules') may not grow:
-      # architecture/clippy-warnings.txt holds the number (#2295).
-      - name: clippy warning count (own crates)
-        shell: pwsh
-        run: ./scripts/clippy-warning-count.ps1 target/clippy-lib.json
-
       # Check for stray TODO comments without issue reference
       - name: todo comment check
+        if: ${{ !cancelled() }}
         run: |
           cargo run -p todo_check
 
       # The shared libraries' feature pins must match the current dependency graph.
       - name: workspace hack check
+        if: ${{ !cancelled() }}
         run: cargo run --locked -p hack_gen -- --check
 
       - name: Validate workspace dependency modes
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           $metadata = cargo metadata --locked --format-version 1 | ConvertFrom-Json -AsHashtable
@@ -294,6 +250,7 @@ jobs:
           }
 
       - name: Graphy stays headless
+        if: ${{ !cancelled() }}
         shell: pwsh
         run: |
           # Graphy-owned crates never link a UI or GPU stack, and the runtime
@@ -316,13 +273,61 @@ jobs:
           $directGraphy = @($runtimeGraphy -split "`n" | Where-Object { $_ -match "^graphy" })
           if ($directGraphy.Count -ne 0) { throw "pulsar_game must not depend directly on Graphy`n$($directGraphy -join "`n")" }
 
+      - name: SceneDB standalone consumer and dependency guards (C0, M3-a T2)
+        if: ${{ !cancelled() }}
+        run: python3 scripts/check-scenedb.py
+
+  # The one full build-and-test lane. Every PR gets this; nothing else is
+  # replicated per platform.
+  linux:
+    name: build, lint and test (linux)
+    if: ${{ github.event.pull_request.draft != true }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      # Minutes of build script that no lint or test needs.
+      PULSAR_SKIP_DIALOG_HELPER: "1"
+      AUTO_GENERATE_DOCS: "false"
+    outputs:
+      tests: ${{ steps.version.outputs.tests }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      # Below 1.0.0 no tests run, here or in release.yml, but one (plugin-costs):
+      # the other steps and jobs that test are skipped. Formatting, clippy, the
+      # guards and the compile checks run.
+      - name: Tests run from 1.0.0
+        id: version
+        run: |
+          version=$(grep -m1 '^version' crates/core/engine/Cargo.toml | cut -d '"' -f2)
+          if [ "${version%%.*}" = "0" ]; then tests=false; else tests=true; fi
+          echo "version $version: tests=$tests"
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/setup-build
+        with:
+          free-disk: ${{ steps.version.outputs.tests }}
+      - uses: ./.github/actions/setup-rust
+        with:
+          cache: "true"
+
+      # clippy is a superset of `cargo check`, so it replaces it here.
+      - name: clippy (includes cargo check)
+        run: scripts/clippy.sh
+
+      # Warnings in Pulsar-Native's own crates (not the submodules') may not grow:
+      # architecture/clippy-warnings.txt holds the number (#2295).
+      - name: clippy warning count (own crates)
+        shell: pwsh
+        run: ./scripts/clippy-warning-count.ps1 target/clippy-lib.json
+
       # The public API and its runtime library share the engine's pinned dependencies.
       # Target them from the locked workspace, not from SceneDB's nested manifest.
       - name: SceneDB graphics-free core guard (CONTRACTS C0)
         run: cargo check --locked -p scenedb_api -p scenedb_impl --no-default-features
-
-      - name: SceneDB standalone consumer and dependency guards (C0, M3-a T2)
-        run: python3 scripts/check-scenedb.py
 
       - name: SceneDB GPU byte layout and library tests (CONTRACTS C5)
         if: ${{ steps.version.outputs.tests == 'true' }}
