@@ -283,14 +283,26 @@ pub enum TextureCopy {
 pub struct TextureReadback {
     buffer: wgpu::Buffer,
     size: (u32, u32),
+    /// Bytes a texel.
+    texel: u32,
     padded_row: u32,
     state: Arc<Mutex<TextureCopy>>,
 }
 
 impl TextureReadback {
-    /// For pictures of `size`.
+    /// For pictures of `size` with 4 bytes a texel.
     pub fn new(device: &wgpu::Device, label: &str, size: (u32, u32)) -> Self {
-        let padded_row = (size.0 * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+        Self::with_texel_bytes(device, label, size, 4)
+    }
+
+    /// For pictures of `size` with `texel` bytes a texel.
+    pub fn with_texel_bytes(
+        device: &wgpu::Device,
+        label: &str,
+        size: (u32, u32),
+        texel: u32,
+    ) -> Self {
+        let padded_row = (size.0 * texel).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
         Self {
             buffer: device.create_buffer(&wgpu::BufferDescriptor {
                 label: Some(label),
@@ -299,6 +311,7 @@ impl TextureReadback {
                 mapped_at_creation: false,
             }),
             size,
+            texel,
             padded_row,
             state: Arc::default(),
         }
@@ -341,7 +354,10 @@ impl TextureReadback {
         *self.lock() = TextureCopy::Pending;
         let state = Arc::clone(&self.state);
         let buffer = self.buffer.clone();
-        let (padded_row, row) = (self.padded_row as usize, width as usize * 4);
+        let (padded_row, row) = (
+            self.padded_row as usize,
+            width as usize * self.texel as usize,
+        );
         self.buffer
             .slice(..)
             .map_async(wgpu::MapMode::Read, move |result| {

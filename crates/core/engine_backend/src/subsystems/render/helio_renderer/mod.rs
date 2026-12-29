@@ -1,5 +1,6 @@
 //! Helio renderer — wgpu-based, renders directly into a WgpuSurface each frame.
 
+mod accumulation;
 mod animated_content;
 pub mod camera_flight;
 pub mod camera_ground;

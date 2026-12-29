@@ -14,6 +14,9 @@ pulsar_scenedb = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 png = { workspace = true }
+exr = { workspace = true }
+# Every file goes through the engine's filesystem.
+engine_fs = { workspace = true }
 # How much room the output's disk has left.
 sysinfo = { workspace = true, features = ["disk"] }
 

@@ -11,6 +11,10 @@
 //!
 //! The session is headless to the plugins (no audio device is opened).
 //!
+//! A job with `samples` above 1 ticks to each moment the shutter is open
+//! and draws it, jittered; the render graph's accumulation node averages them
+//! in linear HDR before the tone map. Moments of another shot are left out.
+//!
 //! The job's format, the driver seam and the files are `pulsar_movie`; how to
 //! launch it and what it prints is `docs/public/docs/engine-dev/rendering/movie-rendering.md`.
 
@@ -92,6 +96,9 @@ fn run(
     let mut driver = pulsar_movie::driver::create(&job.driver, &job.driver_input)?;
     driver.prepare(&mut game.scene_store.write_traced().world)?;
     let range = job.frames(driver.length())?;
+    if job.video {
+        pulsar_movie::video::find_encoder()?;
+    }
     let files = ImageSequence::open(&job)?;
     let total = range.end - range.start;
     let skipped = range
@@ -107,8 +114,12 @@ fn run(
     });
     if skipped < total {
         let mut movie = Movie::new(game, driver, &job)?;
-        movie.render(&files, range, total, skipped)?;
+        movie.render(&files, range.clone(), total, skipped)?;
         movie.end();
+    }
+    if job.video {
+        phase("encoding the video");
+        pulsar_movie::video::encode(&job, &files, range)?;
     }
     say(Progress::Finished {
         written: total - skipped,
@@ -135,13 +146,16 @@ struct Movie<'a> {
     camera: Option<engine_backend::scene::CameraIdentity>,
     /// The time the game has been ticked to.
     time: f64,
+    /// The driver told of a cut since the last one was handled.
+    cut: bool,
+    /// The moment of the last picture kept, and its camera.
+    drawn: f64,
+    shown: Option<engine_backend::scene::CameraIdentity>,
 }
 
 /// What a pose showed.
 struct Shot {
     camera: RenderCamera,
-    /// Another shot than the pose before it.
-    cut: bool,
 }
 
 impl<'a> Movie<'a> {
@@ -202,6 +216,9 @@ impl<'a> Movie<'a> {
             viewer: None,
             camera: None,
             time: 0.0,
+            cut: false,
+            drawn: 0.0,
+            shown: None,
         })
     }
 
@@ -223,38 +240,117 @@ impl<'a> Movie<'a> {
             if self.game.control().quit_requested() {
                 return Err("the game asked to quit".into());
             }
-            let time = self.job.frame_rate.time_of(frame);
+            let times = self.job.sample_times(frame);
             let wanted = frame >= range.start && !files.is_finished(frame);
-            let shot = self.advance(time)?;
             if !wanted {
                 drawing = false;
-                // The pose is taken all the same (a driver sees every time),
-                // and the next drawn frame warms up for itself.
+                // Every moment is ticked and posed all the same (a driver sees
+                // every time, and the game runs as in a whole run), and the
+                // next drawn frame warms up for itself.
+                for &time in &times {
+                    self.advance(time)?;
+                }
                 continue;
             }
+            let shot = self.advance(times[0])?;
             let shot = shot.ok_or_else(|| {
                 format!("frame {frame}: the level has no camera and the driver names none")
             })?;
+            let cut = std::mem::take(&mut self.cut) || self.shown != self.camera;
             let warmup = if !drawing {
                 phase("warming up");
                 self.job.warmup_frames
-            } else if shot.cut {
+            } else if cut {
                 self.job.cut_warmup_frames
             } else {
                 0
             };
+            self.sample(None);
             for _ in 0..warmup {
                 // The game stands still; the renderer's own effects and
                 // histories run up.
                 self.draw(&shot.camera, step)?;
             }
-            let pixels = self.draw_final(frame, &shot, warmup > 0, step)?;
-            files.write_png(frame, &pixels)?;
+            // The renderer's clock follows the game's from picture to picture.
+            let seconds = if warmup > 0 {
+                step
+            } else {
+                times[0] - self.drawn
+            };
+            self.draw_frame(frame, &times, shot, warmup > 0, seconds)?;
+            self.write(files, frame)?;
             drawing = true;
             done += 1;
             say(Progress::Frame { frame, done, total });
         }
         Ok(())
+    }
+
+    /// Draw the frame's moments, the first of which `shot` is posed at.
+    fn draw_frame(
+        &mut self,
+        frame: u64,
+        times: &[f64],
+        shot: Shot,
+        jumped: bool,
+        seconds: f64,
+    ) -> Result<(), String> {
+        let accumulating = times.len() > 1 || self.job.exr;
+        let camera = self.camera;
+        self.shown = camera;
+        self.sample(accumulating.then_some(0));
+        self.draw_final(frame, &shot, jumped, seconds)?;
+        self.drawn = self.time;
+        if accumulating && self.renderer.accumulated_image().is_none() {
+            return Err(
+                "the level's render pipeline has no Sub-sample Accumulation node, which \
+                 `samples` and `exr` need: add it to the pipeline, before Post Process"
+                    .into(),
+            );
+        }
+        let mut index = 0;
+        // Moments past a cut within the exposure belong to the next shot.
+        let mut same_shot = true;
+        for &time in &times[1..] {
+            let shot = self.advance(time)?;
+            same_shot &= !self.cut && self.camera == camera;
+            let Some(shot) = shot.filter(|_| same_shot) else {
+                continue;
+            };
+            index += 1;
+            self.sample(Some(index));
+            let seconds = time - self.drawn;
+            self.draw_final(frame, &shot, false, seconds)?;
+            self.drawn = time;
+        }
+        Ok(())
+    }
+
+    /// The next drawings are sample `sample` of a picture, or ordinary ones.
+    fn sample(&mut self, sample: Option<u32>) {
+        self.renderer.set_accumulation(sample);
+        let jitter = sample
+            .filter(|_| self.job.samples > 1)
+            .map(|index| [halton(index + 1, 2) - 0.5, halton(index + 1, 3) - 0.5]);
+        self.renderer.renderer.set_camera_jitter_override(jitter);
+    }
+
+    /// Read back the finished picture and write the frame's files.
+    fn write(&mut self, files: &ImageSequence, frame: u64) -> Result<(), String> {
+        if self.job.exr {
+            let linear = self
+                .renderer
+                .accumulated_image()
+                .ok_or("the accumulated picture is gone")?;
+            let size = (linear.width(), linear.height());
+            let readback =
+                TextureReadback::with_texel_bytes(&self.device, "Movie linear frame", size, 16);
+            let pixels = self.read(&readback, &linear)?;
+            files.write_exr(frame, size.0, size.1, &pixels)?;
+        }
+        // The PNG last: a frame with one is finished.
+        let pixels = self.read(&self.readback, &self.picture)?;
+        files.write_png(frame, &pixels)
     }
 
     /// Tick the game to `time` and pose it there.
@@ -277,7 +373,7 @@ impl<'a> Movie<'a> {
         let Some(camera) = select_world_camera(&self.game.scene_store.read_traced(), target) else {
             return Ok(None);
         };
-        let cut = cut || (self.camera.is_some() && self.camera != camera.identity);
+        self.cut |= cut;
         self.camera = camera.identity;
         let source = StreamingSource::at(camera.position.to_array());
         let store = self.game.scene_store.read_traced();
@@ -287,7 +383,7 @@ impl<'a> Movie<'a> {
             _ => self.viewer = Some(sources::add(&store.world, source)),
         }
         drop(store);
-        Ok(Some(Shot { camera, cut }))
+        Ok(Some(Shot { camera }))
     }
 
     /// Draw one frame, the renderer's clock and filters `seconds` on.
@@ -296,7 +392,8 @@ impl<'a> Movie<'a> {
         let renderer = &mut self.renderer.renderer;
         renderer.set_frame_clock_delta(Some(seconds as f32));
         // The filters need a time above zero even while the clock stands.
-        renderer.set_frame_delta_override(Some(self.job.frame_rate.frame_seconds() as f32));
+        let sample_seconds = self.job.frame_rate.frame_seconds() / f64::from(self.job.samples);
+        renderer.set_frame_delta_override(Some(sample_seconds as f32));
         let aspect = self.job.width as f32 / self.job.height as f32;
         let turn = self.renderer.begin_frame();
         let frame = self.renderer.prepare_frame(
@@ -353,7 +450,7 @@ impl<'a> Movie<'a> {
             .then(|| "the renderer or the scene is still settling".into()))
     }
 
-    /// Draw the shot until it has everything it shows, and read it back.
+    /// Draw the shot until it has everything it shows.
     /// `jumped`: the camera has just arrived, so the level around it may
     /// still have to stream in.
     fn draw_final(
@@ -362,7 +459,7 @@ impl<'a> Movie<'a> {
         shot: &Shot,
         jumped: bool,
         step: f64,
-    ) -> Result<Vec<u8>, String> {
+    ) -> Result<(), String> {
         let started = Instant::now();
         let timeout = Duration::from_secs_f32(self.job.settle_timeout_seconds);
         // The first drawing moves the renderer's clock on; further ones of the
@@ -410,13 +507,13 @@ impl<'a> Movie<'a> {
                 }
             }
         }
-        self.read_picture()
+        Ok(())
     }
 
-    fn read_picture(&mut self) -> Result<Vec<u8>, String> {
-        self.readback.copy(&self.device, &self.queue, &self.picture);
+    fn read(&self, readback: &TextureReadback, texture: &wgpu::Texture) -> Result<Vec<u8>, String> {
+        readback.copy(&self.device, &self.queue, texture);
         self.wait_for_gpu()?;
-        match self.readback.take() {
+        match readback.take() {
             TextureCopy::Ready(pixels) => Ok(pixels),
             _ => Err("the frame could not be read back from the GPU".into()),
         }
@@ -428,4 +525,15 @@ impl<'a> Movie<'a> {
         drop(self.renderer);
         self.game.end_session();
     }
+}
+
+/// Term `index` of the Halton sequence of `base`, in `0..1`.
+fn halton(mut index: u32, base: u32) -> f32 {
+    let (mut result, mut fraction) = (0.0, 1.0);
+    while index > 0 {
+        fraction /= base as f32;
+        result += fraction * (index % base) as f32;
+        index /= base;
+    }
+    result
 }

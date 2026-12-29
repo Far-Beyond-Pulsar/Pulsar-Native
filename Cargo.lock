@@ -7904,6 +7904,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "helio-core",
+ "helio-feature-api",
  "helio-frame-api",
  "pulsar_reflection",
  "scenedb_api",
@@ -15990,6 +15991,8 @@ dependencies = [
 name = "pulsar_movie"
 version = "0.1.0"
 dependencies = [
+ "engine_fs",
+ "exr",
  "inventory",
  "png",
  "pulsar_plugins",

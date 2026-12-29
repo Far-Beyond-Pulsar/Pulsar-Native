@@ -9,15 +9,20 @@
 //! - [`MovieJob`]: what to render ([`job`]).
 //! - [`MovieDriver`]: what moves the world; a plugin registers one
 //!   ([`MovieDriverRegistration`], [`driver`]).
+//! - [`video`]: the frames encoded with the user's own `ffmpeg`.
 //! - [`ImageSequence`]: the files, written so that a run can be resumed
 //!   ([`sequence`]).
 //! - [`Progress`]: the lines the process prints for whoever launched it
 //!   ([`progress`]).
 
+// The tests write files of their own.
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 pub mod driver;
 pub mod job;
 pub mod progress;
 pub mod sequence;
+pub mod video;
 
 pub use driver::{MovieDriver, MovieDriverRegistration, Pose};
 pub use job::{FrameRate, MovieJob};

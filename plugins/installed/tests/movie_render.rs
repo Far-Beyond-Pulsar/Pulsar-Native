@@ -82,6 +82,8 @@ fn a_sample_level_renders_to_frames_and_resumes() {
             "height": HEIGHT,
             "frame_rate": { "numerator": 6 },
             "warmup_frames": 8,
+            "samples": 4,
+            "exr": true,
             "overwrite": std::env::var_os("PULSAR_MOVIE_OUT").is_some(),
         })
         .to_string(),
@@ -93,6 +95,7 @@ fn a_sample_level_renders_to_frames_and_resumes() {
     let first = pixels(&frame(0));
     let last = pixels(&frame(FRAMES - 1));
     assert!(!frame(FRAMES).exists(), "one frame too many");
+    assert!(frame(0).with_extension("exr").is_file(), "no EXR written");
     let lit = first.chunks(4).filter(|p| p[..3] != first[..3]).count();
     assert!(lit > 1000, "the first frame is flat: {lit} pixels differ");
     let moved = first

@@ -93,6 +93,28 @@ pub struct MovieJob {
     /// Otherwise finished frames are kept and skipped.
     #[serde(default)]
     pub overwrite: bool,
+    /// Moments each frame is drawn at and averaged, in linear HDR before the
+    /// tone map: motion blur, and anti-aliasing from jittering each one. 1:
+    /// one moment, the frame's time.
+    #[serde(default = "one")]
+    pub samples: u32,
+    /// How long of the frame the shutter is open, as the angle of a film
+    /// camera's: 360 is the whole frame, 180 half of it. Used when `samples`
+    /// is above 1.
+    #[serde(default = "default_shutter")]
+    pub shutter_angle: f32,
+    /// Also write each frame as `<name>.000123.exr`: the scene-linear picture
+    /// before exposure, tone map and grade, as 16-bit floats.
+    #[serde(default)]
+    pub exr: bool,
+    /// Also encode the frames to `<name>.mp4` with the `ffmpeg` on this
+    /// machine's `PATH` (nothing is downloaded).
+    #[serde(default)]
+    pub video: bool,
+}
+
+fn default_shutter() -> f32 {
+    180.0
 }
 
 fn default_width() -> u32 {
@@ -117,7 +139,7 @@ fn default_min_free() -> u64 {
 impl MovieJob {
     /// The job of the file at `path`, its output folder made absolute.
     pub fn load(path: &Path) -> Result<Self, String> {
-        let text = std::fs::read_to_string(path)
+        let text = engine_fs::virtual_fs::read_to_string(path)
             .map_err(|e| format!("cannot read the job {}: {e}", path.display()))?;
         let mut job: Self = serde_json::from_str(&text)
             .map_err(|e| format!("{}: not a movie job: {e}", path.display()))?;
@@ -161,7 +183,30 @@ impl MovieJob {
         if !(self.settle_timeout_seconds > 0.0) {
             return Err("settle_timeout_seconds must be above 0".into());
         }
+        if !(1..=1024).contains(&self.samples) {
+            return Err("samples must be 1 to 1024".into());
+        }
+        if !(self.shutter_angle > 0.0 && self.shutter_angle <= 360.0) {
+            return Err("shutter_angle must be above 0 and at most 360".into());
+        }
+        if self.video && (self.width % 2 != 0 || self.height % 2 != 0) {
+            return Err("video needs an even width and height".into());
+        }
         Ok(())
+    }
+
+    /// The moments frame `frame` is drawn at, in order: its own time for one
+    /// sample, otherwise spread over the part of the frame the shutter is
+    /// open. All of a frame's come before the next frame's.
+    pub fn sample_times(&self, frame: u64) -> Vec<f64> {
+        let start = self.frame_rate.time_of(frame);
+        if self.samples <= 1 {
+            return vec![start];
+        }
+        let open = f64::from(self.shutter_angle) / 360.0 * self.frame_rate.frame_seconds();
+        (0..self.samples)
+            .map(|sample| start + open * (f64::from(sample) + 0.5) / f64::from(self.samples))
+            .collect()
     }
 
     /// The frames to render of a movie `length` seconds long.
@@ -194,6 +239,9 @@ impl MovieJob {
                 "settle_timeout_seconds",
                 "min_free_mb",
                 "overwrite",
+                // Further files of the same pictures.
+                "exr",
+                "video",
             ] {
                 settings.remove(name);
             }
@@ -249,6 +297,22 @@ mod tests {
         bad.width = 0;
         assert!(bad.check().is_err());
         assert!(job().check().is_ok());
+    }
+
+    #[test]
+    fn samples_cover_the_open_shutter_in_order() {
+        let mut job = job();
+        assert_eq!(job.sample_times(12), vec![0.5]);
+        job.samples = 4;
+        let times = job.sample_times(0);
+        let frame = 1.0 / 24.0;
+        assert_eq!(times.len(), 4);
+        assert!(times.windows(2).all(|pair| pair[0] < pair[1]));
+        assert!(times[0] > 0.0 && times[3] < frame / 2.0);
+        job.shutter_angle = 360.0;
+        assert!(job.sample_times(0)[3] < job.sample_times(1)[0]);
+        job.shutter_angle = 0.0;
+        assert!(job.check().is_err());
     }
 
     #[test]

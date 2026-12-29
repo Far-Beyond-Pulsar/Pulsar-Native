@@ -1,20 +1,27 @@
-//! The files of a movie: one image a frame, each written beside its name and
-//! renamed into place, so that a file with a frame's name is a whole frame
-//! and a run that was stopped goes on where it was.
+//! The files of a movie: one image a frame (and its EXR when the job asks),
+//! each written atomically, so that a file with a frame's name is a whole
+//! frame and a run that was stopped goes on where it was.
 //!
 //! The folder also holds `<name>.movie.json`, what the frames were made
 //! from. A run whose job would draw other pictures refuses the folder rather
 //! than mixing two movies, unless it was told to overwrite.
 
-use std::io::Write as _;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
+
+use engine_fs::virtual_fs;
+use exr::prelude::{f16, Image, SpecificChannels, Vec2, WritableImage as _};
 
 use crate::MovieJob;
 
 /// Bytes a PNG of RGBA8 takes at most, with room for its chunks.
 fn png_bound(width: u32, height: u32) -> u64 {
     u64::from(width) * u64::from(height) * 4 + u64::from(height) + 4096
+}
+
+/// Bytes an EXR of half-float RGBA takes at most.
+fn exr_bound(width: u32, height: u32) -> u64 {
+    u64::from(width) * u64::from(height) * 8 + u64::from(height) * 16 + 65536
 }
 
 /// The image sequence a job writes.
@@ -26,13 +33,14 @@ pub struct ImageSequence {
     height: u32,
     min_free: u64,
     overwrite: bool,
+    exr: bool,
 }
 
 impl ImageSequence {
     /// Makes the folder and records what the frames come from.
     pub fn open(job: &MovieJob) -> Result<Self, String> {
         let folder = job.output.clone();
-        std::fs::create_dir_all(&folder).map_err(|e| say("make", &folder, &e))?;
+        virtual_fs::create_dir_all(&folder).map_err(|e| say("make", &folder, &e))?;
         let this = Self {
             folder,
             name: job.name.clone(),
@@ -40,11 +48,12 @@ impl ImageSequence {
             height: job.height,
             min_free: job.min_free_mb.saturating_mul(1 << 20),
             overwrite: job.overwrite,
+            exr: job.exr,
         };
         let record = this.folder.join(format!("{}.movie.json", this.name));
         let settings = job.picture_settings();
         if !job.overwrite {
-            if let Ok(old) = std::fs::read_to_string(&record) {
+            if let Ok(old) = virtual_fs::read_to_string(&record) {
                 if serde_json::from_str::<serde_json::Value>(&old)
                     .ok()
                     .as_ref()
@@ -60,9 +69,8 @@ impl ImageSequence {
                 return Ok(this);
             }
         }
-        this.commit(&record, |file| {
-            serde_json::to_writer_pretty(file, &settings).map_err(|e| e.to_string())
-        })?;
+        let text = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
+        this.commit(&record, &text)?;
         Ok(this)
     }
 
@@ -70,20 +78,31 @@ impl ImageSequence {
         &self.folder
     }
 
-    /// The file of frame `frame`.
+    /// The image of frame `frame`.
     pub fn path(&self, frame: u64) -> PathBuf {
         self.folder.join(format!("{}.{frame:06}.png", self.name))
     }
 
+    /// The EXR of frame `frame`.
+    pub fn exr_path(&self, frame: u64) -> PathBuf {
+        self.folder.join(format!("{}.{frame:06}.exr", self.name))
+    }
+
     /// Whether a previous run finished the frame.
     pub fn is_finished(&self, frame: u64) -> bool {
-        !self.overwrite && self.path(frame).is_file()
+        !self.overwrite
+            && virtual_fs::is_file(&self.path(frame))
+            && (!self.exr || virtual_fs::is_file(&self.exr_path(frame)))
     }
 
     /// The bytes the unfinished frames of `frames` take at most.
     pub fn estimate(&self, frames: Range<u64>) -> u64 {
         let left = frames.filter(|&frame| !self.is_finished(frame)).count() as u64;
-        left.saturating_mul(png_bound(self.width, self.height))
+        let mut frame = png_bound(self.width, self.height);
+        if self.exr {
+            frame = frame.saturating_add(exr_bound(self.width, self.height));
+        }
+        left.saturating_mul(frame)
     }
 
     /// Fails when `bytes` more would leave less room than the job keeps free.
@@ -115,39 +134,54 @@ impl ImageSequence {
             ));
         }
         self.check_room(png_bound(self.width, self.height))?;
-        self.commit(&self.path(frame), |file| {
-            let mut encoder = png::Encoder::new(file, self.width, self.height);
-            encoder.set_color(png::ColorType::Rgba);
-            encoder.set_depth(png::BitDepth::Eight);
-            encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
-            encoder.set_compression(png::Compression::Fast);
-            let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
-            writer.write_image_data(pixels).map_err(|e| e.to_string())?;
-            writer.finish().map_err(|e| e.to_string())
-        })
+        let mut file = Vec::new();
+        let mut encoder = png::Encoder::new(&mut file, self.width, self.height);
+        encoder.set_color(png::ColorType::Rgba);
+        encoder.set_depth(png::BitDepth::Eight);
+        encoder.set_source_srgb(png::SrgbRenderingIntent::Perceptual);
+        encoder.set_compression(png::Compression::Fast);
+        let mut writer = encoder.write_header().map_err(|e| e.to_string())?;
+        writer.write_image_data(pixels).map_err(|e| e.to_string())?;
+        writer.finish().map_err(|e| e.to_string())?;
+        self.commit(&self.path(frame), &file)
     }
 
-    /// Writes `path` through `<path>.tmp` and a rename.
-    fn commit(
+    /// Writes the EXR of frame `frame` from tightly packed rows of four
+    /// little-endian `f32`s a pixel, scene-linear. Alpha is written as 1.
+    pub fn write_exr(
         &self,
-        path: &Path,
-        write: impl FnOnce(&mut std::io::BufWriter<std::fs::File>) -> Result<(), String>,
+        frame: u64,
+        width: u32,
+        height: u32,
+        pixels: &[u8],
     ) -> Result<(), String> {
-        let mut staging = path.as_os_str().to_owned();
-        staging.push(".tmp");
-        let staging = PathBuf::from(staging);
-        let written = (|| {
-            let file = std::fs::File::create(&staging).map_err(|e| e.to_string())?;
-            let mut file = std::io::BufWriter::new(file);
-            write(&mut file)?;
-            file.flush().map_err(|e| e.to_string())?;
-            drop(file);
-            std::fs::rename(&staging, path).map_err(|e| e.to_string())
-        })();
-        written.map_err(|e| {
-            let _ = std::fs::remove_file(&staging);
-            say("write", path, &e)
-        })
+        let expected = u64::from(width) * u64::from(height) * 16;
+        if pixels.len() as u64 != expected {
+            return Err(format!(
+                "frame {frame} has {} bytes of linear colour, {expected} expected",
+                pixels.len()
+            ));
+        }
+        self.check_room(exr_bound(width, height))?;
+        let channels = SpecificChannels::rgba(|Vec2(x, y): Vec2<usize>| {
+            let at = (y * width as usize + x) * 16;
+            let channel = |c: usize| {
+                let mut bytes = [0; 4];
+                bytes.copy_from_slice(&pixels[at + c * 4..at + c * 4 + 4]);
+                f16::from_f32(f32::from_le_bytes(bytes))
+            };
+            (channel(0), channel(1), channel(2), f16::ONE)
+        });
+        let mut file = std::io::Cursor::new(Vec::new());
+        Image::from_channels((width as usize, height as usize), channels)
+            .write()
+            .to_buffered(&mut file)
+            .map_err(|e| say("encode", &self.exr_path(frame), &e))?;
+        self.commit(&self.exr_path(frame), file.get_ref())
+    }
+
+    fn commit(&self, path: &Path, content: &[u8]) -> Result<(), String> {
+        virtual_fs::write_file_atomically(path, content).map_err(|e| say("write", path, &e))
     }
 }
 
