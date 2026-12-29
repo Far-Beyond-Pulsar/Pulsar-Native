@@ -1323,6 +1323,16 @@ test = "crates/renderer/helio/crates/passes/3d/helio-pass-light-tree/tests/light
 status = "unverified"
 
 [[pass]]
+crate = "helio-pass-shelter"
+in_default_graph = true
+reads = []
+owner = "helio-pass-shelter"
+disposition = "keep: what lies open to the sky round the eye (helio_frame_api::shelter), asked of the frame's ray streams; in the frame while a pass asked for it; over frame contracts alone, reads no scene buffer"
+target_contract = "Phase 6; 03-gpu-reflection-and-rendering.md"
+test = "crates/renderer/helio/crates/passes/3d/helio-pass-shelter/tests/shelter.rs"
+status = "verified"
+
+[[pass]]
 crate = "helio-pass-wind"
 in_default_graph = true
 reads = ["level_wind"]

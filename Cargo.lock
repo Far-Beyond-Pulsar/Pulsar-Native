@@ -8058,6 +8058,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-pass-shelter"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.5",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "wgpu",
+]
+
+[[package]]
 name = "helio-pass-sky"
 version = "0.1.0"
 dependencies = [
@@ -8465,6 +8477,7 @@ dependencies = [
  "helio-pass-postprocess",
  "helio-pass-reference",
  "helio-pass-selection-outline",
+ "helio-pass-shelter",
  "helio-pass-ssr",
  "helio-pass-wind",
  "helio-spine",
@@ -8831,6 +8844,7 @@ dependencies = [
  "helio-pass-light-tree",
  "helio-pass-media-composite",
  "helio-pass-reference",
+ "helio-pass-shelter",
  "helio-pass-ssr",
  "helio-pass-status-screen",
  "helio-pass-tsr",
@@ -13998,6 +14012,7 @@ name = "particles_component"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "engine_backend",
  "engine_class_derive",
  "engine_fs",
  "engine_state",
@@ -14008,7 +14023,9 @@ dependencies = [
  "helio-scene-join",
  "helio_component",
  "profiling_api",
+ "pulsar_air",
  "pulsar_gravity",
+ "pulsar_liquids",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
@@ -16832,6 +16849,7 @@ dependencies = [
  "helio-pass-postprocess",
  "helio-pass-reference",
  "helio-pass-selection-outline",
+ "helio-pass-shelter",
  "helio-pass-ssr",
  "helio-pass-status-screen",
  "helio-pass-tsr",
@@ -19226,7 +19244,6 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "profiling_api",
- "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_world_registry",

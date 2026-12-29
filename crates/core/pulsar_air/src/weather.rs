@@ -55,6 +55,29 @@ pub struct Weather {
     pub runs: f32,
 }
 
+/// Rain of 1 mm an hour takes so much of the light in a metre, and more rain
+/// more, to this power: one sees 11.6 km (Atlas 1953).
+const RAIN: (f32, f32) = (0.25e-3, 0.63);
+/// Snow, as 1 mm of water an hour: 11 dB in a km (Warner and Gunn 1969).
+const SNOW: f32 = 2.5e-3;
+
+/// Millimetres an hour of so many metres a second.
+pub fn an_hour(metres: f32) -> f32 {
+    metres.max(0.0) * 1000.0 * 3600.0
+}
+
+impl Weather {
+    /// How much of the light the rain in the air takes in a metre.
+    pub fn rain_takes(&self) -> f32 {
+        RAIN.0 * an_hour(self.rain).powf(RAIN.1)
+    }
+
+    /// The same of the snow.
+    pub fn snow_takes(&self) -> f32 {
+        SNOW * an_hour(self.snow)
+    }
+}
+
 /// The weather at `place`. None where there is none.
 pub fn at(world: &World, place: DVec3) -> Option<Weather> {
     let mut one = Vec::with_capacity(1);
