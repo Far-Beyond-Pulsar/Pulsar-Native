@@ -30,7 +30,9 @@
 //! Tracing" group), `CROWD_FRAMES_SPANS` (how many
 //! of the profiler's spans to print, the longest first: what the tick and the
 //! draw are made of. The profiler costs something itself, so take the totals
-//! from a run without it).
+//! from a run without it), `FRAMES_CARD` (`none`: no graphics card at all, for
+//! what the processor takes by itself; with `CROWD_FRAMES_FRAMES=360`, since
+//! the people start to walk after a time and such frames are short).
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
