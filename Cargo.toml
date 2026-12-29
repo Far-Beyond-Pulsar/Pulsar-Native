@@ -75,6 +75,10 @@ members = [
     "plugins/vendor/sprite_editor/editor",
     "plugins/vendor/sprite_editor/component",
     # Skeletal animation editor; built-in plugin of the editor.
+    "plugins/vendor/sequencer",
+    "plugins/vendor/sequencer/editor",
+    "plugins/vendor/sequencer/format",
+    "plugins/vendor/sequencer/runtime",
     "plugins/vendor/skm_editor",
     # The skeletal asset formats, shared by that plugin and the asset importer.
     "plugins/vendor/skm_editor/skeletal_assets",
@@ -552,6 +556,7 @@ editor_task_queue                  = { path = "crates/core/editor_task_queue" }
 asset_preparation = { path = "crates/core/asset_preparation" }
 asset_import                       = { path = "crates/core/asset_import" }
 asset_export                       = { path = "crates/core/asset_export" }
+sequencer_plugin = { path = "plugins/vendor/sequencer" }
 skeletal_assets                    = { path = "plugins/vendor/skm_editor/skeletal_assets" }
 animation_component                = { path = "plugins/vendor/skm_editor/component" }
 # The object kinds' plugins. Each plugin's root crate (`<kind>_plugin`, the
@@ -780,6 +785,7 @@ pulsar_dialog_embed    = { path = "crates/core/pulsar_dialog_embed" }
 pulsar_studio_client  = { path = "crates/core/pulsar_studio_client" }
 ui_problems           = { path = "crates/editor/ui_problems" }
 ui_flamegraph         = { path = "crates/editor/ui_flamegraph" }
+ui_gpu_canvas         = { path = "crates/editor/ui_gpu_canvas" }
 ui_vram_map           = { path = "crates/editor/ui_vram_map" }
 ui_scene_inspector    = { path = "crates/editor/ui_scene_inspector" }
 ui_file_manager       = { path = "crates/editor/ui_file_manager" }

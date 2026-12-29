@@ -26,7 +26,9 @@
 
 use crate::render_camera::RenderCamera;
 use engine_backend::scene::game_hooks::ViewTurn;
-use engine_backend::scene::{hierarchy_transform::world_matrix_of, SceneWorldExt};
+use engine_backend::scene::{
+    hierarchy_transform::world_matrix_of, SceneWorldExt, ViewOverride,
+};
 use helio_component::components::{
     camera_on_object, highest_priority_camera, CameraRig, ResolvedProjection, SelectedCamera,
 };
@@ -190,6 +192,15 @@ fn select_world_camera_turned(
     turn: Option<&ViewTurn>,
 ) -> Option<RenderCamera> {
     let world = &store.world;
+    // A held view (`ViewOverride`, a cutscene for one) is above the view target.
+    let held = world.query::<&ViewOverride>().next().map(|(entity, _)| entity);
+    if let Some(target) = held {
+        let camera = view_target_camera(world, target, None)
+            .or_else(|| render_camera(world, target, None, None));
+        if camera.is_some() {
+            return camera;
+        }
+    }
     if let Some(camera) = view_target.and_then(|target| view_target_camera(world, target, turn)) {
         return Some(camera);
     }
@@ -268,6 +279,35 @@ mod tests {
             resolved.up
         );
         assert!(resolved.forward.abs_diff_eq(glam::Vec3::NEG_Z, 1e-5));
+    }
+
+    #[test]
+    fn a_held_view_is_above_the_view_target_and_goes_back() {
+        let mut store = engine_backend::scene::new_scene();
+        let mut at = |id: &str, x: f64| {
+            let entity = store
+                .world
+                .spawn_object(engine_backend::scene::SpawnObject::new(id).with_id(id))
+                .unwrap();
+            store.world.insert(entity, ObjectType::Camera);
+            store.world.insert(
+                entity,
+                Transform {
+                    position: [x, 0.0, 0.0],
+                    rotation: [0.0; 3],
+                    scale: [1.0; 3],
+                },
+            );
+            entity
+        };
+        let _other = at("other", 1.0);
+        let held = at("held", 2.0);
+
+        store.world.insert(held, ViewOverride);
+        let camera = select_world_camera(&store, None).expect("held camera");
+        assert_eq!(camera.position.x, 2.0);
+        store.world.remove::<ViewOverride>(held);
+        assert!(select_world_camera(&store, None).is_some());
     }
 
     #[test]

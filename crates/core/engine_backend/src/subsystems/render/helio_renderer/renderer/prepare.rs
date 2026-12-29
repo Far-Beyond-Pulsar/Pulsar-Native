@@ -183,7 +183,7 @@ impl HelioRenderer {
             height,
             format,
             SceneRendererOptions {
-                editor_mode: true,
+                editor_mode: self.editor_overlays,
                 device: DeviceOwner::Host,
                 pipeline: self.requested_pipeline.get(),
                 construct_pump: self.construct_pump.clone(),

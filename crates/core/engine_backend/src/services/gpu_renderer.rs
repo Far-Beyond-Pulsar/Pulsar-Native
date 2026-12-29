@@ -454,6 +454,14 @@ impl GpuRenderer {
             .is_some_and(|renderer| renderer.needs_build())
     }
 
+    /// Whether the last frame drew the render pipeline asked for
+    /// (`HelioRenderer::pipeline_settled`).
+    pub fn pipeline_settled(&mut self) -> bool {
+        self.helio_renderer
+            .as_mut()
+            .is_some_and(|renderer| renderer.pipeline_settled())
+    }
+
     /// What the last frame was for: drawn for the user or the scene, drawn
     /// for content that moves on its own, or skipped because nothing changed
     /// (the service's frame policy, `render_runtimes::PacingPolicy`).
@@ -644,6 +652,14 @@ impl GpuRenderer {
     pub fn set_pipeline_build(&mut self, mode: crate::subsystems::render::PipelineBuildMode) {
         if let Some(renderer) = self.helio_renderer.as_mut() {
             renderer.set_pipeline_build(mode);
+        }
+    }
+
+    /// Draw the game's view, without the editor's helpers, when `false`
+    /// (`HelioRenderer::set_editor_overlays`). Set before it first draws.
+    pub fn set_editor_overlays(&mut self, on: bool) {
+        if let Some(renderer) = self.helio_renderer.as_mut() {
+            renderer.set_editor_overlays(on);
         }
     }
 

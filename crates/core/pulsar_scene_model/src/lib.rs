@@ -44,7 +44,7 @@ pub use attachments::{
 };
 pub use components::{
     Name, NotShown, Parent, RemoteSelected, RenderProps, Selected, SiblingIndex, StableId,
-    Transform, TransformValue, Visibility,
+    Transform, TransformValue, ViewOverride, Visibility,
 };
 pub use frames::{FrameKey, FramePose, FrameTime, RigidFrame, SpaceSlot};
 #[cfg(feature = "gpu")]

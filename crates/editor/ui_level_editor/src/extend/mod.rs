@@ -622,6 +622,24 @@ pub fn save_level_now(state: &SharedState, path: &std::path::Path) -> Result<(),
     crate::ui::save::save_now(state, path, None).map(|_| ())
 }
 
+// ── Play ────────────────────────────────────────────────────────────────────
+
+/// Work Play does first, on the scene it is about to snapshot: whatever a
+/// tool posed for preview is undone, so the game starts from the level.
+pub struct PlayHook {
+    pub origin: &'static str,
+    /// Stable id within the plugin (`"sequencer.previews"`).
+    pub id: &'static str,
+    pub before_play: fn(&engine_backend::scene::SharedScene),
+}
+
+/// Run every registered play hook.
+pub fn run_play_hooks(scene: &engine_backend::scene::SharedScene) {
+    for hook in pulsar_plugins::registered::<PlayHook>() {
+        (hook.before_play)(scene);
+    }
+}
+
 // ── Interactions, selection, properties, framing ────────────────────────────
 
 /// An interaction a plugin's tool keeps going across frames (a sculpt
@@ -849,6 +867,7 @@ extension_point!(
     LevelComponentSection: "editor.level_component_section", |r| r.class_name, (r.title)();
     WorldSettingField: "editor.world_setting_field", |r| r.id, (r.label)();
     SaveHook: "editor.save_hook", |r| r.id, r.id;
+    PlayHook: "editor.play_hook", |r| r.id, r.id;
     EditorData: "editor.level_data", |r| r.key, r.key;
     Interaction: "editor.interaction", |r| r.id, r.id;
     SelectionFollowUp: "editor.selection_follow_up", |r| r.id, r.id;

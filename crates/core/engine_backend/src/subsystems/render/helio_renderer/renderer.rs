@@ -966,6 +966,8 @@ pub struct HelioRenderer {
     /// The progress of the viewport's pipeline builds, shared with the UI
     /// ([`HelioEditorMailbox::build_monitor`]).
     build_monitor: helio_core::shader::BuildMonitor,
+    /// Draw what only the editor shows (helpers, debug views) over the scene.
+    editor_overlays: bool,
     /// The editor's `construct` pump, run by the scene renderer each frame.
     construct_pump: Option<crate::scene::EditorConstructPump>,
     /// What `inner` was built from: the pipeline, or why none runs.
@@ -1175,6 +1177,13 @@ impl HelioRenderer {
         self.pipeline_build = mode;
     }
 
+    /// Whether this renderer draws the editor's helpers (on by default). Off,
+    /// it draws what the game would: camera outputs and previews. Set before
+    /// it first draws.
+    pub fn set_editor_overlays(&mut self, on: bool) {
+        self.editor_overlays = on;
+    }
+
     pub fn new(scene_store: crate::scene::SharedScene) -> Self {
         let (command_sender, command_receiver) = mpsc::channel();
         Self {
@@ -1230,6 +1239,7 @@ impl HelioRenderer {
             view_changed: false,
             pipeline_build: super::scene_renderer::PipelineBuildMode::Blocking,
             build_monitor: Default::default(),
+            editor_overlays: true,
             construct_pump: None,
             applied_pipeline: None,
             pending_errors: Arc::new(Mutex::new(Vec::new())),
@@ -1684,6 +1694,17 @@ impl HelioRenderer {
     /// content that moves on its own, or skipped because nothing changed.
     pub fn frame_kind(&self) -> FrameKind {
         self.frame_kind
+    }
+
+    /// Whether the next frame draws the pipeline the host asked for, not the
+    /// status screen (nothing assigned, still building, or did not build).
+    /// A host that keeps a frame it reads back waits for this.
+    pub fn pipeline_settled(&mut self) -> bool {
+        !self.needs_build()
+            && self.inner.as_ref().is_some_and(|inner| {
+                let renderer = &inner.scene.renderer;
+                !renderer.pipeline_change_pending() && renderer.pipeline_status().is_ready()
+            })
     }
 
     pub fn needs_build(&mut self) -> bool {

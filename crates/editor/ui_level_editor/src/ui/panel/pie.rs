@@ -41,8 +41,19 @@ pub(crate) fn begin_pie(
         );
         return;
     }
+    // Hooks lock the scene, so run them outside the state lock.
+    let edited = {
+        let mut state = shared_state.write();
+        if state.scene.refuses_play() {
+            return;
+        }
+        state.scene.is_edit_mode().then(|| state.scene.shared_scene())
+    };
+    if let Some(scene) = edited {
+        crate::extend::run_play_hooks(&scene);
+    }
     {
-        // One lock: nobody holds the level between the question and the snapshot.
+        // Recheck under the lock used for the snapshot after the hooks ran.
         let mut state = shared_state.write();
         if state.scene.refuses_play() {
             return;

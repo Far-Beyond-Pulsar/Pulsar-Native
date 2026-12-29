@@ -199,3 +199,6 @@
 [submodule "plugins/vendor/geometry"]
 	path = plugins/vendor/geometry
 	url = https://github.com/Far-Beyond-Pulsar/Plugin_Geometry.git
+[submodule "plugins/vendor/sequencer"]
+	path = plugins/vendor/sequencer
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_Sequencer.git
