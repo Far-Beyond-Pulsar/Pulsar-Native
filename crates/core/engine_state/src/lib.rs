@@ -72,6 +72,8 @@
 //! onto this system (it replaced a single-consumer `smol::channel` bus with
 //! multi-listener [`ResourceHandle::changed`]).
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 #[cfg_attr(target_arch = "wasm32", path = "discord_web.rs")]
 mod discord;
 mod multiuser;

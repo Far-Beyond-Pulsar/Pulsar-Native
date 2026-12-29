@@ -174,7 +174,7 @@ fn open_fixture_on(
     cx: &mut TestAppContext,
     state: Arc<parking_lot::RwLock<LevelEditorState>>,
 ) -> Fixture {
-    cx.update(|cx| ui::init(cx));
+    cx.update(ui::init);
     let window = cx.open_window(size(px(380.), px(1000.)), |window, cx| {
         let panel = cx.new(|cx| PropertiesPanelWrapper::new(state.clone(), window, cx));
         Host { panel }
@@ -536,7 +536,7 @@ impl Render for Synth {
 #[gpui::test]
 #[ignore = "manual measurement; see module docs"]
 fn widget_layout_cost_report(cx: &mut TestAppContext) {
-    cx.update(|cx| ui::init(cx));
+    cx.update(ui::init);
     let rows: usize = std::env::var("PROPS_PERF_ROWS")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -721,7 +721,7 @@ fn sculpt_stamps_do_not_rebuild_the_properties_section(cx: &mut TestAppContext) 
     let _lock = RENDER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
     use installed_plugins::voxel_plugin::voxel_component::VoxelTerrainComponent;
 
-    cx.update(|cx| ui::init(cx));
+    cx.update(ui::init);
     // A selected terrain with its layer stack (the heaviest card), built
     // from their serialized values.
     let state = scene_with_components(&[]);
@@ -768,7 +768,6 @@ fn sculpt_stamps_do_not_rebuild_the_properties_section(cx: &mut TestAppContext) 
         let mut world = state.scene.world_mut();
         let terrains: Vec<_> = world
             .query::<&VoxelTerrainComponent>()
-            .into_iter()
             .map(|(entity, _)| entity)
             .collect();
         assert_eq!(terrains.len(), 1);
@@ -930,7 +929,7 @@ fn properties_panel_resize_report(cx: &mut TestAppContext) {
         }
         // Every timer, heaviest first (nested timers count in their parents too).
         let mut rows: Vec<_> = s.timers.iter().collect();
-        rows.sort_by(|a, b| b.1.total.cmp(&a.1.total));
+        rows.sort_by_key(|row| std::cmp::Reverse(row.1.total));
         for (name, t) in rows.into_iter().take(40) {
             eprintln!(
                 "  {name:<44} {:>8.1} x/frame {:>8.3} ms/frame (max {:.3} ms)",

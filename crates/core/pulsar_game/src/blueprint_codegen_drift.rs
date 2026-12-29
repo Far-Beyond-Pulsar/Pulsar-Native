@@ -51,7 +51,7 @@ pub(crate) mod reference_actor {
 
     // Deliberately hand-written: the EngineClass derive requires a `Default`
     // constructor, as the exporter's `impl Default` provides.
-    #[allow(clippy::derivable_impls)]
+    #[expect(clippy::derivable_impls)]
     impl Default for DriftProbeReference {
         fn default() -> Self {
             Self {}

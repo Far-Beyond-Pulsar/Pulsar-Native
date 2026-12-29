@@ -492,7 +492,7 @@ mod tests {
 
     #[test]
     fn capabilities_only_for_level_files() {
-        assert!(capabilities_for_file(Path::new("a.level")).len() > 0);
+        assert!(!capabilities_for_file(Path::new("a.level")).is_empty());
         assert!(capabilities_for_file(Path::new("a.rs")).is_empty());
     }
 

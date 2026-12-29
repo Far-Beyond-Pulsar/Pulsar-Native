@@ -4,6 +4,8 @@
 //! The example person is a ragdoll only in a project that asks for one.
 //! Headless: the engine's own frame loop, no window and no GPU.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 

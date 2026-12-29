@@ -991,21 +991,6 @@ fn compact_json(value: &serde_json::Value) -> String {
     }
 }
 
-#[cfg(test)]
-mod slot_override_tests {
-    use super::compact_json;
-    use serde_json::json;
-
-    #[test]
-    fn values_are_shortened_for_one_line() {
-        assert_eq!(compact_json(&json!("text")), "text");
-        assert_eq!(compact_json(&json!([1.0, 0.5])), "[1.0,0.5]");
-        let long = compact_json(&json!("x".repeat(100)));
-        assert_eq!(long.chars().count(), 48);
-        assert!(long.ends_with('…'));
-    }
-}
-
 /// For each attached facade (`Presentation::Facade`), by index, the
 /// attached instances nested under it whose class it requires: shown in its
 /// card, not as cards of their own.
@@ -1042,4 +1027,19 @@ pub(crate) fn parent_index(component: &ComponentInstance) -> Option<usize> {
         .get("__parent_index")
         .and_then(|v| v.as_u64())
         .map(|v| v as usize)
+}
+
+#[cfg(test)]
+mod slot_override_tests {
+    use super::compact_json;
+    use serde_json::json;
+
+    #[test]
+    fn values_are_shortened_for_one_line() {
+        assert_eq!(compact_json(&json!("text")), "text");
+        assert_eq!(compact_json(&json!([1.0, 0.5])), "[1.0,0.5]");
+        let long = compact_json(&json!("x".repeat(100)));
+        assert_eq!(long.chars().count(), 48);
+        assert!(long.ends_with('…'));
+    }
 }

@@ -20,6 +20,8 @@
 //! - the session ends every role (`end_play`) and leaves none behind.
 //!
 //! No window, no GPU. The game executable is not built (`skip_build`).
+
+#![expect(clippy::disallowed_methods)]
 #![cfg(feature = "scripting")]
 
 use std::path::{Path, PathBuf};

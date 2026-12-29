@@ -11,6 +11,8 @@
 //!
 //! See `docs/public/docs/engine-dev/scene-data/level-files.md`.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 mod convert;
 mod heads;
 mod index;

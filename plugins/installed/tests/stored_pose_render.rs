@@ -69,7 +69,7 @@ const HEIGHT_ABOVE: f64 = 20.0;
 
 fn sun(state: &mut LevelEditorState) {
     let mut sun = Transform::default();
-    sun.rotation = [-50.0, 35.0, 0.0].into();
+    sun.rotation = [-50.0, 35.0, 0.0];
     add_sun(state, sun);
 }
 
@@ -105,7 +105,7 @@ fn stored_level() -> LevelEditorState {
 fn object_level(pose: &Pose) -> LevelEditorState {
     let mut state = LevelEditorState::new();
     let mut transform = Transform::default();
-    transform.position = [0.0, HEIGHT_ABOVE, 0.0].into();
+    transform.position = [0.0, HEIGHT_ABOVE, 0.0];
     transform.rotation = pose.rotation;
     transform.scale = pose.scale;
     let id = add_object_at(&mut state, "tree", transform);

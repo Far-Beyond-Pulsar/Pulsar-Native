@@ -69,7 +69,7 @@ impl Render for Host {
 }
 
 fn assert_reads_once(state: LevelEditorState, cx: &mut TestAppContext, draw: Draw) {
-    cx.update(|cx| ui::init(cx));
+    cx.update(ui::init);
     let writer_got_in = Arc::new(parking_lot::Mutex::new(Vec::new()));
     let host = Host {
         state: Arc::new(RwLock::new(state)),

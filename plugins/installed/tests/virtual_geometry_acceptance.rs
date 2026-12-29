@@ -33,6 +33,8 @@
 //! Run with `--nocapture` to see the measured differences; set
 //! `RENDER_ACCEPTANCE_DUMP_DIR` to write the frames as PNGs.
 
+#![expect(clippy::disallowed_methods)]
+
 // The meshes' features register with the renderer as in the editor.
 use installed_plugins as _;
 use std::time::{Duration, Instant};
@@ -404,7 +406,7 @@ impl Harness {
         let start = Instant::now();
         loop {
             let frame = self.frames(renderer, 4);
-            if installed_plugins::meshes_plugin::meshes_component::host_part::virtual_geometry_runtime(&renderer)
+            if installed_plugins::meshes_plugin::meshes_component::host_part::virtual_geometry_runtime(renderer)
                 .expect("the viewport renderer is built")
                 .any_ready()
             {

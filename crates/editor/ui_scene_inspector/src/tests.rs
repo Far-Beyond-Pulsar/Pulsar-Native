@@ -19,7 +19,7 @@ use crate::utils::outline::Mode;
 const OBJECTS: usize = 40_000;
 
 /// A component nothing describes.
-struct Opaque(#[allow(dead_code)] [u8; 40]);
+struct Opaque(#[expect(dead_code)] [u8; 40]);
 
 fn populate(world: &mut World) -> Vec<Entity> {
     let mut objects = Vec::with_capacity(OBJECTS);
@@ -81,7 +81,7 @@ fn every_view_and_tab_draws_over_a_live_scene(cx: &mut TestAppContext) {
     let objects = populate(&mut scene.write().world);
     let published = scene_directory::publish(&scene, Box::new(|| "Test scene".to_string()));
 
-    cx.update(|cx| ui::init(cx));
+    cx.update(ui::init);
     let window = cx.open_window(size(px(1600.), px(940.)), SceneInspectorView::new);
     let view = window.root(cx).unwrap();
     let mut cx = VisualTestContext::from_window(window.into(), cx);

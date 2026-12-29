@@ -35,6 +35,8 @@
 //! | [`provider`] | [`ContentFsProvider`]: serves a pak through `engine_fs::virtual_fs`, so path-based loaders read it |
 //! | [`settings`] | [`ProjectSettings`]: `Pulsar/project.json` |
 //! | [`registry`] | [`AssetRegistry`]: `Pulsar/asset_registry.json` |
+
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
 #![cfg_attr(not(test), warn(clippy::unwrap_used))]
 
 pub mod asset_ids;

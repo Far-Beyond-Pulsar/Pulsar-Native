@@ -10,9 +10,9 @@
 # `architecture/std-fs-allowed.txt`; that list only shrinks (`just arch`,
 # tools/repo_check).
 #
-# Tests, benches and examples need no allowance, `#[cfg(test)]` modules included:
-# CI denies the lint for the libraries and binaries (`--lib --bins`) and lints the
-# rest with `-A clippy::disallowed-methods`.
+# Tests, benches and examples may use it, and need no line in that list: each starts
+# with `#![expect(clippy::disallowed_methods)]`, and a crate whose `#[cfg(test)]` code
+# does with `#![cfg_attr(test, expect(clippy::disallowed_methods))]`.
 #
 # A crate reads the nearest clippy.toml only. Trees with their own rules carry
 # their own file and are named in `[fs]` of architecture/layers.toml.

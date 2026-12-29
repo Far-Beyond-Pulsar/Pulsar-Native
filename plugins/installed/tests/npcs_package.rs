@@ -1,6 +1,8 @@
 //! What a packaged game gets of a level with NPCs: the navmesh, the behavior
 //! and the ones it runs, their graphs compiled, and the navigation types.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::Path;
 
 use installed_plugins as _;

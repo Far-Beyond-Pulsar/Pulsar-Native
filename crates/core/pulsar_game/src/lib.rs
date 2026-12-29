@@ -17,6 +17,7 @@
 //! `client` feature, on by default. A dedicated server's build leaves it out:
 //! the same game, with no wgpu, Helio or winit in it.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 pub use pulsar_core::{EventBuffer, EventReader, EventWriter, GameTime, TaskPool, TickMode};

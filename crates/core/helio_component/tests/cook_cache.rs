@@ -6,6 +6,8 @@
 //! This is its own test binary because the derived-data cache directory and
 //! the residency budget are process-wide.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -59,7 +61,7 @@ fn textures_are_cooked_once_rebuilt_from_disk_and_heal_a_bad_entry() {
     let first = LoadedTexture::load(&image).unwrap();
     let after_first = derived_stats();
     assert_eq!(after_first.misses - before.misses, 1);
-    assert_eq!(after_first.bytes_written > before.bytes_written, true);
+    assert!(after_first.bytes_written > before.bytes_written);
     let cooked = first.cooked(CookFormat::Bc7).unwrap();
     assert_eq!((cooked.format, cooked.mip_count()), (CookFormat::Bc7, 7));
     assert_eq!(cache_files(&cache), 1);

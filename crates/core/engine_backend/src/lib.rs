@@ -5,6 +5,7 @@
 //! It is designed to be modular and extensible, allowing developers to
 //! build high-performance games with ease.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 /// The clock: `std::time`, except in a browser, where reading it panics.

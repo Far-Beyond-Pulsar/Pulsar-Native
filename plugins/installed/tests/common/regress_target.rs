@@ -1,5 +1,8 @@
 //! The offscreen target the render regression examples draw the editor's renderer into.
 
+// What is unused depends on the test that has this module, so this is not `expect`.
+#![allow(dead_code)]
+
 use std::path::Path;
 use std::time::{Duration, Instant};
 

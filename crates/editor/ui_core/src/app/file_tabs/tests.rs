@@ -201,8 +201,8 @@ fn a_file_open_in_an_editor_keeps_its_name(cx: &mut TestAppContext) {
     }
     cx.update_window(editor.window, |_, window, cx| {
         editor.drawer.update(cx, |drawer, cx| {
-            drawer.handle_drop_on_folder_new(&old, &[maps.clone()], window, cx);
-            drawer.handle_external_drop_on_folder(&old, &[file.clone()], window, cx);
+            drawer.handle_drop_on_folder_new(&old, std::slice::from_ref(&maps), window, cx);
+            drawer.handle_external_drop_on_folder(&old, std::slice::from_ref(&file), window, cx);
             assert!(!old.join("b.level").exists(), "nor copied");
             drawer.set_clipboard(vec![maps.clone()], true);
             assert!(drawer.paste_into(&old, cx).is_empty());

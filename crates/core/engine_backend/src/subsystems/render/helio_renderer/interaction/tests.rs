@@ -71,7 +71,7 @@ fn the_handles_keep_their_size_on_screen_at_any_field_of_view() {
 
 #[test]
 fn press_captures_without_hover_and_drag_continues_off_handle() {
-    let (mut world, mut interaction, entity) = setup(GizmoType::Translate);
+    let (world, mut interaction, entity) = setup(GizmoType::Translate);
     let pivot = Vec3::new(0.0, 0.0, -10.0);
     let length = interaction.view.length(pivot).unwrap();
     let start = pivot + Vec3::X * length * 0.7;
@@ -252,7 +252,7 @@ fn plane_and_center_handles_capture_and_locked_objects_do_not() {
 
 #[test]
 fn rotation_follows_ring_plane_and_preserves_other_fields() {
-    let (mut world, mut interaction, entity) = setup(GizmoType::Rotate);
+    let (world, mut interaction, entity) = setup(GizmoType::Rotate);
     let pivot = Vec3::new(0.0, 0.0, -10.0);
     let length = interaction.view.length(pivot).unwrap();
     let start = pivot + Vec3::new(0.6, 0.6, 0.0) * length;
@@ -484,7 +484,7 @@ fn spawn_cube(world: &mut World, id: &str, z: f64) {
 
 #[test]
 fn a_cursorless_move_moves_the_selection_whatever_tool_is_chosen() {
-    let (mut world, mut interaction, entity) = setup(GizmoType::None);
+    let (world, mut interaction, entity) = setup(GizmoType::None);
     let before = world.get::<Transform>(entity).unwrap().load();
     let (primary, pivot) = interaction.movable_selection(&world).unwrap();
     assert_eq!((primary, pivot), (entity, DVec3::new(0.0, 0.0, -10.0)));

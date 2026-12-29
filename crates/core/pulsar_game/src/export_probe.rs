@@ -17,6 +17,7 @@ mod generated {
     // The generated file is an `events.rs`: it names this crate as
     // `pulsar_game` and may leave helpers unused.
     #![allow(dead_code, unused_imports)]
+    #![expect(clippy::allow_attributes)]
     include!("export_probe_actor.rs");
 }
 

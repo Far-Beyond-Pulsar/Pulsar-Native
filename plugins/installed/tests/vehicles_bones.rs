@@ -1,6 +1,8 @@
 //! Cars whose wheels are bones of a skinned body: the vehicles plugin drives
 //! the pose the meshes hold, over the real physics. Headless.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::{Path, PathBuf};
 use std::sync::OnceLock;
 use std::time::Duration;

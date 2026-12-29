@@ -240,7 +240,7 @@ impl Day {
         self.now += STEP;
         self.talk(random);
         self.listen(random);
-        if self.now % 2_000 == 0 {
+        if self.now.is_multiple_of(2_000) {
             self.move_on();
         }
         self.check();

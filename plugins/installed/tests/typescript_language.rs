@@ -10,6 +10,8 @@
 //! By default, the server path names a missing file. The opt-in live test
 //! takes a local CLI from PULSAR_TEST_TS_CLI and never installs packages.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 

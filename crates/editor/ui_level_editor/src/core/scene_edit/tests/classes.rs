@@ -21,7 +21,7 @@ fn light_json(intensity: f32) -> Value {
 /// The fallback project root is process-wide: a test that sets it holds
 /// this until it ends (panicking or not), so parallel tests don't see each
 /// other's projects.
-struct FallbackProjectRoot(#[allow(dead_code)] std::sync::MutexGuard<'static, ()>);
+struct FallbackProjectRoot(#[expect(dead_code)] std::sync::MutexGuard<'static, ()>);
 
 impl FallbackProjectRoot {
     fn set(root: &Path) -> Self {
@@ -153,7 +153,7 @@ fn save_writes_only_overrides_and_load_follows_class_edits() {
     let b = place(world, &dir, 1.0);
 
     // Override one value on a, and a variable.
-    let entity = light_instance(&world, &a);
+    let entity = light_instance(world, &a);
     world
         .get_mut::<LightComponent>(entity)
         .unwrap()
@@ -280,7 +280,7 @@ fn duplicate_and_history_keep_the_class_link() {
     let mut scene = new_scene();
     let world = &mut scene.world;
     let a = place(world, &dir, 0.0);
-    let entity = light_instance(&world, &a);
+    let entity = light_instance(world, &a);
     world
         .get_mut::<LightComponent>(entity)
         .unwrap()
@@ -319,7 +319,7 @@ fn details_view_marks_overrides_and_reverts_them() {
     let mut scene = new_scene();
     let world = &mut scene.world;
     let a = place(world, &dir, 0.0);
-    let entity = light_instance(&world, &a);
+    let entity = light_instance(world, &a);
     world
         .get_mut::<LightComponent>(entity)
         .unwrap()
@@ -901,7 +901,7 @@ fn stop_restores_the_pre_play_world_and_removes_runtime_spawns() {
     {
         let mut world = state.scene.world_mut();
         // Gameplay moves the lamp and dims it.
-        objects::set_transform(&mut world, &a, Some([5.0, 0.0, 0.0]), None, None);
+        objects::set_transform(&world, &a, Some([5.0, 0.0, 0.0]), None, None);
         let entity = light_instance(&world, &a);
         world
             .get_mut::<LightComponent>(entity)

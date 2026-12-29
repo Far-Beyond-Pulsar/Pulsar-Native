@@ -290,8 +290,8 @@ pub(super) fn land_project(count: usize) -> Project {
 #[test]
 fn a_level_is_shared_out() {
     let mut land = Land::new(land_project(2));
-    for zone in 0..3 {
-        assert_eq!(land.has(zone, "npc0"), zone == 0, "{}", INSIDE[zone].0);
+    for (zone, inside) in INSIDE.iter().enumerate().take(3) {
+        assert_eq!(land.has(zone, "npc0"), zone == 0, "{}", inside.0);
         assert!(land.has(zone, "wall"), "scenery is everywhere");
     }
     // Who is new begins in the zone with the level's start, and only there.
