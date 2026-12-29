@@ -83,8 +83,7 @@ impl HelioRenderer {
     /// states, so a pipeline registering after it was requested (a project
     /// graph loading) replaces the status screen of "not found".
     pub(super) fn swap_pipeline_if_changed(&mut self) {
-        let wanted_pipeline =
-            super::super::pipelines::pipeline_state(self.requested_pipeline.get().as_deref());
+        let wanted_pipeline = self.requested_pipeline.state();
         if self.applied_pipeline.as_ref() != Some(&wanted_pipeline) {
             if let Some(inner) = self.inner.as_mut() {
                 tracing::info!(
@@ -192,6 +191,9 @@ impl HelioRenderer {
                 build_monitor: self.build_monitor.clone(),
             },
         );
+        if self.requested_pipeline.state() == super::super::pipelines::PipelineState::Awaited {
+            scene.set_pipeline_state(super::super::pipelines::PipelineState::Awaited);
+        }
         scene.renderer.set_clear_color([0.15, 0.18, 0.25, 1.0]);
         if std::mem::take(&mut self.lost_last_device) {
             scene.step_after_device_loss();

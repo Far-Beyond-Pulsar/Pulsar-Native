@@ -336,6 +336,9 @@ impl SceneRenderer {
         // they run under their own names) is Helio's (`helio_core::vram`); the
         // host parts open their own owners below.
         let _vram_owner = helio_core::vram::helio();
+        // The derivations below make pipelines before the renderer has a graph
+        // to keep the driver cache loaded.
+        let _driver_cache = helio_core::graph::DriverCacheHold::new(&device);
         // What the graph is built from, to notice a later change.
         let project_settings = super::project_settings::GraphSettingsRecord::new();
         // Every renderer setting comes from the project, through Helio's
@@ -488,7 +491,9 @@ impl SceneRenderer {
                     ),
                 }
             }
-            pipelines::PipelineState::Unassigned => self.renderer.set_pipeline(None),
+            pipelines::PipelineState::Awaited | pipelines::PipelineState::Unassigned => {
+                self.renderer.set_pipeline(None)
+            }
             missing => {
                 if let Some((id, failure)) = missing.failure() {
                     self.renderer.fail_pipeline(id, failure);
@@ -533,6 +538,7 @@ impl SceneRenderer {
             (None, helio::PipelineStatus::Invalid { id, reason, .. }) => {
                 tracing::error!("Render pipeline `{id}` does not build: {reason}")
             }
+            (None, _) if self.pipeline == super::pipelines::PipelineState::Awaited => {}
             (None, _) => {
                 for part in &mut self.host_parts {
                     part.pipeline_installed();
