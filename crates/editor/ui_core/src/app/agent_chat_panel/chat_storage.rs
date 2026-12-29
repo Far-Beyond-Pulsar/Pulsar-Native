@@ -629,7 +629,7 @@ If a tool call is denied, do not retry it — adapt your approach or ask the use
 
     // Allowed std::fs: the destination is a path the user picked in a native
     // save dialog on this machine, not a project file.
-    #[allow(clippy::disallowed_methods)]
+    #[expect(clippy::disallowed_methods)]
     pub(super) fn export_current_chat(&self) {
         let Some(path) = Self::chat_file_path(&self.current_chat_id) else {
             return;

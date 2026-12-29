@@ -86,11 +86,11 @@ fn parse_flags(args: Punctuated<Meta, syn::Token![,]>) -> syn::Result<ClassFlags
             Meta::Path(path) if path.is_ident("scene_store") => flags.add_scene_store = true,
             Meta::Path(path) if path.is_ident("gpu_rows") => flags.add_gpu_rows = true,
             Meta::NameValue(name_value) if name_value.path.is_ident("category") => {
-                if let Expr::Lit(expr_lit) = &name_value.value {
-                    if let Lit::Str(lit_str) = &expr_lit.lit {
-                        flags.category = Some(lit_str.value());
-                        continue;
-                    }
+                if let Expr::Lit(expr_lit) = &name_value.value
+                    && let Lit::Str(lit_str) = &expr_lit.lit
+                {
+                    flags.category = Some(lit_str.value());
+                    continue;
                 }
                 return Err(syn::Error::new_spanned(
                     &name_value,

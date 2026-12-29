@@ -73,7 +73,7 @@ struct SliceGuard {
     // Declared BEFORE `_keep_alive` on purpose: fields drop in declaration
     // order, and the guard must be released while the allocation it borrows
     // from is still guaranteed alive.
-    #[allow(dead_code)]
+    #[expect(dead_code)]
     guard: SceneWriteGuard<'static>,
     _keep_alive: crate::scene::SharedScene,
 }
@@ -224,7 +224,7 @@ impl PieHost {
     /// `device`/`queue` must be valid and outlive the call; the loaded library
     /// must have been built against the same `wgpu` version as the editor (the
     /// ABI-version check guards the struct contract, not the wgpu ABI itself).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub unsafe fn load(
         library: Arc<PieLibraryCopy>,
         device: &wgpu::Device,

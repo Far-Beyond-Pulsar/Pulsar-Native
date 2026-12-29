@@ -38,7 +38,7 @@ pub struct FieldRows {
 }
 
 impl FieldRows {
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub fn new<T: EngineClass + Clone>(
         value: &T,
         id: &str,
@@ -131,7 +131,7 @@ pub fn apply_list_edit<T>(items: &mut Vec<T>, edit: ListEdit, new: impl FnOnce()
 
 /// One list item: its title with move and remove buttons, then its rows.
 /// `edit` applies a button's [`ListEdit`] to the owning view.
-#[allow(dead_code)]
+#[expect(dead_code)]
 pub(crate) fn item_card<V: 'static>(
     id: &str,
     index: usize,
@@ -219,7 +219,7 @@ fn fingerprint<T: serde::Serialize>(value: &[T]) -> u64 {
 ///
 /// `edit` applies a button's [`ListEdit`] to the owning view; `toggle` flips
 /// the item's expansion.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn collapsible_item_card<V: 'static>(
     id: &str,
     index: usize,

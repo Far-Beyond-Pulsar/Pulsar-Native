@@ -96,6 +96,9 @@ pub enum PipelineState {
     /// registered again (a saved `.rendergraph`), so a renderer built from an
     /// older one rebuilds.
     Assigned { id: String, revision: u64 },
+    /// The host has not said yet what the level names: it is still opening it.
+    /// Nothing runs, and nothing is wrong.
+    Awaited,
     /// The level names no pipeline.
     Unassigned,
     /// The level names a pipeline nobody registered.
@@ -105,10 +108,11 @@ pub enum PipelineState {
 }
 
 impl PipelineState {
-    /// Why no pipeline runs, for the error screen and the logs; `None` when one does.
+    /// Why no pipeline runs, for the error screen and the logs; `None` when one
+    /// does, or when the host has yet to say which.
     pub fn reason(&self) -> Option<String> {
         match self {
-            Self::Assigned { .. } => None,
+            Self::Assigned { .. } | Self::Awaited => None,
             Self::Unassigned => Some("No render pipeline assigned".to_string()),
             Self::NotFound(id) => Some(format!("Render pipeline `{id}` was not found")),
             Self::Invalid { id, reason } => {
@@ -118,7 +122,7 @@ impl PipelineState {
     }
 
     /// What Helio's status screen shows for a pipeline that is named but not
-    /// there, or not valid; `None` when one is assigned or none is named (the
+    /// there, or not valid; `None` when one is assigned or none is named yet (the
     /// renderer's own "no pipeline" screen).
     pub fn failure(&self) -> Option<(String, helio::PipelineFailure)> {
         match self {
@@ -135,7 +139,7 @@ impl PipelineState {
                 helio::PipelineFailure::new(format!("Render pipeline `{id}` is invalid"))
                     .with_errors([reason.clone()]),
             )),
-            Self::Assigned { .. } | Self::Unassigned => None,
+            Self::Assigned { .. } | Self::Awaited | Self::Unassigned => None,
         }
     }
 
@@ -180,7 +184,7 @@ pub fn pipeline_state(requested: Option<&str>) -> PipelineState {
         return PipelineState::Unassigned;
     };
     ensure_project_pipelines();
-    let registered = registry().read().map_or(false, |r| r.contains(id));
+    let registered = registry().read().is_ok_and(|r| r.contains(id));
     if registered {
         return PipelineState::Assigned {
             id: id.to_owned(),
@@ -753,19 +757,26 @@ pub fn pipeline_for_role(role: &str) -> Option<String> {
 
 /// Shared slot a UI thread writes and the render thread reads: the pipeline
 /// the level asks for. A change rebuilds the renderer at the next frame
-/// boundary, like the project's graph settings.
+/// boundary, like the project's graph settings. Empty until the host first says
+/// what the level asks for, a pipeline or none.
 #[derive(Clone, Default)]
-pub struct RequestedPipeline(Arc<std::sync::Mutex<Option<String>>>);
+pub struct RequestedPipeline(Arc<std::sync::Mutex<Option<Option<String>>>>);
 
 impl RequestedPipeline {
     pub fn set(&self, id: Option<String>) {
         if let Ok(mut slot) = self.0.lock() {
-            *slot = id;
+            *slot = Some(id);
         }
     }
 
     pub fn get(&self) -> Option<String> {
-        self.0.lock().ok().and_then(|slot| slot.clone())
+        self.0.lock().ok().and_then(|slot| slot.clone()).flatten()
+    }
+
+    /// What runs for it; see [`PipelineState`].
+    pub fn state(&self) -> PipelineState {
+        let said = self.0.lock().ok().and_then(|slot| slot.clone());
+        said.map_or(PipelineState::Awaited, |id| pipeline_state(id.as_deref()))
     }
 }
 
@@ -785,6 +796,21 @@ mod tests {
                 },
             ) as Box<dyn IntoGraph>
         })
+    }
+
+    #[test]
+    fn a_pipeline_the_host_has_not_said_yet_is_no_error() {
+        let requested = RequestedPipeline::default();
+        assert_eq!(requested.state(), PipelineState::Awaited);
+        assert_eq!(requested.state().reason(), None);
+        assert_eq!(requested.get(), None);
+        requested.set(None);
+        assert_eq!(requested.state(), PipelineState::Unassigned);
+        requested.set(Some("no/such.rendergraph".into()));
+        assert_eq!(
+            requested.state(),
+            PipelineState::NotFound("no/such.rendergraph".into())
+        );
     }
 
     #[test]

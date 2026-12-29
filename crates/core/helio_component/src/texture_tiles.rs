@@ -864,14 +864,12 @@ impl TileDevice {
                     .handles
                     .iter()
                     .find(|(weak, _)| std::ptr::eq(weak.as_ptr(), Arc::as_ptr(store)))
-                {
-                    if store
+                    && store
                         .read()
                         .map(|guard| guard.is_live(handle))
                         .unwrap_or(false)
-                    {
-                        return Ok((handle, TiledId(base)));
-                    }
+                {
+                    return Ok((handle, TiledId(base)));
                 }
                 let handle = store
                     .write()
@@ -956,10 +954,10 @@ impl TileDevice {
         self.order.remove(&base);
         self.keys.remove(&texture.key);
         for (store, handle) in &texture.handles {
-            if let Some(store) = store.upgrade() {
-                if let Ok(mut guard) = store.write() {
-                    let _ = guard.unregister(*handle);
-                }
+            if let Some(store) = store.upgrade()
+                && let Ok(mut guard) = store.write()
+            {
+                let _ = guard.unregister(*handle);
             }
         }
         self.pool
@@ -1235,11 +1233,11 @@ impl TileDevice {
             }
             match self.pool.reserve_page(ticket.word, false, last_request) {
                 Ok(reserved) => {
-                    if matches!(reserved, PageRequest::Queued { .. }) {
-                        if let Err(error) = self.pool.fill_page(ticket.word, bytes) {
-                            self.pool.cancel_reservation(ticket.word);
-                            self.read_failed(&format!("{error:?}"), report);
-                        }
+                    if matches!(reserved, PageRequest::Queued { .. })
+                        && let Err(error) = self.pool.fill_page(ticket.word, bytes)
+                    {
+                        self.pool.cancel_reservation(ticket.word);
+                        self.read_failed(&format!("{error:?}"), report);
                     }
                     self.wanted.remove(&ticket.word);
                     self.release_hold(&ticket);

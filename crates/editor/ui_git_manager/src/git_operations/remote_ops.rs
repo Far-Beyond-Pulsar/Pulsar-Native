@@ -236,13 +236,13 @@ pub(super) fn execute_remote_operation_unlocked(
         Ok(context) => context,
         Err(error) => return remote_operation_attempt_error(error),
     };
-    if let Some(expected_context) = expected_context.as_ref() {
-        if let Err(error) = ensure_remote_operation_context(expected_context, &context) {
-            return RemoteOperationAttempt {
-                result: Err(error),
-                context: Some(context),
-            };
-        }
+    if let Some(expected_context) = expected_context.as_ref()
+        && let Err(error) = ensure_remote_operation_context(expected_context, &context)
+    {
+        return RemoteOperationAttempt {
+            result: Err(error),
+            context: Some(context),
+        };
     }
 
     let result = match kind {

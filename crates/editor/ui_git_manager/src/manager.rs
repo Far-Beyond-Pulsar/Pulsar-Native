@@ -79,7 +79,7 @@ fn fingerprint(state: &RepositoryState) -> u64 {
 
 // Diff polling needs the working file's sub-second mtime, which `FsMetadata` (whole seconds)
 // cannot give; the working tree is libgit2's real checkout.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn file_stamp(path: &Path) -> Option<(std::time::SystemTime, u64)> {
     let meta = std::fs::metadata(path).ok()?;
     Some((meta.modified().ok()?, meta.len()))
@@ -689,11 +689,11 @@ impl GitManager {
             crate::DesktopTab::Changes => self.detail_focus = DetailFocus::Working,
             crate::DesktopTab::History => {
                 self.detail_focus = DetailFocus::Commit;
-                if self.selected_commit.is_none() {
-                    if let Some(first) = self.commits.first().map(|c| c.hash.clone()) {
-                        self.select_commit(first, cx);
-                        return;
-                    }
+                if self.selected_commit.is_none()
+                    && let Some(first) = self.commits.first().map(|c| c.hash.clone())
+                {
+                    self.select_commit(first, cx);
+                    return;
                 }
             }
         }

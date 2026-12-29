@@ -35,6 +35,7 @@ const DETAIL_WIDTH: f32 = 600.0;
 /// Below this width the panel switches from side-by-side list and detail to
 /// one pane at a time (the list, then a task's detail on click) — the same
 /// rule as the Extensions viewer, wherever it is laid out.
+#[expect(dead_code, reason = "nothing sets `TaskQueuePanel::narrow` yet")]
 const NARROW_BREAKPOINT: f32 = 760.0;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -150,7 +151,7 @@ impl TaskQueuePanel {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let task = cx.spawn(async move |this, cx| loop {
             smol::Timer::after(Duration::from_millis(250)).await;
-            let _ = cx.update(|cx| {
+            cx.update(|cx| {
                 if let Some(this) = this.upgrade() {
                     this.update(cx, |_, cx| cx.notify());
                 }

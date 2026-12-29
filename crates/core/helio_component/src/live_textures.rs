@@ -98,10 +98,10 @@ pub fn request(mirror: &GpuMirrorHandle, name: &str) -> Option<LiveSlot> {
     let store = mirror.texture_store()?;
     let key = (address(&store), name.to_string());
     let mut registry = registry();
-    if let Some(entry) = registry.entries.get(&key) {
-        if entry.store.upgrade().is_some() {
-            return Some(entry.slot);
-        }
+    if let Some(entry) = registry.entries.get(&key)
+        && entry.store.upgrade().is_some()
+    {
+        return Some(entry.slot);
     }
     registry
         .entries

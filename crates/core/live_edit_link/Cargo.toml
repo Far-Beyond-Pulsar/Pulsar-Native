@@ -8,3 +8,6 @@ description = "The messages between `tools/live_edit` and the editor it started.
 [dependencies]
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
+
+[lints]
+workspace = true

@@ -21,3 +21,6 @@ all = ["dep:installed_plugins"]
 [dev-dependencies]
 pulsar_plugins = { workspace = true }
 plugin_manager = { workspace = true }
+
+[lints]
+workspace = true

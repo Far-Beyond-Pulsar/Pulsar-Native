@@ -217,12 +217,6 @@ impl ObjectHeaderSection {
         }
     }
 
-    /// The name field's text, to show other people's carets in and to tell
-    /// them where this one is.
-    pub fn name_input(&self, cx: &App) -> Entity<ui::input::InputState> {
-        self.name_field.read(cx).input.clone()
-    }
-
     /// Refresh all fields when scene data changes externally
     pub fn refresh(&self, window: &mut Window, cx: &mut App) {
         self.name_field

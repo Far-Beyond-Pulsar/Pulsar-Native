@@ -141,10 +141,10 @@ pub(crate) fn extract_class_category(attrs: &[Attribute]) -> Option<String> {
     // This only matches the single-string form (category declarations with extra
     // options are intentionally excluded from class-category extraction).
     for attr in attrs {
-        if attr.path().is_ident("category") {
-            if let Ok(lit_str) = attr.parse_args::<syn::LitStr>() {
-                return Some(lit_str.value());
-            }
+        if attr.path().is_ident("category")
+            && let Ok(lit_str) = attr.parse_args::<syn::LitStr>()
+        {
+            return Some(lit_str.value());
         }
     }
     None

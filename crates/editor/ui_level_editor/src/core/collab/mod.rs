@@ -740,7 +740,7 @@ fn run(mut core: NetCore, ctx: &editor_task_queue::TaskContext) {
             break;
         }
         n = n.wrapping_add(1);
-        if n % 256 == 0 {
+        if n.is_multiple_of(256) {
             ctx.heartbeat();
         }
         let busy = core.step();

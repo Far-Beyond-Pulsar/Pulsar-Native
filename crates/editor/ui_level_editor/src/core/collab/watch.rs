@@ -221,8 +221,7 @@ impl Watch {
                     overflow = true;
                     continue;
                 }
-                for k in 0..scratch.len() {
-                    let ch = scratch[k];
+                for &ch in &scratch {
                     self.apply(world, kind, ch, now_us);
                 }
             }

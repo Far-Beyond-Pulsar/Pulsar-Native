@@ -96,7 +96,7 @@ impl SwitchEdit {
                 Err(error) => failures.push((path.clone(), error)),
             }
         }
-        let edit = (!before.is_empty()).then(|| Self {
+        let edit = (!before.is_empty()).then_some(Self {
             switch,
             before,
             after: choice,

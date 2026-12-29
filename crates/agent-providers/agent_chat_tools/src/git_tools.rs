@@ -196,7 +196,7 @@ fn status_json(root: &Path) -> Result<Value> {
         }
         Ok(head) => (
             head.target()
-                .map(|oid| short_hash(oid))
+                .map(short_hash)
                 .unwrap_or_else(|| "HEAD".to_string()),
             true,
             true,
@@ -271,7 +271,7 @@ fn render_patch(diff: &git2::Diff) -> Result<(String, bool)> {
     diff.print(git2::DiffFormat::Patch, |delta, _hunk, line| {
         let path_of = |file: git2::DiffFile<'_>| {
             file.path()
-                .map(|p| to_posix(p))
+                .map(to_posix)
                 .unwrap_or_else(|| "<unknown>".to_string())
         };
         seen_files.insert((path_of(delta.old_file()), path_of(delta.new_file())));
@@ -299,7 +299,7 @@ fn render_patch(diff: &git2::Diff) -> Result<(String, bool)> {
         }
         let path_of = |file: git2::DiffFile<'_>| {
             file.path()
-                .map(|p| to_posix(p))
+                .map(to_posix)
                 .unwrap_or_else(|| "<unknown>".to_string())
         };
         let key = (path_of(delta.old_file()), path_of(delta.new_file()));
@@ -455,7 +455,7 @@ fn log_json(root: &Path, limit: Option<i64>) -> Result<Value> {
 // The git tools operate on libgit2's real checkout (it reads `.git` directly and
 // only works on a local repository), so staging and restoring worktree files needs
 // real paths, not the project VFS.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn walk_files(dir: &Path, visit: &mut dyn FnMut(&Path)) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -473,7 +473,7 @@ fn walk_files(dir: &Path, visit: &mut dyn FnMut(&Path)) {
 /// The repository-relative paths a scoped `paths` entry covers: the file itself, or
 /// every file under a directory. A missing path yields nothing (the caller treats
 /// that as a deletion to stage).
-#[allow(clippy::disallowed_methods)] // real checkout; see `walk_files`
+#[expect(clippy::disallowed_methods)] // real checkout; see `walk_files`
 fn covered_files(workdir: &Path, rel: &Path) -> Vec<PathBuf> {
     let abs = workdir.join(rel);
     if abs.is_dir() {
@@ -495,7 +495,7 @@ fn covered_files(workdir: &Path, rel: &Path) -> Vec<PathBuf> {
 /// here is detached from the repository, so `Index::add_path` — which needs a
 /// working directory — cannot be used). Stat data is zeroed; git only uses it as a
 /// cache hint.
-#[allow(clippy::disallowed_methods)] // real checkout; see `walk_files`
+#[expect(clippy::disallowed_methods)] // real checkout; see `walk_files`
 fn stage_workdir_file(
     index: &mut git2::Index,
     repo: &git2::Repository,
@@ -759,7 +759,7 @@ fn collect_tree_blobs(
     Ok(())
 }
 
-#[allow(clippy::disallowed_methods)] // real checkout; see `walk_files`
+#[expect(clippy::disallowed_methods)] // real checkout; see `walk_files`
 fn restore_json(root: &Path, reference: String, paths: Option<Vec<String>>) -> Result<Value> {
     let reference = reference.trim().to_string();
     ensure!(

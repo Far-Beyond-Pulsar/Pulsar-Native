@@ -15,7 +15,7 @@ use pulsar_script_math as _;
 pub mod fixtures;
 
 /// The generated Rust for every fixture module.
-#[allow(unused_imports)]
+#[expect(unused_imports, clippy::allow_attributes)]
 pub mod generated {
     include!(concat!(env!("OUT_DIR"), "/generated.rs"));
 }

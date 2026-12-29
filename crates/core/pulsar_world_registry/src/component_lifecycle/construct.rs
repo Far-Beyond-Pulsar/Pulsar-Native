@@ -124,11 +124,13 @@ pub fn pump_construct(world: &mut World, events: &EventHub, state: &mut Session)
     }
     for &registration in &registrations {
         let component_type = (registration.table.component_type)();
-        if !state.construct.cursors.contains_key(&component_type) {
+        if let std::collections::hash_map::Entry::Vacant(e) =
+            state.construct.cursors.entry(component_type)
+        {
             // Open before scanning: a write between the two is read next
             // pump (a harmless second construct), never lost.
             let cursor = world.open_change_cursor_id(component_type);
-            state.construct.cursors.insert(component_type, cursor);
+            e.insert(cursor);
             full_scan(world, state, registration);
             scanned = true;
         } else if absorb_construct_changes(world, state, registration, |_| false) {

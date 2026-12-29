@@ -474,7 +474,7 @@ impl AppTitleBar {
                             let user_code = flow.user_code.clone();
                             let uri = flow.verification_uri.clone();
                             let _ = open::that(&uri);
-                            let _ = cx.update(|cx| {
+                            cx.update(|cx| {
                                 handle.update(cx, |this, cx| {
                                     this.auth_device_code = Some(user_code);
                                     this.auth_device_verification_url = Some(uri.clone());
@@ -508,7 +508,7 @@ impl AppTitleBar {
                             if let Some(ec) = engine_state::EngineContext::global() {
                                 ec.set_auth_profile(profile);
                             }
-                            let _ = cx.update(|cx| {
+                            cx.update(|cx| {
                                 pd.update(cx, |d, cx| {
                                     d.ensure_avatar_loaded(cx);
                                     cx.notify();

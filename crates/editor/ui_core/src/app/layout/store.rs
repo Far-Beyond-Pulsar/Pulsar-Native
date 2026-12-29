@@ -231,7 +231,7 @@ impl LayoutStore {
     }
 
     /// Remove `slot` from the file.
-    #[allow(dead_code)]
+    #[expect(dead_code)]
     pub fn remove_slot(&self, root: &Path, slot: u32) -> std::io::Result<()> {
         let mut inner = self.lock();
         if let Some(written) = format::remove_slot(&layout_path(root), &slot_key(slot))? {

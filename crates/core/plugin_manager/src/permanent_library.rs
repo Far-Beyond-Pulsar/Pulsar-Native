@@ -156,7 +156,7 @@ impl PinnedLibrary {
     /// Open `path`, read it and hash what was read.
     // Real machine: opens the native library file itself so it is checked and
     // loaded under one handle (TOCTOU guard); the OS loader needs a real path.
-    #[allow(clippy::disallowed_methods)]
+    #[expect(clippy::disallowed_methods)]
     pub(crate) fn open(path: &Path) -> Result<Self, PermanentLibraryLoadError> {
         let mut options = std::fs::OpenOptions::new();
         options.read(true);
@@ -363,7 +363,7 @@ impl PermanentLibrary {
     /// plugin libraries.
     // Real machine: opens the native library file itself so it is hashed and loaded
     // from the same handle (TOCTOU guard); the OS loader needs a real path.
-    #[allow(clippy::disallowed_methods)]
+    #[expect(clippy::disallowed_methods)]
     fn compute_file_hash(path: &Path) -> Result<[u8; 32], std::io::Error> {
         let file = std::fs::File::open(path)?;
         let mut reader = BufReader::new(file);

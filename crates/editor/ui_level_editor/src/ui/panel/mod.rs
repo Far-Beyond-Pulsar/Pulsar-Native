@@ -41,7 +41,6 @@ use crate::ai_sessions;
 use crate::scene_edit::LevelEditorCameraState;
 use crate::{LevelEditorState, TransformTool};
 use engine_backend::subsystems::render::{EditorCameraState, HelioEditorMailbox};
-use plugin_manager;
 
 /// Main Level Editor Panel - Orchestrates all sub-components
 ///

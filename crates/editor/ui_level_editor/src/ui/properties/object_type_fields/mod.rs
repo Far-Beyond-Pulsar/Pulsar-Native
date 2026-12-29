@@ -126,7 +126,7 @@ pub struct ObjectTypeFieldsSection {
     // ── Performance caches ─────────────────────────────────────────────────
     /// Per-class property metadata cache.  Populated lazily on first encounter
     /// and reused across frames — avoids the per-frame `create_instance()`
-    /// + `get_properties()` allocation that was the single biggest cost in the
+    /// and `get_properties()` allocation that was the single biggest cost in the
     /// property rendering path.
     pub(super) property_metadata_cache: HashMap<String, Arc<PropertyMetadataCacheEntry>>,
     /// Number of components from the last render — used to detect structural

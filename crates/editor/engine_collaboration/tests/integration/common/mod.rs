@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 use collab::testkit::{NetCfg, Sim};
 use collab::*;
 use engine_collaboration::*;

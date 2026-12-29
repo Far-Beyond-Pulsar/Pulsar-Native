@@ -133,7 +133,7 @@ fn publish(
                 continue;
             };
             let hints = fetch_code_action_hints(&server, &request, cx).await;
-            let _ = cx.update(|cx| {
+            cx.update(|cx| {
                 problems_drawer.update(cx, |drawer, cx| {
                     drawer.update_source_hints(&source, request.index, hints, cx);
                 });

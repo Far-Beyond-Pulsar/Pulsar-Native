@@ -154,7 +154,7 @@ impl AgentChatPanel {
     fn render_chat_actions(&self, panel: Entity<Self>) -> impl IntoElement {
         let show_system_prompt = self.show_system_prompt;
         let has_subagents =
-            self.pending_subagent_events.len() > 0 || self.is_processing_subagent_event;
+            !self.pending_subagent_events.is_empty() || self.is_processing_subagent_event;
         let queued_count = self.pending_subagent_events.len();
         let is_processing = self.is_processing_subagent_event;
         let is_in_flight = self.is_request_in_flight;

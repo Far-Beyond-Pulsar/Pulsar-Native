@@ -65,6 +65,7 @@ pub struct ProjectSelected {
 }
 
 /// Delegate for the project switcher palette
+#[derive(Default)]
 pub struct ProjectSwitcherDelegate {
     projects: Vec<RecentProject>,
     pub selected_project: Option<RecentProject>,

@@ -7,7 +7,7 @@ use gpui::{App, Global, OwnedMenu};
 /// Handed out by [`GlobalState::register_deferred_popover`]; drop it to close
 /// the context again. The registry only ever weighs the token's liveness, so
 /// there is nothing inside to read.
-pub struct DeferredPopover(#[allow(dead_code)] Rc<()>);
+pub struct DeferredPopover(#[expect(dead_code)] Rc<()>);
 
 /// Application-wide state shared by Base behaviors.
 pub struct GlobalState {
