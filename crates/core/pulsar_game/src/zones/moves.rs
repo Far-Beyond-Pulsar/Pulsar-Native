@@ -29,6 +29,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use bincode::{Decode, Encode};
+use engine_backend::scene::level_streaming::layers::{Done, Here};
 use serde::{Deserialize, Serialize};
 
 use super::map::{Zone, ZoneMap};
@@ -63,6 +64,11 @@ pub(crate) enum Word {
         state: String,
         bytes: Vec<u8>,
     },
+    /// To the first zone, which decides about the layers of the level: what this
+    /// side asks for and has done (`tick::zones::shared`).
+    Layers(Here),
+    /// From the first zone: what all have done.
+    LayersDone(Done),
 }
 
 /// What the store knows of the zone it keeps.
@@ -393,7 +399,7 @@ impl Moves {
                 other.known.came = number;
                 Ok(Some(bytes))
             }
-            Word::Shared { .. } => Ok(None),
+            Word::Shared { .. } | Word::Layers(_) | Word::LayersDone(_) => Ok(None),
         }
     }
 

@@ -16,6 +16,7 @@ use crate::game_control::LevelEvent;
 use crate::save::restore::Restore;
 use crate::save::sublevels;
 use crate::tick::TickLoop;
+use crate::zones::map::FIRST;
 
 /// What the tick does after a stage took its turn.
 enum Turn {
@@ -290,15 +291,18 @@ impl TickLoop {
             let world = &self.scene_store.read_traced().world;
             absent::set(world, &[absent::Area::EVERYWHERE]);
         }
-        missed::listen(&self.scene_store.read_traced().world, cells.is_some());
-        layers::begin(
-            &self.scene_store.read_traced().world,
-            &layers,
-            &world_settings,
-            saved
-                .as_ref()
-                .map_or_else(Default::default, |saved| saved.save.layers.clone()),
-        );
+        let of_save = saved.as_ref().map(|saved| &saved.save);
+        let set = of_save.map_or_else(Default::default, |save| save.layers.clone());
+        let zone = self.zone_of_level();
+        {
+            let world = &self.scene_store.read_traced().world;
+            missed::listen(world, cells.is_some());
+            layers::begin(world, &layers, &world_settings, set);
+            if let Some((_, me)) = zone {
+                let kept = of_save.map(|save| save.layers_shared.clone());
+                layers::begin_shared(world, me == FIRST, kept.unwrap_or_default());
+            }
+        }
         self.levels.streaming = cells.map(|cells| self.streaming_of(cells));
         tracing::info!(pipeline = ?pipeline, "Level render pipeline selected");
         crate::level_pipeline::set_level_pipeline(pipeline);

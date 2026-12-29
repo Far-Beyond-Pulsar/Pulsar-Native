@@ -23,6 +23,7 @@ use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
+use engine_backend::scene::level_streaming::{layers, Unloaded};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SceneWorldExt;
 
@@ -128,6 +129,28 @@ impl Zoned {
     /// Whether there is more to go than what is outside.
     pub(super) fn has_more_to_give(&self) -> bool {
         self.is_bare() && (matches!(self.away, Away::These(_)) || !self.ended.is_empty())
+    }
+}
+
+impl Zoned {
+    /// Layers of the level were unloaded: of their objects, those that ended in
+    /// this zone come back. Returns those that are in another zone now, or ended
+    /// there: they do not, and `unloaded` does not have them any more.
+    pub(super) fn forget_ended(&mut self, unloaded: &mut Unloaded) -> Vec<String> {
+        let went = |id: &String| self.level.contains(id) && !self.ended.contains(id);
+        let missing = std::mem::take(&mut unloaded.missing).into_iter();
+        let went: Vec<String> = missing.filter(went).collect();
+        for id in &went {
+            unloaded.objects.remove(id);
+        }
+        let back = |id: &String| unloaded.objects.contains(id);
+        let ended = self.ended.iter().filter(|id| back(id)).cloned();
+        let ended: Vec<String> = ended.collect();
+        self.ended.retain(|id| !back(id));
+        self.just_ended.retain(|id| !back(id));
+        self.told_of_ended.retain(|id| !back(id));
+        self.ended_went.extend(ended);
+        went
     }
 }
 
@@ -355,10 +378,12 @@ impl TickLoop {
             let store = self.scene_store.read_traced();
             driver.map_or(0, |driver| driver.known_here(&store.world).len())
         };
+        // Nobody else would ask for it any more.
+        let layer_waits = || layers::is_any_waiting(&self.scene_store.read_traced().world);
         match (zoned.found, zoned.left_something) {
             (Some(true), _) | (_, Some(true)) => Some(false),
             (None, _) | (_, None) => None,
-            _ => Some(nothing_else && known_here() == 0),
+            _ => Some(nothing_else && known_here() == 0 && !layer_waits()),
         }
     }
 
@@ -400,6 +425,14 @@ impl TickLoop {
             }
             if bundle.is_empty() {
                 continue;
+            }
+            if let Some(streaming) = &mut self.levels.streaming {
+                // Now, and not when a layer is next unloaded: one that is on its
+                // way out would bring them back before.
+                let went = bundle.players.values().chain([&bundle.things]);
+                let went = went.flat_map(|save| save.objects.keys());
+                let went = went.filter(|id| zoned.level.contains(*id));
+                went.for_each(|id| streaming.went_elsewhere(id.clone()));
             }
             tracing::debug!(
                 to = zoned.map.name(to),
@@ -444,12 +477,14 @@ impl TickLoop {
         let early = std::mem::take(&mut zoned.early);
         let heard = zoned.wire.listen();
         let store = self.scene_store.read_traced();
-        let Zoned { shared, wire, .. } = &mut *zoned;
-        shared.tell(&store.world, |zone, word| wire.say(zone, word));
+        let Zoned {
+            me, shared, wire, ..
+        } = &mut *zoned;
+        shared.tell(*me, &store.world, |zone, word| wire.say(zone, word));
         for (zone, heard) in early.into_iter().chain(heard) {
             match &heard {
                 Heard::Met => {}
-                Heard::Lost => zoned.shared.lost(zone),
+                Heard::Lost => zoned.shared.lost(zone, &store.world),
                 Heard::Word(word) => {
                     let say = |zone, word| zoned.wire.say(zone, word);
                     zoned.shared.hear(zone, word, &store.world, say);

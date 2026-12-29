@@ -392,6 +392,7 @@ fn encode(
         level: name.to_owned(),
         viewed_from: viewed_from.copied().collect(),
         layers: capture.layers.clone(),
+        layers_shared: capture.layers_shared.clone(),
         destroyed,
         objects,
         scripts,

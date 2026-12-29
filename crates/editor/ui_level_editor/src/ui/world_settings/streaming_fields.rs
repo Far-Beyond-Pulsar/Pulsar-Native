@@ -2,6 +2,7 @@
 //! (`engine_backend::scene::level_streaming`).
 
 use engine_backend::scene::level_streaming::{layers, StreamingSettings};
+use level_files::RegionSize;
 
 use crate::extend::{WorldSettingField, WorldSettingKind};
 use crate::ui::actions::{ConvertToOneFile, SplitIntoRegions};
@@ -63,6 +64,21 @@ inventory::submit! {
         5,
         StreamingSettings::SPLIT_KEY,
         WorldSettingKind::Switch { turn: split },
+    )
+}
+
+// The editor's alone. A level that is open keeps the size it was opened with.
+inventory::submit! {
+    field(
+        "streaming.region_size",
+        || rust_i18n::t!("LevelEditor.Streaming.RegionSize").into_owned(),
+        7,
+        RegionSize::KEY,
+        WorldSettingKind::Number {
+            default: RegionSize::DEFAULT.metres(),
+            unit: "m",
+            min: Some(RegionSize::LOWEST.metres()),
+        },
     )
 }
 

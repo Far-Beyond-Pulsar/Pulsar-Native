@@ -6,7 +6,8 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
-use engine_backend::scene::level_streaming::layers;
+use engine_backend::scene::level_streaming::{layers, StreamingClassRegistration};
+use engine_backend::scene::OneServerClassRegistration;
 use pulsar_world_store::{Batch, Store, StoreError, Visit};
 
 use super::keep::{keep, Shelf};
@@ -401,7 +402,7 @@ fn a_zone_has_the_scenery_around_its_players() {
 
 /// Change the level of `dir`, which is as old as the players' tests, to one
 /// that may stream.
-fn change_level(dir: &Project, change: impl FnOnce(&mut serde_json::Value)) {
+pub(super) fn change_level(dir: &Project, change: impl FnOnce(&mut serde_json::Value)) {
     let path = dir.path().join("test.level");
     let text = std::fs::read_to_string(&path).unwrap();
     let mut level: serde_json::Value = serde_json::from_str(&text).unwrap();
@@ -431,6 +432,9 @@ fn a_zone_knows_a_layer_that_has_nothing_there() {
             let npc = objects.iter_mut().find(|object| object["id"] == "npc0");
             npc.unwrap()["props"]["layer"] = json!("quest");
         });
+        if streams {
+            split_into_regions(&dir.path().join("test.level"));
+        }
         let mut land = Land::new(dir);
         assert_eq!(land.game(2).level_streaming().is_some(), streams);
         assert!(land.has(0, "npc0") && !land.has(2, "npc0"));
@@ -440,11 +444,12 @@ fn a_zone_knows_a_layer_that_has_nothing_there() {
             assert!(layers::set_on(&store.world, "quest", on));
             drop(store);
             land.until(|land| quest_is_on(land) == [on; 3]);
-            land.tick();
-            for zone in 0..3 {
-                let store = land.game(zone).scene_store.read();
-                assert!(layers::is_ready(&store.world, "quest"), "in {zone}");
-            }
+            land.until(|land| {
+                (0..3).all(|zone| {
+                    let store = land.game(zone).scene_store.read();
+                    layers::is_ready(&store.world, "quest")
+                })
+            });
         }
     }
 }
@@ -708,5 +713,290 @@ fn check(land: &mut Land, things: usize) {
             "{waiting} on their way, {found:?}"
         );
         land.tick();
+    }
+}
+
+/// A stand-in for what one server decides and still comes and goes with its
+/// layer.
+#[engine_class(category = "Test", default, clone, debug, serialize, deserialize)]
+#[serde(default)]
+pub struct RoamerComponent {
+    #[property]
+    pub pace: f32,
+}
+
+#[register_world_component]
+impl RoamerComponent {}
+
+pulsar_plugins::inventory::submit! {
+    StreamingClassRegistration {
+        origin: "engine:save_test",
+        class_name: "RoamerComponent",
+        reach: |_| Some(1.0),
+        in_metres: false,
+        reach_assets: None,
+        as_loaded: None,
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    OneServerClassRegistration {
+        origin: "engine:save_test",
+        class_name: "RoamerComponent",
+    }
+}
+
+const WEST: [f64; 3] = INSIDE[2].1;
+
+/// A level with the layer `quest`, whose objects are in cells and all in the
+/// north: `goes`, `stays`, `ends` and `lost`, which one zone has each, and `lamp`,
+/// which is scenery. If it `streams`, its cells also come and go by distance, and
+/// it is split into regions.
+fn quest_land(streams: bool) -> Land {
+    let dir = land_project(0);
+    let path = dir.path().join("test.level");
+    let text = std::fs::read_to_string(&path).unwrap();
+    let mut level: serde_json::Value = serde_json::from_str(&text).unwrap();
+    for id in ["goes", "stays", "ends", "lost", "lamp"] {
+        let mut object = level["objects"][0].clone();
+        object["id"] = json!(id);
+        object["props"]["layer"] = json!("quest");
+        level["objects"].as_array_mut().unwrap().push(object);
+        let mut records = vec![vault(1, None)];
+        if id != "lamp" {
+            let data = json!({ "pace": 1.0 });
+            records.push(json!({ "class_name": "RoamerComponent", "enabled": true, "data": data }));
+        }
+        level["components"][id] = json!(records);
+    }
+    // An older one never streams.
+    level["version"] = json!("2.3");
+    level["world_settings"]["level_streaming"] = json!(streams);
+    level["world_settings"]["streaming_cell_size"] = json!(10.0);
+    level["world_settings"]["streaming_load_range"] = json!(100.0);
+    std::fs::write(&path, level.to_string()).unwrap();
+    if streams {
+        split_into_regions(&path);
+    }
+
+    let mut land = Land::new(dir);
+    for id in ["goes", "stays", "ends", "lost"] {
+        assert_eq!(land.with(id), [0], "{id}");
+        let game = land.game(0);
+        assert!(game.level_streaming().unwrap().is_of_level(id), "{id}");
+    }
+    assert_eq!(land.with("lamp"), [0, 1, 2]);
+    land
+}
+
+impl Land {
+    /// The zones that have `id`.
+    fn with(&mut self, id: &str) -> Vec<usize> {
+        (0..3).filter(|zone| self.has(*zone, id)).collect()
+    }
+
+    fn coins(&mut self, zone: usize, id: &str) -> i32 {
+        vaults(&self.game(zone).scene_store.read().world, id)[0]
+            .1
+            .coins
+    }
+
+    /// Play in `zone` destroys `id`.
+    fn end(&mut self, zone: usize, id: &str) {
+        let game = self.game(zone);
+        let mut store = game.scene_store.write();
+        let object = entity(&store.world, id);
+        store.world.despawn_tree(object);
+        drop(store);
+        game.note_ended(vec![id.to_owned()]);
+        game.tick_once();
+    }
+
+    /// Unload `quest` in `zone` and turn it on again. Returns how often it was
+    /// unloaded.
+    fn unload(&mut self, zone: usize) -> u32 {
+        let store = self.game(zone).scene_store.read();
+        assert!(layers::unload(&store.world, "quest"));
+        assert!(layers::set_on(&store.world, "quest", true));
+        layers::set_by_play(&store.world)["quest"].unloads
+    }
+
+    /// Every zone unloaded `quest` as often as `times` and has it again.
+    fn has_quest_again(&mut self, times: u32) -> bool {
+        (0..3).all(|zone| {
+            let world = &self.game(zone).scene_store.read().world;
+            let set = layers::set_by_play(world);
+            set.get("quest").map_or(0, |quest| quest.unloads) == times
+                && layers::is_on(world, "quest")
+                && layers::is_ready(world, "quest")
+        })
+    }
+
+    /// The server of `zone` ends without a word, and another goes on.
+    fn restart(&mut self, zone: usize) {
+        self.crash(zone);
+        self.start(zone);
+    }
+}
+
+/// A thing walks into the next zone when its layer is on its way out already,
+/// and its server may crash right after that.
+#[test]
+fn what_goes_to_another_zone_as_its_layer_is_unloaded_is_there_once() {
+    for (streams, crashes) in [(true, false), (true, true), (false, false), (false, true)] {
+        let mut land = quest_land(streams);
+        set_coins(land.game(0), "goes", 77);
+        set_coins(land.game(0), "stays", 50);
+        land.tick();
+        // The next cut may be made in the tick it is asked for.
+        std::thread::sleep(Duration::from_millis(150));
+        // Then a layer takes more than one tick to go.
+        land.game(0).set_blocking_level_loads(false);
+        let times = land.unload(0);
+        land.game(0).tick_once();
+        let streaming = land.game(0).level_streaming().unwrap();
+        assert!(streaming.is_to_be_forgotten("goes"), "it is on its way out");
+        assert!(land.has(0, "goes"));
+        land.put(0, "goes", WEST);
+        keep(land.game(0));
+        if crashes {
+            land.restart(0);
+        } else {
+            land.until(|land| land.has_quest_again(times));
+        }
+        land.until(|land| land.has(2, "goes"));
+        land.rest();
+        assert_eq!(land.with("goes"), [2], "{streams} {crashes}");
+        assert_eq!(land.coins(2, "goes"), 77);
+        assert_eq!(land.with("stays"), [0]);
+        assert_eq!(land.coins(0, "stays"), 1, "it is forgotten");
+
+        // The next time too, also for a server that has it from its store.
+        keep(land.game(2));
+        keep(land.game(0));
+        land.restart(0);
+        land.rest();
+        let times = land.unload(0);
+        land.until(|land| land.has_quest_again(times));
+        assert_eq!(land.with("goes"), [2], "{streams} {crashes}");
+        assert_eq!(land.with("lamp"), [0, 1, 2]);
+    }
+}
+
+/// A thing that was in another zone and came back is not the layer's any more.
+#[test]
+fn what_came_back_from_another_zone_is_there_once() {
+    for streams in [true, false] {
+        let mut land = quest_land(streams);
+        set_coins(land.game(0), "goes", 77);
+        land.put(0, "goes", WEST);
+        land.until(|land| land.with("goes") == [2]);
+        let times = land.unload(0);
+        land.until(|land| land.has_quest_again(times));
+        land.put(2, "goes", INSIDE[0].1);
+        land.until(|land| land.with("goes") == [0]);
+        let times = land.unload(0);
+        land.until(|land| land.has_quest_again(times));
+        assert_eq!(land.with("goes"), [0]);
+        assert_eq!(land.coins(0, "goes"), 77);
+        assert_eq!(land.with("stays"), [0], "the rest of its cell is there");
+    }
+}
+
+/// A server that begins again does not take an unload that it did before for a
+/// new one: what play changed in the layer since is still there.
+#[test]
+fn a_zone_that_begins_again_keeps_what_changed_since_an_unload() {
+    for streams in [true, false] {
+        let mut land = quest_land(streams);
+        let times = land.unload(0);
+        land.until(|land| land.has_quest_again(times));
+        set_coins(land.game(0), "stays", 50);
+        land.tick();
+        keep(land.game(0));
+        land.restart(0);
+        land.rest();
+        assert!(land.has_quest_again(times), "{streams}");
+        assert_eq!(land.with("stays"), [0]);
+        assert_eq!(land.coins(0, "stays"), 50, "{streams}");
+    }
+}
+
+/// While the server of the first zone is away the layers stay as they are, also
+/// on a server that asked for something and begins again. Then what it asked for
+/// last is done.
+#[test]
+fn a_layer_waits_for_the_server_of_the_first_zone() {
+    let mut land = quest_land(true);
+    let is_waiting = |land: &mut Land, zone: usize| {
+        let store = land.game(zone).scene_store.read();
+        layers::is_waiting(&store.world, "quest")
+    };
+    set_coins(land.game(0), "stays", 50);
+    land.tick();
+    keep(land.game(0));
+    land.crash(0);
+    {
+        let store = land.game(2).scene_store.read();
+        assert!(layers::unload(&store.world, "quest"));
+        assert!(layers::set_on(&store.world, "quest", true));
+        assert!(layers::set_on(&store.world, "quest", false));
+    }
+    land.rest();
+    assert!(land.has(1, "lamp") && land.has(2, "lamp"));
+    assert!(is_waiting(&mut land, 2) && !is_waiting(&mut land, 1));
+    keep(land.game(2));
+    land.restart(2);
+    land.rest();
+    assert!(land.has(2, "lamp") && is_waiting(&mut land, 2));
+
+    land.start(0);
+    land.until(|land| land.with("lamp").is_empty() && !is_waiting(land, 2));
+    assert_eq!(quest_is_on(&mut land), [false; 3]);
+    let store = land.game(2).scene_store.read();
+    assert!(layers::set_on(&store.world, "quest", true));
+    drop(store);
+    land.until(|land| land.with("stays") == [0]);
+    assert_eq!(land.coins(0, "stays"), 1, "it was unloaded too");
+}
+
+/// An unloaded layer brings back what ended in the zone it began in, and nothing
+/// that is in another one or ended there: from memory, and from the store.
+#[test]
+fn an_unloaded_layer_brings_back_what_ended_here() {
+    for (streams, again) in [(true, false), (true, true), (false, false), (false, true)] {
+        let mut land = quest_land(streams);
+        for id in ["goes", "lost"] {
+            land.put(0, id, WEST);
+            land.until(|land| land.with(id) == [2]);
+        }
+        land.end(0, "ends");
+        land.end(2, "lost");
+        keep(land.game(2));
+        keep(land.game(0));
+        if again {
+            land.restart(2);
+            land.restart(0);
+            land.rest();
+        }
+        assert_eq!(land.with("ends"), [0; 0]);
+        assert_eq!(land.game(0).ended_before(), ["ends"]);
+        assert_eq!(land.game(2).ended_before(), ["lost"]);
+
+        let times = land.unload(0);
+        land.until(|land| land.has_quest_again(times));
+        for (id, zones) in [("ends", vec![0]), ("goes", vec![2]), ("lost", vec![])] {
+            assert_eq!(land.with(id), zones, "{id} {streams} {again}");
+        }
+
+        // The store has forgotten that it ended.
+        keep(land.game(0));
+        land.restart(0);
+        land.rest();
+        assert_eq!(land.with("ends"), [0]);
+        assert_eq!(land.with("goes"), [2]);
+        land.put(0, "ends", WEST);
+        land.until(|land| land.with("ends") == [2]);
+        assert_eq!(land.game(0).ended_before(), [""; 0]);
     }
 }
