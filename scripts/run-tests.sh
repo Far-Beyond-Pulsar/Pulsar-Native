@@ -19,6 +19,9 @@ esac
 # A debug `wgpui_dylib` passes the Windows linker's 65535 export limit (LNK1189).
 if [ "${RUNNER_OS:-}" = Windows ]; then selection+=(--release); fi
 
+# Symbols are 40% of a test binary that links the engine. A panic still names its file and line.
+export CARGO_PROFILE_DEV_STRIP=symbols
+
 # Built first: tests load the implementation libraries at run time, which testing does not build.
 cargo build --locked "${selection[@]}" --all-targets
 cargo nextest run --locked "${selection[@]}" --profile ci --no-fail-fast
