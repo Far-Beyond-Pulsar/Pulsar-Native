@@ -2,6 +2,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use engine_backend::scene::{new_scene, SceneWorldExt as _};
 use level_files::{ClosedRegions, Region, RegionSize};
@@ -17,7 +18,9 @@ use crate::scene_edit::level_io::{
 };
 use crate::scene_edit::objects::{add_object, get_all_objects, get_hierarchy_projection};
 use crate::scene_edit::{split_files, ObjectType, SceneObjectData, Transform};
-use crate::state::regions::{bring_closed_regions, RegionsBusy};
+use crate::state::regions::{
+    bring_closed_regions, open_in_steps, open_prepared, RegionsBusy, AFTER_SLICE, SLICE,
+};
 use crate::state::LevelEditorState;
 use crate::state::SceneDomain;
 use crate::ui::save::{save_now, snapshot, SaveKind};
@@ -39,6 +42,15 @@ pub(super) fn object(name: &str, x: f64) -> SceneObjectData {
         props: Default::default(),
         component_instances: None,
     }
+}
+
+/// Open what was read of `files`, with the state free after every step. No region
+/// was closed since it was read.
+fn open_read(state: &RwLock<LevelEditorState>, files: &split_files::Handle, read: PreparedLevel) {
+    let slice = std::time::Duration::ZERO;
+    let closings = split_files::closings(files);
+    let opened = smol::block_on(open_prepared(state, files, read, closings, slice));
+    assert!(opened.unwrap());
 }
 
 /// An editor with a split level open.
@@ -94,7 +106,7 @@ impl Editor {
     fn open(&self, regions: &BTreeSet<Region>) {
         let files = split_files::files_of(&self.state.read().scene.world()).unwrap();
         let read = prepare_regions(&files, regions, &ClassRegistry::default()).unwrap();
-        self.state.write().scene.open_regions(&files, read).unwrap();
+        open_read(&self.state, &files, read);
     }
 
     fn regions(&self) -> Vec<split_files::RegionInfo> {
@@ -205,12 +217,7 @@ fn a_region_that_arrives_late_stays_out_of_another_level() {
     let other = sea(folder.path(), 600.0, true);
     load_from_file(&mut editor.state.write().scene.world_mut(), &other).unwrap();
     editor.state.write().scene.close_regions(&middle).unwrap();
-    editor
-        .state
-        .write()
-        .scene
-        .open_regions(&files, read)
-        .unwrap();
+    open_read(&editor.state, &files, read);
     assert!(get_all_objects(&editor.state.read().scene.world()).is_empty());
     assert!(editor.regions().iter().all(|it| !it.is_open));
     editor.open(&middle);
@@ -229,13 +236,45 @@ fn a_region_that_arrives_twice_does_not_bring_a_deleted_object_back() {
     let read = |regions| prepare_regions(&files, regions, &ClassRegistry::default()).unwrap();
     let (every_one, one) = (read(&all), read(&middle));
 
-    let open = |read| editor.state.write().scene.open_regions(&files, read);
-    open(one).unwrap();
+    let open = |read| open_read(&editor.state, &files, read);
+    open(one);
     let id = editor.id("start-3").unwrap();
     editor.run(SceneCommand::RemoveObject { id });
-    open(every_one).unwrap();
+    open(every_one);
     assert_eq!(editor.id("start-3"), None);
     assert!(editor.id("start-0").is_some());
+}
+
+/// "Open all" reads for long. The person opens one region meanwhile, edits it,
+/// saves and closes it.
+#[test]
+fn what_was_read_before_an_edit_does_not_come_in() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let all: BTreeSet<_> = editor.regions().iter().map(|it| it.region).collect();
+    let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+    editor.state.write().scene.close_regions(&all).unwrap();
+    let files = split_files::files_of(&editor.state.read().scene.world()).unwrap();
+    let closings = split_files::closings(&files);
+    let old = prepare_regions(&files, &all, &ClassRegistry::default()).unwrap();
+
+    editor.open(&middle);
+    editor.run(SceneCommand::SetName {
+        id: editor.id("start-3").unwrap(),
+        name: "Mill".into(),
+    });
+    editor.save();
+    editor.state.write().scene.close_regions(&middle).unwrap();
+    let saved = editor.files();
+
+    let slice = std::time::Duration::ZERO;
+    let opened = open_prepared(&editor.state, &files, old, closings, slice);
+    assert!(!smol::block_on(opened).unwrap(), "it has to be read again");
+    assert!(get_all_objects(&editor.state.read().scene.world()).is_empty());
+    smol::block_on(open_in_steps(&editor.state, &files, &all)).unwrap();
+    assert!(editor.id("Mill").is_some() && editor.id("start-3").is_none());
+    editor.save();
+    assert_eq!(editor.files(), saved);
 }
 
 #[test]
@@ -302,6 +341,77 @@ fn a_region_closes_when_saved_and_an_undo_opens_it() {
     assert_eq!(editor.files(), before);
 }
 
+/// Another level opens, or the game stops, while a region is half in the world.
+#[test]
+fn a_region_that_is_interrupted_goes_out_again() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let before = editor.files();
+    let all: BTreeSet<_> = editor.regions().iter().map(|it| it.region).collect();
+    editor.state.write().scene.close_regions(&all).unwrap();
+    let files = split_files::files_of(&editor.state.read().scene.world()).unwrap();
+    let count = |state: &RwLock<LevelEditorState>| {
+        let state = state.read();
+        let count = get_all_objects(&state.scene.world()).len();
+        count
+    };
+    let slice = std::time::Duration::ZERO;
+    for plays in [false, true] {
+        let (here, is_done) = (Arc::clone(&editor.state), Arc::new(AtomicBool::new(false)));
+        let done = Arc::clone(&is_done);
+        AFTER_SLICE.set(Some(Box::new(move || {
+            assert_eq!(count(&here), 1, "one at a time");
+            let mut state = here.write();
+            if plays {
+                state.scene.exit_play_mode();
+            } else {
+                state.scene.begin_opening(None);
+            }
+            done.store(true, Ordering::Relaxed);
+        })));
+        if plays {
+            editor.state.write().scene.enter_play_mode();
+            smol::block_on(bring_closed_regions(&editor.state, slice)).unwrap();
+        } else {
+            let read = prepare_regions(&files, &all, &ClassRegistry::default()).unwrap();
+            open_read(&editor.state, &files, read);
+            // That level cannot be loaded.
+            editor.state.write().scene.finish_opening(None);
+        }
+        assert!(is_done.load(Ordering::Relaxed));
+        assert_eq!(count(&editor.state), 0);
+        assert!(editor.regions().iter().all(|it| !it.is_open));
+        assert!(!editor.state.read().scene.is_held());
+    }
+    editor.save();
+    assert_eq!(editor.files(), before);
+    editor.open(&all);
+    assert_eq!(count(&editor.state), 9);
+}
+
+/// Undo opens the region first, without stopping the editor, and then steps.
+#[test]
+fn what_an_undo_needs_opens_in_steps_before_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let id = editor.id("start-0").unwrap();
+    let all: BTreeSet<_> = editor.regions().iter().map(|it| it.region).collect();
+    let name = "Mill".into();
+    editor.run(SceneCommand::SetName { id, name });
+    editor.save();
+    editor.state.write().scene.close_regions(&all).unwrap();
+    let needed = editor.state.read().scene.regions_of_next_step(false);
+    assert_eq!(needed, BTreeSet::from([Region { x: 0, z: 0 }]));
+    let files = split_files::files_of(&editor.state.read().scene.world()).unwrap();
+    smol::block_on(open_in_steps(&editor.state, &files, &needed)).unwrap();
+    let mut state = editor.state.write();
+    assert!(!state.scene.is_held(), "the edit may go on");
+    assert!(state.scene.regions_of_next_step(false).is_empty());
+    assert!(state.scene.undo());
+    drop(state);
+    assert!(editor.id("start-0").is_some());
+}
+
 #[test]
 fn a_game_has_closed_regions_and_stop_closes_them() {
     let folder = tempfile::tempdir().unwrap();
@@ -313,17 +423,59 @@ fn a_game_has_closed_regions_and_stop_closes_them() {
     editor.state.write().scene.enter_play_mode();
     // A second time, as when Play is pressed again, nothing comes twice.
     for _ in 0..2 {
-        bring_closed_regions(&editor.state).unwrap();
+        smol::block_on(bring_closed_regions(&editor.state, SLICE)).unwrap();
         assert_eq!(count(), 9);
     }
     editor.state.write().scene.exit_play_mode();
     assert_eq!(count(), 0);
     // Play was stopped before they were read.
-    bring_closed_regions(&editor.state).unwrap();
+    smol::block_on(bring_closed_regions(&editor.state, SLICE)).unwrap();
     assert_eq!(count(), 0);
     let before = editor.files();
     editor.save();
     assert_eq!(editor.files(), before);
+}
+
+/// Another program has the file for a moment, or a merge left a conflict in it.
+#[test]
+fn an_undo_stays_when_its_region_cannot_be_read() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let id = editor.id("start-0").unwrap();
+    editor.run(SceneCommand::SetName {
+        id: id.clone(),
+        name: "Mill".into(),
+    });
+    editor.save();
+    let name = format!("{id}.object");
+    let mut parts = std::fs::read_dir(level_files::objects_folder(&editor.level)).unwrap();
+    let file =
+        parts.find_map(|part| Some(part.unwrap().path().join(&name)).filter(|it| it.exists()));
+    let file = file.unwrap();
+    let text = std::fs::read(&file).unwrap();
+
+    let here = BTreeSet::from([Region { x: 0, z: 0 }]);
+    for (redo, name) in [(false, "start-0"), (true, "Mill")] {
+        let step = || {
+            let mut state = editor.state.write();
+            if redo {
+                state.scene.redo()
+            } else {
+                state.scene.undo()
+            }
+        };
+        editor.save();
+        editor.state.write().scene.close_regions(&here).unwrap();
+        let saved = std::fs::read(&file).unwrap();
+        std::fs::write(&file, "<<<<<<<").unwrap();
+        assert!(!step(), "it cannot be read");
+        std::fs::write(&file, saved).unwrap();
+        assert!(step(), "it is still there");
+        assert_eq!(editor.id(name), Some(id.clone()));
+        editor.state.write().scene.has_unsaved_changes = true;
+    }
+    editor.save();
+    assert_eq!(std::fs::read(&file).unwrap(), text);
 }
 
 /// What a plugin's tool did to an object.
@@ -485,6 +637,152 @@ fn a_copy_has_what_is_closed() {
     let read = |path: &Path| level_files::read(path).unwrap().level["objects"].clone();
     assert_eq!(read(&copy).as_array().unwrap().len(), 9);
     assert_eq!(read(&copy), read(&editor.level));
+    assert_eq!(editor.files(), before);
+}
+
+#[test]
+fn open_siblings_swap_around_a_closed_one() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+    editor.state.write().scene.close_regions(&middle).unwrap();
+    assert_eq!(editor.id("start-3"), None);
+    editor.run(SceneCommand::SwapSiblings {
+        id: editor.id("start-1").unwrap(),
+        other: editor.id("start-6").unwrap(),
+    });
+    editor.save();
+    let level = level_files::read(&editor.level).unwrap().level;
+    let roots = level["objects"].as_array().unwrap().iter();
+    let roots = roots.filter(|it| it["parent"].is_null());
+    let roots: Vec<_> = roots.map(|it| it["name"].as_str().unwrap()).collect();
+    let expected = [
+        "start-0", "start-6", "start-3", "start-4", "start-1", "start-7",
+    ];
+    assert_eq!(roots, expected);
+}
+
+/// The level's files are written in another form: what is done or saved in the
+/// meantime would not be in them, or damage them.
+#[test]
+fn a_level_that_is_converted_stays_as_it_is() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let id = editor.id("start-0").unwrap();
+    let rename = |name: &str| {
+        let command = SceneCommand::SetName {
+            id: id.clone(),
+            name: name.into(),
+        };
+        execute_command(&mut editor.state.write(), command).changed
+    };
+    let begin = || editor.state.read().scene.begin_converting(&editor.level);
+    assert!(rename("Mill"));
+    editor.state.write().scene.has_unsaved_changes = true;
+    assert_eq!(begin().unwrap_err(), RegionsBusy::Unsaved);
+    editor.save();
+    {
+        let _saving = Arc::clone(&editor.state.read().scene.saving);
+        assert_eq!(begin().unwrap_err(), RegionsBusy::Saving);
+    }
+
+    let held = begin().unwrap();
+    assert!(!rename("Inn"));
+    assert!(!editor.state.write().scene.undo());
+    assert!(editor.state.write().scene.pending_notice.is_some());
+    assert!(save_now(&editor.state, &editor.level, None).is_err());
+    let is_unsaved = editor.state.read().scene.has_unsaved_changes;
+    assert!(!is_unsaved, "nothing was changed");
+    assert_eq!(begin().unwrap_err(), RegionsBusy::Held);
+    let here = BTreeSet::from([Region { x: 0, z: 0 }]);
+    let close = editor.state.write().scene.close_regions(&here);
+    assert_eq!(close, Err(RegionsBusy::Held));
+    assert!(editor.id("Mill").is_some());
+
+    // Another level that opens is not held.
+    let other = sea(folder.path(), 1.0, true);
+    load_from_file(&mut editor.state.write().scene.world_mut(), &other).unwrap();
+    let mut state = editor.state.write();
+    state.scene.set_current_scene(Some(other), false);
+    assert!(!state.scene.is_held());
+    drop((state, held));
+}
+
+/// The level that is loaded replaces what was edited, and the unsaved mark with it.
+#[test]
+fn nothing_is_edited_while_a_level_loads() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let id = editor.id("start-0").unwrap();
+    let mut state = editor.state.write();
+    let rename = |state: &mut LevelEditorState, name: &str| {
+        let (id, name) = (id.clone(), name.into());
+        execute_command(state, SceneCommand::SetName { id, name }).changed
+    };
+    assert!(rename(&mut state, "Mill"));
+    let level = Some(editor.level.clone());
+    state.scene.begin_opening(level.clone());
+    assert!(!rename(&mut state, "Inn"));
+    assert!(!state.scene.undo() && !state.scene.redo());
+    assert!(state.scene.pending_notice.is_some());
+    assert!(!state.scene.refuses_play(), "Play may begin");
+    // It could not be loaded: the level that is open goes on.
+    state.scene.finish_opening(level.as_deref());
+    assert!(rename(&mut state, "Inn"));
+    assert!(state.scene.undo());
+}
+
+/// Its files have the other form. The person has opened another level meanwhile,
+/// which cannot be read, or the level itself cannot be read for a moment.
+#[test]
+fn a_converted_level_opens_again_before_it_is_changed_or_saved() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let id = editor.id("start-0").unwrap();
+    let converting = editor.state.read().scene.begin_converting(&editor.level);
+    let converting = converting.unwrap();
+    assert_eq!(level_files::convert_to_one_file(&editor.level).unwrap(), []);
+    let before = std::fs::read(&editor.level).unwrap();
+    editor.state.write().scene.have_converted();
+    drop(converting);
+
+    let other = folder.path().join("damaged.level");
+    let mut state = editor.state.write();
+    state.scene.begin_opening(Some(other.clone()));
+    assert_eq!(state.scene.to_open_again(Some(&other)), None, "it loads");
+    state.scene.finish_opening(Some(&other));
+    let again = state.scene.to_open_again(Some(&other));
+    assert_eq!(again.as_ref(), Some(&editor.level));
+    state.scene.pending_notice = None;
+    // Not on and on.
+    assert_eq!(state.scene.to_open_again(Some(&editor.level)), None);
+    assert!(state.scene.pending_notice.is_some());
+
+    let name = "Mill".into();
+    let command = SceneCommand::SetName { id, name };
+    assert!(!execute_command(&mut state, command).changed);
+    drop(state);
+    assert!(save_now(&editor.state, &editor.level, None).is_err());
+    assert_eq!(std::fs::read(&editor.level).unwrap(), before);
+    assert!(!level_files::objects_folder(&editor.level).exists());
+
+    let mut state = editor.state.write();
+    let level = Some(editor.level.clone());
+    state.scene.set_current_scene(level, false);
+    assert!(!state.scene.is_held(), "it has opened");
+}
+
+/// Save as Default while the default level is the one that is open.
+#[test]
+fn a_copy_over_the_level_itself_leaves_it_split() {
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
+    editor.state.write().scene.close_regions(&middle).unwrap();
+    let before = editor.files();
+    let copy = snapshot(&editor.state, &editor.level, None, SaveKind::Copy).unwrap();
+    write_level(copy, &editor.level).unwrap();
+    assert!(level_files::read(&editor.level).unwrap().split.is_some());
     assert_eq!(editor.files(), before);
 }
 

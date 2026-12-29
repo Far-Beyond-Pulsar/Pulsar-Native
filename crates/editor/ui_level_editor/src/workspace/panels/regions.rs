@@ -15,9 +15,11 @@ use ui::{
 use crate::scene_edit::split_files::{self, RegionInfo};
 use crate::state::LevelEditorState;
 
-/// The most squares that are drawn; a level with more has the buttons.
+/// The most squares that are drawn, each an element of its own; a level with more
+/// has the buttons. A guess.
 const MOST_SQUARES: usize = 4096;
 
+/// The Regions tab of one level editor.
 pub struct RegionsPanel {
     focus_handle: FocusHandle,
     state: Arc<parking_lot::RwLock<LevelEditorState>>,
@@ -27,6 +29,7 @@ pub struct RegionsPanel {
 }
 
 impl RegionsPanel {
+    /// A tab for the level that is open in `state`.
     pub fn new(state: Arc<parking_lot::RwLock<LevelEditorState>>, cx: &mut Context<Self>) -> Self {
         Self {
             focus_handle: cx.focus_handle(),

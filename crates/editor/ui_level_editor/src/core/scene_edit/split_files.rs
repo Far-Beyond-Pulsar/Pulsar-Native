@@ -10,7 +10,7 @@ use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use engine_backend::scene::level_streaming::placeless;
 use engine_backend::scene::{SceneWorldExt as _, SiblingIndex, StableId};
 use engine_fs::virtual_fs;
-use level_files::{ClosedRegions, Problem, Region, SplitLevel};
+use level_files::{ClosedRegions, Region, SplitLevel};
 use pulsar_scene_model::world_ext::set_unique_ids;
 use pulsar_scenedb::World;
 use pulsar_solids::absent;
@@ -81,8 +81,9 @@ impl OnDisk {
 /// What the editor knows of the files of a level that is open ([`Handle`]).
 pub struct Files {
     on_disk: OnDisk,
-    /// Objects the world was given when the level opened, and those that a save
-    /// wrote or tried to. One of these that is not there any more was deleted.
+    /// Objects the world was given when the level opened, those that a save wrote
+    /// or tried to, and those that were deleted before a hand-over. One of these
+    /// that is not there any more was deleted.
     came_in: HashSet<ObjectId>,
     /// The region of every object the files have, but for those that are in
     /// none.
@@ -94,6 +95,8 @@ pub struct Files {
     closed_objects: BTreeMap<ObjectId, ClosedObject>,
     /// Another one after each change of regions.
     revision: u64,
+    /// See [`closings`].
+    closings: u64,
 }
 
 /// A number no other call gave.
@@ -148,9 +151,13 @@ pub(super) fn places(world: &World) -> Places {
 /// An object that is only in its file.
 #[derive(Clone, Debug)]
 pub struct ClosedObject {
+    /// As in its file.
     pub name: String,
+    /// What the Hierarchy picks its icon by.
     pub object_type: ObjectType,
+    /// The object it is under, which is closed too; `None` at the top.
     pub parent: Option<ObjectId>,
+    /// The one that has to open for it.
     pub region: Region,
     /// Its [`SiblingIndex`], which it has again when it opens.
     pub place: u64,
@@ -159,11 +166,13 @@ pub struct ClosedObject {
 /// A region with something in it, as the Regions tab shows it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct RegionInfo {
+    /// Which one it is.
     pub region: Region,
     /// Its corner with the lowest x and z, in metres.
     pub corner: [f64; 2],
     /// How many objects it has in the files.
     pub objects: usize,
+    /// Whether its objects are in the world.
     pub is_open: bool,
 }
 
@@ -174,7 +183,7 @@ pub(super) fn open(path: &Path) -> Result<Option<(Value, SplitLevel)>, String> {
         return Ok(None);
     };
     for problem in &read.problems {
-        tracing::error!(level = %path.display(), "{}", describe(problem));
+        tracing::error!(level = %path.display(), "{problem}");
     }
     Ok(Some((read.level, split)))
 }
@@ -195,30 +204,6 @@ pub(super) fn open_in_part(
             // Reading it whole says what is wrong with it.
             tracing::debug!("The level cannot be read in part: {error:#}");
             None
-        }
-    }
-}
-
-/// What is wrong, for the log.
-fn describe(problem: &Problem) -> String {
-    match problem {
-        Problem::Unreadable { file, error } => {
-            format!(
-                "Not in the level: {} cannot be read: {error}",
-                file.display()
-            )
-        }
-        Problem::Duplicate { file, id } => {
-            format!(
-                "Not used: {} is a second file of the object {id}",
-                file.display()
-            )
-        }
-        Problem::NoParent { id, parent } => {
-            format!("The parent {parent} of the object {id} is not in the level")
-        }
-        Problem::UnderItself { id, parent } => {
-            format!("The object {id} is under itself, through {parent}")
         }
     }
 }
@@ -247,10 +232,31 @@ pub(super) fn opened(
             closed,
             closed_objects,
             revision: next_revision(),
+            closings: 0,
         }))
     });
     let open = world.extension::<Open>();
     *open.0.lock().unwrap_or_else(PoisonError::into_inner) = files;
+}
+
+/// The objects of the files that were deleted from `world` and that no save has
+/// deleted yet. An object that did not come in is none of them.
+pub(crate) fn deleted(world: &World) -> Vec<ObjectId> {
+    let Some(files) = files_of(world) else {
+        return Vec::new();
+    };
+    let files = lock(&files);
+    let gone = files.came_in.iter();
+    let gone = gone.filter(|id| world.entity_for(id).is_none());
+    gone.cloned().collect()
+}
+
+/// The objects `ids` are not in `world` because the editor before this one
+/// [`deleted`] them.
+pub(super) fn were_deleted(world: &World, ids: &[ObjectId]) {
+    if let Some(files) = files_of(world) {
+        lock(&files).came_in.extend(ids.iter().cloned());
+    }
 }
 
 /// What is solid in closed regions is not known, for who asks (a navmesh).
@@ -334,7 +340,21 @@ pub fn closed_regions(world: &World) -> BTreeSet<Region> {
 /// [`closed_regions`] and the size they are of; `None` when the level is in one
 /// file.
 pub fn closed_with_size(world: &World) -> Option<ClosedRegions> {
-    files_of(world).map(|files| lock(&files).closed.clone())
+    files_of(world).map(|files| closed_in(&files))
+}
+
+/// Every closed region of the level whose files these are, whether it is still
+/// the open one or not, and the size of its regions. It needs no lock on the
+/// world.
+pub(crate) fn closed_in(files: &Handle) -> ClosedRegions {
+    lock(files).closed.clone()
+}
+
+/// How often regions of this level were closed. What was read of its closed
+/// regions before the last time may be older than their files: a region can have
+/// been opened, edited, saved and closed since.
+pub(crate) fn closings(files: &Handle) -> u64 {
+    lock(files).closings
 }
 
 /// The objects of `regions` that are not in the world, read from their files,
@@ -388,6 +408,7 @@ pub(super) fn regions_closed(
     }
     files.closed_objects.extend(gone);
     files.revision = next_revision();
+    files.closings += 1;
 }
 
 /// `level`, a copy of what is in the world, with the closed regions.
@@ -406,11 +427,14 @@ pub(super) fn with_closed_regions(
 }
 
 /// What a level that is saved as `path` replaces there: the files of a split one,
-/// or none that are known. An error when there is one that cannot be read.
+/// or none that are known. An error when there is one that cannot be read, or
+/// objects of another level are where those of this one go.
 fn replaced_at(path: &Path) -> Result<SplitLevel, String> {
+    // Asked first: what is not there cannot be a level that is damaged.
+    let is_there = virtual_fs::exists(path).unwrap_or(true);
     let there = match level_files::read(path) {
         Ok(read) => read.split,
-        Err(error) if virtual_fs::is_dir(&level_files::objects_folder(path)) => {
+        Err(error) if is_there && virtual_fs::is_dir(&level_files::objects_folder(path)) => {
             let name = path.display();
             return Err(format!(
                 "{name} cannot be read, so it is not replaced: {error:#}"
@@ -419,6 +443,10 @@ fn replaced_at(path: &Path) -> Result<SplitLevel, String> {
         // Nothing is there, or one file, which is replaced whole.
         Err(_) => None,
     };
+    if there.is_none() {
+        level_files::ensure_no_objects(path)
+            .map_err(|error| format!("Failed to write the level: {error:#}"))?;
+    }
     #[cfg(test)]
     if let Some(then) = BEFORE_SAVE_AS.take() {
         then();
@@ -598,16 +626,12 @@ pub(super) fn while_it_is_written<T>(open: &Handle, then: impl FnOnce() -> T) ->
 /// The header of a split level as a level without objects, so that what a save
 /// keeps of the old file is found in it. Any other text as it is.
 pub(super) fn header_as_level(text: String) -> String {
-    // A header is small: no need to look into a large level.
-    if text.len() > 1 << 20 {
+    if !level_files::is_split_text(&text) {
         return text;
     }
     let Ok(mut header) = serde_json::from_str::<Value>(&text) else {
         return text;
     };
-    if level_files::is_split(&header) {
-        header["objects"] = Value::Array(Vec::new());
-        return header.to_string();
-    }
-    text
+    header["objects"] = Value::Array(Vec::new());
+    header.to_string()
 }

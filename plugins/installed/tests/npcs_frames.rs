@@ -15,7 +15,8 @@
 //! `NPCS_FRAMES_COUNTS` (default `0,500,2000`), `NPCS_FRAMES_FRAMES` (frames
 //! measured after as many to settle, 600), `NPCS_FRAMES_SPANS` (how many of the
 //! profiler's spans to print, the longest first, from a run of their own: what
-//! the holds are made of. The profiler costs something itself).
+//! the holds are made of. The profiler costs something itself), `FRAMES_CARD`
+//! (`none`: no graphics card at all, for what the processor takes by itself).
 
 use std::time::{Duration, Instant};
 

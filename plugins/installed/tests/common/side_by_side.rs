@@ -16,16 +16,35 @@ const IN_FLIGHT: usize = 2;
 pub const STEP: Duration = Duration::from_micros(16_667);
 
 /// The graphics card, with ray queries where `rays` asks for them and it has
-/// them.
+/// them. With `FRAMES_CARD=none` it is one that does nothing: what the
+/// processor takes by itself, on a machine without a card too. What is copied
+/// from one of its buffers to another is copied by the processor, so of two
+/// builds compare the difference.
 pub fn device(rays: bool) -> Option<(wgpu::Device, wgpu::Queue)> {
-    let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor());
+    let mut instance = helio_core::wgpu_instance_descriptor();
+    let none = std::env::var("FRAMES_CARD").is_ok_and(|card| card.trim() == "none");
+    if none {
+        instance.backends = wgpu::Backends::NOOP;
+        instance.backend_options.noop = wgpu::NoopBackendOptions::enabled();
+    }
+    let instance = wgpu::Instance::new(instance);
     let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         ..Default::default()
     }))
     .ok()?;
-    let features =
-        helio::required_wgpu_features_with(helio::usable_adapter_features(&adapter), rays);
+    let mut usable = helio::usable_adapter_features(&adapter);
+    let mut limits = adapter.limits();
+    if none {
+        // It counts as a software one, whose rays are not used, and its limits
+        // have no end, which wgpu makes room for.
+        usable |= wgpu::Features::EXPERIMENTAL_RAY_QUERY;
+        limits.max_bind_groups = 8;
+        limits.max_color_attachments = 8;
+        limits.max_vertex_buffers = 16;
+        limits.max_vertex_attributes = 32;
+    }
+    let features = helio::required_wgpu_features_with(usable, rays);
     println!(
         "{}, ray queries: {}",
         adapter.get_info().name,
@@ -33,7 +52,7 @@ pub fn device(rays: bool) -> Option<(wgpu::Device, wgpu::Queue)> {
     );
     pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         required_features: features,
-        required_limits: helio::required_wgpu_limits(adapter.limits()),
+        required_limits: helio::required_wgpu_limits(limits),
         experimental_features: helio::required_experimental_features(features),
         ..Default::default()
     }))
