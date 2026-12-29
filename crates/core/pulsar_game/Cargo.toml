@@ -67,6 +67,8 @@ parking_lot = { workspace = true }
 parking_lot_core = "0.9"
 helio-core = { workspace = true, optional = true }
 
+# The movie render process (src/movie.rs): its job, driver and files.
+pulsar_movie    = { workspace = true, optional = true }
 # Scene loading + settings
 pulsar_scene    = { workspace = true }
 pulsar_class    = { workspace = true }
@@ -168,6 +170,7 @@ client = [
     "dep:helio-xr",
     "dep:openxr",
     "dep:pollster",
+    "dep:pulsar_movie",
     "dep:pulsar_vr",
     "dep:wgpu",
     "dep:winit",

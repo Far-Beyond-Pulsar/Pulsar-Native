@@ -13,7 +13,7 @@ use engine_backend::services::PieBlit;
 use engine_backend::subsystems::render::SceneRenderer;
 use parking_lot::Mutex;
 
-use crate::camera_selection::select_world_camera;
+use crate::camera_selection::camera_for_frame;
 use crate::freecam::FreeCam;
 
 /// What the game thread asks of the next frame. Orders nobody has drawn yet
@@ -138,7 +138,7 @@ impl GameView {
         // camera seeded from the editor view remains the fallback, on the
         // ground's local vertical.
         let world_camera = (!ejected)
-            .then(|| select_world_camera(&self.scene.read_traced(), view_target))
+            .then(|| camera_for_frame(None, &self.scene.read_traced(), view_target))
             .flatten();
         let cam = world_camera.unwrap_or_else(|| {
             let position = self.freecam.lock().position();

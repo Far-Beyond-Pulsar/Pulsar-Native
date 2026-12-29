@@ -292,7 +292,7 @@ impl HelioRenderer {
                 .is_some_and(|inner| inner.scene.camera_traversal_enabled());
         if self.active_space_traversal != follow {
             self.active_space_traversal = follow;
-            self.reset_taa_next_frame = true;
+            self.cut_next_frame = true;
         }
         if !capture {
             profiling::profile_scope!("helio_camera_input");
@@ -391,7 +391,7 @@ impl HelioRenderer {
         }
         phases.mark("publish");
         self.draw_editor_debug(inner);
-        self.reset_taa_history_if_requested(inner, crop.is_some());
+        self.apply_history_resets(inner, crop.is_some());
 
         let prepare_ms = t_prepare.elapsed().as_secs_f64() * 1000.0;
         self.log_voxel_stats(inner, width, height);
@@ -506,7 +506,8 @@ impl HelioRenderer {
             || changes.view_kind
             || changes.camera_synced
             || crop.is_some()
-            || self.reset_taa_next_frame;
+            || self.cut_next_frame
+            || self.reset_upscaler_next_frame;
         // Realtime animation (wind, particles, shader-graph `time`) is
         // activity too, but not the user's or the scene's: the frame policy
         // (`render_runtimes::PacingPolicy`) draws it at its own, lower rate.
@@ -527,7 +528,7 @@ impl HelioRenderer {
                 changes.camera_synced,
                 changes.view_kind,
                 crop.is_some(),
-                self.reset_taa_next_frame,
+                self.cut_next_frame,
                 animated,
                 driven,
             ];
@@ -557,7 +558,7 @@ impl HelioRenderer {
                     camera_synced = c[9],
                     view_kind = c[10],
                     crop = c[11],
-                    reset_taa = c[12],
+                    cut = c[12],
                     animated = c[13],
                     driven = c[14],
                     scene_revision,

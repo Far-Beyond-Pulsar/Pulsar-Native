@@ -622,6 +622,54 @@ pub fn save_level_now(state: &SharedState, path: &std::path::Path) -> Result<(),
     crate::ui::save::save_now(state, path, None).map(|_| ())
 }
 
+// ── Editing ─────────────────────────────────────────────────────────────────
+
+/// Work done before the editor records an edit of the level, on the scene it
+/// edits: whatever a tool posed for preview on those objects is undone, so
+/// undo records the level and not the pose. Runs with the editor state
+/// possibly locked by the caller, and no lock on the scene.
+pub struct EditHook {
+    pub origin: &'static str,
+    /// Stable id within the plugin (`"sequencer.previews"`).
+    pub id: &'static str,
+    /// The ids of the objects about to be edited; `None`: any (undo, redo).
+    pub before_edit: fn(&engine_backend::scene::SharedScene, Option<&[String]>),
+}
+
+/// Run every registered edit hook.
+pub fn run_edit_hooks(scene: &engine_backend::scene::SharedScene, objects: Option<&[String]>) {
+    for hook in pulsar_plugins::registered::<EditHook>() {
+        (hook.before_edit)(scene, objects);
+    }
+}
+
+/// A tool that keeps edits of the level for itself (auto-key, recording): an
+/// edit it takes is not the level's, so it is neither undone, shared nor
+/// saved as an edit.
+pub struct EditRecorder {
+    pub origin: &'static str,
+    /// Stable id within the plugin (`"sequencer.record"`).
+    pub id: &'static str,
+    /// The objects `ids` are about to be edited: remember what they hold.
+    /// Runs after the edit hooks, with no lock on the scene.
+    pub begin: fn(&engine_backend::scene::SharedScene, &[String]),
+    /// The edit is applied. `true`: the tool took it, and left the scene as
+    /// the level is to hold it until the tool is done. No lock on the scene.
+    pub take: fn(&engine_backend::scene::SharedScene, &[String]) -> bool,
+}
+
+/// Tell the recorders that `ids` are about to be edited.
+pub fn begin_recording(scene: &engine_backend::scene::SharedScene, ids: &[String]) {
+    for recorder in pulsar_plugins::registered::<EditRecorder>() {
+        (recorder.begin)(scene, ids);
+    }
+}
+
+/// Whether a recorder takes the edit just applied to `ids`.
+pub fn take_recorded(scene: &engine_backend::scene::SharedScene, ids: &[String]) -> bool {
+    pulsar_plugins::registered::<EditRecorder>().any(|recorder| (recorder.take)(scene, ids))
+}
+
 // ── Play ────────────────────────────────────────────────────────────────────
 
 /// Work Play does first, on the scene it is about to snapshot: whatever a
@@ -868,6 +916,8 @@ extension_point!(
     WorldSettingField: "editor.world_setting_field", |r| r.id, (r.label)();
     SaveHook: "editor.save_hook", |r| r.id, r.id;
     PlayHook: "editor.play_hook", |r| r.id, r.id;
+    EditHook: "editor.edit_hook", |r| r.id, r.id;
+    EditRecorder: "editor.edit_recorder", |r| r.id, r.id;
     EditorData: "editor.level_data", |r| r.key, r.key;
     Interaction: "editor.interaction", |r| r.id, r.id;
     SelectionFollowUp: "editor.selection_follow_up", |r| r.id, r.id;
