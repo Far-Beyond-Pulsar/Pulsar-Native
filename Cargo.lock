@@ -5269,6 +5269,7 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
+ "pulsar_treads",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
