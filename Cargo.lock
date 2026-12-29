@@ -8212,6 +8212,7 @@ name = "helio-pass-vg-bvh"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam 0.33.5",
  "helio-core",
  "helio-mesh-api",
  "helio-vg-format",
