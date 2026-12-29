@@ -630,10 +630,10 @@
           ],
           "ozone_center_km": 25.0,
           "ozone_width_km": 30.0,
-          "clouds_enabled": false,
-          "cloud_bottom_km": 4.5,
-          "cloud_top_km": 6.0,
-          "cloud_coverage": 0.2,
+          "clouds_enabled": true,
+          "cloud_bottom_km": 1.5,
+          "cloud_top_km": 5.0,
+          "cloud_coverage": 0.4,
           "cloud_type": 0.4,
           "cloud_extinction_per_km": 40.0,
           "cloud_weather_km": 24.0,
@@ -646,10 +646,24 @@
             3.0
           ],
           "cloud_albedo": [
-            0.99,
-            0.99,
-            0.99
-          ]
+            0.95,
+            0.78,
+            0.6
+          ],
+          "cloud_pole": [
+            0.0,
+            0.7071,
+            -0.7071
+          ],
+          "cloud_seed": 1,
+          "weather_speed": 100.0
+        }
+      },
+      {
+        "class_name": "ClimateComponent",
+        "enabled": true,
+        "data": {
+          "kind": "Desert"
         }
       },
       {
@@ -967,9 +981,9 @@
   "editor": {
     "camera": {
       "position": [
-        0.0,
-        3389503.6,
-        0.0
+        158978.0,
+        3223286.8,
+        -1036577.0
       ],
       "yaw": 0.0,
       "pitch": -0.07

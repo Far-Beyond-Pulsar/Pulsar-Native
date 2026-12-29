@@ -10494,6 +10494,7 @@ dependencies = [
  "parking_lot 0.12.5",
  "plugin_editor_api",
  "pollster 0.4.0",
+ "pulsar_air",
  "pulsar_class",
  "pulsar_events",
  "pulsar_plugins",

@@ -13,3 +13,6 @@ pub fn bind_texture(_bound: &mut BoundTexture, _path: &str, _view: &AssetView, _
 
 /// The images a component references: none that need loading.
 pub fn collect_texture(_path: &str, _out: &mut Vec<HandleId>) {}
+
+/// The images a component reads as numbers: none that need loading.
+pub fn collect_data_texture(_path: &str, _out: &mut Vec<HandleId>) {}
