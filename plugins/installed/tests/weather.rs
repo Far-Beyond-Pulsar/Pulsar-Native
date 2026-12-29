@@ -348,6 +348,15 @@ fn the_light_that_is_the_sun_tells_the_hour(game: &mut TickLoop) {
             .collect::<Vec<_>>()
     };
     let hours: Vec<_> = (0..8).map(|i| with_sun(sun(i))).collect();
+    // The mean of a day is the same at every hour, and that of its hours.
+    for place in 0..places().len() {
+        let day = hours[0][place].day_warmth;
+        let of_hours = hours.iter().map(|hour| hour[place].warmth).sum::<f32>() / 8.0;
+        assert!((of_hours - day).abs() < 1.0, "{of_hours} K and {day} K");
+        assert!(hours
+            .iter()
+            .all(|hour| (hour[place].day_warmth - day).abs() < 0.5));
+    }
     let range = |place: usize| {
         let warmth = hours.iter().map(|all| all[place].warmth);
         warmth.clone().fold(0.0, f32::max) - warmth.fold(1.0e3, f32::min)
