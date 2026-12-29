@@ -6,11 +6,11 @@ publish = false
 description = "A player in a browser, without the renderer: a page that joins a game's server over WebTransport and draws what it sees from above, and a check that a browser and a desktop player see the same on one server. Run: just page-player"
 
 [dependencies]
-engine_backend = { path = "../../crates/core/engine_backend", default-features = false }
+engine_backend = { workspace = true }
 engine_state = { workspace = true }
 pulsar_core = { workspace = true }
 # No renderer: it does not run in a browser yet.
-pulsar_game = { path = "../../crates/core/pulsar_game", default-features = false }
+pulsar_game = { workspace = true }
 pulsar_settings = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
@@ -26,7 +26,6 @@ tempfile = { workspace = true }
 # A browser loads no libraries: what a game loads elsewhere is linked in.
 profiling_impl_web = { path = "../../crates/external/pulsar-profiling/crates/profiling_impl_web" }
 scenedb_impl = { workspace = true }
-tracing = { workspace = true }
 wasm-bindgen = "0.2"
 
 [lints]

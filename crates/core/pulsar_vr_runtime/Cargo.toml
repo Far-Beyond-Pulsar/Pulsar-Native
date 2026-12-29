@@ -13,13 +13,13 @@ engine_state = { workspace = true }
 pulsar_settings = { workspace = true }
 glam = { workspace = true }
 helio-xr = { workspace = true }
-openxr = { version = "0.21", features = [] }
+openxr = { workspace = true, features = [] }
 parking_lot = { workspace = true }
 profiling = { workspace = true }
 pulsar_plugins = { workspace = true }
 pulsar_vr = { workspace = true, features = ["openxr"] }
 pulsar_vr_overlay = { workspace = true }
-sysinfo = { version = "0.39", default-features = false, features = ["system"] }
+sysinfo = { workspace = true, features = ["system"] }
 tracing = { workspace = true }
 wgpu = { workspace = true }
 

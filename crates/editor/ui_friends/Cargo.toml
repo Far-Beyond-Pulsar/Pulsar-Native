@@ -4,18 +4,18 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
+[package.metadata.cargo-shear]
+ignored = ["pulsar_auth"]
+
 [dependencies]
 editor_task_queue = { workspace = true }
 gpui-ce.workspace = true
 ui.workspace = true
-ui_shell.workspace = true
 friends_engine.workspace = true
-engine_state.workspace = true
 pulsar_auth.workspace = true
 tracing.workspace = true
-chrono = { workspace = true, features = ["serde"] }
 anyhow.workspace = true
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider"] }
+reqwest = { workspace = true, features = ["blocking", "rustls-no-provider"] }
 image.workspace = true
 smallvec.workspace = true
 smol.workspace = true

@@ -28,15 +28,11 @@ pulsar-config.workspace = true
 pulsar_settings.workspace = true
 serde = { workspace = true, features = ["derive"] }
 toml = { workspace = true }
-directories = { workspace = true }
 uuid = { workspace = true }
 
 # Shared window types
 ui_types_common = { workspace = true }
 pulsar_auth.workspace = true
-
-# Multiplayer session bridge
-pulsar-multiplayer-core = { path = "../pulsar-multiplayer-core" }
 engine_fs = { workspace = true }
 futures = { workspace = true }
 # What the graphics settings are for wgpu (`DevicePolicy`): only with `gpu`.

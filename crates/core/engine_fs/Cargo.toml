@@ -19,9 +19,9 @@ uuid = { workspace = true }
 anyhow = { workspace = true }
 # Project sync: content hashes, parallel hashing, line merge, `.gitignore`.
 sha2 = { workspace = true }
-rayon = "1"
+rayon = { workspace = true }
 similar = { workspace = true }
-ignore = "0.4"
+ignore = { workspace = true }
 tracing = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
@@ -31,7 +31,7 @@ urlencoding = { workspace = true, optional = true }
 ureq = { version = "3.0", features = ["json"], optional = true }
 base64 = { workspace = true, optional = true }
 futures = { workspace = true, optional = true }
-pulsar-multiplayer-core = { path = "../pulsar-multiplayer-core", optional = true }
+pulsar-multiplayer-core = { workspace = true, optional = true }
 
 # The project file index is SQLite, which a browser does not have
 # (src/file_index_web.rs).

@@ -12,7 +12,6 @@ editor_task_queue = { workspace = true }
 plugin_editor_api = { workspace = true }
 # Exporters are plugins' registrations, gated by their origin.
 pulsar_plugins = { workspace = true }
-inventory = { workspace = true }
 tracing = { workspace = true }
 
 [dev-dependencies]

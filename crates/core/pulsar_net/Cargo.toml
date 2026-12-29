@@ -10,7 +10,7 @@ doctest = false
 
 [dependencies]
 # Handshake, AEAD and randomness; no primitive is implemented here.
-ring = "0.17"
+ring = { workspace = true }
 parking_lot = { workspace = true }
 
 # Larger socket buffers.
@@ -36,7 +36,7 @@ wasm-bindgen = "0.2"
 wasm-bindgen-futures = "0.4"
 
 [dev-dependencies]
-pem = "3"
+pem = { workspace = true }
 
 [lints]
 workspace = true

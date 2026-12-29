@@ -26,9 +26,6 @@ pulsar_class = { workspace = true }
 pulsar_project = { workspace = true }
 # Telling the open editor tabs what was renamed, moved or deleted.
 pulsar_lsp = { workspace = true }
-
-# Reflection system
-pulsar_reflection = { workspace = true }
 engine_state.workspace = true
 pulsar_settings.workspace = true
 dirs.workspace = true
