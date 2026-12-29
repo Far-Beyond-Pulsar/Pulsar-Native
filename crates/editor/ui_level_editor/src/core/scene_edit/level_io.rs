@@ -841,6 +841,13 @@ fn prepare_level_value_for_hydration<P: AsRef<Path>>(
             level_file.version
         ));
     }
+    let mut frames = engine_backend::scene::frames::FramesRead::default();
+    let no_world = World::new();
+    for object in &level_file.objects {
+        frames
+            .add(&no_world, &object.id, &object.name, &object.props)
+            .map_err(|error| error.to_string())?;
+    }
     let world_settings = level_file.world_settings;
     Ok(PreparedLevel {
         path: path.as_ref().to_path_buf(),

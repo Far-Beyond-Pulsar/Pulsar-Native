@@ -36,7 +36,8 @@ impl<C: Identifies> Default for IdIndex<C> {
     }
 }
 
-struct Ids<K> {
+/// Which entity has an id, both ways.
+pub(crate) struct Ids<K> {
     /// Ids are unique by contract; the list only exceeds one entry while an id
     /// moves between entities.
     by_id: SpreadMap<K, Vec<Entity>>,
@@ -53,7 +54,7 @@ impl<K> Default for Ids<K> {
 }
 
 impl<K: Clone + Eq + Hash> Ids<K> {
-    fn forget(&mut self, entity: Entity) {
+    pub(crate) fn forget(&mut self, entity: Entity) {
         let Some(id) = self.id_of.remove(&entity) else {
             return;
         };
@@ -65,7 +66,7 @@ impl<K: Clone + Eq + Hash> Ids<K> {
         }
     }
 
-    fn remember(&mut self, entity: Entity, id: &K) {
+    pub(crate) fn remember(&mut self, entity: Entity, id: &K) {
         if self.id_of.get(&entity) == Some(id) {
             return;
         }
@@ -74,6 +75,15 @@ impl<K: Clone + Eq + Hash> Ids<K> {
         self.by_id
             .get_or_insert_with(id.clone(), Vec::new)
             .push(entity);
+    }
+
+    /// The entity that has had `id` the longest.
+    pub(crate) fn first<Q>(&self, id: &Q) -> Option<Entity>
+    where
+        K: Borrow<Q>,
+        Q: Eq + Hash + ?Sized,
+    {
+        self.by_id.get(id)?.first().copied()
     }
 }
 
@@ -117,8 +127,7 @@ where
     Q: Eq + Hash + ?Sized,
 {
     let index = world.extension::<IdIndex<C>>();
-    let first = |ids: &Ids<C::Id>| ids.by_id.get(id)?.first().copied();
-    index.with_ids(world, first).0
+    index.with_ids(world, |ids| ids.first(id)).0
 }
 
 /// Read what changed since the index was last used; whether anything had.
