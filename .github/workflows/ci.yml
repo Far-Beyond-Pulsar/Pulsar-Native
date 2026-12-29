@@ -122,6 +122,7 @@ jobs:
       # Submodule crates are checked by their own repositories.
       - name: Unused dependencies
         if: ${{ !cancelled() }}
+        shell: bash
         run: |
           submodules=$(git config -f .gitmodules --get-regexp 'path$' | cut -d' ' -f2 | paste -sd'|')
           exclude=$(cargo metadata --no-deps --format-version 1 \

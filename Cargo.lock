@@ -20172,6 +20172,7 @@ dependencies = [
  "engine_class_derive",
  "engine_fs",
  "engine_state",
+ "gpui-ce",
  "pulsar_component_lifecycle",
  "pulsar_reflection",
  "pulsar_world_registry",

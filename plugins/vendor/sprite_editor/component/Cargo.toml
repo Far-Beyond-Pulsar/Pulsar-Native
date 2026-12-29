@@ -5,7 +5,7 @@ edition = "2024"
 description = "Sprite animation (pulsar.sprite_editor): the SpriteAnimatorComponent that plays a .sprite file's tags on the object's SpriteComponent"
 
 [package.metadata.cargo-shear]
-ignored = ["pulsar_reflection", "serde", "serde_json", "ui_common"]
+ignored = ["gpui", "pulsar_reflection", "serde", "serde_json", "ui_common"]
 
 # The plugin's root crate (`sprite_editor_plugin`) submits the class this
 # crate defines.
@@ -14,9 +14,10 @@ name = "sprite_component"
 
 [features]
 # The asset picker of the component's `.sprite` path property.
-editor = ["dep:ui_common", "pulsar_reflection/prims-gpui"]
+editor = ["dep:gpui-ce", "dep:ui_common", "pulsar_reflection/prims-gpui"]
 
 [dependencies]
+gpui-ce = { workspace = true, optional = true }
 ui_common = { workspace = true, optional = true }
 sprite_format = { workspace = true }
 # The sprite it animates.
