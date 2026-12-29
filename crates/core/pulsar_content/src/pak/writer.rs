@@ -391,7 +391,7 @@ impl Packer<'_, '_, '_> {
     /// the open one is full, and records the entry in the table of contents.
     fn write_entry(
         &mut self,
-        path: &String,
+        path: &str,
         input: &PakInput<'_>,
         blocks: CompressedBlocks,
         on_event: &mut dyn FnMut(PackEvent),
@@ -419,7 +419,7 @@ impl Packer<'_, '_, '_> {
             });
         }
         self.toc.entries.insert(
-            path.clone(),
+            path.to_owned(),
             TocEntry {
                 len: input.len(),
                 hash: input.hash(),

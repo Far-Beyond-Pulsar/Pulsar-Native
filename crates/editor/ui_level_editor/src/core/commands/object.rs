@@ -180,7 +180,7 @@ fn add_object_with_components(
     CommandResult::ok(vec![id])
 }
 
-fn remove_object(state: &mut LevelEditorState, id: &String) -> CommandResult {
+fn remove_object(state: &mut LevelEditorState, id: &str) -> CommandResult {
     let removed = crate::scene_edit::objects::remove_object(&mut state.scene.world_mut(), id);
     if removed {
         if crate::scene_edit::objects::get_selected_object_id(&state.scene.world()).as_deref()
@@ -189,7 +189,7 @@ fn remove_object(state: &mut LevelEditorState, id: &String) -> CommandResult {
             crate::scene_edit::objects::select_object(&mut state.scene.world_mut(), None);
         }
         state.scene.bump_revision(true);
-        CommandResult::ok(vec![id.clone()])
+        CommandResult::ok(vec![id.to_owned()])
     } else {
         CommandResult::noop("Object not found")
     }
@@ -210,7 +210,7 @@ fn update_object(state: &mut LevelEditorState, data: SceneObjectData) -> Command
 
 fn reparent_object(
     state: &mut LevelEditorState,
-    id: &String,
+    id: &str,
     new_parent_id: Option<String>,
 ) -> CommandResult {
     let moved = crate::scene_edit::objects::reparent_object(
@@ -220,7 +220,7 @@ fn reparent_object(
     );
     if moved {
         state.scene.bump_revision(true);
-        CommandResult::ok(vec![id.clone()])
+        CommandResult::ok(vec![id.to_owned()])
     } else {
         CommandResult::noop("Object not found or reparent rejected")
     }
@@ -228,7 +228,7 @@ fn reparent_object(
 
 fn duplicate_object(
     state: &mut LevelEditorState,
-    source_id: &String,
+    source_id: &str,
     count: usize,
     position_offset: Option<[f32; 3]>,
 ) -> CommandResult {
@@ -269,7 +269,7 @@ fn duplicate_object(
 
 fn set_transform(
     state: &mut LevelEditorState,
-    id: &String,
+    id: &str,
     position: Option<[f64; 3]>,
     rotation: Option<[f32; 3]>,
     scale: Option<[f32; 3]>,
@@ -293,16 +293,16 @@ fn set_transform(
         scale,
     ) {
         state.scene.bump_revision(true);
-        CommandResult::ok(vec![id.clone()])
+        CommandResult::ok(vec![id.to_owned()])
     } else {
         CommandResult::noop("Object not found or no transform fields changed")
     }
 }
 
-fn set_name(state: &mut LevelEditorState, id: &String, name: String) -> CommandResult {
+fn set_name(state: &mut LevelEditorState, id: &str, name: String) -> CommandResult {
     if crate::scene_edit::objects::set_name(&mut state.scene.world_mut(), id, name) {
         state.scene.bump_revision(true);
-        CommandResult::ok(vec![id.clone()])
+        CommandResult::ok(vec![id.to_owned()])
     } else {
         CommandResult::noop("Object not found")
     }
@@ -310,7 +310,7 @@ fn set_name(state: &mut LevelEditorState, id: &String, name: String) -> CommandR
 
 fn set_visibility(
     state: &mut LevelEditorState,
-    id: &String,
+    id: &str,
     visible: Option<bool>,
     locked: Option<bool>,
 ) -> CommandResult {
@@ -323,7 +323,7 @@ fn set_visibility(
     }
     if changed {
         state.scene.bump_revision(true);
-        CommandResult::ok(vec![id.clone()])
+        CommandResult::ok(vec![id.to_owned()])
     } else {
         CommandResult::noop("Object not found or no visibility fields changed")
     }
