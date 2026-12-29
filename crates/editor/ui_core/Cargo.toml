@@ -21,7 +21,7 @@ project_session = { workspace = true }
 
 # UI crates (all of them!)
 ui_common.workspace = true
-graphy-gpui = { path = "../../third-party/graphy/crates/graphy-gpui", features = ["gpui"] }
+graphy-gpui = { workspace = true, features = ["gpui"] }
 ui_types_common.workspace = true
 ui_level_editor.workspace = true
 # The content drawer is a VR panel.
@@ -56,7 +56,6 @@ pulsar_settings.workspace = true
 engine_backend.workspace = true
 pulsar_lsp.workspace = true
 pulsar_language.workspace = true
-pulsar_reflection.workspace = true
 window_manager.workspace = true
 
 # Plugin system
@@ -66,8 +65,6 @@ editor_task_queue = { workspace = true }
 pulsar_world_registry = { workspace = true }
 # Script problems from Play-in-Editor on the host bus (#854, #868).
 pulsar_events = { workspace = true }
-
-asset_import = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 schemars = { workspace = true }
 tracing.workspace = true
@@ -75,7 +72,7 @@ smol = { workspace = true }
 futures = { workspace = true }
 rust-i18n.workspace = true
 serde_json = { workspace = true }
-pulsar_secrets = { path = "../../core/pulsar_secrets" }
+pulsar_secrets = { workspace = true }
 image.workspace = true
 sha2.workspace = true
 anyhow.workspace = true
@@ -98,4 +95,4 @@ tempfile = { workspace = true }
 image = { workspace = true }
 # The editor window builds HTTP clients; the engine binary installs this
 # provider at startup, the test does the same (same spec as `engine`).
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { workspace = true, features = ["ring", "std", "tls12"] }

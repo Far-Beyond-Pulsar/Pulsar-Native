@@ -14,7 +14,6 @@ pulsar_plugins = { workspace = true }
 pulsar_findings = { workspace = true }
 pulsar_install_layout = { workspace = true }
 plugin_manager = { workspace = true }
-plugin_editor_api = { workspace = true }
 editor_task_queue = { workspace = true }
 engine_state = { workspace = true }
 pulsar_settings = { workspace = true }

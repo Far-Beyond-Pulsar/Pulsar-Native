@@ -105,7 +105,7 @@ pub(crate) fn build(p: &mut pulsar_plugins::PluginBuilder) {
 }
 ```
 
-A server that would link drawing code fails `plugins/installed/tests/server_build.rs`; a plugin that only shows things says `client_only` in its descriptor (`docs/public/docs/engine-dev/foundations/plugin-system.md`, "What a dedicated server leaves out").
+A server that would link drawing code fails `plugins/installed/tests/integration/server_build.rs`; a plugin that only shows things says `client_only` in its descriptor (`docs/public/docs/engine-dev/foundations/plugin-system.md`, "What a dedicated server leaves out").
 
 Rules (checked by `plugins/installed/tests/plugin_contracts/installed_set.rs`):
 
@@ -165,4 +165,4 @@ The plugin is a separate repository, so merge order matters:
 2. re-pin the submodule here (`git -C plugins/vendor/<dir> fetch origin main && git -C plugins/vendor/<dir> checkout origin/main && git add plugins/vendor/<dir>`);
 3. merge the Pulsar-Native PR.
 
-`just check-submodule-pins` fails when a pin is not on its upstream main (a pin waiting on an upstream PR is listed in `.github/submodule-pin-exceptions.txt`). Plugins use Pulsar crates through `workspace = true`, never a git dependency on Pulsar-Native (`just check-pulsar-native-git-deps`), and carry no SceneDB rev (`/bump-deps`).
+`just check-submodule-pins` fails when a pin is not on its upstream main (a pin waiting on an upstream PR is listed in `.github/submodule-pin-exceptions.txt`). Plugins use Pulsar crates through `workspace = true`, never a git dependency on Pulsar-Native (`cargo deny check sources`), and carry no SceneDB rev (`/bump-deps`).

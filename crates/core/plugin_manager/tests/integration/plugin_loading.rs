@@ -3,7 +3,7 @@
 //! Loads a purpose-built dynamic library fixture and verifies the real loader
 //! contract without depending on an untracked, platform-specific plugin file.
 //!
-//! Run: cargo test -p plugin_manager --test plugin_loading -- --nocapture
+//! Run: cargo test -p plugin_manager --test integration plugin_loading:: -- --nocapture
 
 use plugin_editor_api::VersionInfo;
 use plugin_manager::{PermanentLibrary, PermanentLibraryLoadError};

@@ -1,5 +1,5 @@
 //! The plant and the stored volume of the Clade regression case (`examples/clade_regress.rs`,
-//! `plugins/vendor/meshes/regression/cases.toml`), checked on the CPU by `clade_regress_fixture.rs`.
+//! `plugins/vendor/meshes/regression/cases.toml`), checked on the CPU by `integration/clade_regress_fixture.rs`.
 //!
 //! Nothing is committed and nothing scanned is used: a small tree of the plant species generator
 //! (the birch preset made smaller and sparser, a fixed seed) written into the run's project the way
