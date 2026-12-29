@@ -154,6 +154,8 @@ engine_state = { workspace = true }
 pulsar_world_registry = { workspace = true }
 pulsar_settings = { workspace = true }
 pulsar_scenedb = { workspace = true }
+# The wind and the weather of a level (tests/weather.rs).
+pulsar_air = { workspace = true }
 # What is solid, as water reads it (tests/voxel_physics.rs).
 pulsar_solids = { workspace = true }
 helio = { workspace = true }
