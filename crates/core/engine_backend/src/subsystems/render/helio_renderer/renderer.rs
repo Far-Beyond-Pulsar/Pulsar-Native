@@ -968,6 +968,8 @@ pub struct HelioRenderer {
     build_monitor: helio_core::shader::BuildMonitor,
     /// Draw what only the editor shows (helpers, debug views) over the scene.
     editor_overlays: bool,
+    /// Whether the world's fade and dissolve are drawn.
+    view_transitions: bool,
     /// The editor's `construct` pump, run by the scene renderer each frame.
     construct_pump: Option<crate::scene::EditorConstructPump>,
     /// What `inner` was built from: the pipeline, or why none runs.
@@ -992,8 +994,11 @@ pub struct HelioRenderer {
     /// statistics; `None` while the view is orthographic.
     drawn_field_of_view: Option<super::DrawnFieldOfView>,
 
-    // ── TAA reset ──
-    pub reset_taa_next_frame: bool,
+    // ── Temporal history ──
+    /// The next frame starts a new shot (`helio::Renderer::cut`).
+    pub cut_next_frame: bool,
+    /// The next frame's upscaler starts again; the shot goes on.
+    reset_upscaler_next_frame: bool,
 
     // ── Device loss ──
     /// Whether the device the renderer was built on was lost; a lost device
@@ -1184,6 +1189,14 @@ impl HelioRenderer {
         self.editor_overlays = on;
     }
 
+    /// Whether this renderer draws the world's fade and dissolve (on by
+    /// default). Off for renderers that picture one camera on its own, such
+    /// as a filmstrip: a dissolve mixes from the view drawn last. Set before
+    /// it first draws.
+    pub fn set_view_transitions(&mut self, on: bool) {
+        self.view_transitions = on;
+    }
+
     pub fn new(scene_store: crate::scene::SharedScene) -> Self {
         let (command_sender, command_receiver) = mpsc::channel();
         Self {
@@ -1228,7 +1241,8 @@ impl HelioRenderer {
             stand_in: None,
             blit: None,
             host_part_setups: Vec::new(),
-            reset_taa_next_frame: false,
+            cut_next_frame: false,
+            reset_upscaler_next_frame: false,
             device_loss: None,
             reported_device_loss: false,
             lost_last_device: false,
@@ -1240,6 +1254,7 @@ impl HelioRenderer {
             pipeline_build: super::scene_renderer::PipelineBuildMode::Blocking,
             build_monitor: Default::default(),
             editor_overlays: true,
+            view_transitions: true,
             construct_pump: None,
             applied_pipeline: None,
             pending_errors: Arc::new(Mutex::new(Vec::new())),
@@ -1600,7 +1615,7 @@ impl HelioRenderer {
         }
         self.active_view = wanted;
         // The projection changed under the temporal history.
-        self.reset_taa_next_frame = true;
+        self.cut_next_frame = true;
         self.gizmo_dirty = true;
         true
     }
@@ -1727,7 +1742,7 @@ impl HelioRenderer {
         self.blit = None;
         self.device_loss = None;
         self.applied_pipeline = None;
-        self.reset_taa_next_frame = true;
+        self.cut_next_frame = true;
     }
 
     /// Estimated bytes of the textures the current render graph allocates.
@@ -1942,7 +1957,7 @@ impl HelioRenderer {
     }
 
     pub fn reset_taa(&mut self) {
-        self.reset_taa_next_frame = true;
+        self.cut_next_frame = true;
     }
 
     /// The newest frame's named statistics (`helio::stats`: draw calls,
@@ -2487,7 +2502,7 @@ mod moved_camera_tests {
         for x in 1..4 {
             renderer.editor_mailbox().move_camera(pose(f64::from(x)));
             renderer.adopt_pending_camera_state();
-            assert!(!renderer.reset_taa_next_frame, "a step keeps the history");
+            assert!(!renderer.cut_next_frame, "a step keeps the history");
             assert!(renderer.view_changed, "and draws");
             assert_eq!(renderer.editor_camera_state().position[0], f64::from(x));
             renderer.view_changed = false;
@@ -2501,7 +2516,7 @@ mod moved_camera_tests {
         mailbox.queue_camera(pose(5.0));
         mailbox.move_camera(pose(6.0));
         renderer.adopt_pending_camera_state();
-        assert!(renderer.reset_taa_next_frame);
+        assert!(renderer.cut_next_frame);
         assert_eq!(renderer.editor_camera_state().position[0], 6.0);
     }
 
@@ -2535,15 +2550,15 @@ mod moved_camera_tests {
                 mailbox.move_camera(pose(x));
             }
             renderer.adopt_pending_camera_state();
-            assert_eq!(renderer.reset_taa_next_frame, cut, "at {x}");
+            assert_eq!(renderer.cut_next_frame, cut, "at {x}");
             // What drawing the frame does.
-            renderer.reset_taa_next_frame = false;
+            renderer.cut_next_frame = false;
         }
         // A cut that reaches the mailbox after a step not yet drawn is still a cut.
         mailbox.move_camera(pose(4.0));
         mailbox.queue_camera(pose(5.0));
         renderer.adopt_pending_camera_state();
-        assert!(renderer.reset_taa_next_frame);
+        assert!(renderer.cut_next_frame);
     }
 
     #[test]
@@ -2555,7 +2570,7 @@ mod moved_camera_tests {
         renderer.apply_camera_input(0.1);
         mailbox.queue_saved_camera(pose(5.0), mark);
         renderer.adopt_pending_camera_state();
-        assert!(renderer.reset_taa_next_frame, "a jump");
+        assert!(renderer.cut_next_frame, "a jump");
         assert_eq!(renderer.editor_camera_state().position[0], 5.0);
         // Applying it is no move: it may be applied again.
         assert_eq!(mailbox.camera_mark(), mark);

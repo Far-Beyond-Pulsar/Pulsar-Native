@@ -595,6 +595,7 @@ fn every_shipped_pipeline_draws_an_opaque_frame() {
     let eye = glam::Vec3::new(0.0, 2.0, 5.0);
     let camera = FrameView {
         coordinate_space: None,
+        identity: None,
         eye: eye.as_dvec3(),
         forward: (-eye).normalize(),
         up: glam::Vec3::Y,
@@ -742,6 +743,7 @@ fn every_debug_view_id_is_one_view() {
     let eye = glam::Vec3::new(0.0, 2.0, 5.0);
     let camera = FrameView {
         coordinate_space: None,
+        identity: None,
         eye: eye.as_dvec3(),
         forward: (-eye).normalize(),
         up: glam::Vec3::Y,

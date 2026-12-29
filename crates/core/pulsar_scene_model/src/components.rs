@@ -131,5 +131,17 @@ pub struct RenderProps {
 /// On an object: the frame looks through it (its camera, or its transform if
 /// it has none), over the view target and camera priority. Whoever takes the
 /// view inserts it and removes it to give the view back.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ViewOverride;
+///
+/// `weight` is how much of the view it has: 1 all of it, less while blending
+/// from or back to the camera that would show otherwise, which the frame's
+/// camera is then interpolated with.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ViewOverride {
+    pub weight: f32,
+}
+
+impl Default for ViewOverride {
+    fn default() -> Self {
+        Self { weight: 1.0 }
+    }
+}

@@ -150,7 +150,7 @@ impl ActiveFlight {
                 }),
                 TextureCopy::Pending => waiting.push(picture),
                 TextureCopy::Empty | TextureCopy::Failed => {
-                    return Err("a picture was lost on the GPU".into())
+                    return Err("a picture was lost on the GPU".into());
                 }
             }
         }
@@ -250,7 +250,7 @@ impl HelioRenderer {
         if let Some((camera, cut)) = active.next_camera(now) {
             self.set_editor_camera_state(camera);
             self.view_changed = true;
-            self.reset_taa_next_frame |= cut;
+            self.cut_next_frame |= cut;
         }
     }
 
@@ -406,7 +406,7 @@ impl HelioRenderer {
         self.set_frame_delta_override(active.delta_before);
         self.set_editor_camera_state(active.camera_before);
         self.view_changed = true;
-        self.reset_taa_next_frame = true;
+        self.cut_next_frame = true;
         let ActiveFlight { flight, report, .. } = *active;
         flight.say(FlightEvent::Finished(outcome.map(|()| report)));
     }

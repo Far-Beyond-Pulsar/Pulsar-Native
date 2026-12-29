@@ -205,3 +205,6 @@
 [submodule "plugins/vendor/sequencer"]
 	path = plugins/vendor/sequencer
 	url = https://github.com/Far-Beyond-Pulsar/Plugin_Sequencer.git
+[submodule "plugins/vendor/camera_rigs"]
+	path = plugins/vendor/camera_rigs
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_Camera_Rigs.git

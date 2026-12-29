@@ -60,6 +60,9 @@ pub struct LaunchOptions {
     /// Write what the program offers to scripts to this file and exit
     /// (`--export-natives`), for the packager.
     pub export_natives: Option<PathBuf>,
+    /// Render the movie this job file describes, with a renderer and no
+    /// window, and exit (`--render-movie`).
+    pub render_movie: Option<PathBuf>,
 }
 
 /// Headless frames when `--frames` is not given.
@@ -79,7 +82,8 @@ pub const USAGE: &str =
     \n  --listen [PORT]  host a multiplayer session (the project's port without one)\
     \n  --connect HOST:PORT  join a multiplayer session\
     \n  --password TEXT  with either: who may join (also PULSAR_NET_PASSWORD)\
-    \n  --export-natives FILE  list what scripts can call in this program, then exit";
+    \n  --export-natives FILE  list what scripts can call in this program, then exit\
+    \n  --render-movie FILE    render the movie job in FILE without a window, then exit";
 
 impl LaunchOptions {
     /// Parse arguments (without the program name).
@@ -118,6 +122,9 @@ impl LaunchOptions {
                 "--content" => options.content = Some(PathBuf::from(value("--content")?)),
                 "--export-natives" => {
                     options.export_natives = Some(PathBuf::from(value("--export-natives")?));
+                }
+                "--render-movie" => {
+                    options.render_movie = Some(PathBuf::from(value("--render-movie")?));
                 }
                 "--listen" => {
                     let raw = inline
@@ -360,6 +367,9 @@ pub fn run_with(
         .unwrap_or(4)
         / copies)
         .max(1);
+    if let Some(job) = &options.render_movie {
+        return render_movie(setup, &content, threads, job).map(|()| None);
+    }
     if options.headless {
         let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, threads);
         setup(&mut game).map_err(|e| format!("Level setup failed: {e}"))?;
@@ -370,6 +380,27 @@ pub fn run_with(
         return run_headless(&mut game, &content, frames).map(Some);
     }
     run_windowed(setup, content, threads, options.net)
+}
+
+#[cfg(feature = "client")]
+fn render_movie(
+    setup: impl FnOnce(&mut TickLoop) -> Result<(), String>,
+    content: &ContentRoot,
+    threads: usize,
+    job: &Path,
+) -> Result<(), String> {
+    crate::movie::render(setup, content, threads, job)
+}
+
+/// This build has no renderer.
+#[cfg(not(feature = "client"))]
+fn render_movie(
+    _setup: impl FnOnce(&mut TickLoop) -> Result<(), String>,
+    _content: &ContentRoot,
+    _threads: usize,
+    _job: &Path,
+) -> Result<(), String> {
+    Err("this program is a server build: it has no renderer".to_owned())
 }
 
 /// Names the file Helio keeps what the driver compiled in, so the next start
@@ -662,6 +693,12 @@ mod tests {
                 .profile
         );
         assert!(!LaunchOptions::from_args(["--headless"]).unwrap().profile);
+        assert_eq!(
+            LaunchOptions::from_args(["--render-movie", "job.json"])
+                .unwrap()
+                .render_movie,
+            Some(PathBuf::from("job.json"))
+        );
         assert!(LaunchOptions::from_args(["--frames"]).is_err());
         assert!(LaunchOptions::from_args(["--frames", "many"]).is_err());
         assert!(LaunchOptions::from_args(["--bogus"]).is_err());
