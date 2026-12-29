@@ -10,6 +10,7 @@ use fog_plugin::fog_component::weather::publish_weather;
 use fog_plugin::fog_component::{GlobalFogComponent, OfWeather};
 use glam::{DMat4, DQuat, DVec3, Vec3};
 use helio_pass_volumetric_fog::weather::{WeatherRound, SIDE as WEATHER_SIDE};
+use helio_pass_water_sim::WaterWaves;
 use installed_plugins as _;
 use lights_plugin::lights_component::LightComponent;
 use pulsar_content::ContentRoot;
@@ -20,6 +21,8 @@ use pulsar_scene_model::{attachments, hierarchy_transform};
 use serde_json::json;
 use sky_plugin::sky_component::AtmosphereComponent;
 use voxel_plugin::voxel_component::{VoxelAir, VoxelTerrainComponent, VoxelTerrainLayersComponent};
+use water_plugin::water_component::sea::{publish_waves, Raised, Sea};
+use water_plugin::water_component::WaterVolumeComponent;
 
 #[path = "common/blueprint_game.rs"]
 mod blueprint_game;
@@ -268,6 +271,7 @@ fn a_level_has_the_weather_of_its_wind_and_of_its_ground() {
     no_dust_rises_from_a_sea();
     rain_wets_the_land_and_snow_lies_where_it_is_cold();
     mist_lies_on_a_planets_own_land();
+    the_waves_are_those_that_the_wind_raises_on_each_water();
 }
 
 /// The weather asks the terrain for its ground and the water for its sea, and
@@ -437,6 +441,74 @@ fn the_wind_and_the_fog_are_the_weathers_where_they_follow_it() {
     assert_eq!(blows(&game), OWN_WIND);
     let (own, made) = fogs(&game);
     assert_eq!((own.of_weather, made.len()), (None, 0));
+}
+
+/// The sea of each water that follows the weather, by how high its waves are of
+/// the level's highest.
+fn seas(game: &TickLoop) -> Vec<(f32, Sea)> {
+    let store = game.scene_store.read_traced();
+    let all = store.world.query::<(&WaterVolumeComponent, &Raised)>();
+    let mut seas: Vec<_> = all
+        .map(|(_, (water, raised))| (water.share.expect("a share"), raised.sea))
+        .collect();
+    seas.sort_by(|a, b| b.0.total_cmp(&a.0));
+    seas
+}
+
+fn the_waves_are_those_that_the_wind_raises_on_each_water() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let water = |of: serde_json::Value| component("WaterVolumeComponent", of);
+    let components = json!({
+        "sky": [
+            component("AtmosphereComponent", json!({
+                "clouds_enabled": true, "cloud_coverage": 0.5, "weather_speed": 600.0,
+            })),
+            component("ClimateComponent", json!({ "kind": "Earth" })),
+        ],
+        "wind": [component("WindComponent", json!({ "follows_weather": true }))],
+        "sea": [water(json!({ "bounded": false }))],
+        "pond": [water(json!({ "bounded": true, "size": [100.0, 8.0, 100.0] }))],
+        "own": [water(json!({ "bounded": false, "follows_weather": false }))],
+    });
+    let objects = ["sky", "wind", "sea", "pond", "own"].map(|name| object(name, 0.0));
+    write(
+        &folder.path().join("a.level"),
+        &level(objects.to_vec(), components, json!({})),
+    );
+    let mut game = begin(folder.path());
+    game.tick_once();
+    assert!(seas(&game).is_empty(), "until there is weather");
+    let began = Instant::now();
+    while weather(&game).is_none() {
+        assert!(began.elapsed() < Duration::from_secs(90), "no weather");
+        game.tick_once();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    // A day of the weather.
+    for _ in 0..(24.0 * 3600.0 / 600.0 / HEADLESS_STEP.as_secs_f64()) as u32 {
+        game.tick_once();
+    }
+    let wind = blows(&game).as_dvec3();
+    let all = seas(&game);
+    println!("{wind}: {all:?}");
+    let [(1.0, sea), (share, pond)] = all[..] else {
+        panic!("{all:?}");
+    };
+    // The pond has no more than its wind raises over its width, at once. The
+    // sea has the last hours in it.
+    let raised = Sea::raised(wind, 100.0);
+    let off = (pond.height() / raised.height() - 1.0).abs();
+    assert!(off < 0.5, "{raised:?}");
+    assert!((f64::from(share) - pond.height() / sea.height()).abs() < 0.02);
+    assert!(sea.height() > 5.0 * pond.height());
+    assert!(sea.wind.toward.dot(wind.normalize()) > 0.7);
+
+    // What the pass that draws them reads.
+    let store = game.scene_store.read_traced();
+    let waves = publish_waves(&store.world, &mut Vec::new()).expect("waves");
+    let waves = waves.downcast::<WaterWaves>().expect("them");
+    let height = f64::from(waves.wind.height.hypot(waves.swell.height));
+    assert!((height / sea.height() - 1.0).abs() < 1.0e-3, "{waves:?}");
 }
 
 /// The fog knows the hills round who is seen from: its map of them is the
