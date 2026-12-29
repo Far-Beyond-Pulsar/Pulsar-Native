@@ -1,4 +1,3 @@
-use super::handlers::step_history;
 use super::startup_level;
 use super::*;
 use crate::hand_over;
@@ -272,17 +271,20 @@ impl LevelEditorPanel {
                             if let Some(known) = known {
                                 prepared.compare_with(known);
                             }
+                            if let Some(level) = &continued {
+                                prepared.deleted.clone_from(&level.deleted);
+                            }
                             prepared
                         }
                         (Some(path), None) => {
                             use crate::state::regions;
                             let project = engine_state::get_project_path();
                             let project = project.as_ref().map(std::path::Path::new);
-                            let closed = project.map(|it| regions::remembered(it, &path));
+                            let closed = project.and_then(|it| regions::remembered(it, &path));
                             let heads = project.and_then(|it| regions::heads_cache(it, &path));
                             level_io::prepare_level_in_part(
                                 &path,
-                                &closed.unwrap_or_default(),
+                                closed.as_ref(),
                                 heads.as_deref(),
                             )?
                         }
@@ -412,10 +414,14 @@ impl LevelEditorPanel {
                         }
                         Err(error) => tracing::error!("Open scene failed: {}", error),
                     }
-                    state_arc
-                        .write()
-                        .scene
-                        .finish_opening(requested.as_deref());
+                    let again = {
+                        let mut state = state_arc.write();
+                        state.scene.finish_opening(requested.as_deref());
+                        state.scene.to_open_again(requested.as_deref())
+                    };
+                    if let Some(path) = again {
+                        panel.begin_scene_load(path, cx);
+                    }
                     cx.notify();
                 });
             });
@@ -725,21 +731,23 @@ impl LevelEditorPanel {
                     .collect();
                 if !edits.is_empty() {
                     let mut stepped = false;
-                    {
-                        let mut s = poll_state.write();
-                        for edit in edits {
-                            match edit {
-                                ViewportEdit::Moved(drag) => {
-                                    crate::extend::tool_handles_moved(&mut s, &drag.moved);
-                                    s.scene.record_gizmo_drag(&drag.moved);
-                                }
-                                ViewportEdit::Undo => stepped |= step_history(&mut s, false),
-                                ViewportEdit::Redo => stepped |= step_history(&mut s, true),
+                    let step = |redo| {
+                        let executor = cx.background_executor();
+                        crate::ui::regions::step_history(&poll_state, redo, executor)
+                    };
+                    for edit in edits {
+                        match edit {
+                            ViewportEdit::Moved(drag) => {
+                                let mut s = poll_state.write();
+                                crate::extend::tool_handles_moved(&mut s, &drag.moved);
+                                s.scene.record_gizmo_drag(&drag.moved);
                             }
+                            ViewportEdit::Undo => stepped |= step(false),
+                            ViewportEdit::Redo => stepped |= step(true),
                         }
-                        // The step may have changed the selection.
-                        s.scene.pending_selection_sync |= stepped;
                     }
+                    // The step may have changed the selection.
+                    poll_state.write().scene.pending_selection_sync |= stepped;
                     if stepped {
                         cx.update(|cx| {
                             let _ = this.update(cx, |_, cx| cx.notify());

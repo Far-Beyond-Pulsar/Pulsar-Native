@@ -8,7 +8,8 @@
 //!   editor camera, per-object `locked`, `children`, `scene_path`); asset
 //!   references are rewritten to content-relative ids (`assets/...`).
 //! - **Prefabs** (`prefab.json`): asset references rewritten the same way.
-//! - **Assets** referenced by cooked levels and prefabs are collected with
+//! - **Assets** referenced by cooked levels, prefabs and the strings of the
+//!   classes' scripts ([`script_assets`]) are collected with
 //!   their bytes **as authored** (`.mesh`, `.fbx`, textures, ...), keyed by
 //!   their content-relative id in the asset registry.
 //! - **Input assets**: the mappings the levels' `world_settings` name and the
@@ -32,9 +33,10 @@ use asset_preparation::Placed;
 use engine_fs::virtual_fs;
 use pulsar_class::{ClassId, ClassInstance, ClassRegistry};
 use pulsar_content::{AssetKind, AssetRecord, PathFileReader};
+use pulsar_script_vm::module::{Constant, Module};
 use serde_json::Value;
 
-use crate::asset_ids::{normalize, IdTable};
+use crate::asset_ids::{extension, normalize, AssetExtensions, IdTable};
 
 /// Keys that hold asset references even when the value's extension is not
 /// a known asset type.
@@ -64,6 +66,11 @@ pub struct AssetSet {
     pub input_refs: Vec<String>,
     /// References that resolved to no file, as `(where, value)`.
     pub unresolved: Vec<(String, String)>,
+    /// Files that a script names and whose type is no asset's, as `(where,
+    /// project path)`.
+    pub no_asset: Vec<(String, String)>,
+    /// The files that do not ship because another has their id.
+    pub replaced: BTreeMap<String, PathBuf>,
 }
 
 /// `path` canonicalized, or as given when it cannot be.
@@ -241,6 +248,81 @@ pub fn rewrite_assets(
     }
 }
 
+/// Record the assets that the strings of `module` name: by id, or by the
+/// project path of a file whose extension is a known asset's or one that
+/// `extensions` lets a script name. The strings stay as they are, since a
+/// script may use them for more than this, so what a game could not find by
+/// them does not ship. `packages_whole`: every file of every package ships
+/// anyway.
+pub(crate) fn script_assets(
+    module: &Module,
+    resolver: &AssetResolver,
+    extensions: &AssetExtensions,
+    packages_whole: bool,
+    assets: &mut AssetSet,
+    context: &str,
+) {
+    let ships_whole = |path: &str| {
+        in_plugin_folder(path)
+            && (packages_whole || virtual_fs::in_package(&resolver.project.join(path)).is_none())
+    };
+    let trait_kind = pulsar_traits::TRAIT_ASSET_KIND;
+    let defaults = module.variables.iter().filter_map(|v| v.default.as_ref());
+    for constant in module.constants.iter().chain(defaults) {
+        let Constant::Str(text) = constant else {
+            continue;
+        };
+        if resolver.ids.is_id(text) {
+            // A call to a trait names its file, which only the editor reads.
+            if !resolver.ids.is_of_kind(text, trait_kind) {
+                assets.add_id(text, resolver, context);
+            }
+            continue;
+        }
+        let text = text.trim();
+        if is_absolute_path(text) {
+            continue;
+        }
+        // `None`: outside the project, or a web address.
+        let Some(path) = pulsar_content::normalize_rel(text) else {
+            continue;
+        };
+        // The end of a name that is put together (`.wav`) has no extension.
+        let Some(extension) = extension(Path::new(&path)) else {
+            continue;
+        };
+        if ships_whole(&path) || extensions.is_level(&path) {
+            continue;
+        }
+        // Without a folder it may as well be the end of a sentence.
+        let is_path = path.contains('/');
+        if !AssetKind::is_asset_path(&path) && !extensions.named.contains(&extension) {
+            let is_file = |(_, file): (String, PathBuf)| virtual_fs::is_file(&file);
+            if is_path && resolver.resolve(&path).is_some_and(is_file) {
+                assets.no_asset.push((context.to_owned(), path));
+            }
+            continue;
+        }
+        match resolver.resolve(&path) {
+            Some((_, file)) if is_input_file(&file) => assets.input_refs.push(path),
+            Some((id, file)) if virtual_fs::is_file(&file) => {
+                // Where a game looks. A disk may also find the file by a name in
+                // another case, or through a link; a package does not.
+                if id == path || id.strip_prefix("assets/") == Some(path.as_str()) {
+                    assets.insert(id, file);
+                } else {
+                    let shown = file.strip_prefix(&resolver.project).unwrap_or(&file);
+                    let shown = shown.to_string_lossy().replace('\\', "/");
+                    let context = format!("{context} (the file is {shown})");
+                    assets.unresolved.push((context, path));
+                }
+            }
+            None if is_path => assets.unresolved.push((context.to_owned(), path)),
+            _ => {}
+        }
+    }
+}
+
 /// Whether `path` is an input file (see [`input_dependencies`]).
 pub(crate) fn is_input_file(path: &Path) -> bool {
     path.extension().is_some_and(|extension| {
@@ -249,12 +331,20 @@ pub(crate) fn is_input_file(path: &Path) -> bool {
 }
 
 impl AssetSet {
+    /// `file` ships as `id`, in place of any other file that had the id.
+    pub(crate) fn insert(&mut self, id: String, file: PathBuf) {
+        let before = self.assets.insert(id.clone(), file.clone());
+        if let Some(other) = before.filter(|other| *other != file) {
+            self.replaced.insert(id, other);
+        }
+    }
+
     /// A reference by id: the file ships, and the value stays the id.
     fn add_id(&mut self, id: &str, resolver: &AssetResolver, context: &str) {
         match resolver.resolve(id) {
             Some((_, file)) if is_input_file(&file) => self.input_refs.push(id.to_owned()),
             Some((content, file)) => {
-                self.assets.insert(content, file);
+                self.insert(content, file);
             }
             None => self
                 .unresolved
@@ -266,7 +356,7 @@ impl AssetSet {
 fn rewrite_one(text: &mut String, resolver: &AssetResolver, assets: &mut AssetSet, context: &str) {
     match resolver.resolve(text) {
         Some((id, file)) => {
-            assets.assets.insert(id.clone(), file);
+            assets.insert(id.clone(), file);
             *text = id;
         }
         None => {
@@ -637,9 +727,10 @@ fn project_relative(project: &Path, path: &Path) -> Option<String> {
     pulsar_content::normalize_rel(&rel.to_string_lossy())
 }
 
-/// Whether a project-relative path is in a plugin folder. Those ship whole
-/// with the game (`add_plugin_snapshot`), so their files are in the pak
-/// already and are not cooked as project assets again.
+/// Whether a project-relative path is in the folder of a plugin or a package.
+/// A plugin's ships whole with the game (`add_plugin_snapshot`), so its files
+/// are in the pak already and are not cooked as project assets again. A
+/// package's does unless the project ships only what it uses.
 fn in_plugin_folder(rel: &str) -> bool {
     let folder = format!("{}/", virtual_fs::PLUGINS_FOLDER);
     rel == virtual_fs::PLUGINS_FOLDER || rel.starts_with(&folder)
@@ -788,6 +879,7 @@ pub fn asset_record(id: &str, source: &Path, project: &Path, len: u64, hash: u12
 #[cfg(test)]
 mod tests {
     use super::*;
+    use pulsar_script_vm::{Type, Variable};
     use serde_json::json;
 
     #[test]
@@ -851,6 +943,194 @@ mod tests {
         assert_eq!(assets.assets.len(), 2);
         assert_eq!(assets.unresolved.len(), 1);
         assert!(!cooked.to_string().contains(&root.display().to_string()));
+    }
+
+    /// What the script `texts` and a variable's default `first` make of a
+    /// project with `files`.
+    fn named_by_script(project: &Path, files: &[&str], first: &str, texts: &[&str]) -> AssetSet {
+        for file in files {
+            let path = project.join(file);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            std::fs::write(path, file).unwrap();
+        }
+        script_names(project, first, texts, true)
+    }
+
+    fn script_names(project: &Path, first: &str, texts: &[&str], packages_whole: bool) -> AssetSet {
+        let text = |text: &str| Constant::Str(text.into());
+        let mut module = Module::new("Radio");
+        module.constants = texts.iter().copied().map(text).collect();
+        module.constants.push(Constant::Int(1));
+        module.variables = vec![Variable {
+            name: "first".into(),
+            ty: Type::Str,
+            default: Some(text(first)),
+            id: None,
+        }];
+        let resolver = AssetResolver::new(project, None);
+        let extensions = AssetExtensions {
+            named: ["thing", "inputmap"].map(String::from).into(),
+            levels: ["world".to_owned()].into(),
+            ..AssetExtensions::default()
+        };
+        let mut assets = AssetSet::default();
+        script_assets(
+            &module,
+            &resolver,
+            &extensions,
+            packages_whole,
+            &mut assets,
+            "Radio",
+        );
+        assets
+    }
+
+    #[test]
+    fn what_only_a_script_names_ships() {
+        let folder = tempfile::tempdir().unwrap();
+        let project = folder.path().join("project");
+        let files = [
+            "../shared/x.wav",
+            "Pulsar.toml",
+            "assets/door.png",
+            "assets/hum.wav",
+            "assets/notes.txt",
+            "assets/steps.thing",
+            "assets/unnamed.wav",
+            "audio/rain.thing",
+            "input/Game.inputmap",
+            "plugins/kit/kit.wav",
+            "scene/b.world",
+        ];
+        let absolute = project.join("assets/unnamed.wav").display().to_string();
+        let texts = [
+            "assets/hum.wav",
+            "steps.thing",
+            "./audio/rain.thing",
+            "input/Game.inputmap",
+            "assets/notes.txt",
+            "scene/b.world",
+            "Pulsar.toml",
+            "../shared/x.wav",
+            "./plugins/kit/kit.wav",
+            absolute.as_str(),
+        ];
+        let assets = named_by_script(&project, &files, "assets/door.png", &texts);
+
+        let shipped: Vec<_> = assets.assets.keys().map(String::as_str).collect();
+        assert_eq!(
+            shipped,
+            [
+                "assets/audio/rain.thing",
+                "assets/door.png",
+                "assets/hum.wav",
+                "assets/steps.thing"
+            ]
+        );
+        assert_eq!(assets.input_refs, ["input/Game.inputmap"]);
+        assert!(assets.unresolved.is_empty(), "{:?}", assets.unresolved);
+        let no_asset = ("Radio".to_owned(), "assets/notes.txt".to_owned());
+        assert_eq!(assets.no_asset, [no_asset]);
+        assert!(assets.replaced.is_empty(), "{:?}", assets.replaced);
+    }
+
+    #[test]
+    fn a_package_file_that_a_script_names_ships_when_packages_do_not_ship_whole() {
+        let folder = tempfile::tempdir().unwrap();
+        let (project, package) = (folder.path().join("project"), folder.path().join("kit"));
+        for dir in [&project, &package] {
+            std::fs::create_dir_all(dir).unwrap();
+        }
+        std::fs::write(package.join("horn.wav"), "horn").unwrap();
+        std::fs::write(package.join("spare.wav"), "spare").unwrap();
+        let mount = virtual_fs::PackageMount {
+            id: "acme.kit".into(),
+            dir: package,
+            writable: false,
+        };
+        virtual_fs::set_package_mounts(&project, &[mount]).unwrap();
+        let gone = "plugins/acme.kit/gone.wav";
+        // The last is no package's, so it is a plugin's, which ships whole.
+        let texts = ["plugins/acme.kit/horn.wav", gone, "plugins/other/bell.wav"];
+
+        let used = script_names(&project, "", &texts, false);
+        let shipped: Vec<_> = used.assets.keys().map(String::as_str).collect();
+        assert_eq!(shipped, ["assets/plugins/acme.kit/horn.wav"]);
+        assert_eq!(used.unresolved, [("Radio".to_owned(), gone.to_owned())]);
+
+        let whole = script_names(&project, "", &texts, true);
+        assert!(whole.assets.is_empty() && whole.unresolved.is_empty());
+        virtual_fs::unmount_project(&project);
+    }
+
+    #[test]
+    fn two_files_with_one_place_in_a_package_are_reported() {
+        let project = tempfile::tempdir().unwrap();
+        let files = ["audio/bell.wav", "assets/audio/bell.wav"];
+        let assets = named_by_script(project.path(), &files, "", &files);
+        let source = |file: &str| canonical(&project.path().join(file));
+        let id = "assets/audio/bell.wav";
+        assert_eq!(assets.assets[id], source(files[1]));
+        assert_eq!(assets.replaced[id], source(files[0]));
+    }
+
+    #[test]
+    fn only_a_path_that_a_script_names_is_reported_missing() {
+        let project = tempfile::tempdir().unwrap();
+        let texts = [
+            "assets/gone.wav",
+            "audio/gone.thing",
+            // Some disks find the files these name, and a package does not.
+            "assets/Hum.wav",
+            "Assets/hum.wav",
+            "assets/\u{c9}cho.wav",
+            // The parts of a name that is put together, and a sentence.
+            "assets/step_",
+            ".wav",
+            ".thing",
+            "assets/.wav",
+            "cannot play a.wav",
+            "https://example.com/a.png",
+        ];
+        let files = ["assets/hum.wav", "assets/\u{e9}cho.wav"];
+        let assets = named_by_script(project.path(), &files, "", &texts);
+
+        assert!(assets.assets.is_empty(), "{:?}", assets.assets);
+        let warned = assets.unresolved.iter().map(|(_, value)| value.as_str());
+        assert_eq!(warned.collect::<Vec<_>>(), texts[..5]);
+    }
+
+    #[test]
+    fn a_script_that_calls_a_trait_does_not_ship_its_file() {
+        const TRAIT: &str = "0d6b1c52-7a1f-4a43-9a0e-3f1f6f0f2a11";
+        const SOUND: &str = "5f0c2a44-91c7-4a8e-9a53-2f4d6b1e8c10";
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        std::fs::create_dir_all(root.join(".pulsar")).unwrap();
+        // A copy still has the id of what it was made from.
+        for name in ["Greeter.trait.json", "Copy.trait.json"] {
+            std::fs::write(root.join(name), "{}").unwrap();
+        }
+        std::fs::write(root.join("hum.wav"), "hum").unwrap();
+        let table = engine_fs::asset_id_manifest([
+            ("Copy.trait.json", pulsar_traits::TRAIT_ASSET_KIND, TRAIT),
+            ("Greeter.trait.json", pulsar_traits::TRAIT_ASSET_KIND, TRAIT),
+            ("hum.wav", "sound", SOUND),
+        ]);
+        std::fs::write(root.join(engine_fs::ASSET_ID_MANIFEST), table).unwrap();
+        let none = BTreeSet::new();
+        let ids = IdTable::collect(root, &[], &none, &none, &mut Vec::new());
+        let resolver = AssetResolver::new(root, None).with_ids(ids);
+        assert!(resolver.ids.is_id(TRAIT) && resolver.ids.is_id(SOUND));
+
+        let mut module = Module::new("Radio");
+        module.constants = [TRAIT, SOUND].map(|id| Constant::Str(id.into())).into();
+        let mut assets = AssetSet::default();
+        let extensions = AssetExtensions::default();
+        script_assets(&module, &resolver, &extensions, true, &mut assets, "Radio");
+        let shipped: Vec<_> = assets.assets.keys().map(String::as_str).collect();
+        assert_eq!(shipped, ["assets/hum.wav"]);
+        assert!(assets.unresolved.is_empty(), "{:?}", assets.unresolved);
     }
 
     #[test]

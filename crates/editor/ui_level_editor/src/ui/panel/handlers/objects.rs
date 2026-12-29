@@ -1,8 +1,9 @@
 use super::*;
 use crate::LevelEditorState;
 
-/// Undo, or with `redo` redo, the level's last edit, as the keys and the
-/// viewport's controller both do. Whether anything changed.
+/// Undo, or with `redo` redo, the level's last edit now, reading closed regions it
+/// needs on this thread. Whether anything changed. The keys and the viewport's
+/// controller do it through `ui::regions::step_history`.
 pub(crate) fn step_history(state: &mut LevelEditorState, redo: bool) -> bool {
     let stepped = if redo {
         state.scene.redo()
@@ -115,7 +116,8 @@ impl LevelEditorPanel {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let stepped = step_history(&mut self.shared_state.write(), false);
+        let executor = cx.background_executor();
+        let stepped = crate::ui::regions::step_history(&self.shared_state, false, executor);
         if stepped {
             self.sync_gizmo_to_helio();
         }
@@ -129,7 +131,8 @@ impl LevelEditorPanel {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let stepped = step_history(&mut self.shared_state.write(), true);
+        let executor = cx.background_executor();
+        let stepped = crate::ui::regions::step_history(&self.shared_state, true, executor);
         if stepped {
             self.sync_gizmo_to_helio();
         }

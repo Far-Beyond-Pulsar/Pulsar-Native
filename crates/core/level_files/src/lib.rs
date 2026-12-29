@@ -12,6 +12,7 @@
 //! See `docs/public/docs/engine-dev/scene-data/level-files.md`.
 
 mod convert;
+mod heads;
 mod index;
 mod journal;
 mod lock;
@@ -21,17 +22,21 @@ mod outside;
 mod regions;
 mod split;
 
+use std::fmt;
 use std::path::{Path, PathBuf};
 
 use anyhow::Result;
 use engine_fs::virtual_fs;
 use serde_json::Value;
 
-pub use convert::{convert_to_one_file, make_new_split, new_id, split_into_regions, Converted};
+pub use convert::{
+    convert_to_one_file, ensure_no_objects, make_new_split, new_id, save_one_file,
+    split_into_regions, write_one_file, Converted,
+};
+pub use heads::{stamp_of, Heads};
 pub use index::Index;
 pub use object::{is_unique_id, Descriptor};
-
-pub use regions::{read_in_part, regions_of, ReadInPart, Region};
+pub use regions::{read_in_part, regions_of, ClosedRegions, ReadInPart, Region, RegionSize};
 pub use split::{Saved, SplitLevel};
 
 /// The format of a split level's header. Engines that do not know it refuse
@@ -55,6 +60,30 @@ pub enum Problem {
     UnderItself { id: String, parent: String },
 }
 
+impl fmt::Display for Problem {
+    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self {
+            Self::Unreadable { file, error } => write!(
+                out,
+                "Not in the level: {} cannot be read: {error}",
+                file.display()
+            ),
+            Self::Duplicate { file, id } => write!(
+                out,
+                "Not used: {} is a second file of the object {id}",
+                file.display()
+            ),
+            Self::NoParent { id, parent } => write!(
+                out,
+                "The parent {parent} of the object {id} is not in the level"
+            ),
+            Self::UnderItself { id, parent } => {
+                write!(out, "The object {id} is under itself, through {parent}")
+            }
+        }
+    }
+}
+
 /// A level as [`read`] found it.
 pub struct Read {
     /// As a level in one file.
@@ -69,7 +98,25 @@ pub fn is_split(header: &Value) -> bool {
     header.get("version").and_then(Value::as_str) == Some(SPLIT_VERSION)
 }
 
-/// The folder with the objects of the split level `level`.
+/// [`is_split`] for the text of a level's file. It goes through the whole text,
+/// but keeps nothing of a level in one file, which may be large. A text that is
+/// no level is not split.
+pub fn is_split_text(text: &str) -> bool {
+    #[derive(serde::Deserialize)]
+    struct Head {
+        version: Value,
+    }
+    serde_json::from_str::<Head>(text).is_ok_and(|head| head.version == SPLIT_VERSION)
+}
+
+/// Whether the file of the level `path` is the header of a split one at this
+/// moment. It reads the whole file.
+pub(crate) fn is_split_now(path: &Path) -> Result<bool> {
+    Ok(is_split_text(&virtual_fs::read_to_string(path)?))
+}
+
+/// The folder with the objects of the split level `level`. The same for
+/// `town.level` and `town.level2d`: only one of the two can be split.
 pub fn objects_folder(level: &Path) -> PathBuf {
     level.with_extension("objects")
 }
@@ -129,6 +176,26 @@ pub fn rename(from: &Path, to: &Path) -> Result<()> {
 /// files are read is not: some of them can then be from after it.
 pub fn read(path: &Path) -> Result<Read> {
     journal::recover(path)?;
+    read_files(path)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// What another window does after this thread's next read of a split level's
+    /// header, before it looks at the objects.
+    static AFTER_HEADER: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
+        const { std::cell::Cell::new(None) };
+}
+
+#[cfg(test)]
+pub(crate) fn header_was_read() {
+    if let Some(then) = AFTER_HEADER.take() {
+        then();
+    }
+}
+
+/// [`read`] for who holds the level's lock or has waited for a save already.
+fn read_files(path: &Path) -> Result<Read> {
     let level: Value = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
     if !is_split(&level) {
         return Ok(Read {
@@ -137,7 +204,15 @@ pub fn read(path: &Path) -> Result<Read> {
             problems: Vec::new(),
         });
     }
-    let (level, split, problems) = SplitLevel::read(path, level)?;
+    #[cfg(test)]
+    header_was_read();
+    let read = SplitLevel::read(path, level);
+    // It became one file meanwhile, and its objects are deleted: they are not
+    // missing from the level, and no problem of it.
+    if !is_split_now(path)? {
+        return read_files(path);
+    }
+    let (level, split, problems) = read?;
     Ok(Read {
         level,
         split: Some(split),
@@ -146,14 +221,11 @@ pub fn read(path: &Path) -> Result<Read> {
 }
 
 /// [`read`] for who needs the file's text: of a level in one file exactly what
-/// it holds.
+/// it holds. It writes and waits like that one: not for the UI thread.
 pub fn read_text(path: &Path) -> Result<String> {
     journal::recover(path)?;
     let text = virtual_fs::read_to_string(path)?;
-    // Without parsing a large level twice: a header is small.
-    let split = text.len() < 1 << 20
-        && serde_json::from_str(&text).is_ok_and(|header: Value| is_split(&header));
-    if !split {
+    if !is_split_text(&text) {
         return Ok(text);
     }
     let read = read(path)?;

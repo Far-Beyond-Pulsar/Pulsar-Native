@@ -47,13 +47,12 @@ permissions:
 
 env:
   # RUSTFLAGS must stay unset: set, even empty, it replaces the flags of .cargo/config.toml
-  # (`prefer-dynamic`, without which the shared libraries do not link). Each toolchain step passes
-  # `rustflags: ""` so the action does not set its default `-D warnings` either.
+  # (`prefer-dynamic`, without which the shared libraries do not link).
   CARGO_TERM_COLOR: always
   CARGO_INCREMENTAL: "0"
   CARGO_NET_RETRY: "10"
   RUSTUP_MAX_RETRIES: "10"
-  # The toolchain action turns debuginfo off through `CARGO_PROFILE_DEV_DEBUG`, which does not reach
+  # setup-rust turns debuginfo off through `CARGO_PROFILE_DEV_DEBUG`, which does not reach
   # the copies build scripts and proc-macros link: the shared libraries would be built twice under one
   # file name (docs/public/docs/engine-dev/building/build-lessons.md, section 2).
   CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG: "0"
@@ -61,35 +60,13 @@ env:
 
 # jactionlint ignore=pipeline-without-pipefail,shellcheck
 jobs:
-  # Below 1.0.0 no tests run, here or in release.yml, but one (plugin-costs):
-  # the other steps and jobs that test are skipped. Formatting, clippy, the
-  # guards and the compile checks run.
-  version:
-    name: engine version
-    runs-on: ubuntu-latest
-    timeout-minutes: 5
-    outputs:
-      tests: ${{ steps.read.outputs.tests }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Tests run from 1.0.0
-        id: read
-        run: |
-          version=$(grep -m1 '^version' crates/core/engine/Cargo.toml | cut -d '"' -f2)
-          if [ "${version%%.*}" = "0" ]; then tests=false; else tests=true; fi
-          echo "version $version: tests=$tests"
-          echo "tests=$tests" >> "$GITHUB_OUTPUT"
-
-  # Fast, dependency-free gate: fails in seconds, before any compile minutes
-  # are spent.
-  fmt:
-    name: rustfmt
+  # The checks that compile nothing of the engine. Each runs even if one before
+  # it failed.
+  checks:
+    name: checks
     if: ${{ github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
-    timeout-minutes: 10
+    timeout-minutes: 15
     steps:
       # The workspace manifest names members inside submodules, so cargo
       # cannot load it without them.
@@ -98,56 +75,85 @@ jobs:
           persist-credentials: false
           submodules: recursive
 
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
-        with:
-          rustflags: ""
-          cache: false
+      - uses: ./.github/actions/setup-rust
 
       # Pulsar-Native's own crates; the submodules' code is checked by their
       # own repositories (#1375).
       - name: Check formatting
         run: scripts/fmt-check.sh
 
+      # Core and editor know no kind, subsystem or tool (#1605): no kernel crate
+      # depends on a plugin or a tool, and kernel code names no kind beyond
+      # architecture/kind-names.txt (shrink-only).
+      - name: Layer gate
+        if: ${{ !cancelled() }}
+        run: cargo repo-check layers
+
+      # Clippy holds the ban on direct file access; this finds who lifts it (#1684).
+      - name: File access gate
+        if: ${{ !cancelled() }}
+        run: cargo repo-check fs
+
+      # A plugin uses another only through what the other offers, never by
+      # name in a frame (architecture/plugin-access-allowed.txt).
+      - name: Plugin gate
+        if: ${{ !cancelled() }}
+        run: cargo repo-check plugins
+
+      # A game is built from a copy of the crates it links, and compiles only if
+      # every file they embed is in it (Cargo.toml, `sdk-files`).
+      - name: SDK gate
+        if: ${{ !cancelled() }}
+        run: cargo repo-check sdk
+
+      # Every submodule must pin a commit on its upstream default branch, so main
+      # never depends on a dependency's feature branch. Merge the dependency PR
+      # first, re-pin to its main, then merge here; pins still waiting on an
+      # upstream PR are listed in .github/submodule-pin-exceptions.txt.
+      - name: Submodule pins
+        if: ${{ !cancelled() }}
+        run: scripts/submodule-pins.sh check
+
+      # No manifest may take Pulsar-Native as a git source (#1662): cargo would
+      # fetch the whole engine with its submodules, some private, so a generated
+      # game or a plugin would not build without access to them.
+      - name: No git dependency on Pulsar-Native
+        if: ${{ !cancelled() }}
+        run: scripts/no-pulsar-native-git-deps.sh
+
   # The one full build-and-test lane. Every PR gets this; nothing else is
   # replicated per platform.
   linux:
     name: build, lint and test (linux)
-    needs: version
     if: ${{ github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    outputs:
+      tests: ${{ steps.version.outputs.tests }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: recursive
           persist-credentials: false
 
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+      # Below 1.0.0 no tests run, here or in release.yml, but one (plugin-costs):
+      # the other steps and jobs that test are skipped. Formatting, clippy, the
+      # guards and the compile checks run.
+      - name: Tests run from 1.0.0
+        id: version
+        run: |
+          version=$(grep -m1 '^version' crates/core/engine/Cargo.toml | cut -d '"' -f2)
+          if [ "${version%%.*}" = "0" ]; then tests=false; else tests=true; fi
+          echo "version $version: tests=$tests"
+          echo "tests=$tests" >> "$GITHUB_OUTPUT"
+
+      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-rust
         with:
-          rustflags: ""
+          cache: "true"
           # Restore on every run, save only from main and the nightly: a PR branch's cache is a few GB that no other
           # branch can read, and it evicts main's (GitHub keeps 10 GB per repository, least recently used out first).
           cache-save-if: ${{ github.ref == 'refs/heads/main' || github.event_name == 'schedule' }}
-
-      # The workspace's test binaries (every plugin's GPU tests and examples)
-      # outgrew the hosted runner: on #1587 the runner lost communication
-      # while nextest linked them. Free the preinstalled SDKs this job never
-      # uses (~25 GB), and build the tests with line tables only (full
-      # debuginfo is most of the target dir and of the linker's memory).
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h /
-
-      - name: Install Linux system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libssl-dev libglib2.0-dev libgtk-3-dev \
-            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
-            libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev libudev-dev \
-            clang libclang-dev \
-            mesa-vulkan-drivers
 
       # clippy is a superset of `cargo check`, so it replaces it here: one
       # compile of the workspace instead of two. The allow-list is the one the
@@ -381,7 +387,7 @@ jobs:
         run: python3 scripts/check-scenedb.py
 
       - name: SceneDB GPU byte layout and library tests (CONTRACTS C5)
-        if: ${{ needs.version.outputs.tests == 'true' }}
+        if: ${{ steps.version.outputs.tests == 'true' }}
         shell: bash
         run: |
           # The implementation libraries must be built with the test binaries' feature set.
@@ -394,15 +400,15 @@ jobs:
 
       # A prebuilt binary: compiling nextest from source cost minutes per run.
       - name: Install nextest
-        if: ${{ !cancelled() && needs.version.outputs.tests == 'true' }}
-        uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
+        if: ${{ !cancelled() && steps.version.outputs.tests == 'true' }}
+        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: nextest
 
       # Hard cap: testing never runs longer than an hour. Per-test limits live in
       # .config/nextest.toml; this bounds the whole step.
       - name: Run tests
-        if: ${{ !cancelled() && needs.version.outputs.tests == 'true' }}
+        if: ${{ !cancelled() && steps.version.outputs.tests == 'true' }}
         timeout-minutes: 60
         # Line tables were not enough: on #1587 and #1588 the linker died with
         # a bus error and the runner ran out of disk, with ~93 GB free at the
@@ -422,13 +428,13 @@ jobs:
       # Keep the compiled libraries (so nothing recompiles), drop the linked
       # executables. Proc-macro .so files stay: the next build loads them.
       - name: Free the linked test binaries
-        if: ${{ !cancelled() && needs.version.outputs.tests == 'true' }}
+        if: ${{ !cancelled() && steps.version.outputs.tests == 'true' }}
         run: |
           find target/debug/deps -maxdepth 1 -type f -perm -u+x ! -name '*.so' -delete
           df -h /
 
       - name: Run the examples' tests
-        if: ${{ !cancelled() && needs.version.outputs.tests == 'true' }}
+        if: ${{ !cancelled() && steps.version.outputs.tests == 'true' }}
         timeout-minutes: 45
         env:
           CARGO_PROFILE_DEV_DEBUG: "0"
@@ -463,9 +469,10 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-rust
         with:
-          rustflags: ""
+          cache: "true"
 
       - name: cargo check
         run: cargo check ${{ matrix.profile }} --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --all-targets
@@ -477,8 +484,8 @@ jobs:
   # main, nightly and by hand.
   package-smoke:
     name: packaging smoke test (${{ matrix.run_on }})
-    needs: version
-    if: ${{ github.event.pull_request.draft != true && needs.version.outputs.tests == 'true' }}
+    needs: linux
+    if: ${{ github.event.pull_request.draft != true && needs.linux.outputs.tests == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -503,20 +510,10 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-rust
         with:
-          rustflags: ""
-
-      - name: Install Linux system dependencies
-        if: ${{ matrix.run_on == 'ubuntu-latest' }}
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y \
-            pkg-config libssl-dev libglib2.0-dev libgtk-3-dev \
-            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
-            libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev libudev-dev \
-            clang libclang-dev \
-            mesa-vulkan-drivers
+          cache: "true"
 
       # `std` is a shared library (`-C prefer-dynamic`). Cargo puts its folder on the path of the tests it
       # runs, but not of doctests, and on Windows no other folder on the path has the DLL (0xc0000135).
@@ -571,44 +568,6 @@ jobs:
           cargo build $PROFILE -p pulsar_game $IMPL --all-targets
           cargo test $PROFILE -p pulsar_game $IMPL --test integration generated_project_compiles:: -- --ignored
 
-  # Core and editor know no kind, subsystem or tool (Pulsar-Native#1605):
-  # no kernel crate depends on a plugin or a tool, and kernel code names no
-  # kind beyond architecture/kind-names.txt (shrink-only). tools/repo_check,
-  # over this repository's architecture/layers.toml. Its own job, so a
-  # clippy or test failure in the linux lane cannot skip it (#1928).
-  layers:
-    name: layer gate
-    if: ${{ github.event.pull_request.draft != true }}
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          submodules: recursive
-          persist-credentials: false
-
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
-        with:
-          rustflags: ""
-          cache: false
-
-      - name: Layer gate
-        run: cargo repo-check layers
-
-      # Clippy holds the ban on direct file access; this finds who lifts it (#1684).
-      - name: File access gate
-        run: cargo repo-check fs
-
-      # A plugin uses another only through what the other offers, never by
-      # name in a frame (architecture/plugin-access-allowed.txt).
-      - name: Plugin gate
-        run: cargo repo-check plugins
-
-      # A game is built from a copy of the crates it links, and compiles only if
-      # every file they embed is in it (Cargo.toml, `sdk-files`).
-      - name: SDK gate
-        run: cargo repo-check sdk
-
   # What one plugin pays to use another (Pulsar-Native#2750): the one test that
   # runs below 1.0.0, because nothing else sees an api get slow. Unoptimized, it
   # checks allocations only, never times, so a busy runner cannot fail it. Its
@@ -627,24 +586,8 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
-        with:
-          rustflags: ""
-          cache: false
-
-      - name: Free disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL /usr/local/share/boost
-          df -h /
-
-      - name: Install Linux system dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libssl-dev libglib2.0-dev libgtk-3-dev \
-            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
-            libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev libudev-dev \
-            clang libclang-dev
+      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-rust
 
       # The plugins as a game links them, without the editor. Built first: the
       # test loads the implementation libraries at run time, and they must come
@@ -655,38 +598,3 @@ jobs:
             --no-default-features --features "scenedb_impl/gpu,scenedb_impl/telemetry")
           cargo build "${selection[@]}" --lib
           cargo test "${selection[@]}" --test plugin_api_costs -- --nocapture
-
-  # No manifest may take Pulsar-Native as a git source (#1662): cargo would
-  # fetch the whole engine with its submodules, some private, so a generated
-  # game or a plugin would not build without access to them.
-  no-pulsar-native-git-deps:
-    name: no git dependency on Pulsar-Native
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          submodules: recursive
-          persist-credentials: false
-
-      - name: Check manifests
-        run: scripts/no-pulsar-native-git-deps.sh
-
-  # Every submodule must pin a commit on its upstream default branch, so main
-  # never depends on a dependency's feature branch. Merge the dependency PR
-  # first, re-pin to its main, then merge here; pins still waiting on an
-  # upstream PR are listed in .github/submodule-pin-exceptions.txt.
-  submodule-pins:
-    name: submodule pins are on upstream main
-    runs-on: ubuntu-latest
-    timeout-minutes: 10
-    steps:
-      # The script reads the pins from the HEAD tree and fetches each
-      # upstream's commit graph itself, so the submodules need not be checked
-      # out (or deep).
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          persist-credentials: false
-
-      - name: Check submodule pins
-        run: scripts/submodule-pins.sh check

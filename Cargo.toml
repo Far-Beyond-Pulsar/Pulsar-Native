@@ -921,6 +921,7 @@ helio-pass-mesh-rays = { path = "plugins/vendor/meshes/feature/rays" }
 helio-pass-denoise = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-denoise" }
 helio-pass-history = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-history" }
 helio-pass-air-light = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-air-light" }
+helio-pass-wind = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-wind" }
 helio-pass-media-composite = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-media-composite" }
 helio-pass-transparent = { path = "plugins/vendor/meshes/feature/transparent" }
 helio-pass-shadow = { path = "plugins/vendor/meshes/feature/shadow" }
@@ -1007,7 +1008,7 @@ rfd = "0.17"
 # Pulsar's dialogs: the request/response types and the client of the pulsar-dialog
 # helper (Pulsar-Dialog). `native-fallback` shows the platform's own box when the
 # helper is not there, so a prompt is never lost.
-pulsar_dialog_protocol = { git = "https://github.com/Far-Beyond-Pulsar/Pulsar-Dialog", rev = "85544da6ff4e4e31a65524782a9e9916a07ca63e", features = ["native-fallback"] }
+pulsar_dialog_protocol = { git = "https://github.com/Far-Beyond-Pulsar/Pulsar-Dialog", rev = "d917d6840a809f2ce9179d9ab28fd81549f17073", features = ["native-fallback"] }
 thiserror = "2.0"
 pulsar_reflection_derive = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection_derive" }
 dashmap = "6.1.0"

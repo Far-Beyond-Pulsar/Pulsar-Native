@@ -17,7 +17,7 @@ mod cooked;
 
 use cooked::{CookedAsset, CookedAssets, CookedFile};
 
-use crate::asset_ids::IdTable;
+use crate::asset_ids::{AssetExtensions, IdTable};
 use crate::shipped::{AssetCook, AssetHashes, Content, CookedAgain, FileTime, ShippedFile};
 use crate::{
     client_only, compile, cook, default_engine_assets, project_natives, project_settings,
@@ -48,25 +48,12 @@ pub(crate) fn cook_content(
     let engine_assets = options.engine_assets.clone().or_else(default_engine_assets);
     // Which file carries each asset id, before anything naming one is cooked.
     let readers: Vec<_> = pulsar_plugins::registered::<pulsar_content::AssetIdReader>().collect();
-    let (mut file_extensions, mut folder_extensions) = (BTreeSet::new(), BTreeSet::new());
-    for file_type in &file_types {
-        let extension = file_type.extension.to_ascii_lowercase();
-        match file_type.structure {
-            // A level's `id` names the level itself, which ships as a level.
-            _ if extension == "level" => {}
-            plugin_editor_api::file_types::FileStructure::Standalone => {
-                file_extensions.insert(extension);
-            }
-            plugin_editor_api::file_types::FileStructure::FolderBased { .. } => {
-                folder_extensions.insert(extension);
-            }
-        }
-    }
+    let extensions = AssetExtensions::of(&file_types);
     let ids = IdTable::collect(
         project,
         &readers,
-        &file_extensions,
-        &folder_extensions,
+        &extensions.files,
+        &extensions.folders,
         &mut report.warnings,
     );
     let mut cook = Cook {
@@ -87,6 +74,8 @@ pub(crate) fn cook_content(
         shipped_ids: Vec::new(),
     };
     cook.cook_classes(&compiled.classes)?;
+    let packages_whole = !settings.only_used_package_files;
+    cook.add_script_assets(&compiled.classes, &extensions, packages_whole);
     cook.add_class_index_and_scripting(&registry)?;
     // The project's trait index: a packaged game checks its classes against
     // the same index the editor writes (the PlayerCharacter possession check),
@@ -102,7 +91,7 @@ pub(crate) fn cook_content(
     }
     cook.add_plugin_snapshot();
     // Otherwise only what the walk reaches ships, like the project's own files.
-    if !settings.only_used_package_files {
+    if packages_whole {
         cook.add_package_files(cancelled)?;
     }
     let game_instance = cook.game_instance(&settings, &registry, &compiled.classes)?;
@@ -128,6 +117,7 @@ pub(crate) fn cook_content(
         let kept = |path: &str| !client_only::is_asset(path);
         cook.assets.assets.retain(|id, _| kept(id));
         cook.assets.unresolved.retain(|(_, value)| kept(value));
+        cook.assets.replaced.retain(|id, _| kept(id));
     } else {
         // Before the walk: what a placed component needs is written beside (or
         // into) the assets the walk then gathers.
@@ -142,11 +132,11 @@ pub(crate) fn cook_content(
         &mut cooked_assets,
         cancelled,
     )?;
-    cook.warn_unresolved_assets();
     // Cooked content names the game instance by its class id.
     settings.game_instance = game_instance;
     cook.add_project_settings(&mut settings, &startup);
     cook.files.extend(saved_settings);
+    cook.warn_unshipped_assets();
 
     if let Some(hashes) = cooked_assets.hashes.take() {
         hashes.write(project);
@@ -259,6 +249,28 @@ impl Cook<'_> {
             self.cook_class(class)?;
         }
         Ok(())
+    }
+
+    /// The assets that the classes' scripts name. A name that is put together
+    /// as the game runs is not found.
+    fn add_script_assets(
+        &mut self,
+        classes: &[compile::CompiledClass],
+        extensions: &AssetExtensions,
+        packages_whole: bool,
+    ) {
+        for class in classes {
+            if let Some(module) = &class.module {
+                cook::script_assets(
+                    module,
+                    &self.resolver,
+                    extensions,
+                    packages_whole,
+                    &mut self.assets,
+                    &format!("class {} script", class.entry.name),
+                );
+            }
+        }
     }
 
     fn cook_class(&mut self, class: &compile::CompiledClass) -> Result<(), PackageError> {
@@ -570,6 +582,27 @@ impl Cook<'_> {
         virtual_fs::is_file(&self.project.join(&rel)).then_some(rel)
     }
 
+    /// The level `rel` as one: a game needs no file for each object of a split
+    /// level. It fails when an object cannot be read, as after a merge with
+    /// conflicts: the game would lack it.
+    fn read_level(&mut self, path: &Path, rel: &str) -> Result<serde_json::Value, PackageError> {
+        let read =
+            level_files::read(path).map_err(|e| PackageError::Cook(format!("{rel}: {e:#}")))?;
+        let (unreadable, others): (Vec<_>, Vec<_>) = read
+            .problems
+            .iter()
+            .partition(|it| matches!(it, level_files::Problem::Unreadable { .. }));
+        if let Some(first) = unreadable.first() {
+            return Err(PackageError::Cook(format!(
+                "{rel}: {} of its objects cannot be read. {first}",
+                unreadable.len()
+            )));
+        }
+        let others = others.iter().map(|problem| format!("{rel}: {problem}"));
+        self.report.warnings.extend(others);
+        Ok(read.level)
+    }
+
     /// Cook one level. `listed` is false for one that ships only because it is
     /// shown: its world settings (pipeline, input mapping) do not apply.
     fn cook_level(
@@ -579,9 +612,8 @@ impl Cook<'_> {
         listed: bool,
     ) -> Result<(), PackageError> {
         let path = self.project.join(rel);
-        // A split level ships as one: a game needs no file for each object.
-        let level_text = level_files::read_text(&path)
-            .map_err(|e| PackageError::Cook(format!("{rel}: {e:#}")))?;
+        let value = self.read_level(&path, rel)?;
+        let level_text = value.to_string();
         if let Some(pipeline) =
             selected_pipeline_for_cook(&level_text)?.filter(|_| listed && !self.options.server)
         {
@@ -589,8 +621,6 @@ impl Cook<'_> {
                 .entry(pipeline.clone())
                 .or_insert_with(|| self.project.join(&pipeline));
         }
-        let value: serde_json::Value = serde_json::from_str(&level_text)
-            .map_err(|e| PackageError::Cook(format!("{rel}: {e}")))?;
         drop(level_text);
         let (cooked, level_report) =
             cook::cook_level(value, registry, &self.resolver, &mut self.assets, rel);
@@ -744,18 +774,41 @@ impl Cook<'_> {
         for (context, value) in saved_settings::named_files(files) {
             match self.resolver.resolve(&value) {
                 Some((id, source)) => {
-                    self.assets.assets.insert(id, source);
+                    self.assets.insert(id, source);
                 }
                 None => self.assets.unresolved.push((context, value)),
             }
         }
     }
 
-    fn warn_unresolved_assets(&mut self) {
+    fn warn_unshipped_assets(&mut self) {
+        let warnings = &mut self.report.warnings;
         for (context, value) in &self.assets.unresolved {
-            self.report
-                .warnings
-                .push(format!("{context}: asset `{value}` not found; not shipped"));
+            warnings.push(format!("{context}: asset `{value}` not found; not shipped"));
+        }
+        for (context, path) in &self.assets.no_asset {
+            // It may ship all the same: as a level or a setting, or because a
+            // level names it.
+            let found = self.resolver.resolve(path);
+            let is_asset = found.is_some_and(|(id, _)| self.assets.assets.contains_key(&id));
+            if !is_asset && !self.files.contains_key(path) {
+                warnings.push(format!(
+                    "{context}: `{path}` not shipped; a script can only name assets, and files of \
+                     this type are not"
+                ));
+            }
+        }
+        let project = cook::canonical(self.project);
+        for (id, replaced) in &self.assets.replaced {
+            let shown = |file: &Path| {
+                let file = file.strip_prefix(&project).unwrap_or(file);
+                file.to_string_lossy().replace('\\', "/")
+            };
+            warnings.push(format!(
+                "`{}` not shipped; `{}` has its place in the package, `{id}`",
+                shown(replaced),
+                shown(&self.assets.assets[id])
+            ));
         }
     }
 
@@ -1249,11 +1302,17 @@ fn collect_asset_dependencies_with(
                     assets.input_refs.push(dependency);
                 }
                 Some((dependency_id, dependency_source)) => {
-                    if let std::collections::btree_map::Entry::Vacant(entry) =
-                        assets.assets.entry(dependency_id.clone())
-                    {
-                        entry.insert(dependency_source);
-                        pending.push_back(dependency_id);
+                    match assets.assets.get(&dependency_id) {
+                        Some(taken) if *taken != dependency_source => {
+                            assets.replaced.insert(dependency_id, dependency_source);
+                        }
+                        Some(_) => {}
+                        None => {
+                            assets
+                                .assets
+                                .insert(dependency_id.clone(), dependency_source);
+                            pending.push_back(dependency_id);
+                        }
                     }
                 }
                 None => assets.unresolved.push((format!("asset {id}"), dependency)),
@@ -1401,6 +1460,28 @@ mod asset_dependency_tests {
 
     pub(super) static PROCESS_LOCK: std::sync::Mutex<()> = std::sync::Mutex::new(());
 
+    fn test_cook<'a>(
+        project: &'a Path,
+        options: &'a PackageOptions,
+        report: &'a mut PackageReport,
+    ) -> Cook<'a> {
+        Cook {
+            project,
+            options,
+            report,
+            resolver: cook::AssetResolver::new(project, None),
+            assets: cook::AssetSet::default(),
+            files: BTreeMap::new(),
+            package_files: Content::new(),
+            problems: BTreeMap::new(),
+            selected_pipelines: BTreeMap::new(),
+            input_mappings: Vec::new(),
+            placed: Vec::new(),
+            shown_levels: Vec::new(),
+            shipped_ids: Vec::new(),
+        }
+    }
+
     #[test]
     fn a_mounted_packages_files_ship_with_the_list_a_game_serves() {
         let _lock = PROCESS_LOCK.lock().unwrap();
@@ -1422,21 +1503,7 @@ mod asset_dependency_tests {
 
         let options = PackageOptions::new(project.path(), project.path().join("out"));
         let mut report = PackageReport::default();
-        let mut cook = Cook {
-            project: project.path(),
-            options: &options,
-            report: &mut report,
-            resolver: cook::AssetResolver::new(project.path(), None),
-            assets: cook::AssetSet::default(),
-            files: BTreeMap::new(),
-            package_files: Content::new(),
-            problems: BTreeMap::new(),
-            selected_pipelines: BTreeMap::new(),
-            input_mappings: Vec::new(),
-            placed: Vec::new(),
-            shown_levels: Vec::new(),
-            shipped_ids: Vec::new(),
-        };
+        let mut cook = test_cook(project.path(), &options, &mut report);
         cook.add_package_files(&|| false).unwrap();
 
         assert_eq!(
@@ -1472,6 +1539,56 @@ mod asset_dependency_tests {
         assert_eq!(shipped_rel, ".pulsar/trait_index.json");
         let index: serde_json::Value = serde_json::from_slice(&bytes).unwrap();
         assert_eq!(index["schema_version"], 3);
+    }
+
+    #[cfg(feature = "link-plugins")]
+    #[test]
+    fn a_script_names_assets_and_no_levels_or_written_text() {
+        let mut types = plugin_manager::builtin::linked_file_type_definitions();
+        // The level kinds come from the editor, which this crate does not link.
+        let mut level = types[0].clone();
+        level.extension = "testworld".into();
+        level.categories = vec![plugin_editor_api::LEVELS_CATEGORY.into()];
+        types.push(level);
+
+        let extensions = AssetExtensions::of(&types);
+        for asset in ["sound", "music", "widget", "db"] {
+            assert!(extensions.named.contains(asset), "{asset}");
+        }
+        for text in ["rs", "ts", "js", "py", "lua", "toml", "md"] {
+            assert!(!extensions.named.contains(text), "{text}");
+        }
+        assert!(!extensions.files.contains("testworld"));
+        assert!(!extensions.named.contains("testworld"));
+        for level in ["a.testworld", "a.level", "a.level.json"] {
+            assert!(extensions.is_level(level), "{level}");
+        }
+        assert!(!extensions.is_level("a.json"));
+    }
+
+    #[test]
+    fn a_build_says_which_named_files_it_leaves_out() {
+        let project = tempfile::tempdir().unwrap();
+        let options = PackageOptions::new(project.path(), project.path().join("out"));
+        let mut report = PackageReport::default();
+        let mut cook = test_cook(project.path(), &options, &mut report);
+        let root = cook::canonical(project.path());
+        // A level in a file that does not say so ships as one.
+        cook.files.insert("scenes/b.json".into(), Vec::new());
+        for path in ["scenes/b.json", "data/c.json"] {
+            cook.assets.no_asset.push(("Radio".into(), path.into()));
+        }
+        for path in ["audio/bell.wav", "assets/audio/bell.wav"] {
+            let id = "assets/audio/bell.wav".to_owned();
+            cook.assets.insert(id, root.join(path));
+        }
+        cook.warn_unshipped_assets();
+
+        let [no_asset, replaced] = report.warnings.as_slice() else {
+            panic!("{:?}", report.warnings);
+        };
+        assert!(no_asset.contains("`data/c.json`"), "{no_asset}");
+        assert!(replaced.starts_with("`audio/bell.wav`"), "{replaced}");
     }
 
     const GADGET: &str = "0d6b1c52-7a1f-4a43-9a0e-3f1f6f0f2a11";
@@ -1624,21 +1741,7 @@ mod asset_dependency_tests {
 
         let options = PackageOptions::new(project.path(), project.path().join("out"));
         let mut report = PackageReport::default();
-        let mut cook = Cook {
-            project: project.path(),
-            options: &options,
-            report: &mut report,
-            resolver: cook::AssetResolver::new(project.path(), None),
-            assets: cook::AssetSet::default(),
-            files: BTreeMap::new(),
-            package_files: Content::new(),
-            problems: BTreeMap::new(),
-            selected_pipelines: BTreeMap::new(),
-            input_mappings: Vec::new(),
-            placed: Vec::new(),
-            shown_levels: Vec::new(),
-            shipped_ids: Vec::new(),
-        };
+        let mut cook = test_cook(project.path(), &options, &mut report);
         let listed = [
             "levels/main.level".to_owned(),
             "levels/lost.level".to_owned(),
@@ -1667,6 +1770,56 @@ mod asset_dependency_tests {
             "{:?}",
             report.warnings
         );
+    }
+
+    /// A merge left a conflict in the file of an object. The game would lack
+    /// it, so there is no game.
+    #[test]
+    fn a_level_with_an_unreadable_object_is_not_packaged() {
+        let _lock = PROCESS_LOCK.lock().unwrap();
+        engine_fs::virtual_fs::reset_to_local();
+        engine_fs::virtual_fs::serve_packaged_folders(None);
+        let project = tempfile::tempdir().unwrap();
+        let path = project.path().join("town.level");
+        let level = serde_json::json!({ "objects": [{ "id": "lamp", "name": "Lamp" }] });
+        std::fs::write(&path, level.to_string()).unwrap();
+        level_files::split_into_regions(&path, "town.level", |_| Default::default()).unwrap();
+        let folder = level_files::objects_folder(&path);
+        let part = std::fs::read_dir(&folder).unwrap().next().unwrap().unwrap();
+        let mut files = std::fs::read_dir(part.path()).unwrap();
+        let lamp = files.next().unwrap().unwrap().path();
+
+        let options = PackageOptions::new(project.path(), project.path().join("out"));
+        let mut report = PackageReport::default();
+        let mut cook = Cook {
+            project: project.path(),
+            options: &options,
+            report: &mut report,
+            resolver: cook::AssetResolver::new(project.path(), None),
+            assets: cook::AssetSet::default(),
+            files: BTreeMap::new(),
+            package_files: Content::new(),
+            problems: BTreeMap::new(),
+            selected_pipelines: BTreeMap::new(),
+            input_mappings: Vec::new(),
+            placed: Vec::new(),
+            shown_levels: Vec::new(),
+            shipped_ids: Vec::new(),
+        };
+        // One more file of an object does not keep any out of the game.
+        std::fs::copy(&lamp, part.path().join("copy.object")).unwrap();
+        let read = cook.read_level(&path, "town.level").unwrap();
+        assert_eq!(read["objects"][0]["name"], "Lamp");
+        let warned = &cook.report.warnings;
+        assert!(
+            warned.iter().any(|it| it.contains("copy.object")),
+            "{warned:?}"
+        );
+
+        std::fs::write(&lamp, "<<<<<<< mine").unwrap();
+        let error = cook.read_level(&path, "town.level").unwrap_err();
+        let lamp = lamp.file_name().unwrap().to_string_lossy().into_owned();
+        assert!(error.to_string().contains(&lamp), "{error}");
     }
 
     #[test]

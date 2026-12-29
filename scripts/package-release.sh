@@ -10,9 +10,9 @@
 #   scripts/package-release.sh --platform <name> [--target <triple>] [--out <dir>] [--skip-build]
 #
 # Without --target it builds for this machine, in the target directory's ordinary release folder.
+# On Linux run it through scripts/in-linux-container.
 #
 # Environment:
-#   BUILDER   `cargo` (default) or `cross`
 #   SDK_DIR   a fetched shared-library SDK; the build then runs under `cargo sdk exec`
 #
 # Writes one archive and its .sha256 to <out>, with a manifest.json listing every file and its hash.
@@ -41,7 +41,6 @@ if [ -n "$target" ]; then cross_arg=(--target "$target"); else target=$(rustc -v
 
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
-builder="${BUILDER:-cargo}"
 
 # The libraries linked by the editor, then the implementation libraries nothing depends on: the editor
 # loads those from beside itself, so they are built in the same cargo invocation (one feature set) and
@@ -63,7 +62,7 @@ if $build; then
   if [ -n "${SDK_DIR:-}" ]; then
     cargo sdk exec --sdk "$SDK_DIR" -- cargo "${args[@]}"
   else
-    "$builder" "${args[@]}"
+    cargo "${args[@]}"
   fi
 fi
 
@@ -131,6 +130,14 @@ elif [[ "$target" == *windows* ]] && [ -f "$built/DirectML.dll" ]; then
   cp "$built/DirectML.dll" "$bin/"
 fi
 
+# Not every distribution has these, or this version of them.
+if [[ "$target" == *linux* ]]; then
+  need "$ORT_LIB_PATH/libonnxruntime.so.1"
+  need /usr/lib64/libcrypto.so.3
+  need /usr/lib64/libssl.so.3
+  needs="It needs glibc 2.28 or newer, libstdc++, X11, fontconfig, ALSA, udev, zlib, xkbcommon and a Vulkan driver."
+fi
+
 cp LICENSE.md "$docs/"
 if [[ "$target" == *apple* ]]; then
   start="open Pulsar.app --args --project-path <project folder>"
@@ -142,6 +149,7 @@ Pulsar Engine $version ($platform)
 
 Keep the editor and the libraries beside it together: it does not start without them.
 Every plugin is built into the executable.
+${needs:-}
 
 Open a project:
 

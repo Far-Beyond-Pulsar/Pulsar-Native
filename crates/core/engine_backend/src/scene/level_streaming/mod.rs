@@ -35,7 +35,7 @@ pub use changed::ChangedPart;
 pub use cooked::{cook, cooked_path, open_cooked};
 pub(super) use plan::part_of;
 pub use plan::{
-    placeless, KeptGroup, KeptReason, StreamedCells, StreamingReport, StreamingSettings,
+    heads, placeless, KeptGroup, KeptReason, StreamedCells, StreamingReport, StreamingSettings,
 };
 pub use run::LevelStreaming;
 pub use sources::{AreaState, SourceId, StreamingSource, StreamingSourceRegistration};
@@ -46,6 +46,13 @@ pub use sources::{AreaState, SourceId, StreamingSource, StreamingSourceRegistrat
 /// reach, so its object stays in the world.
 pub type Reach = fn(&dyn Any) -> Option<f32>;
 
+/// The assets a component's [`Reach`] is read from, such as a mesh and its
+/// skeleton, as paths in the project (`meshes/house.mesh`): a level's files have
+/// them, and are the same on every machine. All of them, or a change of one that
+/// is left out goes unseen. The reach has to be that of the files as they are
+/// when it is asked for, and not one remembered for a while.
+pub type ReachAssets = fn(&dyn Any) -> Vec<String>;
+
 /// Does to the value a level gives (the second) what the class's own loading
 /// did to the one in the world (the first), such as a mesh that lists the
 /// material slots of its file. What differs after that is play's doing.
@@ -54,11 +61,15 @@ pub type AsLoaded = fn(&dyn Any, &mut dyn Any);
 /// A class whose objects may leave the world while they are far away
 /// ([`super::ClassSpec::streams`], [`super::ClassSpec::streams_metres`]).
 pub struct StreamingClassRegistration {
+    /// The plugin that registers it.
     pub origin: &'static str,
+    /// The class, by its registered name.
     pub class_name: &'static str,
     pub reach: Reach,
     /// The reach does not grow with the object's scale.
     pub in_metres: bool,
+    /// `None` for a class whose reach follows from its own values alone.
+    pub reach_assets: Option<ReachAssets>,
     /// `None` for a class whose loading changes nothing a level saves.
     pub as_loaded: Option<AsLoaded>,
 }
@@ -92,7 +103,9 @@ pub enum StreamingRole {
 
 /// The [`StreamingRole`] of a class.
 pub struct StreamingRoleRegistration {
+    /// The plugin that registers it.
     pub origin: &'static str,
+    /// The class, by its registered name.
     pub class_name: &'static str,
     pub role: StreamingRole,
 }
@@ -115,7 +128,9 @@ pulsar_plugins::registration!(StreamingRoleRegistration);
 /// they are far away from the viewer and from every body
 /// ([`super::ClassSpec::solid`]).
 pub struct SolidClassRegistration {
+    /// The plugin that registers it.
     pub origin: &'static str,
+    /// The class, by its registered name.
     pub class_name: &'static str,
     /// In metres: what is solid does not follow its object's scale.
     pub reach: Reach,

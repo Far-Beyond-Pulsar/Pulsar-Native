@@ -13,7 +13,7 @@ use crate::index::Index;
 use crate::journal::{self, Changes};
 use crate::object::{file_of, object_files, Descriptor, Object};
 use crate::outside::header_on_disk;
-use crate::{hash_of, objects_folder, order, Problem, OBJECTS_VERSION, SPLIT_VERSION};
+use crate::{hash_of, objects_folder, order, Heads, Problem, OBJECTS_VERSION, SPLIT_VERSION};
 
 /// Belongs to who has the level open, or to one save; in no file of a split
 /// level.
@@ -57,6 +57,24 @@ pub(crate) struct Known {
     pub parent: Option<String>,
     /// It says so, but there is no such object to be under.
     pub lost_parent: Option<String>,
+    /// [`Descriptor::more`] as its file has it, as text: there is one for each
+    /// object of the level.
+    #[serde(default)]
+    pub more: Box<str>,
+}
+
+/// [`Known::more`]; empty for nothing.
+fn packed(more: &Map<String, Value>) -> Box<str> {
+    if more.is_empty() {
+        return Box::default();
+    }
+    // A map of JSON values cannot fail to serialize.
+    let text = serde_json::to_string(more);
+    text.unwrap_or_default().into()
+}
+
+fn unpacked(more: &str) -> Map<String, Value> {
+    serde_json::from_str(more).unwrap_or_default()
 }
 
 /// `null` is `Some(None)` here: a `None` is not written at all.
@@ -67,11 +85,15 @@ fn what_is_there<'de, D: Deserializer<'de>>(from: D) -> Result<Option<Option<[u8
 /// An object as a save writes it: its id, what is known of its file then, and
 /// the text.
 type Text = (String, Known, Vec<u8>);
+/// The header of a level and its objects, as they are written.
+type Texts = (Vec<u8>, Vec<Text>);
 
 /// What a save did.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Saved {
+    /// How many object files were written; the header is not counted.
     pub written: usize,
+    /// How many object files were deleted.
     pub deleted: usize,
     /// Neither in the level nor said to be deleted: their files are as they
     /// were.
@@ -146,6 +168,7 @@ impl SplitLevel {
                     order: object.descriptor.order.clone(),
                     parent: object.descriptor.parent.clone(),
                     lost_parent: None,
+                    more: packed(&object.descriptor.more),
                 },
             );
         }
@@ -192,6 +215,7 @@ impl SplitLevel {
                 order: it.order.clone(),
                 parent: it.parent.clone(),
                 lost_parent: None,
+                more: packed(&it.more),
             };
             (it.id.clone(), known)
         });
@@ -211,19 +235,28 @@ impl SplitLevel {
         self.objects.contains_key(id)
     }
 
+    /// The object `id` is at the top of the level now, as its parent is not
+    /// there. Its file goes on naming that one.
+    pub(crate) fn lost_its_parent(&mut self, id: &str) {
+        if let Some(known) = self.objects.get_mut(id) {
+            known.lost_parent = known.parent.take();
+        }
+    }
+
     /// The file of an object holds this now.
     pub(crate) fn was_read(&mut self, descriptor: &Descriptor, hash: [u8; 32]) {
         if let Some(known) = self.objects.get_mut(&descriptor.id) {
             known.hash = hash;
             known.maybe = None;
             known.order.clone_from(&descriptor.order);
+            known.more = packed(&descriptor.more);
         }
     }
 
     /// Write `level` (as a level in one file, parsed from its text) to `path`:
     /// only the files that differ from what they held. An object that is not in
-    /// `level` is only deleted when `deleted` has it. `describe` adds to what
-    /// an object's file says at its head ([`Descriptor::more`]).
+    /// `level` is only deleted when `deleted` has it. `heads` adds to what an
+    /// object's file says at its head.
     ///
     /// What another program changed since it was read is not written over
     /// ([`Saved::conflicts`]), but for what it changes while this runs. It is an
@@ -241,9 +274,9 @@ impl SplitLevel {
         path: &Path,
         level: &Value,
         deleted: &HashSet<String>,
-        describe: &(dyn Fn(&Value, &mut Descriptor) + Sync),
+        heads: &Heads<'_>,
     ) -> Result<Saved> {
-        self.save_in_order(path, level, deleted, &HashMap::new(), describe)
+        self.save_in_order(path, level, deleted, &HashMap::new(), heads)
     }
 
     /// [`Self::save`], with where each object is among its siblings: those in
@@ -255,13 +288,25 @@ impl SplitLevel {
         level: &Value,
         deleted: &HashSet<String>,
         places: &HashMap<String, u64>,
-        describe: &(dyn Fn(&Value, &mut Descriptor) + Sync),
+        heads: &Heads<'_>,
     ) -> Result<Saved> {
         let folder = objects_folder(path);
-        let (header, texts) = self.texts(level, deleted, places, describe)?;
-        let header_hash = hash_of(&header);
-
+        // Before the lock: others wait for less.
+        let texts = self.texts(level, deleted, places, heads)?;
         let _held = journal::begin(path, &folder)?;
+        self.write(path, &folder, texts, deleted)
+    }
+
+    /// [`Self::save_in_order`] of what [`Self::texts`] gave, for who holds the lock
+    /// from [`journal::begin`].
+    pub(crate) fn write(
+        &mut self,
+        path: &Path,
+        folder: &Path,
+        (header, texts): Texts,
+        deleted: &HashSet<String>,
+    ) -> Result<Saved> {
+        let header_hash = hash_of(&header);
         let on_disk = self.has_files().then(|| header_on_disk(path));
         let on_disk = on_disk.transpose()?;
         let mut changes = Changes::default();
@@ -283,7 +328,10 @@ impl SplitLevel {
         }
         for (id, mut known, text) in texts {
             let before = self.objects.get(&id);
-            known.lost_parent = before.and_then(|before| before.lost_parent.clone());
+            // Who put it under another object is done with the one it lost.
+            if known.parent.is_none() {
+                known.lost_parent = before.and_then(|before| before.lost_parent.clone());
+            }
             if before.is_none_or(|before| before.maybe.is_some() || before.hash != known.hash) {
                 changes.write.insert(file_of(&id), text_of(text)?);
             }
@@ -302,8 +350,15 @@ impl SplitLevel {
                 next.objects.insert(id.clone(), known.clone());
             }
         }
+        let same = changes.look(path, folder)?;
+        changes.leave_out(&same.iter().map(|id| file_of(id)).collect());
+        for id in same {
+            if let Some(known) = next.objects.get(&id) {
+                // This is so even if the save fails.
+                self.objects.insert(id, known.clone());
+            }
+        }
         if self.has_files() {
-            changes.look(path, &folder)?;
             saved.conflicts = self.conflicts(&changes, &next);
             let files = saved.conflicts.iter().map(|id| file_of(id));
             changes.leave_out(&files.collect());
@@ -315,12 +370,12 @@ impl SplitLevel {
             }
         }
         saved.missing.sort_unstable();
-        saved.written = changes.write.len();
-        saved.deleted = changes.delete.len();
-        if let Err(error) = changes.carry_out(path, &folder) {
+        if let Err(error) = changes.carry_out(path, folder) {
             self.forget(&changes, on_disk, next);
             return Err(error);
         }
+        saved.written = changes.write.len();
+        saved.deleted = changes.delete.len();
         *self = next;
         Ok(saved)
     }
@@ -331,20 +386,30 @@ impl SplitLevel {
 
     /// The header and the objects of `level`, as [`Self::save_in_order`] writes
     /// them.
-    fn texts(
+    pub(crate) fn texts(
         &self,
         level: &Value,
         deleted: &HashSet<String>,
         places: &HashMap<String, u64>,
-        describe: &(dyn Fn(&Value, &mut Descriptor) + Sync),
-    ) -> Result<(Vec<u8>, Vec<Text>)> {
+        heads: &Heads<'_>,
+    ) -> Result<Texts> {
         let (header, objects) = self.split(level, deleted, places)?;
         let texts = objects.into_par_iter().map(|(mut object, value)| {
-            describe(value, &mut object.descriptor);
-            let text = object.text()?;
+            let before = self.objects.get(&object.descriptor.id);
+            object.descriptor.placeless = heads.placeless.contains(&object.descriptor.id);
+            // It is the same object if it is with what its file says already.
+            object.descriptor.more = before.map_or_else(Map::new, |it| unpacked(&it.more));
+            let mut text = object.text()?;
+            let mut hash = hash_of(&text);
+            if before.is_none_or(|before| before.hash != hash) {
+                object.descriptor.more = (heads.more)(value);
+                text = object.text()?;
+                hash = hash_of(&text);
+            }
             let known = Known {
-                hash: hash_of(&text),
+                hash,
                 maybe: None,
+                more: packed(&object.descriptor.more),
                 order: std::mem::take(&mut object.descriptor.order),
                 parent: text_at(value, "parent").map(str::to_owned),
                 lost_parent: None,
@@ -403,7 +468,9 @@ impl SplitLevel {
                 all.sort_by_key(place);
             }
             let siblings: Vec<_> = all.iter().map(|(_, sibling)| *sibling).collect();
-            for ((place, _), key) in all.iter().zip(order::assign(&siblings)) {
+            // The missing ones have no number, and their files are not written.
+            let keys = order::assign(&siblings, |place| all[place].0.is_none());
+            for ((place, _), key) in all.iter().zip(keys) {
                 if let Some(place) = place {
                     orders[places[*place]] = key;
                 }
