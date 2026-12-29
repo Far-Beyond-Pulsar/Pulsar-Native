@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use gpui::{Font, FontId, FontWeight, GlyphId, ShapedLine, SharedString, TextRun, Window};
 
-use crate::view::style;
+use crate::TEXT_SIZE;
 
 pub const SIZE: u32 = 2048;
 /// Shaped lines kept before the cache starts over.
@@ -112,7 +112,7 @@ impl TextCache {
         };
         let line = window
             .text_system()
-            .shape_line(shown, gpui::px(style::SMALL), &[run], None);
+            .shape_line(shown, gpui::px(TEXT_SIZE), &[run], None);
         if self.lines.len() >= MAX_LINES {
             self.lines.clear();
         }
@@ -133,7 +133,7 @@ impl TextCache {
         }
         let mask = window
             .text_system()
-            .glyph_coverage(font, glyph, gpui::px(style::SMALL), self.scale, subpixel)
+            .glyph_coverage(font, glyph, gpui::px(TEXT_SIZE), self.scale, subpixel)
             .ok()
             .flatten();
         let slot = match mask {

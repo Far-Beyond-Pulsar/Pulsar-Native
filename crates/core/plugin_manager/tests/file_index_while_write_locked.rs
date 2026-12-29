@@ -5,6 +5,8 @@
 //! the calling thread's own write lock is blocking: `parking_lot` locks are
 //! not reentrant and the editor froze forever.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::mpsc;
 use std::time::Duration;
 

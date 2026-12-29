@@ -11,6 +11,8 @@
 //! Diffs are shown in read-only Mockaco editors, the same editor the code
 //! editor plugin uses (see [`diff_pane`]).
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 rust_i18n::i18n!("locales", fallback = "en");
 
 mod auto_fetch;

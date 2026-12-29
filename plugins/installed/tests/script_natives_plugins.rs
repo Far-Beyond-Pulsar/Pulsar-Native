@@ -2,6 +2,8 @@
 //! runtime (the editor's compilers, checks and language servers). A test binary
 //! of its own: the plugin set is process-wide.
 
+#![expect(clippy::disallowed_methods)]
+
 use installed_plugins as _;
 
 use pulsar_script_vm::{NativeRegistry, TypeRegistry};

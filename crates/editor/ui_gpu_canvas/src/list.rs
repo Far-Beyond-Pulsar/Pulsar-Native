@@ -1,17 +1,19 @@
 //! What the timeline draws into: shapes in window coordinates, as the UI's own
 //! paint calls take them, collected as instances for one GPU draw.
 
-use gpui::{Bounds, Hsla, Pixels, Rgba, Window, GLYPH_SUBPIXEL_STEPS};
+use gpui::{Bounds, Hsla, Pixels, RenderImage, Rgba, Window, GLYPH_SUBPIXEL_STEPS};
 use ui::PixelsExt as _;
 
-use super::atlas::TextCache;
-use crate::view::style::Step;
+use crate::atlas::TextCache;
+use crate::images::ImageCache;
 
 pub const BOX: f32 = 0.0;
 pub const DASHED: f32 = 1.0;
 pub const GLYPH: f32 = 2.0;
 pub const SEGMENT: f32 = 3.0;
 pub const TRIANGLE: f32 = 4.0;
+pub const IMAGE: f32 = 5.0;
+pub const DIAMOND: f32 = 6.0;
 
 /// One shape, in the surface's device pixels (see `graph.wgsl`).
 #[repr(C)]
@@ -35,6 +37,7 @@ fn rgba(color: Hsla) -> [f32; 4] {
 pub struct DrawList<'a> {
     window: &'a Window,
     text: &'a mut TextCache,
+    images: &'a mut ImageCache,
     out: &'a mut Vec<Instance>,
     scale: f32,
     /// The surface's top left in the window's device pixels, on a whole pixel.
@@ -44,9 +47,10 @@ pub struct DrawList<'a> {
 
 impl<'a> DrawList<'a> {
     /// A list for a surface covering `bounds` of the window.
-    pub fn new(
+    pub(crate) fn new(
         window: &'a Window,
         text: &'a mut TextCache,
+        images: &'a mut ImageCache,
         out: &'a mut Vec<Instance>,
         bounds: Bounds<Pixels>,
         scale: f32,
@@ -65,6 +69,7 @@ impl<'a> DrawList<'a> {
         Self {
             window,
             text,
+            images,
             out,
             scale,
             origin,
@@ -163,23 +168,37 @@ impl<'a> DrawList<'a> {
         self.push(TRIANGLE, rect, color, third, (0.0, 0.0));
     }
 
-    /// A stepped curve: the area down to `base` (when `fill` is given) under
-    /// a 2 px line.
-    pub fn step_curve(&mut self, runs: &[Vec<Step>], base: f32, fill: Option<Hsla>, line: Hsla) {
-        for run in runs {
-            let mut previous: Option<f32> = None;
-            for step in run {
-                if let Some(fill) = fill {
-                    self.fill_rect(step.x0, step.y, step.x1 - step.x0, base - step.y, fill);
-                }
-                self.fill_rect(step.x0, step.y - 1.0, step.x1 - step.x0, 2.0, line);
-                if let Some(from) = previous.filter(|&from| from != step.y) {
-                    let top = from.min(step.y) - 1.0;
-                    self.fill_rect(step.x0 - 1.0, top, 2.0, (from - step.y).abs() + 2.0, line);
-                }
-                previous = Some(step.y);
-            }
+    /// A diamond centred on (`x`, `y`), `rx` to its sides and `ry` to its
+    /// points.
+    pub fn diamond(&mut self, x: f32, y: f32, rx: f32, ry: f32, color: Hsla) {
+        let rect = [
+            self.x(x - rx),
+            self.y(y - ry),
+            2.0 * rx * self.scale,
+            2.0 * ry * self.scale,
+        ];
+        if !self.outside(rect[0], rect[1], rect[2], rect[3]) {
+            self.push(DIAMOND, rect, color, [0.0; 4], (0.0, 0.0));
         }
+    }
+
+    /// `image` over `bounds`. `false` when there was no room for it this
+    /// frame, so the caller can draw a stand-in.
+    pub fn image(&mut self, image: &RenderImage, bounds: Bounds<Pixels>) -> bool {
+        let rect = [
+            self.x(bounds.origin.x.as_f32()),
+            self.y(bounds.origin.y.as_f32()),
+            bounds.size.width.as_f32() * self.scale,
+            bounds.size.height.as_f32() * self.scale,
+        ];
+        if self.outside(rect[0], rect[1], rect[2], rect[3]) {
+            return true;
+        }
+        let Some(uv) = self.images.uv(image) else {
+            return false;
+        };
+        self.push(IMAGE, rect, gpui::white(), uv, (0.0, 0.0));
+        true
     }
 
     pub fn text_width(&mut self, content: &str) -> f32 {

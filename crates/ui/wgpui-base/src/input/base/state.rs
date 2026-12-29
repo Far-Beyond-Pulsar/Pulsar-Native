@@ -4848,7 +4848,7 @@ mod tests {
         use std::{cell::Cell, rc::Rc};
         struct Panel {
             input: Entity<crate::input::EditorState>,
-            #[allow(clippy::type_complexity)] // test fixture field
+            #[expect(clippy::type_complexity)] // test fixture field
             observed: Rc<Cell<Option<(Bounds<Pixels>, Pixels)>>>,
         }
         impl Render for Panel {

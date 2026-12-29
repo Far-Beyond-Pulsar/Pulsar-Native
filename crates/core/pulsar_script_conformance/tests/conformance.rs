@@ -1,5 +1,7 @@
 //! Interpreted and generated Rust must be indistinguishable.
 
+#![expect(clippy::disallowed_methods)]
+
 use pulsar_script_conformance::fixtures::hand_written;
 use pulsar_script_conformance::harness::{call, call_on, run, Backend, Limits, Scenario, Step};
 use pulsar_script_vm::{Module, Value};

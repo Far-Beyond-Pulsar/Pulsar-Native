@@ -10,12 +10,12 @@ use gpui::*;
 use profiling_store::{coalesce, Fetch, Item, Recording, Request};
 use ui::PixelsExt as _;
 
-use super::gpu::DrawList;
 use super::interpret;
 use super::layout::{self, depth_y, Domain, Layout, LayoutRow, RowKind, ROW};
 use super::queries::{FrameWindows, SpanRef, SyncEdge};
 use super::style::{rect, step_runs, Palette, SpanKind, Step};
 use super::time::{self, Window as TimeWindow};
+use ui_gpu_canvas::DrawList;
 
 /// The width of the lane-name column.
 pub const GUTTER: f32 = 178.0;
@@ -536,7 +536,8 @@ fn draw_counter(
             y: y_of(v),
         })
     }));
-    g.step_curve(
+    step_curve(
+        g,
         &runs,
         y + row.height - 1.0,
         Some(color.opacity(0.149)),
@@ -1095,4 +1096,23 @@ pub fn fold_at(scene_layout: &Layout, canvas_y: f32, scroll_y: f32) -> Option<la
         return None;
     }
     scene_layout.row_at(canvas_y - RULER + scroll_y)?.fold
+}
+
+/// A stepped curve: the area down to `base` (when `fill` is given) under
+/// a 2 px line.
+fn step_curve(g: &mut DrawList, runs: &[Vec<Step>], base: f32, fill: Option<Hsla>, line: Hsla) {
+    for run in runs {
+        let mut previous: Option<f32> = None;
+        for step in run {
+            if let Some(fill) = fill {
+                g.fill_rect(step.x0, step.y, step.x1 - step.x0, base - step.y, fill);
+            }
+            g.fill_rect(step.x0, step.y - 1.0, step.x1 - step.x0, 2.0, line);
+            if let Some(from) = previous.filter(|&from| from != step.y) {
+                let top = from.min(step.y) - 1.0;
+                g.fill_rect(step.x0 - 1.0, top, 2.0, (from - step.y).abs() + 2.0, line);
+            }
+            previous = Some(step.y);
+        }
+    }
 }

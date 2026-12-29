@@ -11,6 +11,8 @@
 //! file), a second load of the same file (read the derived file), and a rebuild
 //! after the residency cache dropped the value (read it again).
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::PathBuf;
 use std::time::Instant;
 

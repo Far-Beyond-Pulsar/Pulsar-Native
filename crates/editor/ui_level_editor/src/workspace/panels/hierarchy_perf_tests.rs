@@ -130,7 +130,7 @@ fn tree() -> (Vec<Node>, Vec<usize>) {
 }
 
 fn run(cx: &mut TestAppContext, persistent: bool) {
-    cx.update(|cx| ui::init(cx));
+    cx.update(ui::init);
     let (nodes, roots) = tree();
     let window = cx.open_window(size(px(320.), px(700.)), |_window, _cx| Host {
         nodes,
@@ -210,7 +210,7 @@ fn hierarchy_resize_report(cx: &mut TestAppContext) {
 #[gpui::test]
 fn hierarchy_list_keeps_its_scroll_across_renders(cx: &mut TestAppContext) {
     let _lock = RENDER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
-    cx.update(|cx| ui::init(cx));
+    cx.update(ui::init);
     let (nodes, roots) = tree();
     let state = HierarchyListState::new();
     let window = cx.open_window(size(px(320.), px(700.)), |_window, _cx| Host {

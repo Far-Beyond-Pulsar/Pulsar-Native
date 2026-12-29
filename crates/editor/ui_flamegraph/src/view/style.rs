@@ -29,7 +29,7 @@ mod series {
 
 /// Text sizes of the design, in pixels.
 pub const TEXT: f32 = 12.0;
-pub const SMALL: f32 = 11.0;
+pub const SMALL: f32 = ui_gpu_canvas::TEXT_SIZE;
 /// The height of a tab bar.
 pub const TABS_HEIGHT: f32 = 26.0;
 /// The corner radius of the design's controls.

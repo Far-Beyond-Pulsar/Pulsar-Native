@@ -1,6 +1,8 @@
 //! Whole sessions over loopback TCP: real `Session`s with their net and sync
 //! threads, each on its own folder and status store.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::Path;
 use std::sync::Arc;
 use std::time::{Duration, Instant};

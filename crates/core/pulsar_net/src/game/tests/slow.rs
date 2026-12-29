@@ -115,7 +115,7 @@ impl Pair {
     /// at most, in datagrams of `size` that say when they left.
     fn state(&mut self, wanted: f64, size: usize) {
         let now = self.now_us;
-        if now % SEND_US != 0 {
+        if !now.is_multiple_of(SEND_US) {
             return;
         }
         let (mut outlets, sockets) = self.host.split(1);

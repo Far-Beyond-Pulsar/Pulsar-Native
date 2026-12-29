@@ -13,6 +13,8 @@
 //! - [`dashboard`]: the window that opens with each build: its output, its
 //!   compiler processes, and CPU and memory use.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 rust_i18n::i18n!("locales", fallback = "en");
 
 pub mod button;

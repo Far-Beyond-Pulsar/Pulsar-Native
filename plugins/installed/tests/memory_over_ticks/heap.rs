@@ -183,7 +183,7 @@ mod platform {
 
     #[no_mangle]
     unsafe extern "C" fn posix_memalign(out: *mut *mut c_void, align: usize, size: usize) -> c_int {
-        if !align.is_power_of_two() || align % size_of::<*mut c_void>() != 0 {
+        if !align.is_power_of_two() || !align.is_multiple_of(size_of::<*mut c_void>()) {
             return EINVAL;
         }
         let ptr = made(__libc_memalign(align, size.saturating_add(NOTE)), size);

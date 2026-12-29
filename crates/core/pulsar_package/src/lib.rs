@@ -31,6 +31,8 @@
 //! The packaged game finds `Content/` next to its executable
 //! (`pulsar_content::ContentRoot::discover`).
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 mod asset_ids;
 mod client_only;
 pub mod compile;

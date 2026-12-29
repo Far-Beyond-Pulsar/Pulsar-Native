@@ -20,6 +20,8 @@
 //! Needs a GPU adapter; skips without one. It reports where it is once a
 //! minute, and aborts after [`STALL_LIMIT`] without a frame.
 
+#![expect(clippy::disallowed_methods)]
+
 // A game built for a project with every plugin links them all.
 use installed_plugins as _;
 

@@ -75,6 +75,10 @@ members = [
     "plugins/vendor/sprite_editor/editor",
     "plugins/vendor/sprite_editor/component",
     # Skeletal animation editor; built-in plugin of the editor.
+    "plugins/vendor/sequencer",
+    "plugins/vendor/sequencer/editor",
+    "plugins/vendor/sequencer/format",
+    "plugins/vendor/sequencer/runtime",
     "plugins/vendor/skm_editor",
     # The skeletal asset formats, shared by that plugin and the asset importer.
     "plugins/vendor/skm_editor/skeletal_assets",
@@ -554,6 +558,7 @@ editor_task_queue                  = { path = "crates/core/editor_task_queue" }
 asset_preparation = { path = "crates/core/asset_preparation" }
 asset_import                       = { path = "crates/core/asset_import" }
 asset_export                       = { path = "crates/core/asset_export" }
+sequencer_plugin = { path = "plugins/vendor/sequencer" }
 skeletal_assets                    = { path = "plugins/vendor/skm_editor/skeletal_assets" }
 animation_component                = { path = "plugins/vendor/skm_editor/component" }
 # The object kinds' plugins. Each plugin's root crate (`<kind>_plugin`, the
@@ -782,6 +787,7 @@ pulsar_dialog_embed    = { path = "crates/core/pulsar_dialog_embed" }
 pulsar_studio_client  = { path = "crates/core/pulsar_studio_client" }
 ui_problems           = { path = "crates/editor/ui_problems" }
 ui_flamegraph         = { path = "crates/editor/ui_flamegraph" }
+ui_gpu_canvas         = { path = "crates/editor/ui_gpu_canvas" }
 ui_vram_map           = { path = "crates/editor/ui_vram_map" }
 ui_scene_inspector    = { path = "crates/editor/ui_scene_inspector" }
 ui_file_manager       = { path = "crates/editor/ui_file_manager" }
@@ -924,6 +930,7 @@ helio-pass-denoise = { path = "crates/renderer/helio/crates/passes/3d/helio-pass
 helio-pass-history = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-history" }
 helio-pass-air-light = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-air-light" }
 helio-pass-wind = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-wind" }
+helio-pass-shelter = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-shelter" }
 helio-pass-media-composite = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-media-composite" }
 helio-pass-transparent = { path = "plugins/vendor/meshes/feature/transparent" }
 helio-pass-shadow = { path = "plugins/vendor/meshes/feature/shadow" }
@@ -1144,10 +1151,14 @@ zstd = "0.13"
 allow_attributes = "warn"
 arc_with_non_send_sync = "allow"
 chunks_exact_to_as_chunks = "allow"
+# Fires on `assert_eq!(found, [one.clone()])`.
+cloned_ref_to_slice_refs = "allow"
 dbg_macro = "deny"
 # File IO goes through `engine_fs` (the root clippy.toml lists the methods;
 # architecture/std-fs-allowed.txt the files allowed to touch the disk).
 disallowed_methods = "deny"
+# Common in tests, and rarely clearer the other way.
+field_reassign_with_default = "allow"
 len_without_is_empty = "allow"
 result_large_err = "allow"
 # An error by default, and the voxel plugin has one.

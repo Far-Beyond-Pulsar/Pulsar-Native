@@ -6,7 +6,6 @@
 //! background task loads them, and every panel query is a cancellable task
 //! ([`jobs`]).
 
-mod gpu;
 pub mod interpret;
 pub mod jobs;
 pub mod layout;

@@ -202,7 +202,7 @@ fn restoring_a_reparent_puts_the_object_back_where_it_was() {
     objects::set_transform(world, &folder, Some([10.0, 0.0, 0.0]), None, None);
     let item = objects::add_folder(world, "item", None);
     objects::set_transform(world, &item, Some([1.0, 0.0, 0.0]), None, None);
-    let before = history::capture_history_subset(world, &[item.clone()]);
+    let before = history::capture_history_subset(world, std::slice::from_ref(&item));
 
     assert!(objects::reparent_object(world, &item, Some(folder.clone())));
     // Kept in place in the world: local x is -9 under the folder.
@@ -211,9 +211,9 @@ fn restoring_a_reparent_puts_the_object_back_where_it_was() {
         .transform
         .position[0];
     assert!((local_x + 9.0).abs() < 1e-6, "{local_x}");
-    let after = history::capture_history_subset(world, &[item.clone()]);
+    let after = history::capture_history_subset(world, std::slice::from_ref(&item));
 
-    history::restore_history_delta(world, &before, &[item.clone()]).unwrap();
+    history::restore_history_delta(world, &before, std::slice::from_ref(&item)).unwrap();
     let restored = objects::get_object(world, &item).unwrap();
     assert_eq!(restored.parent, None);
     assert_eq!(restored.transform.position[0], 1.0);
@@ -224,7 +224,7 @@ fn restoring_a_reparent_puts_the_object_back_where_it_was() {
         "undo moved the object: {world_x}"
     );
 
-    history::restore_history_delta(world, &after, &[item.clone()]).unwrap();
+    history::restore_history_delta(world, &after, std::slice::from_ref(&item)).unwrap();
     let redone = objects::get_object(world, &item).unwrap();
     assert_eq!(redone.parent, Some(folder.clone()));
     let entity = world.entity_for(&item).unwrap();

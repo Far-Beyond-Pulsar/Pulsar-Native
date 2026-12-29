@@ -15,6 +15,8 @@
 //! * [`path_utils`]: path and URI helpers.
 //! * [`testing`]: a server scripted on a pipe, for tests of what talks to one.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 pub mod capabilities;
 pub mod code_actions;
 pub mod diagnostics;

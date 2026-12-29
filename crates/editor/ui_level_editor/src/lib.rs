@@ -2,6 +2,7 @@
 //!
 //! 3D scene editing and level design
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 // Initialize translations

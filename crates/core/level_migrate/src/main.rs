@@ -19,6 +19,8 @@
 //! that backup already exists, so re-running this on an already-migrated
 //! file never overwrites the one true original with a "fixed" copy).
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 // Force every crate that defines `#[register_world_component]` classes into
 // the binary. This tool never references any of these types directly --
 // everything goes through `class_name: &str` plus the reflection/world

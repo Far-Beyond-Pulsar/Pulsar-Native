@@ -17,6 +17,8 @@
 //! (`FEEDBACK_FRAMES median ... mean ...`), which an A/B between builds
 //! compares (`FEEDBACK_OFF=1` runs it with the feedback passes off, `texture_feedback.enabled`).
 
+#![expect(clippy::disallowed_methods)]
+
 use installed_plugins as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

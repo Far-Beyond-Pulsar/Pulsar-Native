@@ -18,6 +18,8 @@
 //! the same path is `skinned_frames`. Set `RAY_TIER_DUMP_DIR` to write the
 //! frames as PNGs.
 
+#![expect(clippy::disallowed_methods)]
+
 use engine_backend::scene::SceneWorldExt;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use installed_plugins as _;

@@ -15,8 +15,7 @@ use pulsar_traits::builtin::{PLAYER_CHARACTER_ROLE, PLAYER_CONTROLLER_ROLE};
 use super::protocol::{Call, ClientMessage};
 use crate::tick::TickLoop;
 
-#[path = "../scripting/test_fixtures.rs"]
-mod fixtures;
+use crate::scripting::test_fixtures as fixtures;
 
 const BUTTON: (&str, &str) = ("Button-guid", "Button");
 
@@ -661,7 +660,7 @@ fn players_far_apart_each_have_their_part_of_a_streaming_level() {
         let entity = lamp(&games[1], 57).expect("there");
         let store = games[1].scene_store.read_traced();
         let instances = pulsar_scene_model::attachments::instances(&store.world, entity);
-        assert_eq!(instances.into_iter().count(), 1, "with its component");
+        assert_eq!(instances.len(), 1, "with its component");
     }
     games[0].scene_store.write_traced().world.despawn_tree(far);
     run_until(&mut games, "it goes for everyone", |g| {

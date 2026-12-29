@@ -20,9 +20,7 @@ use super::session::with_session;
 use crate::scripting::instance_id_for;
 use crate::tick::TickLoop;
 
-#[path = "../scripting/test_fixtures.rs"]
-mod fixtures;
-use fixtures::*;
+use crate::scripting::test_fixtures::*;
 
 mod across;
 mod directed;

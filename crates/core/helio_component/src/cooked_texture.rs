@@ -752,9 +752,19 @@ pub fn cook_as(
     ))
 }
 
+impl pulsar_scenedb::gpu::MipSource for CookedTexture {
+    fn level_count(&self) -> u32 {
+        self.mip_count()
+    }
+
+    fn level(&self, level: u32) -> &[u8] {
+        self.mip(level)
+    }
+}
+
 #[cfg(test)]
 // Mip sizes are written width * height * bytes per texel, ones included.
-#[allow(clippy::identity_op)]
+#[expect(clippy::identity_op)]
 mod tests {
     use super::*;
 
@@ -1232,15 +1242,5 @@ mod tests {
         let mut old = vec![b'P', b'T', b'X', b'1'];
         old.extend_from_slice(&[0; 20]);
         assert!(CookedTexture::from_bytes(&old[..]).is_err());
-    }
-}
-
-impl pulsar_scenedb::gpu::MipSource for CookedTexture {
-    fn level_count(&self) -> u32 {
-        self.mip_count()
-    }
-
-    fn level(&self, level: u32) -> &[u8] {
-        self.mip(level)
     }
 }

@@ -465,7 +465,7 @@ fn a_certificate_made_here_is_one_a_browser_takes_by_its_hash() {
     let (one, other) = (one.expect("one"), other.expect("another"));
     assert_eq!(one.hash().len(), 64);
     assert_ne!(one.hash(), other.hash());
-    assert!(HOLDS_AT_MOST_TWO_WEEKS);
+    const { assert!(HOLDS_AT_MOST_TWO_WEEKS) };
     let (certificate, key) = pem();
     assert!(matches!(
         Identity::from_pem(b"", &key),

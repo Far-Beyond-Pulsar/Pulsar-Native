@@ -3,6 +3,8 @@
 //! is filled by the engine and `@onComponent` listens on it. A test binary of
 //! its own: the installed content is the process's.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::{Arc, Mutex};
 
 use installed_plugins as _;

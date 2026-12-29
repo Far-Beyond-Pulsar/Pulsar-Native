@@ -6,6 +6,8 @@
 //!
 //! Skipped without a GPU adapter; a software one will do.
 
+#![expect(clippy::disallowed_methods)]
+
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use installed_plugins::lights_plugin::lights_component::{LightComponent, LightType};
 use installed_plugins::meshes_plugin::meshes_component::components::SkeletalMeshComponent;
@@ -65,12 +67,12 @@ fn person(root: &Path, upper: &str, lower: &str) -> String {
                 height > 3.0 * WAIST
             });
         let halves = [above.concat(), below.concat()];
-        let template = lod.sections[0].clone();
+        let template = lod.sections[0];
         lod.sections = halves
             .iter()
             .zip(0..)
             .map(|(half, slot)| {
-                let mut section = template.clone();
+                let mut section = template;
                 section.first_index = slot * halves[0].len() as u32;
                 section.index_count = half.len() as u32;
                 section.material_slot = slot;

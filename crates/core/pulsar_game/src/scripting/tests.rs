@@ -4,7 +4,7 @@
 //! shared-world paths.
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 
 use engine_backend::scene::{RuntimeLevel, SceneWorldExt, SpawnObject};
 use pulsar_class::{ClassInstance, ClassRegistry};
@@ -19,9 +19,7 @@ use crate::tick::TickLoop;
 const SPAWNER: &str = "spawner-guid";
 const MINION: &str = "minion-guid";
 
-#[path = "test_fixtures.rs"]
-mod fixtures;
-use fixtures::*;
+use super::test_fixtures::*;
 
 // ---- class modules ----------------------------------------------------------
 

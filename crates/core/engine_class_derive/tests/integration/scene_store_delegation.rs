@@ -97,8 +97,8 @@ pub struct ThrowawayComponent {
 #[test]
 fn engine_class_scene_store_field_lands_in_its_gpu_buffer_at_entity_index() {
     let ctx = test_context();
-    let mut store = SceneGpuStore::new(&ctx, scene_cfg());
-    ThrowawayComponent::register_gpu_columns(&mut store, WORLD_GPU_CAPACITY, ctx.device());
+    let store = SceneGpuStore::new(&ctx, scene_cfg());
+    ThrowawayComponent::register_gpu_columns(&store, WORLD_GPU_CAPACITY, ctx.device());
     let store = Arc::new(store);
 
     let mut world = World::new();

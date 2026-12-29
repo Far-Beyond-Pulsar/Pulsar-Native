@@ -8030,6 +8030,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-pass-shelter"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.5",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "wgpu",
+]
+
+[[package]]
 name = "helio-pass-sky"
 version = "0.1.0"
 dependencies = [
@@ -8436,6 +8448,7 @@ dependencies = [
  "helio-pass-postprocess",
  "helio-pass-reference",
  "helio-pass-selection-outline",
+ "helio-pass-shelter",
  "helio-pass-ssr",
  "helio-pass-wind",
  "helio-spine",
@@ -8802,6 +8815,7 @@ dependencies = [
  "helio-pass-light-tree",
  "helio-pass-media-composite",
  "helio-pass-reference",
+ "helio-pass-shelter",
  "helio-pass-ssr",
  "helio-pass-status-screen",
  "helio-pass-tsr",
@@ -9589,6 +9603,7 @@ dependencies = [
  "rust_plugin",
  "scenedb_api",
  "script_editor_plugin",
+ "sequencer_plugin",
  "serde",
  "serde_json",
  "skeletal_animation_plugin",
@@ -13911,6 +13926,7 @@ name = "particles_component"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "engine_backend",
  "engine_class_derive",
  "engine_fs",
  "engine_state",
@@ -13921,7 +13937,9 @@ dependencies = [
  "helio-scene-join",
  "helio_component",
  "profiling_api",
+ "pulsar_air",
  "pulsar_gravity",
+ "pulsar_liquids",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
@@ -16733,6 +16751,7 @@ dependencies = [
  "helio-pass-postprocess",
  "helio-pass-reference",
  "helio-pass-selection-outline",
+ "helio-pass-shelter",
  "helio-pass-ssr",
  "helio-pass-status-screen",
  "helio-pass-tsr",
@@ -19111,6 +19130,89 @@ name = "seq-macro"
 version = "0.3.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1bc711410fbe7399f390ca1c3b60ad0f53f80e95c5eb935e52268a0e2cd49acc"
+
+[[package]]
+name = "sequencer_editor"
+version = "0.1.0"
+dependencies = [
+ "editor_task_queue",
+ "engine_backend",
+ "engine_fs",
+ "engine_state",
+ "glam 0.33.5",
+ "gpui-ce",
+ "image",
+ "parking_lot 0.12.5",
+ "plugin_editor_api",
+ "plugin_manager",
+ "profiling_api",
+ "pulsar_reflection",
+ "pulsar_scene_model",
+ "pulsar_world_registry",
+ "scenedb_api",
+ "sequencer_format",
+ "sequencer_runtime",
+ "serde_json",
+ "smallvec",
+ "tracing",
+ "ui",
+ "ui_common",
+ "ui_core",
+ "ui_gpu_canvas",
+ "ui_helio_viewport",
+ "ui_level_editor",
+ "wgpu",
+]
+
+[[package]]
+name = "sequencer_format"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
+name = "sequencer_plugin"
+version = "0.1.0"
+dependencies = [
+ "engine_backend",
+ "inventory",
+ "plugin_editor_api",
+ "plugin_manager",
+ "pulsar_plugins",
+ "pulsar_script_vm",
+ "pulsar_world_registry",
+ "sequencer_editor",
+ "sequencer_format",
+ "sequencer_runtime",
+ "ui_level_editor",
+]
+
+[[package]]
+name = "sequencer_runtime"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "engine_backend",
+ "engine_class_derive",
+ "engine_fs",
+ "engine_state",
+ "gpui-ce",
+ "pulsar_findings",
+ "pulsar_reflection",
+ "pulsar_scene_model",
+ "pulsar_scenedb_derive",
+ "pulsar_script_vm",
+ "pulsar_world_registry",
+ "scenedb_api",
+ "sequencer_format",
+ "serde",
+ "serde_json",
+ "tracing",
+ "ui_common",
+ "wgpu",
+]
 
 [[package]]
 name = "serde"
@@ -22728,7 +22830,6 @@ dependencies = [
 name = "ui_flamegraph"
 version = "0.1.0"
 dependencies = [
- "bytemuck",
  "editor_task_queue",
  "engine_backend",
  "engine_fs",
@@ -22736,7 +22837,6 @@ dependencies = [
  "gpui-ce",
  "image",
  "inventory",
- "naga",
  "parking_lot 0.12.5",
  "profiling_api",
  "profiling_store",
@@ -22751,7 +22851,7 @@ dependencies = [
  "tracing",
  "ui",
  "ui_common",
- "wgpu",
+ "ui_gpu_canvas",
  "window_manager",
 ]
 
@@ -22812,6 +22912,17 @@ dependencies = [
  "ui",
  "ui_shell",
  "window_manager",
+]
+
+[[package]]
+name = "ui_gpu_canvas"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "gpui-ce",
+ "naga",
+ "ui",
+ "wgpu",
 ]
 
 [[package]]

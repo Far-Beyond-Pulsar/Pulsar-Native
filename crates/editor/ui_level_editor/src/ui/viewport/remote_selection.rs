@@ -214,7 +214,7 @@ pub(super) fn smooth_damp(
 
 #[cfg(test)]
 mod tests {
-    use super::{smooth_damp, wrap_pi, Glide, Pose};
+    use super::{wrap_pi, Glide, Pose};
     use std::f32::consts::PI;
 
     fn pose(x: f32, yaw: f32) -> Pose {

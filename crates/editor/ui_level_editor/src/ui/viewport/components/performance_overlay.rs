@@ -691,7 +691,7 @@ mod tests {
     /// does that change when its sections refresh in place?
     #[gpui::test]
     fn the_overlays_layers_survive_in_place_refreshes(cx: &mut TestAppContext) {
-        cx.update(|cx| ui::init(cx));
+        cx.update(ui::init);
         let n = Rc::new(Cell::new(0u32));
         let counter = n.clone();
         let sampler: Sampler = Rc::new(move |stats: &mut LiveStats| {

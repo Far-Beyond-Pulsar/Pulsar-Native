@@ -5,6 +5,8 @@
 //! bars, and a sound that the Blueprint plays waits for the beat. A wall of the level's colliders is heard, by what
 //! its physics material says it is made of, and a portal lets it through.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::collections::BTreeSet;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
