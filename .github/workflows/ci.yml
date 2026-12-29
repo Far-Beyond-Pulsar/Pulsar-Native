@@ -1,20 +1,14 @@
 name: CI
 
-# Cost model
-#   Pull requests : the Linux lane only (fmt, clippy, guards, tests, packaging
-#                   smoke test). Draft PRs are skipped until marked ready, a
-#                   new push cancels the run it supersedes, and docs-only
-#                   changes skip CI entirely.
-#   main / nightly: additionally compile-check Windows and macOS and run the
-#                   packaging smoke test there. Trigger it by hand on any
-#                   branch with `gh workflow run CI --ref <branch> -f full=true`.
-# Branch pushes do not run CI on their own (the pull request covers them), and
-# tags are handled by release.yml.
+# Pull requests run the Linux jobs only, and drafts none. main, the nightly and
+#   gh workflow run CI --ref <branch> -f full=true
+# also compile-check Windows and macOS and run the packaging smoke test there.
+# Branch pushes run nothing, and release.yml handles releases.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-    paths-ignore:
+    paths-ignore: &documents
       - "**/*.md"
       - "docs/**"
       - "docs"
@@ -23,12 +17,7 @@ on:
   push:
     branches:
       - main
-    paths-ignore:
-      - "**/*.md"
-      - "docs/**"
-      - "docs"
-      - ".github/FUNDING.yml"
-      - "LICENSE*"
+    paths-ignore: *documents
   schedule:
     - cron: "17 4 * * *"
   workflow_dispatch:
