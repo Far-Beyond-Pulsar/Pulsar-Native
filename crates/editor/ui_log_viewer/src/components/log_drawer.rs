@@ -639,12 +639,9 @@ impl LogDrawer {
                         break;
                     }
 
-                    match rx.try_recv() {
-                        Ok(line) => {
-                            pending.push(line);
-                            continue;
-                        }
-                        Err(_) => {}
+                    if let Ok(line) = rx.try_recv() {
+                        pending.push(line);
+                        continue;
                     }
 
                     smol::Timer::after(Duration::from_millis(1)).await;
@@ -655,7 +652,7 @@ impl LogDrawer {
                 }
 
                 let batch = std::mem::take(&mut pending);
-                let _ = cx.update(|cx| {
+                cx.update(|cx| {
                     if let Some(this) = this.upgrade() {
                         this.update(cx, |drawer, cx| {
                             drawer.ingest_lines(batch, cx);

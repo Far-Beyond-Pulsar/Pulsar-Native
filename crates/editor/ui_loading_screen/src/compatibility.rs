@@ -89,12 +89,12 @@ impl VersionRange {
             return false;
         };
         if self.min_inclusive.as_deref().is_some_and(|min| {
-            numeric_version(min).map_or(true, |min| compare_versions(&version, &min).is_lt())
+            numeric_version(min).is_none_or(|min| compare_versions(&version, &min).is_lt())
         }) {
             return false;
         }
         if self.max_exclusive.as_deref().is_some_and(|max| {
-            numeric_version(max).map_or(true, |max| !compare_versions(&version, &max).is_lt())
+            numeric_version(max).is_none_or(|max| !compare_versions(&version, &max).is_lt())
         }) {
             return false;
         }

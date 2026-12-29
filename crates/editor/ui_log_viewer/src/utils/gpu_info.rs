@@ -251,7 +251,6 @@ fn platform_driver_version(_gpu_name: &str) -> Option<String> {
             // "NVRM version: NVIDIA UNIX x86_64 Kernel Module  535.86.05  ..."
             if let Some(pos) = line.rfind("  ") {
                 let ver = line[pos..]
-                    .trim()
                     .split_whitespace()
                     .next()
                     .unwrap_or("")

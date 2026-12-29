@@ -64,12 +64,8 @@ pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
 /// Parse the attribute options, rejecting anything but `enabled` / `class`
 /// so a typo fails at the attribute.
 fn parse_args(attr: TokenStream) -> syn::Result<RuntimeArgs> {
-    let args = match syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated
-        .parse(attr)
-    {
-        Ok(args) => args,
-        Err(error) => return Err(error),
-    };
+    let args =
+        syn::punctuated::Punctuated::<syn::Meta, syn::Token![,]>::parse_terminated.parse(attr)?;
     let enabled_field = args.iter().find_map(|meta| match meta {
         syn::Meta::NameValue(value) if value.path.is_ident("enabled") => match &value.value {
             syn::Expr::Path(path) => path.path.get_ident().cloned(),

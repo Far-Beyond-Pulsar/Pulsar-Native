@@ -104,8 +104,7 @@ impl<K: StateKey> Interp<K> {
             }
             let out = &mut self.scratch;
             let first = &tr.samples[0];
-            let settled;
-            if tr.samples.len() >= 2 {
+            let settled = if tr.samples.len() >= 2 {
                 let (t0, a) = (first.0, &first.1);
                 let (t1, b) = (tr.samples[1].0, &tr.samples[1].1);
                 if render <= t0 {
@@ -116,13 +115,13 @@ impl<K: StateKey> Interp<K> {
                         out[l] = lerp(&self.schema, l, a[l], b[l], f);
                     }
                 }
-                settled = false;
+                false
             } else {
                 // One sample left: it is the newest.
                 let (t, a) = (first.0, &first.1);
                 out.copy_from_slice(a);
-                settled = render >= t + self.cfg.hold_us;
-            }
+                render >= t + self.cfg.hold_us
+            };
             let moved = tr.shown.as_ref().is_none_or(|s| **s != **out);
             if moved || settled {
                 if moved {

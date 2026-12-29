@@ -1410,7 +1410,7 @@ fn note_entry_sampler(
         .read()
         .ok()
         .and_then(|store| store.entry(handle_id(handle)).map(|entry| entry.sampler));
-    if current.map_or(true, |current| current == class) {
+    if current.is_none_or(|current| current == class) {
         return;
     }
     if let Ok(mut store) = store.write()

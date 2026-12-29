@@ -738,7 +738,7 @@ impl ScriptEvents {
                     };
                     changed_variables
                         .get(&source.variable)
-                        .map_or(true, |target| *target == Some(source.target))
+                        .is_none_or(|target| *target == Some(source.target))
                 });
             }
         }

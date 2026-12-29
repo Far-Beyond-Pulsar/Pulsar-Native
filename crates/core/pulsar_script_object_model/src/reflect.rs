@@ -198,12 +198,10 @@ impl Reflectable for ComponentRef {
         let take =
             |fields: &mut std::collections::HashMap<&'static str, Box<dyn std::any::Any>>,
              name: &'static str| {
-                fields
-                    .remove(name)
-                    .ok_or_else(|| ReflectError::MissingField {
-                        struct_name: "ComponentRef",
-                        field_name: name,
-                    })
+                fields.remove(name).ok_or(ReflectError::MissingField {
+                    struct_name: "ComponentRef",
+                    field_name: name,
+                })
             };
         let entity = *take(&mut fields, "entity")?
             .downcast::<Entity>()

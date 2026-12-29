@@ -70,7 +70,7 @@ pub fn refresh(cx: &mut App) {
         .await;
         CHECKING.store(false, Ordering::Release);
         if STALE.swap(false, Ordering::AcqRel) {
-            let _ = cx.update(refresh);
+            cx.update(refresh);
         }
     })
     .detach();

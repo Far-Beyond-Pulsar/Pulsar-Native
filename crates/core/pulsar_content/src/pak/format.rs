@@ -249,7 +249,7 @@ impl<'a> Reader<'a> {
     fn take(&mut self, n: usize) -> Result<&'a [u8], PakError> {
         let slice = self
             .bytes
-            .get(self.at..self.at.checked_add(n).unwrap_or(usize::MAX))
+            .get(self.at..self.at.saturating_add(n))
             .ok_or_else(|| PakError::Corrupt("truncated table of contents".into()))?;
         self.at += n;
         Ok(slice)

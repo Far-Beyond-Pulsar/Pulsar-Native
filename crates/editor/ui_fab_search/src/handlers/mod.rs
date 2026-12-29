@@ -293,7 +293,7 @@ pub(crate) fn on_toggle_like(
             cx.update(|cx| {
                 let _ = this.update(cx, |view, cx| {
                     view.like_inflight.remove(&uid);
-                    if let Err(_) = result {
+                    if result.is_err() {
                         if currently_liked {
                             view.liked_uids.insert(uid);
                         } else {

@@ -150,7 +150,7 @@ impl TaskQueuePanel {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let task = cx.spawn(async move |this, cx| loop {
             smol::Timer::after(Duration::from_millis(250)).await;
-            let _ = cx.update(|cx| {
+            cx.update(|cx| {
                 if let Some(this) = this.upgrade() {
                     this.update(cx, |_, cx| cx.notify());
                 }

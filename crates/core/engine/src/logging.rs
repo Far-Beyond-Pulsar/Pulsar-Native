@@ -277,11 +277,11 @@ where
 
         // Try to pretty-print and colorize JSON if possible, even if embedded
         let mut highlighted = false;
-        if let Some(start) = msg_buf.find(|c| c == '{' || c == '[') {
+        if let Some(start) = msg_buf.find(['{', '[']) {
             let (prefix, json_candidate) = msg_buf.split_at(start);
             if let Ok(json_val) = serde_json::from_str::<serde_json::Value>(json_candidate) {
                 // Print prefix as normal
-                write!(writer, " {}\n", prefix.trim_end())?;
+                writeln!(writer, " {}", prefix.trim_end())?;
                 fn color_json(val: &serde_json::Value, buf: &mut String, indent: usize) {
                     match val {
                         serde_json::Value::Object(map) => {

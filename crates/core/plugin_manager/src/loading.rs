@@ -855,7 +855,7 @@ impl PluginManager {
             // allows unlisted plugins via the special "allow_unlisted": true key.
             if !manifest
                 .get("__allow_unlisted__")
-                .map_or(false, |v| v == "true")
+                .is_some_and(|v| v == "true")
             {
                 return Err(PluginManagerError::IntegrityCheckFailed {
                     path: path.to_path_buf(),

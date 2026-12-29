@@ -74,7 +74,7 @@ impl MissionControlPanel {
         let task = cx.spawn(async move |this, cx| loop {
             smol::Timer::after(std::time::Duration::from_secs(1)).await;
 
-            let _ = cx.update(|cx| {
+            cx.update(|cx| {
                 if let Some(this) = this.upgrade() {
                     this.update(cx, |panel, cx| {
                         panel.metrics.write().update_system_metrics();

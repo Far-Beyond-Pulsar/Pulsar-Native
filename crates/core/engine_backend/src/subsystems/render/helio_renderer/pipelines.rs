@@ -180,7 +180,7 @@ pub fn pipeline_state(requested: Option<&str>) -> PipelineState {
         return PipelineState::Unassigned;
     };
     ensure_project_pipelines();
-    let registered = registry().read().map_or(false, |r| r.contains(id));
+    let registered = registry().read().is_ok_and(|r| r.contains(id));
     if registered {
         return PipelineState::Assigned {
             id: id.to_owned(),

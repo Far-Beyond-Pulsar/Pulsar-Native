@@ -826,7 +826,7 @@ pub fn count_bits(value: i64) -> i64 {
 /// Gets the value of a specific bit.
 #[blueprint(type: NodeTypes::pure, category: "Math", color: "#4A90E2")]
 pub fn get_bit(value: i64, bit_index: i64) -> i64 {
-    if bit_index < 0 || bit_index >= 64 {
+    if !(0..64).contains(&bit_index) {
         return 0;
     }
     (value >> bit_index) & 1
@@ -845,7 +845,7 @@ pub fn get_bit(value: i64, bit_index: i64) -> i64 {
 /// Sets a specific bit to 1.
 #[blueprint(type: NodeTypes::pure, category: "Math", color: "#4A90E2")]
 pub fn set_bit(value: i64, bit_index: i64) -> i64 {
-    if bit_index < 0 || bit_index >= 64 {
+    if !(0..64).contains(&bit_index) {
         return value;
     }
     value | (1 << bit_index)
@@ -864,7 +864,7 @@ pub fn set_bit(value: i64, bit_index: i64) -> i64 {
 /// Clears a specific bit to 0.
 #[blueprint(type: NodeTypes::pure, category: "Math", color: "#4A90E2")]
 pub fn clear_bit(value: i64, bit_index: i64) -> i64 {
-    if bit_index < 0 || bit_index >= 64 {
+    if !(0..64).contains(&bit_index) {
         return value;
     }
     value & !(1 << bit_index)
@@ -883,7 +883,7 @@ pub fn clear_bit(value: i64, bit_index: i64) -> i64 {
 /// Toggles a specific bit (0->1 or 1->0).
 #[blueprint(type: NodeTypes::pure, category: "Math", color: "#4A90E2")]
 pub fn toggle_bit(value: i64, bit_index: i64) -> i64 {
-    if bit_index < 0 || bit_index >= 64 {
+    if !(0..64).contains(&bit_index) {
         return value;
     }
     value ^ (1 << bit_index)
