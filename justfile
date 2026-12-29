@@ -28,10 +28,6 @@ build:
 check:
     cargo check
 
-# Check the generated shared-library feature pins are current
-check-workspace-hack:
-    cargo run --locked -p hack_gen -- --check
-
 # Build release
 release:
     cargo build -p {{project}} {{impls}} --release --features "{{impl_features}}"
@@ -265,29 +261,6 @@ fmt-check:
 # Requires jactionlint and shellcheck on PATH; shellcheck checks `run:` scripts.
 jactionlint:
     jactionlint
-
-# Inherit in-tree registry dependencies into workspace.dependencies.
-# Requires cargo-autoinherit on PATH: cargo install --locked cargo-autoinherit.
-workspace-deps:
-    python scripts/workspace-deps.py
-
-# Fail if an in-tree dependency is not inherited from the workspace.
-check-workspace-deps:
-    python scripts/workspace-deps.py --check
-
-# Check in-tree crates for unused dependencies with cargo-shear.
-# Requires cargo-shear on PATH; excludes submodule crates and pulsar_workspace_hack.
-check-shear:
-    python scripts/workspace-shear.py
-
-# Remove unused dependencies found by cargo-shear in in-tree crates.
-shear:
-    python scripts/workspace-shear.py --fix
-
-# Check duplicate versions and git/registry sources with cargo-deny.
-# Requires cargo-deny on PATH; deny.toml allows the current duplicate versions.
-check-deny:
-    cargo deny check bans sources
 
 # ── Codegen drift guard (#652) ────────────────────────────────────────────────
 # Fast always-on probe: generated blueprint actors compiled against the
