@@ -16328,7 +16328,6 @@ version = "0.1.0"
 dependencies = [
  "engine_fs",
  "getrandom 0.4.3",
- "linkme",
  "pulsar_macros",
  "pulsar_reflection",
  "pulsar_script_vm",
@@ -20173,7 +20172,6 @@ dependencies = [
  "engine_class_derive",
  "engine_fs",
  "engine_state",
- "gpui-ce",
  "pulsar_component_lifecycle",
  "pulsar_reflection",
  "pulsar_world_registry",

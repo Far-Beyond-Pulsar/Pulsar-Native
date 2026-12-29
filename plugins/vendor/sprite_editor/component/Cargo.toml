@@ -14,10 +14,9 @@ name = "sprite_component"
 
 [features]
 # The asset picker of the component's `.sprite` path property.
-editor = ["dep:gpui-ce", "dep:ui_common", "pulsar_reflection/prims-gpui"]
+editor = ["dep:ui_common", "pulsar_reflection/prims-gpui"]
 
 [dependencies]
-gpui-ce = { workspace = true, optional = true }
 ui_common = { workspace = true, optional = true }
 sprite_format = { workspace = true }
 # The sprite it animates.

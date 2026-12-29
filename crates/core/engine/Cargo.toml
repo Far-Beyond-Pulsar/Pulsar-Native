@@ -4,6 +4,7 @@ name = "pulsar_engine"
 description = "A modern high-performance game engine written in Rust"
 publish = false
 version = "0.3.3"
+
 [package.metadata.cargo-shear]
 ignored = [
     "plugin_editor_api",
@@ -13,7 +14,6 @@ ignored = [
     "rfd",
 ]
 
-#
 [[bin]]
 name = "pulsar_engine"
 path = "src/main.rs"

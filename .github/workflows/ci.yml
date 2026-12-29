@@ -127,7 +127,7 @@ jobs:
           exclude=$(cargo metadata --no-deps --format-version 1 \
             | jq -r --arg dirs "/($submodules)/" '.packages[] | select(.manifest_path | test($dirs)) | "--exclude=" + .name')
           # shellcheck disable=SC2086 # one --exclude per word
-          cargo shear --locked --exclude=pulsar_workspace_hack $exclude
+          cargo shear --locked --deny-warnings --exclude=pulsar_workspace_hack $exclude
 
       - name: Dependency policy (deny.toml)
         if: ${{ !cancelled() }}
