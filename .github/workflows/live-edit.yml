@@ -35,10 +35,7 @@ jobs:
         with:
           persist-credentials: false
 
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
-        with:
-          rustflags: ""
-          cache: false
+      - uses: ./.github/actions/setup-rust
 
       - name: clippy
         run: cargo clippy --locked --all-targets -- -D warnings

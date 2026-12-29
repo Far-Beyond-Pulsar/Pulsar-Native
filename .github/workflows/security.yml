@@ -49,10 +49,9 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Install cargo-audit
-        uses: taiki-e/install-action@1168f6810a3cb30a3514bf5756a3b7f0422c6df8 # v2.87.28
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
-          tool: cargo-audit
+          tool: cargo-audit@0.23.0
 
       - name: Audit Cargo.lock
         run: cargo audit
