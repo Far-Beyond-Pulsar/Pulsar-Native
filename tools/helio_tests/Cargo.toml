@@ -7,6 +7,10 @@ description = "Runs Helio's GPU tests inside this workspace, where their dev-dep
 
 # Each target is a test file of a Helio crate, unchanged; the dev-dependencies are what that file imports.
 [[test]]
+name = "finished_frames"
+path = "../../crates/renderer/helio/crates/helio-core/tests/finished_frames.rs"
+
+[[test]]
 name = "reference_gpu"
 path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-reference/tests/reference_gpu.rs"
 
@@ -21,6 +25,10 @@ path = "../../crates/renderer/helio/crates/helio-core/tests/own_commands.rs"
 [[test]]
 name = "scene_membership"
 path = "../../crates/renderer/helio/crates/helio-core/tests/scene_membership.rs"
+
+[[test]]
+name = "history_pixels_gpu"
+path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-history/tests/pixels_gpu.rs"
 
 [[test]]
 name = "denoise_gpu"
@@ -54,6 +62,10 @@ path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-external-upscale
 [[test]]
 name = "air_light"
 path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-air-light/tests/air_light.rs"
+
+[[test]]
+name = "wind"
+path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-wind/tests/wind.rs"
 
 [[test]]
 name = "pipeline_status"
@@ -108,6 +120,7 @@ helio-core = { workspace = true }
 helio-feature-api = { workspace = true }
 helio-frame-api = { workspace = true }
 helio-pass-air-light = { workspace = true }
+helio-pass-wind = { workspace = true }
 helio-graph-asset = { workspace = true }
 helio-pass-debug-overlay = { workspace = true }
 helio-pass-denoise = { workspace = true }
@@ -132,4 +145,3 @@ wgpu = { workspace = true, features = ["noop"] }
 
 [lints]
 workspace = true
-

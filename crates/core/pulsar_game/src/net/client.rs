@@ -65,6 +65,9 @@ pub(super) struct Client {
     /// The one they control, 0 for none, and how many they had with it.
     pawn: u32,
     turn: u32,
+    /// Their character, if the server tells nobody where it is, and since
+    /// when: too far away for that, it still does as they ask.
+    kept: Option<(u32, u32)>,
     /// The object here that does as they ask ([`Piloted`]).
     piloted: Option<Entity>,
     /// The number of the last ask that was sent.
@@ -95,6 +98,7 @@ impl Client {
             owned: HashSet::new(),
             pawn: 0,
             turn: 0,
+            kept: None,
             piloted: None,
             asked: 0,
             enforced: 0,
@@ -143,7 +147,7 @@ impl Client {
             ..
         } = object;
         // The level's own, if it only waits for someone to come near it.
-        game.keep_from_streaming(world, &stable_id);
+        game.mirror_from_streaming(world, &stable_id);
         if let Some(entity) = world.entity_for(&stable_id) {
             return Some(Object {
                 entity,
@@ -220,6 +224,9 @@ impl Client {
                     values,
                     schema,
                 } => {
+                    if self.kept.take_if(|(kept, _)| *kept == net).is_some() {
+                        continue;
+                    }
                     self.remote.follow(net);
                     let object = Expected {
                         stable_id,
@@ -234,6 +241,10 @@ impl Client {
                 }
                 ServerMessage::Left { tick, objects, .. } => {
                     for net in objects {
+                        if net == self.pawn && self.objects.contains_key(&net) {
+                            self.kept = Some((net, tick));
+                            continue;
+                        }
                         self.remote.unfollow(net, tick);
                         self.let_go(game, net);
                     }
@@ -271,10 +282,7 @@ impl Client {
                 }
                 ServerMessage::Bye => tracing::info!("The server closed the session"),
                 ServerMessage::Owns { net, yours } => self.own(game, net, yours),
-                ServerMessage::Controls { net, turn } => {
-                    (self.pawn, self.turn) = (net, turn);
-                    self.take_control(game);
-                }
+                ServerMessage::Controls { net, turn } => self.control(game, net, turn),
                 ServerMessage::Call(call) => self.call(game, call),
                 ServerMessage::Log { since, piece } => self.logs.add(since, piece),
                 ServerMessage::State { since, piece } => self.states.add(since, piece),
@@ -304,6 +312,16 @@ impl Client {
             let mut store = game.scene_store.write_traced();
             let owner = yours.then_some(self.player);
             replication::set_owner(&mut store.world, object.entity, owner);
+        }
+    }
+
+    /// The player controls object `net` now, 0 for none.
+    fn control(&mut self, game: &mut TickLoop, net: u32, turn: u32) {
+        (self.pawn, self.turn) = (net, turn);
+        self.take_control(game);
+        if let Some((kept, tick)) = self.kept.take_if(|(kept, _)| *kept != net) {
+            self.remote.unfollow(kept, tick);
+            self.let_go(game, kept);
         }
     }
 
@@ -488,6 +506,7 @@ impl Client {
         self.held.clear();
         self.copies = Copies::default();
         self.pawn = 0;
+        self.kept = None;
         self.piloted = None;
         self.shown = None;
         self.remote.unfollow_all();
@@ -800,5 +819,46 @@ mod tests {
             assert!(here.is_some() && here == object, "{order:?}");
             assert_eq!(client.objects.len(), 1, "{order:?}");
         }
+    }
+
+    /// Without it they could not ask it to come back.
+    #[test]
+    fn the_players_own_character_stays_when_it_is_out_of_reach() {
+        let mut game = crate::net::tests::game();
+        let mut client = client();
+        let spawn = || ServerMessage::Spawn {
+            net: 1,
+            stable_id: "ann".into(),
+            name: "ann".into(),
+            class: String::new(),
+            copy_of: String::new(),
+            role: String::new(),
+            values: 0,
+            schema: 0,
+        };
+        let left = || ServerMessage::Left {
+            tick: 1,
+            objects: vec![1],
+            segments: Vec::new(),
+        };
+        let controls = |net, turn| ServerMessage::Controls { net, turn };
+        let mut hear = |client: &mut Client, message| {
+            client.remote.tell(message);
+            client.apply(&mut game);
+            let lanes = [0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+            client.remote.place(1, lanes);
+            client.spawn_arrived(&mut game);
+            game.scene_store.read_traced().world.entity_for("ann")
+        };
+        let ann = hear(&mut client, spawn());
+        assert!(ann.is_some());
+        hear(&mut client, controls(1, 1));
+        assert_eq!(hear(&mut client, left()), ann, "she is out of reach");
+        assert_eq!(hear(&mut client, spawn()), ann, "she is back");
+        assert!(client.expected.is_empty() && client.objects[&1].created);
+        assert_eq!(hear(&mut client, left()), ann, "and away again");
+        // She was destroyed there, or the player has another character.
+        assert_eq!(hear(&mut client, controls(0, 2)), None);
+        assert!(client.objects.is_empty());
     }
 }

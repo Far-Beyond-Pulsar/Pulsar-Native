@@ -46,6 +46,7 @@ use rust_i18n::t;
 use ui::ContextModal as _;
 
 use crate::scene_edit::{classes, level_io, split_files, LevelEditorCameraState};
+use crate::state::regions;
 use crate::{request_thumbnail_capture, LevelEditorState};
 
 type StateArc = Arc<parking_lot::RwLock<LevelEditorState>>;
@@ -148,7 +149,8 @@ pub(crate) fn save_as(
 }
 
 /// Save in the background, then call `then(result)` on the UI thread (e.g.
-/// for a success notification; failures are already notified).
+/// for a success notification; failures are already notified). While the level is
+/// held (`SceneDomain::is_held`) it calls that at once, with an error.
 pub(crate) fn save_in_background(
     state: StateArc,
     path: PathBuf,
@@ -158,6 +160,11 @@ pub(crate) fn save_in_background(
     cx: &mut App,
     then: impl FnOnce(&Result<SaveOutcome, String>, &mut Window, &mut App) + 'static,
 ) {
+    if let Err(refused) = ensure_free(&state) {
+        tell_failed(&refused, window, cx);
+        then(&Err(refused), window, cx);
+        return;
+    }
     let number = NEXT_SAVE.fetch_add(1, Ordering::Relaxed);
     let epoch = state.read().scene.level_epoch;
     window
@@ -193,16 +200,7 @@ pub(crate) fn save_in_background(
             after_save(&state, &path, kind, epoch, &result);
             cx.update(|window, cx| {
                 if let Err(error) = &result {
-                    window.push_notification(
-                        ui::notification::Notification::error(
-                            t!("Notification.Title.SaveScene").to_string(),
-                        )
-                        .message(
-                            t!("Notification.Message.SaveFailed", error => error.to_string())
-                                .to_string(),
-                        ),
-                        cx,
-                    );
+                    tell_failed(error, window, cx);
                 }
                 then(&result, window, cx);
                 window.refresh();
@@ -210,6 +208,20 @@ pub(crate) fn save_in_background(
             .ok();
         })
         .detach();
+}
+
+fn tell_failed(error: &str, window: &mut Window, cx: &mut App) {
+    let title = t!("Notification.Title.SaveScene").to_string();
+    let message = t!("Notification.Message.SaveFailed", error => error).to_string();
+    let notification = ui::notification::Notification::error(title).message(message);
+    window.push_notification(notification, cx);
+}
+
+/// An error while the level is held. Asked before a save begins: one that fails
+/// leaves the level unsaved, and here nothing was tried.
+fn ensure_free(state: &StateArc) -> Result<(), String> {
+    let why = state.read().scene.why_held();
+    why.map_or(Ok(()), |why| Err(why.text()))
 }
 
 /// What the end of a save changes in the editor. `epoch` is the
@@ -240,15 +252,28 @@ fn after_save(
     }
 }
 
-/// Ends when no save has to read the world or write any more. A load that was
+/// Ends when no save has to read the world or write any more, and no conversion
+/// writes a level's files: a load would find files of both forms. A load that was
 /// begun (`SceneDomain::begin_opening`) waits for this before it clears the
 /// world: from there on [`snapshot`] refuses, so no other save starts.
 ///
 /// It looks again and again and keeps no thread waiting.
 pub(super) async fn saves_done(state: &StateArc) {
-    while state.read().scene.is_saving() {
+    let is_busy = || {
+        let state = state.read();
+        state.scene.is_saving() || state.scene.is_converting()
+    };
+    while is_busy() {
         smol::Timer::after(std::time::Duration::from_millis(16)).await;
     }
+}
+
+/// The whole level into the world, for the game of a Play that has started. It
+/// waits for [`saves_done`]: a save may have begun before that Play and still has
+/// to read the world, which is the editor's until this changes it.
+pub(super) async fn world_for_play(state: &StateArc) -> Result<(), String> {
+    saves_done(state).await;
+    regions::bring_closed_regions(state, regions::SLICE).await
 }
 
 /// Save now on the calling thread, in order with every other save. For
@@ -259,6 +284,7 @@ pub(crate) fn save_now(
     path: &std::path::Path,
     editor_camera: Option<LevelEditorCameraState>,
 ) -> Result<SaveOutcome, String> {
+    ensure_free(state)?;
     let number = NEXT_SAVE.fetch_add(1, Ordering::Relaxed);
     let result = save_blocking(state, path, editor_camera, SaveKind::Level, number);
     if result.is_err() {
@@ -282,6 +308,7 @@ fn save_blocking(
         .and_then(|snapshot| write_coalesced(path, snapshot, number));
     if written.is_err() && kind == SaveKind::Level {
         state.write().scene.has_unsaved_changes = true;
+        crate::ui::outside_changes::save_failed();
     }
     let outcome = written?;
     if kind == SaveKind::Level {
@@ -303,7 +330,7 @@ pub(crate) fn snapshot(
     // Snapshot under a read lock on the shared scene only (the editor-state
     // lock is released straight away), so the renderer keeps going. A level
     // save counts as saved from this point: later edits dirty it again.
-    let (scene, settings, editor_data, saving, in_one_file) = {
+    let (scene, settings, editor_data, saving, is_own_file, in_one_file) = {
         let mut state = state.write();
         // While Play runs the world is the game's: spawned objects, or
         // another level a script loaded. Saving it would write that over the
@@ -314,30 +341,32 @@ pub(crate) fn snapshot(
         if state.scene.is_loading() {
             return Err("The level is still loading: save when it has finished".into());
         }
+        // Its files are being written in another form, or parts of it have come
+        // into the world without their components.
+        if let Some(why) = state.scene.why_held() {
+            return Err(why.text());
+        }
         if kind == SaveKind::Level {
             state.scene.has_unsaved_changes = false;
         }
         let editor_data: std::collections::BTreeMap<_, _> = crate::extend::editor_data()
             .filter_map(|data| Some((data.key.to_string(), (data.save)(&state)?)))
             .collect();
-        let in_one_file = kind == SaveKind::Level
-            && state.scene.current_scene.as_deref() == Some(path)
-            && split_files::files_of(&state.scene.world()).is_none();
+        let is_own_file = state.scene.current_scene.as_deref() == Some(path);
+        let in_one_file = is_own_file && split_files::files_of(&state.scene.world()).is_none();
         (
             state.scene.shared_scene(),
             state.scene.world_settings.clone(),
             editor_data,
             Arc::clone(&state.scene.saving),
+            is_own_file,
             in_one_file,
         )
     };
-    // The whole old level would take the place of the header.
+    // The whole old level would take the place of the header. `write_level` asks
+    // again, when nobody else can write it.
     if in_one_file && level_files::objects_beside(path).is_some() {
-        return Err(
-            "Another program or window split the level into regions. Open it again, or \
-             use Save As under another name to keep yours."
-                .into(),
-        );
+        return Err(level_io::SPLIT_BY_OTHERS.into());
     }
     if kind == SaveKind::Level {
         crate::extend::run_save_hooks(&scene, path);
@@ -346,7 +375,10 @@ pub(crate) fn snapshot(
     let mut snapshot = level_io::snapshot_level(&scene.world, &registry, editor_camera, settings);
     snapshot.editor_data = Some(editor_data);
     snapshot.saving = Some(saving);
-    if kind == SaveKind::Level {
+    snapshot.in_one_file = in_one_file;
+    // A copy over the level itself (Save as Default when that is the open one)
+    // stays split: one file there would not be what the next save goes on from.
+    if kind == SaveKind::Level || is_own_file {
         snapshot.split = split_files::files_of(&scene.world);
     } else {
         snapshot.copy_of = split_files::files_of(&scene.world);
@@ -575,6 +607,8 @@ mod tests {
     /// goes on when it is told to, with a panic if that is `true`.
     type Stop = (std::sync::mpsc::Sender<()>, std::sync::mpsc::Receiver<bool>);
     static STOP: parking_lot::Mutex<Option<Stop>> = parking_lot::Mutex::new(None);
+    /// Held by a test that uses [`STOP`].
+    static STOPPED: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
     inventory::submit! {
         crate::extend::SaveHook {
@@ -597,6 +631,7 @@ mod tests {
     #[test]
     fn a_load_waits_for_a_save_that_did_not_read_the_world_yet() {
         use futures::FutureExt as _;
+        let _one_at_a_time = STOPPED.lock();
         for fails in [false, true] {
             let dir = tempfile::tempdir().unwrap();
             let path = dir.path().join("held.level");
@@ -623,6 +658,91 @@ mod tests {
                 assert!(std::fs::read_to_string(&path).unwrap().contains("Crate"));
             }
         }
+    }
+
+    /// The level was one file when the save began.
+    #[test]
+    fn a_save_does_not_replace_a_level_that_is_split_meanwhile() {
+        let _one_at_a_time = STOPPED.lock();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("held.level");
+        let state = state_with_object("Crate");
+        save_now(&state, &path, None).unwrap();
+        {
+            let mut state = state.write();
+            state.scene.set_current_scene(Some(path.clone()), false);
+            state.scene.has_unsaved_changes = true;
+        }
+        let (there, is_there) = std::sync::mpsc::channel();
+        let (go_on, told) = std::sync::mpsc::channel();
+        *STOP.lock() = Some((there, told));
+        let save = {
+            let (state, path) = (state.clone(), path.clone());
+            std::thread::spawn(move || save_now(&state, &path, None).map(|_| ()))
+        };
+        is_there.recv().unwrap();
+
+        level_files::split_into_regions(&path, "held.level", |_| Default::default()).unwrap();
+        let object = || {
+            let mut parts = std::fs::read_dir(level_files::objects_folder(&path)).unwrap();
+            let part = parts.find_map(|it| Some(it.unwrap().path()).filter(|it| it.is_dir()));
+            let file = std::fs::read_dir(part.unwrap()).unwrap().next();
+            std::fs::read(file.unwrap().unwrap().path()).unwrap()
+        };
+        let theirs = (std::fs::read(&path).unwrap(), object());
+        go_on.send(false).unwrap();
+        assert_eq!(save.join().unwrap(), Err(level_io::SPLIT_BY_OTHERS.into()));
+        assert_eq!((std::fs::read(&path).unwrap(), object()), theirs);
+        assert!(state.read().scene.has_unsaved_changes);
+    }
+
+    /// It would read the header of one form and the objects of the other.
+    #[test]
+    fn a_load_waits_until_the_files_of_a_level_are_converted() {
+        use futures::FutureExt as _;
+        let state = state_with_object("Crate");
+        let path = PathBuf::from("town.level");
+        {
+            let mut state = state.write();
+            state.scene.set_current_scene(Some(path.clone()), false);
+            state.scene.has_unsaved_changes = false;
+        }
+        let converting = state.read().scene.begin_converting(&path).unwrap();
+        state.write().scene.begin_opening(Some(path));
+        assert!(saves_done(&state).now_or_never().is_none());
+        let held = converting.held;
+        drop(converting.files);
+        smol::block_on(saves_done(&state));
+        drop(held);
+    }
+
+    /// The save would take what the game puts in the world for the level's.
+    #[test]
+    fn a_play_waits_for_a_save_that_did_not_read_the_world_yet() {
+        use futures::FutureExt as _;
+        let _one_at_a_time = STOPPED.lock();
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("held.level");
+        let state = state_with_object("Crate");
+        let (there, is_there) = std::sync::mpsc::channel();
+        let (go_on, told) = std::sync::mpsc::channel();
+        *STOP.lock() = Some((there, told));
+        let save = {
+            let (state, path) = (state.clone(), path.clone());
+            std::thread::spawn(move || save_now(&state, &path, None).is_ok())
+        };
+        is_there.recv().unwrap();
+
+        state.write().scene.enter_play_mode();
+        let mut world = Box::pin(world_for_play(&state));
+        assert!(world.as_mut().now_or_never().is_none(), "it does not wait");
+        go_on.send(false).unwrap();
+        smol::block_on(world).unwrap();
+        let scene = state.read().scene.shared_scene();
+        level_io::clear_for_hydration(&mut scene.write().world);
+
+        assert!(save.join().unwrap());
+        assert!(std::fs::read_to_string(&path).unwrap().contains("Crate"));
     }
 
     #[test]

@@ -142,6 +142,10 @@ pub enum PathTemplate {
     Folder { path: String },
 }
 
+/// The category of level files: the editor's own and those of the level kinds
+/// that plugins bring.
+pub const LEVELS_CATEGORY: &str = "Levels";
+
 /// Complete definition of a file type that a plugin supports.
 #[derive(Debug, Clone)]
 pub struct FileTypeDefinition {
@@ -196,6 +200,19 @@ impl FileTypeDefinition {
     /// write an invalid file.
     pub fn is_creatable(&self) -> bool {
         self.default_content != serde_json::Value::String(String::new())
+    }
+
+    /// Whether its files are levels, which a build cooks as such and never as
+    /// assets.
+    pub fn is_level(&self) -> bool {
+        self.categories.iter().any(|name| name == LEVELS_CATEGORY)
+    }
+
+    /// Whether its files are text that a person writes, such as code and
+    /// notes: a new one starts with a line of text, where that of an asset
+    /// has data, or nothing.
+    pub fn is_written_text(&self) -> bool {
+        self.is_creatable() && self.default_content.is_string()
     }
 }
 
@@ -384,6 +401,21 @@ mod tests {
         );
         assert!(with_content(serde_json::json!("# notes\n")).is_creatable());
         assert!(with_content(serde_json::json!({ "nodes": [] })).is_creatable());
+    }
+
+    #[test]
+    fn only_a_type_that_starts_with_a_line_of_text_is_written_text() {
+        assert!(with_content(serde_json::json!("# notes\n")).is_written_text());
+        for content in [
+            serde_json::json!(""),
+            serde_json::Value::Null,
+            serde_json::json!({ "nodes": [] }),
+        ] {
+            assert!(
+                !with_content(content.clone()).is_written_text(),
+                "{content}"
+            );
+        }
     }
 }
 

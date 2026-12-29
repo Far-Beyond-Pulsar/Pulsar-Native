@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
-use engine_backend::scene::level_streaming::{layers, missed};
+use engine_backend::scene::level_streaming::{layers, missed, StreamingSettings};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{HydrationProgress, LevelHydration};
 use pulsar_solids::absent;
@@ -123,10 +123,18 @@ impl TickLoop {
                 incoming.editor_camera = extras.editor_camera;
                 if let Some(saved) = &incoming.saved {
                     let world = &mut self.scene_store.write_traced().world;
-                    sublevels::show(world, &saved.sublevels);
                     if let Some(streaming) = &mut self.levels.streaming {
-                        streaming.bring_what_is_kept(world);
+                        if !streaming.bring_what_is_kept(world, budget) {
+                            // The next step finds the hydration done and goes on
+                            // here.
+                            self.levels.stage = Stage::Hydrating {
+                                incoming,
+                                hydration,
+                            };
+                            return Turn::Hold;
+                        }
                     }
+                    sublevels::show(world, &saved.sublevels);
                     let restore = Restore::begin(world, Arc::clone(&saved.save), false);
                     self.levels.stage = Stage::Restoring { incoming, restore };
                     return Turn::Hold;
@@ -160,6 +168,7 @@ impl TickLoop {
     }
 
     fn surroundings(&mut self, incoming: Incoming) -> Turn {
+        self.settle_frames();
         if self.stream_surroundings(&incoming) {
             self.finish_level(incoming);
             Turn::Play
@@ -171,10 +180,13 @@ impl TickLoop {
 
     pub(super) fn hydration_budget(&self) -> Duration {
         if self.levels.blocking {
-            Duration::MAX
-        } else {
-            HYDRATION_BUDGET
+            return Duration::MAX;
         }
+        #[cfg(test)]
+        if self.levels.is_slow {
+            return Duration::ZERO;
+        }
+        HYDRATION_BUDGET
     }
 
     fn start_preparing(&mut self, mut request: Request) {
@@ -258,6 +270,7 @@ impl TickLoop {
         if self.levels.active {
             self.end_level();
         }
+        self.expect_frames(None);
         if let Some(driver) = &self.scripts {
             driver
                 .lock()
@@ -272,7 +285,8 @@ impl TickLoop {
             );
         }
         self.pace_sublevels(true);
-        if cells.is_some() {
+        // A level that only has layers is all there, but for those that are off.
+        if cells.is_some() && StreamingSettings::of(&world_settings).is_some() {
             // What is far has gone by the time it could be asked for.
             let world = &self.scene_store.read_traced().world;
             absent::set(world, &[absent::Area::EVERYWHERE]);

@@ -124,11 +124,16 @@ impl LevelStreaming {
             return false;
         }
         let of_layer = |cell: usize| self.plan.cells[cell].layer == layer;
-        let mut is_in = self.work.keys().any(|cell| of_layer(*cell));
+        let mut is_in = self.work.keys().any(|cell| of_layer(*cell))
+            || self.leftover.iter().any(|(cell, _)| of_layer(*cell));
+        // What outlasted its cell waits for that to be read again.
+        let late = self.late.iter().chain(&self.late_next);
+        let late = late.chain(self.arrived.iter().map(|(cell, _)| cell));
+        is_in |= late.copied().any(of_layer);
         self.grid.grid.visit_loaded(&mut |chunk, state| {
             is_in |= state == ChunkState::Active && of_layer(self.grid.cell(chunk));
         });
-        if is_in || self.leftover.iter().any(|(cell, _)| of_layer(*cell)) {
+        if is_in {
             return true;
         }
         self.unloads.now[layer - 1] = false;

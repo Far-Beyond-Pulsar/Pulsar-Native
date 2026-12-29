@@ -24,7 +24,7 @@ use pulsar_scenedb::{ChangeCursor, Entity, World};
 use super::across::{Across, Near};
 use super::delivery::{Delivery, Shown};
 use super::fields::{Fields, PropertyWatch};
-use super::grid::Grid;
+use super::grid::{Complaints, Grid};
 use super::logs::Told;
 use super::orders::{Heard, Order, Speaks, To, Unloaded};
 use super::{layout, schema, NetSettings, ServerStats};
@@ -56,6 +56,8 @@ pub(super) struct Object {
     pub net: u32,
     /// Where it is in the grid, if only players near it have it.
     pub place: Option<Place>,
+    /// It was logged that the grid does not take it where it is.
+    pub complained: bool,
     /// Its transform as last said, if it is not in the grid.
     pub said_place: Vec<u8>,
     pub stable_id: String,
@@ -136,7 +138,7 @@ pub(super) struct Server {
     pub(super) next_id: u32,
     pub(super) tick: u32,
     pub(super) next_send_us: u64,
-    pub(super) full: bool,
+    pub(super) complaints: Complaints,
     pub(super) orders: Option<Sender<Order>>,
     /// What the players said.
     pub(super) heard: Receiver<Heard>,
@@ -241,7 +243,7 @@ impl Server {
             next_id: 1,
             tick: 0,
             next_send_us: 0,
-            full: false,
+            complaints: Complaints::default(),
             orders: Some(orders),
             heard,
             thread: None,

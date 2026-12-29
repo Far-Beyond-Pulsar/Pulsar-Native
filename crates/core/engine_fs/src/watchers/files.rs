@@ -1,17 +1,69 @@
-//! Exact-file subscriptions on the local project's existing recursive watcher.
+//! Subscriptions to a file, or to all that is in a folder, on the local
+//! project's existing recursive watcher.
 //! Keep the index current immediately, but let a delete/replace save settle
 //! before telling readers to reload the final file.
 
 use notify::{Event, EventKind};
 use parking_lot::Mutex;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, Arc, Weak};
 use std::time::{Duration, Instant};
 
-type Callback = dyn Fn() + Send + Sync;
-static WATCHES: Mutex<BTreeMap<PathBuf, Vec<Weak<Callback>>>> = Mutex::new(BTreeMap::new());
+type Callback = dyn Fn(&Touched) + Send + Sync;
+type Table = Mutex<BTreeMap<PathBuf, Vec<Weak<Callback>>>>;
+static WATCHES: Table = Mutex::new(BTreeMap::new());
+/// Always locked after [`WATCHES`] where both are held.
+static FOLDERS: Table = Mutex::new(BTreeMap::new());
 const QUIET: Duration = Duration::from_millis(150);
+/// A folder's files are written one after another, by a checkout or a sync, and
+/// should be reported once. A guess at the longest pause between two of them.
+const FOLDER_QUIET: Duration = Duration::from_millis(500);
+/// The most paths that [`Touched::These`] names. The system drops events when
+/// many come at once, and does not say so: `notify` gives Windows 16 KB for
+/// them, about 100 events, and a replaced file makes about three. A burst that
+/// may have been too large for that is [`Touched::All`].
+const MOST_NAMED: usize = 32;
+
+/// What changed in a watched folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Touched {
+    /// Perhaps any of its files.
+    All,
+    /// These files and folders, by the path the system gave. A folder stands
+    /// for all that is in it: when it is moved, its files are not named.
+    These(BTreeSet<PathBuf>),
+}
+
+impl Default for Touched {
+    /// Nothing.
+    fn default() -> Self {
+        Self::These(BTreeSet::new())
+    }
+}
+
+impl Touched {
+    /// Take in what `other` names too.
+    pub fn add(&mut self, other: Self) {
+        match other {
+            Self::All => *self = Self::All,
+            Self::These(others) => {
+                if let Self::These(these) = self {
+                    these.extend(others);
+                }
+            }
+        }
+    }
+
+    fn name(&mut self, path: &Path) {
+        if let Self::These(these) = self {
+            these.insert(path.to_owned());
+            if these.len() > MOST_NAMED {
+                *self = Self::All;
+            }
+        }
+    }
+}
 
 #[cfg(windows)]
 fn path_key(path: &Path) -> PathBuf {
@@ -23,6 +75,7 @@ fn path_key(path: &Path) -> PathBuf {
 /// Dropping the subscription stops watching the file.
 #[must_use]
 pub struct FileWatch {
+    table: &'static Table,
     path: PathBuf,
     callback: Arc<Callback>,
 }
@@ -41,21 +94,43 @@ pub fn watch_file_boxed(path: PathBuf, callback: Box<dyn Fn() + Send + Sync>) ->
 /// and either endpoint of a rename. The callback runs on the index worker
 /// after the burst, with no registry lock held. The file may no longer exist.
 pub fn watch_file(path: PathBuf, callback: impl Fn() + Send + Sync + 'static) -> FileWatch {
+    subscribe(&WATCHES, path, move |_| callback())
+}
+
+/// [`watch_file`] for everything in `folder`, at any depth. However many files
+/// change in one burst, the callback runs once, half a second after the last,
+/// and is told which. The folder need not exist yet, and may be a file.
+pub fn watch_folder(
+    folder: PathBuf,
+    callback: impl Fn(&Touched) + Send + Sync + 'static,
+) -> FileWatch {
+    subscribe(&FOLDERS, folder, callback)
+}
+
+fn subscribe(
+    table: &'static Table,
+    path: PathBuf,
+    callback: impl Fn(&Touched) + Send + Sync + 'static,
+) -> FileWatch {
     #[cfg(windows)]
     let path = path_key(&path);
     let callback: Arc<Callback> = Arc::new(callback);
-    let mut watches = WATCHES.lock();
+    let mut watches = table.lock();
     let entries = watches.entry(path.clone()).or_default();
     // A subscription dropped in another image could not take its entry out.
     entries.retain(|weak| weak.strong_count() > 0);
     entries.push(Arc::downgrade(&callback));
     drop(watches);
-    FileWatch { path, callback }
+    FileWatch {
+        table,
+        path,
+        callback,
+    }
 }
 
 impl Drop for FileWatch {
     fn drop(&mut self) {
-        let mut watches = WATCHES.lock();
+        let mut watches = self.table.lock();
         if let Some(entries) = watches.get_mut(&self.path) {
             let mine = Arc::downgrade(&self.callback);
             entries.retain(|weak| !weak.ptr_eq(&mine));
@@ -66,8 +141,15 @@ impl Drop for FileWatch {
     }
 }
 
+/// Changes of one subscribed path that are not reported yet.
+struct Burst {
+    /// When they are, unless more come.
+    due: Instant,
+    touched: Touched,
+}
+
 #[derive(Default)]
-pub(super) struct Pending(BTreeMap<PathBuf, Instant>);
+pub(super) struct Pending(BTreeMap<PathBuf, Burst>);
 
 impl Pending {
     /// Wake only for index events, the next subscribed file's deadline, or
@@ -77,7 +159,7 @@ impl Pending {
         rx: &mpsc::Receiver<Event>,
         due: Option<Instant>,
     ) -> Option<Vec<Event>> {
-        let first = match self.0.values().copied().chain(due).min() {
+        let first = match self.0.values().map(|it| it.due).chain(due).min() {
             None => rx.recv().ok()?,
             Some(deadline) => {
                 match rx.recv_timeout(deadline.saturating_duration_since(Instant::now())) {
@@ -91,9 +173,10 @@ impl Pending {
     }
 
     pub(super) fn note(&mut self, events: &[Event]) {
-        let deadline = Instant::now() + QUIET;
+        let now = Instant::now();
         let watches = WATCHES.lock();
-        if watches.is_empty() {
+        let folders = FOLDERS.lock();
+        if watches.is_empty() && folders.is_empty() {
             return;
         }
         for event in events {
@@ -104,38 +187,54 @@ impl Pending {
             ) {
                 continue;
             }
-            for path in &event.paths {
+            for named in &event.paths {
+                let path = named;
                 #[cfg(windows)]
                 let path = &path_key(path);
                 if watches.contains_key(path) {
-                    self.0.insert(path.clone(), deadline);
+                    self.wait(path, now + QUIET);
+                }
+                for folder in path.ancestors() {
+                    if folders.contains_key(folder) {
+                        self.wait(folder, now + FOLDER_QUIET).name(named);
+                    }
                 }
             }
         }
     }
 
+    /// Report the subscribed `path` at `due`; what is to be said of it.
+    fn wait(&mut self, path: &Path, due: Instant) -> &mut Touched {
+        let burst = self.0.entry(path.to_owned()).or_insert_with(|| Burst {
+            due,
+            touched: Touched::default(),
+        });
+        burst.due = due;
+        &mut burst.touched
+    }
+
     pub(super) fn flush(&mut self) {
         let now = Instant::now();
-        self.0.retain(|path, deadline| {
-            if *deadline > now {
+        self.0.retain(|path, burst| {
+            if burst.due > now {
                 return true;
             }
-            dispatch(path);
+            dispatch(path, &burst.touched);
             false
         });
     }
 }
 
-fn dispatch(path: &Path) {
-    let callbacks: Vec<_> = WATCHES
-        .lock()
-        .get(path)
-        .into_iter()
-        .flatten()
-        .filter_map(Weak::upgrade)
-        .collect();
+fn dispatch(path: &Path, touched: &Touched) {
+    let of = |table: &Table| -> Vec<Arc<Callback>> {
+        let watches = table.lock();
+        let entries = watches.get(path).into_iter().flatten();
+        entries.filter_map(Weak::upgrade).collect()
+    };
+    let mut callbacks = of(&WATCHES);
+    callbacks.extend(of(&FOLDERS));
     for callback in callbacks {
-        callback();
+        callback(touched);
     }
 }
 
@@ -192,6 +291,41 @@ mod tests {
     }
 
     #[test]
+    fn a_folder_with_many_changed_files_is_reported_once() {
+        let (told, calls) = mpsc::channel();
+        let watch = watch_folder(PathBuf::from("/p/town.objects"), move |touched| {
+            told.send(touched.clone()).unwrap();
+        });
+        let changed =
+            |path: String| Event::new(EventKind::Modify(ModifyKind::Any)).add_path(path.into());
+        let mut pending = Pending::default();
+        let one = "/p/town.objects/ab/Inn.object";
+        pending.note(&[changed(one.into())]);
+        pending
+            .0
+            .values_mut()
+            .for_each(|it| it.due = Instant::now());
+        pending.flush();
+        let these = Touched::These(BTreeSet::from([one.into()]));
+        assert_eq!(calls.try_recv().unwrap(), these, "by its own name");
+        for number in 0..1000 {
+            pending.note(&[changed(format!("/p/town.objects/ab/{number}.object"))]);
+        }
+        pending.note(&[changed("/p/town.objects2/ab/1.object".into())]);
+        assert_eq!(pending.0.len(), 1, "what is beside the folder is not in it");
+        pending
+            .0
+            .values_mut()
+            .for_each(|it| it.due = Instant::now());
+        pending.flush();
+        assert_eq!(calls.try_recv().unwrap(), Touched::All);
+        assert!(calls.try_recv().is_err());
+        drop(watch);
+        pending.note(&[changed("/p/town.objects/ab/1.object".into())]);
+        assert!(pending.0.is_empty(), "a dropped watch hears nothing");
+    }
+
+    #[test]
     fn a_save_notifies_both_rename_ends_once_and_ignores_access_and_dropped_watches() {
         let old = PathBuf::from("/p/.settings.tmp");
         let new = PathBuf::from("/p/settings.toml");
@@ -214,7 +348,10 @@ mod tests {
         ]);
         drop(duplicate);
         assert_eq!(pending.0.len(), 2);
-        pending.0.values_mut().for_each(|at| *at = Instant::now());
+        pending
+            .0
+            .values_mut()
+            .for_each(|it| it.due = Instant::now());
         pending.flush();
         assert_eq!(calls.load(Ordering::Relaxed), 2);
         pending.note(&[Event::new(EventKind::Access(AccessKind::Read)).add_path(new)]);

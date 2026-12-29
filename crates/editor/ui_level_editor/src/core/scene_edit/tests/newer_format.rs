@@ -8,7 +8,7 @@ use engine_backend::scene::{new_scene, ObjectType, SceneWorldExt};
 use installed_plugins as _;
 use serde_json::{json, Value};
 
-use super::super::{components, level_io, objects, SceneObjectData};
+use super::super::{components, level_io, objects, split_files, SceneObjectData};
 
 fn object(name: &str) -> SceneObjectData {
     SceneObjectData {
@@ -69,6 +69,26 @@ fn the_first_save_that_adds_a_foliage_volume_keeps_one_copy_of_the_level() {
     let fresh = dir.path().join("fresh.level");
     level_io::save_to_file(world, &fresh).unwrap();
     assert!(!backup_of(&fresh).exists());
+}
+
+/// Its header has no objects, so a copy of it would keep nothing.
+#[test]
+fn a_split_level_is_not_copied_before_a_newer_class_comes_in() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("forest.level");
+    let mut scene = new_scene();
+    let world = &mut scene.world;
+    objects::add_object(world, object("Trees"), None);
+    level_io::save_to_file(world, &path).unwrap();
+    level_files::split_into_regions(&path, "forest.level", |_| Default::default()).unwrap();
+    level_io::load_from_file(world, &path).unwrap();
+    let id = objects::get_all_objects(world)[0].id.clone();
+    assert!(components::add_component_value(world, &id, "FoliageVolume", None).is_some());
+    let registry = Default::default();
+    let mut snapshot = level_io::snapshot_level(world, &registry, None, Default::default());
+    snapshot.split = split_files::files_of(world);
+    level_io::write_level(snapshot, &path).unwrap();
+    assert!(!backup_of(&path).exists());
 }
 
 #[test]

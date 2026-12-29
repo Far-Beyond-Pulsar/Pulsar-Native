@@ -2,6 +2,20 @@
 
 use super::*;
 
+impl Player {
+    /// They control object `pawn` from now on, 0 for nothing. Returns what
+    /// tells them.
+    pub(super) fn control(&mut self, pawn: u32) -> ServerMessage {
+        self.pawn = pawn;
+        self.turn += 1;
+        if pawn == 0 {
+            self.view = None;
+        }
+        let turn = self.turn;
+        ServerMessage::Controls { net: pawn, turn }
+    }
+}
+
 impl Merge {
     /// Take what a player here said.
     pub fn hear_player(&mut self, heard: Heard) {
@@ -190,13 +204,7 @@ impl Merge {
                 if pawn == player.pawn {
                     return;
                 }
-                player.pawn = pawn;
-                player.turn += 1;
-                if pawn == 0 {
-                    player.view = None;
-                }
-                let turn = player.turn;
-                ServerMessage::Controls { net: pawn, turn }
+                player.control(pawn)
             }
             // Of an object that is this player's alone: said when it ends.
             ServerMessage::Gone { .. } => return,

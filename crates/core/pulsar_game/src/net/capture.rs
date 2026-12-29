@@ -206,6 +206,7 @@ impl Server {
         let object = Object {
             net: self.next_id,
             place: None,
+            complained: false,
             said_place: Vec::new(),
             stable_id: stable_id.to_owned(),
             seen,
@@ -478,9 +479,11 @@ impl Server {
                     });
                     object.said_place = place;
                 }
-            } else if !self.grid.set(object.net, &mut object.place, &lanes) && !self.full {
-                self.full = true;
-                tracing::error!("Too many replicated objects; players do not see all of them");
+                continue;
+            }
+            if let Err(why) = self.grid.set(object.net, &mut object.place, &lanes) {
+                let said = &mut object.complained;
+                self.complaints.hear(why, &object.stable_id, said);
             }
         }
     }

@@ -84,8 +84,8 @@ impl PieSession {
     /// anything of that level ticks; a level it asks for in `on_init`
     /// replaces the open one, as it would the startup level.
     ///
-    /// The session plays the level that is in the world, unless it streams:
-    /// then it leaves the world and is loaded as a packaged game loads it.
+    /// The session plays the level that is in the world, unless it streams or
+    /// has layers: then it leaves the world and is loaded as a packaged game loads it.
     pub fn new(mut tick_loop: TickLoop, level: Option<String>) -> Self {
         // Scripts follow the shared world: the driver `setup()`
         // enabled finds the level the host already hydrated at its first
@@ -642,6 +642,8 @@ impl EmbeddedGame {
             tick_loop.begin_script_reload();
             let msg = "PiE hot reload: actor registrations will re-bind to existing entities";
             (ctx.log)(ctx.userdata, LOG_INFO, msg.as_ptr(), msg.len());
+        } else {
+            tick_loop.begin_new_game();
         }
         // The project's content is the editor's project, as loose files:
         // `setup()`'s `enable_project_scripting` reads its classes and
@@ -1041,7 +1043,7 @@ impl InEditorGame {
             content_before,
         };
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
-        let mut tick_loop = TickLoop::with_scene_store(start.world, TickMode::default(), threads);
+        let mut tick_loop = TickLoop::for_new_game(start.world, TickMode::default(), threads);
         tick_loop.set_session_kind(SessionKind::PlayInEditor);
         tick_loop.play_content = start.content;
         tick_loop.enable_project_scripting()?;

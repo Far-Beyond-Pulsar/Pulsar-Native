@@ -28,6 +28,11 @@ pub trait ExtensionCommand: Send {
 }
 
 /// A plugin's own undo step (`SceneDomain::commit_extension_edit`).
+///
+/// Another program may have changed the objects of the step since it was made,
+/// when the level's files changed on the disk. The editor cannot correct a
+/// plugin's step for that, so it must take back only what it did itself, or
+/// answer `false` when that is not there any more.
 pub trait ExtensionUndo: Send + std::fmt::Debug {
     /// The undo entry's text (the plugin translates it).
     fn label(&self) -> String;

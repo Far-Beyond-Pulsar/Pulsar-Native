@@ -24,13 +24,15 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::Arc;
 
 use engine_backend::scene::level_streaming::layers::LayerSetting;
-use pulsar_scenedb::cells::{Place, Publisher};
+use pulsar_scenedb::cells::Place;
 use pulsar_state_sync::Schema;
 use pulsar_traits::builtin::GAME_STATE_ROLE;
 
 use super::feed::{GatewaySays, ZoneSays};
-use super::grid::{self, widen};
-use super::orders::{Heard, Made, News, Order, Placed, Publication, Speaks, Speech, To, Unloaded};
+use super::grid::{widen, Cells, Complaints};
+use super::orders::{
+    Heard, Made, News, Order, Placed, Publication, Speaks, Speech, Steps, To, Unloaded,
+};
 use super::protocol::{write_ask_bytes, ServerMessage};
 use super::{layout, schema, NetSettings};
 use crate::zones::Zone;
@@ -52,6 +54,8 @@ struct Object {
     there: u32,
     /// Where it is in the grid, if only players near it have it.
     place: Option<Place>,
+    /// It was logged that the grid does not take it where it is.
+    complained: bool,
     owner: Option<u32>,
     /// No zone has it since then.
     lost: Option<u64>,
@@ -94,7 +98,8 @@ struct Player {
 pub(super) struct Merge {
     base: u32,
     schema: Arc<Schema>,
-    publisher: Publisher,
+    cells: Cells,
+    complaints: Complaints,
     zones: BTreeMap<Zone, ZoneState>,
     objects: HashMap<u32, Object>,
     ids: HashMap<String, u32>,
@@ -127,7 +132,8 @@ impl Merge {
         Self {
             base: u32::from(number) << PLAYER_BITS,
             schema: schema(settings.position_step),
-            publisher: Publisher::new(&layout),
+            cells: Cells::new(&layout),
+            complaints: Complaints::default(),
             zones: zones.map(|zone| (zone, ZoneState::default())).collect(),
             objects: HashMap::new(),
             ids: HashMap::new(),
@@ -339,7 +345,7 @@ impl Merge {
             self.check_owner(zone, net, &mail);
         }
         for Placed { net, lanes } in news.placed {
-            self.put(zone, net, &lanes);
+            self.put(zone, net, lanes);
         }
         for mut said in news.values {
             let Some(net) = self.number(zone, said.net) else {
@@ -439,6 +445,7 @@ impl Merge {
             zone,
             there,
             place: None,
+            complained: false,
             owner: None,
             lost: None,
         };
@@ -468,15 +475,20 @@ impl Merge {
         }
     }
 
-    fn put(&mut self, zone: Zone, there: u32, lanes: &[i32; 9]) {
+    fn put(&mut self, zone: Zone, there: u32, lanes: Option<Steps>) {
         let net = self.number(zone, there);
         let Some((net, object)) = net.and_then(|net| Some((net, self.objects.get_mut(&net)?)))
         else {
             return;
         };
-        let lanes = widen(&self.schema, lanes);
-        if !grid::put(&mut self.publisher, net, &mut object.place, &lanes) {
-            tracing::error!("Too many replicated objects; players do not see all of them");
+        let Some(lanes) = lanes else {
+            // Its zone's server logged why.
+            return self.cells.take_out(&mut object.place);
+        };
+        let lanes = widen(&self.schema, &lanes);
+        if let Err(why) = self.cells.set(net, &mut object.place, &lanes) {
+            let said = &mut object.complained;
+            self.complaints.hear(why, &object.stable_id, said);
         }
     }
 
@@ -490,12 +502,15 @@ impl Merge {
 
     /// Object `net` is no more.
     fn end(&mut self, net: u32) {
-        let Some(object) = self.objects.remove(&net) else {
+        let Some(mut object) = self.objects.remove(&net) else {
             return;
         };
         self.ids.remove(&object.stable_id);
-        if let Some(place) = object.place {
-            self.publisher.remove(place);
+        self.cells.take_out(&mut object.place);
+        // A zone that begins again does not know that they had it.
+        let mut players = self.players.iter_mut();
+        if let Some((here, player)) = players.find(|(_, player)| player.pawn == net) {
+            self.next.tell(*here, player.control(0));
         }
         if let Seen::By(player) = object.seen {
             if let Some(player) = self.here(player) {
@@ -538,7 +553,7 @@ impl Merge {
         orders.push(Order::Publish(Box::new(Publication {
             tick,
             slot: newest,
-            frame: Some(self.publisher.publish()),
+            frame: Some(self.cells.publish()),
             news,
         })));
         orders

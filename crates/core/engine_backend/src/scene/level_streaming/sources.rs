@@ -81,6 +81,7 @@ pub enum AreaState {
 
 /// A plugin's sources.
 pub struct StreamingSourceRegistration {
+    /// The plugin that registers it.
     pub origin: &'static str,
     /// Stable id within the plugin.
     pub name: &'static str,
@@ -105,12 +106,15 @@ pulsar_plugins::registration!(StreamingSourceRegistration);
 
 /// What a plugin streams by itself, for who waits for an area: a navmesh, say.
 pub struct AreaReadyRegistration {
+    /// The plugin that registers it.
     pub origin: &'static str,
     /// Stable id within the plugin.
     pub name: &'static str,
-    /// Whether the plugin has everything for the source. Every plugin is asked each
-    /// time running code asks for the area, also while another one is not ready, so
-    /// it has to be quick. It may begin its part when it is asked.
+    /// Whether the plugin has everything for the source; a source far from its
+    /// data is ready. Asked each time a script asks for the area once the level's
+    /// own cells are in, on the script's thread, so it has to be quick. Every
+    /// plugin is asked, also while another one is not ready: it may begin its
+    /// part then.
     pub is_ready: fn(&World, &StreamingSource) -> bool,
 }
 

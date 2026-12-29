@@ -169,8 +169,11 @@ pub(crate) struct Moves {
     /// What came from zones that are not in the map yet: they heard of a newer
     /// one first.
     early: BTreeMap<Zone, Vec<Word>>,
-    /// Arrived since the last cut.
-    done: Vec<(String, u64)>,
+    /// These arrived, and the store may still have them: a server that ends now
+    /// has them again.
+    done: Vec<(Zone, u64)>,
+    /// How many of those are in the cut that is on its way.
+    done_in_cut: usize,
     /// [`Known::came`] of each, in the cut that is on its way.
     cut: Vec<(Zone, u64)>,
 }
@@ -223,6 +226,7 @@ impl Moves {
             others,
             early: BTreeMap::new(),
             done: Vec::new(),
+            done_in_cut: 0,
             cut: Vec::new(),
         })
     }
@@ -266,9 +270,14 @@ impl Moves {
     pub fn cut(&mut self) -> MovesCut {
         let mut cut = MovesCut {
             own: self.own.clone(),
-            done: std::mem::take(&mut self.done),
             ..MovesCut::default()
         };
+        // Also those that were in a cut that failed.
+        for (zone, number) in &self.done {
+            let other = self.others.get(zone);
+            cut.done.extend(other.map(|it| (it.name.clone(), *number)));
+        }
+        self.done_in_cut = self.done.len();
         self.cut.clear();
         for (zone, other) in &self.others {
             let name = &other.name;
@@ -285,6 +294,7 @@ impl Moves {
     /// The store has the last [`cut`](Self::cut). Call it before anything more
     /// is sent.
     pub fn kept(&mut self) {
+        self.done.drain(..std::mem::take(&mut self.done_in_cut));
         for (zone, came) in self.cut.drain(..) {
             if let Some(other) = self.others.get_mut(&zone) {
                 other.kept = came;
@@ -402,7 +412,7 @@ impl Moves {
                 other.parcels.push_front(parcel);
                 break;
             }
-            self.done.push((other.name.clone(), parcel.number));
+            self.done.push((zone, parcel.number));
         }
     }
 
@@ -435,19 +445,22 @@ impl Moves {
         }
     }
 
-    /// The zones that have not said they have all that goes there.
+    /// The zones that may be sent something, now or by a server that goes on
+    /// from this store: a zone rests only when it is none of them, for one that
+    /// rests answers nobody.
     pub fn waits_for(&self) -> Vec<Zone> {
-        let waits = self
-            .others
-            .iter()
-            .filter(|(_, other)| !other.parcels.is_empty());
+        let waits = |(zone, other): &(&Zone, &Other)| {
+            !other.parcels.is_empty() || self.done.iter().any(|(to, _)| to == *zone)
+        };
+        let waits = self.others.iter().filter(waits);
         waits.map(|(zone, _)| *zone).collect()
     }
 
-    /// How many parcels are on their way, or wait for a server that is not
-    /// there.
+    /// How many parcels this store may have: those on their way, those that wait
+    /// for a server that is not there, and those that arrived since its last cut.
     pub fn waiting(&self) -> usize {
-        self.others.values().map(|other| other.parcels.len()).sum()
+        let on_their_way = self.others.values().map(|other| other.parcels.len());
+        on_their_way.sum::<usize>() + self.done.len()
     }
 }
 

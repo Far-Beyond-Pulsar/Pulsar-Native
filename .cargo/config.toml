@@ -25,15 +25,8 @@ rustflags = [
 rustflags = ["-C", "link-args=-Wl,--allow-multiple-definition"]
 
 # The shared libraries add a version script of their own to rustc's, which GNU ld refuses
-# ("anonymous version tag cannot be combined"). x86_64 already links with lld; arm64 and the
-# 32-bit targets name it.
+# ("anonymous version tag cannot be combined"). x86_64 already links with lld; arm64 names it.
 [target.aarch64-unknown-linux-gnu]
-rustflags = ["-C", "link-args=-Wl,--allow-multiple-definition", "-C", "link-arg=-fuse-ld=lld"]
-
-[target.armv7-unknown-linux-gnueabihf]
-rustflags = ["-C", "link-args=-Wl,--allow-multiple-definition", "-C", "link-arg=-fuse-ld=lld"]
-
-[target.i686-unknown-linux-gnu]
 rustflags = ["-C", "link-args=-Wl,--allow-multiple-definition", "-C", "link-arg=-fuse-ld=lld"]
 
 [build]
@@ -50,11 +43,6 @@ AWS_LC_SYS_C_STD = "c11"
 CMAKE_C_STANDARD = "11"
 
 [target.aarch64-apple-darwin.env]
-CFLAGS = "-std=c11"
-CMAKE_C_FLAGS = "-std=c11"
-PKG_CONFIG_PATH = "/opt/homebrew/lib/pkgconfig:/opt/homebrew/opt/zlib/lib/pkgconfig:/usr/local/lib/pkgconfig"
-
-[target.x86_64-apple-darwin.env]
 CFLAGS = "-std=c11"
 CMAKE_C_FLAGS = "-std=c11"
 PKG_CONFIG_PATH = "/opt/homebrew/lib/pkgconfig:/opt/homebrew/opt/zlib/lib/pkgconfig:/usr/local/lib/pkgconfig"

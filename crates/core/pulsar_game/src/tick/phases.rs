@@ -8,9 +8,24 @@
 //! reading the scene does not wait for one after the other.
 
 use super::{TickLoop, MAX_KEPT_PROBLEMS};
+use engine_backend::scene::frames::{self, FrameError, FrameTime, KeptFrames};
 use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_core::GameTime;
 use std::sync::Arc;
+
+/// [`TickLoop::start_frame_time`] was called for a level that is not there yet.
+pub(super) struct FramesStarted {
+    /// The time it was.
+    before: FrameTime,
+    /// Whether the host had kept poses.
+    has_kept: bool,
+}
+
+fn say(problems: Vec<FrameError>) {
+    for problem in problems {
+        tracing::warn!("{problem}");
+    }
+}
 
 impl TickLoop {
     /// Starts watching for moves of fixed objects, once per loop.
@@ -19,6 +34,127 @@ impl TickLoop {
             let store = self.scene_store.read_traced();
             self.static_moves = Some(helio_component::StaticMoveWatch::new(&store.world));
         }
+    }
+
+    /// This loop plays a new game: the frames of its world stay where they are,
+    /// and it is time 0. Before anything of the game is set up.
+    pub(crate) fn begin_new_game(&mut self) {
+        frames::restart_time(&mut self.scene_store.write_traced().world);
+    }
+
+    /// The game goes on at `time`, with the frames as `kept` has them: for a
+    /// saved world, and for a server or client that joins a world whose clock is
+    /// further on. A time given before with
+    /// [`set_frame_time`](Self::set_frame_time) counts no more.
+    ///
+    /// Before the level is loaded, while it is, or after: the frames get their
+    /// poses when they are all there, before what is around them is brought in.
+    /// Poses that came from the machine that leads a frame, and later ones, are
+    /// not touched (`engine_backend::scene::frames::put_back_frames`).
+    ///
+    /// When a level is played, ask for the next one first: without that, this is
+    /// for the level that is played. When the load fails, what was said here is
+    /// over: say it again for the next one.
+    pub fn start_frame_time(&mut self, time: FrameTime, kept: Option<KeptFrames>) {
+        (self.frame_time, self.frames_to_come) = (None, None);
+        if self.levels.is_before_another() {
+            // The level that will be left has its own time until then.
+            self.frames_to_come = Some((time, kept));
+            return;
+        }
+        if !self.levels.has_level() {
+            let before = frames::frame_time(&self.scene_store.read_traced().world);
+            let started = self.frames_started.get_or_insert(FramesStarted {
+                before,
+                has_kept: false,
+            });
+            started.has_kept |= kept.is_some();
+        }
+        self.go_on_at(time, kept);
+    }
+
+    fn go_on_at(&mut self, time: FrameTime, kept: Option<KeptFrames>) {
+        let world = &mut self.scene_store.write_traced().world;
+        frames::set_time(world, time);
+        if let Some(kept) = kept {
+            say(frames::put_back_frames(world, kept));
+        }
+    }
+
+    /// The last level has gone, and the objects of the next one come: poses wait
+    /// until [`settle_frames`](Self::settle_frames). `saved`: what the save that
+    /// is loaded has of them. What the host said for this level goes before it,
+    /// and a time it gave for this tick still counts.
+    pub(super) fn expect_frames(&mut self, saved: Option<KeptFrames>) {
+        if let Some((time, kept)) = self.frames_to_come.take() {
+            self.go_on_at(time, kept.or(saved));
+        } else if let Some(saved) = saved {
+            match self.frames_started.as_ref().map(|it| it.has_kept) {
+                None => self.go_on_at(saved.time, Some(saved)),
+                Some(false) => {
+                    let world = &mut self.scene_store.write_traced().world;
+                    say(frames::put_back_frames(world, saved));
+                }
+                Some(true) => {}
+            }
+        }
+        frames::hold_poses(&self.scene_store.read_traced().world);
+    }
+
+    /// The objects of a level are there, with their parents and saved values:
+    /// its frames go to where they are now, before what is around them is
+    /// chosen. The shared clock went on while the level was loaded.
+    pub(super) fn settle_frames(&mut self) {
+        self.frames_started = None;
+        let world = &mut self.scene_store.write_traced().world;
+        // Not a time for the level after this one.
+        let now = self.frame_time.filter(|_| self.frames_to_come.is_none());
+        if let Some(now) = now.filter(|now| *now > frames::frame_time(world)) {
+            frames::set_time(world, now);
+        }
+        say(frames::let_poses_in(world));
+    }
+
+    /// The level that was asked for does not come, and there is no other: it is
+    /// as before [`start_frame_time`](Self::start_frame_time).
+    pub(super) fn forget_start(&mut self) {
+        let world = &mut self.scene_store.write_traced().world;
+        frames::forget_kept(world);
+        if let Some(started) = self.frames_started.take() {
+            self.frame_time = None;
+            frames::set_time(world, started.before);
+        }
+    }
+
+    /// The next tick is at `time`: for a host whose clock is shared with others.
+    /// Every server gives the time that is corrected by the shared clock, and a
+    /// client the time it shows. Without it, and when it is not called again
+    /// before a tick, time goes on by that tick's length. It never goes back.
+    pub fn set_frame_time(&mut self, time: FrameTime) {
+        self.frame_time = Some(time);
+    }
+
+    /// Game time goes on by `step`, or to what the host said, and with it the
+    /// frames that move by themselves (`engine_backend::scene::frames::pose`).
+    /// Not while the game is paused or a level is partly in the world: no tick
+    /// gets here then.
+    pub(super) fn pass_frame_time(&mut self, step: std::time::Duration) {
+        profiling::profile_scope!("TickLoop::pass_frame_time");
+        // While the next level is loaded, the host may give that one's time.
+        let told = match self.frames_to_come {
+            Some(_) => None,
+            None => self.frame_time.take(),
+        };
+        let (to, at_rest) = {
+            let world = &self.scene_store.read_traced().world;
+            let to = told.unwrap_or_else(|| frames::frame_time(world).after(step));
+            (to, frames::pass_time_to_at_rest(world, to))
+        };
+        if at_rest {
+            return;
+        }
+        let world = &mut self.scene_store.write_in_turn().world;
+        say(frames::pass_time_to(world, to));
     }
 
     /// The input sample point: the mouse motion the OS thread accumulated

@@ -1067,3 +1067,106 @@ fn play_suspends_the_construct_pump_and_stop_resumes_it_with_a_rescan() {
         .kind()
         .is_editor());
 }
+
+/// Another program changes an override of a placed class. What a file cannot
+/// say, that an object is under one the class made, must not become an edit.
+#[test]
+fn a_placed_class_follows_its_file() {
+    use super::outside::{elsewhere, report};
+    use super::regions::Editor;
+    use crate::scene_edit::outside::Report;
+
+    let (project, dir) = project_with_lamp(1.0);
+    let _root = FallbackProjectRoot::set(project.path());
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let (lamp, under_made) = {
+        let state = editor.state.read();
+        let mut world = state.scene.world_mut();
+        let lamp = place(&mut world, &dir, 0.0);
+        let made = children(&world, &lamp).remove(0);
+        let under_made = objects::add_folder(&mut world, "Under the made one", Some(made));
+        objects::add_folder(&mut world, "Under the lamp", Some(lamp.clone()));
+        (lamp, under_made)
+    };
+    editor.save();
+    elsewhere(&editor.level, |world| {
+        let entity = light_instance(world, &lamp);
+        world
+            .get_mut::<LightComponent>(entity)
+            .unwrap()
+            .intensity
+            .intensity = 9.0;
+    });
+    assert_eq!(report(&editor, &[]), Report::default());
+    {
+        let state = editor.state.read();
+        let world = state.scene.world();
+        assert_eq!(light(&world, &lamp).intensity.intensity, 9.0);
+        let made = children(&world, &lamp);
+        assert_eq!(made.len(), 1, "built again, not once more");
+        assert_eq!(light(&world, &made[0]).intensity.intensity, 2.0);
+        let kept = objects::get_object(&world, &under_made).unwrap();
+        assert_eq!(kept.parent, Some(lamp), "where its file has it");
+    }
+
+    let texts = || {
+        let parts = std::fs::read_dir(level_files::objects_folder(&editor.level)).unwrap();
+        let files = parts.flat_map(|part| std::fs::read_dir(part.unwrap().path()).unwrap());
+        let texts = files.map(|file| std::fs::read_to_string(file.unwrap().path()).unwrap());
+        texts.collect::<std::collections::BTreeSet<_>>()
+    };
+    let before = texts();
+    editor.save();
+    assert_eq!(texts(), before, "nothing is left to save");
+}
+
+/// What the class made belongs to the placed class, not to the folder that both are
+/// in, so neither does what is under it.
+#[test]
+fn what_is_under_a_made_object_stays_when_the_folder_around_the_class_goes() {
+    use super::outside::report;
+    use super::regions::Editor;
+    use crate::scene_edit::outside::Report;
+
+    let (project, dir) = project_with_lamp(1.0);
+    let _root = FallbackProjectRoot::set(project.path());
+    let folder = tempfile::tempdir().unwrap();
+    let editor = Editor::new(folder.path(), true);
+    let (around, lamp, made, under_made) = {
+        let state = editor.state.read();
+        let mut world = state.scene.world_mut();
+        let around = objects::add_folder(&mut world, "Around", None);
+        let lamp = place(&mut world, &dir, 0.0);
+        assert!(objects::reparent_object(
+            &mut world,
+            &lamp,
+            Some(around.clone())
+        ));
+        let made = children(&world, &lamp).remove(0);
+        let under_made = objects::add_folder(&mut world, "Under the made one", Some(made.clone()));
+        (around, lamp, made, under_made)
+    };
+    editor.save();
+    let file_of = |id: &str| {
+        let parts = std::fs::read_dir(level_files::objects_folder(&editor.level)).unwrap();
+        let mut files = parts.map(|part| part.unwrap().path().join(format!("{id}.object")));
+        files.find(|file| file.exists()).unwrap()
+    };
+    let saved = std::fs::read_to_string(file_of(&under_made)).unwrap();
+    std::fs::remove_file(file_of(&around)).unwrap();
+    assert_eq!(report(&editor, &[]), Report::default());
+
+    let parent_of = |id: &str| {
+        let state = editor.state.read();
+        let object = objects::get_object(&state.scene.world(), id);
+        object.expect("only the folder goes").parent
+    };
+    assert_eq!(parent_of(&lamp), None);
+    assert_eq!(parent_of(&under_made), Some(made));
+    editor.save();
+    assert_eq!(
+        std::fs::read_to_string(file_of(&under_made)).unwrap(),
+        saved
+    );
+}

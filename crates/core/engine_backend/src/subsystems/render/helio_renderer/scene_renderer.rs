@@ -829,7 +829,6 @@ impl SceneRenderer {
                 finish_segment_budget: std::time::Duration::from_micros(
                     settings.number("finish_segment_budget_us") as u64,
                 ),
-                fold_host_submits: settings.bool("fold_host_submits"),
                 split_submissions: settings.bool("split_gpu_submissions"),
             });
             self.renderer.set_upscale_options(helio::UpscaleOptions {
@@ -1049,7 +1048,20 @@ impl SceneRenderer {
         profiling::profile_scope!("helio_flush_gpu_mirror");
         {
             let store = self.scene.read_traced();
-            if let Some(flushed) = store.world.flush_gpu_mirror(&self.queue) {
+            let (world, camera) = (&store.world, self.camera.as_ref());
+            let looking = self.host_parts.iter_mut().zip(&self.host_part_owners);
+            let looking = looking.filter(|(part, _)| part.looks());
+            // Reading who is where takes as long as sending it.
+            let flushed = rayon::in_place_scope(|beside| {
+                for (part, owner) in looking {
+                    beside.spawn(move |_| {
+                        let _part = profiling::ProfileScope::new_static(owner);
+                        part.look(world, camera);
+                    });
+                }
+                world.flush_gpu_mirror(&self.queue)
+            });
+            if let Some(flushed) = flushed {
                 use crate::scene::lock::record_counter;
                 record_counter("GPU mirror flush ranges", f64::from(flushed.ranges), "");
                 record_counter("GPU mirror flush", flushed.bytes as f64 / 1024.0, "KiB");

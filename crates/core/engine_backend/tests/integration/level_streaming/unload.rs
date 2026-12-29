@@ -331,3 +331,65 @@ fn what_has_something_of_plays_under_it_stays() {
     assert_eq!(ids(&world), ["fire", "guest", "tent"]);
     assert_eq!(height(&world, "tent"), 700.0);
 }
+
+/// Unload the layer `quest` and turn it on again.
+fn anew(world: &World) {
+    assert!(layers::unload(world, "quest"));
+    assert!(layers::set_on(world, "quest", true));
+}
+
+fn begin(world: &World, cells: StreamedCells) -> LevelStreaming {
+    layers::begin(world, cells.layers(), &json!({}), Default::default());
+    LevelStreaming::new(cells)
+}
+
+/// A script holds what play changed, so it waits in the world although its cell
+/// is out. The cell is read again for it to leave, and nothing of it is kept.
+#[test]
+fn what_waits_for_a_script_goes_with_an_unloaded_layer() {
+    for load in WAYS {
+        let (mut world, cells) = load(vec![
+            in_layer(object("tent", 0.0, None, block(1.0)), "quest"),
+            in_layer(object("fire", 1.0, None, block(1.0)), "quest"),
+        ]);
+        let mut streaming = begin(&world, cells.unwrap());
+        streaming.let_changed_leave();
+        hold(&mut streaming).lock().unwrap().push("tent");
+        go(&mut streaming, &mut world, 0.0);
+        lift(&mut world, "tent");
+        go(&mut streaming, &mut world, 5000.0);
+        assert_eq!(ids(&world), ["tent"], "held");
+
+        anew(&world);
+        go(&mut streaming, &mut world, 5000.0);
+        assert!(ids(&world).is_empty());
+        assert!(layers::is_ready(&world, "quest") && !streaming.has_to_forget());
+        assert!(streaming.changed_out().is_empty());
+        go(&mut streaming, &mut world, 0.0);
+        assert_eq!(ids(&world), ["fire", "tent"]);
+        assert_eq!(height(&world, "tent"), 0.0);
+    }
+}
+
+/// Play destroys the top of a tree that is coming in, and the layer is unloaded
+/// before the rest finds nothing to hang under.
+#[test]
+fn what_was_destroyed_on_its_way_in_comes_back_with_its_layer() {
+    let mut objects = vec![in_layer(object("tree", 0.0, None, block(1.0)), "quest")];
+    let leaf = |n: u32| object(&format!("leaf{n}"), 0.0, Some("tree"), block(1.0));
+    objects.extend((0..4).map(leaf));
+    let (mut world, cells) = load(objects);
+    let mut streaming = begin(&world, cells.unwrap());
+    for _ in 0..1000 {
+        if has(&world, "leaf0") {
+            break;
+        }
+        assert!(!streaming.step(&mut world, &[[0.0; 3]], Duration::ZERO));
+    }
+    assert!(has(&world, "leaf0") && !has(&world, "leaf3"));
+    destroy(&mut world, "tree");
+    anew(&world);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["leaf0", "leaf1", "leaf2", "leaf3", "tree"]);
+    assert!(streaming.changes().failed.is_empty());
+}

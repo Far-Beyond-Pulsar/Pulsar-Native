@@ -244,11 +244,14 @@ pub(crate) fn transform_of(l: &Lanes) -> pulsar_scene_model::TransformValue {
     }
 }
 
+/// What a scale is rounded to.
+const SCALE_STEP: f64 = 1.0 / 4096.0;
+
 /// How a transform is rounded: position, rotation, scale.
 fn steps(position_step: f64) -> [Number; 9] {
     let mut steps = [Number::steps(position_step); 9];
     steps[3..6].fill(Number::degrees(360.0 / 65536.0));
-    steps[6..].fill(Number::steps(1.0 / 4096.0));
+    steps[6..].fill(Number::steps(SCALE_STEP));
     steps
 }
 
