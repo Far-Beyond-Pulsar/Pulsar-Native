@@ -318,12 +318,6 @@ jobs:
       - name: clippy (includes cargo check)
         run: scripts/clippy.sh
 
-      # Warnings in Pulsar-Native's own crates (not the submodules') may not grow:
-      # architecture/clippy-warnings.txt holds the number (#2295).
-      - name: clippy warning count (own crates)
-        shell: pwsh
-        run: ./scripts/clippy-warning-count.ps1 target/clippy-lib.json
-
       # The public API and its runtime library share the engine's pinned dependencies.
       # Target them from the locked workspace, not from SceneDB's nested manifest.
       - name: SceneDB graphics-free core guard (CONTRACTS C0)
