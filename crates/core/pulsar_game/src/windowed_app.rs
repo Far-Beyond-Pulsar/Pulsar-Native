@@ -44,6 +44,8 @@ struct GameWindow {
     queue: Arc<wgpu::Queue>,
     /// The scene's renderer, as the editor viewport builds it.
     renderer: SceneRenderer,
+    /// When the last frame was drawn, for a dilated animation clock.
+    drawn_at: Option<Instant>,
     /// Where the scene is drawn: the swapchain image is acquired only after the
     /// frame is recorded and submitted (see [`GameWindow::render`]), so the
     /// scene goes to a texture of its own and is copied to the image.
@@ -248,6 +250,7 @@ impl GameWindow {
             device,
             queue,
             renderer,
+            drawn_at: None,
             scene_target,
             runtime,
             freecam: FreeCam::default(),
@@ -403,6 +406,7 @@ impl GameWindow {
     fn render(
         &mut self,
         pacer: &crate::frame_pacer::FramePacer,
+        time_scale: f32,
         sample: impl FnOnce(&mut SceneRenderer) -> Option<RenderCamera>,
     ) {
         // Nothing to show on while the app is in the background.
@@ -415,6 +419,14 @@ impl GameWindow {
         };
         let _span = self.runtime.task().span().entered();
         self.stats.begin();
+        // The renderer's animation clock (wind, particles, shader `time`) goes
+        // by wall time; while game time is dilated it is told the dilated time.
+        let now = Instant::now();
+        let since = self.drawn_at.replace(now).map(|at| now.duration_since(at));
+        self.renderer.renderer.set_frame_clock_delta(
+            (time_scale != 1.0)
+                .then(|| since.map_or(0.0, |since| since.as_secs_f32().min(0.1) * time_scale)),
+        );
 
         // The world as late as possible: right before the camera goes into the
         // frame's uniforms. The input chain's frame starts here: this is the
@@ -1575,7 +1587,9 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 let pacer = &self.pacer;
                 let pointer = &self.pointer;
                 // A menu turns no view.
-                let late_look = self.late_look && self.control.input_mode() == InputMode::Game;
+                let late_look = self.late_look
+                    && self.control.input_mode() == InputMode::Game
+                    && !self.control.input_locked();
                 if let Some(gw) = self.windows.get_mut(&handle) {
                     // Lock wait, scene step and camera, for `frame_stats`.
                     let mut sampled = [std::time::Duration::ZERO; 3];
@@ -1584,7 +1598,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     if let Some(interval) = frame_interval {
                         gw.next_redraw = gw.cap.frame_drawn(interval, now);
                     }
-                    gw.render(pacer, |renderer| {
+                    gw.render(pacer, self.control.time_scale(), |renderer| {
                         let started = Instant::now();
                         {
                             profiling::profile_scope!("Game::step_scene");
@@ -1672,6 +1686,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
         // the view: a pawn with no camera leaves the view to the free camera.
         // A menu suspends it too.
         let suspended = self.control.input_mode() == InputMode::Ui
+            || (self.control.input_locked() && !self.control.is_ejected())
             || (self.possession.is_possessed()
                 && view_target_drives_camera(
                     &self.scene_store.read_traced(),

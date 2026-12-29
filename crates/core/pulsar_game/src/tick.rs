@@ -125,8 +125,11 @@ pub struct TickLoop {
     // ── Pause / step (Play-in-Editor simulate controls) ───────────────
     paused: bool,
     pending_steps: u32,
-    /// The last tick's time, which a paused tick reports again.
+    /// The last tick's time before dilation, which a paused tick reports again.
     last_time: GameTime,
+    /// How far game time is behind the clock's after dilation, in seconds
+    /// (negative when ahead).
+    dilation_lag: f64,
     /// Problems scripts raised, kept for [`take_script_problems`](Self::take_script_problems)
     /// while [`collect_script_problems`](Self::collect_script_problems) is on.
     script_problems: Vec<pulsar_events::ScriptProblem>,
@@ -305,6 +308,7 @@ impl TickLoop {
             reload_armed: false,
             paused: false,
             pending_steps: 0,
+            dilation_lag: 0.0,
             last_time: GameTime {
                 elapsed: std::time::Duration::ZERO,
                 delta: std::time::Duration::ZERO,
@@ -393,6 +397,7 @@ impl TickLoop {
             reload_armed: false,
             paused: false,
             pending_steps: 0,
+            dilation_lag: 0.0,
             last_time: GameTime {
                 elapsed: std::time::Duration::ZERO,
                 delta: std::time::Duration::ZERO,
@@ -439,6 +444,7 @@ impl TickLoop {
             if self.pending_steps == 0 {
                 return GameTime {
                     delta: std::time::Duration::ZERO,
+                    elapsed: self.dilated_elapsed(self.last_time.elapsed),
                     ..self.last_time
                 };
             }
@@ -593,8 +599,44 @@ impl TickLoop {
         self.pacer = Some(pacer);
     }
 
+    fn dilated_elapsed(&self, elapsed: std::time::Duration) -> std::time::Duration {
+        if self.dilation_lag == 0.0 {
+            return elapsed;
+        }
+        let seconds = (elapsed.as_secs_f64() - self.dilation_lag).max(0.0);
+        std::time::Duration::from_secs_f64(seconds)
+    }
+
+    /// The game time of a tick the clock says is `time`: dilated as the world's
+    /// presentation asks. Made here so a director finds it before its first
+    /// tick.
+    fn dilate(&mut self, time: GameTime) -> GameTime {
+        use pulsar_world_registry::pulsar_scene_model::presentation;
+        let found = presentation::get(&self.scene_store.read_traced().world);
+        let presentation =
+            found.unwrap_or_else(|| presentation::of(&mut self.scene_store.write_traced().world));
+        presentation.advance_unscaled(time.delta.as_secs_f32());
+        let scale = presentation.time_scale();
+        self.control.set_time_scale(scale);
+        let delta = if scale == 1.0 {
+            time.delta
+        } else {
+            time.delta.mul_f64(f64::from(scale))
+        };
+        self.dilation_lag += time.delta.as_secs_f64() - delta.as_secs_f64();
+        GameTime {
+            delta,
+            elapsed: self.dilated_elapsed(time.elapsed),
+            tick: time.tick,
+        }
+    }
+
     fn run_tick(&mut self, time: GameTime) -> GameTime {
         self.last_time = time;
+        // What plays (saves, streaming) goes by the clock; gameplay by the
+        // dilated time.
+        let clock_delta = time.delta;
+        let time = self.dilate(time);
         let latency_stamp = crate::latency::tick_started();
         profiling::profile_scope!("TickLoop::tick");
         self.stats.begin();
@@ -638,13 +680,13 @@ impl TickLoop {
 
         self.flush_after_systems();
         self.stats.mark(tick_stats::SYSTEMS);
-        self.sync_save_session(time.delta);
+        self.sync_save_session(clock_delta);
         self.run_script_phase(time);
         self.apply_host_requests();
         self.advance_saves();
         crate::latency::tick_scripts_done(latency_stamp);
         self.stats.mark(tick_stats::SCRIPTS);
-        self.stream_level(time.delta);
+        self.stream_level(clock_delta);
         self.sync_sublevels();
         self.stats.mark(tick_stats::STREAMING);
 
@@ -1010,6 +1052,15 @@ impl TickLoop {
         }
         self.end_component_runtime();
         self.end_scripts();
+        // Nothing a director held outlives the session.
+        let presentation = pulsar_world_registry::pulsar_scene_model::presentation::get(
+            &self.scene_store.read_traced().world,
+        );
+        if let Some(presentation) = presentation {
+            presentation.reset();
+        }
+        self.control.set_input_locked(false);
+        self.control.set_time_scale(1.0);
         if let Some(driver) = &game_instance {
             let mut store = self.scene_store.write_traced();
             driver

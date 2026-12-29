@@ -27,6 +27,7 @@ pub mod partitions;
 pub mod payload_catalog;
 pub mod piloted;
 pub mod pivots;
+pub mod presentation;
 pub mod runtime;
 pub mod shown;
 mod spread_map;
