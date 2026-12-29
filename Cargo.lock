@@ -10651,6 +10651,7 @@ dependencies = [
  "loose_ground_sim",
  "parking_lot 0.12.5",
  "profiling_api",
+ "pulsar_air",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_solids",
