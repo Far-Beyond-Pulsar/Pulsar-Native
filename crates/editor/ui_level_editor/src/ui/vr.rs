@@ -24,6 +24,10 @@ pub(crate) fn quick_actions(state: Arc<RwLock<LevelEditorState>>) -> Vec<QuickAc
         let state = state.clone();
         QuickAction::new(label, move |_| run(&mut state.write()))
     };
+    let undone = state.clone();
+    let undo = QuickAction::new("Undo", move |cx| {
+        crate::ui::regions::step_history(&undone, false, cx.background_executor());
+    });
     vec![
         action("Duplicate", |state| {
             crate::ui::hierarchy::duplicate_selection(state);
@@ -36,9 +40,7 @@ pub(crate) fn quick_actions(state: Arc<RwLock<LevelEditorState>>) -> Vec<QuickAc
         }),
         // At the bottom, where it comes up.
         QuickAction::toggle_in_view("Content\nDrawer", ui_vr::panels::CONTENT_DRAWER),
-        action("Undo", |state| {
-            crate::ui::panel::step_history(state, false);
-        }),
+        undo,
         action("Smaller", |state| scale(state, 1.0 / GROW)),
         action("Turn\nleft 45°", |state| turn(state, TURN)),
     ]
