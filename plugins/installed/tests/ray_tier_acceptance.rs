@@ -33,9 +33,8 @@ use installed_plugins::meshes_plugin::meshes_component::mesh_cache::{
 };
 use ui_level_editor::LevelEditorState;
 
-#[path = "common/material_graphs.rs"]
-mod material_graphs;
-use material_graphs::{connect, graph_node, save_graph, textured_graph, write_png};
+mod common;
+use common::material_graphs::{connect, graph_node, save_graph, textured_graph, write_png};
 
 use glam::Vec3;
 use std::path::{Path, PathBuf};

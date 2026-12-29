@@ -1,7 +1,7 @@
 //! Fixtures of the script driver's tests: class modules, class folders,
 //! levels, the two startup paths and the role classes. Included by
 //! `pulsar_game`'s own tests (`scripting/tests.rs`) and by the installed
-//! set's (`plugins/installed/tests/scripting_plugins.rs`), so it names this
+//! set's (`plugins/installed/tests/integration/scripting_plugins.rs`), so it names this
 //! crate as `pulsar_game`.
 
 #![allow(dead_code)]

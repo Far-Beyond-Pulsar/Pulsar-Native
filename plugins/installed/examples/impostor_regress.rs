@@ -17,12 +17,10 @@ use std::path::PathBuf;
 use engine_backend::subsystems::render::HelioRenderer;
 use installed_plugins::meshes_plugin::meshes_component::host_part::impostor_runtime;
 
-#[path = "../tests/common/impostor_scene.rs"]
-mod impostor_scene;
-#[path = "../tests/common/regress_target.rs"]
-mod regress_target;
-use impostor_scene::*;
-use regress_target::Target;
+#[path = "../tests/common/mod.rs"]
+mod common;
+use common::impostor_scene::*;
+use common::regress_target::Target;
 
 /// Frames for the temporal resolve to settle.
 const SETTLE: usize = 96;

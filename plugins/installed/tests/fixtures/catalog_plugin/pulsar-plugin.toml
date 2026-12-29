@@ -1,4 +1,4 @@
-# A test plugin for the plugin catalog's proofs (plugins/installed/tests/catalog.rs):
+# A test plugin for the plugin catalog's proofs (plugins/installed/tests/projects/catalog.rs):
 # a root crate registering what a component crate and an editor crate hold.
 id = "pulsar.test_catalog"
 name = "Catalog fixture"

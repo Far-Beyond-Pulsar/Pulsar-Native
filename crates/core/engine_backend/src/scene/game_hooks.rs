@@ -13,6 +13,8 @@
 //! components register into; Bevy's schedule labels plugins add systems
 //! to. Ours names the two points the game loop has.
 
+use std::ops::ControlFlow;
+
 use pulsar_events::EventHub;
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_script_vm::Value as ScriptValue;
@@ -20,6 +22,13 @@ use pulsar_world_registry::pulsar_script_vm::Value as ScriptValue;
 /// Maps a script instance's entity variable: the entity `owner`'s script
 /// holds in its variable `variable`, if any.
 pub type ScriptVariableResolver<'a> = &'a dyn Fn(Entity, &str) -> Option<Entity>;
+
+/// Work over all of a kind, done a piece at a time: each call does the next
+/// piece, and `Break` says it was the last. Between two of them a frame that
+/// waits for the scene is drawn, so a piece is short (a millisecond of a large
+/// crowd), leaves nothing half done that a frame shows, and expects that
+/// entities may be gone in the next.
+pub type Pieces = Box<dyn FnMut(&mut World) -> ControlFlow<()>>;
 
 /// A plugin's work at the game tick's fixed points.
 pub struct TickPhaseRegistration {
@@ -30,7 +39,7 @@ pub struct TickPhaseRegistration {
     pub name: &'static str,
     /// Before the game's systems (and so before physics), with the frame's
     /// delta in seconds.
-    pub before_systems: Option<fn(world: &mut World, delta_seconds: f32)>,
+    pub before_systems: Option<fn(delta_seconds: f32) -> Pieces>,
     /// After the scripts released the world: publish what the tick
     /// collected on `hub`.
     pub after_scripts:

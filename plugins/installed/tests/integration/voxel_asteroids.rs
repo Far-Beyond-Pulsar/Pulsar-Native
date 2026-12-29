@@ -2,6 +2,8 @@
 //! physics plugin knows no asteroid and the field no body: they meet through
 //! `pulsar_solids::loose`.
 
+use crate::common::session::session;
+
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -115,6 +117,7 @@ fn lone_rock(voxel_surface: VoxelSurface) -> AsteroidFieldComponent {
 
 #[test]
 fn a_rock_that_is_hit_drifts_off_and_comes_to_rest() {
+    let _session = session();
     BOTH.into_iter().for_each(hit);
 }
 
@@ -151,6 +154,7 @@ fn hit(surface: VoxelSurface) {
 
 #[test]
 fn a_character_stands_on_a_rock_until_it_is_dug() {
+    let _session = session();
     BOTH.into_iter().for_each(stand_and_dig);
 }
 

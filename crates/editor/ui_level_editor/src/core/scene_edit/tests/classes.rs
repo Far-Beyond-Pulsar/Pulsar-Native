@@ -1035,7 +1035,7 @@ fn instances_are_built_from_the_typed_template() {
 /// restores the snapshot and resumes it with one rescan (the restore's mass
 /// component add/remove is not a storm of `construct`s). A second Play while
 /// running (a hot reload) keeps it suspended. The lifecycle half, with a
-/// class that has a `construct`, is `plugins/installed/tests/lifecycle.rs`.
+/// class that has a `construct`, is `plugins/installed/tests/projects/lifecycle.rs`.
 #[test]
 fn play_suspends_the_construct_pump_and_stop_resumes_it_with_a_rescan() {
     use crate::state::LevelEditorState;

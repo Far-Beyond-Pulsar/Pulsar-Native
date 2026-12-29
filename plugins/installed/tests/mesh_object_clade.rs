@@ -19,15 +19,10 @@ use ui_level_editor::commands::{execute_command, SceneCommand};
 use ui_level_editor::scene_edit::components;
 use ui_level_editor::LevelEditorState;
 
-#[path = "common/clade_plant.rs"]
-mod clade_plant;
-#[path = "common/impostor_scene.rs"]
-mod impostor_scene;
-#[path = "common/regress_target.rs"]
-mod regress_target;
-
-use impostor_scene::{add_object, device, read_texture, shipped_pipeline};
-use regress_target::Target;
+mod common;
+use common::clade_plant;
+use common::impostor_scene::{add_object, device, read_texture, shipped_pipeline};
+use common::regress_target::Target;
 
 const SIZE: u32 = 256;
 /// Looks in a row (four frames each) the depth must hold still.

@@ -44,7 +44,7 @@ root = "mykind_plugin"
 ```
 
 - `provides`/`requires` are **contracts** (`kind` = `buffer`, `api`, `class` or `trait`), namespaced by the plugin. An optional requirement nobody provides leaves the plugin running on stand-ins.
-- A `ClassSpec::requires` class must be a member of a `class` contract the plugin requires; a use of another plugin's trait needs its `trait` contract; a scene buffer a feature reads needs the provider's `buffer` contract. `plugins/installed/tests/contracts.rs` fails when the descriptor and the Cargo edges disagree.
+- A `ClassSpec::requires` class must be a member of a `class` contract the plugin requires; a use of another plugin's trait needs its `trait` contract; a scene buffer a feature reads needs the provider's `buffer` contract. `plugins/installed/tests/projects/contracts.rs` fails when the descriptor and the Cargo edges disagree.
 - What another plugin may use of yours, and what you use of another's, goes through these contracts and costs the frame nothing extra: see "Using other plugins, and being used" below.
 - Two enabled providers of one contract are a conflict; there is no `replaces =`.
 
