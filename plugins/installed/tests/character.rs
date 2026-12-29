@@ -425,6 +425,58 @@ fn a_character_crouches_under_a_beam_and_stands_up_past_it() {
     });
 }
 
+/// Every jump that a walking character is asked for is one, at 60 frames a second:
+/// each frame then brings the result of a step, also the one that jumps.
+#[test]
+fn a_walking_character_jumps_whenever_it_is_asked() {
+    let _guard = ACTIVATION.lock().unwrap_or_else(|p| p.into_inner());
+    pulsar_plugins::deactivate();
+    let hub = pulsar_events::EventHub::new();
+    let mut world = World::new();
+    let ground = world
+        .spawn_object(SpawnObject::new("Ground").with_id("ground"))
+        .unwrap();
+    world
+        .get_mut::<Transform>(ground)
+        .unwrap()
+        .get_mut()
+        .position = [0.0, -0.5, 0.0];
+    let class = "ColliderComponent";
+    let new = NewInstance::new(class);
+    pulsar_world_registry::place_component(&mut world, ground, new, ComponentPayload::Default)
+        .unwrap();
+    let extents = serde_json::json!([200.0, 0.5, 200.0]);
+    let of = "half_extents";
+    pulsar_world_registry::set_component_property(&mut world, ground, class, 0, of, extents)
+        .unwrap();
+    let (owner, instance) = character(&mut world);
+    world
+        .get_mut::<Transform>(owner)
+        .unwrap()
+        .get_mut()
+        .position = [0.0, 0.92, 0.0];
+    let mut state = ComponentRuntimeState::default();
+    let mut frame = |world: &mut World| {
+        tick(world, &hub, &mut state, 1);
+        installed_plugins::physics_plugin::wait_idle(&state);
+        world.get::<Transform>(owner).unwrap().load().position[1]
+    };
+    let mut character = world.get_mut::<CharacterComponent>(instance).unwrap();
+    character.move_input = [1.0, 0.0];
+    drop(character);
+    let mut stood = 0.0;
+    for _ in 0..60 {
+        stood = frame(&mut world);
+    }
+    for jump in 0..12 {
+        world.get_mut::<CharacterComponent>(instance).unwrap().jump = true;
+        let highest = (0..75).map(|_| frame(&mut world)).fold(stood, f64::max);
+        // 5 m/s goes 1.27 m up, and is down again after 1.02 s.
+        let height = highest - stood;
+        assert!((1.1..1.3).contains(&height), "jump {jump}: {height} m");
+    }
+}
+
 /// The radius of the planet of the tests, which is the object "planet".
 const PLANET: f64 = 20.0;
 
