@@ -797,13 +797,16 @@ mod tests {
         let revision = phase.world.revision();
         let (tells, told) = std::sync::mpsc::channel();
         let frame = std::thread::spawn({
-            let scene = scene.clone();
+            let (scene, tells) = (scene.clone(), tells.clone());
             move || {
                 let _turn = scene.turn();
                 let seen = scene.read_traced().world.revision();
                 tells.send(seen).expect("the test waits for it");
             }
         });
+        // Another test's scene may have the same slot: this one may have waited
+        // for that one's turn, and who waits is only a hint.
+        phase.waited = Duration::ZERO;
         let slot = slot(address(&scene));
         while WAITING[slot].load(Ordering::Relaxed) == 0 {
             std::thread::yield_now();
@@ -815,7 +818,6 @@ mod tests {
         phase.world.spawn();
         assert_eq!(told.try_recv(), Ok(revision), "the frame was not let in");
         frame.join().expect("the frame");
-        assert_eq!(WAITING[slot].load(Ordering::Relaxed), 0);
 
         // It waited long for the scene now: it keeps it as long.
         let phase = SceneTurnWriteGuard {
@@ -824,13 +826,20 @@ mod tests {
         };
         let frame = std::thread::spawn({
             let scene = scene.clone();
-            move || drop(scene.turn())
+            move || {
+                let _turn = scene.turn();
+                tells.send(0).expect("the test waits for it");
+            }
         });
         while WAITING[slot].load(Ordering::Relaxed) == 0 {
             std::thread::yield_now();
         }
+        std::thread::sleep(Duration::from_millis(50));
         let phase = phase.give_way();
-        assert_eq!(WAITING[slot].load(Ordering::Relaxed), 1);
+        assert!(
+            told.try_recv().is_err(),
+            "the tick kept the scene too short"
+        );
         drop(phase);
         frame.join().expect("the frame");
     }
