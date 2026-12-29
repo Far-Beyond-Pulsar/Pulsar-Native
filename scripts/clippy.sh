@@ -6,11 +6,19 @@
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
+# Later flags win, so these stay allowed after `-D warnings`.
+allowed=(
+  -A dead_code
+  -A clippy::too_many_arguments
+  -A clippy::type_complexity
+  -A clippy::result_large_err
+)
 workspace=(--locked --workspace --exclude pulsar_docs)
 if [ "${1:-}" = --all ]; then
-  # The implementation library SceneDB loads needs the features of its API. Nothing depends on it, so they
-  # are named here.
+  # The implementation library SceneDB loads needs the features of its API, so they are named here.
   workspace+=(--features scenedb_impl/telemetry)
+  # An error by default, and tests in submodules have such numbers.
+  allowed+=(-A clippy::approx_constant)
   lints=(--)
 else
   names=$(scripts/submodule-crates.sh)
@@ -19,20 +27,6 @@ else
   workspace+=(--no-deps)
   lints=(-- -D warnings)
 fi
-
-# Later flags win, so these stay allowed after `-D warnings`.
-allowed=(
-  -A dead_code
-  -A clippy::too_many_arguments
-  -A clippy::type_complexity
-  -A clippy::match_like_matches_macro
-  -A clippy::only_used_in_recursion
-  -A improper_ctypes_definitions
-  -A clippy::field_reassign_with_default
-  -A clippy::result_large_err
-  -A clippy::doc_overindented_list_items
-  -A clippy::approx_constant
-)
 
 # Only tests, benches and examples may touch the real disk (clippy.toml, #1931). `-D`, because a crate that
 # does not inherit the workspace lints would only warn (#1684).
