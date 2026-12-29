@@ -25,6 +25,13 @@ pub struct Weather {
     pub settles: f32,
     /// How much of the sky the clouds hide, 0 to 1.
     pub cover: f32,
+    /// How wet the weather has left the top of the soil in the country around, 0
+    /// to 1. It is the mean of a wide land, so it says how a place is that
+    /// nobody has looked after yet. What falls on one place since then is `rain`.
+    /// 0 where there is only sea.
+    pub soaked: f32,
+    /// Snow that lies in that country, kg/m² (mm of water).
+    pub lies: f32,
 }
 
 /// The weather at `place`. None where there is none.
