@@ -146,7 +146,7 @@ errno = { version = "=0.3.14", default-features = false, features = ["default", 
 etagere = { version = "=0.2.15", default-features = false, features = [] }
 euclid = { version = "=0.22.14", default-features = false, features = ["default", "std"] }
 event-listener = { version = "=5.4.2", default-features = false, features = ["default", "parking", "std"] }
-exr = { version = "=1.74.2", default-features = false, features = [] }
+exr = { version = "=1.74.2", default-features = false, features = ["default", "rayon"] }
 fallible-iterator = { version = "=0.3.0", default-features = false, features = ["alloc", "default"] }
 fallible-streaming-iterator = { version = "=0.1.9", default-features = false, features = [] }
 fast-float2 = { version = "=0.2.4", default-features = false, features = ["default", "std"] }
@@ -196,6 +196,7 @@ glob = { version = "=0.3.4", default-features = false, features = [] }
 globset = { version = "=0.4.20", default-features = false, features = ["default", "log"] }
 globwalk = { version = "=0.8.1", default-features = false, features = [] }
 glow = { version = "=0.18.0", default-features = false, features = [] }
+gpu-allocator = { version = "=0.28.0", default-features = false, features = ["d3d12", "hashbrown", "vulkan"] }
 gpui-ce = { path = "../../crates/ui/wgpui", default-features = false, features = ["backtrace", "default", "flamegraph", "font-kit", "inspector", "leak-detection", "test-support"] }
 gpui-macros = { version = "=0.2.2", default-features = false, features = ["inspector"] }
 gpui_ce_http_client = { path = "../../crates/ui/wgpui/http_client", default-features = false, features = ["test-support"] }
@@ -346,7 +347,6 @@ mermaid-rs-renderer = { version = "=0.2.2", default-features = false, features =
 mime = { version = "=0.3.17", default-features = false, features = [] }
 mime_guess = { version = "=2.0.5", default-features = false, features = ["default", "rev-mappings"] }
 miniz_oxide = { version = "=0.8.9", default-features = false, features = ["default", "simd", "simd-adler32", "with-alloc"] }
-mio-1_2_2 = { package = "mio", version = "=1.2.2", default-features = false, features = ["default", "log", "net", "os-ext", "os-poll"] }
 moxcms = { version = "=0.8.1", default-features = false, features = ["avx", "avx_luts", "avx_shaper_fixed_point_paths", "avx_shaper_paths", "default", "lut", "neon", "neon_luts", "neon_shaper_fixed_point_paths", "neon_shaper_paths", "sse", "sse_luts", "sse_shaper_fixed_point_paths", "sse_shaper_paths"] }
 naga-types = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["std"] }
 new_debug_unreachable = { version = "=1.0.6", default-features = false, features = [] }
@@ -576,6 +576,7 @@ tiny-skia-path-0_12_0 = { package = "tiny-skia-path", version = "=0.12.0", defau
 tinystr = { version = "=0.8.4", default-features = false, features = ["alloc", "zerovec"] }
 tinyvec = { version = "=1.12.0", default-features = false, features = ["alloc", "default", "tinyvec_macros"] }
 tinyvec_macros = { version = "=0.1.1", default-features = false, features = [] }
+tokio = { version = "=1.53.1", default-features = false, features = ["bytes", "default", "fs", "full", "io-std", "io-util", "libc", "macros", "mio", "net", "parking_lot", "process", "rt", "rt-multi-thread", "signal", "signal-hook-registry", "socket2", "sync", "time", "tokio-macros", "tracing", "windows-sys"] }
 tokio-macros = { version = "=2.7.2", default-features = false, features = [] }
 tokio-rustls = { version = "=0.26.4", default-features = false, features = ["ring", "tls12"] }
 tokio-socks = { version = "=0.5.3", default-features = false, features = ["default", "tokio"] }
@@ -727,14 +728,12 @@ core-text = { version = "=20.1.0", default-features = false, features = ["defaul
 core-video = { version = "=0.5.2", default-features = false, features = ["default", "display-link", "link"] }
 dispatch = { version = "=0.2.0", default-features = false, features = [] }
 dispatch2 = { version = "=0.3.1", default-features = false, features = ["alloc", "block2", "default", "libc", "objc2", "std"] }
-dlib = { version = "=0.5.3", default-features = false, features = [] }
 event-listener-strategy = { version = "=0.5.4", default-features = false, features = ["std"] }
 foreign-types = { version = "=0.5.0", default-features = false, features = ["default", "std"] }
 foreign-types-macros = { version = "=0.2.4", default-features = false, features = ["std"] }
 foreign-types-shared = { version = "=0.3.1", default-features = false, features = [] }
 fsevent-sys = { version = "=4.1.0", default-features = false, features = [] }
 gimli = { version = "=0.32.3", default-features = false, features = ["read", "read-core"] }
-gpu-allocator = { version = "=0.28.0", default-features = false, features = ["hashbrown", "vulkan"] }
 iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
 io-surface = { version = "=0.16.1", default-features = false, features = [] }
 kqueue = { version = "=1.2.1", default-features = false, features = [] }
@@ -742,6 +741,7 @@ kqueue-sys = { version = "=1.1.2", default-features = false, features = [] }
 leak = { version = "=0.1.2", default-features = false, features = [] }
 leaky-cow = { version = "=0.1.1", default-features = false, features = [] }
 libc = { version = "=0.2.189", default-features = false, features = ["default", "extra_traits", "std"] }
+mio-1_2_2 = { package = "mio", version = "=1.2.2", default-features = false, features = ["default", "log", "net", "os-ext", "os-poll"] }
 naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "msl-out", "spv-out", "wgsl-in"] }
 nix-0_29_0 = { package = "nix", version = "=0.29.0", default-features = false, features = ["default", "feature", "user"] }
 nix-0_31_3 = { package = "nix", version = "=0.31.3", default-features = false, features = ["default", "fs"] }
@@ -775,12 +775,10 @@ syn-3_0_4 = { package = "syn", version = "=3.0.4", default-features = false, fea
 system-configuration-0_6_1 = { package = "system-configuration", version = "=0.6.1", default-features = false, features = [] }
 system-configuration-0_7_0 = { package = "system-configuration", version = "=0.7.0", default-features = false, features = [] }
 system-configuration-sys = { version = "=0.6.0", default-features = false, features = [] }
-tokio = { version = "=1.53.1", default-features = false, features = ["bytes", "default", "fs", "full", "io-std", "io-util", "libc", "macros", "mio", "net", "parking_lot", "process", "rt", "rt-multi-thread", "signal", "signal-hook-registry", "socket2", "sync", "time", "tokio-macros", "tracing"] }
 url = { version = "=2.5.8", default-features = false, features = ["default", "std"] }
-wayland-sys = { version = "=0.31.11", default-features = false, features = ["client", "dlopen", "egl", "once_cell"] }
-wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-apple", "wgpu-core-deps-linux-android-bsd", "wgsl"] }
+wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-apple", "wgpu-core-deps-windows", "wgsl"] }
 wgpu-core-deps-apple = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["metal", "vulkan-portability"] }
-wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["fragile-send-sync-non-atomic-wasm", "gles", "metal", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
+wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
 
 [target.aarch64-pc-windows-msvc.dependencies]
 accesskit_windows = { version = "=0.35.3", default-features = false, features = [] }
@@ -793,20 +791,19 @@ error-code = { version = "=3.4.0", default-features = false, features = ["std"] 
 event-listener-strategy = { version = "=0.5.4", default-features = false, features = ["std"] }
 gl_generator = { version = "=0.14.0", default-features = false, features = [] }
 glutin_wgl_sys = { version = "=0.6.1", default-features = false, features = [] }
-gpu-allocator = { version = "=0.28.0", default-features = false, features = ["d3d12", "hashbrown", "vulkan"] }
 khronos_api = { version = "=3.1.0", default-features = false, features = [] }
 libc = { version = "=0.2.189", default-features = false, features = ["default", "std"] }
+mio-1_2_2 = { package = "mio", version = "=1.2.2", default-features = false, features = ["net", "os-ext", "os-poll"] }
 naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "spv-out", "wgsl-in"] }
 range-alloc = { version = "=0.1.5", default-features = false, features = [] }
 rustix-1_1_4 = { package = "rustix", version = "=1.1.4", default-features = false, features = ["alloc", "fs", "net", "std"] }
 schannel = { version = "=0.1.29", default-features = false, features = [] }
 syn-3_0_4 = { package = "syn", version = "=3.0.4", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "full", "parsing", "printing", "proc-macro", "visit-mut"] }
-tokio = { version = "=1.53.1", default-features = false, features = ["bytes", "default", "fs", "full", "io-std", "io-util", "libc", "macros", "mio", "net", "parking_lot", "process", "rt", "rt-multi-thread", "signal", "signal-hook-registry", "socket2", "sync", "time", "tokio-macros", "tracing", "windows-sys"] }
 url = { version = "=2.5.8", default-features = false, features = ["default", "std"] }
-wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-linux-android-bsd", "wgpu-core-deps-windows", "wgsl"] }
+wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-windows", "wgsl"] }
 wgpu-core-deps-windows = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["dx12", "gles", "renderdoc", "vulkan"] }
 wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["dx12", "fragile-send-sync-non-atomic-wasm", "gles", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
-winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "ntstatus", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winuser"] }
+winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "ntstatus", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winsock2", "winuser"] }
 winapi-util = { version = "=0.1.11", default-features = false, features = [] }
 windows-0_48_0 = { package = "windows", version = "=0.48.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_UI", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-0_59_0 = { package = "windows", version = "=0.59.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_System", "Win32_System_DataExchange", "default", "std"] }
@@ -854,19 +851,18 @@ error-code = { version = "=3.4.0", default-features = false, features = ["std"] 
 event-listener-strategy = { version = "=0.5.4", default-features = false, features = ["std"] }
 gl_generator = { version = "=0.14.0", default-features = false, features = [] }
 glutin_wgl_sys = { version = "=0.6.1", default-features = false, features = [] }
-gpu-allocator = { version = "=0.28.0", default-features = false, features = ["d3d12", "hashbrown", "vulkan"] }
 khronos_api = { version = "=3.1.0", default-features = false, features = [] }
 libc = { version = "=0.2.189", default-features = false, features = ["default", "std"] }
 mach-dxcompiler-rs = { version = "=0.1.4+2024.11.22-df583a3.1", default-features = false, features = [] }
+mio-1_2_2 = { package = "mio", version = "=1.2.2", default-features = false, features = ["net", "os-ext", "os-poll"] }
 naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "spv-out", "wgsl-in"] }
 range-alloc = { version = "=0.1.5", default-features = false, features = [] }
 raw-cpuid = { version = "=11.6.0", default-features = false, features = [] }
 rustix-1_1_4 = { package = "rustix", version = "=1.1.4", default-features = false, features = ["alloc", "fs", "net", "std"] }
 schannel = { version = "=0.1.29", default-features = false, features = [] }
 syn-3_0_4 = { package = "syn", version = "=3.0.4", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "full", "parsing", "printing", "proc-macro", "visit-mut"] }
-tokio = { version = "=1.53.1", default-features = false, features = ["bytes", "default", "fs", "full", "io-std", "io-util", "libc", "macros", "mio", "net", "parking_lot", "process", "rt", "rt-multi-thread", "signal", "signal-hook-registry", "socket2", "sync", "time", "tokio-macros", "tracing", "windows-sys"] }
 url = { version = "=2.5.8", default-features = false, features = ["default", "std"] }
-wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-linux-android-bsd", "wgpu-core-deps-windows", "wgsl"] }
+wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-windows", "wgsl"] }
 wgpu-core-deps-windows = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["dx12", "gles", "renderdoc", "vulkan"] }
 wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["dx12", "fragile-send-sync-non-atomic-wasm", "gles", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
 winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "ntstatus", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winuser"] }
@@ -917,22 +913,21 @@ error-code = { version = "=3.4.0", default-features = false, features = ["std"] 
 event-listener-strategy = { version = "=0.5.4", default-features = false, features = ["std"] }
 gl_generator = { version = "=0.14.0", default-features = false, features = [] }
 glutin_wgl_sys = { version = "=0.6.1", default-features = false, features = [] }
-gpu-allocator = { version = "=0.28.0", default-features = false, features = ["d3d12", "hashbrown", "vulkan"] }
 khronos_api = { version = "=3.1.0", default-features = false, features = [] }
 libc = { version = "=0.2.189", default-features = false, features = ["default", "std"] }
 mach-dxcompiler-rs = { version = "=0.1.4+2024.11.22-df583a3.1", default-features = false, features = [] }
+mio-1_2_2 = { package = "mio", version = "=1.2.2", default-features = false, features = ["net", "os-ext", "os-poll"] }
 naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "spv-out", "wgsl-in"] }
 range-alloc = { version = "=0.1.5", default-features = false, features = [] }
 raw-cpuid = { version = "=11.6.0", default-features = false, features = [] }
 rustix-1_1_4 = { package = "rustix", version = "=1.1.4", default-features = false, features = ["alloc", "fs", "net", "std"] }
 schannel = { version = "=0.1.29", default-features = false, features = [] }
 syn-3_0_4 = { package = "syn", version = "=3.0.4", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "full", "parsing", "printing", "proc-macro", "visit-mut"] }
-tokio = { version = "=1.53.1", default-features = false, features = ["bytes", "default", "fs", "full", "io-std", "io-util", "libc", "macros", "mio", "net", "parking_lot", "process", "rt", "rt-multi-thread", "signal", "signal-hook-registry", "socket2", "sync", "time", "tokio-macros", "tracing", "windows-sys"] }
 url = { version = "=2.5.8", default-features = false, features = ["default", "std"] }
-wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-linux-android-bsd", "wgpu-core-deps-windows", "wgsl"] }
+wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-windows", "wgsl"] }
 wgpu-core-deps-windows = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["dx12", "gles", "renderdoc", "vulkan"] }
 wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["dx12", "fragile-send-sync-non-atomic-wasm", "gles", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
-winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "ntstatus", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winuser"] }
+winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "ntstatus", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winsock2", "winuser"] }
 winapi-util = { version = "=0.1.11", default-features = false, features = [] }
 windows-0_48_0 = { package = "windows", version = "=0.48.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_UI", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-0_59_0 = { package = "windows", version = "=0.59.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_System", "Win32_System_DataExchange", "default", "std"] }
@@ -1001,7 +996,6 @@ fontconfig-parser = { version = "=0.5.8", default-features = false, features = [
 freetype-sys = { version = "=0.20.1", default-features = false, features = [] }
 gethostname = { version = "=1.1.0", default-features = false, features = [] }
 gimli = { version = "=0.32.3", default-features = false, features = ["read", "read-core"] }
-gpu-allocator = { version = "=0.28.0", default-features = false, features = ["hashbrown", "vulkan"] }
 hashbrown-0_15_5 = { package = "hashbrown", version = "=0.15.5", default-features = false, features = ["allocator-api2", "default", "default-hasher", "equivalent", "inline-more", "raw-entry"] }
 hex = { version = "=0.4.3", default-features = false, features = ["alloc", "default", "std"] }
 iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
@@ -1014,6 +1008,7 @@ libc = { version = "=0.2.189", default-features = false, features = ["default", 
 linux-raw-sys-0_12_1 = { package = "linux-raw-sys", version = "=0.12.1", default-features = false, features = ["auxvec", "elf", "errno", "general", "if_ether", "ioctl", "net", "netlink", "no_std", "prctl", "system", "xdp"] }
 linux-raw-sys-0_4_15 = { package = "linux-raw-sys", version = "=0.4.15", default-features = false, features = ["elf", "errno", "general", "ioctl", "no_std", "prctl", "system"] }
 mio-0_8_11 = { package = "mio", version = "=0.8.11", default-features = false, features = ["default", "log", "os-ext", "os-poll"] }
+mio-1_2_2 = { package = "mio", version = "=1.2.2", default-features = false, features = ["default", "log", "net", "os-ext", "os-poll"] }
 naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "spv-out", "wgsl-in"] }
 nix-0_29_0 = { package = "nix", version = "=0.29.0", default-features = false, features = ["default", "feature", "memoffset", "socket", "uio", "user"] }
 nix-0_31_3 = { package = "nix", version = "=0.31.3", default-features = false, features = ["default", "event", "fs", "ioctl", "poll"] }
@@ -1041,7 +1036,6 @@ smithay-client-toolkit = { version = "=0.19.2", default-features = false, featur
 syn-3_0_4 = { package = "syn", version = "=3.0.4", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "fold", "full", "parsing", "printing", "proc-macro", "visit-mut"] }
 tiny-skia-0_11_4 = { package = "tiny-skia", version = "=0.11.4", default-features = false, features = ["simd", "std"] }
 tiny-skia-path-0_11_4 = { package = "tiny-skia-path", version = "=0.11.4", default-features = false, features = ["std"] }
-tokio = { version = "=1.53.1", default-features = false, features = ["bytes", "default", "fs", "full", "io-std", "io-util", "libc", "macros", "mio", "net", "parking_lot", "process", "rt", "rt-multi-thread", "signal", "signal-hook-registry", "socket2", "sync", "time", "tokio-macros", "tracing"] }
 tree_magic_mini = { version = "=3.2.2", default-features = false, features = [] }
 url = { version = "=2.5.8", default-features = false, features = ["default", "serde", "std"] }
 wayland-backend = { version = "=0.3.17", default-features = false, features = ["client_system", "dlopen"] }
@@ -1053,9 +1047,9 @@ wayland-protocols-plasma = { version = "=0.3.12", default-features = false, feat
 wayland-protocols-wlr = { version = "=0.3.12", default-features = false, features = ["client", "wayland-client"] }
 wayland-scanner = { version = "=0.31.11", default-features = false, features = [] }
 wayland-sys = { version = "=0.31.11", default-features = false, features = ["client", "dlopen", "egl", "once_cell"] }
-wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-linux-android-bsd", "wgsl"] }
+wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-linux-android-bsd", "wgpu-core-deps-windows", "wgsl"] }
 wgpu-core-deps-linux-android-bsd = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["gles", "renderdoc", "vulkan"] }
-wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["fragile-send-sync-non-atomic-wasm", "gles", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
+wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["dx12", "fragile-send-sync-non-atomic-wasm", "gles", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
 wl-clipboard-rs = { version = "=0.9.5", default-features = false, features = [] }
 x11 = { version = "=2.21.0", default-features = false, features = ["xlib"] }
 x11-dl = { version = "=2.21.0", default-features = false, features = [] }
@@ -1216,7 +1210,7 @@ errno = { version = "=0.3.14", default-features = false, features = ["default", 
 etagere = { version = "=0.2.15", default-features = false, features = [] }
 euclid = { version = "=0.22.14", default-features = false, features = ["default", "std"] }
 event-listener = { version = "=5.4.2", default-features = false, features = ["default", "parking", "std"] }
-exr = { version = "=1.74.2", default-features = false, features = [] }
+exr = { version = "=1.74.2", default-features = false, features = ["default", "rayon"] }
 fallible-iterator = { version = "=0.3.0", default-features = false, features = ["alloc", "default"] }
 fallible-streaming-iterator = { version = "=0.1.9", default-features = false, features = [] }
 fast-float2 = { version = "=0.2.4", default-features = false, features = ["default", "std"] }
@@ -1266,6 +1260,7 @@ glob = { version = "=0.3.4", default-features = false, features = [] }
 globset = { version = "=0.4.20", default-features = false, features = ["default", "log"] }
 globwalk = { version = "=0.8.1", default-features = false, features = [] }
 glow = { version = "=0.18.0", default-features = false, features = [] }
+gpu-allocator = { version = "=0.28.0", default-features = false, features = ["d3d12", "hashbrown", "vulkan"] }
 gpui-ce = { path = "../../crates/ui/wgpui", default-features = false, features = ["backtrace", "default", "flamegraph", "font-kit", "inspector", "leak-detection", "test-support"] }
 gpui-macros = { version = "=0.2.2", default-features = false, features = ["inspector"] }
 gpui_ce_http_client = { path = "../../crates/ui/wgpui/http_client", default-features = false, features = ["test-support"] }
@@ -1416,7 +1411,6 @@ mermaid-rs-renderer = { version = "=0.2.2", default-features = false, features =
 mime = { version = "=0.3.17", default-features = false, features = [] }
 mime_guess = { version = "=2.0.5", default-features = false, features = ["default", "rev-mappings"] }
 miniz_oxide = { version = "=0.8.9", default-features = false, features = ["default", "simd", "simd-adler32", "with-alloc"] }
-mio-1_2_2 = { package = "mio", version = "=1.2.2", default-features = false, features = ["default", "log", "net", "os-ext", "os-poll"] }
 moxcms = { version = "=0.8.1", default-features = false, features = ["avx", "avx_luts", "avx_shaper_fixed_point_paths", "avx_shaper_paths", "default", "lut", "neon", "neon_luts", "neon_shaper_fixed_point_paths", "neon_shaper_paths", "sse", "sse_luts", "sse_shaper_fixed_point_paths", "sse_shaper_paths"] }
 naga-types = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["std"] }
 new_debug_unreachable = { version = "=1.0.6", default-features = false, features = [] }
@@ -1646,6 +1640,7 @@ tiny-skia-path-0_12_0 = { package = "tiny-skia-path", version = "=0.12.0", defau
 tinystr = { version = "=0.8.4", default-features = false, features = ["alloc", "zerovec"] }
 tinyvec = { version = "=1.12.0", default-features = false, features = ["alloc", "default", "tinyvec_macros"] }
 tinyvec_macros = { version = "=0.1.1", default-features = false, features = [] }
+tokio = { version = "=1.53.1", default-features = false, features = ["bytes", "default", "fs", "full", "io-std", "io-util", "libc", "macros", "mio", "net", "parking_lot", "process", "rt", "rt-multi-thread", "signal", "signal-hook-registry", "socket2", "sync", "time", "tokio-macros", "tracing", "windows-sys"] }
 tokio-macros = { version = "=2.7.2", default-features = false, features = [] }
 tokio-rustls = { version = "=0.26.4", default-features = false, features = ["ring", "tls12"] }
 tokio-socks = { version = "=0.5.3", default-features = false, features = ["default", "tokio"] }
@@ -1797,14 +1792,12 @@ core-text = { version = "=20.1.0", default-features = false, features = ["defaul
 core-video = { version = "=0.5.2", default-features = false, features = ["default", "display-link", "link"] }
 dispatch = { version = "=0.2.0", default-features = false, features = [] }
 dispatch2 = { version = "=0.3.1", default-features = false, features = ["alloc", "block2", "default", "libc", "objc2", "std"] }
-dlib = { version = "=0.5.3", default-features = false, features = [] }
 event-listener-strategy = { version = "=0.5.4", default-features = false, features = ["std"] }
 foreign-types = { version = "=0.5.0", default-features = false, features = ["default", "std"] }
 foreign-types-macros = { version = "=0.2.4", default-features = false, features = ["std"] }
 foreign-types-shared = { version = "=0.3.1", default-features = false, features = [] }
 fsevent-sys = { version = "=4.1.0", default-features = false, features = [] }
 gimli = { version = "=0.32.3", default-features = false, features = ["read", "read-core"] }
-gpu-allocator = { version = "=0.28.0", default-features = false, features = ["hashbrown", "vulkan"] }
 iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
 io-surface = { version = "=0.16.1", default-features = false, features = [] }
 kqueue = { version = "=1.2.1", default-features = false, features = [] }
@@ -1812,6 +1805,7 @@ kqueue-sys = { version = "=1.1.2", default-features = false, features = [] }
 leak = { version = "=0.1.2", default-features = false, features = [] }
 leaky-cow = { version = "=0.1.1", default-features = false, features = [] }
 libc = { version = "=0.2.189", default-features = false, features = ["default", "extra_traits", "std"] }
+mio-1_2_2 = { package = "mio", version = "=1.2.2", default-features = false, features = ["default", "log", "net", "os-ext", "os-poll"] }
 naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "msl-out", "spv-out", "wgsl-in"] }
 nix-0_29_0 = { package = "nix", version = "=0.29.0", default-features = false, features = ["default", "feature", "user"] }
 nix-0_31_3 = { package = "nix", version = "=0.31.3", default-features = false, features = ["default", "fs"] }
@@ -1845,12 +1839,10 @@ syn-3_0_4 = { package = "syn", version = "=3.0.4", default-features = false, fea
 system-configuration-0_6_1 = { package = "system-configuration", version = "=0.6.1", default-features = false, features = [] }
 system-configuration-0_7_0 = { package = "system-configuration", version = "=0.7.0", default-features = false, features = [] }
 system-configuration-sys = { version = "=0.6.0", default-features = false, features = [] }
-tokio = { version = "=1.53.1", default-features = false, features = ["bytes", "default", "fs", "full", "io-std", "io-util", "libc", "macros", "mio", "net", "parking_lot", "process", "rt", "rt-multi-thread", "signal", "signal-hook-registry", "socket2", "sync", "time", "tokio-macros", "tracing"] }
 url = { version = "=2.5.8", default-features = false, features = ["default", "std"] }
-wayland-sys = { version = "=0.31.11", default-features = false, features = ["client", "dlopen", "egl", "once_cell"] }
-wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-apple", "wgpu-core-deps-linux-android-bsd", "wgsl"] }
+wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-apple", "wgpu-core-deps-windows", "wgsl"] }
 wgpu-core-deps-apple = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["metal", "vulkan-portability"] }
-wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["fragile-send-sync-non-atomic-wasm", "gles", "metal", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
+wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
 
 [target.aarch64-pc-windows-msvc.build-dependencies]
 accesskit_windows = { version = "=0.35.3", default-features = false, features = [] }
@@ -1863,20 +1855,19 @@ error-code = { version = "=3.4.0", default-features = false, features = ["std"] 
 event-listener-strategy = { version = "=0.5.4", default-features = false, features = ["std"] }
 gl_generator = { version = "=0.14.0", default-features = false, features = [] }
 glutin_wgl_sys = { version = "=0.6.1", default-features = false, features = [] }
-gpu-allocator = { version = "=0.28.0", default-features = false, features = ["d3d12", "hashbrown", "vulkan"] }
 khronos_api = { version = "=3.1.0", default-features = false, features = [] }
 libc = { version = "=0.2.189", default-features = false, features = ["default", "std"] }
+mio-1_2_2 = { package = "mio", version = "=1.2.2", default-features = false, features = ["net", "os-ext", "os-poll"] }
 naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "spv-out", "wgsl-in"] }
 range-alloc = { version = "=0.1.5", default-features = false, features = [] }
 rustix-1_1_4 = { package = "rustix", version = "=1.1.4", default-features = false, features = ["alloc", "fs", "net", "std"] }
 schannel = { version = "=0.1.29", default-features = false, features = [] }
 syn-3_0_4 = { package = "syn", version = "=3.0.4", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "full", "parsing", "printing", "proc-macro", "visit-mut"] }
-tokio = { version = "=1.53.1", default-features = false, features = ["bytes", "default", "fs", "full", "io-std", "io-util", "libc", "macros", "mio", "net", "parking_lot", "process", "rt", "rt-multi-thread", "signal", "signal-hook-registry", "socket2", "sync", "time", "tokio-macros", "tracing", "windows-sys"] }
 url = { version = "=2.5.8", default-features = false, features = ["default", "std"] }
-wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-linux-android-bsd", "wgpu-core-deps-windows", "wgsl"] }
+wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-windows", "wgsl"] }
 wgpu-core-deps-windows = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["dx12", "gles", "renderdoc", "vulkan"] }
 wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["dx12", "fragile-send-sync-non-atomic-wasm", "gles", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
-winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "ntstatus", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winuser"] }
+winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "ntstatus", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winsock2", "winuser"] }
 winapi-util = { version = "=0.1.11", default-features = false, features = [] }
 windows-0_48_0 = { package = "windows", version = "=0.48.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_UI", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-0_59_0 = { package = "windows", version = "=0.59.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_System", "Win32_System_DataExchange", "default", "std"] }
@@ -1924,19 +1915,18 @@ error-code = { version = "=3.4.0", default-features = false, features = ["std"] 
 event-listener-strategy = { version = "=0.5.4", default-features = false, features = ["std"] }
 gl_generator = { version = "=0.14.0", default-features = false, features = [] }
 glutin_wgl_sys = { version = "=0.6.1", default-features = false, features = [] }
-gpu-allocator = { version = "=0.28.0", default-features = false, features = ["d3d12", "hashbrown", "vulkan"] }
 khronos_api = { version = "=3.1.0", default-features = false, features = [] }
 libc = { version = "=0.2.189", default-features = false, features = ["default", "std"] }
 mach-dxcompiler-rs = { version = "=0.1.4+2024.11.22-df583a3.1", default-features = false, features = [] }
+mio-1_2_2 = { package = "mio", version = "=1.2.2", default-features = false, features = ["net", "os-ext", "os-poll"] }
 naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "spv-out", "wgsl-in"] }
 range-alloc = { version = "=0.1.5", default-features = false, features = [] }
 raw-cpuid = { version = "=11.6.0", default-features = false, features = [] }
 rustix-1_1_4 = { package = "rustix", version = "=1.1.4", default-features = false, features = ["alloc", "fs", "net", "std"] }
 schannel = { version = "=0.1.29", default-features = false, features = [] }
 syn-3_0_4 = { package = "syn", version = "=3.0.4", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "full", "parsing", "printing", "proc-macro", "visit-mut"] }
-tokio = { version = "=1.53.1", default-features = false, features = ["bytes", "default", "fs", "full", "io-std", "io-util", "libc", "macros", "mio", "net", "parking_lot", "process", "rt", "rt-multi-thread", "signal", "signal-hook-registry", "socket2", "sync", "time", "tokio-macros", "tracing", "windows-sys"] }
 url = { version = "=2.5.8", default-features = false, features = ["default", "std"] }
-wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-linux-android-bsd", "wgpu-core-deps-windows", "wgsl"] }
+wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-windows", "wgsl"] }
 wgpu-core-deps-windows = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["dx12", "gles", "renderdoc", "vulkan"] }
 wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["dx12", "fragile-send-sync-non-atomic-wasm", "gles", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
 winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "ntstatus", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winuser"] }
@@ -1987,22 +1977,21 @@ error-code = { version = "=3.4.0", default-features = false, features = ["std"] 
 event-listener-strategy = { version = "=0.5.4", default-features = false, features = ["std"] }
 gl_generator = { version = "=0.14.0", default-features = false, features = [] }
 glutin_wgl_sys = { version = "=0.6.1", default-features = false, features = [] }
-gpu-allocator = { version = "=0.28.0", default-features = false, features = ["d3d12", "hashbrown", "vulkan"] }
 khronos_api = { version = "=3.1.0", default-features = false, features = [] }
 libc = { version = "=0.2.189", default-features = false, features = ["default", "std"] }
 mach-dxcompiler-rs = { version = "=0.1.4+2024.11.22-df583a3.1", default-features = false, features = [] }
+mio-1_2_2 = { package = "mio", version = "=1.2.2", default-features = false, features = ["net", "os-ext", "os-poll"] }
 naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "spv-out", "wgsl-in"] }
 range-alloc = { version = "=0.1.5", default-features = false, features = [] }
 raw-cpuid = { version = "=11.6.0", default-features = false, features = [] }
 rustix-1_1_4 = { package = "rustix", version = "=1.1.4", default-features = false, features = ["alloc", "fs", "net", "std"] }
 schannel = { version = "=0.1.29", default-features = false, features = [] }
 syn-3_0_4 = { package = "syn", version = "=3.0.4", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "full", "parsing", "printing", "proc-macro", "visit-mut"] }
-tokio = { version = "=1.53.1", default-features = false, features = ["bytes", "default", "fs", "full", "io-std", "io-util", "libc", "macros", "mio", "net", "parking_lot", "process", "rt", "rt-multi-thread", "signal", "signal-hook-registry", "socket2", "sync", "time", "tokio-macros", "tracing", "windows-sys"] }
 url = { version = "=2.5.8", default-features = false, features = ["default", "std"] }
-wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-linux-android-bsd", "wgpu-core-deps-windows", "wgsl"] }
+wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-windows", "wgsl"] }
 wgpu-core-deps-windows = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["dx12", "gles", "renderdoc", "vulkan"] }
 wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["dx12", "fragile-send-sync-non-atomic-wasm", "gles", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
-winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "ntstatus", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winuser"] }
+winapi = { version = "=0.3.9", default-features = false, features = ["cfg", "consoleapi", "dwrite", "dwrite_1", "dwrite_3", "errhandlingapi", "evntrace", "fileapi", "handleapi", "impl-default", "in6addr", "inaddr", "knownfolders", "libloaderapi", "minwinbase", "minwindef", "ntsecapi", "ntstatus", "objbase", "processenv", "processthreadsapi", "shellapi", "shlobj", "std", "synchapi", "sysinfoapi", "unknwnbase", "winbase", "wincon", "windef", "winerror", "winioctl", "winnls", "winnt", "winsock2", "winuser"] }
 winapi-util = { version = "=0.1.11", default-features = false, features = [] }
 windows-0_48_0 = { package = "windows", version = "=0.48.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_UI", "Win32_UI_Input", "Win32_UI_Input_KeyboardAndMouse", "Win32_UI_WindowsAndMessaging", "default"] }
 windows-0_59_0 = { package = "windows", version = "=0.59.0", default-features = false, features = ["Win32", "Win32_Foundation", "Win32_Graphics", "Win32_Graphics_Gdi", "Win32_System", "Win32_System_DataExchange", "default", "std"] }
@@ -2071,7 +2060,6 @@ fontconfig-parser = { version = "=0.5.8", default-features = false, features = [
 freetype-sys = { version = "=0.20.1", default-features = false, features = [] }
 gethostname = { version = "=1.1.0", default-features = false, features = [] }
 gimli = { version = "=0.32.3", default-features = false, features = ["read", "read-core"] }
-gpu-allocator = { version = "=0.28.0", default-features = false, features = ["hashbrown", "vulkan"] }
 hashbrown-0_15_5 = { package = "hashbrown", version = "=0.15.5", default-features = false, features = ["allocator-api2", "default", "default-hasher", "equivalent", "inline-more", "raw-entry"] }
 hex = { version = "=0.4.3", default-features = false, features = ["alloc", "default", "std"] }
 iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
@@ -2084,6 +2072,7 @@ libc = { version = "=0.2.189", default-features = false, features = ["default", 
 linux-raw-sys-0_12_1 = { package = "linux-raw-sys", version = "=0.12.1", default-features = false, features = ["auxvec", "elf", "errno", "general", "if_ether", "ioctl", "net", "netlink", "no_std", "prctl", "system", "xdp"] }
 linux-raw-sys-0_4_15 = { package = "linux-raw-sys", version = "=0.4.15", default-features = false, features = ["elf", "errno", "general", "ioctl", "no_std", "prctl", "system"] }
 mio-0_8_11 = { package = "mio", version = "=0.8.11", default-features = false, features = ["default", "log", "os-ext", "os-poll"] }
+mio-1_2_2 = { package = "mio", version = "=1.2.2", default-features = false, features = ["default", "log", "net", "os-ext", "os-poll"] }
 naga = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["default", "glsl-out", "hlsl-out", "spv-out", "wgsl-in"] }
 nix-0_29_0 = { package = "nix", version = "=0.29.0", default-features = false, features = ["default", "feature", "memoffset", "socket", "uio", "user"] }
 nix-0_31_3 = { package = "nix", version = "=0.31.3", default-features = false, features = ["default", "event", "fs", "ioctl", "poll"] }
@@ -2111,7 +2100,6 @@ smithay-client-toolkit = { version = "=0.19.2", default-features = false, featur
 syn-3_0_4 = { package = "syn", version = "=3.0.4", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "fold", "full", "parsing", "printing", "proc-macro", "visit-mut"] }
 tiny-skia-0_11_4 = { package = "tiny-skia", version = "=0.11.4", default-features = false, features = ["simd", "std"] }
 tiny-skia-path-0_11_4 = { package = "tiny-skia-path", version = "=0.11.4", default-features = false, features = ["std"] }
-tokio = { version = "=1.53.1", default-features = false, features = ["bytes", "default", "fs", "full", "io-std", "io-util", "libc", "macros", "mio", "net", "parking_lot", "process", "rt", "rt-multi-thread", "signal", "signal-hook-registry", "socket2", "sync", "time", "tokio-macros", "tracing"] }
 tree_magic_mini = { version = "=3.2.2", default-features = false, features = [] }
 url = { version = "=2.5.8", default-features = false, features = ["default", "serde", "std"] }
 wayland-backend = { version = "=0.3.17", default-features = false, features = ["client_system", "dlopen"] }
@@ -2123,9 +2111,9 @@ wayland-protocols-plasma = { version = "=0.3.12", default-features = false, feat
 wayland-protocols-wlr = { version = "=0.3.12", default-features = false, features = ["client", "wayland-client"] }
 wayland-scanner = { version = "=0.31.11", default-features = false, features = [] }
 wayland-sys = { version = "=0.31.11", default-features = false, features = ["client", "dlopen", "egl", "once_cell"] }
-wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-linux-android-bsd", "wgsl"] }
+wgpu-core = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "portable-atomic", "renderdoc", "static-dxc", "std", "vulkan", "vulkan-portability", "wgpu-core-deps-linux-android-bsd", "wgpu-core-deps-windows", "wgsl"] }
 wgpu-core-deps-linux-android-bsd = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["gles", "renderdoc", "vulkan"] }
-wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["fragile-send-sync-non-atomic-wasm", "gles", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
+wgpu-hal = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["dx12", "fragile-send-sync-non-atomic-wasm", "gles", "portable-atomic", "renderdoc", "static-dxc", "vulkan"] }
 wl-clipboard-rs = { version = "=0.9.5", default-features = false, features = [] }
 x11 = { version = "=2.21.0", default-features = false, features = ["xlib"] }
 x11-dl = { version = "=2.21.0", default-features = false, features = [] }

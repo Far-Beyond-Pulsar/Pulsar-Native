@@ -52,22 +52,22 @@ impl ImageSequence {
         };
         let record = this.folder.join(format!("{}.movie.json", this.name));
         let settings = job.picture_settings();
-        if !job.overwrite {
-            if let Ok(old) = virtual_fs::read_to_string(&record) {
-                if serde_json::from_str::<serde_json::Value>(&old)
-                    .ok()
-                    .as_ref()
-                    != Some(&settings)
-                {
-                    return Err(format!(
-                        "{} holds frames of a different job (see {}): change the output or \
-                         the name, or set `overwrite`",
-                        this.folder.display(),
-                        record.display()
-                    ));
-                }
-                return Ok(this);
+        if !job.overwrite
+            && let Ok(old) = virtual_fs::read_to_string(&record)
+        {
+            if serde_json::from_str::<serde_json::Value>(&old)
+                .ok()
+                .as_ref()
+                != Some(&settings)
+            {
+                return Err(format!(
+                    "{} holds frames of a different job (see {}): change the output or \
+                     the name, or set `overwrite`",
+                    this.folder.display(),
+                    record.display()
+                ));
             }
+            return Ok(this);
         }
         let text = serde_json::to_vec_pretty(&settings).map_err(|e| e.to_string())?;
         this.commit(&record, &text)?;

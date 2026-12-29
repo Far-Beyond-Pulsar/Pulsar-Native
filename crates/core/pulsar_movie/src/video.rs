@@ -58,7 +58,7 @@ pub fn encode(
         .args(["-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p"])
         .args(
             job.audio
-                .then(|| ["-c:a", "aac", "-b:a", "256k"])
+                .then_some(["-c:a", "aac", "-b:a", "256k"])
                 .into_iter()
                 .flatten(),
         )

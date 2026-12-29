@@ -196,7 +196,7 @@ impl MovieJob {
         if self.last_frame.is_some_and(|last| last < self.first_frame) {
             return Err("last_frame is before first_frame".into());
         }
-        if !(self.settle_timeout_seconds > 0.0) {
+        if self.settle_timeout_seconds.is_nan() || self.settle_timeout_seconds <= 0.0 {
             return Err("settle_timeout_seconds must be above 0".into());
         }
         if !(1..=65536).contains(&self.draws_per_moment) {
@@ -208,7 +208,7 @@ impl MovieJob {
         if !(self.shutter_angle > 0.0 && self.shutter_angle <= 360.0) {
             return Err("shutter_angle must be above 0 and at most 360".into());
         }
-        if self.video && (self.width % 2 != 0 || self.height % 2 != 0) {
+        if self.video && (!self.width.is_multiple_of(2) || !self.height.is_multiple_of(2)) {
             return Err("video needs an even width and height".into());
         }
         Ok(())
