@@ -153,6 +153,7 @@
               "far_material": 0,
               "field_scale_m": 1400.0,
               "field_threshold": -0.1,
+              "grows_in": "",
               "growths": [
                 {
                   "blocks": 0,
@@ -186,6 +187,7 @@
               "far_material": 0,
               "field_scale_m": 1400.0,
               "field_threshold": -0.1,
+              "grows_in": "",
               "growths": [
                 {
                   "blocks": 0,
@@ -219,6 +221,7 @@
               "far_material": 0,
               "field_scale_m": 0.0,
               "field_threshold": -1.0,
+              "grows_in": "",
               "growths": [
                 {
                   "blocks": 0,
@@ -257,6 +260,7 @@
               "far_material": 11,
               "field_scale_m": 700.0,
               "field_threshold": -0.35,
+              "grows_in": "",
               "growths": [
                 {
                   "blocks": 0,
@@ -285,13 +289,13 @@
               "height_wander_scale_m": 0.0,
               "max_height_m": 1000000000.0,
               "max_moisture": 1.0,
-              "max_relief_m": 3.5,
+              "max_relief_m": 0.0,
               "max_temperature_c": 1000.0,
               "min_height_m": 4.0,
               "min_moisture": 0.0,
               "min_temperature_c": -1000.0,
               "name": "jungle",
-              "sink_m": 0.0,
+              "sink_m": 0.2,
               "spacing_m": 9.0,
               "surfaces": [
                 1,
@@ -304,6 +308,7 @@
               "far_material": 0,
               "field_scale_m": 0.0,
               "field_threshold": -1.0,
+              "grows_in": "",
               "growths": [
                 {
                   "blocks": 0,
