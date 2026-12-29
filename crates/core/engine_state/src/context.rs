@@ -578,14 +578,6 @@ mod tests {
     }
 
     #[test]
-    fn test_window_context_creation() {
-        // Note: WindowId is now u64, so we can test directly
-        let _window_id: WindowId = 42;
-        // Would need WindowRequest to create full WindowContext
-        // Placeholder for when we have integration tests
-    }
-
-    #[test]
     fn test_project_context() {
         let project = ProjectContext::new(PathBuf::from("/test/project"));
         assert_eq!(project.path, PathBuf::from("/test/project"));
