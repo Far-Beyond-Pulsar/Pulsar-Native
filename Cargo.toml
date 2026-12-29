@@ -162,6 +162,9 @@ members = [
     "plugins/vendor/splines",
     "plugins/vendor/splines/component",
     "plugins/vendor/splines/editor",
+    "plugins/vendor/splines/api",
+    "plugins/vendor/camera_rigs",
+    "plugins/vendor/camera_rigs/component",
     # Cables: authored cable definitions/connectors and its plugin root. The
     # renderer feature is deliberately kept out until its GPU implementation
     # is complete; the plugin is not part of the installed set yet.
@@ -588,6 +591,9 @@ portals_editor                     = { path = "plugins/vendor/portals/editor" }
 splines_component                  = { path = "plugins/vendor/splines/component" }
 splines_plugin                     = { path = "plugins/vendor/splines" }
 splines_editor                     = { path = "plugins/vendor/splines/editor" }
+splines_api                        = { path = "plugins/vendor/splines/api" }
+camera_rigs_component              = { path = "plugins/vendor/camera_rigs/component" }
+camera_rigs_plugin                 = { path = "plugins/vendor/camera_rigs" }
 # Cables is being developed but is not linked by `plugins/installed` yet.
 cables_component                   = { path = "plugins/vendor/cables/component" }
 cables_plugin                      = { path = "plugins/vendor/cables" }
@@ -700,6 +706,8 @@ pulsar_air                         = { path = "crates/core/pulsar_air" }
 pulsar_gravity                     = { path = "crates/core/pulsar_gravity" }
 pulsar_solids                      = { path = "crates/core/pulsar_solids" }
 pulsar_liquids                     = { path = "crates/core/pulsar_liquids" }
+pulsar_movie                       = { path = "crates/core/pulsar_movie" }
+pulsar_timeline                    = { path = "crates/core/pulsar_timeline" }
 pulsar_settings                    = { path = "crates/core/pulsar_settings" }
 engine_backend                     = { path = "crates/core/engine_backend" }
 pulsar_lsp                         = { path = "crates/core/pulsar_lsp" }
@@ -984,6 +992,7 @@ image = { version = "0.25.9", default-features = false, features = ["png", "jpeg
 image_dds = { version = "0.7.2", default-features = false, features = ["ddsfile", "image"] }
 bevy_mikktspace = "1.0"
 png = "0.18.1"
+exr = "1.74"
 rust-i18n = "=4.2.1"
 raw-window-handle = "0.6.2"
 winit = "0.30.12"

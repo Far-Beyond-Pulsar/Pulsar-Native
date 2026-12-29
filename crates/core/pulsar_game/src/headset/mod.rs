@@ -377,6 +377,7 @@ impl HeadsetGame {
                     &FrameView {
                         eye: pose.position,
                         coordinate_space: camera.coordinate_space,
+                        identity: camera.identity,
                         forward: pose.forward().as_vec3(),
                         up: pose.up().as_vec3(),
                         aspect: size[0] as f32 / size[1].max(1) as f32,

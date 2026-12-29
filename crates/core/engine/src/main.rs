@@ -96,6 +96,7 @@ pub mod gpu_policy; // GPU detection and policy enforcement
 pub mod init; // Initialization dependency graph
 pub mod logging; // Logging setup and configuration
 pub mod macos_permissions;
+mod movie; // The movie render process (--render-movie)
 mod panic_log; // Panics, written to the log file
 #[cfg(all(windows, target_arch = "aarch64"))]
 mod prompts; // Startup prompts, shown by the pulsar-dialog helper (only DXC install prompts them)
@@ -189,6 +190,11 @@ fn main() {
     let _dhat_profiler = dhat::Profiler::new_heap();
 
     prepare_process();
+
+    // `--render-movie`: this program, started again by the editor to render.
+    if movie::requested() {
+        std::process::exit(movie::run());
+    }
 
     // A game played in the editor prints from the editor's threads.
     let _printing = pulsar_std::console::start();

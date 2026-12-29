@@ -202,9 +202,8 @@ pub struct ViewOverscanRegistration {
     /// Stable id of the registration within its plugin (`"lens.overscan"`): what
     /// the plugin catalog lists it by.
     pub name: &'static str,
-    /// The overscan of view `view_id` (1: none) in `world`, for a frame of
-    /// `aspect` (width over height).
-    pub overscan: fn(&pulsar_scenedb::World, u32, f32) -> f32,
+    /// The overscan of `view` (1: none) in `world`.
+    pub overscan: fn(&pulsar_scenedb::World, &ViewCamera) -> f32,
 }
 
 impl pulsar_plugins::Contribution for ViewOverscanRegistration {
@@ -221,11 +220,63 @@ impl pulsar_plugins::Contribution for ViewOverscanRegistration {
 
 pulsar_plugins::registration!(ViewOverscanRegistration);
 
-/// The largest overscan any registration asks of view `view_id` (1: none).
-pub fn view_overscan(world: &pulsar_scenedb::World, view_id: u32, aspect: f32) -> f32 {
+/// The largest overscan any registration asks of `view` (1: none).
+pub fn view_overscan(world: &pulsar_scenedb::World, view: &ViewCamera) -> f32 {
     pulsar_plugins::registered::<ViewOverscanRegistration>()
-        .map(|registration| (registration.overscan)(world, view_id, aspect))
+        .map(|registration| (registration.overscan)(world, view))
         .fold(1.0, f32::max)
+}
+
+/// The view a frame is drawn for, as a plugin's camera optics and per-view
+/// settings pick theirs.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ViewCamera {
+    pub view_id: u32,
+    /// The object of the scene camera the view looks through; `None` for a
+    /// host's own camera (the editor's, a free camera). What is on it is the
+    /// view's before anything matched by `view_id`.
+    pub object: Option<pulsar_scenedb::Entity>,
+    /// Width over height.
+    pub aspect: f32,
+}
+
+/// A kind whose pass matches its rows to a view tells that pass which row
+/// this view's camera brings (`helio_frame_api::view::SelectedRow`), so the
+/// GPU picks what the CPU did.
+pub struct ViewSelectionRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`): skipped
+    /// while that package's plugin is disabled.
+    pub origin: &'static str,
+    /// Stable id of the registration within its plugin (`"lens.selection"`).
+    pub name: &'static str,
+    /// Publishes this frame's choice for `view` into `payloads`; nothing when
+    /// the camera brings none of its own.
+    pub publish: fn(&pulsar_scenedb::World, &ViewCamera, &mut helio_core::ScenePayloads),
+}
+
+impl pulsar_plugins::Contribution for ViewSelectionRegistration {
+    const CATEGORY: &'static str = "render.view_selection";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(ViewSelectionRegistration);
+
+/// Every registration's choice for `view`.
+pub fn view_selections(
+    world: &pulsar_scenedb::World,
+    view: &ViewCamera,
+    payloads: &mut helio_core::ScenePayloads,
+) {
+    for registration in pulsar_plugins::registered::<ViewSelectionRegistration>() {
+        (registration.publish)(world, view, payloads);
+    }
 }
 
 /// The vertical field of view a camera's view renders, as whatever owns the
@@ -238,13 +289,12 @@ pub struct ViewFieldOfViewRegistration {
     /// Stable id of the registration within its plugin
     /// (`"lens.field_of_view"`): what the plugin catalog lists it by.
     pub name: &'static str,
-    /// The vertical field of view, radians, of view `view_id` in `world` for
-    /// a frame of `aspect` (width over height); `None`: the view keeps its
-    /// own.
-    pub field_of_view: fn(&pulsar_scenedb::World, u32, f32) -> Option<f32>,
-    /// The object, or component instance, whose optics set view `view_id`'s
-    /// field of view; `None`: nothing does.
-    pub source: fn(&pulsar_scenedb::World, u32) -> Option<pulsar_scenedb::Entity>,
+    /// The vertical field of view, radians, of `view` in `world`; `None`:
+    /// the view keeps its own.
+    pub field_of_view: fn(&pulsar_scenedb::World, &ViewCamera) -> Option<f32>,
+    /// The object, or component instance, whose optics set `view`'s field of
+    /// view; `None`: nothing does.
+    pub source: fn(&pulsar_scenedb::World, &ViewCamera) -> Option<pulsar_scenedb::Entity>,
     /// The setting the field of view takes the place of in an editor
     /// viewport.
     pub overrides: SettingRef,
@@ -264,21 +314,20 @@ impl pulsar_plugins::Contribution for ViewFieldOfViewRegistration {
 
 pulsar_plugins::registration!(ViewFieldOfViewRegistration);
 
-/// The vertical field of view, radians, a registration gives view `view_id`
-/// (`None`: none does, the view keeps its own). The camera's optics have one
-/// owner; were two to answer, the first registered wins.
-pub fn view_field_of_view(world: &pulsar_scenedb::World, view_id: u32, aspect: f32) -> Option<f32> {
-    view_optics_field_of_view(world, view_id, aspect).map(|optics| optics.radians)
+/// The vertical field of view, radians, a registration gives `view` (`None`:
+/// none does, the view keeps its own). The camera's optics have one owner;
+/// were two to answer, the first registered wins.
+pub fn view_field_of_view(world: &pulsar_scenedb::World, view: &ViewCamera) -> Option<f32> {
+    view_optics_field_of_view(world, view).map(|optics| optics.radians)
 }
 
 /// [`view_field_of_view`] with the registration that gave it.
 pub fn view_optics_field_of_view(
     world: &pulsar_scenedb::World,
-    view_id: u32,
-    aspect: f32,
+    view: &ViewCamera,
 ) -> Option<DrawnFieldOfView> {
     pulsar_plugins::registered::<ViewFieldOfViewRegistration>().find_map(|registration| {
-        let radians = (registration.field_of_view)(world, view_id, aspect)?;
+        let radians = (registration.field_of_view)(world, view)?;
         Some(DrawnFieldOfView {
             radians,
             set_by: Some(registration.name),
@@ -286,17 +335,17 @@ pub fn view_optics_field_of_view(
     })
 }
 
-/// The setting a plugin's optics replace in view `view_id`, naming the object
+/// The setting a plugin's optics replace in `view`, naming the object
 /// that does it: `None` when `drawn` is the view's own field of view.
 pub fn view_field_of_view_override(
     world: &pulsar_scenedb::World,
-    view_id: u32,
+    view: &ViewCamera,
     drawn: DrawnFieldOfView,
 ) -> Option<SettingOverride> {
     let set_by = drawn.set_by?;
     let registration = pulsar_plugins::registered::<ViewFieldOfViewRegistration>()
         .find(|registration| registration.name == set_by)?;
-    let source = (registration.source)(world, view_id)?;
+    let source = (registration.source)(world, view)?;
     let object = pulsar_scene_model::attachments::object_of(world, source);
     Some(SettingOverride {
         setting: registration.overrides,

@@ -608,10 +608,10 @@ impl SceneDomain {
             return self.record_instance_move(proxy, before);
         }
         let shared_pair: Option<(crate::core::collab::Capture, crate::core::collab::Capture)>;
-        let (pre, post) = {
+        // (entity, id, before, now) for each object that actually moved.
+        let changed: Vec<(Entity, String, TransformValue, TransformValue)> = {
             let mut world = self.world_mut();
-            // (entity, id, before, now) for each object that actually moved.
-            let changed: Vec<(Entity, String, TransformValue, TransformValue)> = moved
+            let changed: Vec<_> = moved
                 .iter()
                 .filter_map(|&(entity, before)| {
                     let id = world.stable_id_of(entity)?.to_string();
@@ -619,27 +619,56 @@ impl SceneDomain {
                     (now != before).then_some((entity, id, before, now))
                 })
                 .collect();
-            if changed.is_empty() {
-                return false;
-            }
-            let ids: Vec<String> = changed.iter().map(|(_, id, _, _)| id.clone()).collect();
             for (entity, _, before, _) in &changed {
                 if let Some(mut transform) = world.get_mut::<Transform>(*entity) {
                     transform.set(*before);
                 }
             }
+            changed
+        };
+        if changed.is_empty() {
+            return false;
+        }
+        let ids: Vec<String> = changed.iter().map(|(_, id, _, _)| id.clone()).collect();
+        // A previewed pose is not the level's: take it off before capturing.
+        crate::extend::run_edit_hooks(&self.scene, Some(&ids));
+        crate::extend::begin_recording(&self.scene, &ids);
+        let (pre, shared_pre, starts) = {
+            let mut world = self.world_mut();
             let pre = scene_edit::history::capture_history_subset(&world, &ids);
             let shared_pre = self.collab.as_ref().map(|s| s.lock().capture(&world, &ids));
-            for (entity, _, _, now) in &changed {
-                if let Some(mut transform) = world.get_mut::<Transform>(*entity) {
-                    transform.set(*now);
+            // What the drag changed, over what the level holds.
+            let mut starts = Vec::with_capacity(changed.len());
+            for &(entity, _, before, now) in &changed {
+                if let Some(mut transform) = world.get_mut::<Transform>(entity) {
+                    let start = transform.load();
+                    let mut next = start;
+                    if now.position != before.position {
+                        next.position = now.position;
+                    }
+                    if now.rotation != before.rotation {
+                        next.rotation = now.rotation;
+                    }
+                    if now.scale != before.scale {
+                        next.scale = now.scale;
+                    }
+                    transform.set(next);
+                    starts.push((entity, start));
                 }
             }
+            (pre, shared_pre, starts)
+        };
+        // A tool may keep the drag (auto-key, recording).
+        if crate::extend::take_recorded(&self.scene, &ids) {
+            return true;
+        }
+        let post = {
+            let mut world = self.world_mut();
             // A kind may take the drag into its own data (scale into the
             // shape), in this same step.
-            for (entity, _, before, _) in &changed {
+            for (entity, start) in &starts {
                 for bake in crate::extend::transform_bakes() {
-                    (bake.bake)(&mut world, *entity, before);
+                    (bake.bake)(&mut world, *entity, start);
                 }
             }
             let post = scene_edit::history::capture_history_subset(&world, &ids);
@@ -652,7 +681,7 @@ impl SceneDomain {
                         .unwrap_or_default(),
                 )
             });
-            (pre, post)
+            post
         };
         self.commit_labeled_checkpoint(
             pre,
@@ -865,6 +894,7 @@ impl SceneDomain {
         if self.history_waits() {
             return false;
         }
+        crate::extend::run_edit_hooks(&self.scene, None);
         if let Some(session) = self.collab.clone() {
             // Someone else changed what our edit changed: ask once, and take
             // it back when undo is asked again.
@@ -921,6 +951,7 @@ impl SceneDomain {
         if self.history_waits() {
             return false;
         }
+        crate::extend::run_edit_hooks(&self.scene, None);
         if let Some(session) = self.collab.clone() {
             let stepped = session.lock().redo();
             return self.after_collab_step(stepped, "redo");

@@ -270,11 +270,27 @@ impl TickLoop {
             }
         }
         // In a menu (`InputMode::Ui`), or while the player flies the free
-        // camera, the input runtime reads no device.
-        if ejected || self.control.input_mode() == crate::game_control::InputMode::Ui {
-            scope.insert_resource(pulsar_world_registry::GameplayInputSuppressed);
+        // camera, the input runtime reads no device. While something stages the
+        // game it reads only what that lets through.
+        let held = if ejected || self.control.input_mode() == crate::game_control::InputMode::Ui {
+            Some(Vec::new())
         } else {
-            scope.remove_resource::<pulsar_world_registry::GameplayInputSuppressed>();
+            pulsar_world_registry::pulsar_scene_model::presentation::get(&store.world)
+                .and_then(|presentation| presentation.input_passthrough())
+        };
+        self.control.set_input_locked(
+            pulsar_world_registry::pulsar_scene_model::presentation::get(&store.world)
+                .is_some_and(|presentation| presentation.input_locked()),
+        );
+        match held {
+            Some(passthrough) => {
+                scope.insert_resource(pulsar_world_registry::GameplayInputSuppressed {
+                    passthrough,
+                });
+            }
+            None => {
+                scope.remove_resource::<pulsar_world_registry::GameplayInputSuppressed>();
+            }
         }
         pulsar_world_registry::tick_live_components(
             &mut store.world,

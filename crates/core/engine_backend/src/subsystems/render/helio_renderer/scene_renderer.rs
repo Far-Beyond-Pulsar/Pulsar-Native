@@ -111,6 +111,9 @@ pub struct FrameView {
     pub eye: DVec3,
     /// The authored space of a camera traversing space boundaries.
     pub coordinate_space: Option<u32>,
+    /// Which scene camera this is; `None` for the host's own. A change of it
+    /// is a camera cut.
+    pub identity: Option<crate::scene::CameraIdentity>,
     pub forward: Vec3,
     pub up: Vec3,
     /// Width over height.
@@ -230,6 +233,12 @@ pub struct SceneRenderer {
     last_errors: Vec<String>,
     /// The camera of the frame [`Self::prepare_frame`] placed.
     camera: Option<Camera>,
+    /// Starts the world's dissolves ([`super::view_transition`]).
+    outgoing: super::view_transition::OutgoingView,
+    /// Whether the world's fade and dissolve are drawn.
+    pub(super) view_transitions: bool,
+    /// The object of the scene camera it looked through, if one.
+    view_object: Option<pulsar_scenedb::Entity>,
     /// Where that camera was and what it saw, for ranking loads and texture
     /// uploads ([`crate::scene::set_asset_view`]).
     asset_view: Option<pulsar_scenedb::AssetViewer>,
@@ -417,6 +426,9 @@ impl SceneRenderer {
             read: None,
             last_errors: Vec::new(),
             camera: None,
+            outgoing: Default::default(),
+            view_transitions: true,
+            view_object: None,
             asset_view: None,
             ground: GroundQueries::default(),
             host_parts,
@@ -764,9 +776,14 @@ impl SceneRenderer {
     ) -> Option<pulsar_settings::overrides::SettingOverride> {
         // The view's own field of view overrides nothing: no scene read.
         drawn.set_by?;
-        let view_id = self.camera.as_ref()?.view_id;
+        let view = super::render_features::ViewCamera {
+            view_id: self.camera.as_ref()?.view_id,
+            object: self.view_object,
+            // Which optics drive a view does not follow its shape.
+            aspect: 1.0,
+        };
         let store = self.scene.read_traced();
-        super::render_features::view_field_of_view_override(&store.world, view_id, drawn)
+        super::render_features::view_field_of_view_override(&store.world, &view, drawn)
     }
 
     /// Take this frame's turn with the scene (`crate::scene::lock`, "Turns"):
@@ -814,6 +831,21 @@ impl SceneRenderer {
         self.sync_post_baseline();
         for (key, payload) in &self.view_payloads {
             payloads.insert_any(key, payload.clone());
+        }
+        // The world's fade and dissolve. The first frame of a dissolve draws
+        // the view shown before.
+        let transition = if self.view_transitions {
+            pulsar_scene_model::view_transition::view_transition(&self.scene.read_traced().world)
+        } else {
+            Default::default()
+        };
+        let (view, transition) = self.outgoing.frame(transition, *view);
+        let view = &view;
+        if transition.fade > 0.0 || transition.dissolve > 0.0 {
+            payloads.insert_any(
+                helio_frame_api::view::VIEW_TRANSITION.key(),
+                std::sync::Arc::new(transition),
+            );
         }
 
         // The live settings: the TSR preset, the render scale while TSR is off
@@ -904,6 +936,19 @@ impl SceneRenderer {
             ),
         };
         camera.coordinate_space = view.coordinate_space;
+        camera.identity = view.identity.map(crate::scene::CameraIdentity::bits);
+        // What the plugins match to this view: the camera's own object first.
+        let view_camera = super::render_features::ViewCamera {
+            view_id: camera.view_id,
+            object: view.identity.map(|identity| identity.object),
+            aspect: view.aspect,
+        };
+        self.view_object = view_camera.object;
+        super::render_features::view_selections(
+            &self.scene.read_traced().world,
+            &view_camera,
+            &mut payloads,
+        );
         // A perspective view whose optics set its field of view (a lens: the
         // field of view of its focal length on its sensor) renders that one,
         // as a physical camera would (`ViewFieldOfViewRegistration`).
@@ -913,8 +958,7 @@ impl SceneRenderer {
                     profiling::profile_scope!("helio_view_field_of_view");
                     super::render_features::view_optics_field_of_view(
                         &self.scene.read_traced().world,
-                        camera.view_id,
-                        view.aspect,
+                        &view_camera,
                     )
                 };
                 if let Some(optics) = optics {
@@ -936,11 +980,7 @@ impl SceneRenderer {
         // (`ViewOverscanRegistration`).
         let overscan = {
             profiling::profile_scope!("helio_view_overscan");
-            super::render_features::view_overscan(
-                &self.scene.read_traced().world,
-                camera.view_id,
-                view.aspect,
-            )
+            super::render_features::view_overscan(&self.scene.read_traced().world, &view_camera)
         };
         let camera = camera.with_overscan(overscan);
         let camera = view.crop.map_or(camera.clone(), |crop| {
