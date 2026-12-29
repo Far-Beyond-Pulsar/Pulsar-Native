@@ -4,9 +4,9 @@
 //! All editors (built-in and plugin-based) are handled through the trait system.
 
 use editor_task_queue::{TaskDescription, TaskDuration};
-use gpui::{App, Context, Window};
+use gpui::{App, AppContext as _, Context, Entity, Window};
 use std::path::{Path, PathBuf};
-use ui::dock::DockItem;
+use ui::dock::{live_popouts, DockArea, DockItem, DockPlacement, TabPanel};
 use ui_file_manager::FileSelected;
 
 use super::{open_editors::OpenEditorInfo, PulsarApp};
@@ -33,35 +33,73 @@ fn class_source_file(
         .find(|source| engine_fs::virtual_fs::is_file(source) && claimed(source))
 }
 
-/// Activate the tab that already edits `target_path`, anywhere in the dock
-/// tree under `item`. `false` when no tab has that file open.
+/// The tab of `dock` that edits `path`: where its group is, the group, and the
+/// tab's index there. Of several, one that is showing.
+///
+/// Walks the live tab groups. `DockArea::items` is what the centre was last set
+/// to, and holds no group once one is split.
+fn tab_for_path(
+    dock: &Entity<DockArea>,
+    path: &Path,
+    cx: &App,
+) -> Option<(DockPlacement, Entity<TabPanel>, usize)> {
+    let mut found = None;
+    for (placement, group) in dock.read(cx).tab_panels(cx) {
+        let tabs = group.read(cx);
+        let active = tabs.active_tab_index();
+        for (ix, panel) in tabs.all_panels().iter().enumerate() {
+            if panel.panel_file_path(cx).as_deref() != Some(path) {
+                continue;
+            }
+            if active == Some(ix) {
+                return Some((placement, group.clone(), ix));
+            }
+            found.get_or_insert_with(|| (placement, group.clone(), ix));
+        }
+    }
+    found
+}
+
+/// Activate the tab that already edits `path`: in `dock`, which `window` shows,
+/// or in a pop-out window, which comes to the front. `false` when no tab has
+/// that file open.
 pub(super) fn activate_editor_for_path(
-    item: &DockItem,
-    target_path: &Path,
+    dock: &Entity<DockArea>,
+    path: &Path,
     window: &mut Window,
     cx: &mut App,
 ) -> bool {
-    match item {
-        DockItem::Split { items, .. } => items
-            .iter()
-            .any(|item| activate_editor_for_path(item, target_path, window, cx)),
-        DockItem::Tabs { view, .. } => {
-            let panels = view.read(cx).all_panels();
-            if let Some(index) = panels.iter().position(|panel| {
-                panel
-                    .panel_file_path(cx)
-                    .is_some_and(|file| file == target_path)
-            }) {
-                view.update(cx, |tabs, cx| {
-                    tabs.set_active_tab(index, window, cx);
-                });
-                true
-            } else {
-                false
-            }
+    if let Some((placement, tabs, ix)) = tab_for_path(dock, path, cx) {
+        if placement != DockPlacement::Center && !dock.read(cx).is_dock_open(placement, cx) {
+            dock.update(cx, |dock, cx| dock.toggle_dock(placement, window, cx));
         }
-        DockItem::Tiles { .. } | DockItem::Panel { .. } => false,
+        tabs.update(cx, |tabs, cx| tabs.set_active_tab(ix, window, cx));
+        return true;
     }
+    for popout in live_popouts(cx) {
+        let Some(dock) = popout.dock_area.upgrade() else {
+            continue;
+        };
+        let Some((_, tabs, ix)) = tab_for_path(&dock, path, cx) else {
+            continue;
+        };
+        let show = |window: &mut Window, cx: &mut App| {
+            tabs.update(cx, |tabs, cx| tabs.set_active_tab(ix, window, cx));
+            window.activate_window();
+        };
+        // The window being updated cannot be updated again.
+        if popout.window == window.window_handle() {
+            show(window, cx);
+            return true;
+        }
+        if cx
+            .update_window(popout.window, |_, window, cx| show(window, cx))
+            .is_ok()
+        {
+            return true;
+        }
+    }
+    false
 }
 
 impl PulsarApp {
@@ -163,16 +201,6 @@ impl PulsarApp {
         find_and_activate(&items, &mut current_index, target_index, window, cx)
     }
 
-    fn activate_open_editor_by_path(
-        &self,
-        target_path: &Path,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> bool {
-        let items = self.state.dock_area.read(cx).items().clone();
-        activate_editor_for_path(&items, target_path, window, cx)
-    }
-
     /// Open a path in the appropriate editor using the plugin system.
     ///
     /// This is the ONLY method needed for file opening - the plugin system handles everything.
@@ -270,7 +298,7 @@ impl PulsarApp {
             self.state.push_navigation(path.clone());
         }
 
-        if self.activate_open_editor_by_path(&path, window, cx) {
+        if activate_editor_for_path(&self.state.dock_area, &path, window, cx) {
             tracing::debug!("Activated existing editor for: {:?}", path);
             self.refresh_open_editor_snapshot(cx);
             return;
