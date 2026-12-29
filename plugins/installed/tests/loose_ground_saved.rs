@@ -1,6 +1,8 @@
 //! Somebody walks through snow in a game: it slows them down, and
 //! their tracks are there again when the game is loaded.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::Path;
 
 use installed_plugins as _;
