@@ -1101,6 +1101,7 @@ dependencies = [
  "pulsar_script_vm",
  "pulsar_settings",
  "pulsar_solids",
+ "pulsar_treads",
  "pulsar_world_registry",
  "quasar-audio",
  "quasar-dsp",
@@ -14467,6 +14468,7 @@ dependencies = [
  "pulsar_script_vm",
  "pulsar_settings",
  "pulsar_solids",
+ "pulsar_treads",
  "pulsar_world_registry",
  "rapier3d 0.35.3",
  "rust-i18n",
@@ -16522,6 +16524,14 @@ dependencies = [
  "tempfile",
  "tracing",
  "uuid 1.25.0",
+]
+
+[[package]]
+name = "pulsar_treads"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.5",
+ "scenedb_api",
 ]
 
 [[package]]
@@ -23867,6 +23877,7 @@ dependencies = [
  "pulsar_findings",
  "pulsar_reflection",
  "pulsar_scene_model",
+ "pulsar_treads",
  "pulsar_world_registry",
  "rayon",
  "scenedb_api",

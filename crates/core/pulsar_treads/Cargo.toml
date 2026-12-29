@@ -1,0 +1,13 @@
+[package]
+name = "pulsar_treads"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Where feet, wheels and bodies press on the ground, how hard, and how they slide over it: a log that whoever has them on the ground writes and whoever shows or hears it reads, headless and naming no kind."
+
+[dependencies]
+pulsar_scenedb = { workspace = true }
+glam = { workspace = true }
+
+[lints]
+workspace = true
