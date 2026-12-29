@@ -303,6 +303,7 @@ mod tests {
             frames: Vec::new(),
             layers: vec!["quest".to_owned()],
             kept: Vec::new(),
+            gone: HashSet::new(),
             cells: (0..count).map(cell).collect(),
             units: (0..all)
                 .map(|n| Unit {

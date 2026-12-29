@@ -3,6 +3,9 @@ name = "plugin_manager"
 version = "0.1.0"
 edition = "2021"
 
+[package.metadata.cargo-shear]
+ignored = ["plugin_loader_fixture"]
+
 [dependencies]
 # Plugin editor providers count only while their plugin is enabled.
 pulsar_plugins = { workspace = true }
@@ -17,7 +20,7 @@ pulsar_world_registry = { workspace = true }
 # Attaches each loaded plugin library's copy of Helio to the host's shared state and task host.
 helio-core = { workspace = true }
 # Attaches each loaded library's parking lot to the host's (a lost wakeup otherwise).
-parking_lot_core = "0.9"
+parking_lot_core = { workspace = true }
 profiling = { workspace = true }
 # Hands each loaded plugin the host's Gamma event bus (#930).
 pulsar_events = { workspace = true }
@@ -52,11 +55,10 @@ pulsar_library_image = { workspace = true }
 
 [dev-dependencies]
 pulsar_library_image = { workspace = true, features = ["test-support"] }
-env_logger = "=0.11.11"
 # The headless suite builds real windows and a real (unstarted) language servers service.
 gpui-ce = { workspace = true, features = ["test-support"] }
 pulsar_lsp = { workspace = true }
-plugin_loader_fixture = { path = "tests/fixtures/plugin_loader_fixture" }
+plugin_loader_fixture = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

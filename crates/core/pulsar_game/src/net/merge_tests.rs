@@ -6,6 +6,7 @@ use super::super::protocol::Call;
 use super::super::{id_of, Lanes};
 use super::*;
 use crate::zones::links::{decode, encode};
+use engine_backend::scene::level_streaming::layers::LayerState;
 
 const A: Zone = Zone(0);
 const B: Zone = Zone(1);
@@ -356,6 +357,122 @@ fn the_world_has_one_game_state_and_destroyed_things_stay_so() {
     test.merge.hear_zone(A, destroyed("lamp"), test.now);
     test.merge.hear_zone(B, destroyed("lamp"), test.now);
     assert_eq!(test.merge.publish(test.now).len(), 1, "said once");
+}
+
+/// What a zone says of the layer `east`, with the objects that are back.
+fn east(state: LayerState, unloads: u32, back: &[&str], elsewhere: &[&str]) -> ZoneSays {
+    let names = |ids: &[&str]| ids.iter().map(|id| id.to_string()).collect();
+    ZoneSays::Layer {
+        layer: "east".into(),
+        to: LayerSetting { state, unloads },
+        objects: Unloaded {
+            back: names(back),
+            elsewhere: names(elsewhere),
+        },
+    }
+}
+
+/// Of each of `orders`, whether the layer was unloaded, and which objects are
+/// back and are not.
+fn unloaded(orders: Vec<Order>) -> Vec<(bool, Vec<String>, Vec<String>)> {
+    let layers = orders.into_iter().map(|order| match order {
+        Order::Layer {
+            is_unloaded,
+            objects,
+            ..
+        } => (is_unloaded, objects.back, objects.elsewhere),
+        _ => panic!("only layers"),
+    });
+    layers.collect()
+}
+
+/// Each zone says that a layer was unloaded, and players hear it once. What had
+/// been destroyed in it can be destroyed again.
+#[test]
+fn a_layer_is_unloaded_once() {
+    let mut test = Test::new();
+    let destroyed = || ZoneSays::Destroyed {
+        stable_id: "lamp".into(),
+    };
+    test.merge.hear_zone(A, destroyed(), test.now);
+    assert_eq!(test.merge.publish(test.now).len(), 1);
+    let (now, merge) = (test.now, &mut test.merge);
+    for zone in [A, B] {
+        merge.hear_zone(zone, east(LayerState::On, 1, &["lamp"], &[]), now);
+    }
+    let lamp = vec!["lamp".to_owned()];
+    assert_eq!(unloaded(merge.publish(now)), [(true, lamp, vec![])]);
+    // Turned off, it is not unloaded again.
+    for zone in [A, B] {
+        merge.hear_zone(zone, east(LayerState::Off, 1, &[], &[]), now);
+    }
+    assert_eq!(unloaded(merge.publish(now)), [(false, vec![], vec![])]);
+    merge.hear_zone(A, destroyed(), now);
+    assert_eq!(merge.publish(now).len(), 1, "it was back");
+}
+
+/// Each zone knows only which of its own objects are back, and the one that says
+/// it last is heard too. What ended in another zone than it began in is not back.
+#[test]
+fn every_zone_says_what_is_back_with_a_layer() {
+    let mut test = Test::new();
+    let (now, merge) = (test.now, &mut test.merge);
+    for (zone, id) in [(A, "lamp"), (B, "door"), (B, "cart")] {
+        let stable_id = id.to_owned();
+        merge.hear_zone(zone, ZoneSays::Destroyed { stable_id }, now);
+    }
+    assert_eq!(merge.publish(now).len(), 3);
+    // The other zone still has the ship.
+    let gone = ["cart", "ship"];
+    merge.hear_zone(B, east(LayerState::On, 1, &["door"], &[]), now);
+    merge.hear_zone(A, east(LayerState::On, 1, &["lamp"], &gone), now);
+    let names = |id: &str| vec![id.to_owned()];
+    let expected = [
+        (true, names("door"), vec![]),
+        (false, names("lamp"), names("cart")),
+    ];
+    assert_eq!(unloaded(merge.publish(now)), expected);
+}
+
+/// The link to a zone is lost while a layer is unloaded. The players hear of it
+/// when the zone is back, and what was destroyed since is destroyed; whether or
+/// not anyone had set the layer before.
+#[test]
+fn an_unload_is_not_missed_while_a_zone_is_away() {
+    for known in [false, true] {
+        let mut test = Test::new();
+        let (now, merge) = (test.now, &mut test.merge);
+        if known {
+            merge.hear_zone(A, east(LayerState::Off, 0, &[], &[]), now);
+        }
+        let destroyed = |id: &str| ZoneSays::Destroyed {
+            stable_id: id.to_owned(),
+        };
+        for id in ["lamp", "door"] {
+            merge.hear_zone(A, destroyed(id), now);
+        }
+        merge.publish(now);
+
+        merge.lost(A);
+        let begin = ZoneSays::Begin {
+            level: Some("a.level".to_owned()),
+            start: true,
+        };
+        let back = east(LayerState::On, 1, &["door", "lamp"], &[]);
+        for says in [begin, back, destroyed("door")] {
+            merge.hear_zone(A, says, now);
+        }
+        let mut orders = merge.publish(now);
+        let Some(Order::Destroyed { stable_id }) = orders.pop() else {
+            panic!("the door was destroyed again");
+        };
+        assert_eq!(stable_id, "door");
+        let both = vec!["door".to_owned(), "lamp".to_owned()];
+        assert_eq!(unloaded(orders), [(true, both, vec![])]);
+        // One that hears the same from the other zone does nothing more.
+        merge.hear_zone(B, east(LayerState::On, 1, &[], &[]), now);
+        assert_eq!(merge.publish(now).len(), 0);
+    }
 }
 
 #[test]

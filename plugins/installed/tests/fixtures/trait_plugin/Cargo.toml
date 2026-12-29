@@ -5,6 +5,9 @@ edition = "2024"
 publish = false
 description = "The trait proof's fixture plugin: its root crate defines a trait and a role and implements the trait natively (plugins/installed/tests/traits.rs)"
 
+[package.metadata.cargo-shear]
+ignored = ["pulsar_scenedb", "pulsar_world_registry", "serde", "serde_json", "tracing"]
+
 [dependencies]
 pulsar_plugins = { workspace = true }
 # The trait's folder (an embedded trait file served at plugins/<id>/traits/).
