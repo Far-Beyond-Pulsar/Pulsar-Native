@@ -10,8 +10,6 @@
 //!
 //! Run: cargo test --release -p plugin_manager --test integrity_before_load
 
-#![expect(clippy::disallowed_methods)]
-
 // Real files: libraries and manifests for the OS loader.
 #![allow(clippy::disallowed_methods)]
 

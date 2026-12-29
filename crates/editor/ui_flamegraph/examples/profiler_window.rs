@@ -217,7 +217,7 @@ async fn run_script(window: WindowHandle<ui::Root>, cx: &mut AsyncApp, script: S
                 }
             }
             Some("quit") => {
-                let _ = cx.update(|cx| cx.quit());
+                cx.update(|cx| cx.quit());
             }
             _ => {}
         }

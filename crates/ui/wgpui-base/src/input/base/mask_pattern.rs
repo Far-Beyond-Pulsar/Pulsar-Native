@@ -129,7 +129,7 @@ impl MaskPattern {
         }
     }
 
-    #[expect(unused)]
+    #[cfg(test)]
     fn tokens(&self) -> Option<&Vec<MaskToken>> {
         match self {
             Self::Pattern { tokens, .. } => Some(tokens),

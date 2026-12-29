@@ -2924,7 +2924,7 @@ fn a_simulated_gas_is_displaced_by_a_collider_flagged_for_fluids() {
     let row_bytes = side * 8;
     let padded =
         row_bytes.div_ceil(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT) * wgpu::COPY_BYTES_PER_ROW_ALIGNMENT;
-    let mut density = vec![0f32; (side * side * side as u32) as usize];
+    let mut density = vec![0f32; (side * side * side) as usize];
     for z in 0..side {
         let buffer = harness.device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("neural-fluids-sim-readback"),
@@ -2965,7 +2965,7 @@ fn a_simulated_gas_is_displaced_by_a_collider_flagged_for_fluids() {
         let bytes = buffer.slice(..).get_mapped_range().unwrap().to_vec();
         for y in 0..side {
             for x in 0..side {
-                let o = (y * padded as u32 + x * 8) as usize;
+                let o = (y * padded + x * 8) as usize;
                 density[(z * side * side + y * side + x) as usize] =
                     half_to_f32(u16::from_le_bytes([bytes[o], bytes[o + 1]]));
             }
@@ -5782,20 +5782,6 @@ fn what_another_participant_selected_is_outlined_in_their_color_and_ours_stays_y
 
 // ── Editor markers: another participant's camera, drawn in the scene ───────
 
-/// Pixels of `frame` that differ from `reference` and satisfy `is_color`.
-fn changed_pixels_where(
-    frame: &Frame,
-    reference: &Frame,
-    is_color: impl Fn(&[u8]) -> bool,
-) -> usize {
-    frame
-        .color
-        .chunks_exact(4)
-        .zip(reference.color.chunks_exact(4))
-        .filter(|(px, before)| px != before && is_color(px))
-        .count()
-}
-
 /// Mean per-pixel change (sum of the channels' differences) over the pixels
 /// that differ from `reference`, and how many there are.
 fn mean_change(frame: &Frame, reference: &Frame) -> (f64, usize) {
@@ -5812,27 +5798,6 @@ fn mean_change(frame: &Frame, reference: &Frame) -> (f64, usize) {
         }
     }
     (total as f64 / count.max(1) as f64, count)
-}
-
-/// Pixels of `frame` that differ from `reference` inside `rect` (`x0, y0, x1, y1`)
-/// and satisfy `is_color`.
-fn changed_in_rect(
-    frame: &Frame,
-    reference: &Frame,
-    rect: [i32; 4],
-    is_color: impl Fn(&[u8]) -> bool,
-) -> usize {
-    let mut count = 0;
-    for y in rect[1].max(0)..rect[3].min(SIZE as i32) {
-        for x in rect[0].max(0)..rect[2].min(SIZE as i32) {
-            let at = ((y as u32 * SIZE + x as u32) * 4) as usize;
-            let (px, before) = (&frame.color[at..at + 4], &reference.color[at..at + 4]);
-            if px != before && is_color(px) {
-                count += 1;
-            }
-        }
-    }
-    count
 }
 
 /// A participant's avatar at `position` looking along `forward` (a unit vector).

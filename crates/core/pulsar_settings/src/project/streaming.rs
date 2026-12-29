@@ -972,7 +972,7 @@ mod tests {
     /// Every key the policy reads: a non-default value and the field it changes.
     /// A new setting of the owner that is read elsewhere is listed in
     /// `READ_ELSEWHERE`; one that is in neither fails the coverage test.
-    #[allow(clippy::type_complexity)]
+    #[expect(clippy::type_complexity)]
     fn cases() -> Vec<(&'static str, ConfigValue, fn(&StreamingPolicy) -> u64)> {
         vec![
             (keys::TEXTURE_VRAM_BUDGET_MB, 1500_i64.into(), |p| {

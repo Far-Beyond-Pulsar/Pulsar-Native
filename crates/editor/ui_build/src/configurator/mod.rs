@@ -845,7 +845,7 @@ mod tests {
         let handle: gpui::AnyWindowHandle = window.into();
         let headless = gpui::headless::HeadlessWindow::attach(handle, &mut cx).expect("GPU");
         let view = view.unwrap();
-        let vcx = VisualTestContext::from_window(handle, &mut cx);
+        let vcx = VisualTestContext::from_window(handle, &cx);
         vcx.run_until_parked();
         std::fs::create_dir_all(&dir).unwrap();
         let save = |cx: &mut TestAppContext, name: &str| {
@@ -860,7 +860,7 @@ mod tests {
                 .unwrap();
         };
         save(&mut cx, "configurator");
-        let mut vcx = VisualTestContext::from_window(handle, &mut cx);
+        let mut vcx = VisualTestContext::from_window(handle, &cx);
         view.update(&mut vcx, |view, cx| {
             view.form_scroll.set_offset(point(px(0.), px(-200.)));
             view.list_scroll.set_offset(point(px(0.), px(-60.)));

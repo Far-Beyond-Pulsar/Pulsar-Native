@@ -184,7 +184,7 @@ impl Gpu {
     ) -> Option<wgpu::SubmissionIndex> {
         // A hair of yaw on alternate frames: a frame that looks unchanged could be skipped.
         renderer.set_editor_camera_state(EditorCameraState {
-            yaw: camera.yaw + if i % 2 == 0 { 2e-5 } else { 0.0 },
+            yaw: camera.yaw + if i.is_multiple_of(2) { 2e-5 } else { 0.0 },
             ..camera
         });
         renderer.set_capture_view(CaptureView {

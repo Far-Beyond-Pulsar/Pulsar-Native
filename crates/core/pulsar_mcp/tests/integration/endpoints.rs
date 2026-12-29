@@ -62,10 +62,10 @@ fn two_editors_keep_their_own_endpoint_files() {
 
     // A client that knows the project reaches that editor: each server
     // answers with its own token.
-    assert_eq!(ping(first.local_addr().port(), &first.token()), 200);
-    assert_eq!(ping(second.local_addr().port(), &second.token()), 200);
+    assert_eq!(ping(first.local_addr().port(), first.token()), 200);
+    assert_eq!(ping(second.local_addr().port(), second.token()), 200);
     assert_eq!(
-        ping(first.local_addr().port(), &second.token()),
+        ping(first.local_addr().port(), second.token()),
         401,
         "the tokens stay the editors' own"
     );
@@ -110,7 +110,7 @@ fn a_server_on_a_taken_port_binds_a_free_one() {
         format!("http://127.0.0.1:{}/mcp", second.local_addr().port()),
         "the endpoint file names the port the server actually got"
     );
-    assert_eq!(ping(second.local_addr().port(), &second.token()), 200);
+    assert_eq!(ping(second.local_addr().port(), second.token()), 200);
 
     first.stop();
     second.stop();

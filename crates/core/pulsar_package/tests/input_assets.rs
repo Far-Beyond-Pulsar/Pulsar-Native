@@ -263,7 +263,7 @@ fn the_projects_input_assets_ship_and_the_pawn_hears_them_from_the_pak() {
     );
 
     let key = pulsar_content::ContentKey::load_or_create(project.path()).unwrap();
-    let pak = pulsar_content::PakSet::open(&out.path().join("Content"), key).unwrap();
+    let pak = pulsar_content::PakSet::open(out.path().join("Content"), key).unwrap();
     let registry =
         pulsar_content::AssetRegistry::from_json(&pak.read("Pulsar/asset_registry.json").unwrap())
             .unwrap();

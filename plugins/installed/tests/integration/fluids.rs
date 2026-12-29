@@ -246,7 +246,7 @@ fn an_npc_swims_in_the_pond_and_stands_when_it_drains() {
     let goal = agent::Goal::Point([3.0, floats, 0.0].into());
     agent::move_to(&mut level.world, agent, goal).unwrap();
     let at = |level: &Level| level.world.get::<Transform>(npc).unwrap().load().position;
-    let mut play = |level: &mut Level, what: &str, done: &dyn Fn(&Level) -> bool| {
+    let play = |level: &mut Level, what: &str, done: &dyn Fn(&Level) -> bool| {
         for _ in 0..60 * 120 {
             build::play(&mut level.world);
             level.play_until(what, |_| true);

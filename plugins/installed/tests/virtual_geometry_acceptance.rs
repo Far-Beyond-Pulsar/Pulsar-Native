@@ -406,7 +406,7 @@ impl Harness {
         let start = Instant::now();
         loop {
             let frame = self.frames(renderer, 4);
-            if installed_plugins::meshes_plugin::meshes_component::host_part::virtual_geometry_runtime(&renderer)
+            if installed_plugins::meshes_plugin::meshes_component::host_part::virtual_geometry_runtime(renderer)
                 .expect("the viewport renderer is built")
                 .any_ready()
             {

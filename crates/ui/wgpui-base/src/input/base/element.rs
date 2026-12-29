@@ -3166,7 +3166,7 @@ mod tests {
         );
 
         // Styles fully inside the ranges are unchanged.
-        #[allow(clippy::single_range_in_vec_init)] // a one-range slice is the value under test
+        #[expect(clippy::single_range_in_vec_init)] // a one-range slice is the value under test
         let clipped = clip_styles_to_ranges(styles.clone(), &[0..20]);
         assert_eq!(
             clipped

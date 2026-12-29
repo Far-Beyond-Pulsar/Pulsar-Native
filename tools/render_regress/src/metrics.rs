@@ -495,7 +495,11 @@ mod tests {
             let mut rgb = Vec::new();
             for y in 0..h as usize {
                 for x in 0..w as usize {
-                    let base = if (x + shift) / 16 % 2 == 0 { 60 } else { 200 };
+                    let base = if ((x + shift) / 16).is_multiple_of(2) {
+                        60
+                    } else {
+                        200
+                    };
                     rgb.push([change(x, y, base); 3]);
                 }
             }

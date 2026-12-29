@@ -131,7 +131,7 @@ fn frame(gpu: &Gpu, rd: &mut HelioRenderer, cam: EditorCameraState, i: usize) ->
     let view = gpu.texture.create_view(&Default::default());
     // A hair of yaw on alternate frames: the renderer must not skip a frame it thinks unchanged.
     rd.set_editor_camera_state(EditorCameraState {
-        yaw: cam.yaw + if i % 2 == 0 { 2e-5 } else { 0.0 },
+        yaw: cam.yaw + if i.is_multiple_of(2) { 2e-5 } else { 0.0 },
         ..cam
     });
     rd.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
@@ -154,11 +154,7 @@ fn frame(gpu: &Gpu, rd: &mut HelioRenderer, cam: EditorCameraState, i: usize) ->
 
 fn stat(rd: &HelioRenderer, key: &str) -> f32 {
     rd.frame_stats()
-        .and_then(|s| {
-            s.iter()
-                .find(|(n, _)| n.to_string() == key)
-                .map(|(_, v)| v as f32)
-        })
+        .and_then(|s| s.iter().find(|(n, _)| *n == key).map(|(_, v)| v as f32))
         .unwrap_or(0.0)
 }
 
@@ -882,7 +878,7 @@ fn the_band_gate_compares_clade_to_the_impostors_own_step() {
 /// the first frame, and never switched, so no toggle can block a measurement. Every pose's frame goes to
 /// frames/<mode>/ (PNG), the still poses' per-pixel deviation (f32), and per moving sequence the motion bits
 /// (full size) and the quarter-size frames; meta.json lists them with GPU ms and the Clade counters.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn render_split(
     m: &str,
     gpu: &Gpu,
@@ -1899,7 +1895,7 @@ fn clade_ab() {
             }
             // The floor: A again at the poses kept from B's pass.
             toggles.push(set_mode(&gpu, &state, &mut rd, Mode::A, list[0].cam));
-            for (&i, _) in &b_frames {
+            for &i in b_frames.keys() {
                 let ms = settle(&gpu, &mut rd, list[i].cam, settle_n);
                 let a2 = gpu.read();
                 let m = compare(&held[1][i], &a2, &held[0][i], size as usize);
@@ -2019,7 +2015,7 @@ fn clade_ab() {
 }
 
 /// Thresholds from the A/A floor, verdicts, the report (report.md, results.json, worst sheets).
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn finish(
     out: &Path,
     plants: &[Plant],

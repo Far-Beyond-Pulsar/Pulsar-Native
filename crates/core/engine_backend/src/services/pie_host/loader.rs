@@ -359,7 +359,8 @@ mod tests {
         let file = dir.path().join("my_game.dll");
         std::fs::write(&file, b"not a library").unwrap();
         // The operating system's own refusal, through the real call.
-        let error = unsafe { Library::new(&file) }.err().expect("not loadable");
+        // SAFETY: the file is no library, so nothing of it is loaded or run.
+        let error = unsafe { Library::new(&file) }.expect_err("not loadable");
         let text = explain_load_error(&file, &error);
         assert!(text.starts_with("Failed to load game library: "), "{text}");
         assert!(

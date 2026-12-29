@@ -22,8 +22,6 @@
 //! generation record ([`apply`]). No Cargo file anywhere holds a path
 //! outside the project. See `docs/public/docs/engine-dev/building/game-build.md`.
 
-#![cfg_attr(test, expect(clippy::disallowed_methods))]
-
 pub mod apply;
 pub mod credits;
 pub mod descriptor;

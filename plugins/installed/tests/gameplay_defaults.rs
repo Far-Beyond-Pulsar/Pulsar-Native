@@ -15,7 +15,7 @@ use std::sync::Mutex;
 
 use installed_plugins as _;
 
-use gameplay_plugin::files::{DEFAULT_MAPPING, FILES, PLAYER_CHARACTER_GRAPH};
+use gameplay_plugin::files::{FILES, PLAYER_CHARACTER_GRAPH};
 const CHARACTER_CLASS: &str = "CharacterComponent";
 use pulsar_events::gamma::{Channel, DynEvent, DynValue};
 use pulsar_events::{EventHub, FlushPoint};

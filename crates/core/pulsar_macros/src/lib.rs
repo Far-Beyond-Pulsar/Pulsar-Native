@@ -9,8 +9,6 @@
 //! - `exec_output!()` - Define execution output points in control flow nodes
 //! - `generate_icon_enum!()` - Generate an icon enum from SVG files in a directory
 
-#![cfg_attr(test, expect(clippy::disallowed_methods))]
-
 use proc_macro::TokenStream;
 use quote::quote;
 use syn::parse_macro_input;

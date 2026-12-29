@@ -317,7 +317,7 @@ fn is_full(game: &TickLoop) -> bool {
 fn a_dam_break_on_a_planet_is_saved_and_loaded() {
     let project = dammed();
     let mut server = game();
-    server.set_save_dir(&project.folder.path().join("saves"));
+    server.set_save_dir(project.folder.path().join("saves"));
     server.request_level("a.level");
     let mut games = [server];
     run_until(&mut games, "the basin is full", |g| is_full(&g[0]));

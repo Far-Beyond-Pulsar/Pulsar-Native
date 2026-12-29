@@ -2,8 +2,6 @@
 //! behind it, opened and read the way a game does. The process's
 //! filesystem is replaced, so this is a test of its own.
 
-#![expect(clippy::disallowed_methods)]
-
 // std::fs allowed: the test makes the pak set on disk before it loads it
 #![allow(clippy::disallowed_methods)]
 

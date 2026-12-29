@@ -1058,9 +1058,9 @@ fn tile_residency_probe() {
         };
         let forward = direction(yaw, pitch);
         // glam 0.3x deprecates these two in favour of `camera::rh`; the matrices are the same.
-        #[allow(deprecated)]
+        #[expect(deprecated)]
         let view = Mat4::look_to_rh(eye, forward, Vec3::Y);
-        #[allow(deprecated)]
+        #[expect(deprecated)]
         let proj = Mat4::perspective_infinite_reverse_rh(fov, width as f32 / height as f32, 0.1);
         let view_proj = proj * view;
         let mut frame_bytes = bytes_of_f32(&view_proj.to_cols_array());
@@ -1395,7 +1395,7 @@ fn tile_residency_probe() {
             let mut sorted = whole_cut.clone();
             sorted.sort_by(f64::total_cmp);
             let threshold = percentile(&sorted, 0.95);
-            for v in 0..4 {
+            for (v, name) in names.iter().enumerate().take(4) {
                 let tile = if cls == "all" {
                     &s.tile_all[v]
                 } else {
@@ -1425,7 +1425,7 @@ fn tile_residency_probe() {
                 let paired = 100.0 * paired / paired_n.max(1) as f64;
                 eprintln!(
                     "TILE   tiles[{cls}] {:<34} bordered MB p50={:.1} p95={:.1} max={:.1} | saving p50={:.1}% p95={:.1}% max={:.1}% | payload-only MB p95={:.1} saving p95={:.1}% | paired top-5% frames {:.1}% | pages p50={g50:.0} p95={g95:.0}",
-                    names[v],
+                    name,
                     mb(t50), mb(t95), mb(tmax),
                     100.0 * (1.0 - t50 / w50), 100.0 * (1.0 - t95 / w95), 100.0 * (1.0 - tmax / wmax),
                     mb(p95), 100.0 * (1.0 - p95 / w95), paired,

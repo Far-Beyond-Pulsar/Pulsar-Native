@@ -198,7 +198,7 @@ fn passes(
         (std::mem::size_of::<GpuCameraUniforms>() * 2) as u64,
     );
     let debug_camera = buffer("Debug Camera Buffer", 64);
-    let stats = helio::FrameStats::new(&device);
+    let stats = helio::FrameStats::new(device);
     let store = SceneGpuStore::new(
         &EngineGpuContext::new(Arc::clone(device), Arc::clone(queue)),
         SceneGpuConfig {

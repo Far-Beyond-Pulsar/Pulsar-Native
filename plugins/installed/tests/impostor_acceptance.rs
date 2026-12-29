@@ -12,7 +12,6 @@
 use installed_plugins as _;
 use std::time::{Duration, Instant};
 
-use engine_backend::scene::SceneWorldExt;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use helio_mats::asset::{SurfaceMaterialDocument, MATERIAL_ASSET_KIND};
 use helio_mesh_api::MeshUpload;
@@ -490,7 +489,7 @@ fn a_small_mesh_is_drawn_from_its_impostor_and_a_near_one_from_its_triangles() {
         .expect("atlas time");
     drop(renderer);
     let mut renderer = harness.unjittered(&state, far);
-    let reloaded = harness.until_resident(&mut renderer, far);
+    let _reloaded = harness.until_resident(&mut renderer, far);
     assert_eq!(
         std::fs::metadata(&atlas)
             .and_then(|m| m.modified())
@@ -705,7 +704,7 @@ fn a_mesh_file_keeps_its_atlas_beside_it() {
     drop(renderer);
     let state = scene(placed);
     let mut renderer = harness.unjittered(&state, far);
-    let reloaded = harness.until_resident(&mut renderer, far);
+    let _reloaded = harness.until_resident(&mut renderer, far);
     assert_eq!(
         std::fs::metadata(&atlas)
             .and_then(|m| m.modified())

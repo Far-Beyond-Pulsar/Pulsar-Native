@@ -298,8 +298,7 @@ fn what_moves_goes_the_same_way_with_streaming_and_without() {
         let apart = is.iter().zip(was).map(|(a, b)| (a - b).abs());
         apart.fold(0.0, f64::max)
     };
-    for step in 0..whole.len() {
-        let [rolls, flies] = streamed[step];
+    for (step, [rolls, flies]) in streamed.iter().enumerate().take(whole.len()) {
         assert!(apart(step, 1) < 1.0e-6, "tick {step}: it flies {flies:?}");
         assert!(
             step > 100 || apart(step, 0) < 1.0e-4,

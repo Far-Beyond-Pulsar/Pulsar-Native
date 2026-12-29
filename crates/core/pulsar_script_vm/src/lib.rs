@@ -26,7 +26,6 @@
 //! pointers. Types are named by stable script names ([`Type`]); see
 //! [`types`] for how they bind to Rust types.
 
-#![cfg_attr(test, expect(clippy::disallowed_methods))]
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 pub(crate) mod adapters;

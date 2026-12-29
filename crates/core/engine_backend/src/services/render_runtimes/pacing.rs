@@ -524,8 +524,7 @@ mod tests {
         while clock < length {
             let interactive = runtimes.iter().filter(|r| r.interactive).count();
             let mut overdue = Overdue::new();
-            for index in 0..runtimes.len() {
-                let runtime = &runtimes[index];
+            for (index, runtime) in runtimes.iter_mut().enumerate() {
                 if runtime.last.is_some_and(|l| clock < l + runtime.interval) {
                     continue;
                 }
@@ -536,7 +535,7 @@ mod tests {
                     runtime.last.map(|last| clock - last),
                 );
                 match turn {
-                    HeavyTurn::Draw => draw_fake(&mut runtimes[index], &mut clock),
+                    HeavyTurn::Draw => draw_fake(runtime, &mut clock),
                     HeavyTurn::StandAside => {}
                     HeavyTurn::Overdue(waited) => overdue.offer(waited, index),
                 }

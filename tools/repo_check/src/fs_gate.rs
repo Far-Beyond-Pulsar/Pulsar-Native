@@ -1,7 +1,7 @@
 //! File access gate: who may touch the real disk.
 //!
 //! Clippy's `disallowed_methods` holds the rule (the root clippy.toml lists the methods); CI
-//! denies it for every library and binary. Clippy cannot see that somebody switched it off, so
+//! denies it everywhere. Clippy cannot see that somebody switched it off, so
 //! this reads the source and fails when:
 //! - the root clippy.toml does not ban one of the disk methods;
 //! - another clippy.toml, which clippy reads instead of the root one, stands outside the trees
@@ -10,7 +10,7 @@
 //!   with a reason ([`scan`]);
 //! - a listed file no longer lifts it: the list only shrinks.
 //!
-//! Tests, benches and examples may use the disk.
+//! Tests, benches and examples may use the disk, and say so at the top of each.
 
 mod methods;
 mod scan;

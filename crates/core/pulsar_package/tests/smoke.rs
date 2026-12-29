@@ -557,7 +557,7 @@ fn selected_plugin_render_pipeline_is_cooked_as_a_referenced_asset() {
         "the mesh and selected pipeline are counted"
     );
     let pak = pulsar_content::PakSet::open(
-        &report.out.join("Content"),
+        report.out.join("Content"),
         pulsar_content::ContentKey::load_or_create(&project).unwrap(),
     )
     .unwrap();

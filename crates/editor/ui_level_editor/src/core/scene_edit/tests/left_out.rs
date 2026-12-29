@@ -123,7 +123,7 @@ fn a_save_as_does_not_replace_a_split_level_that_cannot_be_read() {
 fn a_level_in_one_file_is_not_saved_over_one_that_was_split() {
     let folder = tempfile::tempdir().unwrap();
     let path = folder.path().join("town.level");
-    let mut state = LevelEditorState::new();
+    let state = LevelEditorState::new();
     let mut data = object("House", 1.0);
     data.id = "house".into();
     add_object(&mut state.scene.world_mut(), data, None);

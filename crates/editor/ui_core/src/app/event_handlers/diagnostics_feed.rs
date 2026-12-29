@@ -653,7 +653,7 @@ mod tests {
             new_text: "fixed".into(),
         };
         assert_eq!(
-            compute_before_after(&edit.file_path, &[edit.clone()]),
+            compute_before_after(&edit.file_path, std::slice::from_ref(&edit)),
             (None, Some("fixed".to_string()))
         );
         assert_eq!(compute_before_after("x", &[]), (None, None));

@@ -10,8 +10,6 @@
 //! - [`export_to`] writes the file in one step, and [`submit_export`] runs
 //!   that as an editor task.
 
-#![cfg_attr(test, expect(clippy::disallowed_methods))]
-
 use std::path::{Path, PathBuf};
 
 use editor_task_queue::{TaskDescription, TaskDuration, TaskId};
@@ -304,7 +302,7 @@ pub fn submit_export(
 
 #[cfg(test)]
 // The fixtures are set up with `std::fs`, outside the filesystem under test.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 mod tests {
     use super::*;
 

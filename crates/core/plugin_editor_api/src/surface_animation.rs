@@ -40,6 +40,70 @@ pub fn surface_animation<V: 'static>(
     })
 }
 
+type RenderSurface<V> = dyn Fn(&mut V, ElementGeometry, &mut Window, &mut Context<V>) -> bool;
+
+struct SurfaceDriver<V: 'static> {
+    generation: u64,
+    current_generation: Rc<Cell<u64>>,
+    entity: WeakEntity<V>,
+    interval: Duration,
+    render: Box<RenderSurface<V>>,
+    geometry: Cell<Option<ElementGeometry>>,
+    pending: Cell<bool>,
+}
+
+impl<V: 'static> SurfaceDriver<V> {
+    fn tick(self: &Rc<Self>, window: &mut Window, cx: &mut App) {
+        if self.current_generation.get() != self.generation || self.pending.get() {
+            return;
+        }
+        let Some(entity) = self.entity.upgrade() else {
+            return;
+        };
+        let Some(geometry) = self.geometry.get() else {
+            return;
+        };
+        if geometry
+            .bounds
+            .intersect(&geometry.content_mask.bounds)
+            .is_empty()
+        {
+            return;
+        }
+        // A minimized window shows nothing: draw nothing, but keep the timer so
+        // drawing resumes on restore.
+        let animate = window.is_window_minimized()
+            || entity.update(cx, |view, cx| (self.render)(view, geometry, window, cx));
+        if !animate {
+            return;
+        }
+        self.pending.set(true);
+        let weak = Rc::downgrade(self);
+        let interval = self.interval;
+        window
+            .spawn(cx, async move |cx| {
+                cx.background_executor().timer(interval).await;
+                let Some(animation) = weak.upgrade() else {
+                    return;
+                };
+                animation.pending.set(false);
+                // A removed tab may still have an old callback in a retained frame.
+                // Check the active scene so it cannot keep rendering in the background.
+                let _ = cx.update(|window, cx| {
+                    if animation.current_generation.get() == animation.generation
+                        && window.was_view_rendered(animation.entity.entity_id())
+                    {
+                        animation.tick(window, cx);
+                        if !window.is_window_minimized() {
+                            window.refresh_buffers();
+                        }
+                    }
+                });
+            })
+            .detach();
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -210,69 +274,5 @@ mod tests {
             tick(cx);
         }
         assert_eq!(samples.borrow().len(), stopped);
-    }
-}
-
-type RenderSurface<V> = dyn Fn(&mut V, ElementGeometry, &mut Window, &mut Context<V>) -> bool;
-
-struct SurfaceDriver<V: 'static> {
-    generation: u64,
-    current_generation: Rc<Cell<u64>>,
-    entity: WeakEntity<V>,
-    interval: Duration,
-    render: Box<RenderSurface<V>>,
-    geometry: Cell<Option<ElementGeometry>>,
-    pending: Cell<bool>,
-}
-
-impl<V: 'static> SurfaceDriver<V> {
-    fn tick(self: &Rc<Self>, window: &mut Window, cx: &mut App) {
-        if self.current_generation.get() != self.generation || self.pending.get() {
-            return;
-        }
-        let Some(entity) = self.entity.upgrade() else {
-            return;
-        };
-        let Some(geometry) = self.geometry.get() else {
-            return;
-        };
-        if geometry
-            .bounds
-            .intersect(&geometry.content_mask.bounds)
-            .is_empty()
-        {
-            return;
-        }
-        // A minimized window shows nothing: draw nothing, but keep the timer so
-        // drawing resumes on restore.
-        let animate = window.is_window_minimized()
-            || entity.update(cx, |view, cx| (self.render)(view, geometry, window, cx));
-        if !animate {
-            return;
-        }
-        self.pending.set(true);
-        let weak = Rc::downgrade(self);
-        let interval = self.interval;
-        window
-            .spawn(cx, async move |cx| {
-                cx.background_executor().timer(interval).await;
-                let Some(animation) = weak.upgrade() else {
-                    return;
-                };
-                animation.pending.set(false);
-                // A removed tab may still have an old callback in a retained frame.
-                // Check the active scene so it cannot keep rendering in the background.
-                let _ = cx.update(|window, cx| {
-                    if animation.current_generation.get() == animation.generation
-                        && window.was_view_rendered(animation.entity.entity_id())
-                    {
-                        animation.tick(window, cx);
-                        if !window.is_window_minimized() {
-                            window.refresh_buffers();
-                        }
-                    }
-                });
-            })
-            .detach();
     }
 }

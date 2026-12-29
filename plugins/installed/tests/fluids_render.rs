@@ -415,7 +415,7 @@ fn a_flat_sea() -> (Level, HelioRenderer) {
         let world = &mut *level.editor.scene.world_mut();
         let sun = world.entity_for("Sun").unwrap();
         let mut sun = world.get_mut::<Transform>(sun).unwrap();
-        sun.get_mut().rotation = [-60.0, 0.0, 0.0].into();
+        sun.get_mut().rotation = [-60.0, 0.0, 0.0];
     }
     let camera = EditorCameraState {
         position: [0.0, 14.0, 16.0],

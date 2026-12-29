@@ -360,7 +360,7 @@ pub fn hero_hooks() -> Vec<Hook<'static>> {
 pub fn selection(pairs: &[(&str, &str)]) -> RoleSelection {
     let mut selection = RoleSelection::default();
     for (role, class) in pairs {
-        selection.set(*role, Some(format!("src/classes/{class}/graph_save.json")));
+        selection.set(role, Some(format!("src/classes/{class}/graph_save.json")));
     }
     selection
 }

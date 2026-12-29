@@ -197,20 +197,12 @@ mod opt_out {
     /// Two asset references; one opts out of raising events.
     #[engine_class(category = "Test", clone, debug, serialize, deserialize)]
     #[serde(default)]
+    #[derive(Default)]
     pub struct EventsOptOutProbe {
         #[property]
         pub raises: Option<AssetRef<InputMapAssetKind>>,
         #[property(events = false)]
         pub quiet: Option<AssetRef<InputMapAssetKind>>,
-    }
-
-    impl Default for EventsOptOutProbe {
-        fn default() -> Self {
-            Self {
-                raises: None,
-                quiet: None,
-            }
-        }
     }
 
     #[test]

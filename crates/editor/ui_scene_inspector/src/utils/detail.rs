@@ -352,7 +352,7 @@ mod tests {
     use pulsar_scene_model::attachments::NewInstance;
     use pulsar_scene_model::{TransformValue, UnresolvedComponent};
 
-    struct Opaque(#[allow(dead_code)] u32);
+    struct Opaque(#[expect(dead_code)] u32);
 
     fn object(world: &mut World) -> Entity {
         let entity = world.spawn();

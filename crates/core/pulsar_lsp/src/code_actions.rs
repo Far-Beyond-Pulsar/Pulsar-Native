@@ -66,6 +66,25 @@ pub fn get_unresolved_actions(result: &Value) -> Vec<Value> {
         .collect()
 }
 
+/// A spec's [`QuickFix`](pulsar_language::QuickFix) as the UI's code action.
+pub fn code_action_of(fix: pulsar_language::QuickFix) -> CodeAction {
+    CodeAction {
+        title: fix.title,
+        edits: fix
+            .edits
+            .into_iter()
+            .map(|edit| TextEdit {
+                file_path: edit.file_path,
+                start_line: edit.start_line,
+                start_column: edit.start_column,
+                end_line: edit.end_line,
+                end_column: edit.end_column,
+                new_text: edit.new_text,
+            })
+            .collect(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -108,24 +127,5 @@ mod tests {
             parse_code_actions(&result).is_empty(),
             "no edits in any of them"
         );
-    }
-}
-
-/// A spec's [`QuickFix`](pulsar_language::QuickFix) as the UI's code action.
-pub fn code_action_of(fix: pulsar_language::QuickFix) -> CodeAction {
-    CodeAction {
-        title: fix.title,
-        edits: fix
-            .edits
-            .into_iter()
-            .map(|edit| TextEdit {
-                file_path: edit.file_path,
-                start_line: edit.start_line,
-                start_column: edit.start_column,
-                end_line: edit.end_line,
-                end_column: edit.end_column,
-                new_text: edit.new_text,
-            })
-            .collect(),
     }
 }

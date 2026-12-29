@@ -12,7 +12,7 @@ use helio_component::cooked_texture::{
     COOK_VERSION, CookFormat, CookedLayout, CookedTexture, TextureUse, cook_as,
 };
 use helio_component::texture_tiles::{
-    BlockFormat, DerivedSource, LevelReader, MemorySource, TileSource, micro_page, tile_page,
+    BlockFormat, DerivedSource, MemorySource, TileSource, micro_page, tile_page,
 };
 use pulsar_scenedb::gpu::tile_pool::TileLayout;
 use pulsar_scenedb::{DerivedRequest, derive_cached, derived_stats, set_derived_cache_dir};

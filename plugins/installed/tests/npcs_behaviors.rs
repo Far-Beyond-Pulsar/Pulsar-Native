@@ -251,7 +251,7 @@ fn a_guard_patrols_chases_what_it_is_told_of_and_goes_back() {
     );
 
     // As a save or another server has it: one made from that knows it too.
-    let kept = serde_json::to_value(&*game.world.get::<AiControllerComponent>(mind).unwrap());
+    let kept = serde_json::to_value(game.world.get::<AiControllerComponent>(mind).unwrap());
     let kept = kept.unwrap();
     assert_eq!(kept["remembers"], json!({ "values": { "Seen": 7 } }));
     let guard_2 = object(&mut game.world, "guard_2", [-6.0, 0.0, 8.0]);
@@ -379,7 +379,7 @@ fn a_plan_fetches_the_nearest_thing_and_is_made_anew_after_a_load() {
     for _ in 0..3 {
         game.frame();
     }
-    let kept = serde_json::to_value(&*game.world.get::<AiControllerComponent>(mind).unwrap());
+    let kept = serde_json::to_value(game.world.get::<AiControllerComponent>(mind).unwrap());
     assert_eq!(
         kept.unwrap()["remembers"],
         json!({ "values": { "Armed": true } })

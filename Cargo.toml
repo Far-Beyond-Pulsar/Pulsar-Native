@@ -1144,6 +1144,8 @@ zstd = "0.13"
 allow_attributes = "warn"
 arc_with_non_send_sync = "allow"
 chunks_exact_to_as_chunks = "allow"
+# Fires on `assert_eq!(found, [one.clone()])`.
+cloned_ref_to_slice_refs = "allow"
 dbg_macro = "deny"
 # File IO goes through `engine_fs` (the root clippy.toml lists the methods;
 # architecture/std-fs-allowed.txt the files allowed to touch the disk).

@@ -134,9 +134,11 @@ fn stands_still(game: &mut TickLoop) {
     {
         let mut store = game.scene_store.write_traced();
         let world = &mut store.world;
-        let mut skies = world.query::<&AtmosphereComponent>();
-        let sky = skies.next().expect("a sky").0;
-        drop(skies);
+        let sky = world
+            .query::<&AtmosphereComponent>()
+            .next()
+            .expect("a sky")
+            .0;
         world
             .get_mut::<AtmosphereComponent>(sky)
             .expect("it")
