@@ -56,7 +56,7 @@ impl BuiltinEditorProvider for LevelEditorBuiltinProvider {
                 creation_directory: None,
                 cook: plugin_editor_api::file_types::copy_file_for_cook,
 
-                categories: vec!["Levels".to_string()],
+                categories: vec![LEVELS_CATEGORY.to_string()],
             },
             FileTypeDefinition {
                 id: FileTypeId::new("level.json"),
@@ -77,7 +77,7 @@ impl BuiltinEditorProvider for LevelEditorBuiltinProvider {
                 creation_directory: None,
                 cook: plugin_editor_api::file_types::copy_file_for_cook,
 
-                categories: vec!["Levels".to_string()],
+                categories: vec![LEVELS_CATEGORY.to_string()],
             },
         ];
         // The kinds of level plugins bring: the same file, their extension
@@ -106,7 +106,7 @@ impl BuiltinEditorProvider for LevelEditorBuiltinProvider {
                 }),
                 creation_directory: None,
                 cook: plugin_editor_api::file_types::copy_file_for_cook,
-                categories: vec!["Levels".to_string()],
+                categories: vec![LEVELS_CATEGORY.to_string()],
             });
         }
         types
@@ -205,4 +205,37 @@ pub fn register_all_builtin_editors(registry: &mut BuiltinEditorRegistry) {
     registry.register_linked();
 
     tracing::info!("Built-in editor registration complete");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use ui_level_editor::extend::LevelKindRegistration;
+
+    pulsar_plugins::inventory::submit! {
+        LevelKindRegistration {
+            origin: pulsar_plugins::engine_origin!(),
+            id: "test.world",
+            extension: "testworld",
+            display_name: || "Test World".to_string(),
+            icon: || ui::IconName::Map,
+            color: 0,
+            camera_mode: || ui_level_editor::CameraMode::Front,
+            camera_modes: || &[ui_level_editor::CameraMode::Front],
+            default_objects: || serde_json::json!([]),
+            render_pipeline: String::new,
+            level_components: &[],
+            build_panels: |_| Vec::new(),
+        }
+    }
+
+    /// A build tells levels from assets by this.
+    #[test]
+    fn every_kind_of_level_is_a_level_to_a_build() {
+        let types = LevelEditorBuiltinProvider.file_types();
+        assert!(types.iter().any(|it| it.extension == "testworld"));
+        for file_type in types {
+            assert!(file_type.is_level(), "{}", file_type.extension);
+        }
+    }
 }
