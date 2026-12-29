@@ -152,6 +152,50 @@ fn play_in_editor_streams_the_open_level() {
     pulsar_content::set_current(before);
 }
 
+/// A level that has layers and does not stream by distance plays from its
+/// snapshot too, with its layers as its settings say. Nothing of it is away for
+/// being far, so nobody is told that ground is absent.
+#[test]
+fn play_in_editor_has_the_layers_of_a_level_that_does_not_stream() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = tempfile::tempdir().unwrap();
+    let play = project.path().join("target/pie/play.level");
+    std::fs::create_dir_all(play.parent().unwrap()).unwrap();
+    let mut level: serde_json::Value = serde_json::from_str(&row_of_blocks("a", false)).unwrap();
+    level["objects"][1]["props"] = serde_json::json!({ "layer": "quest" });
+    level["world_settings"]["layers_off_at_start"] = "quest".into();
+    std::fs::write(&play, level.to_string()).unwrap();
+    let before = pulsar_content::current();
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+    let editor = RuntimeLevel::load(&play).unwrap().scene();
+    let here = |ids: [&str; 3]| {
+        let store = editor.read();
+        ids.map(|id| store.world.entity_for(id).is_some())
+    };
+    let opened = here(["a0", "a1", "a90"]);
+
+    let mut game = TickLoop::with_scene_store(Arc::clone(&editor), crate::TickMode::default(), 0);
+    game.set_blocking_level_loads(true);
+    game.load_world_roles(&play, project.path());
+    let mut session = crate::embed::PieSession::new(game, Some(play.display().to_string()));
+    session.tick();
+    let started = here(["a0", "a1", "a90"]);
+    let has_absent = !absent::areas(&editor.read().world).is_empty();
+    let has_layer = layers::set_on(&editor.read().world, "quest", true);
+    session.tick();
+    let on = here(["a0", "a1", "a90"]);
+    session.shutdown();
+    pulsar_content::set_current(before);
+
+    assert_eq!(opened, [true; 3], "the editor shows every layer");
+    assert_eq!(started, [true, false, true]);
+    assert!(has_layer);
+    assert_eq!(on, [true; 3]);
+    assert!(!has_absent);
+}
+
 /// A requested level streams around the camera while the game ticks, and
 /// the next level takes over whole.
 #[test]
