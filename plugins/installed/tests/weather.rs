@@ -2,11 +2,14 @@
 //! plugin computes it, the foliage's wind and the fog follow it, and a game asks
 //! `pulsar_air` for both.
 
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::lock::SceneLockExt as _;
+use fog_plugin::fog_component::weather::publish_weather;
 use fog_plugin::fog_component::{GlobalFogComponent, OfWeather};
 use glam::{DMat4, DQuat, DVec3, Vec3};
+use helio_pass_volumetric_fog::weather::{WeatherRound, SIDE as WEATHER_SIDE};
 use installed_plugins as _;
 use lights_plugin::lights_component::LightComponent;
 use pulsar_content::ContentRoot;
@@ -15,6 +18,7 @@ use pulsar_game::standalone::HEADLESS_STEP;
 use pulsar_game::tick::TickLoop;
 use pulsar_scene_model::{attachments, hierarchy_transform};
 use serde_json::json;
+use sky_plugin::sky_component::AtmosphereComponent;
 use voxel_plugin::voxel_component::{VoxelAir, VoxelTerrainComponent, VoxelTerrainLayersComponent};
 
 #[path = "common/blueprint_game.rs"]
@@ -80,7 +84,7 @@ fn fogs(game: &TickLoop) -> (GlobalFogComponent, Vec<GlobalFogComponent>) {
     let all = store.world.query::<&GlobalFogComponent>();
     let (made, mut own): (Vec<_>, Vec<_>) = all
         .map(|(_, fog)| fog.clone())
-        .partition(|fog| fog.of_weather == Some(OfWeather::Made));
+        .partition(|fog| matches!(fog.of_weather, Some(OfWeather::Made(_))));
     assert_eq!(own.len(), 1);
     (own.remove(0), made)
 }
@@ -94,12 +98,48 @@ fn is_the_weathers(game: &TickLoop, near: &pulsar_air::weather::Weather) {
         panic!("{own:?} does not follow the weather");
     };
     assert!((0.5..0.7).contains(&by), "{by} times the haze in dry air");
-    let over = |fog: &GlobalFogComponent| fog.medium.extinction / fog.medium.height_falloff;
-    let dust: f32 = made.iter().map(over).sum();
-    println!("dust takes {dust} of the light over the place: {near:?}");
-    // It asks twice a second.
-    let off = (dust - near.dims).abs();
-    assert!(off <= 0.1 * near.dims + 1.0e-3, "{dust} of {near:?}");
+    // There and further on, where there is more or less of it.
+    let store = game.scene_store.read_traced();
+    let round = publish_weather(&store.world, &mut Vec::new()).expect("its maps");
+    let round = round.downcast::<WeatherRound>().expect("them");
+    let mut dust = Vec::new();
+    for away in [0.0, 4.0e3, 1.5e4, 2.4e4] {
+        let place = DVec3::new(-0.6, 0.0, 0.8) * away;
+        let takes = round.takes_at(place);
+        let over = |fog: &GlobalFogComponent| {
+            let Some(OfWeather::Made(amount)) = fog.of_weather else {
+                unreachable!("all of them are made");
+            };
+            let takes = takes[amount as usize];
+            assert!(takes <= fog.medium.extinction, "{fog:?} takes {takes}");
+            takes / fog.medium.height_falloff
+        };
+        let near = pulsar_air::weather::at(&store.world, place).expect("weather");
+        let there: f32 = made.iter().map(over).sum();
+        // Its points are a km apart, and the edge of a cloud may be between two.
+        let off = (there - near.dims).abs();
+        assert!(off <= 0.1 * near.dims + 0.02, "{there} of {near:?}");
+        dust.push(there);
+    }
+    println!("dust takes {dust:?} of the light from above: {near:?}");
+}
+
+/// The weather stays as it is, and the fog has the time to become that.
+fn stands_still(game: &mut TickLoop) {
+    {
+        let mut store = game.scene_store.write_traced();
+        let world = &mut store.world;
+        let mut skies = world.query::<&AtmosphereComponent>();
+        let sky = skies.next().expect("a sky").0;
+        drop(skies);
+        world
+            .get_mut::<AtmosphereComponent>(sky)
+            .expect("it")
+            .weather_speed = 1.0e-3;
+    }
+    for _ in 0..200 {
+        game.tick_once();
+    }
 }
 
 /// Plays until there is weather, and a second more.
@@ -127,6 +167,17 @@ fn planet(
     kind: &str,
     sea: f64,
 ) -> TickLoop {
+    planet_at(folder, layers, (kind, sea), 0.0)
+}
+
+/// One whose middle is at this height in the world. It has a fog that follows the
+/// weather.
+fn planet_at(
+    folder: &std::path::Path,
+    layers: VoxelTerrainLayersComponent,
+    (kind, sea): (&str, f64),
+    middle: f64,
+) -> TickLoop {
     let sky = json!({
         "placement": "PlanetAtOwner", "planet_radius_km": RADIUS / 1000.0,
         "clouds_enabled": true, "cloud_coverage": 0.5, "weather_speed": 600.0,
@@ -149,8 +200,16 @@ fn planet(
         "sun": [component("LightComponent", json!({
             "general": { "light_type": "Directional" },
         }))],
+        "fog": [component("GlobalFogComponent", json!({
+            "mode": "HeightBased", "extinction": OWN_HAZE, "follows_weather": true,
+            "planet_center": [0.0, middle, 0.0], "planet_radius": RADIUS,
+        }))],
     });
-    let objects = vec![object("planet", 0.0), object("sun", 0.0)];
+    let objects = vec![
+        object("planet", middle),
+        object("sun", 0.0),
+        object("fog", 0.0),
+    ];
     write(
         &folder.join("a.level"),
         &level(objects, components, json!({})),
@@ -208,6 +267,7 @@ fn a_level_has_the_weather_of_its_wind_and_of_its_ground() {
     the_wind_and_the_fog_are_the_weathers_where_they_follow_it();
     no_dust_rises_from_a_sea();
     rain_wets_the_land_and_snow_lies_where_it_is_cold();
+    mist_lies_on_a_planets_own_land();
 }
 
 /// The weather asks the terrain for its ground and the water for its sea, and
@@ -288,6 +348,15 @@ fn the_light_that_is_the_sun_tells_the_hour(game: &mut TickLoop) {
             .collect::<Vec<_>>()
     };
     let hours: Vec<_> = (0..8).map(|i| with_sun(sun(i))).collect();
+    // The mean of a day is the same at every hour, and that of its hours.
+    for place in 0..places().len() {
+        let day = hours[0][place].day_warmth;
+        let of_hours = hours.iter().map(|hour| hour[place].warmth).sum::<f32>() / 8.0;
+        assert!((of_hours - day).abs() < 1.0, "{of_hours} K and {day} K");
+        assert!(hours
+            .iter()
+            .all(|hour| (hour[place].day_warmth - day).abs() < 0.5));
+    }
     let range = |place: usize| {
         let warmth = hours.iter().map(|all| all[place].warmth);
         warmth.clone().fold(0.0, f32::max) - warmth.fold(1.0e3, f32::min)
@@ -348,7 +417,8 @@ fn the_wind_and_the_fog_are_the_weathers_where_they_follow_it() {
     assert_eq!((near.rain, near.snow), (0.0, 0.0));
     assert!(near.dust >= 0.0 && near.settles >= 0.0);
     assert_eq!(near.damp, 0.0);
-    is_the_weathers(&game, &near);
+    stands_still(&mut game);
+    is_the_weathers(&game, &weather(&game).expect("weather"));
     // Its gusts go as much faster as it blows harder.
     {
         let store = game.scene_store.read_traced();
@@ -367,4 +437,69 @@ fn the_wind_and_the_fog_are_the_weathers_where_they_follow_it() {
     assert_eq!(blows(&game), OWN_WIND);
     let (own, made) = fogs(&game);
     assert_eq!((own.of_weather, made.len()), (None, 0));
+}
+
+/// The fog knows the hills round who is seen from: its map of them is the
+/// terrain's own ground, and the low land is under it but in the valleys.
+fn mist_lies_on_a_planets_own_land() {
+    let folder = tempfile::tempdir().expect("a folder");
+    let green = VoxelTerrainLayersComponent::earth();
+    // The world's middle is a km over the planet's radius.
+    let middle = -RADIUS - 1000.0;
+    let mut game = planet_at(folder.path(), green, ("Earth", -2.0e4), middle);
+    let began = Instant::now();
+    let round = loop {
+        assert!(
+            began.elapsed() < Duration::from_secs(240),
+            "no weather comes"
+        );
+        game.tick_once();
+        std::thread::sleep(Duration::from_millis(1));
+        let mut store = game.scene_store.write_traced();
+        pulsar_world_registry::install_scene_subsystems(&mut store);
+        store.simulate();
+        let round = publish_weather(&store.world, &mut Vec::new());
+        let round = round.and_then(|round| round.downcast::<WeatherRound>().ok());
+        // The ground is all one height until it is known.
+        let hilly = |round: &Arc<WeatherRound>| round.ground.iter().any(|at| at.x != 0.0);
+        if let Some(round) = round.filter(hilly) {
+            break round;
+        }
+    };
+    let store = game.scene_store.read_traced();
+    let (_, terrain) = pulsar_solids::sources(&store.world)
+        .into_iter()
+        .find(|(_, placed)| placed.source.ball().is_some())
+        .expect("the planet");
+    let frame = terrain.source.frame().expect("where it is");
+    let middle = DVec3::Y * middle;
+    let (mut off, mut spread) = (0.0f64, 0.0f64);
+    let mut under = 0;
+    let points: Vec<usize> = (0..WEATHER_SIDE * WEATHER_SIDE).step_by(37).collect();
+    for index in &points {
+        let at = [index % WEATHER_SIDE, index / WEATHER_SIDE];
+        // Back from the map to the world.
+        let [a, b] = round.ground_at.ways;
+        let by = [0, 1].map(|k| at[k] as f64 - round.ground_at.at[k]);
+        let place = round.ground_at.anchor
+            + a / a.length_squared() * by[0]
+            + b / b.length_squared() * by[1];
+        let up = (place - middle).normalize();
+        let ray = pulsar_solids::Ray {
+            from: middle + up * (RADIUS + 2.0e4),
+            way: -up,
+            reach: 4.0e4,
+        };
+        let met = terrain.source.raycast(&ray.seen_from(&frame));
+        let height = 2.0e4 - met.expect("ground").distance;
+        let [ground, low] = round.ground[*index].truncate().truncate().to_array();
+        off += (height - f64::from(round.over + ground)).powi(2);
+        spread += f64::from(ground).powi(2);
+        under += usize::from(low < ground);
+    }
+    let count = points.len() as f64;
+    let (off, spread) = ((off / count).sqrt(), (spread / count).sqrt());
+    println!("ground {off} m off, hills of {spread} m, {under} of {count} over the low land");
+    assert!(off < 0.1 * spread, "{off} m off, hills of {spread} m");
+    assert!(under as f64 > 0.6 * count, "{under} of {count}");
 }
