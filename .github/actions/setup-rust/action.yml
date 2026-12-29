@@ -1,5 +1,5 @@
 name: Set up Rust
-description: The toolchain rust-toolchain.toml pins, and optionally the build cache
+description: The toolchain rust-toolchain.toml pins, cargo's settings, and optionally the build cache
 
 inputs:
   target:
@@ -9,28 +9,35 @@ inputs:
     description: Where Pulsar-Native is checked out
     default: "."
   cache:
-    description: Restore and save the build cache
+    description: Restore the build cache, and save it on main
     default: "false"
-  cache-save-if:
-    description: Whether this run may save the build cache
-    default: "true"
 
 runs:
   using: composite
   steps:
+    # No debug info: it outgrows the runners. Also none for build scripts, or the shared libraries they link are
+    # built twice under one name (docs/public/docs/engine-dev/building/build-lessons.md, section 2).
+    # RUSTFLAGS must stay unset: even empty, it replaces the flags of .cargo/config.toml.
     - shell: bash
       working-directory: ${{ inputs.directory }}
       env:
         TARGET: ${{ inputs.target }}
+        RUSTUP_MAX_RETRIES: "10"
       run: |
         rustup toolchain install --no-self-update
         if [ -n "$TARGET" ]; then rustup target add "$TARGET"; fi
-        # Full debug info of a dev build outgrows the runners.
-        echo "CARGO_PROFILE_DEV_DEBUG=0" >> "$GITHUB_ENV"
+        cat >> "$GITHUB_ENV" <<'ENV'
+        CARGO_TERM_COLOR=always
+        CARGO_INCREMENTAL=0
+        CARGO_NET_RETRY=10
+        CARGO_PROFILE_DEV_DEBUG=0
+        CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG=0
+        ENV
 
+    # Only main saves: other branches can't read a branch's cache, and it pushes out main's (10 GB for all).
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       if: inputs.cache == 'true'
       with:
         workspaces: ${{ inputs.directory }}
-        save-if: ${{ inputs.cache-save-if }}
+        save-if: ${{ github.ref == 'refs/heads/main' }}
         cache-on-failure: true
