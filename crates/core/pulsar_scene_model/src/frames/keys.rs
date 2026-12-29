@@ -32,14 +32,15 @@ pub(super) mod key_as_number {
 /// The key of the frame whose object has the id `stable_id`. The one place it
 /// is worked out: streaming, physics and the network have to agree on it.
 pub fn frame_key(stable_id: &str) -> FrameKey {
-    // FNV-1a, which is the same everywhere.
-    let hash = stable_id
-        .bytes()
-        .fold(0xcbf2_9ce4_8422_2325_u64, |hash, byte| {
-            (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
-        });
     // `LEVEL_FRAME` is taken.
-    FrameKey(hash.max(1))
+    FrameKey(same_everywhere(stable_id.bytes()).max(1))
+}
+
+/// A hash of `bytes` that every machine and version gives them (FNV-1a).
+pub(crate) fn same_everywhere(bytes: impl Iterator<Item = u8>) -> u64 {
+    bytes.fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
+        (hash ^ u64::from(byte)).wrapping_mul(0x0100_0000_01b3)
+    })
 }
 
 /// The key of the frame that `owner` is; `None` when it is none.

@@ -1,5 +1,6 @@
 //! How the air of a level moves, the clouds in it ([`clouds`]), the weather at a
-//! place ([`weather`]) and the sun that warms it ([`sun`]).
+//! place ([`weather`]), its lightning ([`lightning`]) and the sun that warms it
+//! ([`sun`]).
 //!
 //! A level has one wind. Whoever owns it tells what it is through a
 //! [`WindRegistration`] of its plugin's root. Whatever sways, drifts or is
@@ -9,6 +10,7 @@
 
 pub mod clouds;
 mod gusts;
+pub mod lightning;
 pub mod sun;
 pub mod weather;
 

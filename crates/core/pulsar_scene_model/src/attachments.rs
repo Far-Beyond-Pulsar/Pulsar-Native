@@ -32,6 +32,9 @@ use std::fmt;
 use pulsar_scenedb::{Component, ComponentId, Entity, World};
 use serde::{Deserialize, Deserializer, Serialize, Serializer};
 
+use crate::components::StableId;
+use crate::frames::keys::same_everywhere;
+
 /// Stable identity of one attached component instance: opaque, 128-bit,
 /// unique within a scene, preserved by save/load and history. Never derived
 /// from an `Entity` or a list position.
@@ -252,6 +255,31 @@ pub fn owner_of(world: &World, instance: Entity) -> Option<Entity> {
 /// `instance`'s metadata.
 pub fn meta(world: &World, instance: Entity) -> Option<&ComponentMeta> {
     world.get::<ComponentMeta>(instance)
+}
+
+/// What the machines of one game call `instance`: a number of its object's stable
+/// id, its class and which of that class it is there. [`ComponentMeta::id`] is not
+/// for this, since it is another at every load where the level's file has none.
+/// None where the object has no stable id.
+pub fn shared_key(world: &World, instance: Entity) -> Option<u64> {
+    let owner = owner_of(world, instance)?;
+    let object = world.get::<StableId>(owner)?;
+    let class = &meta(world, instance)?.class_name;
+    let same_class =
+        |other: &&Entity| meta(world, **other).is_some_and(|of| of.class_name == *class);
+    let all = &world.get::<ComponentAttachments>(owner)?.0;
+    let which = all
+        .iter()
+        .filter(same_class)
+        .position(|other| *other == instance)?;
+    // No text has a byte of 255 in it.
+    let name = object
+        .as_str()
+        .bytes()
+        .chain([255])
+        .chain(class.bytes())
+        .chain([255]);
+    Some(same_everywhere(name.chain((which as u32).to_le_bytes())))
 }
 
 /// Whether `instance` is attached and enabled.
@@ -487,6 +515,35 @@ mod tests {
             .collect();
         assert_eq!(all.len(), 2);
         assert!(all.iter().all(|(_, o, _)| *o == owner));
+    }
+
+    /// Two machines load one level, whose file says nothing of the components' ids.
+    #[test]
+    fn every_machine_calls_a_component_the_same() {
+        let load = |others: usize| {
+            let mut world = World::new();
+            for _ in 0..others {
+                world.spawn();
+            }
+            let keys = ["sky", "moon"].map(|name| {
+                let owner = world.spawn();
+                world.insert(owner, StableId(name.into()));
+                let all = [1, 2].map(|value| attach(&mut world, owner, value, true));
+                all.map(|instance| shared_key(&world, instance).expect("it has one"))
+            });
+            keys.concat()
+        };
+        let (server, player) = (load(0), load(3));
+        assert_eq!(server, player);
+        let mut different = server;
+        different.sort_unstable();
+        different.dedup();
+        assert_eq!(different.len(), 4);
+
+        let mut world = World::new();
+        let owner = world.spawn();
+        let nameless = attach(&mut world, owner, 1, true);
+        assert_eq!(shared_key(&world, nameless), None);
     }
 
     #[test]
