@@ -46,7 +46,7 @@ dashmap = { workspace = true }
 once_cell = { workspace = true }
 rusqlite = { workspace = true, features = ["bundled"] }
 crossbeam-channel = { workspace = true }
-backtrace = "0.3"
+backtrace = { workspace = true }
 
 # Async
 futures = { workspace = true }

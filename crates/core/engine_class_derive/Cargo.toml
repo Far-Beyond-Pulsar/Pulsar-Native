@@ -48,7 +48,7 @@ wgpu = { workspace = true }
 # The GL-free instance every test makes: with GL, parallel device tests
 # deadlock or crash in the NVIDIA Windows driver (Pulsar-Native#1647).
 helio-core = { workspace = true }
-pollster = "=0.4.0"
+pollster = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 

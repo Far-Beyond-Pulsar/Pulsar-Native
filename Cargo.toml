@@ -979,6 +979,22 @@ rustup = { git = "https://github.com/tristanpoland/rustup", default-features = f
 wgpu = { version = "31", features = ["static-dxc", "counters"] }
 
 # ---------- crates.io ----------
+async-trait = "0.1.92"
+bytes = "1.7"
+core-graphics2 = "0.6"
+js-sys = "0.3"
+libc = "0.2"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
+pollster = "1.0"
+rcgen = { version = "0.14", default-features = false }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+wayland-backend = "0.3"
+wayland-client = "0.31"
+wayland-protocols = "0.32"
+web-time = "1"
 anyhow = "1.0.100"
 log = "0.4.29"
 serde = { version = "1.0.228", features = ["derive"] }
