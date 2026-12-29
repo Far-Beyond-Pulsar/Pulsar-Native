@@ -1,19 +1,17 @@
 #!/usr/bin/env bash
-# Lint the workspace as CI does. Errors and deny-level lints fail. Warnings do not, but those of the
-# libraries and binaries go to target/clippy-lib.json, where scripts/clippy-warning-count.ps1 counts them.
+# Lint this repository's crates as CI does. Errors and deny-level lints fail. Warnings do not, but those of
+# the libraries and binaries go to target/clippy-lib.json, where scripts/clippy-warning-count.ps1 counts them.
 #
-#   scripts/clippy.sh                 what a pull request runs
-#   scripts/clippy.sh --third-party   crates/third-party too, as a release does
+#   scripts/clippy.sh         without the submodules' crates: their own repositories lint them
+#   scripts/clippy.sh --all   the submodules' crates too, as a release does
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 # The implementation library SceneDB loads needs the features of its API. Nothing depends on it, so they
 # are named here.
 workspace=(--locked --workspace --exclude pulsar_docs --features scenedb_impl/telemetry)
-if [ "${1:-}" != --third-party ]; then
-  # Linted by their own repositories (#1375).
-  names=$(cargo metadata --locked --no-deps --format-version 1 |
-    jq -r '.packages[] | select(.manifest_path | contains("/crates/third-party/")) | .name')
+if [ "${1:-}" != --all ]; then
+  names=$(scripts/submodule-crates.sh)
   for name in $names; do workspace+=(--exclude "$name"); done
 fi
 
