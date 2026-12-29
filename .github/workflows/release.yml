@@ -79,7 +79,7 @@ jobs:
 
       - name: Run clippy
         if: ${{ !cancelled() }}
-        run: scripts/clippy.sh --third-party
+        run: scripts/clippy.sh --all
 
   # Skipped below 1.0.0 (docs/public/docs/engine-dev/building/ci.md, "Tests below 1.0.0").
   unit-tests:
@@ -107,17 +107,7 @@ jobs:
       - name: Run unit tests
         timeout-minutes: 200
         shell: bash
-        run: scripts/run-tests.sh workspace
-
-      - name: Free the linked test binaries
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        run: find target/debug/deps -maxdepth 1 -type f -perm -u+x ! -name '*.so' -delete
-
-      - name: Run the examples' tests
-        if: ${{ !cancelled() }}
-        timeout-minutes: 90
-        shell: bash
-        run: scripts/run-tests.sh examples
+        run: scripts/run-tests.sh
 
   # What it finds goes into the release notes and does not block the release.
   cargo-audit:

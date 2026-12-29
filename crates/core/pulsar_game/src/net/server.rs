@@ -303,7 +303,7 @@ impl Server {
         self.told_states = false;
         self.start_over = true;
         if let Some(across) = &mut self.across {
-            across.start_over();
+            across.start_over(game.folders_of_zones().cloned().unwrap_or_default());
         }
         // They join again when they have loaded it.
         self.players.clear();

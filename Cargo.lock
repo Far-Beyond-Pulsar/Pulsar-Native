@@ -5134,6 +5134,7 @@ name = "fog_component"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "engine_backend",
  "engine_class_derive",
  "glam 0.33.5",
  "helio-feature-api",
@@ -5143,9 +5144,11 @@ dependencies = [
  "helio-scene-join",
  "helio_component",
  "profiling_api",
+ "pulsar_air",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
+ "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",

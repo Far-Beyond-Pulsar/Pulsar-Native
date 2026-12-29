@@ -352,20 +352,7 @@ jobs:
       - name: Run tests
         if: ${{ !cancelled() && steps.version.outputs.tests == 'true' }}
         timeout-minutes: 60
-        run: scripts/run-tests.sh workspace
-
-      # Keep the compiled libraries (so nothing recompiles), drop the linked
-      # executables. Proc-macro .so files stay: the next build loads them.
-      - name: Free the linked test binaries
-        if: ${{ !cancelled() && steps.version.outputs.tests == 'true' }}
-        run: |
-          find target/debug/deps -maxdepth 1 -type f -perm -u+x ! -name '*.so' -delete
-          df -h /
-
-      - name: Run the examples' tests
-        if: ${{ !cancelled() && steps.version.outputs.tests == 'true' }}
-        timeout-minutes: 45
-        run: scripts/run-tests.sh examples
+        run: scripts/run-tests.sh
 
   # Windows and macOS: compile only, no tests. Runs on main, nightly and by
   # hand, never per pull request: a Windows or macOS minute costs 2x or 10x a

@@ -3975,6 +3975,439 @@ fn a_rigid_frames_meshes_move_with_it_in_the_frame() {
     }
 }
 
+/// A sphere of 10,000 triangles about its origin, 1 m in radius: enough for virtual geometry.
+fn write_dense_mesh(path: &std::path::Path) {
+    use installed_plugins::meshes_plugin::meshes_component::mesh_cache;
+    use std::f32::consts::{PI, TAU};
+    const RINGS: u32 = 50;
+    const SEGMENTS: u32 = 100;
+    let mut vertices = Vec::new();
+    for ring in 0..=RINGS {
+        for segment in 0..=SEGMENTS {
+            // The seam repeats its column bit for bit and each pole is one point.
+            let phi = TAU * (segment % SEGMENTS) as f32 / SEGMENTS as f32;
+            let theta = PI * ring as f32 / RINGS as f32;
+            let around = if ring % RINGS == 0 { 0.0 } else { theta.sin() };
+            let out = [around * phi.cos(), theta.cos(), around * phi.sin()];
+            vertices.push(helio_mesh_api::PackedVertex::from_components(
+                out,
+                out,
+                [segment as f32 / SEGMENTS as f32, ring as f32 / RINGS as f32],
+                [-phi.sin(), 0.0, phi.cos()],
+                1.0,
+            ));
+        }
+    }
+    let row = SEGMENTS + 1;
+    let indices: Vec<u32> = (0..RINGS)
+        .flat_map(|ring| (0..SEGMENTS).map(move |segment| ring * row + segment))
+        .flat_map(|a| [a, a + row, a + 1, a + 1, a + row, a + row + 1])
+        .collect();
+    let sections = vec![mesh_cache::MeshSection {
+        first_index: 0,
+        index_count: indices.len() as u32,
+        material_slot: 0,
+    }];
+    let geometry = helio_mesh_api::MeshUpload { vertices, indices };
+    let asset = mesh_cache::MeshAssetUpload {
+        bounds: mesh_cache::MeshLocalBounds::from_geometry(&geometry).expect("bounds"),
+        sections,
+        material_slots: vec![Default::default()],
+        settings: Default::default(),
+        geometry,
+    };
+    let content = mesh_cache::content_id_for_bytes(&asset.geometry);
+    std::fs::write(path, mesh_cache::encode_asset(&asset, content)).expect("write the mesh");
+}
+
+/// How the thirds of `frame` differ from `reference`'s, as (texels that differ, texels the mesh
+/// covers in the reference): the outer two by depth, the middle one by colour. Depth differs when
+/// it is off by more than `limit`, a share of the distance.
+fn thirds_changed(frame: &Frame, reference: &Frame, limit: f32) -> [(usize, usize); 3] {
+    let count = |width: usize, texels: usize, third: usize, test: &dyn Fn(usize) -> bool| {
+        let inside = |i: &usize| i % width * 3 / width == third;
+        (0..texels).filter(inside).filter(|i| test(*i)).count()
+    };
+    let depth = |third| {
+        let (now, then) = (&frame.depth, &reference.depth);
+        let (width, texels) = (reference.depth_width as usize, then.len());
+        let far = |a: f32, b: f32| (a - b).abs() > limit * a.max(b);
+        let changed = count(width, texels, third, &|i| far(now[i], then[i]));
+        (
+            changed,
+            count(width, texels, third, &|i| far(then[i], then[0])),
+        )
+    };
+    // The glass is orange, which nothing else here is.
+    let orange = |frame: &Frame, i: usize| {
+        let pixel = &frame.color[i * 4..];
+        pixel[0] > pixel[2].saturating_add(40)
+    };
+    let (width, texels) = (SIZE as usize, (SIZE * SIZE) as usize);
+    let changed = count(width, texels, 1, &|i| {
+        orange(frame, i) != orange(reference, i)
+    });
+    let covered = count(width, texels, 1, &|i| orange(reference, i));
+    [depth(0), (changed, covered), depth(2)]
+}
+
+/// Meshes of a turned rigid frame, and of a sublevel, are drawn where an ordinary folder at the
+/// world's origin shows them: a few kilometres out and at the Earth's radius, with the camera
+/// moved as far. From the left an opaque mesh, a glass one (the transparent pass places its own
+/// vertices) and a dense one with virtual geometry on. This catches a mesh in the wrong place, off
+/// by a few pixels or more, not a small error.
+#[test]
+fn a_rigid_frames_meshes_are_drawn_in_place_wherever_the_frame_is() {
+    use engine_backend::scene::frames::set_rigid_frame;
+    use installed_plugins::meshes_plugin::meshes_component::host_part::virtual_geometry_runtime;
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_test_writer()
+        .try_init();
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let folder = tempfile::tempdir().expect("a folder");
+    let dense = folder.path().join("dense.mesh");
+    write_dense_mesh(&dense);
+    let dense = dense.to_string_lossy().replace('\\', "/");
+    // What `helio_pass_vg::virtual_geometry_supported` asks for. Below it the dense mesh is drawn
+    // from its triangles everywhere, which is still compared.
+    let limits = device.limits();
+    let clusters = limits.max_storage_buffers_per_shader_stage >= 23
+        && limits.max_storage_textures_per_shader_stage >= 8
+        && limits.max_bind_groups >= 4
+        && (device.features()).contains(wgpu::Features::INDIRECT_FIRST_INSTANCE);
+    println!("virtual geometry: {clusters}");
+    let radius = typed_mesh().bounds_local[3];
+    // Far enough back for the three beside each other.
+    let mut harness = Harness::new(device, queue, radius * 3.0);
+    let near = harness.camera;
+
+    /// Half a percent of the distance.
+    const DEPTH: f32 = 5e-3;
+    // Whole cells of the world's origin, so the camera is as far from it each time.
+    let mut reference: Option<Frame> = None;
+    for (parent, cells) in [("folder", 0.0), ("frame", 3.0), ("sublevel", 6222.0)] {
+        let out = [
+            cells * helio::WORLD_ORIGIN_CELL,
+            0.0,
+            -cells * helio::WORLD_ORIGIN_CELL,
+        ];
+        harness.camera = EditorCameraState {
+            position: std::array::from_fn(|i| near.position[i] + out[i]),
+            ..near
+        };
+        let mut state = LevelEditorState::new();
+        let surface = |alpha: f32| {
+            json!({
+                "base_color": [1.0, 0.5, 0.1, 1.0],
+                "metallic": 0.0,
+                "roughness": 0.7,
+                "emissive_color": [1.0, 0.5, 0.1],
+                "emissive_intensity": 4.0,
+                "alpha": alpha,
+            })
+        };
+        let opaque = drop_mesh_with(&mut state, surface(1.0));
+        let glass = drop_mesh_with(&mut state, surface(0.7));
+        let round = add_object(&mut state, "dense", ObjectType::Empty);
+        components::add_component(
+            &mut state.scene.world_mut(),
+            &round,
+            "StaticMeshComponent".to_string(),
+            json!({
+                "mesh_asset": dense,
+                "virtual_geometry": true,
+                "legacy_material_override": surface(1.0),
+            }),
+        );
+        let ship = add_object(&mut state, "ship", ObjectType::Folder);
+        let mut place = |id: &String, [aside, towards]: [f32; 2], turn: f32, size: f32| {
+            let placed = execute_command(
+                &mut state,
+                SceneCommand::SetTransform {
+                    id: id.clone(),
+                    position: Some([
+                        out[0] + f64::from(aside),
+                        out[1],
+                        out[2] + f64::from(towards),
+                    ]),
+                    rotation: Some([0.0, turn, 0.0]),
+                    scale: Some([size; 3]),
+                },
+            );
+            assert!(placed.changed, "transform edit was refused");
+        };
+        // None at the ship's middle, so where each stands depends on the ship's turn.
+        place(&opaque, [-3.0 * radius, 0.0], 20.0, 1.0);
+        place(&glass, [0.0, -radius], 20.0, 1.0);
+        place(&round, [3.0 * radius, 0.0], 0.0, radius);
+        place(&ship, [0.0, 0.0], 60.0, 1.0);
+        // They stay where they are in the world, now relative to the turned ship.
+        for id in [opaque, glass, round] {
+            let reparent = execute_command(
+                &mut state,
+                SceneCommand::ReparentObject {
+                    id,
+                    new_parent_id: Some(ship.clone()),
+                },
+            );
+            assert!(reparent.changed, "the mesh was not put in the folder");
+        }
+        let entity = state.scene.world().entity_for(&ship).expect("the ship");
+        match parent {
+            "frame" => {
+                set_rigid_frame(&mut state.scene.world_mut(), entity, true)
+                    .expect("a free frame slot");
+            }
+            "sublevel" => {
+                let placement = pulsar_scene_model::SubLevelActorRow::new(1, glam::Mat4::IDENTITY);
+                state.scene.world_mut().insert(entity, placement);
+            }
+            _ => {}
+        }
+
+        let mut renderer = harness.renderer(&state);
+        renderer.editor_mailbox().set_viewport_grid(false);
+        // Every picture waits for its pipelines, but the meshes load in the background: until all
+        // three show and ten pictures in a row are the same, or none did in this many.
+        const PICTURES: usize = 400;
+        let mut last = harness.frames(&mut renderer, || {});
+        let mut same = 0;
+        let mut ready = false;
+        for _ in 0..PICTURES {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+            let next = harness.frames(&mut renderer, || {});
+            ready = !clusters
+                || virtual_geometry_runtime(&renderer).is_some_and(|runtime| runtime.any_ready());
+            // Half a percent of the picture; the depth may be smaller than the colour.
+            let texels = [next.depth.len(), (SIZE * SIZE) as usize, next.depth.len()];
+            let covered = thirds_changed(&next, &next, DEPTH).map(|(_, covered)| covered);
+            let drawn = (0..3).all(|third| covered[third] * 200 > texels[third]);
+            let change = next.difference(&last);
+            let still = change.color_pixels == 0 && change.depth_texels == 0;
+            same = if ready && still && drawn { same + 1 } else { 0 };
+            last = next;
+            if same == 10 {
+                break;
+            }
+        }
+        last.dump(&format!("in_place_{parent}"));
+        let covered = thirds_changed(&last, &last, DEPTH).map(|(_, covered)| covered);
+        assert_eq!(
+            same, 10,
+            "{parent}: not drawn at {out:?}: opaque, glass and dense cover {covered:?}, \
+             virtual geometry ready: {ready}"
+        );
+        let Some(reference) = &reference else {
+            reference = Some(last);
+            continue;
+        };
+        let changed = thirds_changed(&last, reference, DEPTH);
+        let strict = thirds_changed(&last, reference, DEPTH / 5.0);
+        // One in so many texels may differ. For the dense mesh that is half: in a frame it draws
+        // its triangles, not its clusters, which may be off by more than a pixel, and on slopes of
+        // a sphere that is a large step in depth. In a wrong place nearly all of it differs.
+        let kinds = [("opaque", 10), ("glass", 10), ("dense", 2)];
+        for (i, (kind, _)) in kinds.into_iter().enumerate() {
+            let ((changed, covered), (strict, _)) = (changed[i], strict[i]);
+            println!(
+                "{parent}: {kind}: {changed} texels of {covered} differ, {strict} at a fifth of the depth limit"
+            );
+        }
+        for ((kind, one_in), (changed, covered)) in kinds.into_iter().zip(changed) {
+            assert!(
+                changed * one_in < covered,
+                "{parent}: the {kind} mesh is drawn elsewhere at {out:?}: \
+                 {changed} texels of {covered} differ"
+            );
+        }
+    }
+}
+
+/// The motion the G-buffer holds of each texel of the last frame's meshes: pixels since the frame
+/// before (`helio_frame_api::gbuffer::VELOCITY`).
+fn mesh_motion(harness: &Harness, renderer: &HelioRenderer) -> Vec<f32> {
+    const SOURCE: &str = "
+        @group(0) @binding(0) var motion: texture_2d<f32>;
+        @group(0) @binding(1) var<storage, read_write> out: array<vec4f>;
+        @compute @workgroup_size(8, 8)
+        fn main(@builtin(global_invocation_id) at: vec3u) {
+            let size = textureDimensions(motion);
+            if any(at.xy >= size) { return; }
+            out[at.y * size.x + at.x] = textureLoad(motion, at.xy, 0);
+        }";
+    let Harness { device, queue, .. } = harness;
+    let motion = renderer
+        .debug_view_of(helio_frame_api::gbuffer::VELOCITY)
+        .expect("the G-buffer's motion");
+    let size = motion.texture().size();
+    let module = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+        label: None,
+        source: wgpu::ShaderSource::Wgsl(SOURCE.into()),
+    });
+    let pipeline = device.create_compute_pipeline(&wgpu::ComputePipelineDescriptor {
+        label: None,
+        layout: None,
+        module: &module,
+        entry_point: Some("main"),
+        compilation_options: Default::default(),
+        cache: None,
+    });
+    let bytes = u64::from(size.width * size.height) * 16;
+    let [out, staging] = [
+        wgpu::BufferUsages::STORAGE | wgpu::BufferUsages::COPY_SRC,
+        wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
+    ]
+    .map(|usage| {
+        device.create_buffer(&wgpu::BufferDescriptor {
+            label: None,
+            size: bytes,
+            usage,
+            mapped_at_creation: false,
+        })
+    });
+    let group = device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: None,
+        layout: &pipeline.get_bind_group_layout(0),
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: wgpu::BindingResource::TextureView(motion),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: out.as_entire_binding(),
+            },
+        ],
+    });
+    let mut encoder = device.create_command_encoder(&Default::default());
+    {
+        let mut pass = encoder.begin_compute_pass(&Default::default());
+        pass.set_pipeline(&pipeline);
+        pass.set_bind_group(0, &group, &[]);
+        pass.dispatch_workgroups(size.width.div_ceil(8), size.height.div_ceil(8), 1);
+    }
+    encoder.copy_buffer_to_buffer(&out, 0, &staging, 0, bytes);
+    queue.submit([encoder.finish()]);
+    let slice = staging.slice(..);
+    slice.map_async(wgpu::MapMode::Read, |r| r.expect("map readback"));
+    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+    let texels = bytemuck_f32(&slice.get_mapped_range().expect("mapped range"));
+    // Only a drawn surface has the 2 in w that marks its depth residual valid.
+    texels
+        .chunks_exact(4)
+        .filter(|texel| texel[3] >= 2.0)
+        .map(|texel| texel[0].hypot(texel[1]))
+        .collect()
+}
+
+/// A still mesh has no motion in the frame in which the world's origin steps to another cell, in
+/// an ordinary folder and in a turned rigid frame. The frame's matrices are relative to the origin
+/// and its rows are not; turned, a step taken off the wrong one of them shows.
+#[test]
+fn a_still_mesh_has_no_motion_as_the_world_origin_steps() {
+    use engine_backend::scene::frames::set_rigid_frame;
+    let _ = tracing_subscriber::fmt()
+        .with_max_level(tracing::Level::WARN)
+        .with_test_writer()
+        .try_init();
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let radius = typed_mesh().bounds_local[3];
+    let mut harness = Harness::new(device, queue, radius);
+    // The origin stays at the world's until the eye is more than a cell away from it: a millimetre
+    // short of that, and a millimetre past it.
+    const CELL: f64 = helio::WORLD_ORIGIN_CELL;
+    harness.camera.position[0] = CELL - 1e-3;
+    let mut past = harness.camera;
+    past.position[0] = CELL + 1e-3;
+    let origin_at = |camera: &EditorCameraState| {
+        helio::follow_origin(
+            Some(glam::DVec3::ZERO),
+            glam::DVec3::from_array(camera.position),
+        )
+    };
+    assert_eq!(origin_at(&harness.camera), glam::DVec3::ZERO);
+    assert_ne!(
+        origin_at(&past),
+        glam::DVec3::ZERO,
+        "the origin does not step"
+    );
+    let view = harness.texture.create_view(&Default::default());
+
+    for rigid in [false, true] {
+        let mut state = LevelEditorState::new();
+        let mesh = drop_mesh(&mut state);
+        let ship = add_object(&mut state, "ship", ObjectType::Folder);
+        for (id, aside, turn) in [(&mesh, 0.5 * radius, 0.0), (&ship, 0.0, 60.0)] {
+            let placed = execute_command(
+                &mut state,
+                SceneCommand::SetTransform {
+                    id: id.clone(),
+                    position: Some([CELL + f64::from(aside), 0.0, 0.0]),
+                    rotation: Some([0.0, turn, 0.0]),
+                    scale: None,
+                },
+            );
+            assert!(placed.changed, "transform edit was refused");
+        }
+        let reparent = execute_command(
+            &mut state,
+            SceneCommand::ReparentObject {
+                id: mesh,
+                new_parent_id: Some(ship.clone()),
+            },
+        );
+        assert!(reparent.changed, "the mesh was not put in the folder");
+        if rigid {
+            let entity = state.scene.world().entity_for(&ship).expect("the ship");
+            set_rigid_frame(&mut state.scene.world_mut(), entity, true).expect("a free frame slot");
+        }
+        let mut renderer = harness.renderer(&state);
+        harness.still_frames(&mut renderer, 0);
+
+        // The most any texel of the mesh moves in the next frames.
+        let mut most_motion = || {
+            let mut most = 0.0f32;
+            for _ in 0..settle_frames() {
+                renderer.set_editor_camera_state(past);
+                renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
+                let drawn = renderer
+                    .render_frame(&harness.device, &harness.queue, &view, SIZE, SIZE, FORMAT)
+                    .is_some();
+                assert!(drawn, "no frame was encoded");
+                let motion = mesh_motion(&harness, &renderer);
+                assert!(!motion.is_empty(), "[rigid {rigid}] the mesh is not drawn");
+                assert!(motion.iter().all(|pixels| pixels.is_finite()));
+                most = motion.into_iter().fold(most, f32::max);
+            }
+            most
+        };
+        let step = most_motion();
+        // The camera's own two millimetres are well under a pixel at this distance.
+        assert!(
+            step < 1.0,
+            "[rigid {rigid}] the origin's step moved the still mesh by {step} pixels"
+        );
+        // What is read is motion: the ship moving a tenth of the mesh's radius shows.
+        move_to(&mut state, &ship, [CELL as f32 + 0.1 * radius, 0.0, 0.0]);
+        let moved = most_motion();
+        println!(
+            "[rigid {rigid}] most motion: {step} pixels in the step, {moved} for a moved ship"
+        );
+        assert!(moved > 1.0, "[rigid {rigid}] the moved ship shows {moved}");
+    }
+}
+
 /// A mesh on each side of the far portal (see [`portal_scene`]).
 fn add_portal_content(state: &mut LevelEditorState, radius: f32) {
     for z in [radius * 2.0, -radius * 2.0] {

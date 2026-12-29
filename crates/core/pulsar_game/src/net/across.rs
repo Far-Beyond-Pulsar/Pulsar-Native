@@ -14,17 +14,20 @@ use bincode::{Decode, Encode};
 use engine_backend::scene::SceneWorldExt;
 use pulsar_class::replication::Copied;
 use pulsar_scene_model::motion::Mirrored;
-use pulsar_scene_model::Transform;
-use pulsar_scenedb::{Entity, SharedCell, World};
+use pulsar_scenedb::{Entity, World};
 
 use super::fields;
 use super::orders::{Said, To};
-use super::{lanes_of, transform_of, Lanes};
+use super::Lanes;
 use crate::clock::Instant;
-use crate::save::format::SaveData;
+use crate::save::format::{ParentState, SaveData, TransformState};
 use crate::save::keep::{pack, unpack};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
+use crate::zones::folders::Folders;
 use crate::zones::{Zone, ZoneMap};
+use places::{lanes_in, place_in_world, put_at};
+
+mod places;
 
 /// How much further than the border an object goes before it is not told of
 /// any more, in metres.
@@ -52,12 +55,13 @@ pub(super) enum Near {
 pub(super) struct NearNews {
     gone: Vec<u64>,
     made: Vec<NearTree>,
+    /// See [`places`].
     places: Vec<(u64, Lanes)>,
     /// The object, the field ([`Said::field`]) and what it is now.
     values: Vec<(u64, u16, Vec<u8>)>,
 }
 
-/// An object under nothing, with all that is under it.
+/// An object under nothing but [`Folders`], with all that is under it.
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
 struct NearTree {
     root: u64,
@@ -77,7 +81,7 @@ pub(super) struct CallAcross {
     hops: u8,
 }
 
-/// An object under nothing that a neighbour was told of.
+/// An object under nothing but [`Folders`] that a neighbour was told of.
 struct Told {
     objects: Vec<Entity>,
     places: HashMap<Entity, Lanes>,
@@ -102,7 +106,7 @@ struct Neighbour {
     told: HashMap<Entity, Told>,
     /// Whether it said so.
     begins: bool,
-    /// Its objects, by the number of the one that is under nothing.
+    /// Its objects, by the number of the one that all of a tree are under.
     theirs: HashMap<u64, Theirs>,
     /// The tree each of its numbers is in.
     root_of: HashMap<u64, u64>,
@@ -112,6 +116,8 @@ struct Neighbour {
 pub(super) struct Across {
     map: Arc<ZoneMap>,
     me: Zone,
+    /// What of the level stays in every zone, whatever goes out of it.
+    folders: Folders,
     /// The zones whose servers are there, wherever their ground is.
     present: BTreeSet<Zone>,
     /// The zones whose ground is within the border.
@@ -137,6 +143,7 @@ impl Across {
         Self {
             map,
             me,
+            folders: Folders::default(),
             present: BTreeSet::new(),
             neighbours,
             late: Vec::new(),
@@ -195,8 +202,9 @@ impl Across {
         }
     }
 
-    /// Another level begins.
-    pub fn start_over(&mut self) {
+    /// Another level begins, with these folders.
+    pub fn start_over(&mut self, folders: Folders) {
+        self.folders = folders;
         for neighbour in self.neighbours.values_mut() {
             neighbour.told.clear();
             neighbour.began = false;
@@ -212,13 +220,14 @@ impl Across {
             return says;
         }
         profiling::profile_scope!("Net::tell_neighbours");
-        let roots: HashMap<Entity, [f64; 3]> = shown
-            .objects
-            .keys()
-            .filter_map(|object| {
-                let root = root_of(shown.world, *object);
-                Some((root, place_of(shown.world, root)?))
-            })
+        let objects = shown.objects.keys();
+        let roots: HashSet<Entity> = objects
+            .map(|object| self.folders.top_of(shown.world, *object))
+            .collect();
+        // A place in a folder is worked out, so once for each root.
+        let roots: HashMap<Entity, [f64; 3]> = roots
+            .into_iter()
+            .filter_map(|root| Some((root, place_in_world(shown.world, root)?.position)))
             .collect();
         let reach = self.map.border();
         for (zone, neighbour) in &mut self.neighbours {
@@ -342,15 +351,6 @@ fn near(map: &ZoneMap, me: Zone) -> impl Iterator<Item = Zone> + '_ {
         .filter(move |zone| *zone != me && gap(*zone) <= reach)
 }
 
-fn root_of(world: &World, object: Entity) -> Entity {
-    let parents = std::iter::successors(Some(object), |object| world.parent_of(*object));
-    parents.last().unwrap_or(object)
-}
-
-fn place_of(world: &World, object: Entity) -> Option<[f64; 3]> {
-    Some(world.get::<Transform>(object)?.load().position)
-}
-
 impl Neighbour {
     /// `beyond` says how much further than the border a place is.
     fn tell(
@@ -377,16 +377,15 @@ impl Neighbour {
         });
         // What is said of those that are new is in them already.
         let mut said: HashMap<u32, Entity> = HashMap::new();
-        for told in self.told.values_mut() {
+        for (root, told) in &mut self.told {
             for object in &told.objects {
                 let Some(number) = shown.objects.get(object) else {
                     continue;
                 };
                 said.insert(*number, *object);
-                let Some(lanes) = world.get::<Transform>(*object) else {
+                let Some(lanes) = lanes_in(world, *root, *object) else {
                     continue;
                 };
-                let lanes = lanes_of(&SharedCell::load(lanes));
                 if told.places.insert(*object, lanes) != Some(lanes) {
                     news.places.push((object.bits(), lanes));
                 }
@@ -548,13 +547,17 @@ impl Neighbour {
     }
 }
 
-/// `objects`, the first of which is under nothing, as they are now.
+/// `objects`, the first of which the others are under, as they are now.
 fn whole(shown: &Shown<'_>, objects: &[Entity]) -> Option<NearTree> {
     let among: HashSet<Entity> = objects.iter().copied().collect();
-    let save = shown.driver.capture_for_copies(shown.world, &among);
+    let mut save = shown.driver.capture_for_copies(shown.world, &among);
     let root = *objects.first()?;
     // One that is not saved has no copy: nothing says what it is made of.
-    save.objects.get(shown.world.stable_id_of(root)?)?;
+    let state = save.objects.get_mut(shown.world.stable_id_of(root)?)?;
+    // Its folder may stand elsewhere there, or go: the copy is in none.
+    state.parent = Some(ParentState::None);
+    let place = place_in_world(shown.world, root);
+    state.transform = place.and_then(|place| TransformState::of(&place));
     let numbered = objects.iter().filter_map(|object| {
         let id = shown.world.stable_id_of(*object)?;
         Some((object.bits(), id.to_owned()))
@@ -571,16 +574,6 @@ fn whole(shown: &Shown<'_>, objects: &[Entity]) -> Option<NearTree> {
         objects: numbered.collect(),
         save,
     })
-}
-
-/// Put `object` where `lanes` say. Returns how far it went.
-fn put_at(world: &mut World, object: Entity, lanes: &Lanes) -> [f32; 3] {
-    let Some(mut transform) = world.get_mut::<Transform>(object) else {
-        return [0.0; 3];
-    };
-    let before = transform.load().position;
-    *transform.get_mut() = transform_of(lanes);
-    std::array::from_fn(|axis| (lanes[axis] - before[axis]) as f32)
 }
 
 fn write(world: &mut World, driver: &mut ScriptDriver, object: Entity, field: u16, bytes: Vec<u8>) {
