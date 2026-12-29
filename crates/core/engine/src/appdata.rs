@@ -13,7 +13,7 @@ use std::path::{Path, PathBuf};
 /// and update its own theme cache on *any* machine, not just a dev checkout.
 // In a debug build RustEmbed's generated code reads the engine's own
 // `themes/` folder from disk: the engine's install, not a project.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 mod bundled_themes {
     use rust_embed::RustEmbed;
 
@@ -32,7 +32,7 @@ pub struct AppDataPaths {
 }
 
 // std::fs allowed: the engine's own per-user app data and config dir, outside any project
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 /// Set up app data directories and copy bundled resources if needed.
 pub fn setup_appdata() -> AppDataPaths {
     // The layout the Hub installs into (`pulsar_install_layout`).
@@ -79,7 +79,7 @@ fn content_hash(bytes: &[u8]) -> String {
 }
 
 // std::fs allowed: the engine's own per-user theme cache, outside any project
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 /// Synchronise the engine's bundled themes into the user's theme cache.
 ///
 /// A small manifest (`{filename -> hash the engine last wrote}`) is kept next to the

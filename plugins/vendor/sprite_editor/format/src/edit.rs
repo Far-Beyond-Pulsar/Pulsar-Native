@@ -380,7 +380,7 @@ pub fn adjust_pixel(p: Rgba, how: Adjust) -> Rgba {
 pub fn adjust(pixels: &mut [u8], w: u32, h: u32, how: Adjust, mask: Option<&Mask>) {
     for y in 0..h as i32 {
         for x in 0..w as i32 {
-            if mask.map_or(true, |m| m.contains(x, y)) {
+            if mask.is_none_or(|m| m.contains(x, y)) {
                 let p = raster::get(pixels, w, h, x, y);
                 raster::put(pixels, w, h, x, y, adjust_pixel(p, how));
             }
@@ -399,7 +399,7 @@ pub fn replace_color(
 ) {
     for (i, p) in pixels.chunks_exact_mut(4).enumerate() {
         let (x, y) = ((i as u32 % w) as i32, (i as u32 / w) as i32);
-        if mask.map_or(false, |m| !m.contains(x, y)) {
+        if mask.is_some_and(|m| !m.contains(x, y)) {
             continue;
         }
         if (0..4).all(|k| (p[k] as i32 - from[k] as i32).abs() <= tolerance as i32) {

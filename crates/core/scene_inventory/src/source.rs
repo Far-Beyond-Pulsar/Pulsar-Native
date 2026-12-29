@@ -211,7 +211,7 @@ fn is_test_file(path: &Path) -> bool {
 }
 
 // std::fs allowed: the inventory reads the engine's own source checkout (a CI/dev check), not a project
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
     // A directory that cannot be read is a failure: skipping it would pass the
     // checks on whatever is left.
@@ -239,7 +239,7 @@ fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 // std::fs allowed: the inventory reads the engine's own source checkout (a CI/dev check), not a project
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn package_name(dir: &Path, cache: &mut HashMap<PathBuf, Option<String>>) -> Option<String> {
     if let Some(cached) = cache.get(dir) {
         return cached.clone();
@@ -326,7 +326,7 @@ pub fn missing_checkouts(gitmodules: &str, is_checked_out: impl Fn(&str) -> bool
 }
 
 // std::fs allowed: the inventory reads the engine's own source checkout (a CI/dev check), not a project
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 /// Every production `.rs` file under the scan roots, in path order.
 pub fn production_files(root: &Path) -> &'static [SourceFile] {
     static FILES: OnceLock<Vec<SourceFile>> = OnceLock::new();
@@ -757,7 +757,7 @@ pub struct PassCrate {
 }
 
 // std::fs allowed: the inventory reads the engine's own source checkout (a CI/dev check), not a project
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 pub fn pass_crates(root: &Path) -> Vec<PassCrate> {
     let helio = root.join("crates/renderer/helio/crates");
     let default_graph: BTreeSet<String> =

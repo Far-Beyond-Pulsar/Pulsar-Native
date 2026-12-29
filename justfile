@@ -175,9 +175,13 @@ page-player *args:
 
 # ── Test ──────────────────────────────────────────────────────────────────────
 
-# Run all workspace tests
+# Run this repository's tests, as CI does. Submodules are tested in their own repos.
 test:
-    cargo test --workspace
+    bash scripts/run-tests.sh
+
+# Run the submodules' tests too.
+test-all:
+    bash scripts/run-tests.sh --all
 
 # Interpreted vs generated Rust: both profiles, since overflow and wrapping
 # behaviour is where a debug and a release build could disagree
@@ -231,8 +235,13 @@ test-crate-release name *args:
 
 # ── Lint ──────────────────────────────────────────────────────────────────────
 
+# Lint this repository's crates, as CI does. Submodules are linted in their own repos.
 clippy:
-    cargo clippy --workspace -- -D warnings
+    bash scripts/clippy.sh
+
+# Lint the submodules' crates too.
+clippy-all:
+    bash scripts/clippy.sh --all
 
 # Layer gate (architecture/layers.toml): core and editor depend on no plugin or
 # tool and name no kind beyond architecture/kind-names.txt; `--update` records
@@ -342,12 +351,6 @@ clean-stale *args:
 # Run tsc over the generated TypeScript declarations and sample classes (needs Node)
 check-typescript-declarations:
     cargo test -p pulsar_script_ts --test tsc -- --ignored
-
-# ── No git dependency on Pulsar-Native (#1662) ───────────────────────────────
-# Fail if any manifest (Helio, a plugin, a vendored crate) takes Pulsar-Native
-# as a git source; what CI runs.
-check-pulsar-native-git-deps:
-    bash scripts/no-pulsar-native-git-deps.sh
 
 # ── Submodule pins ────────────────────────────────────────────────────────────
 # Fail unless every submodule pins a commit on its upstream default branch (or

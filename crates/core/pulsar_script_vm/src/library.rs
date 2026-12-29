@@ -277,7 +277,7 @@ pub struct ShadowLibrary {
 
 impl Drop for ShadowLibrary {
     // Real machine: maps a shadow copy of a native library in a temp dir (so the original can be rebuilt); libloading needs a real file.
-    #[allow(clippy::disallowed_methods)]
+    #[expect(clippy::disallowed_methods)]
     fn drop(&mut self) {
         // Deliberately not unmapped: `self.library` is never dropped (see
         // the type's doc). The shadow file goes where a mapped file may be
@@ -399,7 +399,7 @@ impl NativeLibraries {
 
     /// Map a shadow copy of `path` and collect its natives.
     // Real machine: maps a shadow copy of a native library in a temp dir (so the original can be rebuilt); libloading needs a real file.
-    #[allow(clippy::disallowed_methods)]
+    #[expect(clippy::disallowed_methods)]
     #[cfg(not(target_arch = "wasm32"))]
     fn open(&self, path: &Path, id: LibraryId) -> Result<Vec<NativeFn>, LibraryError> {
         std::fs::create_dir_all(&self.shadow_dir).map_err(|source| LibraryError::Copy {

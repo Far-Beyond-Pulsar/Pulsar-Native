@@ -174,7 +174,7 @@ impl MemoryExplorerPanel {
             if view == View::Textures {
                 // An editor task takes the snapshot and orders it (see
                 // `refresh_textures`); nothing else runs for this view.
-                let _ = cx.update(|cx| {
+                cx.update(|cx| {
                     if let Some(this) = this.upgrade() {
                         this.update(cx, |panel, cx| panel.refresh_textures(true, cx));
                     }
@@ -203,7 +203,7 @@ impl MemoryExplorerPanel {
                     }
                 })
                 .await;
-            let _ = cx.update(|cx| {
+            cx.update(|cx| {
                 if let Some(this) = this.upgrade() {
                     this.update(cx, |_, cx| cx.notify());
                 }
@@ -536,7 +536,7 @@ impl MemoryExplorerPanel {
                 })
                 .await;
             *status.write() = message;
-            let _ = cx.update(|cx| {
+            cx.update(|cx| {
                 if let Some(this) = this.upgrade() {
                     this.update(cx, |_, cx| cx.notify());
                 }

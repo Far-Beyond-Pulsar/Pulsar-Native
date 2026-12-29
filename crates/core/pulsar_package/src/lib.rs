@@ -152,7 +152,7 @@ pub struct PackageReport {
 /// primitives, the default level's meshes) live. A packaging-time lookup
 /// only: shipped content never names it.
 // std::fs allowed: looks up the engine's own source checkout on the real machine, not a project
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 pub fn default_engine_assets() -> Option<PathBuf> {
     let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets");
     dir.is_dir().then(|| dir.canonicalize().unwrap_or(dir))
@@ -517,7 +517,7 @@ fn log_pack_report(pack: &PackReport) {
 
 // std::fs allowed: the packaged game's output folder is the user's chosen real machine path,
 // not a project file (and not under the project's provider)
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn reset_output_dir(content_dir: &Path) -> std::io::Result<()> {
     if content_dir.exists() {
         std::fs::remove_dir_all(content_dir)?;
@@ -526,7 +526,7 @@ fn reset_output_dir(content_dir: &Path) -> std::io::Result<()> {
 }
 
 // std::fs allowed: writes into the packaged game's output folder, a real machine path
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn write_loose(content_dir: &Path, rel: &str, bytes: &[u8]) -> Result<(), PackageError> {
     let path = content_dir.join(rel);
     if let Some(parent) = path.parent() {
@@ -733,7 +733,7 @@ fn build_game(
 
 // std::fs allowed: copies the built game executable from cargo's target dir into the output
 // folder, both real machine paths, not project files
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn copy_executable(built: &Path, dest: &Path) -> std::io::Result<u64> {
     std::fs::copy(built, dest)
 }

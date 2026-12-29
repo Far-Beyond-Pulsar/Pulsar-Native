@@ -288,7 +288,7 @@ impl PointerSampler {
         let start = crate::clock::Instant::now();
         loop {
             let seq = self.tick_sequence();
-            if seq % 2 == 0 {
+            if seq.is_multiple_of(2) {
                 return Some(seq);
             }
             if start.elapsed() > limit {

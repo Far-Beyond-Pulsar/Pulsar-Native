@@ -26,7 +26,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
-use engine_backend::scene::level_streaming::layers;
+use engine_backend::scene::level_streaming::{layers, LevelStreaming};
 use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_content::ContentRoot;
 use pulsar_events::builtin::{GameLoaded, GameSaved};
@@ -34,6 +34,7 @@ use pulsar_events::gamma::Channel;
 use pulsar_scenedb::World;
 
 use super::levels::{read_level, viewed_from, SavedLevel};
+use super::zones::Zoned;
 use super::TickLoop;
 use crate::save::capture::{capture_objects, Capture, Savable};
 use crate::save::format::SaveData;
@@ -167,6 +168,28 @@ impl SaveFlow {
     pub(super) fn follow(&mut self, world: &World) {
         if let Some(tracker) = &mut self.tracker {
             tracker.follow(world);
+        }
+    }
+
+    /// What the layers that were unloaded just now had changed and lost is not to
+    /// be written down any more. `zoned` keeps what of them went to another zone.
+    pub(super) fn follow_unloads(
+        &mut self,
+        world: &World,
+        streaming: &mut LevelStreaming,
+        zoned: &mut Option<Zoned>,
+    ) {
+        streaming.follow_unloads(world);
+        let Some(mut unloaded) = streaming.take_unloaded() else {
+            return;
+        };
+        if let Some(zoned) = zoned {
+            for id in zoned.forget_ended(&mut unloaded) {
+                streaming.went_elsewhere(id);
+            }
+        }
+        if let Some(tracker) = &mut self.tracker {
+            tracker.forget_the_gone(world, &|id| unloaded.objects.contains(id));
         }
     }
 
@@ -470,10 +493,13 @@ impl TickLoop {
     fn capture_level(&mut self, leaving: bool) -> Option<Capture> {
         profiling::profile_scope!("TickLoop::capture_level");
         self.write_components();
-        let tracker = self.saves.tracker.as_mut()?;
         let started = crate::clock::Instant::now();
         let scene = self.scene_store.read_traced();
         let world = &scene.world;
+        if let Some(streaming) = &mut self.levels.streaming {
+            self.saves.follow_unloads(world, streaming, &mut self.zoned);
+        }
+        let tracker = self.saves.tracker.as_mut()?;
         tracker.follow(world);
         tracker.forget_the_dead(world);
         let mut driver = self
@@ -499,6 +525,7 @@ impl TickLoop {
         let mut capture = capture_objects(world, tracker, &savable);
         if let Some(streaming) = &self.levels.streaming {
             capture.changed_out = streaming.changed_out();
+            capture.leave_out(|id| streaming.is_to_be_forgotten(id));
         }
         capture.layers = layers::set_by_play(world);
         if !leaving {

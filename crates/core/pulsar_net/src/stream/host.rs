@@ -146,10 +146,8 @@ impl TcpHost {
                                 let _ = sock.send_to(&ack, from);
                             }
                         }
-                        Ok(Opened::Data(d)) => {
-                            if conn.udp_in.len() < MAX_UDP_INBOX {
-                                conn.udp_in.push(d);
-                            }
+                        Ok(Opened::Data(d)) if conn.udp_in.len() < MAX_UDP_INBOX => {
+                            conn.udp_in.push(d);
                         }
                         _ => {}
                     }

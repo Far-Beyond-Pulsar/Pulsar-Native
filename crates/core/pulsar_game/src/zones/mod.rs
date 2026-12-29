@@ -7,6 +7,7 @@
 //!   [`desk`]: the others' line to it; [`world`]: the file they all read.
 //! * [`moves`]: how a thing gets from one to another so that no crash loses or
 //!   doubles it.
+//! * [`folders`]: what of a level things of several zones are in.
 //! * [`links`]: the connections between the servers.
 //!
 //! See `docs/public/docs/engine-dev/multiplayer/multiplayer-game.md`.
@@ -14,6 +15,7 @@
 pub(crate) mod desk;
 pub(crate) mod director;
 pub(crate) mod directory;
+pub(crate) mod folders;
 pub(crate) mod links;
 pub(crate) mod map;
 pub(crate) mod moves;

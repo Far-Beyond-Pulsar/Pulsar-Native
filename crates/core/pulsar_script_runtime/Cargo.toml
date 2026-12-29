@@ -13,8 +13,8 @@ thiserror        = { workspace = true }
 serde            = { workspace = true, features = ["derive"] }
 tracing          = { workspace = true }
 profiling        = { workspace = true }
-indexmap         = "2"
-rayon            = "1"
+indexmap         = { workspace = true }
+rayon            = { workspace = true }
 
 [lints]
 workspace = true

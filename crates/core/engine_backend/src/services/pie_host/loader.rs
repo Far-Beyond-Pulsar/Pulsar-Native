@@ -77,7 +77,7 @@ pub(super) fn explain_load_error(dylib_path: &Path, error: &libloading::Error) -
 /// What the game library at `dylib_path` imports that the loader does not find
 /// (`pulsar_library_image::diagnose`).
 // std::fs allowed: build artifacts and shared libraries on the real disk, not project files
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn missing_imports(
     dylib_path: &Path,
     editor: Option<&Path>,

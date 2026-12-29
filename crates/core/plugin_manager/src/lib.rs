@@ -89,6 +89,7 @@ mod details;
 mod editors;
 mod error;
 mod global;
+#[cfg_attr(not(target_os = "windows"), expect(dead_code))]
 mod imports;
 pub mod linked;
 mod loading;
@@ -128,14 +129,6 @@ pub use tool_bridge::PluginToolBridge;
 // Plugin Container
 // ============================================================================
 
-/// A loaded plugin with its library handle.
-///
-/// # Memory Model
-///
-/// Because plugins are never unloaded:
-/// - The `plugin` reference has `'static` lifetime (safe because library never unloads)
-/// - The `library` handle is wrapped in `PermanentLibrary` (prevents dlclose/FreeLibrary)
-/// - All plugin code, vtables, and drop glue remain valid forever
 /// A plugin library that is loaded and verified but has not run any of its own
 /// code yet; see [`PluginManager::prepare_plugin`].
 pub struct PreparedPlugin {
@@ -156,6 +149,14 @@ pub struct PluginDetails {
     pub ai_tools: Vec<String>,
 }
 
+/// A loaded plugin with its library handle.
+///
+/// # Memory Model
+///
+/// Because plugins are never unloaded:
+/// - The `plugin` reference has `'static` lifetime (safe because library never unloads)
+/// - The `library` handle is wrapped in `PermanentLibrary` (prevents dlclose/FreeLibrary)
+/// - All plugin code, vtables, and drop glue remain valid forever
 struct LoadedPlugin {
     /// Reference to the plugin instance.
     ///
@@ -169,7 +170,6 @@ struct LoadedPlugin {
     ///
     /// SAFETY: PermanentLibrary ensures this is never unloaded.
     /// As long as this exists, all symbols from the library remain valid.
-    #[allow(dead_code)]
     library: PermanentLibrary,
 
     /// Metadata for quick access (owned by main app)

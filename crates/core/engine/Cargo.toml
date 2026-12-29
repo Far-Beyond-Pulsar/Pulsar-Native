@@ -4,7 +4,16 @@ name = "pulsar_engine"
 description = "A modern high-performance game engine written in Rust"
 publish = false
 version = "0.3.3"
-#
+
+[package.metadata.cargo-shear]
+ignored = [
+    "plugin_editor_api",
+    "plugin_manager",
+    "pulsar_language",
+    "pulsar_workspace_hack",
+    "rfd",
+]
+
 [[bin]]
 name = "pulsar_engine"
 path = "src/main.rs"
@@ -13,10 +22,8 @@ pulsar_install_layout = { workspace = true }
 # horizon.workspace = true
 anyhow.workspace = true
 gpui-ce.workspace = true
-smol.workspace = true
 ui = { workspace = true, features = ["tree-sitter-languages", "inspector"] }
 thiserror = { workspace = true }
-pulsar_error = { path = "../pulsar_error" }
 
 wgpu.workspace = true
 rfd = { workspace = true }
@@ -51,7 +58,7 @@ serde_json = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls = { workspace = true, features = ["ring", "std", "tls12"] }
 rust-embed = { workspace = true, features = ["interpolate-folder-path", "include-exclude"] }
 tokio = { workspace = true, features = ["full"] }
 futures = { workspace = true }
@@ -61,7 +68,7 @@ toml = { workspace = true }
 
 sysuri.workspace = true
 urlencoding.workspace = true
-dotenv = "0.15"
+dotenv = { workspace = true }
 window_manager.workspace = true
 # The installed plugins, with their roots' editor registrations (Blueprints,
 # TypeScript, the trait and render graph editors and every other plugin's
@@ -75,7 +82,7 @@ helio_dylib = { workspace = true, optional = true }
 ui_dylib = { workspace = true, optional = true }
 # Pins the features of every crate inside those libraries, so building the editor alone gives the same
 # libraries as building it with every plugin (tools/hack_gen). Nothing links it.
-pulsar_workspace_hack = { path = "../../../tools/workspace_hack" }
+pulsar_workspace_hack = { workspace = true }
 reflection_dylib = { workspace = true, optional = true }
 scenedb_api = { workspace = true, optional = true }
 plugin_editor_api = { workspace = true }
@@ -88,19 +95,19 @@ pulsar_package = { workspace = true, default-features = false, features = ["scri
 # or loading step (`ui_common::editor_tools`).
 # The shell names none. The chat's AI providers are the `pulsar.ai` plugin.
 ui_git_manager = { workspace = true }
-ui_live_edit = { path = "../../editor/ui_live_edit" }
+ui_live_edit = { workspace = true }
 ui_flamegraph = { workspace = true }
 ui_vram_map = { workspace = true }
 ui_scene_inspector = { workspace = true }
 ui_fab_search = { workspace = true }
 pulsar_std = { workspace = true }
-tracing-appender = "0.2.4"
+tracing-appender = { workspace = true }
 
 # Optional heap profiler for tracking down memory leaks. Enable with
 # `--features dhat-heap`; replaces the normal tracking allocator so it can't
 # run alongside it. Dumps `dhat-heap.json` on clean process exit — view at
 # https://nnethercote.github.io/dh_view/dh_view.html
-dhat = { version = "0.3", optional = true }
+dhat = { workspace = true, optional = true }
 
 [features]
 # Blueprints, TypeScript and the trait and render graph editors are plugins
@@ -159,7 +166,7 @@ dirs = { workspace = true }
 core-foundation-sys = { workspace = true }
 
 [build-dependencies]
-winresource = "0.1"
+winresource = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }

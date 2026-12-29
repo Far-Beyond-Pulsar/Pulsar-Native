@@ -45,7 +45,7 @@ impl CallerSitesPanel {
             cx.background_executor()
                 .spawn(async move { refresh_snapshot("") })
                 .await;
-            let _ = cx.update(|cx| {
+            cx.update(|cx| {
                 if let Some(this) = this.upgrade() {
                     this.update(cx, |_, cx| cx.notify());
                 }

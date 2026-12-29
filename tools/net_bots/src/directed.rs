@@ -318,7 +318,7 @@ impl Programs {
         self.gone.insert(address.clone(), Instant::now());
         self.found.killed += 1;
         self.start_server()?;
-        if self.found.killed % DIRECTOR_TOO == 0 {
+        if self.found.killed.is_multiple_of(DIRECTOR_TOO) {
             // The old one ends before the new one starts: they have one address.
             self.director = None;
             self.start_director()?;

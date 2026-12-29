@@ -87,6 +87,8 @@ pub struct StreamedCells {
     /// order: they come in for the save to be put back
     /// ([`super::LevelStreaming::bring_what_is_kept`]).
     pub(super) kept: Vec<usize>,
+    /// Objects that play destroyed before: see [`StreamedCells::without`].
+    pub(super) gone: HashSet<String>,
     pub(super) cells: Vec<Cell>,
     pub(super) units: Vec<Unit>,
     /// Each streaming object's unit.
@@ -169,6 +171,14 @@ impl StreamedCells {
         self.cells.is_empty()
     }
 
+    /// These, but the objects of `gone` do not come in: play destroyed them
+    /// before. When their layer is unloaded they are there again.
+    pub fn without(mut self, gone: &HashSet<String>) -> Self {
+        let gone = gone.iter().filter(|id| self.unit_of.contains_key(*id));
+        self.gone = gone.cloned().collect();
+        self
+    }
+
     /// How many objects stream.
     pub fn objects(&self) -> usize {
         self.cells.iter().map(|cell| cell.objects).sum()
@@ -176,6 +186,20 @@ impl StreamedCells {
 }
 
 impl PreparedLevelFile {
+    /// The ids of the objects that are in a layer, their own or the one of what
+    /// they are under.
+    pub fn objects_in_layers(&self) -> HashSet<String> {
+        let mut found = HashSet::new();
+        // The file lists parents before children.
+        for object in self.objects() {
+            let above = object.parent.as_ref().is_some_and(|it| found.contains(it));
+            if above || layer_of(object).is_some() {
+                found.insert(object.id.clone());
+            }
+        }
+        found
+    }
+
     /// The names of the level's layers ([`super::layers`]), in order, whether or
     /// not anything in them can leave the world. An older level that never
     /// [streams](Self::split_for_streaming) has none.
@@ -190,7 +214,7 @@ impl PreparedLevelFile {
     /// objects whose ids are in `kept`: they stay in the world. `None`, and the
     /// level unchanged, when it does not opt in or nothing in it streams. What
     /// is in a layer may leave in any level, and is in cells even when it is
-    /// `kept`.
+    /// `kept`, but for the folders there, which stay without what is in them.
     /// Decodes every component: for the worker that prepared it.
     pub fn split_for_streaming(&mut self, kept: &HashSet<String>) -> Option<StreamedCells> {
         profiling::profile_scope!("level_streaming::split");
@@ -555,8 +579,13 @@ impl Tree {
                 reasons[*object].get_or_insert(KeptReason::BlueprintBinding);
             }
         }
+        // An object without a component, under nothing but such objects.
+        let mut is_folder: Vec<bool> = Vec::with_capacity(objects.len());
         for (index, object) in objects.iter().enumerate() {
-            if in_layer[index] == 0 && kept.contains(&object.id) {
+            let in_folder = parent[index].is_none_or(|parent| is_folder[parent]);
+            is_folder.push(in_folder && !subtree[index].has_components);
+            let stays = in_layer[index] == 0 || is_folder[index];
+            if stays && kept.contains(&object.id) {
                 subtree[index].streams = false;
                 reasons[index].get_or_insert(KeptReason::KeptBySave);
             }
@@ -794,6 +823,7 @@ fn take_units(
         frames: tree.frames,
         layers: tree.layers,
         kept: Vec::new(),
+        gone: HashSet::new(),
         cells,
         units,
         unit_of,

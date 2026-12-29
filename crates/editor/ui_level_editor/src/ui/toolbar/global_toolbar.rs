@@ -43,12 +43,12 @@ pub struct GlobalToolbarView {
 }
 
 /// A task that calls `cx.notify()` on the view each time `resource` changes.
-fn watch<T: 'static>(
+fn watch<T>(
     resource: engine_state::ResourceHandle<T>,
     cx: &mut Context<GlobalToolbarView>,
 ) -> Task<()>
 where
-    T: Send + Sync,
+    T: Send + Sync + 'static,
 {
     cx.spawn(async move |this, cx| {
         let mut seen = resource.version();

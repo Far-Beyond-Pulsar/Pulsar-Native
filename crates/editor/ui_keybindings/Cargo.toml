@@ -3,13 +3,15 @@ name = "ui_keybindings"
 version = "0.1.0"
 edition = "2024"
 
+[package.metadata.cargo-shear]
+ignored = ["ui_common"]
+
 [dependencies]
 gpui-ce.workspace = true
 engine_fs = { workspace = true }
 ui = { workspace = true }
 ui_common = { workspace = true }
 window_manager = { workspace = true }
-inventory.workspace = true
 rust-i18n.workspace = true
 engine_state = { workspace = true }
 serde = { workspace = true }

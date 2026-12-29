@@ -85,7 +85,7 @@ impl ScriptDriver {
     pub(crate) fn rules_state(&self, world: &World) -> Option<RulesState> {
         let clock = self
             .role_entity(GAME_MODE_ROLE)
-            .and_then(|mode| world.get::<MatchClock>(mode).map(|clock| *clock));
+            .and_then(|mode| world.get::<MatchClock>(mode).copied());
         let state = RulesState {
             checkpoint: self.spawn_point,
             own_checkpoint: self

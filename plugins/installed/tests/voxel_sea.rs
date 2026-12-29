@@ -19,7 +19,6 @@ use pulsar_scene_model::attachments::ComponentOwner;
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model;
 
-#[allow(dead_code)]
 #[path = "common/blueprint_game.rs"]
 mod blueprint_game;
 

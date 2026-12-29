@@ -291,6 +291,12 @@ impl EditorFactoryRegistry {
     }
 }
 
+impl Default for EditorFactoryRegistry {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 // ============================================================================
 // Plugin-Level Editor Trait
 // ============================================================================

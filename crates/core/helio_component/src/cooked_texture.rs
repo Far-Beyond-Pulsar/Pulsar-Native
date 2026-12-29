@@ -113,8 +113,8 @@ impl CookFormat {
         // A web build has no block encoder: it cooks RGBA8.
         if cfg!(not(target_arch = "wasm32"))
             && features.contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
-            && width % 4 == 0
-            && height % 4 == 0
+            && width.is_multiple_of(4)
+            && height.is_multiple_of(4)
         {
             CookFormat::Bc7
         } else {
@@ -723,7 +723,7 @@ pub fn cook_as(
     if width == 0 || height == 0 || rgba.len() != width as usize * height as usize * 4 {
         return Err("cook was given a buffer that does not match its size".into());
     }
-    if format.is_block_compressed() && (width % 4 != 0 || height % 4 != 0) {
+    if format.is_block_compressed() && (!width.is_multiple_of(4) || !height.is_multiple_of(4)) {
         return Err(format!(
             "{} needs a width and height divisible by 4",
             format.label()

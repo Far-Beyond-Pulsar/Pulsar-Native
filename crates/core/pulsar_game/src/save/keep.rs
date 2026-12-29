@@ -61,8 +61,9 @@ use crate::scripting::driver::Found;
 use crate::tick::levels::{read_level, same_level};
 use crate::zones::moves::{Kept, MovesCut};
 
-/// The version of the keys and values.
-const FORMAT_VERSION: u32 = 1;
+/// The version of the keys and values. 2: a layer that was unloaded is an object,
+/// not a word.
+const FORMAT_VERSION: u32 = 2;
 
 const SESSION: &str = "session";
 #[derive(Debug, thiserror::Error)]
@@ -443,6 +444,7 @@ impl Keeper {
         let about = SaveData {
             viewed_from: save.viewed_from.clone(),
             layers: save.layers.clone(),
+            layers_shared: save.layers_shared.clone(),
             spawn_serial: save.spawn_serial,
             rules: save.rules,
             ..SaveData::default()
@@ -516,6 +518,7 @@ fn read_value(save: &mut SaveData, key: &str, value: &[u8]) -> Result<u128, Keep
             let about: SaveData = parse(key, &json)?;
             save.viewed_from = about.viewed_from;
             save.layers = about.layers;
+            save.layers_shared = about.layers_shared;
             save.spawn_serial = about.spawn_serial;
             save.rules = about.rules;
         }

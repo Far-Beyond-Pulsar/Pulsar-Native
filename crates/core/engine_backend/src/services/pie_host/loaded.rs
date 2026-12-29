@@ -32,7 +32,7 @@ struct Build {
 
 impl Build {
     // Real machine: cargo's output, not a project file.
-    #[allow(clippy::disallowed_methods)]
+    #[expect(clippy::disallowed_methods)]
     fn of(path: &Path) -> Result<Self, String> {
         let meta = std::fs::metadata(path)
             .map_err(|_| format!("Game library not found: {}", path.display()))?;
@@ -95,7 +95,7 @@ impl PieLibraryCopy {
     /// another editor's sweep removed it. A new copy is of the build's file as
     /// it is now, which may have been rebuilt since.
     // std::fs allowed: this module's own copies of build artifacts
-    #[allow(clippy::disallowed_methods)]
+    #[expect(clippy::disallowed_methods)]
     fn take_file(&self) -> Result<(PathBuf, Build), String> {
         match self.copy.lock().take().filter(|copy| copy.exists()) {
             Some(copy) => Ok((copy, self.build.clone())),
@@ -176,7 +176,7 @@ unsafe fn connect(library: &Library) -> Result<EntryPoints, String> {
 /// the original, so the paths the library searches its dependencies on stay
 /// the same. Earlier copies nothing maps any more are removed first.
 // std::fs allowed: a copy of a build artifact (libloading needs a real path), not a project file
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn copy_to_load(dylib_path: &Path) -> Result<PathBuf, String> {
     let dir = if cfg!(target_os = "windows") {
         std::env::temp_dir()
@@ -211,7 +211,7 @@ fn copy_to_load(dylib_path: &Path) -> Result<PathBuf, String> {
 /// process's own that are mapped or waiting to be. Windows also refuses to
 /// delete one another process has mapped, which stays for a later Play.
 // std::fs allowed: this module's own copies of build artifacts
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn sweep_copies(dir: &Path, stem: &str, extension: &str, now: Duration) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
@@ -248,7 +248,7 @@ fn is_old_copy(name: &str, stem: &str, extension: &str, now: Duration) -> bool {
 }
 
 // std::fs allowed: this module's own copies of build artifacts
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn remove(copy: &Path) {
     let _ = std::fs::remove_file(copy);
     IN_USE.lock().retain(|held| held != copy);

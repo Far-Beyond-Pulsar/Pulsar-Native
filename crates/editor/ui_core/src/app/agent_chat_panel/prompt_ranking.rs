@@ -143,10 +143,7 @@ fn shrink_suffix_to_budget(
             skip_until_assistant_with_calls = false;
             kept_chars += len;
             kept_reversed.push(message.clone());
-        } else if skip_until_assistant_with_calls {
-            kept_chars += len;
-            kept_reversed.push(message.clone());
-        } else if fits {
+        } else if skip_until_assistant_with_calls || fits {
             kept_chars += len;
             kept_reversed.push(message.clone());
         } else {
@@ -213,10 +210,8 @@ pub(crate) fn compact_messages(
     let first_user_block = dialog_blocks
         .iter()
         .position(|b| b.messages.iter().any(|m| m.role == ChatRole::User));
-    for index in 0..dialog_block_count {
-        let is_mandatory = index == last_index || Some(index) == first_user_block;
-        let block = &mut dialog_blocks[index];
-        block.is_mandatory = is_mandatory;
+    for (index, block) in dialog_blocks.iter_mut().enumerate() {
+        block.is_mandatory = index == last_index || Some(index) == first_user_block;
         // Mandatory status is part of the ranking score. Set it before
         // computing priority so the original user goal receives the same
         // protection as the latest request.

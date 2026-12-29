@@ -27,7 +27,6 @@ use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 use ui_level_editor::LevelEditorState;
 
-#[allow(dead_code)]
 #[path = "common/material_graphs.rs"]
 mod material_graphs;
 use material_graphs::{textured_graph, write_png};

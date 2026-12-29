@@ -126,7 +126,6 @@ impl<'a> DrawList<'a> {
     }
 
     /// A box with rounded corners and a border, dashed or solid.
-    #[allow(clippy::too_many_arguments)] // one box's geometry and looks
     pub fn quad(
         &mut self,
         bounds: Bounds<Pixels>,

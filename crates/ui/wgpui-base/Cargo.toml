@@ -29,7 +29,6 @@ chrono = "0.4.38"
 data-url = "0.3"
 futures = "0.3"
 gpui = { package = "gpui-ce", path = "../wgpui", features = ["inspector", "flamegraph"] }
-ui-macros = { workspace = true }
 instant = { version = "0.1", features = ["wasm-bindgen"] }
 lsp-types = "0.97"
 markdown = { version = "1.0.0", features = ["serde"] }
@@ -71,3 +70,5 @@ ashpd = { version = "0.13", default-features = false, features = ["async-io", "s
 gpui = { package = "gpui-ce", path = "../wgpui", features = ["test-support", "inspector", "flamegraph"] }
 indoc = "=2.0.7"
 
+[lints]
+workspace = true

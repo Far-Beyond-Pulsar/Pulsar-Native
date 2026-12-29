@@ -15,7 +15,7 @@ use std::path::Path;
 /// by a single texture or a full-frame CPU allocation.
 // Allowed std::fs: the PNG is streamed to a temp file in the OS temp dir, not a
 // project file; the `png` encoder streams rows into it as bands finish.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 pub(super) fn capture_viewport_png_tiled(
     engine: &mut GpuRenderer,
     surface: &WgpuSurfaceHandle,

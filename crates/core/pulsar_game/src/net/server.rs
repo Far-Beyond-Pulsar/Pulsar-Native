@@ -11,7 +11,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use editor_task_queue::{ServiceDescription, ServiceHandle, ThreadRole};
-use engine_backend::scene::level_streaming::layers::{self, LayerState};
+use engine_backend::scene::level_streaming::layers::{self, LayerSetting};
 use engine_backend::scene::StableId;
 use parking_lot::Mutex;
 use pulsar_class::replication::{self, PlayerId};
@@ -26,7 +26,7 @@ use super::delivery::{Delivery, Shown};
 use super::fields::{Fields, PropertyWatch};
 use super::grid::{Complaints, Grid};
 use super::logs::Told;
-use super::orders::{Heard, Order, Speaks, To};
+use super::orders::{Heard, Order, Speaks, To, Unloaded};
 use super::{layout, schema, NetSettings, ServerStats};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
 use crate::tick::TickLoop;
@@ -132,7 +132,9 @@ pub(super) struct Server {
     /// be told about when one is destroyed. `None` before the first tick.
     pub(super) placed: Option<HashSet<String>>,
     /// The layers of the level that play set, as last told.
-    layers: BTreeMap<String, LayerState>,
+    layers: BTreeMap<String, LayerSetting>,
+    /// What the level began with, from a save.
+    layers_before: BTreeMap<String, LayerSetting>,
     pub(super) next_id: u32,
     pub(super) tick: u32,
     pub(super) next_send_us: u64,
@@ -237,6 +239,7 @@ impl Server {
             since: 0,
             placed: None,
             layers: BTreeMap::new(),
+            layers_before: BTreeMap::new(),
             next_id: 1,
             tick: 0,
             next_send_us: 0,
@@ -300,13 +303,14 @@ impl Server {
         self.told_states = false;
         self.start_over = true;
         if let Some(across) = &mut self.across {
-            across.start_over();
+            across.start_over(game.folders_of_zones().cloned().unwrap_or_default());
         }
         // They join again when they have loaded it.
         self.players.clear();
         self.piloted.clear();
         self.speaks.clear();
         self.layers.clear();
+        self.layers_before = layers::set_by_play(&store.world);
         self.level = game.current_level().map(str::to_owned);
         // The next one published.
         self.since = self.tick + 1;
@@ -504,11 +508,26 @@ impl Server {
         if set == self.layers {
             return;
         }
-        for (layer, state) in &set {
-            if self.layers.get(layer) != Some(state) {
-                let (layer, state) = (layer.clone(), *state);
-                self.order(Order::Layer { layer, state });
+        for (layer, to) in &set {
+            let before = self.layers.get(layer);
+            if before == Some(to) {
+                continue;
             }
+            // What was unloaded before the level began is no news.
+            let known = before.or_else(|| self.layers_before.get(layer));
+            let unloads = known.map_or(0, |known| known.unloads);
+            let is_unloaded = to.unloads > unloads;
+            let level = game.level_streaming().filter(|_| is_unloaded);
+            let objects = level.map(|level| {
+                let (back, elsewhere) = level.objects_of_layer(layer);
+                Unloaded { back, elsewhere }
+            });
+            self.order(Order::Layer {
+                layer: layer.clone(),
+                to: *to,
+                is_unloaded,
+                objects: objects.unwrap_or_default(),
+            });
         }
         self.layers = set;
     }

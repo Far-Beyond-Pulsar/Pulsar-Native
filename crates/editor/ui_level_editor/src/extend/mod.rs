@@ -718,7 +718,7 @@ pub struct CameraFraming {
     pub origin: &'static str,
     /// Stable id within the plugin (`"voxel.ground"`): what the plugin catalog lists it by.
     pub id: &'static str,
-    #[allow(clippy::type_complexity)]
+    #[expect(clippy::type_complexity)]
     pub frame: fn(&World, Entity, DVec3, DVec3) -> Option<Result<(DVec3, DVec3), String>>,
 }
 

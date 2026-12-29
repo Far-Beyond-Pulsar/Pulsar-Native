@@ -292,7 +292,7 @@ impl<K: AssetKind> Render for AssetRefEditor<K> {
             .into_iter()
             .map(|(name, value)| {
                 let value = style::mono().text_color(muted).child(value);
-                style::property_row(&name, value, cx)
+                style::property_row(name, value, cx)
             })
             .collect();
         v_flex().w_full().child(row).children(details)

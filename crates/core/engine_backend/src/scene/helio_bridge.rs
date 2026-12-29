@@ -296,17 +296,17 @@ pub fn ensure_gpu_mirror(
     for registration in pulsar_plugins::registered::<ObjectJoinRegistration>() {
         (registration.register_columns)(&mut gpu_store, &device);
     }
-    ComponentOwner::register_gpu_columns_growable(&mut gpu_store, 4096, &device);
-    ObjectHidden::register_gpu_columns_growable(&mut gpu_store, 1024, &device);
+    ComponentOwner::register_gpu_columns_growable(&gpu_store, 4096, &device);
+    ObjectHidden::register_gpu_columns_growable(&gpu_store, 1024, &device);
     // Which objects are selected, for the editor's selection outline.
-    ObjectSelected::register_gpu_columns_growable(&mut gpu_store, 1024, &device);
+    ObjectSelected::register_gpu_columns_growable(&gpu_store, 1024, &device);
     // Which objects other participants of a shared session have selected, and in what color.
-    ObjectRemoteSelected::register_gpu_columns_growable(&mut gpu_store, 1024, &device);
+    ObjectRemoteSelected::register_gpu_columns_growable(&gpu_store, 1024, &device);
     // Each object's parent, for the hierarchy resolve (transforms are parent-relative).
-    ObjectParent::register_gpu_columns_growable(&mut gpu_store, 1024, &device);
+    ObjectParent::register_gpu_columns_growable(&gpu_store, 1024, &device);
     // Which objects are rigid frames, and their slot in the coordinate-space table.
-    ObjectFrame::register_gpu_columns_growable(&mut gpu_store, 64, &device);
-    TransformRow::register_gpu_columns_growable(&mut gpu_store, 1024, &device);
+    ObjectFrame::register_gpu_columns_growable(&gpu_store, 64, &device);
+    TransformRow::register_gpu_columns_growable(&gpu_store, 1024, &device);
     // Every plugin's kind's source rows.
     for registration in pulsar_plugins::registered::<SceneRowsRegistration>() {
         (registration.register_columns)(&mut gpu_store, &device);
@@ -468,6 +468,31 @@ mod tests {
         let scene_db = pulsar_scenedb::SceneDb::new();
         assert!(!scene_db.world.has_gpu_mirror());
     }
+
+    /// A slot left between two frames has no owner, and one given on has the
+    /// new frame.
+    #[test]
+    fn each_slot_names_the_object_whose_space_it_holds() {
+        use pulsar_scene_model::frames::{clear_frame, frame_table, make_frame};
+        use pulsar_scene_model::world_ext::{SceneWorldExt as _, SpawnObject};
+        let mut world = pulsar_scenedb::World::new();
+        let [first, second, third] =
+            ["a", "b", "c"].map(|name| world.spawn_object(SpawnObject::new(name)).unwrap());
+        make_frame(&mut world, first).unwrap();
+        make_frame(&mut world, second).unwrap();
+        let owners = |world: &pulsar_scenedb::World| {
+            super::coordinate_spaces(world, &frame_table(world, glam::DVec3::ZERO))
+                .iter()
+                .map(|space| space.owner)
+                .collect::<Vec<_>>()
+        };
+        let held = |entity: pulsar_scenedb::Entity| Some(entity.bits());
+        assert_eq!(owners(&world), [held(first), held(second)]);
+        clear_frame(&mut world, first);
+        assert_eq!(owners(&world), [None, held(second)]);
+        make_frame(&mut world, third).unwrap();
+        assert_eq!(owners(&world), [held(third), held(second)]);
+    }
 }
 
 /// The one coordinate-space table. Spaces objects define (rigid frames, sublevel
@@ -589,7 +614,7 @@ pub trait SpaceProducer: Send + Sync {
 /// ([`SpaceProducerRegistration`]), builds the [`SpaceTable`] and uploads it
 /// only when it differs, so the many objects inside a space are never touched.
 pub struct SpaceSync {
-    last: Vec<glam::Mat4>,
+    last: Vec<helio::CoordinateSpace>,
     producers: Vec<Box<dyn SpaceProducer>>,
 }
 
@@ -657,25 +682,40 @@ impl SpaceSync {
             crate::scene::sublevel_display::sync_level_instances_deferred(&mut scene.world);
             pulsar_scene_model::frames::sync_spaces(&mut scene.world);
         }
-        let mut table = SpaceTable::new(pulsar_scene_model::frames::frame_table(
-            &scene.read_traced().world,
-            origin,
-        ));
-        // Every other producer takes its slots from the same table.
-        {
+        let spaces = {
             let world = &scene.read_traced().world;
+            let mut table = SpaceTable::new(pulsar_scene_model::frames::frame_table(world, origin));
+            // Every other producer takes its slots from the same table.
             for producer in &mut self.producers {
                 producer.apply(world, origin, &mut table, payloads);
             }
-        }
-        if table.matrices == self.last {
+            coordinate_spaces(world, &table.matrices)
+        };
+        if spaces == self.last {
             return false;
         }
-        // Slot 0 (the world) is implicit in the renderer's table.
-        renderer.set_coordinate_spaces(&table.matrices[1..]);
-        self.last = table.matrices;
+        renderer.set_coordinate_spaces(&spaces);
+        self.last = spaces;
         true
     }
+}
+
+/// `matrices` with the object whose space each is, from slot 1 (slot 0, the
+/// world, is implicit in the renderer's table).
+fn coordinate_spaces(
+    world: &pulsar_scenedb::World,
+    matrices: &[glam::Mat4],
+) -> Vec<helio::CoordinateSpace> {
+    let mut owners = vec![None; matrices.len()];
+    for (entity, space) in world.query::<&pulsar_scene_model::frames::SpaceSlot>() {
+        owners[space.slot as usize] = Some(entity.bits());
+    }
+    matrices
+        .iter()
+        .zip(owners)
+        .skip(1)
+        .map(|(&matrix, owner)| helio::CoordinateSpace { matrix, owner })
+        .collect()
 }
 
 /// The first object that cannot move (authored `Static` or `Stationary`) among

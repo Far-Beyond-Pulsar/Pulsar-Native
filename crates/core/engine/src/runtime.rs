@@ -16,7 +16,7 @@ pub fn create_runtime() -> Runtime {
         Some(|| {
             // Name Tokio worker threads for profiling
             let thread_id = std::thread::current().id();
-            profiling::set_thread_name(&format!("Tokio Worker {:?}", thread_id));
+            profiling::set_thread_name(format!("Tokio Worker {:?}", thread_id));
         }),
     )
     .expect("failed to build the engine's tokio runtime")

@@ -375,7 +375,7 @@ fn scope_table(conn: &Connection) -> Res<Vec<ScopeRow>> {
             max_ns: row.get(6)?,
         })
     }))?;
-    rows.map(|r| sql(r)).collect()
+    rows.map(sql).collect()
 }
 
 fn thread_label(id: i64, name: &str) -> String {
@@ -860,7 +860,7 @@ pub fn threads(conn: &Connection) -> Res<Value> {
             "SELECT thread_id, SUM(duration_ns) FROM profile_events WHERE depth = 0 AND {NOT_MARKER} GROUP BY thread_id"
         )))?;
         let rows = sql(stmt.query_map([], |r| Ok((r.get::<_, i64>(0)?, r.get::<_, i64>(1)?))))?;
-        rows.map(|r| sql(r)).collect::<Res<_>>()?
+        rows.map(sql).collect::<Res<_>>()?
     };
     let mut by_thread: BTreeMap<i64, Vec<&ScopeRow>> = BTreeMap::new();
     for row in &table {
@@ -998,7 +998,7 @@ pub fn latency(conn: &Connection) -> Res<Value> {
             "SELECT duration_ns FROM profile_events WHERE track_name = ?1 AND name = ?2",
         ))?;
         let rows = sql(s.query_map(params![LATENCY_TRACK, LATENCY_ROOT], |r| r.get::<_, i64>(0)))?;
-        rows.map(|r| sql(r)).collect::<Res<_>>()?
+        rows.map(sql).collect::<Res<_>>()?
     };
     if totals.is_empty() {
         return Ok(json!({

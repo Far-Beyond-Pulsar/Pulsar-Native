@@ -1,5 +1,5 @@
-//! How the air of a level moves, the clouds in it ([`clouds`]) and the weather
-//! at a place ([`weather`]).
+//! How the air of a level moves, the clouds in it ([`clouds`]), the weather at a
+//! place ([`weather`]) and the sun that warms it ([`sun`]).
 //!
 //! A level has one wind. Whoever owns it tells what it is through a
 //! [`WindRegistration`] of its plugin's root. Whatever sways, drifts or is
@@ -9,6 +9,7 @@
 
 pub mod clouds;
 mod gusts;
+pub mod sun;
 pub mod weather;
 
 use glam::{DVec3, Vec3};

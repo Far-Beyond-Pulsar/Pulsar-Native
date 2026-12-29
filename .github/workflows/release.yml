@@ -1,41 +1,7 @@
 name: Release
 
-# ============================================================================
-# RELEASE CONFIGURATION - Modify these to customize the release
-# ============================================================================
-env:
-  # The crate whose version decides a release. What is built and shipped is in package-engine.yml.
-  CRATES_TO_BUILD: |
-    crates/core/engine
-
-  # RUSTFLAGS must stay unset: set, even empty, it replaces the flags of .cargo/config.toml
-  # (`prefer-dynamic`, without which the shared libraries do not link).
-  CARGO_INCREMENTAL: "0"
-  CARGO_NET_RETRY: "10"
-  RUSTUP_MAX_RETRIES: "10"
-  # setup-rust turns debuginfo off through `CARGO_PROFILE_DEV_DEBUG`, which does not reach
-  # the copies build scripts and proc-macros link: the shared libraries would be built twice under one
-  # file name (docs/public/docs/engine-dev/building/build-lessons.md, section 2).
-  CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG: "0"
-  CARGO_PROFILE_TEST_BUILD_OVERRIDE_DEBUG: "0"
-
-  # Send a Discord notification when a release is published (set to 'false' to disable)
-  DISCORD_NOTIFY: "true"
-
-  # Discord embed color for release announcements (integer; 0x57F287 = green)
-  DISCORD_EMBED_COLOR: "5762695"
-
-  # Username shown on the Discord webhook message
-  DISCORD_USERNAME: "Pulsar Bot"
-
-  # Avatar URL for the Discord webhook bot (leave empty to use the webhook's default avatar)
-  DISCORD_AVATAR_URL: "https://raw.githubusercontent.com/Far-Beyond-Pulsar/Pulsar-Native/refs/heads/main/assets/images/logo_sqrkl.png"
-
-  # Footer icon URL for the Discord embed (leave empty to omit)
-  DISCORD_FOOTER_ICON_URL: "https://raw.githubusercontent.com/Far-Beyond-Pulsar/Pulsar-Native/refs/heads/main/assets/images/logo_sqrkl.png"
-
-  # Thumbnail URL shown in the top-right of the Discord embed (leave empty to omit)
-  DISCORD_THUMBNAIL_URL: "https://raw.githubusercontent.com/Far-Beyond-Pulsar/Pulsar-Native/refs/heads/main/assets/images/logo_sqrkl.png"
+# The version in crates/core/engine/Cargo.toml decides a release. What is built and shipped is in
+# package-engine.yml.
 
 # jactionlint ignore=concurrency-limits
 on:
@@ -55,119 +21,44 @@ on:
         default: false
         type: boolean
 
-# jactionlint ignore=cache-poisoning,missing-permissions,missing-timeout,pipeline-without-pipefail,shellcheck,superfluous-actions
+permissions:
+  contents: read
+
+# jactionlint ignore=cache-poisoning,missing-timeout,superfluous-actions
 jobs:
   check-version:
     runs-on: ubuntu-latest
-    permissions:
-      contents: read
     outputs:
       should_release: ${{ steps.check.outputs.should_release }}
-      allow_dangerous_release: ${{ steps.override.outputs.allow_dangerous_release }}
-      validate_only: ${{ github.event.inputs.validate_only == 'true' }}
+      allow_dangerous_release: ${{ steps.check.outputs.allow_dangerous_release }}
       version: ${{ steps.check.outputs.version }}
-      current_version: ${{ steps.check.outputs.current_version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 2
-          submodules: recursive
 
-      - name: Detect dangerous release override
-        id: override
-        shell: bash
-        env:
-          UI_OVERRIDE: ${{ github.event.inputs.allow_dangerous_release || 'false' }}
-        run: |
-          COMMIT_MESSAGE=$(git show -s --format=%B "$GITHUB_SHA")
-          FORCE_COMMIT=false
-
-          if printf '%s' "$COMMIT_MESSAGE" | grep -q '\[FORCE-RELEASE\]'; then
-            FORCE_COMMIT=true
-          fi
-
-          if [ "$UI_OVERRIDE" = "true" ] || [ "$FORCE_COMMIT" = "true" ]; then
-            echo "allow_dangerous_release=true" >> $GITHUB_OUTPUT
-            echo "Dangerous release override enabled"
-          else
-            echo "allow_dangerous_release=false" >> $GITHUB_OUTPUT
-            echo "Dangerous release override disabled"
-          fi
-
-      - name: Get first crate path
-        id: get-crate
-        run: |
-          FIRST_CRATE=$(echo "${{ env.CRATES_TO_BUILD }}" | head -n1 | xargs)
-          echo "first_crate=$FIRST_CRATE" >> $GITHUB_OUTPUT
-
-      - name: Display crate path for debugging
-        run: |
-          echo "First crate: ${{ steps.get-crate.outputs.first_crate }}"
-          echo "Cargo.toml content:"
-          head -5 "${{ steps.get-crate.outputs.first_crate }}/Cargo.toml"
-
-      - name: Get package name from Cargo.toml
-        id: get-name
-        run: |
-          CRATE_PATH="${{ steps.get-crate.outputs.first_crate }}"
-          PACKAGE_NAME=$(grep -m1 '^name' "$CRATE_PATH/Cargo.toml" | sed 's/name[[:space:]]*=[[:space:]]*"\(.*\)"/\1/')
-          PACKAGE_NAME=$(echo "$PACKAGE_NAME" | tr -d '[:space:]')
-          echo "package_name=$PACKAGE_NAME" >> $GITHUB_OUTPUT
-          echo "Package name: [$PACKAGE_NAME]"
-
-      - name: Check if Cargo.toml version changed
+      - name: Check whether the version changed
         id: check
-        shell: bash
         env:
-          ALLOW_DANGEROUS_RELEASE: ${{ steps.override.outputs.allow_dangerous_release }}
-          VALIDATE_ONLY: ${{ github.event.inputs.validate_only || 'false' }}
+          DANGEROUS: ${{ inputs.allow_dangerous_release }}
+          VALIDATE_ONLY: ${{ inputs.validate_only }}
         run: |
-          CRATE_PATH="${{ steps.get-crate.outputs.first_crate }}"
-          CURRENT_VERSION=$(grep -m1 version "$CRATE_PATH/Cargo.toml" | cut -d '"' -f2)
-          PREVIOUS_VERSION=$(git show "HEAD^1:$CRATE_PATH/Cargo.toml" | grep -m1 version | cut -d '"' -f2)
-          echo "current_version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
-          echo "previous_version=$PREVIOUS_VERSION" >> $GITHUB_OUTPUT
-          if [ "$VALIDATE_ONLY" = "true" ]; then
-            echo "should_release=true" >> $GITHUB_OUTPUT
-            echo "version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
-            echo "Validation only: running the release checks for $CURRENT_VERSION"
-          elif [ "$CURRENT_VERSION" != "$PREVIOUS_VERSION" ]; then
-            echo "should_release=true" >> $GITHUB_OUTPUT
-            echo "version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
-            echo "Version changed: $PREVIOUS_VERSION -> $CURRENT_VERSION"
-          elif [ "$ALLOW_DANGEROUS_RELEASE" = "true" ]; then
-            echo "should_release=true" >> $GITHUB_OUTPUT
-            echo "version=$CURRENT_VERSION" >> $GITHUB_OUTPUT
-            echo "Dangerous release override forcing release for version: $CURRENT_VERSION"
-          else
-            echo "should_release=false" >> $GITHUB_OUTPUT
-            echo "Version unchanged: $CURRENT_VERSION"
-          fi
+          manifest=crates/core/engine/Cargo.toml
+          version=$(grep -m1 '^version' "$manifest" | cut -d '"' -f2)
+          previous=$(grep -m1 '^version' <(git show "HEAD^1:$manifest") | cut -d '"' -f2)
+          dangerous=false
+          if [ "$DANGEROUS" = true ] || [[ $(git show -s --format=%B) == *'[FORCE-RELEASE]'* ]]; then dangerous=true; fi
+          release=false
+          if [ "$version" != "$previous" ] || [ "$dangerous" = true ] || [ "$VALIDATE_ONLY" = true ]; then release=true; fi
+          {
+            echo "version=$version"
+            echo "allow_dangerous_release=$dangerous"
+            echo "should_release=$release"
+          } | tee -a "$GITHUB_OUTPUT"
 
-  lint-and-test:
+  lint:
+    name: format, lockfile and clippy
     needs: check-version
-    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - name: Lint/test stage marker
-        run: echo "Starting lint and test fan-out"
-
-  fmt-check:
-    needs: [check-version, lint-and-test]
-    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          submodules: recursive
-
-      - uses: ./.github/actions/setup-rust
-
-      - name: Check formatting
-        run: scripts/fmt-check.sh
-
-  clippy:
-    needs: [check-version, lint-and-test]
     if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
     runs-on: ubuntu-latest
     steps:
@@ -178,42 +69,28 @@ jobs:
       - uses: ./.github/actions/setup-build
       - uses: ./.github/actions/setup-rust
 
+      - name: Check formatting
+        run: scripts/fmt-check.sh
+
+      # If this fails, update Cargo.lock (for example: cargo update -w) and commit it.
+      - name: Cargo.lock is up to date
+        if: ${{ !cancelled() }}
+        run: cargo metadata --locked --format-version 1 > /dev/null
+
       - name: Run clippy
-        run: |
-          # The implementation library SceneDB loads must be built with the features of its API;
-          # nothing depends on it, so a workspace command has to name its features (`telemetry`, which
-          # includes `gpu`: Helio's inspector agent, a member, turns it on in the API).
-          allowed=(
-            -A warnings
-            -A dead_code
-            -A clippy::too_many_arguments
-            -A clippy::type_complexity
-            -A clippy::match_like_matches_macro
-            -A clippy::only_used_in_recursion
-            -A improper_ctypes_definitions
-            -A clippy::field_reassign_with_default
-            -A clippy::result_large_err
-            -A clippy::doc_overindented_list_items
-            -A clippy::approx_constant
-          )
-          cargo clippy --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --lib --bins -- "${allowed[@]}" -D clippy::disallowed-methods
-          # Tests, benches and examples may touch the real disk (clippy.toml).
-          cargo clippy --workspace --exclude pulsar_docs --features scenedb_impl/telemetry --tests --benches --examples -- "${allowed[@]}" -A clippy::disallowed-methods
+        if: ${{ !cancelled() }}
+        run: scripts/clippy.sh --all
 
   # Skipped below 1.0.0 (docs/public/docs/engine-dev/building/ci.md, "Tests below 1.0.0").
   unit-tests:
-    needs: [check-version, lint-and-test]
-    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true' && !startsWith(needs.check-version.outputs.current_version, '0.')
+    needs: check-version
+    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true' && !startsWith(needs.check-version.outputs.version, '0.')
     strategy:
       fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest, macos-latest]
     runs-on: ${{ matrix.os }}
     timeout-minutes: 330
-    env:
-      # A full-debuginfo test build outgrows the hosted runners (ci.yml).
-      CARGO_PROFILE_DEV_DEBUG: "0"
-      CARGO_PROFILE_TEST_DEBUG: "0"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -227,231 +104,88 @@ jobs:
         with:
           tool: nextest
 
-      # In two steps, as ci.yml: the plugins' example packages each link the whole renderer, and
-      # together with the other test binaries they fill the runner's disk. Each step builds first:
-      # tests load the implementation libraries (`scenedb_impl`, `profiling_impl`) at run time, which
-      # `cargo test` does not build. Windows tests the release profile: a debug `wgpui_dylib` passes
-      # the linker's 65535 export limit (LNK1189).
       - name: Run unit tests
         timeout-minutes: 200
         shell: bash
-        run: |
-          profile=()
-          if [ "$RUNNER_OS" = Windows ]; then profile=(--release); fi
-          cargo build "${profile[@]}" --workspace --exclude '*-examples' --features scenedb_impl/gpu --all-targets --locked
-          cargo nextest run "${profile[@]}" --profile ci --workspace --exclude '*-examples' --features scenedb_impl/gpu --locked --no-fail-fast
+        run: scripts/run-tests.sh
 
-      - name: Free the linked test binaries
-        if: ${{ !cancelled() && runner.os == 'Linux' }}
-        run: find target/debug/deps -maxdepth 1 -type f -perm -u+x ! -name '*.so' -delete
-
-      - name: Run the examples' tests
-        if: ${{ !cancelled() }}
-        timeout-minutes: 90
-        shell: bash
-        run: |
-          profile=()
-          if [ "$RUNNER_OS" = Windows ]; then profile=(--release); fi
-          cargo build "${profile[@]}" --package '*-examples' --package scenedb_impl --package profiling_impl --package pulsar_workspace_hack --features scenedb_impl/telemetry --all-targets --locked
-          cargo nextest run "${profile[@]}" --profile ci --package '*-examples' --package scenedb_impl --package profiling_impl --package pulsar_workspace_hack --features scenedb_impl/telemetry --locked --no-fail-fast
-
-  check-lockfile:
-    needs: [check-version, lint-and-test]
-    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          submodules: recursive
-
-      - uses: ./.github/actions/setup-rust
-
-      - name: Validate Cargo.lock is up to date
-        run: |
-          if ! cargo metadata --locked --format-version 1 > /dev/null; then
-            echo "Cargo.lock is out of date with one or more Cargo.toml manifests."
-            echo "Update lockfile locally (for example: cargo update -w), then commit Cargo.lock."
-            exit 1
-          fi
-          git diff --exit-code -- Cargo.lock || (echo "Cargo.lock changed unexpectedly. Commit Cargo.lock updates before releasing." && exit 1)
-
+  # What it finds goes into the release notes and does not block the release.
   cargo-audit:
-    needs: [check-version, lint-and-test]
+    needs: check-version
     if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
     runs-on: ubuntu-latest
     outputs:
       audit_section: ${{ steps.audit.outputs.audit_section }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          submodules: recursive
 
-      - uses: ./.github/actions/setup-rust
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        continue-on-error: true
+        with:
+          tool: cargo-audit@0.23.0
 
       - name: Run cargo audit and prepare release-note section
         id: audit
-        shell: bash
         run: |
-          set +e
-          cargo install cargo-audit --locked >/tmp/cargo-audit-install.log 2>&1
-          INSTALL_STATUS=$?
-          AUDIT_OUTPUT=""
-          AUDIT_STATUS=0
+          status=0
+          report=$(cargo audit 2>&1) || status=$?
+          # The report is cut: the section travels in an environment variable and into the release body.
+          cat >> "$GITHUB_OUTPUT" <<SECTION
+          audit_section<<EOF
 
-          if [ $INSTALL_STATUS -eq 0 ]; then
-            AUDIT_OUTPUT=$(cargo audit 2>&1)
-            AUDIT_STATUS=$?
-          else
-            AUDIT_OUTPUT="cargo-audit install failed.\n\n$(cat /tmp/cargo-audit-install.log)"
-            AUDIT_STATUS=99
-          fi
+          <details>
+          <summary>Security Audit (cargo audit) - non-blocking</summary>
 
-          {
-            echo "audit_section<<EOF"
-            echo ""
-            echo "<details>"
-            echo "<summary>Security Audit (cargo audit) - non-blocking</summary>"
-            echo ""
-            echo '```text'
-            echo "cargo audit exit status: $AUDIT_STATUS"
-            echo ""
-            # Bounded: the section travels in an environment variable and into the release body.
-            echo "${AUDIT_OUTPUT:0:20000}"
-            echo '```'
-            echo ""
-            echo "</details>"
-            echo "EOF"
-          } >> "$GITHUB_OUTPUT"
+          \`\`\`text
+          cargo audit exit status: $status
 
-          exit 0
+          ${report:0:20000}
+          \`\`\`
+
+          </details>
+          EOF
+          SECTION
 
   validation-gate:
-    needs:
-      [
-        check-version,
-        fmt-check,
-        clippy,
-        unit-tests,
-        check-lockfile,
-        cargo-audit,
-      ]
+    needs: [check-version, lint, unit-tests, cargo-audit]
     if: always() && needs.check-version.outputs.should_release == 'true'
     runs-on: ubuntu-latest
-    outputs:
-      release_allowed: ${{ steps.gate.outputs.release_allowed }}
     steps:
       - name: Evaluate release gate
-        id: gate
-        shell: bash
+        env:
+          DANGEROUS: ${{ needs.check-version.outputs.allow_dangerous_release }}
+          VERSION: ${{ needs.check-version.outputs.version }}
+          LINT: ${{ needs.lint.result }}
+          UNIT_TESTS: ${{ needs.unit-tests.result }}
+          AUDIT: ${{ needs.cargo-audit.result }}
         run: |
-          if [ "${{ needs.check-version.outputs.allow_dangerous_release }}" = "true" ]; then
-            echo "release_allowed=true" >> "$GITHUB_OUTPUT"
+          if [ "$DANGEROUS" = true ]; then
             echo "Dangerous release enabled: skipping validation gate"
             exit 0
           fi
-
           # Below 1.0.0 the unit tests do not run. From 1.0.0 they must pass.
-          version="${{ needs.check-version.outputs.current_version }}"
-          unit_tests="${{ needs.unit-tests.result }}"
-          tests_ok=false
-          if [ "$unit_tests" = "success" ]; then
-            tests_ok=true
-          elif [ "${version%%.*}" = "0" ] && [ "$unit_tests" = "skipped" ]; then
-            tests_ok=true
-            echo "::notice::unit tests do not run below 1.0.0: $version is released without them."
+          if [ "${VERSION%%.*}" = 0 ] && [ "$UNIT_TESTS" = skipped ]; then
+            echo "::notice::unit tests do not run below 1.0.0: $VERSION is released without them."
+            UNIT_TESTS=success
           fi
-
-          if [ "${{ needs.fmt-check.result }}" = "success" ] && \
-             [ "${{ needs.clippy.result }}" = "success" ] && \
-             [ "$tests_ok" = "true" ] && \
-             [ "${{ needs.check-lockfile.result }}" = "success" ] && \
-             [ "${{ needs.cargo-audit.result }}" = "success" ]; then
-            echo "release_allowed=true" >> "$GITHUB_OUTPUT"
-            echo "All release validations passed"
-          else
-            echo "release_allowed=false" >> "$GITHUB_OUTPUT"
-            echo "Release validation failed"
-            exit 1
-          fi
-
-  get-changelog:
-    needs: check-version
-    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.validate_only != 'true'
-    runs-on: ubuntu-latest
-    permissions:
-      contents: read
-    outputs:
-      prev_tag: ${{ steps.get_prev_tag.outputs.prev_tag }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          fetch-depth: 0
-          submodules: recursive
-
-      - name: Get previous version tag
-        id: get_prev_tag
-        run: |
-          PREV_TAG=$(git tag --sort=-v:refname | grep -v "v${{ needs.check-version.outputs.version }}" | head -n 1)
-          if [ -z "$PREV_TAG" ]; then
-            echo "prev_tag=" >> $GITHUB_OUTPUT
-          else
-            echo "prev_tag=$PREV_TAG" >> $GITHUB_OUTPUT
-          fi
-
-      - name: Get commits since last release
-        id: get_commits
-        run: |
-          if [ -z "${{ steps.get_prev_tag.outputs.prev_tag }}" ]; then
-            export GIT_RANGE=
-          else
-            export GIT_RANGE="${{ steps.get_prev_tag.outputs.prev_tag }}..HEAD"
-          fi
-          COMMITS=$(python - <<'PY'
-          import json
-          import os
-          import subprocess
-
-          range_spec = os.environ.get("GIT_RANGE")
-          cmd = ["git", "log"]
-          if range_spec:
-            cmd.append(range_spec)
-          cmd.append("--format=%H%x00%s%x00%an%x00")
-
-          output = subprocess.check_output(cmd)
-          parts = output.decode("utf-8", errors="replace").split("\x00")
-          if parts and parts[-1] == "":
-            parts = parts[:-1]
-
-          commits = []
-          for i in range(0, len(parts), 3):
-            if i + 2 >= len(parts):
-              break
-            commits.append({
-              "sha": parts[i],
-              "message": parts[i + 1],
-              "author": parts[i + 2],
-            })
-
-          print(json.dumps(commits))
-          PY
-          )
-          echo "commits<<EOF" >> $GITHUB_OUTPUT
-          echo "$COMMITS" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
+          echo "lint: $LINT, unit tests: $UNIT_TESTS, audit: $AUDIT"
+          [ "$LINT" = success ] && [ "$UNIT_TESTS" = success ] && [ "$AUDIT" = success ]
 
   generate-notes:
-    needs: [check-version, get-changelog]
-    if: needs.check-version.outputs.should_release == 'true'
+    needs: check-version
+    if: needs.check-version.outputs.should_release == 'true' && !inputs.validate_only
     runs-on: ubuntu-latest
     permissions:
       contents: read
       models: read
     outputs:
       notes: ${{ steps.generate_notes.outputs.notes }}
+    env:
+      VERSION: ${{ needs.check-version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          submodules: recursive
+          fetch-depth: 0 # for the tags
 
       - name: Set up Python
         uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
@@ -463,79 +197,74 @@ jobs:
 
       - name: Generate release notes with GitHub Models
         id: generate_notes
+        env:
+          MODELS_TOKEN: ${{ secrets.CI_COPILOT_TOKEN }}
+          REPO_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NOTES=$(python .github/scripts/generate_release_notes.py \
-            --github-token "${{ secrets.CI_COPILOT_TOKEN }}" \
-            --repo-token "${{ secrets.GITHUB_TOKEN }}" \
-            --repo-owner "${{ github.repository_owner }}" \
-            --repo-name "${{ github.event.repository.name }}" \
-            --version "${{ needs.check-version.outputs.version }}" \
-            --prev-tag "${{ needs.get-changelog.outputs.prev_tag }}")
-          echo "notes<<EOF" >> $GITHUB_OUTPUT
-          echo "$NOTES" >> $GITHUB_OUTPUT
-          echo "EOF" >> $GITHUB_OUTPUT
+          previous=$(git tag --list 'v*' --sort=-v:refname | grep -v "v$VERSION" | head -n 1)
+          notes=$(python .github/scripts/generate_release_notes.py \
+            --github-token "$MODELS_TOKEN" \
+            --repo-token "$REPO_TOKEN" \
+            --repo-owner "$GITHUB_REPOSITORY_OWNER" \
+            --repo-name "${GITHUB_REPOSITORY#*/}" \
+            --version "$VERSION" \
+            --prev-tag "$previous")
+          { echo "notes<<EOF"; echo "$notes"; echo "EOF"; } >> "$GITHUB_OUTPUT"
 
   create-release:
-    needs: [check-version, get-changelog, generate-notes, cargo-audit]
+    needs: [check-version, generate-notes, cargo-audit]
     # Run even if the notes jobs failed: the notes fall back to the commit list, then to a placeholder.
-    if: always() && needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.validate_only != 'true'
+    if: always() && needs.check-version.outputs.should_release == 'true' && !inputs.validate_only
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the GitHub release
+    env:
+      VERSION: ${{ needs.check-version.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           fetch-depth: 0
-          submodules: recursive
 
       # The commit list goes through a file: after a long gap it is larger than an environment
       # variable may be.
       - name: Generate fallback release notes
         if: needs.generate-notes.result != 'success'
         continue-on-error: true
-        shell: bash
-        env:
-          PREV_TAG: ${{ needs.get-changelog.outputs.prev_tag }}
         run: |
+          previous=$(git tag --list 'v*' --sort=-v:refname | grep -v "v$VERSION" | head -n 1)
           # Without a previous tag there is no range to list.
-          [ -n "$PREV_TAG" ] || exit 0
-          git log "$PREV_TAG..HEAD" --format='* %s (%h)' > commits.txt
+          [ -n "$previous" ] || exit 0
+          git log "$previous..HEAD" --format='* %s (%h)' > commits.txt
           [ -s commits.txt ] || exit 0
           { printf '## What'\''s Changed\n\n'; cat commits.txt; } > commit-notes.md
 
       # The AI notes, else the commit list if it fits a release body (125,000 characters, with room
       # left for the audit and container sections), else a placeholder.
       - name: Compose release body
-        id: compose_body
-        shell: bash
         env:
           NOTES_AI: ${{ needs.generate-notes.outputs.notes }}
           NOTES_RESULT: ${{ needs.generate-notes.result }}
           AUDIT_SECTION: ${{ needs.cargo-audit.outputs.audit_section }}
         run: |
-          BODY_FILE="release-body.md"
-          LIMIT=100000
-          if [ "$NOTES_RESULT" = "success" ] && [ -n "${NOTES_AI//[[:space:]]/}" ] && [ "${#NOTES_AI}" -le "$LIMIT" ]; then
-            printf '%s\n' "$NOTES_AI" > "$BODY_FILE"
-          elif [ "$NOTES_RESULT" != "success" ] && [ -s commit-notes.md ] && [ "$(wc -c < commit-notes.md)" -le "$LIMIT" ]; then
-            cp commit-notes.md "$BODY_FILE"
+          limit=100000
+          if [ "$NOTES_RESULT" = success ] && [ -n "${NOTES_AI//[[:space:]]/}" ] && [ "${#NOTES_AI}" -le "$limit" ]; then
+            printf '%s\n' "$NOTES_AI" > release-body.md
+          elif [ "$NOTES_RESULT" != success ] && [ -s commit-notes.md ] && [ "$(wc -c < commit-notes.md)" -le "$limit" ]; then
+            cp commit-notes.md release-body.md
           else
             echo "::warning::No usable release notes: publishing the placeholder."
-            echo "Release notes coming soon." > "$BODY_FILE"
+            echo "Release notes coming soon." > release-body.md
           fi
-
-          printf '\n%s\n' "$AUDIT_SECTION" >> "$BODY_FILE"
-          echo "body_path=$BODY_FILE" >> "$GITHUB_OUTPUT"
+          printf '\n%s\n' "$AUDIT_SECTION" >> release-body.md
 
       - name: Create Release
-        id: create_release
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           tag_name: v${{ needs.check-version.outputs.version }}
           name: Release v${{ needs.check-version.outputs.version }}
-          body_path: ${{ steps.compose_body.outputs.body_path }}
+          body_path: release-body.md
           draft: true
           # Version policy (docs/public/docs/engine-dev/building/ci.md, "Release versions"): no suffix, and every 0.x version is a normal
           # release. A suffix (0.4.0-beta.1) is only for a declared beta: a pre-release, never Latest. The Hub and
@@ -547,9 +276,7 @@ jobs:
   # scripts/package-release.sh).
   build-release:
     needs: [check-version, create-release, validation-gate]
-    if: always() && needs.check-version.outputs.should_release == 'true' && needs.create-release.result == 'success' && needs.validation-gate.outputs.release_allowed == 'true'
-    permissions:
-      contents: read
+    if: always() && needs.check-version.outputs.should_release == 'true' && needs.create-release.result == 'success' && needs.validation-gate.result == 'success'
     uses: ./.github/workflows/package-engine.yml
 
   upload-release:
@@ -573,15 +300,11 @@ jobs:
         with:
           cosign-release: "v2.6.5"
 
-      - name: List artifacts to upload
-        run: |
-          echo "Artifacts staged for upload:"
-          find all-artifacts -type f | sort
-
       # One checksum file and one signature for the release, not two files beside every archive.
       - name: Collect checksums and sign them
         shell: bash
         run: |
+          ls -l all-artifacts
           shopt -s nullglob
           sums=(all-artifacts/*.sha256)
           if [ ${#sums[@]} -eq 0 ]; then
@@ -596,7 +319,8 @@ jobs:
 
       - name: Upload all artifacts to release
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: v${{ needs.check-version.outputs.version }}
         run: |
           shopt -s nullglob
           files=(all-artifacts/*)
@@ -604,40 +328,26 @@ jobs:
             echo "No artifacts found to upload."
             exit 0
           fi
-          for file in "${files[@]}"; do
-            if [ -f "$file" ]; then
-              echo "Uploading: $file"
-              gh release upload "v${{ needs.check-version.outputs.version }}" \
-                "$file" \
-                --repo "${{ github.repository }}" \
-                --clobber
-            fi
-          done
+          gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
 
   docker-release:
     # Only depend on check-version so images build even on forced re-releases
     # where create-release might fail (tag already exists).
     needs: [check-version]
-    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.validate_only != 'true'
+    if: needs.check-version.outputs.should_release == 'true' && !inputs.validate_only
     runs-on: ubuntu-latest
     permissions:
       contents: read
       packages: write # push container images to GHCR
-    strategy:
-      fail-fast: false
-      matrix:
-        include:
-          - name: pulsar-relay
-            context: .
-            dockerfile: crates/core/pulsar-relay/Dockerfile
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: recursive
 
-      - name: Compute lowercase owner
-        id: owner
-        run: echo "lc=$(echo '${{ github.repository_owner }}' | tr '[:upper:]' '[:lower:]')" >> $GITHUB_OUTPUT
+      # An image name has no capitals.
+      - name: Name the image
+        id: image
+        run: echo "name=ghcr.io/${GITHUB_REPOSITORY_OWNER,,}/pulsar-relay" >> "$GITHUB_OUTPUT"
 
       - name: Log in to GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4
@@ -652,108 +362,86 @@ jobs:
       - name: Set up Docker Buildx
         uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4
 
-      - name: Build and push ${{ matrix.name }}
+      - name: Build and push pulsar-relay
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7
         with:
-          context: ${{ matrix.context }}
-          file: ${{ matrix.dockerfile }}
+          context: .
+          file: crates/core/pulsar-relay/Dockerfile
           platforms: linux/amd64,linux/arm64
           push: true
           tags: |
-            ${{ !contains(needs.check-version.outputs.version, '-') && format('ghcr.io/{0}/{1}:latest', steps.owner.outputs.lc, matrix.name) || '' }}
-            ghcr.io/${{ steps.owner.outputs.lc }}/${{ matrix.name }}:v${{ needs.check-version.outputs.version }}
+            ${{ !contains(needs.check-version.outputs.version, '-') && format('{0}:latest', steps.image.outputs.name) || '' }}
+            ${{ steps.image.outputs.name }}:v${{ needs.check-version.outputs.version }}
           labels: |
-            org.opencontainers.image.title=${{ matrix.name }}
+            org.opencontainers.image.title=pulsar-relay
             org.opencontainers.image.version=${{ needs.check-version.outputs.version }}
             org.opencontainers.image.source=${{ github.server_url }}/${{ github.repository }}
             org.opencontainers.image.revision=${{ github.sha }}
             org.opencontainers.image.url=${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ needs.check-version.outputs.version }}
-          cache-from: type=gha,scope=${{ matrix.name }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.name }}
+          cache-from: type=gha,scope=pulsar-relay
+          cache-to: type=gha,mode=max,scope=pulsar-relay
 
   finalize-release:
     needs: [check-version, upload-release, docker-release]
     # Always run so the release is published even if some builds partially failed
-    if: always() && needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.validate_only != 'true'
+    if: always() && needs.check-version.outputs.should_release == 'true' && !inputs.validate_only
     runs-on: ubuntu-latest
     permissions:
       contents: write # publish and edit the GitHub release
     steps:
       - name: Publish release, with container image links if they were pushed
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          VERSION: ${{ needs.check-version.outputs.version }}
-          OWNER: ${{ github.repository_owner }}
-          REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG: v${{ needs.check-version.outputs.version }}
           DOCKER_RESULT: ${{ needs.docker-release.result }}
-          PRERELEASE: ${{ contains(needs.check-version.outputs.version, '-') }}
         run: |
-          TAG="v${VERSION}"
+          publish=(gh release edit "$TAG" --draft=false)
           # A pre-release is published as one and is not made the Latest release.
-          PUBLISH_FLAGS=(--draft=false)
-          if [ "$PRERELEASE" = "true" ]; then PUBLISH_FLAGS=(--draft=false --prerelease --latest=false); fi
+          if [[ "$TAG" == *-* ]]; then publish+=(--prerelease --latest=false); fi
           # A release without the Windows editor is not published: it stays a draft.
-          if ! gh release view "$TAG" --repo "$REPO" --json assets --jq '.assets[].name' | grep -qx pulsar_engine-windows-x86_64.zip; then
+          if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -x pulsar_engine-windows-x86_64.zip; then
             echo "::error::$TAG has no pulsar_engine-windows-x86_64.zip; leaving it a draft"
             exit 1
           fi
           # Images are advertised only when they were pushed.
-          if [ "$DOCKER_RESULT" != "success" ]; then
-            echo "::warning::docker-release: $DOCKER_RESULT; publishing $TAG without the Container Images section"
-            gh release edit "$TAG" --repo "$REPO" "${PUBLISH_FLAGS[@]}"
-            exit 0
-          fi
-          OWNER_LC=$(echo "$OWNER" | tr '[:upper:]' '[:lower:]')
-
-          # Fetch the current draft body
-          CURRENT_BODY=$(gh release view "$TAG" --repo "$REPO" --json body -q .body)
-
-          # Build the container images section to prepend
-          cat > container-section.md << SECTION
+          if [ "$DOCKER_RESULT" = success ]; then
+            owner=${GITHUB_REPOSITORY_OWNER,,}
+            body=$(gh release view "$TAG" --json body --jq .body)
+            cat > release-notes.md <<NOTES
           ## Container Images
 
           Pull the sidecar images for this release from the GitHub Container Registry:
 
           \`\`\`bash
-          docker pull ghcr.io/${OWNER_LC}/pulsar-relay:${TAG}
+          docker pull ghcr.io/$owner/pulsar-relay:$TAG
 
           \`\`\`
 
           | Image | Package page | Tags |
           |---|---|---|
-          | \`pulsar-relay\` | [ghcr.io/${OWNER_LC}/pulsar-relay](https://github.com/${OWNER_LC}/Pulsar-Native/pkgs/container/pulsar-relay) | \`${TAG}\`, \`latest\` |
+          | \`pulsar-relay\` | [ghcr.io/$owner/pulsar-relay](https://github.com/$owner/Pulsar-Native/pkgs/container/pulsar-relay) | \`$TAG\`, \`latest\` |
           ---
-
-          SECTION
-
-          # Dedent the heredoc content
-          sed -i 's/^          //' container-section.md
-
-          # Combine: container section first, then original release notes
-          printf '%s\n%s' "$(cat container-section.md)" "$CURRENT_BODY" > release-notes-final.md
-
-          echo "Final release notes preview (first 30 lines):"
-          head -30 release-notes-final.md
-
-          # Update the release body and publish (undraft)
-          gh release edit "$TAG" \
-            --repo "$REPO" \
-            --notes-file release-notes-final.md \
-            "${PUBLISH_FLAGS[@]}"
+          $body
+          NOTES
+            publish+=(--notes-file release-notes.md)
+          else
+            echo "::warning::docker-release: $DOCKER_RESULT; publishing $TAG without the Container Images section"
+          fi
+          "${publish[@]}"
 
       - name: Notify Discord
-        if: env.DISCORD_NOTIFY == 'true'
         uses: tsickert/discord-webhook@b217a69502f52803de774ded2b1ab7c282e99645 # v7.0.0
         with:
           webhook-url: ${{ secrets.DISCORD_WEBHOOK_URL }}
-          username: ${{ env.DISCORD_USERNAME }}
+          username: Pulsar Bot
           embed-title: "Pulsar Native v${{ needs.check-version.outputs.version }} ${{ contains(needs.check-version.outputs.version, '-') && 'Pre-release' || 'Released' }}"
           embed-url: "${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ needs.check-version.outputs.version }}"
           embed-description: |
             ${{ contains(needs.check-version.outputs.version, '-') && 'A **pre-release** of **Pulsar Native** is available for testing. It is not the Latest release.' || 'A new release of **Pulsar Native** is now available.' }}
             [View release notes](${{ github.server_url }}/${{ github.repository }}/releases/tag/v${{ needs.check-version.outputs.version }})
-          embed-color: ${{ env.DISCORD_EMBED_COLOR }}
+          embed-color: "5762695"
           embed-footer-text: "${{ github.repository }} • ${{ github.sha }}"
-          embed-footer-icon-url: ${{ env.DISCORD_FOOTER_ICON_URL }}
-          embed-thumbnail-url: ${{ env.DISCORD_THUMBNAIL_URL }}
-          avatar-url: ${{ env.DISCORD_AVATAR_URL }}
+          embed-footer-icon-url: &logo https://raw.githubusercontent.com/Far-Beyond-Pulsar/Pulsar-Native/refs/heads/main/assets/images/logo_sqrkl.png
+          embed-thumbnail-url: *logo
+          avatar-url: *logo

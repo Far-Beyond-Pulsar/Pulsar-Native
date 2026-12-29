@@ -268,7 +268,7 @@ impl GpuRenderer {
     }
 
     /// Render one frozen time-slice tile for an oversized screenshot.
-    #[allow(clippy::too_many_arguments)] // the device and queue, the target, and the crop's geometry
+    #[expect(clippy::too_many_arguments)] // the device and queue, the target, and the crop's geometry
     pub fn render_capture_tile(
         &mut self,
         device: &wgpu::Device,
@@ -290,7 +290,7 @@ impl GpuRenderer {
             .map_or(0, |r| r.capture_settling_frames())
     }
 
-    #[allow(clippy::too_many_arguments)] // render_frame_to_surface's and render_capture_tile's shared body
+    #[expect(clippy::too_many_arguments)] // render_frame_to_surface's and render_capture_tile's shared body
     fn render_frame_to_surface_inner(
         &mut self,
         device: &wgpu::Device,

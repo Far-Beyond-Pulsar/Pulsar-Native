@@ -10,7 +10,7 @@ const COMMANDS_DIR: &str = ".pulsar/commands";
 /// The names available in `root`, sorted; an empty list when there is no folder.
 /// Not yet surfaced in the UI — a picker or composer tooltip is the intended home,
 /// deferred so this wave stays to expansion.
-#[allow(dead_code)]
+#[expect(dead_code)]
 pub(super) fn available_commands(root: &Path) -> Vec<String> {
     let dir = root.join(COMMANDS_DIR);
     let Ok(entries) = engine_fs::virtual_fs::list_dir(&dir) else {

@@ -332,7 +332,7 @@ fn revert_component_property(
 
 fn add_component(
     state: &mut LevelEditorState,
-    id: &String,
+    id: &str,
     class_name: String,
     value: Option<Box<dyn Any + Send + Sync>>,
 ) -> CommandResult {
@@ -352,7 +352,7 @@ fn add_component(
 
 fn remove_component(
     state: &mut LevelEditorState,
-    id: &String,
+    id: &str,
     component_index: usize,
 ) -> CommandResult {
     edit_components(state, id, "No component at that index", |world| {
@@ -362,7 +362,7 @@ fn remove_component(
 
 fn set_component_enabled(
     state: &mut LevelEditorState,
-    id: &String,
+    id: &str,
     component_index: usize,
     enabled: bool,
 ) -> CommandResult {
@@ -395,7 +395,7 @@ fn set_component_enabled(
 
 fn duplicate_component(
     state: &mut LevelEditorState,
-    id: &String,
+    id: &str,
     component_index: usize,
 ) -> CommandResult {
     let refused = {
@@ -413,7 +413,7 @@ fn duplicate_component(
 
 fn reorder_component(
     state: &mut LevelEditorState,
-    id: &String,
+    id: &str,
     from_index: usize,
     to_index: usize,
 ) -> CommandResult {
@@ -424,7 +424,7 @@ fn reorder_component(
 
 fn set_component_parent(
     state: &mut LevelEditorState,
-    id: &String,
+    id: &str,
     component_index: usize,
     parent_index: Option<usize>,
 ) -> CommandResult {
@@ -440,7 +440,7 @@ fn set_component_parent(
 
 fn set_component_data(
     state: &mut LevelEditorState,
-    id: &String,
+    id: &str,
     component_index: usize,
     data: ComponentData,
 ) -> CommandResult {

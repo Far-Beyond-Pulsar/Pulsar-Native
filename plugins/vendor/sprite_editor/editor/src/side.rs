@@ -1422,7 +1422,6 @@ impl SpriteEditor {
     }
 }
 
-#[allow(dead_code)]
 fn _keep(_: fn([u8; 4]) -> gpui::Hsla) {
     let _ = bytes;
 }

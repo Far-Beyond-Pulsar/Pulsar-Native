@@ -38,7 +38,7 @@ use std::borrow::Cow;
 
 // In a debug build RustEmbed's generated code reads the engine's own
 // `assets/` folder from disk: the engine's install, not a project.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 mod engine_assets {
     use rust_embed::RustEmbed;
 

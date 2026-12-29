@@ -185,7 +185,7 @@ pub(crate) fn gather(
         ..now
     };
     // Not before their deaths were followed.
-    if cuts % 64 == 0 {
+    if cuts.is_multiple_of(64) {
         tracker.forget_the_dead(world);
         last.forget_the_dead(world);
     }
@@ -492,6 +492,7 @@ impl Capture {
         self.sublevels = std::mem::take(&mut news_of_level.sublevels);
         self.viewed_from = std::mem::take(&mut news_of_level.viewed_from);
         self.layers = std::mem::take(&mut news_of_level.layers);
+        self.layers_shared = std::mem::take(&mut news_of_level.layers_shared);
         // Nothing of it is said to have changed: a cut is whole after anything
         // of the level came or went.
         self.changed_out = std::mem::take(&mut news_of_level.changed_out);

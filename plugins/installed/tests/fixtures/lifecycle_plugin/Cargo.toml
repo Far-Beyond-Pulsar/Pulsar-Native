@@ -5,6 +5,16 @@ edition = "2024"
 publish = false
 description = "The component lifecycle proof's fixture plugin: a class with an ActorTable (plugins/installed/tests/lifecycle.rs)"
 
+[package.metadata.cargo-shear]
+ignored = [
+    "pulsar_reflection",
+    "pulsar_scenedb",
+    "pulsar_world_registry",
+    "serde",
+    "serde_json",
+    "tracing",
+]
+
 [dependencies]
 pulsar_plugins = { workspace = true }
 # `p.components().class::<T>(ClassSpec { actor, .. })`: the game's slim

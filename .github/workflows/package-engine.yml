@@ -2,9 +2,9 @@ name: Package engine
 
 # Builds and packages the editor for every platform: one archive each, with the libraries beside the
 # executable (scripts/package-release.sh). The release calls this; run it by hand to try the packages
-# without releasing. Each platform's archive is uploaded as the artifact `release-engine-<platform>`.
+# without releasing. Each platform's archive is uploaded as the artifact `release-engine-<platform>`, and
+# the Windows debug symbols of what it holds as `symbols-engine-<platform>`, which a nightly adds to its archive.
 
-# jactionlint ignore=concurrency-limits
 on:
   # Also called by the Nightly repository, with the commit to build.
   workflow_call:
@@ -23,6 +23,11 @@ on:
 
 permissions:
   contents: read
+
+# A newer manual run replaces the older one on its branch. Calls from the release and Nightly never do.
+concurrency:
+  group: package-engine-${{ github.workflow == 'Package engine' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
@@ -81,6 +86,25 @@ jobs:
           name: release-engine-${{ matrix.platform }}
           path: release-artifacts/
           if-no-files-found: error
+
+      # So that a crash report has names in it. Not in the archive: a release stays small.
+      - name: Gather the debug symbols
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          TARGET: ${{ matrix.target }}
+        run: |
+          mkdir symbols
+          cp "target/$TARGET/release/"*.pdb symbols/
+          ls -l symbols
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        if: runner.os == 'Windows'
+        with:
+          name: symbols-engine-${{ matrix.platform }}
+          path: symbols/
+          if-no-files-found: error
+          retention-days: 7
 
   # The relay is a server: one self-contained executable, std linked in (.cargo/static-bundle.toml). Its
   # asset names avoid the engine's platform words: Hubs already installed match any asset that has them.

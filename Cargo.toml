@@ -480,6 +480,8 @@ helio-network-fit = { opt-level = 3 }
 fluids_sim = { opt-level = 3 }
 # And the weather of a planet, for every cell of its air.
 weather_sim = { opt-level = 3 }
+# What it is at each of thousands of places a second, for the fog (`helio_pass_sky::weather`).
+helio-pass-sky = { opt-level = 3 }
 # And every wheel of every vehicle, many times a physics step.
 vehicles_sim = { opt-level = 3 }
 # The lens pass's bundled prescriptions are traced at renderer start-up
@@ -1083,6 +1085,59 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 # Compact binary script modules (#852). Already in the tree through gpui-ce;
 # the VM uses its native derive (not serde), see pulsar_script_module::module.
 bincode = { version = "2", default-features = false, features = ["std", "derive"] }
+async-tungstenite = "0.35"
+backtrace = "0.3.60"
+bitflags = "2"
+cfg-if = "1.0.0"
+chacha20 = { version = "0.10", default-features = false }
+collab = { path = "crates/ui/wgpui-component/crates/collab" }
+device_query = "4.0.1"
+dhat = "0.3"
+dotenv = "0.15"
+env_logger = "=0.11.11"
+futures-util = { version = "0.3", default-features = false }
+getrandom = "0.3"
+gilrs = "0.11.2"
+graphy-gpui = { path = "crates/third-party/graphy/crates/graphy-gpui" }
+half = "2"
+ignore = "0.4"
+indexmap = "2"
+keyring = "3"
+live_edit_link = { path = "crates/core/live_edit_link" }
+mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
+mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
+mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
+naga = "31"
+object = { version = "0.39", default-features = false }
+openxr = "0.21"
+parking_lot_core = "0.9"
+pdb = "0.8"
+pem = "3"
+petgraph = "0.6.0"
+plugin_builder = { path = "tools/plugin_builder" }
+plugin_loader_fixture = { path = "crates/core/plugin_manager/tests/fixtures/plugin_loader_fixture" }
+prettyplease = "0.2"
+pulsar_docs = { path = "crates/core/pulsar_docs" }
+pulsar_error = { path = "crates/core/pulsar_error" }
+pulsar_net = { path = "crates/core/pulsar_net" }
+pulsar_script_vm_test_library = { path = "crates/core/pulsar_script_vm/tests/fixtures/test_library" }
+pulsar_secrets = { path = "crates/core/pulsar_secrets" }
+pulsar_state_sync = { path = "crates/core/pulsar_state_sync" }
+pulsar_workspace_hack = { path = "tools/workspace_hack" }
+rayon = "1"
+reqwest = { version = "0.13", default-features = false }
+ring = "0.17"
+rust-i18n-macro = "=4.2.1"
+rust-i18n-support = "=4.2.1"
+rustc-demangle = "0.1"
+rustls = { version = "0.23", default-features = false }
+sqlx = { version = "0.9", default-features = false }
+sysinfo = { version = "0.39", default-features = false }
+tool_registry_builtin = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "116b9028bad6b9467073de2534be60ef4df9b279" }
+tracing-appender = "0.2.4"
+ui_live_edit = { path = "crates/editor/ui_live_edit" }
+winresource = "0.1"
+zstd = "0.13"
 
 
 
@@ -1091,23 +1146,22 @@ bincode = { version = "2", default-features = false, features = ["std", "derive"
 ###################################
 
 [workspace.lints.clippy]
-almost_complete_range = "allow"
+# `#[expect]` warns when there is nothing left to suppress.
+allow_attributes = "warn"
 arc_with_non_send_sync = "allow"
-borrowed_box = "allow"
+chunks_exact_to_as_chunks = "allow"
 dbg_macro = "deny"
 # File IO goes through `engine_fs` (the root clippy.toml lists the methods;
 # architecture/std-fs-allowed.txt the files allowed to touch the disk).
 disallowed_methods = "deny"
-let_underscore_future = "allow"
-map_entry = "allow"
-module_inception = "allow"
-non_canonical_partial_ord_impl = "allow"
+len_without_is_empty = "allow"
+result_large_err = "allow"
+# An error by default, and the voxel plugin has one.
 reversed_empty_ranges = "allow"
-single_range_in_vec_init = "allow"
-manual_is_multiple_of = "allow"
-type_complexity = "allow"
 todo = "deny"
-style = { level = "allow", priority = -1 }
+too_many_arguments = "allow"
+type_complexity = "allow"
+wrong_self_convention = "allow"
 
 ###################################
 # Typos
@@ -1216,3 +1270,16 @@ reflection_dylib = { path = "crates/external/pulsar-reflection/crates/reflection
 [patch."https://github.com/Far-Beyond-Pulsar/SceneDB"]
 scenedb_api = { path = "crates/external/scenedb/crates/scenedb_api" }
 pulsar_scenedb_derive = { path = "crates/external/scenedb/crates/pulsar_scenedb_derive" }
+
+[workspace.metadata.cargo-shear]
+ignored-paths = [
+    "crates/core/engine_backend/src/subsystems/framework.rs",
+    "crates/core/plugin_editor_api/src/subsystems.rs",
+    "crates/core/pulsar_script_object_model/src/contract.rs",
+    "crates/core/pulsar_std/src/classynodes/mod.rs",
+    "crates/core/pulsar_std/src/engine/helpers/mod.rs",
+    "crates/editor/ui_about/src/utils/mod.rs",
+    "crates/editor/ui_common/src/menu/dev_popover.rs",
+    "crates/core/window_manager/src/window_manager_tests.rs",
+    "crates/ui/wgpui-base/src/**",
+]

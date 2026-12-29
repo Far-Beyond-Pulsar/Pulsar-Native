@@ -97,7 +97,6 @@ fn deserialize_material_list_json(
     serialize_json_with = serialize_material_list_json,
     deserialize_json_with = deserialize_material_list_json
 )]
-#[allow(dead_code)]
 type RegisteredGroundMaterialList = GroundMaterialList;
 
 // The inspector edits a list as its line of names and ids.

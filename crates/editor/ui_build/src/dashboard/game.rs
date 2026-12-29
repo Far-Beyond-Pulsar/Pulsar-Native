@@ -21,7 +21,7 @@ fn values<T>(samples: &[GameSample], of: impl Fn(&GameSample) -> Option<T>) -> V
 
 /// One chart: `values` plotted by `height`, its latest (or, once the game has
 /// ended, its highest) written by `text`. With none, it says why.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn chart<T: std::marker::Copy>(
     label: String,
     values: Vec<T>,

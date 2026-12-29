@@ -39,6 +39,11 @@ done
 cross_arg=()
 if [ -n "$target" ]; then cross_arg=(--target "$target"); else target=$(rustc -vV | sed -n 's/^host: //p'); fi
 
+if [[ "$target" == *linux* ]] && [ -z "${ORT_LIB_PATH:-}" ]; then
+  echo "on Linux, run this through scripts/in-linux-container" >&2
+  exit 2
+fi
+
 root="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$root"
 

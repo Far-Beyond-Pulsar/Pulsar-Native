@@ -11,7 +11,7 @@ use super::logs::Piece;
 use super::states;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 14;
+pub(super) const PROTOCOL: u32 = 15;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
@@ -235,6 +235,8 @@ pub(super) enum ServerMessage {
     Layer {
         layer: String,
         state: LayerState,
+        /// It was unloaded just before: what play changed in it is forgotten.
+        unloaded: bool,
     },
     /// Object `net` belongs to this player, or does not any more. It may not
     /// be here yet.

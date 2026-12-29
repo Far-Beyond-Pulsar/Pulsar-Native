@@ -28,6 +28,7 @@ mod plan;
 mod run;
 pub mod sources;
 mod store;
+mod unload;
 mod written;
 
 pub use bodies::{StreamingBodiesRegistration, StreamingBody};
@@ -39,6 +40,7 @@ pub use plan::{
 };
 pub use run::LevelStreaming;
 pub use sources::{AreaState, SourceId, StreamingSource, StreamingSourceRegistration};
+pub use unload::Unloaded;
 
 /// How far a component matters around its object, in the object's own units (a
 /// mesh's bounding radius, a light's range) or in metres, as its class is

@@ -35,7 +35,7 @@ pub(super) fn render_content(
                 .child(if d.picker.is_some() {
                     crate::picker::places::render(d, cx).into_any_element()
                 } else {
-                    sidebar::render_folder_tree(d, window, cx).into_any_element()
+                    sidebar::render_folder_tree(d, cx).into_any_element()
                 })
                 .size(px(250.)),
         )

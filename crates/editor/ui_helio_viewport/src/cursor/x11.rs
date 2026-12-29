@@ -4,6 +4,7 @@ use core::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 pub type Display = c_void;
+#[expect(clippy::upper_case_acronyms, reason = "Xlib's own name")]
 pub type XID = core::ffi::c_ulong;
 pub type Window = XID;
 pub type Cursor = XID;

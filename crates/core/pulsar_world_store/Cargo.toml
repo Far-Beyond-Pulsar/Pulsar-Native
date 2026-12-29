@@ -12,11 +12,11 @@ doctest = false
 thiserror = { workspace = true }
 tracing = { workspace = true }
 # Postgres, for a server that is built with it.
-sqlx = { version = "0.9", default-features = false, features = ["postgres", "runtime-tokio", "tls-rustls"], optional = true }
+sqlx = { workspace = true, features = ["postgres", "runtime-tokio", "tls-rustls"], optional = true }
 tokio = { workspace = true, features = ["rt", "time", "net"], optional = true }
 # Only for its registered tokio runtime, which Postgres blocks on.
 editor_task_queue = { workspace = true, optional = true }
-futures-util = { version = "0.3", default-features = false, optional = true }
+futures-util = { workspace = true, optional = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 rusqlite = { workspace = true }

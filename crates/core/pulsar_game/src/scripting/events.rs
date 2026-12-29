@@ -730,7 +730,7 @@ impl ScriptEvents {
             }
             if !changed_variables.is_empty() {
                 self.lock_calls().retain(|call| {
-                    if &*call.instance != id {
+                    if *call.instance != id {
                         return true;
                     }
                     let Some(source) = call.component_source else {
@@ -738,7 +738,7 @@ impl ScriptEvents {
                     };
                     changed_variables
                         .get(&source.variable)
-                        .map_or(true, |target| *target == Some(source.target))
+                        .is_none_or(|target| *target == Some(source.target))
                 });
             }
         }
