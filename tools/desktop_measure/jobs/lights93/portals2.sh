@@ -1,0 +1,6 @@
+#!/usr/bin/env bash
+# portals2.sh, slot 2: more pictures through linked portals, main (X) against Lights 93 (D), no new build: the cube five openings deep from both cameras, and the rooms' row view; then every pair is compared
+B=/d/pulsar-builds; O=$B/results/lights93; export B O; cd $B/slots/2 || exit 1
+more() { local k n x e v o; export LIB=$(cygpath "$(rustc --print target-libdir)") HELIO_SHADER_HOT_RELOAD=0 RUST_LOG=info WGPU_BACKEND=dx12 CUBE_NO_EDITOR=1 ROOMS_NO_EDITOR=1; for n in 1 2; do for k in X D; do for x in deep deepclose row; do o=$O/portal-$x-$k-$n; [ -e $o.png ] && continue; e=portal_cube; v="HELIO_CAPTURE_FRAME=400 HELIO_CAPTURE=$(cygpath -m $o.png) CUBE_UNCAPPED_RECURSION=1"; [ $x != deepclose ] || v="$v CUBE_CLOSEUP=1"; [ $x != row ] || { e=portal_rooms; v="ROOMS_ROW_VIEW=1 ROOMS_SCREENSHOT=$(cygpath -m $o.png)"; }
+  ( cd $B/kept/lights93-portals-$k; PATH="$PWD:$LIB:$PATH" timeout -k 5 300 env $v ./$e.exe > $o.log 2>&1 ); echo "$x $k $n: exit $? errors $(grep -c ' ERROR ' $o.log) $([ -e $o.png ] && stat -c %s $o.png)"; done; done; done; }
+export -f more; bash $B/locks/gpu.sh phw bash -c more 2>&1 | grep -v '^\[lock'; python -I $B/jobs/lights93/portaldiff.py | tee $O/portals.txt; echo "portals2 done $(date +%T)"

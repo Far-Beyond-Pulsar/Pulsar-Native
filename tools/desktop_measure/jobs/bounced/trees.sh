@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# trees.sh: tree-before and tree-after, the source files (WGSL, Rust, Cargo.toml) of both builds beside every checkout, for HELIO_SHADER_ROOT. GI, Helio and the meshes are clones of their own, because the kit's parts.py puts them back with git checkout.
+. /d/pulsar-builds/jobs/bounced/env.sh; cd $B/slots/5 || exit 1; git fetch -q origin main; for p in $H $G $F; do git -C $p fetch -q origin main claude/project-thread-howl39; done
+for s in before after; do T=$J/tree-$s; [ -e $T/ready ] && continue; mkdir -p $T; git archive $MAIN -- ':(glob)**/*.wgsl' ':(glob)**/*.rs' ':(glob)**/Cargo.toml' | tar -x -C $T || exit 1
+  while read _ _ c p; do if [ $s = after ]; then case $p in $H) c=$HE ;; $G) c=$GI ;; $F) c=$LI ;; esac; fi
+    case $p in $H|$G|plugins/vendor/meshes) git -C $p cat-file -e $c 2>/dev/null || git -C $p fetch -q origin main; rmdir $T/$p 2>/dev/null; git clone -q --no-checkout $p $T/$p && { git -C $T/$p cat-file -e $c 2>/dev/null || git -C $T/$p fetch -q $PWD/$p $c; } && git -C $T/$p checkout -q --detach $c || { echo "failed: $p"; exit 1; } ;;
+    *) git -C $p cat-file -e $c 2>/dev/null || git -C $p fetch -q origin main 2>/dev/null; git -C $p ls-tree -r --name-only $c 2>/dev/null | grep -qE '\.wgsl$' || continue; mkdir -p $T/$p; git -C $p archive $c -- ':(glob)**/*.wgsl' ':(glob)**/*.rs' ':(glob)**/Cargo.toml' | tar -x -C $T/$p || echo "failed: $p" ;; esac; done < <(git ls-tree -r $MAIN | grep '^160000')
+  echo "$s: helio $(git -C $T/$H log -1 --format=%h), gi $(git -C $T/$G log -1 --format=%h), $(find $T -name '*.wgsl' | wc -l) shaders"; touch $T/ready; done

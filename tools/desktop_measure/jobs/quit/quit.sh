@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# quit.sh, slot 2, after the P, H and W runs: builds Pulsar-Native 3055 (8016f9351, stops the render thread as the last step of quitting) as kept/editor-fps-quit, then closes it 3 times on each API with a level open and the camera moving, in turns with W, which closes once on each.
+B=/d/pulsar-builds; J=$B/jobs/editor-fps; LOG=$B/logs/build-quit.log; C=8016f9351f75719699213e08a67586e76daa683d; mkdir -p $J/quit; cd $B/slots/2 || exit 1
+one() { [ -z "$(git status --short)" ] || { echo "slot 2 has changes"; git status --short; return 1; }; git fetch -q origin pull/3055/head && git checkout -q --detach $C && git submodule sync -q --recursive && git submodule update --init --recursive -q || return 1
+  just build-linked > $LOG 2>&1 && grep -q Finished $LOG || { grep -E '^error' -A12 $LOG | head -40; tail -n 3 $LOG; return 1; }; git status --short; bash $B/locks/keep.sh editor-fps quit; }
+[ -e $B/kept/editor-fps-quit/commit.txt ] || { export -f one; export B LOG C; bash $B/locks/build.sh phw bash -c one 2>&1 | grep -v '^\[lock'; }; [ -e $B/kept/editor-fps-quit/commit.txt ] || { echo "no editor"; exit 1; }; echo "built $(date +%T)"
+for a in dx12 vulkan; do v=; [ $a = dx12 ] || v=1; for n in 1 2 3; do for k in quit W; do t=$k-$a-$n; [ $k = quit ] || [ $n = 1 ] || continue
+  JOB_VULKAN=$v JOB_RT=1 JOB_KEPT=$k JOB_TAG=$t JOB_PROJECT=D:/pulsar-builds/projects/voxel-reference-project bash $B/locks/gpu.sh phw bash $J/runref.sh quit > $J/quit/$t.log 2>&1; echo "$t: $(grep -hE 'QUIT|editor closed|Traceback|Error' $J/quit/$t.log | cut -c1-200 | tr '\n' ' ')"; done; done; done; echo "quit done $(date +%T)"

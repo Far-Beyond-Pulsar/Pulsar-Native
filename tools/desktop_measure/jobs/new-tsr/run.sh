@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# run.sh, from slots/3, after voxel-hardware/run.sh and before the forest: the new TSR (cc7a2ce0) against today's (7983fbee) at 4K output (incoming/tsr-split/job.md, "Upgrade wgpu for frontier rendering features"). Helio alone: jobs/new-tsr/helio with a worktree each, one target folder for both. Commits and pushes nothing.
+B=/d/pulsar-builds; J=$B/jobs/new-tsr; O=$B/results/new-tsr; IMP="-p helio-pass-tsr -p helio-scenedb-impl -p helio-profiling-impl"; mkdir -p $O; cd $B/slots/3 || exit 1; export B J O IMP
+[ ! -e $O/done ] || { echo "new tsr done"; exit 0; }
+build() { local s c K LOG R f n e; export CARGO_TARGET_DIR='D:\pulsar-builds\target-helio-alone'; R=$(cygpath "$CARGO_TARGET_DIR")/release
+  for s in old new; do K=$B/kept/new-tsr-$s LOG=$B/logs/build-new-tsr-$s.log c=7983fbee05d8799bf9468640693e5f3698809ddd; [ $s = old ] || c=cc7a2ce0d8228c576534ed397738b1ace115dc61; [ -e $K/commit.txt ] && continue
+    [ -d $J/$s ] || git -C $J/helio worktree add -q --detach $(cygpath -m $J/$s) $c || return 1; cd $J/$s; [ "$(git rev-parse HEAD)" = $c ] && [ -z "$(git status --short)" ] || { echo "$s is not at $c"; return 1; }
+    cargo build --release --locked $IMP --lib > $LOG 2>&1 && cargo test --release --locked $IMP --lib --no-run >> $LOG 2>&1 || { grep -E '^error' -A12 $LOG | head -40; tail -n 3 $LOG; return 1; }
+    mkdir -p $K; cp $R/*.dll $K/; for f in $R/deps/*.dll; do n=$(basename $f); [ ! -e $K/$n ] || [ ! $f -nt $R/$n ] || cp $f $K/; done; e=$(grep -oE '\(.*[\\/]helio_pass_tsr-[0-9a-f]+\.exe\)' $LOG | tr -d '()' | tr '\\' '/' | tail -1); e=$(cygpath "$e"); [ -e "$e" ] || e=$R/deps/$(basename "$e"); cp "$e" $K/tsr.exe && git log -1 --format='%H %s' > $K/commit.txt && echo "$s built $(date +%T): $(cat $K/commit.txt)"; done; }
+api() { export WGPU_BACKEND=$1; unset VK_LOADER_DRIVERS_DISABLE; [ $1 = vulkan ] || export VK_LOADER_DRIVERS_DISABLE='*'; }
+one() { local s=$1 o=$2; shift 2; ( cd $J/$s/crates/passes/3d/helio-pass-tsr; PATH="$B/kept/new-tsr-$s:$LD:$PATH" timeout -k 5 1200 $B/kept/new-tsr-$s/tsr.exe "$@" > $o 2>&1; echo "== $(basename $o .txt): exit $? $(date +%T)" ); grep -aE '^(TSR|settled)|^test .*FAILED|panicked|^test result|[Ss]kipp' $o | cut -c1-300; }
+runs() { export LD=$(cygpath "$(rustc --print target-libdir)") HELIO_SHADER_HOT_RELOAD=0; local a i s; for a in vulkan dx12; do api $a; i=0; for s in old new new old; do i=$((i+1)); one $s $O/time-$a-$i-$s.txt cost_at_4k --ignored --nocapture; done; done
+  for a in vulkan dx12; do api $a; one new $O/tests-$a-new.txt --test-threads=1 --nocapture; done; api vulkan; one old $O/tests-vulkan-old.txt --test-threads=1 --nocapture; touch $O/done; }
+export -f build api one runs; bash $B/locks/build.sh new-tsr-timing bash -c build 2>&1 | grep -v '^\[lock'; [ -e $B/kept/new-tsr-old/commit.txt ] && [ -e $B/kept/new-tsr-new/commit.txt ] || { echo "no programs"; echo "new tsr done"; exit 1; }
+bash $B/locks/timing.sh new-tsr-timing bash $B/locks/gpu.sh new-tsr-timing bash -c runs 2>&1 | grep -v '^\[lock'; echo "new tsr done $(date +%T)"

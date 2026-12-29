@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# run.sh, slot 1, "cloud-pictures" for "Explore neural clouds for the engine" (incoming/cloud-pictures/job.md): the editor with every plugin and the flight tool at main b39715589; settled pictures of Earth by day and under a low sun, Jupiter and Venus, in a window as large as the screen with the level's view filling it; then the clouds' picture tests on both APIs, cloud_far_gpu too (part 2 of incoming storm-tests). Changes no code, commits nothing.
+export B=/d/pulsar-builds S=1; export O=$B/results/cloud-pictures P=$B/projects/cloud-pictures/voxel_planet K=$B/kept/cloud-pictures-editor T="cloud_trace_gpu cloud_light_gpu cloud_grid_gpu clouds_in_flight_gpu closed_clouds_gpu cloud_far_gpu"; mkdir -p $O; cd $B/slots/1 || exit 1; . $B/tools/testkit.sh
+build() { git submodule update --init --recursive -q; [ -z "$(git status --short)" ] || { echo "slot 1 has changes"; git status --short; return 1; }; echo "at $(git log -1 --format='%h %s'), sky $(git -C plugins/vendor/sky log -1 --format=%h)" | tee $O/commits.txt
+  [ -e $K/commit.txt ] || { just editor-flight --help > $B/logs/build-cloud-pictures.log 2>&1 && bash $B/locks/keep.sh cloud-pictures editor && python -I $B/tools/agree.py "$(cygpath -m $K)" pulsar_engine.exe scenedb_impl.dll profiling_impl.dll | cut -c1-200 || { grep -E '^error' -A12 $B/logs/build-cloud-pictures.log | head -40; tail -n 3 $B/logs/build-cloud-pictures.log; }; }; }
+tests() { python -I $B/tools/testapi.py on plugins/vendor/sky; kit_make cloud-tests helio-pass-sky $T; python -I $B/tools/testapi.py off plugins/vendor/sky; git status --short; }
+# <level>...
+pictures() { local n L=$B/home-1/AppData/Roaming/Pulsar/Pulsar_Engine/data/logs d; export LIB=$(cygpath "$(rustc --print target-libdir)"); for n in "$@"; do python -I $B/jobs/cloud-pictures/layout.py $P/.pulsar/layout.json $n
+  PATH="$K:$LIB:$PATH" timeout -k 5 1800 $K/editor_flight.exe --project $(cygpath -m $P) --level scene/$n.level --flight $(cygpath -m $B/incoming/cloud-pictures/flights/$n.json) --out $(cygpath -m $O/$n) > $O/$n.txt 2>&1; echo "== $n: exit $? $(date +%T)"; grep -E 'internal|WARNING|FAILED|editor_flight:' $O/$n.txt | cut -c1-300
+  d=$(ls -t $L | head -1); cp $L/$d/engine.log $O/$n-engine.log; grep -hE ' ERROR ' $O/$n-engine.log | sed -E 's/^[^ ]+ +//' | sort | uniq -c | sort -rn | head -8 | cut -c1-300; ls $O/$n/$n/$n 2>/dev/null | tr '\n' ' '; echo; done; }
+runtests() { local a t; for a in vulkan dx12; do kit_api $a; for t in $T; do kit_run cloud-tests $t $B/slots/1/plugins/vendor/sky/feature $O/$a-$t.txt; done; done; }
+export -f build tests pictures runtests; l() { grep -v '^\[lock'; }
+bash $B/locks/build.sh cloud-pictures bash -c build 2>&1 | l; [ -e $K/commit.txt ] || { echo "no editor"; echo "cloud pictures done"; exit 1; }
+bash $B/locks/gpu.sh cloud-pictures bash -c 'pictures earth_day earth_low_sun jupiter venus' 2>&1 | l; touch $O/pictures.done; echo "cloud pictures done $(date +%T)"
+bash $B/locks/build.sh cloud-tests bash -c tests 2>&1 | l; bash $B/locks/gpu.sh cloud-tests bash -c runtests 2>&1 | l; echo "cloud tests done $(date +%T)"

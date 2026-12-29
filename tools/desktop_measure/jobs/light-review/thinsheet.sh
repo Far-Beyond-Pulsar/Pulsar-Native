@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# thinsheet.sh, slot 1, "thin-sheet-light-leak" for "Review lighting rewrite for regressions": Pulsar-Native main 07cc22db8 with only plugins/vendor/gi at 8cbf3f8f4 (claude/project-thread-moxov4), release, vg_ray_proxies and pixel_gather once on DirectX 12 and once on Vulkan, one test at a time. Commits nothing.
+export B=/d/pulsar-builds S=1; export O=$B/results/light-review/thinsheet MAIN=07cc22db8 G=plugins/vendor/gi N=8cbf3f8f4; mkdir -p $O; cd $B/slots/1 || exit 1; . $B/tools/testkit.sh
+build() { local s; s=$(git status --short); [ -z "$s" ] || [ "$s" = " M $G" ] || { echo "slot 1 has changes"; echo "$s"; return 1; }; git fetch -q origin main; git checkout -q --detach $MAIN && git submodule sync -q --recursive && git submodule update --init --recursive -q || return 1; git -C $G fetch -q origin claude/project-thread-moxov4; git -C $G checkout -q --detach $N || return 1
+  find crates plugins tools -name .git -prune -o \( -name '*.rs' -o -name '*.wgsl' -o -name Cargo.toml \) -print | xargs touch; echo "main $(git rev-parse HEAD), GI $(git -C $G rev-parse HEAD), pinned $(git ls-tree HEAD $G | cut -c8-60), status '$(git status --short)'" | tee $O/commits.txt
+  python -I $B/tools/testapi.py on $G; kit_make thinsheet helio-pass-gi vg_ray_proxies pixel_gather; python -I $B/tools/testapi.py off $G; git -C $G status --short; git submodule update -q $G; git status --short; }
+tests() { local a t F=$B/slots/1/$G/feature; for a in dx12 vulkan; do kit_api $a; for t in vg_ray_proxies pixel_gather; do kit_run thinsheet $t $F $O/$a-$t.txt; done; done; }
+export -f build tests; l() { grep -v '^\[lock'; }
+LOCK_SINCE='2026-12-29 15:49:08' bash $B/locks/build.sh thin-sheet-light-leak bash -c build 2>&1 | l; bash $B/locks/gpu.sh thin-sheet-light-leak bash -c tests 2>&1 | l; echo "thin sheet done $(date +%T)"

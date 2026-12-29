@@ -1,0 +1,19 @@
+#!/usr/bin/env bash
+# mix.sh, slot 5: main 585d818f (Plugin_GI 29 and 36 together) with Plugin_GI at 1bd0d672 (draft 39: gi_lamp_room takes 48 pictures). Three GI test files on DirectX 12, then bless gi_lamp_room (3 runs) and check once against it. Everything it changed is put back; the checkout goes back to 3893d7e14. Commits nothing.
+B=/d/pulsar-builds; O=$B/results/guide/mix; K=$B/kept/mix-tests; G=plugins/vendor/gi; N=1bd0d67262f51b98d60810e7e30e21c46f436233; cd $B/slots/5 || exit 1; mkdir -p $O; export B O K G N
+at() { git checkout -q --detach $1 && git submodule sync -q --recursive && git submodule update --init --recursive -q; }
+keep() { local R=$(cygpath "$CARGO_TARGET_DIR")/release e f n; mkdir -p $K; cp $R/*.dll $K/ 2>/dev/null; for f in $R/deps/*.dll; do n=$(basename $f); [ ! -e $K/$n ] || [ ! $f -nt $R/$n ] || cp $f $K/; done
+  grep -oE '\(.*\.exe\)' $1 | tr -d '()' | tr '\\' '/' | while read e; do e=$(cygpath "$e"); [ -e "$e" ] || e=$B/slots/5/$e; cp "$e" $K/; basename "$e"; done | grep -E '^(reflections|reflection_flicker|radiance_cache)-' > $K/list.txt; cat $K/list.txt; [ $(wc -l < $K/list.txt) = 3 ]; }
+build() { [ -z "$(git status --short)" ] || { echo "slot 5 has changes"; git status --short; return 1; }; git fetch -q origin main; at 585d818f || { echo "checkout failed"; return 1; }; local m=$(git -C $G rev-parse --short HEAD); git -C $G fetch -q origin claude/project-thread-moxov4 && git -C $G checkout -q --detach $N || return 1
+  echo "main's gi $m; the draft changes: $(git -C $G diff --stat $m $N | tr '\n' ' ')"
+  find $G crates/renderer/helio plugins/vendor/{meshes,lights} -name .git -prune -o \( -name '*.rs' -o -name '*.wgsl' -o -name Cargo.toml \) -print | xargs touch
+  echo "at $(git log -1 --format='%h %s'), gi $(git -C $G rev-parse --short HEAD), helio $(git -C crates/renderer/helio rev-parse --short HEAD), meshes $(git -C plugins/vendor/meshes rev-parse --short HEAD), lights $(git -C plugins/vendor/lights rev-parse --short HEAD)"
+  just test-crate-release helio-pass-gi --test reflections --test reflection_flicker --test radiance_cache --no-run > $O/build-tests.log 2>&1 && keep $O/build-tests.log || { grep -E '^error' -A8 $O/build-tests.log | head -30; tail -n 3 $O/build-tests.log; return 1; }
+  just render-regress-build gi_lamp_room > $O/build.log 2>&1 || { grep -E '^error' -A8 $O/build.log | head -30; tail -n 3 $O/build.log; return 1; }; }
+tests() { PATH="$K:$(cygpath "$(rustc --print target-libdir)"):$PATH"; export PATH HELIO_SHADER_HOT_RELOAD=0 WGPU_BACKEND=dx12; mkdir -p $O/cwd; cd $O/cwd
+  for e in $(cat $K/list.txt); do o=$O/dx12-${e%-*}.log; timeout -k 5 2400 $K/$e --nocapture --test-threads=1 > $o 2>&1; echo "${e%-*}: exit $?, $(grep -a '^test result' $o)"; grep -a 'FAILED$' $o | sort -u | head; done; grep -hE '^test .*a_rough_metal|^metal in the mirror|^off:' $O/dx12-reflections.log; }
+refs() { just render-regress bless gi_lamp_room --exact --runs 3 --out D:/pulsar-builds/results/guide/mix/bless > $O/bless.log 2>&1; echo "bless: exit $?"; tail -n 5 $O/bless.log | cut -c1-300; cp -r $G/regression/refs/gi_lamp_room $O/
+  just render-regress run gi_lamp_room --exact --out D:/pulsar-builds/results/guide/mix/check > $O/check.log 2>&1; echo "check: exit $?"; tail -n 14 $O/check.log | cut -c1-300; }
+export -f at keep build tests refs; bash $B/locks/build.sh dots bash -c build 2>&1 | grep -v '^\[lock'; r=${PIPESTATUS[0]}; echo "mix build: exit $r $(date +%T)"
+[ $r = 0 ] && { bash $B/locks/gpu.sh dots bash -c tests 2>&1 | grep -v '^\[lock'; bash $B/locks/gpu.sh dots bash -c refs 2>&1 | grep -v '^\[lock'; }
+git -C $G status --short; [ -e $O/gi_lamp_room ] && git -C $G clean -fdq regression/refs/gi_lamp_room; git -C $G checkout -q -- regression; at 3893d7e14; git status --short; echo "back at $(git log -1 --format=%h)"; exit $r

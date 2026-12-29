@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# cost4.sh: only the second half of run4.sh, "clouds-cost-before-and-after": the clouds' passes of 962e33174 (kept) against main 07cc22db8 at two still views of 300 frames, main new new main. Builds main in slot 5, runs from slot 1 (home-1). Commits nothing.
+export B=/d/pulsar-builds; export O=$B/results/cloud-pictures-4 I=$B/incoming/cloud-pictures-4 P=$B/projects/cloud-pictures-3/voxel_planet; mkdir -p $O; cd $B/slots/5 || exit 1; touch $B/logs/slot5.busy; trap 'rm -f /d/pulsar-builds/logs/slot5.busy' EXIT
+editor() { local k=$1 L=$B/logs/build-cloud-pictures-$1.log; [ -e $B/kept/cloud-pictures-$k/commit.txt ] && return 0; [ -z "$(git status --short)" ] || { echo "slot 5 has changes"; git status --short; return 1; }; git fetch -q origin main claude/project-thread-jwuirb; git checkout -q --detach $2 && git submodule sync -q --recursive && git submodule update --init --recursive -q || return 1; echo "$k: $(git log -1 --format='%h %s'), sky $(git -C plugins/vendor/sky log -1 --format=%h), helio $(git -C crates/renderer/helio log -1 --format=%h)" | tee -a $O/commits.txt
+  find crates plugins tools -name .git -prune -o \( -name '*.rs' -o -name '*.wgsl' -o -name Cargo.toml \) -print | xargs touch
+  just editor-flight --help > $L 2>&1 && bash $B/locks/keep.sh cloud-pictures $k && python -I $B/tools/agree.py D:/pulsar-builds/kept/cloud-pictures-$k pulsar_engine.exe scenedb_impl.dll profiling_impl.dll | cut -c1-200; [ -e $B/kept/cloud-pictures-$k/commit.txt ] || { grep -E '^error' -A12 $L | head -40; tail -n 3 $L; return 1; }; git status --short; }
+# <editor in kept/> <level> <flight file> <output folder>
+fly() { local E=$B/kept/$1 n=$2 f=$3 o=$4 L=$B/home-1/AppData/Roaming/Pulsar/Pulsar_Engine/data/logs d; python -I $B/jobs/cloud-pictures/layout.py $(cygpath -m $P)/.pulsar/layout.json $n
+  PATH="$E:$LIB:$PATH" timeout -k 5 1800 $E/editor_flight.exe --project $(cygpath -m $P) --level scene/$n.level --flight $(cygpath -m $f) --out $(cygpath -m $o) > $o.txt 2>&1; echo "== $(basename $o): exit $? $(date +%T)"; grep -E 'internal|WARNING|FAILED|editor_flight:' $o.txt | cut -c1-300
+  d=$(ls -t $L | head -1); cp $L/$d/engine.log $o-engine.log; grep -hE ' ERROR ' $o-engine.log | sed -E 's/^[^ ]+ +//' | sort | uniq -c | sort -rn | head -8 | cut -c1-300; }
+pictures() { export LIB=$(cygpath "$(rustc --print target-libdir)"); fly cloud-pictures-editor4 earth_day $I/flights/earth_far.json $O/earth_far; }
+costs() { local i=0 e; export LIB=$(cygpath "$(rustc --print target-libdir)"); for e in main4 editor4 editor4 main4; do i=$((i+1)); fly cloud-pictures-$e earth_day $B/jobs/cloud-pictures/cost/earth_day_two.json $O/cost-$i-$e; done; }
+export -f editor fly pictures costs; l() { grep -v '^\[lock'; }
+bash $B/locks/build.sh clouds-cost-main-editor bash -c 'editor main4 07cc22db8' 2>&1 | l; rm -f /d/pulsar-builds/logs/slot5.busy; [ -e $B/kept/cloud-pictures-main4/commit.txt ] || { echo "no main editor"; echo "clouds 4 done"; exit 1; }
+( cd $B/slots/1 && bash $B/locks/timing.sh clouds-cost-before-and-after bash $B/locks/gpu.sh clouds-cost-before-and-after bash -c costs 2>&1 | l ); echo "clouds 4 done $(date +%T)"

@@ -1,0 +1,9 @@
+#!/usr/bin/env bash
+# forests3.sh <pictures|gen>, slot 5: the rest of the forests with the kept programs. pictures: the four views once more with metered exposure (the program's fixed one leaves the woods nearly black). gen: generation cost, two rounds a run instead of ten (ten took over 12 minutes a run) and one second's hold, three runs in turns of each view and side. The GPU's own timestamps, so others may build meanwhile.
+B=/d/pulsar-builds; O=$B/results/voxel/forests; cd $B/slots/5 || exit 1; export B O; eval "$(grep '^FAR=' $B/jobs/voxel/forests2.sh)"
+f() { local s=$1 v=$2 o=$O/$3 e; shift 3; [ -e $o/ok ] && return; mkdir -p $o; [ $v = far ] && e=$FAR || e=$NEAR
+  PATH="$B/kept/forests-$s:$LIB:$PATH" timeout -k 5 900 env "$@" HELIO_VOXEL_FLIGHT_SEED=75 HELIO_VOXEL_FLIGHT_HOLD=eye HELIO_VOXEL_FLIGHT_SUN_ELEVATION=40 HELIO_VOXEL_FLIGHT_EYE=$e $B/kept/forests-$s/voxel_flight.exe "$(cygpath -m $o)" 2560 1440 > $o/log.txt 2>&1; local r=$?; [ $r = 0 ] && touch $o/ok; echo "$(basename $o): exit $r $(date +%T)"; grep -hE 'GENBENCH|panicked|graph gpu p50' $o/log.txt | cut -c1-260; }
+env0() { export LIB=$(cygpath "$(rustc --print target-libdir)") HELIO_SHADER_HOT_RELOAD=0 RUST_LOG=warn; }
+pictures() { env0; local v s; for v in far near; do for s in before after; do f $s $v metered-${s}_$v HELIO_VOXEL_CHUNKS_ENGINE=1 HELIO_VOXEL_FLIGHT_HOLD_FRAMES=300 HELIO_VOXEL_FLIGHT_AUTO_EXPOSURE=1; done; done; }
+gen() { env0; local n v s; for n in 1 2 3; do for v in far near; do for s in before after; do f $s $v gen2-$n-$v-$s HELIO_VOXEL_GEN_BENCH=2 HELIO_VOXEL_FLIGHT_HOLD_SECONDS=1; done; done; done; }
+export -f f env0 pictures gen; [ $1 = pictures ] && P0='2026-12-28 21:44:08' || P0='2026-12-28 22:46:00'; LOCK_SINCE=$P0 bash $B/locks/gpu.sh dots bash -c $1 2>&1 | grep -v '^\[lock'; echo "forests $1 done $(date +%T)"

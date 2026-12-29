@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# rain/again.sh, slot 3, "falling-rain-3110-rerun": Pulsar-Native 3110 at a370d7e1's rain on a real card (rain-pictures/job.md): the two rain tests and the particles' collider test, on DirectX 12 (Vulkan's drivers off, because the particles' test ignores WGPU_BACKEND) and on Vulkan. Changes nothing, commits nothing. The build permit is kept until the tests are done, so that no measurement slips in between.
+touch /d/pulsar-builds/logs/slot3.busy; trap 'rm -f /d/pulsar-builds/logs/slot3.busy' EXIT # g-buffer/build.sh waits for it
+B=/d/pulsar-builds; O=$B/results/rain2; mkdir -p $O; cd $B/slots/3 || exit 1; export B O
+build() { rm -f plugins/installed/tests/zz_baseline_bench.rs; [ -z "$(git status --short)" ] || { echo "slot 3 has changes"; git status --short; return 1; }
+  git fetch -q origin a370d7e1d739631fa7b15afa9b97715cc5dcd332 && git checkout -q --detach a370d7e1d739631fa7b15afa9b97715cc5dcd332 && git submodule sync -q --recursive && git submodule update --init --recursive -q || return 1
+  git log -1 --format='%H %cd %s' | tee $O/commit.txt; local r=0; just test-crate-release installed_plugins --test rain --no-run > $B/logs/build-rain2.log 2>&1 || { r=1; grep -E '^error' -A14 $B/logs/build-rain2.log | head -60; tail -n 3 $B/logs/build-rain2.log; }; echo "rain built: $r $(date +%T)"; return $r; }
+t() { local a=$1 n=$2; shift 2; just test-crate-release "$@" > $O/$a-$n.txt 2>&1; echo "== $a $n: exit $? $(date +%T)"; sed -n '/^running [1-9]/,$p' $O/$a-$n.txt | sed 's/\x1b\[[0-9;]*m//g' | grep -vE '^$|^warning|^running 0|^ *20[0-9-]+T|three layers|shadows setting' | cut -c1-600 | head -60; }
+tests() { export HELIO_SHADER_HOT_RELOAD=0; local a; for a in dx12 vulkan; do unset VK_LOADER_DRIVERS_DISABLE; [ $a = vulkan ] || export VK_LOADER_DRIVERS_DISABLE='*'; mkdir -p $O/$a; export WGPU_BACKEND=$a SCREEN_DUMP_DIR=$(cygpath -m $O/$a); t $a house installed_plugins --test rain -- --nocapture; t $a costs installed_plugins --test rain -- --ignored --nocapture; t $a costs2 installed_plugins --test rain -- --ignored --nocapture; done; ls -la $O/dx12 $O/vulkan; }
+all() { build && bash $B/locks/gpu.sh falling-rain-3110-rerun bash -c tests; git status --short; }
+export -f build t tests all; bash $B/locks/build.sh falling-rain-3110-rerun bash -c all 2>&1 | grep -v '^\[lock'; echo "rain done $(date +%T)"

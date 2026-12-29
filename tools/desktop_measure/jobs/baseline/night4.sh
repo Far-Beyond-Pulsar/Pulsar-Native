@@ -1,7 +1,3 @@
 #!/usr/bin/env bash
-# night4.sh, from slots/3: what is left of night3.sh (the synced Sponza and seven blocks), once the P, H and W runs are over
-J=/d/pulsar-builds/jobs/baseline; L=/d/pulsar-builds/locks
-until [ -e /d/pulsar-builds/logs/phw-runs.done ]; do sleep 30; done
-V=D:/pulsar-builds/projects/voxel-reference-project; export "BASELINE_SET=gi.quality=pixels_16;gi.reflections=half"
-BASELINE_AHEAD=0 bash $L/timing.sh desktop bash $L/gpu.sh desktop bash $J/bench.sh synced-sponza vulkan 2560 1440 $V scene/intel_sponza_bench.level 2>&1 | grep -v '^\[lock'
-bash $J/night2.sh "s1 dx12 2560 1440" "s1 vulkan 3840 2160" "s1 dx12 3840 2160" "s2 dx12 3840 2160" "s2 vulkan 3840 2160" "s2 dx12 2560 1440" "s2 vulkan 2560 1440"
+# night4.sh, from slots/3: the short ones that drafts wait for first, voxel terrain's rays against the ray tracing hardware, the loose ground, shallow water and dunes (../voxel-hardware/run.sh) and the new TSR against the old one (../new-tsr/run.sh), then the 165 fps baseline and main's tables on the newest main (../plan165/run.sh), and the dense forest (../forest/run.sh)
+bash /d/pulsar-builds/jobs/voxel-hardware/run.sh; bash /d/pulsar-builds/jobs/voxel-hardware/wet.sh; bash /d/pulsar-builds/jobs/new-tsr/run.sh; until [ -e /d/pulsar-builds/logs/storm-game.done ]; do sleep 20; done; bash /d/pulsar-builds/jobs/plan165/run.sh; bash /d/pulsar-builds/jobs/forest/run.sh

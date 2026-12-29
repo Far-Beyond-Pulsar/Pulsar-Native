@@ -78,8 +78,10 @@ lock_turn() { # <kind>: may I take a permit now?
     esac
   done
 }
+lock_name() { # <who>: the name the queue shows. locks/names ("<who> <slot> <name>") renames a job whose script already runs with an unclear one
+  local n; n=$(awk -v w="$1" -v s="$PULSAR_SLOT" '$1==w && $2==s {print $3; exit}' "$lock_root/names" 2>/dev/null); echo "${n:-$1}"; }
 lock_wait() { # <who> <permit...>: takes the first free one
-  local who=$1 said=0 p kind=build; shift; [ "$1" = gpu ] && kind=gpu; lock_queue "$kind" "$kind" "$who"
+  local who; who=$(lock_name "$1"); local said=0 p kind=build; shift; [ "$1" = gpu ] && kind=gpu; lock_queue "$kind" "$kind" "$who"
   while :; do
     lock_turn "$kind" && for p in "$@"; do
       # a second build only while memory is really free (settings.sh)
@@ -91,7 +93,7 @@ lock_wait() { # <who> <permit...>: takes the first free one
   done
 }
 lock_wait_all() { # <who>: takes both build permits and the GPU at the same moment. Holds nothing before that, so nobody waits for a waiting measurement
-  local who=$1 said=0 p ok since=$LOCK_SINCE; [ -n "$since" ] || since=$(date '+%F %T')
+  local who; who=$(lock_name "$1"); local said=0 p ok since=$LOCK_SINCE; [ -n "$since" ] || since=$(date '+%F %T')
   LOCK_SINCE=$since; lock_queue gpu measure "$who"; lock_line2=$lock_line; LOCK_SINCE=$since; lock_queue build measure "$who"
   while :; do
     touch "$lock_line" "$lock_line2"

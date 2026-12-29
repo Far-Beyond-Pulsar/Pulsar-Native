@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# job.sh, slot 2, after quit.sh: interior_walk of Pulsar-Native main b92f6fdf with Plugin_GI e0e9cc77 and the kit's build.gi.patch, then the kit's run.sh (ten shader variants of Bistro's bar, 1920x1080, DirectX 12 as the earlier bar pictures). The shaders are read from slot 2, which run.sh cleans after each run. Nothing is committed; the patch is taken off at the end.
+B=/d/pulsar-builds; KIT=$B/incoming/bar-variants-kit; O=$B/results/bar-variants; K=$B/kept/bar-variants; LOG=$B/logs/build-bar-variants.log; G=plugins/vendor/gi; cd $B/slots/2 || exit 1; mkdir -p $O; export B KIT O K LOG G
+one() { [ -z "$(git status --short)" ] || { echo "slot 2 has changes"; git status --short; return 1; }; git fetch -q origin main && git checkout -q --detach b92f6fdf && git submodule sync -q --recursive && git submodule update --init --recursive -q || { echo "checkout failed"; return 1; }
+  echo "at $(git log -1 --format='%h %s'), main's gi $(git -C $G rev-parse --short HEAD), helio $(git -C crates/renderer/helio rev-parse --short HEAD)"; git -C $G fetch -q origin main && git -C $G checkout -q --detach e0e9cc77 && git -C $G apply --ignore-whitespace $KIT/build.gi.patch || { echo "patch failed"; return 1; }
+  for p in $KIT/[0-9]*.patch; do [ -s $p ] || continue; case $p in *.gi.patch) d=$G ;; *) d=crates/renderer/helio ;; esac; git -C $d apply --check --ignore-whitespace $p || echo "does not apply: $(basename $p)"; done
+  find $G crates/renderer/helio -name .git -prune -o \( -name '*.rs' -o -name '*.wgsl' -o -name Cargo.toml \) -print | xargs touch; R=$(cygpath "$CARGO_TARGET_DIR")/release
+  cargo build --release --locked -p gi-examples --lib --bin interior_walk -p meshes-examples -p profiling_impl -p scenedb_impl -p pulsar_workspace_hack --features scenedb_impl/gpu,scenedb_impl/telemetry > $LOG 2>&1 || { grep -E '^error' -A10 $LOG | head -40; tail -n 3 $LOG; return 1; }
+  mkdir -p $K && cp $R/interior_walk.exe $R/*_dylib.dll $R/{scenedb,profiling}_{api,impl}.dll $K/ && git rev-parse HEAD > $K/commit.txt; }
+runs() { export PATH="$K:$(cygpath "$(rustc --print target-libdir)"):$PATH" WGPU_BACKEND=dx12 RUST_LOG=info; bash $KIT/run.sh $KIT $K/interior_walk.exe $O D:/pulsar-builds/jobs/dots/bistro/bistro_mr/bistro.gltf; }
+export -f one runs; bash $B/locks/build.sh dots bash -c one 2>&1 | grep -v '^\[lock'; r=${PIPESTATUS[0]}; echo "build: exit $r $(date +%T)"
+[ $r != 0 ] || bash $B/locks/gpu.sh dots bash -c runs 2>&1 | grep -v '^\[lock'
+git -C $G checkout -q -- feature/src feature/shaders; git submodule update -q $G; git status --short; ls $O; echo "bar variants done $(date +%T)"

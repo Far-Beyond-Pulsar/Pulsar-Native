@@ -38,6 +38,17 @@ def viewport(p):
     rows = [r for r in p["runtimes"] if r.get("fps")]
     return max(rows, key=lambda r: (r["output_width"] or 0) * (r["output_height"] or 0)) if rows else None
 
+def live_passes(P, label):
+    """The middle of each GPU pass over the readings `P`, of the view that draws: two level views can bear the same label (the level the project opened first stays in the list, with its last times), so each name's 1st, 2nd... row is a set of its own and the set whose times change is the one that draws."""
+    sets = {}
+    for p in P:
+        n = {}
+        for x in p["passes"]:
+            if x["runtime"] == label: i = n[x["pass"]] = n.get(x["pass"], -1) + 1; sets.setdefault(i, {}).setdefault(x["pass"], []).append(x["gpu_ms"] or 0)
+    moved = {i: sum(len(set(v)) > 1 for v in s.values()) for i, s in sets.items()}; best = max(moved, key=moved.get) if moved else None
+    own = dict(sets.get(best, {})); once = {k: v for k, v in sets.get(0, {}).items() if k not in sets.get(1, {}) and k not in own}; own.update(once) # a name with one row only belongs to one of the views, nobody says which: kept, and noted when it never changed
+    return {"passes": {k: round(st.median(v), 3) for k, v in own.items()}, "views": {str(i): [len(s), moved[i]] for i, s in sets.items()}, "maybe_old": sorted(k for k, v in once.items() if len(set(v)) == 1 and v[0] >= .02)}
+
 def perf(m, ms): return m.call("show_performance", window_ms=ms)
 
 def pose(m, k, dx=0.0):
@@ -1097,11 +1108,14 @@ def frames_drawn(p): return sum(x.get("frames") or 0 for x in p["runtimes"])
 
 def phase_pace(m):
     """Plain Sponza, one build against another, only with tools every build has (main has no viewport_flight): still, then the camera moved about 60 times a second by level_editor_set_camera along the stored nave; 20 half-second readings each, then a 6 s recording of each."""
-    A = ("x", "y", "z", "yaw", "pitch"); planet = os.environ.get("JOB_SCENE") == "planet"; v = (0.0, 6371169.0, 0.0, 0.0, -0.08) if planet else (2.398584886188192, 1.7, -0.4, 1.571, 0.012847483158111572); ks = json.load(open(os.path.join(J, "flights", ("planet_low" if planet else "nave") + ".json")))["keys"]; f = PROJECT + ("/" + os.environ["JOB_LEVEL"] if planet else "/scene/intel_sponza_bench.level" if os.environ.get("JOB_SCENE") == "lit" else "/scene/intel_sponza.level")
+    A = ("x", "y", "z", "yaw", "pitch"); desert = os.environ.get("JOB_SCENE") == "desert"; planet = desert or os.environ.get("JOB_SCENE") == "planet"; v = (0.0, 6371169.0, 0.0, 0.0, -0.08) if planet else (-2.7, 1.7, -2.45, 0.0, 0.0) if os.environ.get("JOB_SCENE") in ("curtains", "lens") else (2.398584886188192, 1.7, -0.4, 1.571, 0.012847483158111572); ks = json.load(open(os.path.join(J, "flights", ("planet_low" if planet else "nave") + ".json")))["keys"]; f = PROJECT + ("/" + os.environ["JOB_LEVEL"] if planet else "/scene/intel_sponza_bench.level" if os.environ.get("JOB_SCENE") == "lit" else "/scene/intel_sponza_curtains.level" if os.environ.get("JOB_SCENE") == "curtains" else "/scene/intel_sponza_lens.level" if os.environ.get("JOB_SCENE") == "lens" else "/scene/intel_sponza.level")
     m.call("level_editor_set_keep_rendering", keep=False); time.sleep(2); m.call("editor_open_file", path=f.replace("/", "\\"))
     for i in range(180):
         try: m.call("level_editor_get_camera", file_path=f); break
         except Exception: time.sleep(1)
+    if os.environ.get("JOB_DIRECT"): time.sleep(5); say("DIRECT", TAG, json.dumps(m.call("level_editor_set_session_setting", owner="direct", key="quality", value=os.environ["JOB_DIRECT"], file_path=f))[:300]) # the editor's Direct Lighting Method, in memory only
+    if desert: # the level's own start camera; moving: half a turn in 20 s while it rises 40 m
+        time.sleep(5); c = m.call("level_editor_get_camera", file_path=f); c = c.get("camera", c) if isinstance(c, dict) else c; v = tuple(float(c[n]) if n in c else float(c["position"][i]) for i, n in enumerate(A)); l = sum(x * x for x in v[:3]) ** 0.5; ks = [{"seconds": 0, **dict(zip(A, v))}, {"seconds": 20, **dict(zip(A, [x * (1 + 40 / l) for x in v[:3]] + [v[3] + 3.14, v[4]]))}]; say("desert camera", v)
     home = dict(zip(A, v)); m.call("level_editor_set_camera", **home, file_path=f); drawing(m, f); r = settle(m, 40, 90); say("settled", r["seconds"], r["stable"], summary([perf(m, 1000)]))
     real_picture(m, "pace-" + TAG, viewport=f); say("window", window_shot(PID, os.path.join(SHOTS, f"window-pace-{TAG}.png"))); covered("front" in TAG); gpu_use(TAG + " before the timed runs, viewport drawing"); end = float(ks[-1]["seconds"]); out = {}
     def at(t):
@@ -1119,8 +1133,8 @@ def phase_pace(m):
             s.th = threading.Thread(target=go); s.th.start(); return s
         def __exit__(s, *x): s.stop.set(); s.th.join(); say("WALK", TAG, "camera steps", s.steps, "in", round(time.time() - s.t, 1), "s", s.bad[:3])
     def readings(leg):
-        P = [perf(m, 500) for _ in range(20)]; V = [viewport(p) for p in P]; G = [x for x in V if x]; names = {x["pass"] for p in P for x in p["passes"]}; md = lambda k: round(st.median(x[k] for x in G if x.get(k)), 2)
-        out[leg] = {"fps": [x["fps"] for x in G], "gpu_ms": [x["gpu_ms"] for x in G], "cpu_ms": [x["cpu_ms"] for x in G], "size": [G[0]["output_width"], G[0]["output_height"]], "empty": len(V) - len(G), "passes": {n: round(st.median([next((x["gpu_ms"] or 0 for x in p["passes"] if x["pass"] == n), 0) for p in P]), 3) for n in names}}
+        P = [perf(m, 500) for _ in range(20)]; V = [viewport(p) for p in P]; G = [x for x in V if x]; md = lambda k: round(st.median(x[k] for x in G if x.get(k)), 2)
+        out[leg] = {"fps": [x["fps"] for x in G], "gpu_ms": [x["gpu_ms"] for x in G], "cpu_ms": [x["cpu_ms"] for x in G], "size": [G[0]["output_width"], G[0]["output_height"]], "empty": len(V) - len(G), **live_passes(P, G[-1]["label"])}
         say("PACE", TAG, leg, "fps", md("fps"), "gpu", md("gpu_ms"), "cpu", md("cpu_ms"), "size", out[leg]["size"], "empty readings", out[leg]["empty"])
     readings("still"); cpu_record(m, f"present-{TAG}-still")
     with Walk(): time.sleep(2); readings("moving")
@@ -1367,9 +1381,243 @@ def size_window(want=(2093, 1217)):
     json.dump(d, open(f, "w", encoding="utf-8"), indent=2)
     say("screen work area", (r.right - r.left, r.bottom - r.top), "scale", scale, "window asked", [round(v) for v in size])
 
+def phase_voxel(m):
+    """The Earth planet of voxel_planet, one terrain version: the longest stops while a second copy of the level opens (a 30 s recording), then viewport flights: standing at eye height 8 s, 300 km in 20 s 12 km up, from 300 km down to eye height in 20 s; last a recording standing there. The full recordings of the terrain's own stages come from voxel_flight."""
+    import math; R = 6371000.0; Hh = 6371169.0; D = os.path.join(J, "voxel", TAG); f = PROJECT + "/scene/second.level"; os.makedirs(D, exist_ok=True); w = {"viewport": f}
+    drawing(m); r = settle(m, 30, 120); say("first level settled", r["seconds"], r["stable"]); m.call("profile_start", target="editor", duration_seconds=30, wait=False); time.sleep(2)
+    m.call("level_editor_set_keep_rendering", keep=False); t = time.time(); m.call("editor_open_file", path=f.replace("/", "\\"))
+    while time.time() - t < 120:
+        try: m.call("level_editor_get_camera", file_path=f); break
+        except Exception: time.sleep(.2)
+    m.call("level_editor_set_keep_rendering", keep=True, file_path=f); say("OPEN", TAG, "level answers after", round(time.time() - t, 2), "s"); time.sleep(32)
+    for _ in range(60):
+        q = m.call("profile_status")
+        if not (q.get("recording") or q.get("running")): break
+        time.sleep(1)
+    for n in ("helio_frame", "wgpui: renderer draw"):
+        try: say("GAPS", TAG, n, json.dumps(m.call("profile_query_sql", recording="latest", timeout=300, limit=8, sql=f"SELECT start_ns, duration_ns, gap FROM (SELECT start_ns, duration_ns, start_ns - LAG(start_ns) OVER (ORDER BY start_ns) AS gap FROM profile_events WHERE name = '{n}') ORDER BY gap DESC LIMIT 8"))[:1500])
+        except Exception as e: say("GAPS", n, "failed:", str(e)[:300])
+    try: say("LONG", TAG, json.dumps(m.call("profile_query_sql", recording="latest", timeout=300, limit=25, sql="SELECT name, thread_name, duration_ns FROM profile_events WHERE thread_id <> 0 AND depth <= 3 ORDER BY duration_ns DESC LIMIT 25"))[:4000])
+    except Exception as e: say("LONG failed:", str(e)[:300])
+    drawing(m, f); home = dict(x=0.0, y=Hh, z=0.0, yaw=0.0, pitch=-0.08); m.call("level_editor_set_camera", **home, file_path=f); r = settle(m, 40, 120); say("settled", r["seconds"], r["stable"], summary([perf(m, 1000)])); covered()
+    def at(t, a, h, pitch): return dict(seconds=float(t), x=math.sin(a) * (R + h), y=math.cos(a) * (R + h), z=0.0, yaw=0.0, pitch=float(pitch))
+    A = 300000 / R; n = 80; low = Hh - R
+    cross = [at(20 * i / n, A * (1 - i / n), 12000, -.35) for i in range(n + 1)]; land = [at(20 * i / n, 0, 300000 * (low / 300000) ** (i / n), -.9 + .82 * i / n) for i in range(n + 1)]
+    for name, keys, caps in (("still", [dict(seconds=0.0, **home), dict(seconds=8.0, **home)], (4.0,)), ("cross", cross, (6.0, 14.0)), ("land", land, (8.0, 14.0, 19.5))):
+        for leg, c in (("timed", ()), ("pictures", caps)):
+            d = os.path.join(D, name if leg == "timed" else name + "-pictures"); m.call("viewport_flight", timeout=900, folder=d, keys=keys, captures=list(c), settle_limit_seconds=20, timeout_seconds=800, **w)
+            if leg == "pictures": continue
+            x = json.load(open(os.path.join(d, "flight.json"), encoding="utf-8")); F = x["frames"]; I = sorted(z["interval_ms"] for z in F); C = [z["cpu_ms"] for z in F if z["cpu_ms"]]; G = [z["gpu_ms"] for z in F if z["gpu_ms"]]
+            say("FLIGHT", TAG, name, x["resolution"], "settled", x["start"]["settled"], "frames", len(F), "interval mean", round(st.mean(I), 2), "p50", round(st.median(I), 2), "p99", round(I[int(len(I) * .99)], 2), "longest", round(I[-1], 2), "cpu mean", round(st.mean(C), 2), "longest", round(max(C), 2), "gpu mean", round(st.mean(G), 2))
+    m.call("level_editor_set_camera", **home, file_path=f); time.sleep(3); cpu_record(m, "voxel-" + TAG + "-still")
+
+def phase_quit(m):
+    """Closes the editor by WM_CLOSE while plain Sponza draws and the camera moves 60 times a second; main() then prints the exit code. JOB_QUIT_LEVEL: another level."""
+    import math; f = PROJECT + "/" + (os.environ.get("JOB_QUIT_LEVEL") or "scene/intel_sponza.level"); stop = threading.Event(); n = [0]
+    m.call("level_editor_set_keep_rendering", keep=False); time.sleep(2); m.call("editor_open_file", path=f.replace("/", "\\"))
+    for i in range(180):
+        try: m.call("level_editor_get_camera", file_path=f); break
+        except Exception: time.sleep(1)
+    drawing(m, f); t = time.time(); g = 0  # the first compile of a build can take a minute; until then the status screen is drawn, at 60 fps with no GPU time
+    wait = float(os.environ.get("JOB_WAIT", "300")); dumps = [40, 200]
+    while time.time() - t < wait:
+        g = summary([perf(m, 500)])["gpu_ms"]
+        if g > 1: break
+        if dumps and time.time() - t > dumps[0]:
+            n = dumps.pop(0); r = subprocess.run([sys.executable, "-I", "D:/pulsar-builds/jobs/quit/stacks.py", str(PID), f"D:/pulsar-builds/results/hang/{TAG}-stacks-{n}s.txt", "D:/pulsar-builds/kept/editor-fps-" + os.environ.get("JOB_KEPT", "")], capture_output=True, text=True, timeout=240); say("STACKS", n, (r.stdout + r.stderr)[-600:])
+        time.sleep(1)
+    say("DREW", TAG, "the level" if g > 1 else "NOT the level", "after", round(time.time() - t, 1), "s more,", round(time.time() - T0, 1), "s after the start"); time.sleep(10)
+    def go():
+        c = Mcp(m.url, m.token); t = time.time()
+        while not stop.is_set():
+            try: c.call("level_editor_set_camera", timeout=5, x=2.4 + math.sin(time.time() - t), y=1.7, z=-.4, yaw=1.571 + .3 * math.sin(time.time() - t), pitch=0.0, file_path=f); n[0] += 1
+            except Exception:
+                if not running(PID): return
+            time.sleep(.012)
+    th = threading.Thread(target=go); th.start(); time.sleep(4); say("before closing: camera steps", n[0], summary([perf(m, 500)])); a = n[0]
+    big = max(windows_of(PID), key=lambda v: v[2] * v[3]); t = time.perf_counter(); close_window(big[0])
+    while running(PID) and time.perf_counter() - t < 60: time.sleep(.005)
+    d = time.perf_counter() - t; gone = not running(PID); stop.set(); th.join(); say("QUIT", TAG, "gone" if gone else "NOT gone", "after", round(d, 3), "s; camera steps after the close", n[0] - a)
+
+def phase_lit(m):
+    """Lit Sponza standing still in the nave (jobs/lights93/glass3.sh): every GPU pass, the middle of 60 readings of half a second, as JSON for litreport.py; one picture."""
+    f = PROJECT + "/scene/intel_sponza_bench.level"; m.call("level_editor_set_keep_rendering", keep=False); time.sleep(2); m.call("editor_open_file", path=f.replace("/", "\\"))
+    for i in range(180):
+        try: m.call("level_editor_get_camera", file_path=f); break
+        except Exception: time.sleep(1)
+    drawing(m, f); m.call("level_editor_set_camera", x=2.398584886188192, y=1.7, z=-0.4, yaw=1.571, pitch=0.0128, file_path=f); t = time.time()
+    while time.time() - t < 300 and summary([perf(m, 500)])["gpu_ms"] <= 1: time.sleep(1)
+    r = settle(m, 45, 120); say("settled", r["seconds"], r["stable"]); P = [perf(m, 500) for _ in range(60)]; v = viewport(P[-1]); q = live_passes(P, v["label"]); s = summary(P)
+    json.dump({"tag": TAG, "summary": s, **q}, open(os.path.join(os.environ["JOB_OUT"], TAG + ".json"), "w"), indent=1)
+    say("LIT", TAG, s, {k: q["passes"].get(k) for k in ("DeferredLight", "Transparent", "TransparentPass")}, "views", q["views"], "maybe old", q["maybe_old"])
+    m.call("viewport_screenshot", path=os.path.join(os.environ["JOB_OUT"], TAG + ".png"), width=1920, height=1080, timeout_seconds=120, viewport=f)
+
 def phase_seed(m):
     """The editor's own layout with the plain level open; written when it closes (smoke.sh keeps it as layout-seed.json)."""
     time.sleep(10)
+
+def phase_weather(m):
+    """The red desert's weather (jobs/weather/run.sh): still pictures at the start view, without the fog's weather, with three times its haze, from higher and higher, eight live frames in a row for flicker, then Play. Pictures go to JOB_OUT."""
+    import math; O = os.environ["JOB_OUT"]; A = [158978.0, 3223286.8, -1036577.0]; R = math.sqrt(sum(x * x for x in A)); t0 = time.time(); Y = (0.0, 1.57, 3.14, 4.71)
+    def at(yaw, pitch, up=0.0): m.call("level_editor_set_camera", **dict(zip("xyz", (x * (R + up) / R for x in A))), yaw=yaw, pitch=pitch)
+    def pic(n, wait=4, **k):
+        time.sleep(wait)
+        try: m.call("viewport_screenshot", path=os.path.join(O, n + ".png"), timeout_seconds=180, **({"width": 1920, "height": 1080} if not k else k)); say("PIC", n, round(time.time() - t0, 1), "s after the level answered")
+        except Exception as e: say("PIC", n, "FAILED", str(e)[:200])
+    def fog(**v): say("SET", v, str(m.call("level_editor_set_component_properties", id="voxel_planet", class_name="GlobalFogComponent", properties=v))[:200])
+    def four(tag):
+        for y in Y: at(y, -.02); time.sleep(6); say("TIME", tag, y, summary([perf(m, 4000)])); pic(f"{tag}-yaw{y:.2f}", 0); pic(f"{tag}-yaw{y:.2f}-again", 0)
+    time.sleep(max(0, 60 - (time.time() - t0))); say("CAMERA", m.call("level_editor_get_camera")); pic("6a-as-it-opens", 0); four("a")
+    fog(follows_weather=False); time.sleep(5); four("b"); fog(follows_weather=True); time.sleep(5)
+    at(0.0, -.02); pic("c-haze1-before", 6); fog(weather_haze=3.0); pic("c-haze3", 10); fog(weather_haze=1.0); pic("c-haze1-after", 10)
+    q = dict(zip("xyz", A)); at(0.0, -.02); time.sleep(3)
+    try: m.call("viewport_flight", folder=os.path.join(O, "live"), keys=[{"seconds": 0, **q, "yaw": 0.0, "pitch": -.02}, {"seconds": 6, **q, "yaw": 0.0, "pitch": -.02}], captures=[round(4 + i / 60 + .001, 4) for i in range(8)], step_seconds=1 / 60, animate=True, settle_limit_seconds=20, timeout_seconds=300, timeout=360); say("PIC live, eight frames in a row")
+    except Exception as e: say("PIC live FAILED", str(e)[:300])
+    for h, n, pitch in ((300, "300m", -.35), (3000, "3km", -.5), (12000, "12km", -.7), (40000, "40km", -.9), (6000000, "6000km", -1.5)): at(0.0, pitch, h); time.sleep(20); say("TIME", "d", n, summary([perf(m, 3000)])); pic("d-" + n, 0); pic("d-" + n + "-again", 0)
+    H = dict(zip("xyz", (159142.2, 3226615.1, -1037647.3)))
+    for y in Y: m.call("level_editor_set_camera", **H, yaw=y, pitch=-.2); time.sleep(20 if y == 0 else 8); say("TIME", "6a", y, summary([perf(m, 3000)])); pic(f"6a-3.5km-yaw{y:.2f}", 0); pic(f"6a-3.5km-yaw{y:.2f}-again", 0)
+    try: m.call("viewport_flight", folder=os.path.join(O, "live-3.5km"), keys=[{"seconds": 0, **H, "yaw": 0.0, "pitch": -.2}, {"seconds": 8, **H, "yaw": 0.0, "pitch": -.2}], captures=[round(3 + i / 15 + .001, 4) for i in range(64)], step_seconds=1 / 60, animate=True, settle_limit_seconds=20, timeout_seconds=400, timeout=460); say("PIC live-3.5km, 64 frames over 4.3 s, camera still: does the weather jump once a second?")
+    except Exception as e: say("PIC live-3.5km FAILED", str(e)[:300])
+    at(0.0, -.02); time.sleep(10); t1 = time.time(); m.call("level_editor_play_control", action="play"); say("PLAY")
+    for i in range(1, 6):
+        time.sleep(max(0, 60 * i - (time.time() - t1))); pic(f"e-play-{i}min", 0, camera="play"); pic(f"e-play-{i}min-again", 0, camera="play")
+    m.call("level_editor_play_control", action="stop"); time.sleep(5); say("play stopped")
+
+def phase_mist(m):
+    """One of the two valley projects of jobs/weather/run.sh (JOB_TAG: dawn, day): the level's own camera on the hill, the camera in the valley (also 5 and 15 m higher, in case the place lies in a tree), eight live frames in a row while the camera moves; at dawn also Play. Pictures go to JOB_OUT."""
+    import math; O = os.environ["JOB_OUT"]; t0 = time.time(); V = (1190812.6, 6195281.4, -894681.6); c = m.call("level_editor_get_camera"); c = c.get("camera", c); say("CAMERA", c)
+    def pic(n, **k):
+        try: m.call("viewport_screenshot", path=os.path.join(O, n + ".png"), timeout_seconds=180, **(k or {"width": 1920, "height": 1080})); say("PIC", n, round(time.time() - t0, 1), "s after the level answered")
+        except Exception as e: say("PIC", n, "FAILED", str(e)[:200])
+    def times(n): p = perf(m, 4000); say("TIME", n, summary([p]), {x["pass"]: x["gpu_ms"] for x in p["passes"] if any(w in x["pass"].lower() for w in ("fog", "weather", "cloud", "atmos"))})
+    def live(n, a, b):
+        try: m.call("viewport_flight", folder=os.path.join(O, n), keys=[{"seconds": 0, **a}, {"seconds": 6, **b}], captures=[round(3 + i / 60 + .001, 4) for i in range(8)], step_seconds=1 / 60, animate=True, settle_limit_seconds=20, timeout_seconds=300, timeout=360); say("PIC", n, "eight frames in a row, camera moving")
+        except Exception as e: say("PIC", n, "FAILED", str(e)[:300])
+    A = ("x", "y", "z", "yaw", "pitch"); hill = {k: float(c[k]) for k in A}; R = math.sqrt(sum(x * x for x in V)); low = lambda up: dict(zip(A, (*(x * (R + up) / R for x in V), 1.761, -.160)))
+    time.sleep(60); times(TAG + " hill"); pic(TAG + "-1-hill"); pic(TAG + "-1-hill-again"); live(TAG + "-live-hill", hill, {**hill, "yaw": hill["yaw"] + .15})
+    for up in (0, 5, 15): m.call("level_editor_set_camera", **low(up)); time.sleep(20 if up == 0 else 8); times(f"{TAG} valley +{up} m"); pic(f"{TAG}-2-valley-up{up}")
+    a = low(5); s = 8.0; b = dict(a, x=a["x"] + s * math.sin(a["yaw"])); live(TAG + "-live-valley", a, {**b, "yaw": a["yaw"] + .15})
+    if TAG == "dawn":
+        m.call("level_editor_set_camera", **hill); time.sleep(8); m.call("level_editor_play_control", action="play"); say("PLAY"); time.sleep(10); pic("dawn-5-play", camera="play"); time.sleep(5); pic("dawn-5-play-again", camera="play"); m.call("level_editor_play_control", action="stop"); time.sleep(5)
+
+def phase_mist2(m):
+    """The second look at the valleys (incoming/morning-mist-2/job.md; JOB_TAG: dawn, day): the hill and the valley; at dawn also Play: the same view just before Play and 1, 3 and 10 s after it (do the clouds jump?), the player's eyes, and eight frames in a row with the camera moving slowly while the game runs."""
+    import math; O = os.environ["JOB_OUT"]; t0 = time.time(); V = (1190812.6, 6195281.4, -894681.6); c = m.call("level_editor_get_camera"); c = c.get("camera", c); say("CAMERA", c); A = ("x", "y", "z", "yaw", "pitch"); hill = {k: float(c[k]) for k in A}; R = math.sqrt(sum(x * x for x in V))
+    def pic(n, **k):
+        try: m.call("viewport_screenshot", path=os.path.join(O, n + ".png"), timeout_seconds=180, **(k or {"width": 1920, "height": 1080})); say("PIC", n, round(time.time() - t0, 1), "s after the level answered")
+        except Exception as e: say("PIC", n, "FAILED", str(e)[:200])
+    def times(n): p = perf(m, 4000); say("TIME", n, summary([p]), {x["pass"]: x["gpu_ms"] for x in p["passes"] if any(w in x["pass"].lower() for w in ("fog", "weather", "cloud", "atmos"))})
+    def live(n, a, b):
+        try: m.call("viewport_flight", folder=os.path.join(O, n), keys=[{"seconds": 0, **a}, {"seconds": 6, **b}], captures=[round(3 + i / 60 + .001, 4) for i in range(8)], step_seconds=1 / 60, animate=True, settle_limit_seconds=20, timeout_seconds=300, timeout=360); say("PIC", n, "eight frames in a row, camera moving")
+        except Exception as e: say("PIC", n, "FAILED", str(e)[:300])
+    time.sleep(70); times(TAG + " hill"); pic(TAG + "-1-hill")
+    if TAG == "dawn":
+        for up in (0, 5): m.call("level_editor_set_camera", **dict(zip(A, (*(x * (R + up) / R for x in V), 1.761, -.160)))); time.sleep(20 if up == 0 else 8); times(f"{TAG} valley +{up} m"); pic(f"{TAG}-2-valley-up{up}")
+        m.call("level_editor_set_camera", **hill); time.sleep(12); pic("dawn-before-play"); t1 = time.time(); m.call("level_editor_play_control", action="play"); say("PLAY")
+        for w in (1, 3, 10): time.sleep(max(0, w - (time.time() - t1))); pic(f"dawn-play-{w}s-editor-camera")
+        pic("dawn-5-play", camera="play"); live("dawn-play-live-hill", hill, {**hill, "x": hill["x"] + 12, "yaw": hill["yaw"] + .15}); pic("dawn-5-play-later", camera="play"); m.call("level_editor_play_control", action="stop"); time.sleep(5); say("play stopped")
+
+def _shots(m, words):
+    """pic, times and to for the phases below: a picture into JOB_OUT, the times of the passes with one of the words in their names, the camera at a place looking along a direction."""
+    import math; O = os.environ["JOB_OUT"]; t0 = time.time()
+    def pic(n, **k):
+        try: m.call("viewport_screenshot", path=os.path.join(O, n + ".png"), timeout_seconds=180, **(k or {"width": 1920, "height": 1080})); say("PIC", n, round(time.time() - t0, 1), "s after the level answered")
+        except Exception as e: say("PIC", n, "FAILED", str(e)[:200])
+    def times(n): p = perf(m, 4000); say("TIME", n, summary([p]), {x["pass"]: x["gpu_ms"] for x in p["passes"] if any(w in x["pass"].lower() for w in words)})
+    def to(at, f):
+        l = math.sqrt(sum(x * x for x in f)); f = [x / l for x in f]; m.call("level_editor_set_camera", **dict(zip("xyz", map(float, at))), yaw=math.atan2(f[0], -f[2]), pitch=math.asin(max(-1, min(1, f[1]))))
+    return pic, times, to
+
+def phase_desert2(m):
+    """The red desert again with its new exposure (jobs/weather/main2.sh): as it opens, before Play and 1, 3, 10 and 60 s after it from the same place, the player's eyes, then without the fog's weather and with three times its haze; from 300 m and 3.5 km as the first time."""
+    pic, times, _ = _shots(m, ("fog", "weather", "cloud", "atmos")); c = m.call("level_editor_get_camera"); c = c.get("camera", c); say("CAMERA", c); home = {k: float(c[k]) for k in ("x", "y", "z", "yaw", "pitch")}
+    def fog(**v): say("SET", v, str(m.call("level_editor_set_component_properties", id="voxel_planet", class_name="GlobalFogComponent", properties=v))[:200])
+    time.sleep(70); times("as it opens"); pic("desert2-1-as-it-opens"); pic("desert2-1-as-it-opens-again"); t1 = time.time(); m.call("level_editor_play_control", action="play"); say("PLAY")
+    for w in (1, 3, 10, 60): time.sleep(max(0, w - (time.time() - t1))); pic(f"desert2-2-play-{w}s")
+    pic("desert2-3-play-60s-player", camera="play"); times("play"); m.call("level_editor_play_control", action="stop"); time.sleep(20); pic("desert2-4-after-stop")
+    fog(follows_weather=False); time.sleep(10); pic("desert2-5-follows-weather-off"); fog(follows_weather=True); time.sleep(10); fog(weather_haze=3.0); time.sleep(10); pic("desert2-6-haze-3"); fog(weather_haze=1.0); time.sleep(10); pic("desert2-7-haze-1-again")
+    R = sum(home[k] ** 2 for k in "xyz") ** .5
+    for up, n, pitch in ((300, "300m", -.35), (3500, "3.5km", -.2)):
+        for y in (0.0, 1.57, 3.14, 4.71): m.call("level_editor_set_camera", **{k: home[k] * (R + up) / R for k in "xyz"}, yaw=y, pitch=pitch); time.sleep(20 if y == 0 else 8); pic(f"desert2-8-{n}-yaw{y:.2f}")
+
+def phase_sea(m):
+    """voxel_sea in three winds (jobs/weather/main2.sh): 5, 16 and 25 m/s, each from 3 m over the water to the horizon and from 300 m up, 10 s after the change and again 30 s later."""
+    import math; pic, times, to = _shots(m, ("water", "sea", "ocean", "foam", "wave", "caustic", "fft")); time.sleep(60); times("4.5 as shipped"); pic("sea-0-as-it-opens")
+    def place(h, down, z=70.0):
+        a = math.asin(z / 1000); up = (0, math.cos(a), math.sin(a)); f = (0, -math.sin(a), math.cos(a)); d = math.radians(down); r = 1000.0 + h; to([x * r for x in up], [f[i] * math.cos(d) - up[i] * math.sin(d) for i in range(3)])
+    for v in (5.0, 16.0, 25.0):
+        say("SET", v, str(m.call("level_editor_set_component_properties", id="voxel_planet", class_name="WindComponent", properties={"speed": v}))[:200]); place(3, 5); time.sleep(10); pic(f"sea-{v:.0f}ms-3m"); time.sleep(20); times(f"{v:.0f} m/s from 3 m"); pic(f"sea-{v:.0f}ms-3m-later")
+        place(300, 30); time.sleep(8); pic(f"sea-{v:.0f}ms-300m-30-down"); place(300, 55); time.sleep(4); times(f"{v:.0f} m/s from 300 m"); pic(f"sea-{v:.0f}ms-300m-55-down"); time.sleep(1); pic(f"sea-{v:.0f}ms-300m-55-down-again")
+
+def phase_scout(m):
+    """Looks for a place by hand: reads JOB_OUT/scout.jsonl, one camera a line ({"n": name, "at": [x, y, z], "f": [x, y, z]} or {"end": true}), and takes a picture of each as the lines are added; ends after JOB_SCOUT seconds."""
+    pic, _, to = _shots(m, ()); O = os.environ["JOB_OUT"]; f = os.path.join(O, "scout.jsonl"); done = 0; end = time.time() + float(os.environ.get("JOB_SCOUT", "420")); time.sleep(20); say("CAMERA", m.call("level_editor_get_camera"))
+    while time.time() < end:
+        L = [l for l in open(f, encoding="utf-8").read().split("\n") if l.strip()] if os.path.exists(f) else []
+        for l in L[done:]:
+            done += 1; d = json.loads(l)
+            if d.get("end"): return
+            to(d["at"], d["f"]); time.sleep(d.get("wait", 12)); pic(d["n"]); say("SCOUT", d["n"])
+        time.sleep(1)
+
+def phase_storm(m):
+    """The thunderstorm in a running game (jobs/storm-game/run.sh; JOB_TAG: over, far, tree): pictures and pass times at set minutes after Play, the game's own frame again and again as JPEG in between (flashes last under a second), the program's own sound. "over" first looks down on the place, so that a tree can be chosen; "tree" stands where storm-tree.json says, with a roof before it."""
+    import math; O = os.environ["JOB_OUT"]; B = os.path.join(O, TAG + "-burst"); os.makedirs(B, exist_ok=True); stamps = open(os.path.join(O, TAG + "-burst.txt"), "a", encoding="utf-8")
+    dot = lambda a, b: sum(x * y for x, y in zip(a, b)); mul = lambda a, k: [x * k for x in a]; add = lambda *v: [sum(x) for x in zip(*v)]; unit = lambda a: mul(a, 1 / math.sqrt(dot(a, a)))
+    c = m.call("level_editor_get_camera"); c = c.get("camera", c); say("CAMERA", c); A = [float(c[k]) for k in "xyz"]; up = unit(A); north = unit(add([0, 0, -1.0], mul(up, up[2]))); east = [north[1] * up[2] - north[2] * up[1], north[2] * up[0] - north[0] * up[2], north[0] * up[1] - north[1] * up[0]]
+    def to(at, f): f = unit(f); m.call("level_editor_set_camera", **dict(zip("xyz", at)), yaw=math.atan2(f[0], -f[2]), pitch=math.asin(max(-1, min(1, f[1]))))
+    def pic(n, **k):
+        try: m.call("viewport_screenshot", path=os.path.join(O, n + ".png"), timeout_seconds=120, **(k or {"width": 1920, "height": 1080})); say("PIC", n)
+        except Exception as e: say("PIC", n, "FAILED", str(e)[:200])
+    def times(n):
+        P = [perf(m, 500) for _ in range(8)]
+        if not any(viewport(p) for p in P): say("TIME", n, "no view draws", [(r["label"], r.get("fps")) for r in P[-1]["runtimes"]]); save(f"storm-{TAG}-{n.replace(' ', '-')}.json", P); return
+        P = [p for p in P if viewport(p)]; v = viewport(P[-1]); q = live_passes(P, v["label"]) if v else {"passes": {}}; top = sorted(q["passes"].items(), key=lambda x: -x[1])
+        say("TIME", n, summary(P), "top:", [t for t in top if not t[0].startswith("__")][:12]); save(f"storm-{TAG}-{n.replace(' ', '-')}.json", P)
+    say("AXES up", up, "north", north, "east", east); time.sleep(60)
+    if TAG == "tree":
+        f = os.path.join(O, "storm-tree.json"); end = time.time() + 600
+        while not os.path.exists(f) and time.time() < end: time.sleep(5)
+        if not os.path.exists(f): say("no place under a tree was given"); return
+        d = json.load(open(f)); to(d["eye"], d["forward"]); time.sleep(3)
+        for r in d.get("spawn", []): say("SPAWN", str(m.call("level_editor_spawn_object", **r))[:300])
+        time.sleep(15); say("CAMERA", m.call("level_editor_get_camera"))
+    pic(TAG + "-before-play"); times("before play")
+    if TAG == "over":
+        down = add(mul(up, -math.cos(.08)), mul(north, math.sin(.08)))
+        for n, e, k in (("centre", 0, 0), ("north", 0, 120), ("east", 120, 0), ("south", 0, -120), ("west", -120, 0)): to(add(A, mul(up, 100), mul(east, e), mul(north, k)), down); time.sleep(12); pic("over-down-" + n)
+        for i in range(8): a = i * math.pi / 4; to(A, add(mul(north, math.cos(a)), mul(east, math.sin(a)))); time.sleep(3); pic(f"over-round-{i * 45:03d}")
+        say("PLACES pictures are there"); m.call("level_editor_set_camera", **{k: float(c[k]) for k in ("x", "y", "z", "yaw", "pitch")}); time.sleep(8)
+    play_camera(before=True); m.call("level_editor_play_control", action="play"); a = time.time(); last = None
+    while time.time() - a < 300:
+        p = m.call("level_editor_query_scene")["play"]
+        if p.get("last_error"): say("PLAY FAILED", p["last_error"]); return
+        if p["running"]: break
+        time.sleep(.05)
+    time.sleep(1); r = []
+    while time.time() - a < 300:
+        r = perf(m, 500)["runtimes"]
+        if any(x.get("fps") for x in r): break
+        time.sleep(.5)
+    say("GAME DRAWS", round(time.time() - a, 1), "s after Play", [(x["label"], x.get("fps")) for x in r])
+    t0 = time.time() + 10; say("PLAY (minutes count from 10 s later, when the sky has its weather) runs after", round(t0 - a, 2), "s; wall clock", round(t0, 2)); play_camera(); el = lambda: time.time() - t0; at = lambda s: time.sleep(max(0, s - el())); n = 0; bad = 0; rec = None
+    def burst(until):
+        nonlocal n, bad
+        while el() < until and bad < 20:
+            b = time.time(); f = f"{n:05d}.jpg"
+            try: m.call("viewport_screenshot", camera="play", path=os.path.join(B, f), jpeg_quality=93, timeout_seconds=20); stamps.write(f"{f} {b - t0:.3f} {el():.3f}\n"); stamps.flush(); n += 1
+            except Exception as e: bad += 1; say("burst", str(e)[:200]); time.sleep(.5)
+    plan = {"over": [(5, "t"), (60, "p"), (150, "b"), (240, "p"), (243, "t"), (250, "b"), (480, "p"), (483, "t"), (492, "b"), (600, "")], "far": [(5, "t"), (60, "b"), (120, "p"), (123, "t"), (130, "b"), (240, "p"), (245, "b"), (360, "p"), (363, "t"), (372, "b"), (420, "")], "tree": [(60, "p"), (240, "p"), (560, "p"), (563, "b"), (585, "p"), (590, "")]}[TAG]
+    for (s, what), nxt in zip(plan, plan[1:] + [(0, "")]):
+        at(s)
+        if rec is None and TAG != "tree" and s >= (150 if TAG == "over" else 60): w = plan[-1][0] + 5 - el(); say("SOUND recorder starts at", round(el(), 1)); rec = subprocess.Popen(["pwsh.exe", "-NoProfile", "-File", r"D:\pulsar-builds\tools\progsound.ps1", "-Id", str(PID), "-Seconds", str(int(w)), "-Out", os.path.join(O, TAG + ".wav")], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+        if what == "p": pic(f"{TAG}-minute-{s // 60}", camera="play"); pic(f"{TAG}-minute-{s // 60}-again", camera="play")
+        elif what == "t": times(f"minute {s // 60}")
+        elif what == "b": burst(nxt[0] - 1)
+    if rec:
+        try: say("SOUND", rec.communicate(timeout=60)[0].strip()[:600], "t0", round(t0, 3))
+        except subprocess.TimeoutExpired: rec.kill(); say("SOUND recorder did not end")
+    say("BURST", n, "frames"); m.call("level_editor_play_control", action="stop"); time.sleep(6); say("play stopped", m.call("level_editor_query_scene")["play"])
 
 def main():
     size_window()
@@ -1408,7 +1656,9 @@ def main():
     except Exception: traceback.print_exc()
     finally:
         if p.poll() is None:
-            subprocess.run(["taskkill", "/PID", str(p.pid)], capture_output=True)
+            v = windows_of(p.pid)  # as its close button does; taskkill closed it only while it lay on top of the 16x16 helper window
+            if v: say("asked to close", v); close_window(max(v, key=lambda x: x[2] * x[3])[0])
+            else: subprocess.run(["taskkill", "/PID", str(p.pid)], capture_output=True)
             try: p.wait(15)
             except subprocess.TimeoutExpired: subprocess.run(["taskkill", "/F", "/PID", str(p.pid)], capture_output=True); p.wait(15)
         say("editor closed, exit", p.returncode); caches("editor closed")

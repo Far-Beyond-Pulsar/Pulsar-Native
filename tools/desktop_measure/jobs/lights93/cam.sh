@@ -1,0 +1,4 @@
+#!/usr/bin/env bash
+# cam.sh, inside gpu.sh: looks for a view of the bar with the glasses near, with a program that is there already
+B=/d/pulsar-builds; LIB=$(cygpath "$(rustc --print target-libdir)"); K=$B/kept/give-back-after-1995d2d; O=$B/results/lights93/cam; cd $K; export PATH="$K:$LIB:$PATH" HELIO_SHADER_HOT_RELOAD=0 RUST_LOG=info WGPU_BACKEND=dx12 HELIO_WINDOW_WIDTH=1280 HELIO_WINDOW_HEIGHT=720 HELIO_CAPTURE_FRAME=360 HELIO_CAPTURE_FRAMES=1 HELIO_CAPTURE_TIMINGS=1 HELIO_WALK_SCENE=D:/pulsar-builds/jobs/dots/bistro/bistro_mr/bistro.gltf HELIO_STAND_AT=240
+n=0; for at in -3.96,-0.2,12.48,152 -4.4,-0.1,12.42,152 -3.8,-0.1,12.6,152 -4.1,-0.25,12.3,152; do n=$((n+1)); HELIO_WALK_AT=$at HELIO_CAPTURE=$(cygpath -m $O/$n.png) timeout -k 5 200 ./interior_walk.exe > $O/$n.log 2>&1; echo "$n $at exit $?"; done

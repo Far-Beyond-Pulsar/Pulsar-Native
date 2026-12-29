@@ -1,0 +1,7 @@
+#!/usr/bin/env bash
+# tests94.sh, slot 6, "lighting-rewrite-tests": Plugin_GI's reflection_flicker, reflections, radiance_cache and pixel_gather at Pulsar-Native main 94221c3bd (with the tests that wait for their pipelines) on DirectX 12 and Vulkan. Changes no code, commits nothing.
+export B=/d/pulsar-builds S=6; export O=$B/results/light-review/tests MAIN=94221c3bd T="reflection_flicker reflections radiance_cache pixel_gather"; mkdir -p $O; cd $B/slots/6 || exit 1; . $B/tools/testkit.sh
+build() { [ -z "$(git status --short)" ] && [ "$(git rev-parse HEAD)" = "$(git rev-parse $MAIN)" ] || { echo "slot 6 is not clean at $MAIN"; git status --short; return 1; }; echo "at $(git log -1 --format='%H %s'), GI $(git -C plugins/vendor/gi log -1 --format=%h), helio $(git -C crates/renderer/helio log -1 --format=%h)" | tee $O/commits.txt; python -I $B/tools/testapi.py on plugins/vendor/gi; kit_make light-tests-94221 helio-pass-gi $T; python -I $B/tools/testapi.py off plugins/vendor/gi; git status --short; }
+tests() { local a t; for a in dx12 vulkan; do kit_api $a; for t in $T; do kit_run light-tests-94221 $t $B/slots/6/plugins/vendor/gi/feature $O/$a-$t.txt; done; done; }
+export -f build tests; l() { grep -v '^\[lock'; }
+LOCK_SINCE='2026-12-29 12:21:42' bash $B/locks/build.sh lighting-rewrite-tests bash -c build 2>&1 | l; bash $B/locks/gpu.sh lighting-rewrite-tests bash -c tests 2>&1 | l; echo "light tests done $(date +%T)"

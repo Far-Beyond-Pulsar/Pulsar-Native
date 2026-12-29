@@ -1,5 +1,5 @@
 """pacereport.py <run>...: phase_pace's readings and what freereport reads from the recordings, one column a run; the last columns are the means of each build's runs."""
-import json,sys,statistics as st
+import json,os,re,sys,statistics as st
 from freereport import rec
 from concurrent.futures import ProcessPoolExecutor as Pool
 def main():
@@ -13,6 +13,6 @@ def main():
         print('##',l,'|'.join(T),'|| means',K)
         for k in dict.fromkeys(k for t in T for k in W[t]):
             v=[W[t].get(k) for t in T]; m=[st.mean([W[t][k] for t in T if t.split('-')[0]==b and W[t].get(k) is not None] or [float('nan')]) for b in K]
-            if k.startswith('GPU ') and k!='GPU frame' and not k.startswith('GPU busy') and len(K)>1 and 'VoxelChunks' not in k and not max(m)-min(m)>=.05: continue
+            if k.startswith('GPU ') and k!='GPU frame' and not k.startswith('GPU busy') and len(K)>1 and not re.search(os.environ.get('PACE_ALWAYS','VoxelChunks'),k) and not max(m)-min(m)>=.05: continue
             print(f'| {k} | '+' | '.join('-' if x is None else f'{x:.2f}' for x in v)+' || '+' | '.join(f'{x:.2f}' for x in m))
 if __name__=='__main__': main()

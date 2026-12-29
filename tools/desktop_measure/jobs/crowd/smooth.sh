@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# smooth.sh, slot 8, "crowd-smooth-frames" for "Build frontier game AI and navigation" (Pulsar-Native 3126): installed_plugins' crowd_frames at A = 1dd90485e and B = a3e40073, A B A B with 1000 and 10000 people and the PC to itself, then B once with three pictures side by side. Changes no code, commits nothing.
+export B=/d/pulsar-builds S=8; export O=$B/results/crowd-smooth; mkdir -p $O; cd $B/slots/8 || exit 1; . $B/tools/testkit.sh
+side() { [ -e $B/kept/crowd-smooth-$1/commit.txt ] && return 0; [ -z "$(git status --short)" ] || { echo "slot 8 has changes"; git status --short; return 1; }; git checkout -q --detach $2 && git submodule sync -q --recursive && git submodule update --init --recursive -q || return 1; echo "$1: $(git log -1 --format='%H %s'), npcs $(git -C plugins/vendor/npcs log -1 --format=%h), skm_editor $(git -C plugins/vendor/skm_editor log -1 --format=%h)" | tee -a $O/commits.txt; kit_make crowd-smooth-$1 installed_plugins crowd_frames; }
+build() { git fetch -q origin main claude/project-thread-sh8vro; side A 1dd90485e && side B a3e40073d57cbf09cfd25127c72b29b0113a0cbc; }
+c() { local s=$1 n=$2 K=$B/kept/crowd-smooth-$1; shift 2; mkdir -p $O/$s; ( cd $B/slots/8; PATH="$K:$LIB:$PATH" timeout -k 5 1200 env CROWD_FRAMES_DIR=$(cygpath -m $O/$s) "$@" $K/crowd_frames.exe --ignored --nocapture > $O/$n.txt 2>&1; echo "== $n: exit $? $(date +%T)" ); grep -aE 'side by side|a tick every|^test result|panicked' $O/$n.txt | cut -c1-400; }
+runs() { local n s; export LIB=$(cygpath "$(rustc --print target-libdir)") HELIO_SHADER_HOT_RELOAD=0; for n in 1 2; do for s in A B; do c $s run-$n-$s CROWD_FRAMES_COUNTS=1000,10000; done; done; c B pictures-B CROWD_FRAMES_COUNTS=1000,10000 CROWD_FRAMES_PICTURES=3; ls $O/A $O/B; }
+export -f side build c runs; l() { grep -v '^\[lock'; }
+bash $B/locks/build.sh crowd-smooth-frames bash -c build 2>&1 | l; [ -e $B/kept/crowd-smooth-B/commit.txt ] || { echo "no programs"; echo "crowd smooth done"; exit 1; }
+bash $B/locks/timing.sh crowd-smooth-frames bash $B/locks/gpu.sh crowd-smooth-frames bash -c runs 2>&1 | l; echo "crowd smooth done $(date +%T)"

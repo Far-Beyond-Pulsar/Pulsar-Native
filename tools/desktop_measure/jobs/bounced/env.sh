@@ -1,0 +1,2 @@
+# env.sh, sourced: the two builds of "Match Blender at 165 fps": before = Pulsar-Native main 1cb53fdd, after = that with Helio 541, Plugin_GI 41 and Plugin_Lights 94
+B=/d/pulsar-builds; J=$B/jobs/bounced; O=$B/results/bounced; MAIN=1cb53fdd8f77804fbc59e754d2042aa24c2e8881; HE=2c62ed4dcc351425c9902a5fd04cb9a4e929f6f1; GI=478a21df83832cce6f6d30f5be1549eb2c2e3990; LI=5e463808eb23f859505a69ad931a52bf7dff740f; H=crates/renderer/helio; G=plugins/vendor/gi; F=plugins/vendor/lights; BI=D:/pulsar-builds/jobs/dots/bistro/bistro_mr/bistro.gltf; export B J O MAIN HE GI LI H G F BI
