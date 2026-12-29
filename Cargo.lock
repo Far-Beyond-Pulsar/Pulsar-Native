@@ -5263,6 +5263,7 @@ dependencies = [
  "helio-scene-join",
  "helio_component",
  "pulsar_air",
+ "pulsar_component_lifecycle",
  "pulsar_findings",
  "pulsar_plugins",
  "pulsar_reflection",
