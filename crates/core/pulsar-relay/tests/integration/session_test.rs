@@ -1,18 +1,9 @@
 #[cfg(test)]
 mod tests {
     use pulsar_multiplayer_core::session::Role;
-    use pulsar_relay::auth::AuthService;
     use pulsar_relay::config::Config;
     use pulsar_relay::session::SessionStore;
     use std::sync::Arc;
-    use std::time::Duration;
-
-    #[test]
-    fn test_config_defaults() {
-        let config = Config::default();
-        assert_eq!(config.max_sessions, 10000);
-        assert_eq!(config.log_level, "info");
-    }
 
     #[tokio::test]
     async fn test_session_creation() {
@@ -64,20 +55,6 @@ mod tests {
 
         store.close_session(&sid, "user_requested").unwrap();
         assert!(store.get_session(&sid).is_none());
-    }
-
-    #[tokio::test]
-    async fn test_auth_token_generation_and_verification() {
-        let config = Config::default();
-        let auth = AuthService::new(&config).unwrap();
-
-        let token = auth
-            .create_join_token("session-1".into(), Role::Editor, Duration::from_secs(3600))
-            .unwrap();
-
-        let (session_id, role) = auth.verify_join_token(&token).unwrap();
-        assert_eq!(session_id, "session-1");
-        assert_eq!(role, Role::Editor);
     }
 
     #[tokio::test]

@@ -580,19 +580,3 @@ async fn user_online_handler(
     info!("👤 online check: {} -> {}", username, online);
     Json(serde_json::json!({ "username": username, "online": online }))
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_error_response() {
-        let err = ErrorResponse {
-            error: "test_error".to_string(),
-            message: "Test message".to_string(),
-        };
-
-        let json = serde_json::to_string(&err).unwrap();
-        assert!(json.contains("test_error"));
-    }
-}

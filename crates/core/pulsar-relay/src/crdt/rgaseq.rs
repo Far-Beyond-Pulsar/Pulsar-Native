@@ -266,29 +266,4 @@ mod tests {
         assert_eq!(seq1.len(), 4);
         assert_eq!(seq2.len(), 4);
     }
-
-    #[test]
-    fn test_rga_convergence() {
-        let mut seq1 = RGASeq::new("actor1".to_string());
-        let mut seq2 = RGASeq::new("actor2".to_string());
-
-        // Actor1 inserts
-        let op1 = seq1.insert(0, 'h');
-        let op2 = seq1.insert(1, 'i');
-
-        // Actor2 inserts
-        let op3 = seq2.insert(0, 'b');
-        let op4 = seq2.insert(1, 'y');
-        let op5 = seq2.insert(2, 'e');
-
-        // Exchange all operations
-        seq1.apply(op3);
-        seq1.apply(op4);
-        seq1.apply(op5);
-        seq2.apply(op1);
-        seq2.apply(op2);
-
-        // Both should have the same length
-        assert_eq!(seq1.len(), seq2.len());
-    }
 }

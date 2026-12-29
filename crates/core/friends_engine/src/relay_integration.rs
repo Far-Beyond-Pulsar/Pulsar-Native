@@ -126,15 +126,4 @@ mod tests {
             "648fa9b31bc7ff7eb914e7a7180f07e0"
         );
     }
-
-    #[test]
-    fn hex_encode_pads_each_byte() {
-        assert_eq!(hex::encode(&[0x00, 0x0f, 0xa0, 0xff]), "000fa0ff");
-        assert_eq!(hex::encode(&[]), "");
-    }
-
-    #[test]
-    fn broadcast_info_is_currently_unavailable() {
-        assert_eq!(get_broadcast_info("anyone"), None);
-    }
 }

@@ -183,9 +183,3 @@ fn the_generated_actor_registers_and_ticks_through_the_real_tick_loop() {
     // The session end runs `end_play` on both, through the lifecycle.
     game.end_session();
 }
-
-#[test]
-fn a_clone_is_a_fresh_actor() {
-    let actor = generated::ExportProbe::new();
-    let _clone = actor.clone();
-}

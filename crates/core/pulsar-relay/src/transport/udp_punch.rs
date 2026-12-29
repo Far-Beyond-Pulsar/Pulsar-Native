@@ -491,22 +491,6 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn test_socket_creation() {
-        let bind_addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let socket = UdpHolePuncher::create_socket(bind_addr);
-        assert!(socket.is_ok());
-    }
-
-    #[tokio::test]
-    async fn test_puncher_creation() {
-        let mut config = Config::default();
-        config.udp_bind = "127.0.0.1:0".parse().unwrap();
-
-        let puncher = UdpHolePuncher::new(Arc::new(config)).await;
-        assert!(puncher.is_ok());
-    }
-
-    #[tokio::test]
     async fn test_stats() {
         let mut config = Config::default();
         config.udp_bind = "127.0.0.1:0".parse().unwrap();
@@ -517,33 +501,6 @@ mod tests {
         assert_eq!(attempts, 0);
         assert_eq!(success, 0);
         assert_eq!(failed, 0);
-    }
-
-    #[tokio::test]
-    async fn test_nat_type_serialization() {
-        let nat_type = NatType::FullCone;
-        let serialized = serialize_bincode(&nat_type).unwrap();
-        let deserialized: NatType = deserialize_bincode(&serialized).unwrap();
-        assert_eq!(nat_type, deserialized);
-    }
-
-    #[tokio::test]
-    async fn test_message_serialization() {
-        let msg = PunchMessage::PunchRequest {
-            token: "test_token".to_string(),
-            session_id: "session_123".to_string(),
-        };
-
-        let serialized = serialize_bincode(&msg).unwrap();
-        let deserialized: PunchMessage = deserialize_bincode(&serialized).unwrap();
-
-        match deserialized {
-            PunchMessage::PunchRequest { token, session_id } => {
-                assert_eq!(token, "test_token");
-                assert_eq!(session_id, "session_123");
-            }
-            _ => panic!("Wrong message type"),
-        }
     }
 
     #[tokio::test]

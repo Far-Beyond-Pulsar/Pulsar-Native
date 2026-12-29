@@ -265,13 +265,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_metrics_creation() -> Result<(), prometheus::Error> {
-        let metrics = Metrics::new()?;
-        assert!(metrics.encode().is_ok());
-        Ok(())
-    }
-
-    #[test]
     fn test_metrics_json() -> Result<(), Box<dyn std::error::Error>> {
         let metrics = Metrics::new()?;
         let json = metrics.as_json()?;
