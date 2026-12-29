@@ -112,7 +112,7 @@ pulsar_vr = { workspace = true, optional = true, features = ["openxr"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 # Points OpenXR at the activity (`src/android.rs`).
-ndk-context = "0.1"
+ndk-context = { workspace = true }
 # winit's Android backend (`android-activity`) builds only with an activity
 # glue chosen. NativeActivity is part of Android itself; GameActivity would
 # need its Java library packaged with every game.
@@ -120,7 +120,7 @@ winit = { workspace = true, optional = true, features = ["android-native-activit
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # Ending a dedicated server cleanly when its process is told to stop.
-signal-hook = { version = "0.3", default-features = false }
+signal-hook = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `std::time` panics in a browser (the `clock` module).

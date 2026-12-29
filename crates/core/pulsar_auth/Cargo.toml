@@ -14,7 +14,7 @@ serde_json.workspace = true
 directories.workspace = true
 reqwest = { workspace = true, features = ["blocking", "json", "form", "rustls-no-provider"] }
 keyring = { workspace = true }
-dotenvy = "0.15"
+dotenvy = { workspace = true }
 
 [lints]
 workspace = true

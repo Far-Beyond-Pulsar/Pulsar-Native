@@ -18,11 +18,11 @@ parking_lot = { workspace = true }
 socket2 = { workspace = true }
 # Players in a browser (src/game/browser.rs): QUIC, HTTP/3's framing and the
 # certificate a browser asks for. Neither has threads, sockets or a clock.
-quinn-proto = { version = "0.11", default-features = false, features = ["rustls-ring"] }
-wtransport-proto = "0.7"
+quinn-proto = { workspace = true, features = ["rustls-ring"] }
+wtransport-proto = { workspace = true }
 rustls = { workspace = true, features = ["ring", "std"] }
 rcgen = { workspace = true }
-time = { version = "0.3", default-features = false, features = ["std"] }
+time = { workspace = true, features = ["std"] }
 bytes = { workspace = true }
 
 # ring takes its randomness from the browser only when told to.

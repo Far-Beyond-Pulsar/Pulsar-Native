@@ -136,7 +136,7 @@ shader-hot-reload = ["helio?/shader-hot-reload"]
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 tokio = { workspace = true, features = ["full"] }
 # `services::gpu_clock` enables VK_EXT_calibrated_timestamps, `services::card_memory` reads VK_EXT_memory_budget.
-ash = { version = "0.38", optional = true }
+ash = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `std::time` panics in a browser (the `clock` module).

@@ -39,7 +39,7 @@ window_manager.workspace = true
 inventory.workspace = true
 chrono = { workspace = true }
 rust-i18n.workspace = true
-sysinfo = "0.39"
+sysinfo = { workspace = true, features = ["default"] }
 parking_lot = { workspace = true }
 rand = { workspace = true }
 dashmap = { workspace = true }
@@ -57,11 +57,11 @@ tokio = { workspace = true, features = ["sync", "macros"] }
 wgpu.workspace = true
 
 # File watching
-notify = { version = "8.0", default-features = false, features = ["macos_kqueue"] }
+notify = { workspace = true, features = ["macos_kqueue"] }
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_Graphics_Dxgi", "Win32_System_Memory"] }
-winreg = "0.56"
+winreg = { workspace = true }
 
 [lints]
 workspace = true

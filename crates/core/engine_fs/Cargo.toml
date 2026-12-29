@@ -25,10 +25,10 @@ ignore = { workspace = true }
 tracing = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
-notify = { workspace = true }
+notify = { workspace = true, features = ["default"] }
 parking_lot = { workspace = true }
 urlencoding = { workspace = true, optional = true }
-ureq = { version = "3.0", features = ["json"], optional = true }
+ureq = { workspace = true, features = ["default", "json"], optional = true }
 base64 = { workspace = true, optional = true }
 futures = { workspace = true, optional = true }
 pulsar-multiplayer-core = { workspace = true, optional = true }
@@ -45,7 +45,7 @@ tokio = { version = "1", default-features = false, features = ["sync"] }
 js-sys = { workspace = true }
 wasm-bindgen = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
-web-sys = { version = "0.3", features = ["Response", "Window"] }
+web-sys = { workspace = true, features = ["Response", "Window"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }

@@ -19,7 +19,7 @@ toml = { workspace = true }
 # Bounded, non-blocking runs of the platform tools.
 smol = { workspace = true }
 # What a game running here uses.
-sysinfo = "0.39"
+sysinfo = { workspace = true, features = ["default"] }
 tracing = { workspace = true }
 
 [dev-dependencies]

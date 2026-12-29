@@ -15,7 +15,7 @@ smol      = { workspace = true }
 # `std::time` panics in a browser (the `clock` module).
 web-time = { workspace = true }
 # The web TaskPool (src/task_web.rs): the browser runs the futures.
-async-task = "4.7"
+async-task = { workspace = true }
 wasm-bindgen-futures = { workspace = true }
 
 [lints]
