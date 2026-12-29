@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Lint this repository's crates as CI does. Any warning in its libraries and binaries fails.
+# Lint this repository's crates as CI does. On Linux, any warning in its libraries and binaries fails.
 #
 #   scripts/clippy.sh         without the submodules' crates: their own repositories lint them
 #   scripts/clippy.sh --all   the submodules' crates too, as a release does: only errors fail
@@ -24,7 +24,10 @@ else
   for name in $names scenedb_impl profiling_impl; do workspace+=(--exclude "$name"); done
   # Without `--no-deps` Clippy also lints the submodules' crates that ours depend on.
   workspace+=(--no-deps)
-  lints=(-- -D warnings)
+  lints=(--)
+  # CI lints on Linux only: elsewhere, code for one platform may still warn.
+  # `#[expect]`, not `#[allow]`: it warns when there is nothing left to suppress.
+  if [ "$(uname)" = Linux ]; then lints+=(-D warnings -D clippy::allow_attributes); fi
 fi
 
 # Only tests, benches and examples may touch the real disk (clippy.toml, #1931). `-D`, because a crate that

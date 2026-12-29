@@ -89,7 +89,7 @@ mod details;
 mod editors;
 mod error;
 mod global;
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+#[cfg_attr(not(target_os = "windows"), expect(dead_code))]
 mod imports;
 pub mod linked;
 mod loading;

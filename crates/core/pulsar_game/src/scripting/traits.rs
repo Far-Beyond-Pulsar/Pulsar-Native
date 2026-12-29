@@ -561,7 +561,7 @@ impl RuntimeTraits {
     /// provides is no reaction; a required one is a violation. What is wrong
     /// is added to `problems` (the driver reports each once per session),
     /// script errors to `report`.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub fn dispatch(
         &mut self,
         project_root: &Path,

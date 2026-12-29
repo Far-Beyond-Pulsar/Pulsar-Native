@@ -36,7 +36,7 @@ impl HelioRenderer {
     }
 
     /// Draw one crop of a larger output while keeping scene time fixed.
-    #[allow(clippy::too_many_arguments)] // the device and queue, the target, and the crop's geometry
+    #[expect(clippy::too_many_arguments)] // the device and queue, the target, and the crop's geometry
     pub fn render_capture_tile(
         &mut self,
         device: &wgpu::Device,
@@ -332,7 +332,7 @@ impl HelioRenderer {
     /// The part of a frame that works on the renderer: idle check, scene
     /// step, frame preparation, submission and profiler reporting. `turn` is
     /// the frame's with the scene, since its first look at it.
-    #[allow(clippy::too_many_arguments)] // the frame's request, clock and state so far
+    #[expect(clippy::too_many_arguments)] // the frame's request, clock and state so far
     pub(super) fn draw_frame(
         &mut self,
         turn: SceneTurn,

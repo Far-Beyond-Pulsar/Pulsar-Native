@@ -352,7 +352,7 @@ fn gutter_label(g: &mut DrawList, label: &str, x: f32, y: f32, color: Hsla) {
     g.text(&format!("{short}…"), x, y, color, false);
 }
 
-#[allow(clippy::too_many_arguments)] // one item's geometry, from the paint loop
+#[expect(clippy::too_many_arguments)] // one item's geometry, from the paint loop
 fn draw_item(
     scene: &Scene,
     g: &mut DrawList,
@@ -470,7 +470,7 @@ fn draw_item(
     }
 }
 
-#[allow(clippy::too_many_arguments)] // one row's geometry, from the paint loop
+#[expect(clippy::too_many_arguments)] // one row's geometry, from the paint loop
 fn draw_counter(
     scene: &Scene,
     g: &mut DrawList,
@@ -581,7 +581,7 @@ fn draw_counter(
 }
 
 /// A reported value over time, each report drawn where it was made.
-#[allow(clippy::too_many_arguments)] // one row's geometry, from the paint loop
+#[expect(clippy::too_many_arguments)] // one row's geometry, from the paint loop
 fn draw_values(
     scene: &Scene,
     g: &mut DrawList,

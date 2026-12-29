@@ -10,7 +10,7 @@
 use super::*;
 use ui::menu::context_menu::ContextMenuExt as _;
 
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 impl AgentChatPanel {
     /// Collapsible card listing the tool calls the model made in one turn.
     pub(super) fn render_tool_call_group_item(
@@ -244,7 +244,7 @@ impl AgentChatPanel {
     /// Deny; a card restored after the request ended shows "no longer waiting"
     /// instead of dead buttons. Styled like the tool-call group card so it reads
     /// as part of the same conversation, with the warning accent while pending.
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub(super) fn render_tool_approval_item(
         ix: usize,
         id: &str,

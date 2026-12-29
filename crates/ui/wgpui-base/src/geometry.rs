@@ -80,7 +80,7 @@ impl Side {
 
 /// A trait to extend the [`Axis`] enum with utility methods.
 // `Axis` is `Copy`, so by-value `self` is the intended convention here.
-#[allow(clippy::wrong_self_convention)]
+#[expect(clippy::wrong_self_convention)]
 pub trait AxisExt {
     fn is_horizontal(self) -> bool;
     fn is_vertical(self) -> bool;

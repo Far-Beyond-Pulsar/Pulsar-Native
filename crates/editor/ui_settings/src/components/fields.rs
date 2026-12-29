@@ -511,7 +511,7 @@ impl SettingsScreen {
         state
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn number_state(
         &mut self,
         id: &SettingId,
@@ -614,7 +614,7 @@ impl SettingsScreen {
         state
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn text_state(
         &mut self,
         id: &SettingId,

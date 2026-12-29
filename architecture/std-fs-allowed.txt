@@ -1,5 +1,5 @@
 # Files allowed to call `std::fs` (and the `Path` methods that ask the disk)
-# directly: `#[allow(clippy::disallowed_methods)]` in them, with the reason
+# directly: `#[expect(clippy::disallowed_methods)]` in them, with the reason
 # here. Everything else goes through `engine_fs::virtual_fs` (the root
 # clippy.toml). This list may only shrink; checked by
 # tools/repo_check (`just arch`).

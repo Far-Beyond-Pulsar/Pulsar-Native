@@ -517,7 +517,7 @@ fn project_relative(root: &Path, level: &Path) -> Option<String> {
 /// executable (its size and modification time). A rebuilt engine may have new
 /// natives or behaviour the old library does not.
 // Allowed std::fs: the executable is this machine's, not a project file.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn engine_stamp() -> String {
     let editor = std::env::current_exe()
         .and_then(std::fs::metadata)
@@ -544,13 +544,13 @@ fn stamp_path(dylib: &Path) -> std::path::PathBuf {
 }
 
 // Allowed std::fs: beside cargo's output on this machine, not a project file.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn stamp_matches(dylib: &Path, stamp: &str) -> bool {
     std::fs::read_to_string(stamp_path(dylib)).is_ok_and(|saved| saved == stamp)
 }
 
 // Allowed std::fs: beside cargo's output on this machine, not a project file.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn write_stamp(dylib: &Path, stamp: &str) {
     if let Err(error) = std::fs::write(stamp_path(dylib), stamp) {
         tracing::warn!("PiE: the library's engine stamp was not saved: {error}");
@@ -572,7 +572,7 @@ fn same_artifact(
 /// Whether the built library exists.
 // Allowed std::fs: the library is cargo's output on this machine, not a
 // project file.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn artifact_exists(path: &Path) -> bool {
     path.exists()
 }
@@ -580,7 +580,7 @@ fn artifact_exists(path: &Path) -> bool {
 /// The modification time of a built library.
 // Allowed std::fs: the library is cargo's output on this machine, not a
 // project file.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn artifact_mtime(path: &Path) -> Option<std::time::SystemTime> {
     std::fs::metadata(path).and_then(|m| m.modified()).ok()
 }
@@ -605,7 +605,7 @@ pub(crate) fn class_reload_events(root: &Path) -> Vec<plugin_editor_api::AssetUp
 // Allowed std::fs: compares source mtimes to the compiler's output on this
 // machine at sub-second precision, which the VFS metadata (whole seconds)
 // cannot; cargo reads the same files from the real disk.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn any_source_newer(root: &Path, artifact: &Path) -> bool {
     let Ok(artifact_mtime) = std::fs::metadata(artifact).and_then(|m| m.modified()) else {
         return true;

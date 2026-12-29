@@ -39,7 +39,7 @@ impl PluginManager {
     /// necessary for safety. See `PLUGIN_ARCHITECTURE.md` for details.
     // Real machine: the engine's own install directory of native plugin libraries,
     // outside any project and loaded by the OS loader from a real path.
-    #[allow(clippy::disallowed_methods)]
+    #[expect(clippy::disallowed_methods)]
     pub fn load_plugins_from_dir(
         &mut self,
         dir: impl AsRef<Path>,
@@ -104,9 +104,6 @@ impl PluginManager {
     /// This is the slow, thread-safe half of loading (SHA-256 of the file,
     /// integrity manifest, OS library load); it touches no manager state and needs
     /// no UI. Finish each with [`PluginManager::install_prepared_plugin`].
-    // Real machine: the engine's own install directory of native plugin libraries,
-    // outside any project and loaded by the OS loader from a real path.
-    #[allow(clippy::disallowed_methods)]
     pub fn prepare_plugins_in_dir(
         dir: impl AsRef<Path>,
     ) -> Vec<(PathBuf, Result<PreparedPlugin, PluginManagerError>)> {
@@ -119,7 +116,7 @@ impl PluginManager {
     /// (`crate::linked`). A library of any other plugin loads as always.
     // Real machine: the engine's own install directory of native plugin libraries,
     // outside any project and loaded by the OS loader from a real path.
-    #[allow(clippy::disallowed_methods)]
+    #[expect(clippy::disallowed_methods)]
     pub fn prepare_plugins_in_dir_except(
         dir: impl AsRef<Path>,
         linked: &[crate::linked::LinkedPlugin],
@@ -206,7 +203,7 @@ impl PluginManager {
     /// (`permanent_library::PinnedLibrary`).
     // Real machine: the engine's own install directory of native plugin libraries,
     // outside any project and loaded by the OS loader from a real path.
-    #[allow(clippy::disallowed_methods)]
+    #[expect(clippy::disallowed_methods)]
     pub fn prepare_plugin(path: &Path) -> Result<PreparedPlugin, PluginManagerError> {
         // Resolve to an absolute path before handing it to the OS loader.
         // Windows `LoadLibraryExW` fails with ERROR_MOD_NOT_FOUND (126) for a
@@ -880,7 +877,7 @@ impl PluginManager {
     /// Returns `Err` if no manifest file exists (verification is required).
     // Real machine: the engine's own install directory of native plugin libraries,
     // outside any project and loaded by the OS loader from a real path.
-    #[allow(clippy::disallowed_methods)]
+    #[expect(clippy::disallowed_methods)]
     fn load_plugin_manifest(
         plugin_dir: &Path,
     ) -> Result<std::collections::HashMap<String, String>, PluginManagerError> {

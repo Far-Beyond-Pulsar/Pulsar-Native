@@ -1461,7 +1461,7 @@ fn resident_slot_with(
 /// The slot `image` holds, with the levels from `first_level` (or, `None`, from
 /// the finest the detail bias, the component's size limit and the texture's
 /// demand allow) in its texture.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn resident_slot_at(
     id: AssetId,
     version: u64,

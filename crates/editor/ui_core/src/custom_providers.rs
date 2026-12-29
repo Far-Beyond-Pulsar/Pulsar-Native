@@ -79,7 +79,7 @@ fn legacy_file() -> Option<PathBuf> {
 /// (the legacy file is removed once they are saved).
 // Allowed std::fs: the legacy file lives in the OS user config dir, outside
 // any project.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 pub fn load_provider_instances() -> Vec<ProviderInstanceConfig> {
     let Some(path) = providers_file() else {
         return Vec::new();

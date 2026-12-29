@@ -28,11 +28,11 @@ use ui_log_viewer::publish_live_log_in_task;
 /// Per segment of a run's log, of which a [CappedLog] keeps three.
 const LOG_SEGMENT_BYTES: u64 = 24 * 1024 * 1024;
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 pub struct LogGuard(tracing_appender::non_blocking::WorkerGuard);
 
 // std::fs allowed: the engine's own per-user log folder, outside any project
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 /// Initializes logging for the engine.
 ///
 /// - `verbose`: If true, enables colored console output with detailed formatting.

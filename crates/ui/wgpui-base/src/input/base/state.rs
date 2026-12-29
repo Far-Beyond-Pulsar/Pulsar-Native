@@ -384,7 +384,7 @@ pub struct InputBaseState<M: InputModeKind> {
     /// This flag tells the renderer to prefer the end of the current visual line.
     pub(crate) cursor_line_end_affinity: bool,
     pub(super) pattern: Option<regex::Regex>,
-    #[allow(clippy::type_complexity)] // callback signature; an alias would not clarify it
+    #[expect(clippy::type_complexity)] // callback signature; an alias would not clarify it
     pub(super) validate: Option<Box<dyn Fn(&str, &mut App) -> bool + 'static>>,
     /// The step strategy for [`super::NumberInput`] to increment/decrement.
     /// See [`Self::step`] and [`Self::step_by`].
@@ -422,7 +422,7 @@ pub struct InputBaseState<M: InputModeKind> {
     /// Diagnostic currently requested by pointer hover; applications render it.
     pub(super) diagnostic_popover: Option<Rc<crate::input::DiagnosticEntry>>,
 
-    #[allow(clippy::type_complexity)] // callback signature; an alias would not clarify it
+    #[expect(clippy::type_complexity)] // callback signature; an alias would not clarify it
     context_menu_handler: Option<
         Rc<dyn Fn(NativeMenu, InputContextMenuCapabilities, Point<Pixels>, &mut Window, &mut App)>,
     >,
@@ -434,7 +434,7 @@ pub struct InputBaseState<M: InputModeKind> {
 
     /// A flag to indicate if we are currently inserting a completion item.
     pub(super) completion_inserting: bool,
-    #[allow(clippy::type_complexity)] // callback signature; an alias would not clarify it
+    #[expect(clippy::type_complexity)] // callback signature; an alias would not clarify it
     pub(super) overlay_action_handler: Option<
         Rc<
             dyn Fn(
@@ -634,7 +634,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         cx.notify();
     }
 
-    #[allow(clippy::type_complexity)] // callback signature; an alias would not clarify it
+    #[expect(clippy::type_complexity)] // callback signature; an alias would not clarify it
     pub fn on_context_menu(
         &mut self,
         handler: Rc<
@@ -1033,7 +1033,7 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// Set with disabled mode.
     ///
     /// See also: [`Self::set_disabled`].
-    #[allow(unused)]
+    #[expect(unused)]
     pub(crate) fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
@@ -1055,7 +1055,7 @@ impl<M: InputModeKind> InputBaseState<M> {
     /// of the text made by the user.
     ///
     /// See also: [`Self::set_readonly`].
-    #[allow(unused)]
+    #[expect(unused)]
     pub(crate) fn readonly(mut self, readonly: bool) -> Self {
         self.readonly = readonly;
         self
@@ -2102,7 +2102,7 @@ impl<M: InputModeKind> InputBaseState<M> {
         // Changing the cursor set ends the editing gesture that came before it.
         self.undo_manager.break_transaction_coalescing();
 
-        #[allow(clippy::type_complexity)] // callback signature; an alias would not clarify it
+        #[expect(clippy::type_complexity)] // callback signature; an alias would not clarify it
         let sources: Vec<(usize, Option<(Pixels, usize)>, bool)> = self
             .selections
             .iter()

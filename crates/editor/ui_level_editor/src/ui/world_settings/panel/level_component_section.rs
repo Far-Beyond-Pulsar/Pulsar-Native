@@ -50,7 +50,7 @@ impl ClassProperties {
 /// The property rows of `object_id`'s `class_name` component at
 /// `component_index`, editing it in place through the undoable
 /// `SetComponentProperty` command. `None` when the component is gone.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub(super) fn component_property_rows(
     state: &Arc<parking_lot::RwLock<crate::state::LevelEditorState>>,
     property_state: &mut ui_common::PropertyStateManager,

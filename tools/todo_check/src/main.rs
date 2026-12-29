@@ -197,7 +197,7 @@ fn run() -> Result<bool, Box<dyn Error>> {
             continue;
         };
         // A repository tool reading the files git lists: the disk directly.
-        #[allow(clippy::disallowed_methods)]
+        #[expect(clippy::disallowed_methods)]
         let contents = std::fs::read_to_string(path)
             .map_err(|error| format!("cannot read {}: {error}", path.display()))?;
         let rust = path.extension().is_some_and(|ext| ext == "rs");

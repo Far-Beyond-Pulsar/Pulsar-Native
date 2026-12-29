@@ -32,7 +32,7 @@ pub const TICK: Duration = Duration::from_millis(100);
 
 /// Keeps a subscription alive; dropping it unsubscribes.
 #[must_use = "dropping it stops the refresh"]
-pub struct UiTick(#[allow(dead_code)] Rc<()>);
+pub struct UiTick(#[expect(dead_code)] Rc<()>);
 
 struct Subscriber {
     /// Runs every this many ticks.
