@@ -64,7 +64,6 @@ macro_rules! asset_path_type {
                 serialize_json_with = $crate::asset_path::to_json::<$name>,
                 deserialize_json_with = $crate::asset_path::from_json::<$name>
             )]
-            #[allow(dead_code)]
             type Registered = $name;
         };
     };

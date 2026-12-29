@@ -61,10 +61,11 @@ impl PostBaseline {
 
     /// The post settings this baseline stands for.
     pub fn settings(self) -> PostProcessSettings {
-        let mut settings = PostProcessSettings::default();
-        settings.bloom_enabled = self.bloom_enabled;
-        settings.bloom_intensity = self.bloom_intensity;
-        settings
+        PostProcessSettings {
+            bloom_enabled: self.bloom_enabled,
+            bloom_intensity: self.bloom_intensity,
+            ..PostProcessSettings::default()
+        }
     }
 }
 

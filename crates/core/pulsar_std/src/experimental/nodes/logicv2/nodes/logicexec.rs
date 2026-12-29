@@ -20,5 +20,5 @@ pub fn randexec() -> i32 {
         _=>panic!("random exec caught a impossible exec value, 1-5 went out of bounds, (Something MUST have FAILED!!!!)")
     }
 
-    return selectedpin;
+    selectedpin
 }

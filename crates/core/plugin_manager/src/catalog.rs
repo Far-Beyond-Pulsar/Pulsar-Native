@@ -441,16 +441,15 @@ fn trait_problems(
                     });
                 }
             }
-            TRAIT_DEFINITION => {
+            TRAIT_DEFINITION
                 if descriptor
                     .provider_of(ContractKind::Trait, &summary.id)
-                    .is_none()
-                {
-                    problems.push(CatalogProblem::UndeclaredTraitDefinition {
-                        plugin: &descriptor.id,
-                        trait_id: summary.id.clone(),
-                    });
-                }
+                    .is_none() =>
+            {
+                problems.push(CatalogProblem::UndeclaredTraitDefinition {
+                    plugin: &descriptor.id,
+                    trait_id: summary.id.clone(),
+                });
             }
             _ => {}
         }

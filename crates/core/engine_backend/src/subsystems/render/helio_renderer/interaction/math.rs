@@ -81,13 +81,12 @@ pub(super) fn projected_ring_initial_angle(
 }
 pub(super) fn triangle_distance(p: Vec2, a: Vec2, b: Vec2, c: Vec2) -> f32 {
     let area = (b - a).perp_dot(c - a);
-    if area.abs() > 0.001 {
-        if (b - a).perp_dot(p - a) / area >= 0.0
-            && (c - b).perp_dot(p - b) / area >= 0.0
-            && (a - c).perp_dot(p - c) / area >= 0.0
-        {
-            return 0.0;
-        }
+    if area.abs() > 0.001
+        && (b - a).perp_dot(p - a) / area >= 0.0
+        && (c - b).perp_dot(p - b) / area >= 0.0
+        && (a - c).perp_dot(p - c) / area >= 0.0
+    {
+        return 0.0;
     }
     segment_distance(p, a, b)
         .min(segment_distance(p, b, c))

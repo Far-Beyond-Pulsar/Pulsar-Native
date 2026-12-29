@@ -126,7 +126,7 @@ pub fn flatten_with(sprite: &Sprite, frame: usize, opts: FlattenOptions) -> Vec<
 
 /// A checkerboard cell color for the transparent backdrop.
 pub fn checker(x: u32, y: u32, size: u32) -> Rgba {
-    if ((x / size) + (y / size)) % 2 == 0 {
+    if ((x / size) + (y / size)).is_multiple_of(2) {
         [204, 204, 204, 255]
     } else {
         [153, 153, 153, 255]

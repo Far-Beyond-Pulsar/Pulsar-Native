@@ -126,12 +126,9 @@ impl Focusable for DevicePicker {
 }
 
 /// A task that calls `cx.notify()` on the picker each time `resource` changes.
-fn watch<T: 'static>(
-    resource: engine_state::ResourceHandle<T>,
-    cx: &mut Context<DevicePicker>,
-) -> Task<()>
+fn watch<T>(resource: engine_state::ResourceHandle<T>, cx: &mut Context<DevicePicker>) -> Task<()>
 where
-    T: Send + Sync,
+    T: Send + Sync + 'static,
 {
     cx.spawn(async move |this, cx| {
         let mut seen = resource.version();

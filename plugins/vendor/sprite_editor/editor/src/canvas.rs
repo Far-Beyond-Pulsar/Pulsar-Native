@@ -360,7 +360,7 @@ impl SpriteEditor {
                     fg: color(ed.doc.fg),
                     onion: onion_frames(&ed.doc, &ed.opts),
                 };
-                upload_pictures(&mut g.pictures, &scene.doc, &scene.opts, &scene.onion);
+                upload_pictures(&mut g.pictures, scene.doc, &scene.opts, &scene.onion);
                 upload_mask(&mut g.mask, scene.doc);
                 g.draw(window, background, |list, pictures, mask| {
                     scene.paint(list, pictures, mask, (s[0], s[1]));

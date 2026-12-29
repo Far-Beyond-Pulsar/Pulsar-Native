@@ -123,7 +123,7 @@ impl FramePacer {
     pub fn next_start(&self, due: Instant, window: Duration, now: Instant) -> Option<Instant> {
         let last = self.last_sample.load(Ordering::Acquire);
         let period = self.period.load(Ordering::Acquire);
-        if last == 0 || period < 500_000 || period > 100_000_000 {
+        if last == 0 || !(500_000..=100_000_000).contains(&period) {
             return None;
         }
         let now_ns = self.ns(now);

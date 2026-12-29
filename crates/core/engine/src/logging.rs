@@ -28,11 +28,11 @@ use ui_log_viewer::publish_live_log_in_task;
 /// Per segment of a run's log, of which a [CappedLog] keeps three.
 const LOG_SEGMENT_BYTES: u64 = 24 * 1024 * 1024;
 
-#[allow(dead_code)]
+#[expect(dead_code)]
 pub struct LogGuard(tracing_appender::non_blocking::WorkerGuard);
 
 // std::fs allowed: the engine's own per-user log folder, outside any project
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 /// Initializes logging for the engine.
 ///
 /// - `verbose`: If true, enables colored console output with detailed formatting.
@@ -277,11 +277,11 @@ where
 
         // Try to pretty-print and colorize JSON if possible, even if embedded
         let mut highlighted = false;
-        if let Some(start) = msg_buf.find(|c| c == '{' || c == '[') {
+        if let Some(start) = msg_buf.find(['{', '[']) {
             let (prefix, json_candidate) = msg_buf.split_at(start);
             if let Ok(json_val) = serde_json::from_str::<serde_json::Value>(json_candidate) {
                 // Print prefix as normal
-                write!(writer, " {}\n", prefix.trim_end())?;
+                writeln!(writer, " {}", prefix.trim_end())?;
                 fn color_json(val: &serde_json::Value, buf: &mut String, indent: usize) {
                     match val {
                         serde_json::Value::Object(map) => {

@@ -157,7 +157,7 @@ impl ScriptDriver {
 
     /// [`Self::apply_spawn`] with the object's StableId given (`None`: the
     /// next spawn id of the class).
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     pub(super) fn spawn_instance(
         &mut self,
         world: &mut World,

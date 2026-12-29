@@ -18,7 +18,6 @@ pub enum MaskToken {
     Any,
 }
 
-#[allow(unused)]
 impl MaskToken {
     /// Check if the token is any character.
     pub fn is_any(&self) -> bool {
@@ -130,7 +129,7 @@ impl MaskPattern {
         }
     }
 
-    #[allow(unused)]
+    #[expect(unused)]
     fn tokens(&self) -> Option<&Vec<MaskToken>> {
         match self {
             Self::Pattern { tokens, .. } => Some(tokens),

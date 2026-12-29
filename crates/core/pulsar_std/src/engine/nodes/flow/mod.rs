@@ -150,9 +150,10 @@ pub fn switch_on_int(value: i64) {
 /// Executes the True or False branch depending on the input.
 #[blueprint(type: NodeTypes::control_flow, category: "Flow", color: "#BD10E0")]
 pub fn switch_on_bool(value: bool) {
-    match value {
-        true => exec_output!("True"),
-        false => exec_output!("False"),
+    if value {
+        exec_output!("True");
+    } else {
+        exec_output!("False");
     }
 }
 

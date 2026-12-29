@@ -162,7 +162,7 @@ impl Reflectable for ActorRef {
 
     fn deserialize(deserializer: &mut dyn TypeDeserializer) -> ReflectResult<Self> {
         let boxed = deserializer.deserialize_registered(&ACTOR_REF_TYPE_INFO)?;
-        let found = format!("{:?}", (&*boxed).type_id());
+        let found = format!("{:?}", (*boxed).type_id());
         boxed
             .downcast::<ActorRef>()
             .map(|value| *value)
@@ -198,12 +198,10 @@ impl Reflectable for ComponentRef {
         let take =
             |fields: &mut std::collections::HashMap<&'static str, Box<dyn std::any::Any>>,
              name: &'static str| {
-                fields
-                    .remove(name)
-                    .ok_or_else(|| ReflectError::MissingField {
-                        struct_name: "ComponentRef",
-                        field_name: name,
-                    })
+                fields.remove(name).ok_or(ReflectError::MissingField {
+                    struct_name: "ComponentRef",
+                    field_name: name,
+                })
             };
         let entity = *take(&mut fields, "entity")?
             .downcast::<Entity>()

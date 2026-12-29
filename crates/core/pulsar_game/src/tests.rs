@@ -96,7 +96,6 @@ mod ecs {
 #[cfg(test)]
 mod actors {
     use crate::prelude::*;
-    #[allow(unused_imports)]
     use engine_backend::scene::SceneWorldExt;
     use std::sync::{Arc, Mutex};
 

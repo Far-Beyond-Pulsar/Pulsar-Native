@@ -70,7 +70,7 @@ pub fn refresh(cx: &mut App) {
         .await;
         CHECKING.store(false, Ordering::Release);
         if STALE.swap(false, Ordering::AcqRel) {
-            let _ = cx.update(refresh);
+            cx.update(refresh);
         }
     })
     .detach();
@@ -99,6 +99,10 @@ impl Seen {
                 .collect();
         }
         // Every watch is taken, so one change is one check.
+        #[expect(
+            clippy::unnecessary_fold,
+            reason = "`any` would stop at the first change"
+        )]
         let edited = self
             .settings
             .iter()

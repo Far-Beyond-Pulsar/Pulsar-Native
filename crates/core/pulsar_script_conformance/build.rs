@@ -20,7 +20,7 @@ fn identifier(name: &str) -> String {
 }
 
 // Build script: reads fixtures and writes generated code in the build's real source and OUT_DIR.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn main() {
     let out_dir = PathBuf::from(std::env::var_os("OUT_DIR").expect("OUT_DIR"));
     let manifest_dir =

@@ -404,7 +404,7 @@ fn read_crate(dir: &str, text: &str, files: &BTreeSet<&str>) -> Result<Crate> {
                 .as_table()
                 .ok_or_else(|| bad(format!("`{key}` is not a table")))?;
             for (dependency, spec) in dependencies {
-                krate.dependency(dir, dependency, spec).map_err(&bad)?;
+                krate.dependency(dir, dependency, spec).map_err(bad)?;
             }
         }
     }

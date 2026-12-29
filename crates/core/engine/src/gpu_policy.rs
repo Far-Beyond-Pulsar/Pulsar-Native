@@ -44,7 +44,7 @@ fn device_kind(device_type: DeviceType) -> &'static str {
 }
 
 // std::fs allowed: reads the OS's /proc/version to detect WSL, not a project file
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 /// Detect if running under WSL (Windows Subsystem for Linux).
 fn is_wsl() -> bool {
     #[cfg(target_os = "linux")]

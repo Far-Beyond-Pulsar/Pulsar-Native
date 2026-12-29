@@ -79,7 +79,7 @@ fn run_sidecar(args: &[OsString], stable_executable: Option<&Path>) {
 /// placed beside the engine it was copied from (`args[4]`). Use that one, so
 /// nothing is written next to the temporary copy.
 // std::fs allowed: restart sidecar: looks for the helper beside the engine's own executable (process plumbing)
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn use_the_engines_helper(args: &[OsString]) {
     let helper = arg(args, 4)
         .ok()
@@ -91,7 +91,7 @@ fn use_the_engines_helper(args: &[OsString]) {
 }
 
 // std::fs allowed: restart sidecar: truncates the bootstrap log in the OS temp dir (process plumbing, no project)
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn build_and_relaunch(args: &[OsString], reporter: &mut Reporter) -> Result<(), String> {
     let parent_pid = arg(args, 2)?
         .to_string_lossy()
@@ -204,7 +204,7 @@ fn ask_after_restore_failure(error: &str) -> bool {
 }
 
 // std::fs allowed: restart sidecar: restores the engine's own executable file (process plumbing, no project)
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn restore_and_relaunch(stable_executable: Option<&Path>, args: &[OsString]) -> Result<(), String> {
     let executable = arg(args, 4).ok().map(PathBuf::from);
     let working_directory = arg(args, 5).ok().map(PathBuf::from);
@@ -229,7 +229,7 @@ fn restore_and_relaunch(stable_executable: Option<&Path>, args: &[OsString]) -> 
 }
 
 // std::fs allowed: restart sidecar: opens the bootstrap log in the OS temp dir as cargo's output (process plumbing)
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn run_cargo_build(
     workspace: &Path,
     target_dir: &Path,
@@ -328,7 +328,7 @@ fn bootstrap_log_path() -> PathBuf {
 }
 
 // std::fs allowed: restart sidecar: appends to the bootstrap log in the OS temp dir (process plumbing)
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn append_log(message: &str) {
     if let Ok(mut log) = OpenOptions::new()
         .create(true)
@@ -340,7 +340,7 @@ fn append_log(message: &str) {
 }
 
 // std::fs allowed: restart sidecar: removes the sidecar copy of the engine executable (process plumbing)
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 fn schedule_sidecar_cleanup(sidecar: Option<PathBuf>) {
     let Some(sidecar) = sidecar else { return };
     #[cfg(windows)]

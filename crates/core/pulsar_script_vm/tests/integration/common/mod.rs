@@ -1,7 +1,5 @@
 //! A tiny assembler for writing test modules by hand.
 
-#![allow(dead_code)]
-
 use std::sync::Arc;
 
 use pulsar_scenedb::{Entity, World};

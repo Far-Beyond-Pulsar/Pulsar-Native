@@ -1374,7 +1374,7 @@ impl<M: InputModeKind> TextElement<M> {
         }
     }
 
-    #[allow(clippy::too_many_arguments)]
+    #[expect(clippy::too_many_arguments)]
     fn layout_lines(
         state: &InputBaseState<M>,
         display_text: &Rope,
@@ -1713,7 +1713,7 @@ impl<M: InputModeKind> IntoElement for TextElement<M> {
 }
 
 /// A debug function to print points as SVG path.
-#[allow(unused)]
+#[expect(unused)]
 fn print_points_as_svg_path(line_corners: &[gpui::Corners<Pixels>], points: &[Point<Pixels>]) {
     for corners in line_corners {
         println!(

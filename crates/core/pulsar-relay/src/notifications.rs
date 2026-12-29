@@ -212,7 +212,7 @@ impl NotificationStore {
             let mut entries = self
                 .connected_users
                 .entry(username.to_string())
-                .or_insert_with(Vec::new);
+                .or_default();
             entries.push(tx);
             entries.len()
         };
@@ -262,7 +262,7 @@ impl NotificationStore {
             let mut entries = self
                 .notifications
                 .entry(notification.to_username.clone())
-                .or_insert_with(Vec::new);
+                .or_default();
             entries.push(notification.clone());
             entries.len()
         };
@@ -500,6 +500,12 @@ impl NotificationStore {
         forward_task.abort();
         self.unregister_connection(&username, &tx);
         tracing::info!("[NotificationWS] {}: disconnected", username);
+    }
+}
+
+impl Default for NotificationStore {
+    fn default() -> Self {
+        Self::new()
     }
 }
 

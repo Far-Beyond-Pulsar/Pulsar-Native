@@ -23,7 +23,7 @@ pub enum StepAction {
 #[derive(Clone)]
 pub enum NumberStep {
     Fixed(f64),
-    #[allow(clippy::type_complexity)] // callback signature; an alias would not clarify it
+    #[expect(clippy::type_complexity)] // callback signature; an alias would not clarify it
     ByValue(Rc<dyn Fn(f64, StepAction, &mut gpui::App) -> f64>),
 }
 

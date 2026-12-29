@@ -58,7 +58,7 @@ pub(crate) struct GameView {
 }
 
 impl GameView {
-    #[allow(clippy::too_many_arguments)] // one-time construction from the parts
+    #[expect(clippy::too_many_arguments)] // one-time construction from the parts
     pub fn new(
         renderer: SceneRenderer,
         scene: SharedScene,

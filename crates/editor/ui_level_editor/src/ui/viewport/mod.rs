@@ -125,7 +125,7 @@ impl ViewportCursorCapture {
 /// event and the default pick/gizmo mailbox path must be skipped;
 /// `PassThrough` means carry on exactly as before. `LevelEditMode` always
 /// returns `PassThrough`, so the default mode's behavior is unchanged.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn dispatch_tool_pointer(
     state_arc: &Arc<parking_lot::RwLock<LevelEditorState>>,
     gpu_engine: &Arc<Mutex<GpuRenderer>>,

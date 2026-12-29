@@ -30,7 +30,7 @@ pub(crate) fn watch<T: 'static>(cx: &mut Context<T>) {
         let mut plugin_sources = BTreeSet::new();
         let mut tick = 0u32;
         loop {
-            let run_project = tick % PROJECT_EVERY == 0;
+            let run_project = tick.is_multiple_of(PROJECT_EVERY);
             tick = tick.wrapping_add(1);
             let previous = std::mem::take(&mut plugin_sources);
             let (next_performance, next_sources) = cx

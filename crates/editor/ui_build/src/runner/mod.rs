@@ -465,7 +465,7 @@ fn target_plan(
 
 /// Queue the build on the task queue; the worker sends its result on
 /// `result_tx`.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn submit_build_task(
     plan: &Plan,
     reuse: bool,

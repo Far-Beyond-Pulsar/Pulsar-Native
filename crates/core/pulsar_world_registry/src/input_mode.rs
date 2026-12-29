@@ -39,6 +39,5 @@ const _: () = {
         serialize_json_with = crate::asset_path::to_json::<InputModeName>,
         deserialize_json_with = crate::asset_path::from_json::<InputModeName>
     )]
-    #[allow(dead_code)]
     type Registered = InputModeName;
 };

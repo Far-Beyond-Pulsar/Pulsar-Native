@@ -151,7 +151,7 @@ pub fn tool_grid(theme: &ui::Theme, state: SharedState, tools: Vec<ToolSpec>) ->
 
 /// Label on the left, an inset `− value +` box on the right (another engine's
 /// numeric field).
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 pub fn stepper_row<V, F>(
     state: SharedState,
     cx: &mut Context<V>,
