@@ -102,7 +102,6 @@ jobs:
           - { os: ubuntu-latest,  target: x86_64-unknown-linux-gnu,  platform: linux-x86_64,   prefix: lib, ext: so }
           - { os: windows-latest, target: x86_64-pc-windows-msvc,    platform: windows-x86_64, prefix: "",  ext: dll }
           - { os: windows-latest, target: aarch64-pc-windows-msvc,   platform: windows-arm64,  prefix: "",  ext: dll }
-          - { os: macos-latest,   target: x86_64-apple-darwin,       platform: macos-x86_64,   prefix: lib, ext: dylib }
           - { os: macos-latest,   target: aarch64-apple-darwin,      platform: macos-arm64,    prefix: lib, ext: dylib }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -120,34 +119,12 @@ jobs:
           persist-credentials: false
           path: pulsar/${{ env.MONO_PATH }}
 
-      - uses: actions-rust-lang/setup-rust-toolchain@166cdcfd11aee3cb47222f9ddb555ce30ddb9659 # v1
+      - uses: ./pulsar/.github/actions/setup-build
+      - uses: ./pulsar/.github/actions/setup-rust
         with:
+          directory: pulsar
           target: ${{ matrix.target }}
-          cache-workspaces: pulsar
-          # No `-D warnings`: it is a lint, it is part of every crate's hash (the engine release does not set it), and one
-          # warning in one crate on one platform would fail a release. The SDK and its consumers build with the same flags.
-          rustflags: ""
-
-      # The repository pins its toolchain (rust-toolchain.toml in the checkout), which is not the one the step above
-      # set up: the target (a cross build, or i686 / arm64 on an x86_64 runner) must be installed for the pinned one.
-      - name: Install the target for the pinned toolchain
-        working-directory: pulsar
-        shell: bash
-        run: rustup target add "${{ matrix.target }}"
-
-      - name: Install Linux system dependencies
-        if: runner.os == 'Linux'
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libssl-dev libglib2.0-dev libgtk-3-dev \
-            libsoup-3.0-dev libjavascriptcoregtk-4.1-dev \
-            libxkbcommon-x11-0 libxkbcommon-x11-dev libasound2-dev libudev-dev \
-            clang libclang-dev cmake
-
-      - name: Install macOS system dependencies
-        if: runner.os == 'macOS'
-        run: brew install cmake pkg-config
+          cache: "true"
 
       # The released binaries of the tool: nothing is compiled here.
       - uses: Far-Beyond-Pulsar/Cargo-SDK@2eb50c7541327e9519c3a36f15f775bc20d457c3 # v0.1.1
@@ -210,7 +187,7 @@ jobs:
           merge-multiple: true
       # A tag of its own (`shared-v<version>`), so a consumer finds the newest one by that prefix and the
       # repository's own releases (Helio v0.20.0 and so on) are never mistaken for it.
-      - uses: softprops/action-gh-release@efb35369e0ad2afab669f228072c1b0d510eae64 # v3
+      - uses: softprops/action-gh-release@4b16ca36ffa01f3b44351ceb81325d21f48602d5 # v3
         with:
           tag_name: shared-v${{ needs.gate.outputs.version }}
           name: ${{ env.PACKAGE }} v${{ needs.gate.outputs.version }}

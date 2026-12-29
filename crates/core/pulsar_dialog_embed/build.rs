@@ -7,9 +7,9 @@
 //! by every checkout and survives `cargo clean`, so the helper is built once
 //! per revision and target.
 //!
-//! Building the helper must never break building the engine: when it cannot be
-//! built (no git, no network, a skipped build) the script warns and embeds
-//! nothing, and the engine falls back to the platform's own message boxes.
+//! A release build fails when the helper cannot be built, so a package never
+//! ships without it. Other builds (no git, no network) warn and embed nothing,
+//! and the engine falls back to the platform's own message boxes.
 //!
 //! Knobs, all optional:
 //!   PULSAR_SKIP_DIALOG_HELPER=1   embed nothing (lint and check jobs)
@@ -26,7 +26,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 
 /// The Pulsar-Dialog revision the engine ships. Bump it to ship a newer helper.
-const DIALOG_REV: &str = "85544da6ff4e4e31a65524782a9e9916a07ca63e";
+const DIALOG_REV: &str = "d917d6840a809f2ce9179d9ab28fd81549f17073";
 const DIALOG_REPO: &str = "https://github.com/Far-Beyond-Pulsar/Pulsar-Dialog";
 
 fn main() {
@@ -41,15 +41,19 @@ fn main() {
     }
 
     let out = PathBuf::from(env::var_os("OUT_DIR").expect("cargo sets OUT_DIR"));
-    let bytes = match produce() {
-        Ok(Some(exe)) => fs::read(&exe).unwrap_or_else(|error| {
+    let helper = produce().and_then(|exe| match exe {
+        Some(exe) => fs::read(&exe).map_err(|error| format!("{}: {error}", exe.display())),
+        None => Ok(Vec::new()),
+    });
+    let bytes = match helper {
+        Ok(bytes) => bytes,
+        Err(error) if env::var("PROFILE").is_ok_and(|profile| profile == "release") => {
             println!(
-                "cargo:warning=pulsar-dialog helper not embedded: {}: {error}",
-                exe.display()
+                "cargo:error=pulsar-dialog helper not embedded: {error} \
+                 (PULSAR_SKIP_DIALOG_HELPER=1 builds without it)"
             );
-            Vec::new()
-        }),
-        Ok(None) => Vec::new(),
+            std::process::exit(1);
+        }
         Err(error) => {
             println!("cargo:warning=pulsar-dialog helper not embedded: {error}");
             Vec::new()

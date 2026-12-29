@@ -39,6 +39,7 @@ serde = { workspace = true, features = ["derive"] }
 bincode = { workspace = true }
 uuid = { workspace = true, features = ["v4"] }
 editor_task_queue = { workspace = true }
+rayon = "1"
 # What the editor asks of a game it started (`services::game_line`).
 pulsar_game_link = { workspace = true }
 tracing = { workspace = true }
