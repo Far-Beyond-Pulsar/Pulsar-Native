@@ -9593,6 +9593,7 @@ dependencies = [
  "psgc",
  "publisher_steam_plugin",
  "pulsar-config",
+ "pulsar_air",
  "pulsar_class",
  "pulsar_content",
  "pulsar_core",
