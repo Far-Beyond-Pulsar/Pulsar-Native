@@ -7905,6 +7905,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "helio-core",
+ "helio-feature-api",
  "helio-frame-api",
  "pulsar_reflection",
  "scenedb_api",
@@ -8514,6 +8515,7 @@ dependencies = [
 name = "helio-spine"
 version = "0.1.0"
 dependencies = [
+ "bytemuck",
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
