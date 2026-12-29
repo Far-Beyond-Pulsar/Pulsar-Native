@@ -1056,28 +1056,29 @@ pub(super) fn persisted_components(components: &Value) -> HashMap<String, Vec<Co
         let Some(array) = entries.as_array() else {
             continue;
         };
-        let records = array
-            .iter()
-            .enumerate()
-            .filter_map(|(index, entry)| {
-                Some(ComponentRecord {
-                    index: entry
-                        .get("index")
-                        .and_then(Value::as_u64)
-                        .map(|value| value as usize)
-                        .unwrap_or(index),
-                    class_name: entry.get("class_name")?.as_str()?.to_string(),
-                    data: entry.get("data").cloned().unwrap_or(Value::Null),
-                    enabled: entry
-                        .get("enabled")
-                        .and_then(Value::as_bool)
-                        .unwrap_or(true),
-                })
-            })
-            .collect();
-        out.insert(object_id.clone(), records);
+        out.insert(object_id.clone(), records_in(array));
     }
     out
+}
+
+/// The components of one object of [`persisted_components`].
+pub(super) fn records_in(entries: &[Value]) -> Vec<ComponentRecord> {
+    let record = |(index, entry): (usize, &Value)| {
+        Some(ComponentRecord {
+            index: entry
+                .get("index")
+                .and_then(Value::as_u64)
+                .map(|value| value as usize)
+                .unwrap_or(index),
+            class_name: entry.get("class_name")?.as_str()?.to_string(),
+            data: entry.get("data").cloned().unwrap_or(Value::Null),
+            enabled: entry
+                .get("enabled")
+                .and_then(Value::as_bool)
+                .unwrap_or(true),
+        })
+    };
+    entries.iter().enumerate().filter_map(record).collect()
 }
 
 fn validate_object(

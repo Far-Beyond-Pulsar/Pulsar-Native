@@ -45,7 +45,7 @@ fn split_town() -> Project {
     let folder = tempfile::tempdir().unwrap();
     let level = folder.path().join("town.level");
     std::fs::write(&level, town().to_string()).unwrap();
-    let converted = split_into_regions(&level, "town.level", |_| HashSet::new()).unwrap();
+    let converted = split_into_regions(&level, "town.level", |_| Heads::default()).unwrap();
     assert_eq!((converted.objects, converted.ids.len()), (4, 4));
     Project { folder, level }
 }
@@ -88,7 +88,7 @@ fn change<'a>(level: &'a mut Value, name: &str) -> &'a mut Value {
 fn save(project: &Project, split: &mut SplitLevel, level: &Value, deleted: &[&str]) -> Saved {
     let deleted: HashSet<String> = deleted.iter().map(|id| (*id).to_owned()).collect();
     split
-        .save(&project.level, level, &deleted, &|_, _| {})
+        .save(&project.level, level, &deleted, &Heads::default())
         .unwrap()
 }
 
@@ -139,7 +139,7 @@ fn there_and_back_changes_nothing() {
     assert!(one.split.is_none());
     assert_eq!(one.level["objects"], before["objects"]);
     assert_eq!(one.level["components"], before["components"]);
-    let again = split_into_regions(&project.level, "town.level", |_| HashSet::new()).unwrap();
+    let again = split_into_regions(&project.level, "town.level", |_| Heads::default()).unwrap();
     assert!(again.ids.is_empty(), "the ids are unique now");
     assert_eq!(files(project.folder.path()), split);
 }
@@ -195,7 +195,7 @@ fn a_split_that_failed_can_be_done_again() {
     std::fs::create_dir_all(in_the_way.join("folder")).unwrap();
     std::fs::write(&note, "keep").unwrap();
 
-    let split = || split_into_regions(&project.level, "town.level", |_| HashSet::new());
+    let split = || split_into_regions(&project.level, "town.level", |_| Heads::default());
     assert!(split().is_err());
     assert_eq!(std::fs::read(&project.level).unwrap(), before);
     assert_eq!(files(&folder), [(note, "keep".to_owned())]);
@@ -220,7 +220,7 @@ fn a_split_does_not_lose_what_another_window_saves_meanwhile() {
     let theirs = town_with_tavern();
     let split = split_into_regions(&level, "town.level", |_| {
         assert!(save_one_file(&level, &theirs).unwrap());
-        HashSet::new()
+        Heads::default()
     });
     assert!(split.is_err());
     assert_eq!(std::fs::read(&level).unwrap(), theirs);
@@ -241,9 +241,9 @@ fn of_two_windows_that_split_at_once_one_does() {
         std::fs::write(&other, town().to_string()).unwrap();
         let mut theirs = Vec::new();
         let split = split_into_regions(&level, "town.level", |_| {
-            split_into_regions(&other, "town.level", |_| HashSet::new()).unwrap();
+            split_into_regions(&other, "town.level", |_| Heads::default()).unwrap();
             theirs = files(folder.path());
-            HashSet::new()
+            Heads::default()
         });
         assert!(split.is_err());
         assert_eq!(files(folder.path()), theirs);
@@ -322,7 +322,7 @@ fn a_level_is_one_file_though_its_objects_cannot_be_deleted() {
     assert_eq!(convert_to_one_file(&project.level).unwrap(), []);
     assert!(lamp.exists() && read(&project.level).unwrap().split.is_none());
 
-    let split = || split_into_regions(&project.level, "town.level", |_| HashSet::new());
+    let split = || split_into_regions(&project.level, "town.level", |_| Heads::default());
     let error = split().unwrap_err().to_string();
     assert!(error.contains("town.objects"), "{error}");
     drop(open);
@@ -357,7 +357,7 @@ fn what_an_unfinished_save_left_is_kept_beside_one_file() {
     assert_eq!(unfinished_saves(&project.level), [kept]);
     assert_eq!(std::fs::read_dir(&folder).unwrap().count(), 1);
     // It is no object: the level may be split again.
-    split_into_regions(&project.level, "town.level", |_| HashSet::new()).unwrap();
+    split_into_regions(&project.level, "town.level", |_| Heads::default()).unwrap();
     assert_eq!(names(&read(&project.level).unwrap().level).len(), 4);
 }
 
@@ -842,7 +842,7 @@ fn a_left_save_that_cannot_be_finished_is_not_written_over() {
     let left = std::fs::read(&journal).unwrap();
 
     change(&mut level, "Mill")["name"] = "Windmill".into();
-    let failed = split.save(&project.level, &level, &HashSet::new(), &|_, _| {});
+    let failed = split.save(&project.level, &level, &HashSet::new(), &Heads::default());
     assert!(failed.is_err());
     assert_eq!(std::fs::read(&journal).unwrap(), left);
 
@@ -892,7 +892,7 @@ fn a_journal_that_cannot_be_put_aside_is_not_written_over() {
     assert_eq!(names(&level), ["Town", "Mill", "Hotel", "Lamp"]);
     let mut split = split.unwrap();
     change(&mut level, "Mill")["name"] = "Windmill".into();
-    let failed = split.save(&project.level, &level, &HashSet::new(), &|_, _| {});
+    let failed = split.save(&project.level, &level, &HashSet::new(), &Heads::default());
     assert!(failed.is_err());
     assert_eq!(std::fs::read(&journal).unwrap(), left);
 
@@ -1014,7 +1014,7 @@ fn a_save_after_a_failed_one_writes_its_files_again() {
     let deleted = HashSet::from([lamp.clone()]);
     let journal = folder.join("save.journal");
     let mut fail = |level: &Value| {
-        let failed = split.save(&project.level, level, &deleted, &|_, _| {});
+        let failed = split.save(&project.level, level, &deleted, &Heads::default());
         assert!(failed.is_err());
         let text = std::fs::read_to_string(&journal).unwrap();
         std::fs::remove_file(&journal).unwrap();
@@ -1050,7 +1050,7 @@ fn fail_to_save(project: &Project, split: &mut SplitLevel, level: &Value) -> Pat
     // A file is where the folder of the well should be.
     let in_the_way = well.parent().unwrap().to_owned();
     std::fs::write(&in_the_way, "").unwrap();
-    let failed = split.save(&project.level, &level, &HashSet::new(), &|_, _| {});
+    let failed = split.save(&project.level, &level, &HashSet::new(), &Heads::default());
     assert!(failed.is_err());
     in_the_way
 }
@@ -1068,7 +1068,7 @@ fn a_failed_save_that_was_taken_back_is_not_finished_later() {
     let journal = objects_folder(&project.level).join("save.journal");
     let left = std::fs::read(&journal).unwrap();
 
-    let refused = split.save(&project.level, &level, &HashSet::new(), &|_, _| {});
+    let refused = split.save(&project.level, &level, &HashSet::new(), &Heads::default());
     assert!(refused.is_err());
     assert_eq!(std::fs::read(&journal).unwrap(), left);
 
@@ -1253,7 +1253,7 @@ fn what_a_large_level_costs() {
     };
     let cache = folder.path().join("index.json");
     time("split", &mut || {
-        drop(split_into_regions(&path, "large.level", |_| HashSet::new()).unwrap())
+        drop(split_into_regions(&path, "large.level", |_| Heads::default()).unwrap())
     });
     time("index, no cache", &mut || {
         drop(Index::open(&path, Some(&cache)).unwrap())
@@ -1270,7 +1270,7 @@ fn what_a_large_level_costs() {
     level["objects"][7]["visible"] = false.into();
     time("save one change", &mut || {
         let saved = split
-            .save(&path, &level, &HashSet::new(), &|_, _| {})
+            .save(&path, &level, &HashSet::new(), &Heads::default())
             .unwrap();
         assert_eq!(saved.written, 1);
     });
@@ -1298,7 +1298,7 @@ fn what_a_save_of_every_object_costs() {
         println!("{what}: {took:.2} s, {:.0} files/s", count as f64 / took);
     };
     time("split", &mut || {
-        drop(split_into_regions(&path, "town.level", |_| HashSet::new()).unwrap())
+        drop(split_into_regions(&path, "town.level", |_| Heads::default()).unwrap())
     });
     let level = read(&path).unwrap().level;
     let objects = objects_folder(&path);
@@ -1318,7 +1318,7 @@ fn what_a_save_of_every_object_costs() {
     });
     let mut split = read(&path).unwrap().split.unwrap();
     time("a save of every object", &mut || {
-        let saved = split.save(&path, &level, &HashSet::new(), &|_, _| {});
+        let saved = split.save(&path, &level, &HashSet::new(), &Heads::default());
         assert_eq!(saved.unwrap().written, count);
     });
 
@@ -1352,7 +1352,9 @@ fn what_is_open_does_not_show_in_the_files() {
         level["version"] = json!(SPLIT_VERSION);
         let mut split = SplitLevel::default();
         let nothing = HashSet::new();
-        split.save(&path, &level, &nothing, &|_, _| {}).unwrap();
+        split
+            .save(&path, &level, &nothing, &Heads::default())
+            .unwrap();
 
         let regions = regions_of(&level, &HashSet::new());
         assert_eq!(regions[&ids[1]], regions[&ids[0]], "with its parent");
@@ -1373,7 +1375,9 @@ fn what_is_open_does_not_show_in_the_files() {
             if !here.contains(&ids[0]) {
                 objects.remove(1);
             }
-            split.save(&path, &level, &nothing, &|_, _| {}).unwrap();
+            split
+                .save(&path, &level, &nothing, &Heads::default())
+                .unwrap();
         };
         edit(regions[&ids[0]], "City");
         edit(regions[&ids[3]], "Light");
@@ -1476,16 +1480,19 @@ fn what_has_no_place_is_in_no_region() {
     let project = split_town();
     let Read { level, split, .. } = read(&project.level).unwrap();
     let town = id_of(&level, "Town");
-    let placeless = HashSet::from([town.clone()]);
+    let placeless = HashSet::from([town]);
     let regions = regions_of(&level, &placeless);
     assert_eq!(
         regions.keys().collect::<Vec<_>>(),
         [&id_of(&level, "Lamp")],
         "only what stands alone is in one"
     );
-    let describe = |_: &Value, head: &mut Descriptor| head.placeless = head.id == town;
+    let heads = Heads {
+        placeless,
+        ..Heads::default()
+    };
     let mut split = split.unwrap();
-    let saved = split.save(&project.level, &level, &HashSet::new(), &describe);
+    let saved = split.save(&project.level, &level, &HashSet::new(), &heads);
     assert_eq!(saved.unwrap().written, 1);
 
     let closed = regions.values().copied().collect();
@@ -1494,6 +1501,69 @@ fn what_has_no_place_is_in_no_region() {
         .unwrap();
     assert_eq!(names(&part.level), ["Town", "Mill", "Inn"]);
     assert_eq!(part.regions, regions);
+}
+
+/// What a head adds may follow from other files. It is written with its object,
+/// and nothing is written because of it.
+#[test]
+fn what_a_head_adds_is_written_with_its_object() {
+    let project = split_town();
+    let Read {
+        mut level, split, ..
+    } = read(&project.level).unwrap();
+    let mut split = split.unwrap();
+    let head_of = |name: &str| {
+        let file = file_of(&id_of(&read(&project.level).unwrap().level, name));
+        object::read_head(&objects_folder(&project.level).join(file)).unwrap()
+    };
+    let radius = |metres: f64| Heads {
+        more: Box::new(move |object| {
+            let more = json!({"reach": {"House": metres}, "of": object["name"]});
+            more.as_object().unwrap().clone()
+        }),
+        ..Heads::default()
+    };
+    let nothing = HashSet::new();
+
+    // The files are from before heads had this.
+    let before = files(project.folder.path());
+    let saved = split.save(&project.level, &level, &nothing, &radius(0.1));
+    assert_eq!(saved.unwrap(), Saved::default());
+    assert_eq!(files(project.folder.path()), before);
+
+    change(&mut level, "Inn")["visible"] = false.into();
+    let saved = split.save(&project.level, &level, &nothing, &radius(0.1));
+    assert_eq!(saved.unwrap().written, 1);
+    let more = json!({"reach": {"House": 0.1}, "of": "Inn"});
+    assert_eq!(Value::Object(head_of("Inn").more), more);
+    assert!(head_of("Mill").more.is_empty());
+
+    // An asset changed, or the plugin that knows it is not there: in this
+    // session, in the next one, and in one that has only read the heads.
+    let after = files(project.folder.path());
+    let mut again = read(&project.level).unwrap().split.unwrap();
+    let mut in_part = read_in_part(&project.level, &BTreeSet::new(), None)
+        .unwrap()
+        .unwrap()
+        .split;
+    for split in [&mut split, &mut again, &mut in_part] {
+        for heads in [radius(7.5), Heads::default()] {
+            let saved = split.save(&project.level, &level, &nothing, &heads);
+            assert_eq!(saved.unwrap(), Saved::default());
+        }
+    }
+    assert_eq!(files(project.folder.path()), after);
+
+    change(&mut level, "Inn")["visible"] = true.into();
+    let saved = split.save(&project.level, &level, &nothing, &radius(7.5));
+    assert_eq!(saved.unwrap().written, 1);
+    assert_eq!(head_of("Inn").more["reach"], json!({"House": 7.5}));
+
+    // Splitting writes it for all.
+    convert_to_one_file(&project.level).unwrap();
+    split_into_regions(&project.level, "town.level", |_| radius(2.0)).unwrap();
+    assert_eq!(head_of("Mill").more["of"], "Mill");
+    assert_eq!(stamp_of(b"a"), "ca978112ca1bbdca");
 }
 
 /// What another program changed since the level was read is not written over,
@@ -1558,7 +1628,7 @@ fn a_save_leaves_what_another_program_changed() {
     convert_to_one_file(&project.level).unwrap();
     let one = files(project.folder.path());
     change(&mut level, "Inn")["visible"] = true.into();
-    let refused = split.save(&project.level, &level, &HashSet::new(), &|_, _| {});
+    let refused = split.save(&project.level, &level, &HashSet::new(), &Heads::default());
     assert!(refused.is_err());
     assert_eq!(files(project.folder.path()), one);
 }
