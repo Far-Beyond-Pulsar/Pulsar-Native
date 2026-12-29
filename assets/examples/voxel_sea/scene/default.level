@@ -384,6 +384,7 @@
               "density": 0.85,
               "field_scale_m": 2400.0,
               "field_threshold": 0.05,
+              "grows_in": "",
               "surfaces": [
                 1,
                 2
@@ -396,8 +397,8 @@
               "max_temperature_c": 1000.0,
               "min_moisture": 0.36,
               "max_moisture": 1.0,
-              "max_relief_m": 3.0,
-              "sink_m": 0.0,
+              "max_relief_m": 0.0,
+              "sink_m": 0.2,
               "far_material": 11,
               "far_height_m": 0.0
             },
@@ -420,6 +421,7 @@
               "density": 0.85,
               "field_scale_m": 900.0,
               "field_threshold": 0.45,
+              "grows_in": "",
               "surfaces": [
                 1,
                 2
@@ -432,8 +434,8 @@
               "max_temperature_c": 1000.0,
               "min_moisture": 0.36,
               "max_moisture": 1.0,
-              "max_relief_m": 3.0,
-              "sink_m": 0.0,
+              "max_relief_m": 0.0,
+              "sink_m": 0.2,
               "far_material": 11,
               "far_height_m": 0.0
             },
@@ -467,6 +469,7 @@
               "density": 0.85,
               "field_scale_m": 1600.0,
               "field_threshold": -0.25,
+              "grows_in": "",
               "surfaces": [
                 1,
                 2
@@ -479,8 +482,8 @@
               "max_temperature_c": 7.5,
               "min_moisture": 0.27999999999999997,
               "max_moisture": 1.0,
-              "max_relief_m": 3.0,
-              "sink_m": 0.0,
+              "max_relief_m": 0.0,
+              "sink_m": 0.2,
               "far_material": 22,
               "far_height_m": 0.0
             },
@@ -503,6 +506,7 @@
               "density": 0.1,
               "field_scale_m": 0.0,
               "field_threshold": -1.0,
+              "grows_in": "",
               "surfaces": [
                 3,
                 9,
@@ -542,6 +546,7 @@
               "density": 0.08,
               "field_scale_m": 0.0,
               "field_threshold": -1.0,
+              "grows_in": "",
               "surfaces": [
                 4,
                 8
@@ -578,10 +583,11 @@
               "density": 0.18,
               "field_scale_m": 300.0,
               "field_threshold": -0.4,
+              "grows_in": "",
               "surfaces": [
                 4
               ],
-              "min_height_m": -1000000000.0,
+              "min_height_m": 1.5,
               "max_height_m": 1000000000.0,
               "height_wander_m": 0.0,
               "height_wander_scale_m": 0.0,
@@ -591,6 +597,91 @@
               "max_moisture": 1.0,
               "max_relief_m": 1.0,
               "sink_m": 0.0,
+              "far_material": 0,
+              "far_height_m": 0.0
+            },
+            {
+              "name": "young broadleaf woods",
+              "growths": [
+                {
+                  "form": "YoungTree",
+                  "species": "Oak",
+                  "material": 10,
+                  "second_material": 11,
+                  "min_size_m": 2.0,
+                  "max_size_m": 5.0,
+                  "blocks": 0,
+                  "seed": 12,
+                  "variants": 4
+                },
+                {
+                  "form": "YoungTree",
+                  "species": "Birch",
+                  "material": 23,
+                  "second_material": 11,
+                  "min_size_m": 2.5,
+                  "max_size_m": 5.5,
+                  "blocks": 0,
+                  "seed": 13,
+                  "variants": 4
+                }
+              ],
+              "spacing_m": 4.5,
+              "density": 0.45,
+              "field_scale_m": 2400.0,
+              "field_threshold": 0.05,
+              "grows_in": "broadleaf woods",
+              "surfaces": [
+                1,
+                2
+              ],
+              "min_height_m": -1000000000.0,
+              "max_height_m": 1000000000.0,
+              "height_wander_m": 150.0,
+              "height_wander_scale_m": 500.0,
+              "min_temperature_c": 7.5,
+              "max_temperature_c": 1000.0,
+              "min_moisture": 0.36,
+              "max_moisture": 1.0,
+              "max_relief_m": 0.0,
+              "sink_m": 0.2,
+              "far_material": 0,
+              "far_height_m": 0.0
+            },
+            {
+              "name": "young conifers",
+              "growths": [
+                {
+                  "form": "YoungTree",
+                  "species": "Spruce",
+                  "material": 10,
+                  "second_material": 22,
+                  "min_size_m": 1.5,
+                  "max_size_m": 5.0,
+                  "blocks": 0,
+                  "seed": 14,
+                  "variants": 4
+                }
+              ],
+              "spacing_m": 4.5,
+              "density": 0.45,
+              "field_scale_m": 1600.0,
+              "field_threshold": -0.25,
+              "grows_in": "conifers",
+              "surfaces": [
+                1,
+                2
+              ],
+              "min_height_m": -1000000000.0,
+              "max_height_m": 1000000000.0,
+              "height_wander_m": 200.0,
+              "height_wander_scale_m": 450.0,
+              "min_temperature_c": 0.5,
+              "max_temperature_c": 7.5,
+              "min_moisture": 0.27999999999999997,
+              "max_moisture": 1.0,
+              "max_relief_m": 0.0,
+              "sink_m": 0.2,
               "far_material": 0,
               "far_height_m": 0.0
             },
@@ -613,6 +704,7 @@
               "density": 0.12,
               "field_scale_m": 200.0,
               "field_threshold": -0.2,
+              "grows_in": "",
               "surfaces": [
                 1,
                 2
@@ -1066,7 +1158,7 @@
           "blend_radius": 200.0,
           "blend_weight": 1.0,
           "unbound": true,
-          "override_exposure": false,
+          "override_exposure": true,
           "override_bloom": false,
           "override_color_grading": true,
           "override_tonemap": true,
@@ -1078,9 +1170,9 @@
           "override_hdr_output": false,
           "override_volumetric_fog": false,
           "override_lens_flare": false,
-          "exposure_mode": "Manual",
-          "exposure_compensation": 0.0,
-          "exposure_min": -4.0,
+          "exposure_mode": "Auto",
+          "exposure_compensation": -1.0,
+          "exposure_min": 1.0,
           "exposure_max": 4.0,
           "exposure_speed_up": 0.5,
           "exposure_speed_down": 1.0,
