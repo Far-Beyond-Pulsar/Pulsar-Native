@@ -272,7 +272,9 @@ fn blended(from: RenderCamera, to: RenderCamera, weight: f32) -> RenderCamera {
     }
     let orientation = |c: &RenderCamera| {
         let forward = c.forward.normalize_or(glam::Vec3::NEG_Z);
-        let right = forward.cross(c.up).normalize_or(forward.any_orthonormal_vector());
+        let right = forward
+            .cross(c.up)
+            .normalize_or(forward.any_orthonormal_vector());
         let up = right.cross(forward);
         glam::Quat::from_mat3(&glam::Mat3::from_cols(right, up, -forward))
     };
@@ -481,7 +483,11 @@ mod tests {
         assert_eq!(half.position.x, 5.0);
         // Halfway between looking down -Z and down -X.
         let diagonal = glam::Vec3::new(-1.0, 0.0, -1.0).normalize();
-        assert!(half.forward.abs_diff_eq(diagonal, 1e-5), "{:?}", half.forward);
+        assert!(
+            half.forward.abs_diff_eq(diagonal, 1e-5),
+            "{:?}",
+            half.forward
+        );
         assert!(half.up.abs_diff_eq(glam::Vec3::Y, 1e-5));
     }
 

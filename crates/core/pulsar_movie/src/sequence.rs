@@ -10,7 +10,7 @@ use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use engine_fs::virtual_fs;
-use exr::prelude::{f16, Image, SpecificChannels, Vec2, WritableImage as _};
+use exr::prelude::{Image, SpecificChannels, Vec2, WritableImage as _, f16};
 
 use crate::MovieJob;
 
@@ -251,9 +251,11 @@ mod tests {
         }
         let sequence = ImageSequence::open(&full);
         assert!(sequence.is_ok());
-        assert!(ImageSequence::open(&full)
-            .unwrap()
-            .write_png(0, &[0; 4])
-            .is_err());
+        assert!(
+            ImageSequence::open(&full)
+                .unwrap()
+                .write_png(0, &[0; 4])
+                .is_err()
+        );
     }
 }

@@ -23,6 +23,7 @@ use character_plugin::CharacterComponent;
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use engine_fs::virtual_fs;
 use glam::{DVec3, Vec3};
+use installed_plugins::splines_plugin::splines_component::SplineComponent;
 use installed_plugins::sprites_plugin::sprites_component::SpriteComponent;
 use installed_plugins::{character_plugin, physics_plugin, voxel_plugin};
 use physics_api::body::RigidBody;
@@ -35,7 +36,6 @@ use pulsar_scenedb::{Component, Entity, World};
 use pulsar_solids::{sources, ColumnArea, SolidColumns};
 use pulsar_world_registry::{attach_value, tick_live_components, ComponentRuntimeState, Property};
 use splines_api::{ArcTable, Curve, CurveAlgorithm, SplineCurve, SplinePoint};
-use installed_plugins::splines_plugin::splines_component::SplineComponent;
 use sprites_api::Sprite;
 use voxel_plugin::voxel_component::{
     runtime::wait_for_voxel_worlds, VoxelTerrainComponent, VoxelTerrainLayersComponent,
