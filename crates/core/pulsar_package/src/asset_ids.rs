@@ -14,6 +14,60 @@ use pulsar_content::AssetIdReader;
 
 use crate::cook::canonical;
 
+/// The extensions of the registered file types, lower case.
+#[derive(Debug, Default)]
+pub(crate) struct AssetExtensions {
+    /// Of single files that are assets.
+    pub files: BTreeSet<String>,
+    /// Of folders that are one asset.
+    pub folders: BTreeSet<String>,
+    /// Those of `files` that a script may name an asset by: not what a person
+    /// writes, such as code and notes, which no game reads.
+    pub named: BTreeSet<String>,
+    /// Of levels, which ship as such, and whose `id` names the level itself.
+    pub levels: BTreeSet<String>,
+}
+
+impl AssetExtensions {
+    pub fn of(file_types: &[plugin_editor_api::FileTypeDefinition]) -> Self {
+        use plugin_editor_api::file_types::FileStructure;
+        let mut all = Self::default();
+        // Only the editor registers the file types of levels.
+        all.levels.extend(["level", "level.json"].map(String::from));
+        all.levels.extend(
+            pulsar_plugins::registered::<engine_backend::scene::level_view::LevelView>()
+                .map(|view| view.extension.to_ascii_lowercase()),
+        );
+        for file_type in file_types {
+            let extension = file_type.extension.to_ascii_lowercase();
+            if file_type.is_level() {
+                all.levels.insert(extension);
+                continue;
+            }
+            match file_type.structure {
+                FileStructure::Standalone => {
+                    if !file_type.is_written_text() {
+                        all.named.insert(extension.clone());
+                    }
+                    all.files.insert(extension);
+                }
+                FileStructure::FolderBased { .. } => {
+                    all.folders.insert(extension);
+                }
+            }
+        }
+        all
+    }
+
+    pub fn is_level(&self, path: &str) -> bool {
+        let path = path.to_ascii_lowercase();
+        self.levels.iter().any(|extension| {
+            path.strip_suffix(extension.as_str())
+                .is_some_and(|name| name.ends_with('.'))
+        })
+    }
+}
+
 /// Which file carries which id.
 #[derive(Debug, Default)]
 pub struct IdTable {
@@ -191,6 +245,16 @@ impl IdTable {
         }
     }
 
+    /// Whether every file that carries `id` has it as the id of its `kind`.
+    pub fn is_of_kind(&self, id: &str, kind: &str) -> bool {
+        let files = self.by_id.get(&normalize(id));
+        files.is_some_and(|files| {
+            files
+                .iter()
+                .all(|file| self.ids_of(file).any(|(of, _)| of == kind))
+        })
+    }
+
     /// The `(kind, id)`s of the file at `path`.
     pub fn ids_of(&self, path: &Path) -> impl Iterator<Item = (&str, &str)> {
         self.by_path
@@ -218,7 +282,7 @@ fn json_id(path: &Path) -> Option<String> {
     value.get("id")?.as_str().map(str::to_owned)
 }
 
-fn extension(path: &Path) -> Option<String> {
+pub(crate) fn extension(path: &Path) -> Option<String> {
     path.extension()
         .map(|e| e.to_string_lossy().to_ascii_lowercase())
 }
