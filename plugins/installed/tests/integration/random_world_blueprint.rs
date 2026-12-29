@@ -5,6 +5,8 @@
 //! the seeded random nodes. Compiled from the saved graph and run on the
 //! script VM against a real terrain entity: the blueprint path end to end.
 
+use crate::common::session::session;
+
 use std::sync::Arc;
 
 use blueprint_compiler::{authored::expand_graph, compile, ClassSource, VariableSource};
@@ -109,6 +111,7 @@ fn build(program: &Program, seed: i64) -> (VoxelTerrainStack, VoxelAir) {
 
 #[test]
 fn the_random_world_example_builds_varied_reproducible_worlds() {
+    let _session = session();
     let program = program();
     let mut styles = std::collections::BTreeSet::new();
     let mut crater_sizes = Vec::new();

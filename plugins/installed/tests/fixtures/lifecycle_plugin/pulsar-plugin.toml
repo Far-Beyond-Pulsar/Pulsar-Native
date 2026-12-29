@@ -1,5 +1,5 @@
 # A test plugin for the component lifecycle proofs
-# (plugins/installed/tests/lifecycle.rs): one class with an ActorTable.
+# (plugins/installed/tests/projects/lifecycle.rs): one class with an ActorTable.
 id = "pulsar.test_lifecycle"
 name = "Lifecycle fixture"
 description = "A component class with begin_play, tick and end_play"
