@@ -105,7 +105,7 @@ pub(crate) fn build(p: &mut pulsar_plugins::PluginBuilder) {
 }
 ```
 
-A server that would link drawing code fails `plugins/installed/tests/integration/server_build.rs`; a plugin that only shows things says `client_only` in its descriptor (`docs/public/docs/engine-dev/foundations/plugin-system.md`, "What a dedicated server leaves out").
+A server that would link drawing code fails `crates/core/pulsar_project/tests/integration/server_build.rs`; a plugin that only shows things says `client_only` in its descriptor (`docs/public/docs/engine-dev/foundations/plugin-system.md`, "What a dedicated server leaves out").
 
 Rules (checked by `plugins/installed/tests/plugin_contracts/installed_set.rs`):
 
