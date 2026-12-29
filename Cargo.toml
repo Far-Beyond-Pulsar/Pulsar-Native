@@ -211,7 +211,9 @@ members = [
     "plugins/vendor/fluids/editor",
     "plugins/vendor/fluids/sim",
     "plugins/vendor/loose_ground",
+    "plugins/vendor/loose_ground/api",
     "plugins/vendor/loose_ground/component",
+    "plugins/vendor/loose_ground/feature",
     "plugins/vendor/loose_ground/sim",
     "plugins/vendor/fog",
     "plugins/vendor/fog/api",
@@ -857,6 +859,8 @@ nf_core   = { path = "plugins/vendor/neural_fluids/sim/nf_core", default-feature
 nf_solver = { path = "plugins/vendor/neural_fluids/sim/nf_solver", default-features = false }
 nf_liquid = { path = "plugins/vendor/neural_fluids/sim/nf_liquid", default-features = false }
 helio-pass-post-volumes = { path = "plugins/vendor/post/feature" }
+helio-loose-ground-api = { path = "plugins/vendor/loose_ground/api" }
+helio-pass-loose-ground = { path = "plugins/vendor/loose_ground/feature" }
 helio-water-api = { path = "plugins/vendor/water/api" }
 helio-pass-water-sim = { path = "plugins/vendor/water/feature" }
 helio-foliage-api = { path = "plugins/vendor/foliage/api" }

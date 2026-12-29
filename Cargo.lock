@@ -7108,6 +7108,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-loose-ground-api"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.5",
+ "helio-core",
+ "parking_lot 0.12.5",
+]
+
+[[package]]
 name = "helio-mats"
 version = "0.1.0"
 dependencies = [
@@ -7695,6 +7705,22 @@ dependencies = [
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
+ "wgpu",
+]
+
+[[package]]
+name = "helio-pass-loose-ground"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.5",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "helio-loose-ground-api",
+ "naga",
+ "pollster 0.4.0",
+ "profiling_api",
  "wgpu",
 ]
 
@@ -10616,6 +10642,7 @@ dependencies = [
  "engine_class_derive",
  "engine_state",
  "glam 0.33.5",
+ "helio-loose-ground-api",
  "loose_ground_sim",
  "parking_lot 0.12.5",
  "profiling_api",
@@ -10637,6 +10664,10 @@ version = "0.1.0"
 dependencies = [
  "engine_backend",
  "glam 0.33.5",
+ "helio",
+ "helio-feature-api",
+ "helio-loose-ground-api",
+ "helio-pass-loose-ground",
  "inventory",
  "loose_ground_component",
  "plugin_editor_api",
@@ -23948,6 +23979,7 @@ dependencies = [
  "image",
  "lights_component",
  "lights_plugin",
+ "loose_ground_plugin",
  "materials_plugin",
  "parking_lot 0.12.5",
  "physics_plugin",
@@ -23963,6 +23995,7 @@ dependencies = [
  "pulsar_scene_model",
  "pulsar_settings",
  "pulsar_solids",
+ "pulsar_treads",
  "pulsar_world_registry",
  "scenedb_api",
  "serde_json",
