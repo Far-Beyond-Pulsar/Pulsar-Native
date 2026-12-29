@@ -52,6 +52,10 @@ env:
   CARGO_INCREMENTAL: "0"
   CARGO_NET_RETRY: "10"
   RUSTUP_MAX_RETRIES: "10"
+  # Clone the submodules in parallel.
+  GIT_CONFIG_COUNT: "1"
+  GIT_CONFIG_KEY_0: submodule.fetchJobs
+  GIT_CONFIG_VALUE_0: "8"
   # setup-rust turns debuginfo off through `CARGO_PROFILE_DEV_DEBUG`, which does not reach
   # the copies build scripts and proc-macros link: the shared libraries would be built twice under one
   # file name (docs/public/docs/engine-dev/building/build-lessons.md, section 2).
@@ -141,6 +145,10 @@ jobs:
     if: ${{ github.event.pull_request.draft != true }}
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    env:
+      # Minutes of build script that no lint or test needs.
+      PULSAR_SKIP_DIALOG_HELPER: "1"
+      AUTO_GENERATE_DOCS: "false"
     outputs:
       tests: ${{ steps.version.outputs.tests }}
     steps:
@@ -161,6 +169,8 @@ jobs:
           echo "tests=$tests" >> "$GITHUB_OUTPUT"
 
       - uses: ./.github/actions/setup-build
+        with:
+          free-disk: ${{ steps.version.outputs.tests }}
       - uses: ./.github/actions/setup-rust
         with:
           cache: "true"
@@ -454,6 +464,10 @@ jobs:
             profile: --release
     runs-on: ${{ matrix.run_on }}
     timeout-minutes: 90
+    env:
+      # Minutes of build script that no lint or test needs.
+      PULSAR_SKIP_DIALOG_HELPER: "1"
+      AUTO_GENERATE_DOCS: "false"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -578,6 +592,8 @@ jobs:
           persist-credentials: false
 
       - uses: ./.github/actions/setup-build
+        with:
+          free-disk: "false"
       - uses: ./.github/actions/setup-rust
 
       # The plugins as a game links them, without the editor. Built first: the
@@ -587,5 +603,5 @@ jobs:
         run: |
           selection=(--locked -p installed_plugins -p scenedb_impl -p profiling_impl -p pulsar_workspace_hack
             --no-default-features --features "scenedb_impl/gpu,scenedb_impl/telemetry")
-          cargo build "${selection[@]}" --lib
+          cargo build "${selection[@]}" --lib --test plugin_api_costs
           cargo test "${selection[@]}" --test plugin_api_costs -- --nocapture
