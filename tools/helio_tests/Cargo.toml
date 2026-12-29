@@ -137,3 +137,7 @@ wgpu = { workspace = true, features = ["noop"] }
 [lints]
 workspace = true
 
+
+[[test]]
+name = "finished_frames"
+path = "../../crates/renderer/helio/crates/helio-core/tests/finished_frames.rs"
