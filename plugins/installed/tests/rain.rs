@@ -4,9 +4,10 @@
 //!
 //! `SCREEN_DUMP_DIR` writes each frame it looks at as a PNG.
 
-use engine_backend::subsystems::render::EditorCameraState;
+use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use installed_plugins as _;
 use serde_json::{json, Value};
+use ui_level_editor::LevelEditorState;
 
 #[path = "common/screen.rs"]
 mod screen;
@@ -46,7 +47,7 @@ fn lamp(position: [f64; 3], intensity: f32) -> Object {
 
 /// A house without a front, under clouds that hide all of the sky and give so
 /// many millimetres of rain an hour.
-fn draw(screen: &Screen, name: &str, rain: f32) -> image::RgbaImage {
+fn house(rain: f32) -> (LevelEditorState, HelioRenderer) {
     let wall = || matt([0.12, 0.1, 0.09]);
     let level = level(&[
         Object {
@@ -92,7 +93,12 @@ fn draw(screen: &Screen, name: &str, rain: f32) -> image::RgbaImage {
         yaw: std::f32::consts::PI,
         pitch: 0.0,
     };
-    let mut renderer = stage(&level, camera);
+    let renderer = stage(&level, camera);
+    (level, renderer)
+}
+
+fn draw(screen: &Screen, name: &str, rain: f32) -> image::RgbaImage {
+    let (level, mut renderer) = house(rain);
     screen.frame_after(&level, &mut renderer, name, FRAMES)
 }
 
@@ -114,5 +120,21 @@ fn it_rains_beside_a_house_and_not_in_it() {
         );
     } else {
         eprintln!("no ray queries: nobody knows where the roof is");
+    }
+}
+
+#[test]
+#[ignore = "a measurement: run it on the graphics card it is for"]
+fn what_the_rain_costs() {
+    let Some(screen) = screen_of_dry_land() else {
+        return;
+    };
+    for rain in [0.0, 5.0, 60.0] {
+        let (level, mut renderer) = house(rain);
+        let costs = screen.costs(&level, &mut renderer, [1920, 1080]);
+        let all: f32 = costs.values().sum();
+        let of = |name: &&str| ["Corona", "Shelter"].iter().any(|part| name.contains(part));
+        let rains: Vec<_> = costs.iter().filter(|(name, _)| of(name)).collect();
+        eprintln!("{rain} mm an hour: {all:.3} ms, of it {rains:.3?}");
     }
 }
