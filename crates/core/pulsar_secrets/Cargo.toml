@@ -8,13 +8,13 @@ publish = false
 anyhow.workspace = true
 
 [target.'cfg(target_os = "windows")'.dependencies]
-keyring = { version = "3", features = ["windows-native"] }
+keyring = { workspace = true, features = ["windows-native"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
-keyring = { version = "3", features = ["apple-native"] }
+keyring = { workspace = true, features = ["apple-native"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]
-keyring = { version = "3", features = ["async-secret-service", "async-io", "crypto-rust"] }
+keyring = { workspace = true, features = ["async-secret-service", "async-io", "crypto-rust"] }
 
 [lints]
 workspace = true

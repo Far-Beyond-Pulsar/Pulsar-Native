@@ -14,7 +14,7 @@ path = "src/main.rs"
 [dependencies]
 # Async runtime
 tokio = { workspace = true, features = ["full", "tracing"] }
-futures-util = "0.3"
+futures-util = { workspace = true, features = ["default"] }
 
 # Web server
 axum = { workspace = true, features = ["ws", "macros", "http2"] }
@@ -22,67 +22,67 @@ tower-http = { workspace = true, features = ["trace", "cors", "timeout"] }
 
 # QUIC transport
 quinn = { workspace = true }
-rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
-rustls-pemfile = "2.1"
+rustls = { workspace = true, features = ["ring", "std", "tls12"] }
+rustls-pemfile = { workspace = true }
 # No crypto of its own: rcgen's `ring` feature here would turn it on across the
 # workspace, and plugin libraries then do not link on Windows. The certificate
 # is signed through `pulsar_net`.
-rcgen = { version = "0.14", default-features = false }
+rcgen = { workspace = true }
 pulsar_net = { path = "../pulsar_net" }
-webpki-roots = "0.26"
+webpki-roots = { workspace = true }
 # Commented out post-quantum until aws-lc-sys Windows support improves
 # rustls-post-quantum = "0.2"
 
 # Networking
-socket2 = "0.6"
+socket2 = { workspace = true }
 
 
-ed25519-dalek = { version = "3.0", features = ["rand_core"] }
+ed25519-dalek = { workspace = true, features = ["rand_core"] }
 rand = { workspace = true }
 
 # JWT. Keep the workspace on the pure-Rust provider; enabling neither provider
 # panics on first token operation, while AWS-LC violates Pulsar's TLS policy.
-jsonwebtoken = { version = "10.0", default-features = false, features = ["rust_crypto"] }
+jsonwebtoken = { workspace = true, features = ["rust_crypto"] }
 
 # Async trait support
-async-trait = "0.1"
+async-trait = { workspace = true }
 
 # Serialization
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 toml = { workspace = true }
-bincode = { version = "2.0.1", features = ["serde"] }
+bincode = { workspace = true, features = ["default", "serde"] }
 
 # Logging & Telemetry
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter", "json", "fmt", "ansi"] }
-colored = "3.0"
-opentelemetry = "0.33"
-opentelemetry_sdk = { version = "0.33", features = ["rt-tokio"] }
-opentelemetry-otlp = { version = "0.33", features = ["grpc-tonic"] }
+colored = { workspace = true }
+opentelemetry = { workspace = true }
+opentelemetry_sdk = { workspace = true, features = ["rt-tokio"] }
+opentelemetry-otlp = { workspace = true, features = ["grpc-tonic"] }
 
 # Metrics
-prometheus = "0.14"
+prometheus = { workspace = true }
 
 # Database
-sqlx = { version = "0.9", features = ["postgres", "runtime-tokio", "tls-rustls", "macros", "uuid", "chrono"] }
+sqlx = { workspace = true, features = ["default", "postgres", "runtime-tokio", "tls-rustls", "macros", "uuid", "chrono"] }
 
 # No AWS - using local storage only
 
 # Config & CLI
 clap = { workspace = true, features = ["derive", "env"] }
-config = "0.15"
+config = { workspace = true }
 anyhow = { workspace = true }
 
 # Pulsar multiplayer core
 pulsar-multiplayer-core = { workspace = true }
 
 # HTTP client (GitHub API verification)
-reqwest = { version = "0.13", default-features = false, features = ["json", "rustls-no-provider"] }
+reqwest = { workspace = true, features = ["json", "rustls-no-provider"] }
 
 # Utilities
 uuid = { workspace = true, features = ["v4", "serde"] }
-bytes = "1.7"
+bytes = { workspace = true }
 chrono = { workspace = true, features = ["serde"] }
 once_cell = { workspace = true }
 parking_lot = { workspace = true }
@@ -90,7 +90,7 @@ dashmap = { workspace = true }
 base64 = { workspace = true }
 
 [target.'cfg(unix)'.dependencies]
-libc = "0.2"
+libc = { workspace = true }
 
 # [[bench]]
 # name = "relay_throughput"

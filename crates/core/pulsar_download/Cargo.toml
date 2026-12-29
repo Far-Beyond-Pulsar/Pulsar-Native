@@ -10,7 +10,7 @@ sha2 = { workspace = true }
 
 # The HTTPS client. Not for a browser (src/web.rs).
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-ureq = "3.0"
+ureq = { workspace = true, features = ["default"] }
 
 [lints]
 workspace = true

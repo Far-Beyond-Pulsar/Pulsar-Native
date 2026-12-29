@@ -11,7 +11,7 @@ engine_fs = { workspace = true }
 pulsar_mcp = { workspace = true }
 serde_json = { workspace = true }
 # The editor's MCP server is plain HTTP on loopback.
-ureq = { version = "3.0", default-features = false, features = ["json"] }
+ureq = { workspace = true, features = ["json"] }
 
 [dev-dependencies]
 pulsar_plugins = { workspace = true }

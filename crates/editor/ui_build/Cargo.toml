@@ -38,8 +38,8 @@ tracing = { workspace = true }
 # The pack step: the content packer seam and the `Content/` folder name.
 pulsar_content = { workspace = true }
 plugin_manager = { workspace = true }
-sysinfo = "0.39"
-rodio = { version = "0.21.1", default-features = false, features = ["playback", "mp3"] }
+sysinfo = { workspace = true, features = ["default"] }
+rodio = { workspace = true, features = ["playback", "mp3"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }
