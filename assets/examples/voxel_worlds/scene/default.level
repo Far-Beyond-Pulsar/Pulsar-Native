@@ -831,6 +831,20 @@
           "gust_frequency": 0.15,
           "turbulence_scale": 0.06
         }
+      },
+      {
+        "class_name": "WaterVolumeComponent",
+        "enabled": true,
+        "data": {
+          "bounded": false,
+          "size": [
+            2100.0,
+            2100.0,
+            2100.0
+          ],
+          "surface_height_offset": 0.0,
+          "wave_amplitude": 0.15
+        }
       }
     ],
     "voxel_sun": [

@@ -144,7 +144,7 @@ The examples are in [`assets/examples`](assets/examples):
 
 | Project | What it shows |
 |---|---|
-| `voxel_planet` | Earth: woods, meadow, clouds and haze. Start here |
+| `voxel_planet` | Earth: woods, meadow, seas, clouds and haze. Start here |
 | `voxel_worlds` | Earth with a moon and a desert planet in its sky |
 | `voxel_moon` | A cratered moon |
 | `voxel_desert`, `voxel_red_desert` | A desert planet, and a cold, dusty one |
