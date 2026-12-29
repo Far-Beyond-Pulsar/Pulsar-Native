@@ -102,17 +102,17 @@ fn it_rains_beside_a_house_and_not_in_it() {
         return;
     };
     let [dry, wet] = [("dry", 0.0), ("wet", 60.0)].map(|(name, rain)| draw(&screen, name, rain));
-    if !screen.traces_shadows() {
-        eprintln!("no ray queries: nobody knows where the roof is");
-        return;
-    }
     let [outside, wall, ceiling] = [OUTSIDE, WALL, CEILING].map(|part| changed(&dry, &wet, part));
     eprintln!(
         "the rain changes {outside} of the view, {wall} of the wall, {ceiling} of the ceiling"
     );
     assert!(outside > 0.05, "it rains in {outside} of the view");
-    assert!(
-        wall < 0.01 && ceiling < 0.01,
-        "{wall} and {ceiling} in the house"
-    );
+    if screen.traces_shadows() {
+        assert!(
+            wall < 0.01 && ceiling < 0.01,
+            "{wall} and {ceiling} in the house"
+        );
+    } else {
+        eprintln!("no ray queries: nobody knows where the roof is");
+    }
 }
