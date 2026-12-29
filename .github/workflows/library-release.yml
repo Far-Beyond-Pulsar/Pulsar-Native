@@ -56,7 +56,6 @@ env:
   PACKAGE: ${{ inputs.package }}
   CRATE_DIR: ${{ inputs.crate_dir }}
   MONO_PATH: ${{ inputs.mono_path }}
-  CARGO_SDK_VERSION: v0.1.1
 
 # jactionlint ignore=missing-timeout,pipeline-without-pipefail,superfluous-actions
 jobs:
