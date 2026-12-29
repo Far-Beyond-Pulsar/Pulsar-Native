@@ -236,11 +236,10 @@ fn plugins_list(arguments: &str) -> ToolResult {
                     .entry(summary.category.to_owned())
                     .or_insert_with(|| json!({ "count": 0, "ids": [] }));
                 entry["count"] = json!(entry["count"].as_u64().unwrap_or(0) + 1);
-                if contributions {
-                    if let Some(ids) = entry["ids"].as_array_mut() {
+                if contributions
+                    && let Some(ids) = entry["ids"].as_array_mut() {
                         ids.push(json!(summary.id));
                     }
-                }
             }
             let linked = plugin_manager::is_linked(&plugin.descriptor.id);
             json!({

@@ -531,10 +531,9 @@ impl AgentChatPanel {
             .messages
             .get(message_ix)
             .is_some_and(|message| !message.content.trim().is_empty())
+            && super::settings::auto_next_steps()
         {
-            if super::settings::auto_next_steps() {
-                self.request_next_steps(cx);
-            }
+            self.request_next_steps(cx);
         }
     }
 

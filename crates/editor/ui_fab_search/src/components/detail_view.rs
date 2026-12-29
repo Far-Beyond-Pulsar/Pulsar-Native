@@ -60,12 +60,11 @@ pub fn render_detail_view(
             })
             .collect();
 
-        if let Some(ref user) = detail.user {
-            if let Some(url) = user.avatar_url(128) {
-                if let Some(Some(arc)) = window.image_cache.get(url) {
-                    loaded.insert(url.to_string(), arc.clone());
-                }
-            }
+        if let Some(ref user) = detail.user
+            && let Some(url) = user.avatar_url(128)
+            && let Some(Some(arc)) = window.image_cache.get(url)
+        {
+            loaded.insert(url.to_string(), arc.clone());
         }
 
         let entity_for_back = entity.clone();

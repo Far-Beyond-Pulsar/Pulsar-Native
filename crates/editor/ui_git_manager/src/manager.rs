@@ -689,11 +689,11 @@ impl GitManager {
             crate::DesktopTab::Changes => self.detail_focus = DetailFocus::Working,
             crate::DesktopTab::History => {
                 self.detail_focus = DetailFocus::Commit;
-                if self.selected_commit.is_none() {
-                    if let Some(first) = self.commits.first().map(|c| c.hash.clone()) {
-                        self.select_commit(first, cx);
-                        return;
-                    }
+                if self.selected_commit.is_none()
+                    && let Some(first) = self.commits.first().map(|c| c.hash.clone())
+                {
+                    self.select_commit(first, cx);
+                    return;
                 }
             }
         }

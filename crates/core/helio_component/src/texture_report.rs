@@ -432,16 +432,16 @@ fn collect() -> TextureSnapshot {
     let physicals = physical_slots(&slots);
     for (position, copy) in slots.iter().enumerate() {
         let (store, asset, variant) = (copy.store, copy.asset, copy.variant);
-        if stores_seen.insert(store, ()).is_none() {
-            if let Some(owner) = &copy.owner {
-                match owner.try_read() {
-                    Ok(guard) => {
-                        out.totals.stores += 1;
-                        out.totals.slots_in_use += guard.slots_in_use();
-                        out.totals.slots_capacity += guard.slot_capacity();
-                    }
-                    Err(_) => out.totals.stores_skipped += 1,
+        if stores_seen.insert(store, ()).is_none()
+            && let Some(owner) = &copy.owner
+        {
+            match owner.try_read() {
+                Ok(guard) => {
+                    out.totals.stores += 1;
+                    out.totals.slots_in_use += guard.slots_in_use();
+                    out.totals.slots_capacity += guard.slot_capacity();
                 }
+                Err(_) => out.totals.stores_skipped += 1,
             }
         }
         let index = store_device

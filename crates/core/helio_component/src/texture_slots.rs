@@ -187,10 +187,10 @@ pub(crate) fn note_bound(store_address: usize, source: &str) {
     let Ok(mut ledgers) = ledgers().lock() else {
         return;
     };
-    if let Some(ledger) = ledgers.get_mut(&store_address) {
-        if ledger.unbound.remove(source).is_some() {
-            ledger.recent.retain(|path| path != source);
-        }
+    if let Some(ledger) = ledgers.get_mut(&store_address)
+        && ledger.unbound.remove(source).is_some()
+    {
+        ledger.recent.retain(|path| path != source);
     }
     recount(&ledgers);
 }

@@ -35,10 +35,10 @@ pub fn register_window(_attr: TokenStream, item: TokenStream) -> TokenStream {
     let self_ty = &impl_block.self_ty;
 
     let is_zero_param = impl_block.items.iter().any(|item| {
-        if let ImplItem::Type(ty_item) = item {
-            if ty_item.ident == "Params" {
-                return matches!(&ty_item.ty, Type::Tuple(t) if t.elems.is_empty());
-            }
+        if let ImplItem::Type(ty_item) = item
+            && ty_item.ident == "Params"
+        {
+            return matches!(&ty_item.ty, Type::Tuple(t) if t.elems.is_empty());
         }
         false
     });

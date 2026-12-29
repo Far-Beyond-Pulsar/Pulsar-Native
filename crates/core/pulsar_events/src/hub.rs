@@ -284,10 +284,10 @@ impl EventHub {
     pub fn publish_dyn(&self, channel: Channel, event: DynEvent) -> Result<(), DynEventError> {
         if self.inner.tap.enabled() {
             let descriptor = self.descriptor(event.id);
-            if let Some(d) = &descriptor {
-                if d.check(&event).is_ok() {
-                    self.note(event.id, channel, Some(d), Some(&event));
-                }
+            if let Some(d) = &descriptor
+                && d.check(&event).is_ok()
+            {
+                self.note(event.id, channel, Some(d), Some(&event));
             }
         }
         scope!("EventHub::enqueue");
