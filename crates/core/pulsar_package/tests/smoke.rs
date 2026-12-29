@@ -15,6 +15,8 @@
 //! this same code path (`standalone::run`), so this is the packaged
 //! runtime minus process start-up.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::{Path, PathBuf};
 
 use pulsar_content::BuildProfile;

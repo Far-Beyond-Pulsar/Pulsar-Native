@@ -47,6 +47,8 @@
 //! material and crown occlusion), into a CLADE_AB_OUT of its own: the score then compares what each form
 //! holds there, and its pass or fail says nothing.
 
+#![expect(clippy::disallowed_methods)]
+
 use installed_plugins as _;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};

@@ -17,6 +17,7 @@
 //! Gameplay plugin's character are untouched; the test adds the project's own
 //! input assets, the pawn and the level naming them.
 
+#![expect(clippy::disallowed_methods)]
 #![cfg(feature = "scripting")]
 
 use std::path::{Path, PathBuf};

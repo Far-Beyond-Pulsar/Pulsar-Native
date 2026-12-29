@@ -23,6 +23,8 @@
 //! session on the tick thread, which the app joins; opening a window itself is
 //! not covered here.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::Path;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};

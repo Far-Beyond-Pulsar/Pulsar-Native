@@ -4,6 +4,8 @@
 //!
 //! Its own test binary: the derived-data cache directory is process-wide.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::{Arc, Mutex};
 
 use helio_component::cooked_texture::{

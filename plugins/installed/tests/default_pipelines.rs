@@ -9,6 +9,8 @@
 //! requires the passes the deferred preset builds with every plugin's
 //! features: the sky, the voxel terrain and the lights are in the frame.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::{Arc, Mutex};
 
 use engine_backend::subsystems::render::helio_renderer::{pipelines, render_features};

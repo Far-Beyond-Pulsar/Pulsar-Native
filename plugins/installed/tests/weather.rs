@@ -2,6 +2,8 @@
 //! plugin computes it, the foliage's wind and the fog follow it, and a game asks
 //! `pulsar_air` for both.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 

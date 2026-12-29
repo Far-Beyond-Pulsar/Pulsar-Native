@@ -1148,6 +1148,8 @@ dbg_macro = "deny"
 # File IO goes through `engine_fs` (the root clippy.toml lists the methods;
 # architecture/std-fs-allowed.txt the files allowed to touch the disk).
 disallowed_methods = "deny"
+# Common in tests, and rarely clearer the other way.
+field_reassign_with_default = "allow"
 len_without_is_empty = "allow"
 result_large_err = "allow"
 # An error by default, and the voxel plugin has one.

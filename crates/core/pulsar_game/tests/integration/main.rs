@@ -1,3 +1,5 @@
+#![expect(clippy::disallowed_methods)]
+
 mod component_event_routing;
 #[cfg(feature = "client")]
 mod free_camera;

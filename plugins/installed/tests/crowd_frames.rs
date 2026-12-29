@@ -34,6 +34,8 @@
 //! what the processor takes by itself; with `CROWD_FRAMES_FRAMES=360`, since
 //! the people start to walk after a time and such frames are short).
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 

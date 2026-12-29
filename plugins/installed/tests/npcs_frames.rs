@@ -18,6 +18,8 @@
 //! the holds are made of. The profiler costs something itself), `FRAMES_CARD`
 //! (`none`: no graphics card at all, for what the processor takes by itself).
 
+#![expect(clippy::disallowed_methods)]
+
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::lock::SceneLockExt as _;

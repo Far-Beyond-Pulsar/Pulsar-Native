@@ -2,6 +2,8 @@
 //! `ProviderEntry`, `AgentProviderRegistration`), the `ChatProvider` trait with its request
 //! and response types, and `ProviderRegistry` for configured provider instances.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 use std::collections::HashMap;
 use std::sync::Arc;
 

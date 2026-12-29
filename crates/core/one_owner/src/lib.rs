@@ -34,6 +34,8 @@
 //! What remains is listed in `exceptions.txt` with what each waits on; the
 //! list may only shrink.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 use std::collections::{BTreeMap, BTreeSet};
 
 /// A source file, by its path relative to the Pulsar checkout (`/`-separated).

@@ -72,6 +72,7 @@
 //! The only concern is **Arc cycles**, which can cause memory leaks.
 //! See `PLUGIN_ARCHITECTURE.md` for guidelines on preventing cycles with `Weak<T>`.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 use plugin_editor_api::*;

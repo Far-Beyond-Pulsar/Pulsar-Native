@@ -33,6 +33,8 @@
 //! `UPSCALER_BENCH_SETTLE` (96), `UPSCALER_BENCH_VENDORS` (the linked plugins' settings, `dlss,fsr`),
 //! `UPSCALER_BENCH_REQUIRED=1`: fail where a vendor's does not draw.
 
+#![expect(clippy::disallowed_methods)]
+
 use installed_plugins::voxel_plugin::voxel_component::runtime::wait_for_voxel_worlds;
 
 use std::collections::{BTreeMap, VecDeque};

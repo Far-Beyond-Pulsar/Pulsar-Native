@@ -5,6 +5,8 @@
 //!
 //! One test: the plugin set is process-wide.
 
+#![expect(clippy::disallowed_methods)]
+
 use engine_backend::scene::game_hooks::PointerClaimRegistration;
 use engine_backend::scene::{attachments, RuntimeLevel, SceneWorldExt};
 use engine_backend::subsystems::render::helio_renderer::{

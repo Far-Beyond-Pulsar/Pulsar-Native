@@ -45,6 +45,8 @@
 //! - [`telemetry`] - OpenTelemetry integration
 //! - [`persistence`] - Database and S3 storage
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 pub mod auth;
 pub mod config;
 pub mod crdt;

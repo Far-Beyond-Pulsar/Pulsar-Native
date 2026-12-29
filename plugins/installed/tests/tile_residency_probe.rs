@@ -36,6 +36,8 @@
 //!   [TILE_FOV_DEG=60] [TILE_HOLD_S=4] [TILE_CSV=<file>]
 //!   cargo test --release -p installed_plugins --test tile_residency_probe -- --nocapture
 
+#![expect(clippy::disallowed_methods)]
+
 use installed_plugins as _;
 use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};

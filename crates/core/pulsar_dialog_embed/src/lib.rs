@@ -13,6 +13,8 @@
 //! script could not build it), nothing is placed and the client falls back to
 //! the platform's message boxes.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 // The engine's own executable directory and per-user app data, outside any project.
 #![allow(clippy::disallowed_methods)]
 

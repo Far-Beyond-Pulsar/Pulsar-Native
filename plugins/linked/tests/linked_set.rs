@@ -8,6 +8,8 @@
 //!
 //! `cargo test -p linked_plugins` and `cargo test -p linked_plugins --features all`.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::collections::BTreeSet;
 use std::path::PathBuf;
 

@@ -6,6 +6,8 @@
 //!
 //! See `docs/public/docs/engine-dev/editor/profiler.md`.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 // Initialize translations
 rust_i18n::i18n!("locales", fallback = "en");
 

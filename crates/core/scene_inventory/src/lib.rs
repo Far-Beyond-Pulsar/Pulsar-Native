@@ -20,6 +20,8 @@
 //! every installed plugin's, so a plugin repository changes its buffers
 //! without editing Pulsar-Native's ledger.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 // Rust only links a dependency that is referenced. These crates are needed
 // solely for their link-time registrations (`inventory` statics), which the
 // code below never names directly.

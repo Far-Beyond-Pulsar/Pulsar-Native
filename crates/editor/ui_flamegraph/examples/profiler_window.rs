@@ -15,6 +15,8 @@
 //! `spin <x> <y> <dy> <count>`, `hover <x0> <x1> <y> <count>`, `mark <word>`,
 //! `quit`.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::PathBuf;
 use std::time::Duration;
 

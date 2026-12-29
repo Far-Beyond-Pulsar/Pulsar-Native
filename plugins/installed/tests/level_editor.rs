@@ -8,6 +8,8 @@
 //! shell: linking them into the shell's own unit tests would link a second
 //! copy of it.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::{Arc, Mutex, PoisonError};
 
 use engine_backend::scene::SceneWorldExt as _;

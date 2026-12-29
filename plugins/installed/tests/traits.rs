@@ -14,6 +14,8 @@
 //!   absent, and the Blueprint's reference to the trait is left unresolved
 //!   (the "Missing trait" the Blueprint trait panel shows).
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 

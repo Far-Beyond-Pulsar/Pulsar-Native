@@ -4,6 +4,8 @@
 //! showing it; a mesh naming another file is left alone. Its own test binary: the project path the loader resolves
 //! against is a process global.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::Path;
 use std::sync::Arc;
 

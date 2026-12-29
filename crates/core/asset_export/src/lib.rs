@@ -10,6 +10,8 @@
 //! - [`export_to`] writes the file in one step, and [`submit_export`] runs
 //!   that as an editor task.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 use std::path::{Path, PathBuf};
 
 use editor_task_queue::{TaskDescription, TaskDuration, TaskId};

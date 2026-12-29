@@ -1,6 +1,8 @@
 //! A game with fluids of its own, `.fluid` files of its project: packaged with
 //! what names them, played, saved and loaded.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::any::Any;
 use std::path::Path;
 

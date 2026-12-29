@@ -16,6 +16,8 @@
 //! set `RENDER_ACCEPTANCE_DUMP_DIR` to also write every observed frame as a
 //! PNG.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::collections::HashMap;
 
 use engine_backend::scene::SceneWorldExt;

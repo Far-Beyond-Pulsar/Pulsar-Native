@@ -3,6 +3,8 @@
 //! back and forth between them without losing its way. And it is the same hour
 //! on both.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::collections::BTreeMap;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};

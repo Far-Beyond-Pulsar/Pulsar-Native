@@ -3,6 +3,8 @@
 //! joins sees it. The fluid plugin knows neither terrain nor physics, and none
 //! of them the others: they meet through `pulsar_solids` and `pulsar_gravity`.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::any::Any;
 use std::f64::consts::TAU;
 use std::sync::{Mutex, MutexGuard};

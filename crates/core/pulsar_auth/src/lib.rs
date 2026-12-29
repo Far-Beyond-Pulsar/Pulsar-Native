@@ -17,6 +17,8 @@
 //! A web build has the types only: it has no credential store and signs
 //! nobody in.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 #[cfg(not(target_arch = "wasm32"))]

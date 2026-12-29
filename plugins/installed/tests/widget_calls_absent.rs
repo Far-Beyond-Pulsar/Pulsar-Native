@@ -4,6 +4,8 @@
 //! parameter is a compile error naming the widget. One test binary: the
 //! plugin set is process-wide.
 
+#![expect(clippy::disallowed_methods)]
+
 use installed_plugins as _;
 
 use installed_plugins::blueprint_editor_plugin::io::formats::{

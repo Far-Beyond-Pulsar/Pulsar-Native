@@ -3,6 +3,8 @@
 //! a player who flies there in Play-in-Editor is (`GameControl::land`), to stand
 //! and walk there too, each planet's own way up.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

@@ -8,6 +8,8 @@
 //! No adapter, or one without the virtual-geometry device limits: skipped. Set
 //! `RENDER_ACCEPTANCE_DUMP_DIR` to write the frames as PNGs.
 
+#![expect(clippy::disallowed_methods)]
+
 #[path = "common/impostor_scene.rs"]
 mod impostor_scene;
 

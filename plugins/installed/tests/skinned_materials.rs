@@ -6,6 +6,8 @@
 //!
 //! Skipped without a GPU adapter; a software one will do.
 
+#![expect(clippy::disallowed_methods)]
+
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use installed_plugins::lights_plugin::lights_component::{LightComponent, LightType};
 use installed_plugins::meshes_plugin::meshes_component::components::SkeletalMeshComponent;

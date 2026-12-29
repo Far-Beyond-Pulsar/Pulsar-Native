@@ -2,6 +2,8 @@
 //! the static colliders of the scenery come and go, and whatever falls, flies
 //! or walks has ground under it, wherever the viewer is.
 
+#![expect(clippy::disallowed_methods)]
+
 use installed_plugins as _;
 
 use engine_backend::scene::hierarchy_transform::write_transforms;

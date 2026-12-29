@@ -2,6 +2,8 @@
 //! nodes, and a Blueprint that uses one says which plugin it needs. A test
 //! binary of its own: the plugin set is process-wide.
 
+#![expect(clippy::disallowed_methods)]
+
 use installed_plugins as _;
 
 use pulsar_language::LanguageRegistry;

@@ -6,6 +6,8 @@
 //! This is its own test binary because the derived-data cache directory and
 //! the residency budget are process-wide.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 

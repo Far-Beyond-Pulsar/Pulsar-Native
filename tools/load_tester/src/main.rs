@@ -25,6 +25,8 @@
 //! A refusal the editor only logs (a library that "refused the host ...") fails
 //! the library here. Finding nothing to test is a failure.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 // A test tool over an install on real disk (architecture/std-fs-allowed.txt).
 #![allow(clippy::disallowed_methods)]
 

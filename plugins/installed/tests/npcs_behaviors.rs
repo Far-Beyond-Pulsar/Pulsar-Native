@@ -1,6 +1,8 @@
 //! NPCs that run a behavior: the file read from the project, decided in the
 //! script driver's frame, walked by the agent.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 

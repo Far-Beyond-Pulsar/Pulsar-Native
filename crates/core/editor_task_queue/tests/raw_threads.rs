@@ -12,6 +12,8 @@
 //! uses the task system, and a listed file that no longer does must be removed
 //! from the list. See `docs/public/docs/engine-dev/foundations/editor-tasks.md`.
 
+#![expect(clippy::disallowed_methods)]
+
 // Reads the source tree itself, outside any project, like engine_fs's own
 // allow-list test.
 #![allow(clippy::disallowed_methods)]

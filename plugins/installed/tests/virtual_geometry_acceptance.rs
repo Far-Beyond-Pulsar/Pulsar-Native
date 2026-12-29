@@ -33,6 +33,8 @@
 //! Run with `--nocapture` to see the measured differences; set
 //! `RENDER_ACCEPTANCE_DUMP_DIR` to write the frames as PNGs.
 
+#![expect(clippy::disallowed_methods)]
+
 // The meshes' features register with the renderer as in the editor.
 use installed_plugins as _;
 use std::time::{Duration, Instant};

@@ -9,6 +9,8 @@
 //!   selection (what World Settings stores when a level picks it).
 //! - Input events on the possessed pawn's entity channel move its character.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::Mutex;
 
 use installed_plugins as _;

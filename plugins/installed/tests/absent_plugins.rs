@@ -18,6 +18,8 @@
 //! One test: the plugin set is process-wide. Needs a GPU adapter for the
 //! render part (skipped without one).
 
+#![expect(clippy::disallowed_methods)]
+
 #[path = "common/graph_passes.rs"]
 mod graph_passes;
 

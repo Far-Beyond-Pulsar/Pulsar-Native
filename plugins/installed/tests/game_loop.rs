@@ -4,6 +4,8 @@
 //! respawns them at a checkpoint, they die again, the match is lost and the
 //! level restarts with the score and the health back to where they began.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::sync::{Arc, Mutex};
 
 use installed_plugins as _;
