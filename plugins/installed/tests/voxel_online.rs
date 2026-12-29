@@ -3,6 +3,7 @@
 
 #![expect(clippy::disallowed_methods)]
 
+use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::lock::SceneLockExt as _;
@@ -25,6 +26,12 @@ use voxel_plugin::voxel_component::{
 #[path = "common/blueprint_game.rs"]
 mod blueprint_game;
 use blueprint_game::{component, level, object, write};
+
+/// The content folder and the settings are the program's: one game at a time.
+fn alone() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    ONE.lock().unwrap_or_else(PoisonError::into_inner)
+}
 
 /// Level ground at 2 m that lets go of what hangs, and a field of rocks.
 fn write_level(project: &std::path::Path) {
@@ -127,6 +134,7 @@ fn run_until(games: &mut [TickLoop], what: &str, done: impl Fn(&[TickLoop]) -> b
 
 #[test]
 fn players_have_the_ground_the_server_dug() {
+    let _alone = alone();
     let project = tempfile::tempdir().expect("a folder");
     write_level(project.path());
     pulsar_content::set_current(Some(ContentRoot::project(project.path())));
@@ -215,6 +223,7 @@ fn players_have_the_ground_the_server_dug() {
 /// A storm moves the server's dunes, and its players walk on the same ones.
 #[test]
 fn players_have_the_dunes_the_storm_moved() {
+    let _alone = alone();
     let project = tempfile::tempdir().expect("a folder");
     let mut desert = VoxelTerrainComponent::plane(4_000.0);
     desert.dune_speed = 60.0;
