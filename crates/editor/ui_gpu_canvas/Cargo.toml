@@ -12,7 +12,7 @@ bytemuck = { workspace = true }
 
 [dev-dependencies]
 # The shader is validated in a test.
-naga = { version = "31", features = ["wgsl-in"] }
+naga = { workspace = true, features = ["wgsl-in"] }
 
 [lints]
 workspace = true
