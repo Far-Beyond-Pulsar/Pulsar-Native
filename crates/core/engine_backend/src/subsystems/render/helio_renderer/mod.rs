@@ -27,6 +27,7 @@ pub mod render_features;
 pub mod renderer;
 pub mod scene_renderer;
 mod tool_overlay;
+mod view_transition;
 
 pub use animated_content::AnimatedContentRegistration;
 pub use camera_ground::{altitude_speed_scale, flight_freedom, CameraGround};

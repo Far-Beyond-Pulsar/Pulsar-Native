@@ -34,6 +34,7 @@ pub mod sub_objects;
 pub mod sublevels;
 pub mod talk;
 mod transform_script;
+pub mod view_transition;
 pub mod world_ext;
 
 use serde::{Deserialize, Serialize};

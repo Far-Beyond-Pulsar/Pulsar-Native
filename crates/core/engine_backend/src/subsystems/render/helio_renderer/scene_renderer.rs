@@ -233,6 +233,8 @@ pub struct SceneRenderer {
     last_errors: Vec<String>,
     /// The camera of the frame [`Self::prepare_frame`] placed.
     camera: Option<Camera>,
+    /// Starts the world's dissolves ([`super::view_transition`]).
+    outgoing: super::view_transition::OutgoingView,
     /// The object of the scene camera it looked through, if one.
     view_object: Option<pulsar_scenedb::Entity>,
     /// Where that camera was and what it saw, for ranking loads and texture
@@ -422,6 +424,7 @@ impl SceneRenderer {
             read: None,
             last_errors: Vec::new(),
             camera: None,
+            outgoing: Default::default(),
             view_object: None,
             asset_view: None,
             ground: GroundQueries::default(),
@@ -824,6 +827,18 @@ impl SceneRenderer {
         self.sync_post_baseline();
         for (key, payload) in &self.view_payloads {
             payloads.insert_any(key, payload.clone());
+        }
+        // The world's fade and dissolve. The first frame of a dissolve draws
+        // the view shown before.
+        let transition =
+            pulsar_scene_model::view_transition::view_transition(&self.scene.read_traced().world);
+        let (view, transition) = self.outgoing.frame(transition, *view);
+        let view = &view;
+        if transition.fade > 0.0 || transition.dissolve > 0.0 {
+            payloads.insert_any(
+                helio_frame_api::view::VIEW_TRANSITION.key(),
+                std::sync::Arc::new(transition),
+            );
         }
 
         // The live settings: the TSR preset, the render scale while TSR is off
