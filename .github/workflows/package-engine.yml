@@ -4,7 +4,6 @@ name: Package engine
 # executable (scripts/package-release.sh). The release calls this; run it by hand to try the packages
 # without releasing. Each platform's archive is uploaded as the artifact `release-engine-<platform>`.
 
-# jactionlint ignore=concurrency-limits
 on:
   # Also called by the Nightly repository, with the commit to build.
   workflow_call:
@@ -23,6 +22,11 @@ on:
 
 permissions:
   contents: read
+
+# A newer manual run replaces the older one on its branch. Calls from the release and Nightly never do.
+concurrency:
+  group: package-engine-${{ github.workflow == 'Package engine' && github.ref || github.run_id }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
