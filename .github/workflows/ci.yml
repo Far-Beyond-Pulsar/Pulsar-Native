@@ -493,11 +493,11 @@ jobs:
 
   # What one plugin pays to use another (Pulsar-Native#2750): the one test that
   # runs below 1.0.0, because nothing else sees an api get slow. Unoptimized, it
-  # checks allocations only, never times, so a busy runner cannot fail it. Its
-  # own job, beside the linux lane; no cache, which would evict main's.
+  # checks allocations only, never times, so a busy runner cannot fail it. Not on
+  # pull requests: it compiles for 15 minutes. No cache, which would evict main's.
   plugin-costs:
     name: plugins use each other without allocating
-    if: ${{ github.event.pull_request.draft != true }}
+    if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
