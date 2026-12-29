@@ -1,4 +1,5 @@
-//! How the air of a level moves, and the clouds in it ([`clouds`]).
+//! How the air of a level moves, the clouds in it ([`clouds`]) and the weather
+//! at a place ([`weather`]).
 //!
 //! A level has one wind. Whoever owns it tells what it is through a
 //! [`WindRegistration`] of its plugin's root. Whatever sways, drifts or is
@@ -8,6 +9,7 @@
 
 pub mod clouds;
 mod gusts;
+pub mod weather;
 
 use glam::{DVec3, Vec3};
 use pulsar_scenedb::{ChangeCursor, World};

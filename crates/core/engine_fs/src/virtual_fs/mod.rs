@@ -144,6 +144,16 @@ pub fn write_file_atomically(path: &Path, content: &[u8]) -> Result<()> {
     result
 }
 
+/// Replace and remove many files, each whole or not at all, and all of it on the
+/// disk before anything that is changed later, as far as the file system allows
+/// ([`FsProvider::change_files`]). On a local NTFS disk much faster than one call for
+/// each.
+#[track_caller]
+pub fn change_files(write: &[(PathBuf, &[u8])], delete: &[PathBuf]) -> Result<()> {
+    editor_task_queue::blocking_call("virtual_fs::change_files");
+    layer().change_files(write, delete)
+}
+
 /// Create a new file with `content`, failing if it already exists.
 #[track_caller]
 pub fn create_file(path: &Path, content: &[u8]) -> Result<()> {

@@ -26,6 +26,7 @@ use fixtures::*;
 
 mod across;
 mod directed;
+mod frames;
 mod gateway;
 mod keep;
 mod killed;

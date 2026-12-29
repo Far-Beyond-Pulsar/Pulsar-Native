@@ -4392,6 +4392,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_traits",
  "pulsar_world_registry",
+ "rayon",
  "scenedb-inspector-agent",
  "scenedb_api",
  "serde",
@@ -9593,6 +9594,7 @@ dependencies = [
  "psgc",
  "publisher_steam_plugin",
  "pulsar-config",
+ "pulsar_air",
  "pulsar_class",
  "pulsar_content",
  "pulsar_core",
@@ -15753,7 +15755,7 @@ dependencies = [
 [[package]]
 name = "pulsar_dialog_protocol"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Pulsar-Dialog?rev=85544da6ff4e4e31a65524782a9e9916a07ca63e#85544da6ff4e4e31a65524782a9e9916a07ca63e"
+source = "git+https://github.com/Far-Beyond-Pulsar/Pulsar-Dialog?rev=d917d6840a809f2ce9179d9ab28fd81549f17073#d917d6840a809f2ce9179d9ab28fd81549f17073"
 dependencies = [
  "rfd",
  "serde",
@@ -19895,7 +19897,9 @@ dependencies = [
  "engine_fs",
  "image",
  "rust-i18n",
+ "scenedb_api",
  "sky_component",
+ "ui_common",
  "ui_level_editor",
  "zip",
 ]
