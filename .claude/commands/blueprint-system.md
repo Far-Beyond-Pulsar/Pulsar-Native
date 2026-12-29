@@ -125,4 +125,4 @@ fails a class that names a reflected method like one (`/add-component`).
 - `cargo test -p blueprint_compiler` (`compiler/tests/compile.rs`, `compiler/tests/authored.rs`)
 - `cargo test -p blueprint_editor_plugin --tests` (save formats, the `pulsar_std` catalogue)
 - `cargo test -p pulsar_game --lib blueprint_codegen_drift` (exported actors compile against the
-  current crates); `cargo test -p pulsar_game --test random_world_blueprint`
+  current crates); `cargo test -p installed_plugins --test integration random_world_blueprint::`

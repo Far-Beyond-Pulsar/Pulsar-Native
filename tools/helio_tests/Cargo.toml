@@ -10,10 +10,7 @@ description = "Runs Helio's GPU tests inside this workspace, where their dev-dep
 ignored-paths = ["../../crates/renderer/helio/**"]
 
 # Each target is a test file of a Helio crate, unchanged; the dev-dependencies are what that file imports.
-[[test]]
-name = "finished_frames"
-path = "../../crates/renderer/helio/crates/helio-core/tests/finished_frames.rs"
-
+# Files that together need at most one real device share `tests/integration`.
 [[test]]
 name = "reference_gpu"
 path = "../../crates/renderer/helio/crates/passes/3d/helio-pass-reference/tests/reference_gpu.rs"
@@ -88,20 +85,8 @@ name = "graphics_compute_order"
 path = "../../crates/renderer/helio/crates/helio-core/tests/graphics_compute_order.rs"
 
 [[test]]
-name = "leased_buffers"
-path = "../../crates/renderer/helio/crates/helio-core/tests/leased_buffers.rs"
-
-[[test]]
 name = "parallel_order_independence"
 path = "../../crates/renderer/helio/crates/helio-core/tests/parallel_order_independence.rs"
-
-[[test]]
-name = "pass_recipe"
-path = "../../crates/renderer/helio/crates/helio-core/tests/pass_recipe.rs"
-
-[[test]]
-name = "port_bindings"
-path = "../../crates/renderer/helio/crates/helio-core/tests/port_bindings.rs"
 
 [[test]]
 name = "render_graph_resize_contract"
@@ -110,10 +95,6 @@ path = "../../crates/renderer/helio/crates/helio-core/tests/render_graph_resize_
 [[test]]
 name = "views"
 path = "../../crates/renderer/helio/crates/helio-core/tests/views.rs"
-
-[[test]]
-name = "far_occlusion_port"
-path = "../../crates/renderer/helio/crates/helio-frame-api/tests/far_occlusion_port.rs"
 
 [dev-dependencies]
 bytemuck = { workspace = true }
