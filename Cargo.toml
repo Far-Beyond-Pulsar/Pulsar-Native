@@ -162,6 +162,9 @@ members = [
     "plugins/vendor/splines",
     "plugins/vendor/splines/component",
     "plugins/vendor/splines/editor",
+    "plugins/vendor/splines/api",
+    "plugins/vendor/camera_rigs",
+    "plugins/vendor/camera_rigs/component",
     # Cables: authored cable definitions/connectors and its plugin root. The
     # renderer feature is deliberately kept out until its GPU implementation
     # is complete; the plugin is not part of the installed set yet.
@@ -588,6 +591,9 @@ portals_editor                     = { path = "plugins/vendor/portals/editor" }
 splines_component                  = { path = "plugins/vendor/splines/component" }
 splines_plugin                     = { path = "plugins/vendor/splines" }
 splines_editor                     = { path = "plugins/vendor/splines/editor" }
+splines_api                        = { path = "plugins/vendor/splines/api" }
+camera_rigs_component              = { path = "plugins/vendor/camera_rigs/component" }
+camera_rigs_plugin                 = { path = "plugins/vendor/camera_rigs" }
 # Cables is being developed but is not linked by `plugins/installed` yet.
 cables_component                   = { path = "plugins/vendor/cables/component" }
 cables_plugin                      = { path = "plugins/vendor/cables" }
