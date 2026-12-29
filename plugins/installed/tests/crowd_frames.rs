@@ -30,13 +30,14 @@
 //! Tracing" group), `CROWD_FRAMES_SPANS` (how many
 //! of the profiler's spans to print, the longest first: what the tick and the
 //! draw are made of. The profiler costs something itself, so take the totals
-//! from a run without it).
+//! from a run without it), `FRAMES_CARD` (`none`: no graphics card at all, for
+//! what the processor takes by itself; with `CROWD_FRAMES_FRAMES=360`, since
+//! the people start to walk after a time and such frames are short).
 
-use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use engine_backend::scene::lock::{self, SceneLockExt as _};
+use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{SceneWorldExt, SharedScene, SpawnObject, Transform};
 use engine_backend::subsystems::render::helio_renderer::pipelines;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
@@ -55,12 +56,12 @@ use pulsar_reflection::AssetRef;
 use pulsar_scenedb::Entity;
 use skeletal_assets::skmesh::{MeshLod, MeshSection, SkeletalMeshAsset, SkinnedVertex};
 
-const SIZE: [u32; 2] = [1920, 1080];
-const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
-/// Frames submitted but unfinished at most, as a window's swapchain allows.
-const IN_FLIGHT: usize = 2;
-/// The game's time from a frame to the next.
-const STEP: Duration = Duration::from_micros(16_667);
+#[path = "common/side_by_side.rs"]
+mod side_by_side;
+use side_by_side::{
+    device, ms, print_spans, quantile, side_by_side, target, InFlight, FORMAT, SIZE, STEP,
+};
+
 /// Metres between people.
 const APART: f64 = 1.5;
 /// Where they are looked at from: metres up, and radians down.
@@ -68,30 +69,6 @@ const VIEWS: [(&str, f64, f32); 2] = [("street", 1.7, -0.03), ("roof", 14.0, -0.
 
 /// Segments around a body part, by level, finest first.
 const LEVELS: [u32; 6] = [18, 12, 8, 6, 4, 3];
-
-fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor());
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
-        power_preference: wgpu::PowerPreference::HighPerformance,
-        ..Default::default()
-    }))
-    .ok()?;
-    let rays = std::env::var("CROWD_FRAMES_RAYS").map_or(true, |rays| rays.trim() != "0");
-    let features =
-        helio::required_wgpu_features_with(helio::usable_adapter_features(&adapter), rays);
-    println!(
-        "{}, ray queries: {}",
-        adapter.get_info().name,
-        features.contains(wgpu::Features::EXPERIMENTAL_RAY_QUERY)
-    );
-    pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        required_features: features,
-        required_limits: helio::required_wgpu_limits(adapter.limits()),
-        experimental_features: helio::required_experimental_features(features),
-        ..Default::default()
-    }))
-    .ok()
-}
 
 /// An ellipsoid in the box from `low` to `high`, following `joint`.
 fn part(lod: &mut MeshLod, joint: u16, low: Vec3, high: Vec3, around: u32) {
@@ -375,100 +352,6 @@ fn read(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> 
     slice.get_mapped_range().expect("mapped").to_vec()
 }
 
-fn quantile(values: &mut [f32], q: f32) -> f32 {
-    values.sort_by(f32::total_cmp);
-    values[((values.len() - 1) as f32 * q) as usize]
-}
-
-fn ms(since: Instant) -> f32 {
-    since.elapsed().as_secs_f32() * 1e3
-}
-
-/// The longest `count` spans the profiler took in `frames` frames, and how often each ran in a frame.
-fn print_spans(count: usize, frames: usize) {
-    let mut spans = std::collections::HashMap::<String, (u64, u64)>::new();
-    for event in profiling::collect_events() {
-        let (took, times) = spans.entry(event.name).or_default();
-        *took += event.duration_ns;
-        *times += 1;
-    }
-    profiling::disable_profiling();
-    let mut spans: Vec<_> = spans.into_iter().collect();
-    spans.sort_by_key(|(_, (took, _))| std::cmp::Reverse(*took));
-    for (name, (took, times)) in spans.iter().take(count) {
-        println!(
-            "    {:9.3} ms {:8.1} times {name}",
-            *took as f64 / 1e6 / frames as f64,
-            *times as f64 / frames as f64
-        );
-    }
-}
-
-/// As a game runs: its tick on a thread of its own, 60 times a second at
-/// most, while `draw` draws frame after frame. Prints how long a frame, and
-/// where in the code, the two waited for the scene.
-fn side_by_side(
-    game: &mut TickLoop,
-    scene: &SharedScene,
-    people: &[Person],
-    measured: usize,
-    mut draw: impl FnMut(),
-) {
-    let done = std::sync::atomic::AtomicBool::new(false);
-    let earlier = lock::sites();
-    let (mut frames, mut ticks) = (Vec::new(), Vec::new());
-    std::thread::scope(|threads| {
-        let ticking = threads.spawn(|| {
-            let mut ticks = Vec::new();
-            let began = Instant::now();
-            while !done.load(std::sync::atomic::Ordering::Relaxed) {
-                let at = Instant::now();
-                walk(scene, people, began.elapsed().as_secs_f64());
-                game.tick_once();
-                std::thread::sleep(STEP.saturating_sub(at.elapsed()));
-                ticks.push(ms(at));
-            }
-            ticks
-        });
-        for frame in 0..2 * measured {
-            let at = Instant::now();
-            draw();
-            if frame >= measured {
-                frames.push(ms(at));
-            }
-        }
-        done.store(true, std::sync::atomic::Ordering::Relaxed);
-        ticks = ticking.join().expect("the game ticks");
-    });
-    println!(
-        "    side by side: a frame every {:.2} ms (95% {:.2}), a tick every {:.2} ms (95% {:.2})",
-        quantile(&mut frames, 0.5),
-        quantile(&mut frames, 0.95),
-        quantile(&mut ticks, 0.5),
-        quantile(&mut ticks, 0.95),
-    );
-    let before = |site: &lock::SceneLockSite| {
-        let same = |s: &&lock::SceneLockSite| {
-            (s.file, s.line, s.write) == (site.file, site.line, site.write)
-        };
-        earlier.iter().find(same).cloned().unwrap_or_default()
-    };
-    let mut waits: Vec<_> = (lock::sites().iter())
-        .map(|site| site.since(&before(site)))
-        .collect();
-    waits.sort_by_key(|site| std::cmp::Reverse(site.wait));
-    for site in waits.iter().take(8).filter(|site| site.waits > 0) {
-        println!(
-            "    {:9.3} ms {:8.1} times waited to {} at {}:{}",
-            site.wait.as_secs_f64() * 1e3 / (2 * measured) as f64,
-            site.waits as f64 / (2 * measured) as f64,
-            if site.write { "write" } else { "read" },
-            site.file,
-            site.line
-        );
-    }
-}
-
 /// What a frame's stats say of the people's ray structures.
 const COUNTED: [&str; 4] = [
     "rays.blas_refits",
@@ -505,7 +388,8 @@ fn set_rays() {
 #[test]
 #[ignore = "a measurement"]
 fn the_cost_of_looking_at_a_crowd() {
-    let Some((device, queue)) = device() else {
+    let rays = std::env::var("CROWD_FRAMES_RAYS").map_or(true, |rays| rays.trim() != "0");
+    let Some((device, queue)) = device(rays) else {
         eprintln!("no GPU adapter: skipped");
         return;
     };
@@ -521,21 +405,7 @@ fn the_cost_of_looking_at_a_crowd() {
         .map_or(0, |spans| spans.parse().expect("a number of spans"));
     let more: usize = std::env::var("CROWD_FRAMES_PICTURES")
         .map_or(0, |more| more.parse().expect("a number of pictures"));
-    let texture = device.create_texture(&wgpu::TextureDescriptor {
-        label: Some("crowd"),
-        size: wgpu::Extent3d {
-            width: SIZE[0],
-            height: SIZE[1],
-            depth_or_array_layers: 1,
-        },
-        mip_level_count: 1,
-        sample_count: 1,
-        dimension: wgpu::TextureDimension::D2,
-        format: FORMAT,
-        usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-        view_formats: &[],
-        texture_binding_view_dimension: None,
-    });
+    let texture = target(&device);
     let view = texture.create_view(&Default::default());
 
     let save = |file: std::path::PathBuf| {
@@ -614,7 +484,7 @@ fn the_cost_of_looking_at_a_crowd() {
                 yaw: 0.0,
                 pitch,
             });
-            let mut in_flight = VecDeque::new();
+            let mut in_flight = InFlight::default();
             let [mut ticks, mut draws, mut frames, mut cards] = [const { Vec::new() }; 4];
             let mut passes = std::collections::HashMap::<&'static str, f32>::new();
             let mut counted = [const { Vec::new() }; COUNTED.len()];
@@ -634,15 +504,7 @@ fn the_cost_of_looking_at_a_crowd() {
                 let submitted =
                     renderer.render_frame(&device, &queue, &view, SIZE[0], SIZE[1], FORMAT);
                 let draw = ms(drawing);
-                in_flight.extend(submitted);
-                while in_flight.len() > IN_FLIGHT {
-                    device
-                        .poll(wgpu::PollType::Wait {
-                            submission_index: in_flight.pop_front(),
-                            timeout: Some(Duration::from_secs(20)),
-                        })
-                        .expect("the GPU finishes the frame");
-                }
+                in_flight.submitted(&device, submitted);
                 if frame < measured {
                     continue;
                 }
@@ -700,28 +562,25 @@ fn the_cost_of_looking_at_a_crowd() {
                 yaw: 0.0,
                 pitch,
             });
-            let mut in_flight = VecDeque::new();
+            let mut in_flight = InFlight::default();
             println!("{count} people by {by} from the {name}");
             let mut draw = || {
                 renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
-                in_flight.extend(
-                    renderer.render_frame(&device, &queue, &view, SIZE[0], SIZE[1], FORMAT),
-                );
-                while in_flight.len() > IN_FLIGHT {
-                    device
-                        .poll(wgpu::PollType::Wait {
-                            submission_index: in_flight.pop_front(),
-                            timeout: Some(Duration::from_secs(20)),
-                        })
-                        .expect("the GPU finishes the frame");
-                }
+                let submitted =
+                    renderer.render_frame(&device, &queue, &view, SIZE[0], SIZE[1], FORMAT);
+                in_flight.submitted(&device, submitted);
             };
-            side_by_side(&mut game, &scene, &people, measured, &mut draw);
+            let began = Instant::now();
+            let mut tick = || {
+                walk(&scene, &people, began.elapsed().as_secs_f64());
+                game.tick_once();
+            };
+            side_by_side(measured, &mut tick, &mut draw);
             let Some(dir) = pictures.as_ref().filter(|_| more > 0) else {
                 continue;
             };
             let mut drawn = 0;
-            side_by_side(&mut game, &scene, &people, 5 * more, || {
+            side_by_side(5 * more, &mut tick, || {
                 draw();
                 drawn += 1;
                 if drawn % 10 == 0 {

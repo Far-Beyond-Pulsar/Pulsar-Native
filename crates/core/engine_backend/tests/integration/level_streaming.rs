@@ -2,10 +2,10 @@
 //! lost on the way.
 
 use engine_backend::scene::level_streaming::{
-    cook, cooked_path, layers, open_cooked, placeless, sources, AreaState, KeptGroup, KeptReason,
-    LevelStreaming, SolidClassRegistration, StreamedCells, StreamingBodiesRegistration,
-    StreamingBody, StreamingClassRegistration, StreamingRole, StreamingRoleRegistration,
-    StreamingSource,
+    cook, cooked_path, layers, layers::LayerState, missed, open_cooked, placeless, sources,
+    AreaState, KeptGroup, KeptReason, LevelStreaming, SolidClassRegistration, StreamedCells,
+    StreamingBodiesRegistration, StreamingBody, StreamingClassRegistration, StreamingRole,
+    StreamingRoleRegistration, StreamingSource,
 };
 use engine_backend::scene::{
     PreparedLevelFile, RuntimeLevel, SceneWorldExt, Transform, Visibility,
@@ -14,6 +14,7 @@ use engine_class_derive::{engine_class, register_world_component};
 use pulsar_scene_model::attachments;
 use pulsar_scenedb::World;
 use serde_json::{json, Value};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::time::Duration;
 
 /// Streams, `radius` around its object. A negative one is not known.
@@ -64,6 +65,7 @@ pulsar_plugins::inventory::submit! {
             let radius = value.downcast_ref::<StreamingBlock>()?.radius;
             (radius >= 0.0).then_some(radius)
         },
+        in_metres: false,
         as_loaded: Some(|now, authored| {
             let now = now.downcast_ref::<StreamingBlock>().unwrap();
             let authored = authored.downcast_mut::<StreamingBlock>().unwrap();
@@ -130,6 +132,34 @@ pulsar_plugins::inventory::submit! {
         origin: "engine:level_streaming_test",
         class_name: "StreamingFloor",
         reach: |value| Some(value.downcast_ref::<StreamingFloor>()?.metres),
+    }
+}
+
+/// What is heard from metres away, however small its object is.
+#[engine_class(
+    category = "Test",
+    default,
+    clone,
+    debug,
+    serialize,
+    deserialize,
+    no_register
+)]
+pub struct StreamingBell {
+    #[property]
+    pub metres: f32,
+}
+
+#[register_world_component]
+impl StreamingBell {}
+
+pulsar_plugins::inventory::submit! {
+    StreamingClassRegistration {
+        origin: "engine:level_streaming_test",
+        class_name: "StreamingBell",
+        reach: |value| Some(value.downcast_ref::<StreamingBell>()?.metres),
+        in_metres: true,
+        as_loaded: None,
     }
 }
 
@@ -776,6 +806,155 @@ fn a_layer_goes_and_comes_back_as_it_was_with(load: Load) {
     );
 }
 
+/// A layer that is ready is read from disk where it is near, and not in the
+/// world.
+#[test]
+fn a_layer_can_be_loaded_and_not_in_the_world() {
+    let (mut world, cells) = load_on_disk(vec![
+        object("house", 0.0, None, block(1.0)),
+        in_layer(object("tent", 1.0, None, block(1.0)), "quest"),
+        in_layer(object("far", 5000.0, None, block(1.0)), "quest"),
+    ]);
+    let cells = cells.unwrap();
+    let settings = json!({"layers_off_at_start": "quest"});
+    layers::begin(&world, cells.layers(), &settings, Default::default());
+    let mut streaming = LevelStreaming::new(cells);
+    // The cells in the world, and those in memory.
+    let count = |streaming: &LevelStreaming| (streaming.cells().0, streaming.cells_in_memory());
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(count(&streaming), (1, 1));
+
+    assert!(layers::set(&world, "quest", LayerState::Ready));
+    assert!(!layers::set(&world, "autumn", LayerState::Ready));
+    assert!(!layers::is_ready(&world, "quest"));
+    go(&mut streaming, &mut world, 0.0);
+    assert!(layers::is_ready(&world, "quest") && !layers::is_on(&world, "quest"));
+    assert_eq!(ids(&world), ["house"]);
+    assert!(streaming.is_streamed_out("tent"));
+    assert_eq!(count(&streaming), (1, 2));
+
+    layers::set_on(&world, "quest", true);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["house", "tent"]);
+    let tent = world.entity_for("tent").unwrap();
+    let mut transform = world.get_mut::<Transform>(tent).unwrap();
+    transform.get_mut().position[1] = 700.0;
+    drop(transform);
+
+    // It goes, whoever holds it, and stays loaded for as long as it is near.
+    layers::set(&world, "quest", LayerState::Ready);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["house"]);
+    assert_eq!(count(&streaming), (1, 2));
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(count(&streaming), (0, 1), "far is loaded in its place");
+    layers::set_on(&world, "quest", false);
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(count(&streaming), (0, 0));
+
+    layers::set_on(&world, "quest", true);
+    go(&mut streaming, &mut world, 0.0);
+    let tent = world.entity_for("tent").unwrap();
+    let height = world.get::<Transform>(tent).unwrap().load().position[1];
+    assert_eq!(height, 700.0);
+}
+
+/// Its cell was being read when an object of it that had been kept in the world
+/// had to go.
+#[test]
+fn a_layer_made_ready_while_it_is_read_can_be_turned_on() {
+    let (mut world, cells) = load_on_disk(vec![
+        in_layer(object("tent", 0.0, None, block(1.0)), "quest"),
+        object("house", 5000.0, None, block(1.0)),
+    ]);
+    let cells = cells.unwrap();
+    layers::begin(&world, cells.layers(), &json!({}), Default::default());
+    let mut streaming = LevelStreaming::new(cells);
+    go(&mut streaming, &mut world, 5000.0);
+    assert!(streaming.keep(&mut world, "tent"));
+    // Asks for the cell, and no more.
+    assert!(!streaming.step(&mut world, &[[0.0; 3]], Duration::ZERO));
+    layers::set(&world, "quest", LayerState::Ready);
+    go(&mut streaming, &mut world, 0.0);
+    assert!(ids(&world).is_empty());
+    layers::set_on(&world, "quest", true);
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["tent"]);
+}
+
+/// What a tick says when a script found neither an object with the id `id` nor
+/// one called `name`.
+fn looked_for(streaming: &mut LevelStreaming, world: &World, id: &str, name: &str) -> Vec<String> {
+    missed::by_id(world, id);
+    missed::by_name(world, name);
+    streaming.missed(world)
+}
+
+/// A script that looks for what is only streamed out is told so, once for each
+/// object; of what is not there for another reason nothing is said.
+#[test]
+fn a_lookup_of_what_is_out_is_told_of_once() {
+    WAYS.into_iter()
+        .for_each(a_lookup_of_what_is_out_is_told_of_once_with);
+}
+
+fn a_lookup_of_what_is_out_is_told_of_once_with(load: Load) {
+    let called = |mut object: Value, name: &str| {
+        object["name"] = json!(name);
+        object
+    };
+    let (mut world, cells) = load(vec![
+        object("near", 0.0, None, block(1.0)),
+        called(object("tower", 5000.0, None, block(1.0)), "Far Tower"),
+        // Two of one name, of which play destroys one.
+        called(object("mill 1", 5000.0, None, block(1.0)), "Mill"),
+        called(object("mill 2", 5000.0, None, block(1.0)), "Mill"),
+        object("gone", 5000.0, None, block(1.0)),
+        in_layer(object("tent", 0.0, None, block(1.0)), "quest"),
+    ]);
+    let cells = cells.unwrap();
+    layers::begin(&world, cells.layers(), &json!({}), Default::default());
+    let mut streaming = LevelStreaming::new(cells);
+    layers::set_on(&world, "quest", false);
+    go(&mut streaming, &mut world, 0.0);
+    streaming.destroy("gone");
+    streaming.destroy("mill 1");
+
+    // Before a level that streams began, nothing is noted.
+    assert!(looked_for(&mut streaming, &world, "tower", "Far Tower").is_empty());
+    missed::listen(&world, true);
+    for text in ["nowhere", "gone", "tent", "near", ""] {
+        let said = looked_for(&mut streaming, &world, text, text);
+        assert!(said.is_empty(), "{text}: {said:?}");
+    }
+    // By its id and by its name it is one object.
+    let said = looked_for(&mut streaming, &world, "tower", "Far Tower");
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("\"tower\"") && said[0].contains("Always Loaded"));
+    assert!(looked_for(&mut streaming, &world, "tower", "Far Tower").is_empty());
+    let said = looked_for(&mut streaming, &world, "mill 1", "Mill");
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("\"Mill\""));
+    assert!(looked_for(&mut streaming, &world, "mill 2", "Mill").is_empty());
+}
+
+/// A script that looks for everything does not fill the log.
+#[test]
+fn only_so_many_missed_objects_are_told_of() {
+    let far = |n: i32| object(&format!("far {n}"), 5000.0, None, block(1.0));
+    let (mut world, cells) = load((0..100).map(far).collect());
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    go(&mut streaming, &mut world, 0.0);
+    missed::listen(&world, true);
+    (0..100).for_each(|n| missed::by_id(&world, &format!("far {n}")));
+    let said = streaming.missed(&world);
+    assert_eq!(said.len(), 64);
+    let last = said.iter().filter(|it| it.contains("tells of no others"));
+    assert_eq!(last.count(), 1);
+    (0..100).for_each(|n| missed::by_id(&world, &format!("far {n}")));
+    assert!(streaming.missed(&world).is_empty());
+}
+
 /// In a level that does not stream, layers come and go and nothing else does.
 #[test]
 fn a_level_that_does_not_stream_has_layers() {
@@ -1242,6 +1421,25 @@ fn a_scaled_object_is_as_solid_as_it_was() {
     assert!(has(&world, "small"));
 }
 
+#[test]
+fn a_reach_in_metres_is_the_same_at_any_scale() {
+    let bell = |id: &str, scale: f64| {
+        let heard = json!([{"class_name": "StreamingBell", "data": {"metres": 300.0}}]);
+        let mut bell = object(id, 350.0, None, heard);
+        bell["transform"]["scale"] = json!([scale, scale, scale]);
+        bell
+    };
+    let far = object("far", 350.0, None, block(1.0));
+    let (mut world, cells) = load(vec![bell("small", 0.1), bell("large", 10.0), far]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    tick(&mut streaming, &mut world, Duration::MAX);
+    assert!(has(&world, "small") && has(&world, "large") && !has(&world, "far"));
+    // Nobody hears it from here. It would still be there if it were as large as
+    // it is loud, or its reach grew with its object.
+    go(&mut streaming, &mut world, -250.0);
+    assert!(!has(&world, "small") && !has(&world, "large"));
+}
+
 /// A body does not wait for the disk to be asked in turn, nor for the budget.
 #[test]
 fn a_body_finds_ground_that_is_on_disk() {
@@ -1509,6 +1707,51 @@ fn a_source_brings_a_place_in_and_says_when_it_is_there() {
     sources::clear(&world);
     let next = sources::add(&world, StreamingSource::at([0.0; 3]));
     assert_ne!(next, id, "an old id is never another source");
+}
+
+/// Two plugins with a say in areas, neither of them ready while a test says so.
+#[derive(Default)]
+struct Waiting {
+    not_ready: AtomicBool,
+    asked: AtomicUsize,
+}
+
+fn is_ready(world: &World, _: &StreamingSource) -> bool {
+    let waiting = world.extension::<Waiting>();
+    waiting.asked.fetch_add(1, Ordering::Relaxed);
+    !waiting.not_ready.load(Ordering::Relaxed)
+}
+
+pulsar_plugins::inventory::submit! {
+    sources::AreaReadyRegistration {
+        origin: "engine:level_streaming_test",
+        name: "test.first",
+        is_ready,
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    sources::AreaReadyRegistration {
+        origin: "engine:level_streaming_test",
+        name: "test.second",
+        is_ready,
+    }
+}
+
+/// A plugin may begin its part when it is asked, so none waits for another.
+#[test]
+fn every_plugin_is_asked_about_an_area_also_after_one_that_is_not_ready() {
+    let (mut world, mut streaming) = two_places();
+    let id = sources::add(&world, StreamingSource::at([1000.0, 0.0, 0.0]));
+    tick_with_sources(&mut streaming, &mut world);
+    let waiting = world.extension::<Waiting>();
+    waiting.not_ready.store(true, Ordering::Relaxed);
+    let loading = AreaState::Loading { left: 0 };
+    assert_eq!(sources::area_state(&world, id), loading);
+    assert_eq!(waiting.asked.swap(0, Ordering::Relaxed), 2);
+    waiting.not_ready.store(false, Ordering::Relaxed);
+    assert_eq!(sources::area_state(&world, id), AreaState::Ready);
+    assert_eq!(waiting.asked.load(Ordering::Relaxed), 2);
 }
 
 #[test]

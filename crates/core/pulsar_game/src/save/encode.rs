@@ -8,6 +8,7 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
+use engine_backend::scene::level_streaming::ChangedPart;
 use engine_backend::scene::PreparedLevelFile;
 use pulsar_class::{
     child_stable_id, plan_instance, ClassInstance, ClassRegistry, ClassTemplate, InstancePlan,
@@ -318,7 +319,10 @@ fn encode(
         .filter(|(id, _)| !kept.contains(id))
         .collect();
     let out: Vec<CapturedObject> = (capture.changed_out.iter())
-        .flat_map(|part| part.objects().map(object_that_is_out))
+        .flat_map(ChangedPart::objects)
+        // Before their values are decoded, which costs the most.
+        .filter(|(object, _)| wanted(&object.id))
+        .map(object_that_is_out)
         .collect();
     // One that is on its way in is not whole in the world yet.
     let changed: HashMap<&str, &CapturedObject> = (capture.objects.values().chain(&out))

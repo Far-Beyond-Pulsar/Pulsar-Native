@@ -1,6 +1,7 @@
 //! Saving and loading in a level whose objects come and go by distance.
 
-use engine_backend::scene::level_streaming::{layers, StreamingClassRegistration};
+use engine_backend::scene::level_streaming::layers::{self, LayerState};
+use engine_backend::scene::level_streaming::StreamingClassRegistration;
 
 use super::*;
 use crate::save::track::ChangeTracker;
@@ -10,6 +11,7 @@ pulsar_plugins::inventory::submit! {
         origin: "engine:save_test",
         class_name: "VaultComponent",
         reach: |_| Some(1.0),
+        in_metres: false,
         as_loaded: None,
     }
 }
@@ -159,10 +161,12 @@ fn a_play_through_saves_the_same_with_streaming_on_and_off() {
     assert!(!on.objects.is_empty());
 }
 
-/// Which layers are on is saved, and what play changed in one that is off.
+/// What the layers are set to is saved, and what play changed in one that is not on.
 #[test]
 fn a_saved_game_knows_its_layers() {
-    for streams in [true, false] {
+    use LayerState::{Off, On, Ready};
+
+    for (streams, out) in [(true, Off), (false, Off), (true, Ready), (false, Ready)] {
         let project = streaming_project();
         let file = project.path().join("test.level");
         let mut level: serde_json::Value =
@@ -182,12 +186,12 @@ fn a_saved_game_knows_its_layers() {
         }
         despawn(&game, "n2");
         game.tick_once();
-        let turn = |game: &mut TickLoop, on: bool| {
-            assert!(layers::set_on(&game.scene_store.read().world, "quest", on));
+        let turn = |game: &mut TickLoop, to: LayerState| {
+            assert!(layers::set(&game.scene_store.read().world, "quest", to));
             go_to(game, 0.0);
             go_to(game, 0.0);
         };
-        turn(&mut game, false);
+        turn(&mut game, out);
         assert!(present(&game, "n0") && !present(&game, "n1") && !present(&game, "n3"));
         let saved = save(&mut game, "off");
         assert_eq!(ids(&saved.destroyed), ["n2"]);
@@ -195,12 +199,14 @@ fn a_saved_game_knows_its_layers() {
         drop(game);
 
         let mut game = load(project.path(), "off");
+        let quest = layers::state(&game.scene_store.read().world, "quest");
+        assert_eq!(quest, Some(out));
         assert!(present(&game, "n0") && !present(&game, "n1") && !present(&game, "n3"));
         let again = save(&mut game, "again");
         assert_eq!(again.objects, saved.objects);
         assert_eq!(again.destroyed, saved.destroyed);
         assert_eq!(again.layers, saved.layers);
-        turn(&mut game, true);
+        turn(&mut game, On);
         assert!(present(&game, "n1") && !present(&game, "n2") && present(&game, "n3"));
         assert_eq!(coins(&game, "n1"), 50);
     }

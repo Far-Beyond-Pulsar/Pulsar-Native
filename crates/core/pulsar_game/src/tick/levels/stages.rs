@@ -6,7 +6,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
-use engine_backend::scene::level_streaming::{layers, StreamedCells};
+use engine_backend::scene::level_streaming::{layers, missed};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{HydrationProgress, LevelHydration};
 use pulsar_solids::absent;
@@ -109,7 +109,7 @@ impl TickLoop {
 
     fn hydrate(&mut self, mut incoming: Incoming, mut hydration: Box<LevelHydration>) -> Turn {
         let budget = self.hydration_budget();
-        let stepped = hydration.step(&mut self.scene_store.write_traced().world, budget);
+        let stepped = hydration.step(&mut self.scene_store.write_in_turn().world, budget);
         match stepped {
             Ok(HydrationProgress::More) => {
                 self.levels.stage = Stage::Hydrating {
@@ -149,7 +149,7 @@ impl TickLoop {
 
     fn restore(&mut self, incoming: Incoming, mut restore: Restore) -> Turn {
         let budget = self.hydration_budget();
-        let done = restore.step(&mut self.scene_store.write_traced().world, budget);
+        let done = restore.step(&mut self.scene_store.write_in_turn().world, budget);
         self.levels.stage = if done {
             Stage::Surroundings { incoming }
         } else {
@@ -232,6 +232,7 @@ impl TickLoop {
             prepared,
             shared_out,
             cells,
+            layers,
             roles,
             pipeline,
         } = prepared;
@@ -275,9 +276,10 @@ impl TickLoop {
             let world = &self.scene_store.read_traced().world;
             absent::set(world, &[absent::Area::EVERYWHERE]);
         }
+        missed::listen(&self.scene_store.read_traced().world, cells.is_some());
         layers::begin(
             &self.scene_store.read_traced().world,
-            cells.as_ref().map_or(&[], StreamedCells::layers),
+            &layers,
             &world_settings,
             saved
                 .as_ref()
@@ -309,7 +311,7 @@ impl TickLoop {
             saved,
         } = incoming;
         {
-            let mut store = self.scene_store.write_traced();
+            let mut store = self.scene_store.write_in_turn();
             if self.levels.blocking {
                 // A blocking load has the whole level, sublevels and assets,
                 // before its first tick.

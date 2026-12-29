@@ -459,7 +459,7 @@ impl TickLoop {
             return;
         }
         profiling::profile_scope!("TickLoop::write_components");
-        let mut store = self.scene_store.write_traced();
+        let mut store = self.scene_store.write_in_turn();
         for hook in hooks {
             (hook.before_save)(&mut store.world, self.component_runtime.scope_mut());
         }
@@ -499,8 +499,8 @@ impl TickLoop {
         let mut capture = capture_objects(world, tracker, &savable);
         if let Some(streaming) = &self.levels.streaming {
             capture.changed_out = streaming.changed_out();
-            capture.layers = layers::set_by_play(world);
         }
+        capture.layers = layers::set_by_play(world);
         if !leaving {
             // A level entered again is entered where it starts.
             capture.viewed_from = viewed_from(world, &self.view_targets);

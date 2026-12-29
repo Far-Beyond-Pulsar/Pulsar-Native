@@ -21,6 +21,7 @@ use pulsar_scene::format::SceneFile;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
+use super::missed::{hash_of, Named};
 use super::plan::{part_of, Cell, Frame, Place, StreamedCells, StreamingSettings, Unit};
 use super::store::{decode, encode, serve, Extent, Source};
 use super::Box3;
@@ -49,6 +50,10 @@ struct Plan {
     units: Vec<Vec<usize>>,
     /// The ids of each unit's objects.
     ids: Vec<Vec<String>>,
+    /// `hash_of` the name of each of them, one unit after the other. A package
+    /// from before they were written has none.
+    #[serde(default)]
+    names: Vec<u64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -108,6 +113,7 @@ fn write(resident: &SceneFile, plan: &StreamedCells, level_size: u64) -> Result<
     let mut cells = Vec::with_capacity(plan.cells.len());
     let mut units = Vec::with_capacity(plan.units.len());
     let mut ids = Vec::with_capacity(plan.units.len());
+    let mut names = Vec::new();
     for cell in &plan.cells {
         let file = cell.file.as_deref().ok_or("a cell is not in memory")?;
         let bytes = encode(file).map_err(|e| e.to_string())?;
@@ -127,6 +133,7 @@ fn write(resident: &SceneFile, plan: &StreamedCells, level_size: u64) -> Result<
             units.push(unit.trees.iter().map(ExactSizeIterator::len).collect());
             let objects = &file.objects[unit.objects()];
             ids.push(objects.iter().map(|it| it.id.clone()).collect());
+            names.extend(objects.iter().map(|it| hash_of(&it.name)));
         }
     }
     let stays = encode(resident).map_err(|e| e.to_string())?;
@@ -147,6 +154,7 @@ fn write(resident: &SceneFile, plan: &StreamedCells, level_size: u64) -> Result<
         cells,
         units,
         ids,
+        names,
     };
     let header = serde_json::to_vec(&header).map_err(|e| e.to_string())?;
     let mut out = Vec::with_capacity(16 + header.len() + data.len());
@@ -213,6 +221,8 @@ fn of_plan(
 
     let mut units = Vec::with_capacity(plan.units.len());
     let mut unit_of = std::collections::HashMap::new();
+    let mut names = Vec::with_capacity(plan.names.len());
+    let mut hashes = plan.names.into_iter();
     let mut left = plan.units.into_iter().zip(plan.ids);
     let mut cells = Vec::with_capacity(plan.cells.len());
     for cell in plan.cells {
@@ -226,6 +236,11 @@ fn of_plan(
                     object - len..object
                 })
                 .collect();
+            names.extend(ids.iter().zip(hashes.by_ref()).map(|(id, name)| Named {
+                name,
+                id: hash_of(id),
+                unit: units.len(),
+            }));
             unit_of.extend(ids.into_iter().map(|id| (id, units.len())));
             units.push(Unit { trees });
         }
@@ -250,6 +265,7 @@ fn of_plan(
             units: first..units.len(),
         });
     }
+    names.sort_unstable();
     let store = serve(source, empty).map_err(|e| format!("no thread to read it: {e}"))?;
     let frames = plan.frames.into_iter().map(|(id, within, at)| Frame {
         id,
@@ -267,6 +283,7 @@ fn of_plan(
         cells,
         units,
         unit_of,
+        names,
         store: Some(store),
     };
     Ok((PreparedLevelFile::of_file(level, registry), streamed))

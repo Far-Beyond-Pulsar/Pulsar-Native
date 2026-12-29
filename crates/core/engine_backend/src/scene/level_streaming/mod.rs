@@ -23,6 +23,7 @@ mod cooked;
 pub mod events;
 mod grid;
 pub mod layers;
+pub mod missed;
 mod plan;
 mod run;
 pub mod sources;
@@ -40,7 +41,8 @@ pub use run::LevelStreaming;
 pub use sources::{AreaState, SourceId, StreamingSource, StreamingSourceRegistration};
 
 /// How far a component matters around its object, in the object's own units (a
-/// mesh's bounding radius, a light's range). `None`: this one has no known
+/// mesh's bounding radius, a light's range) or in metres, as its class is
+/// registered. `None`: this one has no known
 /// reach, so its object stays in the world.
 pub type Reach = fn(&dyn Any) -> Option<f32>;
 
@@ -50,11 +52,13 @@ pub type Reach = fn(&dyn Any) -> Option<f32>;
 pub type AsLoaded = fn(&dyn Any, &mut dyn Any);
 
 /// A class whose objects may leave the world while they are far away
-/// ([`super::ClassSpec::streams`]).
+/// ([`super::ClassSpec::streams`], [`super::ClassSpec::streams_metres`]).
 pub struct StreamingClassRegistration {
     pub origin: &'static str,
     pub class_name: &'static str,
     pub reach: Reach,
+    /// The reach does not grow with the object's scale.
+    pub in_metres: bool,
     /// `None` for a class whose loading changes nothing a level saves.
     pub as_loaded: Option<AsLoaded>,
 }

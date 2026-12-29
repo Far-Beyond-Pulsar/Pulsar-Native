@@ -61,6 +61,10 @@ const NOT_MEASURED: &[(&str, &str)] = &[
     ),
     ("pulsar.bake.api", ASSETS),
     ("pulsar.blueprints.api", EDITOR),
+    (
+        "pulsar.fog.api",
+        "a component's data: one `Arc` a cube of smoke, and nothing is called on the plugin",
+    ),
     ("pulsar.foliage.api", GPU),
     (
         "pulsar.geometry.api",
@@ -68,7 +72,10 @@ const NOT_MEASURED: &[(&str, &str)] = &[
     ),
     ("pulsar.gi.api", GPU),
     ("pulsar.lens.api", GPU),
-    ("pulsar.lights.api", GPU),
+    (
+        "pulsar.lights.api",
+        "the layouts of GPU rows, and a light as four plain numbers: nothing is called on the plugin",
+    ),
     ("pulsar.materials.api", GPU),
     ("pulsar.meshes.api", GPU),
     (

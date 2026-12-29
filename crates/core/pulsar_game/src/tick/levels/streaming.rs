@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use engine_backend::scene::hierarchy_transform::world_transform_of;
 use engine_backend::scene::level_streaming::{
-    events, sources, AreaState, LevelStreaming, StreamedCells,
+    events, layers, sources, AreaState, LevelStreaming, StreamedCells,
 };
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{resolve_level_assets, sublevel_display};
@@ -51,7 +51,7 @@ impl TickLoop {
                 .editor_camera
                 .map_or([0.0; 3], |camera| camera.position)],
         };
-        let mut store = self.scene_store.write_traced();
+        let mut store = self.scene_store.write_in_turn();
         // Until this level's first frame is drawn the viewer is where it
         // starts, not where the last level's camera was.
         store.world.set_asset_focus(sources[0]);
@@ -80,10 +80,15 @@ impl TickLoop {
             let wanted = self.levels.paces.follow(step, places);
             let wanted = sources::collect(&store.world, wanted);
             let Some(streaming) = &mut self.levels.streaming else {
-                // All of it is there.
+                // All of it is there, and none of it can go with its layer.
+                layers::settled(&store.world);
                 sources::tell_areas(&store.world, |_| AreaState::Ready);
                 return;
             };
+            // As the world was when the scripts looked.
+            for warning in streaming.missed(&store.world) {
+                tracing::warn!("{warning}");
+            }
             streaming.follow_layers(&store.world);
             streaming.follow_frames(&store.world, step);
             streaming.follow_bodies(&store.world);
@@ -103,7 +108,7 @@ impl TickLoop {
         let Some(streaming) = &mut self.levels.streaming else {
             return;
         };
-        let mut store = self.scene_store.write_traced();
+        let mut store = self.scene_store.write_in_turn();
         let world = &mut store.world;
         let budget = if self.levels.blocking {
             Duration::MAX
@@ -150,7 +155,7 @@ impl TickLoop {
             return;
         }
         profiling::profile_scope!("TickLoop::sync_sublevels");
-        let mut store = self.scene_store.write_traced();
+        let mut store = self.scene_store.write_in_turn();
         let blocking = self.levels.blocking;
         self.saves.around_streaming(
             &mut store.world,

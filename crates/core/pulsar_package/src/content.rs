@@ -73,7 +73,9 @@ pub(crate) fn cook_content(
         project,
         options,
         report,
-        resolver: cook::AssetResolver::new(project, engine_assets).with_ids(ids),
+        resolver: cook::AssetResolver::new(project, engine_assets)
+            .with_ids(ids)
+            .with_path_files(pulsar_plugins::registered()),
         assets: cook::AssetSet::default(),
         files: BTreeMap::new(),
         package_files: Content::new(),
@@ -589,6 +591,7 @@ impl Cook<'_> {
         }
         let value: serde_json::Value = serde_json::from_str(&level_text)
             .map_err(|e| PackageError::Cook(format!("{rel}: {e}")))?;
+        drop(level_text);
         let (cooked, level_report) =
             cook::cook_level(value, registry, &self.resolver, &mut self.assets, rel);
         for class in level_report.unresolved_classes {
@@ -613,6 +616,8 @@ impl Cook<'_> {
         }
         self.take_placed(level_report.placed, &rel);
         let bytes = json_bytes(&cooked);
+        // The split decodes the level again, which takes many times its text.
+        drop(cooked);
         // Split here, so that the game need not read all of it to start.
         match engine_backend::scene::level_streaming::cook(&bytes, registry) {
             Ok(Some(cells)) => {
@@ -1129,6 +1134,9 @@ fn collect_asset_dependencies(
         }
         let mut dependencies = output.dependencies;
         dependencies.extend(id_dependencies(resolver, source, &output.files));
+        for file in &output.files {
+            dependencies.extend(resolver.path_needs(source, &file.bytes));
+        }
         let mut files = Vec::with_capacity(output.files.len());
         for artifact in output.files {
             let binary = time.is_some() && std::str::from_utf8(&artifact.bytes).is_err();
@@ -1271,6 +1279,7 @@ fn selected_pipeline_for_cook(level_json: &str) -> Result<Option<String>, Packag
     let Some(_) = selected else {
         return Ok(None);
     };
+    drop(level);
     let pipeline =
         engine_backend::subsystems::render::helio_renderer::pipelines::render_pipeline_of_level(
             level_json,

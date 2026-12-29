@@ -208,8 +208,10 @@ members = [
     "plugins/vendor/geometry/component",
     "plugins/vendor/fluids",
     "plugins/vendor/fluids/component",
+    "plugins/vendor/fluids/editor",
     "plugins/vendor/fluids/sim",
     "plugins/vendor/fog",
+    "plugins/vendor/fog/api",
     "plugins/vendor/fog/component",
     "plugins/vendor/fog/feature",
     "plugins/vendor/fog/feature/ray",
@@ -467,7 +469,9 @@ helio-voxel-world = { opt-level = 3 }
 # lists from the shared libraries, whose allocator is not the test program's, so its test that a warm streaming
 # grid allocates nothing (`stream_alloc`) counts nothing.
 scenedb_impl = { opt-level = 3 }
-# So does the fluid world, for every column that moves.
+# Training a small network takes seconds optimized and many minutes unoptimized.
+helio-network-fit = { opt-level = 3 }
+# The fluid world runs every frame too, for every column that moves.
 fluids_sim = { opt-level = 3 }
 # And every wheel of every vehicle, many times a physics step.
 vehicles_sim = { opt-level = 3 }
@@ -605,6 +609,7 @@ geometry_component                 = { path = "plugins/vendor/geometry/component
 geometry_kernel                    = { path = "plugins/vendor/geometry/kernel" }
 fluids_plugin                      = { path = "plugins/vendor/fluids" }
 fluids_component                   = { path = "plugins/vendor/fluids/component" }
+fluids_editor                      = { path = "plugins/vendor/fluids/editor" }
 fluids_sim                         = { path = "plugins/vendor/fluids/sim" }
 fog_plugin                         = { path = "plugins/vendor/fog" }
 fog_editor                         = { path = "plugins/vendor/fog/editor" }
@@ -680,6 +685,7 @@ scenedb_api = { path = "crates/external/scenedb/crates/scenedb_api", features = 
 helio_dylib = { path = "crates/renderer/helio/crates/helio_dylib" }
 engine_state                       = { path = "crates/core/engine_state" }
 pulsar_auth                        = { path = "crates/core/pulsar_auth" }
+pulsar_air                         = { path = "crates/core/pulsar_air" }
 pulsar_gravity                     = { path = "crates/core/pulsar_gravity" }
 pulsar_solids                      = { path = "crates/core/pulsar_solids" }
 pulsar_liquids                     = { path = "crates/core/pulsar_liquids" }
@@ -826,7 +832,8 @@ helio-pass-portal-cull = { path = "plugins/vendor/portals/feature/cull" }
 helio-pass-portal-instances = { path = "plugins/vendor/portals/feature/instances" }
 # The media and placement kinds' api and feature crates: their plugins'
 # crates, and plugins that read their contracts (voxel reads foliage's and
-# water's apis; physics water's), use them.
+# water's apis), use them.
+helio-fog-api = { path = "plugins/vendor/fog/api" }
 helio-pass-volumetric-fog = { path = "plugins/vendor/fog/feature" }
 helio-pass-ray-fog = { path = "plugins/vendor/fog/feature/ray" }
 # Neural Fluids reads fog's obstacle api across plugins (the obstacle source
@@ -925,6 +932,7 @@ meshes-examples = { path = "plugins/vendor/meshes/examples" }
 helio-web-demos = { path = "plugins/vendor/meshes/web-demos" }
 helio-controls = { path = "crates/renderer/helio/crates/helio-controls" }
 helio-capture = { path = "crates/renderer/helio/crates/helio-capture" }
+helio-network-fit = { path = "crates/renderer/helio/crates/helio-network-fit" }
 helio-pass-fxaa = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-fxaa" }
 helio-pass-ssr = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-ssr" }
 helio-spine = { path = "crates/renderer/helio/crates/helio-spine" }

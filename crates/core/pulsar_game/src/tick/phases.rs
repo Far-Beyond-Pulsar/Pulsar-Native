@@ -2,7 +2,8 @@
 //!
 //! Each takes the store's lock for its own short stretch and drops it before
 //! returning, per the locking protocol on [`TickLoop`]. Those that run over all
-//! of a kind (animation, physics, the components, the notifies) take a turn
+//! of a kind (animation, physics, the components, the scripts with what plugins
+//! do among them, the notifies) or have a budget of time (streaming) take a turn
 //! with the scene for it (`engine_backend::scene::lock`), so a frame that is
 //! reading the scene does not wait for one after the other.
 
