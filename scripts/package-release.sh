@@ -132,9 +132,10 @@ fi
 
 # Not every distribution has these, or this version of them.
 if [[ "$target" == *linux* ]]; then
-  need "$built/libonnxruntime.so.1"
+  need "$ORT_LIB_PATH/libonnxruntime.so.1"
   need /usr/lib64/libcrypto.so.3
   need /usr/lib64/libssl.so.3
+  needs="It needs glibc 2.28 or newer, libstdc++, X11, fontconfig, ALSA, udev, zlib, xkbcommon and a Vulkan driver."
 fi
 
 cp LICENSE.md "$docs/"
@@ -143,18 +144,13 @@ if [[ "$target" == *apple* ]]; then
 else
   start="./pulsar_engine$exe --project-path <project folder>"
 fi
-needs=""
-if [[ "$target" == *linux* ]]; then
-  needs="
-Needs glibc 2.28 or newer, libstdc++, X11, fontconfig, ALSA, udev, zlib, xkbcommon and a Vulkan driver.
-"
-fi
 cat > "$docs/README.txt" <<README
 Pulsar Engine $version ($platform)
 
 Keep the editor and the libraries beside it together: it does not start without them.
 Every plugin is built into the executable.
-$needs
+${needs:-}
+
 Open a project:
 
     $start

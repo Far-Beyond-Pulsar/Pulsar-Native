@@ -18,17 +18,10 @@ RUN dnf -y -q --enablerepo=powertools install \
 ENV OPENSSL_INCLUDE_DIR=/usr/include/openssl3 OPENSSL_LIB_DIR=/usr/lib64/openssl3
 
 # The build `ort` downloads by itself needs glibc 2.38.
-RUN version=1.31.1; \
-    case "$(uname -m)" in \
-        x86_64) arch=x64 sha=c849e36a1ef3e22d4ff217b9d1ce4a3cf5b9467b975610913ae959ad5b16bdc9 ;; \
-        aarch64) arch=aarch64 sha=5317505e2da99be65f8e2775ba3c2afd6d2961fd78aba1bd8f56159f48820c78 ;; \
-    esac; \
-    curl -fsSL --retry 3 -o /tmp/ort.tgz "https://github.com/microsoft/onnxruntime/releases/download/v$version/onnxruntime-linux-$arch-$version.tgz" \
-    && echo "$sha  /tmp/ort.tgz" | sha256sum -c - \
-    && mkdir /opt/onnxruntime \
-    && tar -xzf /tmp/ort.tgz -C /opt/onnxruntime --strip-components=1 \
-    && rm /tmp/ort.tgz
-ENV ORT_LIB_PATH=/opt/onnxruntime/lib ORT_PREFER_DYNAMIC_LINK=1
+ENV ORT_LIB_PATH=/opt/ort/onnxruntime/capi ORT_PREFER_DYNAMIC_LINK=1
+RUN /opt/python/cp312-cp312/bin/pip install -q --root-user-action=ignore --no-deps --target /opt/ort onnxruntime==1.31.1 \
+    && ln -s libonnxruntime.so.1.31.1 "$ORT_LIB_PATH/libonnxruntime.so.1" \
+    && ln -s libonnxruntime.so.1 "$ORT_LIB_PATH/libonnxruntime.so"
 
 # The mounted checkout belongs to another user.
 RUN git config --system --add safe.directory '*'
