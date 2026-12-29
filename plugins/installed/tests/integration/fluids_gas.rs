@@ -19,9 +19,7 @@ use pulsar_world_registry::pulsar_scene_model::attachments;
 use pulsar_world_registry::{end_session, tick_live_components, ComponentRuntimeState};
 use serde_json::json;
 
-#[path = "common/basin.rs"]
-mod basin;
-use basin::{attach, place};
+use crate::basin::{attach, place};
 
 /// Two rooms of 5 x 4 x 3 m beside each other along x, with walls and a roof
 /// 20 cm thick, a doorway between them and a window in the far one: each

@@ -39,7 +39,7 @@ just check-submodule-pins
 
 Nothing to bump: plugins use Pulsar crates through `workspace = true` and build
 inside this workspace. No manifest may take Pulsar-Native as a git source
-(`just check-pulsar-native-git-deps`, #1662).
+(`cargo deny check sources`, #1662).
 
 ## Bumping SceneDB
 

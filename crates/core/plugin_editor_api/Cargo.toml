@@ -3,6 +3,9 @@ name = "plugin_editor_api"
 version = "0.1.0"
 edition = "2021"
 
+[package.metadata.cargo-shear]
+ignored = ["inventory", "pulsar_script_vm", "window_manager"]
+
 [dependencies]
 # The plugin gate and the engine's file layer.
 engine_fs = { workspace = true }
@@ -40,7 +43,7 @@ engine_state = { workspace = true }
 helio-core = { workspace = true, optional = true }
 # A library's parked threads must be found by the host's unlocks: `export_plugin!` attaches
 # its copy of the parking lot to the host's.
-parking_lot_core = "0.9"
+parking_lot_core = { workspace = true }
 # The shared UI and renderer libraries (feature `shared-dylibs`): see `export_plugin_build!`.
 wgpui_dylib = { workspace = true, optional = true }
 helio_dylib = { workspace = true, optional = true }

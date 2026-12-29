@@ -6,7 +6,7 @@ publish = false
 description = "Reads what a Windows library imports and exports from its bytes, and names the symbols (and their crates) another build of the engine's libraries does not have"
 
 [dependencies]
-rustc-demangle = "0.1"
+rustc-demangle = { workspace = true }
 
 [features]
 # `testing::fake_pe`: images made up in memory, for the tests of what reads them.

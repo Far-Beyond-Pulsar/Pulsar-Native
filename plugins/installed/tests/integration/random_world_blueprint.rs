@@ -17,7 +17,7 @@ use installed_plugins::voxel_plugin::voxel_component::{
 use pulsar_scenedb::World;
 use pulsar_script_vm::{Budget, Host, NativeRegistry, Program, Value, Vm};
 
-const EXAMPLE: &str = include_str!("../../../assets/examples/random_world.blueprint.json");
+const EXAMPLE: &str = include_str!("../../../../assets/examples/random_world.blueprint.json");
 
 fn program() -> Program {
     // Linking pulsar_std is what registers its nodes as natives.
