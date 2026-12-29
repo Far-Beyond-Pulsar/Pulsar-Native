@@ -14,7 +14,8 @@ use pulsar_scenedb::{Entity, World};
 use pulsar_solids::{loose::LooseSource, Ray, Region};
 use pulsar_world_registry::{attach_value, tick_live_components, ComponentRuntimeState};
 use voxel_plugin::voxel_component::{
-    asteroids::field::Field, runtime::wait_for_voxel_worlds, AsteroidFieldComponent,
+    asteroids::field::Field, component::VoxelSurface, runtime::wait_for_voxel_worlds,
+    AsteroidFieldComponent,
 };
 
 struct Space {
@@ -95,7 +96,10 @@ impl Space {
     }
 }
 
-fn lone_rock() -> AsteroidFieldComponent {
+/// Rocks of blocks, and smooth ones.
+const BOTH: [VoxelSurface; 2] = [VoxelSurface::Blocks, VoxelSurface::Smooth];
+
+fn lone_rock(voxel_surface: VoxelSurface) -> AsteroidFieldComponent {
     AsteroidFieldComponent {
         radius: 10.0,
         count: 1,
@@ -104,13 +108,18 @@ fn lone_rock() -> AsteroidFieldComponent {
         shapes: 1,
         tumble: 0.0,
         craters: 0.0,
+        voxel_surface,
         ..AsteroidFieldComponent::default()
     }
 }
 
 #[test]
 fn a_rock_that_is_hit_drifts_off_and_comes_to_rest() {
-    let mut space = Space::new(lone_rock());
+    BOTH.into_iter().for_each(hit);
+}
+
+fn hit(surface: VoxelSurface) {
+    let mut space = Space::new(lone_rock(surface));
     let from = DVec3::new(0.0, 60.0, 0.0);
     let (top, _) = space.below(from).unwrap();
     // Straight down on it, as heavy as it is.
@@ -142,7 +151,11 @@ fn a_rock_that_is_hit_drifts_off_and_comes_to_rest() {
 
 #[test]
 fn a_character_stands_on_a_rock_until_it_is_dug() {
-    let mut space = Space::new(lone_rock());
+    BOTH.into_iter().for_each(stand_and_dig);
+}
+
+fn stand_and_dig(surface: VoxelSurface) {
+    let mut space = Space::new(lone_rock(surface));
     let from = DVec3::new(0.0, 60.0, 0.0);
     let (top, _) = space.below(from).unwrap();
     let ground = from.y - top;
@@ -152,9 +165,14 @@ fn a_character_stands_on_a_rock_until_it_is_dug() {
     attach_value(&mut space.world, walker, controller).unwrap();
     space.play(3.0);
     let stood = space.at(walker);
-    // A stair of voxels may be under its rim, half a metre up.
+    // A stair of voxels may be under its rim, half a metre up; what is smooth
+    // has none.
     let over = stood.y - stands - ground;
-    assert!((-0.2..1.2).contains(&over), "{over} m over the rock");
+    let most = match surface {
+        VoxelSurface::Blocks => 1.2,
+        VoxelSurface::Smooth => 0.3,
+    };
+    assert!((-0.2..most).contains(&over), "{over} m over the rock");
 
     let edits = space.rocks().edits_at(DVec3::new(0.0, ground, 0.0), 5.0, 0);
     assert_eq!(edits.len(), 1);

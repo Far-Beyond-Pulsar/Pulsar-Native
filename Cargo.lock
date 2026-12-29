@@ -14495,6 +14495,7 @@ dependencies = [
  "pulsar_treads",
  "pulsar_world_registry",
  "rapier3d 0.35.3",
+ "rayon",
  "rust-i18n",
  "scenedb_api",
  "serde",
