@@ -157,7 +157,7 @@ inventory::submit! {
     NativeRegistration {
         build: || {
             NativeFn::builder("streaming::unload_layer")
-                .doc("Turn a layer of the level off and forget what play changed in it: when Set Layer turns it on again, also right after this, its objects are as the level has them, and those that were destroyed are back. That includes objects that play moved and those that a player carries: they are taken away. Set Layer with false keeps the changes instead, and leaves a player what they carry. An object with something under it that the level does not have there stays as it is, and so does one that does not stream, such as one with a script or one that is Always Loaded: Unload Layer does not reset it. False when the level has no such layer.")
+                .doc("Turn a layer of the level off and forget what play changed in it: when Set Layer turns it on again, also right after this, its objects are as the level has them, and those that were destroyed are back. That includes objects that play moved and those that a player carries: they are taken away. For something that a player is to keep, give them an object made in play in its place, as that is of no layer. Set Layer with false keeps the changes instead, and leaves a player what they carry. An object with something under it that the level does not have there stays as it is, and so does one that does not stream, such as one with a script or one that is Always Loaded: Unload Layer does not reset it. False when the level has no such layer.")
                 .attr("category", "Level Streaming")
                 .attr("display_name", "Unload Layer")
                 .attr("outputs", "found")
