@@ -10,18 +10,18 @@
 
 #![expect(clippy::disallowed_methods)]
 
-#[path = "common/impostor_scene.rs"]
-mod impostor_scene;
+mod common;
+use common::impostor_scene;
 
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
+use common::impostor_scene::{
+    add_object_at, add_sun, ground, lumpy_mesh, lumpy_mesh_of, read_texture, FORMAT, RADIUS, SIZE,
+};
 use engine_backend::scene::SceneWorldExt;
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use helio_mesh_api::MeshInstanceRecord;
-use impostor_scene::{
-    add_object_at, add_sun, ground, lumpy_mesh, lumpy_mesh_of, read_texture, FORMAT, RADIUS, SIZE,
-};
 use installed_plugins::meshes_plugin::meshes_component::components::{
     InstancedMeshComponent, MeshAssetPath, StaticMeshComponent,
 };

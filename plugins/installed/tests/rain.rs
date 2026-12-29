@@ -11,10 +11,9 @@ use pulsar_world_registry::set_component_property;
 use serde_json::{json, Value};
 use ui_level_editor::LevelEditorState;
 
-#[path = "common/screen.rs"]
-mod screen;
+mod common;
 
-use screen::{changed, compared, level, screen_of_dry_land, stage, Object, Screen};
+use common::screen::{changed, compared, level, screen_of_dry_land, stage, Object, Screen};
 
 /// Enough for the frame to know where the roof is, and for its history to forget
 /// the time before. The bounced light settles later, and the same in both.

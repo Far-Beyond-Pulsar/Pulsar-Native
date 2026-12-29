@@ -1,8 +1,8 @@
 //! The fixture of the Clade render regression case is the same every time: its files, and what the
 //! Clade cook makes of them. A case whose plant changed between runs would measure the plant.
 
-#[path = "../common/clade_plant.rs"]
-mod clade_plant;
+use crate::common::clade_plant;
+use crate::common::session::session;
 
 use helio_clade_build::cook::{cook_layered, CookOptions};
 use helio_clade_build::layer::Layer;
@@ -50,6 +50,7 @@ fn run() -> Vec<(&'static str, Vec<u8>)> {
 
 #[test]
 fn the_fixture_cooks_to_the_same_bytes_twice() {
+    let _session = session();
     let (first, second) = (run(), run());
     for ((name, a), (_, b)) in first.iter().zip(&second) {
         assert!(

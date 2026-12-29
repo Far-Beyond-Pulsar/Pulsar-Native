@@ -1,5 +1,5 @@
 //! The component lifecycle proof's fixture plugin (`pulsar.test_lifecycle`,
-//! `plugins/installed/tests/lifecycle.rs`): one class whose lifecycle is an
+//! `plugins/installed/tests/projects/lifecycle.rs`): one class whose lifecycle is an
 //! `ActorTable`, registered from the root's `build`, so a project that
 //! disables the plugin has none of it. Each event appends its name to a log
 //! the test reads.

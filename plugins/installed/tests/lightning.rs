@@ -11,10 +11,9 @@ use serde_json::{json, Value};
 use sky_plugin::sky_component::{lightning, AtmosphereComponent, CloudStateSource, FlashSource};
 use ui_level_editor::LevelEditorState;
 
-#[path = "common/screen.rs"]
-mod screen;
+mod common;
 
-use screen::{compared, level, mean, screen_of_dry_land, stage, Object, Screen};
+use common::screen::{compared, level, mean, screen_of_dry_land, stage, Object, Screen};
 
 /// Enough for the frame's history to forget the time before.
 const FRAMES: u32 = 60;

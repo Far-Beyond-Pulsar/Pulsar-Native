@@ -6,6 +6,8 @@
 //! `EmitterResolvePass`) across all 7 light types (point, spot, directional
 //! with disc, rect, disk, sphere, tube) and an emitting mesh.
 
+use crate::common::session::session;
+
 use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -593,6 +595,7 @@ fn spawn_light(world: &mut pulsar_scenedb::World, row: GpuLight) {
 
 #[test]
 fn inline_evaluation_matches_batch_for_every_shape_and_emitter() {
+    let _session = session();
     let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor());
     let Ok(adapter) = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,

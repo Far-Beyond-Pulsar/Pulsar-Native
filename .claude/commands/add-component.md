@@ -113,7 +113,7 @@ Physics is the reference: `plugins/vendor/physics_plugin/src/{lifecycle.rs, regi
 Lifecycle is a registry of its own, **never** `#[component_methods]`/reflected methods, so it is not a Blueprint node by construction:
 
 - `pulsar_component_lifecycle` depends on SceneDB, the event hub and the plugin gate only, never `pulsar_reflection` or the script VM (its `crate_edges` test pins this).
-- A reflected method or script native named `construct`, `begin_play`, `tick` or `end_play` (`RESERVED_METHODS`) is a leak: `pulsar_world_registry::audit::find_lifecycle_problems` fails it, because the reflection registry has no hidden flag. `plugins/installed/tests/lifecycle.rs` runs it over every installed class. Name script-facing methods differently (`step`, `start`, ...).
+- A reflected method or script native named `construct`, `begin_play`, `tick` or `end_play` (`RESERVED_METHODS`) is a leak: `pulsar_world_registry::audit::find_lifecycle_problems` fails it, because the reflection registry has no hidden flag. `plugins/installed/tests/projects/lifecycle.rs` runs it over every installed class. Name script-facing methods differently (`step`, `start`, ...).
 
 ## 5. Methods the scripts call
 
@@ -142,12 +142,12 @@ Work a lifecycle callback or system starts is recorded with `profiling::profile_
 
 ## 8. Tests
 
-- Lifecycle order and the gate: copy `plugins/installed/tests/fixtures/lifecycle_plugin` and `plugins/installed/tests/lifecycle.rs` (a fixture plugin with a probe class; order on disable, removal, despawn; plugin gate; session kinds; construct coalescing).
+- Lifecycle order and the gate: copy `plugins/installed/tests/fixtures/lifecycle_plugin` and `plugins/installed/tests/projects/lifecycle.rs` (a fixture plugin with a probe class; order on disable, removal, despawn; plugin gate; session kinds; construct coalescing).
 - Drive a class in a unit test with `pulsar_world_registry::{tick_live_components, ComponentRuntimeState, end_session}`; physics' `runtime.rs` tests are the model (two sessions do not share state, the last component ends the thread).
 - Table lookups: `ActorIndex` tests in `pulsar_component_lifecycle`.
 - The leak audit runs for every installed class once your plugin is installed (`/add-plugin`); `just arch` for layering.
 
 ```bash
-cargo test -p installed_plugins --test lifecycle
+cargo test -p installed_plugins --test projects lifecycle::
 cargo test -p pulsar_component_lifecycle -p pulsar_world_registry
 ```
