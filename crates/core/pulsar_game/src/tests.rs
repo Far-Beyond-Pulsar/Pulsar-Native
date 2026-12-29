@@ -305,6 +305,7 @@ mod generated_setup_script_section {
         // generated setup names no path.
         let project = tempfile::tempdir().unwrap();
         std::fs::create_dir_all(project.path().join("Pulsar")).unwrap();
+        let content_before = pulsar_content::current();
         pulsar_content::ContentRoot::project(project.path()).install();
         let mut game = TickLoop::new(TickMode::default(), 0);
         setup(&mut game).unwrap();
@@ -324,5 +325,6 @@ mod generated_setup_script_section {
             driver.runtime().instance_ids().is_empty(),
             "no default instances"
         );
+        pulsar_content::set_current(content_before);
     }
 }

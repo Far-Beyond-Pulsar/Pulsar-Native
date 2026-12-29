@@ -11,6 +11,7 @@
 //! | [`objects`] | object queries, creation/removal, hierarchy, name/visibility/transform edits |
 //! | [`components`] | attach/remove/enable/reorder component instances, live property edits |
 //! | [`level_io`] | `.level` file save/load |
+//! | `outside` | following what another program changed in a level's files |
 //! | [`history`] | undo/redo snapshots (editor-owned; SceneDB has no undo) |
 //! | [`classes`] | placed class instances: placement, rebuild, overrides, revert |
 //! | [`sky`] | the level's one sky (its `AtmosphereComponent`), for World Settings |
@@ -31,9 +32,11 @@ pub mod collab;
 pub mod components;
 pub mod create;
 pub mod history;
+mod left_out;
 pub mod level_io;
 pub mod objects;
 pub mod origin;
+pub(crate) mod outside;
 pub mod split_files;
 
 #[cfg(test)]

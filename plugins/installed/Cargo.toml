@@ -136,6 +136,8 @@ editor = [
 # END installed plugins
 
 [dev-dependencies]
+# Levels split into regions, for the script tests (tests/scripting_plugins.rs).
+level_files = { workspace = true }
 # Level geometry in the editor (tests/geometry.rs).
 geometry_kernel = { workspace = true }
 # Cars in a level against the bench they are tuned on (tests/vehicles.rs).

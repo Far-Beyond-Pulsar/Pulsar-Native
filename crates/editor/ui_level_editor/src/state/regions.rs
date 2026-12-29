@@ -12,9 +12,10 @@ use std::time::{Duration, Instant};
 use engine_backend::scene::lock::{SceneLockExt as _, SceneWriteGuard};
 use engine_backend::scene::SceneWorldExt as _;
 use engine_fs::virtual_fs;
-use level_files::Region;
+use level_files::{ClosedRegions, Region, RegionSize};
 use parking_lot::RwLock;
 use plugin_editor_api::undo::lock;
+use serde::{Deserialize, Serialize};
 
 use super::scene::{SceneDomain, SceneEdit};
 use super::{EditorLoadingTask, LevelEditorState};
@@ -86,6 +87,26 @@ impl SceneDomain {
         waits
     }
 
+    /// Put `prepared`, just read from `files`, into the level in one go. The undo
+    /// history must not be locked.
+    fn bring_regions(&mut self, files: &Handle, prepared: PreparedLevel) {
+        self.note_what_differs(files, &prepared);
+        level_io::open_regions(&mut self.world_mut(), prepared);
+        self.bring_history_up_to_date();
+    }
+
+    /// Note for the undo history what another program had changed in `prepared`,
+    /// read from `files`, before any of it comes in: only what is closed is noted
+    /// as the history has it. [`Self::bring_history_up_to_date`] uses it once the
+    /// regions are open; if they do not open, it waits for the next time.
+    fn note_what_differs(&mut self, files: &Handle, prepared: &PreparedLevel) {
+        let changed = level_io::changed_in(files, prepared);
+        if !changed.is_empty() {
+            let before = self.note_for_history(&changed);
+            self.unfollowed.extend(before);
+        }
+    }
+
     /// Take `regions` out of the editor. The level has to be saved.
     pub fn close_regions(&mut self, regions: &BTreeSet<Region>) -> Result<(), RegionsBusy> {
         if let Some(busy) = self.regions_busy() {
@@ -96,6 +117,13 @@ impl SceneDomain {
         }
         let selected = self.selected_objects();
         level_io::close_regions(&mut self.world_mut(), regions);
+        self.keep_selected(&selected);
+        self.regions_changed();
+        Ok(())
+    }
+
+    /// Select what is left of `selected`, after others went.
+    pub(super) fn keep_selected(&mut self, selected: &[ObjectId]) {
         let left: Vec<ObjectId> = {
             let world = self.world();
             let is_here = |id: &ObjectId| world.entity_for(id).is_some();
@@ -104,11 +132,9 @@ impl SceneDomain {
         if left.len() != selected.len() {
             self.select_objects(&left);
         }
-        self.regions_changed();
-        Ok(())
     }
 
-    fn regions_changed(&mut self) {
+    pub(super) fn regions_changed(&mut self) {
         self.construct_pump.request_rescan();
         self.bump_revision(false);
     }
@@ -118,9 +144,9 @@ impl SceneDomain {
     /// what it changes.
     pub(crate) fn regions_of_next_step(&self, redo: bool) -> BTreeSet<Region> {
         let needs = {
-            let mut history = lock(self.history());
+            let history = lock(self.history());
             let next = if redo {
-                history.redo_entries_mut().next().map(|edit| &*edit)
+                history.redo_entries().next()
             } else {
                 history.undo_entries().next_back()
             };
@@ -137,10 +163,18 @@ impl SceneDomain {
     }
 
     /// Open what the next step needs, now. `false` when it cannot be read: the
-    /// step has to stay in the history, as it may be read later.
+    /// step has to stay in the history, as it may be read later. The history must
+    /// not be locked: what opens may change the step, or drop it.
     pub(super) fn open_for_next_step(&mut self, redo: bool) -> bool {
-        let regions = self.regions_of_next_step(redo);
-        self.read_and_open(&regions)
+        loop {
+            let revision = lock(&self.history).revision();
+            let regions = self.regions_of_next_step(redo);
+            let is_open = self.read_and_open(&regions);
+            // Another step is next when this one was dropped.
+            if !is_open || lock(&self.history).revision() == revision {
+                return is_open;
+            }
+        }
     }
 
     fn read_and_open(&mut self, regions: &BTreeSet<Region>) -> bool {
@@ -153,7 +187,7 @@ impl SceneDomain {
         };
         let registry = classes::project_registry();
         match level_io::prepare_regions(&files, regions, &registry) {
-            Ok(prepared) => level_io::open_regions(&mut self.world_mut(), prepared),
+            Ok(prepared) => self.bring_regions(&files, prepared),
             Err(error) => {
                 tracing::error!("{error}");
                 self.pending_notice = Some(error);
@@ -183,8 +217,9 @@ fn is_open(scene: &SceneDomain, files: &Handle) -> bool {
 /// happens when another level is open by now. The error is for the person.
 ///
 /// It reads the files, which may take long: not for the UI thread. The level can
-/// be edited meanwhile. Then it is held while the objects come in, a slice at a
-/// time.
+/// be edited meanwhile, and follow what another program changes in its files;
+/// what was read may be too old then, and is read again. Then it is held while the
+/// objects come in, a slice at a time.
 pub(crate) async fn open_in_steps(
     state: &RwLock<LevelEditorState>,
     files: &Handle,
@@ -201,8 +236,8 @@ pub(crate) async fn open_in_steps(
 }
 
 /// [`open_in_steps`] with what was read of `files` when they had these
-/// [`split_files::closings`]. `false` when there were more since: nothing has
-/// opened, and the files have to be read again.
+/// [`split_files::closings`]. `false` when there were more since, or a change in
+/// the files was followed: nothing has opened, and they have to be read again.
 pub(crate) async fn open_prepared(
     state: &RwLock<LevelEditorState>,
     files: &Handle,
@@ -213,13 +248,17 @@ pub(crate) async fn open_prepared(
     let _one = ONE_AT_A_TIME.lock().await;
     let (_held, loading) = {
         // Nobody else finds the level free between the question and the hold.
-        let state = state.write();
+        let mut state = state.write();
         if let Some(busy) = state.scene.regions_busy() {
             return Err(busy.text());
         }
-        // No region closes from here on.
-        if split_files::closings(files) != closings {
+        // No region closes from here on, and nothing is followed.
+        let is_same = split_files::closings(files) == closings;
+        if !is_same || !level_io::is_up_to_date(files, &prepared) {
             return Ok(false);
+        }
+        if is_open(&state.scene, files) {
+            state.scene.note_what_differs(files, &prepared);
         }
         (state.scene.hold(), begin_loading(&state))
     };
@@ -236,6 +275,7 @@ pub(crate) async fn open_prepared(
         return Ok(true);
     }
     arriving.have_opened(&state.scene.world());
+    state.scene.bring_history_up_to_date();
     state.scene.regions_changed();
     Ok(true)
 }
@@ -343,7 +383,15 @@ pub(crate) async fn bring_closed_regions(
 const MOST_LEVELS: usize = 64;
 
 /// By level, project-relative.
-type Remembered = BTreeMap<String, BTreeSet<Region>>;
+type Remembered = BTreeMap<String, Closed>;
+
+#[derive(Serialize, Deserialize)]
+#[serde(untagged)]
+enum Closed {
+    /// From when all regions had the size that is the default now.
+    WithoutSize(BTreeSet<Region>),
+    WithSize(ClosedRegions),
+}
 
 fn file(project: &Path) -> PathBuf {
     project
@@ -371,12 +419,17 @@ pub(crate) fn heads_cache(project: &Path, level: &Path) -> Option<PathBuf> {
     Some(folder.join(name).with_extension("json"))
 }
 
-/// The regions that were closed in this level when it was open last. Empty when
+/// The regions that were closed in this level when it was open last. `None` when
 /// none was closed, or nothing is remembered. It reads the disk.
-pub(crate) fn remembered(project: &Path, level: &Path) -> BTreeSet<Region> {
-    let key = key(project, level);
-    key.and_then(|key| read(project).remove(&key))
-        .unwrap_or_default()
+pub(crate) fn remembered(project: &Path, level: &Path) -> Option<ClosedRegions> {
+    let closed = read(project).remove(&key(project, level)?)?;
+    Some(match closed {
+        Closed::WithoutSize(regions) => ClosedRegions {
+            size: RegionSize::DEFAULT,
+            regions,
+        },
+        Closed::WithSize(closed) => closed,
+    })
 }
 
 /// Held from reading the file to writing it, so that no other level's regions
@@ -384,12 +437,12 @@ pub(crate) fn remembered(project: &Path, level: &Path) -> BTreeSet<Region> {
 /// may be forgotten, which then opens whole.
 static WRITES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
-/// Remember, for this user, that `closed` are closed in `level`. It writes to
-/// the disk.
+/// Remember, for this user, that `closed` are closed in `level`; `None`:
+/// nothing is. It writes to the disk.
 pub(crate) fn remember(
     project: &Path,
     level: &Path,
-    closed: BTreeSet<Region>,
+    closed: Option<ClosedRegions>,
 ) -> anyhow::Result<()> {
     let Some(key) = key(project, level) else {
         return Ok(());
@@ -400,8 +453,8 @@ pub(crate) fn remember(
     while all.len() >= MOST_LEVELS {
         all.pop_first();
     }
-    if !closed.is_empty() {
-        all.insert(key, closed);
+    if let Some(closed) = closed.filter(|it| !it.regions.is_empty()) {
+        all.insert(key, Closed::WithSize(closed));
     }
     let file = file(project);
     if let Some(folder) = file.parent() {
@@ -419,12 +472,15 @@ mod tests {
         let project = tempfile::tempdir().unwrap();
         let project = project.path();
         let (town, sea) = (project.join("scene/town.level"), project.join("sea.level"));
-        let closed = BTreeSet::from([Region { x: 1, z: -2 }]);
+        let closed = Some(ClosedRegions {
+            size: RegionSize::LOWEST,
+            regions: BTreeSet::from([Region { x: 1, z: -2 }]),
+        });
         remember(project, &town, closed.clone()).unwrap();
         assert_eq!(remembered(project, &town), closed);
-        assert!(remembered(project, &sea).is_empty());
-        remember(project, &town, BTreeSet::new()).unwrap();
-        assert!(remembered(project, &town).is_empty());
+        assert_eq!(remembered(project, &sea), None);
+        remember(project, &town, None).unwrap();
+        assert_eq!(remembered(project, &town), None);
         for number in 0..100 {
             let level = project.join(format!("{number}.level"));
             remember(project, &level, closed.clone()).unwrap();
@@ -433,10 +489,30 @@ mod tests {
     }
 
     #[test]
+    fn what_was_remembered_without_a_size_still_counts() {
+        let project = tempfile::tempdir().unwrap();
+        let project = project.path();
+        let (town, sea) = (project.join("town.level"), project.join("sea.level"));
+        std::fs::create_dir_all(file(project).parent().unwrap()).unwrap();
+        std::fs::write(file(project), r#"{"town.level":[{"x":1,"z":-2}]}"#).unwrap();
+        let closed = Some(ClosedRegions {
+            size: RegionSize::DEFAULT,
+            regions: BTreeSet::from([Region { x: 1, z: -2 }]),
+        });
+        assert_eq!(remembered(project, &town), closed);
+        // It stays when another level is remembered.
+        remember(project, &sea, closed.clone()).unwrap();
+        assert_eq!(remembered(project, &town), closed);
+    }
+
+    #[test]
     fn levels_that_are_remembered_at_once_are_all_kept() {
         let project = tempfile::tempdir().unwrap();
         let project = project.path();
-        let closed = BTreeSet::from([Region { x: 1, z: -2 }]);
+        let closed = Some(ClosedRegions {
+            size: RegionSize::DEFAULT,
+            regions: BTreeSet::from([Region { x: 1, z: -2 }]),
+        });
         std::thread::scope(|scope| {
             for number in 0..32 {
                 let (level, closed) = (project.join(format!("{number}.level")), closed.clone());
