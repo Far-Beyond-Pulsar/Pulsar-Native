@@ -328,14 +328,14 @@ impl Default for TcpSimultaneousOpen {
 /// Determine if an error is retryable
 fn should_retry(error: &anyhow::Error) -> bool {
     if let Some(io_error) = error.downcast_ref::<io::Error>() {
-        match io_error.kind() {
-            io::ErrorKind::ConnectionRefused => true,
-            io::ErrorKind::ConnectionReset => true,
-            io::ErrorKind::TimedOut => true,
-            io::ErrorKind::WouldBlock => true,
-            io::ErrorKind::AddrInUse => true,
-            _ => false,
-        }
+        matches!(
+            io_error.kind(),
+            io::ErrorKind::ConnectionRefused
+                | io::ErrorKind::ConnectionReset
+                | io::ErrorKind::TimedOut
+                | io::ErrorKind::WouldBlock
+                | io::ErrorKind::AddrInUse
+        )
     } else {
         false
     }

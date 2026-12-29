@@ -296,17 +296,17 @@ pub fn ensure_gpu_mirror(
     for registration in pulsar_plugins::registered::<ObjectJoinRegistration>() {
         (registration.register_columns)(&mut gpu_store, &device);
     }
-    ComponentOwner::register_gpu_columns_growable(&mut gpu_store, 4096, &device);
-    ObjectHidden::register_gpu_columns_growable(&mut gpu_store, 1024, &device);
+    ComponentOwner::register_gpu_columns_growable(&gpu_store, 4096, &device);
+    ObjectHidden::register_gpu_columns_growable(&gpu_store, 1024, &device);
     // Which objects are selected, for the editor's selection outline.
-    ObjectSelected::register_gpu_columns_growable(&mut gpu_store, 1024, &device);
+    ObjectSelected::register_gpu_columns_growable(&gpu_store, 1024, &device);
     // Which objects other participants of a shared session have selected, and in what color.
-    ObjectRemoteSelected::register_gpu_columns_growable(&mut gpu_store, 1024, &device);
+    ObjectRemoteSelected::register_gpu_columns_growable(&gpu_store, 1024, &device);
     // Each object's parent, for the hierarchy resolve (transforms are parent-relative).
-    ObjectParent::register_gpu_columns_growable(&mut gpu_store, 1024, &device);
+    ObjectParent::register_gpu_columns_growable(&gpu_store, 1024, &device);
     // Which objects are rigid frames, and their slot in the coordinate-space table.
-    ObjectFrame::register_gpu_columns_growable(&mut gpu_store, 64, &device);
-    TransformRow::register_gpu_columns_growable(&mut gpu_store, 1024, &device);
+    ObjectFrame::register_gpu_columns_growable(&gpu_store, 64, &device);
+    TransformRow::register_gpu_columns_growable(&gpu_store, 1024, &device);
     // Every plugin's kind's source rows.
     for registration in pulsar_plugins::registered::<SceneRowsRegistration>() {
         (registration.register_columns)(&mut gpu_store, &device);

@@ -81,7 +81,7 @@ pub enum FrameStage {
 }
 
 static EPOCH: OnceLock<Instant> = OnceLock::new();
-#[allow(clippy::declare_interior_mutable_const)]
+#[expect(clippy::declare_interior_mutable_const)]
 const ZERO: AtomicU64 = AtomicU64::new(0);
 /// 0 = not taken. One chain is followed at a time.
 static SLOTS: [AtomicU64; STAMPS] = [ZERO; STAMPS];

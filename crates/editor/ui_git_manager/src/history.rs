@@ -170,13 +170,13 @@ fn collect_refs(repo: &Repository) -> HashMap<Oid, Vec<RefLabel>> {
             .push(RefLabel { name: label, kind });
     }
     // A detached HEAD is shown as its own label.
-    if head_name.is_none() {
-        if let Some(oid) = head_oid {
-            map.entry(oid).or_default().push(RefLabel {
-                name: "HEAD".to_string(),
-                kind: RefKind::Head,
-            });
-        }
+    if head_name.is_none()
+        && let Some(oid) = head_oid
+    {
+        map.entry(oid).or_default().push(RefLabel {
+            name: "HEAD".to_string(),
+            kind: RefKind::Head,
+        });
     }
     for labels in map.values_mut() {
         labels.sort_by_key(|label| match label.kind {
@@ -306,13 +306,12 @@ pub fn load_commit_detail(repo_path: &Path, hash: &str) -> Result<CommitDetail, 
             change.old_path = old_path;
         }
         // Line counts are only worth their cost on commits of a sane size.
-        if index < 400 {
-            if let Ok(Some(patch)) = git2::Patch::from_diff(&diff, index) {
-                if let Ok((_, additions, deletions)) = patch.line_stats() {
-                    change.additions = additions;
-                    change.deletions = deletions;
-                }
-            }
+        if index < 400
+            && let Ok(Some(patch)) = git2::Patch::from_diff(&diff, index)
+            && let Ok((_, additions, deletions)) = patch.line_stats()
+        {
+            change.additions = additions;
+            change.deletions = deletions;
         }
         files.push(change);
     }

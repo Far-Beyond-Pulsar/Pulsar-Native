@@ -8,7 +8,7 @@
 //! name of a library of a package outside the workspace carries a hash of that graph, and the
 //! symbols carry the hash of their crate. None of that is the plugin API version. So a plugin
 //! built yesterday does not load beside a shared library rebuilt today, and the OS says only
-//! "LoadLibraryExW failed". [`explain`] reads the plugin's import table and says which library
+//! "LoadLibraryExW failed". [`explain_load`] reads the plugin's import table and says which library
 //! it asked for that is not there, and what to run.
 
 // The real disk, not a project provider: see architecture/std-fs-allowed.txt.
@@ -46,15 +46,12 @@ pub fn diagnose(bytes: &[u8], places: &[std::path::PathBuf]) -> (Vec<String>, Ve
     })
 }
 
-/// What to tell the person when the library at `path` would not load: the libraries it imports
+/// What to tell the person when a plugin library would not load: the libraries it imports
 /// that are in none of the places the loader looks, the symbols it imports that a library there
 /// does not export, and what to run.
-pub fn explain(path: &Path, os_message: &str) -> String {
-    explain_load(path, path, os_message)
-}
-
-/// [`explain`] for a plugin `original` that was loaded from `loaded` (a renamed copy, see
-/// [`compat_copy`], or the plugin itself).
+///
+/// `original` is the plugin; it was loaded from `loaded` (a renamed copy, see [`compat_copy`], or
+/// the plugin itself).
 pub fn explain_load(original: &Path, loaded: &Path, os_message: &str) -> String {
     let mut places: Vec<std::path::PathBuf> = Vec::new();
     places.extend(original.parent().map(Path::to_path_buf));

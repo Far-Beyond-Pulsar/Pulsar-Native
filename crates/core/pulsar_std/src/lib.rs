@@ -59,7 +59,7 @@ pub use pulsar_macros::{blueprint, blueprint_type, bp_import, exec_output};
 // =============================================================================
 
 /// Node type for the `#[blueprint(type: ...)]` attribute
-#[allow(non_camel_case_types)]
+#[expect(non_camel_case_types)]
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum NodeTypes {
     /// Pure function: no side effects, no exec pins, only data flow

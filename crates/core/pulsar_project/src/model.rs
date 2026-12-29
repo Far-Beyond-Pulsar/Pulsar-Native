@@ -361,7 +361,7 @@ fn usable_local_plugins(
 /// Add to `local` the plugins of the project's downloaded packages that are on
 /// and allowed, and return which packages those are. One that cannot go in is
 /// a problem and is listed in `left_out`.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn add_package_plugins(
     project_root: &Path,
     index: &SdkIndex,

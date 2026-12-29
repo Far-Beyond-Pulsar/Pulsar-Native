@@ -52,7 +52,7 @@ pub struct AccountMenuItem {
 
 impl ProfileDropdown {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        Self::with_menu_items(|| Vec::new(), cx)
+        Self::with_menu_items(Vec::new, cx)
     }
 
     /// A dropdown that also lists `menu_items()`, grouped by section.

@@ -132,12 +132,12 @@ fn say(heard: &Heard, result: &mut u64, refused: &mut u64, cx: &mut App) {
         lines.push(line.to_string());
     }
     *result = newest;
-    if let Some((at, why)) = &heard.refused {
-        if *at > *refused {
-            *refused = *at;
-            bad = true;
-            lines.push(t!("LiveEdit.Refused", why = why).to_string());
-        }
+    if let Some((at, why)) = &heard.refused
+        && *at > *refused
+    {
+        *refused = *at;
+        bad = true;
+        lines.push(t!("LiveEdit.Refused", why = why).to_string());
     }
     if lines.is_empty() {
         return;

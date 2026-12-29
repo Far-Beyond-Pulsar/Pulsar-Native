@@ -381,9 +381,8 @@ macro_rules! into_native {
         {
             fn into_native(self) -> (Vec<Param>, Type, Box<NativeImpl>) {
                 let params = vec![$(Param::new($arg::script_type())),*];
-                #[allow(unused_variables)]
-                let call = move |_host: &mut Host<'_>, args: &mut [Value]| {
-                    self($(arg::<$arg>(args, $idx)?),*).into_result()
+                let call = move |_host: &mut Host<'_>, _args: &mut [Value]| {
+                    self($(arg::<$arg>(_args, $idx)?),*).into_result()
                 };
                 (params, R::script_type(), Box::new(call))
             }
@@ -397,9 +396,8 @@ macro_rules! into_native {
         {
             fn into_native(self) -> (Vec<Param>, Type, Box<NativeImpl>) {
                 let params = vec![$(Param::new($arg::script_type())),*];
-                #[allow(unused_variables)]
-                let call = move |host: &mut Host<'_>, args: &mut [Value]| {
-                    self(host, $(arg::<$arg>(args, $idx)?),*).into_result()
+                let call = move |host: &mut Host<'_>, _args: &mut [Value]| {
+                    self(host, $(arg::<$arg>(_args, $idx)?),*).into_result()
                 };
                 (params, R::script_type(), Box::new(call))
             }

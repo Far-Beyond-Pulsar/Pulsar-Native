@@ -531,10 +531,9 @@ impl AgentChatPanel {
             .messages
             .get(message_ix)
             .is_some_and(|message| !message.content.trim().is_empty())
+            && super::settings::auto_next_steps()
         {
-            if super::settings::auto_next_steps() {
-                self.request_next_steps(cx);
-            }
+            self.request_next_steps(cx);
         }
     }
 
@@ -566,16 +565,14 @@ impl AgentChatPanel {
             if is_empty && dix + 1 == self.display_items.len() {
                 // Replace the empty bubble with the error message rather
                 // than leaving a blank card above the error indicator.
-                if let Some(item) = self.display_items.get_mut(dix) {
-                    if let DisplayItem::AssistantMessage {
-                        content,
-                        is_streaming,
-                        ..
-                    } = item
-                    {
-                        *is_streaming = false;
-                        *content = error_text.clone();
-                    }
+                if let Some(DisplayItem::AssistantMessage {
+                    content,
+                    is_streaming,
+                    ..
+                }) = self.display_items.get_mut(dix)
+                {
+                    *is_streaming = false;
+                    *content = error_text.clone();
                 }
             } else if let Some(DisplayItem::AssistantMessage {
                 content,

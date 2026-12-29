@@ -46,7 +46,7 @@ pub(crate) struct SourceSlot {
 /// How far a diagnostic's file preview is.
 pub(crate) enum Preview {
     /// Being read; dropping the task drops its result.
-    Reading(#[allow(dead_code)] gpui::Task<()>),
+    Reading(#[expect(dead_code)] gpui::Task<()>),
     /// Read: the lines around the problem and how many, or `None` when the
     /// file has no such line.
     Read(Option<(String, usize)>),

@@ -1703,7 +1703,6 @@ impl SpriteEditor {
     }
 }
 
-#[allow(dead_code)]
 fn _unused(_: &RefCell<()>, _: widgets::Cx) {}
 
 #[cfg(test)]

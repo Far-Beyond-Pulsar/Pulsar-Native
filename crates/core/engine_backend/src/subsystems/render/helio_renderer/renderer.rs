@@ -1693,7 +1693,7 @@ impl HelioRenderer {
         if self.inner.is_none() {
             return true;
         }
-        *applied != super::pipelines::pipeline_state(self.requested_pipeline.get().as_deref())
+        *applied != self.requested_pipeline.state()
     }
 
     /// Drop the Helio renderer (graph, passes and their GPU resources). The

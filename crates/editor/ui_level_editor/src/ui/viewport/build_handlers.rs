@@ -150,7 +150,7 @@ pub(super) fn handle_mouse_move(
 /// Takes the pointer for a camera drag starting at `event` and records where it
 /// was taken. Returns whether it was taken; the caller then marks which drag
 /// holds it and starts relative motion.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn take_pointer(
     event: &gpui::MouseDownEvent,
     window: &mut gpui::Window,

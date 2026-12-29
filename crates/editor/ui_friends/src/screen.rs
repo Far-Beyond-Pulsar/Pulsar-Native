@@ -85,10 +85,10 @@ impl FriendsScreen {
                             }
                             cx.notify();
                         }
-                        InputEvent::PressEnter { .. } => {
-                            if !this.add_friend_username.trim().is_empty() {
-                                crate::handlers::on_send_friend_request(this, cx);
-                            }
+                        InputEvent::PressEnter { .. }
+                            if !this.add_friend_username.trim().is_empty() =>
+                        {
+                            crate::handlers::on_send_friend_request(this, cx);
                         }
                         _ => {}
                     },

@@ -162,7 +162,9 @@ impl LoadedTexture {
     /// The format to cook for a request of `format`: BC7 needs a width and
     /// height divisible by 4, so other sizes are cooked uncompressed.
     fn effective_format(&self, format: CookFormat) -> CookFormat {
-        if format.is_block_compressed() && (self.width % 4 != 0 || self.height % 4 != 0) {
+        if format.is_block_compressed()
+            && (!self.width.is_multiple_of(4) || !self.height.is_multiple_of(4))
+        {
             CookFormat::Rgba8
         } else {
             format
@@ -328,10 +330,10 @@ impl LoadedTexture {
                 .effective_format(self.preferred_format_for(usage))
                 .code() as usize;
             let column = Self::usage_column(usage);
-            if let Some(residency) = self.held.cooked[row][column].get() {
-                if !residency.is_resident() {
-                    drop(residency.prefetch());
-                }
+            if let Some(residency) = self.held.cooked[row][column].get()
+                && !residency.is_resident()
+            {
+                drop(residency.prefetch());
             }
         }
     }
@@ -511,10 +513,10 @@ pub fn texture_source(path: &str) -> Option<String> {
         return None;
     }
     let mut full = std::path::PathBuf::from(path);
-    if full.is_relative() {
-        if let Some(root) = engine_state::get_project_path() {
-            full = std::path::Path::new(&root).join(full);
-        }
+    if full.is_relative()
+        && let Some(root) = engine_state::get_project_path()
+    {
+        full = std::path::Path::new(&root).join(full);
     }
     Some(texture_source_for_file(&full))
 }
@@ -622,10 +624,10 @@ fn source_resolved_with(
         .ok()
         .and_then(|wanted| wanted.get(source).cloned())
         .unwrap_or_default();
-    if let Some(extra) = extra {
-        if !uses.contains(&extra) {
-            uses.push(extra);
-        }
+    if let Some(extra) = extra
+        && !uses.contains(&extra)
+    {
+        uses.push(extra);
     }
     let claimed: Vec<String> = claimed_groups()
         .lock()
@@ -1408,13 +1410,13 @@ fn note_entry_sampler(
         .read()
         .ok()
         .and_then(|store| store.entry(handle_id(handle)).map(|entry| entry.sampler));
-    if current.map_or(true, |current| current == class) {
+    if current.is_none_or(|current| current == class) {
         return;
     }
-    if let Ok(mut store) = store.write() {
-        if let Err(error) = store.set_sampler(handle, class) {
-            tracing::warn!("could not set a texture's sampler class: {error:?}");
-        }
+    if let Ok(mut store) = store.write()
+        && let Err(error) = store.set_sampler(handle, class)
+    {
+        tracing::warn!("could not set a texture's sampler class: {error:?}");
     }
 }
 
@@ -1435,10 +1437,10 @@ fn note_entry_mode(mirror: &pulsar_scenedb::gpu::GpuMirrorHandle, handle: u32, f
     if current == Some(mode) {
         return;
     }
-    if let Ok(mut store) = store.write() {
-        if let Err(error) = store.set_mode(handle, mode) {
-            tracing::warn!("could not set a texture's read mode: {error:?}");
-        }
+    if let Ok(mut store) = store.write()
+        && let Err(error) = store.set_mode(handle, mode)
+    {
+        tracing::warn!("could not set a texture's read mode: {error:?}");
     }
 }
 
@@ -1459,7 +1461,7 @@ fn resident_slot_with(
 /// The slot `image` holds, with the levels from `first_level` (or, `None`, from
 /// the finest the detail bias, the component's size limit and the texture's
 /// demand allow) in its texture.
-#[allow(clippy::too_many_arguments)]
+#[expect(clippy::too_many_arguments)]
 fn resident_slot_at(
     id: AssetId,
     version: u64,
@@ -1755,10 +1757,10 @@ pub fn detail_pending(mirror: &pulsar_scenedb::gpu::GpuMirrorHandle) -> bool {
 /// Lets go of the read held for `key` of `address`'s store, once its texture
 /// wants no finer level: it would fill the read-ahead for good.
 fn drop_read(address: usize, key: &BoundKey) {
-    if let Ok(mut registry) = bound_registry().lock() {
-        if let Some(state) = registry.stores.get_mut(&address) {
-            state.reading.remove(key);
-        }
+    if let Ok(mut registry) = bound_registry().lock()
+        && let Some(state) = registry.stores.get_mut(&address)
+    {
+        state.reading.remove(key);
     }
 }
 
@@ -2295,17 +2297,17 @@ impl BoundRegistry {
 
     /// Mark `address`'s store idle at `generation` when it is quiescent.
     fn settle(&self, address: usize, generation: u64) {
-        if let Some(state) = self.stores.get(&address) {
-            if self.quiescent(address, generation) {
-                state
-                    .flags
-                    .idle_generation
-                    .store(generation, AtomicOrdering::Release);
-                state
-                    .flags
-                    .work_pending
-                    .store(false, AtomicOrdering::Release);
-            }
+        if let Some(state) = self.stores.get(&address)
+            && self.quiescent(address, generation)
+        {
+            state
+                .flags
+                .idle_generation
+                .store(generation, AtomicOrdering::Release);
+            state
+                .flags
+                .work_pending
+                .store(false, AtomicOrdering::Release);
         }
     }
 }
@@ -2805,11 +2807,11 @@ pub fn reconcile_detail_within(
         }
     };
     let set_level = |key: BoundKey, level: u32| {
-        if let Ok(mut registry) = bound_registry().lock() {
-            if let Some(entry) = registry.entries.get_mut(&key) {
-                entry.level = level;
-                entry.failures = 0;
-            }
+        if let Ok(mut registry) = bound_registry().lock()
+            && let Some(entry) = registry.entries.get_mut(&key)
+        {
+            entry.level = level;
+            entry.failures = 0;
         }
     };
 
@@ -2925,10 +2927,10 @@ pub fn reconcile_detail_within(
         if cooked.is_some() {
             // In memory after all (or again): a read still held for it is spent,
             // and must not fill the read-ahead for good.
-            if let Ok(mut registry) = bound_registry().lock() {
-                if let Some(state) = registry.stores.get_mut(&address) {
-                    state.reading.remove(&key);
-                }
+            if let Ok(mut registry) = bound_registry().lock()
+                && let Some(state) = registry.stores.get_mut(&address)
+            {
+                state.reading.remove(&key);
             }
         } else {
             // A read started earlier, finished: its result is held by it.
@@ -3213,10 +3215,10 @@ fn evict_unseen(
             "texture {:032x} unseen for a long time: its video memory and physical slot are given back",
             key.1.0
         );
-        if let Ok(mut registry) = bound_registry().lock() {
-            if let Some(entry) = registry.entries.get_mut(key) {
-                entry.vacancy = VACANT;
-            }
+        if let Ok(mut registry) = bound_registry().lock()
+            && let Some(entry) = registry.entries.get_mut(key)
+        {
+            entry.vacancy = VACANT;
         }
         if !memory_pressure && !physical_pressure(mirror, policy.slots_warn_percent) {
             break;
@@ -3295,10 +3297,10 @@ fn refresh_group_values() {
             if let Ok(mut set) = resizing().lock() {
                 set.insert(source.clone());
             }
-        } else if let Ok(mut set) = resizing().lock() {
-            if !set.is_empty() {
-                set.remove(source);
-            }
+        } else if let Ok(mut set) = resizing().lock()
+            && !set.is_empty()
+        {
+            set.remove(source);
         }
         let next = GroupValues {
             max_size: entry.values.max_size,

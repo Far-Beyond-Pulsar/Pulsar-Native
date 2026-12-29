@@ -189,10 +189,7 @@ impl RunningGame {
     pub(super) fn quit_requested(&self) -> bool {
         match self {
             Self::Library(host) => host.quit_requested(),
-            Self::Editor(host) => host
-                .game
-                .as_ref()
-                .map_or(true, InEditorGame::quit_requested),
+            Self::Editor(host) => host.game.as_ref().is_none_or(InEditorGame::quit_requested),
         }
     }
 

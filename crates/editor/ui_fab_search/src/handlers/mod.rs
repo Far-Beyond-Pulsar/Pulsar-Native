@@ -293,7 +293,7 @@ pub(crate) fn on_toggle_like(
             cx.update(|cx| {
                 let _ = this.update(cx, |view, cx| {
                     view.like_inflight.remove(&uid);
-                    if let Err(_) = result {
+                    if result.is_err() {
                         if currently_liked {
                             view.liked_uids.insert(uid);
                         } else {
@@ -354,10 +354,10 @@ pub(crate) fn on_open_item_detail(
                             for url in urls {
                                 view.ensure_image_loaded(url, cx);
                             }
-                            if let Some(ref user) = detail.user {
-                                if let Some(url) = user.avatar_url(128) {
-                                    view.ensure_image_loaded(url.to_string(), cx);
-                                }
+                            if let Some(ref user) = detail.user
+                                && let Some(url) = user.avatar_url(128)
+                            {
+                                view.ensure_image_loaded(url.to_string(), cx);
                             }
                             view.item_detail = Some(detail);
                         }

@@ -2,7 +2,6 @@
 //! properties, value types with methods, and the frontend query API.
 
 // `#[derive(Reflectable)]` names its type-info static after the type.
-#![allow(non_upper_case_globals)]
 
 use crate::common::{float, Asm, Harness};
 use pulsar_reflection::{reflect_methods, Reflectable};

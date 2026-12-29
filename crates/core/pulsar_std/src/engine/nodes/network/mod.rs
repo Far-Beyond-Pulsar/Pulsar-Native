@@ -181,7 +181,7 @@ pub fn is_private_ip(ip: String) -> bool {
 /// Validates a port number.
 #[blueprint(type: crate::NodeTypes::pure, category: "Network", color: "#16A085")]
 pub fn validate_port(port: i64) -> bool {
-    port >= PORT_MIN && port <= PORT_MAX
+    (PORT_MIN..=PORT_MAX).contains(&port)
 }
 
 /// Check if port is well-known (0-1023).
@@ -196,7 +196,7 @@ pub fn validate_port(port: i64) -> bool {
 /// Checks if a port is in the well-known range (0-1023).
 #[blueprint(type: crate::NodeTypes::pure, category: "Network", color: "#16A085")]
 pub fn is_well_known_port(port: i64) -> bool {
-    port >= OCTET_MIN && port <= WELL_KNOWN_PORT_MAX
+    (OCTET_MIN..=WELL_KNOWN_PORT_MAX).contains(&port)
 }
 
 /// Check if port is registered (1024-49151).
@@ -211,7 +211,7 @@ pub fn is_well_known_port(port: i64) -> bool {
 /// Checks if a port is in the registered range (1024-49151).
 #[blueprint(type: crate::NodeTypes::pure, category: "Network", color: "#16A085")]
 pub fn is_registered_port(port: i64) -> bool {
-    port >= REGISTERED_PORT_MIN && port <= REGISTERED_PORT_MAX
+    (REGISTERED_PORT_MIN..=REGISTERED_PORT_MAX).contains(&port)
 }
 
 /// Check if port is dynamic/private (49152-65535).
@@ -226,7 +226,7 @@ pub fn is_registered_port(port: i64) -> bool {
 /// Checks if a port is in the dynamic/private range (49152-65535).
 #[blueprint(type: crate::NodeTypes::pure, category: "Network", color: "#16A085")]
 pub fn is_dynamic_port(port: i64) -> bool {
-    port >= DYNAMIC_PORT_MIN && port <= PORT_MAX
+    (DYNAMIC_PORT_MIN..=PORT_MAX).contains(&port)
 }
 
 // =============================================================================

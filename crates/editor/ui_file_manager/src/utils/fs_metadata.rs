@@ -156,6 +156,12 @@ impl FsMetadataManager {
     }
 }
 
+impl Default for FsMetadataManager {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

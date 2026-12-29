@@ -296,7 +296,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      # Below 1.0.0 no tests run, here or in release.yml, but one (plugin-costs):
+      # Below 1.0.0 no tests run, here or in release.yml, but two (plugin-costs):
       # the other steps and jobs that test are skipped. Formatting, clippy, the
       # guards and the compile checks run.
       - name: Tests run from 1.0.0
@@ -317,12 +317,6 @@ jobs:
       # clippy is a superset of `cargo check`, so it replaces it here.
       - name: clippy (includes cargo check)
         run: scripts/clippy.sh
-
-      # Warnings in Pulsar-Native's own crates (not the submodules') may not grow:
-      # architecture/clippy-warnings.txt holds the number (#2295).
-      - name: clippy warning count (own crates)
-        shell: pwsh
-        run: ./scripts/clippy-warning-count.ps1 target/clippy-lib.json
 
       # The public API and its runtime library share the engine's pinned dependencies.
       # Target them from the locked workspace, not from SceneDB's nested manifest.
@@ -483,12 +477,14 @@ jobs:
           cargo build $PROFILE -p pulsar_game $IMPL --all-targets
           cargo test $PROFILE -p pulsar_game $IMPL --test integration generated_project_compiles:: -- --ignored
 
-  # What one plugin pays to use another (Pulsar-Native#2750): the one test that
-  # runs below 1.0.0, because nothing else sees an api get slow. Unoptimized, it
-  # checks allocations only, never times, so a busy runner cannot fail it. Not on
-  # pull requests: it compiles for 15 minutes. No cache, which would evict main's.
+  # What one plugin pays to use another (Pulsar-Native#2750), and what a project's
+  # dedicated server is built from: the tests that run below 1.0.0, because nothing
+  # else sees an api get slow, or a plugin bring the renderer into every server or
+  # stop compiling without it. Unoptimized, the first checks allocations only, never
+  # times, so a busy runner cannot fail it. Not on pull requests: they compile for
+  # 20 minutes. No cache, which would evict main's.
   plugin-costs:
-    name: plugins use each other without allocating
+    name: what plugins cost each other and a server
     if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 60
@@ -512,3 +508,9 @@ jobs:
             --no-default-features --features "scenedb_impl/gpu,scenedb_impl/telemetry")
           cargo build "${selection[@]}" --lib --test plugin_api_costs
           cargo test "${selection[@]}" --test plugin_api_costs -- --nocapture
+
+      # Generates a project with every plugin, reads what its server is built from
+      # and compiles that.
+      - name: A dedicated server draws nothing and compiles
+        if: ${{ !cancelled() }}
+        run: "cargo test --locked -p pulsar_project --test integration server_build:: -- --include-ignored"

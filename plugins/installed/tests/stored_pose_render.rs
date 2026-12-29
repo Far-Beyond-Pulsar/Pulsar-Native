@@ -11,7 +11,6 @@ use installed_plugins as _;
 #[path = "common/clade_plant.rs"]
 mod clade_plant;
 #[path = "common/impostor_scene.rs"]
-#[allow(dead_code)]
 mod impostor_scene;
 
 use engine_backend::scene::SceneWorldExt;

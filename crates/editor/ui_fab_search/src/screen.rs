@@ -295,7 +295,7 @@ impl FabSearchWindow {
         .detach();
     }
 
-    #[allow(dead_code)]
+    #[expect(dead_code)]
     pub(crate) fn is_liked(&self, uid: &str) -> bool {
         self.liked_uids.contains(uid)
     }

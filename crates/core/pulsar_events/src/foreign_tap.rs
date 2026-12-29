@@ -117,10 +117,10 @@ unsafe extern "C" fn tap_publish_deferred(
     // SAFETY: `tap.inner.ctx` is live; `event` and `drop_fn` are forwarded
     // unchanged, so the caller's guarantees about them carry over.
     let status = unsafe { (tap.inner.publish_deferred)(tap.inner.ctx, event, drop_fn) };
-    if status == STATUS_OK {
-        if let (Some(pending), Some(hub)) = (noted, tap.hub.upgrade()) {
-            hub.tap.note(pending);
-        }
+    if status == STATUS_OK
+        && let (Some(pending), Some(hub)) = (noted, tap.hub.upgrade())
+    {
+        hub.tap.note(pending);
     }
     status
 }

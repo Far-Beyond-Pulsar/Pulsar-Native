@@ -32,14 +32,14 @@ pub(crate) struct RemoteOperationAttempt {
 /// Resolve the remote to use: branch tracking remote → "origin" → first available
 pub(super) fn find_remote_name(repo: &Repository) -> Result<String, git2::Error> {
     // Try the upstream remote for the current branch via config
-    if let Ok(head) = repo.head() {
-        if let Ok(branch_name) = head.shorthand() {
-            let key = format!("branch.{}.remote", branch_name);
-            if let Ok(remote) = repo.config().and_then(|c| c.get_string(&key)) {
-                if !remote.is_empty() {
-                    return Ok(remote);
-                }
-            }
+    if let Ok(head) = repo.head()
+        && let Ok(branch_name) = head.shorthand()
+    {
+        let key = format!("branch.{}.remote", branch_name);
+        if let Ok(remote) = repo.config().and_then(|c| c.get_string(&key))
+            && !remote.is_empty()
+        {
+            return Ok(remote);
         }
     }
     // Fall back to "origin" if it exists
