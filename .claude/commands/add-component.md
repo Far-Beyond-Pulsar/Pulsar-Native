@@ -43,7 +43,7 @@ p.components().class::<MyComponent>(ClassSpec {
 `ClassSpec` (`crates/core/engine_backend/src/scene/class_spec.rs`) is `Default`; use `..ClassSpec::default()`. Each field:
 
 - **requires**: classes attached with it as their own component-instance entities when it is placed (editor Add Component, a script's attach). The required class must come from a plugin whose `class` contract this plugin requires; loading never places.
-- **systems**: `System::new("pulsar.mykind.step", run).after(&[COMPONENTS])`, ordered by labels around the engine's lifecycle step (`pulsar_world_registry::systems::COMPONENTS`); run while the class is registered. Physics' `STEP` is the model (`registrations.rs`).
+- **systems**: `System::new("pulsar.mykind.step", run).after(&[COMPONENTS])`, ordered by labels around the engine's lifecycle step (`pulsar_world_registry::systems::COMPONENTS`); run in a game while the class is registered, and in the editor before Play only with `.while_editing(waits)`. Physics' `STEP` is the model (`registrations.rs`).
 - **actor**: the lifecycle table (next section). Registered as an `ActorRegistration` (category `component.lifecycle`, origin the plugin root), gated with the class: a disabled plugin's table is not handed out or driven.
 - **gpu**: `ClassRows { name, register_columns, derivation }`, the class's source rows and their join (needs the `render` feature of `engine_backend`).
 - **streams**: `Some(reach)` when a streaming level may take its objects out of the world while they are far away (`docs/public/docs/engine-dev/scene-data/level-streaming.md`); leave it out for a class with state or behaviour that goes on unseen.

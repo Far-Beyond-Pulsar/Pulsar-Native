@@ -703,6 +703,24 @@ pub fn sources(world: &World) -> Vec<(&'static str, PlacedSource)> {
     all
 }
 
+/// Where a line through the world first meets the surface of any source in the
+/// scene ([`SolidSource::raycast`]). It asks each of them, so it is for what
+/// happens now and then.
+pub fn raycast(world: &World, ray: &Ray) -> Option<Met> {
+    let met = sources(world).into_iter().filter_map(|(_, placed)| {
+        let frame = placed.source.frame()?;
+        let back = frame.rotation.inverse();
+        let mut met = placed.source.raycast(&Ray {
+            from: frame.to_local(ray.from),
+            way: back * ray.way,
+            reach: ray.reach,
+        })?;
+        met.normal = frame.rotation * met.normal;
+        Some(met)
+    });
+    met.min_by(|a, b| a.distance.total_cmp(&b.distance))
+}
+
 /// One side of a passage: a rectangle to go in at.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Opening {

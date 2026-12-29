@@ -12,6 +12,9 @@
 //! are the node [`COMPONENTS`] of the same order, so a plugin places its
 //! systems around them by label, never by link or name order.
 //!
+//! In a level that is edited no game runs, and neither do its systems, but for
+//! those that also show there what a game begins with ([`System::while_editing`]).
+//!
 //! A label no registered system has (an optional plugin's, disabled) orders
 //! nothing; with every plugin enabled each label must exist
 //! ([`unknown_labels`], which `plugins/installed` tests). A cycle is
@@ -52,6 +55,8 @@ pub struct System {
     /// Labels this system runs before.
     pub before: &'static [&'static str],
     pub run: fn(&mut SystemContext<'_>),
+    /// See [`Self::while_editing`].
+    pub while_editing: Option<fn(&World) -> bool>,
 }
 
 impl System {
@@ -61,7 +66,19 @@ impl System {
             after: &[],
             before: &[],
             run,
+            while_editing: None,
         }
+    }
+
+    /// Runs it in the editor before Play too: in the frames that a viewport draws
+    /// after the world was written or the view moved, and in all of them while
+    /// one of these systems says that it `waits`, for its thread for example.
+    /// What it writes then keeps the viewport drawing, so it may not wait for
+    /// ever. `delta_seconds` is the real time since the last frame, and the
+    /// game's stands still: `runtime` says that nobody plays.
+    pub const fn while_editing(mut self, waits: fn(&World) -> bool) -> Self {
+        self.while_editing = Some(waits);
+        self
     }
 
     pub const fn after(mut self, labels: &'static [&'static str]) -> Self {
