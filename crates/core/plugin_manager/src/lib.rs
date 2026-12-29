@@ -170,7 +170,6 @@ struct LoadedPlugin {
     ///
     /// SAFETY: PermanentLibrary ensures this is never unloaded.
     /// As long as this exists, all symbols from the library remain valid.
-    #[allow(dead_code)]
     library: PermanentLibrary,
 
     /// Metadata for quick access (owned by main app)

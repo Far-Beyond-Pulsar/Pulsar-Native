@@ -20,7 +20,6 @@ use pulsar_scenedb::{Entity, World};
 use pulsar_solids::{sources, Ray};
 use pulsar_world_registry::pulsar_scene_model;
 
-#[allow(dead_code)]
 #[path = "common/blueprint_game.rs"]
 mod blueprint_game;
 

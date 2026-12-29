@@ -414,5 +414,4 @@ fn an_angle_lane_takes_the_short_way_round() {
     );
 }
 
-#[allow(dead_code)]
 fn _key_bound<K: StateKey>() {}
