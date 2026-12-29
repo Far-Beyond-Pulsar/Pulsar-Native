@@ -33,9 +33,8 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 
 rfd = { workspace = true }
-# The timeline draws itself into a GPU surface (`view::gpu`).
-wgpu = { workspace = true }
-bytemuck = { workspace = true }
+# The timeline draws itself into a GPU surface.
+ui_gpu_canvas = { workspace = true }
 rust-i18n.workspace = true
 tracing.workspace = true
 
@@ -43,8 +42,6 @@ tracing.workspace = true
 tempfile = { workspace = true }
 # The profiler_window example saves pictures of itself.
 image = { workspace = true, features = ["png"] }
-# The timeline shader is validated in a test.
-naga = { workspace = true, features = ["wgsl-in"] }
 
 [lints]
 workspace = true

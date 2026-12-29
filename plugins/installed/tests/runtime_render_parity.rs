@@ -9,6 +9,8 @@
 //! construction); only the window surface is replaced by an offscreen
 //! texture. Needs a GPU adapter (lavapipe works); skips without one.
 
+#![expect(clippy::disallowed_methods)]
+
 // A game built for a project with every plugin links them all.
 use installed_plugins as _;
 use std::path::Path;

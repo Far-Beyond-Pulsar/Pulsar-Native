@@ -371,6 +371,16 @@ impl FileTypeDefinition {
     }
 }
 
+/// Join like the file manager does: a cloud path keeps forward slashes.
+fn join_path(base: &Path, component: &str) -> PathBuf {
+    if engine_fs::is_cloud_path(base) {
+        let text = base.to_string_lossy().replace('\\', "/");
+        PathBuf::from(format!("{}/{}", text.trim_end_matches('/'), component))
+    } else {
+        base.join(component)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -416,15 +426,5 @@ mod tests {
                 "{content}"
             );
         }
-    }
-}
-
-/// Join like the file manager does: a cloud path keeps forward slashes.
-fn join_path(base: &Path, component: &str) -> PathBuf {
-    if engine_fs::is_cloud_path(base) {
-        let text = base.to_string_lossy().replace('\\', "/");
-        PathBuf::from(format!("{}/{}", text.trim_end_matches('/'), component))
-    } else {
-        base.join(component)
     }
 }

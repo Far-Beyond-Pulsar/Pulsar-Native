@@ -2,6 +2,8 @@
 //! server walks them, and every player has each of them, a group's too, where
 //! the server has it.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 

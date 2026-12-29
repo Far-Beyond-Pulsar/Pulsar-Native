@@ -1,8 +1,6 @@
 #[cfg(test)]
 mod ecs {
     use crate::prelude::*;
-    #[allow(unused_imports)]
-    use engine_backend::scene::SceneWorldExt;
 
     #[derive(Debug, PartialEq)]
     struct Pos {
@@ -182,11 +180,10 @@ mod actors {
 
         let entity = {
             let mut store = tick_loop.scene_store.write();
-            let e = store
+            store
                 .world
                 .spawn_object(engine_backend::scene::SpawnObject::new("Runtime"))
-                .unwrap();
-            e
+                .unwrap()
         };
         tick_loop.register_native_actor(Counter(Arc::new(Mutex::new(Vec::new()))));
 
@@ -208,12 +205,10 @@ mod actors {
 #[cfg(test)]
 mod schedule_tests {
     use crate::prelude::*;
-    #[allow(unused_imports)]
-    use engine_backend::scene::SceneWorldExt;
     use std::sync::{Arc, Mutex};
 
     #[derive(Debug)]
-    struct Count(#[allow(dead_code)] u32);
+    struct Count(#[expect(dead_code)] u32);
 
     #[test]
     fn systems_run_in_order() {
@@ -254,7 +249,7 @@ mod schedule_tests {
 mod script_runtime_bindings {
     use crate::scripting;
     use engine_backend::scene::{RuntimeLevel, SceneWorldExt};
-    use pulsar_script_vm::{Module, Type, Value, Variable};
+    use pulsar_script_vm::Value;
 
     const BINDINGS_FIXTURE: &str =
         include_str!("../tests/fixtures/level_bindings_sample.level.json");

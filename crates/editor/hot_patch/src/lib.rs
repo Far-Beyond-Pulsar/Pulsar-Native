@@ -12,6 +12,8 @@
 //! - [`Session`] puts them together: it follows the source and says what became
 //!   of each edit.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 pub mod changes;
 mod compile;
 mod game;

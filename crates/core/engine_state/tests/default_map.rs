@@ -2,6 +2,8 @@
 //! the settings database, which only loads keys a schema registers: without the
 //! registration the project's choice is silently ignored.
 
+#![expect(clippy::disallowed_methods)]
+
 use engine_fs::virtual_fs;
 use engine_state::settings::{global_config, ProjectSettings};
 

@@ -220,16 +220,13 @@ fn unregistered_class_is_a_clean_no_op_everywhere() {
     let mut world = World::new();
     let entity = world.spawn();
 
-    assert_eq!(
-        hydrate_world_component_for_class(
-            "NotRegistered",
-            &mut world,
-            entity,
-            &serde_json::json!({})
-        )
-        .unwrap(),
-        false
-    );
+    assert!(!hydrate_world_component_for_class(
+        "NotRegistered",
+        &mut world,
+        entity,
+        &serde_json::json!({})
+    )
+    .unwrap());
     assert!(!remove_world_component_for_class(
         "NotRegistered",
         &mut world,

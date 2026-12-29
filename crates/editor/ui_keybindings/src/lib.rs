@@ -2,6 +2,8 @@
 //!
 //! See `docs/public/docs/engine-dev/editor/keybindings.md`.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 rust_i18n::i18n!("locales", fallback = "en");
 
 mod components;

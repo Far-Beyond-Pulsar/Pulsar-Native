@@ -2,6 +2,8 @@
 //!
 //! Core application components including PulsarApp and PulsarRoot
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 // Force-link the shell's own window crates so their `inventory::submit!`
 // registrants are included in the binary and discovered by
 // `register_all_windows`. The optional tools (git, the flamegraph, Mission

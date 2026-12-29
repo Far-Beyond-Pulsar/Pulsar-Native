@@ -3,6 +3,8 @@
 //! side. Voxel terrain, water, physics, the character and a script each do their
 //! part of that, and know only the contracts between them.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::Path;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;

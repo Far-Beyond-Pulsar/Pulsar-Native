@@ -12,6 +12,8 @@
 //! content comes from `pulsar_docs` (built-in and parsed project docs) and the
 //! project's `docs/` folder; this crate never generates documentation itself.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 pub mod components;
 pub mod handlers;
 mod screen;

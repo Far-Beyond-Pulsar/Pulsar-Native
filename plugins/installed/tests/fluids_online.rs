@@ -1,6 +1,8 @@
 //! Fluids in a multiplayer game: the players see the server's water and gas and
 //! what is in its tanks, whenever they join, and move none on their own.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::lock::SceneLockExt as _;

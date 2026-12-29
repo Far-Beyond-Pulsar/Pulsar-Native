@@ -1,0 +1,18 @@
+[package]
+name = "ui_gpu_canvas"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+[dependencies]
+gpui-ce.workspace = true
+ui.workspace = true
+wgpu = { workspace = true }
+bytemuck = { workspace = true }
+
+[dev-dependencies]
+# The shader is validated in a test.
+naga = { workspace = true, features = ["wgsl-in"] }
+
+[lints]
+workspace = true

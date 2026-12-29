@@ -13,6 +13,8 @@
 //! `sprite_format` and are tested without a window; this crate only wires
 //! them to GPUI and to the host's undo history and file layer.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 rust_i18n::i18n!("locales", fallback = "en");
 
 mod canvas;

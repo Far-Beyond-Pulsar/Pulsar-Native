@@ -318,7 +318,7 @@ fn deeply_nested_types_are_errors_not_stack_overflows() {
     bytes.push(0); // its name: ""
                    // Its type: `list<list<list<..` a million levels deep, never closed
                    // (8 is `Type::List`'s variant index).
-    bytes.extend(std::iter::repeat(8u8).take(1 << 20));
+    bytes.extend(std::iter::repeat_n(8u8, 1 << 20));
     assert!(matches!(
         Module::from_binary(&bytes),
         Err(ModuleDecodeError::Corrupt(_))

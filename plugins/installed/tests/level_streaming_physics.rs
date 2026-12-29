@@ -2,6 +2,8 @@
 //! the static colliders of the scenery come and go, and whatever falls, flies
 //! or walks has ground under it, wherever the viewer is.
 
+#![expect(clippy::disallowed_methods)]
+
 use installed_plugins as _;
 
 use engine_backend::scene::hierarchy_transform::write_transforms;
@@ -296,8 +298,7 @@ fn what_moves_goes_the_same_way_with_streaming_and_without() {
         let apart = is.iter().zip(was).map(|(a, b)| (a - b).abs());
         apart.fold(0.0, f64::max)
     };
-    for step in 0..whole.len() {
-        let [rolls, flies] = streamed[step];
+    for (step, [rolls, flies]) in streamed.iter().enumerate().take(whole.len()) {
         assert!(apart(step, 1) < 1.0e-6, "tick {step}: it flies {flies:?}");
         assert!(
             step > 100 || apart(step, 0) < 1.0e-4,

@@ -553,7 +553,7 @@ mod tests {
         // A null pointer and another layout are refused, and bind nothing.
         // SAFETY: null is allowed by the contract.
         assert!(!unsafe { attach_exported(std::ptr::null()) });
-        let mut host = EngineContext::new();
+        let host = EngineContext::new();
         host.set_project(ProjectContext::new(PathBuf::from("/host/project")));
         let host: &'static EngineContext = Box::leak(Box::new(host));
         let wrong = HostContext {

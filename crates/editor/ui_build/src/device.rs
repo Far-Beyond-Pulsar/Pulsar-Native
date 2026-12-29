@@ -506,7 +506,7 @@ mod tests {
         });
         let handle: gpui::AnyWindowHandle = window.into();
         let headless = gpui::headless::HeadlessWindow::attach(handle, &mut cx).expect("GPU");
-        VisualTestContext::from_window(handle, &mut cx).run_until_parked();
+        VisualTestContext::from_window(handle, &cx).run_until_parked();
         for _ in 0..3 {
             headless.draw(&mut cx, true);
         }

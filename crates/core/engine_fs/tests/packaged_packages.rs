@@ -1,6 +1,8 @@
 //! A packaged game serves the package folders its content lists. A test
 //! program of its own: serving packaged content is process-wide.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::io::Read as _;
 
 use engine_fs::virtual_fs::{self, mounts};

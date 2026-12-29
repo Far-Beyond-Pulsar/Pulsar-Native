@@ -6,6 +6,8 @@
 //! for it in tests and previews. See `docs/public/docs/engine-dev/multiplayer/project-sessions.md`,
 //! section 4.1.
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 mod components;
 mod utils;
 

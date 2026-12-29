@@ -380,7 +380,7 @@ fn a_folder_takes_no_name_an_open_tab_was_in(cx: &mut TestAppContext) {
     project.act(cx, |drawer, window, cx| {
         let refused = drawer.rename_path(&maps, "Levels", cx).unwrap_err();
         assert!(refused.contains("b.txt"), "says which file: {refused}");
-        drawer.handle_drop_on_folder_new(&old, &[maps.clone()], window, cx);
+        drawer.handle_drop_on_folder_new(&old, std::slice::from_ref(&maps), window, cx);
     });
     assert!(maps.join("b.txt").exists(), "neither renamed nor moved");
     project.assert_tabs(&files);
@@ -444,7 +444,7 @@ fn a_name_an_open_tab_still_has_is_not_given_away(cx: &mut TestAppContext) {
 
     project.act(cx, |drawer, window, cx| {
         assert!(drawer.rename_path(&a, "b.txt", cx).is_err());
-        drawer.handle_drop_on_folder_new(&maps, &[a.clone()], window, cx);
+        drawer.handle_drop_on_folder_new(&maps, std::slice::from_ref(&a), window, cx);
     });
     assert!(a.exists(), "neither renamed nor moved");
     project.assert_tabs(&files);

@@ -3,6 +3,8 @@
 //! where the server has them, and everyone sees everyone there. They talk to
 //! those near them and those on their channel.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::time::{Duration, Instant};
 
 use audio_plugin::audio_component::component as audio;

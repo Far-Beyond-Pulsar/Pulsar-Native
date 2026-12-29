@@ -2,6 +2,8 @@
 //!
 //! Shared helpers and utilities used across all UI components
 
+#![cfg_attr(test, expect(clippy::disallowed_methods))]
+
 // Initialize translations for ui_common (menus, titlebar, etc.)
 rust_i18n::i18n!("locales", fallback = "en");
 

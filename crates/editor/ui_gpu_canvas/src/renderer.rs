@@ -1,19 +1,10 @@
-//! The timeline drawn by its own shader into a GPU surface the window shows.
-//!
-//! Panning and zooming redraw only the surface and ask the window to show its
-//! last UI again (`refresh_buffers`): no layout, no element paint. Drawn
-//! through UI elements, a frame of the whole window cost tens of milliseconds
-//! and every zoomed-out span was another layered primitive.
-
-mod atlas;
-mod list;
-
-pub use atlas::TextCache;
-pub use list::{DrawList, Instance};
-
 use gpui::{Hsla, Rgba, WgpuSurfaceHandle};
 
-const SHADER: &str = include_str!("graph.wgsl");
+use crate::atlas::{self, TextCache};
+use crate::images::{self, ImageCache};
+use crate::list::Instance;
+
+const SHADER: &str = include_str!("canvas.wgsl");
 
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
@@ -25,11 +16,14 @@ struct Globals {
 }
 
 /// The pipeline and buffers on the surface's device.
-pub struct GraphRenderer {
+pub(crate) struct Renderer {
     surface: WgpuSurfaceHandle,
     pipeline: wgpu::RenderPipeline,
     globals: wgpu::Buffer,
     atlas: wgpu::Texture,
+    images: wgpu::Texture,
+    layout: wgpu::BindGroupLayout,
+    sampler: wgpu::Sampler,
     bind_group: wgpu::BindGroup,
     instances: wgpu::Buffer,
     capacity: usize,
@@ -37,11 +31,76 @@ pub struct GraphRenderer {
 
 fn instance_buffer(device: &wgpu::Device, capacity: usize) -> wgpu::Buffer {
     device.create_buffer(&wgpu::BufferDescriptor {
-        label: Some("profiler timeline instances"),
+        label: Some("gpu canvas instances"),
         size: (capacity * std::mem::size_of::<Instance>()) as u64,
         usage: wgpu::BufferUsages::VERTEX | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     })
+}
+
+fn image_texture(device: &wgpu::Device, size: (u32, u32)) -> wgpu::Texture {
+    device.create_texture(&wgpu::TextureDescriptor {
+        label: Some("gpu canvas pictures"),
+        size: wgpu::Extent3d {
+            width: size.0,
+            height: size.1,
+            depth_or_array_layers: 1,
+        },
+        mip_level_count: 1,
+        sample_count: 1,
+        dimension: wgpu::TextureDimension::D2,
+        format: wgpu::TextureFormat::Bgra8Unorm,
+        usage: wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
+        view_formats: &[],
+        texture_binding_view_dimension: None,
+    })
+}
+
+fn bind(
+    device: &wgpu::Device,
+    layout: &wgpu::BindGroupLayout,
+    globals: &wgpu::Buffer,
+    atlas: &wgpu::Texture,
+    images: &wgpu::Texture,
+    sampler: &wgpu::Sampler,
+) -> wgpu::BindGroup {
+    let glyphs = atlas.create_view(&Default::default());
+    let pictures = images.create_view(&Default::default());
+    device.create_bind_group(&wgpu::BindGroupDescriptor {
+        label: Some("gpu canvas"),
+        layout,
+        entries: &[
+            wgpu::BindGroupEntry {
+                binding: 0,
+                resource: globals.as_entire_binding(),
+            },
+            wgpu::BindGroupEntry {
+                binding: 1,
+                resource: wgpu::BindingResource::TextureView(&glyphs),
+            },
+            wgpu::BindGroupEntry {
+                binding: 2,
+                resource: wgpu::BindingResource::TextureView(&pictures),
+            },
+            wgpu::BindGroupEntry {
+                binding: 3,
+                resource: wgpu::BindingResource::Sampler(sampler),
+            },
+        ],
+    })
+}
+
+fn texture_entry(binding: u32) -> wgpu::BindGroupLayoutEntry {
+    wgpu::BindGroupLayoutEntry {
+        binding,
+        visibility: wgpu::ShaderStages::FRAGMENT,
+        ty: wgpu::BindingType::Texture {
+            sample_type: wgpu::TextureSampleType::Float { filterable: true },
+            view_dimension: wgpu::TextureViewDimension::D2,
+            multisampled: false,
+        },
+        count: None,
+    }
 }
 
 fn shader_source() -> String {
@@ -54,11 +113,11 @@ fn pipeline(
     layout: &wgpu::BindGroupLayout,
 ) -> wgpu::RenderPipeline {
     let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: Some("profiler timeline"),
+        label: Some("gpu canvas"),
         source: wgpu::ShaderSource::Wgsl(shader_source().into()),
     });
     let pipeline_layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: Some("profiler timeline"),
+        label: Some("gpu canvas"),
         bind_group_layouts: &[Some(layout)],
         immediate_size: 0,
     });
@@ -66,7 +125,7 @@ fn pipeline(
         0 => Float32x4, 1 => Float32x4, 2 => Float32x4, 3 => Float32x4, 4 => Float32x4
     ];
     device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
-        label: Some("profiler timeline"),
+        label: Some("gpu canvas"),
         layout: Some(&pipeline_layout),
         vertex: wgpu::VertexState {
             module: &shader,
@@ -99,11 +158,11 @@ fn pipeline(
     })
 }
 
-impl GraphRenderer {
+impl Renderer {
     pub fn new(surface: WgpuSurfaceHandle) -> Self {
         let device = surface.device();
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("profiler timeline"),
+            label: Some("gpu canvas"),
             entries: &[
                 wgpu::BindGroupLayoutEntry {
                     binding: 0,
@@ -115,27 +174,25 @@ impl GraphRenderer {
                     },
                     count: None,
                 },
+                texture_entry(1),
+                texture_entry(2),
                 wgpu::BindGroupLayoutEntry {
-                    binding: 1,
+                    binding: 3,
                     visibility: wgpu::ShaderStages::FRAGMENT,
-                    ty: wgpu::BindingType::Texture {
-                        sample_type: wgpu::TextureSampleType::Float { filterable: true },
-                        view_dimension: wgpu::TextureViewDimension::D2,
-                        multisampled: false,
-                    },
+                    ty: wgpu::BindingType::Sampler(wgpu::SamplerBindingType::Filtering),
                     count: None,
                 },
             ],
         });
         let pipeline = pipeline(device, surface.format(), &layout);
         let globals = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("profiler timeline globals"),
+            label: Some("gpu canvas globals"),
             size: std::mem::size_of::<Globals>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let atlas = device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("profiler glyphs"),
+            label: Some("gpu canvas glyphs"),
             size: wgpu::Extent3d {
                 width: atlas::SIZE,
                 height: atlas::SIZE,
@@ -149,27 +206,24 @@ impl GraphRenderer {
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
-        let view = atlas.create_view(&Default::default());
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("profiler timeline"),
-            layout: &layout,
-            entries: &[
-                wgpu::BindGroupEntry {
-                    binding: 0,
-                    resource: globals.as_entire_binding(),
-                },
-                wgpu::BindGroupEntry {
-                    binding: 1,
-                    resource: wgpu::BindingResource::TextureView(&view),
-                },
-            ],
+        // A texel until a picture is drawn.
+        let images = image_texture(device, (1, 1));
+        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
+            label: Some("gpu canvas pictures"),
+            mag_filter: wgpu::FilterMode::Linear,
+            min_filter: wgpu::FilterMode::Linear,
+            ..Default::default()
         });
+        let bind_group = bind(device, &layout, &globals, &atlas, &images, &sampler);
         let capacity = 4096;
         let instances = instance_buffer(device, capacity);
         Self {
             pipeline,
             globals,
             atlas,
+            images,
+            layout,
+            sampler,
             bind_group,
             instances,
             capacity,
@@ -183,7 +237,13 @@ impl GraphRenderer {
 
     /// Draw `shapes` over `background` and hand the picture to the window.
     /// `false` when it could not draw now (the surface is resizing).
-    pub fn draw(&mut self, shapes: &[Instance], text: &mut TextCache, background: Hsla) -> bool {
+    pub fn draw(
+        &mut self,
+        shapes: &[Instance],
+        text: &mut TextCache,
+        pictures: &mut ImageCache,
+        background: Hsla,
+    ) -> bool {
         // Held across encoding and submitting: the window must see an idle
         // queue to resize its swapchain. Never waited for: this runs while the
         // window paints, where waiting on that resize can deadlock it.
@@ -223,6 +283,42 @@ impl GraphRenderer {
                 },
             );
         }
+        if !pictures.uploads.is_empty() && self.images.width() != images::SIZE.0 {
+            self.images = image_texture(device, images::SIZE);
+            self.bind_group = bind(
+                device,
+                &self.layout,
+                &self.globals,
+                &self.atlas,
+                &self.images,
+                &self.sampler,
+            );
+        }
+        for upload in pictures.uploads.drain(..) {
+            queue.write_texture(
+                wgpu::TexelCopyTextureInfo {
+                    texture: &self.images,
+                    mip_level: 0,
+                    origin: wgpu::Origin3d {
+                        x: upload.texel.0,
+                        y: upload.texel.1,
+                        z: 0,
+                    },
+                    aspect: wgpu::TextureAspect::All,
+                },
+                &upload.bytes,
+                wgpu::TexelCopyBufferLayout {
+                    offset: 0,
+                    bytes_per_row: Some(upload.size.0 * 4),
+                    rows_per_image: Some(upload.size.1),
+                },
+                wgpu::Extent3d {
+                    width: upload.size.0,
+                    height: upload.size.1,
+                    depth_or_array_layers: 1,
+                },
+            );
+        }
         let correction = gpui::text_coverage_correction();
         queue.write_buffer(
             &self.globals,
@@ -236,14 +332,14 @@ impl GraphRenderer {
         );
         queue.write_buffer(&self.instances, 0, bytemuck::cast_slice(shapes));
         let mut encoder = device.create_command_encoder(&wgpu::CommandEncoderDescriptor {
-            label: Some("profiler timeline"),
+            label: Some("gpu canvas"),
         });
         {
             // The window shows these bytes as they are, so the colour is
             // written as authored.
             let clear: Rgba = background.into();
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
-                label: Some("profiler timeline"),
+                label: Some("gpu canvas"),
                 color_attachments: &[Some(wgpu::RenderPassColorAttachment {
                     view: &view,
                     depth_slice: None,

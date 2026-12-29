@@ -4,6 +4,8 @@
 //! kept as a picture (`target/tmp/widget_on_object.png`). Needs a GPU adapter;
 //! skips without one.
 
+#![expect(clippy::disallowed_methods)]
+
 // A game built for a project with every plugin links them all.
 use installed_plugins as _;
 use std::path::Path;

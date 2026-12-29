@@ -1,6 +1,8 @@
 //! Cars in a level: the vehicles plugin over the real physics, meshes and
 //! input plugins, without a window.
 
+#![expect(clippy::disallowed_methods)]
+
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
