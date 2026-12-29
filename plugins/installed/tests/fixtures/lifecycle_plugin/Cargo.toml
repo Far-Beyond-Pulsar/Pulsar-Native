@@ -9,7 +9,6 @@ description = "The component lifecycle proof's fixture plugin: a class with an A
 ignored = [
     "pulsar_reflection",
     "pulsar_scenedb",
-    "pulsar_world_registry",
     "serde",
     "serde_json",
     "tracing",
