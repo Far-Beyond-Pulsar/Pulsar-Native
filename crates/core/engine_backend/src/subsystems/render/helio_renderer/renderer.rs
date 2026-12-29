@@ -1323,8 +1323,12 @@ impl HelioRenderer {
         self.place_camera(state);
     }
 
-    /// Put the camera at `state`; [`Self::set_editor_camera_state`] also counts it as a move.
+    /// Put the camera at `state`, and wake a frame if it was elsewhere; [`Self::set_editor_camera_state`] also counts
+    /// it as a move.
     fn place_camera(&mut self, state: EditorCameraState) {
+        // What a direction loses on its way through the ground's frame.
+        const SAME_DIRECTION: f32 = 1e-6;
+        let before = (self.cam.position, self.cam.forward());
         self.camera_space = 0;
         self.travel = None;
         // Over a voxel world the frame at the new position is known next frame.
@@ -1332,6 +1336,8 @@ impl HelioRenderer {
             DVec3::from_array(state.position),
             direction(state.yaw, state.pitch),
         );
+        self.view_changed |=
+            self.cam.position != before.0 || self.cam.forward().distance(before.1) > SAME_DIRECTION;
         self.cam_local_velocity = Vec3::ZERO;
 
         if let Ok(mut input) = self.camera_input.lock() {
@@ -2490,6 +2496,26 @@ mod moved_camera_tests {
             assert!(!renderer.reset_taa_next_frame, "a step keeps the history");
             assert!(renderer.view_changed, "and draws");
             assert_eq!(renderer.editor_camera_state().position[0], f64::from(x));
+            renderer.view_changed = false;
+        }
+    }
+
+    #[test]
+    fn a_camera_placed_by_code_wakes_a_frame_when_it_moved() {
+        let mut renderer = renderer();
+        let nudged = EditorCameraState {
+            yaw: 2e-5,
+            ..pose(1.0)
+        };
+        for (state, moved) in [
+            (pose(1.0), true),
+            (pose(1.0), false),
+            (nudged, true),
+            (nudged, false),
+            (pose(2.0), true),
+        ] {
+            renderer.set_editor_camera_state(state);
+            assert_eq!(renderer.view_changed, moved);
             renderer.view_changed = false;
         }
     }

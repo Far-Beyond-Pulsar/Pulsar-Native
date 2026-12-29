@@ -647,6 +647,7 @@ impl SceneRenderer {
     pub fn needs_frame(&self) -> bool {
         self.content_settling()
             || self.renderer.needs_frame()
+            || self.project_settings.needs_frame()
             // Tiles on their way from the loader thread.
             || helio_component::texture_tiles::loading()
     }
@@ -818,7 +819,7 @@ impl SceneRenderer {
         // The live settings: the TSR preset, the render scale while TSR is off
         // (the renderer decides which applies) and the pass-by-pass
         // diagnostic. Each setter acts only on a change.
-        let project_settings = self.project_settings.load();
+        let project_settings = self.project_settings.load_for_frame();
         let settings = &project_settings.renderer;
         {
             profiling::profile_scope!("helio_apply_render_settings");
