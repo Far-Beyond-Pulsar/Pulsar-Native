@@ -20,6 +20,9 @@
 //! the next frame. Which `CameraComponent` is the better one, and what its
 //! projection means, is Helio's (`helio_component::components::camera_component`).
 //!
+//! What is drawn is the chosen camera changed by the plugins' view modifiers
+//! ([`camera_for_frame`]): a shake moves the view, not the camera.
+//!
 //! The camera's identity goes with the frame ([`RenderCamera::identity`]):
 //! the lens and camera post-process on its object are the view's (those
 //! matched to the render view's `view_id`, 0 for these windows, where it has
@@ -27,6 +30,7 @@
 
 use crate::render_camera::RenderCamera;
 use engine_backend::scene::game_hooks::ViewTurn;
+use engine_backend::scene::view_modifier::{modify_view, ModifiedView};
 use engine_backend::scene::{
     hierarchy_transform::world_matrix_of, CameraIdentity, SceneWorldExt, ViewOverride,
 };
@@ -186,7 +190,30 @@ pub fn camera_for_frame_turned(
     view_target: Option<Entity>,
     turn: Option<&ViewTurn>,
 ) -> Option<RenderCamera> {
-    pushed.or_else(|| select_world_camera_turned(store, view_target, turn))
+    pushed
+        .or_else(|| select_world_camera_turned(store, view_target, turn))
+        .map(|camera| modified(&store.world, camera))
+}
+
+/// `camera` with the plugins' view modifiers applied (`view_modifier`): what is
+/// drawn, not what was chosen. [`select_world_camera`] is the camera without
+/// them, for gameplay and the free camera that starts from it.
+fn modified(world: &World, camera: RenderCamera) -> RenderCamera {
+    let mut view = ModifiedView {
+        position: camera.position,
+        forward: camera.forward,
+        up: camera.up,
+        fov_y: camera.fov_y,
+        camera: camera.identity.map(|identity| identity.object),
+    };
+    modify_view(world, &mut view);
+    RenderCamera {
+        position: view.position,
+        forward: view.forward,
+        up: view.up,
+        fov_y: view.fov_y,
+        ..camera
+    }
 }
 
 /// Resolve the shared-world camera, if any, in the precedence above.

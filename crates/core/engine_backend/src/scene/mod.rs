@@ -39,6 +39,8 @@ pub use script_ref_bridge::{entity_with_stable_id, first_entity_named};
 
 pub mod asset_event_sources;
 pub mod component_events;
+// Changes to the drawn view, registered by plugins.
+pub mod view_modifier;
 // A plugin's component classes, registered from its root's build.
 pub mod class_spec;
 pub mod construct_pump;
