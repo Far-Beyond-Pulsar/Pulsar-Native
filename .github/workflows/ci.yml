@@ -599,22 +599,6 @@ jobs:
           cargo build "${selection[@]}" --lib
           cargo test "${selection[@]}" --test plugin_api_costs -- --nocapture
 
-  # No manifest may take Pulsar-Native as a git source (#1662): cargo would
-  # fetch the whole engine with its submodules, some private, so a generated
-  # game or a plugin would not build without access to them.
-  no-pulsar-native-git-deps:
-    name: no git dependency on Pulsar-Native
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
-        with:
-          submodules: recursive
-          persist-credentials: false
-
-      - name: Check manifests
-        run: scripts/no-pulsar-native-git-deps.sh
-
   # Every submodule must pin a commit on its upstream default branch, so main
   # never depends on a dependency's feature branch. Merge the dependency PR
   # first, re-pin to its main, then merge here; pins still waiting on an

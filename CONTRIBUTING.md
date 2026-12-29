@@ -74,8 +74,7 @@ Details: "Submodule pins" in `docs/public/docs/engine-dev/foundations/crates.md`
 
 - `scripts/`: shell scripts for CI and setup, among them `fmt-check.sh` (rustfmt over
   non-submodule crates), `submodule-pins.sh` (the pin check),
-  `no-pulsar-native-git-deps.sh` (no manifest may take a git dependency on
-  this repo), `install-linux-deps`, `sync-revs` (update `rev` pins in
+  `install-linux-deps`, `sync-revs` (update `rev` pins in
   `Cargo.toml` to submodule HEADs) and `bootstrap` (deprecated).
 - `tools/`: developer utilities that are not part of the build. Among the Rust tools
   are `todo_check` (the CI TODO check), `repo_check` (the layer, file access and

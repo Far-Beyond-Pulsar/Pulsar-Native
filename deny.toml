@@ -246,6 +246,8 @@ deny = ["aws_lc_rs"]
 unknown-registry = "deny"
 unknown-git = "deny"
 allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+# Never Pulsar-Native: cargo would fetch the whole engine with its submodules,
+# some of them private (#1662).
 allow-git = [
     "https://github.com/Far-Beyond-Pulsar/Discord-RPC-RS",
     "https://github.com/Far-Beyond-Pulsar/Gamma",

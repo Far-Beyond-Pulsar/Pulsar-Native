@@ -343,12 +343,6 @@ clean-stale *args:
 check-typescript-declarations:
     cargo test -p pulsar_script_ts --test tsc -- --ignored
 
-# ── No git dependency on Pulsar-Native (#1662) ───────────────────────────────
-# Fail if any manifest (Helio, a plugin, a vendored crate) takes Pulsar-Native
-# as a git source; what CI runs.
-check-pulsar-native-git-deps:
-    bash scripts/no-pulsar-native-git-deps.sh
-
 # ── Submodule pins ────────────────────────────────────────────────────────────
 # Fail unless every submodule pins a commit on its upstream default branch (or
 # is listed in .github/submodule-pin-exceptions.txt); what CI runs.
