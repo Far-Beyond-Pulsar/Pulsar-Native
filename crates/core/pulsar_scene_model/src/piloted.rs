@@ -215,6 +215,11 @@ pub fn speed_toward(current: [f32; 2], target: [f32; 2], max_step: f32) -> [f32;
 /// a ship). The two machines show such a frame at different places, so what
 /// is in one is said in the frame's own axes: then both mean the same spot,
 /// and a step played again gives what it gave before.
+///
+/// **Limit.** A parent that moves without a frame of its own is no such frame:
+/// what stands on it is said in the world. The two machines show it at different
+/// times, so on a fast one every answer sets the player back. A physics grid on
+/// it avoids that.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Stand {
     /// The frame it stands in, by a number that is the same on every machine;

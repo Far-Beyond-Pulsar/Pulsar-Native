@@ -440,17 +440,9 @@ fn apply_move(file_index: &ProjectFileIndex, from: &Path, to: &Path) {
     let case_only = from
         .to_string_lossy()
         .eq_ignore_ascii_case(&to.to_string_lossy());
-    let has_ids = |path: &Path| {
-        file_index
-            .asset_ids_for_path(path)
-            .is_ok_and(|ids| !ids.is_empty())
-    };
     // A file at the old name again (the original renamed to a backup, then
-    // written anew), or a temporary file renamed over an asset: the ids stay
-    // where they are.
-    let replaced = !case_only && crate::virtual_fs::exists(from).unwrap_or(false);
-    let saved_over = !has_ids(from) && has_ids(to);
-    if replaced || saved_over {
+    // written anew): the ids stay where they are.
+    if !case_only && crate::virtual_fs::exists(from).unwrap_or(false) {
         if let Err(error) = file_index.refresh_path(from) {
             tracing::warn!(%error, path = %from.display(), "Could not update project file index from filesystem event");
         }
