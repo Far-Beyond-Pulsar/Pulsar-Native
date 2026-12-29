@@ -6,7 +6,7 @@ publish = false
 description = "The trait proof's fixture plugin: its root crate defines a trait and a role and implements the trait natively (plugins/installed/tests/projects/traits.rs)"
 
 [package.metadata.cargo-shear]
-ignored = ["pulsar_scenedb", "serde", "serde_json", "tracing"]
+ignored = ["pulsar_scenedb", "pulsar_world_registry", "serde", "serde_json", "tracing"]
 
 [dependencies]
 pulsar_plugins = { workspace = true }
