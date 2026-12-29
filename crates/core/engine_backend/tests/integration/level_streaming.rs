@@ -2,7 +2,7 @@
 //! lost on the way.
 
 use engine_backend::scene::level_streaming::{
-    cook, cooked_path, layers, layers::LayerState, missed, open_cooked, placeless, sources,
+    cook, cooked_path, heads, layers, layers::LayerState, missed, open_cooked, placeless, sources,
     AreaState, KeptGroup, KeptReason, LevelStreaming, SolidClassRegistration, StreamedCells,
     StreamingBodiesRegistration, StreamingBody, StreamingClassRegistration, StreamingRole,
     StreamingRoleRegistration, StreamingSource,
@@ -15,6 +15,7 @@ use pulsar_scene_model::attachments;
 use pulsar_scenedb::World;
 use serde_json::{json, Value};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 mod on_the_way;
@@ -68,6 +69,7 @@ pulsar_plugins::inventory::submit! {
             (radius >= 0.0).then_some(radius)
         },
         in_metres: false,
+        reach_assets: None,
         as_loaded: Some(|now, authored| {
             let now = now.downcast_ref::<StreamingBlock>().unwrap();
             let authored = authored.downcast_mut::<StreamingBlock>().unwrap();
@@ -75,6 +77,43 @@ pulsar_plugins::inventory::submit! {
                 authored.from_file = now.from_file;
             }
         }),
+    }
+}
+
+/// Its radius is read from two assets, or from one.
+#[engine_class(
+    category = "Test",
+    default,
+    clone,
+    debug,
+    serialize,
+    deserialize,
+    no_register
+)]
+pub struct StreamingMesh {
+    #[property]
+    pub asset: String,
+    #[property]
+    #[serde(default)]
+    pub skeleton: String,
+}
+
+#[register_world_component]
+impl StreamingMesh {}
+
+pulsar_plugins::inventory::submit! {
+    StreamingClassRegistration {
+        origin: "engine:level_streaming_test",
+        class_name: "StreamingMesh",
+        reach: |value| value.is::<StreamingMesh>().then_some(0.1),
+        in_metres: false,
+        reach_assets: Some(|value| {
+            let mesh = value.downcast_ref::<StreamingMesh>().unwrap();
+            let mut assets = vec![mesh.asset.clone(), mesh.skeleton.clone()];
+            assets.retain(|asset| !asset.is_empty());
+            assets
+        }),
+        as_loaded: None,
     }
 }
 
@@ -161,6 +200,7 @@ pulsar_plugins::inventory::submit! {
         class_name: "StreamingBell",
         reach: |value| Some(value.downcast_ref::<StreamingBell>()?.metres),
         in_metres: true,
+        reach_assets: None,
         as_loaded: None,
     }
 }
@@ -664,7 +704,8 @@ fn what_play_changed_leaves_and_comes_back_with(load: Load) {
         object("same", 6.0, None, block(1.0)),
     ]);
     let mut streaming = LevelStreaming::new(cells.unwrap());
-    streaming.let_changed_leave(|world| world.entity_for("held").into_iter().collect());
+    streaming.let_changed_leave();
+    hold(&mut streaming).lock().unwrap().push("held");
     go(&mut streaming, &mut world, 0.0);
     let at = |world: &World, id: &str| world.entity_for(id).unwrap();
     let height = |world: &World, id: &str| {
@@ -717,6 +758,172 @@ fn what_play_changed_leaves_and_comes_back_with(load: Load) {
     go(&mut streaming, &mut world, 5000.0);
     go(&mut streaming, &mut world, 0.0);
     assert_eq!(height(&world, "moved"), 1.0);
+}
+
+/// The objects that scripts hold from now on, by their ids.
+fn hold(streaming: &mut LevelStreaming) -> Arc<Mutex<Vec<&'static str>>> {
+    let held: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let asked = Arc::clone(&held);
+    streaming.ask_what_is_held(move |world| {
+        let ids = asked.lock().unwrap().clone();
+        ids.into_iter()
+            .filter_map(|id| world.entity_for(id))
+            .collect()
+    });
+    held
+}
+
+/// So much game time goes by that what a script held is looked at again.
+fn wait_for_a_look(streaming: &mut LevelStreaming, world: &World) {
+    streaming.follow_frames(world, Duration::from_secs(5));
+}
+
+fn lift(world: &mut World, id: &str, to: f64) {
+    let object = world.entity_for(id).unwrap();
+    let mut transform = world.get_mut::<Transform>(object).unwrap();
+    transform.get_mut().position[1] = to;
+}
+
+/// What a script holds stays, whether or not play changed it, and leaves some
+/// time after the script let go of it. Meanwhile there is nothing to do.
+#[test]
+fn what_a_script_holds_stays_until_it_lets_go() {
+    WAYS.into_iter()
+        .for_each(what_a_script_holds_stays_until_it_lets_go_with);
+}
+
+fn what_a_script_holds_stays_until_it_lets_go_with(load: Load) {
+    let (mut world, cells) = load(vec![
+        object("same", 0.0, None, block(1.0)),
+        object("moved", 1.0, None, block(1.0)),
+        object("tree", 2.0, None, block(1.0)),
+        object("leaf", 1.0, Some("tree"), block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    streaming.let_changed_leave();
+    let held = hold(&mut streaming);
+    held.lock().unwrap().extend(["moved", "leaf"]);
+    let far = [[5000.0, 0.0, 0.0]];
+    go(&mut streaming, &mut world, 0.0);
+    lift(&mut world, "moved", 0.5);
+
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["leaf", "moved", "tree"]);
+    assert!(!streaming.is_streamed_out("leaf") && !streaming.is_streamed_out("moved"));
+    assert!(streaming.is_settled(&far), "it waits, and that is no work");
+
+    wait_for_a_look(&mut streaming, &world);
+    assert!(!streaming.is_settled(&far), "it is time to look");
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["leaf", "moved", "tree"], "still held");
+    assert!(streaming.is_settled(&far));
+
+    held.lock().unwrap().clear();
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["leaf", "moved", "tree"], "not looked at yet");
+    wait_for_a_look(&mut streaming, &world);
+    go(&mut streaming, &mut world, 5000.0);
+    assert!(ids(&world).is_empty());
+    assert!(streaming.is_streamed_out("leaf") && streaming.is_streamed_out("moved"));
+    assert!(streaming.is_settled(&far));
+    wait_for_a_look(&mut streaming, &world);
+    assert!(streaming.is_settled(&far), "nothing waits any more");
+
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["leaf", "moved", "same", "tree"]);
+    let moved = world.entity_for("moved").unwrap();
+    let height = world.get::<Transform>(moved).unwrap().load().position[1];
+    assert_eq!(height, 0.5);
+}
+
+/// Near again before the script let go of it, it is in like all the others:
+/// the same object, once.
+#[test]
+fn what_was_held_is_there_when_its_cell_comes_back() {
+    WAYS.into_iter()
+        .for_each(what_was_held_is_there_when_its_cell_comes_back_with);
+}
+
+fn what_was_held_is_there_when_its_cell_comes_back_with(load: Load) {
+    let (mut world, cells) = load(vec![
+        object("held", 0.0, None, block(1.0)),
+        object("same", 1.0, None, block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let held = hold(&mut streaming);
+    held.lock().unwrap().push("held");
+    go(&mut streaming, &mut world, 0.0);
+    let object = world.entity_for("held");
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["held"]);
+
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["held", "same"]);
+    assert_eq!(world.entity_for("held"), object);
+    held.lock().unwrap().clear();
+    wait_for_a_look(&mut streaming, &world);
+    assert!(streaming.is_settled(&[[0.0; 3]]), "it does not wait");
+    go(&mut streaming, &mut world, 0.0);
+    assert_eq!(ids(&world), ["held", "same"]);
+
+    go(&mut streaming, &mut world, 5000.0);
+    assert!(ids(&world).is_empty());
+}
+
+/// Where what play changed may not leave, everything else still does, and what
+/// is only held does later.
+#[test]
+fn where_changes_stay_the_rest_leaves() {
+    let (mut world, cells) = load(vec![
+        object("moved", 0.0, None, block(1.0)),
+        object("held", 1.0, None, block(1.0)),
+        object("both", 2.0, None, block(1.0)),
+        object("same", 3.0, None, block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let held = hold(&mut streaming);
+    held.lock().unwrap().extend(["held", "both"]);
+    go(&mut streaming, &mut world, 0.0);
+    lift(&mut world, "moved", 0.5);
+    lift(&mut world, "both", 0.5);
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["both", "held", "moved"]);
+
+    held.lock().unwrap().clear();
+    wait_for_a_look(&mut streaming, &world);
+    go(&mut streaming, &mut world, 5000.0);
+    assert_eq!(ids(&world), ["both", "moved"]);
+}
+
+/// A layer that is turned off takes what scripts hold with it, near or far.
+#[test]
+fn a_layer_that_is_off_goes_whoever_holds_it() {
+    WAYS.into_iter()
+        .for_each(a_layer_that_is_off_goes_whoever_holds_it_with);
+}
+
+fn a_layer_that_is_off_goes_whoever_holds_it_with(load: Load) {
+    for viewer in [0.0, 5000.0] {
+        let (mut world, cells) = load(vec![
+            in_layer(object("tent", 0.0, None, block(1.0)), "quest"),
+            object("house", 1.0, None, block(1.0)),
+        ]);
+        let cells = cells.unwrap();
+        layers::begin(&world, cells.layers(), &json!({}), Default::default());
+        let mut streaming = LevelStreaming::new(cells);
+        hold(&mut streaming).lock().unwrap().push("tent");
+        go(&mut streaming, &mut world, 0.0);
+        go(&mut streaming, &mut world, viewer);
+        assert!(has(&world, "tent"), "held, seen from {viewer}");
+        layers::set_on(&world, "quest", false);
+        go(&mut streaming, &mut world, viewer);
+        assert!(!has(&world, "tent"), "off, seen from {viewer}");
+        assert!(streaming.is_streamed_out("tent"));
+
+        layers::set_on(&world, "quest", true);
+        go(&mut streaming, &mut world, 0.0);
+        assert_eq!(ids(&world), ["house", "tent"]);
+    }
 }
 
 /// What someone set to stay does, with everything under it.
@@ -778,7 +985,7 @@ fn a_layer_goes_and_comes_back_as_it_was_with(load: Load) {
     assert!(layers::is_on(&world, "quest") && !layers::is_on(&world, "winter"));
     assert!(layers::is_ready(&world, "quest") && layers::is_ready(&world, "winter"));
 
-    // Far from where it was, and nothing says that no script holds it.
+    // Far from where it was, and nothing lets what changed leave.
     let tent = world.entity_for("tent").unwrap();
     let mut transform = world.get_mut::<Transform>(tent).unwrap();
     transform.get_mut().position[1] = 700.0;
@@ -1654,6 +1861,47 @@ fn what_is_on_a_moving_planet_streams_there() {
     assert!(!has(&world, "n200"));
 }
 
+/// Nobody writes its transform: it goes by its pose alone, and spins.
+#[test]
+fn what_is_on_a_planet_that_goes_by_itself_streams_there() {
+    use engine_backend::scene::frames;
+    const DT: Duration = Duration::from_millis(16);
+    const FAR: f64 = 1.496e11;
+    let (mut world, mut streaming) = planet(FAR);
+    let owner = world.entity_for("planet").unwrap();
+    let pose = frames::FramePose {
+        position: glam::DVec3::new(FAR, 0.0, 0.0),
+        velocity: glam::DVec3::new(0.0, 0.0, 30_000.0),
+        spin: glam::DVec3::new(0.0, 1.0, 0.0),
+        ..Default::default()
+    };
+    frames::set_pose(&mut world, owner, pose).unwrap();
+    let viewer = |world: &World, on: f64| {
+        let on = frames::Place {
+            frame: frames::frame_key("planet"),
+            at: glam::DVec3::new(on, 0.0, 0.0),
+        };
+        let time = frames::frame_time(world);
+        let place = frames::convert(world, on, frames::LEVEL_FRAME, time).unwrap();
+        place.at.to_array()
+    };
+    streaming.follow_frames(&world, Duration::ZERO);
+    let start = viewer(&world, 1000.0);
+    assert!(streaming.step(&mut world, &[start], Duration::MAX));
+    assert!(has(&world, "n100") && !has(&world, "n200"));
+    let before = ids(&world);
+    for tick in 1..100 {
+        frames::pass_time(&mut world, DT);
+        let viewer = viewer(&world, 1000.0);
+        streaming.follow_frames(&world, DT);
+        assert!(streaming.is_settled(&[viewer]), "in tick {tick}");
+        streaming.step(&mut world, &[viewer], Duration::MAX);
+        assert_eq!(ids(&world), before, "in tick {tick}");
+    }
+    let went = glam::DVec3::from_array(viewer(&world, 0.0)).z;
+    assert!((went - 30_000.0 * 99.0 * 0.016).abs() < 1e-3, "{went}");
+}
+
 #[test]
 fn a_body_on_a_moving_planet_has_only_its_ground() {
     const DT: Duration = Duration::from_millis(16);
@@ -1833,4 +2081,96 @@ fn what_says_no_reach_has_no_place() {
         found.into_iter().collect::<Vec<_>>(),
         ["script", "sky", "sun"]
     );
+}
+
+/// What is at the head of an object's file: enough to plan with, and to tell
+/// that it is old.
+#[test]
+fn a_head_says_what_the_plan_reads() {
+    let folder = tempfile::tempdir().unwrap();
+    let asset = folder.path().join("house.mesh");
+    let name = asset.to_string_lossy().into_owned();
+    std::fs::write(&asset, "a").unwrap();
+    let of_asset = |asset: &str| json!([{"class_name": "StreamingMesh", "data": {"asset": asset}}]);
+    let level = json!({
+        "objects": [
+            {"id": "house", "props": {"layer": "Town", "always_loaded": true, "note": 1}},
+            {"id": "two"}, {"id": "one of two"}, {"id": "gone"}, {"id": "sun"}, {"id": "mark"},
+        ],
+        "components": {
+            "house": of_asset(&name),
+            "two": [block(2.0)[0], block(1.7320508)[0], floor(3.0)[0], undeclared("")[0]],
+            "one of two": [block(2.0)[0], block(-1.0)[0], floor(3.0)[0]],
+            "gone": of_asset("no such.mesh"), "sun": block(-1.0),
+        },
+    });
+    let more = |id: &str| {
+        let mut objects = level["objects"].as_array().unwrap().iter();
+        let object = objects.find(|it| it["id"] == id).unwrap();
+        Value::Object((heads(&level).more)(object))
+    };
+    let house = |stamp: &str| {
+        json!({
+            "assets": {"StreamingMesh": {name.as_str(): stamp}},
+            "props": {"always_loaded": true, "layer": "Town"},
+            // Not 0.10000000149011612, which is how an f64 has it.
+            "reach": {"StreamingMesh": 0.1},
+        })
+    };
+    assert_eq!(more("house"), house("ca978112ca1bbdca"));
+    std::fs::write(&asset, "b").unwrap();
+    assert_eq!(more("house"), house("3e23e8160039594a"));
+    let two = json!({"reach": {"StreamingBlock": 2.0, "StreamingFloor": 3.0}});
+    assert_eq!(more("two"), two);
+    assert_eq!(
+        more("one of two"),
+        json!({"reach": {"StreamingFloor": 3.0}})
+    );
+    for nothing in ["gone", "sun", "mark"] {
+        assert_eq!(more(nothing), json!({}), "{nothing}");
+    }
+    assert_eq!(heads(&level).placeless, placeless(&level));
+}
+
+/// Every asset a reach comes from is named with its version, or the reach is not
+/// there: a file that changed must not be missed.
+#[test]
+fn a_head_names_every_asset_of_a_reach() {
+    let folder = tempfile::tempdir().unwrap();
+    let file = |name: &str| folder.path().join(name).to_string_lossy().into_owned();
+    let [house, bones, gone] = ["house.mesh", "house.skeleton", "gone.skeleton"].map(file);
+    // Long enough ago for the second save not to read it again.
+    let write = |path: &str, text: &str, seconds: u64| {
+        std::fs::write(path, text).unwrap();
+        let at = std::time::SystemTime::now() - std::time::Duration::from_secs(seconds);
+        let file = std::fs::File::options().write(true).open(path).unwrap();
+        file.set_modified(at).unwrap();
+    };
+    write(&house, "a", 100);
+    write(&bones, "a", 100);
+    let mesh = |skeleton: &str| {
+        json!({
+            "class_name": "StreamingMesh",
+            "data": {"asset": house.as_str(), "skeleton": skeleton},
+        })
+    };
+    let level = json!({
+        "objects": [{"id": "hero"}, {"id": "two"}, {"id": "one is gone"}],
+        "components": {
+            "hero": [mesh(&bones)],
+            "two": [mesh(""), mesh(&bones), block(2.0)[0]],
+            "one is gone": [mesh(&bones), mesh(&gone), block(2.0)[0]],
+        },
+    });
+    let more = |at: usize| Value::Object((heads(&level).more)(&level["objects"][at]));
+    let (a, b) = ("ca978112ca1bbdca", "3e23e8160039594a");
+    let both =
+        |bones_now: &str| json!({"StreamingMesh": {house.as_str(): a, bones.as_str(): bones_now}});
+    for _ in 0..2 {
+        assert_eq!(more(0)["assets"], both(a));
+    }
+    write(&bones, "b", 50);
+    assert_eq!(more(0)["assets"], both(b));
+    assert_eq!(more(1)["assets"], both(b));
+    assert_eq!(more(2), json!({"reach": {"StreamingBlock": 2.0}}));
 }

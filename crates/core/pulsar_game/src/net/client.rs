@@ -147,7 +147,7 @@ impl Client {
             ..
         } = object;
         // The level's own, if it only waits for someone to come near it.
-        game.keep_from_streaming(world, &stable_id);
+        game.mirror_from_streaming(world, &stable_id);
         if let Some(entity) = world.entity_for(&stable_id) {
             return Some(Object {
                 entity,

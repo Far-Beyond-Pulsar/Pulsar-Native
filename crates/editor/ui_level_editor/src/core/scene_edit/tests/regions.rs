@@ -1,6 +1,6 @@
 //! Regions of a split level that open and close in the editor.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -79,7 +79,10 @@ impl Editor {
                 add_object(&mut world, data, parent);
             }
             crate::scene_edit::level_io::save_to_file(&world, &level).unwrap();
-            level_files::split_into_regions(&level, "town.level", |_| HashSet::new()).unwrap();
+            level_files::split_into_regions(&level, "town.level", |_| {
+                level_files::Heads::default()
+            })
+            .unwrap();
             load_from_file(&mut world, &level).unwrap();
         }
         state.scene.set_current_scene(Some(level.clone()), false);
@@ -175,7 +178,8 @@ pub(super) fn sea(folder: &Path, x: f64, split: bool) -> PathBuf {
     add_object(&mut scene.world, data, None);
     save_to_file(&scene.world, &path).unwrap();
     if split {
-        level_files::split_into_regions(&path, "sea.level", |_| HashSet::new()).unwrap();
+        level_files::split_into_regions(&path, "sea.level", |_| level_files::Heads::default())
+            .unwrap();
     }
     path
 }

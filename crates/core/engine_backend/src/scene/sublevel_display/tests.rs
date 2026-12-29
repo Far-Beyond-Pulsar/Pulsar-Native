@@ -96,7 +96,7 @@ fn a_level_with_saved_component_ids_can_be_shown_twice() {
 fn a_split_level_can_be_shown() {
     let dir = tempfile::tempdir().unwrap();
     let split = |level: &str| {
-        let ids = level_files::split_into_regions(Path::new(level), level, |_| HashSet::new());
+        let ids = level_files::split_into_regions(Path::new(level), level, |_| Default::default());
         assert!(level_files::objects_beside(Path::new(level)).is_some());
         ids.unwrap().ids
     };

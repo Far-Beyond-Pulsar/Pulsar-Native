@@ -6,7 +6,7 @@ description = "The engine's scene vocabulary: plain components (StableId, Name, 
 
 [dependencies]
 pulsar_scenedb = { workspace = true }
-glam = { workspace = true }
+glam = { workspace = true, features = ["serde"] }
 bytemuck = { workspace = true, features = ["derive"] }
 inventory = { workspace = true }
 hashbrown = { workspace = true }

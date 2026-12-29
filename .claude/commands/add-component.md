@@ -48,6 +48,7 @@ p.components().class::<MyComponent>(ClassSpec {
 - **gpu**: `ClassRows { name, register_columns, derivation }`, the class's source rows and their join (needs the `render` feature of `engine_backend`).
 - **streams**: `Some(reach)` when a streaming level may take its objects out of the world while they are far away (`docs/public/docs/engine-dev/scene-data/level-streaming.md`); leave it out for a class with state or behaviour that goes on unseen.
 - **streams_metres**: in place of `streams`, for a reach that does not grow with the object's scale, such as how far a sound is heard.
+- **reach_assets**: with either, for a reach that is read from assets (a mesh, a skeleton): all of them, as paths in the project. The files of a level then say as of which versions the reach is.
 - **solid**: in place of `streams`, for a class bodies stand on or run into: its reach is in metres, and a streaming level keeps it wherever a body is or is going.
 - **one_server**: when several dedicated servers share a world, only one of them has its objects (`docs/public/docs/engine-dev/multiplayer/multiplayer-game.md`).
 - **presentation**: its own inspector card, or a facade (one card and one script component over itself and what it requires; `plugins/vendor/character`).

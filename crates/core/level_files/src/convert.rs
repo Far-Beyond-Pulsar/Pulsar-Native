@@ -10,7 +10,7 @@ use serde_json::{Map, Value};
 
 use crate::object::{file_of, is_unique_id, object_files};
 use crate::{
-    is_split, is_split_now, journal, lock, objects_beside, objects_folder, Descriptor, Problem,
+    is_split, is_split_now, journal, lock, objects_beside, objects_folder, Heads, Problem,
     SplitLevel,
 };
 
@@ -46,8 +46,7 @@ fn unique_id(level: &str, id: &str) -> String {
 ///
 /// Every id that is not unique by itself is replaced, with all that names it.
 /// An id is a text like any other, so a text that is the same as an id by
-/// chance is replaced too. `placeless` says which topmost objects of the level,
-/// with their new ids, are in no region ([`Descriptor::placeless`]).
+/// chance is replaced too. `heads` is given the level with its new ids.
 ///
 /// After an error the level is one file as before. What was written of its new
 /// files is deleted then, as far as that works. It is an error when the file
@@ -55,7 +54,7 @@ fn unique_id(level: &str, id: &str) -> String {
 pub fn split_into_regions(
     path: &Path,
     name: &str,
-    placeless: impl FnOnce(&Value) -> HashSet<String>,
+    heads: impl FnOnce(&Value) -> Heads<'_>,
 ) -> Result<Converted> {
     let before = virtual_fs::read_file(path)?;
     let mut level: Value = serde_json::from_slice(&before)?;
@@ -67,10 +66,8 @@ pub fn split_into_regions(
         "the level has classes in an old form: open it in the editor and save it first"
     );
     let converted = make_split(&mut level, name)?;
-    let placeless = placeless(&level);
-    let describe = |_: &Value, head: &mut Descriptor| head.placeless = placeless.contains(&head.id);
     let (mut split, nothing) = (SplitLevel::default(), HashSet::new());
-    let texts = split.texts(&level, &nothing, &HashMap::new(), &describe)?;
+    let texts = split.texts(&level, &nothing, &HashMap::new(), &heads(&level))?;
 
     let folder = objects_folder(path);
     let _held = journal::begin(path, &folder)?;

@@ -1,6 +1,5 @@
 //! A level with one file per object, opened, edited and saved in the editor.
 
-use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 
 use engine_backend::scene::new_scene;
@@ -9,7 +8,7 @@ use pulsar_class::ClassRegistry;
 use crate::scene_edit::level_io::{self, load_from_file, save_to_file, snapshot_level};
 use crate::scene_edit::objects::{
     add_folder, add_object, duplicate_object, get_all_objects, get_object, remove_object,
-    reparent_object, set_name, set_visible,
+    reparent_object, set_name, set_visible, update_object,
 };
 use crate::scene_edit::split_files::files_of;
 
@@ -61,7 +60,8 @@ fn town(folder: &Path) -> PathBuf {
     add_folder(world, "Lamp", None);
     let path = folder.join("town.level");
     save_to_file(world, &path).unwrap();
-    level_files::split_into_regions(&path, "town.level", |_| HashSet::new()).unwrap();
+    level_files::split_into_regions(&path, "town.level", |_| level_files::Heads::default())
+        .unwrap();
     path
 }
 
@@ -297,4 +297,62 @@ fn a_new_level_can_start_split() {
     let mut expected = [floor, child];
     expected.sort();
     assert_eq!(ids, expected);
+}
+
+/// What streaming reads of an object is at the head of its file.
+#[test]
+fn a_head_says_that_an_object_is_always_loaded() {
+    use engine_backend::scene::level_streaming::ALWAYS_LOADED_PROP;
+    let folder = tempfile::tempdir().unwrap();
+    let path = town(folder.path());
+    let mut scene = new_scene();
+    let world = &mut scene.world;
+    load_from_file(world, &path).unwrap();
+    let mut inn = get_object(world, &id_of(world, "Inn")).unwrap();
+    let id = inn.id.clone();
+    inn.props.insert(ALWAYS_LOADED_PROP.to_owned(), true.into());
+    assert!(update_object(world, inn));
+    save(world, &path);
+    let (index, _) = level_files::Index::open(&path, None).unwrap();
+    let props = &index.get(&id).unwrap().more["props"];
+    assert_eq!(*props, serde_json::json!({ ALWAYS_LOADED_PROP: true }));
+}
+
+/// Two frames with one key are refused by name when the level opens, whichever
+/// files they are in.
+#[test]
+fn two_frames_with_one_key_do_not_open() {
+    let folder = tempfile::tempdir().unwrap();
+    let path = folder.path().join("sky.level");
+    // Two ids with one FNV-1a hash.
+    let frames = [
+        ("8yn0iYCKYHlIj4-BwPqk", "Earth", 0.0),
+        ("GReLUrM4wMqfg9yzV3KQ", "Mars", 5000.0),
+    ];
+    let objects = frames.map(|(id, name, x)| {
+        serde_json::json!({
+            "id": id, "name": name, "object_type": "Folder", "parent": null,
+            "transform": {"position": [x, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]},
+            "visible": true, "locked": false, "children": [], "scene_path": "",
+            "props": {"rigid_frame": true},
+        })
+    });
+    let level = serde_json::json!({
+        "version": "2.3", "objects": objects, "components": {}, "metadata": {},
+    });
+    std::fs::write(&path, level.to_string()).unwrap();
+    for split in [false, true] {
+        if split {
+            // Not converted, which would give them other ids.
+            let mut files = level_files::SplitLevel::default();
+            let heads = level_files::Heads::default();
+            files
+                .save(&path, &level, &Default::default(), &heads)
+                .unwrap();
+            assert_eq!(object_files(&path).len(), 2);
+        }
+        let mut scene = new_scene();
+        let error = load_from_file(&mut scene.world, &path).unwrap_err();
+        assert!(error.contains("Earth") && error.contains("Mars"), "{error}");
+    }
 }

@@ -219,14 +219,15 @@ pub(super) fn serve(mut source: Source, level: SceneFile) -> std::io::Result<Cel
 #[cfg(test)]
 mod tests {
     use super::super::plan::{Cell, StreamingSettings, Unit};
+    use super::super::run::LATE_AT_ONCE;
     use super::super::{layers, Box3, LevelStreaming};
     use super::*;
-    use crate::scene::SceneWorldExt as _;
-    use pulsar_scenedb::stream::ChunkId;
-    use pulsar_scenedb::World;
+    use crate::scene::{SceneWorldExt as _, SpawnObject};
+    use pulsar_scenedb::{Entity, World};
+    use std::collections::HashSet;
     use std::io::Cursor;
-    use std::sync::atomic::AtomicUsize;
-    use std::time::Duration;
+    use std::sync::atomic::{AtomicBool, AtomicUsize};
+    use std::time::{Duration, Instant};
 
     /// Cells that count how often one is read, each time after the test let
     /// it.
@@ -253,16 +254,25 @@ mod tests {
         }
     }
 
-    /// `o0`, `o1` and so on in one cell of the layer `quest`, which has no
-    /// place; how often it was read, and what lets a read through.
+    /// `o0`, `o1` and so on in one cell of the layer `quest`, around the
+    /// middle of the level; how often it was read, and what lets a read
+    /// through.
     fn on_disk(objects: usize) -> (StreamedCells, Arc<AtomicUsize>, Sender<()>) {
+        in_cells(1, objects)
+    }
+
+    /// As many `objects` in each of `count` such cells.
+    fn in_cells(count: usize, objects: usize) -> (StreamedCells, Arc<AtomicUsize>, Sender<()>) {
+        let all = count * objects;
         let level = SceneFile {
             version: "2.3".into(),
             ..Default::default()
         };
-        let ids: Vec<String> = (0..objects).map(|n| format!("o{n}")).collect();
+        let ids: Vec<String> = (0..all).map(|n| format!("o{n}")).collect();
         let of = |id: &String| SceneObject {
             id: id.clone(),
+            name: id.clone(),
+            scale: [1.0; 3],
             ..Default::default()
         };
         let nothing = Value::Object(Default::default());
@@ -276,23 +286,25 @@ mod tests {
             reads: Arc::clone(&reads),
             may_read,
         };
+        // One file for all: a unit says which objects of it are its own.
+        let cell = |n: usize| Cell {
+            frame: 0,
+            layer: 1,
+            place: (0, [n as i64, 0, 0]),
+            bounds: Box3::sphere([0.0; 3], 1.0),
+            solid: Box3::EMPTY,
+            file: None,
+            stored: Some(Extent { at: 0, len }),
+            objects,
+            units: n * objects..(n + 1) * objects,
+        };
         let cells = StreamedCells {
             settings: StreamingSettings::DEFAULT,
             frames: Vec::new(),
             layers: vec!["quest".to_owned()],
             kept: Vec::new(),
-            cells: vec![Cell {
-                frame: 0,
-                layer: 1,
-                place: (i32::from(ChunkId::FIXED), [0; 3]),
-                bounds: Box3::sphere([0.0; 3], 1.0),
-                solid: Box3::EMPTY,
-                file: None,
-                stored: Some(Extent { at: 0, len }),
-                objects,
-                units: 0..objects,
-            }],
-            units: (0..objects)
+            cells: (0..count).map(cell).collect(),
+            units: (0..all)
                 .map(|n| Unit {
                     trees: std::iter::once(n..n + 1).collect(),
                 })
@@ -305,7 +317,298 @@ mod tests {
     }
 
     const HERE: [[f64; 3]; 1] = [[0.0; 3]];
+    const FAR: [[f64; 3]; 1] = [[5000.0, 0.0, 0.0]];
 
+    fn everything(world: &World) -> HashSet<Entity> {
+        world.descendants_of(None).into_iter().collect()
+    }
+
+    /// Steps of a tick each, until there is nothing left to do.
+    fn until_settled(streaming: &mut LevelStreaming, world: &mut World, from: &[[f64; 3]]) {
+        let started = Instant::now();
+        while !streaming.step(world, from, Duration::ZERO) {
+            assert!(started.elapsed() < Duration::from_secs(20), "it goes on");
+            std::thread::yield_now();
+        }
+    }
+
+    /// Three objects of the layer, in the world without their cell, after the
+    /// first step with the layer off.
+    fn left_of_a_layer() -> (LevelStreaming, World, Arc<AtomicUsize>, Sender<()>) {
+        let (mut cells, reads, let_through) = on_disk(3);
+        cells.kept = (0..3).collect();
+        let mut world = World::new();
+        let settings = serde_json::json!({"layers_off_at_start": "quest"});
+        layers::begin(&world, cells.layers(), &settings, Default::default());
+        let mut streaming = LevelStreaming::new(cells);
+        let_through.send(()).unwrap();
+        assert!(streaming.bring_what_is_kept(&mut world, Duration::MAX));
+        assert_eq!(everything(&world).len(), 3);
+        reads.store(0, Ordering::Relaxed);
+        assert!(!streaming.step(&mut world, &HERE, Duration::ZERO));
+        (streaming, world, reads, let_through)
+    }
+
+    /// The disk is slow: the tick goes on, and the objects leave once it has
+    /// read what the level says of them.
+    #[test]
+    fn what_is_left_of_a_layer_leaves_without_a_tick_that_waits() {
+        let (mut streaming, mut world, reads, let_through) = left_of_a_layer();
+        assert_eq!(reads.load(Ordering::Relaxed), 0);
+        assert_eq!(everything(&world).len(), 3);
+        assert!(!streaming.is_settled(&HERE), "they are still to go");
+        assert!(streaming.is_reading(), "and until then nothing is to do");
+
+        let_through.send(()).unwrap();
+        until_settled(&mut streaming, &mut world, &HERE);
+        assert!(everything(&world).is_empty());
+        assert_eq!(reads.load(Ordering::Relaxed), 1, "once for all");
+        assert_eq!(streaming.cells_in_memory(), 0);
+        assert!(streaming.is_settled(&HERE));
+    }
+
+    /// The layer is on again before the disk has answered: its cell comes in
+    /// from the same answer, around what never left.
+    #[test]
+    fn what_was_to_leave_stays_when_its_layer_is_on_again() {
+        let (mut streaming, mut world, reads, let_through) = left_of_a_layer();
+        let before = everything(&world);
+        layers::set_on(&world, "quest", true);
+        assert!(!streaming.step(&mut world, &HERE, Duration::ZERO));
+        let_through.send(()).unwrap();
+        until_settled(&mut streaming, &mut world, &HERE);
+        assert_eq!(everything(&world), before);
+        assert_eq!(reads.load(Ordering::Relaxed), 1);
+        assert_eq!(streaming.cells(), (1, 1));
+        assert_eq!(streaming.cells_in_memory(), 1);
+    }
+
+    /// The disk answers for many cells at once: what leaves of them is spread
+    /// over ticks like all other work.
+    #[test]
+    fn what_is_left_of_many_cells_does_not_leave_in_one_tick() {
+        let (mut cells, _, let_through) = in_cells(2, 1);
+        cells.kept = (0..2).collect();
+        let mut world = World::new();
+        let settings = serde_json::json!({"layers_off_at_start": "quest"});
+        layers::begin(&world, cells.layers(), &settings, Default::default());
+        let mut streaming = LevelStreaming::new(cells);
+        let let_both = || (0..2).for_each(|_| let_through.send(()).unwrap());
+        let_both();
+        assert!(streaming.bring_what_is_kept(&mut world, Duration::MAX));
+        assert!(!streaming.step(&mut world, &HERE, Duration::ZERO));
+        assert_eq!(everything(&world).len(), 2);
+        let_both();
+        let started = Instant::now();
+        while streaming.cells_in_memory() < 2 {
+            assert!(started.elapsed() < Duration::from_secs(20), "both are read");
+            std::thread::yield_now();
+            // Takes in what was read, and nothing out.
+            streaming.is_reading();
+        }
+        assert!(!streaming.step(&mut world, &HERE, Duration::ZERO));
+        assert_eq!(everything(&world).len(), 1);
+        until_settled(&mut streaming, &mut world, &HERE);
+        assert!(everything(&world).is_empty());
+        assert_eq!(streaming.cells_in_memory(), 0);
+    }
+
+    /// However many cells a layer leaves objects of, a few are in memory.
+    #[test]
+    fn few_cells_are_read_at_once_for_what_is_left() {
+        let count = 3 * LATE_AT_ONCE;
+        let (mut cells, reads, let_through) = in_cells(count, 1);
+        cells.kept = (0..count).collect();
+        let mut world = World::new();
+        let settings = serde_json::json!({"layers_off_at_start": "quest"});
+        layers::begin(&world, cells.layers(), &settings, Default::default());
+        let mut streaming = LevelStreaming::new(cells);
+        for _ in 0..2 * count {
+            let_through.send(()).unwrap();
+        }
+        assert!(streaming.bring_what_is_kept(&mut world, Duration::MAX));
+        assert_eq!(everything(&world).len(), count);
+        let started = Instant::now();
+        while !streaming.step(&mut world, &HERE, Duration::ZERO) {
+            assert!(started.elapsed() < Duration::from_secs(20), "it goes on");
+            // The disk is much faster than the steps.
+            std::thread::sleep(Duration::from_millis(2));
+            streaming.is_reading();
+            assert!(streaming.cells_in_memory() <= LATE_AT_ONCE);
+        }
+        assert!(everything(&world).is_empty());
+        assert_eq!(reads.load(Ordering::Relaxed), 2 * count);
+    }
+
+    /// A layer that is on again keeps its units, so their cells need no reading.
+    #[test]
+    fn nothing_more_is_read_for_a_layer_that_is_on_again() {
+        const FAR: [[f64; 3]; 1] = [[1.0e6, 0.0, 0.0]];
+        let count = 3 * LATE_AT_ONCE;
+        let (mut cells, reads, let_through) = in_cells(count, 1);
+        cells.kept = (0..count).collect();
+        let mut world = World::new();
+        let settings = serde_json::json!({"layers_off_at_start": "quest"});
+        layers::begin(&world, cells.layers(), &settings, Default::default());
+        let mut streaming = LevelStreaming::new(cells);
+        for _ in 0..count {
+            let_through.send(()).unwrap();
+        }
+        assert!(streaming.bring_what_is_kept(&mut world, Duration::MAX));
+        streaming.step(&mut world, &FAR, Duration::ZERO);
+        layers::set_on(&world, "quest", true);
+        // Only now does the disk answer: before, what it read would leave.
+        for _ in 0..count {
+            let_through.send(()).unwrap();
+        }
+        until_settled(&mut streaming, &mut world, &FAR);
+        assert_eq!(everything(&world).len(), count, "they stay");
+        let late = reads.load(Ordering::Relaxed) - count;
+        assert!(late <= LATE_AT_ONCE, "{late} were read for nothing");
+    }
+
+    /// A server speaks of an object of a layer that is off here. The level's
+    /// own is still in the world, and would take the server's with it.
+    #[test]
+    fn what_is_to_leave_gives_way_to_an_object_of_a_server() {
+        let copy_of_o0 = |world: &mut World| {
+            assert!(world.entity_for("o0").is_none(), "it has left");
+            assert_eq!(everything(world).len(), 2, "and nothing else");
+            let copy = SpawnObject::new("copy").with_id("o0");
+            world.spawn_object(copy).unwrap()
+        };
+
+        // It stayed without its cell, which is being read.
+        let (mut streaming, mut world, reads, let_through) = left_of_a_layer();
+        let_through.send(()).unwrap();
+        streaming.give_way(&mut world, "o0");
+        let copy = copy_of_o0(&mut world);
+        until_settled(&mut streaming, &mut world, &HERE);
+        assert_eq!(everything(&world), HashSet::from([copy]));
+        assert_eq!(reads.load(Ordering::Relaxed), 1);
+        assert_eq!(streaming.cells_in_memory(), 0);
+
+        // It is in with its cell, and no step has seen that the layer is off.
+        let (cells, _, let_through) = on_disk(3);
+        let mut world = World::new();
+        layers::begin(&world, cells.layers(), &Value::Null, Default::default());
+        let mut streaming = LevelStreaming::new(cells);
+        let_through.send(()).unwrap();
+        assert!(streaming.step(&mut world, &HERE, Duration::MAX));
+        streaming.give_way(&mut world, "o0");
+        assert_eq!(everything(&world).len(), 3, "its layer is on");
+        layers::set_on(&world, "quest", false);
+        streaming.give_way(&mut world, "o0");
+        let copy = copy_of_o0(&mut world);
+        until_settled(&mut streaming, &mut world, &HERE);
+        assert_eq!(everything(&world), HashSet::from([copy]));
+        assert_eq!(streaming.cells_in_memory(), 0);
+    }
+
+    /// The disk was away for a moment. While somebody is near, the cell is not
+    /// tried again; whoever comes back finds it.
+    #[test]
+    fn a_cell_that_could_not_be_read_is_read_when_somebody_comes_back() {
+        let (mut cells, reads, let_through) = on_disk(2);
+        cells.cells[0].stored.as_mut().unwrap().len += 1;
+        for _ in 0..3 {
+            let_through.send(()).unwrap();
+        }
+        let mut world = World::new();
+        let mut streaming = LevelStreaming::new(cells);
+        until_settled(&mut streaming, &mut world, &HERE);
+        assert_eq!(streaming.changes().failed.len(), 1);
+        streaming.plan.cells[0].stored.as_mut().unwrap().len -= 1;
+        for _ in 0..3 {
+            assert!(streaming.step(&mut world, &HERE, Duration::ZERO));
+        }
+        assert_eq!(reads.load(Ordering::Relaxed), 1);
+        assert!(everything(&world).is_empty());
+
+        until_settled(&mut streaming, &mut world, &FAR);
+        until_settled(&mut streaming, &mut world, &HERE);
+        assert_eq!(everything(&world).len(), 2);
+        assert_eq!(reads.load(Ordering::Relaxed), 2);
+        assert!(streaming.changes().failed.is_empty());
+    }
+
+    /// Two objects that a script holds, far from the viewer; whether it does.
+    fn held() -> (
+        LevelStreaming,
+        World,
+        Arc<AtomicUsize>,
+        Sender<()>,
+        Arc<AtomicBool>,
+    ) {
+        let (cells, reads, let_through) = on_disk(2);
+        let mut world = World::new();
+        let mut streaming = LevelStreaming::new(cells);
+        let holds = Arc::new(AtomicBool::new(true));
+        let asked = Arc::clone(&holds);
+        streaming.ask_what_is_held(move |world| {
+            let all = asked.load(Ordering::Relaxed).then(|| everything(world));
+            all.unwrap_or_default()
+        });
+        let_through.send(()).unwrap();
+        assert!(streaming.step(&mut world, &HERE, Duration::MAX));
+        assert!(streaming.step(&mut world, &FAR, Duration::MAX));
+        assert_eq!(everything(&world).len(), 2);
+        assert_eq!(streaming.cells_in_memory(), 0);
+        reads.store(0, Ordering::Relaxed);
+        (streaming, world, reads, let_through, holds)
+    }
+
+    /// The script let go of them, and it is time to look.
+    fn look(streaming: &mut LevelStreaming, world: &mut World, holds: &AtomicBool) {
+        holds.store(false, Ordering::Relaxed);
+        streaming.follow_frames(world, Duration::from_secs(5));
+        assert!(!streaming.step(world, &FAR, Duration::ZERO));
+        assert_eq!(everything(world).len(), 2, "the disk has not answered");
+        assert!(!streaming.is_settled(&FAR));
+        assert!(streaming.is_reading());
+    }
+
+    /// A script takes hold of them again before the disk has answered.
+    #[test]
+    fn what_is_held_again_while_its_cell_is_read_waits_on() {
+        let (mut streaming, mut world, reads, let_through, holds) = held();
+        look(&mut streaming, &mut world, &holds);
+        holds.store(true, Ordering::Relaxed);
+        let_through.send(()).unwrap();
+        until_settled(&mut streaming, &mut world, &FAR);
+        assert_eq!(everything(&world).len(), 2);
+        assert_eq!(streaming.cells_in_memory(), 0);
+
+        look(&mut streaming, &mut world, &holds);
+        let_through.send(()).unwrap();
+        until_settled(&mut streaming, &mut world, &FAR);
+        assert!(everything(&world).is_empty());
+        assert_eq!(reads.load(Ordering::Relaxed), 2);
+        assert_eq!(streaming.cells_in_memory(), 0);
+        streaming.follow_frames(&world, Duration::from_secs(5));
+        assert!(streaming.is_settled(&FAR), "nothing waits any more");
+    }
+
+    /// Nothing says what play changed in them, so they stay, and the disk is
+    /// not asked for each of them, nor ever again.
+    #[test]
+    fn what_was_held_of_a_cell_that_cannot_be_read_stays() {
+        let (mut streaming, mut world, reads, let_through, holds) = held();
+        let stored = &mut streaming.plan.cells[0].stored;
+        stored.as_mut().unwrap().len += 1;
+        look(&mut streaming, &mut world, &holds);
+        let_through.send(()).unwrap();
+        until_settled(&mut streaming, &mut world, &FAR);
+        for _ in 0..2 {
+            assert_eq!(everything(&world).len(), 2);
+            assert_eq!(reads.load(Ordering::Relaxed), 1);
+            streaming.follow_frames(&world, Duration::from_secs(5));
+            assert!(streaming.is_settled(&FAR));
+        }
+    }
+
+    /// A save compares the world with the level's own file: a value that comes
+    /// back a little different would be taken for a change of the player's.
     /// A step with a budget goes on while the disk is busy.
     #[test]
     fn a_step_returns_while_its_cell_is_read() {
@@ -366,9 +669,7 @@ mod tests {
         let settings = serde_json::json!({"layers_off_at_start": "quest"});
         layers::begin(&world, cells.layers(), &settings, Default::default());
         let mut streaming = LevelStreaming::new(cells);
-        for _ in 0..2 {
-            let_through.send(()).unwrap();
-        }
+        let_through.send(()).unwrap();
         let here = |world: &World| world.descendants_of(None).len();
         for units in 1..=4 {
             let done = streaming.bring_what_is_kept(&mut world, Duration::ZERO);
@@ -378,6 +679,12 @@ mod tests {
         assert_eq!(reads.load(Ordering::Relaxed), 1);
         assert_eq!(streaming.cells_in_memory(), 0);
 
+        assert!(!streaming.step(&mut world, &HERE, Duration::ZERO));
+        assert_eq!(here(&world), 4);
+        let_through.send(()).unwrap();
+        while streaming.is_reading() {
+            std::thread::yield_now();
+        }
         for left in (0..4).rev() {
             assert!(!streaming.is_settled(&HERE));
             streaming.step(&mut world, &HERE, Duration::ZERO);
@@ -388,8 +695,6 @@ mod tests {
         assert_eq!(streaming.cells_in_memory(), 0);
     }
 
-    /// A save compares the world with the level's own file: a value that comes
-    /// back a little different would be taken for a change of the player's.
     #[test]
     fn a_cell_is_read_back_exactly() {
         let object = SceneObject {

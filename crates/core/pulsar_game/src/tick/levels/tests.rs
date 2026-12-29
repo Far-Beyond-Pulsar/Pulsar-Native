@@ -1,4 +1,5 @@
 use super::*;
+use engine_backend::scene::frames::{FramePose, FrameTime, KeptFrames, KeptPose};
 use engine_backend::scene::level_streaming::StreamingClassRegistration;
 use engine_class_derive::{engine_class, register_world_component};
 
@@ -46,6 +47,7 @@ pulsar_plugins::inventory::submit! {
         class_name: "LevelFlowStreamed",
         reach: |value| Some(value.downcast_ref::<LevelFlowStreamed>()?.radius),
         in_metres: false,
+        reach_assets: None,
         as_loaded: None,
     }
 }
@@ -428,4 +430,279 @@ fn a_far_place_is_ready_before_anyone_goes_there() {
     assert_eq!(left, (false, near));
     assert_eq!(ended, (AreaState::Unknown, 0));
     assert_eq!(whole, AreaState::Ready, "a level that does not stream");
+}
+
+const PLANET: &str = "ffffffff-0000-4000-8000-000000000000";
+
+fn on_planet(n: u32) -> String {
+    format!("{n:08x}-0000-4000-8000-000000000000")
+}
+
+/// The level `name`, split into regions: a planet in the middle with 100 blocks
+/// on it, 10 m apart, and a block of its own far away.
+fn write_planet_level(root: &Path, name: &str) {
+    let object = |id: &str, parent: Option<&str>, x: f64, props: serde_json::Value| {
+        serde_json::json!({
+            "id": id, "name": id, "object_type": "Empty", "parent": parent,
+            "transform": {
+                "position": [x, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0]
+            },
+            "visible": true, "locked": false, "props": props,
+        })
+    };
+    let none = || serde_json::json!({});
+    let marked = serde_json::json!({ "rigid_frame": true });
+    let mut objects = vec![object(PLANET, None, 0.0, marked)];
+    objects
+        .extend((0..100).map(|n| object(&on_planet(n), Some(PLANET), f64::from(n) * 10.0, none())));
+    objects.push(object(&on_planet(100), None, 1.0e5, none()));
+    let streamed = serde_json::json!(
+        [{ "class_name": "LevelFlowStreamed", "enabled": true, "data": { "radius": 1.0 } }]
+    );
+    let components: serde_json::Map<_, _> = (0..=100)
+        .map(|n| (on_planet(n), streamed.clone()))
+        .collect();
+    let level = serde_json::json!({
+        "version": "2.3", "objects": objects, "components": components, "metadata": {},
+        "world_settings": { "streaming_cell_size": 10.0, "streaming_load_range": 100.0 },
+    });
+    let file = root.join(name);
+    std::fs::write(&file, level.to_string()).unwrap();
+    level_files::split_into_regions(&file, name, |_| Default::default()).unwrap();
+}
+
+fn seconds(seconds: i64) -> FrameTime {
+    FrameTime(seconds * 1_000_000_000)
+}
+
+/// The planet, which goes 1.5 m a second: it is at -900 m at 600 s.
+fn kept_at_500() -> KeptFrames {
+    KeptFrames {
+        time: seconds(500),
+        poses: vec![KeptPose {
+            key: frames::frame_key(PLANET),
+            id: PLANET.into(),
+            above: frames::LEVEL_FRAME,
+            pose: FramePose {
+                position: [-750.0, 0.0, 0.0].into(),
+                velocity: [-1.5, 0.0, 0.0].into(),
+                ..FramePose::still_at(seconds(500))
+            },
+        }],
+    }
+}
+
+fn now(game: &TickLoop) -> FrameTime {
+    frames::frame_time(&game.scene_store.read().world)
+}
+
+fn planet_x(game: &TickLoop) -> Option<f64> {
+    let world = &game.scene_store.read().world;
+    let planet = world.entity_for(PLANET)?;
+    Some(frames::pose_of(world, planet)?.position.x)
+}
+
+/// Load `level` across ticks, until a part of it is in the world.
+fn hydrate_first_step(game: &mut TickLoop, level: &str) {
+    game.levels.is_slow = true;
+    game.request_level(level);
+    let started = std::time::Instant::now();
+    while !matches!(game.levels.stage, Stage::Hydrating { .. }) {
+        assert!(started.elapsed().as_secs() < 30, "the level never came");
+        std::thread::sleep(Duration::from_millis(1));
+        game.tick_once();
+    }
+    game.levels.is_slow = false;
+}
+
+/// Kept poses are there before the surroundings are chosen, whether they are
+/// given before the level is asked for, while it is on its way, or while
+/// another one is still played.
+#[test]
+fn a_level_opens_around_where_its_frames_are_now() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = tempfile::tempdir().unwrap();
+    write_planet_level(project.path(), "planet.level");
+    let first = project.path().join("first.level");
+    std::fs::write(first, row_of_blocks("a", false)).unwrap();
+
+    let before = pulsar_content::current();
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+    let mut found = Vec::new();
+    for case in ["before", "on its way", "another is played"] {
+        let mut game = TickLoop::new(crate::TickMode::default(), 0);
+        if case == "another is played" {
+            game.request_level("first.level");
+            game.process_level_requests().unwrap();
+        }
+        if case == "another is played" {
+            game.request_level("planet.level");
+        }
+        if case == "on its way" {
+            hydrate_first_step(&mut game, "planet.level");
+        }
+        game.start_frame_time(seconds(500), Some(kept_at_500()));
+        let time_of_the_last = now(&game);
+        if case == "before" {
+            game.request_level("planet.level");
+        }
+        // The shared clock went on while the level was read.
+        game.set_frame_time(seconds(600));
+        let loaded = game.process_level_requests();
+        let is_here = |n| in_world(&game, &on_planet(n));
+        let blocks = (is_here(90), is_here(0));
+        let x = planet_x(&game);
+        found.push((case, loaded, blocks, x, now(&game), time_of_the_last));
+    }
+    pulsar_content::set_current(before);
+
+    for (case, loaded, blocks, x, now, time_of_the_last) in found {
+        assert_eq!(loaded, Ok(()), "{case}");
+        assert_eq!(x, Some(-900.0), "{case}");
+        assert_eq!(blocks, (true, false), "{case}: what is there by now");
+        assert_eq!(now, seconds(600), "{case}");
+        let last = if case == "another is played" { 0 } else { 500 };
+        assert_eq!(time_of_the_last, seconds(last), "{case}");
+    }
+}
+
+/// The content folder `root` for as long as this lives.
+struct Installed(Option<ContentRoot>);
+
+impl Installed {
+    fn new(root: &Path) -> Self {
+        let before = pulsar_content::current();
+        pulsar_content::set_current(Some(ContentRoot::project(root)));
+        Self(before)
+    }
+}
+
+impl Drop for Installed {
+    fn drop(&mut self) {
+        pulsar_content::set_current(self.0.take());
+    }
+}
+
+/// A host whose clock belongs to the next level already does not make the one
+/// that is still played leap there.
+#[test]
+fn a_level_keeps_its_time_while_the_next_one_is_prepared() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = tempfile::tempdir().unwrap();
+    write_planet_level(project.path(), "first.level");
+    write_planet_level(project.path(), "planet.level");
+    let _installed = Installed::new(project.path());
+    let mut game = TickLoop::new(crate::TickMode::default(), 0);
+    game.request_level("first.level");
+    game.process_level_requests().unwrap();
+
+    // The worker has not answered yet.
+    let (answer, result) = std::sync::mpsc::channel();
+    let request = Request::Level("planet.level".into());
+    game.levels.stage = Stage::Preparing { request, result };
+    game.start_frame_time(seconds(500), Some(kept_at_500()));
+    for _ in 0..2 {
+        game.set_frame_time(seconds(600));
+        let before = now(&game);
+        game.tick_once();
+        let went = now(&game).seconds_since(before);
+        assert!(went > 0.0 && went < 1.0, "{went} s in a tick");
+        assert_eq!(planet_x(&game), Some(0.0));
+    }
+    drop(answer);
+
+    // The time still counts for the next one.
+    game.request_level("planet.level");
+    game.process_level_requests().unwrap();
+    assert_eq!((planet_x(&game), now(&game)), (Some(-900.0), seconds(600)));
+}
+
+/// The same while the level before it is only on its way in.
+#[test]
+fn kept_poses_are_for_the_level_that_was_asked_for_last() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = tempfile::tempdir().unwrap();
+    write_planet_level(project.path(), "first.level");
+    write_planet_level(project.path(), "planet.level");
+    let _installed = Installed::new(project.path());
+    let mut game = TickLoop::new(crate::TickMode::default(), 0);
+    hydrate_first_step(&mut game, "first.level");
+    game.request_level("planet.level");
+    game.start_frame_time(seconds(500), Some(kept_at_500()));
+    let started = std::time::Instant::now();
+    while game.current_level() != Some("first.level") {
+        assert!(started.elapsed().as_secs() < 30, "the level never came");
+        game.set_frame_time(seconds(600));
+        game.tick_once();
+    }
+    // It went on by the time the load took.
+    assert!(now(&game) < seconds(60), "{:?}", now(&game));
+    assert_eq!(planet_x(&game), Some(0.0));
+
+    game.process_level_requests().unwrap();
+    assert_eq!(game.current_level(), Some("planet.level"));
+    assert_eq!((planet_x(&game), now(&game)), (Some(-900.0), seconds(600)));
+}
+
+#[test]
+fn a_load_that_fails_leaves_no_time_and_no_poses() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = tempfile::tempdir().unwrap();
+    write_planet_level(project.path(), "planet.level");
+    let _installed = Installed::new(project.path());
+    let mut game = TickLoop::new(crate::TickMode::default(), 0);
+    game.start_frame_time(seconds(500), Some(kept_at_500()));
+    game.set_frame_time(seconds(600));
+    game.request_level("missing.level");
+    assert!(game.process_level_requests().is_err());
+    assert_eq!(now(&game), seconds(0));
+    game.request_level("planet.level");
+    game.process_level_requests().unwrap();
+    assert_eq!((planet_x(&game), now(&game)), (Some(0.0), seconds(0)));
+
+    // And with a level that goes on.
+    game.request_level("missing.level");
+    game.start_frame_time(seconds(500), Some(kept_at_500()));
+    game.set_frame_time(seconds(600));
+    assert!(game.process_level_requests().is_err());
+    game.tick_once();
+    assert!(now(&game) < seconds(1), "{:?}", now(&game));
+    assert_eq!(planet_x(&game), Some(0.0));
+}
+
+/// What a save has of the frames, against what the host says.
+#[test]
+fn the_host_goes_before_the_save() {
+    let host_kept = KeptFrames {
+        time: seconds(650),
+        poses: Vec::new(),
+    };
+    // What the host starts with, the time then, and how many poses there are.
+    let cases = [
+        (None, 500, 1),
+        (Some((seconds(700), None)), 700, 1),
+        (Some((seconds(700), Some(host_kept))), 700, 0),
+    ];
+    for (start, time, poses) in cases {
+        let mut game = TickLoop::new(crate::TickMode::default(), 0);
+        if let Some((time, kept)) = start {
+            game.start_frame_time(time, kept);
+        }
+        game.set_frame_time(seconds(800));
+        game.expect_frames(Some(kept_at_500()));
+        assert_eq!(now(&game), seconds(time));
+        let kept = frames::keep_frames(&game.scene_store.read().world);
+        assert_eq!(kept.poses.len(), poses);
+        // The time for this tick is not lost.
+        game.settle_frames();
+        assert_eq!(now(&game), seconds(800));
+    }
 }
