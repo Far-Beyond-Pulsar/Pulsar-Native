@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 mod on_the_way;
+mod scenery;
 
 mod unload;
 
@@ -72,6 +73,7 @@ pulsar_plugins::inventory::submit! {
         },
         in_metres: false,
         reach_assets: None,
+        scenery: false,
         as_loaded: Some(|now, authored| {
             let now = now.downcast_ref::<StreamingBlock>().unwrap();
             let authored = authored.downcast_mut::<StreamingBlock>().unwrap();
@@ -106,6 +108,7 @@ impl StreamingMesh {}
 pulsar_plugins::inventory::submit! {
     StreamingClassRegistration {
         origin: "engine:level_streaming_test",
+        scenery: false,
         class_name: "StreamingMesh",
         reach: |value| value.is::<StreamingMesh>().then_some(0.1),
         in_metres: false,
@@ -203,6 +206,7 @@ pulsar_plugins::inventory::submit! {
         reach: |value| Some(value.downcast_ref::<StreamingBell>()?.metres),
         in_metres: true,
         reach_assets: None,
+        scenery: false,
         as_loaded: None,
     }
 }
@@ -947,6 +951,144 @@ fn an_object_can_be_kept_in_the_world() {
     assert_eq!(ids(&world), ["bell", "near", "tower"]);
 }
 
+fn with_range(mut object: Value, metres: impl Into<Value>) -> Value {
+    object["props"]["load_range"] = metres.into();
+    object
+}
+
+/// Of the level's range, 100 m: 700 m is 800 m in the grid, and 30 m is 50 m.
+#[test]
+fn an_object_comes_in_from_its_own_range() {
+    for load in WAYS {
+        let (mut world, cells) = load(vec![
+            with_range(object("tower", 0.0, None, block(1.0)), 700.0),
+            object("shop", 5.0, None, block(1.0)),
+            with_range(object("crate", 8.0, None, block(1.0)), 30),
+            // As large as it is, it is seen from further than that.
+            with_range(object("hill", 0.0, None, block(20.0)), 30.0),
+        ]);
+        let mut streaming = LevelStreaming::new(cells.unwrap());
+        let walk: [(f64, &[&str]); 8] = [
+            (2000.0, &[]),
+            (850.0, &[]),
+            (780.0, &["hill", "tower"]),
+            (90.0, &["hill", "shop", "tower"]),
+            (40.0, &["crate", "hill", "shop", "tower"]),
+            (70.0, &["hill", "shop", "tower"]),
+            (900.0, &["hill", "tower"]),
+            (1000.0, &[]),
+        ];
+        for (x, here) in walk {
+            go(&mut streaming, &mut world, x);
+            assert_eq!(ids(&world), here, "at {x}");
+        }
+    }
+}
+
+/// A range goes for what is under its object and has none of its own, and what
+/// comes and goes together does so from the furthest range in it.
+#[test]
+fn what_belongs_together_comes_in_from_the_furthest_range() {
+    let a = naming(object("a", 60.0, None, block(1.0)), "b");
+    let c = naming(object("c", 70.0, None, block(1.0)), "d");
+    let (mut world, cells) = load(vec![
+        // Its content streams one by one.
+        with_range(object("folder", 0.0, None, json!([])), 700.0),
+        object("inn", 0.0, Some("folder"), block(1.0)),
+        object("barn", 40.0, Some("folder"), block(1.0)),
+        with_range(object("lamp", 20.0, Some("folder"), block(1.0)), 30.0),
+        object("mill", 50.0, None, block(1.0)),
+        with_range(object("sail", 1.0, Some("mill"), block(1.0)), 700.0),
+        a,
+        with_range(object("b", 63.0, None, block(1.0)), 700.0),
+        c,
+        with_range(object("d", 73.0, None, block(1.0)), 30.0),
+        object("plain", 80.0, None, block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    go(&mut streaming, &mut world, -600.0);
+    let far = ["a", "b", "barn", "folder", "inn", "mill", "sail"];
+    assert_eq!(ids(&world), far);
+    // Nobody set one for `c`: it has the level's, and `d` with it.
+    go(&mut streaming, &mut world, -25.0);
+    assert!(has(&world, "c") && has(&world, "d") && has(&world, "lamp"));
+    assert!(!has(&world, "plain"));
+}
+
+#[test]
+fn a_range_that_makes_no_sense_is_the_levels() {
+    let wrong = [json!(-5.0), json!(0), json!(null), json!("700"), json!([])];
+    let mut objects: Vec<Value> = wrong
+        .into_iter()
+        .zip(0..)
+        .map(|(range, n)| with_range(object(&format!("wrong{n}"), 0.0, None, block(1.0)), range))
+        .collect();
+    let endless = object("endless", 0.0, None, block(1.0));
+    objects.push(with_range(endless, 1.0e300));
+    let mut always = with_range(object("always", 0.0, None, block(1.0)), 30.0);
+    always["props"]["always_loaded"] = json!(true);
+    objects.push(always);
+    let (mut world, cells) = load(objects);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    for x in [1.0e6, 150.0] {
+        go(&mut streaming, &mut world, x);
+        assert_eq!(ids(&world), ["always", "endless"], "at {x}");
+    }
+    go(&mut streaming, &mut world, 90.0);
+    assert_eq!(ids(&world).len(), 7);
+}
+
+/// What the packager writes: a range changes the size of the cell and not what
+/// is around its objects, and without one all is as it was before there were any.
+#[test]
+fn a_range_does_not_count_as_size() {
+    // The grid level of each cell, and its boxes.
+    let cells = |objects| {
+        let classes = pulsar_class::ClassRegistry::default();
+        let cooked = cook(level_of(100.0, objects).as_bytes(), &classes);
+        let cooked = cooked.unwrap().unwrap();
+        let length = u64::from_le_bytes(cooked[8..16].try_into().unwrap()) as usize;
+        let plan: Value = serde_json::from_slice(&cooked[16..16 + length]).unwrap();
+        let cells = plan["cells"].as_array().unwrap().iter();
+        let cells = cells.map(|cell| {
+            let level = cell["place"][0].as_i64().unwrap();
+            (level, cell["bounds"].clone(), cell["solid"].clone())
+        });
+        cells.collect::<Vec<_>>()
+    };
+    let bell = json!([{"class_name": "StreamingBell", "data": {"metres": 300.0}}]);
+    let none = cells(vec![
+        object("small", 0.0, None, block(1.0)),
+        object("bell", 0.0, None, bell),
+        object("hill", 0.0, None, block(20.0)),
+    ]);
+    let levels: Vec<i64> = none.iter().map(|cell| cell.0).collect();
+    assert_eq!(levels, [0, 2, 3]);
+
+    let of_floor = |range: Option<f64>| {
+        let ground = object("floor", 0.0, None, floor(0.1));
+        let ground = match range {
+            Some(range) => with_range(ground, range),
+            None => ground,
+        };
+        cells(vec![ground]).remove(0)
+    };
+    let (level, bounds, solid) = of_floor(None);
+    assert_eq!(level, 0);
+    for (range, level) in [
+        (100.0, 0),
+        (700.0, 3),
+        (30.0, -1),
+        (1.0, -3),
+        (1.0e300, 100),
+    ] {
+        assert_eq!(
+            of_floor(Some(range)),
+            (level, bounds.clone(), solid.clone())
+        );
+    }
+}
+
 fn in_layer(mut object: Value, layer: &str) -> Value {
     object["props"]["layer"] = json!(layer);
     object
@@ -1672,7 +1814,17 @@ fn a_reach_in_metres_is_the_same_at_any_scale() {
     assert!(!has(&world, "small") && !has(&world, "large"));
 }
 
-/// A body does not wait for the disk to be asked in turn, nor for the budget.
+/// Whether a body at `x` is to stay where it is.
+fn waits_at(world: &World, x: f64) -> bool {
+    let at = pulsar_solids::Region::around(glam::DVec3::X * x, glam::DVec3::ONE);
+    let mut coming = Vec::new();
+    for (_, placed) in pulsar_solids::sources(world) {
+        placed.source.all_coming(&mut coming);
+    }
+    coming.iter().any(|ground| ground.meets(&at))
+}
+
+/// A body has its ground or waits for it, and goes on once it is read.
 #[test]
 fn a_body_finds_ground_that_is_on_disk() {
     let floors = (0..500)
@@ -1687,9 +1839,20 @@ fn a_body_finds_ground_that_is_on_disk() {
         world.insert(traveller, body(x, 0.0));
         streaming.follow_bodies(&world);
         assert!(!streaming.is_reading(), "there is more to do than wait");
-        streaming.secure_bodies(&mut world);
-        assert!(has(&world, &format!("f{:03}", x / 10.0)), "at {x}");
-        let _ = streaming.step(&mut world, &[[0.0; 3]], Duration::ZERO);
+        let under = format!("f{:03}", x / 10.0);
+        let started = std::time::Instant::now();
+        loop {
+            streaming.secure_bodies(&mut world);
+            streaming.hold_bodies(&world);
+            assert_ne!(has(&world, &under), waits_at(&world, x), "at {x}");
+            let _ = streaming.step(&mut world, &[[0.0; 3]], Duration::ZERO);
+            if !waits_at(&world, x) {
+                break;
+            }
+            assert!(started.elapsed() < Duration::from_secs(20), "at {x}");
+            std::thread::yield_now();
+            streaming.follow_bodies(&world);
+        }
     }
 }
 
@@ -1905,6 +2068,32 @@ fn what_is_on_a_planet_that_goes_by_itself_streams_there() {
 }
 
 #[test]
+fn a_range_holds_on_a_moving_planet() {
+    const DT: Duration = Duration::from_millis(16);
+    const FAR: f64 = 2.0e10;
+    let mut ground = object("planet", FAR, None, undeclared(""));
+    ground["props"] = json!({"rigid_frame": true});
+    let (mut world, cells) = load(vec![
+        ground,
+        with_range(object("tower", 0.0, Some("planet"), block(1.0)), 700.0),
+        object("shop", 5.0, Some("planet"), block(1.0)),
+    ]);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let there: [(f64, f64, &[&str]); 4] = [
+        (FAR, 600.0, &["planet", "tower"]),
+        (3.0 * FAR, 600.0, &["planet", "tower"]),
+        (3.0 * FAR, 50.0, &["planet", "shop", "tower"]),
+        (FAR, 2000.0, &["planet"]),
+    ];
+    for (x, on, here) in there {
+        let viewer = carry(&mut world, x, on);
+        streaming.follow_frames(&world, DT);
+        assert!(streaming.step(&mut world, &[viewer], Duration::MAX));
+        assert_eq!(ids(&world), here, "{on} m from it, at {x}");
+    }
+}
+
+#[test]
 fn a_body_on_a_moving_planet_has_only_its_ground() {
     const DT: Duration = Duration::from_millis(16);
     const SPEED: f64 = 30_000.0;
@@ -2096,7 +2285,7 @@ fn a_head_says_what_the_plan_reads() {
     let of_asset = |asset: &str| json!([{"class_name": "StreamingMesh", "data": {"asset": asset}}]);
     let level = json!({
         "objects": [
-            {"id": "house", "props": {"layer": "Town", "always_loaded": true, "note": 1}},
+            {"id": "house", "props": {"layer": "Town", "always_loaded": true, "load_range": 700.0, "note": 1}},
             {"id": "two"}, {"id": "one of two"}, {"id": "gone"}, {"id": "sun"}, {"id": "mark"},
         ],
         "components": {
@@ -2114,7 +2303,7 @@ fn a_head_says_what_the_plan_reads() {
     let house = |stamp: &str| {
         json!({
             "assets": {"StreamingMesh": {name.as_str(): stamp}},
-            "props": {"always_loaded": true, "layer": "Town"},
+            "props": {"always_loaded": true, "layer": "Town", "load_range": 700.0},
             // Not 0.10000000149011612, which is how an f64 has it.
             "reach": {"StreamingMesh": 0.1},
         })

@@ -8,10 +8,11 @@ use pulsar_scenedb::stream::{
     self, Area, Body, Channel, ChannelConfig, Chunk, ChunkId, ChunkState, FrameKey, Keep, Pose,
     Source, SourceKey, StreamGrid, Tag,
 };
-use pulsar_scenedb::World;
+use pulsar_scenedb::{Entity, World};
+use pulsar_solids::Placement;
 
 use super::layers::LayerState;
-use super::plan::{rigid, Cell, StreamedCells};
+use super::plan::{rigid, Cell, StreamedCells, StreamingSettings};
 use super::sources::{AreaState, SourceId, StreamingSource};
 use super::{Box3, StreamingBody};
 use crate::scene::frames::{frame_key, LEVEL_FRAME as LEVEL};
@@ -20,6 +21,10 @@ use crate::scene::SceneWorldExt;
 
 /// What the cells hold: ordinary objects.
 const OBJECTS: Channel = Channel(0);
+/// The cells of what is only there to be seen, which have a range of their own.
+const SCENERY: Channel = Channel(1);
+/// Of those, the ones that play changed: with the range of the level again.
+const CHANGED_SCENERY: Channel = Channel(2);
 /// A cell in the world leaves when every source is this many times its range away, so one at the edge does not come
 /// and go. The value is a guess.
 const LEAVE_BEYOND: f64 = 1.15;
@@ -34,6 +39,8 @@ const STEPS_AHEAD: f64 = 2.0;
 /// A space of the level that moves as a whole ([`super::plan::Frame`]).
 struct Moving {
     id: String,
+    /// While it is in the scene.
+    object: Option<Entity>,
     key: FrameKey,
     /// As [`super::plan::Frame::within`].
     within: usize,
@@ -65,18 +72,15 @@ pub(super) struct LevelGrid {
 impl LevelGrid {
     pub(super) fn new(plan: &StreamedCells) -> Self {
         let mut grid = StreamGrid::new();
-        let config = ChannelConfig {
-            cell_size: plan.settings.cell_size,
-            range: plan.settings.load_range,
-            leave_at: LEAVE_BEYOND,
-            min_stay: Duration::ZERO,
-            memory: u64::MAX,
-        };
+        let config = config_of(plan.settings, 1.0);
         grid.set_channel(OBJECTS, config);
+        grid.set_channel(SCENERY, config);
+        grid.set_channel(CHANGED_SCENERY, config);
         let mut frames: Vec<Moving> = Vec::with_capacity(plan.frames.len());
         for frame in &plan.frames {
             frames.push(Moving {
                 id: frame.id.clone(),
+                object: None,
                 key: frame_key(&frame.id),
                 within: frame.within,
                 at: frame.at,
@@ -110,6 +114,26 @@ impl LevelGrid {
         }
     }
 
+    /// Bring in scenery from `part` of the level's range, from the next step.
+    pub(super) fn set_scenery_distance(&mut self, settings: StreamingSettings, part: f64) {
+        let config = config_of(settings, part);
+        self.grid.set_channel(SCENERY, config);
+    }
+
+    /// From now on `cell`, which is out, comes and goes as far as the rest of the
+    /// level. It is another chunk then; events may still speak of the old one.
+    pub(super) fn make_ordinary(&mut self, cell: usize) {
+        let old = self.chunks[cell];
+        let Some(mut chunk) = self.grid.chunk(old) else {
+            return;
+        };
+        chunk.id.channel = CHANGED_SCENERY;
+        self.grid.remove_chunks(&[old]);
+        self.grid.add_chunks(&[chunk]);
+        self.cells.insert(chunk.id, cell);
+        self.chunks[cell] = chunk.id;
+    }
+
     /// The cell that is `chunk`.
     pub(super) fn cell(&self, chunk: ChunkId) -> usize {
         self.cells[&chunk]
@@ -130,6 +154,7 @@ impl LevelGrid {
             // One that is gone stays where it was last.
             let now = entity.and_then(|entity| world_matrix_of(world, entity));
             let frame = &mut self.frames[number];
+            frame.object = entity;
             frame.before = frame.at;
             if let Some(now) = now {
                 frame.at = rigid(now);
@@ -175,6 +200,45 @@ impl LevelGrid {
             velocity: body.velocity,
             radius: body.radius,
         }
+    }
+
+    /// The object of the space with this number ([`Cell::frame`]), while it is there.
+    pub(super) fn space(&self, number: usize) -> Option<Entity> {
+        self.frames[number.checked_sub(1)?].object
+    }
+
+    /// The objects that have a space of their own with ground in it, and where
+    /// that is.
+    pub(super) fn spaces(&self) -> Vec<(Entity, Placement)> {
+        if !self.has_ground {
+            return Vec::new();
+        }
+        let placed = |frame: &Moving| {
+            let (_, rotation, position) = frame.at.to_scale_rotation_translation();
+            let at = Placement { position, rotation };
+            frame.object.map(|object| (object, at))
+        };
+        self.frames.iter().filter_map(placed).collect()
+    }
+
+    /// Around where `solid` of a cell in the space with this number
+    /// ([`Cell::frame`]) is in the world until the next step.
+    pub(super) fn in_world(&self, number: usize, solid: Box3) -> Box3 {
+        let Some(frame) = number.checked_sub(1).map(|at| &self.frames[at]) else {
+            return solid;
+        };
+        // It goes on as it did in the last step.
+        let next = frame.at * frame.before.inverse() * frame.at;
+        let mut around = Box3::EMPTY;
+        for corner in 0..8 {
+            let side = |axis: usize| [solid.min[axis], solid.max[axis]][corner >> axis & 1];
+            let corner = DVec3::new(side(0), side(1), side(2));
+            for at in [frame.at, next] {
+                let place = at.transform_point3(corner).to_array();
+                around = around.with(Box3::sphere(place, 0.0));
+            }
+        }
+        around
     }
 
     /// How fast something goes over the ground of `frame`, in the world's axes. It
@@ -266,7 +330,7 @@ impl LevelGrid {
                 velocity: at.velocity,
                 range_scale: source.range_scale.clamp(0.1, 4.0),
                 priority: source.priority,
-                channels: 1 << OBJECTS.0,
+                channels: 1 << OBJECTS.0 | 1 << SCENERY.0 | 1 << CHANGED_SCENERY.0,
             };
             self.grid.set_source(key, Some(source));
         }
@@ -322,6 +386,18 @@ fn put_frame(grid: &mut StreamGrid, frames: &[Moving], number: usize) {
     }
 }
 
+/// The cells of a level with these `settings` that come in from `part` of its
+/// range.
+fn config_of(settings: StreamingSettings, part: f64) -> ChannelConfig {
+    ChannelConfig {
+        cell_size: settings.cell_size,
+        range: settings.load_range * part,
+        leave_at: LEAVE_BEYOND,
+        min_stay: Duration::ZERO,
+        memory: u64::MAX,
+    }
+}
+
 fn tag_of(layer: usize) -> Tag {
     Tag(layer as u32)
 }
@@ -335,7 +411,7 @@ fn chunk_of(cell: &Cell, frame: FrameKey) -> Chunk {
     Chunk {
         id: ChunkId {
             frame,
-            channel: OBJECTS,
+            channel: if cell.scenery { SCENERY } else { OBJECTS },
             tag: tag_of(cell.layer),
             size: level as i8,
             place,

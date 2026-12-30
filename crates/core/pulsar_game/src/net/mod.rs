@@ -197,6 +197,8 @@ pub(crate) struct NetSettings {
     pub port: u16,
     pub timeout_us: u64,
     pub max_players: usize,
+    /// Of those, how many may come from one address.
+    pub max_per_address: usize,
     pub send_interval_us: u64,
     pub bytes_per_s: u64,
     pub burst_bytes: u64,
@@ -229,6 +231,7 @@ impl NetSettings {
             port: read(keys::PORT) as u16,
             timeout_us: read(keys::TIMEOUT_S) * 1_000_000,
             max_players: read(keys::MAX_PLAYERS) as usize,
+            max_per_address: read(keys::MAX_PER_ADDRESS) as usize,
             send_interval_us: 1_000_000 / send_hz,
             bytes_per_s: read(keys::BUDGET_KB) * 1024,
             burst_bytes: read(keys::BURST_KB) * 1024,
