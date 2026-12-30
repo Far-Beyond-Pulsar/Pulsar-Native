@@ -21615,6 +21615,7 @@ dependencies = [
  "markup5ever_rcdom",
  "mathjax-svg-rs",
  "mermaid-rs-renderer",
+ "naga",
  "notify",
  "num-traits",
  "once_cell",
@@ -23929,6 +23930,7 @@ version = "0.1.1"
 dependencies = [
  "engine_fs",
  "pulsar_findings",
+ "pulsar_keyframes",
  "pulsar_reflection",
  "serde",
  "serde_json",
@@ -23959,6 +23961,7 @@ dependencies = [
  "pulsar_component_lifecycle",
  "pulsar_events",
  "pulsar_findings",
+ "pulsar_keyframes",
  "pulsar_localization",
  "pulsar_plugins",
  "pulsar_reflection",
