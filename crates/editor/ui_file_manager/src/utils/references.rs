@@ -83,6 +83,11 @@ pub(crate) fn handle_show_references(
 /// Read what the files of the project at `root` name before anyone asks, so
 /// the first delete does not wait for the whole project to be read.
 pub(crate) fn read_ahead(root: PathBuf) {
+    // A remote file has no modification time, so nothing read from it is kept: reading ahead
+    // would only download the project.
+    if engine_fs::virtual_fs::is_remote() || engine_fs::is_cloud_path(&root) {
+        return;
+    }
     editor_task_queue::global().submit(
         editor_task_queue::TaskDescription::new(
             "Read asset references",

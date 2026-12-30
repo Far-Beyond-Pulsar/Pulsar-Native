@@ -482,6 +482,9 @@ helio-voxel-world = { opt-level = 3 }
 # lists from the shared libraries, whose allocator is not the test program's, so its test that a warm streaming
 # grid allocates nothing (`stream_alloc`) counts nothing.
 scenedb_impl = { opt-level = 3 }
+# For the same reason: unoptimised, the Memory Explorer's end-to-end test (`large_alloc_tracking`) takes its
+# buffer from the shared standard library, whose allocator is not the test program's, and lists nothing.
+ui_log_viewer = { opt-level = 3 }
 # Training a small network takes seconds optimized and many minutes unoptimized.
 helio-network-fit = { opt-level = 3 }
 # The fluid world runs every frame too, for every column that moves.
