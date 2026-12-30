@@ -37,12 +37,14 @@ mod integration {
     mod overlap_events;
     mod plugin_locales;
     mod random_world_blueprint;
+    mod raycast_blueprint;
     mod save_game;
     mod scripting_plugins;
     mod server_build;
     mod sounds;
     mod vehicles;
     mod vehicles_bones;
+    mod vehicles_multiplayer;
     mod vehicles_package;
     mod voxel_asteroids;
     mod voxel_hidden;

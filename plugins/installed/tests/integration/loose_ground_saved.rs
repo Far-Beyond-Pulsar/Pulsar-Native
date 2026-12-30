@@ -99,8 +99,9 @@ fn a_saved_game_has_the_tracks_of_who_waded_there() {
             after_load: None,
             after_tick: Some(Box::new(|game: &mut TickLoop, frame| {
                 wait_idle(game.session());
-                // The ground is worked out beside the game.
-                std::thread::sleep(std::time::Duration::from_millis(2));
+                // The ground is worked out beside the game, and gets the time a
+                // frame takes in one.
+                std::thread::sleep(HEADLESS_STEP);
                 went.push(along(game));
                 match frame {
                     STARTS => go(game, WALKS),

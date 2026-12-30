@@ -21,7 +21,7 @@
 mod logs;
 mod players;
 
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use engine_backend::scene::level_streaming::layers::LayerSetting;
@@ -36,13 +36,17 @@ use super::grid::{widen, Cells, Complaints};
 use super::orders::{
     Heard, Made, News, Order, Placed, Publication, Speaks, Speech, Steps, To, Unloaded,
 };
-use super::protocol::{write_ask_bytes, ServerMessage};
+use super::protocol::{write_ask_bytes, ServerMessage, Steered};
 use super::{layout, schema, NetSettings};
 use crate::logs::rules::Says;
 use crate::zones::Zone;
 
 /// How long an object stays that no zone has any more, but none destroyed.
 const GRACE_US: u64 = 10_000_000;
+
+/// How many ticks back it knows which slot each was: a second of the most sends
+/// there are, which is as far as a zone looks back.
+const KEPT_SLOTS: usize = 240;
 
 /// The number of a player, as the servers have it: which gateway, and which of
 /// its connections.
@@ -115,6 +119,8 @@ pub(super) struct Merge {
     /// The tick at which it began.
     since: u32,
     tick: u32,
+    /// The zones' slots that became the last ticks, the newest last.
+    slots: VecDeque<u64>,
     /// What is new since the last tick.
     next: News,
     /// Told in order, before the next tick.
@@ -149,6 +155,7 @@ impl Merge {
             level: None,
             since: 0,
             tick: 0,
+            slots: VecDeque::new(),
             next: News::default(),
             orders: Vec::new(),
             waits: None,
@@ -570,6 +577,10 @@ impl Merge {
         self.forget_lost(now);
         self.tick += 1;
         let tick = self.tick;
+        if self.slots.len() == KEPT_SLOTS {
+            self.slots.pop_front();
+        }
+        self.slots.push_back(newest);
         let mut news = std::mem::take(&mut self.next);
         let views = self.players.iter();
         let views = views.filter_map(|(player, known)| Some((*player, known.view?)));
@@ -581,6 +592,18 @@ impl Merge {
             news,
         })));
         orders
+    }
+
+    /// What the zones call the moment `seen` between two ticks here.
+    fn slot_of(&self, seen: f64) -> Option<f64> {
+        let newest = self.slots.len().checked_sub(1)?;
+        let oldest = f64::from(self.tick) - newest as f64;
+        let place = Some((seen - oldest).clamp(0.0, newest as f64));
+        let place = place.filter(|place| !place.is_nan())?;
+        let at = place as usize;
+        let slot = *self.slots.get(at)?;
+        let next = self.slots.get(at + 1).copied().unwrap_or(slot);
+        Some(slot as f64 + next.saturating_sub(slot) as f64 * place.fract())
     }
 
     /// End what no zone has for too long.

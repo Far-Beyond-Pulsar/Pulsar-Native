@@ -68,8 +68,8 @@ pub use bot::{Bot, Seen};
 pub use browsers::{AdmitBrowsersError, Certificate};
 pub use gateway::{Gateway, GatewayStatus, OpenGatewayError};
 pub(crate) use identity::HeldKey;
+pub(crate) use online::{found, FoundGames, Searching};
 pub use post::ServeZoneError;
-pub use pulsar_net::relay::Code;
 pub use session::{standing, SessionState, Standing};
 pub use slots::InStep;
 
@@ -80,7 +80,6 @@ use std::net::SocketAddr;
 use std::time::Duration;
 
 use pulsar_net::link_sim::LinkQuality;
-use pulsar_net::udp::Datagrams;
 use pulsar_settings::project::multiplayer as keys;
 use pulsar_state_sync::{Lane, Schema};
 use std::sync::Arc;
@@ -128,7 +127,8 @@ pub enum NetLaunch {
         port: Option<u16>,
         password: Option<String>,
     },
-    /// Join the server at `host:port`, or the game with a join code.
+    /// Join the server at `host:port`, or the game that a session service has
+    /// at this address (a join code).
     Connect {
         server: String,
         password: Option<String>,
@@ -205,6 +205,8 @@ pub(crate) struct NetSettings {
     pub max_entities: usize,
     pub position_step: f64,
     pub cell_size: f64,
+    /// How many sends back a player's shot is judged.
+    pub look_back: f64,
 }
 
 /// One of the project's multiplayer settings, or its default.
@@ -222,11 +224,12 @@ pub(crate) fn setting(
 impl NetSettings {
     pub fn load() -> Self {
         let read = setting;
+        let send_hz = read(keys::SEND_RATE_HZ);
         Self {
             port: read(keys::PORT) as u16,
             timeout_us: read(keys::TIMEOUT_S) * 1_000_000,
             max_players: read(keys::MAX_PLAYERS) as usize,
-            send_interval_us: 1_000_000 / read(keys::SEND_RATE_HZ),
+            send_interval_us: 1_000_000 / send_hz,
             bytes_per_s: read(keys::BUDGET_KB) * 1024,
             burst_bytes: read(keys::BURST_KB) * 1024,
             radius: read(keys::RADIUS_M) as f32,
@@ -237,6 +240,7 @@ impl NetSettings {
             },
             position_step: read(keys::POSITION_STEP_MM) as f64 / 1000.0,
             cell_size: read(keys::CELL_M) as f64,
+            look_back: (read(keys::LAG_COMPENSATION_MS) * send_hz) as f64 / 1000.0,
         }
     }
 }
@@ -322,13 +326,13 @@ pub struct NetSession {
     /// The level played here when the server took this player: what leaving
     /// goes back to while the server's level is still on its way.
     was_playing: Option<String>,
-    /// The relay's part in it, if it has one.
+    /// The part of a session service in it, if it has one.
     online: Option<online::Online>,
 }
 
 impl NetSession {
-    /// What players in other homes join this game with.
-    fn hosting_code(&self) -> Option<Code> {
+    /// What players join this game with who don't know its address.
+    fn hosting_code(&self) -> Option<&str> {
         let hosts = matches!(self.side, Side::Server { .. });
         self.online.as_ref().filter(|_| hosts)?.code()
     }
@@ -388,8 +392,18 @@ impl TickLoop {
         address: SocketAddr,
         password: Option<&str>,
     ) -> Result<SocketAddr, String> {
+        self.host_in(address, password, "")
+    }
+
+    /// The same, about to start `level`.
+    fn host_in(
+        &mut self,
+        address: SocketAddr,
+        password: Option<&str>,
+        level: &str,
+    ) -> Result<SocketAddr, String> {
         let identity = self.player_key()?.identity();
-        let bound = self.open_server(address, password, NetSettings::load(), false)?;
+        let bound = self.open_server(address, password, NetSettings::load(), (level, false))?;
         let mut store = self.scene_store.write_traced();
         pulsar_class::replication::set_identity(&mut store.world, 0, Some(identity));
         Ok(bound)
@@ -409,7 +423,7 @@ impl TickLoop {
         if let Some(max_players) = max_players {
             settings.max_players = max_players;
         }
-        let bound = self.open_server(address, password, settings, true)?;
+        let bound = self.open_server(address, password, settings, ("", true))?;
         if let Some(driver) = &self.scripts {
             driver
                 .lock()
@@ -424,19 +438,14 @@ impl TickLoop {
         address: SocketAddr,
         password: Option<&str>,
         settings: NetSettings,
-        dedicated: bool,
+        (level, dedicated): (&str, bool),
     ) -> Result<SocketAddr, String> {
         let socket = pulsar_net::game::bind(address)
             .map_err(|e| format!("Cannot listen on {address}: {e}"))?;
         let bound = socket.local_addr().map_err(|e| e.to_string())?;
-        let (socket, online): (Box<dyn Datagrams>, _) = match self.relay() {
-            Some(relay) => {
-                let (line, online) = online::host(socket, relay)?;
-                (Box::new(line), Some(online))
-            }
-            None => (Box::new(socket), None),
-        };
-        let host = pulsar_net::game::Host::new(socket, password, settings.timeout_us)
+        let game = (level, settings.max_players);
+        let (way, online) = self.announce(socket, game, (password.is_some(), dedicated))?;
+        let host = pulsar_net::game::Host::new(way, password, settings.timeout_us)
             .map_err(|e| e.to_string())?;
         let started = Instant::now();
         let mut server = server::Server::new(host, settings, started)
@@ -461,8 +470,8 @@ impl TickLoop {
     }
 
     /// Join the server at `address` (`host:port`; in a browser also
-    /// `host:port#hash`, `pulsar_net::game::page`), or the game with this join
-    /// code ([`Self::join_code`]). Call after scripting is
+    /// `host:port#hash`, `pulsar_net::game::page`), or the game that a session
+    /// service has at this address ([`Self::join_code`]). Call after scripting is
     /// enabled and before the first level: a client spawns no game mode and
     /// loads the server's level.
     pub fn connect(&mut self, address: &str, password: Option<&str>) -> Result<(), String> {
@@ -504,8 +513,7 @@ impl TickLoop {
         Ok(())
     }
 
-    /// A connection to the server at `address` or with this join code, which
-    /// changes nothing here.
+    /// A connection to the server at `address`, which changes nothing here.
     fn open_client(
         &mut self,
         address: &str,
@@ -513,14 +521,10 @@ impl TickLoop {
         link: Option<LinkQuality>,
     ) -> Result<(client::Client, Option<online::Online>), String> {
         let settings = NetSettings::load();
-        let (socket, server, online) = match Code::parse(address) {
-            Some(code) => {
-                let (line, online) = self.way_by_code(code)?;
-                (
-                    online::over(line, link),
-                    pulsar_net::relay::HOST,
-                    Some(online),
-                )
+        let (socket, server, online) = match self.way_through_service(address) {
+            Some(found) => {
+                let (way, host, online) = found?;
+                (online::over(way, link), host, Some(online))
             }
             None => {
                 let (socket, server) = way_to(address)?;
@@ -631,6 +635,7 @@ impl TickLoop {
     /// The tick's network step. While a level is loading (`loading`) the
     /// connections are only kept alive.
     pub(crate) fn run_net(&mut self, loading: bool) {
+        self.follow_services();
         let Some(mut net) = self.net.take() else {
             return;
         };

@@ -112,8 +112,10 @@ pub struct FrameView {
     /// The authored space of a camera traversing space boundaries.
     pub coordinate_space: Option<u32>,
     /// Which scene camera this is; `None` for the host's own. A change of it
-    /// is a camera cut.
+    /// is a camera cut, unless the view blends.
     pub identity: Option<crate::scene::CameraIdentity>,
+    /// The cameras the view is mixed from while it blends between some.
+    pub blend: crate::scene::CameraShares,
     pub forward: Vec3,
     pub up: Vec3,
     /// Width over height.
@@ -239,6 +241,8 @@ pub struct SceneRenderer {
     pub(super) view_transitions: bool,
     /// The object of the scene camera it looked through, if one.
     view_object: Option<pulsar_scenedb::Entity>,
+    /// The cuts between the cameras of its frames.
+    shots: crate::scene::Shots,
     /// Where that camera was and what it saw, for ranking loads and texture
     /// uploads ([`crate::scene::set_asset_view`]).
     asset_view: Option<pulsar_scenedb::AssetViewer>,
@@ -429,6 +433,7 @@ impl SceneRenderer {
             outgoing: Default::default(),
             view_transitions: true,
             view_object: None,
+            shots: Default::default(),
             asset_view: None,
             ground: GroundQueries::default(),
             host_parts,
@@ -952,7 +957,10 @@ impl SceneRenderer {
             ),
         };
         camera.coordinate_space = view.coordinate_space;
-        camera.identity = view.identity.map(crate::scene::CameraIdentity::bits);
+        // To the renderer's history a camera is its shot: a blend that arrives
+        // at another camera is no cut.
+        let shot = self.shots.follow(view.identity, !view.blend.is_empty());
+        camera.identity = Some([shot, 0]);
         // What the plugins match to this view: the camera's own object first.
         let view_camera = super::render_features::ViewCamera {
             view_id: camera.view_id,
@@ -972,10 +980,27 @@ impl SceneRenderer {
             FrameProjection::Perspective { fov_y, .. } => {
                 let optics = {
                     profiling::profile_scope!("helio_view_field_of_view");
-                    super::render_features::view_optics_field_of_view(
-                        &self.scene.read_traced().world,
-                        &view_camera,
-                    )
+                    let scene = self.scene.read_traced();
+                    let optics_of = |object| {
+                        let camera = super::render_features::ViewCamera {
+                            object,
+                            ..view_camera
+                        };
+                        super::render_features::view_optics_field_of_view(&scene.world, &camera)
+                    };
+                    let nearest = optics_of(view_camera.object);
+                    if view.blend.is_empty() {
+                        nearest
+                    } else {
+                        // Between cameras, also between their optics.
+                        let radians = view.blend.with_optics(fov_y, |object| {
+                            optics_of(object).map(|optics| optics.radians)
+                        });
+                        (radians != fov_y).then_some(super::DrawnFieldOfView {
+                            radians,
+                            set_by: nearest.and_then(|optics| optics.set_by),
+                        })
+                    }
                 };
                 if let Some(optics) = optics {
                     camera.proj =

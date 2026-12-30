@@ -216,8 +216,10 @@ fn shipped_code(path: &Path) -> String {
     let mut lines = text.lines().peekable();
     while let Some(line) = lines.next() {
         let next = lines.peek().map_or("", |next| next.trim_start());
+        // A `mod tests;` line names another file and ends nothing here.
         if line.trim() == "#[cfg(test)]"
             && (next.starts_with("mod ") || next.starts_with("pub mod "))
+            && !next.trim_end().ends_with(';')
         {
             break;
         }
