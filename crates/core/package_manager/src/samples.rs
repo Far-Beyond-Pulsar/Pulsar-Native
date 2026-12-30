@@ -37,7 +37,7 @@ pub fn copy_sample(ctx: &Context<'_>, project: &Path, id: &str, path: &str) -> R
         return refused(format!("`{id}` is in the project: its samples are too"));
     }
     let folder = package.dir(project);
-    if !trust::is_trusted(ctx.remotes.cache(), &folder, &package.sha256) {
+    if !trust::is_trusted(ctx.remotes.cache(), &folder, &package) {
         return refused(format!("`{id}` is not downloaded: restore it first"));
     }
     let _lock = store::lock(project)?;
@@ -75,7 +75,7 @@ pub fn copy_sample(ctx: &Context<'_>, project: &Path, id: &str, path: &str) -> R
     let mut taken = project_classes(project);
     for locked in lock.packages.iter().filter(|p| p.path.is_none()) {
         let folder = locked.dir(project);
-        if trust::is_trusted(ctx.remotes.cache(), &folder, &locked.sha256) {
+        if trust::is_trusted(ctx.remotes.cache(), &folder, &locked) {
             let other = inspect_folder(ctx, &folder)?;
             taken.extend(
                 other

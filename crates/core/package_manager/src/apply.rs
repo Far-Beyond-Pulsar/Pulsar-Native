@@ -239,7 +239,7 @@ fn switch_over(ctx: &Context<'_>, plan: &Plan, ignored: Option<&str>) -> Result<
     // outside the project.
     for package in plan.lock.packages.iter().filter(|p| p.path.is_none()) {
         let folder = root.join(package.folder_name());
-        if let Err(error) = trust::record(ctx.remotes.cache(), &folder, &package.sha256) {
+        if let Err(error) = trust::record(ctx.remotes.cache(), &folder, package) {
             tracing::warn!("{} will not be shown until restored: {error}", package.id);
         }
     }

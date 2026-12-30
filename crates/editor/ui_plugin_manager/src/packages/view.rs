@@ -1198,6 +1198,42 @@ impl PluginManagerWindow {
             };
             body.push(warning(text.into_owned(), cx));
         }
+        body.push(text_line(
+            t!("Packages.Details.Source", source = review.origin.github).into_owned(),
+            cx,
+        ));
+        body.push(commit_line(&review.origin.commit, cx));
+        let comparison = review.comparison();
+        if let Some(before) = &review.before {
+            body.push(text_line(
+                t!("Packages.Code.Before", version = before.version).into_owned(),
+                cx,
+            ));
+        }
+        if let Some(before) = review.moved_from() {
+            let now = &review.origin.github;
+            let text = t!("Packages.Code.Moved", before = before, now = now);
+            body.push(warning(text.into_owned(), cx));
+        }
+        let page = comparison.clone().unwrap_or_else(|| review.origin.page());
+        body.push(
+            h_flex()
+                .child(
+                    Button::new("open-package-code")
+                        .small()
+                        .label(
+                            if comparison.is_some() {
+                                t!("Packages.Button.Compare")
+                            } else {
+                                t!("Packages.Button.ReadCode")
+                            }
+                            .into_owned(),
+                        )
+                        .on_click(move |_, _, cx| cx.open_url(&page)),
+                )
+                .into_any_element(),
+        );
+        body.push(text_line(t!("Packages.Code.Checked").into_owned(), cx));
         body.push(heading(t!("Packages.Code.Plugins").into_owned(), cx));
         body.extend(
             review
@@ -1216,17 +1252,27 @@ impl PluginManagerWindow {
             );
             text_line(text.into_owned(), cx)
         }));
+        let code_line = |line: &String, cx: &mut Context<Self>| {
+            div()
+                .font_family(tokens::MONO)
+                .child(text_line(line.clone(), cx))
+                .into_any_element()
+        };
+        if review.before.is_some() {
+            let new = review.new_crates();
+            if new.is_empty() {
+                body.push(text_line(t!("Packages.Code.NothingNew").into_owned(), cx));
+            } else {
+                body.push(heading(t!("Packages.Code.New").into_owned(), cx));
+                body.extend(new.iter().map(|line| code_line(line, cx)));
+            }
+        }
         body.push(heading(t!("Packages.Code.Crates").into_owned(), cx));
         let crates = review.all_crates();
         if crates.is_empty() {
             body.push(text_line(t!("Packages.Code.NoCrates").into_owned(), cx));
         }
-        body.extend(crates.iter().map(|line| {
-            div()
-                .font_family(tokens::MONO)
-                .child(text_line(line.clone(), cx))
-                .into_any_element()
-        }));
+        body.extend(crates.iter().map(|line| code_line(line, cx)));
         body.extend(review.from_other_hosts().iter().map(|(name, host)| {
             let text = t!("Packages.Code.OtherHost", name = name, host = host);
             warning(text.into_owned(), cx)
@@ -1570,6 +1616,15 @@ fn text_line(text: String, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// The whole hash: a part of it could be another commit's too.
+fn commit_line(commit: &str, cx: &App) -> AnyElement {
+    let text = t!("Packages.Details.Commit", commit = commit).into_owned();
+    div()
+        .font_family(tokens::MONO)
+        .child(text_line(text, cx))
+        .into_any_element()
+}
+
 /// One line across the window, with a button.
 fn banner(
     text: String,
@@ -1678,7 +1733,8 @@ fn render_incoming(n: usize, incoming: &Incoming, cx: &App) -> AnyElement {
         .child(text_line(
             format!("{} · {}", incoming.id, incoming.source),
             cx,
-        ));
+        ))
+        .child(commit_line(&incoming.commit, cx));
     if !incoming.description.is_empty() {
         block = block.child(text_line(incoming.description.clone(), cx));
     }

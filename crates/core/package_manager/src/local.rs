@@ -142,7 +142,7 @@ pub fn edit_in_project(ctx: &Context<'_>, project: &Path, id: &str) -> Result<()
         return refused(format!("`{id}` is in the project already"));
     }
     let source = locked.dir(project);
-    if !trust::is_trusted(ctx.remotes.cache(), &source, &locked.sha256) {
+    if !trust::is_trusted(ctx.remotes.cache(), &source, &locked) {
         return refused(format!("`{id}` is not downloaded: restore it first"));
     }
     let snapshot = inspect_folder(ctx, &source)?;
