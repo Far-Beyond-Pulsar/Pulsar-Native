@@ -388,6 +388,16 @@ mod tests {
         assert!(!camera.to_render_camera().forward.abs_diff_eq(forward, 1e-3));
     }
 
+    #[test]
+    fn a_key_that_went_up_unheard_does_not_fly_the_camera_on() {
+        let start = DVec3::new(0.0, 2.0, 0.0);
+        let mut camera = FreeCam::default().place(start, 0.0, 0.0);
+        press(&mut camera, KeyCode::KeyW);
+        camera.forget_keys();
+        camera.update(1.0);
+        assert_eq!(camera.position(), start);
+    }
+
     /// A 2D world's camera looks straight down -Z through an orthographic lens,
     /// the keys pan it in the plane and the mouse does not turn it.
     #[test]
