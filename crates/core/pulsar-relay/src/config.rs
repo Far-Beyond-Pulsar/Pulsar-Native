@@ -30,9 +30,6 @@ pub struct Config {
     /// QUIC relay bind address
     pub quic_bind: SocketAddr,
 
-    /// UDP address for games: join codes, and the relay between their players
-    pub udp_bind: SocketAddr,
-
     /// TLS certificate path
     pub tls_cert_path: Option<PathBuf>,
 
@@ -69,7 +66,8 @@ pub struct Config {
     /// Log level
     pub log_level: String,
 
-    /// JWT secret for signing tokens
+    /// JWT secret for signing tokens. Empty: the relay makes one at start
+    /// (`AuthService::new`).
     pub jwt_secret: String,
 
     /// Server Ed25519 private key (base64 encoded)
@@ -95,9 +93,6 @@ impl Default for Config {
             quic_bind: "0.0.0.0:8443"
                 .parse()
                 .expect("the literal bind address is valid"),
-            udp_bind: "0.0.0.0:7000"
-                .parse()
-                .expect("the literal bind address is valid"),
             tls_cert_path: None,
             tls_key_path: None,
             database_url: None,
@@ -110,7 +105,7 @@ impl Default for Config {
             prometheus_port: 9090,
             otlp_endpoint: None,
             log_level: "info".to_string(),
-            jwt_secret: "change-this-secret-in-production".to_string(),
+            jwt_secret: String::new(),
             server_ed25519_key: None,
             mtls_enabled: false,
             client_ca_path: None,
@@ -135,10 +130,6 @@ pub struct Cli {
     /// QUIC bind address
     #[arg(long, env = "PULSAR_QUIC_BIND")]
     pub quic_bind: Option<SocketAddr>,
-
-    /// UDP bind address
-    #[arg(long, env = "PULSAR_UDP_BIND")]
-    pub udp_bind: Option<SocketAddr>,
 
     /// Database URL
     #[arg(long, env = "PULSAR_DATABASE_URL")]
@@ -199,9 +190,6 @@ impl Config {
         if let Some(quic_bind) = cli.quic_bind {
             config.quic_bind = quic_bind;
         }
-        if let Some(udp_bind) = cli.udp_bind {
-            config.udp_bind = udp_bind;
-        }
         if let Some(database_url) = cli.database_url {
             config.database_url = Some(database_url);
         }
@@ -237,10 +225,6 @@ impl Config {
     /// Ensures all required parameters are set correctly and warns about
     /// insecure defaults that should be changed in production.
     fn validate(&self) -> Result<()> {
-        if self.jwt_secret == "change-this-secret-in-production" {
-            warn!("⚠️  Using default JWT secret - CHANGE THIS IN PRODUCTION!");
-        }
-
         if self.max_sessions == 0 {
             anyhow::bail!("❌ max_sessions must be greater than 0");
         }

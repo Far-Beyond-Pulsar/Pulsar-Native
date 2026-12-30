@@ -31,13 +31,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use asset_preparation::Placed;
+use engine_backend::subsystems::render::helio_renderer::pipelines::RENDER_GRAPH_EXTENSION;
 use engine_fs::virtual_fs;
-use pulsar_class::{ClassId, ClassInstance, ClassRegistry};
-use pulsar_content::{AssetKind, AssetRecord, PathFileReader};
+use pulsar_class::{ClassId, ClassInstance, ClassRegistry, CLASS_DIR_EXTENSION};
+use pulsar_content::{AssetKind, AssetRecord, AssetReferenceReader, PathFileReader};
 use pulsar_script_vm::module::{Constant, Module};
 use serde_json::Value;
 
 use crate::asset_ids::{extension, normalize, AssetExtensions, IdTable};
+use crate::graph::{ReferenceGraph, Role};
 
 /// Keys that hold asset references even when the value's extension is not
 /// a known asset type.
@@ -52,6 +54,9 @@ const ASSET_KEYS: &[&str] = &[
     // `.physmat` is not a content asset kind, so its key names it.
     "physics_material",
 ];
+
+/// No path is this long; a longer text is data.
+const LONGEST_PATH: usize = 1024;
 
 /// Top-level level sections only the editor uses.
 const EDITOR_LEVEL_KEYS: &[&str] = &["editor"];
@@ -72,6 +77,29 @@ pub struct AssetSet {
     pub no_asset: Vec<(String, String)>,
     /// The files that do not ship because another has their id.
     pub replaced: BTreeMap<String, PathBuf>,
+    /// Levels that a script names, as `(where, project path)`.
+    pub script_levels: Vec<(String, String)>,
+    /// What names each asset.
+    pub references: ReferenceGraph,
+}
+
+/// Whether the path `path`, with `/`, is of a file in a class folder.
+fn is_in_class(path: &str) -> bool {
+    let folders = path.rsplit_once('/').map_or("", |(folders, _)| folders);
+    folders
+        .split('/')
+        .any(|name| extension(Path::new(name)).as_deref() == Some(CLASS_DIR_EXTENSION))
+}
+
+/// How a text that may name a file is taken.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Naming {
+    /// It names no asset.
+    None,
+    /// It names an asset, which is reported when it is missing.
+    Asset,
+    /// It names an asset if there is such a file.
+    IfFound,
 }
 
 /// `path` canonicalized, or as given when it cannot be.
@@ -86,6 +114,10 @@ pub struct AssetResolver {
     engine_assets: Option<PathBuf>,
     ids: IdTable,
     path_files: Vec<&'static PathFileReader>,
+    references: Vec<&'static AssetReferenceReader>,
+    extensions: AssetExtensions,
+    /// Whether every file of every package ships anyway.
+    packages_whole: bool,
 }
 
 impl AssetResolver {
@@ -97,6 +129,9 @@ impl AssetResolver {
             engine_assets,
             ids: IdTable::default(),
             path_files: Vec::new(),
+            references: Vec::new(),
+            extensions: AssetExtensions::default(),
+            packages_whole: true,
         }
     }
 
@@ -107,6 +142,143 @@ impl AssetResolver {
     ) -> Self {
         self.path_files = readers.collect();
         self
+    }
+
+    /// Know what plugins read in files that name others.
+    pub(crate) fn with_references(
+        mut self,
+        readers: impl Iterator<Item = &'static AssetReferenceReader>,
+    ) -> Self {
+        self.references = readers.collect();
+        self
+    }
+
+    /// Know the registered file types, too, and whether every file of every
+    /// package ships anyway.
+    pub(crate) fn with_file_types(
+        mut self,
+        extensions: AssetExtensions,
+        packages_whole: bool,
+    ) -> Self {
+        self.extensions = extensions;
+        self.packages_whole = packages_whole;
+        self
+    }
+
+    /// Whether the file at the project path `path` ships with its plugin or
+    /// package.
+    pub(crate) fn ships_whole(&self, path: &str) -> bool {
+        in_plugin_folder(path)
+            && (self.packages_whole || virtual_fs::in_package(&self.project.join(path)).is_none())
+    }
+
+    /// What the text `value` of a level, a class or an asset names. A file of
+    /// a type that nothing registers counts too (a light's `.ies` profile),
+    /// but code, notes and levels do not, nor do a render graph and a class's own
+    /// files (a level's roles), which the game knows by their paths
+    /// ([`crate::content`] ships the selected graphs and every class).
+    fn naming(&self, value: &str) -> Naming {
+        if self.is_asset_path(value) {
+            return Naming::Asset;
+        }
+        let value = value.trim();
+        let norm = value.replace('\\', "/");
+        let Some(extension) = extension(Path::new(&norm)) else {
+            return Naming::None;
+        };
+        if is_input_file(Path::new(&norm)) {
+            return Naming::Asset;
+        }
+        let is_known = self.extensions.named.contains(&extension);
+        // Without a folder it may as well be the end of a sentence.
+        let has_folder = norm.contains('/');
+        if !(has_folder || is_known)
+            || norm.contains("://")
+            || extension == RENDER_GRAPH_EXTENSION
+            || self.extensions.written.contains(&extension)
+            || self.extensions.is_level(&norm)
+            || (!is_known && is_in_class(&norm))
+        {
+            return Naming::None;
+        }
+        let is_absolute = is_absolute_path(value);
+        if !is_absolute
+            && pulsar_content::normalize_rel(&norm).is_none_or(|path| self.ships_whole(&path))
+        {
+            return Naming::None;
+        }
+        if is_known && has_folder {
+            Naming::Asset
+        } else if is_absolute && !canonical(Path::new(&norm)).starts_with(&self.project) {
+            Naming::None
+        } else {
+            Naming::IfFound
+        }
+    }
+
+    /// The assets that the strings of `json`, the file at `source`, name by
+    /// their path in the project or beside the file (a `.gltf` its buffers).
+    /// Only those there are: the file's own plugin says what it cannot do
+    /// without.
+    pub(crate) fn paths_named(&self, source: &Path, json: &Value) -> BTreeSet<String> {
+        let mut found = BTreeSet::new();
+        self.add_paths_named(source, json, &mut found);
+        found
+    }
+
+    fn add_paths_named(&self, source: &Path, value: &Value, found: &mut BTreeSet<String>) {
+        match value {
+            Value::String(text) => found.extend(self.path_named(source, text)),
+            Value::Array(items) => {
+                items
+                    .iter()
+                    .for_each(|item| self.add_paths_named(source, item, found));
+            }
+            Value::Object(map) => {
+                map.values()
+                    .for_each(|item| self.add_paths_named(source, item, found));
+            }
+            _ => {}
+        }
+    }
+
+    fn path_named(&self, source: &Path, text: &str) -> Option<String> {
+        // An embedded file is no name, and may be long.
+        if text.len() > LONGEST_PATH || is_absolute_path(text) || text.starts_with("data:") {
+            return None;
+        }
+        let is_other = |file: &Path| canonical(file) != canonical(source);
+        if self.naming(text) != Naming::None {
+            let found = self.resolve(text);
+            if found.is_some_and(|(_, file)| is_other(&file)) {
+                return Some(text.to_owned());
+            }
+        }
+        let beside = pulsar_content::normalize_rel(&text.replace("%20", " "))?;
+        let extension = extension(Path::new(&beside))?;
+        if self.extensions.written.contains(&extension) || self.extensions.is_level(&beside) {
+            return None;
+        }
+        let file = source.parent()?.join(&beside);
+        (virtual_fs::is_file(&file) && is_other(&file)).then(|| file.to_string_lossy().into_owned())
+    }
+
+    /// What a plugin says that the file at `source` names.
+    pub(crate) fn listed(&self, source: &Path) -> Vec<String> {
+        let extension = extension(source).unwrap_or_default();
+        let readers = self.references.iter();
+        readers
+            .filter(|reader| reader.extension.eq_ignore_ascii_case(&extension))
+            .filter_map(|reader| (reader.read)(source))
+            .flatten()
+            .filter(|named| !named.trim().is_empty())
+            .collect()
+    }
+
+    /// Whether a plugin reads what the file at `source` names by path.
+    pub(crate) fn has_path_reader(&self, source: &Path) -> bool {
+        let source = source.to_string_lossy();
+        self.path_files.iter().any(|reader| reader.reads(&source))
     }
 
     /// Whether `value` names an asset by its path.
@@ -205,45 +377,69 @@ pub fn is_absolute_path(value: &str) -> bool {
 }
 
 /// Rewrite every asset reference inside `value` (recursively) to its
-/// content id, recording the assets. `context` names where it is, for
-/// diagnostics.
+/// content id, recording the assets. `from` names the level or class it is
+/// of.
 pub fn rewrite_assets(
     value: &mut Value,
     resolver: &AssetResolver,
     assets: &mut AssetSet,
-    context: &str,
+    from: &str,
 ) {
+    rewrite_value(value, resolver, assets, &Field { from, via: "" }, false);
+}
+
+/// Where a reference is: a field of a file.
+struct Field<'a> {
+    from: &'a str,
+    via: &'a str,
+}
+
+impl std::fmt::Display for Field<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self.via {
+            "" => f.write_str(self.from),
+            via if via.starts_with('[') => write!(f, "{}{via}", self.from),
+            via => write!(f, "{}.{via}", self.from),
+        }
+    }
+}
+
+/// `keyed`: the key it is under holds asset references.
+fn rewrite_value(
+    value: &mut Value,
+    resolver: &AssetResolver,
+    assets: &mut AssetSet,
+    field: &Field<'_>,
+    keyed: bool,
+) {
+    let from = field.from;
     match value {
         Value::Object(map) => {
             for (key, child) in map.iter_mut() {
-                if let Value::String(text) = child {
-                    if resolver.ids.is_id(text) {
-                        assets.add_id(text, resolver, &format!("{context}.{key}"));
-                        continue;
-                    }
-                    let keyed = ASSET_KEYS.contains(&key.as_str()) || key.ends_with("_asset");
-                    if (keyed || resolver.is_asset_path(text)) && !text.trim().is_empty() {
-                        rewrite_one(text, resolver, assets, &format!("{context}.{key}"));
-                    }
-                } else {
-                    rewrite_assets(child, resolver, assets, &format!("{context}.{key}"));
-                }
+                let via = match field.via {
+                    "" => key.clone(),
+                    via => format!("{via}.{key}"),
+                };
+                let keyed = ASSET_KEYS.contains(&key.as_str()) || key.ends_with("_asset");
+                rewrite_value(child, resolver, assets, &Field { from, via: &via }, keyed);
             }
         }
         Value::Array(items) => {
             for (index, item) in items.iter_mut().enumerate() {
-                match item {
-                    Value::String(text) if resolver.ids.is_id(text) => {
-                        assets.add_id(text, resolver, &format!("{context}[{index}]"));
-                    }
-                    Value::String(text) if resolver.is_asset_path(text) => {
-                        rewrite_one(text, resolver, assets, &format!("{context}[{index}]"));
-                    }
-                    other => {
-                        rewrite_assets(other, resolver, assets, &format!("{context}[{index}]"))
-                    }
-                }
+                let via = format!("{}[{index}]", field.via);
+                rewrite_value(item, resolver, assets, &Field { from, via: &via }, false);
             }
+        }
+        Value::String(text) if resolver.ids.is_id(text) => {
+            assets.add_id(text, resolver, field, Role::Hard);
+        }
+        Value::String(text) if !text.trim().is_empty() => {
+            let naming = if keyed {
+                Naming::Asset
+            } else {
+                resolver.naming(text)
+            };
+            rewrite_one(text, resolver, assets, field, naming);
         }
         _ => {}
     }
@@ -253,19 +449,18 @@ pub fn rewrite_assets(
 /// project path of a file whose extension is a known asset's or one that
 /// `extensions` lets a script name. The strings stay as they are, since a
 /// script may use them for more than this, so what a game could not find by
-/// them does not ship. `packages_whole`: every file of every package ships
-/// anyway.
+/// them does not ship.
 pub(crate) fn script_assets(
     module: &Module,
     resolver: &AssetResolver,
     extensions: &AssetExtensions,
-    packages_whole: bool,
     assets: &mut AssetSet,
-    context: &str,
+    from: &str,
 ) {
-    let ships_whole = |path: &str| {
-        in_plugin_folder(path)
-            && (packages_whole || virtual_fs::in_package(&resolver.project.join(path)).is_none())
+    let context = &format!("{from} script");
+    let field = Field {
+        from,
+        via: "script",
     };
     let trait_kind = pulsar_traits::TRAIT_ASSET_KIND;
     let defaults = module.variables.iter().filter_map(|v| v.default.as_ref());
@@ -276,7 +471,7 @@ pub(crate) fn script_assets(
         if resolver.ids.is_id(text) {
             // A call to a trait names its file, which only the editor reads.
             if !resolver.ids.is_of_kind(text, trait_kind) {
-                assets.add_id(text, resolver, context);
+                assets.add_id(text, resolver, &field, Role::Soft);
             }
             continue;
         }
@@ -292,7 +487,13 @@ pub(crate) fn script_assets(
         let Some(extension) = extension(Path::new(&path)) else {
             continue;
         };
-        if ships_whole(&path) || extensions.is_level(&path) {
+        if resolver.ships_whole(&path) {
+            continue;
+        }
+        if extensions.is_level(&path) {
+            if virtual_fs::is_file(&resolver.project.join(&path)) {
+                assets.script_levels.push((context.to_owned(), path));
+            }
             continue;
         }
         // Without a folder it may as well be the end of a sentence.
@@ -310,7 +511,7 @@ pub(crate) fn script_assets(
                 // Where a game looks. A disk may also find the file by a name in
                 // another case, or through a link; a package does not.
                 if id == path || id.strip_prefix("assets/") == Some(path.as_str()) {
-                    assets.insert(id, file);
+                    assets.refer(id, file, &field, Role::Soft);
                 } else {
                     let shown = file.strip_prefix(&resolver.project).unwrap_or(&file);
                     let shown = shown.to_string_lossy().replace('\\', "/");
@@ -340,28 +541,48 @@ impl AssetSet {
         }
     }
 
+    /// [`Self::insert`], because `field` names it.
+    fn refer(&mut self, id: String, file: PathBuf, field: &Field<'_>, role: Role) {
+        self.references.add(&id, field.from, role, field.via);
+        self.insert(id, file);
+    }
+
     /// A reference by id: the file ships, and the value stays the id.
-    fn add_id(&mut self, id: &str, resolver: &AssetResolver, context: &str) {
+    fn add_id(&mut self, id: &str, resolver: &AssetResolver, field: &Field<'_>, role: Role) {
         match resolver.resolve(id) {
             Some((_, file)) if is_input_file(&file) => self.input_refs.push(id.to_owned()),
-            Some((content, file)) => {
-                self.insert(content, file);
-            }
+            Some((content, file)) => self.refer(content, file, field, role),
             None => self
                 .unresolved
-                .push((context.to_owned(), format!("{id} (several files carry it)"))),
+                .push((field.to_string(), format!("{id} (several files carry it)"))),
         }
     }
 }
 
-fn rewrite_one(text: &mut String, resolver: &AssetResolver, assets: &mut AssetSet, context: &str) {
+fn rewrite_one(
+    text: &mut String,
+    resolver: &AssetResolver,
+    assets: &mut AssetSet,
+    field: &Field<'_>,
+    naming: Naming,
+) {
+    if naming == Naming::None {
+        return;
+    }
     match resolver.resolve(text) {
+        // A game knows an input file by its project path, where it ships.
+        Some((_, file)) if is_input_file(&file) => assets.input_refs.push(text.clone()),
+        // What names no input file is reported where they are gathered.
+        None if is_input_file(Path::new(text.trim())) => assets.input_refs.push(text.clone()),
+        // A folder is an asset only where a key or its type says so.
+        Some((_, file)) if naming == Naming::IfFound && !virtual_fs::is_file(&file) => {}
         Some((id, file)) => {
-            assets.insert(id.clone(), file);
+            assets.refer(id.clone(), file, field, Role::Hard);
             *text = id;
         }
+        None if naming == Naming::IfFound || is_choice(text) => {}
         None => {
-            assets.unresolved.push((context.to_owned(), text.clone()));
+            assets.unresolved.push((field.to_string(), text.clone()));
             if is_absolute_path(text) {
                 // Never ship a machine path: keep only the file name.
                 let name = text
@@ -373,6 +594,13 @@ fn rewrite_one(text: &mut String, resolver: &AssetResolver, assets: &mut AssetSe
             }
         }
     }
+}
+
+/// Whether `text` may be a variant's name (a light disk's `texture` is `None`
+/// or one of the engine's pictures), which names no file.
+fn is_choice(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_uppercase())
+        && text.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
 /// Rewrite every remaining string that is an absolute path inside the
@@ -949,12 +1177,131 @@ mod tests {
     /// What the script `texts` and a variable's default `first` make of a
     /// project with `files`.
     fn named_by_script(project: &Path, files: &[&str], first: &str, texts: &[&str]) -> AssetSet {
+        write(project, files);
+        script_names(project, first, texts, true)
+    }
+
+    fn extensions() -> AssetExtensions {
+        AssetExtensions {
+            named: ["thing", "inputmap"].map(String::from).into(),
+            written: ["note".to_owned()].into(),
+            levels: ["world".to_owned()].into(),
+            ..AssetExtensions::default()
+        }
+    }
+
+    fn write(project: &Path, files: &[&str]) {
         for file in files {
             let path = project.join(file);
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, file).unwrap();
         }
-        script_names(project, first, texts, true)
+    }
+
+    /// A component names its file under a key of its own, and the engine knows
+    /// neither the key nor, for some, the type.
+    #[test]
+    fn a_level_ships_the_files_it_names_under_any_key() {
+        let project = tempfile::tempdir().unwrap();
+        let root = canonical(project.path());
+        let files = [
+            "assets/lamp.ies",
+            "classes/Mode.class/graph_save.json",
+            "effects/fire.thing",
+            "input/Car.inputmap",
+            "notes/plan.note",
+            "plugins/kit/spark.thing",
+            "scene/b.world",
+            "root.thing",
+        ];
+        write(&root, &files);
+        std::fs::create_dir_all(root.join("effects/old.v2")).unwrap();
+        let resolver = AssetResolver::new(&root, None).with_file_types(extensions(), true);
+        let mut assets = AssetSet::default();
+        let fire = root.join("effects/fire.thing").display().to_string();
+        let mut level = json!({
+            "effect": "effects/fire.thing",
+            "effects": [{ "again": fire }],
+            "profile": "assets/lamp.ies",
+            "mapping": "input/Car.inputmap",
+            "other": "root.thing",
+            "gone": "effects/gone.thing",
+            "texture": "None",
+            "material": "gone",
+            // None of these is an asset that the cook ships.
+            "kept": {
+                "class": "classes/Mode.class/graph_save.json",
+                "folder": "effects/old.v2",
+                "level": "scene/b.world",
+                "link": "https://example.com/a.thing",
+                "note": "notes/plan.note",
+                "pipeline": "effects/a.rendergraph",
+                "plugin": "plugins/kit/spark.thing",
+                "said": "either/or. Or neither",
+                "unknown": "effects/gone.ies",
+            },
+        });
+        let kept = level["kept"].clone();
+        rewrite_assets(&mut level, &resolver, &mut assets, "a.level");
+
+        let shipped: Vec<_> = assets.assets.keys().map(String::as_str).collect();
+        let ids = [
+            "assets/effects/fire.thing",
+            "assets/lamp.ies",
+            "assets/root.thing",
+        ];
+        assert_eq!(shipped, ids);
+        assert_eq!(level["effect"], ids[0]);
+        assert_eq!(level["effects"][0]["again"], ids[0]);
+        assert_eq!(level["profile"], ids[1]);
+        assert_eq!(level["mapping"], "input/Car.inputmap", "where it ships");
+        assert_eq!(assets.input_refs, ["input/Car.inputmap"]);
+        assert_eq!(level["kept"], kept);
+        assert_eq!(level["texture"], "None");
+        let missing = [("gone", "effects/gone.thing"), ("material", "gone")];
+        let missing = missing.map(|(key, value)| (format!("a.level.{key}"), value.to_owned()));
+        assert_eq!(assets.unresolved, missing);
+        let [lamp] = &assets.references.used_by(ids[1])[..] else {
+            panic!("one level names it");
+        };
+        assert_eq!((&*lamp.from, &*lamp.via), ("a.level", "profile"));
+    }
+
+    #[test]
+    fn an_asset_ships_what_it_names_in_the_project_and_beside_it() {
+        let project = tempfile::tempdir().unwrap();
+        let root = canonical(project.path());
+        let files = [
+            "models/cart.gltf",
+            "models/cart data.bin",
+            "models/skins/red.png",
+            "models/readme.note",
+            "sounds/roll.thing",
+        ];
+        write(&root, &files);
+        let resolver = AssetResolver::new(&root, None).with_file_types(extensions(), true);
+        let source = root.join("models/cart.gltf");
+        let named = resolver.paths_named(
+            &source,
+            &json!({
+                "buffers": [{ "uri": "cart%20data.bin" }, { "uri": "data:a/b.bin;base64,AAAA" }],
+                "images": [{ "uri": "skins/red.png" }, { "uri": "skins/gone.png" }],
+                "extras": ["sounds/roll.thing", "readme.note", "cart.gltf", "1.0"],
+            }),
+        );
+        let ids: BTreeSet<_> = named
+            .iter()
+            .map(|named| resolver.resolve(named).unwrap().0)
+            .collect();
+        let ids: Vec<_> = ids.iter().map(String::as_str).collect();
+        assert_eq!(
+            ids,
+            [
+                "assets/models/cart data.bin",
+                "assets/models/skins/red.png",
+                "assets/sounds/roll.thing"
+            ]
+        );
     }
 
     fn script_names(project: &Path, first: &str, texts: &[&str], packages_whole: bool) -> AssetSet {
@@ -968,21 +1315,11 @@ mod tests {
             default: Some(text(first)),
             id: None,
         }];
-        let resolver = AssetResolver::new(project, None);
-        let extensions = AssetExtensions {
-            named: ["thing", "inputmap"].map(String::from).into(),
-            levels: ["world".to_owned()].into(),
-            ..AssetExtensions::default()
-        };
+        let extensions = extensions();
+        let resolver =
+            AssetResolver::new(project, None).with_file_types(extensions.clone(), packages_whole);
         let mut assets = AssetSet::default();
-        script_assets(
-            &module,
-            &resolver,
-            &extensions,
-            packages_whole,
-            &mut assets,
-            "Radio",
-        );
+        script_assets(&module, &resolver, &extensions, &mut assets, "Radio");
         assets
     }
 
@@ -1030,8 +1367,10 @@ mod tests {
         );
         assert_eq!(assets.input_refs, ["input/Game.inputmap"]);
         assert!(assets.unresolved.is_empty(), "{:?}", assets.unresolved);
-        let no_asset = ("Radio".to_owned(), "assets/notes.txt".to_owned());
+        let no_asset = ("Radio script".to_owned(), "assets/notes.txt".to_owned());
         assert_eq!(assets.no_asset, [no_asset]);
+        let level = ("Radio script".to_owned(), "scene/b.world".to_owned());
+        assert_eq!(assets.script_levels, [level]);
         assert!(assets.replaced.is_empty(), "{:?}", assets.replaced);
     }
 
@@ -1057,7 +1396,10 @@ mod tests {
         let used = script_names(&project, "", &texts, false);
         let shipped: Vec<_> = used.assets.keys().map(String::as_str).collect();
         assert_eq!(shipped, ["assets/plugins/acme.kit/horn.wav"]);
-        assert_eq!(used.unresolved, [("Radio".to_owned(), gone.to_owned())]);
+        assert_eq!(
+            used.unresolved,
+            [("Radio script".to_owned(), gone.to_owned())]
+        );
 
         let whole = script_names(&project, "", &texts, true);
         assert!(whole.assets.is_empty() && whole.unresolved.is_empty());
@@ -1128,7 +1470,7 @@ mod tests {
         module.constants = [TRAIT, SOUND].map(|id| Constant::Str(id.into())).into();
         let mut assets = AssetSet::default();
         let extensions = AssetExtensions::default();
-        script_assets(&module, &resolver, &extensions, true, &mut assets, "Radio");
+        script_assets(&module, &resolver, &extensions, &mut assets, "Radio");
         let shipped: Vec<_> = assets.assets.keys().map(String::as_str).collect();
         assert_eq!(shipped, ["assets/hum.wav"]);
         assert!(assets.unresolved.is_empty(), "{:?}", assets.unresolved);
@@ -1254,12 +1596,15 @@ mod tests {
             || json!({ "what": "stuff/slime.goo", "other": "slime", "all": ["stuff/gone.goo"] });
         let (mut value, mut assets) = (placed(), AssetSet::default());
         rewrite_assets(&mut value, &resolver, &mut assets, "level");
-        assert_eq!(value, placed());
-        assert!(assets.assets.is_empty() && assets.unresolved.is_empty());
+        // The file there is ships, but nothing says that the other is one.
+        let slime = "assets/stuff/slime.goo";
+        assert_eq!(value["what"], slime);
+        assert!(assets.assets.contains_key(slime) && assets.unresolved.is_empty());
 
+        value = placed();
         let resolver = resolver.with_path_files([&READER].into_iter());
         rewrite_assets(&mut value, &resolver, &mut assets, "level");
-        assert_eq!(value["what"], "assets/stuff/slime.goo");
+        assert_eq!(value["what"], slime);
         assert_eq!(value["other"], "slime");
         assert_eq!(
             assets.unresolved,
@@ -1269,6 +1614,21 @@ mod tests {
         let needs = resolver.path_needs(source, &std::fs::read(source).unwrap());
         assert_eq!(needs, ["stuff/reek.goo"]);
         assert!(resolver.path_needs(Path::new("rock.mesh"), b"x").is_empty());
+    }
+
+    #[test]
+    fn what_a_plugin_lists_for_a_file_is_known() {
+        static READER: AssetReferenceReader = AssetReferenceReader {
+            origin: "test",
+            extension: "goo",
+            read: |path| (!path.ends_with("bad.goo")).then(|| vec!["a.mesh".into(), " ".into()]),
+        };
+        let project = tempfile::tempdir().unwrap();
+        let resolver =
+            AssetResolver::new(project.path(), None).with_references([&READER].into_iter());
+        assert_eq!(resolver.listed(Path::new("x/slime.GOO")), ["a.mesh"]);
+        assert!(resolver.listed(Path::new("x/bad.goo")).is_empty());
+        assert!(resolver.listed(Path::new("x/slime.png")).is_empty());
     }
 
     #[test]

@@ -24,6 +24,9 @@ pub(crate) fn run<R>(
 
 pub(crate) fn begin(_content: &ContentRoot) {}
 
+#[cfg(feature = "client")]
+pub(crate) fn cannot_draw(_why: &str) {}
+
 #[cfg_attr(
     not(feature = "client"),
     expect(dead_code, reason = "a server build has no tick thread")

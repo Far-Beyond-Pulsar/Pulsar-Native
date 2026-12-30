@@ -406,7 +406,8 @@ fn read(project: &Path) -> Remembered {
     remembered.unwrap_or_default()
 }
 
-fn key(project: &Path, level: &Path) -> Option<String> {
+/// What a level is remembered by. `None` for one outside the project.
+pub(super) fn key(project: &Path, level: &Path) -> Option<String> {
     let level = level.strip_prefix(project).ok()?;
     Some(level.to_string_lossy().replace('\\', "/"))
 }

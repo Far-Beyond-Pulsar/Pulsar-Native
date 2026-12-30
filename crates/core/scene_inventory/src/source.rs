@@ -397,6 +397,34 @@ pub fn sites(root: &Path) -> BTreeMap<(String, String), usize> {
     out
 }
 
+/// Whether the module of the file at `path` is declared `#[cfg(test)] mod …;`:
+/// a component of the tests, which no binary links.
+// std::fs allowed: the inventory reads the engine's own source checkout (a CI/dev check), not a project
+#[expect(clippy::disallowed_methods)]
+fn is_test_module(root: &Path, path: &str) -> bool {
+    let mut file = root.join(path);
+    if file.file_name().is_some_and(|name| name == "mod.rs") {
+        file.pop();
+    }
+    let (Some(folder), Some(name)) = (file.parent(), file.file_stem().and_then(|n| n.to_str()))
+    else {
+        return false;
+    };
+    let declaration =
+        Regex::new(&format!(r"^\s*(pub(\([^)]*\))?\s+)?mod\s+{name}\s*;")).expect("valid regex");
+    let parents = ["mod.rs", "lib.rs", "main.rs"].map(|parent| folder.join(parent));
+    parents
+        .into_iter()
+        .chain([folder.with_extension("rs")])
+        .filter_map(|parent| fs::read_to_string(parent).ok())
+        .any(|text| {
+            let lines: Vec<&str> = text.lines().collect();
+            lines
+                .windows(2)
+                .any(|pair| pair[0].trim() == "#[cfg(test)]" && declaration.is_match(pair[1]))
+        })
+}
+
 /// Classes declared in production source: a plugin's `#[world_component]`
 /// (its root registers it) or the engine's `#[register_world_component]`.
 /// `class name -> file`.
@@ -406,6 +434,9 @@ pub fn declared_world_components(root: &Path) -> BTreeMap<String, String> {
     let mut out = BTreeMap::new();
     for file in production_files(root) {
         let mut pending = false;
+        if is_test_module(root, &file.path) {
+            continue;
+        }
         for (_, line) in &file.lines {
             if !pending && !line.contains("world_component") {
                 continue;

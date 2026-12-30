@@ -24,3 +24,5 @@ Notification.Message.CodeIntelligenceAvailable: "코드 인텔리전스를 사�
 Notification.Message.WelcomeToProject: "%{project}에 오신 것을 환영합니다"
 Notification.Title.CrashReport: "에디터 충돌 보고서"
 Notification.Message.CrashReport: "지난번에 에디터가 정상적으로 종료되지 않았습니다. 보고서가 이 컴퓨터에 저장되었습니다. 문제 패널을 확인하세요."
+Notification.Title.SurvivedPanic: "에디터의 일부 작업이 실패했습니다"
+Notification.Message.SurvivedPanic: "에디터가 해당 작업 없이 계속 실행 중이며 보고서를 저장했습니다. 문제 패널을 확인하세요. 지금 작업을 저장하세요. 이상한 점이 있으면 에디터를 다시 시작하세요."

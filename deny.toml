@@ -133,6 +133,12 @@ skip = [
     "winreg@0.52.0",
 ]
 
+# It holds a file handle open for every watched file, `target/` included, and Cargo turns it on for
+# every watcher in the build: the editor ran out of handles on macOS (#3164).
+[[bans.features]]
+crate = "notify"
+deny = ["macos_kqueue"]
+
 # Panics on the first token when both of its crypto providers are on. The relay uses `rust_crypto`.
 [[bans.features]]
 crate = "jsonwebtoken"

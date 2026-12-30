@@ -153,6 +153,14 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
             warn_bytes: MIB,
         },
     ),
+    // The keys the player chose in games played from the project: one small
+    // file, replaced on each change.
+    at(
+        "player_keys.json",
+        Policy::UserData {
+            warn_bytes: MIB,
+        },
+    ),
     // Games saved while playing in the editor or running from the project.
     at(
         "saves",

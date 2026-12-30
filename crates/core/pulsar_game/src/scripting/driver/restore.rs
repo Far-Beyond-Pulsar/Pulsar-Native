@@ -10,7 +10,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use engine_backend::scene::{frames, SceneWorldExt};
+use engine_backend::scene::{frames, SceneWorldExt, Transform};
 use pulsar_class::save_rule;
 use pulsar_events::builtin::GameLoaded;
 use pulsar_scenedb::{Entity, World};
@@ -19,7 +19,7 @@ use pulsar_traits::builtin::GAME_MODE_ROLE;
 use super::world_commands::discard_commands;
 use super::ScriptDriver;
 use crate::save::capture::{Capture, Referred, Savable};
-use crate::save::format::{RulesState, SaveData};
+use crate::save::format::{RulesState, SaveData, TransformState};
 use crate::save::restore::Restore;
 use crate::scripting::commands::{queue, CommandScope, WorldCommand};
 use crate::scripting::driver::match_state::MatchClock;
@@ -33,6 +33,21 @@ pub(super) struct SavedLevel {
     /// The slot of the saved game; `None`: a level the player left earlier.
     slot: Option<String>,
     save: Arc<SaveData>,
+}
+
+/// `save` with its objects where they are in `world`.
+fn as_it_stands(world: &World, save: &SaveData) -> SaveData {
+    let mut save = SaveData::clone(save);
+    for (id, state) in &mut save.objects {
+        if state.transform.is_none() {
+            continue;
+        }
+        let object = world.entity_for(id);
+        let transform = object.and_then(|object| world.get::<Transform>(object));
+        let stands = transform.and_then(|it| TransformState::of(&it.load()));
+        state.transform = stands.or(state.transform);
+    }
+    save
 }
 
 impl ScriptDriver {
@@ -176,7 +191,13 @@ impl ScriptDriver {
 
     /// Put the saved variables into the scripts that begin.
     pub(super) fn restore_variables(&mut self, world: &World) {
-        if let Some(saved) = &self.saved_level {
+        if let Some(saved) = &mut self.saved_level {
+            let has_frames = saved.save.frames.as_ref();
+            if has_frames.is_some_and(|frames| !frames.poses.is_empty()) {
+                // A planet went on since the level was there, and what is loose on
+                // it with it: that is not for `begin_play` to undo.
+                saved.save = Arc::new(as_it_stands(world, &saved.save));
+            }
             let save = Arc::clone(&saved.save);
             self.restore_scripts(world, &save);
         }

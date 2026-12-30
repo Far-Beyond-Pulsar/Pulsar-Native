@@ -398,6 +398,7 @@ fn encode(
         scripts,
         players: encode_players(capture, level.registry()),
         spawn_serial: capture.spawn_serial,
+        frames: capture.frames.clone(),
         rules: capture.rules.clone(),
         ..SaveData::default()
     };

@@ -133,7 +133,7 @@ fn user_folders(code: &str) -> BTreeSet<String> {
         .collect()
 }
 
-fn sources() -> Vec<(String, String)> {
+pub(super) fn sources() -> Vec<(String, String)> {
     let root = workspace_root();
     let mut files = Vec::new();
     for dir in ROOTS {
@@ -200,11 +200,10 @@ fn every_write_ahead_log_is_capped() {
     );
 }
 
-#[test]
-fn appending_to_a_file_only_shrinks() {
-    let root = workspace_root();
-    let allowed: BTreeMap<String, String> = std::fs::read_to_string(root.join(APPEND_ALLOW_LIST))
-        .expect(APPEND_ALLOW_LIST)
+/// The `path | reason` lines of an allow list.
+pub(super) fn allow_list(file: &str) -> BTreeMap<String, String> {
+    std::fs::read_to_string(workspace_root().join(file))
+        .expect(file)
         .lines()
         .map(str::trim)
         .filter(|line| !line.is_empty() && !line.starts_with('#'))
@@ -214,7 +213,12 @@ fn appending_to_a_file_only_shrinks() {
                 .unwrap_or_else(|| panic!("`path | reason` expected: {line}"));
             (path.trim().to_owned(), reason.trim().to_owned())
         })
-        .collect();
+        .collect()
+}
+
+#[test]
+fn appending_to_a_file_only_shrinks() {
+    let allowed = allow_list(APPEND_ALLOW_LIST);
     let found: BTreeSet<String> = sources()
         .into_iter()
         .filter(|(_, code)| code.contains(".append(true)"))

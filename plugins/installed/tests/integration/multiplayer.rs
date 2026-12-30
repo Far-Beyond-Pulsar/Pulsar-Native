@@ -1,7 +1,8 @@
 //! A Blueprint game that four players join over a bad network: 100 ms each
 //! way, one datagram in twenty lost. Their characters answer at once, end up
 //! where the server has them, and everyone sees everyone there. They talk to
-//! those near them and those on their channel.
+//! those near them and those on their channel. And who shoots at a runner hits
+//! what they aim at.
 
 use std::time::{Duration, Instant};
 
@@ -15,9 +16,11 @@ use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::{self, HEADLESS_STEP};
 use pulsar_game::tick::TickLoop;
+use pulsar_net::clock::ByHand;
 use pulsar_net::link_sim::LinkQuality;
 use pulsar_scenedb::{Entity, SharedCell};
 use pulsar_script_vm::Value as Script;
+use pulsar_settings::project::multiplayer;
 use pulsar_world_registry::pulsar_scene_model::motion::Mirrored;
 use pulsar_world_registry::pulsar_scene_model::{talk, Transform};
 use pulsar_world_registry::SessionKind;
@@ -40,12 +43,16 @@ const LINK: LinkQuality = LinkQuality {
 const CHARACTER: &str = "CharacterComponent";
 const CONTROLLER: &str = "CharacterControllerComponent";
 const VOICE: &str = "VoiceChatComponent";
-/// The event that runs on the server.
+/// The events that run on the server.
 const SCORE: &str = "evt_score";
+const SHOOT: &str = "evt_shoot";
+/// Where it is told to.
+const AT: [&str; 3] = ["at_x", "at_y", "at_z"];
 
 /// On the machine of its player, the character walks as far forward as its
 /// variable `forward` says, and once, at tick 120, asks the server for a
-/// point. Everyone is told the points.
+/// point. Everyone is told the points. When its variable `fire` is 1, it
+/// asks the server to shoot at a place, which counts `hits`.
 fn runner() -> Value {
     let mut g = Graph::default();
     g.event("spawned", "event::on::Runner.on_spawned", &[]);
@@ -102,6 +109,69 @@ fn runner() -> Value {
     );
     g.then("time", "True", "ask");
 
+    g.when_equals("trigger", "fire", 1);
+    g.then("time", "False", "trigger");
+    g.set("fired", "fire", "i64", json!({ "value": 0 }));
+    g.then("trigger", "True", "fired");
+    let shoot = json!({ "event_uid": SHOOT });
+    let at = AT.map(|at| (at, "f64"));
+    g.node(
+        "pull",
+        &format!("custom_event_dispatch:{SHOOT}"),
+        shoot.clone(),
+        &[&[("exec", "exec")], &at[..]].concat(),
+        &[("exec_out", "exec")],
+    );
+    for at in AT {
+        g.get(at, at, "f64");
+        g.wire(at, "value", "pull", at);
+    }
+    g.then("fired", "exec_out", "pull");
+    g.node(
+        "shoot",
+        &format!("custom_event:{SHOOT}"),
+        shoot,
+        &[],
+        &[&[("Body", "exec")], &at[..]].concat(),
+    );
+    g.node(
+        "place",
+        "native::Vec3::new",
+        json!({}),
+        &[("x", "f64"), ("y", "f64"), ("z", "f64")],
+        &[("result", "Vec3")],
+    );
+    for (axis, at) in ["x", "y", "z"].into_iter().zip(AT) {
+        g.wire("shoot", at, "place", axis);
+    }
+    g.node(
+        "struck",
+        "native::physics::overlap_sphere",
+        json!({ "radius": 0.1, "layers": "" }),
+        &[("center", "Vec3"), ("radius", "f64"), ("layers", "String")],
+        &[("result", "Vec<Entity>")],
+    );
+    g.wire("place", "result", "struck", "center");
+    g.node(
+        "nobody",
+        "array_is_empty",
+        json!({}),
+        &[("array", "Vec<Entity>")],
+        &[("result", "bool")],
+    );
+    g.wire("struck", "result", "nobody", "array");
+    g.node(
+        "met",
+        "branch",
+        json!({}),
+        &[("exec", "exec"), ("condition", "bool")],
+        &[("True", "exec"), ("False", "exec")],
+    );
+    g.wire("nobody", "result", "met", "condition");
+    g.then("shoot", "Body", "met");
+    g.increment("scored_hit", "hits");
+    g.then("met", "False", "scored_hit");
+
     g.node(
         "score",
         &format!("custom_event:{SCORE}"),
@@ -112,15 +182,20 @@ fn runner() -> Value {
     g.increment("scored", "points");
     g.then("score", "Body", "scored");
 
-    let variables = [
+    let mut variables = vec![
         ("ticks", "i64", "0"),
         ("points", "i64", "0"),
         ("forward", "f64", "0.0"),
+        ("fire", "i64", "0"),
+        ("hits", "i64", "0"),
     ];
+    variables.extend(AT.map(|at| (at, "f64", "0.0")));
     let mut class = g.blueprint(&variables, &["pulsar.PlayerCharacter"]);
-    class["local_events"] = json!([{
-        "uid": SCORE, "name": "Score", "fields": [], "return_type": "()", "runs_on": "server"
-    }]);
+    let at = AT.map(|at| json!({ "name": at, "type_name": "f64" }));
+    class["local_events"] = json!([
+        { "uid": SCORE, "name": "Score", "fields": [], "return_type": "()", "runs_on": "server" },
+        { "uid": SHOOT, "name": "Shoot", "fields": at, "return_type": "()", "runs_on": "server" },
+    ]);
     class["variables"][1]["replicated"] = json!("everyone");
     class
 }
@@ -182,17 +257,19 @@ fn new_game(kind: SessionKind) -> TickLoop {
 struct Session {
     games: Vec<TickLoop>,
     due: Instant,
+    network: ByHand,
 }
 
 impl Session {
-    fn open(content: &ContentRoot) -> Self {
+    fn open(content: &ContentRoot, players: usize) -> Self {
+        let network = ByHand::stop();
         let mut server = new_game(SessionKind::Headless);
         let address = server
-            .serve(([127, 0, 0, 1], 0).into(), None, Some(PLAYERS))
+            .serve(([127, 0, 0, 1], 0).into(), None, Some(players))
             .expect("listens")
             .to_string();
         let mut games = vec![server];
-        for player in 0..PLAYERS {
+        for player in 0..players {
             let mut game = new_game(SessionKind::Standalone);
             // The microphone of this machine is not theirs.
             let mut store = game.scene_store.write_traced();
@@ -209,19 +286,24 @@ impl Session {
         Self {
             games,
             due: Instant::now(),
+            network,
         }
     }
 
-    /// One tick of every machine, in real time: the network is.
+    /// One tick of every machine and of the network's clock, no faster than
+    /// real time. A machine that has too much to do makes all of it slower.
     fn tick(&mut self) {
         for game in &mut self.games {
             game.tick_once();
+            // Else a step may show a tick late, and two of them in the next.
+            installed_plugins::physics_plugin::wait_idle(game.session());
         }
+        self.network.pass(HEADLESS_STEP);
         self.due += HEADLESS_STEP;
-        match self.due.checked_duration_since(Instant::now()) {
-            Some(wait) => std::thread::sleep(wait),
-            None => self.due = Instant::now(),
-        }
+        // The server's network thread needs a moment too.
+        let least = Instant::now() + Duration::from_millis(5);
+        self.due = self.due.max(least);
+        std::thread::sleep(self.due - Instant::now());
     }
 
     fn tick_until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
@@ -323,6 +405,12 @@ impl Session {
         clients.map(|game| game.net_status().corrections).collect()
     }
 
+    fn run(&mut self, ticks: usize) {
+        for _ in 0..ticks {
+            self.tick();
+        }
+    }
+
     /// Everyone walks for `ticks`; the farthest any player's own character
     /// went in one tick.
     fn walk(&mut self, ticks: usize) -> f64 {
@@ -393,6 +481,7 @@ fn who_hears_player_1(session: &mut Session) -> Vec<usize> {
     let mut talker = Talker::new(48_000);
     talker.set_opens(Opens::Always);
     let mut heard = [0; PLAYERS + 1];
+    let began = Instant::now();
     for tick in 0..90 {
         let tone = (0..800).map(|n| 0.3 * ((tick * 800 + n) as f32 * 0.04).sin());
         let tone: Vec<f32> = tone.collect();
@@ -408,11 +497,15 @@ fn who_hears_player_1(session: &mut Session) -> Vec<usize> {
             *heard += usize::from(audio::talking(&store.world).any(talks));
         }
     }
+    // The loudspeakers keep real time: in a slower game there are pauses
+    // between the words.
+    let is_slow = began.elapsed() > 100 * HEADLESS_STEP;
+    let least = if is_slow { 10 } else { 60 };
     // For the next one, who has walked away.
     session.walk(30);
     let hears = |game: &usize| {
         // With 100 ms on the way there and back, and the lost packets made up.
-        assert!(heard[*game] == 0 || heard[*game] > 60, "{heard:?}");
+        assert!(heard[*game] == 0 || heard[*game] > least, "{heard:?}");
         heard[*game] > 0
     };
     (0..=PLAYERS).filter(hears).collect()
@@ -457,7 +550,7 @@ fn four_players_run_over_a_bad_network() {
     let content = content(out.path());
     content.install();
     standalone::prepare_engine(&content).expect("the engine starts");
-    let mut session = Session::open(&content);
+    let mut session = Session::open(&content, PLAYERS);
     session.tick_until("everyone sees everyone", |s| {
         (1..=PLAYERS).all(|p| (0..=PLAYERS).all(|g| s.seen_by(g, p).is_some()))
     });
@@ -552,4 +645,62 @@ fn four_players_run_over_a_bad_network() {
         let problems = game.take_script_problems();
         assert!(problems.is_empty(), "{problems:?}");
     }
+}
+
+/// Player 2 sprints up and down 8 m in front of player 1, who shoots at the
+/// middle of what their machine shows. How many of the `shots` hit.
+fn shoot_at_a_runner(session: &mut Session, shots: usize) -> i64 {
+    session.tick_until("they see each other", |s| {
+        (1..=2).all(|p| (0..=2).all(|g| s.seen_by(g, p).is_some()))
+    });
+    session.run(120);
+    let ([x, _, z], [x2, _, z2]) = (session.place(0, 1), session.place(0, 2));
+    session.move_on_server(2, [x - x2 - 4.0, 0.0, z - z2 - 8.0]);
+    session.run(60);
+    session.set_character(2, "sprint", json!(true));
+    session.set_variable(2, "forward", Script::Float(1.0));
+    let mut behind = f64::MAX;
+    for shot in 0..shots {
+        // Along x, and back.
+        let yaw = if shot % 2 == 0 { -90.0 } else { 90.0 };
+        session.set_character(2, "control_yaw", json!(yaw));
+        session.run(50);
+        for (at, place) in AT.into_iter().zip(session.place(1, 2)) {
+            session.set_variable(1, at, Script::Float(place));
+        }
+        session.set_variable(1, "fire", Script::Int(1));
+        behind = behind.min(session.error(1, 2));
+    }
+    session.run(60);
+    let hits = session.variable(0, 1, "hits");
+    let hits = hits.and_then(|hits| hits.as_int()).expect("a number");
+    eprintln!("{hits} of {shots} hit; the target was {behind:.2} m further, at least");
+    // Farther than a character is wide, and it runs on while the shot travels.
+    assert!(behind > 0.7, "it ran: {behind} m");
+    hits
+}
+
+#[test]
+fn a_shot_hits_what_its_player_aimed_at() {
+    let _session = session();
+    let out = tempfile::tempdir().expect("a folder");
+    let content = content(out.path());
+    content.install();
+    standalone::prepare_engine(&content).expect("the engine starts");
+    let open = |ms: i64| {
+        let set = |ms: i64| {
+            let settings = engine_state::settings::global_config();
+            let settings = settings.owner_handle(multiplayer::NS, multiplayer::OWNER);
+            let set = settings.map(|s| s.set(multiplayer::LAG_COMPENSATION_MS.0, ms));
+            assert!(matches!(set, Some(Ok(()))), "there is such a setting");
+        };
+        set(ms);
+        let session = Session::open(&content, 2);
+        set(multiplayer::LAG_COMPENSATION_MS.4);
+        session
+    };
+    // A shot is 350 ms old when it arrives, and twice that if it was lost once.
+    assert_eq!(shoot_at_a_runner(&mut open(1000), 10), 10);
+    // Without it, the shots go where the runner was.
+    assert_eq!(shoot_at_a_runner(&mut open(0), 4), 0);
 }

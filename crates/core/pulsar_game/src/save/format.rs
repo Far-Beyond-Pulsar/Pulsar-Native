@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use engine_backend::scene::frames::KeptFrames;
 use engine_backend::scene::level_streaming::layers::{LayerSetting, LayersShared};
 use engine_backend::scene::TransformValue;
 use pulsar_script_runtime::SavedState;
@@ -50,6 +51,10 @@ pub struct SaveData {
     /// waits, and what that one answered.
     #[serde(skip_serializing_if = "LayersShared::is_empty")]
     pub layers_shared: LayersShared,
+    /// The game time, and the way of the frames that go by themselves; of a
+    /// level without frames, none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frames: Option<KeptFrames>,
     /// How the level's rules stood.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rules: Option<RulesState>,

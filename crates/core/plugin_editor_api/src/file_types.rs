@@ -331,7 +331,7 @@ impl FileTypeDefinition {
                 if let Some(parent) = path.parent() {
                     engine_fs::virtual_fs::create_dir_all(parent).map_err(|e| fs_error(&e))?;
                 }
-                engine_fs::virtual_fs::write_file(&path, &content(&default_content))
+                engine_fs::virtual_fs::save_file(&path, &content(&default_content))
                     .map_err(|e| fs_error(&e))?;
             }
             FileStructure::FolderBased {
@@ -339,7 +339,7 @@ impl FileTypeDefinition {
                 template_structure,
             } => {
                 engine_fs::virtual_fs::create_dir_all(&path).map_err(|e| fs_error(&e))?;
-                engine_fs::virtual_fs::write_file(
+                engine_fs::virtual_fs::save_file(
                     &path.join(marker_file),
                     &content(&default_content),
                 )
@@ -356,7 +356,7 @@ impl FileTypeDefinition {
                                     .map_err(|e| fs_error(&e))?;
                             }
                             let text = content.replace(CREATION_TIMESTAMP_PLACEHOLDER, &created_at);
-                            engine_fs::virtual_fs::write_file(&target, text.as_bytes())
+                            engine_fs::virtual_fs::save_file(&target, text.as_bytes())
                                 .map_err(|e| fs_error(&e))?;
                         }
                         PathTemplate::Folder { path: relative } => {

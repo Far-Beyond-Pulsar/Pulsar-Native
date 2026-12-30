@@ -38,7 +38,9 @@
 //! | [`GameSaved`] / [`GameLoaded`] | global | the tick loop, when a save is on disk or failed / the script driver, when a saved game is back (the tick loop when it failed) |
 //! | [`LanguageChanged`] | global | the tick loop, when a script chose another language |
 //! | [`SessionStarted`] / [`SessionEnded`] | global | the tick loop, when a multiplayer session this game asked for began or failed / is over |
-//! | [`JoinCodeChanged`] | global | the tick loop, when players in other homes can join the game hosted here by a code, or no longer |
+//! | [`JoinCodeChanged`] | global | the tick loop, when players can join the game hosted here by a code, or no longer |
+//! | [`GamesFound`] | global | the tick loop, when a search for games is answered |
+//! | [`InvitationAccepted`] | global | the tick loop, when the player accepted an invitation outside the game |
 //! | [`PlayerJoined`] / [`PlayerLeft`] | global | the script driver, when a player starts to play the level, before their character is there / when they are gone, before it goes |
 //! | [`PossessionChanged`] | global | the script driver, when the local player's controller takes or releases its pawn |
 //!
@@ -355,13 +357,31 @@ pub struct SessionStarted {
     pub error: String,
 }
 
-/// Players in other homes can join the game hosted here with `code`. When it is
-/// empty they cannot, and `error` says why; the session goes on for others.
+/// Players who don't know its address can join the game hosted here by giving
+/// `code` to Join Game. When it is empty they cannot, and `error` says why; the
+/// session goes on for others.
 #[pulsar_event(dynamic, name = "JoinCodeChanged", crate = gamma)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct JoinCodeChanged {
     pub code: String,
     pub error: String,
+}
+
+/// A search for games to join is answered: it found `count`. `error` says why
+/// it could not search, and is empty when it did.
+#[pulsar_event(dynamic, name = "GamesFound", crate = gamma)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct GamesFound {
+    pub count: i64,
+    pub error: String,
+}
+
+/// The player accepted an invitation outside the game. The game decides when to
+/// give `address` to Join Game.
+#[pulsar_event(dynamic, name = "InvitationAccepted", crate = gamma)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct InvitationAccepted {
+    pub address: String,
 }
 
 /// The session is over: `reason` says why, and is empty when this game left
@@ -448,6 +468,8 @@ pub fn builtin_events() -> Vec<(EventDescriptor, EventCategory)> {
         d::<SessionStarted>(C::Lifecycle),
         d::<SessionEnded>(C::Lifecycle),
         d::<JoinCodeChanged>(C::Lifecycle),
+        d::<GamesFound>(C::Lifecycle),
+        d::<InvitationAccepted>(C::Lifecycle),
     ]
 }
 
@@ -464,8 +486,9 @@ mod tests {
         // (GameSaved, GameLoaded), MatchEnded, GamepadChanged,
         // ControllerChanged, the two of players who come and go (PlayerJoined,
         // PlayerLeft), TraitReplied, SessionStarted, SessionEnded and
-        // JoinCodeChanged, LanguageChanged and TextTyped, and MatchPhaseChanged.
-        assert_eq!(events.len(), 36);
+        // JoinCodeChanged, GamesFound, InvitationAccepted, LanguageChanged and
+        // TextTyped, and MatchPhaseChanged.
+        assert_eq!(events.len(), 38);
         let hit = &events.iter().find(|(d, _)| d.name == "Hit").unwrap().0;
         assert_eq!(hit.id, Hit::stable_type_id());
         assert_eq!(

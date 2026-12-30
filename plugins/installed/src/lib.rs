@@ -44,6 +44,7 @@ pub use gameplay_plugin;
 pub use geometry_plugin;
 pub use gi_plugin;
 pub use input_plugin;
+pub use join_codes_plugin;
 pub use lens_plugin;
 pub use light2d_plugin;
 pub use lights_plugin;
@@ -79,7 +80,6 @@ pub use plugin_matter;
 pub use plugin_typescript;
 pub use portals_plugin;
 pub use post_plugin;
-#[cfg(feature = "editor")]
 pub use publisher_steam_plugin;
 #[cfg(feature = "editor")]
 pub use render_bps_plugin;

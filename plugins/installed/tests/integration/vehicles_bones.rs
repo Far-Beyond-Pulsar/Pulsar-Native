@@ -167,6 +167,7 @@ fn body(root: &Path) -> SkeletalMeshAsset {
             index_count: 12,
             material_slot: 0,
         }],
+        morphs: Vec::new(),
     }];
     let path = save("car.skmesh", mesh.encode());
     let kind = SkeletalMeshAssetKind::KIND;
