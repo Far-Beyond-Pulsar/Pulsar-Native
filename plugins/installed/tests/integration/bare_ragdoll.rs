@@ -12,17 +12,17 @@ use std::time::Duration;
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
 use installed_plugins as _;
 use installed_plugins::meshes_plugin::meshes_component::components::{
-    SkeletalMeshComponent, held_pose,
+    held_pose, SkeletalMeshComponent,
 };
 use installed_plugins::physics_plugin::{
-    ColliderComponent, RagdollComponent, simulated_counts, wait_idle,
+    simulated_counts, wait_idle, ColliderComponent, RagdollComponent,
 };
 use pulsar_core::TickMode;
 use pulsar_game::tick::TickLoop;
 use pulsar_reflection::{AssetKind as _, SkeletalMeshAssetKind, SkeletonAssetKind};
 use pulsar_scenedb::{Entity, World};
-use pulsar_world_registry::ComponentPayload;
 use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
+use pulsar_world_registry::ComponentPayload;
 use skeletal_assets::math::{Transform as BoneRest, Vec3};
 use skeletal_assets::skeleton::{Bone, Skeleton};
 use skeletal_assets::skmesh::{Joint, MeshLod, MeshSection, SkeletalMeshAsset, SkinnedVertex};
@@ -96,6 +96,7 @@ fn write_project(root: &std::path::Path) -> SkeletalMeshAsset {
             index_count: 3,
             material_slot: 0,
         }],
+        morphs: Vec::new(),
     }];
     let path = write("body.skmesh", mesh.encode());
     index

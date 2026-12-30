@@ -471,7 +471,7 @@ fn skinned_frames() {
     let share = |angle: f32| {
         let (bones, pose) = bent(angle);
         let mut world = scene.state.scene.world_mut();
-        let pose = Arc::new(SharedPose::new(bones, pose));
+        let pose = Arc::new(SharedPose::new(bones, pose, Default::default()));
         show_shared_pose(&mut world, scene.tube, &pose);
         let shown = world.get::<ShownShared>(scene.tube);
         shown.is_some_and(|shown| Arc::ptr_eq(&shown.0, &pose))
@@ -491,7 +491,7 @@ fn skinned_frames() {
     {
         let (bones, pose) = bent(0.0);
         let mut world = scene.state.scene.world_mut();
-        show_own_pose(&mut world, scene.tube, bones, pose);
+        show_own_pose(&mut world, scene.tube, bones, pose, Default::default());
     }
     // What rays see: the indirect view with the tree, then also the tube,
     // left out of the ray-traced scene by its culling (`ray_tracing`'s
