@@ -21,7 +21,8 @@ pub(crate) fn open_repo(path: &Path) -> Result<Repository, git2::Error> {
 pub enum RepositoryProbe {
     /// The path is not inside a git repository.
     NotARepository,
-    Repository(RepositoryState),
+    /// Boxed: a state is far larger than the other variant.
+    Repository(Box<RepositoryState>),
 }
 
 /// Load the repository state, telling "no repository here" apart from a real
@@ -31,7 +32,9 @@ pub fn probe_repository(path: &Path) -> Result<RepositoryProbe, git2::Error> {
         return Ok(RepositoryProbe::NotARepository);
     }
     match Repository::discover(path).or_else(|_| Repository::open(path)) {
-        Ok(repo) => Ok(RepositoryProbe::Repository(read_repository_state(&repo)?)),
+        Ok(repo) => Ok(RepositoryProbe::Repository(Box::new(
+            read_repository_state(&repo)?,
+        ))),
         Err(e) if e.code() == ErrorCode::NotFound => Ok(RepositoryProbe::NotARepository),
         Err(e) => Err(e),
     }

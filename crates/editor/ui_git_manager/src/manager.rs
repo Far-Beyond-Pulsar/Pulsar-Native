@@ -182,6 +182,7 @@ impl GitManager {
     ) -> bool {
         match probe {
             Ok(RepositoryProbe::Repository(state)) => {
+                let state = *state;
                 let first_load = !matches!(self.phase, RepoPhase::Ready);
                 // The timer re-reads the repository; when nothing changed the
                 // rows built last time are still right, so nothing is rebuilt.

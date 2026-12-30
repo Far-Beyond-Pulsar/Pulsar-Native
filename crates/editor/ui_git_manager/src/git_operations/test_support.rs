@@ -38,7 +38,7 @@ pub(crate) fn commit(dir: &Path, name: &str, bytes: &[u8]) {
 
 pub(crate) fn state(dir: &Path) -> RepositoryState {
     match probe_repository(dir).expect("probe") {
-        RepositoryProbe::Repository(state) => state,
+        RepositoryProbe::Repository(state) => *state,
         RepositoryProbe::NotARepository => panic!("expected a repository"),
     }
 }
