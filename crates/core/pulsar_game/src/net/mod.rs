@@ -205,6 +205,8 @@ pub(crate) struct NetSettings {
     pub max_entities: usize,
     pub position_step: f64,
     pub cell_size: f64,
+    /// How many sends back a player's shot is judged.
+    pub look_back: f64,
 }
 
 /// One of the project's multiplayer settings, or its default.
@@ -222,11 +224,12 @@ pub(crate) fn setting(
 impl NetSettings {
     pub fn load() -> Self {
         let read = setting;
+        let send_hz = read(keys::SEND_RATE_HZ);
         Self {
             port: read(keys::PORT) as u16,
             timeout_us: read(keys::TIMEOUT_S) * 1_000_000,
             max_players: read(keys::MAX_PLAYERS) as usize,
-            send_interval_us: 1_000_000 / read(keys::SEND_RATE_HZ),
+            send_interval_us: 1_000_000 / send_hz,
             bytes_per_s: read(keys::BUDGET_KB) * 1024,
             burst_bytes: read(keys::BURST_KB) * 1024,
             radius: read(keys::RADIUS_M) as f32,
@@ -237,6 +240,7 @@ impl NetSettings {
             },
             position_step: read(keys::POSITION_STEP_MM) as f64 / 1000.0,
             cell_size: read(keys::CELL_M) as f64,
+            look_back: (read(keys::LAG_COMPENSATION_MS) * send_hz) as f64 / 1000.0,
         }
     }
 }

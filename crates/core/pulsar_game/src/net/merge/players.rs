@@ -56,6 +56,7 @@ impl Merge {
                 };
                 let zone = object.zone;
                 call.net = object.there;
+                call.seen = call.seen.and_then(|seen| self.slot_of(seen));
                 let player = self.base + player;
                 self.say_to(zone, GatewaySays::Call { player, call });
             }

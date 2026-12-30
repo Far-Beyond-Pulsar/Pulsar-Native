@@ -88,6 +88,17 @@ pub const KEEP_WORLD_S: Entry = (
     1,
     3600,
 );
+pub const LAG_COMPENSATION_MS: Entry = (
+    "lag_compensation_ms",
+    "Lag Compensation (ms)",
+    "How far back the server looks for where a player saw the others when they fired. With more, players \
+     with a slow connection hit what they aim at, and those they hit may be behind cover already. 0: \
+     where everyone is when the server hears of it",
+    "Multiplayer / Session",
+    400,
+    0,
+    1000,
+);
 pub const BUDGET_KB: Entry = (
     "player_budget_kb",
     "Budget per Player (kB/s)",
@@ -162,6 +173,7 @@ pub fn register(cfg: &'static ConfigManager) {
         TICK_RATE_HZ,
         LOG_LIMIT_MB,
         KEEP_WORLD_S,
+        LAG_COMPENSATION_MS,
         BUDGET_KB,
         BURST_KB,
         RADIUS_M,
