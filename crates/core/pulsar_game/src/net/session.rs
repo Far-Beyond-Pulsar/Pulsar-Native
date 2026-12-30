@@ -9,7 +9,7 @@
 
 use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_events::builtin::{SessionEnded, SessionStarted};
-use pulsar_events::Channel;
+use pulsar_events::gamma::Channel;
 use pulsar_net::link_sim::LinkQuality;
 use pulsar_scenedb::World;
 
