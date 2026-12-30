@@ -235,6 +235,7 @@ impl GameWindow {
         // The scene's renderer, built as the editor viewport's with the
         // project's settings. `pulsar_game` owns its device (unlike the
         // editor's wgpui-hosted viewport, which shares GPUI's device).
+        let is_packaged = pulsar_content::current().is_some_and(|content| content.is_packaged());
         let mut renderer = SceneRenderer::new(
             device.clone(),
             queue.clone(),
@@ -247,6 +248,7 @@ impl GameWindow {
                 // must not present one frame of hundreds of milliseconds.
                 pipeline_build: PipelineBuildMode::Background,
                 ..SceneRendererOptions::game(DeviceOwner::Renderer, editor_mode)
+                    .for_players(is_packaged)
             },
         );
         // Its GPU work belongs to the "Game" frames marked below.
