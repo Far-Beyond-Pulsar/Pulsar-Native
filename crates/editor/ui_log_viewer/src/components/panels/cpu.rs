@@ -82,14 +82,14 @@ impl AdvancedMetricsPanel {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(10.0))
+                            .text_xs()
                             .text_color(theme.muted_foreground)
                             .child(label),
                     )
                     .child(
                         div()
-                            .text_size(px(11.0))
-                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(color)
                             .child(value_str),
                     ),
@@ -146,7 +146,7 @@ impl Render for AdvancedMetricsPanel {
             .child(
                 h_flex().items_center().child(
                     div()
-                        .text_size(px(14.0))
+                        .text_base()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.foreground)
                         .child("Advanced Metrics"),
@@ -159,7 +159,7 @@ impl Render for AdvancedMetricsPanel {
                     .gap_2()
                     .child(
                         div()
-                            .text_size(px(12.0))
+                            .text_xs()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(theme.foreground)
                             .child(if temps_empty {
@@ -169,16 +169,13 @@ impl Render for AdvancedMetricsPanel {
                             }),
                     )
                     .when(temps_empty, |this: Div| {
-                        this.child(
-                            div()
-                                .text_size(px(11.0))
-                                .text_color(theme.muted_foreground)
-                                .child(if cfg!(windows) {
-                                    "Temperature sensors are not available on Windows at this time."
-                                } else {
-                                    "No temperature sensors detected."
-                                }),
-                        )
+                        this.child(div().text_xs().text_color(theme.muted_foreground).child(
+                            if cfg!(windows) {
+                                "Temperature sensors are not available on Windows at this time."
+                            } else {
+                                "No temperature sensors detected."
+                            },
+                        ))
                     })
                     .when(!temps_empty, |this: Div| {
                         this.child(div().w_full().grid().grid_cols(4).gap_2().children(
@@ -200,7 +197,7 @@ impl Render for AdvancedMetricsPanel {
             .child(v_flex().w_full().gap_2().when(!cores_empty, |this: Div| {
                 this.child(
                     div()
-                        .text_size(px(12.0))
+                        .text_xs()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.foreground)
                         .child(format!("CPU Cores ({})", core_histories.len())),

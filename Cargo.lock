@@ -14929,6 +14929,7 @@ dependencies = [
 name = "pulsar_class"
 version = "0.1.0"
 dependencies = [
+ "bincode",
  "engine_class_derive",
  "engine_fs",
  "inventory",
@@ -21950,6 +21951,7 @@ dependencies = [
  "smol",
  "tracing",
  "ui",
+ "ui_common",
 ]
 
 [[package]]
@@ -21990,6 +21992,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "ui",
+ "ui_common",
  "ui_shell",
  "window_manager",
 ]

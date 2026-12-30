@@ -68,14 +68,14 @@ impl GpuMetricsPanel {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(10.0))
+                            .text_xs()
                             .text_color(theme.muted_foreground)
                             .child(label),
                     )
                     .child(
                         div()
-                            .text_size(px(11.0))
-                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_xs()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(color)
                             .child(value_str),
                     ),
@@ -106,7 +106,7 @@ impl GpuMetricsPanel {
             .border_color(theme.border)
             .child(
                 div()
-                    .text_size(px(11.0))
+                    .text_xs()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .text_color(theme.muted_foreground)
                     .child(title.to_string()),
@@ -203,14 +203,14 @@ impl Render for GpuMetricsPanel {
                                     .justify_between()
                                     .child(
                                         div()
-                                            .text_size(px(10.0))
+                                            .text_xs()
                                             .text_color(theme.muted_foreground)
                                             .child("Dedicated Used"),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(11.0))
-                                            .font_weight(gpui::FontWeight::BOLD)
+                                            .text_xs()
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(color_vram)
                                             .child(format!(
                                                 "{:.0} MiB ({:.0}%)",
@@ -220,7 +220,7 @@ impl Render for GpuMetricsPanel {
                             )
                             .child(
                                 div()
-                                    .text_size(px(10.0))
+                                    .text_xs()
                                     .text_color(theme.muted_foreground)
                                     .child(format!("/ {:.0} MiB total", vram_total_mb)),
                             ),
@@ -239,21 +239,21 @@ impl Render for GpuMetricsPanel {
                                     .justify_between()
                                     .child(
                                         div()
-                                            .text_size(px(10.0))
+                                            .text_xs()
                                             .text_color(theme.muted_foreground)
                                             .child("Shared Memory"),
                                     )
                                     .child(
                                         div()
-                                            .text_size(px(11.0))
-                                            .font_weight(gpui::FontWeight::BOLD)
+                                            .text_xs()
+                                            .font_weight(gpui::FontWeight::SEMIBOLD)
                                             .text_color(theme.info)
                                             .child(format!("{:.0} MiB", vram_shared_mb)),
                                     ),
                             )
                             .child(
                                 div()
-                                    .text_size(px(10.0))
+                                    .text_xs()
                                     .text_color(theme.muted_foreground)
                                     .child("System RAM used by GPU"),
                             ),
@@ -267,7 +267,7 @@ impl Render for GpuMetricsPanel {
             .when(engines.is_empty(), |this| {
                 this.child(
                     div()
-                        .text_size(px(11.0))
+                        .text_xs()
                         .text_color(theme.muted_foreground)
                         .child("No engine data — PDH counters unavailable on this system."),
                 )
@@ -299,17 +299,12 @@ fn info_row(label: &str, value: String, theme: &ui::ThemeColor) -> impl IntoElem
         .gap_2()
         .child(
             div()
-                .text_size(px(11.0))
+                .text_xs()
                 .text_color(theme.muted_foreground)
                 .w(px(80.0))
                 .child(label.to_string()),
         )
-        .child(
-            div()
-                .text_size(px(11.0))
-                .text_color(theme.foreground)
-                .child(value),
-        )
+        .child(div().text_xs().text_color(theme.foreground).child(value))
 }
 
 impl EventEmitter<PanelEvent> for GpuMetricsPanel {}

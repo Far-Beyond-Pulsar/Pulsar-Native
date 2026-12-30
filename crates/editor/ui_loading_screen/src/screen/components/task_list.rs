@@ -26,7 +26,7 @@ pub(crate) fn task_list_widget(
         .flex()
         .flex_col()
         .items_end()
-        .gap(px(6.0))
+        .gap_1p5()
         .children((window_start..window_end).map(|i| {
             let status = statuses[i];
             let label = tasks[i].label.clone();
@@ -52,7 +52,7 @@ pub(crate) fn task_list_widget(
                 .flex()
                 .flex_row()
                 .items_center()
-                .gap(px(8.0))
+                .gap_2p5()
                 .children(timing_label.map(|t| {
                     div()
                         .text_xs()
@@ -100,7 +100,7 @@ pub(crate) fn task_list_widget(
                 .child(
                     div()
                         .text_sm()
-                        .font_weight(FontWeight::BOLD)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(color)
                         .w(px(16.0))
                         .text_center()

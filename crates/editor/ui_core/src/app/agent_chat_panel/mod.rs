@@ -105,7 +105,7 @@ impl Render for AgentChatPanel {
             .overflow_hidden()
             .bg(cx.theme().background)
             .font_family(cx.theme().font_family.clone())
-            .text_size(px(14.))
+            .text_base()
             .line_height(px(21.))
             .capture_action(cx.listener(Self::on_prompt_enter))
             .capture_action(cx.listener(Self::paste_chat_images))

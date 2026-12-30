@@ -100,7 +100,7 @@ fn render_sidebar_author(author: &AuthorInfo, colors: &DetailColors) -> impl Int
                 .child(
                     div()
                         .text_sm()
-                        .font_bold()
+                        .font_semibold()
                         .text_color(fg)
                         .truncate()
                         .child(author.name.clone()),
@@ -157,7 +157,7 @@ fn mini_stat(
     muted: gpui::Hsla,
 ) -> impl IntoElement + use<> {
     v_flex()
-        .gap(px(1.0))
+        .gap_0p5()
         .child(div().text_xs().text_color(muted).child(icon.to_string()))
         .child(div().text_sm().font_medium().text_color(fg).child(value))
 }
@@ -186,7 +186,7 @@ fn render_license_block(
         .child(
             div()
                 .text_xs()
-                .font_bold()
+                .font_semibold()
                 .text_color(muted)
                 .child("LICENSE"),
         )
@@ -202,11 +202,11 @@ fn render_license_block(
                     el.child(
                         div()
                             .px_2()
-                            .py(px(2.0))
+                            .py_0p5()
                             .rounded_full()
                             .bg(gpui::rgb(0x14532D))
                             .text_xs()
-                            .font_bold()
+                            .font_semibold()
                             .text_color(success)
                             .child("\u{2713} Free"),
                     )
@@ -257,7 +257,7 @@ fn render_download_cta(
                     .child(
                         div()
                             .text_xs()
-                            .font_bold()
+                            .font_semibold()
                             .text_color(muted)
                             .child("DOWNLOADING"),
                     )
@@ -270,7 +270,7 @@ fn render_download_cta(
                         .child(
                             div()
                                 .text_sm()
-                                .font_bold()
+                                .font_semibold()
                                 .text_color(success)
                                 .child("Downloaded \u{2713}"),
                         )
@@ -335,7 +335,7 @@ fn render_formats_block(formats: Vec<String>, colors: &DetailColors) -> impl Int
         .child(
             div()
                 .text_xs()
-                .font_bold()
+                .font_semibold()
                 .text_color(colors.muted)
                 .child("AVAILABLE FORMATS"),
         )

@@ -18,6 +18,7 @@
 //!
 //! Nothing here knows a network: [`Merge`] says what to tell whom.
 
+mod logs;
 mod players;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
@@ -28,6 +29,8 @@ use pulsar_scenedb::cells::Place;
 use pulsar_state_sync::Schema;
 use pulsar_traits::builtin::GAME_STATE_ROLE;
 
+use logs::Logs;
+
 use super::feed::{GatewaySays, ZoneSays};
 use super::grid::{widen, Cells, Complaints};
 use super::orders::{
@@ -35,6 +38,7 @@ use super::orders::{
 };
 use super::protocol::{write_ask_bytes, ServerMessage};
 use super::{layout, schema, NetSettings};
+use crate::logs::rules::Says;
 use crate::zones::Zone;
 
 /// How long an object stays that no zone has any more, but none destroyed.
@@ -123,6 +127,7 @@ pub(super) struct Merge {
     say: Vec<(Zone, GatewaySays)>,
     /// What players here said, by the zone that passes it on.
     speech: BTreeMap<Zone, Vec<(u16, Speech)>>,
+    logs: Logs,
 }
 
 impl Merge {
@@ -150,6 +155,7 @@ impl Merge {
             patience: settings.send_interval_us / 2,
             say: Vec::new(),
             speech: BTreeMap::new(),
+            logs: Logs::default(),
         }
     }
 
@@ -159,7 +165,14 @@ impl Merge {
         for zone in zones {
             self.zones.entry(*zone).or_default();
         }
-        self.zones.retain(|zone, _| zones.contains(zone));
+        let logs = &mut self.logs;
+        self.zones.retain(|zone, _| {
+            let stays = zones.contains(zone);
+            if !stays {
+                logs.lost(*zone);
+            }
+            stays
+        });
         for object in self.objects.values_mut() {
             if !zones.contains(&object.zone) {
                 object.lost.get_or_insert(now);
@@ -190,6 +203,8 @@ impl Merge {
         let speech = std::mem::take(&mut self.speech).into_iter();
         let speech = speech.map(|(zone, speech)| (zone, GatewaySays::Speech(speech)));
         self.say.extend(speech);
+        let logs = self.logs.take_says();
+        self.say.extend(logs);
         std::mem::take(&mut self.say)
     }
 
@@ -201,6 +216,7 @@ impl Merge {
 
     /// The server of `zone` is not there any more.
     pub fn lost(&mut self, zone: Zone) {
+        self.logs.lost(zone);
         if let Some(zone) = self.zones.get_mut(&zone) {
             (zone.speaks, zone.others) = (false, false);
         }
@@ -228,6 +244,7 @@ impl Merge {
                 self.take(zone, *news, now);
             }
             ZoneSays::Speech(speech) => self.take_speech(speech),
+            ZoneSays::Log(says) => self.logs.hear(zone, says, now),
             ZoneSays::Layer {
                 layer,
                 to,
@@ -283,6 +300,7 @@ impl Merge {
         };
         zone.numbers.clear();
         zone.speaks = false;
+        self.logs.lost(id);
         for object in self.objects.values_mut().filter(|object| object.zone == id) {
             object.lost.get_or_insert(now);
         }
@@ -314,6 +332,7 @@ impl Merge {
             identity: known.identity.clone(),
         });
         self.say.extend(joined.map(|says| (id, says)));
+        self.say.push((id, GatewaySays::Log(Says::Hello)));
     }
 
     fn take(&mut self, zone: Zone, news: News, now: u64) {
@@ -532,6 +551,11 @@ impl Merge {
 
     /// What to tell the players' side now, in order.
     pub fn publish(&mut self, now: u64) -> Vec<Order> {
+        let logs = self.logs.take_in(now);
+        if !logs.is_empty() {
+            self.waits.get_or_insert(now);
+            self.next.logs.extend(logs);
+        }
         let mut orders = std::mem::take(&mut self.orders);
         let Some(waits) = self.waits else {
             return orders;

@@ -11,6 +11,11 @@ How to add UI to the Pulsar editor. First choose what it is; each has its own wa
 UI for one kind of object, or an optional feature, belongs to a plugin (`/add-plugin`): the kernel's editor crates may
 not depend on it (`just arch`). Layout and conventions: `docs/public/docs/engine-dev/editor/ui-crates.md`. GPUI idioms: `/gpui-patterns`.
 
+## Looks (read first)
+
+Load `/design-system` before you draw anything. A panel is built from `ui_common::chrome` (toolbar, header, status bar,
+banner, empty state) and takes its text and icon sizes from the rules there. `just arch` checks them.
+
 ## Async work, loading and logging (read first)
 
 A panel must not start its own background work with a bare `cx.spawn` or
@@ -35,6 +40,7 @@ A panel is a GPUI `Entity<T>` that implements:
 ```rust
 use gpui::*;
 use ui::{dock::{Panel, PanelEvent}, v_flex, ActiveTheme as _, IconName};
+use ui_common::chrome;
 
 pub struct MyPanel {
     focus_handle: FocusHandle,
@@ -66,7 +72,11 @@ impl Panel for MyPanel {
 
 impl Render for MyPanel {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        v_flex().size_full().bg(cx.theme().background)
+        v_flex()
+            .size_full()
+            .bg(cx.theme().background)
+            .child(chrome::toolbar(cx).child(div().text_base().font_semibold().child("My Panel")))
+            .child(chrome::empty_state(IconName::Cube, "Nothing here yet", "Say what to do next.", cx))
     }
 }
 ```

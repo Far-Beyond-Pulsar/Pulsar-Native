@@ -8,6 +8,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
 };
+use ui_common::chrome;
 
 pub(crate) fn render_diff_panel(
     gm: &mut GitManager,
@@ -33,14 +34,7 @@ pub(crate) fn render_diff_panel(
         None => (path.clone(), String::new()),
     };
 
-    let header = h_flex()
-        .h(px(32.))
-        .flex_shrink_0()
-        .px_3()
-        .gap_2()
-        .items_center()
-        .border_b_1()
-        .border_color(border)
+    let header = chrome::header(cx)
         .child(
             div()
                 .text_xs()
@@ -54,19 +48,19 @@ pub(crate) fn render_diff_panel(
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
-                .text_size(px(10.))
+                .text_xs()
                 .text_color(muted_fg)
                 .child(directory),
         )
         .child(
             div()
-                .text_size(px(10.))
+                .text_xs()
                 .text_color(success)
                 .child(format!("+{}", gm.diff.additions)),
         )
         .child(
             div()
-                .text_size(px(10.))
+                .text_xs()
                 .text_color(danger)
                 .child(format!("-{}", gm.diff.deletions)),
         )
@@ -97,7 +91,7 @@ pub(crate) fn render_diff_panel(
                 .h(px(20.))
                 .px_3()
                 .flex_shrink_0()
-                .text_size(px(10.))
+                .text_xs()
                 .text_color(muted_fg)
                 .border_b_1()
                 .border_color(border)

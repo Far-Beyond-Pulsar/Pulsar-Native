@@ -9,7 +9,7 @@ use rust_i18n::t;
 use ui::{
     button::Button,
     dock::{Panel, PanelEvent},
-    h_flex, v_flex, ActiveTheme, Sizable as _,
+    h_flex, v_flex, ActiveTheme, IconName, Sizable as _,
 };
 
 use crate::scene_edit::split_files::{self, RegionInfo};
@@ -143,12 +143,17 @@ ui_common::panel_boilerplate!(RegionsPanel);
 impl Render for RegionsPanel {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.start_pump(window, cx);
+        if self.shown.is_empty() {
+            return ui_common::chrome::empty_state(
+                IconName::Map,
+                t!("LevelEditor.RegionsPanel.None"),
+                t!("LevelEditor.RegionsPanel.Split"),
+                cx,
+            )
+            .into_any_element();
+        }
         let open = self.shown.iter().filter(|it| it.is_open).count();
-        let line = if self.shown.is_empty() {
-            t!("LevelEditor.RegionsPanel.None")
-        } else {
-            t!("LevelEditor.RegionsPanel.Open", open => open, all => self.shown.len())
-        };
+        let line = t!("LevelEditor.RegionsPanel.Open", open => open, all => self.shown.len());
         let button = |id: &'static str, label: String, open: bool| {
             Button::new(id).label(label).xsmall().on_click(cx.listener(
                 move |this, _, window, cx| {
@@ -182,9 +187,9 @@ impl Render for RegionsPanel {
                     .text_color(cx.theme().muted_foreground)
                     .child(line.into_owned()),
             )
-            .when(!self.shown.is_empty(), |panel| {
-                panel.child(buttons).child(self.map(cx))
-            })
+            .child(buttons)
+            .child(self.map(cx))
+            .into_any_element()
     }
 }
 

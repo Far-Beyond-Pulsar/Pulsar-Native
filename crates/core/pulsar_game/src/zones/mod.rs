@@ -34,6 +34,13 @@ pub(crate) enum Heard {
     Word(moves::Word),
 }
 
+/// What the server of a zone hears of a gateway's about logs.
+pub(crate) enum GatewayHeard {
+    /// It is not there any more; it may come again.
+    Lost,
+    Says(Says),
+}
+
 /// The way to the servers of the other zones. What is said arrives in order,
 /// or that server is [`Heard::Lost`].
 pub(crate) trait Wire: Send {
@@ -41,7 +48,15 @@ pub(crate) trait Wire: Send {
     fn listen(&mut self) -> Vec<(Zone, Heard)>;
     /// Say something to a server that is there.
     fn say(&mut self, to: Zone, word: moves::Word);
+    /// The same as [`listen`](Self::listen), of the gateways: they follow the
+    /// logs too.
+    fn listen_to_gateways(&mut self) -> Vec<(u8, GatewayHeard)> {
+        Vec::new()
+    }
+    fn say_to_gateway(&mut self, _to: u8, _says: Says) {}
 }
+
+use crate::logs::rules::Says;
 
 pub use map::{Area, MapError, Zone, ZoneMap, MAX_ZONES};
 pub use moves::ZoneError;

@@ -6,6 +6,7 @@ use ui::{
     skeleton::Skeleton,
     v_flex, ActiveTheme as _, Icon, IconName,
 };
+use ui_common::tokens;
 
 pub struct FriendsPopover {
     pub friends_list: Entity<SearchableList<String>>,
@@ -127,7 +128,7 @@ impl Render for FriendsPopover {
                     .gap_2()
                     .child(
                         Icon::new(IconName::Group)
-                            .size(px(16.))
+                            .size(tokens::ICON_BAR)
                             .text_color(theme.foreground),
                     )
                     .child(

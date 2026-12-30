@@ -1,5 +1,6 @@
 use gpui::{prelude::*, *};
 use ui::{ActiveTheme, StyledExt};
+use ui_common::chrome;
 
 use crate::FabSearchWindow;
 use crate::utils::actions::{LicenseFilter, SortBy};
@@ -21,21 +22,12 @@ pub fn render_filter_bar(
     let lic_label = window.filter_license.label();
     let show_lic = window.show_license_menu;
 
-    let filter_bar = div()
-        .w_full()
-        .px_4()
-        .py_2()
-        .border_b_1()
-        .border_color(border_col)
-        .flex()
-        .flex_row()
+    let filter_bar = chrome::toolbar(cx)
         .flex_wrap()
-        .gap_2()
-        .items_center()
         .child(
             div()
                 .text_xs()
-                .font_bold()
+                .font_semibold()
                 .text_color(muted_fg)
                 .child("Sort:"),
         )
@@ -46,7 +38,7 @@ pub fn render_filter_bar(
                 .id(SharedString::from(format!("sort-{}", lbl)))
                 .cursor_pointer()
                 .px_2()
-                .py(px(3.0))
+                .py_1()
                 .rounded_full()
                 .text_xs()
                 .font_medium()
@@ -62,13 +54,13 @@ pub fn render_filter_bar(
                     }
                 }))
         }))
-        .child(div().w(px(1.0)).h(px(16.0)).bg(border_col))
+        .child(chrome::divider(cx))
         .child(
             div()
                 .id("f-dl")
                 .cursor_pointer()
                 .px_2()
-                .py(px(3.0))
+                .py_1()
                 .rounded_full()
                 .text_xs()
                 .font_medium()
@@ -89,7 +81,7 @@ pub fn render_filter_bar(
                 .id("f-an")
                 .cursor_pointer()
                 .px_2()
-                .py(px(3.0))
+                .py_1()
                 .rounded_full()
                 .text_xs()
                 .font_medium()
@@ -110,7 +102,7 @@ pub fn render_filter_bar(
                 .id("f-sp")
                 .cursor_pointer()
                 .px_2()
-                .py(px(3.0))
+                .py_1()
                 .rounded_full()
                 .text_xs()
                 .font_medium()
@@ -126,13 +118,13 @@ pub fn render_filter_bar(
                     }
                 })),
         )
-        .child(div().w(px(1.0)).h(px(16.0)).bg(border_col))
+        .child(chrome::divider(cx))
         .child(
             div()
                 .id("f-lic")
                 .cursor_pointer()
                 .px_2()
-                .py(px(3.0))
+                .py_1()
                 .rounded_full()
                 .text_xs()
                 .font_medium()
@@ -152,7 +144,7 @@ pub fn render_filter_bar(
                     .id(SharedString::from(format!("lic-{}", lbl)))
                     .cursor_pointer()
                     .px_2()
-                    .py(px(3.0))
+                    .py_1()
                     .rounded_full()
                     .text_xs()
                     .border_1()

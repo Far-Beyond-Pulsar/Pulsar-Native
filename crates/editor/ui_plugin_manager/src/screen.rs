@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use ui_common::tokens;
 
 use editor_task_queue::{TaskDescription, TaskDuration};
 
@@ -15,6 +16,7 @@ use ui::{
     input::{InputEvent, InputState, TextInput},
     v_flex, ActiveTheme as _, Icon, IconName, Selectable as _, StyledExt, TitleBar,
 };
+use ui_common::chrome;
 use ui_common::in_task::InTask as _;
 use ui_common::PulsarWindowExt as _;
 
@@ -515,13 +517,13 @@ impl Render for PluginManagerWindow {
                         .gap_2()
                         .child(
                             Icon::new(IconName::Puzzle)
-                                .size(px(15.))
+                                .size(tokens::ICON_BUTTON)
                                 .text_color(cx.theme().primary),
                         )
                         .child(
                             div()
                                 .text_base()
-                                .font_weight(FontWeight::BOLD)
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(cx.theme().foreground)
                                 .child("Extensions"),
                         )
@@ -658,21 +660,14 @@ fn render_extension_toolbar(
         .on_click(cx.listener(|this, _, _, cx| this.toggle_sort(cx)));
     let search = TextInput::new(search_input).small().cleanable().prefix(
         Icon::new(IconName::Search)
-            .size(px(14.))
+            .size(tokens::ICON_BUTTON)
             .text_color(cx.theme().muted_foreground),
     );
 
     if narrow {
         // Search on its own row, filters wrapping below it: the drawer is too
         // narrow for one toolbar row.
-        return v_flex()
-            .w_full()
-            .flex_shrink_0()
-            .px_3()
-            .py_2()
-            .gap_2()
-            .border_b_1()
-            .border_color(cx.theme().border.opacity(0.8))
+        return chrome::stacked_header(cx)
             .child(div().w_full().child(search))
             .child(
                 h_flex()
@@ -686,15 +681,7 @@ fn render_extension_toolbar(
             .into_any_element();
     }
 
-    h_flex()
-        .w_full()
-        .flex_shrink_0()
-        .px_4()
-        .py_2()
-        .gap_2()
-        .items_center()
-        .border_b_1()
-        .border_color(cx.theme().border.opacity(0.8))
+    chrome::toolbar(cx)
         .child(div().w(px(300.)).child(search))
         .children(buttons)
         .child(div().flex_1())
@@ -840,7 +827,7 @@ fn render_problem_banner(
                 .items_center()
                 .child(
                     Icon::new(IconName::TriangleAlert)
-                        .size_3()
+                        .size(tokens::ICON_ROW)
                         .text_color(cx.theme().warning),
                 )
                 .child(
@@ -926,7 +913,7 @@ fn render_narrow_workspace(
                     .on_click(cx.listener(handlers::on_close_detail))
                     .child(
                         Icon::new(IconName::ChevronLeft)
-                            .size(px(16.))
+                            .size(tokens::ICON_BAR)
                             .text_color(cx.theme().muted_foreground),
                     )
                     .child(
@@ -965,15 +952,8 @@ fn render_list_pane(
         .min_h_0()
         .overflow_hidden()
         .child(
-            h_flex()
-                .w_full()
-                .h(px(36.))
-                .flex_shrink_0()
-                .px_3()
-                .items_center()
+            chrome::header(cx)
                 .justify_between()
-                .border_b_1()
-                .border_color(cx.theme().border.opacity(0.7))
                 .child(
                     div()
                         .text_xs()
@@ -984,22 +964,19 @@ fn render_list_pane(
                 .child(
                     div()
                         .text_xs()
-                        .font_family("monospace")
+                        .font_family(tokens::MONO)
                         .text_color(cx.theme().muted_foreground)
                         .child(format!("{visible_count} / {total_count}")),
                 ),
         )
         .child(if visible_count == 0 {
-            v_flex()
-                .flex_1()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(Icon::new(IconName::Search).size_5())
-                .child("No extensions match this search")
-                .into_any_element()
+            chrome::empty_state(
+                IconName::Search,
+                "No extensions match",
+                "Try another word or filter.",
+                cx,
+            )
+            .into_any_element()
         } else {
             div()
                 .relative()
@@ -1042,15 +1019,8 @@ fn render_footer(
     narrow: bool,
     cx: &mut Context<PluginManagerWindow>,
 ) -> impl IntoElement {
-    let mut footer = h_flex()
-        .w_full()
-        .h(px(26.))
-        .flex_shrink_0()
-        .px_3()
-        .items_center()
+    let mut footer = chrome::status_bar(cx)
         .justify_between()
-        .border_t_1()
-        .border_color(cx.theme().border.opacity(0.75))
         .text_xs()
         .text_color(cx.theme().muted_foreground)
         .child(format!(

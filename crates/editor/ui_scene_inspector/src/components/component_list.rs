@@ -6,6 +6,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     h_flex, v_flex, ActiveTheme, Icon, IconName, Sizable as _,
 };
+use ui_common::tokens;
 
 use crate::components::widgets::{empty_state, virtual_list, MONO};
 use crate::screen::SceneInspectorView;
@@ -254,13 +255,15 @@ fn component_row(
                 .tooltip(move |window, cx| {
                     ui::tooltip::Tooltip::new(tooltip.clone()).build(window, cx)
                 })
-                .child(Icon::new(IconName::Component).size_3p5().text_color(
-                    if item.class.is_some() {
-                        theme.info
-                    } else {
-                        theme.muted_foreground
-                    },
-                ))
+                .child(
+                    Icon::new(IconName::Component)
+                        .size(tokens::ICON_ROW)
+                        .text_color(if item.class.is_some() {
+                            theme.info
+                        } else {
+                            theme.muted_foreground
+                        }),
+                )
                 .child(
                     div()
                         .flex_1()
