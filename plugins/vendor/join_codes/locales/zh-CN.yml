@@ -1,0 +1,5 @@
+"Join Codes": "加入代码"
+"Joining a game by a code": "用代码加入游戏"
+"Relay Server": "中继服务器"
+"Relay": "中继"
+"The relay server that gives out join codes: a name or address, with a port if it is not 7000. Empty: no join codes": "提供加入代码的中继服务器：名称或地址，端口不是 7000 时需写明端口。留空：没有加入代码"

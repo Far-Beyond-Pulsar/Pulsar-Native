@@ -8,6 +8,7 @@ use engine_backend::scene::level_streaming::layers;
 use engine_backend::scene::{SceneWorldExt, SpawnObject};
 use pulsar_class::replication::{self, PlayerId};
 use pulsar_net::player::PlayerKey;
+use pulsar_scene_model::helm::Helm;
 use pulsar_scene_model::motion::Mirrored;
 use pulsar_scene_model::piloted::Piloted;
 use pulsar_scene_model::talk;
@@ -17,7 +18,9 @@ use pulsar_scenedb::{Entity, World};
 use super::copies::Copies;
 use super::fields;
 use super::logs::Waiting;
-use super::protocol::{Call, ClientMessage, ServerMessage};
+use super::protocol::{
+    Call, ClientMessage, ServerMessage, Steered, MAX_STEERED, MAX_STEERED_BYTES,
+};
 use super::remote::Remote;
 use super::shown::Shown;
 use super::states;
@@ -27,6 +30,10 @@ use crate::tick::TickLoop;
 
 /// Calls that wait for their objects to be here, at most.
 const MAX_HELD: usize = 256;
+/// How often a second it says what the player asks of what is theirs, at least,
+/// and at most where that is not what it said last.
+pub(super) const STEERS_PER_S: u64 = 60;
+const NEW_STEERS_PER_S: u64 = 120;
 
 #[derive(Clone, Copy)]
 struct Object {
@@ -72,6 +79,12 @@ pub(super) struct Client {
     piloted: Option<Entity>,
     /// The number of the last ask that was sent.
     asked: u32,
+    /// How often it was sent what they ask of other objects of theirs, and
+    /// when last.
+    steers: u32,
+    steered: u64,
+    /// What that was.
+    steered_so: Vec<Steered>,
     /// When the objects were last put where they belong.
     enforced: u64,
     /// How often their character was not where it should be.
@@ -101,6 +114,9 @@ impl Client {
             kept: None,
             piloted: None,
             asked: 0,
+            steers: 0,
+            steered: 0,
+            steered_so: Vec::new(),
             enforced: 0,
             corrections: 0,
             held: Vec::new(),
@@ -117,6 +133,12 @@ impl Client {
     /// Why the server is gone, once it is.
     pub fn gone(&self) -> Option<&str> {
         self.remote.gone()
+    }
+
+    /// The session's service cannot help this player to the server, which has
+    /// not answered.
+    pub fn give_up(&mut self, why: &str) {
+        self.remote.give_up(why);
     }
 
     /// Keep the connection while nothing is applied.
@@ -401,6 +423,59 @@ impl Client {
         }
     }
 
+    /// Send what the player asks of the other objects that are theirs. All of
+    /// it goes each time, whether it changed or not: one may get lost.
+    fn steer(&mut self, game: &TickLoop, now: u64) {
+        let since = now.saturating_sub(self.steered);
+        if since < 1_000_000 / NEW_STEERS_PER_S {
+            return;
+        }
+        let store = game.scene_store.read_traced();
+        let world = &store.world;
+        if world.query::<&Helm>().next().is_none() {
+            return;
+        }
+        let asked = self.objects.iter().filter_map(|(net, object)| {
+            let helm = world.get::<Helm>(object.entity)?;
+            // Not of one that is another player's by now.
+            let mine = replication::owner_of(world, object.entity) == Some(self.player);
+            (mine && !helm.asks().is_empty()).then(|| Steered {
+                net: *net,
+                asks: helm.asks().to_vec(),
+            })
+        });
+        let mut asked: Vec<Steered> = asked.collect();
+        asked.sort_unstable_by_key(|steered| steered.net);
+        if since < 1_000_000 / STEERS_PER_S && asked == self.steered_so {
+            return;
+        }
+        self.steered = now;
+        let mut left = &asked[..];
+        while !left.is_empty() {
+            let mut bytes = 0;
+            let fits = left.iter().take(MAX_STEERED).take_while(|steered| {
+                bytes += steered.asks.len();
+                bytes <= MAX_STEERED_BYTES
+            });
+            let (some, rest) = left.split_at(fits.count());
+            left = rest;
+            self.steers += 1;
+            self.remote.steer(self.steers, some.to_vec(), now);
+        }
+        self.steered_so = asked;
+    }
+
+    /// The server said how objects go that the player steers: their plugins
+    /// know what to do with it.
+    fn hear_answers(&mut self, world: &mut World) {
+        for (net, answer) in self.remote.take_answers() {
+            let object = self.objects.get(&net).map(|object| object.entity);
+            if let Some(mut helm) = object.and_then(|object| world.get_mut::<Helm>(object)) {
+                helm.hear_answer(answer);
+            }
+        }
+    }
+
     /// Run a call of the server's, or keep it until its object is here.
     fn call(&mut self, game: &TickLoop, call: Call) {
         match (self.objects.get(&call.net), &game.scripts) {
@@ -411,6 +486,7 @@ impl Client {
                     function: call.function,
                     args: call.args,
                     from: Caller::Server,
+                    seen: None,
                 });
             }
             (None, _) if self.expected.contains_key(&call.net) && self.held.len() < MAX_HELD => {
@@ -435,8 +511,9 @@ impl Client {
         }
     }
 
-    /// Send the calls that run on the server.
-    fn pass_on(&mut self, game: &TickLoop, now: u64) {
+    /// Send the calls that run on the server. Who made them was shown its tick
+    /// `seen`.
+    fn pass_on(&mut self, game: &TickLoop, seen: Option<f64>, now: u64) {
         let Some(driver) = &game.scripts else {
             return;
         };
@@ -462,6 +539,7 @@ impl Client {
                     net,
                     function,
                     args,
+                    seen,
                 };
                 self.remote.call(sent, call.reliable, now);
             }
@@ -654,11 +732,11 @@ impl Client {
         let seconds = now.saturating_sub(self.enforced) as f32 / 1e6;
         self.enforced = now;
         for (net, object) in &self.objects {
-            // Where the player's own character is, its steps say.
-            if world
-                .get::<Piloted>(object.entity)
-                .is_some_and(Piloted::walks)
-            {
+            // Where the player's own character is, its steps say, and where
+            // something is that a plugin moves for them, that does.
+            let walks = world.get::<Piloted>(object.entity);
+            let goes = world.get::<Helm>(object.entity);
+            if walks.is_some_and(Piloted::walks) || goes.is_some_and(Helm::is_ahead) {
                 continue;
             }
             let Some(lanes) = shown.place(*net) else {
@@ -693,7 +771,7 @@ impl Client {
     fn look(&mut self, game: &TickLoop) {
         let store = game.scene_store.read_traced();
         let camera =
-            crate::camera_selection::select_world_camera(&store, game.view_targets().local());
+            crate::camera_selection::select_world_camera(&store, game.view_targets().local_view());
         if let Some(camera) = camera {
             self.remote.look_from(camera.position.to_array());
         }
@@ -701,6 +779,8 @@ impl Client {
 
     pub fn tick(&mut self, game: &mut TickLoop, now: u64, loading: bool) {
         self.remote.receive(now);
+        // Scripts ran before this: what they called for is of the last tick shown.
+        let seen = self.shown.as_ref().map(Shown::tick);
         if !loading {
             self.apply(game);
             if !game.level_load_pending() {
@@ -713,13 +793,15 @@ impl Client {
                 self.logs.take_in(&mut store.world, self.since);
                 self.states.take_in(&mut store.world, self.since);
                 self.hear_stood(&mut store.world);
+                self.hear_answers(&mut store.world);
                 self.enforce(&mut store.world, now);
                 self.talk(&mut store.world, now);
                 drop(store);
                 self.ask(game, now);
+                self.steer(game, now);
             }
             self.look(game);
-            self.pass_on(game, now);
+            self.pass_on(game, seen, now);
         } else {
             // Nobody hears it in a level that is not here.
             self.remote.take_voices();

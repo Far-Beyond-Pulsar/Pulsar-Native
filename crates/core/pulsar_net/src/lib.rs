@@ -1,6 +1,8 @@
 //! Networking shared by the editor's shared-editing session and by games.
 //!
 //! * [`secure`]: the pre-shared-key handshake and the AEAD record layer.
+//! * [`guard`]: what keeps a server that strangers call from being flooded or
+//!   used to flood others.
 //! * [`game`]: a game's host and clients over one UDP socket, with congestion
 //!   control and channels. Players in a browser join at the same socket.
 //! * [`link_sim`]: a link that loses, delays and holds back datagrams, for
@@ -27,6 +29,7 @@ pub(crate) mod clock {
 }
 
 pub mod game;
+pub mod guard;
 pub mod link_sim;
 pub mod player;
 pub mod reliable;

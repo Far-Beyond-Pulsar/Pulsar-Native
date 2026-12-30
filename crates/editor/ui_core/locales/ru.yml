@@ -24,3 +24,5 @@ Notification.Message.CodeIntelligenceAvailable: "Интеллект кода т�
 Notification.Message.WelcomeToProject: "Добро пожаловать в %{project}"
 Notification.Title.CrashReport: "Отчёт о сбое редактора"
 Notification.Message.CrashReport: "В прошлый раз редактор не закрылся нормально. Отчёт сохранён на этом компьютере: см. панель «Проблемы»."
+Notification.Title.SurvivedPanic: "Что-то в редакторе не сработало"
+Notification.Message.SurvivedPanic: "Редактор продолжил работу без этого и сохранил отчёт: см. панель «Проблемы». Сохраните свою работу сейчас. Если что-то не так, перезапустите редактор."

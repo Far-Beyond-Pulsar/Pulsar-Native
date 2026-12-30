@@ -17,9 +17,9 @@
 //! (`pulsar_class::migrate`) converts it.
 //!
 //! The record rides the existing save path (`component_instances` round-trips;
-//! D5 proved re-saves preserve it). What consumes it today is discovery +
-//! authoring; binding-driven SPAWNING at play time (a level-format section
-//! like `blueprint_bindings`) and inspector UI are not implemented.
+//! D5 proved re-saves preserve it). At play the engine starts the actor it
+//! names, when the game offered that type (`pulsar_game::placed_actors`). It
+//! has no inspector UI of its own.
 
 use serde_json::{json, Value};
 

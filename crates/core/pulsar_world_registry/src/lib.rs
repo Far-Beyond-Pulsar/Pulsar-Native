@@ -80,7 +80,7 @@ pub use component_lifecycle::{
     ComponentInstanceKey, ComponentRuntimeState, ConstructStats, Session,
 };
 pub use pulsar_component_lifecycle::{
-    ConstructInfo, ConstructReason, GameplayInputSuppressed, SessionKind, SessionScope, ViewPose,
+    ConstructInfo, ConstructReason, GameplayInputSuppressed, PlayerFolder, SessionKind, SessionScope, ViewPose,
 };
 
 #[doc(hidden)]
@@ -99,6 +99,7 @@ pub mod input_mode;
 mod registration;
 #[cfg(test)]
 mod tests;
+pub mod view_blend;
 
 pub mod audit;
 pub mod change_watch;

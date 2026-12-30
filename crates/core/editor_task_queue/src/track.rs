@@ -1,7 +1,7 @@
 //! Tracked futures and inline scopes: the two ways to put work that does not
 //! run on a pool worker under the task system.
 
-use crate::{global, Outcome, TaskContext, TaskDescription, TaskId};
+use crate::{global, panic_message, Outcome, TaskContext, TaskDescription, TaskId};
 use std::future::Future;
 use std::panic::{catch_unwind, resume_unwind, AssertUnwindSafe};
 use std::pin::Pin;
@@ -32,14 +32,6 @@ fn outcome_of<T: TaskOutcome>(value: &T) -> Outcome {
         None => Outcome::Succeeded,
         Some(error) => Outcome::Failed(error),
     }
-}
-
-fn panic_message(payload: &(dyn std::any::Any + Send)) -> String {
-    payload
-        .downcast_ref::<&str>()
-        .map(|message| (*message).to_owned())
-        .or_else(|| payload.downcast_ref::<String>().cloned())
-        .unwrap_or_else(|| "non-string panic payload".to_owned())
 }
 
 fn record_panic(ctx: &TaskContext, payload: &(dyn std::any::Any + Send)) {

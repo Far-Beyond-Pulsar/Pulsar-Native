@@ -3,9 +3,8 @@
 //! This binary starts the complete Pulsar Relay service including:
 //! - HTTP admin server (health, metrics, session management)
 //! - QUIC relay server
-//! - UDP hole punching coordinator
 //! - WebSocket rendezvous signaling
-//! - Session garbage collection
+//! - Removing expired sessions (with the HTTP server)
 //! - Telemetry and metrics collection
 
 use anyhow::{Context, Result};
@@ -96,16 +95,6 @@ async fn main() -> Result<()> {
     });
     logging::log_status("⚡", "QUIC Relay", "LISTENING", true);
 
-    // 11. Start session garbage collector
-    info!("🧹 Starting session garbage collector...");
-    let config_gc = config.clone();
-    let sessions = Arc::new(SessionStore::new(config_gc.clone()));
-    let sessions_gc = sessions.clone();
-    let gc_handle = tokio::spawn(async move {
-        session::garbage_collector_loop(sessions_gc, Duration::from_secs(60)).await;
-    });
-    logging::log_status("🧹", "Garbage Collector", "RUNNING", true);
-
     tracing::debug!(
         "\n{}",
         "✅ All services started successfully!"
@@ -114,7 +103,7 @@ async fn main() -> Result<()> {
     );
     tracing::debug!("{}\n", "━".repeat(60).bright_black());
 
-    // 12. Wait for shutdown signal
+    // 11. Wait for shutdown signal
     tokio::select! {
         _ = signal::ctrl_c() => {
             tracing::debug!("\n{}", "⚠️  Received Ctrl+C, initiating graceful shutdown...".bright_yellow());
@@ -124,7 +113,7 @@ async fn main() -> Result<()> {
         }
     }
 
-    // 13. Initiate graceful shutdown
+    // 12. Initiate graceful shutdown
     tracing::debug!("{}", "🛑 Shutting down services...".bright_yellow().bold());
     tracing::debug!("{}", "━".repeat(60).bright_black());
 
@@ -149,11 +138,7 @@ async fn main() -> Result<()> {
         }
     }
 
-    // Stop GC task (it runs indefinitely)
-    gc_handle.abort();
-    logging::log_status("🧹", "Garbage Collector", "STOPPED", true);
-
-    // 14. Shutdown telemetry
+    // 13. Shutdown telemetry
     if config.otlp_endpoint.is_some() {
         telemetry::shutdown().await;
         logging::log_status("📡", "Telemetry", "STOPPED", true);

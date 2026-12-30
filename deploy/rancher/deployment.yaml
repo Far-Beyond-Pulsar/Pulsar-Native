@@ -37,9 +37,6 @@ spec:
             - name: quic
               containerPort: 8443
               protocol: UDP
-            - name: udp-hole
-              containerPort: 7000
-              protocol: UDP
           envFrom:
             - configMapRef:
                 name: pulsar-relay-config

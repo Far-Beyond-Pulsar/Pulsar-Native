@@ -85,6 +85,11 @@ pub struct ProjectSettings {
     /// Display name (window title fallback).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub name: String,
+    /// Written by the packager only: the name that earlier packages of the
+    /// project may have had, when it differs from [`Self::name`]. The player's
+    /// saves from then are in a folder of that name.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub earlier_name: String,
     /// The level loaded at startup, content-relative (`scenes/main.level`).
     /// Absent means "the default level files"; the empty string means
     /// explicitly none ([`Self::startup_choice`]). The two are different and

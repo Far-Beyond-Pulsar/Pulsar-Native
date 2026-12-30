@@ -324,6 +324,7 @@ impl Across {
                     function: call.function,
                     args: call.args,
                     from: Caller::Zone,
+                    seen: None,
                 }),
                 Some(copy) if call.hops < MOST_HOPS => {
                     call.hops += 1;

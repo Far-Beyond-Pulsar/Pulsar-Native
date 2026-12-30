@@ -10,15 +10,16 @@ use pulsar_scene::format::{SceneFile, SceneObject};
 use pulsar_scene_model::attachments;
 use pulsar_scene_model::components::Name;
 use pulsar_scenedb::stream::{
-    ChunkEventKind, ChunkId, ChunkState, EventCursor, Keep, Order, Outcome,
+    Body, ChunkEventKind, ChunkId, ChunkState, EventCursor, Keep, Order, Outcome,
 };
 use pulsar_scenedb::ChangeRead;
 use pulsar_scenedb::{Entity, World};
+use pulsar_solids::Region;
 use pulsar_world_registry::instances::decode_record;
 use pulsar_world_registry::{instance_engine_class, value_engine_class};
 use std::sync::Arc;
 
-use super::bodies::bodies_of;
+use super::bodies::{bodies_of, set_awaited, Awaits};
 use super::changed::{Changed, Held};
 use super::events::{CellChanges, CellId, CellInfo};
 use super::grid::LevelGrid;
@@ -28,11 +29,22 @@ use super::plan::{components_of, part_of, StreamedCells};
 use super::sources::{AreaState, SourceId, StreamingSource};
 use super::unload::Unloads;
 use super::written::Written;
-use super::{AsLoaded, StreamingClassRegistration, StreamingSettings};
+use super::{AsLoaded, Box3, StreamingClassRegistration, StreamingSettings};
 use crate::scene::runtime_level::{
     component_records_of, persisted_components, ComponentRecord, HydrationProgress, LevelHydration,
 };
 use crate::scene::{RenderProps, SceneWorldExt, Transform, TransformValue, Visibility};
+use glam::DVec3;
+
+/// The seconds of a body's way on which its ground must be there, and the
+/// metres around it: within what the grid brings in before all else.
+const GROUND_SECONDS: f64 = 0.5;
+const GROUND_AROUND: f64 = 4.0;
+
+/// The metres around ground that is still being read where bodies wait: what
+/// falls gets this much further, at most, than its speed says before it is
+/// looked at again.
+const HOLD_AROUND: f64 = 1.0;
 
 /// Whether a unit is in the world.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -130,6 +142,9 @@ pub struct LevelStreaming {
     pub(super) destroyed: HashSet<String>,
     /// What scripts were told of the objects they looked for ([`Self::missed`]).
     pub(super) told_missed: Told,
+    /// Cells of scenery that play changed. Once out, they come and go as far as
+    /// what is no scenery.
+    changed_scenery: BTreeSet<usize>,
     /// The component instances play wrote to.
     written: Written,
     /// The cells whose objects [`Self::keep`] or [`Self::give_way`] has read.
@@ -140,6 +155,13 @@ pub struct LevelStreaming {
     pub(super) work: HashMap<usize, Work>,
     /// The cells asked of the store and not read yet.
     reading: HashMap<usize, ChunkId>,
+    /// The solid cells that could not be brought in, until they are tried again.
+    unreadable: HashSet<usize>,
+    /// The solid cells on the way of a body that are not in the world yet
+    /// ([`Self::follow_bodies`]).
+    lacking: Vec<ChunkId>,
+    /// The ground bodies wait for, as [`Self::hold_bodies`] said last.
+    awaited: Vec<Awaits>,
     /// The cells asked of the store for the units that outlasted them. The grid
     /// may have asked for one too: it is read once.
     pub(super) late: HashSet<usize>,
@@ -177,10 +199,14 @@ impl LevelStreaming {
             leftover: Vec::new(),
             destroyed: std::mem::take(&mut plan.gone),
             told_missed: Told::default(),
+            changed_scenery: BTreeSet::new(),
             written: Written::default(),
             lent: Vec::new(),
             work: HashMap::new(),
             reading: HashMap::new(),
+            unreadable: HashSet::new(),
+            lacking: Vec::new(),
+            awaited: Vec::new(),
             late: HashSet::new(),
             late_next: BTreeSet::new(),
             arrived: Vec::new(),
@@ -193,6 +219,17 @@ impl LevelStreaming {
     /// The sizes the level's cells were made with.
     pub fn settings(&self) -> StreamingSettings {
         self.plan.settings
+    }
+
+    /// Bring in what is only there to be seen
+    /// ([`crate::scene::ClassSpec::scenery`]) from `part` of the level's range,
+    /// a tenth to four times. A level starts with all of it, 1. Nothing else comes or
+    /// goes for it. A cell of scenery that play changed leaves once and is no scenery
+    /// after that: what play did is there from as far on every machine.
+    pub fn set_scenery_distance(&mut self, part: f64) {
+        let part = if part.is_finite() { part } else { 1.0 };
+        self.grid
+            .set_scenery_distance(self.plan.settings, part.clamp(0.1, 4.0));
     }
 
     /// `(in the world, all)` cells.
@@ -308,6 +345,7 @@ impl LevelStreaming {
             && self.arrived.is_empty()
             && self.leftover.is_empty()
             && !self.is_look_due()
+            && !self.changed_scenery.iter().any(|cell| self.is_out(*cell))
             && !self.grid.grid.has_work()
     }
 
@@ -321,6 +359,24 @@ impl LevelStreaming {
     fn is_look_due(&self) -> bool {
         let first = self.waiting.first_key_value();
         first.is_some_and(|((at, ..), _)| *at <= self.played)
+    }
+
+    fn is_out(&self, cell: usize) -> bool {
+        self.grid.state(cell) == ChunkState::Out
+            && !self.reading.contains_key(&cell)
+            && !self.work.contains_key(&cell)
+    }
+
+    /// What play changed is no scenery any more, as soon as its cell is out.
+    fn follow_changed_scenery(&mut self) {
+        for cell in std::mem::take(&mut self.changed_scenery) {
+            if self.is_out(cell) {
+                self.grid.make_ordinary(cell);
+                self.plan.cells[cell].scenery = false;
+            } else {
+                self.changed_scenery.insert(cell);
+            }
+        }
     }
 
     /// Look at what the layers are set to ([`layers`]). [`Self::step`] does it too;
@@ -794,15 +850,32 @@ impl LevelStreaming {
             let bodies = bodies_of(world).into_iter();
             let bodies: Vec<_> = bodies.map(|body| self.grid.place(body)).collect();
             self.grid.grid.set_bodies(&bodies);
+            self.lacking.clear();
+            // The grid does not ask for what could not be read, and a body needs it
+            // all the same.
+            if self.grid.grid.needs_ground() || !self.unreadable.is_empty() {
+                for body in bodies {
+                    let around = Body {
+                        radius: body.radius.max(0.0) + GROUND_AROUND,
+                        ..body
+                    };
+                    let grid = &self.grid.grid;
+                    grid.missing_ground(&around, GROUND_SECONDS, &mut self.lacking);
+                }
+                self.lacking.sort_unstable();
+                self.lacking.dedup();
+            }
         }
     }
 
-    /// Bring in, whatever it takes, the solid cells a body may touch before
-    /// the next tick's have come in. [`Self::step`] brings them in ahead of
-    /// that, so there is work here only for what appeared, was put somewhere
-    /// else or is faster than the budget. It waits for the disk.
+    /// Bring in, over any budget, the solid cells a body may touch before the
+    /// next tick's have come in, as far as they are in memory. [`Self::step`]
+    /// brings them in ahead of that, so there is work here only for what
+    /// appeared, was put somewhere else or is faster than the budget. It does
+    /// not wait for the disk: what is still being read, bodies wait for
+    /// ([`Self::hold_bodies`]).
     pub fn secure_bodies(&mut self, world: &mut World) {
-        if !self.grid.grid.needs_ground() {
+        if !self.can_secure() {
             return;
         }
         profiling::profile_scope!("level_streaming::secure");
@@ -810,8 +883,62 @@ impl LevelStreaming {
         // What play wrote so far is play's; what comes in here is not.
         self.written.follow(world);
         self.next_moment();
-        self.bring_ground(world);
+        while self.can_secure() {
+            // What a body needs comes first.
+            let Some(order) = self.grid.grid.next(self.now) else {
+                break;
+            };
+            self.carry_out(world, order, Duration::ZERO);
+        }
         self.written.skip(world);
+    }
+
+    /// Whether a cell that a body lacks can be worked on without waiting for
+    /// the disk.
+    fn can_secure(&mut self) -> bool {
+        if self.lacking.is_empty() {
+            return false;
+        }
+        self.take_read(false);
+        self.pass_over_what_came();
+        let has_to_wait = |chunk: &ChunkId| {
+            let cell = self.grid.cell(*chunk);
+            self.reading.contains_key(&cell) || self.unreadable.contains(&cell)
+        };
+        self.grid.grid.needs_ground() && !self.lacking.iter().all(has_to_wait)
+    }
+
+    /// No body lacks what is in the world now.
+    fn pass_over_what_came(&mut self) {
+        let grid = &self.grid.grid;
+        let is_out = |chunk: &ChunkId| grid.state(*chunk) != Some(ChunkState::Active);
+        self.lacking.retain(is_out);
+    }
+
+    /// Say in `world` which ground is still to come, so that the bodies that
+    /// would touch it, and no others, stay where they are until it is there
+    /// ([`super::bodies`]). It is read before anything else. Over ground that
+    /// cannot be read they stay for good: without it they would fall out of the
+    /// level. Call it when the tick is done with the cells, [`Self::step`] or
+    /// not.
+    pub fn hold_bodies(&mut self, world: &World) {
+        self.pass_over_what_came();
+        self.awaited.clear();
+        for chunk in &self.lacking {
+            let cell = self.grid.cell(*chunk);
+            if let (true, Some(store)) = (self.reading.contains_key(&cell), &self.plan.store) {
+                store.hurry(cell);
+            }
+            let of = &self.plan.cells[cell];
+            let place = self.grid.in_world(of.frame, of.solid).grown(HOLD_AROUND);
+            let place = Region {
+                min: DVec3::from_array(place.min),
+                max: DVec3::from_array(place.max),
+            };
+            let with = self.grid.space(of.frame);
+            self.awaited.push(Awaits { cell, place, with });
+        }
+        set_awaited(world, &self.awaited, &self.grid.spaces());
     }
 
     /// Bring in what bodies need now. The grid sees what a layer that was just
@@ -954,6 +1081,7 @@ impl LevelStreaming {
 
     fn work_until(&mut self, world: &mut World, started: Instant, budget: Duration) -> bool {
         loop {
+            self.follow_changed_scenery();
             self.take_read(false);
             self.take_late(world, started, budget);
             if let Some(order) = self.grid.grid.next(self.now) {
@@ -987,6 +1115,7 @@ impl LevelStreaming {
         let (chunk, did) = match order {
             Order::Prepare(chunk) => {
                 let cell = self.grid.cell(chunk);
+                self.unreadable.remove(&cell);
                 let of = &self.plan.cells[cell];
                 if let (None, Some(extent), Some(store)) = (&of.file, of.stored, &self.plan.store) {
                     // Reported when it is read.
@@ -1000,6 +1129,7 @@ impl LevelStreaming {
             }
             Order::Activate(chunk) => {
                 let cell = self.grid.cell(chunk);
+                self.unreadable.remove(&cell);
                 (chunk, self.load(world, cell, budget))
             }
             Order::Deactivate(chunk) => {
@@ -1023,9 +1153,19 @@ impl LevelStreaming {
             Did::Done => Outcome::Done {
                 bytes: self.bytes(cell),
             },
-            Did::Failed => Outcome::Failed,
+            Did::Failed => {
+                self.leave_bodies_without(cell);
+                Outcome::Failed
+            }
         };
         self.grid.grid.report(order, outcome, started.elapsed());
+    }
+
+    /// `cell` does not come in. Bodies only miss it if something of it is solid.
+    fn leave_bodies_without(&mut self, cell: usize) {
+        if self.plan.cells[cell].solid != Box3::EMPTY {
+            self.unreadable.insert(cell);
+        }
     }
 
     /// What the objects of `cell` take of memory, near enough: as many bytes
@@ -1085,6 +1225,9 @@ impl LevelStreaming {
             Err(_) => {
                 if is_late {
                     self.stay_for_good(cell);
+                }
+                if chunk.is_some() {
+                    self.leave_bodies_without(cell);
                 }
                 Outcome::Failed
             }
@@ -1390,6 +1533,9 @@ impl LevelStreaming {
                 Some(changed) => self.changed.insert(unit, changed),
                 None => return Presence::Stays,
             };
+            if self.plan.cells[cell].scenery {
+                self.changed_scenery.insert(cell);
+            }
         }
         if tops.is_empty() {
             return Presence::Out;

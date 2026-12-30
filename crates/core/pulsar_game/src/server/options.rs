@@ -19,6 +19,9 @@ pub struct ServerOptions {
     pub tick_rate: Option<u32>,
     /// The file that holds what players must know to join.
     pub password_file: Option<PathBuf>,
+    /// The session service that players find this server with, instead of the
+    /// project's.
+    pub session_service: Option<String>,
     /// Players in a browser may join, and are shown a certificate made here.
     pub browsers: bool,
     /// The same with this certificate and its key.
@@ -65,6 +68,7 @@ const WORLD_VARIABLE: &str = "PULSAR_WORLD";
 
 pub const USAGE: &str = "usage: <game>-server [--port N] [--level LEVEL] [--max-players N]\n\
     \n                     [--tick-rate HZ] [--password-file FILE] [--world WHERE]\
+    \n                     [--session-service NAME]\
     \n                     [--browsers | --certificate FILE --certificate-key FILE]\
     \n                     [--content DIR] [--log FILE] [--stdin] [--ticks N]\
     \n                     [--zones FILE (--zone NAME | --gateway N\
@@ -77,6 +81,9 @@ pub const USAGE: &str = "usage: <game>-server [--port N] [--level LEVEL] [--max-
     \n  --tick-rate HZ        how often the world is simulated (1 to 240)\
     \n  --password-file FILE  who may join: players must give the text in FILE\
     \n                        (also PULSAR_NET_PASSWORD)\
+    \n  --session-service NAME  the service that players find this server with, instead\
+    \n                        of the project's (`none`: by address only); the log has\
+    \n                        what they join with\
     \n  --certificate FILE    players in a browser may join, and see this\
     \n                        certificate: PEM, signed for the server's name\
     \n                        and followed by those that vouch for it. The\
@@ -157,6 +164,7 @@ impl ServerOptions {
                     options.tick_rate = Some(rate);
                 }
                 "--password-file" => options.password_file = Some(value()?.into()),
+                "--session-service" => options.session_service = Some(value()?),
                 "--browsers" => options.browsers = true,
                 "--certificate" => options.certificate = Some(value()?.into()),
                 "--certificate-key" => options.certificate_key = Some(value()?.into()),
@@ -249,6 +257,7 @@ mod tests {
             "64",
             "--tick-rate=30",
             "--world=postgres://server@db/game#eu-1",
+            "--session-service=none",
             "--stdin",
             "--ticks",
             "1000",
@@ -260,6 +269,7 @@ mod tests {
         assert_eq!(options.tick_rate, Some(30));
         let world = options.world();
         assert_eq!(world.as_deref(), Some("postgres://server@db/game#eu-1"));
+        assert_eq!(options.session_service.as_deref(), Some("none"));
         assert!(options.stdin);
         assert_eq!(options.ticks, Some(1000));
     }

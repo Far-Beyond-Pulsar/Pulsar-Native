@@ -17,6 +17,7 @@ pub mod drawn_view;
 pub mod frames;
 #[cfg(feature = "gpu")]
 pub mod gpu_rows;
+pub mod helm;
 pub mod hierarchy_transform;
 pub mod holders;
 mod id_index;
@@ -26,6 +27,7 @@ pub mod level_instances;
 pub mod motion;
 pub mod object_ref;
 pub mod partitions;
+pub mod past;
 pub mod payload_catalog;
 pub mod piloted;
 pub mod pivots;
