@@ -301,6 +301,16 @@ status = "verified"
 notes = "Phase 0's failure (a failed hydrate kept enabled JSON, so the component looked attached) is gone: the baseline's legacy flat light payload is now refused and nothing is attached."
 
 [[site]]
+pattern = "property-edit"
+file = "crates/editor/ui_level_editor/src/extend/handles.rs"
+count = 1
+owner = "editor::ui_level_editor::extend::handles"
+disposition = "keep: a viewport handle writes typed values through the reflected setters while it is dragged, without undo entries; release records one undo step and cancel puts the old values back"
+target_contract = "Phase 3; 02-typed-reflection-and-writes.md"
+test = "none: the unit tests in handles.rs cover the drag math, not the write"
+status = "unverified"
+
+[[site]]
 pattern = "add-component"
 file = "crates/editor/ui_level_editor/src/core/scene_edit/default_level/mod.rs"
 count = 1
