@@ -81,6 +81,9 @@ struct Property {
     instance: Entity,
     class: String,
     name: &'static str,
+    /// As it was last said. A component may change every frame while its
+    /// replicated properties do not.
+    said: Option<Vec<u8>>,
 }
 
 /// The replicated properties of `object`'s components. Both sides number them
@@ -112,6 +115,7 @@ fn properties(world: &World, object: Entity) -> Vec<Property> {
                 instance,
                 class: meta.class_name.clone(),
                 name: property.name,
+                said: None,
             });
         }
     }
@@ -269,18 +273,23 @@ impl Fields {
         }
     }
 
-    /// The properties of the component `instance`, or of all (`None`).
+    /// The properties of the component `instance` that changed since they
+    /// were last said, or all of them (`None`).
     pub fn properties_of(
-        &self,
+        &mut self,
         world: &World,
         instance: Option<Entity>,
         mut say: impl FnMut(Said),
     ) {
-        let of = |p: &&Property| instance.is_none_or(|instance| p.instance == instance);
-        for property in self.properties.iter().filter(of) {
+        let of = |p: &&mut Property| instance.is_none_or(|of| p.instance == of);
+        for property in self.properties.iter_mut().filter(of) {
             let Some(bytes) = read_property(world, property) else {
                 continue;
             };
+            if instance.is_some() && property.said.as_ref() == Some(&bytes) {
+                continue;
+            }
+            property.said = Some(bytes.clone());
             if fits(&bytes, &property.class) {
                 say(Said {
                     field: property.field,

@@ -5,6 +5,7 @@
 
 mod background;
 mod content;
+mod disk_usage;
 mod fields;
 mod game;
 mod multiuser;
@@ -41,6 +42,7 @@ const SIDEBAR_WIDTH: f32 = 280.0;
 
 pub struct SettingsScreen {
     temp_files: temp_files::TempFiles,
+    disk_usage: disk_usage::DiskUsage,
     /// The window's one question at a time.
     pub(crate) confirm: ConfirmHost,
     pub(crate) ai_connections: Option<gpui::AnyView>,
@@ -183,6 +185,7 @@ impl SettingsScreen {
         let mut this = Self {
             ai_connections: None,
             temp_files: Default::default(),
+            disk_usage: Default::default(),
             confirm: ConfirmHost::new(cx),
             kind,
             project_path,

@@ -81,6 +81,13 @@ impl Server {
         if self.counts().0 > 0 {
             let anew = !std::mem::replace(&mut self.told_states, true);
             news.states = states::news(world, anew);
+            if self.zone {
+                // Zones keep no match together: say nothing rather than complain.
+                let match_state = crate::scripting::driver::match_state::STATE;
+                news.states
+                    .pieces
+                    .retain(|piece| piece.state != match_state);
+            }
         } else {
             self.told_states = false;
         }
@@ -676,7 +683,7 @@ impl Server {
         for instance in changed {
             let owner = attachments::owner_of(world, instance);
             let object = owner.filter(|owner| !new.contains(owner));
-            let Some(object) = object.and_then(|owner| self.objects.get(&owner)) else {
+            let Some(object) = object.and_then(|owner| self.objects.get_mut(&owner)) else {
                 continue;
             };
             let to = object.seen.audience();
