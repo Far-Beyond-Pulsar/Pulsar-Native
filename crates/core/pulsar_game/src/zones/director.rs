@@ -14,6 +14,8 @@
 //!
 //! **A zone rests** when it has nothing, no other zone has anything on the way
 //! to it, and none will send it anything because all know that it has no ground.
+//! What is in its logs has to be in the store of the first zone, which never
+//! rests.
 //! Its server looks once more before it closes the store, for what arrived
 //! last.
 //!
@@ -87,6 +89,9 @@ pub(crate) struct ZoneStatus {
     pub load: f32,
     pub players: u32,
     pub objects: u32,
+    /// It would rest, but what is in its logs is not in the store of the first
+    /// zone yet.
+    pub logs_wait: bool,
 }
 
 /// See the module doc.
@@ -230,7 +235,14 @@ impl Director {
         if job.and_then(Job::zone) != Some(zone) {
             return;
         }
-        let much = self.known.get(&zone).and_then(|known| known.much);
+        let before = self.known.get(&zone);
+        if report.logs_wait && !before.is_some_and(|known| known.report.logs_wait) {
+            tracing::info!(
+                zone = zone.0,
+                "The zone stays until the store of the first zone has what is in its logs"
+            );
+        }
+        let much = before.and_then(|known| known.much);
         let much = (report.load > self.rules.split_above).then(|| much.unwrap_or(now));
         let known = Known {
             report,
@@ -545,6 +557,7 @@ impl Director {
                 load: report.map_or(0.0, |report| report.load),
                 players: report.map_or(0, |report| report.players),
                 objects: report.map_or(0, |report| report.objects),
+                logs_wait: report.is_some_and(|report| report.logs_wait),
             }
         });
         (self.waiting().count(), zones.collect())

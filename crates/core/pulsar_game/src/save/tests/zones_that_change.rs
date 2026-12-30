@@ -8,9 +8,11 @@ use engine_backend::scene::level_streaming::layers;
 
 use super::keep::keep;
 use super::killed::Random;
+use super::logs::{with_a_diary, WALL};
 use super::players::{roles_of, seat};
 use super::zones::{change_level, count, land_project, Land};
 use super::*;
+use crate::logs::diary::{lines, pages, write};
 use crate::zones::directory::{may_cut, Directory, Half, Line, State};
 use crate::zones::map::FIRST;
 use crate::zones::Zone;
@@ -41,12 +43,18 @@ struct Changing {
     things: usize,
     splits: usize,
     rested: usize,
+    /// Who writes at each server into the log that all have, how many writers
+    /// and lines there were, and what those that rest had of it.
+    writers: BTreeMap<usize, u32>,
+    all_writers: u32,
+    written: u32,
+    kept: BTreeSet<u32>,
 }
 
 impl Changing {
     fn new(things: usize) -> Self {
         let directory = Directory::new("w".into(), BORDER);
-        let mut land = Land::of(land_project(things), directory.map().unwrap());
+        let mut land = Land::of(with_a_diary(land_project(things)), directory.map().unwrap());
         land.start(0);
         let mut world = Self {
             land,
@@ -58,6 +66,10 @@ impl Changing {
             things,
             splits: 0,
             rested: 0,
+            writers: BTreeMap::new(),
+            all_writers: 0,
+            written: 0,
+            kept: BTreeSet::new(),
         };
         for player in 1..=PLAYERS {
             world.seated.insert(player);
@@ -97,6 +109,7 @@ impl Changing {
 
     fn start(&mut self, zone: usize) {
         self.land.start(zone);
+        self.writers.remove(&zone);
         self.told.insert(zone, self.directory.version());
         self.seat_at(zone);
     }
@@ -170,6 +183,7 @@ impl Changing {
                 Some(false) => self.asked = None,
                 Some(true) => {
                     self.asked = None;
+                    self.kept.extend(lines(self.land.game(number), WALL));
                     self.land.close(number);
                     self.change(|it| {
                         it.let_rest(zone);
@@ -202,6 +216,14 @@ impl Changing {
 
     /// Things go anywhere, trade, and are destroyed.
     fn play(&mut self, zone: usize, random: &mut Random) {
+        if random.below(20) == 0 {
+            let writer = *self.writers.entry(zone).or_insert_with(|| {
+                self.all_writers += 1;
+                self.all_writers
+            });
+            self.written += 1;
+            write(self.land.game(zone), WALL, writer, [self.written]);
+        }
         let game = self.land.game(zone);
         let mut store = game.scene_store.write();
         let all = store.world.query::<&StableId>().map(|(_, id)| id.0.clone());
@@ -298,13 +320,24 @@ impl Changing {
             let found = count(&mut self.land);
             let once = found.values().all(|all| all.len() == 1);
             let players = self.players();
+            let logs = self.up().into_iter();
+            let logs: Vec<Vec<u32>> = logs.map(|it| lines(self.land.game(it), WALL)).collect();
+            let same = logs.iter().all(|log| *log == logs[0]);
             let all_play = (1..=PLAYERS).all(|n| players.get(&n) == Some(&vec![100 + n as i32]));
-            if waiting == 0 && found.len() == self.things && once && all_play {
+            if waiting == 0 && found.len() == self.things && once && all_play && same {
+                let has: BTreeSet<u32> = logs[0].iter().copied().collect();
+                assert_eq!(has.len(), logs[0].len(), "a line is there twice");
+                let lost: Vec<_> = self.kept.difference(&has).collect();
+                assert!(lost.is_empty(), "zones that rest had {lost:?}");
                 assert_eq!(found.values().flatten().sum::<i32>(), coins, "{found:?}");
                 break;
             }
             let more = Instant::now() < give_up && once && players.values().all(|p| p.len() < 2);
-            assert!(more, "{waiting} on their way, {found:?}, {players:?}");
+            if !more {
+                let up = self.up().into_iter();
+                let logs: Vec<_> = up.map(|it| pages(self.land.game(it), WALL)).collect();
+                panic!("{waiting} on their way, {found:?}, {players:?}, {logs:?}");
+            }
             self.land.tick();
         }
         // What was destroyed is gone, or that was undone by a crash; who joins
@@ -386,6 +419,50 @@ fn a_zone_whose_layer_waits_is_not_empty() {
     assert!(!layers::is_on(&store.read().world, "quest"));
 }
 
+/// Nobody reads the store of a zone that rests: what was dug there has to be in
+/// that of the first zone before.
+#[test]
+fn a_zone_whose_log_is_not_stored_by_the_first_is_not_empty() {
+    let mut directory = Directory::new("w".into(), BORDER);
+    let dir = with_a_diary(land_project(0));
+    let mut land = Land::of(dir, directory.map().unwrap());
+    land.start(0);
+    keep(land.game(0));
+    let bare = usize::from(directory.wake().unwrap().0);
+    land.map = Arc::new(directory.map().unwrap());
+    let map = Arc::clone(&land.map);
+    land.game(0).set_zone_map(&map);
+    land.start(bare);
+    land.until(|land| land.game(bare).zone_is_empty() == Some(true));
+
+    let waits = |land: &mut Land| land.game(bare).zone_report(0.0).unwrap().logs_wait;
+    write(land.game(bare), WALL, 7, [1, 2, 3]);
+    assert_eq!(land.game(bare).zone_is_empty(), Some(false), "at once");
+    // The first zone has them, but would not after a crash.
+    land.until(|land| lines(land.game(0), WALL).len() == 3);
+    for _ in 0..700 {
+        land.tick();
+        std::thread::sleep(Duration::from_millis(2));
+    }
+    assert_eq!(land.game(bare).zone_is_empty(), Some(false));
+    assert!(waits(&mut land));
+    // Nor when it is not there.
+    land.crash(0);
+    (0..20).for_each(|_| land.tick());
+    assert_eq!(land.game(bare).zone_is_empty(), Some(false));
+    land.start(0);
+    land.until(|land| lines(land.game(0), WALL).len() == 3);
+    keep(land.game(0));
+    land.until(|land| land.game(bare).zone_is_empty() == Some(true));
+    assert!(!waits(&mut land));
+
+    land.close(bare);
+    land.crash(0);
+    land.start(0);
+    land.tick();
+    assert_eq!(lines(land.game(0), WALL), [1, 2, 3]);
+}
+
 /// `PULSAR_ZONE_STEPS`: for how long, and `PULSAR_ZONE_SEED`.
 #[test]
 fn borders_change_and_servers_crash_and_nothing_is_lost_or_doubled() {
@@ -423,5 +500,12 @@ fn borders_change_and_servers_crash_and_nothing_is_lost_or_doubled() {
         world.land.tick();
     }
     world.check();
-    println!("{} splits, {} rested", world.splits, world.rested);
+    println!(
+        "{} splits, {} rested, {} lines, {} of them in zones that rest",
+        world.splits,
+        world.rested,
+        world.written,
+        world.kept.len()
+    );
+    assert!(!world.kept.is_empty());
 }

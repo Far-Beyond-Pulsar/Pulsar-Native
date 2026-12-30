@@ -155,6 +155,7 @@ impl Day {
                     objects: 0,
                     waits_for: Vec::new(),
                     empty: has.is_empty(),
+                    logs_wait: false,
                     line: line.map(|(_, line)| line),
                 };
                 self.director.hear(id, ServerSays::Report(report), self.now);
@@ -336,4 +337,51 @@ fn a_spare_takes_the_zone_of_one_that_stops() {
     (0..20).for_each(|_| day.pass(&mut random));
     assert!(!day.hosts.contains_key(&first), "it was told to stop");
     assert_ne!(day.stores[&FIRST], first);
+}
+
+/// Its logs keep a zone from resting, and nothing else: when its server ends,
+/// the next one takes it at once.
+#[test]
+fn a_zone_whose_logs_wait_does_not_rest_and_gets_a_server() {
+    let mut directory = Directory::new("w".into(), 50.0);
+    let bare = directory.wake().unwrap();
+    let mut director = Director::new(directory, Rules::default(), 0);
+    let mut now = GATHER;
+    for (id, zone) in [(1, Some(FIRST)), (2, Some(bare)), (3, None)] {
+        let hello = ServerSays::Hello {
+            address: format!("host-{id}"),
+            zone: zone.map(|zone| zone.0),
+            has: zone.is_some(),
+        };
+        director.hear(id, hello, now);
+    }
+    let mut step = |director: &mut Director, id, logs_wait| {
+        now += STEP;
+        for (id, zone) in [(1, FIRST), (id, bare)] {
+            let report = Report {
+                zone: zone.0,
+                version: director.directory().version(),
+                empty: zone == bare && !logs_wait,
+                logs_wait: zone == bare && logs_wait,
+                ..Report::default()
+            };
+            director.hear(id, ServerSays::Report(report), now);
+        }
+        director.step(now);
+        director.take_says().1
+    };
+    let told =
+        |says: &[(ServerId, DirectorSays)], id, what: DirectorSays| says.contains(&(id, what));
+    let rest = DirectorSays::GiveBack { empty: true };
+    for _ in 0..100 {
+        assert!(!told(&step(&mut director, 2, true), 2, rest.clone()));
+    }
+    let waits: Vec<_> = director.status().1.iter().map(|it| it.logs_wait).collect();
+    assert_eq!(waits, [false, true]);
+
+    director.lost(2);
+    let says = step(&mut director, 2, true);
+    assert!(told(&says, 3, DirectorSays::Take(bare.0)), "{says:?}");
+    director.hear(3, ServerSays::Has(bare.0), 0);
+    assert!(told(&step(&mut director, 3, false), 3, rest));
 }

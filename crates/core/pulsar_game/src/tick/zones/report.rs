@@ -50,6 +50,8 @@ impl TickLoop {
         let line = line(&area, zoned.map.border(), &mut costs);
         let waits_for = zoned.moves.waits_for();
         drop(store);
+        let has_only_logs = self.zone_has_only_logs() == Some(true);
+        let empty = has_only_logs && self.first_has_logs();
         Some(Report {
             zone: zoned.me.0,
             version: zoned.map.version(),
@@ -57,7 +59,8 @@ impl TickLoop {
             players,
             objects,
             waits_for: waits_for.into_iter().map(|zone| zone.0).collect(),
-            empty: self.zone_is_empty() == Some(true),
+            empty,
+            logs_wait: has_only_logs && !empty,
             line,
         })
     }

@@ -13,8 +13,11 @@
 //! with what is theirs; one who rides goes when what they ride does.
 //!
 //! It goes with a cut of the world (`tick::saves::keep`), and what came is put
-//! in after one, so no cut has a thing in part.
+//! in after one, so no cut has a thing in part. A server that was away takes in
+//! nothing until its logs (`logs`) are as those of the others, or who comes might
+//! stand in ground that was dug away.
 
+mod arrivals;
 mod logs;
 mod look;
 mod part;
@@ -29,6 +32,7 @@ use engine_backend::scene::level_streaming::{layers, Unloaded};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SceneWorldExt;
 
+use arrivals::Arrivals;
 use logs::Logs;
 use look::Look;
 pub(super) use part::{take_part, Part};
@@ -77,6 +81,7 @@ pub(super) struct Zoned {
     ended_went: Vec<String>,
     /// Heard before the map had who said it.
     early: Vec<(Zone, Heard)>,
+    arrivals: Arrivals,
     /// Of a zone without ground: who is not here and left something.
     away: Away,
     /// Whether something was found the last time that has to go, and whether
@@ -205,6 +210,7 @@ impl TickLoop {
             just_ended: Vec::new(),
             ended_went: Vec::new(),
             early: Vec::new(),
+            arrivals: Arrivals::default(),
             away: Away::Unknown,
             found: None,
             left_something: None,
@@ -384,10 +390,25 @@ impl TickLoop {
     /// Whether this zone, which is to give up all it has, has nothing any more.
     /// `None`: that is to be found out.
     pub(crate) fn zone_is_empty(&self) -> Option<bool> {
+        Some(self.zone_has_only_logs()? && self.first_has_logs())
+    }
+
+    /// Whether the store of the first zone has what is in the logs here: nobody
+    /// reads the store of a zone that rests.
+    pub(super) fn first_has_logs(&self) -> bool {
+        let store = self.scene_store.read_traced();
+        let zoned = self.zoned.as_ref();
+        zoned.is_none_or(|zoned| zoned.logs.are_stored_by_first(&store.world))
+    }
+
+    /// The same as [`zone_is_empty`](Self::zone_is_empty), whatever is in the
+    /// logs.
+    pub(super) fn zone_has_only_logs(&self) -> Option<bool> {
         let zoned = self.zoned.as_ref()?;
         let nothing_else = zoned.ended.is_empty()
             && zoned.ended_went.is_empty()
             && zoned.moves.waiting() == 0
+            && zoned.arrivals.is_empty()
             && zoned.is_bare();
         let known_here = || {
             let driver = self.scripts.as_ref();
@@ -505,6 +526,10 @@ impl TickLoop {
         shared.tell(*me, &store.world, |zone, word| wire.say(zone, word));
         let mut hears = zoned.logs.look(&store.world, level, &mut *zoned.wire);
         for (zone, heard) in early.into_iter().chain(heard) {
+            if matches!(heard, Heard::Met | Heard::Lost) {
+                // They are sent again.
+                zoned.arrivals.forget(zone);
+            }
             match &heard {
                 Heard::Met => {}
                 Heard::Lost => {
@@ -527,15 +552,24 @@ impl TickLoop {
                 }
                 Heard::Lost => zoned.moves.lost(zone),
                 Heard::Word(Word::Log(says)) => hears.hear(zone, says, &mut *zoned.wire),
-                Heard::Word(word) => match zoned.moves.hear(zone, word) {
-                    Ok(parcel) => parcels.extend(parcel.map(|parcel| (zone, parcel))),
-                    Err(error) => zoned.error = Some(error),
-                },
+                Heard::Word(word @ Word::Parcel { .. }) => zoned.arrivals.came(zone, word),
+                Heard::Word(word) => {
+                    if let Err(error) = zoned.moves.hear(zone, word) {
+                        zoned.error = Some(error);
+                    }
+                }
             }
         }
         hears.hear_gateways(&mut *zoned.wire);
         drop(store);
         zoned.logs.take_in(&self.scene_store);
+        let logs = &zoned.logs;
+        for (zone, word) in zoned.arrivals.take(logs.now(), || logs.is_behind()) {
+            match zoned.moves.hear(zone, word) {
+                Ok(parcel) => parcels.extend(parcel.map(|parcel| (zone, parcel))),
+                Err(error) => zoned.error = Some(error),
+            }
+        }
         let Zoned { moves, wire, .. } = zoned;
         moves.say(|zone, word| wire.say(zone, word));
         let Some(driver) = &self.scripts else {
