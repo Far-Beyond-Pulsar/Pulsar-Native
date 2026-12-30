@@ -458,6 +458,9 @@ fn cargo_tree(root: &Path, roots: &BTreeSet<String>) -> Result<String, String> {
     command
         .args(["tree", "--locked", "-e", "normal,build", "--target", "all"])
         .args(["--prefix", "none", "--format", "{p}"])
+        // `parse_tree` reads the output, and `CARGO_TERM_COLOR=always` would
+        // color its `(*)` markers.
+        .args(["--color", "never"])
         .args(["--features", &GAME_FEATURES.join(",")])
         .arg("--manifest-path")
         .arg(root.join("Cargo.toml"));
