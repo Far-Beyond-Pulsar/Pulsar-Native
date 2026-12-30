@@ -357,6 +357,12 @@ clean-stale *args:
 check-typescript-declarations:
     cargo test -p pulsar_script_ts --test tsc -- --ignored
 
+# ── Release branches ──────────────────────────────────────────────────────────
+# main -> staging -> prod: `just release-branch status`, `cut`, `release` and `release-fix`.
+# They only say what they would do; `--apply` pushes. Pushing a release publishes it.
+release-branch *args:
+    bash scripts/release-branch.sh {{args}}
+
 # ── Submodule pins ────────────────────────────────────────────────────────────
 # Fail unless every submodule pins a commit on its upstream default branch (or
 # is listed in .github/submodule-pin-exceptions.txt); what CI runs.
