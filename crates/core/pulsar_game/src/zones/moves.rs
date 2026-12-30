@@ -51,6 +51,8 @@ pub(crate) enum Word {
         /// last parcel from there this side's store has.
         yours: u64,
         kept: u64,
+        /// It knew the other side with an earlier store.
+        again: bool,
     },
     Parcel {
         number: u64,
@@ -95,6 +97,12 @@ pub(crate) struct Own {
     /// know. It begins at 1: a player who went on is remembered with the count
     /// of that time, and older games did not write one.
     pub others_began: u64,
+    /// The store began while others may have known this zone with an earlier one,
+    /// and not all have said yet.
+    pub may_be_anew: bool,
+    /// Another zone knew this one with an earlier store: what that had is
+    /// forgotten here.
+    pub is_anew: bool,
 }
 
 /// What the store knows of another zone.
@@ -106,6 +114,8 @@ pub(crate) struct Known {
     pub last: u64,
     /// The number of the last parcel from it that is in this world.
     pub came: u64,
+    /// It had another store before that one.
+    pub again: bool,
 }
 
 /// What a store has of its zone and the others.
@@ -209,6 +219,8 @@ impl Moves {
             life,
             division: DIVISION,
             others_began: 1,
+            may_be_anew: map.zones().any(|zone| zone != me),
+            is_anew: false,
         };
         let mut kept = kept.unwrap_or_else(|| Kept {
             own: own.clone(),
@@ -358,6 +370,7 @@ impl Moves {
             life: self.own.life,
             yours: other.known.life,
             kept: other.kept,
+            again: other.known.again,
         })
     }
 
@@ -383,12 +396,17 @@ impl Moves {
                 life,
                 yours,
                 kept,
+                again,
             } => {
                 if ground != self.own.ground {
                     return Err(ZoneError::OtherGround);
                 }
+                if again || (yours != 0 && yours != self.own.life) {
+                    self.own.is_anew = true;
+                }
                 if other.known.life != life {
                     if other.known.life != 0 {
+                        other.known.again = true;
                         tracing::warn!(
                             zone = other.name,
                             "This zone began anew, with another store"
@@ -494,6 +512,17 @@ impl Moves {
     /// went on from here before the last time may be in none.
     pub fn others_began(&self) -> u64 {
         self.own.others_began
+    }
+
+    /// Whether this store may have begun after an earlier one was lost, so that
+    /// somebody it does not know may be in another zone. One that is new cannot
+    /// know that until every zone has said whether it knew an earlier one.
+    pub fn may_have_forgotten(&mut self, map: &ZoneMap) -> bool {
+        let mut others = self.others.iter();
+        if others.all(|(zone, other)| other.known.life != 0 || map.rests(*zone)) {
+            self.own.may_be_anew = false;
+        }
+        self.own.may_be_anew || self.own.is_anew
     }
 
     /// What is on its way from here, or waits to be.
