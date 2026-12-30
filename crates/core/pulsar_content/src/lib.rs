@@ -61,7 +61,7 @@ pub use pak::{
 };
 pub use path_files::PathFileReader;
 pub use provider::ContentFsProvider;
-pub use references::{references, References};
+pub use references::{read_references_ahead, references, References};
 pub use registry::{AssetKind, AssetRecord, AssetRegistry, ASSET_REGISTRY_FILE};
 pub use root::{
     current, is_shipped, set_current, ContentRoot, RootError, CONTENT_DIR_ENV, CONTENT_DIR_NAME,

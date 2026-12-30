@@ -80,6 +80,26 @@ pub(crate) fn handle_show_references(
     });
 }
 
+/// Read what the files of the project at `root` name before anyone asks, so
+/// the first delete does not wait for the whole project to be read.
+pub(crate) fn read_ahead(root: PathBuf) {
+    editor_task_queue::global().submit(
+        editor_task_queue::TaskDescription::new(
+            "Read asset references",
+            "fs",
+            editor_task_queue::TaskDuration::Long,
+        ),
+        move |ctx| {
+            ctx.set_phase("Reading the project's files");
+            if let Err(error) = pulsar_content::read_references_ahead(&root) {
+                // The search itself says so when someone asks for one.
+                tracing::warn!("could not read the project's references: {error:#}");
+            }
+            Ok(())
+        },
+    );
+}
+
 impl FileManagerDrawer {
     /// Delete `paths`, first asking if files outside them still use any of
     /// them. What is in the trash already goes without the question.
