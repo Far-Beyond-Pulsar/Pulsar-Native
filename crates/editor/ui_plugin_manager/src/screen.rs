@@ -100,9 +100,9 @@ pub(crate) struct ProjectExtensions {
     /// How many can be built.
     pub(crate) buildable: usize,
     pub(crate) allowed: bool,
-    /// Whether the Build button has anything to do
-    /// (`editor::Plan::offers_build`).
-    pub(crate) needs_build: bool,
+    /// The names of those the Build button would build
+    /// (`editor::Plan::to_build`).
+    pub(crate) to_build: Vec<String>,
     /// Those that cannot be built, and why.
     pub(crate) blocked: Vec<Blocked>,
     /// Why the last attempt to change that failed.
@@ -115,19 +115,26 @@ pub(crate) struct Blocked {
     message: String,
     /// What it takes, when that is a vendor's license or files.
     license: Option<LicenseRequest>,
+    /// The package whose native code to review, when that is what it takes.
+    review: Option<String>,
 }
 
 impl Blocked {
     fn of(refused: editor::Refused, model: &Extensions) -> Self {
-        let entry = model.entry(&refused.id);
-        let name = entry.map_or(refused.id.as_str(), |entry| entry.name.as_str());
+        let name = name_of(&refused.id, model);
         Self {
             message: format!("{name} cannot be built for the editor: {}", refused.why),
+            review: refused.review,
             license: model
                 .waits_for(&refused.id)
                 .map(|files| files.request.clone()),
         }
     }
+}
+
+/// What the window calls the plugin `id`.
+fn name_of<'a>(id: &'a str, model: &'a Extensions) -> &'a str {
+    model.entry(id).map_or(id, |entry| entry.name.as_str())
 }
 
 /// The catalog now, with the plugin libraries the manager loaded, and the
@@ -178,7 +185,11 @@ fn load() -> (Extensions, Option<ProjectExtensions>) {
         root,
         buildable: local.plugins.len(),
         allowed,
-        needs_build: plan.offers_build(&statuses),
+        to_build: plan
+            .to_build(&statuses)
+            .into_iter()
+            .map(|plugin| name_of(&plugin.id, &model).to_owned())
+            .collect(),
         blocked: plan
             .refused
             .into_iter()
@@ -563,10 +574,10 @@ impl Render for PluginManagerWindow {
                                 // Package plugins alone have something to
                                 // say only while one needs building or cannot.
                                 project.buildable > 0
-                                    || project.needs_build
+                                    || !project.to_build.is_empty()
                                     || !project.blocked.is_empty()
                             })
-                            .map(|project| render_project_banner(project, cx)),
+                            .map(|project| self.render_project_banner(project, cx)),
                     )
                     .children(package_banners)
                     .when(package_pane.is_none(), |this| {
@@ -689,78 +700,44 @@ fn render_extension_toolbar(
         .into_any_element()
 }
 
-/// Where the user allows (or stops allowing) the project's own plugins: they
-/// are native code, so nothing builds them until then.
-fn render_project_banner(
-    project: &ProjectExtensions,
-    cx: &mut Context<PluginManagerWindow>,
-) -> impl IntoElement {
-    let count = project.buildable;
-    let text = if project.allowed {
-        format!(
-            "{count} plugin(s) in this project's extensions/ folder are allowed on this \
+impl PluginManagerWindow {
+    /// Where the user allows (or stops allowing) the project's own plugins: they
+    /// are native code, so nothing builds them until then.
+    fn render_project_banner(
+        &self,
+        project: &ProjectExtensions,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let count = project.buildable;
+        let text = if project.allowed {
+            format!(
+                "{count} plugin(s) in this project's extensions/ folder are allowed on this \
              machine and built into its game."
-        )
-    } else {
-        format!(
+            )
+        } else {
+            format!(
             "This project has {count} plugin(s) in its extensions/ folder. They are native code \
              that runs with your rights when the game is built or played. Allow them only if you \
              trust this project."
         )
-    };
-    // With none of its own, the banner is about its packages' plugins alone:
-    // there is nothing to allow here.
-    let own = count > 0;
-    let button = if project.allowed {
-        Button::new("revoke-project-plugins")
-            .small()
-            .ghost()
-            .label("Stop allowing")
-            .on_click(cx.listener(handlers::on_revoke_project_plugins))
-    } else {
-        Button::new("allow-project-plugins")
-            .small()
-            .primary()
-            .label("Allow this project's plugins")
-            .on_click(cx.listener(handlers::on_allow_project_plugins))
-    };
-    let build = project.needs_build.then(|| {
-        h_flex()
-            .w_full()
-            .gap_3()
-            .items_center()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_xs()
-                    .text_color(cx.theme().foreground)
-                    .child(
-                        "Some are not built for the editor. Building edits the engine \
-                         checkout's Cargo.toml and Cargo.lock for the duration and puts them \
-                         back; do not build the checkout with Cargo meanwhile.",
-                    ),
-            )
-            .child(
-                Button::new("build-project-plugins")
-                    .small()
-                    .primary()
-                    .label("Build for the editor")
-                    .on_click(cx.listener(handlers::on_build_project_plugins)),
-            )
-    });
-    v_flex()
-        .w_full()
-        .flex_shrink_0()
-        .px_4()
-        .py_2()
-        .gap_1()
-        .when(own && !project.allowed, |this| {
-            this.bg(cx.theme().warning.opacity(0.1))
-        })
-        .border_b_1()
-        .border_color(cx.theme().border)
-        .children(own.then(|| {
+        };
+        // With none of its own, the banner is about its packages' plugins alone:
+        // there is nothing to allow here.
+        let own = count > 0;
+        let button = if project.allowed {
+            Button::new("revoke-project-plugins")
+                .small()
+                .ghost()
+                .label("Stop allowing")
+                .on_click(cx.listener(handlers::on_revoke_project_plugins))
+        } else {
+            Button::new("allow-project-plugins")
+                .small()
+                .primary()
+                .label("Allow this project's plugins")
+                .on_click(cx.listener(handlers::on_allow_project_plugins))
+        };
+        let build = (!project.to_build.is_empty()).then(|| {
             h_flex()
                 .w_full()
                 .gap_3()
@@ -771,40 +748,84 @@ fn render_project_banner(
                         .min_w_0()
                         .text_xs()
                         .text_color(cx.theme().foreground)
-                        .child(text),
+                        .child(format!(
+                            "Not built for the editor yet: {}. Building edits the engine \
+                         checkout's Cargo.toml and Cargo.lock for the duration and puts them \
+                         back; do not build the checkout with Cargo meanwhile.",
+                            project.to_build.join(", ")
+                        )),
                 )
-                .child(button)
-        }))
-        .children(project.blocked.iter().enumerate().map(|(n, blocked)| {
-            h_flex()
-                .w_full()
-                .gap_3()
-                .items_center()
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_xs()
-                        .text_color(cx.theme().warning)
-                        .child(blocked.message.clone()),
-                )
-                .children(blocked.license.clone().map(|request| {
-                    Button::new(("blocked-license", n))
+                    Button::new("build-project-plugins")
                         .small()
                         .primary()
-                        .label(format!("Read the license of {}", request.external.name))
-                        .on_click(move |_, _, cx| {
-                            LicenseWindow::open(request.clone(), cx);
-                        })
-                }))
-        }))
-        .children(build)
-        .children(project.error.as_ref().map(|error| {
-            div()
-                .text_xs()
-                .text_color(cx.theme().warning)
-                .child(error.clone())
-        }))
+                        .label("Build for the editor")
+                        .on_click(cx.listener(handlers::on_build_project_plugins)),
+                )
+        });
+        v_flex()
+            .w_full()
+            .flex_shrink_0()
+            .px_4()
+            .py_2()
+            .gap_1()
+            .when(own && !project.allowed, |this| {
+                this.bg(cx.theme().warning.opacity(0.1))
+            })
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .children(own.then(|| {
+                h_flex()
+                    .w_full()
+                    .gap_3()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(cx.theme().foreground)
+                            .child(text),
+                    )
+                    .child(button)
+            }))
+            .children(project.blocked.iter().enumerate().map(|(n, blocked)| {
+                h_flex()
+                    .w_full()
+                    .gap_3()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(cx.theme().warning)
+                            .child(blocked.message.clone()),
+                    )
+                    .children(blocked.license.clone().map(|request| {
+                        Button::new(("blocked-license", n))
+                            .small()
+                            .primary()
+                            .label(format!("Read the license of {}", request.external.name))
+                            .on_click(move |_, _, cx| {
+                                LicenseWindow::open(request.clone(), cx);
+                            })
+                    }))
+                    .children(
+                        blocked.review.as_ref().map(|package| {
+                            self.review_code_button(("blocked-review", n), package, cx)
+                        }),
+                    )
+            }))
+            .children(build)
+            .children(project.error.as_ref().map(|error| {
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().warning)
+                    .child(error.clone())
+            }))
+            .into_any_element()
+    }
 }
 
 /// Problems that name no entry (a registration from an unknown origin).

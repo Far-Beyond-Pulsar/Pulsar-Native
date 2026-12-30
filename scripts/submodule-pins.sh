@@ -24,6 +24,10 @@
 # landed on the default branch (or that no longer matches the pin) is reported
 # as stale: delete the line.
 #
+# With SUBMODULE_PINS_RELEASE=true (CI sets it for staging and prod) a pin may also
+# be on a release/<version> branch of the dependency: a fix for the version being
+# tested, without the rest of the dependency's main.
+#
 # Upstream commit graphs are fetched (commits only, no trees or blobs) into
 # bare caches under the repository's git dir (override: SUBMODULE_PINS_CACHE),
 # so the submodules themselves need not be checked out or deep.
@@ -146,6 +150,14 @@ case "$cmd" in
       fi
 
       contains="$(git -C "$dir" branch -r --contains "$pin" | sed -E 's#^ *origin/##' | head -n 10 | paste -sd ' ' -)"
+      if [ "${SUBMODULE_PINS_RELEASE:-}" = true ]; then
+        release="$(git -C "$dir" for-each-ref --contains "$pin" --format='%(refname:lstrip=3)' 'refs/remotes/origin/release/*' | head -n 1)"
+        if [ -n "$release" ]; then
+          echo "allowed: $path $pin is on $release"
+          excused=$((excused + 1))
+          continue
+        fi
+      fi
       if [ -n "$exception" ] && [ "${pin#"$ex_sha"}" != "$pin" ]; then
         echo "allowed: $path $pin is not on $branch (on: ${contains:-no branch}) - $ex_reason"
         excused=$((excused + 1))
@@ -178,7 +190,7 @@ case "$cmd" in
     exit $status
     ;;
   *)
-    sed -n '2,29p' "$0" | sed 's/^# \{0,1\}//'
+    sed -n '2,33p' "$0" | sed 's/^# \{0,1\}//'
     exit 2
     ;;
 esac
