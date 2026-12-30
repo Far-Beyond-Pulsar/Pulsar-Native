@@ -96,6 +96,19 @@ impl FsProvider for ContentFsProvider {
         self.local.write_file(path, content)
     }
 
+    /// What a game saves goes to the disk this way.
+    fn write_file_atomically(&self, path: &Path, content: &[u8]) -> Result<()> {
+        self.local.write_file_atomically(path, content)
+    }
+
+    /// Together, as the disk can: the trait's fallback replaces one at a time.
+    fn change_files(&self, write: &[(PathBuf, &[u8])], delete: &[PathBuf]) -> Result<()> {
+        if let Some(path) = delete.iter().find(|path| self.pak_file(path).is_some()) {
+            anyhow::bail!("{} is packed content and cannot be deleted", path.display());
+        }
+        self.local.change_files(write, delete)
+    }
+
     fn create_file(&self, path: &Path, content: &[u8]) -> Result<()> {
         self.local.create_file(path, content)
     }
@@ -244,5 +257,42 @@ mod tests {
             .map(|e| (e.name, e.is_dir))
             .collect();
         assert_eq!(classes, [("A".to_string(), true)]);
+    }
+
+    /// A packaged game saves through the provider that serves its pak.
+    #[test]
+    fn a_game_with_a_pak_saves_to_the_disk() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Content");
+        std::fs::create_dir_all(&root).unwrap();
+        let files = [("packed.json".to_string(), b"{}".to_vec())].into();
+        write_pak_set(
+            &root,
+            &files,
+            ContentKey([3; 32]),
+            PackSettings::DEV,
+            &mut |_| {},
+            &|| false,
+        )
+        .unwrap();
+        let pak = PakSet::open(&root, ContentKey([3; 32])).unwrap();
+        let fs = ContentFsProvider::new(root.clone(), Arc::new(pak));
+
+        let [save, old] = ["one.save", "old.save"].map(|name| tmp.path().join(name));
+        fs.write_file_atomically(&save, b"first").unwrap();
+        fs.write_file_atomically(&save, b"second").unwrap();
+        assert_eq!(fs.read_file(&save).unwrap(), b"second");
+
+        fs.write_file(&old, b"old").unwrap();
+        fs.change_files(&[(save.clone(), b"third")], std::slice::from_ref(&old))
+            .unwrap();
+        assert_eq!(fs.read_file(&save).unwrap(), b"third");
+        assert!(!fs.exists(&old).unwrap());
+
+        let packed = root.join("packed.json");
+        assert!(fs
+            .change_files(&[(save.clone(), b"fourth")], &[packed])
+            .is_err());
+        assert_eq!(fs.read_file(&save).unwrap(), b"third", "nothing was done");
     }
 }
