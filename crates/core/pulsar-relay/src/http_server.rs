@@ -5,13 +5,14 @@
 
 use anyhow::Result;
 use axum::{
-    extract::{Path, State, WebSocketUpgrade},
+    extract::{ConnectInfo, Path, State, WebSocketUpgrade},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Json, Response},
     routing::{get, post},
     Router,
 };
 use serde::{Deserialize, Serialize};
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -22,12 +23,13 @@ use tracing::{error, info};
 use crate::auth::AuthService;
 use crate::config::Config;
 use crate::health::HealthChecker;
+use crate::limits::{client_of, SessionLimits};
 use crate::metrics::METRICS;
 use crate::notifications::{
     GitHubAuthRequest, GitHubAuthResponse, Notification, NotificationStore, PushNotificationRequest,
 };
-use crate::rendezvous::RendezvousCoordinator;
-use crate::session::SessionStore;
+use crate::rendezvous::{Creation, RendezvousCoordinator};
+use crate::session::{self, SessionStore};
 use pulsar_multiplayer_core::session::Role;
 
 #[derive(Clone)]
@@ -38,6 +40,22 @@ pub struct AppState {
     pub health: Arc<HealthChecker>,
     pub rendezvous: Arc<RendezvousCoordinator>,
     pub notifications: Arc<NotificationStore>,
+    pub limits: Arc<SessionLimits>,
+}
+
+impl AppState {
+    fn new(config: Arc<Config>) -> Result<Self> {
+        let auth = Arc::new(AuthService::new(&config)?);
+        Ok(Self {
+            sessions: Arc::new(SessionStore::new(config.clone())),
+            health: Arc::new(HealthChecker::new(config.clone())),
+            rendezvous: Arc::new(RendezvousCoordinator::new(auth.clone(), (*config).clone())),
+            notifications: Arc::new(NotificationStore::new()),
+            limits: Arc::default(),
+            auth,
+            config,
+        })
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -109,6 +127,17 @@ impl ApiError {
     }
 }
 
+/// Why a session can't be created now.
+fn no_more_sessions(status: StatusCode, message: &str) -> ApiError {
+    ApiError {
+        status,
+        body: ErrorResponse {
+            error: "session_creation_failed".to_string(),
+            message: message.to_string(),
+        },
+    }
+}
+
 impl From<ErrorResponse> for ApiError {
     fn from(body: ErrorResponse) -> Self {
         Self {
@@ -138,22 +167,14 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 pub async fn run_server(config: Arc<Config>, shutdown: mpsc::Receiver<()>) -> Result<()> {
     let bind_addr = config.http_bind;
 
-    // Initialize services
-    let auth = Arc::new(AuthService::new(&config)?);
-    let sessions = Arc::new(SessionStore::new(config.clone()));
-    let health = Arc::new(HealthChecker::new(config.clone()));
-    let rendezvous = Arc::new(RendezvousCoordinator::new(auth.clone(), (*config).clone()));
-
-    let notifications = Arc::new(NotificationStore::new());
-
-    let state = AppState {
-        config,
-        auth,
-        sessions,
-        health,
-        rendezvous,
-        notifications,
-    };
+    let state = AppState::new(config)?;
+    let clean_up = [
+        tokio::spawn(session::garbage_collector_loop(
+            state.sessions.clone(),
+            Duration::from_secs(60),
+        )),
+        tokio::spawn(state.rendezvous.clone().cleanup_loop()),
+    ];
 
     let app = create_router(state);
 
@@ -166,11 +187,14 @@ pub async fn run_server(config: Arc<Config>, shutdown: mpsc::Receiver<()>) -> Re
 
     info!("🌐 HTTP server ready - accepting connections");
 
-    axum::serve(listener, app)
+    // The handlers that limit what one address may do need to know it.
+    let app = app.into_make_service_with_connect_info::<SocketAddr>();
+    let served = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal(shutdown))
-        .await?;
+        .await;
+    clean_up.iter().for_each(|task| task.abort());
 
-    Ok(())
+    Ok(served?)
 }
 
 fn create_router(state: AppState) -> Router {
@@ -250,8 +274,22 @@ async fn metrics_json_handler() -> impl IntoResponse {
 
 async fn create_session(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(req): Json<CreateSessionRequest>,
-) -> Result<Json<CreateSessionResponse>, ErrorResponse> {
+) -> Result<Json<CreateSessionResponse>, ApiError> {
+    if !state.limits.admits(client_of(peer, &headers)) {
+        return Err(no_more_sessions(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many new sessions; try again in a minute",
+        ));
+    }
+    if state.sessions.is_full() {
+        return Err(no_more_sessions(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The relay has as many sessions as it can keep",
+        ));
+    }
     info!(
         "📝 Received create_session request from host: {}",
         req.host_id
@@ -420,9 +458,15 @@ async fn get_session(
 async fn websocket_handler(
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
 ) -> impl IntoResponse {
+    let creation = Creation {
+        limits: state.limits.clone(),
+        client: client_of(peer, &headers),
+    };
     // Delegate to the rendezvous coordinator
-    RendezvousCoordinator::handle_websocket(State(state.rendezvous.clone()), ws).await
+    RendezvousCoordinator::handle_websocket(state.rendezvous.clone(), ws, creation).await
 }
 
 async fn shutdown_signal(mut shutdown: mpsc::Receiver<()>) {
@@ -579,4 +623,50 @@ async fn user_online_handler(
     let online = state.notifications.is_user_online(&username);
     info!("👤 online check: {} -> {}", username, online);
     Json(serde_json::json!({ "username": username, "online": online }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn create(state: &AppState, from: [u8; 4]) -> StatusCode {
+        let request = CreateSessionRequest {
+            host_id: "host".into(),
+            metadata: None,
+        };
+        create_session(
+            State(state.clone()),
+            ConnectInfo(SocketAddr::from((from, 1))),
+            HeaderMap::new(),
+            Json(request),
+        )
+        .await
+        .map_or_else(|refused| refused.status, |_| StatusCode::OK)
+    }
+
+    #[tokio::test]
+    async fn sessions_are_created_only_so_often() {
+        let state = AppState::new(Arc::new(Config::default())).unwrap();
+        for _ in 0..10 {
+            assert_eq!(create(&state, [198, 51, 100, 7]).await, StatusCode::OK);
+        }
+        let refused = create(&state, [198, 51, 100, 7]).await;
+        assert_eq!(refused, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(create(&state, [198, 51, 100, 8]).await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_relay_keeps_only_so_many_sessions() {
+        let config = Config {
+            max_sessions: 2,
+            ..Config::default()
+        };
+        let state = AppState::new(Arc::new(config)).unwrap();
+        for last in 1..3 {
+            assert_eq!(create(&state, [198, 51, 100, last]).await, StatusCode::OK);
+        }
+        let refused = create(&state, [198, 51, 100, 3]).await;
+        assert_eq!(refused, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(state.sessions.session_count(), 2);
+    }
 }
