@@ -1,0 +1,20 @@
+[package]
+name = "pulsar_sessions"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Services that bring players of a game together: the contract through which a plugin hosts, finds and joins sessions and carries their traffic, naming no service."
+
+[dependencies]
+# The plugin gate: a registration names its origin and is asked only while
+# its plugin is enabled.
+pulsar_plugins = { workspace = true }
+# The socket that a service puts itself around (`udp::Datagrams`).
+pulsar_net = { workspace = true }
+tracing = { workspace = true }
+
+[dev-dependencies]
+inventory = { workspace = true }
+
+[lints]
+workspace = true

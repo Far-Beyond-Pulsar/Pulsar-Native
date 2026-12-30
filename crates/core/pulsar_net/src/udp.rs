@@ -42,7 +42,7 @@ use super::secure::UdpKeys;
 /// Largest datagram, header and tag included.
 pub const MAX_DATAGRAM: usize = 1200;
 /// Bytes of the IP and UDP headers.
-pub(crate) const HEADERS: usize = 28;
+pub const HEADERS: usize = 28;
 const HEADER: usize = 16;
 const TAG: usize = 16;
 /// Largest payload one datagram carries; bigger frames take the TCP lane.
@@ -82,6 +82,24 @@ pub trait Datagrams: Send {
     /// among them.
     fn headers(&self) -> usize {
         HEADERS
+    }
+}
+
+impl Datagrams for Box<dyn Datagrams> {
+    fn send_to(&mut self, buf: &[u8], to: SocketAddr) -> io::Result<usize> {
+        (**self).send_to(buf, to)
+    }
+    fn recv_from(&mut self, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
+        (**self).recv_from(buf)
+    }
+    fn another(&self) -> Option<Box<dyn Datagrams>> {
+        (**self).another()
+    }
+    fn room(&self) -> usize {
+        (**self).room()
+    }
+    fn headers(&self) -> usize {
+        (**self).headers()
     }
 }
 
