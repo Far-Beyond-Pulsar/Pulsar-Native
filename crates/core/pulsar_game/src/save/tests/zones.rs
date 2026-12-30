@@ -311,12 +311,18 @@ fn what_the_next_zone_cannot_read_is_not_lost() {
     // Others still come and go.
     land.put(0, "npc2", INSIDE[1].1);
     land.until(|land| land.has(1, "npc2"));
+    let all_kept = |land: &mut Land| (0..3).for_each(|zone| keep(land.game(zone)));
+    land.until(|land| {
+        all_kept(land);
+        land.game(0).parcels_waiting() == 2
+    });
 
     for zone in [0, 2] {
-        keep(land.game(zone));
         land.crash(zone);
         land.start(zone);
     }
+    land.rest();
+    all_kept(&mut land);
     land.rest();
     assert_eq!(land.game(0).parcels_waiting(), 2);
 
@@ -324,7 +330,10 @@ fn what_the_next_zone_cannot_read_is_not_lost() {
     land.crash(2);
     land.start(2);
     land.until(|land| land.has(2, "npc0") && land.has(2, "npc1"));
-    land.until(|land| land.game(0).parcels_waiting() == 0);
+    land.until(|land| {
+        all_kept(land);
+        land.game(0).parcels_waiting() == 0
+    });
     for (n, id) in ["npc0", "npc1"].into_iter().enumerate() {
         assert_eq!(count(&mut land, id), 1);
         let store = land.game(2).scene_store.read();
