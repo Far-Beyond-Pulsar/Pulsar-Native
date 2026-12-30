@@ -68,6 +68,8 @@ struct GameWindow {
     focused: bool,
     /// The deadlines of a capped frame rate (`PulsarApp::frame_interval`).
     cap: crate::host_pacing::StepPacer,
+    /// The refresh interval of the display the window is on.
+    refresh: crate::host_pacing::DisplayRefresh,
     /// Earliest time the next frame may be requested. Holds back windows that
     /// cannot present (occluded, minimised) and, with several game copies
     /// running, the ones nobody is looking at.
@@ -268,6 +270,7 @@ impl GameWindow {
             freecam: FreeCam::default(),
             focused: true,
             cap: Default::default(),
+            refresh: Default::default(),
             next_redraw: Instant::now(),
             vsync: None,
             editor_mode,
@@ -403,6 +406,28 @@ impl GameWindow {
                 Err(None)
             }
         }
+    }
+
+    /// How long the frame drawn at `now` should take, with the frame cap's
+    /// interval `cap`. None while a profiler recording lifts the cap: it
+    /// measures what the work costs.
+    fn frame_budget(
+        &mut self,
+        cap: Option<std::time::Duration>,
+        now: Instant,
+    ) -> Option<std::time::Duration> {
+        if profiling::uncap_frame_rate() {
+            return None;
+        }
+        let window = &self.window;
+        let refresh = self
+            .refresh
+            .interval(now, || window.current_monitor()?.refresh_rate_millihertz());
+        let vsync = matches!(
+            self.surface_config.present_mode,
+            wgpu::PresentMode::Fifo | wgpu::PresentMode::FifoRelaxed | wgpu::PresentMode::AutoVsync
+        );
+        crate::host_pacing::frame_budget(cap, refresh, vsync)
     }
 
     /// Render one frame.
@@ -1565,6 +1590,9 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     if let Some(interval) = frame_interval {
                         gw.next_redraw = gw.cap.frame_drawn(interval, now);
                     }
+                    // Every frame: a renderer built again starts without it.
+                    let budget = gw.frame_budget(frame_interval, now);
+                    gw.renderer.renderer.set_frame_budget(budget);
                     let drawn = gw.render(&work, pacer, pointer, time_scale, |renderer, turn| {
                         let started = Instant::now();
                         {

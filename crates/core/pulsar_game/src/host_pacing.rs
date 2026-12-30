@@ -8,7 +8,8 @@
 //! does for a loop with a thread of its own.
 //!
 //! A standalone game's frame cap paces its windows' frames with the same
-//! deadlines ([`StepPacer::frame_drawn`]).
+//! deadlines ([`StepPacer::frame_drawn`]). The same window tells its renderer
+//! how long a frame should take ([`frame_budget`]).
 
 use crate::clock::Instant;
 use std::time::Duration;
@@ -63,6 +64,60 @@ impl StepPacer {
     /// Forget what is owed: the next call runs one step and counts from there.
     pub(crate) fn restart(&mut self) {
         self.due = None;
+    }
+}
+
+/// How often a window's display refresh interval is read again: the window may
+/// have moved to another display, or the display changed its mode.
+const REFRESH_READ_EVERY: Duration = Duration::from_secs(1);
+
+/// The refresh interval of the display a window is on, read now and then
+/// rather than each frame (asking the system is not free on every platform).
+#[derive(Debug, Default)]
+pub(crate) struct DisplayRefresh {
+    /// When it was last read, and what the display said.
+    read: Option<(Instant, Option<Duration>)>,
+}
+
+impl DisplayRefresh {
+    /// The interval at `now`; `millihertz` asks the display, and answers `None`
+    /// where the system does not say.
+    pub(crate) fn interval(
+        &mut self,
+        now: Instant,
+        millihertz: impl FnOnce() -> Option<u32>,
+    ) -> Option<Duration> {
+        match self.read {
+            Some((at, interval)) if now.saturating_duration_since(at) < REFRESH_READ_EVERY => {
+                interval
+            }
+            _ => {
+                let interval = millihertz()
+                    .filter(|millihertz| *millihertz > 0)
+                    .map(|millihertz| Duration::from_secs(1000) / millihertz);
+                self.read = Some((now, interval));
+                interval
+            }
+        }
+    }
+}
+
+/// How long a frame of a standalone game's window should take, which is what
+/// dynamic resolution and streamed work are sized against
+/// (`helio::Renderer::set_frame_budget`).
+///
+/// It is the frame cap's interval, else the display's refresh interval. With
+/// `vsync` a window draws no faster than the display, so a cap above the
+/// refresh rate does not shorten the budget.
+pub(crate) fn frame_budget(
+    cap: Option<Duration>,
+    refresh: Option<Duration>,
+    vsync: bool,
+) -> Option<Duration> {
+    match (cap, refresh) {
+        (Some(cap), Some(refresh)) if vsync => Some(cap.max(refresh)),
+        (Some(cap), _) => Some(cap),
+        (None, refresh) => refresh,
     }
 }
 
@@ -154,6 +209,42 @@ mod tests {
         // A redraw the system asked for, right after one that was drawn.
         let early = slow + Duration::from_millis(1);
         assert_eq!(pacer.frame_drawn(STEP, early), early + STEP);
+    }
+
+    fn hz(rate: u32) -> Option<Duration> {
+        Some(Duration::from_secs(1) / rate)
+    }
+
+    #[test]
+    fn a_frame_budget_is_the_cap_else_the_display() {
+        assert_eq!(frame_budget(None, hz(144), true), hz(144));
+        assert_eq!(frame_budget(None, hz(144), false), hz(144));
+        assert_eq!(frame_budget(hz(30), hz(60), true), hz(30));
+        assert_eq!(frame_budget(hz(120), hz(60), false), hz(120));
+        assert_eq!(frame_budget(hz(30), None, true), hz(30));
+        assert_eq!(frame_budget(None, None, true), None);
+    }
+
+    #[test]
+    fn vsync_keeps_the_budget_at_the_display_under_a_higher_cap() {
+        assert_eq!(frame_budget(hz(500), hz(60), true), hz(60));
+    }
+
+    #[test]
+    fn the_display_is_asked_again_only_after_a_while() {
+        let start = Instant::now();
+        let mut refresh = DisplayRefresh::default();
+        assert_eq!(refresh.interval(start, || Some(60_000)), hz(60));
+        let soon = start + REFRESH_READ_EVERY / 2;
+        assert_eq!(refresh.interval(soon, || panic!("read again")), hz(60));
+        let later = start + REFRESH_READ_EVERY;
+        assert_eq!(refresh.interval(later, || Some(144_000)), hz(144));
+    }
+
+    #[test]
+    fn a_display_that_does_not_say_gives_no_interval() {
+        let mut refresh = DisplayRefresh::default();
+        assert_eq!(refresh.interval(Instant::now(), || Some(0)), None);
     }
 
     #[test]

@@ -989,6 +989,19 @@ pub fn can_reparent(world: &World, id: &str, new_parent: Option<&str>) -> bool {
 /// the raw render props -- without running component hydration. The caller
 /// attaches components afterwards. Used to rebuild a scene from a snapshot.
 pub(super) fn spawn_raw(world: &mut World, obj: &SceneObjectData) -> Result<Entity, String> {
+    spawn_as(world, obj, Some(obj.id.clone()))
+}
+
+/// [`spawn_raw`] under a new id, which the world chooses: a paste's copy.
+pub(super) fn spawn_new(world: &mut World, obj: &SceneObjectData) -> Result<Entity, String> {
+    spawn_as(world, obj, None)
+}
+
+fn spawn_as(
+    world: &mut World,
+    obj: &SceneObjectData,
+    stable_id: Option<String>,
+) -> Result<Entity, String> {
     let parent = match &obj.parent {
         Some(parent_id) => Some(world.entity_for(parent_id).ok_or_else(|| {
             format!(
@@ -1000,7 +1013,7 @@ pub(super) fn spawn_raw(world: &mut World, obj: &SceneObjectData) -> Result<Enti
     };
     let entity = world
         .spawn_object(SpawnObject {
-            stable_id: Some(obj.id.clone()),
+            stable_id,
             name: obj.name.clone(),
             parent,
             transform: (&obj.transform).into(),

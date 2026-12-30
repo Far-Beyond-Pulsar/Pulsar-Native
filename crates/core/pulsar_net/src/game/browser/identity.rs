@@ -147,7 +147,7 @@ impl Identity {
         let hash = ring::digest::digest(&ring::digest::SHA256, own);
         let mut bytes = [0; 32];
         bytes.copy_from_slice(hash.as_ref());
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let mut config = rustls::ServerConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&rustls::version::TLS13])
             .map_err(IdentityError::Unusable)?
