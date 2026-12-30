@@ -164,6 +164,7 @@ fn a_synced_project_is_a_portable_cargo_workspace() {
         "/.pulsar/sdk/",
         "/.pulsar/build/",
         "/.pulsar/saves/",
+        "/.pulsar/backups/",
     ] {
         assert!(gitignore.lines().any(|l| l == line), "{line}");
     }

@@ -189,6 +189,10 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
              hashes of the assets the last cook copied, rewritten by each cook",
         ),
     ),
+    // Copies of the project made before another engine opened it. The newest
+    // stays whatever its size.
+    at("backups", capped(20 * GIB, 3, 1, DAY)),
+    settings("engine.toml"),
     settings("project"),
     settings("plugin"),
     settings("build_configurations.toml"),
