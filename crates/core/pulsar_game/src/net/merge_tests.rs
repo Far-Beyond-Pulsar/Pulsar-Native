@@ -61,6 +61,7 @@ impl Test {
             let level = Some("a.level".to_owned());
             merge.hear_zone(zone, ZoneSays::Begin { level, start }, 0);
         }
+        assert_eq!(merge.take_says().len(), 2, "it asks each for its logs");
         let orders = merge.publish(0);
         let [Order::Level { tick, .. }] = &orders[..] else {
             panic!("the level begins");
@@ -273,7 +274,8 @@ fn a_zone_that_begins_again_has_what_it_had() {
         player: HER,
         identity: "ann".into(),
     };
-    assert_eq!(test.merge.take_says(), [(B, joined)]);
+    let logs = GatewaySays::Log(crate::logs::rules::Says::Hello);
+    assert_eq!(test.merge.take_says(), [(B, joined), (B, logs)]);
     let mut after = whole();
     after.made.pop();
     let news = test.send(News::default(), after);

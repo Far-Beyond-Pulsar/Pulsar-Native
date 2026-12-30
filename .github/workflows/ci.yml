@@ -88,6 +88,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo repo-check sdk
 
+      # Editor panels use the shared pieces, sizes and icons
+      # (.claude/commands/design-system.md, architecture/design-allowed.txt).
+      - name: Design gate
+        if: ${{ !cancelled() }}
+        run: cargo repo-check design
+
       # Every submodule must pin a commit on its upstream default branch, so main
       # never depends on a dependency's feature branch. Merge the dependency PR
       # first, re-pin to its main, then merge here; pins still waiting on an

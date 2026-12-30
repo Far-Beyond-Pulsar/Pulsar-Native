@@ -16,6 +16,7 @@ use ui::{
     popup_menu::PopupMenuExt as _,
     ActiveTheme as _, Icon, IconName,
 };
+use ui_common::tokens;
 
 use super::PulsarApp;
 
@@ -454,7 +455,7 @@ impl PulsarApp {
 
         vec![Button::new("language-servers")
             .ghost()
-            .icon(Icon::new(icon).size(px(14.)).text_color(color))
+            .icon(Icon::new(icon).size(tokens::ICON_BUTTON).text_color(color))
             .label(format!("{FOOTER_LABEL}: {}", summary.text))
             .px_2()
             .py_1()

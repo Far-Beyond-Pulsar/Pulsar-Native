@@ -19,6 +19,7 @@ use ui::{
     popover::Popover,
     v_flex, ActiveTheme, Sizable,
 };
+use ui_common::chrome;
 use ui_common::inspector::{Inspector, InspectorRow};
 use ui_common::inspector_model::CardDesc;
 
@@ -433,19 +434,13 @@ impl WorldSettingsPanelImpl {
     }
 
     fn render_header(&self, cx: &Context<WorldSettingsPanel>) -> impl IntoElement {
-        h_flex()
-            .w_full()
-            .px_4()
-            .py_3()
-            .border_b_1()
-            .border_color(cx.theme().border)
-            .child(
-                div()
-                    .text_base()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(cx.theme().foreground)
-                    .child("World Settings"),
-            )
+        chrome::header(cx).child(
+            div()
+                .text_base()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(cx.theme().foreground)
+                .child("World Settings"),
+        )
     }
 
     fn render_numeric_row(

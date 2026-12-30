@@ -218,7 +218,7 @@ impl Render for LoadingScreen {
                     .flex()
                     .flex_col()
                     .items_end()
-                    .gap(px(12.0))
+                    .gap_3p5()
                     .child(credits.logos(64.0, color))
                     .child(credits.texts(color).text_right())
             }))
@@ -239,7 +239,7 @@ impl Render for LoadingScreen {
                             .px(px(32.0))
                             .pt(px(24.0))
                             .pb(px(0.0))
-                            .gap(px(16.0))
+                            .gap_4()
                             .child(
                                 div()
                                     .flex()
@@ -251,11 +251,11 @@ impl Render for LoadingScreen {
                                         div()
                                             .flex()
                                             .flex_col()
-                                            .gap(px(4.0))
+                                            .gap_1()
                                             .child(
                                                 div()
-                                                    .text_2xl()
-                                                    .font_weight(FontWeight::EXTRA_BOLD)
+                                                    .text_lg()
+                                                    .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(gpui::white())
                                                     .child("PULSAR ENGINE"),
                                             )

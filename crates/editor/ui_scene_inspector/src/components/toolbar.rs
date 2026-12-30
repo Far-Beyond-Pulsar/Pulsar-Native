@@ -4,8 +4,9 @@
 use gpui::{prelude::*, *};
 use ui::{
     button::{Button, ButtonVariants as _},
-    h_flex, ActiveTheme, Disableable as _, IconName, Sizable as _,
+    ActiveTheme, Disableable as _, IconName, Sizable as _,
 };
+use ui_common::chrome;
 
 use crate::components::widgets::{caption, chip};
 use crate::screen::SceneInspectorView;
@@ -13,7 +14,6 @@ use crate::utils::format;
 
 impl SceneInspectorView {
     pub(crate) fn render_toolbar(&mut self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
         let current = self.scene.as_ref().map(|(id, _)| *id);
         let scenes: Vec<AnyElement> = self
             .scenes
@@ -41,17 +41,8 @@ impl SceneInspectorView {
             })
             .collect();
 
-        h_flex()
-            .w_full()
-            .flex_none()
+        chrome::toolbar(cx)
             .flex_wrap()
-            .items_center()
-            .gap_2()
-            .px_3()
-            .py_1p5()
-            .bg(theme.sidebar)
-            .border_b_1()
-            .border_color(theme.border)
             .child(
                 Button::new("history-back")
                     .ghost()
@@ -131,18 +122,9 @@ impl SceneInspectorView {
             self.refresh.scan_time.as_secs_f64() * 1000.0,
             self.refresh.read_time.as_secs_f64() * 1000.0,
         );
-        h_flex()
-            .w_full()
-            .flex_none()
-            .items_center()
-            .gap_3()
-            .px_3()
-            .py_1()
+        chrome::status_bar(cx)
             .text_xs()
             .text_color(theme.muted_foreground)
-            .bg(theme.sidebar)
-            .border_t_1()
-            .border_color(theme.border)
             .child(div().truncate().child(summary))
             .child(div().flex_1())
             .when_some(self.notice.clone(), |bar, (text, _)| {

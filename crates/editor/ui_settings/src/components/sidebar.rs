@@ -21,6 +21,7 @@ use ui::{
     scroll::Scrollbar,
     v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
 };
+use ui_common::tokens;
 
 use super::{empty_note, SettingsScreen};
 use crate::utils::model::{Target, TreeRow};
@@ -48,7 +49,7 @@ impl SettingsScreen {
                             .small()
                             .prefix(
                                 Icon::new(IconName::Search)
-                                    .size_4()
+                                    .size(tokens::ICON_BUTTON)
                                     .text_color(theme.muted_foreground),
                             )
                             .cleanable(),
@@ -151,38 +152,36 @@ impl SettingsScreen {
         let target = row.target;
         let click_id = row.id.clone();
 
-        h_flex()
-            .id(SharedString::from(format!("settings-tree-{}", row.id)))
-            .h(px(ROW_HEIGHT))
-            .mx_2()
-            .pl(px(8.0 + row.depth as f32 * INDENT))
-            .pr_2()
-            .gap_1p5()
-            .rounded(theme.radius)
-            .text_sm()
-            .text_color(if is_section && !selected {
-                theme.muted_foreground
-            } else {
-                foreground
-            })
-            .when_some(background, |this, bg| this.bg(bg))
-            .when(!selected, |this| {
-                this.hover(|this| this.bg(theme.sidebar_accent.opacity(0.5)))
-            })
-            .cursor_pointer()
-            .child(
-                div()
-                    .id(chevron_id)
-                    .w(px(16.0))
-                    .flex_shrink_0()
-                    .when(row.expandable, |this| {
+        let item =
+            h_flex()
+                .id(SharedString::from(format!("settings-tree-{}", row.id)))
+                .w_full()
+                .h(px(ROW_HEIGHT))
+                .pl(px(8.0 + row.depth as f32 * INDENT))
+                .pr_2()
+                .gap_1p5()
+                .rounded(theme.radius)
+                .text_sm()
+                .text_color(if is_section && !selected {
+                    theme.muted_foreground
+                } else {
+                    foreground
+                })
+                .when_some(background, |this, bg| this.bg(bg))
+                .when(!selected, |this| {
+                    this.hover(|this| this.bg(theme.sidebar_accent.opacity(0.5)))
+                })
+                .cursor_pointer()
+                .child(div().id(chevron_id).w(px(16.0)).flex_shrink_0().when(
+                    row.expandable,
+                    |this| {
                         this.child(
                             Icon::new(if row.expanded {
                                 IconName::ChevronDown
                             } else {
                                 IconName::ChevronRight
                             })
-                            .size_3p5()
+                            .size(tokens::ICON_ROW)
                             .text_color(theme.muted_foreground),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -190,17 +189,19 @@ impl SettingsScreen {
                             crate::handlers::toggle(this, &toggle_id);
                             cx.notify();
                         }))
-                    }),
-            )
-            .when_some(icon, |this, icon| {
-                this.child(Icon::new(icon).size_4().flex_shrink_0())
-            })
-            .child(div().flex_1().min_w_0().truncate().child(row.label))
-            .on_click(cx.listener(move |this, _, _, cx| {
-                crate::handlers::activate(this, target, &click_id);
-                cx.notify();
-            }))
-            .into_any_element()
+                    },
+                ))
+                .when_some(icon, |this, icon| {
+                    this.child(Icon::new(icon).size(tokens::ICON_BUTTON).flex_shrink_0())
+                })
+                .child(div().flex_1().min_w_0().truncate().child(row.label))
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    crate::handlers::activate(this, target, &click_id);
+                    cx.notify();
+                }));
+        // The list sizes a row to its content, so the row asks for the width
+        // and its margin is the padding around it.
+        div().w_full().px_2().child(item).into_any_element()
     }
 
     /// The row of the page shown is highlighted, and the row of the section

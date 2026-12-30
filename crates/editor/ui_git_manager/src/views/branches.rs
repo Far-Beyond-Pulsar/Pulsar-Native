@@ -1,10 +1,11 @@
 //! Branch tree (Tree layout sidebar) and the branch menu (both layouts).
 
-use super::chrome::TOP_BAR_HEIGHT;
 use super::common::{pill, placeholder, virtual_panel};
 use crate::{BranchRow, GitManager, ListState};
 use gpui::{prelude::FluentBuilder as _, *};
 use ui::{ActiveTheme as _, Icon, IconName, h_flex, input::TextInput, v_flex};
+use ui_common::chrome;
+use ui_common::tokens;
 
 const ROW_HEIGHT: f32 = 26.0;
 const INDENT: f32 = 12.0;
@@ -90,7 +91,7 @@ pub(crate) fn render_branch_menu(
         .child(
             v_flex()
                 .absolute()
-                .top(px(TOP_BAR_HEIGHT + 34.0))
+                .top(chrome::TOOLBAR_HEIGHT + px(34.0))
                 .left(px(130.))
                 .w(px(340.))
                 .h(px(420.))
@@ -154,7 +155,7 @@ fn render_row(row: BranchRow, cx: &mut Context<GitManager>) -> AnyElement {
                             } else {
                                 IconName::ChevronDown
                             })
-                            .size(px(12.))
+                            .size(tokens::ICON_ROW)
                             .text_color(muted_fg),
                         )
                 })
@@ -196,7 +197,7 @@ fn render_row(row: BranchRow, cx: &mut Context<GitManager>) -> AnyElement {
                     } else {
                         IconName::ChevronDown
                     })
-                    .size(px(12.))
+                    .size(tokens::ICON_ROW)
                     .text_color(muted_fg),
                 )
                 .child(
@@ -205,7 +206,7 @@ fn render_row(row: BranchRow, cx: &mut Context<GitManager>) -> AnyElement {
                     } else {
                         IconName::FolderOpen
                     })
-                    .size(px(13.))
+                    .size(tokens::ICON_ROW)
                     .text_color(muted_fg),
                 )
                 .child(div().text_xs().text_color(foreground).child(name))
@@ -252,7 +253,7 @@ fn render_row(row: BranchRow, cx: &mut Context<GitManager>) -> AnyElement {
                     } else {
                         IconName::GitBranch
                     })
-                    .size(px(12.))
+                    .size(tokens::ICON_ROW)
                     .text_color(if current { success } else { muted_fg }),
                 )
                 .child(
@@ -290,7 +291,11 @@ fn render_row(row: BranchRow, cx: &mut Context<GitManager>) -> AnyElement {
                         this.create_branch(create.clone(), cx);
                     }),
                 )
-                .child(Icon::new(IconName::Plus).size(px(12.)).text_color(primary))
+                .child(
+                    Icon::new(IconName::Plus)
+                        .size(tokens::ICON_ROW)
+                        .text_color(primary),
+                )
                 .child(
                     div()
                         .text_xs()
