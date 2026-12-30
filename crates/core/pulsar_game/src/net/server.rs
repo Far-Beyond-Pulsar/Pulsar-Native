@@ -26,8 +26,10 @@ use pulsar_scenedb::{ChangeCursor, Entity, World};
 use super::across::{Across, Near};
 use super::delivery::{Delivery, Shown};
 use super::fields::{Fields, PropertyWatch};
+use super::frames::Frames;
 use super::grid::{Complaints, Grid};
 use super::logs::Told;
+use super::on::{Base, On};
 use super::orders::{Heard, Order, Speaks, To, Unloaded};
 use super::protocol::Steered;
 use super::{layout, schema, Lanes, NetSettings, ServerStats};
@@ -67,6 +69,10 @@ pub(super) struct Object {
     pub answered: Vec<u8>,
     /// Its transform as last said, if it is not in the grid.
     pub said_place: Vec<u8>,
+    /// What that was relative to.
+    pub on: On,
+    /// What it is loose on.
+    pub base: Option<Base>,
     pub stable_id: String,
     pub seen: Seen,
     /// The player on another machine it belongs to.
@@ -178,6 +184,10 @@ pub(super) struct Server {
     /// This server has one zone of its world: gateways talk to the players,
     /// with numbers of their own for the objects.
     pub(super) zone: bool,
+    /// What replicated objects are relative to, as the players know it.
+    pub(super) frames: Frames,
+    /// Where the rigid frames that are not replicated were at the last send.
+    pub(super) stood_frames: HashMap<Entity, Stood>,
     /// What it and the zones next to it tell each other.
     pub(super) across: Option<Across>,
     /// The span of time of the last send, which servers of one world count
@@ -282,6 +292,8 @@ impl Server {
             capture: Duration::ZERO,
             zone: false,
             across: None,
+            frames: Frames::default(),
+            stood_frames: HashMap::new(),
             slot: 0,
         }
     }
@@ -330,6 +342,8 @@ impl Server {
         }
         self.numbers.clear();
         self.copies.clear();
+        self.stood_frames.clear();
+        self.frames = Frames::default();
         self.rules = None;
         self.logs = Told::default();
         self.told_states = false;

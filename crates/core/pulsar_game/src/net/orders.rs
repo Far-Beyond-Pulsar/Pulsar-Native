@@ -65,6 +65,8 @@ pub(super) struct Publication {
     pub slot: u64,
     /// What became of the segments, if the objects are in some.
     pub frame: Option<Frame>,
+    /// What is new of what its objects are relative to.
+    pub frames: super::frames::Changed,
     pub news: News,
 }
 

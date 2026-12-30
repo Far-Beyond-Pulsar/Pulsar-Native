@@ -8,6 +8,7 @@ use std::sync::Arc;
 
 use engine_backend::scene::SceneWorldExt;
 use pulsar_reflection::RUNTIME_TYPE_REGISTRY;
+use pulsar_scenedb::stream::FrameKey;
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_runtime::{same_value, write_value, WireEntity};
 use pulsar_script_vm::{Module, ReplicateTo, Value};
@@ -32,10 +33,11 @@ pub(super) fn is_property(field: u16) -> bool {
     field >= PROPERTIES
 }
 
-/// A transform as a value: the position as it is, each angle in 16 bits, and
-/// the scale unless it is 1.
-pub(super) fn write_place(lanes: &Lanes) -> Vec<u8> {
-    let mut bytes = Vec::with_capacity(42);
+/// A transform as a value: what it is relative to, the position as it is, each
+/// angle in 16 bits, and the scale unless it is 1.
+pub(super) fn write_place(frame: FrameKey, lanes: &Lanes) -> Vec<u8> {
+    let mut bytes = Vec::with_capacity(50);
+    bytes.extend_from_slice(&frame.0.to_le_bytes());
     for position in &lanes[..3] {
         bytes.extend_from_slice(&position.to_le_bytes());
     }
@@ -52,7 +54,9 @@ pub(super) fn write_place(lanes: &Lanes) -> Vec<u8> {
 }
 
 /// The transform in `bytes`; `None` when it is none.
-pub(super) fn read_place(bytes: &[u8]) -> Option<Lanes> {
+pub(super) fn read_place(bytes: &[u8]) -> Option<(FrameKey, Lanes)> {
+    let (frame, bytes) = bytes.split_first_chunk()?;
+    let frame = FrameKey(u64::from_le_bytes(*frame));
     let mut lanes = [1.0; 9];
     let (head, scale) = bytes.split_at_checked(30)?;
     for (lane, bytes) in lanes.iter_mut().zip(head[..24].chunks_exact(8)) {
@@ -68,7 +72,7 @@ pub(super) fn read_place(bytes: &[u8]) -> Option<Lanes> {
         }
     }
     let usable = matches!(scale.len(), 0 | 12) && lanes.iter().all(|lane| lane.is_finite());
-    usable.then_some(lanes)
+    usable.then_some((frame, lanes))
 }
 
 /// A replicated property of one of an object's components.
@@ -356,12 +360,13 @@ mod tests {
         for scale in [[1.0; 3], [2.0, 0.5, 1.0]] {
             let [x, y, z] = scale;
             let lanes = [1.0e7, -2.5, 0.125, 90.0, -45.0, 179.0, x, y, z];
-            let bytes = write_place(&lanes);
-            let read = read_place(&bytes).expect("it is one");
+            let bytes = write_place(FrameKey(7), &lanes);
+            let (frame, read) = read_place(&bytes).expect("it is one");
+            assert_eq!(frame, FrameKey(7));
             let near = lanes.iter().zip(&read).all(|(a, b)| (a - b).abs() < 0.01);
             assert!(near, "{read:?}");
             assert!(read_place(&bytes[1..]).is_none());
         }
-        assert!(read_place(&[0xFF; 30]).is_none(), "no number");
+        assert!(read_place(&[0xFF; 38]).is_none(), "no number");
     }
 }

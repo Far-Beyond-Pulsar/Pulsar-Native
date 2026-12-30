@@ -6,12 +6,13 @@ use bincode::{Decode, Encode};
 use engine_backend::scene::level_streaming::layers::LayerState;
 use pulsar_scene_model::piloted::{Ask, Stand};
 use pulsar_scenedb::cells::Ack;
+use pulsar_scenedb::stream::FrameKey;
 
 use super::states;
 use crate::logs::Piece;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 20;
+pub(super) const PROTOCOL: u32 = 21;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
@@ -364,17 +365,20 @@ pub(super) fn decode<T: Decode<()>>(mut bytes: &[u8]) -> impl Iterator<Item = Op
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Report {
     pub ack: Ack,
+    /// What that is relative to ([`super::on::On::key`]).
+    pub frame: FrameKey,
     pub view: [f64; 3],
 }
 
-const REPORT: usize = 4 + 8 + 3 * 8;
+const REPORT: usize = 4 + 8 + 8 + 3 * 8;
 
 impl Report {
     pub fn to_bytes(self) -> [u8; REPORT] {
         let mut bytes = [0; REPORT];
         bytes[..4].copy_from_slice(&self.ack.newest.to_le_bytes());
         bytes[4..12].copy_from_slice(&self.ack.received.to_le_bytes());
-        for (to, value) in bytes[12..].chunks_exact_mut(8).zip(self.view) {
+        bytes[12..20].copy_from_slice(&self.frame.0.to_le_bytes());
+        for (to, value) in bytes[20..].chunks_exact_mut(8).zip(self.view) {
             to.copy_from_slice(&value.to_le_bytes());
         }
         bytes
@@ -392,7 +396,8 @@ impl Report {
                 newest: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
                 received: u64::from_le_bytes(long(4)),
             },
-            view: [12, 20, 28].map(|at| f64::from_le_bytes(long(at))),
+            frame: FrameKey(u64::from_le_bytes(long(12))),
+            view: [20, 28, 36].map(|at| f64::from_le_bytes(long(at))),
         })
     }
 }
@@ -513,6 +518,7 @@ mod tests {
                 newest: 70_000,
                 received: u64::MAX - 5,
             },
+            frame: FrameKey(31),
             view: [1.5, -2.0e9, 0.0],
         };
         assert_eq!(Report::from_bytes(&report.to_bytes()), Some(report));
