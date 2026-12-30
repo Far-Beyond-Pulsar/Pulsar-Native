@@ -19,7 +19,6 @@ use ui::{
 use ui_common::PulsarWindowExt as _;
 use window_manager::{PulsarWindow, WindowConfig};
 
-
 /// The matched issues the notice has to show: none when the run skips it, else
 /// those whose id is not in `dismissed` (comma-separated). One that advises
 /// another graphics API was asked about before the editor made its device.
