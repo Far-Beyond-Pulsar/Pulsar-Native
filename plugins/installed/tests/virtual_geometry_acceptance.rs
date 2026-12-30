@@ -431,17 +431,14 @@ fn vg_settings(mode: VirtualGeometryMode) -> VirtualGeometrySettings {
     }
 }
 
-/// A scene with the dense sphere, optionally carrying the VG component. The
-/// object is made by the editor's own command, so it has an id for the
-/// by-name component functions.
-fn scene(vg: Option<VirtualGeometryComponent>) -> (LevelEditorState, String) {
-    let mut state = LevelEditorState::new();
-    let id = execute_command(
-        &mut state,
+/// An empty object made by the editor's own command.
+fn add_empty(state: &mut LevelEditorState, name: &str) -> String {
+    execute_command(
+        state,
         SceneCommand::AddObject {
             data: SceneObjectData {
                 id: String::new(),
-                name: "dense sphere".to_string(),
+                name: name.to_string(),
                 object_type: ObjectType::Empty,
                 transform: Transform::default(),
                 visible: true,
@@ -458,13 +455,29 @@ fn scene(vg: Option<VirtualGeometryComponent>) -> (LevelEditorState, String) {
     .affected_ids
     .first()
     .cloned()
-    .expect("AddObject creates an object");
+    .expect("AddObject creates an object")
+}
+
+/// A scene with the dense sphere, optionally carrying the VG component. The
+/// object is made by the editor's own command, so it has an id for the
+/// by-name component functions.
+fn scene(vg: Option<VirtualGeometryComponent>) -> (LevelEditorState, String) {
+    scene_of(dense_mesh(), vg)
+}
+
+/// [`scene`] of `mesh`.
+fn scene_of(
+    mesh: StaticMeshComponent,
+    vg: Option<VirtualGeometryComponent>,
+) -> (LevelEditorState, String) {
+    let mut state = LevelEditorState::new();
+    let id = add_empty(&mut state, "dense sphere");
     let object = {
         let mut world = state.scene.world_mut();
         let object = world.entity_for(&id).expect("object exists");
         let mesh = StaticMeshComponent {
             virtual_geometry: vg.is_some(),
-            ..dense_mesh()
+            ..mesh
         };
         pulsar_world_registry::attach_value(&mut world, object, mesh).expect("attach mesh");
         if let Some(vg) = vg {
@@ -593,6 +606,109 @@ fn virtual_geometry_matches_the_classic_render_and_off_restores_it() {
         o.color_pixels * 200 <= o.covered && o.depth_texels * 200 <= o.covered,
         "with VG Off the mesh must draw as the classic path does: {o:?}"
     );
+}
+
+/// The dense sphere painted red on its right and blue on its left, white
+/// where its material does not ask for the colours, under a light by the camera.
+fn painted_scene(tinted: bool, vg: bool) -> LevelEditorState {
+    let mut mesh = dense_mesh();
+    let mut vertices = mesh.vertices.to_vec();
+    for vertex in &mut vertices {
+        let red = (vertex.position[0] / RADIUS * 4.0).clamp(-1.0, 1.0) * 0.5 + 0.5;
+        vertex.set_linear_color([red, 0.0, 1.0 - red, 1.0]);
+    }
+    let content: u128 = 0x5eed_c0de_0000_0000_0000_0000_d3a5_e0c0;
+    mesh.vertices = vertices.into();
+    mesh.mesh_asset = MeshAssetPath::generated(content);
+    mesh.geometry_key = MeshGeometryKey(content);
+    mesh.material_slots.slots[0].surface_override = Some(
+        installed_plugins::meshes_plugin::meshes_component::mesh_cache::ImportedSurfaceMaterial {
+            base_color: [0.8, 0.8, 0.8, 1.0],
+            roughness: 0.9,
+            metallic: 0.0,
+            alpha: 1.0,
+            vertex_colors: tinted,
+            ..Default::default()
+        },
+    );
+    let (mut state, _) = scene_of(mesh, vg.then(VirtualGeometryComponent::default));
+    let light = add_empty(&mut state, "light");
+    move_to(&mut state, &light, [0.0, RADIUS, RADIUS * 3.0]);
+    let mut value = pulsar_reflection::REGISTRY
+        .create_instance("LightComponent")
+        .and_then(|instance| instance.to_json().ok())
+        .expect("a light");
+    *value
+        .pointer_mut("/intensity/intensity")
+        .expect("the class shape") = json!(2.0e7);
+    components::add_component(
+        &mut state.scene.world_mut(),
+        &light,
+        "LightComponent".to_string(),
+        value,
+    );
+    state
+}
+
+/// The mean colour of the sphere's left and right, away from its middle and edge.
+fn halves(frame: &Frame) -> [[f32; 3]; 2] {
+    let size = SIZE as usize;
+    [size * 7 / 16, size * 9 / 16].map(|middle| {
+        let mut sum = [0.0f32; 3];
+        for y in size * 7 / 16..size * 9 / 16 {
+            for x in middle - 4..middle + 4 {
+                for (sum, value) in sum.iter_mut().zip(&frame.color[4 * (y * size + x)..]) {
+                    *sum += f32::from(*value) / (8 * size / 8) as f32;
+                }
+            }
+        }
+        sum
+    })
+}
+
+/// Vertex colours tint a mesh whose material asks for them, the same from the
+/// classic path and from virtual geometry, and leave the others alone.
+#[test]
+fn vertex_colours_tint_a_mesh_by_either_path() {
+    let Some(harness) = setup() else { return };
+    let render = |tinted: bool, vg: bool| {
+        let state = painted_scene(tinted, vg);
+        let mut renderer = harness.renderer(&state);
+        installed_plugins::meshes_plugin::meshes_component::host_part::set_virtual_geometry_settings(
+            &mut renderer,
+            Some(vg_settings(VirtualGeometryMode::Auto)),
+        );
+        let frame = if vg {
+            harness.until_ready(&mut renderer)
+        } else {
+            harness.until_drawn(&mut renderer, Frame::has_geometry)
+        };
+        let path = if vg { "clusters" } else { "classic" };
+        frame.dump(&format!(
+            "colours_{path}_{}",
+            if tinted { "tinted" } else { "plain" }
+        ));
+        println!("{path}, tinted {tinted}: {:?}", halves(&frame));
+        frame
+    };
+    let (classic, clusters) = (render(true, false), render(true, true));
+    for frame in [&classic, &clusters] {
+        let [left, right] = halves(frame);
+        assert!(left[2] > 60.0 && left[2] > 2.0 * left[0], "left {left:?}");
+        assert!(
+            right[0] > 60.0 && right[0] > 2.0 * right[2],
+            "right {right:?}"
+        );
+    }
+    let d = clusters.difference(&classic);
+    println!("painted clusters vs classic: {d:?}");
+    assert!(d.color_pixels * 100 <= d.covered * 3, "{d:?}");
+
+    let [left, right] = halves(&render(false, false));
+    for half in [left, right] {
+        assert!(half[0] > 60.0, "{half:?}");
+        assert!((half[0] - half[2]).abs() < 0.25 * half[0], "{half:?}");
+    }
 }
 
 #[test]
