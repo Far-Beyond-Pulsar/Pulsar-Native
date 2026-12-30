@@ -32,3 +32,4 @@ pub use toolbar::SetToolMode;
 pub use toolbar::{GlobalToolbarView, ToolbarView, GLOBAL_TOOLBAR_HEIGHT};
 pub use viewport::ViewportPanel;
 pub use world_settings::WorldSettingsPanelImpl;
+pub(crate) use world_settings::WorldSettingsWatch;
