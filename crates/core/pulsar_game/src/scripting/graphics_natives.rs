@@ -38,7 +38,7 @@ pub(crate) fn attach(world: &World, control: &GameControl) {
 
 /// The control of the host that runs `host`'s script; a detached one, which
 /// nothing follows, outside a game (a construction preview).
-fn control(host: &mut Host<'_>) -> GameControl {
+pub(super) fn control(host: &mut Host<'_>) -> GameControl {
     let attached = host.world().extension::<Attached>();
     let control = attached
         .0

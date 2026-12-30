@@ -173,6 +173,8 @@ pub struct TickLoop {
     /// (`crate::net`).
     pub(crate) net: Option<Box<crate::net::NetSession>>,
     pub(crate) net_launch: Option<crate::net::NetLaunch>,
+    /// The relay to use instead of the project's (`TickLoop::set_relay`).
+    pub(crate) relay: Option<String>,
     /// Who plays here, once a network asked.
     pub(crate) player: Option<crate::net::HeldKey>,
     /// What scripts ask of the host, and level events for it.
@@ -343,6 +345,7 @@ impl TickLoop {
             debug_stopped: false,
             net: None,
             net_launch: None,
+            relay: None,
             player: None,
             control: Default::default(),
             _asset_reloads: Some(asset_reloads),
@@ -436,6 +439,7 @@ impl TickLoop {
             debug_stopped: false,
             net: None,
             net_launch: None,
+            relay: None,
             player: None,
             control: Default::default(),
             _asset_reloads: None,
@@ -1067,6 +1071,8 @@ impl TickLoop {
         self.close_kept_world();
         self.end_net();
         self.cancel_level_requests();
+        self.levels.loading.end();
+        self.control.set_load_progress(None);
         self.pace_sublevels(false);
         // What the player saved is on disk before the game is gone.
         self.poll_save_jobs(true);

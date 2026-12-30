@@ -1,5 +1,6 @@
 //! The Project Settings "Game" page: the default level, the levels a build
-//! includes, the game instance class and what ships of the project's packages.
+//! includes, the game instance class, the loading screen and what ships of the
+//! project's packages.
 //!
 //! These live in the project's `Pulsar/project.json`, the file a
 //! packaged game reads, not in the settings database: the window edits the
@@ -31,10 +32,13 @@ pub const GAME_INSTANCE: &str = "game_instance";
 pub const LEVELS: &str = "levels";
 /// Whether a packaged game leaves out the package files it does not use.
 pub const ONLY_USED_PACKAGE_FILES: &str = "only_used_package_files";
+/// Whether levels load behind a loading screen; absent means they do.
+pub const LOADING_SCREEN: &str = "loading_screen";
 /// The keys of the page.
-const KEYS: [&str; 4] = [
+const KEYS: [&str; 5] = [
     STARTUP_LEVEL,
     GAME_INSTANCE,
+    LOADING_SCREEN,
     LEVELS,
     ONLY_USED_PACKAGE_FILES,
 ];
@@ -208,6 +212,23 @@ impl GameSettings {
         }
     }
 
+    /// Whether levels load behind a loading screen.
+    pub fn loading_screen(&self) -> bool {
+        self.edited
+            .get(LOADING_SCREEN)
+            .and_then(Value::as_bool)
+            .unwrap_or(true)
+    }
+
+    pub fn set_loading_screen(&mut self, shown: bool) {
+        if shown {
+            self.edited.shift_remove(LOADING_SCREEN);
+        } else {
+            self.edited
+                .insert(LOADING_SCREEN.into(), Value::Bool(false));
+        }
+    }
+
     /// Put the key back to its default: absent.
     pub fn reset(&mut self, key: &str) {
         self.edited.shift_remove(key);
@@ -355,12 +376,20 @@ pub fn rows() -> Vec<SettingInfo> {
             2,
         ),
         row(
+            LOADING_SCREEN,
+            "Loading Screen",
+            "Cover the picture with a progress bar while a level loads, and start the level once \
+             its meshes and textures are there. Widgets of the game instance draw over it, for a \
+             loading screen of your own. Off: the level appears piece by piece.",
+            3,
+        ),
+        row(
             ONLY_USED_PACKAGE_FILES,
             "Ship Only Used Package Files",
             "Leave out the files of the project's packages that the game's levels, classes and \
              assets do not use. The game gets smaller. A package file that only a script names \
              is then missing from it. Off: every file of every package ships.",
-            3,
+            4,
         ),
     ]
 }
@@ -494,6 +523,22 @@ mod tests {
         game.set_only_used_package_files(false);
         game.save().unwrap();
         assert!(!read().only_used_package_files);
+        assert_eq!(file(&dir), serde_json::json!({ "name": "G" }));
+    }
+
+    #[test]
+    fn the_loading_screen_is_written_only_when_off() {
+        let dir = project(r#"{ "name": "G" }"#);
+        let mut game = GameSettings::load(dir.path());
+        assert!(game.loading_screen() && !game.is_changed(LOADING_SCREEN));
+        game.set_loading_screen(false);
+        game.save().unwrap();
+        let bytes = std::fs::read(dir.path().join("Pulsar/project.json")).unwrap();
+        let read = pulsar_content::ProjectSettings::from_json(&bytes).unwrap();
+        assert!(!read.shows_loading_screen(), "the key the game reads");
+        assert!(!GameSettings::load(dir.path()).loading_screen());
+        game.set_loading_screen(true);
+        game.save().unwrap();
         assert_eq!(file(&dir), serde_json::json!({ "name": "G" }));
     }
 

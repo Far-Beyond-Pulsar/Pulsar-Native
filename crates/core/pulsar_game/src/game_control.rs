@@ -118,6 +118,10 @@ struct State {
     input_locked: AtomicBool,
     /// Bits of the game time's factor, `^` 1.0's: zero is undilated.
     time_scale: AtomicU32,
+    /// Bits of how much of the level on its way is loaded, `^` 1.0's: zero is
+    /// all of it, with nothing on its way.
+    load_progress: AtomicU32,
+    is_loading: AtomicBool,
     landing: Mutex<Option<DVec3>>,
     /// 0: the game has not set a cap; else the cap plus one.
     frame_rate_cap: AtomicU64,
@@ -175,6 +179,27 @@ impl GameControl {
         self.0
             .time_scale
             .store(scale.to_bits() ^ 1.0f32.to_bits(), Ordering::SeqCst);
+    }
+
+    /// How much of the level that was asked for is loaded, 0 to 1; 1 while
+    /// none is on its way.
+    pub fn load_progress(&self) -> f32 {
+        f32::from_bits(self.0.load_progress.load(Ordering::SeqCst) ^ 1.0f32.to_bits())
+    }
+
+    /// Whether a level that was asked for is on its way, also while the one
+    /// before it is still played.
+    pub fn is_loading(&self) -> bool {
+        self.0.is_loading.load(Ordering::SeqCst)
+    }
+
+    /// `None`: no level is on its way.
+    pub(crate) fn set_load_progress(&self, progress: Option<f32>) {
+        let bits = progress.unwrap_or(1.0).to_bits() ^ 1.0f32.to_bits();
+        self.0.load_progress.store(bits, Ordering::SeqCst);
+        self.0
+            .is_loading
+            .store(progress.is_some(), Ordering::SeqCst);
     }
 
     /// Whether a click in [`InputMode::Game`] leaves the cursor alone.

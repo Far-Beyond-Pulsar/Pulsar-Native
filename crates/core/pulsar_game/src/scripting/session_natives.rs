@@ -47,8 +47,8 @@ inventory::submit! {
         build: || {
             NativeFn::builder("session::join")
                 .doc(
-                    "Join the multiplayer game at `address` (`host:port`). The game goes on as \
-                     it is until the server answers; then the current level ends and the \
+                    "Join the multiplayer game at `address` (`host:port`, or the join code its \
+                     host was given). The game goes on as it is until the server answers; then the current level ends and the \
                      server's loads. The event `SessionStarted` says whether it worked, with \
                      an error text that is empty when it did.",
                 )
@@ -115,6 +115,27 @@ inventory::submit! {
                 .attr("category", "Multiplayer")
                 .attr("display_name", "Get Remote Player Count")
                 .build(|host: &mut Host<'_>| standing(host.world()).remote_players as i64)
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("session::join_code")
+                .doc(
+                    "The code that players in other homes give to Join Game to join the game \
+                     hosted here, like `7KQ2-M9XD`. Empty when this game does not host, when the \
+                     project has no relay (Project Settings, Multiplayer), and until the relay \
+                     answered: the event `JoinCodeChanged` says when that is.",
+                )
+                .side_effect_free()
+                .attr("category", "Multiplayer")
+                .attr("display_name", "Get Join Code")
+                .build(|host: &mut Host<'_>| {
+                    let code = standing(host.world()).code;
+                    code.map(|code| code.to_string()).unwrap_or_default()
+                })
         },
     }
 }
