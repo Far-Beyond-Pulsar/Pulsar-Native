@@ -18,7 +18,7 @@ use ui::collab::proto::document::{CollabDocument, DocumentRegistry};
 use ui::collab::proto::share::{Node, To};
 use ui::collab::proto::DocumentId;
 use ui::collab::{project_relative, Shared};
-use ui::dock::{DockItem, LazyPanel, PanelView};
+use ui::dock::{LazyPanel, PanelView};
 use ui::ContextModal as _;
 
 use super::PulsarApp;
@@ -372,21 +372,13 @@ struct Tab {
     file: Option<PathBuf>,
 }
 
-/// Every tab of the window's dock.
+/// Every editor tab of the window.
 fn tabs(app: &PulsarApp, cx: &App) -> Vec<Tab> {
-    fn visit(item: &DockItem, out: &mut Vec<Tab>, cx: &App) {
-        match item {
-            DockItem::Split { items, .. } => items.iter().for_each(|child| visit(child, out, cx)),
-            DockItem::Tabs { view, .. } => {
-                out.extend(view.read(cx).all_panels().into_iter().map(|panel| Tab {
-                    file: panel.panel_file_path(cx),
-                    panel,
-                }));
-            }
-            DockItem::Tiles { .. } | DockItem::Panel { .. } => {}
-        }
-    }
-    let mut out = Vec::new();
-    visit(app.state.dock_area.read(cx).items(), &mut out, cx);
-    out
+    super::open_editors::center_tabs(&app.state.dock_area, cx)
+        .into_iter()
+        .map(|open| Tab {
+            file: open.panel.panel_file_path(cx),
+            panel: open.panel,
+        })
+        .collect()
 }

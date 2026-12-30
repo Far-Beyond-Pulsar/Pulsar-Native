@@ -1,5 +1,57 @@
+//! The editor tabs open in the window's centre: the live list, and the snapshot
+//! of it that the AI tools read from their own threads.
+
+use gpui::{App, Entity, Window};
 use serde_json::json;
-use std::sync::{LazyLock, RwLock};
+use std::sync::{Arc, LazyLock, RwLock};
+use ui::dock::{DockArea, DockPlacement, PanelView, TabPanel};
+
+/// An open editor tab and where it lives.
+pub(super) struct OpenTab {
+    pub tabs: Entity<TabPanel>,
+    pub local_ix: usize,
+    pub panel: Arc<dyn PanelView>,
+}
+
+/// Every editor tab in the centre of `dock`, in order, across splits. A tab's
+/// position here is its index for the sidebar and the AI tools.
+///
+/// Walks the live tab groups. `DockArea::items` is what the centre was last set
+/// to, and holds no group once one is split.
+pub(super) fn center_tabs(dock: &Entity<DockArea>, cx: &App) -> Vec<OpenTab> {
+    dock.read(cx)
+        .tab_panels(cx)
+        .into_iter()
+        .filter(|(placement, _)| *placement == DockPlacement::Center)
+        .flat_map(|(_, tabs)| {
+            tabs.read(cx)
+                .all_panels()
+                .into_iter()
+                .enumerate()
+                .map(move |(local_ix, panel)| OpenTab {
+                    tabs: tabs.clone(),
+                    local_ix,
+                    panel,
+                })
+        })
+        .collect()
+}
+
+/// Show the tab at `index` of [`center_tabs`]. `false` when there is none.
+pub(super) fn activate(
+    dock: &Entity<DockArea>,
+    index: usize,
+    window: &mut Window,
+    cx: &mut App,
+) -> bool {
+    let Some(open) = center_tabs(dock, cx).into_iter().nth(index) else {
+        return false;
+    };
+    open.tabs.update(cx, |tabs, cx| {
+        tabs.set_active_tab(open.local_ix, window, cx)
+    });
+    true
+}
 
 #[derive(Clone, Debug)]
 pub struct OpenEditorInfo {
@@ -14,7 +66,32 @@ pub struct OpenEditorInfo {
 static OPEN_EDITORS: LazyLock<RwLock<Vec<OpenEditorInfo>>> =
     LazyLock::new(|| RwLock::new(Vec::new()));
 
-pub fn set_snapshot(snapshot: Vec<OpenEditorInfo>) {
+fn list(dock: &Entity<DockArea>, cx: &App) -> Vec<OpenEditorInfo> {
+    center_tabs(dock, cx)
+        .into_iter()
+        .enumerate()
+        .map(|(index, open)| {
+            let panel_name = open.panel.panel_name(cx).to_string();
+            OpenEditorInfo {
+                index,
+                tab_name: open
+                    .panel
+                    .tab_name(cx)
+                    .map_or_else(|| panel_name.clone(), |name| name.to_string()),
+                panel_name,
+                is_active: open.tabs.read(cx).active_tab_index() == Some(open.local_ix),
+                file_path: open
+                    .panel
+                    .panel_file_path(cx)
+                    .map(|path| path.display().to_string()),
+            }
+        })
+        .collect()
+}
+
+/// Bring the AI tools' snapshot up to date with the tabs of `dock`.
+pub(super) fn refresh_snapshot(dock: &Entity<DockArea>, cx: &App) {
+    let snapshot = list(dock, cx);
     if let Ok(mut lock) = OPEN_EDITORS.write() {
         *lock = snapshot;
     }

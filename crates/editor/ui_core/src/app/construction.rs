@@ -504,9 +504,17 @@ pub(super) fn finish_construction(
         |app, _, event: &ui::dock::DockEvent, window, cx| {
             if matches!(event, ui::dock::DockEvent::LayoutChanged) {
                 app.install_tab_preview_handlers(window, cx);
+                app.refresh_open_editor_snapshot(cx);
             }
         },
     )
+    .detach();
+    // The centre's first split says that the layout changed before it is made,
+    // and only notifies once it is.
+    cx.observe_in(&dock_area, window, |app, _, window, cx| {
+        app.install_tab_preview_handlers(window, cx);
+        app.refresh_open_editor_snapshot(cx);
+    })
     .detach();
 
     // Populate the open-editor snapshot so the AI can see tabs that were created

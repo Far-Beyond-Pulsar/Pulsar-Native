@@ -175,8 +175,8 @@ mod tests {
     };
     use ui::Placement;
 
-    use super::show_file;
-    use crate::app::PulsarApp;
+    use super::{show_file, OpenTarget};
+    use crate::app::{open_editors, PulsarApp};
 
     /// A stand-in editor tab for one file.
     struct Page {
@@ -304,6 +304,39 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(shown, Ok(true));
         assert_eq!(tab_files(&tabs, cx), before, "no second editor");
+    }
+
+    #[gpui::test]
+    fn the_ai_tools_see_and_switch_tabs_across_a_split(cx: &mut TestAppContext) {
+        let _globals = crate::app::engine_globals();
+        let project = tempfile::tempdir().unwrap();
+        let files = ["Arena.level", "Canyon.level", "Dunes.level"].map(|f| project.path().join(f));
+        let (window, tabs) = editor_with_tabs(cx, project.path(), &files[..2]);
+        cx.update_window(window, |_, window, cx| {
+            let beside = page(&files[2], cx);
+            tabs.update(cx, |tabs, cx| {
+                tabs.add_panel_at(beside, Placement::Right, None, window, cx)
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+
+        // The split itself brought the list up to date.
+        let list = open_editors::snapshot_json();
+        let listed: Vec<_> = list["editors"].as_array().unwrap().iter().collect();
+        let paths: Vec<_> = listed.iter().map(|e| e["file_path"].as_str()).collect();
+        assert_eq!(paths, files.each_ref().map(|file| file.to_str()));
+
+        let dock = cx.read(|cx| cx.global::<OpenTarget>().dock.clone());
+        let mut switch = |index| {
+            cx.update_window(window, |_, window, cx| {
+                open_editors::activate(&dock, index, window, cx)
+            })
+            .unwrap()
+        };
+        assert!(switch(0));
+        assert!(!switch(files.len()));
+        assert_eq!(active_file(&tabs, cx).as_deref(), Some(files[0].as_path()));
     }
 
     #[gpui::test]
