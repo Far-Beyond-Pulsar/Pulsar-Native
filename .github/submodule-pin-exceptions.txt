@@ -1,2 +1,2 @@
-plugins/vendor/publisher_steam a77a203f009f8b228260d60544248aacacef7237 Far-Beyond-Pulsar/Plugin_Steam#3
+plugins/vendor/publisher_steam a28e013f98d98766c55df7a330bd051a46e63dbd Far-Beyond-Pulsar/Plugin_Steam#3
 docs a200055847fdc0f99832b86f2b505c0e76cc61bc Far-Beyond-Pulsar/docs#200
