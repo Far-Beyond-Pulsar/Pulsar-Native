@@ -1592,6 +1592,10 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     && self.control.input_mode() == InputMode::Game
                     && !self.control.input_locked();
                 let time_scale = self.control.time_scale();
+                // The first window, or any once that is closed.
+                let tells_picture = self
+                    .primary_window
+                    .is_none_or(|first| first == handle || !self.windows.contains_key(&first));
                 if let Some(gw) = self.windows.get_mut(&handle) {
                     // Lock wait, scene step and camera, for `frame_stats`.
                     let mut sampled = [std::time::Duration::ZERO; 3];
@@ -1644,6 +1648,10 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                         return;
                     }
                     gw.finish_stats(sampled);
+                    if tells_picture && self.control.is_loading() {
+                        let (is_building, is_settling) = gw.renderer.picture_pending();
+                        self.control.tell_picture(is_building, is_settling);
+                    }
                     // Asked of the window: one that never had focus gets no
                     // event saying so.
                     if let Some(interval) = unfocused_interval {

@@ -252,3 +252,73 @@ fn a_level_behind_the_screen_waits_for_its_assets() {
     assert!(rises(&seen), "{seen:?}");
     assert_eq!(bound, Some(1));
 }
+
+/// A game that waits for the window's picture of its first level.
+fn game_before_its_picture(project: &std::path::Path) -> TickLoop {
+    let mut game = slow_game(project);
+    game.levels.is_slow = false;
+    game.control.will_tell_picture();
+    game.request_level("a.level");
+    let started = Instant::now();
+    while !matches!(game.levels.stage, Stage::Assets { .. }) {
+        game.tick_once();
+        assert!(started.elapsed().as_secs() < 30, "the level never came");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    game
+}
+
+#[test]
+fn the_first_level_begins_once_the_window_shows_it_whole() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let before = pulsar_content::current();
+    let project = tempfile::tempdir().unwrap();
+    let mut game = game_before_its_picture(project.path());
+    let mut waits_after = |is_building, is_settling| {
+        game.control.tell_picture(is_building, is_settling);
+        game.tick_once();
+        let waits = game.level_load_pending();
+        assert_eq!(waits, screen(&game).is_some());
+        waits
+    };
+    let mut seen = Vec::new();
+    // The pipeline builds, then draws; the frame asks for more; it is whole.
+    for (is_building, is_settling) in [
+        (true, true),
+        (true, false),
+        (false, false),
+        (false, true),
+        (false, false),
+        (false, false),
+        (false, false),
+    ] {
+        seen.push(waits_after(is_building, is_settling));
+    }
+    pulsar_content::set_current(before);
+    assert_eq!(seen, [true, true, true, true, true, true, false]);
+}
+
+#[test]
+fn a_level_waits_for_the_pipeline_without_frames_but_not_for_a_minimized_window() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let before = pulsar_content::current();
+    let project = tempfile::tempdir().unwrap();
+    let mut game = game_before_its_picture(project.path());
+    let idle = RENDER_LOOP_IDLE + Duration::from_millis(50);
+    std::thread::sleep(idle);
+    game.tick_once();
+    let waits_for_pipeline = game.level_load_pending();
+    game.control.tell_picture(false, true);
+    game.tick_once();
+    let waits_for_picture = game.level_load_pending();
+    std::thread::sleep(idle);
+    game.tick_once();
+    let waits_for_nobody = game.level_load_pending();
+    pulsar_content::set_current(before);
+    assert!(waits_for_pipeline && waits_for_picture);
+    assert!(!waits_for_nobody);
+}

@@ -666,6 +666,20 @@ impl SceneRenderer {
             || crate::scene::textures_settling(&self.scene.read_traced())
     }
 
+    /// What keeps the last drawn frame from showing the scene whole: whether the
+    /// pipeline is still building (a pipeline that is missing or does not
+    /// build is not), and whether the renderer, its shaders or the scene's
+    /// content still finish what they show.
+    pub fn picture_pending(&self) -> (bool, bool) {
+        let is_building = self.renderer.pipeline_change_pending()
+            || matches!(
+                self.renderer.pipeline_status(),
+                helio::PipelineStatus::Building { .. }
+            );
+        let is_settling = helio_core::compile::in_flight() > 0 || self.needs_frame();
+        (is_building, is_settling)
+    }
+
     /// Whether the scene's content said it is still settling (a world
     /// building, requests waiting on the renderer): its scene subsystems
     /// need steps to take what finished.

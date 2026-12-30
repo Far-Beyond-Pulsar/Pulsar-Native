@@ -197,7 +197,7 @@ impl TickLoop {
     }
 
     fn wait_for_assets(&mut self, incoming: Incoming, mut wait: AssetWait) -> Turn {
-        if self.assets_are_in(&mut wait) {
+        if self.is_ready_to_begin(&mut wait) {
             self.finish_level(incoming);
             return Turn::Play;
         }

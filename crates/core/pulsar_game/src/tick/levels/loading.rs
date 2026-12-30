@@ -1,6 +1,6 @@
 //! What is shown and told while a level is on its way: how much of it is
 //! loaded, the loading screen over the world, and the wait behind that screen
-//! for the level's assets.
+//! for the level's assets and for the window to show them.
 //!
 //! The screen is a request to whoever draws the world's interface
 //! (`presentation::Presentation::show_loading`); the widgets of the game
@@ -40,6 +40,14 @@ const ASSET_WAIT: Duration = Duration::from_secs(30);
 /// A render loop that has not taken in assets for this long draws nothing (its
 /// window is minimized): the tick does it instead.
 const RENDER_LOOP_IDLE: Duration = Duration::from_millis(500);
+
+/// The longest the picture of a level that has its assets is waited for, once
+/// there is one. Content that never stops settling must not hold the game.
+const SETTLE_WAIT: Duration = Duration::from_secs(5);
+
+/// How many frames in a row need nothing more before a level begins. What a
+/// frame asks the renderer for comes back a frame or two later.
+const SETTLED_FRAMES: u64 = 3;
 
 /// The smallest step of progress a game is told of.
 const STEP: f32 = 0.01;
@@ -93,6 +101,19 @@ pub(super) struct AssetWait {
     pumped_at: Instant,
     /// The most assets that were missing at once.
     most: usize,
+    are_in: bool,
+    picture: PictureWait,
+}
+
+/// The wait for a picture of the level.
+struct PictureWait {
+    /// The last frame seen, and when it came.
+    frame: u64,
+    came_at: Instant,
+    /// The last frame that was not whole.
+    unsettled: u64,
+    /// When there was a picture of a level with its assets.
+    since: Option<Instant>,
 }
 
 impl TickLoop {
@@ -125,11 +146,54 @@ impl TickLoop {
             pumps,
             pumped_at: now,
             most: 0,
+            are_in: false,
+            picture: {
+                let frame = self.control.picture().map_or(0, |picture| picture.frames);
+                PictureWait {
+                    frame,
+                    came_at: now,
+                    unsettled: frame,
+                    since: None,
+                }
+            },
         }
     }
 
+    /// Whether the level can be played: it has its assets and the window shows
+    /// it, or it waited for them long enough.
+    pub(super) fn is_ready_to_begin(&mut self, wait: &mut AssetWait) -> bool {
+        wait.are_in = wait.are_in || self.assets_are_in(wait);
+        let is_shown = self.is_shown(&mut wait.picture, wait.are_in);
+        wait.are_in && is_shown
+    }
+
+    /// Whether the window shows the level whole. A render pipeline that is
+    /// building is waited for however long it takes, for until then the player
+    /// sees nothing, and it always ends.
+    fn is_shown(&self, wait: &mut PictureWait, assets_are_in: bool) -> bool {
+        let Some(picture) = self.control.picture() else {
+            return true;
+        };
+        if picture.frames != wait.frame {
+            wait.frame = picture.frames;
+            wait.came_at = Instant::now();
+        }
+        if picture.is_building || picture.is_settling || !assets_are_in {
+            wait.unsettled = picture.frames;
+        }
+        if picture.is_building || !assets_are_in {
+            wait.since = None;
+            return false;
+        }
+        let since = *wait.since.get_or_insert_with(Instant::now);
+        picture.frames >= wait.unsettled + SETTLED_FRAMES
+            || since.elapsed() >= SETTLE_WAIT
+            // The window is minimized.
+            || wait.came_at.elapsed() >= RENDER_LOOP_IDLE
+    }
+
     /// Whether the level has its assets, or waited for them long enough.
-    pub(super) fn assets_are_in(&mut self, wait: &mut AssetWait) -> bool {
+    fn assets_are_in(&mut self, wait: &mut AssetWait) -> bool {
         // The levels shown within this one bring assets of their own.
         if sublevel_display::needs_level_instance_sync(&self.scene_store.read_traced().world) {
             let world = &mut self.scene_store.write_in_turn().world;

@@ -100,6 +100,8 @@ impl TickLoop {
         use crate::windowed_app::PulsarApp;
 
         let (bridge, primary_handle) = self.prepare_session(proxy, &content);
+        // The startup level waits for the window's render pipeline.
+        self.control.will_tell_picture();
         let initial_windows = vec![(primary_handle, primary_window)];
 
         // Capture running_flag so the app can stop the ECS after exit.
