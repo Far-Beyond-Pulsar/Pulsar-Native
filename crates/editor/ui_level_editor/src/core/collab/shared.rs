@@ -30,6 +30,8 @@ pub enum Cmd {
         after: Capture,
         undoable: bool,
     },
+    /// Changes plugins made to what no node says, already in the world.
+    Plugin(Vec<engine_collaboration::PluginChange>),
     Undo,
     Redo,
     /// The colour we show ourselves in changed.
