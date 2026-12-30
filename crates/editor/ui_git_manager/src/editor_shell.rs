@@ -8,9 +8,7 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 use ui_common::tokens;
 
-use gpui::{
-    App, Context, IntoElement, Render, Task, UpdateGlobal as _, Window, div, prelude::*,
-};
+use gpui::{App, Context, IntoElement, Render, Task, UpdateGlobal as _, Window, div, prelude::*};
 use ui::{ActiveTheme as _, Icon, IconName, h_flex};
 use ui_shell::editor_tools::{
     AccountMenuItemRegistration, EditorToolRegistration, ProjectOpenedRegistration,
