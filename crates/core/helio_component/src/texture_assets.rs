@@ -30,6 +30,8 @@ use crate::texture_options::TextureOptions;
 use pulsar_settings::project::StreamingPolicy;
 use pulsar_settings::project::streaming::DemandPrediction;
 
+mod arrival;
+
 /// The SceneDB asset kind of image files. A texture asset's source is the
 /// file's absolute path, normalized lexically ([`texture_source`]).
 pub const TEXTURE_ASSET_KIND: &str = "texture";
@@ -1254,7 +1256,8 @@ pub fn resident_slot(
 /// (`World::advance_texture_uploads`), not in this call. The slot is returned at
 /// once; it shows nothing (a material's fallback) until its first upload is
 /// whole, and keeps showing its earlier quality (the coarse tier) until the
-/// finer texture is whole, which then replaces it in one step.
+/// finer texture is whole, which then replaces it in one step. While the upload
+/// queue is full it arrives coarse and grows later ([`arrival`]).
 pub fn resident_slot_staged(
     id: AssetId,
     version: u64,
@@ -1505,18 +1508,23 @@ fn resident_slot_at(
         usage,
         image.held.values.normal_format,
     );
+    // The variant's key is what the registry files the texture under.
+    let variant = texture_request(id, version, usage, options, dimensions, format, 0).variant;
     let want = first_level.unwrap_or_else(|| {
         let allowed = crate::texture_detail::detail_bias()
             .saturating_add(image.held.values.mip_bias)
             .saturating_add(options.levels_to_drop(image.width, image.height));
-        // The variant's key is what the registry files the texture under.
-        let probe = texture_request(id, version, usage, options, dimensions, format, 0);
-        match demand_target(mirror, id, probe.variant) {
+        match demand_target(mirror, id, variant) {
             Some(target) => allowed.max(target),
             None => allowed,
         }
     });
-    let request = texture_request(id, version, usage, options, dimensions, format, want);
+    let request_from =
+        |level| texture_request(id, version, usage, options, dimensions, format, level);
+    let held_back = (first_level.is_none() && upload == TextureUpload::Staged)
+        .then(|| arrival::held_back_level(mirror, request_from(want), image, format))
+        .flatten();
+    let request = request_from(held_back.unwrap_or(want));
     let mut made = false;
     let slot = shared_textures::acquire(mirror, request, upload, |_device| {
         made = true;
@@ -1596,6 +1604,9 @@ fn resident_slot_at(
         slot,
         started_generation,
     );
+    if held_back.is_some() {
+        arrival::queue_to_grow(mirror, request);
+    }
     Ok(slot)
 }
 
@@ -2764,10 +2775,6 @@ pub fn reconcile_detail_within(
 
     profiling::profile_scope!("Texture::reconcile_detail");
     let started = crate::clock::Instant::now();
-    let backlog_limit = match policy.texture_upload_budget_kb {
-        0 => u64::MAX,
-        kb => kb * 1024,
-    };
     let ahead = if budget.textures == 0 {
         policy.read_ahead
     } else {
@@ -2821,7 +2828,7 @@ pub fn reconcile_detail_within(
         {
             break;
         }
-        if store.read().map_or(0, |store| store.staged_backlog().1) > backlog_limit {
+        if arrival::upload_queue_full(&store, &policy) {
             break;
         }
         // The next texture to change; no lock is held while it is worked on.
@@ -3919,7 +3926,7 @@ mod shared_upload_tests {
     };
     use std::sync::RwLock;
 
-    fn context() -> Option<EngineGpuContext> {
+    pub(super) fn context() -> Option<EngineGpuContext> {
         let found = try_context();
         static RAN: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         static SKIPPED: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
@@ -3969,7 +3976,7 @@ mod shared_upload_tests {
     }
 
     /// A scene's mirror on `ctx`'s device, with a texture store of its own.
-    fn scene(ctx: &EngineGpuContext) -> (GpuMirrorHandle, Arc<RwLock<TextureStore>>) {
+    pub(super) fn scene(ctx: &EngineGpuContext) -> (GpuMirrorHandle, Arc<RwLock<TextureStore>>) {
         scene_with(ctx, 16)
     }
 
@@ -4667,7 +4674,7 @@ mod shared_upload_tests {
     /// The process-wide `streaming` settings, registered with the engine's own
     /// schema once in this test binary (the engine does it at startup). A test
     /// that changes one puts it back.
-    fn streaming_settings() -> &'static engine_state::settings::OwnerHandle {
+    pub(super) fn streaming_settings() -> &'static engine_state::settings::OwnerHandle {
         use engine_state::settings::{NS_PROJECT, global_config};
         static HANDLE: std::sync::OnceLock<engine_state::settings::OwnerHandle> =
             std::sync::OnceLock::new();
@@ -4681,7 +4688,7 @@ mod shared_upload_tests {
 
     /// Set `streaming.texture_vram_budget_mb`, which the detail bias follows
     /// each time a texture is published.
-    fn set_budget_mb(megabytes: i64) {
+    pub(super) fn set_budget_mb(megabytes: i64) {
         streaming_settings()
             .set("texture_vram_budget_mb", megabytes)
             .unwrap();
@@ -4713,7 +4720,7 @@ mod shared_upload_tests {
 
     /// Write every staged upload, as the world's per-frame advance does over
     /// several frames.
-    fn finish_uploads(ctx: &EngineGpuContext, textures: &Arc<RwLock<TextureStore>>) {
+    pub(super) fn finish_uploads(ctx: &EngineGpuContext, textures: &Arc<RwLock<TextureStore>>) {
         loop {
             let (staged, finished) = {
                 let store = textures.read().unwrap();
@@ -4742,7 +4749,7 @@ mod shared_upload_tests {
         }
     }
 
-    fn resident_bytes(textures: &Arc<RwLock<TextureStore>>, slots: &[u32]) -> u64 {
+    pub(super) fn resident_bytes(textures: &Arc<RwLock<TextureStore>>, slots: &[u32]) -> u64 {
         let store = textures.read().unwrap();
         slots
             .iter()
@@ -4751,7 +4758,7 @@ mod shared_upload_tests {
     }
 
     /// `count` square images of `size` texels, loaded and ready, with their asset ids.
-    fn images(
+    pub(super) fn images(
         dir: &std::path::Path,
         tag: &str,
         count: usize,
@@ -4773,7 +4780,7 @@ mod shared_upload_tests {
             .collect()
     }
 
-    const UNLIMITED: DetailBudget = DetailBudget {
+    pub(super) const UNLIMITED: DetailBudget = DetailBudget {
         textures: 0,
         time: None,
     };

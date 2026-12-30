@@ -23,10 +23,13 @@ use engine_backend::subsystems::render::{
 };
 
 use crate::camera_selection::{camera_for_frame_turned, view_target_drives_camera};
+use crate::frame_turn::FrameTurn;
 use crate::freecam::FreeCam;
 use crate::game_control::{GameControl, InputMode, LevelEvent};
 use crate::touch::{PrimaryTouch, TouchInput};
 use crate::window::{RenderCamera, WindowBridge, WindowCommand, WindowDescriptor, WindowHandle};
+
+mod window_options;
 
 // ── Per-window GPU state ──────────────────────────────────────────────────────
 
@@ -63,6 +66,9 @@ struct GameWindow {
     /// cannot present (occluded, minimised) and, with several game copies
     /// running, the ones nobody is looking at.
     next_redraw: Instant,
+    /// The game's vsync choice its surface is configured for; `None` while that
+    /// is the project's present mode.
+    vsync: Option<bool>,
     /// Built with the editor's overlays (kept to rebuild it on a new device).
     editor_mode: bool,
     /// The frame-time breakdown `PULSAR_FRAME_STATS` logs (`crate::frame_stats`).
@@ -257,6 +263,7 @@ impl GameWindow {
             focused: true,
             cap: Default::default(),
             next_redraw: Instant::now(),
+            vsync: None,
             editor_mode,
             stats: crate::frame_stats::FrameStats::new(),
         }
@@ -402,12 +409,14 @@ impl GameWindow {
     /// own, the GPU starts on it at once, and only the copy into the image
     /// waits for the acquire. `sample` steps the scene and answers the camera
     /// as late as the frame allows (right before the uniform upload); `None`
-    /// means the built-in freecam is used.
+    /// means the built-in freecam is used. No tick starts from there to the end
+    /// of the upload ([`FrameTurn`], with the ticks that drain `ticks`).
     fn render(
         &mut self,
         pacer: &crate::frame_pacer::FramePacer,
+        ticks: &crate::pointer::PointerSampler,
         time_scale: f32,
-        sample: impl FnOnce(&mut SceneRenderer) -> Option<RenderCamera>,
+        sample: impl FnOnce(&mut SceneRenderer, &FrameTurn) -> Option<RenderCamera>,
     ) {
         // Nothing to show on while the app is in the background.
         if self.surface.is_none() {
@@ -433,8 +442,13 @@ impl GameWindow {
         // moment it reads what the tick wrote.
         let latency_frame = crate::latency::frame_started();
         pacer.sampling();
+        let turn = {
+            profiling::profile_scope!("Game::frame_turn");
+            FrameTurn::take(ticks, || self.renderer.begin_frame())
+        };
+        self.stats.mark(crate::frame_stats::SCENE_LOCK);
         let cam = {
-            let ecs_camera = sample(&mut self.renderer);
+            let ecs_camera = sample(&mut self.renderer, &turn);
             ecs_camera.unwrap_or_else(|| self.freecam.view(&mut self.renderer))
         };
         // `Renderer::render` tracks its own frame delta internally (wind/TAA/
@@ -453,6 +467,8 @@ impl GameWindow {
                 [self.surface_config.width, self.surface_config.height],
             )
         };
+        // `frame` has it now, until its upload has read the scene.
+        drop(turn);
         crate::latency::frame_stage(latency_frame, crate::latency::FrameStage::Prepared);
         self.stats.mark(crate::frame_stats::PREPARE);
         {
@@ -532,6 +548,7 @@ impl GameWindow {
         if self.stats.end(
             [self.surface_config.width, self.surface_config.height],
             self.renderer.renderer.timing_snapshot(),
+            || self.renderer.renderer.diagnostics(),
         ) {
             crate::frame_stats::log_gpu_memory();
         }
@@ -831,6 +848,7 @@ impl PulsarApp {
             }
         }
         self.follow_cursor_requests();
+        self.follow_window_options(event_loop);
         if self.control.quit_requested() {
             self.release_cursor();
             tracing::info!("The game quit: closing");
@@ -1275,6 +1293,8 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
             tick_loop.set_tick_rate_hz(rate);
         }
         tracing::info!(tick_rate_hz = rate, "Simulation tick rate");
+        self.control
+            .set_displays(window_options::displays(event_loop));
         self.late_look = self.content.settings().simulation.late_look;
         tracing::info!(late_look = self.late_look, "Late look");
         self.project_frame_rate_cap = project_frame_rate_cap();
@@ -1386,6 +1406,8 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     event_loop.exit();
                 }
             }
+
+            WindowEvent::Moved(_) => self.note_display(),
 
             WindowEvent::Resized(size) => {
                 if let Some(gw) = self.windows.get_mut(&handle) {
@@ -1579,7 +1601,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 // bridge camera wins, then the SHARED world's (the view
                 // target's camera, the best CameraComponent, a Camera-typed
                 // entity), then the freecam. See `camera_selection`.
-                let background = self.throttle_background;
+                let unfocused_interval = self.unfocused_interval();
                 let frame_interval = self.frame_interval();
                 let scene_store = &self.scene_store;
                 let bridge = &self.bridge;
@@ -1590,6 +1612,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 let late_look = self.late_look
                     && self.control.input_mode() == InputMode::Game
                     && !self.control.input_locked();
+                let time_scale = self.control.time_scale();
                 if let Some(gw) = self.windows.get_mut(&handle) {
                     // Lock wait, scene step and camera, for `frame_stats`.
                     let mut sampled = [std::time::Duration::ZERO; 3];
@@ -1598,7 +1621,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     if let Some(interval) = frame_interval {
                         gw.next_redraw = gw.cap.frame_drawn(interval, now);
                     }
-                    gw.render(pacer, self.control.time_scale(), |renderer| {
+                    gw.render(pacer, pointer, time_scale, |renderer, turn| {
                         let started = Instant::now();
                         {
                             profiling::profile_scope!("Game::step_scene");
@@ -1611,29 +1634,25 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                         // The view as the last tick left it, turned by the mouse
                         // motion no tick has consumed yet (`late_look`).
                         profiling::profile_scope!("Game::camera_for_frame");
-                        let (camera, late) =
-                            crate::late_look::read_with_pending_motion(pointer, |motion| {
-                                let store = scene_store.read_traced();
-                                let turn =
-                                    match (motion.filter(|_| late_look), view_targets.local()) {
-                                        (Some(motion), Some(pawn)) if motion != [0.0; 2] => {
-                                            engine_backend::scene::game_hooks::pending_view_turn(
-                                                &store.world,
-                                                pawn,
-                                                motion,
-                                            )
-                                        }
-                                        _ => None,
-                                    };
-                                let camera = camera_for_frame_turned(
-                                    bridge.camera(handle),
-                                    &store,
-                                    view_targets.local(),
-                                    turn.as_ref(),
-                                );
-                                (camera, turn.is_some())
-                            });
-                        if late {
+                        let motion = crate::late_look::pending_motion(pointer, turn);
+                        let store = scene_store.read_traced();
+                        let look = match (motion.filter(|_| late_look), view_targets.local()) {
+                            (Some(motion), Some(pawn)) if motion != [0.0; 2] => {
+                                engine_backend::scene::game_hooks::pending_view_turn(
+                                    &store.world,
+                                    pawn,
+                                    motion,
+                                )
+                            }
+                            _ => None,
+                        };
+                        let camera = camera_for_frame_turned(
+                            bridge.camera(handle),
+                            &store,
+                            view_targets.local(),
+                            look.as_ref(),
+                        );
+                        if look.is_some() {
                             crate::latency::look_shown(pointer.take_unshown_motion());
                         }
                         sampled[2] = stepped.elapsed();
@@ -1642,8 +1661,10 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     gw.finish_stats(sampled);
                     // Asked of the window: one that never had focus gets no
                     // event saying so.
-                    if background && !gw.window.has_focus() {
-                        gw.next_redraw = gw.next_redraw.max(Instant::now() + BACKGROUND_FRAME);
+                    if let Some(interval) = unfocused_interval {
+                        if !gw.window.has_focus() {
+                            gw.next_redraw = gw.next_redraw.max(now + interval);
+                        }
                     }
                 }
             }
