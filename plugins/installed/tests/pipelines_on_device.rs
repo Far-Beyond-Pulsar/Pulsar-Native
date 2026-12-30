@@ -5,7 +5,8 @@
 //! What reading and validating the WGSL alone does not find, this does: text a
 //! pass forgets to supply (`//!use`), a bind group layout that differs from
 //! the shader's, and what the platform's own shader compiler refuses (on
-//! Windows that is Direct3D 12's, which the editor runs on).
+//! Windows that is Direct3D 12's, which the editor runs on). Layouts with more
+//! buffers than a Mac binds are refused on every machine.
 //!
 //! Two scenes, no level file of a project: an empty one, which builds the
 //! graph, and one holding an object with every registered component class at
@@ -62,7 +63,8 @@ impl Errors {
     }
 }
 
-/// The backend the editor runs on.
+/// The backend the editor runs on, with a Mac's limit of buffers a shader
+/// stage: a layout too large for it is refused here on every PC.
 fn device() -> Option<(Arc<wgpu::Device>, Arc<wgpu::Queue>)> {
     let mut descriptor = helio_core::wgpu_instance_descriptor();
     if cfg!(windows) {
@@ -77,7 +79,9 @@ fn device() -> Option<(Arc<wgpu::Device>, Arc<wgpu::Queue>)> {
     println!("on {:?}", adapter.get_info());
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         required_features: helio::required_wgpu_features(adapter.features()),
-        required_limits: helio::required_wgpu_limits(adapter.limits()),
+        required_limits: helio::with_metal_stage_buffers(helio::required_wgpu_limits(
+            adapter.limits(),
+        )),
         experimental_features: helio::required_experimental_features(adapter.features()),
         ..Default::default()
     }))
