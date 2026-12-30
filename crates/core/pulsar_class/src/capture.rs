@@ -100,8 +100,8 @@ pub fn capture_prefab(world: &World, roots: &[Entity]) -> Result<Captured, Captu
                 None => world_of(world, root),
             };
             let mut centre = TransformValue::default();
-            for axis in 0..3 {
-                centre.position[axis] =
+            for (axis, value) in centre.position.iter_mut().enumerate() {
+                *value =
                     roots.iter().map(|&r| pose(r).position[axis]).sum::<f64>() / roots.len() as f64;
             }
             let anchor = Anchor::Centre {
@@ -175,8 +175,8 @@ impl Capture<'_> {
                 } else {
                     local_for_world(world, parent, &world_of(world, entity))
                 };
-                for axis in 0..3 {
-                    local.position[axis] -= position[axis];
+                for (axis, offset) in local.position.iter_mut().zip(position) {
+                    *axis -= offset;
                 }
                 local
             }
