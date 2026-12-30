@@ -401,16 +401,8 @@ impl Render for LevelEditorPanel {
             .on_action(cx.listener(Self::on_toggle_viewport_options))
             .on_action(cx.listener(Self::on_open_environment_config))
             .on_action(cx.listener(Self::on_open_high_res_screenshot))
-            .on_action(cx.listener(Self::on_toggle_fps_graph_type))
-            // Performance metrics toggles
-            .on_action(cx.listener(Self::on_toggle_fps_graph))
-            .on_action(cx.listener(Self::on_toggle_tps_graph))
-            .on_action(cx.listener(Self::on_toggle_frame_time_graph))
-            .on_action(cx.listener(Self::on_toggle_memory_graph))
-            .on_action(cx.listener(Self::on_toggle_draw_calls_graph))
-            .on_action(cx.listener(Self::on_toggle_vertices_graph))
-            .on_action(cx.listener(Self::on_toggle_input_latency_graph))
-            .on_action(cx.listener(Self::on_toggle_ui_consistency_graph))
+            .on_action(cx.listener(Self::on_toggle_realtime))
+            .on_action(cx.listener(Self::on_toggle_bloom))
             // Play/Edit mode
             .on_action(cx.listener(Self::on_play_scene))
             .on_action(cx.listener(Self::on_stop_scene))

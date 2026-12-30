@@ -22,11 +22,7 @@ actions!(
         AddObject,
         DeleteObject,
         DuplicateObject,
-        RenameObject,
         FocusSelected, // Keyboard: F - Frame selected object
-        // Hierarchy operations
-        ExpandAll,
-        CollapseAll,
         // View operations
         ToggleGrid,
         ToggleWireframe,
@@ -36,18 +32,10 @@ actions!(
         ToggleViewportOptions,
         OpenEnvironmentConfig,
         OpenHighResScreenshot,
-        Toggle3DRenderer,
-        ToggleGpuRenderer,
-        ToggleFpsGraphType,
-        // Performance metrics toggles
-        ToggleFpsGraph,
-        ToggleTpsGraph,
-        ToggleFrameTimeGraph,
-        ToggleMemoryGraph,
-        ToggleDrawCallsGraph,
-        ToggleVerticesGraph,
-        ToggleInputLatencyGraph,
-        ToggleUiConsistencyGraph,
+        /// Keep animating the viewport (wind, particles) or freeze it.
+        ToggleRealtime,
+        /// Draw bloom in the viewport.
+        ToggleBloom,
         // Camera modes
         PerspectiveView,
         OrthographicView,
@@ -88,12 +76,4 @@ pub struct SelectObject {
 #[action(namespace = level_editor)]
 pub struct ToggleObjectExpanded {
     pub object_id: String,
-}
-
-#[derive(gpui::Action, Clone, PartialEq, Deserialize, JsonSchema)]
-#[action(namespace = level_editor)]
-pub struct UpdateObjectProperty {
-    pub object_id: String,
-    pub property: String,
-    pub value: String,
 }

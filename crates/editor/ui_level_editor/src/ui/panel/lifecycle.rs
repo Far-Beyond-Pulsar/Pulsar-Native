@@ -2,6 +2,7 @@ use super::autosave;
 use super::startup_level;
 use super::*;
 use crate::hand_over;
+use crate::ui::viewport::components::camera_selector::CameraSpeedControl;
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::subsystems::render::ViewportEdit;
 
@@ -555,6 +556,8 @@ impl LevelEditorPanel {
         crate::core::collab::carets::SessionCarets::install(&shared_state, cx);
         let poll_gpu = gpu_engine.clone();
         let poll_mailbox = helio_mailbox.clone();
+        let viewport_input_state = Arc::new(InputState::new());
+        let poll_input = viewport_input_state.clone();
         let extra_viewports = split_viewports::ExtraViewports::default();
         let poll_extras = extra_viewports.clone();
         // A shared editing session runs on its own net thread; this only takes
@@ -700,6 +703,16 @@ impl LevelEditorPanel {
                         yaw: camera.yaw,
                         pitch: camera.pitch,
                     });
+                }
+                // The fly speed belongs to the viewport's controls: apply one
+                // asked for without them, and mirror theirs back.
+                let asked_speed = poll_state.read().editor.camera_speed_request;
+                let speed = poll_input.get_move_speed();
+                if let Some(asked) = asked_speed {
+                    poll_state.write().editor.camera_speed_request = None;
+                    poll_input.adjust_move_speed(asked - speed);
+                } else if poll_state.read().editor.camera_move_speed != speed {
+                    poll_state.write().editor.camera_move_speed = speed;
                 }
                 // What a streaming level keeps loaded, and a finding's
                 // "Select these objects".
@@ -867,7 +880,6 @@ impl LevelEditorPanel {
 
         let playback_host = Self::bind_playback_host(playback_host_id, window, cx);
 
-        let viewport_input_state = Arc::new(InputState::new());
         let toolbar = cx.new(|cx| {
             ToolbarView::new(
                 window,

@@ -13,7 +13,9 @@ use rust_i18n::t;
 use crate::ui::actions::{
     AddObjectOfType, ConvertToOneFile, Copy, Cut, DeleteObject, DuplicateObject, FocusSelected,
     NewScene, OpenEnvironmentConfig, OpenHighResScreenshot, OpenScene, Paste, SaveScene,
-    SaveSceneAs, SplitIntoRegions, ToggleCameraModeSelector, ToggleGrid, ToggleViewportOptions,
+    SaveSceneAs, SplitIntoRegions, ToggleBloom, ToggleCameraModeSelector, ToggleGrid,
+    ToggleLighting, TogglePerformanceOverlay, ToggleRealtime, ToggleViewportOptions,
+    ToggleWireframe,
 };
 use crate::LevelEditorState;
 
@@ -58,6 +60,14 @@ impl LevelEditorMenus {
             .menu(
                 EditorMenu::new(t!("LevelEditor.Menu.View"))
                     .action(t!("LevelEditor.Menu.ToggleGrid"), ToggleGrid)
+                    .action(t!("LevelEditor.Menu.ToggleWireframe"), ToggleWireframe)
+                    .action(t!("LevelEditor.Menu.ToggleLighting"), ToggleLighting)
+                    .action("Toggle realtime", ToggleRealtime)
+                    .action("Toggle bloom", ToggleBloom)
+                    .action(
+                        t!("LevelEditor.Menu.PerformanceOverlay"),
+                        TogglePerformanceOverlay,
+                    )
                     .separator()
                     .action("Viewport controls", ToggleViewportOptions)
                     .action("Camera controls", ToggleCameraModeSelector),
