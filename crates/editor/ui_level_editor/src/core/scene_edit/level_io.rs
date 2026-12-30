@@ -559,18 +559,19 @@ pub(crate) fn hydrate(
     progress: &mut impl FnMut(f32),
 ) {
     let total_work = prepared.total_work();
+    let ahead = prepared.ahead.clone();
     let mut completed_work = 0usize;
     progress(0.02);
     clear(world);
     for obj in std::mem::take(&mut prepared.objects) {
         let parent = obj.parent.clone();
-        add_object(world, obj, parent);
+        ahead.during(|| add_object(world, obj, parent));
         completed_work += 1;
         progress(0.05 + 0.78 * completed_work as f32 / total_work as f32);
     }
     convert_legacy_transforms(world, &prepared.version);
     for (object_id, components) in std::mem::take(&mut prepared.components) {
-        replace_components(world, &object_id, &components);
+        ahead.during(|| replace_components(world, &object_id, &components));
         completed_work += components.len();
         progress(0.05 + 0.78 * completed_work as f32 / total_work as f32);
     }
@@ -615,12 +616,16 @@ pub(crate) struct PreparedLevel {
     pub(crate) deleted: Vec<ObjectId>,
     /// Of [`prepare_regions`].
     pub(super) from: super::split_files::ReadFrom,
+    /// What hydration asks about assets, answered ahead
+    /// ([`Self::read_classes`]).
+    pub(crate) ahead: engine_fs::read_ahead::ReadAhead,
 }
 
 impl PreparedLevel {
-    /// Read the definitions of the placed classes, each once, so that nobody
-    /// waits for the disk while the world is locked. For a worker.
-    pub(super) fn read_classes(&mut self) {
+    /// Read the definitions of the placed classes, each once, and ask what the
+    /// components will about their assets, so that nobody waits for the disk
+    /// while the world is locked. For a worker.
+    pub(crate) fn read_classes(&mut self) {
         // Counted before reading: a change made meanwhile retires what was read.
         let as_of = classes::class_changes();
         let mut read: HashMap<(ClassId, String), Option<HeldClass>> = HashMap::new();
@@ -639,12 +644,23 @@ impl PreparedLevel {
                 self.classes.insert(id.clone(), class.clone());
             }
         }
+        let own = self.components.values().flatten();
+        let own = own.map(|it| (it.class_name.as_str(), &it.data));
+        let of_classes = read.values().flatten();
+        let of_classes = of_classes
+            .flat_map(|class| class.template().def.prefab.components.iter())
+            .map(|it| (it.class_name.as_str(), &it.data));
+        engine_backend::scene::game_hooks::read_assets_ahead(&self.ahead, own.chain(of_classes));
     }
 
     /// Build the placed class `id` in `world` from its definition. It reads the
     /// disk only for one that was not read ahead or changed since. `false` when
     /// the class is not in the project.
     pub(super) fn rebuild(&self, world: &mut World, id: &str) -> bool {
+        self.ahead.during(|| self.build(world, id))
+    }
+
+    fn build(&self, world: &mut World, id: &str) -> bool {
         let held = self.classes.get(id).and_then(HeldClass::current);
         match (held, world.entity_for(id)) {
             (Some(class), Some(entity)) => {
@@ -936,6 +952,7 @@ pub(super) fn prepare_level_value_for_hydration<P: AsRef<Path>>(
         from: Default::default(),
         order: Vec::new(),
         deleted: Vec::new(),
+        ahead: Default::default(),
     })
 }
 
@@ -981,16 +998,17 @@ pub(super) fn add_all(world: &mut World, prepared: &mut PreparedLevel) {
     prepared.components.retain(|id, _| is_new(id));
     prepared.object_ids.retain(is_new);
     let closed = super::split_files::closed_objects(world);
+    let ahead = prepared.ahead.clone();
     for object in std::mem::take(&mut prepared.objects) {
         let id = object.id.clone();
-        add_hydrated_object(world, object);
+        ahead.during(|| add_hydrated_object(world, object));
         // Where it was among its siblings, not after them.
         if let (Some(entity), Some(closed)) = (world.entity_for(&id), closed.get(&id)) {
             world.insert(entity, SiblingIndex(closed.place));
         }
     }
     for (id, components) in std::mem::take(&mut prepared.components) {
-        replace_components(world, &id, &components);
+        ahead.during(|| replace_components(world, &id, &components));
     }
     engine_backend::scene::frames::sync_spaces(world);
     engine_backend::scene::sublevel_display::sync_level_instances_deferred(world);
@@ -1079,7 +1097,9 @@ pub(crate) fn finish_prepared_hydration(world: &mut World, prepared: &PreparedLe
     // The interactive loader calls this with the shared scene write-locked.
     // Never wait for asset workers here: every UI reader would wait with us.
     // Its caller pumps completed assets between unlocked async waits instead.
-    finish_prepared_hydration_with_registry(world, prepared, &prepared.registry, true);
+    prepared.ahead.during(|| {
+        finish_prepared_hydration_with_registry(world, prepared, &prepared.registry, true)
+    });
 }
 
 /// `deferred`: the levels that objects show are read by a worker and arrive
@@ -1185,6 +1205,7 @@ mod interactive_hydration_tests {
                 from: Default::default(),
                 order: Vec::new(),
                 deleted: Vec::new(),
+                ahead: Default::default(),
             };
             {
                 let mut store = loading_scene.write();

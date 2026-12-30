@@ -300,6 +300,9 @@ impl LevelEditorPanel {
                             level_io::prepare_new_level_for_hydration(embedded.or(unsaved), split)?
                         }
                     };
+                    // Here, on the worker and before the scene is locked.
+                    prepared.read_classes();
+                    let ahead = prepared.ahead.clone();
                     let total = prepared.total_work() as f32;
                     let mut completed = 0usize;
                     let set_progress = |value: f32| loading.set_progress(value);
@@ -319,7 +322,9 @@ impl LevelEditorPanel {
                         let slice = std::time::Instant::now();
                         while slice.elapsed() < HYDRATION_SLICE {
                             let Some(object) = objects.next() else { break };
-                            level_io::add_hydrated_object(&mut scene.world, object);
+                            ahead.during(|| {
+                                level_io::add_hydrated_object(&mut scene.world, object)
+                            });
                             completed += 1;
                         }
                         engine_backend::scene::lock::SceneWriteGuard::unlock_fair(scene);
@@ -339,11 +344,13 @@ impl LevelEditorPanel {
                             let Some((object_id, components)) = records.next() else {
                                 break;
                             };
-                            level_io::add_hydrated_components(
-                                &mut scene.world,
-                                &object_id,
-                                &components,
-                            );
+                            ahead.during(|| {
+                                level_io::add_hydrated_components(
+                                    &mut scene.world,
+                                    &object_id,
+                                    &components,
+                                )
+                            });
                             completed += components.len();
                         }
                         engine_backend::scene::lock::SceneWriteGuard::unlock_fair(scene);
