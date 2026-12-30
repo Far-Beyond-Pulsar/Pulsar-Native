@@ -1160,10 +1160,7 @@ mod tests {
             warnings: Vec::new(),
         };
         assert_eq!(compiled_platforms(&of(None), Some(host)), [host]);
-        assert_eq!(
-            compiled_platforms(&of(Some(host)), Some(host)),
-            [(host, true)]
-        );
+        assert_eq!(compiled_platforms(&of(Some(host)), Some(host)), [host]);
         assert!(compiled_platforms(&of(None), None).is_empty());
     }
 

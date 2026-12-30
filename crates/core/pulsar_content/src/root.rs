@@ -420,7 +420,7 @@ fn prune_cache(base: &Path, current: &Path, kept: usize) -> io::Result<()> {
             }
         }
     }
-    used.sort_by(|a, b| b.0.cmp(&a.0));
+    used.sort_by_key(|(when, _)| std::cmp::Reverse(*when));
     for (_, path) in used.into_iter().skip(kept.saturating_sub(1)) {
         tracing::info!(dir = %path.display(), "Removing assets unpacked for content not used lately");
         std::fs::remove_dir_all(path)?;

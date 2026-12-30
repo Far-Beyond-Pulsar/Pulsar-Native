@@ -6,8 +6,8 @@ use std::path::{Path, PathBuf};
 use std::pin::Pin;
 
 use crate::{
-    BuildProfile, ConnectedDevice, LaunchRequest, Requirement, RequirementState, RunningGame,
-    TargetPlatform, connected_devices,
+    BuildProfile, ConnectedDevice, LaunchRequest, Requirement, RunningGame, TargetPlatform,
+    connected_devices,
 };
 
 /// The project and target a requirement check or a build is for.
