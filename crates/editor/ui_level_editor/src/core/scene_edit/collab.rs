@@ -400,6 +400,22 @@ impl SceneBackend for LiveScene {
         order_hash(&self.scene.read_recursive_traced().world)
     }
 
+    fn plugin_apply(&mut self, id: &str, kind: &str, data: &[u8]) -> Result<Vec<u8>, String> {
+        self.with_world_mut(|world| apply_shared(world, id, kind, data))
+    }
+
+    fn plugin_state(&self) -> Vec<(String, String, Vec<u8>)> {
+        self.with_world(|world| {
+            crate::extend::shared_edits()
+                .flat_map(|edits| {
+                    (edits.state)(world)
+                        .into_iter()
+                        .map(|(id, data)| (id, edits.id.to_string(), data))
+                })
+                .collect()
+        })
+    }
+
     fn len(&self) -> usize {
         let scene = self.scene.read_recursive_traced();
         scene
@@ -447,6 +463,19 @@ impl LiveScene {
     pub fn with_world_mut<R>(&self, f: impl FnOnce(&mut World) -> R) -> R {
         f(&mut self.scene.write_traced().world)
     }
+}
+
+/// Hand a plugin's shared change to the plugin that made it.
+pub fn apply_shared(
+    world: &mut World,
+    id: &str,
+    kind: &str,
+    data: &[u8],
+) -> Result<Vec<u8>, String> {
+    let edits = crate::extend::shared_edits()
+        .find(|edits| edits.id == kind)
+        .ok_or_else(|| format!("no plugin here takes '{kind}' edits"))?;
+    (edits.apply)(world, id, data)
 }
 
 // ---- sibling order ----------------------------------------------------------------
