@@ -126,6 +126,7 @@ pub(crate) fn cook_content(
     } else {
         // Before the walk: what a placed component needs is written beside (or
         // into) the assets the walk then gathers.
+        cook.take_placed_within();
         prepare_placed(project, &cook.placed, cancelled)?;
     }
     collect_asset_dependencies(
@@ -635,6 +636,26 @@ impl Cook<'_> {
             }
         }
         self.placed.extend(placed);
+    }
+
+    /// Keep what the placed components place themselves (a foliage volume's
+    /// plants), for preparation.
+    fn take_placed_within(&mut self) {
+        let mut asked = BTreeSet::new();
+        let mut within = Vec::new();
+        for component in &self.placed {
+            if !asked.insert((&component.class_name, component.data.to_string())) {
+                continue;
+            }
+            match asset_preparation::placed_within(self.project, component) {
+                Ok(placed) => within.extend(placed),
+                Err(error) => self.report.warnings.push(format!(
+                    "what a placed {} places could not be read, so nothing is prepared for it: {error}",
+                    component.class_name
+                )),
+            }
+        }
+        self.placed.extend(within);
     }
 
     /// The project-relative path of the level file a display names.
