@@ -146,13 +146,13 @@ impl Past {
     }
 
     /// What was elsewhere at the moment `at`, with all that is under it, but
-    /// for `except` and what is under that.
-    fn moved(&self, world: &World, at: f64, except: Option<Entity>) -> Moved {
+    /// for `except` and what is under those.
+    fn moved(&self, world: &World, at: f64, except: &[Entity]) -> Moved {
         let at = self.known(at);
         let mut moved = Moved::new();
         let is_left_out = |object: Entity| {
             let mut above = std::iter::successors(Some(object), |object| world.parent_of(*object));
-            except.is_some_and(|except| above.any(|object| object == except))
+            above.any(|object| except.contains(&object))
         };
         for (object, track) in &self.tracks {
             let poses = Pose::of(world, *object).zip(Self::pose_at(track, at));
@@ -168,10 +168,11 @@ impl Past {
                 moved.insert(object, shift);
                 let children = world.children_of(Some(object)).into_iter();
                 // One with a track of its own has a shift of its own.
-                under
-                    .extend(children.filter(|child| {
-                        Some(*child) != except && !self.tracks.contains_key(child)
-                    }));
+                under.extend(
+                    children.filter(|child| {
+                        !except.contains(child) && !self.tracks.contains_key(child)
+                    }),
+                );
             }
         }
         moved
@@ -182,14 +183,15 @@ impl Past {
 struct LookingBack {
     past: Past,
     at: f64,
-    except: Option<Entity>,
+    except: Vec<Entity>,
     /// Made when somebody asks: most calls do not.
     moved: OnceLock<Moved>,
 }
 
 /// From here to [`look_ahead`], [`moved`] says what a player saw elsewhere at
-/// the moment `at`. Their own character, `except`, they see where it is.
-pub fn look_back(world: &mut World, past: Past, at: f64, except: Option<Entity>) {
+/// the moment `at`. What is `except`, their own character and what they steer,
+/// they see where it is.
+pub fn look_back(world: &mut World, past: Past, at: f64, except: Vec<Entity>) {
     look_ahead(world);
     let looking = LookingBack {
         past,
@@ -219,9 +221,7 @@ pub fn moved(world: &World) -> Option<&Moved> {
     let LookingBack {
         past, at, except, ..
     } = looking;
-    let moved = looking
-        .moved
-        .get_or_init(|| past.moved(world, *at, *except));
+    let moved = looking.moved.get_or_init(|| past.moved(world, *at, except));
     (!moved.is_empty()).then_some(moved)
 }
 
@@ -267,7 +267,7 @@ mod tests {
 
     /// Where `object` was seen at moment `at`.
     fn seen(world: &mut World, past: &Past, object: Entity, at: f64) -> Option<f64> {
-        look_back(world, past.clone(), at, None);
+        look_back(world, past.clone(), at, Vec::new());
         let shift = moved(world).and_then(|moved| moved.get(&object).copied());
         look_ahead(world);
         shift.map(|shift| shift.then.position.x)
@@ -325,7 +325,7 @@ mod tests {
             world.reparent(child, Some(parent)).expect("no cycle");
         }
         let past = run(&mut world, cart, 15.0);
-        look_back(&mut world, past, 15.0, Some(rider));
+        look_back(&mut world, past, 15.0, vec![rider]);
         let found = moved(&world).expect("the cart moved");
         assert_eq!(found.len(), 2, "{found:?}");
         assert_eq!(found[&cart], found[&crate_]);

@@ -3,6 +3,7 @@
 
 use engine_backend::scene::SceneWorldExt;
 use pulsar_class::replication::{self, PlayerId};
+use pulsar_scene_model::helm::Helm;
 use pulsar_scene_model::past::{self, Past};
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_runtime::{ValueReader, WireEntity};
@@ -186,9 +187,21 @@ impl ScriptDriver {
         };
         let args = read_args(&module, remote, &call.args, &mut find)?;
         let function = FuncId(remote.function);
-        let character = match call.from {
-            Caller::Player(player) => self.character_of(player),
-            Caller::Server | Caller::Zone => None,
+        let own = match call.from {
+            Caller::Player(player) => {
+                let steered = world.query::<&Helm>();
+                // Of one that nothing answers for, they see what is sent.
+                let steered = steered.filter(|(object, helm)| {
+                    !helm.answers().is_empty()
+                        && replication::owner_of(world, *object) == Some(player)
+                });
+                let steered = steered.map(|(object, _)| object);
+                self.character_of(player)
+                    .into_iter()
+                    .chain(steered)
+                    .collect()
+            }
+            Caller::Server | Caller::Zone => Vec::new(),
         };
         let mut run = |world: &mut World| {
             let runtime = &mut self.runtime;
@@ -198,7 +211,7 @@ impl ScriptDriver {
         let result = match (call.from, seen) {
             (Caller::Zone, _) => run(world),
             (Caller::Player(_), Some(seen)) => {
-                past::look_back(world, std::mem::take(&mut self.calls.past), seen, character);
+                past::look_back(world, std::mem::take(&mut self.calls.past), seen, own);
                 let result = remote::arrived(|| run(world));
                 self.calls.past = past::look_ahead(world);
                 result
