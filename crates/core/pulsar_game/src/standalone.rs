@@ -327,7 +327,8 @@ pub fn load_player_graphics(game: &mut TickLoop, content: &ContentRoot) {
 }
 
 /// Set by a host that draws into a standalone headset.
-static STANDALONE_HEADSET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+static STANDALONE_HEADSET: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Say that the game runs in a standalone headset, before it starts.
 #[cfg(target_os = "android")]
