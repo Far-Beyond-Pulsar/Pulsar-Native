@@ -3,9 +3,6 @@ name = "ui_keybindings"
 version = "0.1.0"
 edition = "2024"
 
-[package.metadata.cargo-shear]
-ignored = ["ui_common"]
-
 [dependencies]
 gpui-ce.workspace = true
 engine_fs = { workspace = true }

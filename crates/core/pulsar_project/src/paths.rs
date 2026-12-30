@@ -31,6 +31,11 @@ pub const LOCKFILE: &str = "Cargo.lock";
 /// Where files of the previous build system are moved.
 pub const RETIRED_DIR: &str = ".pulsar/trash/old-build";
 pub const GITIGNORE: &str = ".gitignore";
+/// The Rust version the game is built with: generated, portable, committed,
+/// unless the project has its own (`crate::toolchain`).
+pub const TOOLCHAIN: &str = "rust-toolchain.toml";
+/// The older name rustup also reads, and prefers. Only ever the user's.
+pub const LEGACY_TOOLCHAIN: &str = "rust-toolchain";
 
 /// The folder of the project's own plugins (`crate::local_plugins`). Not
 /// `plugins/`, which is the virtual folder of the files plugins provide.
