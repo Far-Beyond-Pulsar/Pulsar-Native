@@ -411,6 +411,9 @@ pub fn expand_from_template(
         }
         for child in &mut plan.children {
             child.component.overrides = None;
+            for component in &mut child.with {
+                component.overrides = None;
+            }
         }
     }
 
@@ -435,7 +438,10 @@ pub fn expand_from_template(
         let spec = SpawnObject {
             stable_id: (!root_id.is_empty() && world.entity_for(&wanted_id).is_none())
                 .then_some(wanted_id),
-            name: child.component.class_name.clone(),
+            name: child
+                .name
+                .clone()
+                .unwrap_or_else(|| child.component.class_name.clone()),
             parent: Some(parent),
             transform: as_transform(&child.local),
             visibility: Visibility {
@@ -451,13 +457,9 @@ pub fn expand_from_template(
                 continue;
             }
         };
-        attach_planned(
-            world,
-            entity,
-            template,
-            &child.component,
-            Some(&child.local),
-        );
+        for component in child.components() {
+            attach_planned(world, entity, template, component, Some(&child.local));
+        }
         spawned.push((slot_id, entity));
     }
     world.insert(root, BuiltFrom(Arc::clone(template)));
