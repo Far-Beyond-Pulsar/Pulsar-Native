@@ -227,20 +227,23 @@ fn download(
     progress: impl Fn(u64, Option<u64>),
 ) -> Result<Vec<u8>, InstallError> {
     let failed = |e: String| InstallError::Failed(format!("download {url}: {e}"));
-    let response = ureq::AgentBuilder::new()
-        .timeout_connect(std::time::Duration::from_secs(30))
-        .timeout_read(std::time::Duration::from_secs(60))
+    let response = ureq::Agent::config_builder()
+        .timeout_connect(Some(std::time::Duration::from_secs(30)))
+        .timeout_recv_response(Some(std::time::Duration::from_secs(60)))
+        .timeout_global(Some(std::time::Duration::from_secs(900)))
         .build()
+        .new_agent()
         .get(url)
         .call()
         .map_err(|e| failed(e.to_string()))?;
     let total = response
-        .header("Content-Length")
-        .and_then(|length| length.parse::<u64>().ok());
+        .headers()
+        .get("Content-Length")
+        .and_then(|length| length.to_str().ok()?.parse::<u64>().ok());
     if total.is_some_and(|total| total > max_bytes) {
         return Err(failed(format!("larger than the {max_bytes} byte limit")));
     }
-    let mut reader = response.into_reader();
+    let mut reader = response.into_body().into_reader();
     let mut bytes = Vec::with_capacity(total.unwrap_or(0).min(max_bytes) as usize);
     let mut chunk = vec![0u8; 64 << 10];
     loop {
