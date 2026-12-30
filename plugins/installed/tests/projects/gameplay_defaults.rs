@@ -426,7 +426,7 @@ fn the_shipped_prompt_widget_is_valid() {
 }
 
 /// An interactor with a prompt widget gives its object the widget while
-/// something is in reach, with that object's words, and hides it after.
+/// something is in reach, with that object's words, and takes it away after.
 #[test]
 fn an_interactor_shows_its_prompt_while_something_is_in_reach() {
     use pulsar_world_registry::pulsar_scene_model::attachments::{self, NewInstance};
@@ -504,18 +504,13 @@ fn an_interactor_shows_its_prompt_while_something_is_in_reach() {
             })
             .collect()
     };
-    let shows =
-        |enabled: bool, prompt: &str| vec![(serde_json::json!(enabled), serde_json::json!(prompt))];
+    let shows = |prompt: &str| vec![(serde_json::json!(true), serde_json::json!(prompt))];
 
     tick(&mut world);
-    assert_eq!(widgets(&world), shows(true, "Open"), "the door is in front");
+    assert_eq!(widgets(&world), shows("Open"), "the door is in front");
     world.despawn_tree(door);
     tick(&mut world);
-    assert_eq!(
-        widgets(&world),
-        shows(false, "Open"),
-        "only the chest behind"
-    );
+    assert!(widgets(&world).is_empty(), "only the chest behind");
     place(
         &mut world,
         "lever",
@@ -524,11 +519,10 @@ fn an_interactor_shows_its_prompt_while_something_is_in_reach() {
         serde_json::json!({ "prompt": "Pull" }),
     );
     tick(&mut world);
-    assert_eq!(
-        widgets(&world),
-        shows(true, "Pull"),
-        "the same widget again"
-    );
+    assert_eq!(widgets(&world), shows("Pull"), "what is in reach now");
+    attachments::set_enabled(&mut world, interactor, false);
+    tick(&mut world);
+    assert!(widgets(&world).is_empty(), "turned off");
 }
 
 /// By default nothing but the free camera: with no character selected the role

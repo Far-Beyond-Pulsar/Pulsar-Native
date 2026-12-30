@@ -67,7 +67,6 @@ fn forward_says_what_it_leaves_out_and_deferred_leaves_out_nothing() {
     ] {
         assert!(left_out.iter().any(|n| n == name), "{name} in {left_out:?}");
     }
-    println!("{left_out:?}");
     assert!(pipelines::left_out_of(DEFERRED).is_empty());
 }
 
