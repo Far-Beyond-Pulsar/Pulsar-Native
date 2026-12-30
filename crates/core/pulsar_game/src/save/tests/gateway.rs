@@ -35,6 +35,8 @@ pub(super) struct World {
     /// Another one, of the same world.
     second: Option<Gateway>,
     pub players: Vec<TickLoop>,
+    /// Told of each zone's server after its tick.
+    pub ticked: Option<Box<dyn Fn(usize, &TickLoop)>>,
 }
 
 /// `west` has what is below x = 0; `north` and `south` the rest, below and
@@ -67,8 +69,12 @@ impl World {
     }
 
     pub fn of(dir: Project) -> Self {
+        Self::on(dir, map())
+    }
+
+    pub fn on(dir: Project, map: ZoneMap) -> Self {
         pulsar_settings::register_all_settings(engine_state::settings::global_config());
-        let map = Arc::new(map());
+        let map = Arc::new(map);
         let gateway = open_gateway(1, &map);
         let mut world = Self {
             dir,
@@ -78,6 +84,7 @@ impl World {
             gateway,
             second: None,
             players: Vec::new(),
+            ticked: None,
         };
         (0..3).for_each(|zone| world.start(zone));
         world.until("the gateway finds the zones", |world| {
@@ -119,6 +126,14 @@ impl World {
         let games = self.zones.iter_mut().flatten().chain(&mut self.players);
         for game in games {
             game.tick_once();
+        }
+        if let Some(ticked) = &self.ticked {
+            let zones = self.zones.iter().enumerate();
+            zones.for_each(|(zone, game)| {
+                if let Some(game) = game {
+                    ticked(zone, game);
+                }
+            });
         }
         for gateway in [Some(&mut self.gateway), self.second.as_mut()] {
             assert!(gateway.is_none_or(Gateway::step));

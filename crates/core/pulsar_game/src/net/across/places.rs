@@ -2,20 +2,44 @@
 //! other.
 //!
 //! The root's place is the one in the world, and its copy is under nothing: its
-//! folder may stand elsewhere in the other zone, or go. The others' places are
-//! those in what they are under, which is in the tree too.
+//! folder may stand elsewhere in the other zone, or go. On a frame that has zones
+//! of its own, the place is the one in the frame, and the copy is under that: no
+//! two servers have a planet at the same place at the same moment. The others'
+//! places are those in what they are under, which is in the tree too.
 
 use pulsar_scene_model::hierarchy_transform::world_transform_of;
 use pulsar_scene_model::{Transform, TransformValue};
 use pulsar_scenedb::{Entity, SharedCell, World};
 
 use crate::net::{lanes_of, transform_of, Lanes};
+use crate::zones::grounds::{Grounds, On};
+use crate::zones::map::Ground;
+
+/// Where the root of a tree is.
+#[derive(Clone, Copy)]
+pub(super) struct Spot {
+    pub on: On,
+    /// In the world, or in the frame it is on.
+    pub place: TransformValue,
+}
+
+impl Spot {
+    /// `None` for one without a place.
+    pub fn of(grounds: &Grounds, world: &World, root: Entity) -> Option<Self> {
+        let on = grounds.of(root)?;
+        let place = match on.ground {
+            Ground::Level => place_in_world(world, root)?,
+            Ground::Frame(_) => grounds.transform_on(root, on.ground)?,
+        };
+        Some(Self { on, place })
+    }
+}
 
 /// Where `object` is in the world; `None` for one without a place.
 ///
 /// In a folder with a scale of 0 on an axis nothing has a rotation in the
 /// world. It has the one in its folder then, so that it can still be followed.
-pub(super) fn place_in_world(world: &World, object: Entity) -> Option<TransformValue> {
+fn place_in_world(world: &World, object: Entity) -> Option<TransformValue> {
     let mut place = world_transform_of(world, object)?;
     if place.rotation.iter().any(|angle| !angle.is_finite()) {
         place.rotation = SharedCell::load(world.get::<Transform>(object)?).rotation;
@@ -23,12 +47,16 @@ pub(super) fn place_in_world(world: &World, object: Entity) -> Option<TransformV
     Some(place)
 }
 
-/// Where `object` of the tree of `root` is; `None` for one without a place. One
-/// that is not a number has none: it never equals what was said last, and would
-/// be said every time.
-pub(super) fn lanes_in(world: &World, root: Entity, object: Entity) -> Option<Lanes> {
+/// Where `object` of the tree whose root is at `spot` is; `None` for one without a
+/// place. One that is not a number has none: it never equals what was said last, and
+/// would be said every time.
+pub(super) fn lanes_in(
+    world: &World,
+    (root, spot): (Entity, &Spot),
+    object: Entity,
+) -> Option<Lanes> {
     let place = if object == root {
-        place_in_world(world, object)?
+        spot.place
     } else {
         SharedCell::load(world.get::<Transform>(object)?)
     };

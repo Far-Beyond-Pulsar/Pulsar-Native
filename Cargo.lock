@@ -8396,6 +8396,7 @@ name = "helio-water-api"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam 0.33.12",
  "helio-core",
  "scenedb_api",
  "wgpu",
@@ -15242,6 +15243,7 @@ dependencies = [
  "pulsar_core",
  "pulsar_crash",
  "pulsar_events",
+ "pulsar_gravity",
  "pulsar_hot_reload",
  "pulsar_language",
  "pulsar_localization",
@@ -23404,8 +23406,10 @@ dependencies = [
  "helio-tasks",
  "helio-water-api",
  "helio_component",
+ "parking_lot",
  "profiling_api",
  "pulsar_air",
+ "pulsar_class",
  "pulsar_gravity",
  "pulsar_liquids",
  "pulsar_reflection",
@@ -23968,6 +23972,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "unicode-segmentation",
  "uuid",
 ]
 
