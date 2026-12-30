@@ -27,7 +27,7 @@ pub mod path;
 pub mod tags;
 
 pub use adapter::obj_key as selection_key;
-pub use adapter::{SceneAdapter, SceneLimits, SceneUndo};
+pub use adapter::{plugin_changes, PluginChange, SceneAdapter, SceneLimits, SceneUndo};
 pub use backend::{ApplyScope, MemScene, SceneBackend};
 pub use ops::{Edit, SceneOp};
 pub use tags::Tags;

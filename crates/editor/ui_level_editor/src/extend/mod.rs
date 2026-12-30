@@ -634,6 +634,102 @@ pub fn save_level_now(state: &SharedState, path: &std::path::Path) -> Result<(),
     crate::ui::save::save_now(state, path, None).map(|_| ())
 }
 
+/// What a plugin holds of its [`UnsavedEdits`], for the recovery copy of a
+/// level and the hand-over to the next editor: neither has what a save hook
+/// would write.
+pub struct KeptEdits {
+    pub origin: &'static str,
+    /// Stable id within the plugin (`"foliage.plants"`); it names the file
+    /// the edits are kept in.
+    pub id: &'static str,
+    /// The edits, when there are unsaved ones. Not on the UI thread.
+    pub keep: fn(&engine_backend::scene::SharedScene) -> Option<Vec<u8>>,
+    /// Takes back what [`Self::keep`] gave, once the level is loaded. Edits of
+    /// a file that changed since are left out. Not on the UI thread.
+    pub restore: fn(&engine_backend::scene::SharedScene, &[u8]),
+}
+
+/// What every plugin keeps of its unsaved edits, by registration id.
+pub(crate) fn keep_edits(
+    scene: &engine_backend::scene::SharedScene,
+) -> Vec<(&'static str, Vec<u8>)> {
+    pulsar_plugins::registered::<KeptEdits>()
+        .filter_map(|edits| (edits.keep)(scene).map(|bytes| (edits.id, bytes)))
+        .collect()
+}
+
+/// Hand the edits kept under `id` back to the plugin that kept them.
+pub(crate) fn restore_edits(scene: &engine_backend::scene::SharedScene, id: &str, bytes: &[u8]) {
+    match pulsar_plugins::registered::<KeptEdits>().find(|edits| edits.id == id) {
+        Some(edits) => (edits.restore)(scene, bytes),
+        None => {
+            tracing::warn!("Unsaved edits of '{id}' are not restored: its plugin is not loaded")
+        }
+    }
+}
+
+// ── Shared sessions ─────────────────────────────────────────────────────────
+
+/// Edits of what a plugin holds for an object and its nodes do not say (the
+/// plants of a foliage volume), as a shared session replicates them
+/// (`engine_collaboration::Edit::Plugin`). Every change is data that says what
+/// is to be true afterwards, so applying it twice is applying it once: two
+/// people's changes compose, and someone joining is told the whole of
+/// [`Self::state`].
+pub struct SharedEdits {
+    pub origin: &'static str,
+    /// Stable id within the plugin (`"foliage.plants"`): the edit's kind.
+    pub id: &'static str,
+    /// A session over the level started (`true`) or ended (`false`). Outside
+    /// one, edits this machine could not save may be refused.
+    pub sharing: fn(bool),
+    /// Takes the changes made here since the last call, as `(object, change,
+    /// what takes it back)`, each at most
+    /// `engine_collaboration::ops::MAX_PLUGIN_DATA` bytes. Asked after every
+    /// undo step of a plugin, in a session or not.
+    pub take: fn(&mut pulsar_scenedb::World) -> Vec<(String, Vec<u8>, Vec<u8>)>,
+    /// Applies a change to `object` and gives what takes it back, empty when
+    /// nothing changed.
+    pub apply: fn(&mut pulsar_scenedb::World, &str, &[u8]) -> Result<Vec<u8>, String>,
+    /// Every change made to the level since it was loaded, as `(object,
+    /// change)`: what someone joining halfway is told.
+    pub state: fn(&pulsar_scenedb::World) -> Vec<(String, Vec<u8>)>,
+    /// Whether the sub-objects selected inside this object are edited through
+    /// here, so deleting and moving them can be shared.
+    pub sub_objects: fn(&pulsar_scenedb::World, pulsar_scenedb::Entity) -> bool,
+}
+
+/// Every registered [`SharedEdits`].
+pub(crate) fn shared_edits() -> impl Iterator<Item = &'static SharedEdits> {
+    pulsar_plugins::registered::<SharedEdits>()
+}
+
+/// Whether a shared session can carry an edit of the sub-objects of `object`.
+pub(crate) fn shared_sub_objects(
+    world: &pulsar_scenedb::World,
+    object: pulsar_scenedb::Entity,
+) -> bool {
+    shared_edits().any(|edits| (edits.sub_objects)(world, object))
+}
+
+/// The changes plugins made here since this was last asked.
+pub(crate) fn take_shared(
+    world: &mut pulsar_scenedb::World,
+) -> Vec<engine_collaboration::PluginChange> {
+    let mut changes = Vec::new();
+    for edits in shared_edits() {
+        changes.extend((edits.take)(world).into_iter().map(|(id, data, inverse)| {
+            engine_collaboration::PluginChange {
+                id,
+                kind: edits.id.to_string(),
+                data,
+                inverse,
+            }
+        }));
+    }
+    changes
+}
+
 // ── Editing ─────────────────────────────────────────────────────────────────
 
 /// Work done before the editor records an edit of the level, on the scene it
@@ -698,6 +794,24 @@ pub fn run_play_hooks(scene: &engine_backend::scene::SharedScene) {
     for hook in pulsar_plugins::registered::<PlayHook>() {
         (hook.before_play)(scene);
     }
+}
+
+/// Edits a plugin keeps outside the level until a level save writes them (the
+/// painted plants). A game in a window of its own reads the project's files,
+/// so Play says which edits it will not have.
+pub struct UnsavedEdits {
+    pub origin: &'static str,
+    /// Stable id within the plugin (`"foliage.plants"`).
+    pub id: &'static str,
+    /// What the edits are (`"foliage"`), when there are unsaved ones.
+    pub pending: fn(&engine_backend::scene::SharedScene) -> Option<&'static str>,
+}
+
+/// What a save would still write beside the level.
+pub fn unsaved_edits(scene: &engine_backend::scene::SharedScene) -> Vec<&'static str> {
+    pulsar_plugins::registered::<UnsavedEdits>()
+        .filter_map(|edits| (edits.pending)(scene))
+        .collect()
 }
 
 // ── Interactions, selection, properties, framing ────────────────────────────
@@ -928,6 +1042,9 @@ extension_point!(
     WorldSettingField: "editor.world_setting_field", |r| r.id, (r.label)();
     SaveHook: "editor.save_hook", |r| r.id, r.id;
     PlayHook: "editor.play_hook", |r| r.id, r.id;
+    UnsavedEdits: "editor.unsaved_edits", |r| r.id, r.id;
+    KeptEdits: "editor.kept_edits", |r| r.id, r.id;
+    SharedEdits: "editor.shared_edits", |r| r.id, r.id;
     EditHook: "editor.edit_hook", |r| r.id, r.id;
     EditRecorder: "editor.edit_recorder", |r| r.id, r.id;
     EditorData: "editor.level_data", |r| r.key, r.key;

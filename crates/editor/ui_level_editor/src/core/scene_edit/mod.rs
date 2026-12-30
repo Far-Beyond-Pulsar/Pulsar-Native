@@ -109,7 +109,9 @@ pub struct SceneObjectData {
     /// Parent object ID (`None` = root level).
     pub parent: Option<ObjectId>,
     /// Direct children (filled in on read, ignored on write).
+    #[serde(default)]
     pub children: Vec<ObjectId>,
+    #[serde(default)]
     pub scene_path: String,
     /// Type-specific properties that round-trip through the level file.
     /// Lights: `"color_r"`, `"color_g"`, `"color_b"`, `"intensity"`, `"range"`.

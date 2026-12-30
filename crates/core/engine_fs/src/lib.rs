@@ -18,6 +18,8 @@
 //! - [`sync_plan`]: what joining a session does to each differing file.
 //! - [`sync_status`]: where each file stands in a shared session.
 //! - [`import_options`]: per-asset import settings.
+//! - [`asset_lookup`] and [`read_ahead`]: what a level's components ask about
+//!   their assets, kept and asked ahead on a worker.
 //!
 //! `std::fs` is a disallowed method across the workspace (the root
 //! `clippy.toml`); only the providers here, build scripts and tests touch the
@@ -27,6 +29,7 @@
 
 #![cfg_attr(test, expect(clippy::disallowed_methods))]
 
+pub mod asset_lookup;
 pub mod crash_reports;
 pub mod disk_budget;
 pub mod edit_journal;
@@ -37,12 +40,14 @@ pub mod import_options;
 pub mod picker;
 pub mod project_temp;
 pub mod providers;
+pub mod read_ahead;
 pub mod sync;
 pub mod sync_plan;
 pub mod sync_status;
 pub mod virtual_fs;
 pub mod watchers;
 
+pub use asset_lookup::{asset_file_for_id, asset_path_for_id};
 pub use file_index::{
     asset_id_manifest, asset_link_generation, first_unresolved, move_open_project_file_indexes,
     open_project_file_index, project_file_index_for_path, update_open_project_file_indexes,
