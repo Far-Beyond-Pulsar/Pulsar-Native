@@ -62,6 +62,20 @@ pub fn cancel_build() {
     build_cancel().read().0.store(true, Ordering::Release);
 }
 
+/// Whether the build running now is the one [`run_for_play`] started.
+pub fn play_build_running() -> bool {
+    playback().read().build_running
+        && session::current().is_some_and(|build| build.name == play_configuration().name)
+}
+
+/// [`cancel_build`], when the running build is a Play's: Stop ends that Play,
+/// and leaves any other build alone.
+pub fn cancel_play_build() {
+    if play_build_running() {
+        cancel_build();
+    }
+}
+
 /// Stop the game a run started, wherever its platform runs it. The Stop button
 /// and the MCP `build_stop` tool call this. Returns how many runs it stopped.
 pub fn stop_game() -> usize {
