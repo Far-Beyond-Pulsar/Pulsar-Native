@@ -202,6 +202,7 @@ pub(crate) fn new_read_content_driver(
         read.config,
         read.traits,
         read.modules,
+        read.read_ahead,
     )
 }
 
