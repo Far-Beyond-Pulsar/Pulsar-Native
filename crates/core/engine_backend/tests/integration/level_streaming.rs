@@ -18,6 +18,7 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod files;
 mod on_the_way;
 mod scenery;
 
@@ -100,6 +101,10 @@ pub struct StreamingMesh {
     #[property]
     #[serde(default)]
     pub skeleton: String,
+    /// Changes nothing of how far it goes.
+    #[property]
+    #[serde(default)]
+    pub shade: f32,
 }
 
 #[register_world_component]
@@ -110,7 +115,7 @@ pulsar_plugins::inventory::submit! {
         origin: "engine:level_streaming_test",
         scenery: false,
         class_name: "StreamingMesh",
-        reach: |value| value.is::<StreamingMesh>().then_some(0.1),
+        reach: |value| files::read(&value.downcast_ref::<StreamingMesh>()?.asset),
         in_metres: false,
         reach_assets: Some(|value| {
             let mesh = value.downcast_ref::<StreamingMesh>().unwrap();

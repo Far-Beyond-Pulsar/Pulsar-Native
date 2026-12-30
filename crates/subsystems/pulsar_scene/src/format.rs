@@ -106,7 +106,7 @@ impl SceneFile {
         }
         let text =
             serde_json::to_string_pretty(self).map_err(|e| SceneLoadError::Parse(e.to_string()))?;
-        virtual_fs::write_file(path, text.as_bytes()).map_err(|e| SceneLoadError::Io(e.to_string()))
+        virtual_fs::save_file(path, text.as_bytes()).map_err(|e| SceneLoadError::Io(e.to_string()))
     }
 }
 

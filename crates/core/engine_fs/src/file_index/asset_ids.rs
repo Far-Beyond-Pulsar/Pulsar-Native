@@ -670,7 +670,6 @@ fn write_durable_asset_id_manifest(path: &Path, manifest: &DurableAssetIdManifes
     // The caller holds the tables' lock, and the write's file event reaches the
     // index on this thread: see `holds_id_tables`.
     let bytes = serde_json::to_vec_pretty(manifest)?;
-    crate::virtual_fs::write_file_atomically(path, &bytes)
-        .or_else(|_| crate::virtual_fs::write_file(path, &bytes))
+    crate::virtual_fs::save_file(path, &bytes)
         .with_context(|| format!("write durable asset IDs to {}", path.display()))
 }
