@@ -62,6 +62,13 @@ impl ScriptRuntime {
         }
     }
 
+    /// Drop one instance's breakpoints and its step in progress.
+    pub fn reset_debugger(&mut self, object_id: &str) {
+        if let Some(instance) = self.instances.get_mut(object_id) {
+            instance.debugger = Debugger::new();
+        }
+    }
+
     /// Detach the debugger: no breakpoints or steps remain, and stopped calls
     /// are returned by id so the host can resume them.
     pub fn clear_debugging(&mut self) -> Vec<String> {

@@ -323,15 +323,16 @@ pub fn start_game_instance(game: &mut TickLoop, content: &ContentRoot) {
 /// level that will load first, content-relative.
 pub fn start_game(game: &mut TickLoop, content: &ContentRoot) -> Option<String> {
     game.start_net();
-    start_game_instance(game, content);
-    #[cfg(feature = "hot-reload")]
-    crate::hot_reload::go_on(game);
+    // Before the game instance runs, so breakpoints in it stop it too.
     #[cfg(not(target_arch = "wasm32"))]
     {
         if let Some(line) = engine_backend::services::game_line::EditorLine::connect() {
             game.attach_editor_line(line);
         }
     }
+    start_game_instance(game, content);
+    #[cfg(feature = "hot-reload")]
+    crate::hot_reload::go_on(game);
     if let Some(requested) = game.requested_level() {
         return Some(requested);
     }
