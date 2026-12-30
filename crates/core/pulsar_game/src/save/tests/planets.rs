@@ -99,8 +99,13 @@ fn is_at(game: &TickLoop, id: &str, at: [f64; 3]) -> bool {
 #[derive(Clone, Default)]
 struct Riders {
     ids: Arc<Mutex<BTreeSet<String>>>,
-    /// When each server's last tick was.
-    last: Arc<Mutex<[FrameTime; 3]>>,
+    /// Where each server had the planet in its last tick.
+    last: Arc<Mutex<[Option<FramePose>; 3]>>,
+}
+
+fn planet_now(scene: &pulsar_scenedb::World) -> Option<FramePose> {
+    let pose = pose_of(scene, scene.entity_for(PLANET)?)?;
+    Some(pose_at(&pose, frame_time(scene)))
 }
 
 impl Riders {
@@ -109,7 +114,7 @@ impl Riders {
         (0..3).for_each(|zone| riders.ride(world, zone));
         let last = Arc::clone(&riders.last);
         world.ticked = Some(Box::new(move |zone, game| {
-            last.lock().unwrap()[zone] = frame_time(&game.scene_store.read().world);
+            last.lock().unwrap()[zone] = planet_now(&game.scene_store.read().world);
         }));
         riders
     }
@@ -117,19 +122,21 @@ impl Riders {
     fn ride(&self, world: &mut World, zone: usize) {
         let riders = self.clone();
         let game = world.zones[zone].as_mut().unwrap();
-        riders.last.lock().unwrap()[zone] = frame_time(&game.scene_store.read().world);
+        riders.last.lock().unwrap()[zone] = planet_now(&game.scene_store.read().world);
         game.schedule.add_system("riders", move |scene, _| {
             let last = riders.last.lock().unwrap()[zone];
+            let (Some(last), Some(now)) = (last, planet_now(scene)) else {
+                return;
+            };
+            let turned = now.rotation * last.rotation.inverse();
             for id in riders.ids.lock().unwrap().iter() {
                 let rider = scene.entity_for(id);
                 let rider = rider.filter(|it| scene.get::<Copied>(*it).is_none());
-                let Some(at) = rider.and_then(|it| frames::place_of(scene, it)) else {
+                let Some(place) = rider.and_then(|it| frames::place_of(scene, it)) else {
                     continue;
                 };
-                let to = |place, frame, time| frames::convert(scene, place, frame, time);
-                let on = to(at, frame_key(PLANET), last);
-                let now = on.and_then(|on| to(on, LEVEL_FRAME, frame_time(scene)));
-                move_to(scene, id, now.unwrap().at.to_array());
+                let at = now.position + turned * (place.at - last.position);
+                move_to(scene, id, at.to_array());
             }
         });
     }
@@ -273,10 +280,11 @@ fn a_planet_flies_on_when_a_server_begins_again() {
         assert!(time_of(&world, zone) > before);
         assert_eq!(world.has(BIRD), [NORTH], "after {zone}");
         let place = on_planet(world.zone(NORTH), BIRD).unwrap();
-        // The planet itself slips under it by what each server hears late of its
-        // speed.
-        let slipped = (place[0] - at[0]).abs();
-        assert!(slipped < 20.0, "after {zone}: at {place:?}");
+        let slipped = (0..3).map(|axis| (place[axis] - at[axis]).abs());
+        assert!(
+            slipped.fold(0.0, f64::max) < 0.01,
+            "after {zone}: at {place:?}"
+        );
     }
 }
 

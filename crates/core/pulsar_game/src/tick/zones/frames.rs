@@ -16,16 +16,18 @@ use engine_backend::scene::frames::{
     self, frame_of, frame_records, frame_time, set_led_pose, set_pose_in_frame, FrameError,
     FrameKey, FramePose, FrameRecord, FrameTime, ObjectPose, PoseOrder,
 };
-use engine_backend::scene::hierarchy_transform::write_transforms;
+use engine_backend::scene::hierarchy_transform::{world_transform_of, write_transforms};
 use engine_backend::scene::lock::SceneLockExt as _;
-use pulsar_scenedb::World;
+use engine_backend::scene::TransformValue;
+use glam::DVec3;
+use pulsar_scenedb::{Entity, World};
 
 use super::look::Look;
 use super::Zoned;
 use crate::clock::Instant;
 use crate::tick::TickLoop;
-use crate::zones::grounds::{put_on, Grounds};
-use crate::zones::map::FIRST;
+use crate::zones::grounds::{put_on, world_place, Grounds};
+use crate::zones::map::{Ground, FIRST};
 use crate::zones::moves::{OfFrames, SaidPose, Word};
 use crate::zones::Zone;
 
@@ -58,7 +60,21 @@ pub(super) struct Frames {
     heard: BTreeMap<FrameKey, SaidPose>,
     /// What others said since the last tick.
     said: Vec<(Zone, OfFrames)>,
+    /// What the next tick begins with.
+    changes: Vec<Change>,
+    /// What was loose on frames that are elsewhere since this tick began.
+    loose: Vec<Loose>,
     clock: Clock,
+}
+
+/// Something that goes along with a frame.
+pub(super) struct Loose {
+    pub object: Entity,
+    pub on: Ground,
+    /// Where it is on it.
+    pub place: TransformValue,
+    /// Where the world had it before.
+    pub was: DVec3,
 }
 
 struct Led {
@@ -213,6 +229,8 @@ impl Frames {
             led: BTreeMap::new(),
             heard: BTreeMap::new(),
             said: Vec::new(),
+            changes: Vec::new(),
+            loose: Vec::new(),
             clock: Clock::default(),
         }
     }
@@ -223,6 +241,7 @@ impl Frames {
             led.began = None;
             led.told.clear();
         }
+        self.loose.clear();
     }
 
     /// The server of `zone` is there, and knows who this one is.
@@ -384,19 +403,59 @@ impl Frames {
 }
 
 impl TickLoop {
-    /// The next tick is longer or shorter by a little, so that the game time is the
-    /// same on all servers.
-    pub(in crate::tick) fn steer_frame_time(&mut self, step: Duration) {
+    /// The frames are at once where others said, before anything of this tick runs:
+    /// physics sees that its ground went, and takes along what is on it.
+    pub(in crate::tick) fn begin_frames(&mut self) {
         let Some(zoned) = &mut self.zoned else {
             return;
         };
+        zoned.frames.loose.clear();
+        for change in std::mem::take(&mut zoned.frames.changes) {
+            self.change_frames(change);
+        }
+    }
+
+    /// What physics did not take along goes there now.
+    pub(in crate::tick) fn take_loose_along(&mut self) {
+        let Some(zoned) = self.zoned.as_mut().filter(|it| !it.frames.loose.is_empty()) else {
+            return;
+        };
+        let loose = std::mem::take(&mut zoned.frames.loose);
+        let world = &mut self.scene_store.write_traced().world;
+        let grounds = Grounds::new(world, &zoned.map);
+        let mut left = Vec::new();
+        for it in loose {
+            let Some(at) = world_transform_of(world, it.object) else {
+                continue;
+            };
+            let frame = grounds.object_of(it.on);
+            let at = DVec3::from(at.position);
+            if at.distance(world_place(world, frame, &it.place)) < at.distance(it.was) {
+                continue;
+            }
+            left.extend(put_on(world, it.object, frame, &it.place).map(|to| (it.object, to)));
+        }
+        write_transforms(world, &left);
+    }
+
+    /// How long a tick of `step` is to be instead, a little longer or shorter, so
+    /// that the game time is the same on all servers. All of the tick goes by that:
+    /// for physics, ground would go faster than what is on it if only the frames did.
+    pub(in crate::tick) fn steered(&mut self, step: Duration) -> Duration {
+        let Some(zoned) = &mut self.zoned else {
+            return step;
+        };
         let has_frames = !zoned.map.frames().is_empty();
         if !has_frames || zoned.me == FIRST || self.frame_time.is_some() || step.is_zero() {
-            return;
+            return step;
         }
         let by = zoned.frames.clock.steer(step);
-        let now = frame_time(&self.scene_store.read_traced().world);
-        self.frame_time = Some(FrameTime(now.after(step).0 + by));
+        let by_that = Duration::from_nanos(by.unsigned_abs());
+        if by < 0 {
+            step.saturating_sub(by_that)
+        } else {
+            step + by_that
+        }
     }
 
     /// Take what others said of the frames of the map, and tell them.
@@ -428,12 +487,7 @@ impl TickLoop {
         };
         // The time first: a pose is where it is by that.
         changes.sort_by_key(|change| !matches!(change, Change::Time(_)));
-        for change in changes {
-            self.change_frames(change);
-        }
-        let Some(zoned) = &mut self.zoned else {
-            return;
-        };
+        zoned.frames.changes = changes;
         let store = self.scene_store.read_traced();
         let Zoned {
             frames, wire, me, ..
@@ -442,8 +496,8 @@ impl TickLoop {
         frames.tell(*me, &leads, &store.world, say);
     }
 
-    /// `change` how the frames go. What is loose on them goes along with one that
-    /// is somewhere else at once.
+    /// `change` how the frames go. What is loose on them is to go along with one
+    /// that is somewhere else at once ([`Self::take_loose_along`]).
     fn change_frames(&mut self, change: Change) {
         let Some(zoned) = &mut self.zoned else {
             return;
@@ -461,13 +515,12 @@ impl TickLoop {
             }
             Change::Mine(_) | Change::Time(_) => false,
         };
-        let loose = match (self.saves.tracker(), goes_on) {
-            (Some(tracker), false) => {
-                let store = self.scene_store.read_traced();
-                Look::new(zoned, self.net.as_deref(), &store.world, tracker).loose_on_frames()
-            }
-            _ => Vec::new(),
-        };
+        let is_first = zoned.frames.loose.is_empty();
+        if let Some(tracker) = self.saves.tracker().filter(|_| is_first && !goes_on) {
+            let store = self.scene_store.read_traced();
+            let look = Look::new(zoned, self.net.as_deref(), &store.world, tracker);
+            zoned.frames.loose = look.loose_on_frames();
+        }
         let world = &mut self.scene_store.write_traced().world;
         let done: Result<(), FrameError> = match change {
             Change::Led(said) => {
@@ -487,14 +540,6 @@ impl TickLoop {
         };
         if let Err(error) = done {
             tracing::warn!("What another server says of a frame is not done: {error}");
-        }
-        let world = &*world;
-        let grounds = Grounds::new(world, &zoned.map);
-        for (object, on, place) in loose {
-            let frame = grounds.object_of(on);
-            if let Some(local) = put_on(world, object, frame, &place) {
-                write_transforms(world, &[(object, local)]);
-            }
         }
     }
 }

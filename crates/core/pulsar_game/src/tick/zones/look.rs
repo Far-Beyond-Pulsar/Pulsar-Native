@@ -3,12 +3,14 @@
 use std::cell::OnceCell;
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use engine_backend::scene::{is_one_servers, SceneWorldExt, TransformValue};
+use engine_backend::scene::hierarchy_transform::world_transform_of;
+use engine_backend::scene::{is_one_servers, SceneWorldExt};
 use pulsar_class::replication::{self, Copied, ReplicationComponent};
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::aboard::{rooms, Aboard, Rooms};
 use pulsar_world_registry::pulsar_scene_model::attachments;
 
+use super::frames::Loose;
 use super::shared::is_on_every_server;
 use super::{Zoned, AT_ONCE, EDGE, OF_A_PLAYER};
 use crate::net::NetSession;
@@ -70,7 +72,7 @@ impl<'w> Look<'w> {
 
     /// What is on the frames of the map without being under them, and where: all
     /// that goes from zone to zone by itself.
-    pub fn loose_on_frames(&self) -> Vec<(Entity, Ground, TransformValue)> {
+    pub fn loose_on_frames(&self) -> Vec<Loose> {
         let mut loose = Vec::new();
         let mut folders = vec![None];
         while let Some(folder) = folders.pop() {
@@ -89,8 +91,15 @@ impl<'w> Look<'w> {
                 if !self.is_a_players(object) && !self.goes_by_itself(object) {
                     continue;
                 }
-                if let Some(place) = self.grounds.transform_on(object, on) {
-                    loose.push((object, on, place));
+                let place = self.grounds.transform_on(object, on);
+                let was = world_transform_of(self.world, object).map(|it| it.position.into());
+                if let (Some(place), Some(was)) = (place, was) {
+                    loose.push(Loose {
+                        object,
+                        on,
+                        place,
+                        was,
+                    });
                 }
             }
         }

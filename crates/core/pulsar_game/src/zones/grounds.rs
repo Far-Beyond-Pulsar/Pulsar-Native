@@ -235,6 +235,11 @@ impl<'w> Grounds<'w> {
     }
 }
 
+/// Where in the world `place` under `on` is.
+pub(crate) fn world_place(world: &World, on: Option<Entity>, place: &TransformValue) -> DVec3 {
+    parent_matrix(world, on).transform_point3(place.position.into())
+}
+
 /// The transform under its own parent that puts `object` where `place` says
 /// under `on`. `None`: there is no such one, as in a folder without a size.
 pub(crate) fn put_on(

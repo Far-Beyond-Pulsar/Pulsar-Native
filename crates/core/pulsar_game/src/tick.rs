@@ -660,6 +660,21 @@ impl TickLoop {
         }
     }
 
+    /// The time of a tick on a server that keeps the time of others
+    /// ([`Self::steered`]).
+    fn steer(&mut self, time: GameTime) -> GameTime {
+        let delta = self.steered(time.delta);
+        if delta == time.delta {
+            return time;
+        }
+        self.dilation_lag += time.delta.as_secs_f64() - delta.as_secs_f64();
+        GameTime {
+            delta,
+            elapsed: self.dilated_elapsed(self.last_time.elapsed),
+            tick: time.tick,
+        }
+    }
+
     fn run_tick(&mut self, time: GameTime) -> GameTime {
         self.last_time = time;
         // What plays (saves, streaming) goes by the clock; gameplay by the
@@ -695,11 +710,13 @@ impl TickLoop {
             return time;
         }
         self.stats.mark(tick_stats::LEVEL_FLOW);
-        self.steer_frame_time(time.delta);
+        self.begin_frames();
+        let time = self.steer(time);
         self.pass_frame_time(time.delta);
         self.run_before_systems(time);
         self.run_schedule(to_scenedb_time(time));
         self.run_component_phase(time);
+        self.take_loose_along();
         self.flush_component_events();
         crate::latency::tick_systems_done(latency_stamp);
 
