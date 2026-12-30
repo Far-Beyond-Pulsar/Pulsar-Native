@@ -374,7 +374,14 @@ fn encode(
     let name_of = |entity| match capture.referred.get(&entity) {
         None => EntityName::Nothing,
         Some(object) if object.kept || file.contains_key(object.id.as_str()) => {
-            EntityName::Named(object.id.clone())
+            match &object.part {
+                Some(part) => EntityName::Part {
+                    object: object.id.clone(),
+                    slot: part.slot.clone(),
+                    nth: part.nth,
+                },
+                None => EntityName::Named(object.id.clone()),
+            }
         }
         Some(_) => EntityName::NotSaved,
     };
@@ -382,7 +389,7 @@ fn encode(
         .scripts
         .iter()
         .map(|(id, state)| (id.clone(), state.encode(&name_of)))
-        .filter(|(_, state)| !state.variables.is_empty())
+        .filter(|(_, state)| !state.variables.is_empty() || state.latent.is_some())
         .collect();
     let ids = capture.scripts.iter().map(|(id, _)| id.clone()).collect();
     // JSON has no number for the others.
@@ -399,7 +406,7 @@ fn encode(
         players: encode_players(capture, level.registry()),
         spawn_serial: capture.spawn_serial,
         frames: capture.frames.clone(),
-        rules: capture.rules,
+        rules: capture.rules.clone(),
         ..SaveData::default()
     };
     save.sublevels = capture.sublevels.named_by(&save, &ids);
