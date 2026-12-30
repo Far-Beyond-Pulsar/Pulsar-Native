@@ -187,11 +187,7 @@ pub fn handle_create_asset(
             number += 1;
             path = unregistered_path(&into, &action, number);
         }
-        let content = if action.default_content.is_null() {
-            vec![]
-        } else {
-            action.default_content.to_string().into_bytes()
-        };
+        let content = plugin_editor_api::file_types::new_file_content(&action.default_content);
         engine_fs::virtual_fs::save_file(&path, &content).map_err(|error| error.to_string())
     });
     cx.spawn(async move |drawer, cx| {
