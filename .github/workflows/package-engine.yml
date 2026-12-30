@@ -77,7 +77,7 @@ jobs:
           RUST_BACKTRACE: "1"
         run: ${{ matrix.container }} scripts/package-release.sh --target "${{ matrix.target }}" --platform "${{ matrix.platform }}" --out release-artifacts
 
-      - name: Check the package loads
+      - name: Check that the packaged editor opens a project
         if: matrix.smoke
         shell: bash
         run: |
@@ -108,7 +108,8 @@ jobs:
           name: symbols-engine-${{ matrix.platform }}
           path: symbols/
           if-no-files-found: error
-          retention-days: 7
+          # A nightly and a release keep them themselves. Staging's are for the crashes found while trying it.
+          retention-days: ${{ github.ref_name == 'staging' && 30 || 7 }}
 
   # A job of its own, so that a caller can leave it out.
   package-macos:
