@@ -523,7 +523,7 @@ fn a_far_place_is_reached_over_ground_that_comes_on_the_way() {
         .world
         .get_mut::<NavAgentComponent>(agent)
         .unwrap()
-        .walk_speed = 20.0;
+        .walk_speed = 10.0;
     let goal = Goal::Point(level.to_world(to));
     agent::move_to(&mut level.world, agent, goal).unwrap();
     let limit = Instant::now() + Duration::from_secs(240);
@@ -709,7 +709,9 @@ fn a_character_is_led_round_a_ball() {
             up.dot(away.normalize()) > 0.99 || frames < 60,
             "leans after {frames}: {up}"
         );
-        std::thread::sleep(Duration::from_millis(2));
+        // Physics runs beside this loop and gets the time a frame takes in a game;
+        // one that lags behind looks like something in the way.
+        std::thread::sleep(Duration::from_millis(16));
     }
     assert_eq!(agent::status(&world, agent), Status::Arrived);
     let end = DVec3::from_array(world.get::<Transform>(hero).unwrap().load().position);
