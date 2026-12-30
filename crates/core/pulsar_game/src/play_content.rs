@@ -13,7 +13,7 @@ use pulsar_class::ClassRegistry;
 use pulsar_content::ContentRoot;
 use pulsar_traits::{TraitIndex, WorldRoles};
 
-use crate::scripting::driver::{ClassModules, ScriptingConfig};
+use crate::scripting::driver::{ClassModules, ReadAhead, ScriptingConfig};
 
 /// Each part is taken once, by the step that would have read it.
 #[derive(Clone, Default)]
@@ -38,6 +38,8 @@ pub(crate) struct PlayScripts {
     pub(crate) traits: Arc<TraitIndex>,
     /// The classes' compiled modules, whose events are declared at the start.
     pub(crate) modules: ClassModules,
+    /// The class definitions and native libraries the driver starts from.
+    pub(crate) read_ahead: ReadAhead,
 }
 
 #[derive(Clone)]
@@ -71,6 +73,7 @@ impl PlayContent {
         let scripts = PlayScripts {
             settings,
             modules: crate::scripting::read_class_modules(content.root(), &registry),
+            read_ahead: ReadAhead::read(content.root(), &registry),
             registry,
             config: ScriptingConfig::load(content.root()),
             traits: Arc::new(
