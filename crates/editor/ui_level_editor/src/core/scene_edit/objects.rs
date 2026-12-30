@@ -1085,12 +1085,7 @@ pub(super) fn relink_copies(world: &mut World, copied: &[Copied]) {
 }
 
 /// Copy the objects inside `source_id` into `copy_id`, recursively.
-fn duplicate_contents(
-    world: &mut World,
-    source_id: &str,
-    copy_id: &str,
-    copied: &mut Vec<Copied>,
-) {
+fn duplicate_contents(world: &mut World, source_id: &str, copy_id: &str, copied: &mut Vec<Copied>) {
     let Some(source) = world.entity_for(source_id) else {
         return;
     };

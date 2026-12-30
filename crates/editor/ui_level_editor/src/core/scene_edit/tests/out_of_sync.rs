@@ -23,7 +23,9 @@ fn a_copy_that_lost_its_session_takes_no_edits() {
     state.scene.sync = sync;
     assert!(add(&mut state), "no session");
 
-    let lamp = objects::get_root_objects(&state.scene.world())[0].id.clone();
+    let lamp = objects::get_root_objects(&state.scene.world())[0]
+        .id
+        .clone();
     let entity = state.scene.world().entity_for(&lamp).unwrap();
     let before = state
         .scene

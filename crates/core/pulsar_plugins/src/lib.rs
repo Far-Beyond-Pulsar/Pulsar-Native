@@ -331,8 +331,8 @@ mod external;
 pub use external::{External, ExternalFile};
 mod icon;
 mod unreadable;
-pub use unreadable::UnreadableList;
 pub use icon::{icon_of, IconFormat, PluginIcon};
+pub use unreadable::UnreadableList;
 mod translation;
 pub use translation::{translated, translated_by, Translations};
 mod contracts;
@@ -471,9 +471,8 @@ impl ProjectPlugins {
     /// The list in a `Pulsar.toml`'s source (empty without a `[plugins]`
     /// table).
     pub fn parse(project_file: &str) -> Result<Self, UnreadableList> {
-        let wrong = |at: Option<usize>, message: String| {
-            UnreadableList::new(project_file, at, message)
-        };
+        let wrong =
+            |at: Option<usize>, message: String| UnreadableList::new(project_file, at, message);
         let value: toml::Table = toml::from_str(project_file).map_err(|error| {
             wrong(
                 error.span().map(|span| span.start),

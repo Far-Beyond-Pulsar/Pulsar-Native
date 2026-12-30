@@ -276,8 +276,7 @@ fn duplicate_object(
 }
 
 fn duplicate_objects(state: &mut LevelEditorState, ids: &[String]) -> CommandResult {
-    let created =
-        crate::scene_edit::objects::duplicate_objects(&mut state.scene.world_mut(), ids);
+    let created = crate::scene_edit::objects::duplicate_objects(&mut state.scene.world_mut(), ids);
     if created.is_empty() {
         return CommandResult::noop("Source object not found");
     }
