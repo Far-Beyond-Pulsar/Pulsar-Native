@@ -169,7 +169,7 @@ skip = [
     "winreg@0.52.0",
 ]
 
-# With two providers on, it panics on the first token.
+# Panics on the first token when both of its crypto providers are on. The relay uses `rust_crypto`.
 [[bans.features]]
 crate = "jsonwebtoken"
 deny = ["aws_lc_rs"]

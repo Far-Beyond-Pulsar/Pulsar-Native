@@ -38,8 +38,7 @@ socket2 = { workspace = true }
 ed25519-dalek = { workspace = true, features = ["rand_core"] }
 rand = { workspace = true }
 
-# JWT. Keep the workspace on the pure-Rust provider; enabling neither provider
-# panics on first token operation.
+# JWT. Panics on the first token unless exactly one of its two crypto providers is on.
 jsonwebtoken = { workspace = true, features = ["rust_crypto"] }
 
 # Async trait support
