@@ -25,6 +25,7 @@ pub(super) fn label(cmd: &SceneCommand) -> Option<&'static str> {
         }
         SceneCommand::RemoveObject { .. } => "LevelEditor.Undo.Delete",
         SceneCommand::DuplicateObject { .. } => "LevelEditor.Undo.Duplicate",
+        SceneCommand::PasteObjects { .. } => "LevelEditor.Undo.Paste",
         SceneCommand::ReparentObject { .. } => "LevelEditor.Undo.Reparent",
         SceneCommand::SwapSiblings { .. } => "LevelEditor.Undo.Edit",
         SceneCommand::SetTransform { .. } => "LevelEditor.Undo.Move",
@@ -57,6 +58,8 @@ pub(super) fn scope(cmd: &SceneCommand) -> Option<Vec<String>> {
         SceneCommand::SwapSiblings { id, other } => vec![id.clone(), other.clone()],
         SceneCommand::SetPivots { entries } => entries.iter().map(|(id, _)| id.clone()).collect(),
         SceneCommand::DuplicateObject { source_id, .. } => vec![source_id.clone()],
+        // The copies are new: the executor adds them from the result.
+        SceneCommand::PasteObjects { .. } => Vec::new(),
         _ => return None,
     })
 }
@@ -83,6 +86,7 @@ pub(super) fn apply(
             count,
             position_offset,
         } => duplicate_object(state, &source_id, count, position_offset),
+        SceneCommand::PasteObjects { clipboard } => paste_objects(state, &clipboard),
         SceneCommand::SetTransform {
             id,
             position,
@@ -265,6 +269,22 @@ fn duplicate_object(
         state.scene.bump_revision(true);
         CommandResult::ok(created)
     }
+}
+
+fn paste_objects(
+    state: &mut LevelEditorState,
+    clipboard: &crate::scene_edit::clipboard::Clipboard,
+) -> CommandResult {
+    let target = state.scene.clipboard_origin();
+    let outcome = clipboard.paste_into(&mut state.scene.world_mut(), &target);
+    if let Some(notice) = outcome.notice() {
+        state.scene.pending_notice = Some(notice);
+    }
+    if outcome.created.is_empty() {
+        return CommandResult::noop("Nothing was pasted");
+    }
+    state.scene.bump_revision(true);
+    CommandResult::ok(outcome.created)
 }
 
 fn set_transform(

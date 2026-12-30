@@ -23,6 +23,7 @@ pub mod tool_modes;
 mod ui;
 pub mod workspace;
 
+pub(crate) use core::recovery;
 pub use core::{commands, hand_over, scene_edit, world_settings_data};
 
 pub use ai::sessions as ai_sessions;

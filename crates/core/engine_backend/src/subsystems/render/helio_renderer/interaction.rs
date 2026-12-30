@@ -28,6 +28,43 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 static LOCATION_SNAP: AtomicU32 = AtomicU32::new(1.0f32.to_bits());
 static ROTATION_SNAP: AtomicU32 = AtomicU32::new(15.0f32.to_bits());
 static SCALE_SNAP: AtomicU32 = AtomicU32::new(0.1f32.to_bits());
+/// Whether the handles follow the world axes rather than the selected object's.
+static WORLD_GIZMO: AtomicBool = AtomicBool::new(false);
+
+/// Lay the move and rotate handles on the world axes (`true`) or on the
+/// selected object's own (`false`). A drag in progress keeps the axes it began
+/// with.
+pub fn set_world_gizmo(world: bool) {
+    WORLD_GIZMO.store(world, Ordering::Relaxed);
+}
+
+#[cfg(not(test))]
+fn world_gizmo() -> bool {
+    WORLD_GIZMO.load(Ordering::Relaxed)
+}
+
+/// A test chooses for its own thread, so that tests beside it are not changed.
+#[cfg(test)]
+fn world_gizmo() -> bool {
+    TEST_WORLD_GIZMO.with(std::cell::Cell::get) || WORLD_GIZMO.load(Ordering::Relaxed)
+}
+
+#[cfg(test)]
+thread_local! {
+    static TEST_WORLD_GIZMO: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// The axes (as columns) the handles of `mode` are laid out on for an object
+/// at `transform`. Scale handles always follow the object: a scale stretches an
+/// object along its own axes, so one along a world axis of a turned object has
+/// no such transform.
+fn gizmo_basis(mode: GizmoType, transform: TransformValue, world: bool) -> Mat3 {
+    if world && mode != GizmoType::Scale {
+        Mat3::IDENTITY
+    } else {
+        rotation_matrix(transform)
+    }
+}
 
 /// The translation snap step in world units.
 pub(super) fn location_snap() -> f32 {
@@ -170,6 +207,8 @@ struct DragState {
     /// The gizmo's pose in the world when the drag began: what the handles
     /// are laid out on ([`GizmoTargets::pivot`]).
     initial: TransformValue,
+    /// Whether the handles were on the world axes then.
+    world_axes: bool,
     /// Whether it moves several objects about a shared pivot
     /// ([`SceneInteraction::drag_targets`]) rather than one object's own pose.
     group: bool,
@@ -382,7 +421,7 @@ impl SceneInteraction {
     fn hit(&self, t: TransformValue, cursor: Vec2) -> Option<Handle> {
         let pivot = self.view.relative(t.position);
         let length = self.view.length(pivot)?;
-        let basis = rotation_matrix(t);
+        let basis = gizmo_basis(self.mode, t, world_gizmo());
         let mut best: Option<(f32, f32, Handle)> = None;
         for shape in shapes(self.mode) {
             if !self.handle_visible(shape.handle, pivot, basis, length) {
@@ -428,7 +467,8 @@ impl SceneInteraction {
         let Some(handle) = self.hit(initial, start) else {
             return false;
         };
-        let basis = rotation_matrix(initial);
+        let world_axes = world_gizmo();
+        let basis = gizmo_basis(self.mode, initial, world_axes);
         let axis = match handle {
             Handle::Axis(i) | Handle::Plane(i) => basis.col(i),
             Handle::Center => self.view.forward,
@@ -474,6 +514,7 @@ impl SceneInteraction {
             handle,
             mode: self.mode,
             initial,
+            world_axes,
             group,
             view: self.view,
             length,
