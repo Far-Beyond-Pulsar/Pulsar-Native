@@ -99,6 +99,8 @@ pub(crate) struct ProjectExtensions {
     pub(crate) root: PathBuf,
     /// How many can be built.
     pub(crate) buildable: usize,
+    /// It has crates in `native/`, whose libraries its game loads.
+    pub(crate) has_native_crates: bool,
     pub(crate) allowed: bool,
     /// The names of those the Build button would build
     /// (`editor::Plan::to_build`).
@@ -178,12 +180,14 @@ fn load() -> (Extensions, Option<ProjectExtensions>) {
     )
     .unwrap_or_default();
     // Nothing of its own, and no allowed package plugin still to load.
-    if local.is_empty() && plan == editor::Plan::default() {
+    let has_native_crates = local_plugins::has_native_crates(&root);
+    if local.is_empty() && !has_native_crates && plan == editor::Plan::default() {
         return (model, None);
     }
     let project = ProjectExtensions {
         root,
         buildable: local.plugins.len(),
+        has_native_crates,
         allowed,
         to_build: plan
             .to_build(&statuses)
@@ -573,7 +577,7 @@ impl Render for PluginManagerWindow {
                             .filter(|project| {
                                 // Package plugins alone have something to
                                 // say only while one needs building or cannot.
-                                project.buildable > 0
+                                project.own_code().is_some()
                                     || !project.to_build.is_empty()
                                     || !project.blocked.is_empty()
                             })
@@ -700,30 +704,43 @@ fn render_extension_toolbar(
         .into_any_element()
 }
 
+impl ProjectExtensions {
+    /// The native code that the user allows, or not. `None`: it has none.
+    pub(crate) fn own_code(&self) -> Option<String> {
+        let count = self.buildable;
+        let plugins = format!("{count} plugin(s) in its extensions/ folder");
+        match (count > 0, self.has_native_crates) {
+            (true, true) => Some(format!("{plugins} and libraries in its native/ folder")),
+            (true, false) => Some(plugins),
+            (false, true) => Some("libraries in its native/ folder".to_owned()),
+            (false, false) => None,
+        }
+    }
+}
+
 impl PluginManagerWindow {
-    /// Where the user allows (or stops allowing) the project's own plugins: they
-    /// are native code, so nothing builds them until then.
+    /// Where the user allows (or stops allowing) the project's own code: it is
+    /// native, so nothing builds or loads it until then.
     fn render_project_banner(
         &self,
         project: &ProjectExtensions,
         cx: &mut Context<Self>,
     ) -> AnyElement {
-        let count = project.buildable;
-        let text = if project.allowed {
-            format!(
-                "{count} plugin(s) in this project's extensions/ folder are allowed on this \
-             machine and built into its game."
-            )
-        } else {
-            format!(
-            "This project has {count} plugin(s) in its extensions/ folder. They are native code \
-             that runs with your rights when the game is built or played. Allow them only if you \
-             trust this project."
-        )
-        };
         // With none of its own, the banner is about its packages' plugins alone:
         // there is nothing to allow here.
-        let own = count > 0;
+        let text = project.own_code().map(|code| {
+            if project.allowed {
+                format!(
+                    "This project has {code}. You allowed them on this machine, so its game runs \
+                     with them."
+                )
+            } else {
+                format!(
+                    "This project has {code}. They are native code that runs with your rights when \
+                     the game is built or played. Allow them only if you trust this project."
+                )
+            }
+        });
         let button = if project.allowed {
             Button::new("revoke-project-plugins")
                 .small()
@@ -734,7 +751,7 @@ impl PluginManagerWindow {
             Button::new("allow-project-plugins")
                 .small()
                 .primary()
-                .label("Allow this project's plugins")
+                .label("Allow this project's code")
                 .on_click(cx.listener(handlers::on_allow_project_plugins))
         };
         let build = (!project.to_build.is_empty()).then(|| {
@@ -769,12 +786,12 @@ impl PluginManagerWindow {
             .px_4()
             .py_2()
             .gap_1()
-            .when(own && !project.allowed, |this| {
+            .when(text.is_some() && !project.allowed, |this| {
                 this.bg(cx.theme().warning.opacity(0.1))
             })
             .border_b_1()
             .border_color(cx.theme().border)
-            .children(own.then(|| {
+            .children(text.map(|text| {
                 h_flex()
                     .w_full()
                     .gap_3()

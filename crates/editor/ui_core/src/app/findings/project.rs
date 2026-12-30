@@ -27,7 +27,11 @@ pub(super) fn collect() -> Vec<Finding> {
         .as_deref()
         .map(local_plugins::discover)
         .unwrap_or_default();
-    let allowed = local.plugins.is_empty()
+    let has_code = !local.plugins.is_empty()
+        || root
+            .as_deref()
+            .is_some_and(local_plugins::has_native_crates);
+    let allowed = !has_code
         || root
             .as_deref()
             .is_some_and(|root| TrustStore::user().allows(root));
@@ -140,7 +144,7 @@ fn load_findings(statuses: &[Status]) -> Vec<Finding> {
 }
 
 /// One finding per project plugin that cannot be built, and one while the
-/// project's plugins wait to be allowed.
+/// project's own code waits to be allowed.
 fn project_plugin_findings(local: &LocalPlugins, allowed: bool) -> Vec<Finding> {
     let mut out: Vec<Finding> = local
         .broken
@@ -166,11 +170,12 @@ fn project_plugin_findings(local: &LocalPlugins, allowed: bool) -> Vec<Finding> 
                 "project-plugins:not-allowed",
                 Category::Project,
                 Severity::Warning,
-                "This project's own plugins are not allowed on this machine",
+                "This project's own code is not allowed on this machine",
             )
             .detail(
-                "Plugins in the project's extensions/ folder are native code, so the game is \
-                 built without them until you allow them in the Extensions window.",
+                "Plugins in the project's extensions/ folder and libraries in its native/ folder \
+                 are native code, so the game runs without them until you allow them in the \
+                 Extensions window.",
             )
             .subject("Plugins")
             .action("Open Extensions", extensions()),
