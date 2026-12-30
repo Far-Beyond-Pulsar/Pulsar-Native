@@ -247,7 +247,8 @@ fn main() {
 
     // create and run GPUI application
     compositor::configure();
-    let (gpui_app, renderer_backends) = startup::build_gpui_application(&engine_context);
+    let (gpui_app, renderer_backends) =
+        startup::build_gpui_application(&engine_context, skip_notice);
     let hardware_profile = startup::gather_hardware_profile(renderer_backends);
 
     gpui_app.run(move |cx: &mut gpui::App| {

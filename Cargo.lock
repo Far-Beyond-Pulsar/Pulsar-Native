@@ -4274,12 +4274,14 @@ dependencies = [
  "pulsar_settings",
  "rust-discord-activity",
  "serde",
+ "serde_json",
  "smol",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "ui_types_common",
  "uuid",
  "wgpu",
+ "windows 0.62.2",
 ]
 
 [[package]]
