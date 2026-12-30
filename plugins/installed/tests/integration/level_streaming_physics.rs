@@ -2,12 +2,16 @@
 //! the static colliders of the scenery come and go, and whatever falls, flies
 //! or walks has ground under it, wherever the viewer is.
 
+use std::time::{Duration, Instant};
+
 use installed_plugins as _;
 
 use engine_backend::scene::hierarchy_transform::write_transforms;
 use engine_backend::scene::level_streaming::layers;
 use engine_backend::scene::{SceneWorldExt, Transform};
+use glam::DVec3;
 use installed_plugins::meshes_plugin::meshes_component::StaticMeshComponent;
+use npcs_plugin::npcs_component::navigation;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::HEADLESS_STEP;
@@ -401,7 +405,8 @@ fn a_mesh_whose_slots_the_level_does_not_list_leaves() {
 /// The floor is made of meshes: a collider of what its object shows, one of what
 /// is under it, and one that names the file. A body that falls, one that a script
 /// puts far away and one that flies have it under them, or stay where they are
-/// until it is loaded.
+/// until it is loaded. Those who walk have a way over a part that came in after
+/// the level began.
 #[test]
 fn a_floor_made_of_meshes_is_solid_when_a_body_gets_there() {
     let _project = session();
@@ -466,6 +471,9 @@ fn a_floor_made_of_meshes_is_solid_when_a_body_gets_there() {
     }
     let hits = vec![ball(), body(json!({}))];
     objects.push(at("traveller", [0.0, 1.0, 5.0], hits));
+    let navmesh = json!({ "fits_level": false, "size": [3.0 * TILE, 4.0, 10.0] });
+    let navmesh = component("NavmeshComponent", navmesh);
+    objects.push(at("navmesh", [-2000.0 + TILE, 0.0, 0.0], vec![navmesh]));
     let level = json!({
         "version": "2.3", "objects": objects, "components": {}, "metadata": {},
         "world_settings": {
@@ -496,7 +504,7 @@ fn a_floor_made_of_meshes_is_solid_when_a_body_gets_there() {
         }
         tick(&mut game);
         // Real time passes for the files that are read.
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        std::thread::sleep(Duration::from_millis(2));
         for id in ["resting0", "resting1", "resting2", "flying", "traveller"] {
             let [x, y, _] = position(&game, id);
             assert!(
@@ -517,4 +525,26 @@ fn a_floor_made_of_meshes_is_solid_when_a_body_gets_there() {
         most < cells / 2,
         "most of the level was out: {most} of {cells}"
     );
+
+    let from = DVec3::new(-2000.0, 0.0, 3.0);
+    let to = from + DVec3::X * 2.0 * TILE;
+    let way = |game: &TickLoop| {
+        let store = game.scene_store.read();
+        let route = navigation::of(&store.world)?
+            .read()
+            .route("", from, to)
+            .ok()?;
+        (!route.partial).then_some(route.length)
+    };
+    // The tiles are built in real time.
+    let end = Instant::now() + Duration::from_secs(40);
+    let long = loop {
+        if let Some(long) = way(&game) {
+            break long;
+        }
+        assert!(Instant::now() < end, "there is no way over the floor");
+        tick(&mut game);
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    assert!(long < 2.0 * TILE + 1.0, "it is straight: {long}");
 }

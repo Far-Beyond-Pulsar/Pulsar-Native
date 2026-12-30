@@ -235,6 +235,7 @@ impl GameWindow {
         // The scene's renderer, built as the editor viewport's with the
         // project's settings. `pulsar_game` owns its device (unlike the
         // editor's wgpui-hosted viewport, which shares GPUI's device).
+        let is_packaged = pulsar_content::current().is_some_and(|content| content.is_packaged());
         let mut renderer = SceneRenderer::new(
             device.clone(),
             queue.clone(),
@@ -247,6 +248,7 @@ impl GameWindow {
                 // must not present one frame of hundreds of milliseconds.
                 pipeline_build: PipelineBuildMode::Background,
                 ..SceneRendererOptions::game(DeviceOwner::Renderer, editor_mode)
+                    .for_players(is_packaged)
             },
         );
         // Its GPU work belongs to the "Game" frames marked below.
@@ -1580,6 +1582,10 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     && self.control.input_mode() == InputMode::Game
                     && !self.control.input_locked();
                 let time_scale = self.control.time_scale();
+                // The first window, or any once that is closed.
+                let tells_picture = self
+                    .primary_window
+                    .is_none_or(|first| first == handle || !self.windows.contains_key(&first));
                 if let Some(gw) = self.windows.get_mut(&handle) {
                     // Lock wait, scene step and camera, for `frame_stats`.
                     let mut sampled = [std::time::Duration::ZERO; 3];
@@ -1633,6 +1639,10 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                         return;
                     }
                     gw.finish_stats(sampled);
+                    if tells_picture && self.control.is_loading() {
+                        let (is_building, is_settling) = gw.renderer.picture_pending();
+                        self.control.tell_picture(is_building, is_settling);
+                    }
                     // Asked of the window: one that never had focus gets no
                     // event saying so.
                     if let Some(interval) = unfocused_interval {
