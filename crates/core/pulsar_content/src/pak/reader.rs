@@ -1,7 +1,7 @@
 //! Reading a pak set: the table of contents once, then entries by path,
 //! touching only their own blocks. Containers are opened on first use.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::BTreeMap;
 use std::io::{Read, Seek, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -16,6 +16,10 @@ use super::{
     PAK_VERSION, TOC_FILE_NAME,
 };
 
+/// A container's file, opened by the first read of it. Seeking and reading
+/// share the file's position, so one read at a time holds it.
+type Container = Mutex<Option<Box<dyn engine_fs::ReadSeek>>>;
+
 /// An open pak set.
 pub struct PakSet {
     dir: PathBuf,
@@ -23,7 +27,9 @@ pub struct PakSet {
     toc: Toc,
     /// The table of contents file's hash: identifies this set's contents.
     content_id: u128,
-    containers: Mutex<HashMap<u32, Box<dyn engine_fs::ReadSeek>>>,
+    /// By index, one for each container of `toc`: reads of different
+    /// containers do not wait for each other.
+    containers: BTreeMap<u32, Container>,
 }
 
 impl std::fmt::Debug for PakSet {
@@ -55,12 +61,17 @@ impl PakSet {
         let dir = dir.as_ref().to_path_buf();
         let file = virtual_fs::read_file(&dir.join(TOC_FILE_NAME)).map_err(io_error)?;
         let toc = Toc::decode(&file, &key.0)?;
+        let containers = toc
+            .containers
+            .keys()
+            .map(|index| (*index, Container::default()))
+            .collect();
         Ok(Self {
             dir,
             key: key.0,
             toc,
             content_id: content_hash(&file),
-            containers: Mutex::new(HashMap::new()),
+            containers,
         })
     }
 
@@ -176,12 +187,15 @@ impl PakSet {
     fn block(&self, rel: &str, container: u32, block: &Block) -> Result<Vec<u8>, PakError> {
         let mut stored = vec![0; block.stored as usize];
         {
-            let mut containers = self.containers.lock();
-            let file = match containers.entry(container) {
-                std::collections::hash_map::Entry::Occupied(open) => open.into_mut(),
-                std::collections::hash_map::Entry::Vacant(slot) => {
-                    slot.insert(self.open_container(container)?)
-                }
+            let slot = self.containers.get(&container).ok_or_else(|| {
+                PakError::Corrupt(format!(
+                    "{rel} is in container {container}, which the table of contents does not list"
+                ))
+            })?;
+            let mut slot = slot.lock();
+            let file = match &mut *slot {
+                Some(open) => open,
+                closed => closed.insert(self.open_container(container)?),
             };
             file.seek(SeekFrom::Start(block.offset))?;
             file.read_exact(&mut stored)?;
@@ -333,5 +347,67 @@ fn public(entry: &TocEntry) -> PakEntry {
     PakEntry {
         len: entry.len,
         hash: entry.hash,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::{write_pak_set, PackSettings};
+    use super::*;
+
+    /// Three entries, each in a container of its own.
+    fn set_of_three(dir: &Path) -> PakSet {
+        let files: BTreeMap<String, Vec<u8>> = (1..=3u8)
+            .map(|n| (format!("{n}.bin"), vec![n; 5_000]))
+            .collect();
+        let settings = PackSettings {
+            container_size: 1,
+            block_size: 1024,
+            compression_level: 3,
+            max_dead_ratio: 0.5,
+        };
+        let key = || ContentKey([7; 32]);
+        write_pak_set(dir, &files, key(), settings, &mut |_| {}, &|| false).unwrap();
+        let set = PakSet::open(dir, key()).unwrap();
+        assert_eq!(set.containers.len(), 3);
+        set
+    }
+
+    #[test]
+    fn a_read_does_not_wait_for_another_container() {
+        let dir = tempfile::tempdir().unwrap();
+        let set = set_of_three(dir.path());
+        // As if a read of the first container were under way.
+        let busy = set.toc.entries["1.bin"].container;
+        let _reading = set.containers[&busy].lock();
+        let (done, finished) = std::sync::mpsc::channel();
+        std::thread::scope(|scope| {
+            // By reference: the lock must outlive the wait below.
+            let set = &set;
+            scope.spawn(move || {
+                let _ = done.send((set.read("2.bin").unwrap(), set.read("3.bin").unwrap()));
+            });
+            let (second, third) = finished
+                .recv_timeout(std::time::Duration::from_secs(20))
+                .expect("the other containers can be read");
+            assert_eq!((second, third), (vec![2; 5_000], vec![3; 5_000]));
+        });
+    }
+
+    #[test]
+    fn many_threads_read_what_was_packed() {
+        let dir = tempfile::tempdir().unwrap();
+        let set = set_of_three(dir.path());
+        std::thread::scope(|scope| {
+            for thread in 0..8u8 {
+                let set = &set;
+                scope.spawn(move || {
+                    for round in 0..50u8 {
+                        let n = (thread + round) % 3 + 1;
+                        assert_eq!(set.read(&format!("{n}.bin")).unwrap(), vec![n; 5_000]);
+                    }
+                });
+            }
+        });
     }
 }

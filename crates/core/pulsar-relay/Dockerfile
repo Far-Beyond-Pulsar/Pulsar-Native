@@ -49,14 +49,12 @@ USER pulsar
 # Expose ports
 # 8080 - HTTP admin API
 # 8443 - QUIC relay
-# 7000/udp - join codes and relay for games
-EXPOSE 8080 8443 7000/udp
+EXPOSE 8080 8443
 
 # Set environment variables
 ENV RUST_LOG=info
 ENV PULSAR_HTTP_BIND=0.0.0.0:8080
 ENV PULSAR_QUIC_BIND=0.0.0.0:8443
-ENV PULSAR_UDP_BIND=0.0.0.0:7000
 
 # Health check
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
