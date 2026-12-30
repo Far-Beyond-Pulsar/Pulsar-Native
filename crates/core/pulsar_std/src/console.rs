@@ -27,11 +27,17 @@ pub fn on_flush(hook: impl Fn() + Send + Sync + 'static) {
     hooks.push(Arc::new(hook));
 }
 
+/// Give the printed lines that still wait to be written a second at most to
+/// get out.
+pub fn flush() {
+    #[cfg(not(target_family = "wasm"))]
+    threaded::flush();
+}
+
 /// Give what still waits to be written a bounded time to get out. For the
 /// nodes that end the process, which drops nothing.
 pub fn flush_before_end() {
-    #[cfg(not(target_family = "wasm"))]
-    threaded::flush();
+    flush();
     let hooks = HOOKS.lock().unwrap_or_else(PoisonError::into_inner).clone();
     for hook in hooks {
         hook();

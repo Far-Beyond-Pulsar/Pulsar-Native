@@ -300,6 +300,8 @@ fn report(ending: &Ending) {
     // First without the log: the code that crashed may hold what logging needs.
     let written = write(&Default::default());
     tracing::error!(report = file, "The game crashed: {}", ending.what);
+    // What a script printed last comes from another thread than the log.
+    pulsar_std::console::flush();
     let log = run_log::ends_with(&file, LOG_WAIT);
     if let Err(error) = written.and_then(|()| write(&log)) {
         tracing::error!("The crash report could not be written: {error:#}");
