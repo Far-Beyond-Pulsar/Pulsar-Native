@@ -66,6 +66,16 @@ FileManager.ItemsMovedToTrash: "Перемещено в корзину элем�
 FileManager.UndoDelete: "Отменить"
 FileManager.DeleteFailed: "Не удалось удалить %{name}: %{error}"
 FileManager.RestoreFailed: "Не удалось восстановить %{name}: %{error}"
+FileManager.References: "Показать ссылки"
+FileManager.ReferencesTitle: "Ссылки: %{name}"
+FileManager.UsedBy: "Используется в"
+FileManager.Uses: "Использует"
+FileManager.NoReferences: "Ничего"
+FileManager.MoreFiles: "и ещё %{count}"
+FileManager.StillUsedTitle: "Всё ещё используется"
+FileManager.StillUsedBody: "Эти файлы используют то, что вы удаляете:"
+FileManager.DeleteAnyway: "Всё равно удалить"
+FileManager.ReferencesFailed: "Не удалось найти ссылки: %{error}"
 
 # The import window, and the message about new files
 FileManager.Import.WindowTitle: "Импорт файлов"

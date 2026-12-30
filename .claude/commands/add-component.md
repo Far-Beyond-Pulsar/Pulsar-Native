@@ -132,6 +132,8 @@ impl MyComponent {
 
 (`crates/core/pulsar_scene_model/src/transform_script.rs`, `crates/core/pulsar_script_vm/tests/integration/world.rs`.) `#[reflect_method]` takes `&self`; `#[world_method]` takes the world and the entity. They reach the script VM and Blueprint palettes through the reflection registry and `World::call_component_method`, so keep names and categories stable: a golden snapshot test diffs the reflected surface (`plugins/vendor/physics_plugin/src/golden_metadata.rs`, `PULSAR_UPDATE_SNAPSHOT=1` to regenerate on purpose).
 
+A property already has Get and Set nodes; a method is for what a property cannot do (an action over time, a question about the level, several properties at once). **A new component ships with these**: list what a game does with it, give each a method or say in the pull request why there is none, and add them to `docs/public/docs/guides/game-dev/world-actions.md`.
+
 ## 6. Events the component raises
 
 A class declares its events and offers them to scripts with a class-scoped, link-time `ComponentEventRegistration { class_name, descriptor, declaration }` (`pulsar_world_registry`): its Gamma descriptor and its script-side declaration. Physics declares each in the component's file (`declare_events!`) and submits them in `registrations.rs`; `#[component_events(class = "..")]` generates the typed ones for a trait. Events publish on the owner's entity channel, so a script on the object hears its own components'. Name them under the plugin's namespace (`physics::ColliderComponent.collision_enter`).

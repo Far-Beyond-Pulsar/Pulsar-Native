@@ -256,6 +256,7 @@ impl ScriptRuntime {
         );
         let starting_budget = budget.remaining;
         let prior_debugger = self.vm.debugger.take();
+        self.vm.debugger = Some(std::mem::take(&mut instance.debugger));
         let outcome = self.vm.resume(
             &class.program,
             &mut instance.state,
@@ -263,6 +264,7 @@ impl ScriptRuntime {
             &mut host,
             &mut budget,
         );
+        instance.debugger = self.vm.debugger.take().unwrap_or_default();
         self.vm.debugger = prior_debugger;
         instance.instructions_executed = instance
             .instructions_executed
@@ -276,8 +278,6 @@ impl ScriptRuntime {
                 park(instance, now, seconds, continuation);
                 Ok(())
             }
-            // A debugger stop inside an event-woken call is not wired here:
-            // the call is left where it stopped, resumable from the debugger.
             Ok(Completion::Paused {
                 snapshot,
                 continuation,

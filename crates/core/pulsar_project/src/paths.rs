@@ -45,6 +45,7 @@ pub const IGNORED: &[&str] = &[
     "/.pulsar/build/",
     "/.pulsar/packages/",
     "/.pulsar/saves/",
+    "/.pulsar/player_graphics.json",
 ];
 
 /// `root` joined with a forward-slash relative path.

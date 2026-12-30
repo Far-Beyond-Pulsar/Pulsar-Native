@@ -222,6 +222,8 @@ pub fn enforce_discrete_gpu_policy_or_exit() {
     tracing::warn!("No discrete GPU detected; prompting user for continue/exit decision");
     if !prompt_continue_without_discrete_gpu(&probe.adapters) {
         tracing::error!("Startup aborted by user because no discrete GPU is available");
+        // Refusing to start is not a crash.
+        engine_fs::crash_reports::finish();
         std::process::exit(1);
     }
 
