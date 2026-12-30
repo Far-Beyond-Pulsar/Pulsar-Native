@@ -351,16 +351,22 @@ impl<P: Copy + Ord + std::fmt::Debug> Rules<P> {
         all
     }
 
-    /// The log `name` has `heads` now that it was handed what came; `None`: it
-    /// did not take it.
-    pub fn took(&mut self, name: &Name, heads: Option<Arc<Heads>>) {
+    /// The log `name` took `entries`, which came for it; `None`: it did not take
+    /// them. What was written here meanwhile is not among them, so that the next
+    /// look finds it new.
+    pub fn took(&mut self, name: &Name, entries: Option<&[Entries]>) {
         let Some(log) = self.logs.get_mut(name) else {
             return;
         };
-        match heads.filter(|heads| *heads != log.heads) {
-            Some(heads) => (log.heads, log.is_news) = (heads, true),
-            None => log.refused = true,
-        }
+        let Some(entries) = entries else {
+            log.refused = true;
+            return;
+        };
+        let heads = Arc::make_mut(&mut log.heads);
+        entries.iter().for_each(|entries| {
+            heads.take(entries);
+        });
+        log.is_news = true;
     }
 
     /// The world as it is now goes to the store.

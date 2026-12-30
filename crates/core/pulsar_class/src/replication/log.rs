@@ -6,9 +6,10 @@
 //! author's entries are numbered 1, 2, 3 and so on, and a copy of the log has
 //! the first so many of each ([`Heads`]). Comparing two copies' counts says
 //! what each lacks, however long they did not hear of each other. Entries are
-//! not taken back, but for one case: a server alone may load an older save.
-//! Its players then start the log again. In which order the entries of several authors take effect is the component's
-//! business: the same for every copy, whatever came first.
+//! not taken back, but for one case: a server alone may load an older save. Its
+//! players then start the log again. In which order the entries of several
+//! authors take effect is the component's business: the same for every copy,
+//! whatever came first.
 //!
 //! The component's crate reads and writes the entries; how they travel is
 //! `pulsar_game::logs`'.

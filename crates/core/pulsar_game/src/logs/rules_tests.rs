@@ -225,7 +225,7 @@ impl World {
         for (name, came) in rules.came() {
             let copy = server.copies.get_mut(&name).unwrap();
             copy.hear(&came);
-            rules.took(&name, Some(Arc::clone(&copy.heads)));
+            rules.took(&name, Some(&came));
         }
         for (to, says) in sent {
             if let Says::Entries { entries, .. } = &says {

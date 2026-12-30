@@ -81,6 +81,7 @@ impl Logs {
                 continue;
             };
             let heads = Arc::make_mut(&mut copy.heads);
+            self.rules.took(&name, Some(&came));
             for entries in came {
                 heads.take(&entries);
                 pieces.push(Piece {
@@ -90,7 +91,6 @@ impl Logs {
                     said: Said::Entries(entries),
                 });
             }
-            self.rules.took(&name, Some(Arc::clone(&copy.heads)));
         }
         let says = &mut self.says;
         self.rules.look(&mut self.copies, now, |zone, it| {

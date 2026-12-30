@@ -153,21 +153,21 @@ impl Shelf for InWorld<'_> {
     }
 }
 
-/// Hand a log what others wrote; `anew`: it began again. Returns what it has then; `None`: it did not
-/// take it, which is logged.
+/// Hand a log what others wrote; `anew`: it began again. Whether it took it: if
+/// not, that is logged.
 pub(crate) fn hand(
     world: &mut World,
     kind: &ReplicatedLogRegistration,
     instance: Entity,
     anew: bool,
     entries: &[Entries],
-) -> Option<Arc<Heads>> {
+) -> bool {
     if let Err(error) = (kind.hear)(world, instance, anew, entries) {
         tracing::error!(
             "What the server said of a {} is not here: {error}",
             kind.class
         );
-        return None;
+        return false;
     }
-    Some((kind.heads)(world, instance))
+    true
 }

@@ -77,9 +77,9 @@ impl Logs {
         let mut store = scene.write_traced();
         for (name, entries) in came {
             let log = self.finder.get(&name);
-            let heads =
-                log.and_then(|log| hand(&mut store.world, log.kind, log.instance, false, &entries));
-            self.rules.took(&name, heads);
+            let took = log
+                .is_some_and(|log| hand(&mut store.world, log.kind, log.instance, false, &entries));
+            self.rules.took(&name, took.then_some(&entries[..]));
         }
     }
 
