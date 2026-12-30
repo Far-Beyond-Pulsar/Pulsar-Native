@@ -476,7 +476,7 @@ impl TickLoop {
     /// does it.
     pub fn remove_player(
         &mut self,
-        player: PlayerId,
+        player: pulsar_class::replication::PlayerId,
         reason: &str,
         for_good: bool,
     ) -> Result<(), String> {
