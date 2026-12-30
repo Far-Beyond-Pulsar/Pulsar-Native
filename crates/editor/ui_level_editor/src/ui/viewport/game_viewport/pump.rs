@@ -1,9 +1,10 @@
-//! Drives the running game once per window frame without rebuilding a view.
+//! Looks after the running game once per window frame without rebuilding a
+//! view. The game ticks on its own thread.
 //!
 //! `request_animation_frame` notified this tab on every frame, and a notify
 //! dirties every view above it, so the whole editor was re-rendered at the
-//! game's rate. The pump instead runs from `on_next_frame`: it ticks the game,
-//! asks the window to composite when a frame was published
+//! game's rate. The pump instead runs from `on_next_frame`: it passes on what
+//! was asked for, asks the window to composite when a frame was published
 //! (`refresh_buffers`, which keeps every cached view), and notifies only when
 //! something the tab shows as elements changed.
 
@@ -44,6 +45,7 @@ impl GameViewport {
         // Not shown: the unpainted driver takes over, and `render` starts the
         // pump again.
         if !self.shown() {
+            self.frame_times.gap();
             self.pumping = None;
             return;
         }
@@ -53,27 +55,35 @@ impl GameViewport {
             cx.notify();
         }
         let was_running = self.game.is_some();
+        let was_starting = self.loading.is_some();
+        if was_running {
+            self.frame_times.editor_frame();
+        }
         // A new surface needs its element.
         let had_surface = self.surface.is_some();
         self.ensure_surface(window);
         if had_surface != self.surface.is_some() {
             cx.notify();
         }
-        let copied = self.drive_surface();
+        self.drive_surface();
         self.poll_status(window, cx);
         if self.poll_events() {
             cx.notify();
         }
 
         let published = self.frames_published.load(Ordering::Acquire);
-        if copied || published != self.seen_published {
+        if published != self.seen_published {
             self.seen_published = published;
             window.refresh_buffers();
         }
 
         let running = self.game.is_some();
         let resized = Some(window.viewport_size()) != self.rendered_window_size;
-        if running != was_running || resized || self.rendered_at.elapsed() >= FULL_RENDER_INTERVAL {
+        if running != was_running
+            || was_starting != self.loading.is_some()
+            || resized
+            || self.rendered_at.elapsed() >= FULL_RENDER_INTERVAL
+        {
             cx.notify();
         }
         if running || self.has_play_request() {

@@ -19,6 +19,32 @@ pub struct RepositoryState {
     pub behind: usize,
     /// A merge / rebase / cherry-pick is in progress.
     pub operation: Option<&'static str>,
+    /// Files with two versions still to choose between.
+    pub conflicts: Vec<Conflict>,
+    /// Newest first.
+    pub stashes: Vec<Stash>,
+}
+
+/// A file a merge could not settle.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Conflict {
+    pub path: String,
+    /// Not text, so only one side or the other can be taken.
+    pub binary: bool,
+    /// Ours did not delete it.
+    pub in_ours: bool,
+    /// Theirs did not delete it.
+    pub in_theirs: bool,
+}
+
+/// Changes put aside.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stash {
+    /// The stash commit, which names it however the list shifts.
+    pub id: String,
+    pub message: String,
+    /// Seconds since the Unix epoch.
+    pub timestamp: i64,
 }
 
 /// Branch information
