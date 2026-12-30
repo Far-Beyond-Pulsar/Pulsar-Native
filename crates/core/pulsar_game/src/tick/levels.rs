@@ -53,8 +53,8 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine_backend::scene::level_streaming::{
-    self as level_streaming, events, layers, missed, sources, LevelStreaming, StreamedCells,
-    StreamingSettings,
+    self as level_streaming, bodies, events, layers, missed, sources, LevelStreaming,
+    StreamedCells, StreamingSettings,
 };
 use engine_backend::scene::{
     EditorCamera, LevelHydration, PreparedLevelFile, RuntimeLevel, SceneWorldExt,
@@ -387,6 +387,11 @@ fn prepare(
     prepared.read_classes();
     let layers = prepared.layers();
     let zone = shape.zone.as_ref();
+    if saved.is_some() || zone.is_some() {
+        // Both change the level's objects, and its cells are to stay the size
+        // they have in a new game.
+        prepared.settle_streaming_sizes();
+    }
     let part = zone.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
     let part = part.unwrap_or_default();
     let mut gone = HashSet::new();
@@ -572,7 +577,7 @@ impl TickLoop {
     /// played. `false`, and the world untouched, when nothing in it comes and
     /// goes.
     pub(crate) fn take_out_streaming_level(&mut self) -> bool {
-        let streams = StreamingSettings::of(self.world_roles.settings()).is_some()
+        let streams = StreamingSettings::is_on(self.world_roles.settings())
             || layers::are_named_in(&self.scene_store.read_traced().world);
         if !streams {
             return false;
@@ -710,6 +715,7 @@ impl TickLoop {
         }
         sources::clear(world);
         layers::clear(world);
+        bodies::clear(world);
         frames::forget_kept(world);
         missed::listen(world, false);
         absent::set(world, &[]);

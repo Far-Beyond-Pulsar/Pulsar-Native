@@ -8,6 +8,7 @@ pub(crate) mod hierarchy;
 mod high_res_screenshot_window;
 mod level_file_findings;
 pub(crate) mod mode_widgets;
+pub(crate) mod names_menu;
 pub(crate) mod new_class;
 mod outside_changes;
 pub(crate) mod panel;

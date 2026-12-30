@@ -16,15 +16,16 @@ use super::{decoded, own_reaches, reach_of, Declared, Reaches};
 use super::{ALWAYS_LOADED_PROP, CONTENT_SPACE_PROP, FRAME_PROP};
 use crate::clock::UNIX_EPOCH;
 use crate::scene::level_streaming::layers::LAYER_PROP;
-use crate::scene::level_streaming::{ReachAssets, StreamingClassRegistration};
+use crate::scene::level_streaming::{ReachAssets, StreamingClassRegistration, LOAD_RANGE_PROP};
 use crate::scene::runtime_level::records_in;
 
 /// The props the plan reads.
-const PROPS: [&str; 4] = [
+const PROPS: [&str; 5] = [
     ALWAYS_LOADED_PROP,
     CONTENT_SPACE_PROP,
     LAYER_PROP,
     FRAME_PROP,
+    LOAD_RANGE_PROP,
 ];
 
 /// What the files of `level` (as a level in one file, saved by this version)

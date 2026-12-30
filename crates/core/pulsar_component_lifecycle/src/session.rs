@@ -57,6 +57,14 @@ pub struct GameplayInputSuppressed {
     pub passthrough: Vec<String>,
 }
 
+/// Where the game keeps what belongs to the player and not to a save: the
+/// folder that holds the saves' folder, which is the player's data folder in a
+/// packaged game and `.pulsar` in a project. The host publishes it as a session
+/// resource; absent where nothing is kept for a player (a server that keeps its
+/// world, a session without a host that publishes it).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct PlayerFolder(pub std::path::PathBuf);
+
 /// Where the local player's view is this frame: the pose of the camera the
 /// frame will be drawn from, without what no tick has applied yet; in a headset,
 /// the player's head as the last headset frame drew it. The host

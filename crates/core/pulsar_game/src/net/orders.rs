@@ -9,7 +9,7 @@ use pulsar_scenedb::cells::{Audience, Frame, Value};
 
 use super::across::Near;
 use super::id_of;
-use super::protocol::{Call, ServerMessage, Steered, Stood, Voice};
+use super::protocol::{Answered, Call, ServerMessage, Steered, Stood, Voice};
 use super::states;
 use crate::logs::Piece;
 use crate::zones::Zone;
@@ -85,6 +85,8 @@ pub(super) struct News {
     pub calls: Vec<Passed>,
     /// How players' characters stand, each for its player.
     pub stood: Vec<(u32, Stood)>,
+    /// How what players steer goes, each for its player.
+    pub answers: Vec<(u32, Answered)>,
     /// Where players are who have a character. The others say themselves
     /// where they look from.
     pub views: Vec<(u32, [f64; 3])>,
