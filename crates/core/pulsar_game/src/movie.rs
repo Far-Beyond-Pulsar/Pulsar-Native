@@ -445,7 +445,9 @@ impl<'a> Movie<'a> {
             return Ok(None);
         };
         self.cut |= cut;
-        self.shot = self.shots.follow(camera.identity, !camera.blend.is_empty());
+        self.shot = self
+            .shots
+            .follow(camera.identity, !camera.blend.is_empty(), camera.cuts);
         self.listener = Some(Listener {
             position: camera.position.to_array(),
             forward: camera.forward.to_array(),

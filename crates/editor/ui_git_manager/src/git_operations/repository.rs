@@ -6,6 +6,9 @@ use crate::models::*;
 use git2::{BranchType, ErrorCode, Repository, StatusOptions};
 use std::path::Path;
 
+/// What [`RepositoryState::operation`] says during a merge.
+pub const MERGE_IN_PROGRESS: &str = "Merge in progress";
+
 pub(crate) fn open_repo(path: &Path) -> Result<Repository, git2::Error> {
     if path.as_os_str().is_empty() {
         return Err(git2::Error::from_str("repository path is empty"));
@@ -18,7 +21,8 @@ pub(crate) fn open_repo(path: &Path) -> Result<Repository, git2::Error> {
 pub enum RepositoryProbe {
     /// The path is not inside a git repository.
     NotARepository,
-    Repository(RepositoryState),
+    /// Boxed: a state is far larger than the other variant.
+    Repository(Box<RepositoryState>),
 }
 
 /// Load the repository state, telling "no repository here" apart from a real
@@ -28,7 +32,9 @@ pub fn probe_repository(path: &Path) -> Result<RepositoryProbe, git2::Error> {
         return Ok(RepositoryProbe::NotARepository);
     }
     match Repository::discover(path).or_else(|_| Repository::open(path)) {
-        Ok(repo) => Ok(RepositoryProbe::Repository(read_repository_state(&repo)?)),
+        Ok(repo) => Ok(RepositoryProbe::Repository(Box::new(
+            read_repository_state(&repo)?,
+        ))),
         Err(e) if e.code() == ErrorCode::NotFound => Ok(RepositoryProbe::NotARepository),
         Err(e) => Err(e),
     }
@@ -77,7 +83,7 @@ pub(super) fn read_repository_state(repo: &Repository) -> Result<RepositoryState
     let (ahead, behind) = get_ahead_behind(repo).unwrap_or((0, 0));
     let operation = match repo.state() {
         git2::RepositoryState::Clean => None,
-        git2::RepositoryState::Merge => Some("Merge in progress"),
+        git2::RepositoryState::Merge => Some(MERGE_IN_PROGRESS),
         git2::RepositoryState::Revert | git2::RepositoryState::RevertSequence => {
             Some("Revert in progress")
         }
@@ -101,6 +107,8 @@ pub(super) fn read_repository_state(repo: &Repository) -> Result<RepositoryState
         ahead,
         behind,
         operation,
+        conflicts: super::merge::load_conflicts(repo)?,
+        stashes: super::stash::load_stashes(repo).unwrap_or_default(),
     })
 }
 

@@ -421,22 +421,20 @@ fn prepare(
     let json = level_files::read_text(&path).map_err(|e| format!("{e:#}"))?;
     let roles = pulsar_traits::WorldRoles::for_level(&json, &root);
     let pipeline = crate::level_pipeline::level_pipeline_for(&root, Some(&json));
-    // What the save knows about is there from the start, and leaves later like
-    // anything play changed. What only this zone has stays: no other server
-    // could say where it is. Its folders stay too, in every zone, for it to
-    // come to. The scenery of a level is on
+    // What the save knows about is there from the start and stays. So does what
+    // only this zone has: no other server could say where it is. Its folders
+    // stay too, in every zone, for it to come to. The scenery of a level is on
     // every server, and each has what is around its players.
     //
     // Limit: what is in a layer leaves with it, also under an object that one
     // zone has and that is no folder. What is out when that object goes to
     // another zone does not go with it and is lost there.
-    let known = saved
+    let mut kept = saved
         .as_ref()
         .map_or_else(HashSet::new, |saved| saved.save.strings());
-    let kept = part.shared_out.iter().chain(part.folders.ids());
-    let kept = kept.cloned().collect();
+    kept.extend(part.shared_out.iter().chain(part.folders.ids()).cloned());
     let cells = prepared
-        .split_for_save(&kept, &known)
+        .split_for_streaming(&kept)
         .map(|cells| keep_cells_on_disk(cells.without(&gone), content));
     if !gone.is_empty() {
         // Those that are in no cell never come back.
@@ -728,6 +726,12 @@ impl TickLoop {
         let streaming = self.levels.streaming.take();
         let mut store = self.scene_store.write_traced();
         let world = &mut store.world;
+        // The next level starts running, also when a pause menu asked for it.
+        if let Some(presentation) =
+            pulsar_world_registry::pulsar_scene_model::presentation::get(world)
+        {
+            presentation.set_game_paused(false);
+        }
         if let Some(mut streaming) = streaming {
             let gone = streaming.end();
             events::tell(world, self.component_runtime.scope_mut(), &gone);
