@@ -36,7 +36,7 @@ use asset_preparation::Placed;
 use engine_backend::subsystems::render::helio_renderer::pipelines::RENDER_GRAPH_EXTENSION;
 use engine_fs::virtual_fs;
 use pulsar_class::{ClassId, ClassInstance, ClassRegistry, CLASS_DIR_EXTENSION};
-use pulsar_content::{AssetKind, AssetRecord, PathFileReader};
+use pulsar_content::{AssetKind, AssetRecord, AssetReferenceReader, PathFileReader};
 use pulsar_script_vm::module::{Constant, Module};
 use serde_json::Value;
 
@@ -116,6 +116,7 @@ pub struct AssetResolver {
     engine_assets: Option<PathBuf>,
     ids: IdTable,
     path_files: Vec<&'static PathFileReader>,
+    references: Vec<&'static AssetReferenceReader>,
     extensions: AssetExtensions,
     /// Whether every file of every package ships anyway.
     packages_whole: bool,
@@ -130,6 +131,7 @@ impl AssetResolver {
             engine_assets,
             ids: IdTable::default(),
             path_files: Vec::new(),
+            references: Vec::new(),
             extensions: AssetExtensions::default(),
             packages_whole: true,
         }
@@ -141,6 +143,15 @@ impl AssetResolver {
         readers: impl Iterator<Item = &'static PathFileReader>,
     ) -> Self {
         self.path_files = readers.collect();
+        self
+    }
+
+    /// Know what plugins read in files that name others.
+    pub(crate) fn with_references(
+        mut self,
+        readers: impl Iterator<Item = &'static AssetReferenceReader>,
+    ) -> Self {
+        self.references = readers.collect();
         self
     }
 
@@ -252,6 +263,18 @@ impl AssetResolver {
         }
         let file = source.parent()?.join(&beside);
         (virtual_fs::is_file(&file) && is_other(&file)).then(|| file.to_string_lossy().into_owned())
+    }
+
+    /// What a plugin says that the file at `source` names.
+    pub(crate) fn listed(&self, source: &Path) -> Vec<String> {
+        let extension = extension(source).unwrap_or_default();
+        let readers = self.references.iter();
+        readers
+            .filter(|reader| reader.extension.eq_ignore_ascii_case(&extension))
+            .filter_map(|reader| (reader.read)(source))
+            .flatten()
+            .filter(|named| !named.trim().is_empty())
+            .collect()
     }
 
     /// Whether a plugin reads what the file at `source` names by path.
@@ -1593,6 +1616,21 @@ mod tests {
         let needs = resolver.path_needs(source, &std::fs::read(source).unwrap());
         assert_eq!(needs, ["stuff/reek.goo"]);
         assert!(resolver.path_needs(Path::new("rock.mesh"), b"x").is_empty());
+    }
+
+    #[test]
+    fn what_a_plugin_lists_for_a_file_is_known() {
+        static READER: AssetReferenceReader = AssetReferenceReader {
+            origin: "test",
+            extension: "goo",
+            read: |path| (!path.ends_with("bad.goo")).then(|| vec!["a.mesh".into(), " ".into()]),
+        };
+        let project = tempfile::tempdir().unwrap();
+        let resolver =
+            AssetResolver::new(project.path(), None).with_references([&READER].into_iter());
+        assert_eq!(resolver.listed(Path::new("x/slime.GOO")), ["a.mesh"]);
+        assert!(resolver.listed(Path::new("x/bad.goo")).is_empty());
+        assert!(resolver.listed(Path::new("x/slime.png")).is_empty());
     }
 
     #[test]

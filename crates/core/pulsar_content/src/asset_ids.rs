@@ -57,9 +57,9 @@ impl pulsar_plugins::Contribution for AssetIdReader {
 
 pulsar_plugins::registration!(AssetIdReader);
 
-/// What the files of one extension name, for the References view and the delete
-/// warning: a plugin whose binary files name assets registers one. Unlike an
-/// [`AssetIdReader`] it says nothing about ids and does not change a cook.
+/// What the files of one extension name, for the References view, the delete
+/// warning and a cook, which ships it: a plugin whose binary files name assets
+/// registers one. Unlike an [`AssetIdReader`] it says nothing about ids.
 /// What it lists must come from that file alone: it is kept until the file
 /// changes.
 pub struct AssetReferenceReader {
