@@ -1,0 +1,26 @@
+[package]
+name = "pulsar_crash"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Where a program was when it crashed: catches native crashes (an access violation, a segmentation fault) and says which code ran, as module and offset, so that a report holds neither memory nor paths. Writes no files."
+
+[target.'cfg(any(windows, target_os = "linux", target_os = "macos"))'.dependencies]
+backtrace = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Kernel",
+    "Win32_System_LibraryLoader",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_UI_WindowsAndMessaging",
+] }
+
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
+libc = { workspace = true }
+
+[lints]
+workspace = true

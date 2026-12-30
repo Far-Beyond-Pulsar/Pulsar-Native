@@ -14947,6 +14947,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulsar_crash"
+version = "0.1.0"
+dependencies = [
+ "backtrace",
+ "libc",
+ "windows 0.62.2",
+]
+
+[[package]]
 name = "pulsar_dialog_embed"
 version = "0.1.0"
 dependencies = [
@@ -15098,6 +15107,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bincode",
+ "chrono",
  "directories",
  "editor_task_queue",
  "engine_backend",
@@ -15123,6 +15133,7 @@ dependencies = [
  "pulsar_component_lifecycle",
  "pulsar_content",
  "pulsar_core",
+ "pulsar_crash",
  "pulsar_events",
  "pulsar_hot_reload",
  "pulsar_language",

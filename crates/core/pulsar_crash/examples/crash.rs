@@ -1,0 +1,50 @@
+//! Crash as asked and print what was caught: `crash read|overflow|abort`.
+//! What `tests/caught.rs` runs, and a way to look at another system by hand.
+
+#![allow(clippy::print_stdout, reason = "what it prints is what it is for")]
+
+fn main() {
+    let how = std::env::args().nth(1).unwrap_or_default();
+    println!("on: {}", pulsar_crash::system_name());
+    let watch = pulsar_crash::watch().expect("this system is watched");
+    std::thread::spawn(move || {
+        let crash = watch.wait();
+        println!("what: {}", crash.what);
+        println!("thread: {}", crash.thread.as_deref().unwrap_or("-"));
+        println!("{}", crash.stack);
+        println!("told");
+    });
+    // The watcher has to be waiting.
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    let crashed = std::thread::Builder::new()
+        .name("wheel".into())
+        .spawn(move || outer(&how))
+        .expect("the thread starts")
+        .join();
+    println!("still here: {}", crashed.is_ok());
+}
+
+#[inline(never)]
+fn outer(how: &str) {
+    match how {
+        "read" => println!("{}", read(std::hint::black_box(16))),
+        "overflow" => println!("{}", overflow(std::hint::black_box(1))),
+        "abort" => std::process::abort(),
+        other => println!("not a way to crash: {other}"),
+    }
+}
+
+#[inline(never)]
+fn read(address: usize) -> u32 {
+    // SAFETY: none: the address is no memory, which is the point.
+    unsafe { (address as *const u32).read_volatile() }
+}
+
+#[inline(never)]
+fn overflow(depth: u64) -> u64 {
+    let room = std::hint::black_box([depth; 64]);
+    if depth == 0 {
+        return 0;
+    }
+    overflow(depth + 1) + room[1]
+}

@@ -1,0 +1,334 @@
+//! Linux and macOS: handlers for the signals a crash raises.
+//!
+//! The handler runs on the thread that crashed. Only that thread can walk its
+//! own stack, so it does, into memory set aside for it, then wakes the
+//! watching thread through a pipe and waits.
+
+use std::cell::UnsafeCell;
+use std::ffi::{CStr, c_int, c_void};
+use std::mem::MaybeUninit;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+
+use crate::{Crash, Stack};
+
+/// How long the thread that crashed waits before it lets the process end, in
+/// steps of 5 ms.
+const WAIT_STEPS: u32 = 15 * 200;
+/// How long the watcher waits for the stack: walking it takes a lock of the
+/// system's loader, which the thread that crashed may itself hold.
+const STACK_WAIT_MS: c_int = 3_000;
+/// An access this close to the stack pointer is the stack running out.
+const NEAR_STACK: usize = 64 * 1024;
+
+const SIGNALS: [c_int; 6] = [
+    libc::SIGSEGV,
+    libc::SIGBUS,
+    libc::SIGILL,
+    libc::SIGFPE,
+    libc::SIGABRT,
+    libc::SIGTRAP,
+];
+
+/// What the handler leaves for the watcher.
+struct Caught {
+    signal: c_int,
+    address: usize,
+    overflow: bool,
+    thread: [u8; 64],
+    stack: Stack,
+}
+
+struct Shared(UnsafeCell<Caught>);
+
+// SAFETY: one thread writes it (`CLAIMED`) and the watcher reads it after that
+// thread's byte in the pipe.
+unsafe impl Sync for Shared {}
+
+static CAUGHT: Shared = Shared(UnsafeCell::new(Caught {
+    signal: 0,
+    address: 0,
+    overflow: false,
+    thread: [0; 64],
+    stack: Stack::EMPTY,
+}));
+static CLAIMED: AtomicBool = AtomicBool::new(false);
+static WATCHED: AtomicBool = AtomicBool::new(false);
+static DONE: AtomicBool = AtomicBool::new(false);
+/// The pipe's two ends: what the watcher reads and what the handler writes.
+static PIPE: [AtomicI32; 2] = [AtomicI32::new(-1), AtomicI32::new(-1)];
+
+/// The handlers there were before, in the order of [`SIGNALS`].
+struct Before(UnsafeCell<[MaybeUninit<libc::sigaction>; SIGNALS.len()]>);
+
+// SAFETY: written before the handlers that read it are in place.
+unsafe impl Sync for Before {}
+
+static BEFORE: Before = Before(UnsafeCell::new([MaybeUninit::zeroed(); SIGNALS.len()]));
+
+pub(crate) fn install() -> bool {
+    let mut ends = [-1; 2];
+    // SAFETY: writes the pipe's two ends into the array.
+    if unsafe { libc::pipe(ends.as_mut_ptr()) } != 0 {
+        return false;
+    }
+    for (end, slot) in ends.into_iter().zip(&PIPE) {
+        // SAFETY: a descriptor of this process: programs it starts do not get it.
+        unsafe { libc::fcntl(end, libc::F_SETFD, libc::FD_CLOEXEC) };
+        slot.store(end, Ordering::Release);
+    }
+    for (index, signal) in SIGNALS.into_iter().enumerate() {
+        // SAFETY: a zeroed `sigaction` is an empty one. `on_signal` has the
+        // signature `SA_SIGINFO` asks for. The old handler goes into this
+        // signal's own slot, which nothing reads until `on_signal` runs.
+        unsafe {
+            let mut action: libc::sigaction = std::mem::zeroed();
+            action.sa_sigaction = on_signal as *const () as usize;
+            action.sa_flags = libc::SA_SIGINFO | libc::SA_ONSTACK;
+            libc::sigemptyset(&mut action.sa_mask);
+            let before = BEFORE.0.get().cast::<libc::sigaction>().add(index);
+            libc::sigaction(signal, &action, before);
+        }
+    }
+    true
+}
+
+pub(crate) fn wait() -> Crash {
+    WATCHED.store(true, Ordering::Release);
+    let pipe = PIPE[0].load(Ordering::Acquire);
+    // The first byte: a crash. The second: its stack.
+    read_byte(pipe, -1);
+    let whole = read_byte(pipe, STACK_WAIT_MS);
+    // SAFETY: the handler wrote all but the stack before the first byte, and
+    // the stack before the second.
+    let caught = unsafe { &*CAUGHT.0.get() };
+    let thread = CStr::from_bytes_until_nul(&caught.thread).unwrap_or_default();
+    let thread = thread.to_string_lossy();
+    Crash {
+        what: describe(caught),
+        thread: (!thread.is_empty()).then(|| thread.into_owned()),
+        stack: if whole {
+            caught.stack
+        } else {
+            Stack::default()
+        },
+    }
+}
+
+/// Wait `timeout` ms (-1: for ever) for a byte.
+fn read_byte(pipe: c_int, timeout: c_int) -> bool {
+    loop {
+        let mut asked = libc::pollfd {
+            fd: pipe,
+            events: libc::POLLIN,
+            revents: 0,
+        };
+        // SAFETY: one descriptor, as said.
+        let ready = unsafe { libc::poll(&mut asked, 1, timeout) };
+        if ready == 0 {
+            return false;
+        }
+        let mut byte = 0_u8;
+        // SAFETY: reads at most the one byte there is room for.
+        if ready > 0 && unsafe { libc::read(pipe, (&raw mut byte).cast(), 1) } == 1 {
+            return true;
+        }
+    }
+}
+
+pub(crate) fn let_it_end() {
+    DONE.store(true, Ordering::Release);
+}
+
+/// Runs on the thread that crashed: only what a signal handler may do.
+unsafe extern "C" fn on_signal(signal: c_int, info: *mut libc::siginfo_t, context: *mut c_void) {
+    if WATCHED.load(Ordering::Acquire) {
+        if !CLAIMED.swap(true, Ordering::AcqRel) {
+            // SAFETY: `CLAIMED` lets one thread in, once, and the system's
+            // pointers are valid while its handler runs.
+            unsafe { catch(signal, info, context) };
+        }
+        for _ in 0..WAIT_STEPS {
+            if DONE.load(Ordering::Acquire) {
+                break;
+            }
+            // SAFETY: allowed in a handler.
+            unsafe { libc::usleep(5_000) };
+        }
+    }
+    // SAFETY: as above.
+    unsafe { go_on(signal, info) };
+}
+
+/// # Safety
+/// Called once, by a signal handler with what it was given.
+unsafe fn catch(signal: c_int, info: *mut libc::siginfo_t, context: *mut c_void) {
+    // SAFETY: nobody else has it until the first byte is written, and the
+    // watcher leaves the stack alone until the second.
+    let caught = unsafe { &mut *CAUGHT.0.get() };
+    caught.signal = signal;
+    // SAFETY: the system's description of this signal.
+    caught.address = unsafe { (*info).si_addr() } as usize;
+    // SAFETY: the registers of the interrupted code.
+    let registers = unsafe { registers(context) };
+    caught.overflow = signal != libc::SIGABRT
+        && registers.is_some_and(|(_, stack)| caught.address.abs_diff(stack) < NEAR_STACK);
+    // SAFETY: writes a name that ends in a zero into the buffer.
+    unsafe {
+        #[cfg(target_os = "linux")]
+        libc::prctl(libc::PR_GET_NAME, caught.thread.as_mut_ptr());
+        #[cfg(target_os = "macos")]
+        libc::pthread_getname_np(
+            libc::pthread_self(),
+            caught.thread.as_mut_ptr().cast(),
+            caught.thread.len(),
+        );
+    }
+    tell();
+    if let Some((address, _)) = registers {
+        caught.stack.push(address);
+    }
+    // The handler's own stack is small, and one that overflowed is long.
+    if !caught.overflow {
+        walk(&mut caught.stack, registers.map(|(address, _)| address));
+    }
+    tell();
+}
+
+/// The calls out from `from`, which the stack already has; all of them,
+/// this handler's too, when it is not known.
+fn walk(stack: &mut Stack, from: Option<usize>) {
+    let mut found = from.is_none();
+    let step = |frame: &backtrace::Frame| {
+        let address = frame.ip() as usize;
+        if found {
+            return stack.push(address.saturating_sub(1));
+        }
+        found = from == Some(address);
+        true
+    };
+    // SAFETY: the unsynchronized form takes no lock of the crate's, which the
+    // code that crashed might hold. No other thread walks a stack through it.
+    unsafe { backtrace::trace_unsynchronized(step) };
+}
+
+fn tell() {
+    let byte = 1_u8;
+    // SAFETY: writes one byte; allowed in a handler.
+    unsafe {
+        libc::write(PIPE[1].load(Ordering::Acquire), (&raw const byte).cast(), 1);
+    }
+}
+
+/// Put the handler from before back, and have the signal come again.
+///
+/// # Safety
+/// Called by the handler of `signal` with what it was given.
+unsafe fn go_on(signal: c_int, info: *mut libc::siginfo_t) {
+    let Some(index) = SIGNALS.iter().position(|known| *known == signal) else {
+        return;
+    };
+    // SAFETY: the slot `install` filled for this signal.
+    unsafe {
+        let before = BEFORE.0.get().cast::<libc::sigaction>().add(index);
+        libc::sigaction(signal, before, std::ptr::null_mut());
+    }
+    // A faulting instruction runs again once this returns, and faults again. A
+    // signal somebody sent (`abort`, `kill`) has to be sent again.
+    // SAFETY: the system's description of this signal; `raise` is allowed here.
+    unsafe {
+        let sent = (*info).si_code <= 0 || matches!(signal, libc::SIGABRT | libc::SIGTRAP);
+        if sent {
+            libc::raise(signal);
+        }
+    }
+}
+
+/// The interrupted code's address and stack pointer, where this knows how the
+/// system keeps them.
+///
+/// # Safety
+/// `context` is what the system gave the handler.
+#[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+unsafe fn registers(context: *mut c_void) -> Option<(usize, usize)> {
+    // SAFETY: the caller's promise.
+    let registers = unsafe { &(*context.cast::<libc::ucontext_t>()).uc_mcontext.gregs };
+    let register = |number: c_int| registers[number as usize] as usize;
+    Some((register(libc::REG_RIP), register(libc::REG_RSP)))
+}
+
+/// # Safety
+/// `context` is what the system gave the handler.
+#[cfg(all(target_os = "linux", target_arch = "aarch64"))]
+unsafe fn registers(context: *mut c_void) -> Option<(usize, usize)> {
+    // SAFETY: the caller's promise.
+    let machine = unsafe { &(*context.cast::<libc::ucontext_t>()).uc_mcontext };
+    Some((machine.pc as usize, machine.sp as usize))
+}
+
+/// # Safety
+/// None needed: it is not read.
+#[cfg(not(all(
+    target_os = "linux",
+    any(target_arch = "x86_64", target_arch = "aarch64")
+)))]
+unsafe fn registers(_context: *mut c_void) -> Option<(usize, usize)> {
+    None
+}
+
+fn describe(caught: &Caught) -> String {
+    if caught.overflow {
+        return "stack overflow".to_owned();
+    }
+    let (name, short) = match caught.signal {
+        libc::SIGSEGV => ("segmentation fault", "SIGSEGV"),
+        libc::SIGBUS => ("bus error", "SIGBUS"),
+        libc::SIGILL => ("illegal instruction", "SIGILL"),
+        libc::SIGFPE => ("arithmetic error", "SIGFPE"),
+        libc::SIGABRT => return "the program gave up (SIGABRT)".to_owned(),
+        libc::SIGTRAP => return "breakpoint (SIGTRAP)".to_owned(),
+        _ => ("signal", "?"),
+    };
+    format!("{name} ({short}) at {:#x}", caught.address)
+}
+
+pub(crate) fn name() -> String {
+    let mut found = MaybeUninit::<libc::utsname>::zeroed();
+    // SAFETY: fills the structure in; its texts end in a zero.
+    let release = unsafe {
+        if libc::uname(found.as_mut_ptr()) != 0 {
+            return std::env::consts::OS.to_owned();
+        }
+        CStr::from_ptr((*found.as_ptr()).release.as_ptr()).to_string_lossy()
+    };
+    format!("{} {release}", std::env::consts::OS)
+}
+
+/// Neither system has a window to ask in that needs no toolkit.
+pub(crate) fn ask(_title: &str, _question: &str) -> Option<bool> {
+    None
+}
+
+pub(crate) fn capture() -> Stack {
+    let mut stack = Stack::default();
+    backtrace::trace(|frame| stack.push((frame.ip() as usize).saturating_sub(1)));
+    stack
+}
+
+pub(crate) fn module_of(address: usize) -> Option<(String, usize)> {
+    let mut found = MaybeUninit::<libc::Dl_info>::zeroed();
+    // SAFETY: the address is only looked up; what is written is a name that
+    // lives as long as its module.
+    let (path, base) = unsafe {
+        if libc::dladdr(address as *const c_void, found.as_mut_ptr()) == 0 {
+            return None;
+        }
+        let found = found.assume_init();
+        if found.dli_fname.is_null() {
+            return None;
+        }
+        (CStr::from_ptr(found.dli_fname), found.dli_fbase as usize)
+    };
+    let path = path.to_string_lossy();
+    let name = path.rsplit('/').next()?.to_owned();
+    Some((name, address - base))
+}

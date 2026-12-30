@@ -240,14 +240,21 @@ pub fn install_content(options: &LaunchOptions) -> Result<ContentRoot, String> {
 /// schemas, the engine context, and the directory asset loaders resolve
 /// `assets/...` paths against.
 pub fn prepare_engine(content: &ContentRoot) -> Result<(), String> {
-    pulsar_settings::register_all_settings(engine_state::settings::global_config());
     engine_state::EngineContext::new().set_global();
+    let assets = load_settings(content)?;
+    engine_state::set_project_path(assets.display().to_string());
+    Ok(())
+}
+
+/// Load the settings the project was saved with, and give the directory its
+/// assets are in.
+pub(crate) fn load_settings(content: &ContentRoot) -> Result<PathBuf, String> {
+    pulsar_settings::register_all_settings(engine_state::settings::global_config());
     let assets = content
         .asset_root()
         .map_err(|e| format!("cannot prepare assets of {}: {e}", content.root().display()))?;
-    engine_state::set_project_path(assets.display().to_string());
     load_project_settings(&assets);
-    Ok(())
+    Ok(assets)
 }
 
 /// The project's saved settings (the renderer's, its features'), as the
@@ -334,6 +341,12 @@ pub fn start_game(game: &mut TickLoop, content: &ContentRoot) -> Option<String> 
     level
 }
 
+/// Say which version of the game this is, for its log and crash reports. The
+/// generated `main` calls it before [`run`].
+pub fn set_game_version(version: &'static str) {
+    crate::crash_report::set_version(version);
+}
+
 /// The game's `setup()`: registers actors and turns on scripting (the
 /// generated `game::setup`).
 pub type Setup = fn(&mut TickLoop) -> Result<(), String>;
@@ -342,6 +355,9 @@ pub type Setup = fn(&mut TickLoop) -> Result<(), String>;
 /// 0 on success, 1 when setup, content or (headless) scripts failed, 2 for
 /// bad arguments.
 pub fn run(setup: impl FnOnce(&mut TickLoop) -> Result<(), String>) -> i32 {
+    if crate::crash_report::told_player() {
+        return 0;
+    }
     let options = match LaunchOptions::from_env() {
         Ok(options) => options,
         Err(message) => {
@@ -351,8 +367,8 @@ pub fn run(setup: impl FnOnce(&mut TickLoop) -> Result<(), String>) -> i32 {
             return 2;
         }
     };
-    let printing = pulsar_std::console::start();
-    let ran = run_with(options, setup);
+    let printing = crate::crash_report::start_printing();
+    let ran = crate::crash_report::run(&options.clone(), || run_with(options, setup));
     // What the game printed comes before what is said about its run.
     drop(printing);
     match ran {
@@ -394,6 +410,7 @@ pub fn run_with(
         std::env::set_var("HELIO_SHADER_HOT_RELOAD", "0");
     }
     let content = install_content(&options)?;
+    crate::crash_report::begin(&content);
     #[cfg(all(feature = "client", not(target_arch = "wasm32")))]
     keep_pipeline_cache(&content);
     if options.profile || profiling::remote::requested() {
@@ -529,7 +546,7 @@ fn run_windowed(
 /// The simulation step of a headless run.
 pub const HEADLESS_STEP: Duration = Duration::from_micros(16_667);
 
-fn game_name() -> String {
+pub(crate) fn game_name() -> String {
     std::env::current_exe()
         .ok()
         .and_then(|exe| exe.file_stem().map(|s| s.to_string_lossy().into_owned()))

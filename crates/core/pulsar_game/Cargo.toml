@@ -86,6 +86,9 @@ engine_fs       = { workspace = true }
 anyhow      = { workspace = true }
 thiserror   = { workspace = true }
 directories = { workspace = true }
+# A released game's log and crash reports (src/run_log.rs, src/crash_report).
+chrono      = { workspace = true }
+pulsar_crash = { workspace = true }
 twox-hash   = { workspace = true }
 zstd = { workspace = true }
 # Traits and roles: the trait index, the role registry.
