@@ -4135,6 +4135,7 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "glam 0.33.12",
+ "gpu_test",
  "gpui-ce",
  "helio",
  "helio-core",
@@ -4192,6 +4193,7 @@ dependencies = [
 name = "engine_class_derive"
 version = "0.1.0"
 dependencies = [
+ "gpu_test",
  "helio-core",
  "pollster 1.0.3",
  "proc-macro2",
@@ -5941,6 +5943,10 @@ dependencies = [
  "thiserror 2.0.27",
  "windows 0.62.2",
 ]
+
+[[package]]
+name = "gpu_test"
+version = "0.1.0"
 
 [[package]]
 name = "gpui-ce"
@@ -17966,6 +17972,7 @@ name = "scenedb_impl"
 version = "0.1.0"
 dependencies = [
  "ahash",
+ "gpu_test",
  "inventory",
  "naga",
  "pollster 1.0.3",
