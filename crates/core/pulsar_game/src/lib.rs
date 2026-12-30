@@ -287,6 +287,7 @@ pub mod prelude {
         render_camera::RenderCamera,
         scripting::ScriptRuntime,
         tick::{ScriptStats, SharedTickLoop, TickLoop},
+        view_target::{BlendCurve, ViewBlend},
     };
     pub use pulsar_core::{EventReader, EventWriter, GameTime, TaskPool, TickMode};
     pub use pulsar_scenedb::{Component, Entity, QueryIter, Schedule, World, WorldQuery};

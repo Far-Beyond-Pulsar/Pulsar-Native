@@ -1,6 +1,6 @@
 //! The editors of pins that take a string from a list: the input mode, the
-//! window mode and the graphics setting of the script nodes. Each is a
-//! dropdown.
+//! window mode, the graphics setting and the view blend's curve of the script
+//! nodes. Each is a dropdown.
 
 use gpui::{prelude::*, *};
 use pulsar_reflection::{
@@ -8,6 +8,7 @@ use pulsar_reflection::{
 };
 use pulsar_world_registry::graphics_pins::{GraphicsSettingName, WindowModeName};
 use pulsar_world_registry::input_mode::InputModeName;
+use pulsar_world_registry::view_blend::BlendCurveName;
 use ui::{button::Button, menu::PopupMenuItem, Sizable};
 
 /// A reflected string type with a list of values to pick from.
@@ -22,6 +23,12 @@ impl ChoicePin for InputModeName {
 }
 
 impl ChoicePin for WindowModeName {
+    fn choices() -> Vec<String> {
+        Self::CHOICES.map(str::to_owned).to_vec()
+    }
+}
+
+impl ChoicePin for BlendCurveName {
     fn choices() -> Vec<String> {
         Self::CHOICES.map(str::to_owned).to_vec()
     }
@@ -119,3 +126,4 @@ macro_rules! choice_pin_editor {
 choice_pin_editor!(InputModeName);
 choice_pin_editor!(WindowModeName);
 choice_pin_editor!(GraphicsSettingName);
+choice_pin_editor!(BlendCurveName);

@@ -722,7 +722,7 @@ use engine_backend::scene::{Transform, TransformValue};
 use helio_component::components::{CameraComponent, CAMERA_CLASS_NAME};
 use pulsar_game::camera_selection::{select_world_camera, view_target_drives_camera};
 use pulsar_game::scripting::commands::WorldCommand;
-use pulsar_game::view_target::LOCAL_PLAYER;
+use pulsar_game::view_target::{ViewBlend, LOCAL_PLAYER};
 use pulsar_world_registry::pulsar_scene_model::attachments::{self, NewInstance};
 
 fn at(position: [f64; 3]) -> Transform {
@@ -901,14 +901,17 @@ fn gameplay_can_retarget_the_view_and_a_dead_target_is_refused() {
     let mut driver = driver.lock().unwrap();
     let mut report = pulsar_game::scripting::DriverReport::default();
     let mut store = game.scene_store.write();
-    assert!(driver.set_view_target(&store.world, Some(spare)));
+    assert!(driver.set_view_target(&store.world, Some(spare), ViewBlend::CUT));
     assert_eq!(game.view_targets().local(), Some(spare));
 
     // The script function's queued command does the same, and a dangling
     // entity clears.
     driver.apply_commands(
         &mut store.world,
-        vec![WorldCommand::SetViewTarget { entity: pawn }],
+        vec![WorldCommand::SetViewTarget {
+            entity: pawn,
+            blend: ViewBlend::CUT,
+        }],
         &mut report,
     );
     assert_eq!(game.view_targets().local(), Some(pawn));
@@ -916,12 +919,66 @@ fn gameplay_can_retarget_the_view_and_a_dead_target_is_refused() {
         &mut store.world,
         vec![WorldCommand::SetViewTarget {
             entity: Entity::DANGLING,
+            blend: ViewBlend::CUT,
         }],
         &mut report,
     );
     assert_eq!(game.view_targets().local(), None);
 
     store.world.despawn_tree(spare);
-    assert!(!driver.set_view_target(&store.world, Some(spare)));
+    assert!(!driver.set_view_target(&store.world, Some(spare), ViewBlend::CUT));
     assert_eq!(game.view_targets().local(), None);
+}
+
+/// A camera that watches the player's character die is not taken away when the
+/// possession ends with the character, and the blend to it goes on.
+#[test]
+fn the_view_blends_away_from_a_pawn_that_is_destroyed() {
+    let _session = session();
+    let project = input_project();
+    let (mut game, _) = possess(project.path(), Some("input/Game.inputmap"));
+    let pawn = hero(&game);
+    game.scene_store
+        .write()
+        .world
+        .insert(pawn, at([0.0, 0.0, 0.0]));
+    camera_under(&game, pawn, [0.0, 2.0, 0.0], CameraComponent::default());
+    let watcher = {
+        let mut store = game.scene_store.write();
+        let watcher = store
+            .world
+            .spawn_object(SpawnObject::new("Watcher"))
+            .unwrap();
+        store.world.insert(watcher, at([100.0, 2.0, 0.0]));
+        watcher
+    };
+    camera_under(&game, watcher, [0.0; 3], CameraComponent::default());
+    game.tick_once();
+
+    {
+        let driver = game.scripts.as_ref().unwrap();
+        let mut driver = driver.lock().unwrap();
+        let mut report = pulsar_game::scripting::DriverReport::default();
+        let commands = vec![
+            WorldCommand::Destroy { entity: pawn },
+            WorldCommand::SetViewTarget {
+                entity: watcher,
+                blend: ViewBlend::over(1000.0),
+            },
+        ];
+        let mut store = game.scene_store.write();
+        driver.apply_commands(&mut store.world, commands, &mut report);
+    }
+    let eye = |game: &TickLoop| {
+        let view = game.view_targets().local_view();
+        let camera = select_world_camera(&game.scene_store.read(), view);
+        camera.expect("a camera").position
+    };
+    assert_eq!(eye(&game), glam::DVec3::new(0.0, 2.0, 0.0), "where it was");
+    game.tick_once();
+    game.tick_once();
+    assert!(!game.possession_gate().is_possessed(), "the pawn is gone");
+    assert_eq!(view_target(&game), Some(watcher));
+    assert!(eye(&game).x < 1.0, "still on the way: {}", eye(&game));
+    assert!(game.view_targets().local_view().is_blending());
 }
