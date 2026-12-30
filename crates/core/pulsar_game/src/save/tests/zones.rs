@@ -899,6 +899,7 @@ pulsar_plugins::inventory::submit! {
         reach: |_| Some(1.0),
         in_metres: false,
         reach_assets: None,
+        scenery: false,
         as_loaded: None,
     }
 }
