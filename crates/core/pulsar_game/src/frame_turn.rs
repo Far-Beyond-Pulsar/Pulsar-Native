@@ -129,7 +129,7 @@ mod tests {
     #[test]
     fn a_tick_that_does_not_end_is_not_waited_for_and_shows_no_motion() {
         let dt = Duration::from_millis(1);
-        let scene = TickLoop::new(TickMode::Fixed { dt }, 1).scene_store;
+        let scene = TickLoop::new(TickMode::Fixed { dt }, 1).scene_store.clone();
         let ticks = PointerSampler::new();
         ticks.set_captured(true);
         ticks.attach_tick_consumer();
