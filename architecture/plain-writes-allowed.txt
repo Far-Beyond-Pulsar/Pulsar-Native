@@ -1,0 +1,35 @@
+# Files that call the plain `write_file`, which a crash or a full disk can leave
+# empty or cut, instead of `engine_fs::virtual_fs::save_file`: each must say why
+# its file can be lost. Checked by
+# crates/core/engine_fs/tests/integration/whole_files_gate.rs. This list only
+# shrinks: whatever a person or the project would miss is saved whole.
+#
+# path | why the file can be lost
+
+crates/core/engine_fs/src/providers/p2p.rs | the file system itself: what its provider can do
+crates/core/engine_fs/src/providers/provider_trait.rs | the file system itself: what a provider can do that has nothing better
+crates/core/engine_fs/src/virtual_fs/mod.rs | the file system itself: a stream of a provider that has none
+crates/core/engine_fs/src/virtual_fs/mounts/cache.rs | the cache folder: made again
+crates/core/engine_fs/src/virtual_fs/mounts/layer.rs | the file system itself: passes the write on to the provider
+crates/core/package_manager/src/registry.rs | which version is the newest, asked again when it is lost
+crates/core/pulsar_content/src/bundle.rs | an empty mark, written last: the bundle is unpacked again without it
+crates/core/pulsar_content/src/provider.rs | the file system of a packaged game: passes the write on
+crates/core/pulsar_game/src/export_probe.rs | the answer of a program that the packager started
+crates/core/pulsar_game/src/scripting/mod.rs | the answer of a program that the packager started
+crates/core/pulsar_mcp/src/server.rs | where the running editor listens, written at each start
+crates/core/pulsar_platforms/src/entry.rs | generated code of a build, written again when it differs
+crates/core/pulsar_platforms/src/host_program.rs | generated code of a build
+crates/core/pulsar_std/src/engine/nodes/file_io/mod.rs | the file nodes of a game: the game's own files
+crates/editor/hot_patch/src/patch.rs | generated code of a hot patch
+crates/editor/ui_build/src/runner/game.rs | a copy of the last run's errors
+crates/editor/ui_common/src/thumbnails.rs | the thumbnail cache: made again
+crates/editor/ui_core/src/app/agent_chat_panel/chat_storage.rs | only for a provider that has no atomic write
+crates/editor/ui_core/src/app/nav_sidebar/mod.rs | a picture just taken, under a new name
+crates/editor/ui_fab_search/src/auth.rs | a sign-in, asked for again
+crates/editor/ui_file_manager/src/utils/project_files.rs | a new file of a remote project, whose provider has no atomic write
+crates/editor/ui_file_manager/src/utils/state.rs | a new, empty file
+crates/editor/ui_flamegraph/src/view/mod.rs | an export of a recording
+crates/editor/ui_level_editor/src/ai/camera_flight.rs | a measurement just taken
+crates/editor/ui_level_editor/src/core/recovery.rs | the ignore file of the recovery folder, always the same
+crates/editor/ui_level_editor/src/ui/viewport/helio_viewport/mcp_screenshot.rs | a picture just taken
+crates/editor/ui_log_viewer/src/utils/memory_report.rs | a report just made
