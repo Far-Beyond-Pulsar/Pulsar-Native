@@ -69,9 +69,12 @@ impl Server {
         if !self.zone {
             news.logs = self.logs.news(world);
         }
-        if self.counts().0 > 0 {
+        // The gateway has players this server does not know of: those with no
+        // body, or with one elsewhere.
+        let is_heard = self.counts().0 > 0;
+        if is_heard || self.zone {
             let anew = !std::mem::replace(&mut self.told_states, true);
-            news.states = states::news(world, anew);
+            news.states = states::news(world, anew, |state| is_heard || is_same_everywhere(state));
         } else {
             self.told_states = false;
         }

@@ -27,7 +27,8 @@ pub struct ReplicatedStateRegistration {
     /// that key any more. `anew`: nobody was told anything, so all of it is
     /// new. Players have the level, so what it came with need not be said.
     ///
-    /// Asked at every send while there are players. It says what players can
+    /// Asked at every send while there are players, and in a world that several
+    /// servers share always, if it is the same everywhere. It says what players can
     /// be sent and no more, the most pressing first.
     pub news: fn(&World, anew: bool, say: &mut dyn FnMut(u64, Vec<u8>)),
     /// Take in the newest of a key on a player's machine. `false`: what takes
