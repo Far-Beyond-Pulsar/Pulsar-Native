@@ -191,7 +191,8 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
             "voxel_sculpt",
             "terrain",
             "foliage",
-            "npcs.navigation"
+            "npcs.navigation",
+            "bake.lighting"
         ]
     );
     let sections: Vec<_> = extend::level_component_sections()
