@@ -37,6 +37,7 @@ mod integration {
     mod npcs_watched;
     mod npcs_zones;
     mod overlap_events;
+    mod planets_zones;
     mod plugin_locales;
     mod random_world_blueprint;
     mod raycast_blueprint;
@@ -56,6 +57,7 @@ mod integration {
     mod voxel_sea;
     mod voxel_worlds;
     mod voxel_zones;
+    mod waves;
     mod weather;
     mod widget_calls;
     mod widget_typescript;

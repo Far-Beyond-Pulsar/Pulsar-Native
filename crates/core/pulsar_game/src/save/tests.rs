@@ -33,6 +33,7 @@ mod killed_zones;
 mod left;
 mod logs;
 mod news;
+mod planets;
 mod players;
 mod served;
 mod streaming;

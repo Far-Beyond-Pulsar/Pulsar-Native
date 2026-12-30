@@ -29,7 +29,7 @@ use pulsar_world_store::{Store, StoreError};
 use super::super::zones::Zoned;
 use super::left::left_states;
 use crate::clock::Instant;
-use crate::save::capture::Capture;
+use crate::save::capture::{frames_of, Capture};
 use crate::save::format::SaveData;
 use crate::save::keep::{run, Answer, Cut, HasAsk, KeepError, Keeper, Order};
 use crate::save::news::{gather, LastCut, News};
@@ -437,6 +437,7 @@ impl TickLoop {
         }
         news.capture.layers = layers::set_by_play(world);
         news.capture.layers_shared = layers::shared(world);
+        news.capture.frames = frames_of(world);
         if let Some(streaming) = forgets {
             news.capture
                 .leave_out(|id| streaming.is_to_be_forgotten(id));
