@@ -51,7 +51,11 @@ fn a_low_scenery_distance_leaves_out_lone_meshes_and_lights_only() {
         env!("CARGO_MANIFEST_DIR"),
         "/../vendor/meshes/component/primitives/SM_Cube.mesh"
     );
-    std::fs::copy(cube, project.path().join("cube.mesh")).unwrap();
+    engine_fs::virtual_fs::copy(
+        std::path::Path::new(cube),
+        &project.path().join("cube.mesh"),
+    )
+    .unwrap();
     let mesh = || component("StaticMeshComponent", json!({ "mesh_asset": "cube.mesh" }));
     let light = json!({ "general": { "light_type": "Point" }, "attenuation": { "range": 5.0 } });
     let light = component("LightComponent", light);
@@ -71,7 +75,11 @@ fn a_low_scenery_distance_leaves_out_lone_meshes_and_lights_only() {
             "level_streaming": true, "streaming_cell_size": 32.0, "streaming_load_range": 100.0
         },
     });
-    std::fs::write(project.path().join("a.level"), level.to_string()).unwrap();
+    engine_fs::virtual_fs::write_file(
+        &project.path().join("a.level"),
+        level.to_string().as_bytes(),
+    )
+    .unwrap();
     let content = ContentRoot::project(project.path());
     pulsar_game::standalone::prepare_engine(&content).unwrap();
     pulsar_content::set_current(Some(content));

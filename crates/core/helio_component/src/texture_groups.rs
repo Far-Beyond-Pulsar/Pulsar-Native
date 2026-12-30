@@ -752,6 +752,10 @@ struct Rule {
     values: Override,
 }
 
+/// The overrides file format this engine reads and writes. A file without a
+/// `version` is version 1.
+const OVERRIDES_VERSION: u32 = 1;
+
 /// The parsed overrides file.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -774,6 +778,14 @@ fn normal(path: &str) -> String {
 
 impl Overrides {
     pub fn parse(text: &str) -> Result<Self, String> {
+        // Before the parse, which a newer shape may fail with no reason why.
+        engine_fs::format_version::check_json(
+            Path::new(OVERRIDES_FILE),
+            text.as_bytes(),
+            "version",
+            OVERRIDES_VERSION.into(),
+        )
+        .map_err(|error| error.to_string())?;
         let mut parsed: Self = serde_json::from_str(text).map_err(|error| error.to_string())?;
         parsed.textures = std::mem::take(&mut parsed.textures)
             .into_iter()
@@ -3129,5 +3141,13 @@ mod tests {
             log.by_source.is_empty() && log.by_epoch.is_empty(),
             "read entries are forgotten"
         );
+    }
+
+    #[test]
+    fn an_overrides_file_from_a_newer_engine_is_refused() {
+        assert!(Overrides::parse(r#"{"version":1,"textures":{}}"#).is_ok());
+        let error = Overrides::parse(r#"{"version":2}"#).unwrap_err();
+        assert!(error.contains("newer"), "{error}");
+        assert!(with_entry(Some(r#"{"version":2}"#), "a.png", &Override::default()).is_err());
     }
 }

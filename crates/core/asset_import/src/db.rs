@@ -120,7 +120,14 @@ impl ImportDb {
         (db, migration)
     }
 
+    /// Write the database. Refused over one a newer engine wrote, which
+    /// [`load`](Self::load) may have read as empty.
     pub fn save(&self, project_root: &Path) -> Result<()> {
+        engine_fs::format_version::check_replaced_json(
+            &path(project_root),
+            "version",
+            VERSION.into(),
+        )?;
         virtual_fs::create_dir_all(&project_root.join(DIR)).context("create .pulsar dir")?;
         let mut out = self.clone();
         out.version = VERSION;
@@ -356,5 +363,16 @@ mod tests {
         let (reloaded, migration) = ImportDb::load_with_migration(root);
         assert_eq!(reloaded, loaded);
         assert!(migration.is_none(), "migrated once");
+    }
+
+    #[test]
+    fn a_database_from_a_newer_engine_is_not_saved_over() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = path(dir.path());
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        let newer = r#"{"version":2,"records":"another shape"}"#;
+        std::fs::write(&file, newer).unwrap();
+        assert!(ImportDb::load(dir.path()).save(dir.path()).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), newer);
     }
 }

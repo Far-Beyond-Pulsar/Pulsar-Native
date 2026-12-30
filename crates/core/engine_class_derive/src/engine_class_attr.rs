@@ -22,6 +22,8 @@ struct ClassFlags {
     add_scene_store: bool,
     add_gpu_rows: bool,
     no_register: bool,
+    /// `version = N`: the version of the class's saved data.
+    version: Option<syn::LitInt>,
 }
 
 pub(crate) fn expand(attr: TokenStream, item: TokenStream) -> TokenStream {
@@ -85,6 +87,18 @@ fn parse_flags(args: Punctuated<Meta, syn::Token![,]>) -> syn::Result<ClassFlags
             Meta::Path(path) if path.is_ident("no_register") => flags.no_register = true,
             Meta::Path(path) if path.is_ident("scene_store") => flags.add_scene_store = true,
             Meta::Path(path) if path.is_ident("gpu_rows") => flags.add_gpu_rows = true,
+            Meta::NameValue(name_value) if name_value.path.is_ident("version") => {
+                if let Expr::Lit(expr_lit) = &name_value.value
+                    && let Lit::Int(lit_int) = &expr_lit.lit
+                {
+                    flags.version = Some(lit_int.clone());
+                    continue;
+                }
+                return Err(syn::Error::new_spanned(
+                    &name_value,
+                    "engine_class version must be a whole number",
+                ));
+            }
             Meta::NameValue(name_value) if name_value.path.is_ident("category") => {
                 if let Expr::Lit(expr_lit) = &name_value.value
                     && let Lit::Str(lit_str) = &expr_lit.lit
@@ -219,7 +233,13 @@ fn marker_attrs(flags: &ClassFlags, item_struct: &ItemStruct) -> TokenStream2 {
         quote! {}
     };
 
+    let version_attr = flags
+        .version
+        .as_ref()
+        .map(|version| quote! { #[engine_class_version(#version)] });
+
     quote! {
+        #version_attr
         #category_attr
         #no_register_attr
         #serialize_marker_attr

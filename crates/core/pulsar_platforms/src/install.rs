@@ -7,7 +7,10 @@
 //! requirements again afterwards.
 
 use std::fmt;
+use std::path::PathBuf;
 use std::sync::Arc;
+
+use engine_fs::FsProvider as _;
 
 type Run = dyn Fn(&mut dyn FnMut(u64)) -> Result<(), String> + Send + Sync;
 
@@ -59,6 +62,41 @@ impl fmt::Debug for Install {
             .field("size", &self.size)
             .field("licence", &self.licence)
             .finish_non_exhaustive()
+    }
+}
+
+/// Download the installer at `url` into a folder of this user's own, as a
+/// program that can be run. `check` refuses bytes that are not the expected
+/// ones. The caller deletes it when the install has run.
+pub fn downloaded_program(
+    url: &str,
+    received: &mut dyn FnMut(u64),
+    check: impl FnOnce(&[u8]) -> Result<(), String>,
+) -> Result<PathBuf, String> {
+    let bytes = pulsar_download::fetch_with(url, received)?;
+    check(&bytes).map_err(|error| format!("Refusing {url}: {error}"))?;
+    let name = url.rsplit('/').next().unwrap_or("installer");
+    let path = installers_folder().join(format!("{}-{name}", std::process::id()));
+    let disk = engine_fs::LocalFsProvider::new();
+    let failed = |error: &dyn fmt::Display| format!("{}: {error}", path.display());
+    if disk.exists(&path).map_err(|error| failed(&error))? {
+        disk.delete_path(&path).map_err(|error| failed(&error))?;
+    }
+    disk.create_executable_file(&path, &bytes)
+        .map_err(|error| failed(&error))?;
+    Ok(path)
+}
+
+/// Where installers are put to run. The temporary folder is this user's own
+/// except on Linux and the BSDs, where every user can write it.
+fn installers_folder() -> PathBuf {
+    let own = cfg!(all(unix, not(target_os = "macos")))
+        .then(|| std::env::var_os("HOME"))
+        .flatten()
+        .filter(|home| !home.is_empty());
+    match own {
+        Some(home) => PathBuf::from(home).join(".cache").join("pulsar-installers"),
+        None => std::env::temp_dir().join("pulsar-installers"),
     }
 }
 
