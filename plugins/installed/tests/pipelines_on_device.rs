@@ -63,7 +63,7 @@ impl Errors {
     }
 }
 
-/// The backend the editor runs on, with a Mac's limit of buffers a shader
+/// The backend the editor runs on, with a Mac's limits of a shader
 /// stage: a layout too large for it is refused here on every PC.
 fn device() -> Option<(Arc<wgpu::Device>, Arc<wgpu::Queue>)> {
     let mut descriptor = helio_core::wgpu_instance_descriptor();
@@ -79,7 +79,7 @@ fn device() -> Option<(Arc<wgpu::Device>, Arc<wgpu::Queue>)> {
     println!("on {:?}", adapter.get_info());
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         required_features: helio::required_wgpu_features(adapter.features()),
-        required_limits: helio::with_metal_stage_buffers(helio::required_wgpu_limits(
+        required_limits: helio::with_metal_stage_limits(helio::required_wgpu_limits(
             adapter.limits(),
         )),
         experimental_features: helio::required_experimental_features(adapter.features()),
