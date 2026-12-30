@@ -54,7 +54,7 @@ platform_web_plugin = { workspace = true, optional = true }
 platform_windows_plugin = { workspace = true, optional = true }
 portals_plugin = { workspace = true }
 post_plugin = { workspace = true }
-publisher_steam_plugin = { workspace = true, optional = true }
+publisher_steam_plugin = { workspace = true }
 render_bps_plugin = { workspace = true, optional = true }
 rust_plugin = { workspace = true, optional = true }
 sequencer_plugin = { workspace = true }
@@ -121,7 +121,7 @@ editor = [
     "dep:platform_windows_plugin",
     "portals_plugin/editor",
     "post_plugin/editor",
-    "dep:publisher_steam_plugin",
+    "publisher_steam_plugin/editor",
     "dep:render_bps_plugin",
     "dep:rust_plugin",
     "sequencer_plugin/editor",

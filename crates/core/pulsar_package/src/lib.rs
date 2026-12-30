@@ -681,6 +681,23 @@ fn build_program(
     })
 }
 
+/// What no build makes and `project`'s game has beside its program: the files
+/// of its plugins' vendors, and those its plugins find on this machine.
+fn beside_game(project: &Path, platform: TargetPlatform) -> Vec<(PathBuf, String)> {
+    let mut beside = pulsar_project::external::beside_game(
+        project,
+        &pulsar_project::local_plugins::TrustStore::user(),
+        platform.family().os(),
+    );
+    // Where those are is in the project's settings.
+    pulsar_settings::register_all_settings(engine_state::settings::global_config());
+    if let Some(settings) = engine_state::settings::ProjectSettings::new(project) {
+        settings.load_all();
+    }
+    beside.extend(pulsar_platforms::shipped_files(project, platform));
+    beside
+}
+
 /// `cargo build --release` of the project's game binary, copied to `out`.
 fn build_game(
     project: &Path,
@@ -712,11 +729,7 @@ fn build_game(
                 // A dedicated server has no plugin's client side.
                 beside: match server {
                     true => Vec::new(),
-                    false => pulsar_project::external::beside_game(
-                        project,
-                        &pulsar_project::local_plugins::TrustStore::user(),
-                        platform.family().os(),
-                    ),
+                    false => beside_game(project, platform),
                 },
                 ..Default::default()
             },

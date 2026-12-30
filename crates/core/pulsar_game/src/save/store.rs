@@ -42,6 +42,11 @@ const MAX_BODY: u64 = 2 * 1024 * 1024 * 1024;
 const EXTENSION: &str = "save";
 const PREVIOUS: &str = "save.old";
 
+/// The name of `slot`'s file.
+pub(crate) fn file_name(slot: &str) -> String {
+    format!("{slot}.{EXTENSION}")
+}
+
 /// What a load menu shows of a slot.
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]

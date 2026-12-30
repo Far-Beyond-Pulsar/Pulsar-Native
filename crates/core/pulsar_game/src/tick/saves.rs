@@ -26,6 +26,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use engine_backend::scene::game_process;
 use engine_backend::scene::level_streaming::{layers, LevelStreaming};
 use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_content::ContentRoot;
@@ -39,7 +40,7 @@ use super::TickLoop;
 use crate::save::capture::{capture_objects, Capture, Savable};
 use crate::save::format::SaveData;
 use crate::save::session::with_session;
-use crate::save::store::check_slot;
+use crate::save::store::{check_slot, file_name};
 use crate::save::track::ChangeTracker;
 use crate::save::{encode, SaveStore, SlotInfo};
 
@@ -67,6 +68,8 @@ struct WriteJob {
     content: ContentRoot,
     /// The file the level is read from, when not its own.
     source: Option<PathBuf>,
+    /// The slot is one of the game's own.
+    own: bool,
     info: SlotInfo,
     capture: Capture,
     /// The levels left before it.
@@ -115,6 +118,9 @@ impl Job {
                             .write(&job.info, &data)
                             .map_err(|error| error.to_string())
                     });
+                if job.own && written.is_ok() {
+                    game_process::save_written(job.store.dir(), &file_name(&job.info.slot));
+                }
                 if let Some(reply) = job.reply {
                     let _ = reply.send(written.clone());
                 }
@@ -127,6 +133,9 @@ impl Job {
             }
             Self::Delete { store, slot } => {
                 let deleted = store.delete(&slot).map_err(|error| error.to_string());
+                if deleted.is_ok() {
+                    game_process::save_deleted(store.dir(), &file_name(&slot));
+                }
                 (Done::Deleted { slot }, deleted)
             }
             Self::Leave(job) => {
@@ -439,6 +448,7 @@ impl TickLoop {
             return Err("only the server saves a game".into());
         }
         check_slot(slot).map_err(|error| error.to_string())?;
+        let own = store.is_none();
         let store = store
             .or_else(|| self.save_store())
             .ok_or("no game content is installed")?;
@@ -453,6 +463,7 @@ impl TickLoop {
             store,
             content,
             source: self.levels.source_of(&level),
+            own,
             info: self.save_info(slot.to_owned(), level),
             capture,
             left: self.saves.left.snapshot(),
