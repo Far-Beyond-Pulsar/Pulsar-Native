@@ -11,7 +11,7 @@ use super::states;
 use crate::logs::Piece;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 16;
+pub(super) const PROTOCOL: u32 = 17;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
@@ -27,6 +27,17 @@ pub(super) struct Call {
 
 /// Most asks one datagram carries: a second's.
 const MAX_ASKS: usize = 64;
+
+/// Most objects one datagram says something of in [`Loose::Steers`]: what fits
+/// when each says as much as it may.
+pub(super) const MAX_STEERED: usize = 16;
+
+/// What a player asks of an object of theirs ([`pulsar_scene_model::helm`]).
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub(super) struct Steered {
+    pub net: u32,
+    pub asks: Vec<u8>,
+}
 
 /// What goes in a datagram of its own and is not sent again when it got lost.
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
@@ -44,6 +55,13 @@ pub(super) enum Loose {
         asks: Vec<u8>,
     },
     Stood(Stood),
+    /// What the player asks of other objects of theirs. All they ask goes
+    /// again and again, so one that gets lost is not missed.
+    Steers {
+        /// How many the player sent, with this one: the newest counts.
+        number: u32,
+        steered: Vec<Steered>,
+    },
     /// A packet of what a player says ([`pulsar_scene_model::talk`]), from
     /// them.
     Say(Vec<u8>),
@@ -438,6 +456,19 @@ mod tests {
         };
         assert_eq!(held, run(20), "written once");
         assert_eq!(write_asks(3, asks[..0].iter().copied()), None);
+    }
+
+    #[test]
+    fn the_most_that_is_steered_fits() {
+        let steered = Steered {
+            net: u32::MAX,
+            asks: vec![u8::MAX; pulsar_scene_model::helm::MAX_ASK],
+        };
+        let sent = encode(&Loose::Steers {
+            number: u32::MAX,
+            steered: vec![steered; MAX_STEERED],
+        });
+        assert!(sent.len() <= pulsar_net::game::MAX_STATE);
     }
 
     #[test]
