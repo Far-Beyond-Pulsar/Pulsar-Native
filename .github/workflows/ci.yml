@@ -451,7 +451,7 @@ jobs:
       # so this is the one lane that runs it on all three. The tests run these examples.
       - name: Crash reports
         run: |
-          CRASH="-p pulsar_package -p pulsar_game -p pulsar_crash"
+          CRASH="-p pulsar_game -p pulsar_crash"
           cargo build $PROFILE $CRASH $IMPL --lib --example crashing_game --example crash
           cargo test $PROFILE $CRASH $IMPL --test crash_reports --test caught
 
