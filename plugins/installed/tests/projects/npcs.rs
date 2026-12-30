@@ -92,6 +92,51 @@ fn walk(world: &World, from: [f64; 3], to: [f64; 3]) -> Option<f64> {
 const WEST: [f64; 3] = [-10.0, 0.0, 0.0];
 const EAST: [f64; 3] = [10.0, 0.0, 0.0];
 
+/// A wall that scales with its object is as long in the navmesh as physics has
+/// it, also after its object is scaled; one that does not stays as it is.
+#[test]
+fn a_navmesh_follows_the_scale_of_a_collider_that_does() {
+    let _session = session();
+    let project = tempfile::tempdir().unwrap();
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(project.path().to_string_lossy().into_owned());
+    for follows in [true, false] {
+        let mut world = world();
+        let mut builder = NavmeshBuilder::default();
+        collider(&mut world, "floor", [0.0, -0.5, 0.0], [20.0, 0.5, 20.0]);
+        let wall = object(&mut world, "wall", [0.0, 1.5, 0.0]);
+        place_component(
+            &mut world,
+            wall,
+            NewInstance::new("ColliderComponent"),
+            ComponentPayload::Json(json!({
+                "half_extents": [0.25, 1.5, 5.0], "scale_with_object": follows,
+            })),
+        )
+        .unwrap();
+        let home = object(&mut world, "navmesh", [0.0, 0.0, 0.0]);
+        let navmesh = NavmeshComponent {
+            size: [40.0, 10.0, 40.0],
+            ..NavmeshComponent::default()
+        };
+        attach_value(&mut world, home, navmesh).unwrap();
+        settle(&mut builder, &mut world);
+        let short = walk(&world, WEST, EAST).expect("around the wall");
+        assert!((22.0..25.0).contains(&short), "{short}");
+
+        let mut transform = world.get::<Transform>(wall).unwrap().load();
+        transform.scale = [1.0, 1.0, 3.0];
+        world.insert(wall, Transform::new(transform));
+        settle(&mut builder, &mut world);
+        let long = walk(&world, WEST, EAST).expect("around the longer wall");
+        if follows {
+            assert!(long > 35.0, "{long}");
+        } else {
+            assert!((long - short).abs() < 0.1, "{long}, not {short}");
+        }
+    }
+}
+
 #[test]
 fn a_navmesh_follows_the_level_and_ships_with_it() {
     let _session = session();
