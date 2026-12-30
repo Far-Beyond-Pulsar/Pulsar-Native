@@ -39,9 +39,10 @@ const LAVA: [f64; 2] = [0.0, -3.0];
 const BUDGET: u64 = 600;
 /// `ui/Menu.widget` and its buttons.
 const MENU: &str = "c0111a00-0000-4000-8000-0000000000f1";
-const PLAY: u32 = 5;
-const OPTIONS: u32 = 7;
-const VSYNC: u32 = 16;
+// A button is named by its node ids from the widget's root down.
+const PLAY: &[u32] = &[1, 2, 3, 5];
+const OPTIONS: &[u32] = &[1, 2, 3, 7];
+const VSYNC: &[u32] = &[1, 11, 12, 16];
 
 #[derive(Debug, Default)]
 struct Seen {
@@ -138,7 +139,8 @@ fn walk_to(game: &mut TickLoop, [x, z]: [f64; 2]) {
 }
 
 /// Click a button of the menu, as the pointer or a gamepad would.
-fn click(game: &mut TickLoop, button: u32) {
+fn click(game: &mut TickLoop, button: &[u32]) {
+    let key: Vec<NodeId> = button.iter().copied().map(NodeId).collect();
     let widget = WidgetId::parse(MENU).expect("the menu's id");
     let mut store = game.scene_store.write();
     let menu = store.world.entity_for("menu").expect("the menu object");
@@ -150,7 +152,7 @@ fn click(game: &mut TickLoop, button: u32) {
         &mut store.world,
         component,
         &widget,
-        &[NodeId(button)],
+        &key,
         ButtonPhase::Clicked,
     );
 }
@@ -161,7 +163,7 @@ struct Step {
     name: String,
     go: Option<[f64; 2]>,
     /// The menu button to click first.
-    press: Option<u32>,
+    press: Option<&'static [u32]>,
     /// Ticks to wait even when `done` already holds.
     settle: u64,
     done: Box<dyn Fn(&Seen, &Seen) -> bool + Send>,
@@ -182,7 +184,11 @@ fn step(
     }
 }
 
-fn press(name: &str, button: u32, done: impl Fn(&Seen, &Seen) -> bool + Send + 'static) -> Step {
+fn press(
+    name: &str,
+    button: &'static [u32],
+    done: impl Fn(&Seen, &Seen) -> bool + Send + 'static,
+) -> Step {
     Step {
         press: Some(button),
         ..step(name, None, 1, done)

@@ -41,7 +41,7 @@ export default class Menu extends ScriptClass {
         this.show_bloom();
     }
 
-    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.5.clicked")
+    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.1-2-3-5.clicked")
     play(): void {
         this.menu.set_choice("Main", "collapsed");
         this.menu.set_choice("Options", "collapsed");
@@ -49,17 +49,17 @@ export default class Menu extends ScriptClass {
         game.set_input_mode("Game");
     }
 
-    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.7.clicked")
+    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.1-2-3-7.clicked")
     options(): void {
         this.show_options();
     }
 
-    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.9.clicked")
+    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.1-2-3-9.clicked")
     quit(): void {
         game.quit();
     }
 
-    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.14.clicked")
+    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.1-11-12-14.clicked")
     next_window(): void {
         this.window_choice += 1;
         if (this.window_choice > 2) {
@@ -75,13 +75,13 @@ export default class Menu extends ScriptClass {
         this.show_window();
     }
 
-    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.16.clicked")
+    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.1-11-12-16.clicked")
     toggle_vsync(): void {
         graphics.set_vsync(!graphics.vsync());
         this.show_vsync();
     }
 
-    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.18.clicked")
+    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.1-11-12-18.clicked")
     next_frame_rate(): void {
         if (this.frame_rate == 0) {
             this.frame_rate = 60;
@@ -96,7 +96,7 @@ export default class Menu extends ScriptClass {
         this.show_frame_rate();
     }
 
-    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.20.clicked")
+    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.1-11-12-20.clicked")
     next_upscaling(): void {
         let now: string = graphics.get_choice("rendering.tsr_quality");
         let next: string = "auto";
@@ -111,19 +111,19 @@ export default class Menu extends ScriptClass {
         this.show_upscaling();
     }
 
-    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.22.clicked")
+    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.1-11-12-22.clicked")
     toggle_bloom(): void {
         graphics.set_toggle("graphics.bloom_enabled", !graphics.get_toggle("graphics.bloom_enabled"));
         this.show_bloom();
     }
 
-    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.24.clicked")
+    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.1-11-12-24.clicked")
     reset(): void {
         graphics.reset();
         this.show_options();
     }
 
-    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.26.clicked")
+    @onComponent("menu", "widget::c0111a00-0000-4000-8000-0000000000f1.1-11-12-26.clicked")
     back(): void {
         graphics.save();
         this.show_title();
