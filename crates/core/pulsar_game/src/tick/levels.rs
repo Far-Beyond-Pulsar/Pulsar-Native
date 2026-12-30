@@ -409,6 +409,7 @@ fn prepare(
         prepared.settle_streaming_sizes();
     }
     let part = zone.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
+    let part = part.transpose().map_err(|e| e.to_string())?;
     let part = part.unwrap_or_default();
     let mut gone = HashSet::new();
     if let Some(saved) = &mut saved {
@@ -420,20 +421,22 @@ fn prepare(
     let json = level_files::read_text(&path).map_err(|e| format!("{e:#}"))?;
     let roles = pulsar_traits::WorldRoles::for_level(&json, &root);
     let pipeline = crate::level_pipeline::level_pipeline_for(&root, Some(&json));
-    // What the save knows about is there from the start and stays. So does what
-    // only this zone has: no other server could say where it is. Its folders
-    // stay too, in every zone, for it to come to. The scenery of a level is on
+    // What the save knows about is there from the start, and leaves later like
+    // anything play changed. What only this zone has stays: no other server
+    // could say where it is. Its folders stay too, in every zone, for it to
+    // come to. The scenery of a level is on
     // every server, and each has what is around its players.
     //
     // Limit: what is in a layer leaves with it, also under an object that one
     // zone has and that is no folder. What is out when that object goes to
     // another zone does not go with it and is lost there.
-    let mut kept = saved
+    let known = saved
         .as_ref()
         .map_or_else(HashSet::new, |saved| saved.save.strings());
-    kept.extend(part.shared_out.iter().chain(part.folders.ids()).cloned());
+    let kept = part.shared_out.iter().chain(part.folders.ids());
+    let kept = kept.cloned().collect();
     let cells = prepared
-        .split_for_streaming(&kept)
+        .split_for_save(&kept, &known)
         .map(|cells| keep_cells_on_disk(cells.without(&gone), content));
     if !gone.is_empty() {
         // Those that are in no cell never come back.

@@ -38,7 +38,7 @@ use super::Heard;
 use crate::logs::rules::Says;
 
 /// What the servers of two zones say to each other about what moves.
-#[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
 pub(crate) enum Word {
     /// The first thing each says.
     Hello {
@@ -77,6 +77,41 @@ pub(crate) enum Word {
     Log(Says),
     /// Of the search for players (`tick::zones::search`).
     Search(Ask),
+    /// Of the frames that zones of theirs are on, and of the time they move in
+    /// (`tick::zones::frames`).
+    Frames(OfFrames),
+}
+
+/// See [`Word::Frames`].
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub(crate) enum OfFrames {
+    /// To the first zone: what time is it? `asked` is by the asker's own clock,
+    /// in microseconds, and `time` is its game time.
+    Ask { asked: u64, time: i64 },
+    /// The game time there, for one who `asked` then.
+    Time { asked: u64, time: i64 },
+    /// How a frame goes, from the server that moves it; to that one, what it said
+    /// last.
+    Pose(SaidPose),
+}
+
+/// A `FrameRecord` of the server that moves the frame.
+#[derive(Clone, Copy, Debug, PartialEq, Encode, Decode)]
+pub(crate) struct SaidPose {
+    pub key: u64,
+    /// Which run of that server said it.
+    pub run: u64,
+    /// The two halves of a `PoseOrder`.
+    pub start: u64,
+    pub number: u64,
+    /// The key of the frame above it.
+    pub above: u64,
+    pub position: [f64; 3],
+    pub rotation: [f64; 4],
+    pub velocity: [f64; 3],
+    pub spin: [f64; 3],
+    pub at: i64,
+    pub scale: [f64; 3],
 }
 
 /// How a level is divided among zones (`tick::zones::part`). Raise it when that
@@ -451,7 +486,8 @@ impl Moves {
             | Word::Layers(_)
             | Word::LayersDone(_)
             | Word::Log(_)
-            | Word::Search(_) => Ok(None),
+            | Word::Search(_)
+            | Word::Frames(_) => Ok(None),
         }
     }
 
