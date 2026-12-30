@@ -66,6 +66,16 @@ FileManager.ItemsMovedToTrash: "Переміщено до кошика елем�
 FileManager.UndoDelete: "Скасувати"
 FileManager.DeleteFailed: "Не вдалося видалити %{name}: %{error}"
 FileManager.RestoreFailed: "Не вдалося відновити %{name}: %{error}"
+FileManager.References: "Показати посилання"
+FileManager.ReferencesTitle: "Посилання: %{name}"
+FileManager.UsedBy: "Використовується в"
+FileManager.Uses: "Використовує"
+FileManager.NoReferences: "Нічого"
+FileManager.MoreFiles: "і ще %{count}"
+FileManager.StillUsedTitle: "Досі використовується"
+FileManager.StillUsedBody: "Ці файли використовують те, що ви видаляєте:"
+FileManager.DeleteAnyway: "Усе одно видалити"
+FileManager.ReferencesFailed: "Не вдалося знайти посилання: %{error}"
 
 # The import window, and the message about new files
 FileManager.Import.WindowTitle: "Імпорт файлів"
