@@ -1,6 +1,6 @@
 //! What something staging the game (a cutscene director, a tutorial) asks of
-//! the rest of it: no gameplay input, no HUD, a subtitle, slower or faster game
-//! time.
+//! the rest of it: no gameplay input, no HUD, a subtitle, a loading screen,
+//! slower or faster game time.
 //!
 //! One [`Presentation`] per world, on an entity of its own; the director takes
 //! it with [`of`], and whoever honours it (the tick, the input runtime through
@@ -14,6 +14,8 @@
 //!   lets through still arrive;
 //! * the HUD is hidden while any [`HudHide`] is held;
 //! * the newest [`SubtitleLine`] is the one shown;
+//! * the newest [`LoadingScreenShown`] is the one shown, over the world and
+//!   over the screen widgets it does not name;
 //! * game time runs at the product of every [`TimeDilation`].
 //!
 //! Game time is what the tick hands to systems, components, scripts and the
@@ -22,7 +24,7 @@
 
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
-use pulsar_scenedb::World;
+use pulsar_scenedb::{Entity, World};
 
 /// The slowest game time runs: not quite stopped, so nothing that divides by a
 /// frame's delta meets zero (pausing is the tick's own, and runs no tick).
@@ -67,6 +69,27 @@ impl Subtitle {
     }
 }
 
+/// A screen that covers the world while a level is on its way.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct LoadingScreen {
+    /// How much is loaded, 0 to 1.
+    pub progress: f32,
+    /// The objects whose screen widgets draw over it: a game's own loading
+    /// screen. Every other screen widget is hidden while it shows.
+    pub over: Vec<Entity>,
+}
+
+impl LoadingScreen {
+    fn cleaned(mut self) -> Self {
+        self.progress = if self.progress.is_finite() {
+            self.progress.clamp(0.0, 1.0)
+        } else {
+            0.0
+        };
+        self
+    }
+}
+
 #[derive(Default)]
 struct State {
     next: u64,
@@ -75,6 +98,9 @@ struct State {
     /// Oldest first.
     subtitles: Vec<(u64, Subtitle)>,
     subtitle_revision: u64,
+    /// Oldest first.
+    loading: Vec<(u64, LoadingScreen)>,
+    loading_revision: u64,
     dilations: Vec<(u64, f32)>,
     unscaled_delta: f32,
     unscaled_elapsed: f64,
@@ -93,6 +119,10 @@ impl State {
         if self.subtitles.iter().any(|(held, _)| *held == id) {
             self.subtitles.retain(|(held, _)| *held != id);
             self.subtitle_revision += 1;
+        }
+        if self.loading.iter().any(|(held, _)| *held == id) {
+            self.loading.retain(|(held, _)| *held != id);
+            self.loading_revision += 1;
         }
     }
 }
@@ -151,6 +181,27 @@ impl SubtitleLine {
                 if *shown != subtitle {
                     *shown = subtitle;
                     state.subtitle_revision += 1;
+                }
+            }
+        });
+    }
+}
+
+/// A loading screen covers the world while this is held.
+#[must_use = "the loading screen goes as soon as this is dropped"]
+pub struct LoadingScreenShown {
+    request: Request,
+}
+
+impl LoadingScreenShown {
+    /// Show another state. The same again costs nothing.
+    pub fn set(&self, screen: LoadingScreen) {
+        let screen = screen.cleaned();
+        self.request.with(|state, id| {
+            if let Some((_, shown)) = state.loading.iter_mut().find(|(held, _)| *held == id) {
+                if *shown != screen {
+                    *shown = screen;
+                    state.loading_revision += 1;
                 }
             }
         });
@@ -223,6 +274,16 @@ impl Presentation {
         }
     }
 
+    pub fn show_loading(&self, screen: LoadingScreen) -> LoadingScreenShown {
+        let screen = screen.cleaned();
+        LoadingScreenShown {
+            request: self.request(|state, id| {
+                state.loading.push((id, screen));
+                state.loading_revision += 1;
+            }),
+        }
+    }
+
     pub fn dilate_time(&self, factor: f32) -> TimeDilation {
         let factor = factor_of(factor);
         TimeDilation {
@@ -260,6 +321,15 @@ impl Presentation {
         lock(&self.0).subtitles.last().map(|(_, s)| s.clone())
     }
 
+    /// Changes whenever [`loading`](Self::loading) may answer differently.
+    pub fn loading_revision(&self) -> u64 {
+        lock(&self.0).loading_revision
+    }
+
+    pub fn loading(&self) -> Option<LoadingScreen> {
+        lock(&self.0).loading.last().map(|(_, s)| s.clone())
+    }
+
     /// The factor game time runs at.
     pub fn time_scale(&self) -> f32 {
         let state = lock(&self.0);
@@ -291,6 +361,8 @@ impl Presentation {
         state.dilations.clear();
         state.subtitles.clear();
         state.subtitle_revision += 1;
+        state.loading.clear();
+        state.loading_revision += 1;
     }
 }
 
@@ -383,5 +455,25 @@ mod tests {
         assert!(p.subtitle().is_none());
         first.set(Subtitle::new("late"));
         assert!(p.subtitle().is_none());
+    }
+
+    #[test]
+    fn a_loading_screen_shows_while_it_is_held_and_only_changes_move_the_revision() {
+        let p = Presentation::default();
+        let at = |progress| LoadingScreen {
+            progress,
+            over: Vec::new(),
+        };
+        let screen = p.show_loading(at(-1.0));
+        assert_eq!(p.loading(), Some(at(0.0)));
+        screen.set(at(0.5));
+        let seen = p.loading_revision();
+        screen.set(at(0.5));
+        assert_eq!(p.loading_revision(), seen);
+        screen.set(at(f32::NAN));
+        assert_eq!(p.loading(), Some(at(0.0)));
+        drop(screen);
+        assert_eq!(p.loading(), None);
+        assert!(p.loading_revision() > seen);
     }
 }

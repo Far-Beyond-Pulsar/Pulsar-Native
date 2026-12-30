@@ -113,6 +113,11 @@ pub struct ProjectSettings {
     /// file of every package ships, so a script can name any of them.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub only_used_package_files: bool,
+    /// Whether a game with a picture covers a level that is on its way with a
+    /// loading screen, and waits for the level's assets before it plays.
+    /// Absent means it does ([`Self::shows_loading_screen`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loading_screen: Option<bool>,
     /// Files that a packaged game ships although nothing the packager can read
     /// names them: those a script finds by a name it puts together as the game
     /// runs, or that Rust code names. Each is the project path of a file or a
@@ -155,6 +160,11 @@ impl ProjectSettings {
             .as_deref()
             .map(str::trim)
             .filter(|class| !class.is_empty())
+    }
+
+    /// What `loading_screen` says.
+    pub fn shows_loading_screen(&self) -> bool {
+        self.loading_screen.unwrap_or(true)
     }
 
     /// The window title: `window.title`, else `name`, else `fallback`.
