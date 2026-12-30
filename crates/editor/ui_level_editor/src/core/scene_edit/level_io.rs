@@ -197,6 +197,9 @@ pub struct LevelSnapshot {
     /// It is a save of a level in one file where that is, and not one that
     /// replaces another level: refused when somebody has split it.
     pub in_one_file: bool,
+    /// The file of the level, when it is in one and this is a save of the level
+    /// itself: what it holds is known from then on.
+    pub(crate) file: Option<super::one_file::Handle>,
     /// Held until it is written: no region opens or closes in between, which
     /// would make an object of the files look deleted.
     pub saving: Option<std::sync::Arc<()>>,
@@ -236,6 +239,7 @@ pub fn snapshot_level(
         split: None,
         copy_of: None,
         in_one_file: false,
+        file: None,
         saving: None,
         places: super::split_files::places(world),
     }
@@ -259,6 +263,7 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
         split,
         copy_of,
         in_one_file,
+        file,
         saving: _saving,
         places,
     } = snapshot;
@@ -341,14 +346,7 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
     let json = json.map_err(|e| format!("Failed to serialize: {e}"))?;
     // Staged and renamed into place: a crash or a full disk mid-write must
     // not leave the level (the only copy of it) empty or truncated.
-    let written = if in_one_file {
-        level_files::save_one_file(path, json.as_bytes())
-    } else {
-        level_files::write_one_file(path, json.as_bytes()).map(|()| true)
-    };
-    if !written.map_err(|e| format!("Failed to write file: {e}"))? {
-        return Err(SPLIT_BY_OTHERS.into());
-    }
+    super::one_file::save(file.as_ref(), path, json.as_bytes(), in_one_file)?;
 
     tracing::info!("Scene saved to: {}", path.display());
     Ok(())
@@ -608,6 +606,8 @@ pub(crate) struct PreparedLevel {
     classes: HashMap<ObjectId, HeldClass>,
     /// The files of a split level.
     split: Option<level_files::SplitLevel>,
+    /// What the file of a level in one file held.
+    file: Option<level_files::FileVersion>,
     /// The objects that hydration has to bring in.
     pub(super) object_ids: Vec<ObjectId>,
     /// Where the objects of a split level are, and which regions stay closed.
@@ -679,6 +679,11 @@ impl PreparedLevel {
     /// hold by now: these contents are from an editor that knew them so.
     pub(crate) fn compare_with(&mut self, known: level_files::SplitLevel) {
         self.split = Some(known);
+    }
+
+    /// [`Self::compare_with`] for a level in one file.
+    pub(crate) fn compare_with_file(&mut self, known: level_files::FileVersion) {
+        self.file = Some(known);
     }
 
     /// Leave out what is in the regions `closed` of a split level; nothing when
@@ -776,9 +781,10 @@ fn prepare_level_for_hydration_with_registry<P: AsRef<Path>>(
     path: P,
     registry: &ClassRegistry,
 ) -> Result<PreparedLevel, String> {
-    let files = super::split_files::open(path.as_ref())?;
-    let mut prepared = match files {
-        Some((level, split)) => {
+    let read = super::split_files::open(path.as_ref())?;
+    let level = read.level;
+    let mut prepared = match read.split {
+        Some(split) => {
             let size = RegionSize::of(&level);
             let regions = level_files::regions_of(&level, size, &placeless(&level));
             let mut prepared = prepare_level_value_for_hydration(level, path, registry)?;
@@ -787,9 +793,9 @@ fn prepare_level_for_hydration_with_registry<P: AsRef<Path>>(
             prepared
         }
         None => {
-            let bytes = virtual_fs::read_file(path.as_ref())
-                .map_err(|e| format!("Failed to read file: {e}"))?;
-            prepare_level_bytes_for_hydration(bytes, path, registry)?
+            let mut prepared = prepare_level_value_for_hydration(level, path, registry)?;
+            prepared.file = read.file;
+            prepared
         }
     };
     prepared.object_ids = prepared.objects.iter().map(|it| it.id.clone()).collect();
@@ -803,10 +809,11 @@ pub(crate) fn prepare_level_contents_for_hydration(
 ) -> Result<PreparedLevel, String> {
     let mut prepared = prepare_level_bytes_for_hydration(contents, path, &project_registry())?;
     // What the next save writes to.
-    let files = super::split_files::open(path)?;
-    if let Some((level, split)) = files {
+    let read = super::split_files::open(path)?;
+    prepared.file = read.file;
+    if let Some(split) = read.split {
         let size = prepared.closed.size;
-        prepared.regions = level_files::regions_of(&level, size, &placeless(&level));
+        prepared.regions = level_files::regions_of(&read.level, size, &placeless(&read.level));
         prepared.split = Some(split);
     }
     prepared.object_ids = prepared.objects.iter().map(|it| it.id.clone()).collect();
@@ -852,6 +859,7 @@ pub(crate) fn prepare_new_level_for_hydration(
             registry: ClassRegistry::default(),
             classes: HashMap::new(),
             split: None,
+            file: None,
             object_ids: Vec::new(),
             regions: HashMap::new(),
             closed: ClosedRegions::none(RegionSize::DEFAULT),
@@ -951,6 +959,7 @@ pub(super) fn prepare_level_value_for_hydration<P: AsRef<Path>>(
         registry: registry.clone(),
         classes: HashMap::new(),
         split: None,
+        file: None,
         object_ids: Vec::new(),
         regions: HashMap::new(),
         closed: ClosedRegions::none(size),
@@ -1137,6 +1146,7 @@ fn finish_prepared_hydration_with_registry(
         closed_objects,
     );
     super::split_files::were_deleted(world, &prepared.deleted);
+    super::one_file::opened(world, &prepared.path, prepared.file.clone());
     report_invalid_known_data(world, &prepared.path);
     // Everything that defines a space (rigid frames, sublevel placements) gets its
     // slot (`docs/public/docs/engine-dev/scene-data/frames.md`).
@@ -1204,6 +1214,7 @@ mod interactive_hydration_tests {
                 registry: ClassRegistry::default(),
                 classes: HashMap::new(),
                 split: None,
+                file: None,
                 object_ids: Vec::new(),
                 regions: HashMap::new(),
                 closed: ClosedRegions::none(RegionSize::DEFAULT),

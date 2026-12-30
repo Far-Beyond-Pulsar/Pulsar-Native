@@ -41,6 +41,10 @@ pub(crate) enum Choice {
     Keep(Vec<ObjectId>),
     /// [`Self::Keep`] for the level's own settings.
     KeepHeader,
+    /// [`Self::Keep`] for the whole of a level in one file.
+    KeepFile,
+    /// The level is opened again from its one file.
+    TakeFile,
     /// They become what their files say.
     Take(Vec<ObjectId>),
 }
@@ -52,6 +56,8 @@ pub(crate) struct Report {
     pub not_split: Option<String>,
     /// The level's own settings are others in the files.
     pub header: bool,
+    /// The level is in one file, and that is another one than was read.
+    pub file_changed: bool,
     /// Objects that need a [`Choice`].
     pub conflicts: Vec<Conflict>,
     /// How many changed objects the open level does not follow.
@@ -101,6 +107,7 @@ impl Scan {
         Report {
             not_split: self.outside.not_split.clone(),
             header: self.outside.header,
+            file_changed: false,
             conflicts: Vec::new(),
             waiting: if changed > MOST { changed } else { 0 },
             unreadable: self.outside.unreadable.clone(),
@@ -131,7 +138,8 @@ pub(crate) fn scan(files: &Handle, touched: &Touched, choices: &[Choice]) -> Res
             match choice {
                 Choice::Keep(ids) => level.keep(&on_disk.path, ids).map_err(failed)?,
                 Choice::KeepHeader => level.keep_header(&on_disk.path).map_err(failed)?,
-                Choice::Take(_) => {}
+                // The last two are of a level in one file, which is not compared here.
+                Choice::Take(_) | Choice::KeepFile | Choice::TakeFile => {}
             }
         }
         level.clone()

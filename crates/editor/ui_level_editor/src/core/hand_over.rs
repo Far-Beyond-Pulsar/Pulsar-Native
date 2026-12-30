@@ -17,7 +17,7 @@ use level_files::SplitLevel;
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
-use crate::scene_edit::{level_io, split_files, LevelEditorCameraState, ObjectId};
+use crate::scene_edit::{level_io, one_file, split_files, LevelEditorCameraState, ObjectId};
 use crate::ui::save::{snapshot, SaveKind};
 use crate::LevelEditorState;
 
@@ -38,6 +38,9 @@ pub(crate) struct Level {
     /// in one file.
     #[serde(default)]
     known: Option<PathBuf>,
+    /// The same of a level in one file: what its file held.
+    #[serde(default)]
+    pub file: Option<level_files::FileVersion>,
     pub camera: Option<LevelEditorCameraState>,
     pub selection: Vec<ObjectId>,
     /// Objects of a split level that were deleted, but whose files are there:
@@ -139,6 +142,7 @@ pub(crate) fn write_level(
         return Ok(None);
     }
     let mut known = None;
+    let mut known_file = None;
     let mut deleted = Vec::new();
     let mut edits = Vec::new();
     if unsaved {
@@ -174,12 +178,18 @@ pub(crate) fn write_level(
         }
         // After the snapshot: what is deleted in between is then in both, and
         // an object that is in the contents is not deleted.
-        deleted = split_files::deleted(&state.read().scene.world());
+        let state = state.read();
+        let world = state.scene.world();
+        deleted = split_files::deleted(&world);
+        known_file = path
+            .as_deref()
+            .and_then(|path| one_file::known(&one_file::of(&world), path));
     }
     Ok(Some(Level {
         path,
         contents: unsaved.then(|| file.to_owned()),
         known,
+        file: known_file,
         camera,
         selection,
         deleted,
@@ -429,6 +439,7 @@ mod tests {
             path: Some("town.level".into()),
             contents,
             known: None,
+            file: None,
             camera: None,
             selection: vec![],
             deleted: vec![],
