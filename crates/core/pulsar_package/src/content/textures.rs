@@ -3,16 +3,19 @@
 //! (`helio_component::shipped_textures`).
 
 use std::collections::BTreeMap;
+use std::path::Path;
 
 use helio_component::cooked_texture::TextureUse;
 use helio_component::shipped_textures::{
     plan, Prepared, ShippedImage, TextureUseReader, SHIPPED_TEXTURES_DIR,
 };
+use helio_component::texture_groups::{self, Overrides};
 use plugin_editor_api::CookOptimization;
-use pulsar_content::{AssetKind, BuildProfile};
+use pulsar_content::{AssetKind, BuildProfile, TEXTURE_OVERRIDES_FILE};
 use rayon::prelude::*;
 
 use super::Cook;
+use crate::cook;
 use crate::shipped::{Content, ShippedFile};
 use crate::{platform_of, PackageError};
 
@@ -21,6 +24,48 @@ use crate::{platform_of, PackageError};
 const AT_ONCE: usize = 8;
 
 impl Cook<'_> {
+    /// Add what the project says of single textures, for the paths they have in
+    /// the game, and return it.
+    pub(super) fn add_texture_overrides(&mut self) -> Overrides {
+        let project = match texture_groups::read_overrides_of(self.project) {
+            Ok(Some(overrides)) => overrides,
+            Ok(None) => return Overrides::default(),
+            Err(error) => {
+                self.report.warnings.push(format!(
+                    "{TEXTURE_OVERRIDES_FILE} is not used, so textures get the sizes of their \
+                     groups: {error}"
+                ));
+                return Overrides::default();
+            }
+        };
+        let is_texture = |path: &str| AssetKind::from_path(path) == AssetKind::Texture;
+        let root = cook::canonical(self.project);
+        let assets = self.assets.assets.iter().filter(|(id, _)| is_texture(id));
+        let mut textures: Vec<(String, &str)> = assets
+            .filter_map(|(id, source)| Some((path_in(&root, source)?, id.as_str())))
+            .collect();
+        // Those of a package that ships whole keep their paths.
+        let whole = self.package_files.keys().filter(|path| is_texture(path));
+        textures.extend(whole.map(|path| (path.clone(), path.as_str())));
+        let text = Overrides::for_game(&project, textures.iter().map(|(a, b)| (a.as_str(), *b)));
+        let Some(text) = text else {
+            return Overrides::default();
+        };
+        let limit = helio_component::texture_policy::current().overrides_max_kb * 1024;
+        if text.len() as u64 > limit {
+            self.report.warnings.push(format!(
+                "the game ignores what the project says of single textures: it takes {} bytes, \
+                 over the limit of {limit} (Streaming: Texture Overrides File Limit)",
+                text.len()
+            ));
+            return Overrides::default();
+        }
+        let overrides = Overrides::parse(&text).unwrap_or_default();
+        self.files
+            .insert(TEXTURE_OVERRIDES_FILE.to_owned(), text.into_bytes());
+        overrides
+    }
+
     /// Add the textures among `asset_files` as the game wants them. The images
     /// ship too: a device or a setting that asks for another form cooks it from
     /// them. Not for a build made to iterate (neither a shipping one nor asked
@@ -29,6 +74,7 @@ impl Cook<'_> {
     pub(super) fn add_prepared_textures(
         &mut self,
         asset_files: &mut Content,
+        overrides: &Overrides,
         cancelled: &dyn Fn() -> bool,
     ) -> Result<(), PackageError> {
         let options = self.options;
@@ -47,7 +93,7 @@ impl Cook<'_> {
                 continue;
             };
             let image = ShippedImage { id, len };
-            match plan(&self.assets.assets[&image.id], &image, &uses) {
+            match plan(&self.assets.assets[&image.id], &image, &uses, overrides) {
                 Ok(files) => wanted.extend(files.into_iter().map(|file| (image.id.clone(), file))),
                 Err(error) => self.not_prepared(&image.id, &error),
             }
@@ -111,4 +157,11 @@ impl Cook<'_> {
             })
             .collect()
     }
+}
+
+/// The path of the file at `source` in the project at `root`, with `/`.
+fn path_in(root: &Path, source: &Path) -> Option<String> {
+    let source = cook::canonical(source);
+    let path = source.strip_prefix(root).ok()?;
+    Some(path.to_string_lossy().replace('\\', "/"))
 }

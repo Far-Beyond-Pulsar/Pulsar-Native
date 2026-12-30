@@ -85,7 +85,7 @@ use engine_state::settings::{
     ConfigManager, ConfigValue, FieldType, NS_PROJECT, NamespaceSchema, SchemaEntry, Validator,
 };
 use pulsar_findings::{Action, Category, Finding, FindingSource, Location, Severity};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
 use crate::cooked_texture::{CookFormat, NormalFormat, TextureUse};
 
@@ -667,9 +667,13 @@ impl Quality {
 /// The largest sides, in texels (0: no limit), at which a game of this project
 /// can cook a texture sampled as `usage`, each with the format of its normal
 /// maps: the size and the first version's, for every preset the project's
-/// choice can mean on a player's device. Without the project's per-texture
-/// overrides ([`OVERRIDES_FILE`]), which a package does not carry.
-pub(crate) fn sizes_in_games(usage: TextureUse) -> Vec<(u32, NormalFormat)> {
+/// choice can mean on a player's device. `overrides` is the game's file
+/// ([`Overrides::for_game`]) and `path` the texture's in the game.
+pub(crate) fn sizes_in_games(
+    usage: TextureUse,
+    overrides: &Overrides,
+    path: &str,
+) -> Vec<(u32, NormalFormat)> {
     let quality = quality();
     let by_device = quality.choice == PresetChoice::Auto && quality.tier_from_device;
     let tiers = if by_device {
@@ -683,7 +687,7 @@ pub(crate) fn sizes_in_games(usage: TextureUse) -> Vec<(u32, NormalFormat)> {
             tier,
             ..(*quality).clone()
         };
-        let values = quality.values(quality.default_group_for(usage));
+        let values = resolve(&quality, overrides, path, &[usage], &[]);
         sizes.push((values.max_size, values.normal_format));
         if values.coarse_size > 0 {
             sizes.push((values.coarse_size, values.normal_format));
@@ -750,14 +754,19 @@ pub fn quality() -> Arc<Quality> {
 // ---------------------------------------------------------------------------
 
 /// What a rule or an entry of `.pulsar/texture_groups.json` says.
-#[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Override {
     /// The group the texture is in.
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub group: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub max_size: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub min_resident_mip_size: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub mip_bias: Option<u32>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     pub coarse_size: Option<u32>,
 }
 
@@ -829,6 +838,34 @@ impl Overrides {
             .find(|rule| glob_match(&rule.glob, &path))
             .map(|rule| &rule.values);
         (self.textures.get(&path), rule)
+    }
+
+    /// The file for a game that ships `textures`, each given as its path in
+    /// the project and its path in the game: what this one says of each, under
+    /// the game's path. Rules become entries, because a glob of project paths
+    /// matches nothing there. `None` when it says nothing of any.
+    pub fn for_game<'a>(
+        &self,
+        textures: impl IntoIterator<Item = (&'a str, &'a str)>,
+    ) -> Option<String> {
+        let mut said = BTreeMap::new();
+        for (in_project, in_game) in textures {
+            let (entry, rule) = self.find(in_project);
+            if entry.is_none() && rule.is_none() {
+                continue;
+            }
+            let entry = entry.cloned().unwrap_or_default();
+            let rule = rule.cloned().unwrap_or_default();
+            let both = Override {
+                group: entry.group.or(rule.group),
+                max_size: entry.max_size.or(rule.max_size),
+                min_resident_mip_size: entry.min_resident_mip_size.or(rule.min_resident_mip_size),
+                mip_bias: entry.mip_bias.or(rule.mip_bias),
+                coarse_size: entry.coarse_size.or(rule.coarse_size),
+            };
+            said.insert(in_game, both);
+        }
+        (!said.is_empty()).then(|| serde_json::json!({ "textures": said }).to_string())
     }
 
     /// Group ids the file names that are not registered, for a warning.
@@ -1353,6 +1390,13 @@ fn overrides_text(file: &Path) -> Result<Option<String>, String> {
     engine_fs::virtual_fs::read_to_string(file)
         .map(Some)
         .map_err(|error| error.to_string())
+}
+
+/// The overrides of the project at `root`, which need not be the open one;
+/// `None` when it has no such file. Blocks on the file system.
+pub fn read_overrides_of(root: &Path) -> Result<Option<Overrides>, String> {
+    let text = overrides_text(&root.join(OVERRIDES_FILE))?;
+    text.map(|text| Overrides::parse(&text)).transpose()
 }
 
 /// The entry of `key` in the overrides file of the project at `root`. Blocks on
@@ -2529,6 +2573,36 @@ mod tests {
             (4096, 0),
             "0 is a value, not an inherit"
         );
+    }
+
+    #[test]
+    fn a_game_gets_each_textures_entry_and_rule_under_its_own_path() {
+        let project = Overrides::parse(
+            r#"{"rules":[{"glob":"ui/**","max_size":512,"mip_bias":1}],
+                "textures":{"ui/a.png":{"max_size":64,"group":"data"}}}"#,
+        )
+        .unwrap();
+        let shipped = [
+            ("ui/a.png", "assets/ui/a.png"),
+            ("ui/b.png", "assets/ui/b.png"),
+            ("other.png", "assets/other.png"),
+        ];
+        let game = Overrides::parse(&project.for_game(shipped).unwrap()).unwrap();
+        let a = Override {
+            group: Some("data".into()),
+            max_size: Some(64),
+            mip_bias: Some(1),
+            ..Override::default()
+        };
+        assert_eq!(game.find("assets/ui/a.png"), (Some(&a), None));
+        let b = Override {
+            max_size: Some(512),
+            mip_bias: Some(1),
+            ..Override::default()
+        };
+        assert_eq!(game.find("assets/ui/b.png"), (Some(&b), None));
+        assert_eq!(game.find("assets/other.png"), (None, None));
+        assert_eq!(project.for_game([("other.png", "assets/other.png")]), None);
     }
 
     #[test]

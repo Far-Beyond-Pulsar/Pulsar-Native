@@ -879,6 +879,7 @@ fn a_packaged_game_has_its_textures_ready_for_the_gpu() {
     use helio_component::cooked_texture::{CookFormat, TextureUse};
     use helio_component::shipped_textures::SHIPPED_TEXTURES_DIR;
     use helio_component::texture_assets::{decode_image_file_for, set_preferred_cook_format};
+    use helio_component::texture_groups::{self, OVERRIDES_FILE};
     use plugin_editor_api::CookOptimization;
 
     let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
@@ -918,6 +919,14 @@ fn a_packaged_game_has_its_textures_ready_for_the_gpu() {
         serde_json::json!({ "material": "materials/Bumps.material" });
     std::fs::write(&level_path, serde_json::to_vec_pretty(&level).unwrap()).unwrap();
 
+    // A rule for the folder, and an entry that adds to it.
+    let overrides = serde_json::json!({
+        "rules": [{ "glob": "textures/**", "max_size": 128 }],
+        "textures": { "textures/bumps.png": { "max_size": 64, "coarse_size": 0 } },
+    });
+    std::fs::create_dir_all(project.join(".pulsar")).unwrap();
+    std::fs::write(project.join(OVERRIDES_FILE), overrides.to_string()).unwrap();
+
     let mut options = pulsar_package::PackageOptions::new(&project, work.path().join("out"));
     options.skip_build = true;
     let prepared = |report: &pulsar_package::PackageReport| {
@@ -943,11 +952,18 @@ fn a_packaged_game_has_its_textures_ready_for_the_gpu() {
     pulsar_scenedb::set_derived_cache_dir(Some(work.path().join("derived")));
     set_preferred_cook_format(CookFormat::Bc7);
     let before = pulsar_scenedb::derived_stats().misses;
-    for (name, usage) in [("albedo", TextureUse::Color), ("bumps", TextureUse::Normal)] {
+    texture_groups::reload_overrides();
+    let textures = [
+        ("albedo", TextureUse::Color, 128),
+        ("bumps", TextureUse::Normal, 64),
+    ];
+    for (name, usage, size) in textures {
         let path = root.join(format!("assets/textures/{name}.png"));
+        let values = texture_groups::values_for(&path.to_string_lossy(), &[usage], &[]);
+        assert_eq!(values.max_size, size, "the game follows the project's file");
         let loaded = decode_image_file_for(&path, usage).unwrap();
         let cooked = loaded.cooked_for(CookFormat::Bc7, usage).unwrap();
-        assert_eq!((cooked.width, cooked.format), (256, CookFormat::Bc7));
+        assert_eq!((cooked.width, cooked.format), (size, CookFormat::Bc7));
     }
     assert_eq!(pulsar_scenedb::derived_stats().misses, before);
     pulsar_scenedb::set_derived_cache_dir(None);

@@ -160,7 +160,10 @@ pub(crate) fn cook_content(
     );
     cook.add_asset_ids(&cooked_assets);
     let (mut registry_out, mut asset_files) = cook.cook_assets(cooked_assets)?;
-    cook.add_prepared_textures(&mut asset_files, cancelled)?;
+    if !options.server {
+        let overrides = cook.add_texture_overrides();
+        cook.add_prepared_textures(&mut asset_files, &overrides, cancelled)?;
+    }
     cook.add_selected_pipelines(&file_types, &mut registry_out, &mut asset_files)?;
     cook.add_input_assets(&compiled.classes, &mut registry_out, &mut asset_files)?;
     cook.add_id_table();
