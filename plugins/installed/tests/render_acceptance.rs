@@ -2106,17 +2106,18 @@ fn edge_pixels(frame: &[u8]) -> usize {
 }
 
 /// The frames a capture draws before the one it keeps smooth its edges, as a
-/// still viewport's do. Each one used to start the upscaler again, so every
-/// screenshot had the jagged edges of a single frame.
+/// still viewport's do. Each one used to start the upscaler again and to sample
+/// the middle of its pixels, so every screenshot had the jagged edges of a
+/// single frame.
 #[test]
 fn a_captures_warm_up_frames_smooth_its_edges() {
     let Some((device, queue)) = device() else {
         eprintln!("SKIP: no GPU adapter with the required features");
         return;
     };
-    let radius = mesh_component::cached_mesh_bounds(&mesh_asset())
-        .expect("primitive mesh bounds")
-        .radius;
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let radius = typed_mesh().bounds_local[3];
     let harness = Harness::new(device, queue, radius);
     let mut state = LevelEditorState::new();
     let id = drop_mesh(&mut state);

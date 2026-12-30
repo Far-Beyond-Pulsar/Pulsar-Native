@@ -339,11 +339,9 @@ impl HelioRenderer {
             } else {
                 self.frame_delta_override
             });
-            renderer.set_camera_jitter_override(if crop.is_some() {
-                Some([0.0, 0.0])
-            } else {
-                self.camera_jitter_override
-            });
+            // A capture's frames move within the pixel as a viewport's do: the
+            // upscaler smooths edges from where each of them sampled.
+            renderer.set_camera_jitter_override(self.camera_jitter_override);
             renderer.set_frame_clock_delta(if realtime { None } else { Some(0.0) });
             let submitting = profiling::current_scope_id();
             match renderer.render(camera, req.view) {
