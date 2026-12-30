@@ -222,6 +222,12 @@ fn colours(frame: &[u8]) -> usize {
     seen.len()
 }
 
+fn output_folder() -> std::path::PathBuf {
+    let out = std::env::temp_dir().join("pulsar_voxel_parity");
+    std::fs::create_dir_all(&out).unwrap();
+    out
+}
+
 fn save(dir: &Path, name: &str, frame: &[u8]) {
     image::save_buffer(
         dir.join(format!("{name}.png")),
@@ -389,7 +395,10 @@ fn editor_frame(target: &Target, pose: EditorCameraState) -> EditorShot {
     {
         target.wait();
         frames += 1;
-        assert!(frames < SETTLE_LIMIT, "the editor never settled");
+        if frames == SETTLE_LIMIT {
+            save(&output_folder(), "editor_not_settled", &target.read());
+            panic!("the editor never settled: {:#?}", renderer.diagnostics());
+        }
     }
     let state = renderer.editor_camera_state();
     let shot = EditorShot {
@@ -635,9 +644,7 @@ fn a_played_voxel_world_renders_as_the_editor_shows_it() {
         return;
     };
     let target = Target::new(device, queue, watchdog);
-    let out = std::env::temp_dir().join("pulsar_voxel_parity");
-    std::fs::create_dir_all(&out).unwrap();
-
+    let out = output_folder();
     check_pose(&target, &out, "level", level_pose());
 
     target.watchdog.stage("looking for the near-ground pose");
