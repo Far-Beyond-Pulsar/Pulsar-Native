@@ -11,7 +11,7 @@ use super::states;
 use crate::logs::Piece;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 17;
+pub(super) const PROTOCOL: u32 = 18;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
@@ -23,6 +23,10 @@ pub(super) struct Call {
     pub net: u32,
     pub function: u16,
     pub args: Vec<u8>,
+    /// Of a player's: the server's tick they were shown when they made it,
+    /// between two of them. What they did, they did to what they saw then
+    /// ([`pulsar_scene_model::past`]).
+    pub seen: Option<f64>,
 }
 
 /// Most asks one datagram carries: a second's.

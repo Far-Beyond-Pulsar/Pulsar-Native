@@ -444,6 +444,7 @@ fn a_forged_call_is_refused() {
             net: button,
             function,
             args,
+            seen: Some(f64::NAN),
         };
         let super::Side::Client(client) = &mut game.net.as_mut().expect("joined").side else {
             unreachable!("it joined");
