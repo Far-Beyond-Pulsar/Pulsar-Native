@@ -279,7 +279,7 @@ pub fn handle_delete_item(
     cx: &mut Context<FileManagerDrawer>,
 ) {
     let items: Vec<PathBuf> = d.selected_items.iter().cloned().collect();
-    d.delete_paths(&items, w, cx);
+    d.delete_asking(items, w, cx);
 }
 
 pub fn handle_rename_item(
