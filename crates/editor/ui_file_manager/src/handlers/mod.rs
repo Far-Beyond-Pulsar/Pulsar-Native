@@ -690,6 +690,7 @@ impl FileManagerDrawer {
         self.refresh_folder_tree(cx);
         self.selected_folder = Some(path.clone());
         load_folder_colors(&mut self.fs_metadata, &path, cx);
+        crate::utils::references::read_ahead(path);
         self.mark_directory_cache_dirty();
         cx.notify();
     }

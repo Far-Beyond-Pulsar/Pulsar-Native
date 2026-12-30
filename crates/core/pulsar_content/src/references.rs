@@ -1,20 +1,29 @@
 //! Which files of a project name which: what the editor's References view and
 //! its delete warning show.
 //!
-//! **The files are read, not a cache.** A level, class or asset names another
-//! by its id or its path, in whatever field its format has, so a reference is
-//! found by the rule the cook follows: a JSON string (or a quoted string of
-//! other text) that is another file's id or path, and what an
-//! [`AssetIdReader`] lists for a binary file. No format needs an extractor to
-//! be seen, and nothing is out of date. The edges the file index has recorded
-//! (`asset_deps`) are added, for formats that name assets in ways this cannot
-//! read.
+//! **The files are the truth.** A level, class or asset names another by its
+//! id or its path, in whatever field its format has, so a reference is found
+//! by the rule the cook follows: a JSON string (or a quoted string of other
+//! text) that is another file's id or path, and what an [`AssetIdReader`]
+//! lists for a binary file. No format needs an extractor to be seen. The edges
+//! the file index has recorded (`asset_deps`) are added, for formats that name
+//! assets in ways this cannot read.
 //!
-//! A name a script puts together while the game runs is not found. It reads
-//! the whole project: call it off the UI thread.
+//! **What each file names is kept in memory** for the last project searched,
+//! as hashes of the strings ([`Cache`]). Every search lists the project and
+//! looks at each file's size and time, and reads again what changed, so it
+//! does not depend on anything having reported the change: a delete is never
+//! checked against an old answer. Nothing is written to disk.
+//!
+//! A name a script puts together while the game runs is not found. A search
+//! reads the file system: call it off the UI thread.
 
+use std::collections::hash_map::DefaultHasher;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::hash::{Hash as _, Hasher as _};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+use std::time::{SystemTime, UNIX_EPOCH};
 
 use anyhow::Result;
 use engine_fs::virtual_fs;
@@ -38,15 +47,188 @@ pub struct References {
     pub unchecked: Vec<PathBuf>,
 }
 
-/// What one file is called, and what it names.
+/// What one file is called, and what it names, as read from it.
 #[derive(Default)]
-struct Names {
+struct Read {
     ids: HashSet<String>,
     mentions: HashSet<String>,
     /// The `(class, class_name)` of each placed class in it: the name stands
     /// for a class whose id is empty or not in the project.
     placed: HashSet<(String, String)>,
     unread: bool,
+}
+
+/// [`Read`] as it is kept: [`hash`]es, sorted. Two strings with one hash can
+/// only add a user that is none, never lose one.
+#[derive(Default)]
+struct Names {
+    ids: Box<[u64]>,
+    mentions: Box<[u64]>,
+    /// `(hash of the class id, class name)`.
+    placed: Box<[(u64, String)]>,
+    unread: bool,
+}
+
+impl Read {
+    /// `project` is its folder with `/`, for the paths written in full.
+    fn keep(self, project: &str) -> Names {
+        let mut mentions = Vec::with_capacity(self.mentions.len());
+        for mention in &self.mentions {
+            let mention = mention
+                .strip_prefix(project)
+                .map_or(mention.as_str(), |rest| rest.trim_start_matches('/'));
+            let id = normalize_id(mention);
+            // A file's own id is not a reference to its copies.
+            if self.ids.contains(&id) {
+                continue;
+            }
+            mentions.push(hash(mention));
+            if id != mention {
+                mentions.push(hash(&id));
+            }
+        }
+        Names {
+            ids: sorted(self.ids.iter().map(|id| hash(id)).collect()),
+            mentions: sorted(mentions),
+            placed: self
+                .placed
+                .into_iter()
+                .map(|(class, name)| (hash(&normalize_id(&class)), name))
+                .collect(),
+            unread: self.unread,
+        }
+    }
+}
+
+fn sorted(mut hashes: Vec<u64>) -> Box<[u64]> {
+    hashes.sort_unstable();
+    hashes.dedup();
+    hashes.into()
+}
+
+fn hash(text: &str) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    text.hash(&mut hasher);
+    hasher.finish()
+}
+
+/// Whether the two share a value that `counts`. It walks the smaller one.
+fn shares(sorted: &[u64], set: &HashSet<u64>, counts: impl Fn(u64) -> bool) -> bool {
+    if set.len() < sorted.len() {
+        set.iter()
+            .any(|h| sorted.binary_search(h).is_ok() && counts(*h))
+    } else {
+        sorted.iter().any(|h| set.contains(h) && counts(*h))
+    }
+}
+
+/// A file's size and time of change, in nanoseconds: another of either, and
+/// it is read again.
+type Stamp = (u64, u128);
+
+/// What the files of one project named when last read.
+#[derive(Default)]
+struct Cache {
+    project: PathBuf,
+    /// The readers it was read with: a plugin loaded since may see more.
+    readers: Vec<(&'static str, usize)>,
+    files: HashMap<String, (Stamp, Arc<Names>)>,
+}
+
+fn cache() -> &'static Mutex<Arc<Cache>> {
+    static CACHE: OnceLock<Mutex<Arc<Cache>>> = OnceLock::new();
+    CACHE.get_or_init(Mutex::default)
+}
+
+/// Whether a file changed at `modified` could change again without its time
+/// showing it: some file systems keep whole seconds, or two, and the others
+/// move their clock in steps of some milliseconds.
+fn may_change_unseen(modified: u128, now: u128) -> bool {
+    const SECOND: u128 = 1_000_000_000;
+    let step = if modified.is_multiple_of(SECOND) {
+        3 * SECOND
+    } else {
+        SECOND / 20
+    };
+    modified + step >= now
+}
+
+/// What every file of `project` names, reading only what changed since the
+/// last call. In the order of the paths.
+fn project_names(project: &Path) -> Result<BTreeMap<String, Arc<Names>>> {
+    let readers: Vec<&AssetIdReader> = pulsar_plugins::registered::<AssetIdReader>().collect();
+    let listers: Vec<&AssetReferenceReader> =
+        pulsar_plugins::registered::<AssetReferenceReader>().collect();
+    let mut loaded: Vec<(&'static str, usize)> = readers
+        .iter()
+        .map(|reader| (reader.extension, reader.read as *const () as usize))
+        .chain(
+            listers
+                .iter()
+                .map(|lister| (lister.extension, lister.read as *const () as usize)),
+        )
+        .collect();
+    loaded.sort_unstable();
+    let files: Vec<String> = virtual_fs::manifest(project)?
+        .into_iter()
+        .filter(|entry| !entry.is_dir && searched(&entry.path))
+        .map(|entry| entry.path.replace('\\', "/"))
+        .collect();
+    let known = cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+        .clone();
+    let known = (known.project == project && known.readers == loaded).then_some(known);
+    let project_text = project.to_string_lossy().replace('\\', "/");
+    let now = SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |since| since.as_nanos());
+    let found: Vec<(String, Option<Stamp>, Arc<Names>)> = files
+        .into_par_iter()
+        .map(|file| {
+            let path = project.join(&file);
+            // Taken before the file is read, so a write during the read shows.
+            let metadata = virtual_fs::metadata(&path).ok();
+            let stamp = metadata
+                .as_ref()
+                .and_then(|m| Some((m.size, m.modified_ns?)));
+            let kept = known
+                .as_ref()
+                .and_then(|known| known.files.get(&file))
+                .filter(|(of, _)| Some(*of) == stamp);
+            if let Some((_, names)) = kept {
+                return (file, stamp, names.clone());
+            }
+            let size = metadata.map_or(u64::MAX, |m| m.size);
+            let names = read(&path, size, &readers, &listers).keep(&project_text);
+            (file, stamp, Arc::new(names))
+        })
+        .collect();
+    let next = Cache {
+        project: project.to_path_buf(),
+        readers: loaded,
+        files: found
+            .iter()
+            .filter(|(_, _, names)| !names.unread)
+            .filter_map(|(file, stamp, names)| {
+                let stamp = (*stamp)?;
+                (!may_change_unseen(stamp.1, now)).then(|| (file.clone(), (stamp, names.clone())))
+            })
+            .collect(),
+    };
+    *cache()
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner()) = Arc::new(next);
+    Ok(found
+        .into_iter()
+        .map(|(file, _, names)| (file, names))
+        .collect())
+}
+
+/// Read `project` ahead of the first search, which then only reads what
+/// changed. It reads the whole project: call it off the UI thread.
+pub fn read_references_ahead(project: &Path) -> Result<()> {
+    project_names(project).map(drop)
 }
 
 /// The references to and from `targets`, files or folders of `project`.
@@ -56,20 +238,13 @@ pub fn references(
     targets: &[PathBuf],
     generated: &(dyn Fn(&str) -> bool + Sync),
 ) -> Result<References> {
-    let readers: Vec<&AssetIdReader> = pulsar_plugins::registered::<AssetIdReader>().collect();
-    let listers: Vec<&AssetReferenceReader> =
-        pulsar_plugins::registered::<AssetReferenceReader>().collect();
-    let files: Vec<String> = virtual_fs::manifest(project)?
-        .into_iter()
-        .filter(|entry| !entry.is_dir && searched(&entry.path))
-        .map(|entry| entry.path.replace('\\', "/"))
-        .collect();
-    let levels = level_of_objects(&files);
+    let names = project_names(project)?;
+    let levels = level_of_objects(names.keys());
     let owner = |file: &str| -> String {
-        levels
-            .iter()
-            .find(|(folder, _)| file.starts_with(folder.as_str()))
-            .map_or_else(|| file.to_owned(), |(_, level)| level.clone())
+        file.match_indices(".objects/")
+            .find_map(|(at, found)| levels.get(&file[..at + found.len()]))
+            .cloned()
+            .unwrap_or_else(|| file.to_owned())
     };
     let target_rels: Vec<String> = targets
         .iter()
@@ -85,103 +260,122 @@ pub fn references(
         })
     };
 
-    let project_text = project.to_string_lossy().replace('\\', "/");
-    let mut names: BTreeMap<&str, Names> = files
-        .par_iter()
-        .map(|file| (file.as_str(), read(&project.join(file), &readers, &listers)))
-        .collect();
-
     // The ids the editor recorded, and the edges its extractors did.
     let index = engine_fs::open_project_file_index(project).ok().flatten();
     let mut indexed: Vec<(String, String, String)> = Vec::new();
+    let mut recorded: HashMap<String, Vec<u64>> = HashMap::new();
     if let Some(index) = &index {
         for (kind, id, path) in index.all_asset_ids()? {
             let Some(rel) = relative(project, &path) else {
                 continue;
             };
             let spelled = normalize_id(&id);
-            if let Some(file) = names.get_mut(rel.as_str()) {
-                if spelled.len() >= SHORTEST_ID {
-                    file.ids.insert(spelled);
-                }
+            if spelled.len() >= SHORTEST_ID && names.contains_key(&rel) {
+                recorded
+                    .entry(rel.clone())
+                    .or_default()
+                    .push(hash(&spelled));
             }
             indexed.push((kind, id, rel));
         }
     }
+    let is_own_id = |file: &str, own: &Names, h: u64| {
+        own.ids.binary_search(&h).is_ok() || recorded.get(file).is_some_and(|ids| ids.contains(&h))
+    };
+    let called = |file: &str, own: &Names| -> Vec<u64> {
+        path_keys(file)
+            .map(|key| hash(&key))
+            .chain(own.ids.iter().copied())
+            .chain(recorded.get(file).into_iter().flatten().copied())
+            .collect()
+    };
 
-    // Every way a file can be named, and by which files.
-    let mut keys: HashMap<String, Vec<&str>> = HashMap::new();
-    for (file, own) in &names {
-        for key in path_keys(file).chain(own.ids.iter().cloned()) {
-            keys.entry(key).or_default().push(file);
-        }
+    // Every way the targets can be named, and what they name.
+    let mut targeted: HashSet<u64> = HashSet::new();
+    let mut named_by_targets: HashSet<u64> = HashSet::new();
+    // The classes among the targets, by the name levels also call them.
+    let mut classes: HashSet<&str> = HashSet::new();
+    for (file, own) in names.iter().filter(|(file, _)| is_target(file)) {
+        targeted.extend(called(file, own));
+        named_by_targets.extend(
+            own.mentions
+                .iter()
+                .filter(|h| !is_own_id(file, own, **h))
+                .copied(),
+        );
+        classes.extend(class_name_of(file));
     }
     // A folder that is one asset (a class) is named by its own path or id.
-    let folders: Vec<&str> = target_rels
+    for folder in target_rels
         .iter()
-        .map(String::as_str)
-        .filter(|target| !names.contains_key(target))
+        .filter(|target| !names.contains_key(*target))
         .filter(|target| target.contains(['/', '.']))
-        .collect();
-    let folder_keys: HashSet<String> = folders
-        .iter()
-        .flat_map(|folder| {
-            let ids = indexed
-                .iter()
-                .filter(move |(_, _, rel)| rel.as_str() == *folder)
-                .map(|(_, id, _)| normalize_id(id))
-                .filter(|id| id.len() >= SHORTEST_ID);
-            // `assets/audio` must not be found by every string `audio`.
+    {
+        // `assets/audio` must not be found by every string `audio`.
+        targeted.extend(
             path_keys(folder)
                 .filter(|key| key.contains(['/', '.']))
-                .chain(ids)
-        })
-        .collect();
+                .map(|key| hash(&key)),
+        );
+        targeted.extend(
+            indexed
+                .iter()
+                .filter(|(_, _, rel)| rel == folder)
+                .map(|(_, id, _)| normalize_id(id))
+                .filter(|id| id.len() >= SHORTEST_ID)
+                .map(|id| hash(&id)),
+        );
+    }
 
-    // The classes among the targets, by the name levels also call them.
-    let classes: HashSet<&str> = names
-        .keys()
-        .filter(|file| is_target(file))
-        .filter_map(|file| class_name_of(file))
-        .collect();
+    // Every id of the project, gathered if a placed class asks for it.
+    let ids = OnceLock::new();
+    let is_known_id = |h: u64| {
+        ids.get_or_init(|| {
+            names
+                .values()
+                .flat_map(|own| own.ids.iter())
+                .chain(recorded.values().flatten())
+                .copied()
+                .collect::<HashSet<u64>>()
+        })
+        .contains(&h)
+    };
+
+    if let Some(index) = &index {
+        for (kind, id, rel) in &indexed {
+            if is_target(rel) {
+                for dep in index.asset_deps_of(kind, id)? {
+                    named_by_targets.insert(hash(&normalize_id(&dep.target_id)));
+                }
+            }
+        }
+    }
 
     let mut used_by = BTreeSet::new();
     let mut uses = BTreeSet::new();
     let mut unchecked = BTreeSet::new();
     for (file, own) in &names {
-        let inside = is_target(file);
-        if !inside && own.unread {
-            unchecked.insert((*file).to_owned());
+        if is_target(file) {
+            continue;
         }
-        let places_a_target = own.placed.iter().any(|(class, name)| {
-            classes.contains(name.as_str()) && !keys.contains_key(&normalize_id(class))
-        });
-        if !inside && !generated(file) && places_a_target {
+        if own.unread {
+            unchecked.insert(file.clone());
+        }
+        if called(file, own)
+            .iter()
+            .any(|h| named_by_targets.contains(h))
+        {
+            uses.insert(owner(file));
+        }
+        if generated(file) {
+            continue;
+        }
+        let places_a_target = own
+            .placed
+            .iter()
+            .any(|(class, name)| classes.contains(name.as_str()) && !is_known_id(*class));
+        if places_a_target || shares(&own.mentions, &targeted, |h| !is_own_id(file, own, h)) {
             used_by.insert(owner(file));
-        }
-        for mention in &own.mentions {
-            let mention = mention
-                .strip_prefix(&project_text)
-                .map_or(mention.as_str(), |rest| rest.trim_start_matches('/'));
-            let id = normalize_id(mention);
-            // A file's own id is not a reference to its copies.
-            if own.ids.contains(&id) {
-                continue;
-            }
-            let named = keys.get(mention).or_else(|| keys.get(&id));
-            if inside {
-                for found in named.into_iter().flatten() {
-                    if !is_target(found) {
-                        uses.insert(owner(found));
-                    }
-                }
-            } else if !generated(file)
-                && (folder_keys.contains(mention)
-                    || folder_keys.contains(&id)
-                    || named.is_some_and(|named| named.iter().any(|f| is_target(f))))
-            {
-                used_by.insert(owner(file));
-            }
         }
     }
 
@@ -194,14 +388,6 @@ pub fn references(
                 if let Some(user) = relative(project, &dependent.path) {
                     if !is_target(&user) {
                         used_by.insert(owner(&user));
-                    }
-                }
-            }
-            for dep in index.asset_deps_of(kind, id)? {
-                let target = normalize_id(&dep.target_id);
-                for found in keys.get(&target).into_iter().flatten() {
-                    if !is_target(found) {
-                        uses.insert(owner(found));
                     }
                 }
             }
@@ -233,10 +419,18 @@ fn searched(rel: &str) -> bool {
             .any(|part| part == ".pulsar" || engine_fs::is_unindexed_dir(part))
 }
 
-/// `(objects folder with its slash, level file)` of each split level.
-fn level_of_objects(files: &[String]) -> Vec<(String, String)> {
+/// Objects folder, with its slash, to level file, of each split level.
+fn level_of_objects<'a>(
+    files: impl Iterator<Item = &'a String> + Clone,
+) -> HashMap<String, String> {
+    let folders: HashSet<&str> = files
+        .clone()
+        .flat_map(|file| {
+            file.match_indices(".objects/")
+                .map(move |(at, found)| &file[..at + found.len()])
+        })
+        .collect();
     files
-        .iter()
         .filter_map(|file| {
             let path = Path::new(file);
             let extension = path.extension()?.to_str()?;
@@ -245,9 +439,8 @@ fn level_of_objects(files: &[String]) -> Vec<(String, String)> {
             }
             let folder = level_files::objects_folder(path);
             let folder = format!("{}/", folder.to_string_lossy().replace('\\', "/"));
-            files
-                .iter()
-                .any(|f| f.starts_with(&folder))
+            folders
+                .contains(folder.as_str())
                 .then(|| (folder, file.clone()))
         })
         .collect()
@@ -304,8 +497,13 @@ fn placed_classes(value: &serde_json::Value, into: &mut HashSet<(String, String)
     }
 }
 
-fn read(path: &Path, readers: &[&AssetIdReader], listers: &[&AssetReferenceReader]) -> Names {
-    let mut names = Names::default();
+fn read(
+    path: &Path,
+    size: u64,
+    readers: &[&AssetIdReader],
+    listers: &[&AssetReferenceReader],
+) -> Read {
+    let mut names = Read::default();
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     let readers: Vec<_> = readers
         .iter()
@@ -330,7 +528,7 @@ fn read(path: &Path, readers: &[&AssetIdReader], listers: &[&AssetReferenceReade
     if binary && readers.is_empty() {
         return names;
     }
-    let small = virtual_fs::metadata(path).is_ok_and(|m| m.size <= LARGEST_TEXT);
+    let small = size <= LARGEST_TEXT;
     if !small && readers.is_empty() {
         return names;
     }
@@ -511,6 +709,31 @@ mod tests {
         let (used_by, uses) = found(dir.path(), &["assets", "maps/by_id.level"]);
         assert_eq!(used_by, ["maps/by_path.level", "scripts/spawn.ts"]);
         assert!(uses.is_empty(), "{uses:?}");
+    }
+
+    #[test]
+    fn a_search_after_a_change_sees_it() {
+        let dir = project();
+        let root = dir.path();
+        let rock = &["assets/things/rock.thing"];
+        let before = found(root, rock).0;
+        // Long enough for what was read to be kept.
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        assert_eq!(found(root, rock).0, before);
+        write(root, "maps/other.level", r#"{"thing":"things/rock.thing"}"#);
+        std::fs::remove_file(root.join("maps/by_id.level")).unwrap();
+        assert_eq!(
+            found(root, rock).0,
+            ["maps/by_path.level", "maps/other.level", "scripts/spawn.ts"]
+        );
+    }
+
+    #[test]
+    fn a_new_file_time_of_whole_seconds_is_trusted_later() {
+        const SECOND: u128 = 1_000_000_000;
+        assert!(may_change_unseen(10 * SECOND, 12 * SECOND));
+        assert!(!may_change_unseen(10 * SECOND, 14 * SECOND));
+        assert!(!may_change_unseen(10 * SECOND + 1, 11 * SECOND));
     }
 
     #[test]

@@ -174,6 +174,8 @@ impl ScriptDriver {
         pulsar_events::subscribe_asset_updates(
             Some(pulsar_events::AssetKind::Blueprint),
             move |event| {
+                // A level's classes were read ahead: not this one any more.
+                pulsar_class::note_class_changed();
                 // Read here, on the announcing thread, not in the frame.
                 let id = event.id.as_deref().map(ClassId::from);
                 modules.refresh(&project_root, id.as_ref());

@@ -437,3 +437,25 @@ fn every_build_path_records_the_definition_it_built_from() {
     world.despawn(placed);
     assert!(world.get::<BuiltFrom>(placed).is_none());
 }
+
+#[test]
+fn definitions_read_ahead_are_used_until_a_class_changes() {
+    let project = tempfile::tempdir().unwrap();
+    write_class(project.path(), "Lamp", lamp_prefab(1.0, "first"));
+    let mut registry = ClassRegistry::scan(project.path());
+    let instance = ClassInstance {
+        class_name: "Lamp".into(),
+        ..Default::default()
+    };
+    registry.read_definitions();
+    let intensity = |registry: &ClassRegistry| {
+        let def = registry.definition_for(&instance).expect("the class");
+        def.prefab.components[0].data["intensity"].as_f64()
+    };
+
+    edit_lamp_default(project.path(), 5.0, "edited");
+    assert_eq!(intensity(&registry), Some(1.0), "no file was read");
+
+    pulsar_class::note_class_changed();
+    assert_eq!(intensity(&registry), Some(5.0));
+}

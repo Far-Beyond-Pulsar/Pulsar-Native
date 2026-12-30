@@ -139,6 +139,7 @@ pub fn standalone_main_after(key: &str, first: &str) -> String {
     format!(
         r#"fn main() {{
 {first}    let log = pulsar_game::log::start();
+    pulsar_game::standalone::set_game_version(env!("CARGO_PKG_VERSION"));
 
     tracing::info!("Starting {{}}", env!("CARGO_PKG_NAME"));
 
