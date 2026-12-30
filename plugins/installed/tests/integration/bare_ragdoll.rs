@@ -293,6 +293,8 @@ fn a_ragdoll_is_turned_on_and_off() {
     // On at no weight: simulated, but the animation is drawn.
     set(&game, true, 0.0);
     frames(&mut game, 30);
+    // Its two bone colliders; rig bones are not among the bodies objects own.
+    assert_eq!(simulated_counts(game.session()).1, off.1 + 2);
     assert!(at_rest(&heights(&game, mesh)));
 
     set(&game, true, 1.0);
