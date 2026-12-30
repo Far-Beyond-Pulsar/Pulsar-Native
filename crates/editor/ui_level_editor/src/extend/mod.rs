@@ -31,6 +31,7 @@
 //! a component.
 
 mod commands;
+pub mod handles;
 pub mod panel_kit;
 mod plugin_state;
 mod starter_content;
@@ -189,7 +190,8 @@ pub fn mode_shortcuts(mode: &'static str) -> impl Iterator<Item = &'static ModeS
 pub fn bind_mode_shortcuts(cx: &mut gpui::App) {
     let bindings: Vec<gpui::KeyBinding> = pulsar_plugins::registered::<ModeShortcut>()
         .filter_map(|shortcut| {
-            let context = gpui::KeyBindingContextPredicate::parse(shortcut.context).ok()?;
+            let context =
+                gpui::KeyBindingContextPredicate::parse(&outside_game(shortcut.context)).ok()?;
             gpui::KeyBinding::load(
                 shortcut.keys,
                 (shortcut.action)(),
@@ -209,12 +211,78 @@ pub fn bind_mode_shortcuts(cx: &mut gpui::App) {
 /// hold in the level editor only, and a text field inside it keeps its own.
 pub fn bind_clipboard_shortcuts(cx: &mut gpui::App) {
     use crate::ui::actions::{Copy, Cut, Paste};
-    const CONTEXT: Option<&str> = Some("LevelEditor");
+    let context = outside_game("LevelEditor");
+    let context = Some(context.as_str());
     cx.bind_keys([
-        gpui::KeyBinding::new("secondary-c", Copy, CONTEXT),
-        gpui::KeyBinding::new("secondary-x", Cut, CONTEXT),
-        gpui::KeyBinding::new("secondary-v", Paste, CONTEXT),
+        gpui::KeyBinding::new("secondary-c", Copy, context),
+        gpui::KeyBinding::new("secondary-x", Cut, context),
+        gpui::KeyBinding::new("secondary-v", Paste, context),
     ]);
+}
+
+/// Binds the level editor's own keys, so that the Keyboard Shortcuts window
+/// lists and changes them. Called once, at startup, before
+/// [`bind_mode_shortcuts`]: a tool mode's key on the same keystroke wins.
+pub fn bind_level_editor_shortcuts(cx: &mut gpui::App) {
+    cx.bind_keys(level_editor_bindings());
+}
+
+/// The key context of a Game tab that has the keyboard.
+pub(crate) const GAME_CAPTURE: &str = "GameCapture";
+
+/// `context`, except while a game played in the editor has the keyboard. A
+/// binding runs before the Game tab's key listener, so without this the game
+/// would never see the key.
+fn outside_game(context: &str) -> String {
+    format!("({context}) && !{GAME_CAPTURE}")
+}
+
+fn level_editor_bindings() -> Vec<gpui::KeyBinding> {
+    use crate::ui::actions::*;
+    // A text field keeps its letters.
+    let letters = outside_game("LevelEditor && !Input");
+    let context = Some(letters.as_str());
+    let anywhere = outside_game("LevelEditor");
+    let mut bindings = vec![
+        gpui::KeyBinding::new("q", SelectTool, context),
+        gpui::KeyBinding::new("w", MoveTool, context),
+        gpui::KeyBinding::new("e", RotateTool, context),
+        gpui::KeyBinding::new("r", ScaleTool, context),
+        gpui::KeyBinding::new("space", CycleTool, context),
+        gpui::KeyBinding::new("x", ToggleGizmoSpace, context),
+        gpui::KeyBinding::new("f", FocusSelected, context),
+        gpui::KeyBinding::new("escape", Deselect, context),
+        gpui::KeyBinding::new("secondary-a", SelectAll, context),
+        gpui::KeyBinding::new("secondary-shift-a", SelectSimilar, context),
+        gpui::KeyBinding::new("alt-up", MoveObjectUp, context),
+        gpui::KeyBinding::new("alt-down", MoveObjectDown, context),
+        gpui::KeyBinding::new("delete", DeleteObject, context),
+        #[cfg(target_os = "macos")]
+        gpui::KeyBinding::new("backspace", DeleteObject, context),
+        gpui::KeyBinding::new("secondary-d", DuplicateObject, context),
+        gpui::KeyBinding::new("end", DropToFloor, context),
+        gpui::KeyBinding::new("secondary-s", SaveScene, Some(anywhere.as_str())),
+    ];
+    macro_rules! bookmarks {
+        ($($key:literal $set:ident $jump:ident),*) => {
+            bindings.extend([$(
+                gpui::KeyBinding::new(concat!("secondary-", $key), $set, context),
+                gpui::KeyBinding::new($key, $jump, context),
+            )*]);
+        };
+    }
+    bookmarks!(
+        "1" SetCameraBookmark1 JumpToCameraBookmark1,
+        "2" SetCameraBookmark2 JumpToCameraBookmark2,
+        "3" SetCameraBookmark3 JumpToCameraBookmark3,
+        "4" SetCameraBookmark4 JumpToCameraBookmark4,
+        "5" SetCameraBookmark5 JumpToCameraBookmark5,
+        "6" SetCameraBookmark6 JumpToCameraBookmark6,
+        "7" SetCameraBookmark7 JumpToCameraBookmark7,
+        "8" SetCameraBookmark8 JumpToCameraBookmark8,
+        "9" SetCameraBookmark9 JumpToCameraBookmark9
+    );
+    bindings
 }
 
 // ── Level kinds ─────────────────────────────────────────────────────────────
@@ -1099,6 +1167,32 @@ pub fn level_file_extensions() -> Vec<&'static str> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_captured_game_keeps_every_key() {
+        let bindings = super::level_editor_bindings();
+        let keys: Vec<_> = bindings
+            .iter()
+            .map(|binding| binding.keystrokes()[0].inner().clone())
+            .collect();
+        let keymap = gpui::Keymap::new(bindings);
+        let stack = |game: &str| {
+            [
+                gpui::KeyContext::parse("LevelEditor").unwrap(),
+                gpui::KeyContext::parse(game).unwrap(),
+            ]
+        };
+        for key in keys {
+            let bound = |game| {
+                !keymap
+                    .bindings_for_input(&[key.clone()], &stack(game))
+                    .0
+                    .is_empty()
+            };
+            assert!(bound("GameViewport"), "{key:?}");
+            assert!(!bound("GameViewport GameCapture"), "{key:?}");
+        }
+    }
 
     /// The editor's own kind (no file, `.level`, `.level.json`) is no
     /// registered kind: the picker offers every camera mode and Save As
