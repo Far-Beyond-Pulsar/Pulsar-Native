@@ -592,8 +592,66 @@ fn selected_plugin_render_pipeline_is_cooked_as_a_referenced_asset() {
     engine_fs::virtual_fs::reset_to_local();
 }
 
-/// A dedicated server gets the game's levels, scripts and meshes (physics makes
-/// colliders of them), and nothing that is only seen: no texture, no pipeline.
+/// A game has its translations and the fonts of its languages: the project's
+/// own, and none for a server, which draws nothing.
+#[test]
+fn a_packaged_game_has_its_languages_and_their_fonts() {
+    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    engine_fs::virtual_fs::serve_packaged_folders(None);
+    engine_fs::virtual_fs::reset_to_local();
+    let work = tempfile::tempdir().unwrap();
+    let project = work.path().join("project");
+    copy_dir(&fixture(), &project);
+    install_modules(&project);
+    let write = |name: &str, bytes: &[u8]| {
+        let path = project.join("localization").join(name);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    };
+    write("ja.json", r#"{ "Play": "遊ぶ" }"#.as_bytes());
+    write("fonts/ja.ttf", b"a font");
+    let package = |server: bool| {
+        let out = work.path().join(if server { "server" } else { "game" });
+        let mut options = pulsar_package::PackageOptions::new(&project, out);
+        options.skip_build = true;
+        options.server = server;
+        pulsar_package::package(&options).expect("it is packaged")
+    };
+    let shipped = |report: &pulsar_package::PackageReport| -> Vec<String> {
+        let named = |file: &&String| file.starts_with("localization/");
+        report.files.keys().filter(named).cloned().collect()
+    };
+    assert_eq!(
+        shipped(&package(false)),
+        ["localization/fonts/ja.ttf", "localization/ja.json"]
+    );
+    assert_eq!(shipped(&package(true)), ["localization/ja.json"]);
+    let key = pulsar_content::ContentKey::load_or_create(&project).unwrap();
+    pulsar_content::install_content_key(key);
+    std::fs::remove_dir_all(&project).unwrap();
+
+    let mut scene = None;
+    let options = LaunchOptions {
+        headless: true,
+        frames: Some(3),
+        content: Some(work.path().join("game/Content")),
+        ..LaunchOptions::default()
+    };
+    run_with(options, |game| {
+        scene = Some(game.scene_store.clone());
+        generated_setup(game)
+    })
+    .expect("headless run");
+    let scene = scene.expect("the game's world");
+    let texts = pulsar_localization::of(&scene.read().world);
+    assert_eq!(texts.available(), ["en", "ja"]);
+    assert_eq!(texts.set("ja-JP"), Ok("ja".to_owned()));
+    assert_eq!(texts.language().translate("Play"), "遊ぶ");
+    let fonts = texts.fonts();
+    assert_eq!(fonts.len(), 1);
+    assert_eq!(fonts[0].read().unwrap().as_ref(), b"a font");
+}
+
 /// A project that ships only what it uses of its packages: the game has the
 /// mesh its level names, once, and not the file nothing names.
 #[test]
@@ -673,6 +731,8 @@ fn a_game_can_leave_out_the_package_files_it_does_not_use() {
     );
 }
 
+/// A dedicated server gets the game's levels, scripts and meshes (physics makes
+/// colliders of them), and nothing that is only seen: no texture, no pipeline.
 #[test]
 fn a_servers_content_leaves_out_what_only_a_client_shows() {
     let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();

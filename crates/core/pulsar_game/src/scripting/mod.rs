@@ -126,6 +126,7 @@ pub fn new_runtime() -> ScriptRuntime {
     streaming_natives::keep_linked();
     view_natives::keep_linked();
     crate::save::natives::keep_linked();
+    crate::localization::natives::keep_linked();
     ScriptRuntime::new(std::env::temp_dir().join("pulsar_script_libraries"))
 }
 
