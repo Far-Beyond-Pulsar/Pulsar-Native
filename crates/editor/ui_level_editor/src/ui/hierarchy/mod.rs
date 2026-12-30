@@ -811,6 +811,22 @@ impl HierarchyItem for SceneObjectItem {
             );
         let menu =
             crate::ui::selection::select_submenu(menu, window, cx, &self.state_arc).separator();
+        // Not for a placed class: a class cannot contain another one.
+        let menu = menu.when(self.class_role != ClassRole::Root, |menu| {
+            let (state, id) = (self.state_arc.clone(), self.object.id.clone());
+            let label = t!("LevelEditor.Selection.CreateClass").into_owned();
+            menu.menu_handler_with_icon(label, IconName::Code, move |_, cx| {
+                let ids = {
+                    let state = state.read();
+                    if state.scene.selected_objects().contains(&id) {
+                        selection_roots(&state)
+                    } else {
+                        vec![id.clone()]
+                    }
+                };
+                crate::ui::new_class::create_class_from(state.clone(), ids, cx);
+            })
+        });
         menu.menu_handler_with_icon("Duplicate", IconName::Copy, move |_, app| {
             let _ = app;
             let mut state = duplicate_state.write();

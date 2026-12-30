@@ -35,6 +35,7 @@ pub mod create;
 pub mod history;
 mod left_out;
 pub mod level_io;
+pub mod new_class;
 pub mod objects;
 pub mod origin;
 pub(crate) mod outside;

@@ -213,23 +213,15 @@ impl GameViewport {
         };
         match pending {
             Some(req) if req.scripts_only && game.is_in_editor() == req.library.is_none() => {
-                let events = req.reload_events;
-                tracing::info!(
-                    classes = events.len(),
-                    "PiE: script-only change; reloading classes in the running game"
-                );
-                if game.is_in_editor() {
-                    // The game listens on the editor's own bus.
-                    events
-                        .into_iter()
-                        .for_each(pulsar_events::publish_asset_updated);
-                } else {
+                tracing::info!("PiE: script-only change; reloading classes in the running game");
+                // An in-editor game heard of them from the build.
+                if !game.is_in_editor() {
                     self.shared_state
                         .write()
                         .play
                         .pie
                         .pending_asset_updates
-                        .extend(events);
+                        .extend(req.reload_events);
                 }
                 None
             }
