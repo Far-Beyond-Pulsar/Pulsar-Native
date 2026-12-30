@@ -36,7 +36,7 @@ is empty, run `just submodule-init`.
 | add or move a crate, move a submodule pin | `docs/public/docs/engine-dev/foundations/crates.md` |
 | add a plugin, or use one plugin from another | `docs/public/docs/engine-dev/foundations/plugin-system.md` |
 | read or write scene data | `docs/public/docs/engine-dev/scene-data/scene-data.md`, `docs/public/docs/engine-dev/scene-data/ecs.md` |
-| draw or change anything in the editor's interface | the `design-system` skill ("Required for editor interface work" below) |
+| draw or change anything in the editor's interface | the `design-system` skill ("Required for editor interface work" below), `docs/public/docs/engine-dev/editor/design-system.md` |
 | touch anything that renders | the `helio-architecture` skill ("Required for rendering work" below) |
 | create, draw or present a renderer | `docs/public/docs/engine-dev/rendering/render-runtimes.md` |
 | spawn a thread, a task or any background job | `docs/public/docs/engine-dev/foundations/editor-tasks.md` |

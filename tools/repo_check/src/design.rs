@@ -17,7 +17,7 @@ use crate::{code, disk, Result};
 const TREE: &str = "crates/editor";
 const ALLOWED: &str = "architecture/design-allowed.txt";
 const HEADER: &str = "\
-# What still breaks the editor's design rules (.claude/commands/design-system.md): how often, which
+# What still breaks the editor's design rules (docs, engine-dev/editor/design-system.md): how often, which
 # rule, and where. `just arch` fails when a count rises. After fixing some, lower the counts with
 # `cargo repo-check design --update`; never raise one by hand.
 ";
