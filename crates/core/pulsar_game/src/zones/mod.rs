@@ -10,6 +10,7 @@
 //! * [`search`]: whether a player is anywhere, when a zone lost its store.
 //! * [`folders`]: what of a level things of several zones are in.
 //! * [`links`]: the connections between the servers.
+//! * [`runs`]: whether two servers run the same game.
 //!
 //! See `docs/public/docs/engine-dev/multiplayer/multiplayer-game.md`.
 
@@ -21,6 +22,7 @@ pub(crate) mod links;
 pub(crate) mod map;
 pub(crate) mod moves;
 pub(crate) mod office;
+pub(crate) mod runs;
 pub(crate) mod says;
 pub(crate) mod search;
 #[cfg(test)]

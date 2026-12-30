@@ -550,7 +550,9 @@ impl TickLoop {
                 Heard::Word(Word::Search(ask)) => zoned.finding.hear(zone, ask),
                 Heard::Word(Word::Log(says)) => hears.hear(zone, says, &mut *zoned.wire),
                 Heard::Word(word) => match zoned.moves.hear(zone, word) {
-                    Ok(parcel) => parcels.extend(parcel.map(|parcel| (zone, parcel))),
+                    Ok(parcel) => {
+                        parcels.extend(parcel.map(|(number, parcel)| (zone, number, parcel)))
+                    }
                     Err(error) => zoned.error = Some(error),
                 },
             }
@@ -572,19 +574,31 @@ impl TickLoop {
         if !parcels.is_empty() {
             zoned.look_again();
         }
-        for (zone, parcel) in parcels {
+        let mut unread = BTreeSet::new();
+        for (zone, number, parcel) in parcels {
+            if unread.contains(&zone) {
+                continue;
+            }
             let from = zoned.map.name(zone);
-            let bundle: Bundle = match unpack(from, &parcel) {
+            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            let bundle = unpack::<Bundle>(from, &parcel).map_err(|error| error.to_string());
+            let bundle = bundle.and_then(|bundle| driver.can_take_in(&bundle).map(|()| bundle));
+            let bundle = match bundle {
                 Ok(bundle) => bundle,
                 Err(error) => {
-                    tracing::error!(from, "What came from another zone is lost: {error}");
+                    let message = format!(
+                        "What comes from the zone {from} cannot be read, so it stays there and nothing more is taken from it. Start both servers with the same build and content. {error}"
+                    );
+                    tracing::error!("{message}");
+                    report.failures.push(message);
+                    zoned.moves.cannot_read(zone, number);
+                    unread.insert(zone);
                     continue;
                 }
             };
             for player in bundle.players.keys() {
                 zoned.finding.saw(player);
             }
-            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
             let mut store = self.scene_store.write_traced();
             zoned.just_ended.extend(bundle.ended.iter().cloned());
             zoned.told_of_ended.extend(bundle.ended.iter().cloned());

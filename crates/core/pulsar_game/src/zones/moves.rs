@@ -19,6 +19,9 @@
 //! So whatever happens, a thing is in one zone's store, or in one parcel, or
 //! in a parcel and in the store that has its number.
 //!
+//! A parcel that cannot be read is not taken ([`Moves::cannot_read`]): the zone
+//! it is from keeps it, with all that goes there after it.
+//!
 //! Who has which ground may change ([`Moves::set_map`]); that says where a thing
 //! goes next, and nothing above depends on it.
 //!
@@ -173,6 +176,9 @@ struct Parcel {
     bytes: Arc<[u8]>,
 }
 
+/// The number of a parcel and what is in it.
+pub(crate) type Came = (u64, Arc<[u8]>);
+
 /// How far a conversation with another server is.
 #[derive(Default)]
 struct Talk {
@@ -191,6 +197,8 @@ struct Other {
     /// [`Known::came`], as the store has it.
     kept: u64,
     talk: Option<Talk>,
+    /// Something it sent could not be read ([`Moves::cannot_read`]).
+    is_unread: bool,
 }
 
 /// See the module doc.
@@ -363,6 +371,8 @@ impl Moves {
             self.early.insert(zone, Vec::new());
             return None;
         };
+        // It sends again what was not read.
+        other.is_unread = false;
         let (sent, told) = (None, other.kept);
         other.talk = Some(Talk { sent, told });
         Some(Word::Hello {
@@ -381,9 +391,21 @@ impl Moves {
         }
     }
 
+    /// The parcel `number` of `zone`, which [`hear`](Self::hear) returned,
+    /// cannot be put into this world, and nothing of it was. It did not come,
+    /// so that zone keeps it, and neither does anything after it: what comes
+    /// later may need what is in it. When the two meet anew it is sent again,
+    /// for a server that can read it. Call it before the next cut.
+    pub fn cannot_read(&mut self, zone: Zone, number: u64) {
+        if let Some(other) = self.others.get_mut(&zone) {
+            other.known.came = other.known.came.min(number.saturating_sub(1));
+            other.is_unread = true;
+        }
+    }
+
     /// Take what the server of `zone` said. Returns the parcel to put into the
-    /// world now, if it is one and was not here before.
-    pub fn hear(&mut self, zone: Zone, word: Word) -> Result<Option<Arc<[u8]>>, ZoneError> {
+    /// world now, with its number, if it is one and was not here before.
+    pub fn hear(&mut self, zone: Zone, word: Word) -> Result<Option<Came>, ZoneError> {
         let Some(other) = self.others.get_mut(&zone) else {
             if let Some(early) = self.early.get_mut(&zone) {
                 early.push(word);
@@ -434,7 +456,7 @@ impl Moves {
                 Ok(None)
             }
             Word::Parcel { number, bytes } => {
-                if number <= other.known.came {
+                if number <= other.known.came || other.is_unread {
                     return Ok(None);
                 }
                 if number > other.known.came + 1 && other.known.came > 0 {
@@ -445,7 +467,7 @@ impl Moves {
                     );
                 }
                 other.known.came = number;
-                Ok(Some(bytes))
+                Ok(Some((number, bytes)))
             }
             Word::Shared { .. }
             | Word::Layers(_)
