@@ -155,6 +155,9 @@ pub struct LaunchContext {
     pub level: Option<PathBuf>,
     /// Verbose logging enabled
     pub verbose: bool,
+    /// The graphics backend the editor's settings ask for, when no graphics
+    /// card here offers it and the editor runs on another.
+    pub missing_backend: Option<crate::settings::BackendPreference>,
 }
 
 impl LaunchContext {
@@ -163,6 +166,7 @@ impl LaunchContext {
             uri_project_path: None,
             level: None,
             verbose: false,
+            missing_backend: None,
         }
     }
 
