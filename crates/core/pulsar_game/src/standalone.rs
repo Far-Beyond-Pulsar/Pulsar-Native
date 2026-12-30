@@ -297,6 +297,18 @@ pub fn startup_level(content: &ContentRoot) -> Option<PathBuf> {
         .map(|rel| content.path(&rel))
 }
 
+/// Apply the player's saved graphics options and keep later ones: a
+/// standalone game calls it after [`prepare_engine`] and before the game
+/// starts ([`crate::player_graphics`]).
+pub fn load_player_graphics(game: &mut TickLoop, content: &ContentRoot) {
+    let saves = crate::save::SaveStore::of_content(content);
+    // Beside the folder of the saves.
+    if let Some(folder) = saves.dir().parent() {
+        game.control()
+            .load_graphics(folder.join(crate::player_graphics::FILE));
+    }
+}
+
 /// Start the game instance `content`'s settings name, if any: before any
 /// level (`TickLoop::start_game_instance`). Every host calls it after the
 /// project's setup enabled scripting.
@@ -638,6 +650,7 @@ pub fn run_headless_with(
         }
     };
     game.collect_script_problems(true);
+    load_player_graphics(game, content);
     let level = start_game(game, content);
     // The first level is in the world before the first tick.
     game.process_level_requests()?;
