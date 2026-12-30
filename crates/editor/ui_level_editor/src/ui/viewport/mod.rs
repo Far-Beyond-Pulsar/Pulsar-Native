@@ -130,6 +130,7 @@ fn dispatch_tool_pointer(
     state_arc: &Arc<parking_lot::RwLock<LevelEditorState>>,
     gpu_engine: &Arc<Mutex<GpuRenderer>>,
     camera: crate::tool_modes::CameraFrame,
+    ortho_half_height: Option<f32>,
     viewport_size: (f32, f32),
     kind: crate::tool_modes::PointerKind,
     button: Option<gpui::MouseButton>,
@@ -149,6 +150,7 @@ fn dispatch_tool_pointer(
         height: viewport_size.1,
     };
     let mut state = state_arc.write();
+    state.editor.view_ortho_half_height = ortho_half_height;
     crate::tool_modes::ToolModeDispatcher::dispatch_pointer(
         &mut state,
         gpu_engine,
@@ -162,19 +164,31 @@ fn dispatch_tool_pointer(
 /// the renderer's lock without waiting, so while a frame is drawn the tool mode
 /// gets the last one instead of a default camera.
 #[derive(Default)]
-pub(crate) struct CameraFrameCache(std::cell::Cell<crate::tool_modes::CameraFrame>);
+pub(crate) struct CameraFrameCache {
+    frame: std::cell::Cell<crate::tool_modes::CameraFrame>,
+    ortho: std::cell::Cell<Option<f32>>,
+}
 
 impl CameraFrameCache {
     /// The camera now when `engine` is at hand, else the last one read.
     pub(crate) fn latest(&self, engine: Option<&GpuRenderer>) -> crate::tool_modes::CameraFrame {
+        if let Some(engine) = engine {
+            self.ortho.set(engine.editor_ortho_half_height());
+        }
         self.keep(tool_camera_frame(engine))
+    }
+
+    /// Half the world height of the orthographic view, as of the last
+    /// [`Self::latest`]; `None` in a perspective view.
+    pub(crate) fn ortho_half_height(&self) -> Option<f32> {
+        self.ortho.get()
     }
 
     fn keep(&self, read: Option<crate::tool_modes::CameraFrame>) -> crate::tool_modes::CameraFrame {
         if let Some(frame) = read {
-            self.0.set(frame);
+            self.frame.set(frame);
         }
-        self.0.get()
+        self.frame.get()
     }
 }
 

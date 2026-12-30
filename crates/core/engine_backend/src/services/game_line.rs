@@ -10,7 +10,7 @@
 //! line, and one its players got is not started with one.
 
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -22,6 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::scene::SharedScene;
+use crate::services::script_debug;
 
 /// The variable a game is started with that is to answer: what [`open`] says.
 pub const LINE: &str = "PULSAR_GAME_LINE";
@@ -31,6 +32,8 @@ const LOOK: Duration = Duration::from_millis(500);
 /// Longest wait for an answer. A game answers between two ticks, so one that
 /// takes longer loads a level, or is stopped in a debugger.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// Longest a starting game waits for the editor's greeting.
+const GREETING: Duration = Duration::from_secs(2);
 
 const ENDED: &str = "the game ended";
 
@@ -77,6 +80,8 @@ type Then = Box<dyn FnOnce(Answer) + Send>;
 struct Connected {
     id: u64,
     name: String,
+    /// The editor's own process runs it, so [`games`] leaves it out.
+    in_editor: bool,
     asks: Sender<(Question, Then)>,
 }
 
@@ -106,11 +111,25 @@ pub struct Game {
     pub name: String,
 }
 
-/// The running games that answer, the oldest first.
+/// The running games that answer from a process of their own, the oldest
+/// first: those whose world the editor cannot look into itself.
 pub fn games() -> Vec<Game> {
+    listed(false)
+}
+
+/// Every game that answers, the one playing in the editor included.
+pub fn all_games() -> Vec<Game> {
+    listed(true)
+}
+
+fn listed(in_editor: bool) -> Vec<Game> {
     let games = Games::shared();
     let games = games.read();
-    let connected = games.connected.iter().map(|game| Game {
+    let connected = games
+        .connected
+        .iter()
+        .filter(|game| in_editor || !game.in_editor);
+    let connected = connected.map(|game| Game {
         id: game.id,
         name: game.name.clone(),
     });
@@ -163,6 +182,15 @@ impl Drop for OpenLine {
 
 /// Listen for the game `name`, and for any copies started with it.
 pub fn open(name: &str) -> std::io::Result<OpenLine> {
+    listen(name, false)
+}
+
+/// [`open`] for a game in the editor's own process: only [`all_games`] lists it.
+pub fn open_in_editor(name: &str) -> std::io::Result<OpenLine> {
+    listen(name, true)
+}
+
+fn listen(name: &str, in_editor: bool) -> std::io::Result<OpenLine> {
     let listener = Listener::new()?;
     let line = OpenLine {
         address: listener.address()?,
@@ -183,7 +211,7 @@ pub fn open(name: &str) -> std::io::Result<OpenLine> {
                 };
                 let started = spawn_thread(
                     ThreadSpec::new("game answers", ThreadRole::Io).owner("engine_backend"),
-                    move || follow(link, name),
+                    move || follow(link, name, in_editor),
                 );
                 if let Err(error) = started {
                     tracing::warn!("A running game cannot be asked: {error}");
@@ -195,15 +223,30 @@ pub fn open(name: &str) -> std::io::Result<OpenLine> {
 }
 
 /// Pass questions to a game, and its answers back, until it ends.
-fn follow(mut link: Link, name: String) {
+fn follow(mut link: Link, name: String, in_editor: bool) {
     let (asks, asked) = std::sync::mpsc::channel::<(Question, Then)>();
     let id = Games::shared().update(|games| {
         games.last += 1;
         let id = games.last;
-        games.connected.push(Connected { id, name, asks });
+        games.connected.push(Connected {
+            id,
+            name,
+            in_editor,
+            asks,
+        });
         id
     });
     let _ = link.set_patience(Some(PATIENCE));
+    // The greeting: what the debugger wants, so a game stops also in what it
+    // runs first ([`EditorLine::connect_to`] waits for it).
+    let greeting = Question {
+        name: script_debug::QUESTION.to_owned(),
+        about: script_debug::greeting(),
+    };
+    if let Err(error) = link.say(&greeting).and_then(|()| link.hear::<Answer>()) {
+        tracing::debug!("a running game did not take the greeting: {error}");
+        Games::forget(id);
+    }
     loop {
         match asked.recv_timeout(LOOK) {
             Ok((question, then)) => {
@@ -239,6 +282,10 @@ fn follow(mut link: Link, name: String) {
 pub struct EditorLine {
     /// Read and answered on a thread of its own, so a tick only looks.
     questions: Receiver<(Question, Sender<Answer>)>,
+    /// What the editor said first, until [`take_greeting`](Self::take_greeting).
+    greeting: Option<Value>,
+    /// The editor closed the line.
+    gone: AtomicBool,
 }
 
 impl EditorLine {
@@ -253,7 +300,9 @@ impl EditorLine {
             .ok()
     }
 
-    fn connect_to(address: &str) -> std::io::Result<Self> {
+    /// Connect to the line at `address` ([`OpenLine::variable`]) and wait
+    /// for the editor's greeting.
+    pub fn connect_to(address: &str) -> std::io::Result<Self> {
         let mut link = Link::connect(address)?;
         let (ask, questions) = std::sync::mpsc::channel();
         spawn_thread(
@@ -273,13 +322,57 @@ impl EditorLine {
                 }
             },
         )?;
-        Ok(Self { questions })
+        let greeting = match questions.recv_timeout(GREETING) {
+            Ok((question, tell)) => {
+                let _ = tell.send(Ok(Value::Null));
+                Some(question.about)
+            }
+            Err(_) => None,
+        };
+        Ok(Self {
+            questions,
+            greeting,
+            gone: AtomicBool::new(false),
+        })
+    }
+
+    /// The editor's greeting, once ([`script_debug`]).
+    pub fn take_greeting(&mut self) -> Option<Value> {
+        self.greeting.take()
+    }
+
+    /// The editor closed the line; known after [`answer`](Self::answer).
+    pub fn is_gone(&self) -> bool {
+        self.gone.load(Ordering::Acquire)
     }
 
     /// Answer what was asked since the last tick. Takes the scene only when
     /// something was.
     pub fn answer(&self, scene: &SharedScene) {
-        for (question, tell) in self.questions.try_iter() {
+        self.answer_with(scene, |_, _| None);
+    }
+
+    /// [`answer`](Self::answer), with `host` first: what it returns `None`
+    /// for goes to the plugins' questions. `host` is called without a lock on
+    /// the scene.
+    pub fn answer_with(
+        &self,
+        scene: &SharedScene,
+        mut host: impl FnMut(&str, &Value) -> Option<Answer>,
+    ) {
+        loop {
+            let (question, tell) = match self.questions.try_recv() {
+                Ok(asked) => asked,
+                Err(TryRecvError::Empty) => break,
+                Err(TryRecvError::Disconnected) => {
+                    self.gone.store(true, Ordering::Release);
+                    break;
+                }
+            };
+            if let Some(answer) = host(&question.name, &question.about) {
+                let _ = tell.send(answer);
+                continue;
+            }
             let mut questions = pulsar_plugins::registered::<GameQuestionRegistration>();
             let known = questions.find(|known| known.name == question.name);
             let answer = match known {

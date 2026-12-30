@@ -11,6 +11,8 @@
 // Play-mode level bootstrap -- hydrates a `.level` file
 // into SceneDb instead of pulsar_scene::SceneLoader's direct
 // Helio Scene writes.
+/// The geometry of a file a component names.
+pub mod asset_geometry;
 mod level_part;
 pub mod level_view;
 mod load_budget;

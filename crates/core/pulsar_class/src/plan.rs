@@ -14,7 +14,7 @@
 //! ([`crate::world::ClassPlacement`]). Values come from the class's
 //! [`crate::template::ClassTemplate`], not from here.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -22,7 +22,7 @@ use serde_json::{json, Value};
 use crate::component::ClassInstance;
 use crate::overrides::split_meta;
 use crate::registry::ClassDefinition;
-use crate::{PARENT_INDEX_KEY, REMOVED_KEY, TRANSFORM_KEY};
+use crate::{NAME_KEY, PARENT_INDEX_KEY, REMOVED_KEY, SAME_OBJECT_KEY, TRANSFORM_KEY};
 
 /// A component's local transform relative to the instance root.
 #[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
@@ -75,9 +75,20 @@ pub struct PlannedComponent {
 #[derive(Clone, Debug, PartialEq)]
 pub struct PlannedChild {
     pub component: PlannedComponent,
+    /// The other components on the same object ([`SAME_OBJECT_KEY`]).
+    pub with: Vec<PlannedComponent>,
+    /// The object's name; the component's class name when `None`.
+    pub name: Option<String>,
     /// Slot of the child this one nests under; `None` = the root.
     pub parent_slot: Option<String>,
     pub local: LocalTransform,
+}
+
+impl PlannedChild {
+    /// Every component of the object, the one its id is made from first.
+    pub fn components(&self) -> impl Iterator<Item = &PlannedComponent> {
+        std::iter::once(&self.component).chain(&self.with)
+    }
 }
 
 /// The instantiation of one class instance.
@@ -93,17 +104,19 @@ impl InstancePlan {
     /// Default data of every slot (without the instance's overrides), as
     /// the override diff compares against.
     pub fn slot_ids(&self) -> impl Iterator<Item = &str> {
-        self.root
-            .iter()
-            .map(|c| c.slot_id.as_str())
-            .chain(self.children.iter().map(|c| c.component.slot_id.as_str()))
+        self.root.iter().map(|c| c.slot_id.as_str()).chain(
+            self.children
+                .iter()
+                .flat_map(PlannedChild::components)
+                .map(|c| c.slot_id.as_str()),
+        )
     }
 
     pub fn component(&self, slot_id: &str) -> Option<&PlannedComponent> {
         self.root.iter().find(|c| c.slot_id == slot_id).or_else(|| {
             self.children
                 .iter()
-                .map(|c| &c.component)
+                .flat_map(PlannedChild::components)
                 .find(|c| c.slot_id == slot_id)
         })
     }
@@ -170,6 +183,8 @@ pub fn plan_instance(def: &ClassDefinition, instance: &ClassInstance) -> Instanc
     // Slot of the child entity each prefab index became, if it did.
     let mut child_slot_of_index: Vec<Option<String>> =
         Vec::with_capacity(def.prefab.components.len());
+    // Slot named by `SAME_OBJECT_KEY` → the child that stands for it.
+    let mut shared: HashMap<String, usize> = HashMap::new();
 
     for component in &def.prefab.components {
         let slot_id = component.slot_id.clone();
@@ -181,6 +196,18 @@ pub fn plan_instance(def: &ClassDefinition, instance: &ClassInstance) -> Instanc
         }
 
         let (meta, _) = split_meta(&component.data);
+        let same_object = meta.get(SAME_OBJECT_KEY).and_then(Value::as_str);
+        if let Some(&host) = same_object.and_then(|slot| shared.get(slot)) {
+            let child = &mut plan.children[host];
+            child.with.push(PlannedComponent {
+                slot_id: slot_id.clone(),
+                class_name: component.class_name.clone(),
+                enabled: component.enabled,
+                overrides: override_value.cloned(),
+            });
+            child_slot_of_index.push(Some(child.component.slot_id.clone()));
+            continue;
+        }
 
         let transform = meta
             .get(TRANSFORM_KEY)
@@ -205,6 +232,9 @@ pub fn plan_instance(def: &ClassDefinition, instance: &ClassInstance) -> Instanc
         let overrides = override_value.cloned();
         if is_child {
             let local = transform.unwrap_or_default();
+            // A component whose host the instance removed hosts the others.
+            let host = same_object.unwrap_or(&slot_id);
+            shared.insert(host.to_string(), plan.children.len());
             plan.children.push(PlannedChild {
                 component: PlannedComponent {
                     slot_id: slot_id.clone(),
@@ -212,6 +242,11 @@ pub fn plan_instance(def: &ClassDefinition, instance: &ClassInstance) -> Instanc
                     enabled: component.enabled,
                     overrides,
                 },
+                with: Vec::new(),
+                name: meta
+                    .get(NAME_KEY)
+                    .and_then(Value::as_str)
+                    .map(str::to_string),
                 parent_slot: parent_child_slot,
                 local,
             });

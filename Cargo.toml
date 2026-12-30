@@ -734,6 +734,8 @@ pulsar_pie_abi                     = { path = "crates/core/pulsar_pie_abi" }
 scenedb_impl = { path = "crates/external/scenedb/crates/scenedb_impl" }
 pulsar_scenedb = { package = "scenedb_api", path = "crates/external/scenedb/crates/scenedb_api" }
 pulsar_scenedb_derive = { path = "crates/external/scenedb/crates/pulsar_scenedb_derive" }
+# For tests that need a GPU: skipped where there is no adapter.
+gpu_test = { path = "crates/external/scenedb/crates/gpu_test" }
 pulsar_reflection = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection" }
 pulsar_reflection_codegen = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection_codegen" }
 pulsar_events                      = { path = "crates/core/pulsar_events" }

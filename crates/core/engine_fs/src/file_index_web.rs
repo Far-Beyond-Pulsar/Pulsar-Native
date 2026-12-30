@@ -108,6 +108,10 @@ impl ProjectFileIndex {
         match self.never {}
     }
 
+    pub fn all_asset_ids(&self) -> Result<Vec<(String, String, PathBuf)>> {
+        match self.never {}
+    }
+
     pub fn asset_ids_for_path(&self, _path: &Path) -> Result<Vec<String>> {
         match self.never {}
     }
