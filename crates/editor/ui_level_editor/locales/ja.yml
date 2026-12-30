@@ -208,6 +208,7 @@ Notification.Message.NoProjectOpenForPlay: "プロジェクトが開かれてい
 Notification.Message.FailedToWriteScene: "シーンの書き込みに失敗しました: %{error}"
 Notification.Message.BuildingGame: "ゲームをビルド中…"
 Notification.Message.PlayingInOwnWindow: "このプロジェクトには Rust コードがあるため、ゲームはビルドされ、専用のウィンドウで実行されます。停止で閉じます。"
+Notification.Message.PlayingSession: "マルチプレイが有効なため、ゲームをビルドし、各プレイヤーを個別のウィンドウで実行します。停止するとすべて閉じます。"
 Notification.Message.GameStillRunning: "ゲームは専用のウィンドウでまだ実行中です。先に停止してください。"
 Notification.Message.GameRunning: "ゲーム実行中 — クリックで操作、Esc で解放"
 Notification.Message.CannotDetermineWorkspaceRoot: "ワークスペースルートを特定できません — ソースビルドですか？"

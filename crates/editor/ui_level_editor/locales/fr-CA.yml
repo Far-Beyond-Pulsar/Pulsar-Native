@@ -208,6 +208,7 @@ Notification.Message.NoProjectOpenForPlay: "Aucun projet n'est ouvert, le jeu ne
 Notification.Message.FailedToWriteScene: "Échec de l'écriture de la scène : %{error}"
 Notification.Message.BuildingGame: "Génération du jeu…"
 Notification.Message.PlayingInOwnWindow: "Ce projet contient du code Rust : le jeu est généré et s’exécute dans sa propre fenêtre. Arrêter la ferme."
+Notification.Message.PlayingSession: "Le mode multijoueur est activé : le jeu est compilé et chaque joueur s'exécute dans sa propre fenêtre. Arrêter les ferme."
 Notification.Message.GameStillRunning: "Le jeu s’exécute encore dans sa propre fenêtre. Arrêtez-le d’abord."
 Notification.Message.GameRunning: "Jeu en cours — cliquez pour contrôler, Échap pour libérer"
 Notification.Message.CannotDetermineWorkspaceRoot: "Impossible de déterminer la racine de l'espace de travail — s'agit-il d'une génération à partir des sources ?"

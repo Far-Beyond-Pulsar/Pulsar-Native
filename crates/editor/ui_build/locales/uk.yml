@@ -176,3 +176,9 @@ Build.Requirements.InstallTask: "Встановлення %{name}"
 Build.Requirements.Downloading: "Завантаження %{source}"
 Build.Requirements.InstallFailed: "Не вдалося встановити %{name}: %{error}"
 Build.Requirements.InstallStopped: "Встановлення перервано; див. вікно завдань"
+
+# Platform maturity
+Build.Maturity.Supported: "Підтримується"
+Build.Maturity.Preview: "Попередня"
+Build.Maturity.Experimental: "Експериментальна"
+Build.Maturity.Legend: "Підтримується: на цій платформі ігри збираються й запускаються. Попередня: реалізована, але ще не перевірена. Експериментальна: жодного разу не запускалася або ще не може зібрати гру."

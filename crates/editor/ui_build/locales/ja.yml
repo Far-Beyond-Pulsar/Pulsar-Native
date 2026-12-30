@@ -179,3 +179,9 @@ Build.Requirements.InstallTask: "%{name} をインストール中"
 Build.Requirements.Downloading: "%{source} をダウンロード中"
 Build.Requirements.InstallFailed: "%{name} をインストールできませんでした: %{error}"
 Build.Requirements.InstallStopped: "インストールが停止しました。タスクウィンドウを確認してください"
+
+# Platform maturity
+Build.Maturity.Supported: "対応"
+Build.Maturity.Preview: "プレビュー"
+Build.Maturity.Experimental: "実験的"
+Build.Maturity.Legend: "対応: ゲームのビルドと実行を行っているプラットフォームです。プレビュー: 実装済みですが、まだ検証されていません。実験的: 一度も実行されていないか、まだゲームをビルドできません。"

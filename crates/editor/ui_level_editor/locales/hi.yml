@@ -208,6 +208,7 @@ Notification.Message.NoProjectOpenForPlay: "कोई प्रोजेक्�
 Notification.Message.FailedToWriteScene: "सीन लिखने में विफल: %{error}"
 Notification.Message.BuildingGame: "गेम बिल्ड हो रहा है…"
 Notification.Message.PlayingInOwnWindow: "इस प्रोजेक्ट में Rust कोड है, इसलिए गेम बिल्ड होकर अपनी अलग विंडो में चलता है। रोकें उसे बंद करता है।"
+Notification.Message.PlayingSession: "मल्टीप्लेयर चालू है, इसलिए गेम बिल्ड होता है और हर खिलाड़ी अपनी अलग विंडो में चलता है। Stop उन्हें बंद करता है।"
 Notification.Message.GameStillRunning: "गेम अभी भी अपनी विंडो में चल रहा है। पहले उसे रोकें।"
 Notification.Message.GameRunning: "गेम चल रहा है — नियंत्रित करने के लिए क्लिक करें, छोड़ने के लिए Esc दबाएँ"
 Notification.Message.CannotDetermineWorkspaceRoot: "वर्कस्पेस रूट निर्धारित नहीं किया जा सकता — क्या यह सोर्स बिल्ड है?"

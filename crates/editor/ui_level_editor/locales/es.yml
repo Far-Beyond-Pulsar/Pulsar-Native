@@ -208,6 +208,7 @@ Notification.Message.NoProjectOpenForPlay: "No hay ningún proyecto abierto, por
 Notification.Message.FailedToWriteScene: "Error al escribir la escena: %{error}"
 Notification.Message.BuildingGame: "Compilando juego..."
 Notification.Message.PlayingInOwnWindow: "Este proyecto tiene código Rust, así que el juego se compila y se ejecuta en su propia ventana. Detener la cierra."
+Notification.Message.PlayingSession: "El multijugador está activado, así que el juego se compila y cada jugador se ejecuta en su propia ventana. Detener las cierra."
 Notification.Message.GameStillRunning: "El juego sigue ejecutándose en su propia ventana. Deténlo primero."
 Notification.Message.GameRunning: "Juego en ejecución — haga clic para controlar, Esc para liberar"
 Notification.Message.CannotDetermineWorkspaceRoot: "No se puede determinar la raíz del espacio de trabajo — ¿es esta una compilación de origen?"
