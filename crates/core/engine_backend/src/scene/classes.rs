@@ -243,6 +243,36 @@ pub fn event_names_class(
         .unwrap_or(instance.class_name == dir_name)
 }
 
+/// Rebuild every instance in `world` of `template`'s class from `template`,
+/// keeping each instance's overrides (current edits included), for who has
+/// the class's new definition in memory. Returns the rebuilt entities.
+pub fn rebuild_instances_of(world: &mut World, template: &Arc<ClassTemplate>) -> Vec<Entity> {
+    let matching: Vec<Entity> = class_roots(world)
+        .into_iter()
+        .filter(|&root| {
+            class_world::class_instance_of(world, root)
+                .is_some_and(|instance| instance.class == template.def.id)
+        })
+        .collect();
+    for &root in &matching {
+        fold_live_overrides(world, root);
+    }
+    matching
+        .into_iter()
+        .filter_map(|root| rebuild_class_instance_from(world, root, template))
+        .flatten()
+        .collect()
+}
+
+/// Store the live values of the instance at `root` as its overrides, diffed
+/// against the definition it was built from.
+fn fold_live_overrides(world: &mut World, root: Entity) {
+    if let Some(built_from) = class_world::built_definition(world, root) {
+        let current = class_world::collect_overrides(world, root, built_from);
+        class_world::store_class_instance(world, root, &current);
+    }
+}
+
 /// Rebuild every instance in `world` of the class a Blueprint asset update
 /// names from the class's new definition, keeping each instance's
 /// overrides (current edits included). Returns the rebuilt entities (roots
@@ -274,10 +304,7 @@ pub fn reload_class_instances(
         if registry.resolve(&stored).is_none() {
             continue;
         }
-        if let Some(built_from) = class_world::built_definition(world, root) {
-            let current = class_world::collect_overrides(world, root, built_from);
-            class_world::store_class_instance(world, root, &current);
-        }
+        fold_live_overrides(world, root);
         matching.push(root);
     }
     let mut touched = Vec::new();

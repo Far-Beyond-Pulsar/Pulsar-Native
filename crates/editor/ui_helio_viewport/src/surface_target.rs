@@ -23,9 +23,17 @@ pub struct SurfaceTarget {
     frames_published: Arc<AtomicU64>,
     /// The display's refresh in millihertz, written by the view (0: unknown).
     display_refresh_millihertz: Arc<AtomicU32>,
+    /// Called after each published frame, on the thread that drew it.
+    on_publish: Option<Box<dyn Fn() + Send + Sync>>,
 }
 
 impl SurfaceTarget {
+    /// Call `observer` after each frame this target publishes.
+    pub fn on_publish(mut self, observer: impl Fn() + Send + Sync + 'static) -> Self {
+        self.on_publish = Some(Box::new(observer));
+        self
+    }
+
     pub fn new(
         surface: WgpuSurfaceHandle,
         frames_published: Arc<AtomicU64>,
@@ -59,6 +67,7 @@ impl SurfaceTarget {
             surface,
             frames_published,
             display_refresh_millihertz,
+            on_publish: None,
         }
     }
 }
@@ -118,6 +127,9 @@ impl FrameTarget for SurfaceTarget {
         self.surface.present_synced_silent(Some(submission));
         self.frames_published.fetch_add(1, Ordering::Release);
         self.surface.request_frame();
+        if let Some(observer) = &self.on_publish {
+            observer();
+        }
         true
     }
 }

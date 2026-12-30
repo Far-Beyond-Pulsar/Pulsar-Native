@@ -9,8 +9,8 @@
 //! only displays its frames; there is no scene writeback.
 //!
 //! ## Threading
-//! Every method must be called from the editor's render thread — the same thread
-//! that owns the viewport surface — because the game stores its GPU + world state
+//! Every method must be called from one thread, the one the editor gives the
+//! game, because the game stores its GPU + world state
 //! in a `thread_local!`. See [`pulsar_game::embed`].
 //!
 //! ## Lifetime / safety

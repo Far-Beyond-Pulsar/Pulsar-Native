@@ -1176,7 +1176,12 @@ mod undo_redo_tests {
                 .position
         };
 
+        state.scene.has_unsaved_changes = false;
         assert!(state.scene.record_gizmo_drag(&[(entity, before)]));
+        assert!(
+            state.scene.has_unsaved_changes,
+            "a finished drag is to be saved"
+        );
         assert_eq!(
             position(&state),
             [4.0, 0.0, 0.0],
@@ -1192,10 +1197,12 @@ mod undo_redo_tests {
             .get::<engine_backend::scene::Transform>(entity)
             .unwrap()
             .load();
+        state.scene.has_unsaved_changes = false;
         assert!(
             !state.scene.record_gizmo_drag(&[(entity, now)]),
             "a drag that ended where it started is not recorded"
         );
+        assert!(!state.scene.has_unsaved_changes);
 
         assert!(state.scene.undo());
         assert_eq!(position(&state), before.position);
