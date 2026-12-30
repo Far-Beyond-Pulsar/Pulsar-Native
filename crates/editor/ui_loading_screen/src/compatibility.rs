@@ -352,7 +352,7 @@ impl Render for CompatibilityNotice {
                 .child(
                     div()
                         .text_base()
-                        .font_weight(FontWeight::BOLD)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .child(issue.title.clone()),
                 )
                 .child(
@@ -373,7 +373,7 @@ impl Render for CompatibilityNotice {
             .size_full()
             .gap_4()
             .p_5()
-            .child(div().text_xl().font_weight(FontWeight::BOLD).child("Known compatibility issue"))
+            .child(div().text_lg().font_weight(FontWeight::SEMIBOLD).child("Known compatibility issue"))
             .child(div().text_sm().text_color(cx.theme().muted_foreground).child("Pulsar found a known issue for this graphics setup and engine version. Review the notice before continuing."))
             .child(v_flex().flex_1().w_full().gap_3().children(issue_cards))
             .children(self.switch_error.iter().map(|error| {

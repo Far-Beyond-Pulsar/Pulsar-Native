@@ -88,6 +88,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo repo-check sdk
 
+      # Editor panels use the shared pieces, sizes and icons
+      # (.claude/commands/design-system.md, architecture/design-allowed.txt).
+      - name: Design gate
+        if: ${{ !cancelled() }}
+        run: cargo repo-check design
+
       # Every submodule must pin a commit on its upstream default branch, so main
       # never depends on a dependency's feature branch. Merge the dependency PR
       # first, re-pin to its main, then merge here; pins still waiting on an
@@ -321,6 +327,11 @@ jobs:
       # Target them from the locked workspace, not from SceneDB's nested manifest.
       - name: SceneDB graphics-free core guard (CONTRACTS C0)
         run: cargo check --locked -p scenedb_api -p scenedb_impl --no-default-features
+
+      # Nothing else compiles for the browser, whose code and dependencies differ.
+      - name: A game without its renderer compiles for the browser
+        if: ${{ !cancelled() }}
+        run: scripts/check-web.sh
 
       - name: SceneDB GPU byte layout and library tests (CONTRACTS C5)
         if: ${{ steps.version.outputs.tests == 'true' }}

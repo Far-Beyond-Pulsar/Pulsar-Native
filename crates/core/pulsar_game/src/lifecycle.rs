@@ -32,6 +32,9 @@
 //! disabled, **and when the session ends**, before the host restores a
 //! snapshot. Hot reload re-expresses as "the same class on the same owner
 //! re-attaches" (`scripts.rs`).
+//!
+//! An actor that a level places with a `NativeScriptComponent` has no carrier:
+//! that component is the instance (`placed_actors.rs`).
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -128,7 +131,7 @@ impl ActorBank {
 }
 
 /// Run `call` on the actor behind `instance`, if the session has it.
-fn with_actor(
+pub(crate) fn with_actor(
     world: &mut World,
     cx: &mut ActorCx<'_>,
     instance: Entity,

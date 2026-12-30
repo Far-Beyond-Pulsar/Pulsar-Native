@@ -89,7 +89,7 @@ pub fn render_tab_button(
                     .child(
                         div()
                             .text_xs()
-                            .font_weight(FontWeight::BOLD)
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(if is_active {
                                 theme.accent_foreground
                             } else {

@@ -651,6 +651,7 @@ fn render_with_stand_ins(scene: &SharedScene) {
         eye: eye.as_dvec3(),
         coordinate_space: None,
         identity: None,
+        blend: Default::default(),
         forward: (-eye).normalize(),
         up: glam::Vec3::Y,
         aspect: 1.0,

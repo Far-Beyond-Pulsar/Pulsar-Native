@@ -18,6 +18,7 @@ use ui::button::{Button, ButtonVariants as _};
 use ui::input::{InputEvent, InputState, TextInput};
 use ui::scroll::{Scrollbar, ScrollbarState};
 use ui::{ActiveTheme as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use ui_common::tokens;
 
 pub const CONFIGURATOR_WINDOW: &str = "BuildConfiguratorWindow";
 
@@ -215,12 +216,16 @@ impl Render for BuildPicker {
             .child(
                 h_flex()
                     .px_2()
-                    .py(px(6.))
+                    .py_1p5()
                     .gap_2()
                     .items_center()
                     .border_b_1()
                     .border_color(border)
-                    .child(Icon::new(IconName::Search).size(px(14.)).text_color(muted))
+                    .child(
+                        Icon::new(IconName::Search)
+                            .size(tokens::ICON_BUTTON)
+                            .text_color(muted),
+                    )
                     .child(div().flex_1().child(TextInput::new(&self.search).small())),
             )
             // The built-in entry, above the list: not a configuration, so it
@@ -235,7 +240,7 @@ impl Render for BuildPicker {
                             .id("build-play-in-editor")
                             .w_full()
                             .px_3()
-                            .py(px(6.))
+                            .py_1p5()
                             .gap_3()
                             .items_center()
                             .cursor_pointer()
@@ -253,7 +258,11 @@ impl Render for BuildPicker {
                                 MouseButton::Left,
                                 cx.listener(|this, _, _, cx| this.select(PLAY_IN_EDITOR_ID, cx)),
                             )
-                            .child(Icon::new(IconName::Play).size(px(16.)).text_color(muted))
+                            .child(
+                                Icon::new(IconName::Play)
+                                    .size(tokens::ICON_BAR)
+                                    .text_color(muted),
+                            )
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -272,7 +281,11 @@ impl Render for BuildPicker {
                                     ),
                             )
                             .when(is_selected, |el| {
-                                el.child(Icon::new(IconName::Check).size(px(14.)).text_color(fg))
+                                el.child(
+                                    Icon::new(IconName::Check)
+                                        .size(tokens::ICON_BUTTON)
+                                        .text_color(fg),
+                                )
                             }),
                     )
                 },
@@ -315,7 +328,7 @@ impl Render for BuildPicker {
                                     .id(SharedString::from(format!("build-config-{}", config.id)))
                                     .w_full()
                                     .px_3()
-                                    .py(px(6.))
+                                    .py_1p5()
                                     .gap_3()
                                     .items_center()
                                     .cursor_pointer()
@@ -333,7 +346,7 @@ impl Render for BuildPicker {
                                     )
                                     .child(
                                         Icon::new(config_icon(config))
-                                            .size(px(16.))
+                                            .size(tokens::ICON_BAR)
                                             .text_color(muted),
                                     )
                                     .child(
@@ -361,7 +374,9 @@ impl Render for BuildPicker {
                                     )
                                     .when(is_selected, |el| {
                                         el.child(
-                                            Icon::new(IconName::Check).size(px(14.)).text_color(fg),
+                                            Icon::new(IconName::Check)
+                                                .size(tokens::ICON_BUTTON)
+                                                .text_color(fg),
                                         )
                                     })
                             })),

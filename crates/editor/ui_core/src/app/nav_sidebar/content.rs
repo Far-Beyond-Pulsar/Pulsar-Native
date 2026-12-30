@@ -7,6 +7,7 @@
 //! deletes, cuts, copies and pastes through the drawer's operations.
 
 use std::path::{Path, PathBuf};
+use ui_common::tokens;
 
 use gpui::{
     div, prelude::*, px, uniform_list, AnyElement, Context, ElementId, IntoElement, SharedString,
@@ -228,7 +229,7 @@ impl NavSidebar {
                 ))
                 .ghost()
                 .xsmall()
-                .icon(Icon::new(icon).size(px(12.)))
+                .icon(Icon::new(icon).size(tokens::ICON_ROW))
                 .tooltip(tooltip)
                 .on_click(cx.listener(move |sidebar, _, _, cx| {
                     cx.stop_propagation();
@@ -288,7 +289,7 @@ impl NavSidebar {
                         } else {
                             IconName::ChevronRight
                         })
-                        .size(px(12.))
+                        .size(tokens::ICON_ROW)
                         .text_color(theme.muted_foreground),
                     )
                     .on_click(cx.listener(move |sidebar, _, _, cx| {
@@ -299,14 +300,14 @@ impl NavSidebar {
         )
         .child(match &row.asset {
             Some(asset) => Icon::new(asset.icon.clone())
-                .size(px(14.))
+                .size(tokens::ICON_BUTTON)
                 .text_color(asset.color.unwrap_or(theme.muted_foreground)),
             None => Icon::new(if open {
                 IconName::FolderOpen
             } else {
                 IconName::Folder
             })
-            .size(px(14.))
+            .size(tokens::ICON_BUTTON)
             .text_color(if selected {
                 theme.primary
             } else {
@@ -359,7 +360,7 @@ impl NavSidebar {
         .child(div().size(px(14.)).flex_none())
         .child(
             Icon::new(file.icon.clone())
-                .size(px(14.))
+                .size(tokens::ICON_BUTTON)
                 .text_color(file.color.unwrap_or(theme.muted_foreground)),
         )
         .child(self.render_name(&file.path, &file.name))

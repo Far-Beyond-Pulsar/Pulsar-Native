@@ -6,6 +6,8 @@ use ui::{
     skeleton::Skeleton,
     v_flex, ActiveTheme as _, Icon, IconName,
 };
+use ui_common::chrome;
+use ui_common::tokens;
 
 use crate::screen::FriendsScreen;
 use crate::utils::types::{FriendEntry, FriendTab};
@@ -210,7 +212,7 @@ fn render_self_row(screen: &FriendsScreen, cx: &Context<FriendsScreen>) -> AnyEl
                         .into_any_element()
                 } else {
                     Icon::new(IconName::Heart)
-                        .size(px(16.))
+                        .size(tokens::ICON_BAR)
                         .text_color(theme.warning)
                         .into_any_element()
                 }),
@@ -264,7 +266,7 @@ pub fn render_pending_inbound_actions(
         .child(
             Button::new(format!("accept-{}", username))
                 .ghost()
-                .icon(Icon::new(IconName::Check).size(px(15.)))
+                .icon(Icon::new(IconName::Check).size(tokens::ICON_BUTTON))
                 .tooltip("Accept")
                 .on_click({
                     let uname = username.clone();
@@ -278,7 +280,7 @@ pub fn render_pending_inbound_actions(
                 .ghost()
                 .icon(
                     Icon::new(IconName::Close)
-                        .size(px(15.))
+                        .size(tokens::ICON_BUTTON)
                         .text_color(theme.danger),
                 )
                 .tooltip("Decline")
@@ -313,7 +315,7 @@ pub fn render_mutual_actions(_cx: &mut Context<FriendsScreen>) -> impl IntoEleme
     h_flex().gap_1().child(
         Button::new("friend-actions")
             .ghost()
-            .icon(Icon::new(IconName::ArrowRight).size(px(15.)))
+            .icon(Icon::new(IconName::ArrowRight).size(tokens::ICON_BUTTON))
             .tooltip("Inspect project"),
     )
 }
@@ -346,39 +348,19 @@ pub fn render_loading_state(cx: &mut Context<FriendsScreen>) -> impl IntoElement
 }
 
 pub fn render_not_authenticated(cx: &mut Context<FriendsScreen>) -> impl IntoElement {
-    let theme = cx.theme();
-    v_flex()
-        .w_full()
-        .items_center()
-        .justify_center()
-        .py_16()
-        .gap_4()
-        .child(
-            Icon::new(IconName::Github)
-                .size(px(48.))
-                .text_color(theme.muted_foreground.opacity(0.3)),
-        )
-        .child(
-            div()
-                .text_lg()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.foreground)
-                .child("Sign in with GitHub"),
-        )
-        .child(
-            div()
-                .text_sm()
-                .text_color(theme.muted_foreground)
-                .child("Connect your GitHub account to find and add friends."),
-        )
+    chrome::empty_state(
+        IconName::Github,
+        "Sign in with GitHub",
+        "Connect your GitHub account to find and add friends.",
+        cx,
+    )
 }
 
 pub fn render_empty_state(
     screen: &FriendsScreen,
     cx: &mut Context<FriendsScreen>,
 ) -> impl IntoElement {
-    let theme = cx.theme();
-    let (icon, title, subtitle) = match screen.view {
+    let (icon, title, next) = match screen.view {
         FriendTab::Online => (
             IconName::User,
             "No friends online",
@@ -396,30 +378,7 @@ pub fn render_empty_state(
         ),
     };
 
-    v_flex()
-        .w_full()
-        .items_center()
-        .justify_center()
-        .py_16()
-        .gap_4()
-        .child(
-            Icon::new(icon)
-                .size(px(40.))
-                .text_color(theme.muted_foreground.opacity(0.25)),
-        )
-        .child(
-            div()
-                .text_base()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(theme.muted_foreground)
-                .child(title),
-        )
-        .child(
-            div()
-                .text_sm()
-                .text_color(theme.muted_foreground.opacity(0.6))
-                .child(subtitle),
-        )
+    chrome::empty_state(icon, title, next, cx)
 }
 
 #[cfg(test)]

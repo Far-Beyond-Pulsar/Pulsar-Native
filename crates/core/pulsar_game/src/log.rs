@@ -11,6 +11,8 @@ use std::time::{Duration, Instant};
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 use crate::crash_report::run_log;
 use tracing_appender::non_blocking::{ErrorCounter, NonBlocking, NonBlockingBuilder, WorkerGuard};
+use tracing_subscriber::layer::SubscriberExt as _;
+use tracing_subscriber::util::SubscriberInitExt as _;
 
 /// How many lines may wait to be written.
 const LINES: usize = 16_384;
@@ -97,43 +99,27 @@ pub(crate) fn on_a_thread(out: impl Write + Send + 'static) -> (NonBlocking, Log
 /// every game calls this first.
 pub fn start() -> LogGuard {
     let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "info,psgc=warn".into());
-    // A browser gives no thread to write from, and reading the time through
-    // `std` panics there.
-    #[cfg(target_arch = "wasm32")]
-    {
-        tracing_subscriber::fmt()
-            .with_env_filter(filter)
-            .without_time()
-            .init();
-        LogGuard(Vec::new())
-    }
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        use tracing_subscriber::layer::SubscriberExt as _;
-        use tracing_subscriber::util::SubscriberInitExt as _;
+    let (lines, mut guard) = on_a_thread(std::io::stdout());
+    let log = tracing_subscriber::registry().with(tracing_subscriber::EnvFilter::new(filter));
+    // Before standard output's: the two share how a span's fields are
+    // written, and those would have that one's colours.
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    let log = {
+        use tracing_subscriber::Layer as _;
 
-        let (lines, mut guard) = on_a_thread(std::io::stdout());
-        let log = tracing_subscriber::registry().with(tracing_subscriber::EnvFilter::new(filter));
-        // Before standard output's: the two share how a span's fields are
-        // written, and those would have that one's colours.
-        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
-        let log = {
-            use tracing_subscriber::Layer as _;
-
-            let (lines, mut file) = on_a_thread(run_log::Lines);
-            guard.0.append(&mut file.0);
-            let wanted = tracing_subscriber::filter::dynamic_filter_fn(|_, _| run_log::wanted());
-            log.with(
-                tracing_subscriber::fmt::layer()
-                    .with_ansi(false)
-                    .with_writer(lines)
-                    .with_filter(wanted),
-            )
-        };
-        let log = log.with(tracing_subscriber::fmt::layer().with_writer(lines));
-        log.init();
-        guard
-    }
+        let (lines, mut file) = on_a_thread(run_log::Lines);
+        guard.0.append(&mut file.0);
+        let wanted = tracing_subscriber::filter::dynamic_filter_fn(|_, _| run_log::wanted());
+        log.with(
+            tracing_subscriber::fmt::layer()
+                .with_ansi(false)
+                .with_writer(lines)
+                .with_filter(wanted),
+        )
+    };
+    let log = log.with(tracing_subscriber::fmt::layer().with_writer(lines));
+    log.init();
+    guard
 }
 
 #[cfg(test)]

@@ -114,7 +114,7 @@ Rules (checked by `plugins/installed/tests/plugin_contracts/installed_set.rs`):
 - A registration linked at compile time (`inventory::submit!` in a plugin crate) instead of added by `build` fails the test, except type attachments that name no origin (reflection method tables, SceneDB GPU mirrors; `docs/public/docs/engine-dev/foundations/plugin-system.md`, "The root crate").
 - Name catalog ids kind-prefixed (`fog.rows`, `pulsar.physics.step`).
 
-`editor.rs` (the `editor` feature): the plugin's editor registrations (`CreateEntry`, `EnvironmentListing`, `WorldSettingField`, `PluginEditorProvider`, `StarterContent`, ...).
+`editor.rs` (the `editor` feature): the plugin's editor registrations (`CreateEntry`, `EnvironmentListing`, `WorldSettingField`, `PluginEditorProvider`, `StarterContent`, ...). Load `/design-system` before you draw any of it.
 
 ## Using other plugins, and being used
 

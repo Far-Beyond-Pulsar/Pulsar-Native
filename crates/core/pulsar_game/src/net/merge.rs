@@ -36,7 +36,7 @@ use super::grid::{widen, Cells, Complaints};
 use super::orders::{
     Heard, Made, News, Order, Placed, Publication, Speaks, Speech, Steps, To, Unloaded,
 };
-use super::protocol::{write_ask_bytes, ServerMessage};
+use super::protocol::{write_ask_bytes, ServerMessage, Steered};
 use super::{layout, schema, NetSettings};
 use crate::logs::rules::Says;
 use crate::zones::Zone;

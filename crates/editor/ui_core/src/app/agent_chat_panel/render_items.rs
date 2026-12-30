@@ -9,6 +9,7 @@
 
 use super::*;
 use ui::menu::context_menu::ContextMenuExt as _;
+use ui_common::tokens;
 
 #[expect(clippy::too_many_arguments)]
 impl AgentChatPanel {
@@ -113,7 +114,7 @@ impl AgentChatPanel {
                             .id(("tool-call-header", ix))
                             .w_full()
                             .px_3()
-                            .py(px(6.0))
+                            .py_1p5()
                             .gap_2()
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -125,7 +126,11 @@ impl AgentChatPanel {
                                 }
                                 cx.notify();
                             }))
-                            .child(Icon::new(IconName::Terminal).size_3().text_color(accent))
+                            .child(
+                                Icon::new(IconName::Terminal)
+                                    .size(tokens::ICON_ROW)
+                                    .text_color(accent),
+                            )
                             .child(
                                 div()
                                     .flex_1()
@@ -137,7 +142,7 @@ impl AgentChatPanel {
                                 div()
                                     .text_xs()
                                     .text_color(cx.theme().muted_foreground.opacity(0.6))
-                                    .font_family("JetBrains Mono")
+                                    .font_family(tokens::MONO)
                                     .child(group_elapsed),
                             )
                             .child(
@@ -152,14 +157,18 @@ impl AgentChatPanel {
                                         ));
                                     })),
                             )
-                            .child(Icon::new(status_icon).size_3().text_color(accent))
+                            .child(
+                                Icon::new(status_icon)
+                                    .size(tokens::ICON_ROW)
+                                    .text_color(accent),
+                            )
                             .child(
                                 Icon::new(if is_expanded {
                                     IconName::ChevronUp
                                 } else {
                                     IconName::ChevronDown
                                 })
-                                .size_3()
+                                .size(tokens::ICON_ROW)
                                 .text_color(cx.theme().muted_foreground.opacity(0.6)),
                             ),
                     )
@@ -199,7 +208,7 @@ impl AgentChatPanel {
                                         .child(
                                             div()
                                                 .text_xs()
-                                                .font_family("JetBrains Mono")
+                                                .font_family(tokens::MONO)
                                                 .text_color(cx.theme().muted_foreground)
                                                 .child(format!("args: {}", call.args_preview)),
                                         )
@@ -207,7 +216,7 @@ impl AgentChatPanel {
                                             el.child(
                                                 div()
                                                     .text_xs()
-                                                    .font_family("JetBrains Mono")
+                                                    .font_family(tokens::MONO)
                                                     .text_color(
                                                         cx.theme().muted_foreground.opacity(0.8),
                                                     )
@@ -321,10 +330,10 @@ impl AgentChatPanel {
                         h_flex()
                             .w_full()
                             .px_3()
-                            .py(px(6.0))
+                            .py_1p5()
                             .gap_2()
                             .items_center()
-                            .child(Icon::new(icon).size_3().text_color(accent))
+                            .child(Icon::new(icon).size(tokens::ICON_ROW).text_color(accent))
                             .child(
                                 div()
                                     .flex_1()
@@ -335,7 +344,7 @@ impl AgentChatPanel {
                             )
                             .child(
                                 div()
-                                    .px(px(6.))
+                                    .px_1p5()
                                     .rounded(px(4.))
                                     .border_1()
                                     .border_color(cx.theme().border)
@@ -357,7 +366,7 @@ impl AgentChatPanel {
                                 div()
                                     .text_sm()
                                     .font_semibold()
-                                    .font_family("JetBrains Mono")
+                                    .font_family(tokens::MONO)
                                     .text_color(cx.theme().foreground)
                                     .child(name.to_owned()),
                             )
@@ -369,7 +378,7 @@ impl AgentChatPanel {
                                         .max_h(px(240.0))
                                         .overflow_y_scroll()
                                         .text_xs()
-                                        .font_family("JetBrains Mono")
+                                        .font_family(tokens::MONO)
                                         .text_color(cx.theme().muted_foreground)
                                         .child(args_preview.to_owned()),
                                 )
@@ -487,7 +496,7 @@ impl AgentChatPanel {
                             .id(("compaction-header", ix))
                             .w_full()
                             .px_3()
-                            .py(px(5.0))
+                            .py_1p5()
                             .gap_2()
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -500,7 +509,11 @@ impl AgentChatPanel {
                                 }
                                 cx.notify();
                             }))
-                            .child(Icon::new(IconName::Scissor).size_3().text_color(accent))
+                            .child(
+                                Icon::new(IconName::Scissor)
+                                    .size(tokens::ICON_ROW)
+                                    .text_color(accent),
+                            )
                             .child(
                                 div()
                                     .flex_1()
@@ -514,7 +527,7 @@ impl AgentChatPanel {
                                 div()
                                     .text_xs()
                                     .text_color(accent.opacity(0.7))
-                                    .font_family("JetBrains Mono")
+                                    .font_family(tokens::MONO)
                                     .child(compact_elapsed),
                             )
                             .child(
@@ -535,7 +548,7 @@ impl AgentChatPanel {
                                 } else {
                                     IconName::ChevronDown
                                 })
-                                .size_3()
+                                .size(tokens::ICON_ROW)
                                 .text_color(cx.theme().muted_foreground.opacity(0.5)),
                             ),
                     )
@@ -548,7 +561,7 @@ impl AgentChatPanel {
                                 .border_t_1()
                                 .border_color(cx.theme().border)
                                 .text_xs()
-                                .font_family("JetBrains Mono")
+                                .font_family(tokens::MONO)
                                 .text_color(cx.theme().muted_foreground)
                                 .whitespace_normal()
                                 .child(summary),
@@ -610,7 +623,7 @@ impl AgentChatPanel {
                             .id(("system-prompt-header", ix))
                             .w_full()
                             .px_3()
-                            .py(px(6.0))
+                            .py_1p5()
                             .gap_2()
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -622,7 +635,11 @@ impl AgentChatPanel {
                                 }
                                 cx.notify();
                             }))
-                            .child(Icon::new(IconName::Settings).size_3().text_color(accent))
+                            .child(
+                                Icon::new(IconName::Settings)
+                                    .size(tokens::ICON_ROW)
+                                    .text_color(accent),
+                            )
                             .child(
                                 div()
                                     .flex_1()
@@ -661,7 +678,7 @@ impl AgentChatPanel {
                                 } else {
                                     IconName::ChevronDown
                                 })
-                                .size_3()
+                                .size(tokens::ICON_ROW)
                                 .text_color(cx.theme().muted_foreground.opacity(0.6)),
                             ),
                     )
@@ -674,7 +691,7 @@ impl AgentChatPanel {
                                 .border_t_1()
                                 .border_color(cx.theme().border)
                                 .text_xs()
-                                .font_family("JetBrains Mono")
+                                .font_family(tokens::MONO)
                                 .text_color(cx.theme().muted_foreground)
                                 .whitespace_normal()
                                 .child(content),
@@ -744,7 +761,7 @@ impl AgentChatPanel {
                             .id(("thinking-header", ix))
                             .w_full()
                             .px_3()
-                            .py(px(6.0))
+                            .py_1p5()
                             .gap_2()
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -756,7 +773,11 @@ impl AgentChatPanel {
                                 }
                                 cx.notify();
                             }))
-                            .child(Icon::new(IconName::Brain).size_3().text_color(accent))
+                            .child(
+                                Icon::new(IconName::Brain)
+                                    .size(tokens::ICON_ROW)
+                                    .text_color(accent),
+                            )
                             .child(
                                 div()
                                     .flex_1()
@@ -768,7 +789,7 @@ impl AgentChatPanel {
                                 div()
                                     .text_xs()
                                     .text_color(accent.opacity(0.7))
-                                    .font_family("JetBrains Mono")
+                                    .font_family(tokens::MONO)
                                     .child(think_elapsed),
                             )
                             .child(
@@ -788,14 +809,18 @@ impl AgentChatPanel {
                                         }
                                     })),
                             )
-                            .child(Icon::new(status_icon).size_3().text_color(accent))
+                            .child(
+                                Icon::new(status_icon)
+                                    .size(tokens::ICON_ROW)
+                                    .text_color(accent),
+                            )
                             .child(
                                 Icon::new(if is_expanded {
                                     IconName::ChevronUp
                                 } else {
                                     IconName::ChevronDown
                                 })
-                                .size_3()
+                                .size(tokens::ICON_ROW)
                                 .text_color(cx.theme().muted_foreground.opacity(0.6)),
                             ),
                     )
@@ -808,7 +833,7 @@ impl AgentChatPanel {
                                 .border_t_1()
                                 .border_color(cx.theme().border)
                                 .text_xs()
-                                .font_family("JetBrains Mono")
+                                .font_family(tokens::MONO)
                                 .text_color(cx.theme().muted_foreground)
                                 .whitespace_normal()
                                 .child(SharedString::from(content)),
@@ -887,7 +912,7 @@ impl AgentChatPanel {
                             .id(("subagent-header", ix))
                             .w_full()
                             .px_3()
-                            .py(px(6.0))
+                            .py_1p5()
                             .gap_2()
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -900,7 +925,11 @@ impl AgentChatPanel {
                                 }
                                 cx.notify();
                             }))
-                            .child(Icon::new(IconName::GitBranch).size_3().text_color(accent))
+                            .child(
+                                Icon::new(IconName::GitBranch)
+                                    .size(tokens::ICON_ROW)
+                                    .text_color(accent),
+                            )
                             .child(
                                 v_flex()
                                     .flex_1()
@@ -923,17 +952,21 @@ impl AgentChatPanel {
                                 div()
                                     .text_xs()
                                     .text_color(accent.opacity(0.7))
-                                    .font_family("JetBrains Mono")
+                                    .font_family(tokens::MONO)
                                     .child(subagent_elapsed),
                             )
-                            .child(Icon::new(status_icon).size_3().text_color(accent))
+                            .child(
+                                Icon::new(status_icon)
+                                    .size(tokens::ICON_ROW)
+                                    .text_color(accent),
+                            )
                             .child(
                                 Icon::new(if is_expanded {
                                     IconName::ChevronUp
                                 } else {
                                     IconName::ChevronDown
                                 })
-                                .size_3()
+                                .size(tokens::ICON_ROW)
                                 .text_color(cx.theme().muted_foreground.opacity(0.6)),
                             ),
                     )
@@ -969,7 +1002,7 @@ impl AgentChatPanel {
                                                 .items_center()
                                                 .child(
                                                     Icon::new(step_icon)
-                                                        .size_2()
+                                                        .size(tokens::ICON_ROW)
                                                         .text_color(step_accent),
                                                 )
                                                 .child(
@@ -984,7 +1017,7 @@ impl AgentChatPanel {
                                             el.child(
                                                 div()
                                                     .text_xs()
-                                                    .font_family("JetBrains Mono")
+                                                    .font_family(tokens::MONO)
                                                     .text_color(
                                                         cx.theme().muted_foreground.opacity(0.8),
                                                     )
@@ -1038,7 +1071,7 @@ impl AgentChatPanel {
             TextView::markdown_with_code_font(
                 ("agent-chat-md", ix),
                 content,
-                "JetBrains Mono",
+                tokens::MONO,
                 window,
                 cx,
             )
@@ -1070,9 +1103,9 @@ impl AgentChatPanel {
                 .hover(|style| style.bg(theme.list_hover))
                 .child(
                     h_flex()
-                        .gap(px(6.))
-                        .text_size(px(13.))
-                        .child(Icon::new(icon).size(px(17.)).text_color(color))
+                        .gap_1p5()
+                        .text_sm()
+                        .child(Icon::new(icon).size(tokens::ICON_BAR).text_color(color))
                         .children(label.map(|label| div().child(label))),
                 )
         };
@@ -1193,18 +1226,18 @@ impl AgentChatPanel {
                 h_flex()
                     .items_start()
                     .w_full()
-                    .gap(px(10.))
+                    .gap_3()
                     .pb(px(22.))
                     .child(self.render_chat_avatar(is_user, cx))
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap(px(6.))
+                            .gap_1p5()
                             .child(
                                 h_flex()
                                     .gap_2()
-                                    .pt(px(3.))
+                                    .pt_1()
                                     .child(div().font_semibold().child(if is_user {
                                         "You"
                                     } else {
@@ -1226,8 +1259,8 @@ impl AgentChatPanel {
                                             .border_1()
                                             .border_color(theme.border)
                                             .bg(theme.secondary)
-                                            .px(px(12.))
-                                            .py(px(10.))
+                                            .px_3p5()
+                                            .py_3()
                                     })
                                     .when(!image_only, |el| el.child(body))
                                     .when(is_user, |el| {

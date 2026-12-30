@@ -43,6 +43,7 @@ mod integration {
     mod sounds;
     mod vehicles;
     mod vehicles_bones;
+    mod vehicles_multiplayer;
     mod vehicles_package;
     mod voxel_asteroids;
     mod voxel_hidden;

@@ -28,6 +28,10 @@ build:
 check:
     cargo check
 
+# Check that a game without its renderer compiles for the browser, as CI does (needs LLVM: clang, llvm-ar)
+check-web:
+    bash scripts/check-web.sh
+
 # Build release
 release:
     cargo build -p {{project}} {{impls}} --release --features "{{impl_features}}"
@@ -248,7 +252,8 @@ clippy-all:
 # fixed violations. Then the file access gate: who lifts clippy.toml's ban on
 # std::fs is in architecture/std-fs-allowed.txt. Then the plugin gate: how plugins
 # use each other, with architecture/plugin-access-allowed.txt. Then the SDK gate:
-# a game has every file its crates embed. All are tools/repo_check.
+# a game has every file its crates embed. Then the design gate: editor panels follow
+# the design system, with architecture/design-allowed.txt. All are tools/repo_check.
 arch *args:
     cargo repo-check arch {{args}}
 

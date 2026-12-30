@@ -12,7 +12,7 @@ use engine_backend::scene::level_streaming::layers::LayerSetting;
 
 use super::delivery::MAX_DESTROYED;
 use super::orders::{Made, News, Order, Placed, Said, Speaks, Speech, Unloaded};
-use super::protocol::{Call, ServerMessage};
+use super::protocol::{Call, ServerMessage, Steered};
 use super::states;
 use crate::logs::rules::Says;
 
@@ -70,6 +70,12 @@ pub(super) enum GatewaySays {
         first: u32,
         /// `protocol::write_asks`' bytes.
         asks: Vec<u8>,
+    },
+    /// What the player asks of other objects of theirs.
+    Steers {
+        player: u32,
+        number: u32,
+        steered: Vec<Steered>,
     },
     /// What its players say, for the other gateways: each with the zone that
     /// numbers their character. Gateways do not know each other, and a zone

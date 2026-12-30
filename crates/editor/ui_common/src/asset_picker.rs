@@ -1,4 +1,5 @@
 use crate::in_task::InTask as _;
+use crate::tokens;
 use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::{prelude::*, *};
 use std::collections::{BTreeSet, HashMap};
@@ -150,7 +151,7 @@ impl RenderOnce for AssetPickerControl {
                             .object_fit(ObjectFit::Contain)
                             .into_any_element(),
                         None => Icon::new(IconName::Image)
-                            .size(px(16.))
+                            .size(tokens::ICON_BAR)
                             .text_color(cx.theme().muted_foreground)
                             .into_any_element(),
                     }),
@@ -164,7 +165,7 @@ impl RenderOnce for AssetPickerControl {
             .child(
                 content_row
                     .child(div().w_full().min_w_0().truncate().child(label))
-                    .child(Icon::new(IconName::ChevronDown).size(px(12.))),
+                    .child(Icon::new(IconName::ChevronDown).size(tokens::ICON_ROW)),
             );
         let content = picker.clone();
         h_flex()

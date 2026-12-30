@@ -182,6 +182,7 @@ impl TickLoop {
             started: Instant::now(),
             told: super::session::Told::Nothing,
             was_playing: None,
+            online: None,
         }));
         Ok(())
     }
@@ -381,6 +382,15 @@ impl Worker {
                     asks,
                 }
             }
+            GatewaySays::Steers {
+                player,
+                number,
+                steered,
+            } => Heard::Steers {
+                player,
+                number,
+                steered,
+            },
         };
         let _ = self.heard.send(heard);
     }
