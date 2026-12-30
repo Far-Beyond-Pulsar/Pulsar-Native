@@ -121,3 +121,107 @@ fn a_session_sweep_keeps_the_newest_logs() {
     assert_eq!(left.len(), 30, "{left:?}");
     assert_eq!(left.first().map(String::as_str), Some("10"));
 }
+
+#[test]
+fn every_rebuildable_location_is_declared_and_none_holds_user_data() {
+    for root in [Root::Project, Root::User] {
+        for (path, _) in root.rebuildable() {
+            let policy = root
+                .locations()
+                .iter()
+                .find(|location| location.path == *path)
+                .map(|location| location.policy);
+            assert!(
+                matches!(policy, Some(Policy::Capped(_) | Policy::LimitedByOwner(_))),
+                "{path}"
+            );
+            // Backups of what the user had.
+            assert!(!path.starts_with("trash"), "{path}");
+        }
+    }
+}
+
+#[test]
+fn clearing_keeps_the_file_index_and_what_was_just_written() {
+    let temp = tempfile::tempdir().unwrap();
+    let base = temp.path();
+    file(&base.join("cache/files.db"), 10, hours(48));
+    file(&base.join("cache/derived/old"), 10, hours(2));
+    file(&base.join("cache/derived/new"), 10, Duration::ZERO);
+    let cleared = clear(Root::Project, base, "cache").unwrap();
+    assert_eq!(
+        cleared,
+        Cleared {
+            removed_bytes: 10,
+            kept_bytes: 20
+        }
+    );
+    assert!(!base.join("cache/derived/old").exists());
+
+    file(&base.join("thumbnails/old"), 10, hours(2));
+    file(&base.join("thumbnails/new"), 10, Duration::ZERO);
+    clear(Root::Project, base, "thumbnails").unwrap();
+    assert_eq!(names(&base.join("thumbnails")), ["new"]);
+    // A location never made is empty already.
+    let none = clear(Root::Project, base, "tab_previews").unwrap();
+    assert_eq!(none, Cleared::default());
+}
+
+#[test]
+fn user_data_and_backups_are_never_cleared() {
+    let temp = tempfile::tempdir().unwrap();
+    for path in [
+        "saves",
+        "trash",
+        "trash/sync",
+        "recovery",
+        "chats",
+        "..",
+        "",
+    ] {
+        file(&temp.path().join("saves/slot"), 10, hours(48));
+        assert!(clear(Root::Project, temp.path(), path).is_err(), "{path}");
+        assert!(temp.path().join("saves/slot").exists());
+    }
+    assert!(clear(Root::User, temp.path(), "crash-reports").is_err());
+}
+
+#[cfg(unix)]
+#[test]
+fn a_linked_location_is_not_cleared() {
+    let temp = tempfile::tempdir().unwrap();
+    let outside = temp.path().join("outside");
+    file(&outside.join("kept"), 10, hours(48));
+    std::os::unix::fs::symlink(&outside, temp.path().join("thumbnails")).unwrap();
+    assert!(clear(Root::Project, temp.path(), "thumbnails").is_err());
+    assert!(outside.join("kept").exists());
+}
+
+#[test]
+fn a_chosen_limit_is_kept_and_only_a_rebuildable_cache_takes_one() {
+    let temp = tempfile::tempdir().unwrap();
+    let declared = budget_of("tab_previews");
+    // Changes the process's limits: no other test reads this location's.
+    set_limit(temp.path(), Root::Project, "tab_previews", Some(1)).unwrap();
+    assert_eq!(budget_of("tab_previews"), MIN_LIMIT);
+    load_limits(temp.path());
+    assert_eq!(budget_of("tab_previews"), MIN_LIMIT);
+    set_limit(temp.path(), Root::Project, "tab_previews", None).unwrap();
+    assert_eq!(budget_of("tab_previews"), declared);
+    for path in ["saves", "trash/sync", "cache", "crash-reports"] {
+        assert!(set_limit(temp.path(), Root::Project, path, Some(MIN_LIMIT)).is_err());
+    }
+}
+
+fn budget_of(path: &str) -> u64 {
+    super::budget(Root::Project, path).unwrap().max_bytes
+}
+
+#[test]
+fn usage_counts_a_nested_location_once() {
+    let temp = tempfile::tempdir().unwrap();
+    file(&temp.path().join("trash/sync/run/a"), 10, hours(1));
+    file(&temp.path().join("trash/b"), 5, hours(1));
+    let found = usage(Root::Project, temp.path());
+    assert_eq!(total_bytes(&found), 15);
+}

@@ -22,11 +22,14 @@ use std::collections::HashSet;
 use std::sync::Arc;
 
 use pulsar_scenedb::{Entity, World};
-use pulsar_script_vm::{Module, Type, TypeRegistry, Value, Variable};
+use pulsar_script_vm::{
+    Continuation, FrameState, Module, Program, Timer, Type, TypeRegistry, Value, Variable, Wake,
+};
 use serde::{Deserialize, Serialize};
 
+use crate::json::value_from_json_parts;
 use crate::reload::carry_state;
-use crate::{value_from_json_with, ChangeKind, RuntimeError, ScriptRuntime, VariableChange};
+use crate::{ChangeKind, PartFor, RuntimeError, ScriptRuntime, VariableChange};
 
 /// One instance's saved variables. See the module docs.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -35,6 +38,71 @@ pub struct SavedState {
     #[serde(default)]
     pub class_version: u32,
     pub variables: Vec<SavedVariable>,
+    /// What the instance was waiting for, and its timers. `None`: not said, so
+    /// what a loaded game's scripts started stays. `Some`, also empty: this is
+    /// all of it.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub latent: Option<SavedLatent>,
+}
+
+/// The waiting calls and timers of one instance.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SavedLatent {
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub waits: Vec<SavedWait>,
+    /// `schedule::*` timers.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub timers: Vec<SavedTimer>,
+    pub last_timer: i64,
+    /// `timer::*` timers, which the host runs and fills in
+    /// ([`CapturedState::set_event_timers`]).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub event_timers: Vec<SavedEventTimer>,
+}
+
+/// One call that waits.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedWait {
+    pub until: SavedWake,
+    /// The suspended functions, outermost first, each with its place.
+    pub frames: Vec<(String, usize)>,
+    /// Their registers, with the type each was saved as. `null`: as it starts.
+    pub registers: Vec<(Type, serde_json::Value)>,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum SavedWake {
+    /// Seconds of game time still to pass.
+    Seconds(f64),
+    Frames(u32),
+    Until(String),
+    Event(String),
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedTimer {
+    pub handle: i64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub key: Option<String>,
+    pub function: String,
+    pub remaining: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repeat: Option<f64>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+pub struct SavedEventTimer {
+    pub id: i64,
+    pub remaining: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub interval: Option<f64>,
+}
+
+impl SavedLatent {
+    pub fn is_empty(&self) -> bool {
+        self.waits.is_empty() && self.timers.is_empty() && self.event_timers.is_empty()
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -67,7 +135,7 @@ pub fn value_to_json(value: &Value) -> Result<serde_json::Value, String> {
 /// [`value_to_json`], with `entity_name` writing the entities.
 fn value_to_json_with(
     value: &Value,
-    entity_name: &dyn Fn(Entity) -> Result<serde_json::Value, String>,
+    entity_name: &dyn Fn(Held) -> Result<serde_json::Value, String>,
 ) -> Result<serde_json::Value, String> {
     use serde_json::Value as J;
     let value_to_json = |value: &Value| value_to_json_with(value, entity_name);
@@ -108,9 +176,18 @@ fn value_to_json_with(
             })
             .collect::<Result<_, String>>()
             .map(J::Array),
-        Value::Entity(entity) => entity_name(*entity),
+        Value::Entity(entity) => entity_name(Held::Entity(*entity)),
+        Value::Component(component) => entity_name(Held::Component(component.entity)),
         other => Err(format!("a {} cannot be saved", other.kind())),
     }
+}
+
+/// An entity inside a value: as itself, or as what a component reference is
+/// about.
+#[derive(Clone, Copy)]
+enum Held {
+    Entity(Entity),
+    Component(Entity),
 }
 
 fn is_persistable(ty: &Type) -> bool {
@@ -120,8 +197,8 @@ fn is_persistable(ty: &Type) -> bool {
 /// Whether values of `ty` can be saved, `entities` included or not.
 fn can_save(ty: &Type, entities: bool) -> bool {
     match ty {
-        Type::Entity => entities,
-        Type::Unit | Type::Component(_) => false,
+        Type::Entity | Type::Component(_) => entities,
+        Type::Unit => false,
         Type::List(element) => can_save(element, entities),
         Type::Map(key, value) => can_save(key, entities) && can_save(value, entities),
         Type::Tuple(items) => items.iter().all(|item| can_save(item, entities)),
@@ -176,6 +253,13 @@ impl SavedState {
 pub enum EntityName {
     /// It is found again under this name.
     Named(String),
+    /// A component instance: it is found again on the object called `object`,
+    /// as the instance placed from `slot`, else as the `nth` of its class.
+    Part {
+        object: String,
+        slot: Option<String>,
+        nth: usize,
+    },
     /// It refers to nothing (never set, or the object is gone).
     Nothing,
     /// It refers to something the save does not hold: the variable is left
@@ -187,8 +271,33 @@ pub enum EntityName {
 /// world, so it can be encoded on another thread.
 pub struct CapturedState {
     module: Arc<Module>,
-    /// Parallel to the module's variables; `None` for a type never saved.
+    /// Parallel to the module's variables; `None` for a variable never saved.
     values: Vec<Option<Value>>,
+    /// `None` for a class that never waits, and while the debugger holds a
+    /// call.
+    latent: Option<CapturedLatent>,
+}
+
+struct CapturedLatent {
+    waits: Vec<(SavedWake, Continuation)>,
+    timers: Vec<SavedTimer>,
+    last_timer: i64,
+    event_timers: Vec<SavedEventTimer>,
+}
+
+/// Whether anything a class can do leaves something pending.
+fn can_wait(module: &Module) -> bool {
+    let waits = |f: &pulsar_script_vm::Function| {
+        f.code
+            .iter()
+            .any(|i| matches!(i, pulsar_script_vm::Instr::Wait { .. }))
+    };
+    module.functions.iter().any(waits)
+        || module.imports.iter().any(|import| {
+            ["wait::", "schedule::", "timer::"]
+                .iter()
+                .any(|prefix| import.name.starts_with(prefix))
+        })
 }
 
 impl CapturedState {
@@ -197,6 +306,67 @@ impl CapturedState {
         for value in self.values.iter().flatten() {
             each_entity(value, visit);
         }
+        for (_, call) in self.latent.iter().flat_map(|latent| &latent.waits) {
+            call.registers().iter().for_each(|v| each_entity(v, visit));
+        }
+    }
+
+    /// The host's own timers of this instance.
+    pub fn set_event_timers(&mut self, timers: Vec<SavedEventTimer>) {
+        if let Some(latent) = &mut self.latent {
+            latent.event_timers = timers;
+        }
+    }
+
+    /// The waiting calls and timers as data. `None` also when a call holds
+    /// something that cannot be written down: then none of them is said.
+    fn encode_latent(&self, name: &dyn Fn(Entity) -> EntityName) -> Option<SavedLatent> {
+        let latent = self.latent.as_ref()?;
+        let mut waits = Vec::with_capacity(latent.waits.len());
+        for (until, call) in &latent.waits {
+            let mut registers = Vec::new();
+            for (ty, value) in call.register_types().into_iter().zip(call.registers()) {
+                let value = match value {
+                    Value::Unit => serde_json::Value::Null,
+                    // What a register holds of an object that is not saved is
+                    // nothing after the load.
+                    value => match value_to_json_with(value, &|held| match held {
+                        Held::Entity(entity) => Ok(match name(entity) {
+                            EntityName::Named(name) => name.into(),
+                            _ => serde_json::Value::Null,
+                        }),
+                        Held::Component(entity) => {
+                            Ok(component_json(name(entity)).unwrap_or(serde_json::Value::Null))
+                        }
+                    }) {
+                        Ok(value) => value,
+                        Err(reason) => {
+                            tracing::warn!(
+                                class = %self.module.name,
+                                "Script waits not saved: {reason}"
+                            );
+                            return None;
+                        }
+                    },
+                };
+                registers.push((ty.clone(), value));
+            }
+            waits.push(SavedWait {
+                until: until.clone(),
+                frames: call
+                    .frame_states()
+                    .into_iter()
+                    .map(|f| (f.function, f.pc))
+                    .collect(),
+                registers,
+            });
+        }
+        Some(SavedLatent {
+            waits,
+            timers: latent.timers.clone(),
+            last_timer: latent.last_timer,
+            event_timers: latent.event_timers.clone(),
+        })
     }
 
     /// Encode the values, naming entities with `name`. A value that cannot be
@@ -206,13 +376,20 @@ impl CapturedState {
         for (variable, value) in self.module.variables.iter().zip(&self.values) {
             let Some(value) = value else { continue };
             let not_saved = std::cell::Cell::new(false);
-            let encoded = value_to_json_with(value, &|entity| match name(entity) {
-                EntityName::Named(name) => Ok(serde_json::Value::String(name)),
-                EntityName::Nothing => Ok(serde_json::Value::Null),
-                EntityName::NotSaved => {
-                    not_saved.set(true);
-                    Err("it refers to an object that is not saved".to_owned())
-                }
+            let left_out = || {
+                not_saved.set(true);
+                Err("it refers to an object that is not saved".to_owned())
+            };
+            let encoded = value_to_json_with(value, &|held| match held {
+                Held::Entity(entity) => match name(entity) {
+                    EntityName::Named(name) => Ok(serde_json::Value::String(name)),
+                    EntityName::Nothing => Ok(serde_json::Value::Null),
+                    EntityName::Part { .. } | EntityName::NotSaved => left_out(),
+                },
+                Held::Component(entity) => match component_json(name(entity)) {
+                    Some(json) => Ok(json),
+                    None => left_out(),
+                },
             });
             match encoded {
                 Ok(value) => variables.push(SavedVariable {
@@ -233,7 +410,24 @@ impl CapturedState {
             class: self.module.name.clone(),
             class_version: self.module.class_version,
             variables,
+            latent: self.encode_latent(name),
         }
+    }
+}
+
+/// A component reference to what is called `name`; `None` if it is not saved.
+fn component_json(name: EntityName) -> Option<serde_json::Value> {
+    match name {
+        EntityName::Named(object) => Some(serde_json::json!({ "entity": object })),
+        EntityName::Part { object, slot, nth } => {
+            let mut json = serde_json::json!({ "entity": object, "nth": nth });
+            if let Some(slot) = slot {
+                json["slot"] = slot.into();
+            }
+            Some(json)
+        }
+        EntityName::Nothing => Some(serde_json::Value::Null),
+        EntityName::NotSaved => None,
     }
 }
 
@@ -273,6 +467,7 @@ impl ScriptRuntime {
             class: instance.class.clone(),
             class_version: module.class_version,
             variables,
+            latent: None,
         })
     }
 
@@ -287,12 +482,43 @@ impl ScriptRuntime {
             .iter()
             .enumerate()
             .map(|(index, variable)| {
-                can_save(&variable.ty, true)
+                (can_save(&variable.ty, true) && !left_out(&module, index, variable))
                     .then(|| program.var(&instance.state, index).cloned())
                     .flatten()
             })
             .collect();
-        Some(CapturedState { module, values })
+        let latent = (can_wait(&module) && instance.paused.is_empty()).then(|| {
+            let timed = instance.waiting.iter().map(|(due, call)| {
+                let remaining = (due - self.time).max(0.0);
+                (SavedWake::Seconds(remaining), call.clone())
+            });
+            let blocked = instance.blocked.iter().map(|(wake, call)| {
+                let until = match wake {
+                    Wake::Frames(count) => SavedWake::Frames(*count),
+                    Wake::Until { predicate } => SavedWake::Until(predicate.clone()),
+                    Wake::Event { name } => SavedWake::Event(name.clone()),
+                };
+                (until, call.clone())
+            });
+            let timers = instance.latent.timers().iter().map(|t| SavedTimer {
+                handle: t.handle,
+                key: t.key.clone(),
+                function: t.function.clone(),
+                remaining: t.remaining,
+                repeat: t.repeat,
+            });
+            CapturedLatent {
+                waits: timed.chain(blocked).collect(),
+                timers: timers.collect(),
+                last_timer: instance.latent.last_handle(),
+                event_timers: Vec::new(),
+            }
+        });
+        Some(CapturedState {
+            module,
+            values,
+            latent,
+        })
     }
 
     /// Load `saved` into an instance of the same class, migrating it to the
@@ -314,6 +540,18 @@ impl ScriptRuntime {
         object_id: &str,
         saved: &SavedState,
         entity_for: &dyn Fn(&str) -> Option<Entity>,
+    ) -> Result<RestoreReport, RuntimeError> {
+        self.restore_state_in(object_id, saved, entity_for, &|object, _, _, _| object)
+    }
+
+    /// [`restore_state_with`](Self::restore_state_with), finding the component
+    /// instances `saved` names with `part_for`.
+    pub fn restore_state_in(
+        &mut self,
+        object_id: &str,
+        saved: &SavedState,
+        entity_for: &dyn Fn(&str) -> Option<Entity>,
+        part_for: &PartFor<'_>,
     ) -> Result<RestoreReport, RuntimeError> {
         let bad = |reason: String| RuntimeError::State {
             object_id: object_id.to_owned(),
@@ -351,7 +589,7 @@ impl ScriptRuntime {
             .variables
             .iter()
             .map(
-                |v| match value_from_json_with(&v.value, &v.ty, entity_for) {
+                |v| match value_from_json_parts(&v.value, &v.ty, entity_for, part_for) {
                     Ok(value) => Some(value),
                     Err(reason) => {
                         report.unreadable.push((v.name.clone(), reason));
@@ -372,7 +610,8 @@ impl ScriptRuntime {
         // Handles the save does not hold keep what the host bound.
         let program = &class.program;
         for (index, variable) in program.module().variables.iter().enumerate() {
-            if !is_persistable(&variable.ty) && !saved.holds(variable) {
+            let kept = !is_persistable(&variable.ty) || left_out(program.module(), index, variable);
+            if kept && !saved.holds(variable) {
                 if let Some(current) = program.var(&instance.state, index) {
                     let _ = program.set_var(&mut carried.state, index, current.clone());
                 }
@@ -386,14 +625,106 @@ impl ScriptRuntime {
                     .variable(&c.variable)
                     .is_some_and(|i| !is_persistable(&program.module().variables[i].ty)))
         });
+        for (index, variable) in program.module().variables.iter().enumerate() {
+            if left_out(program.module(), index, variable) {
+                if let Some(current) = program.var(&instance.state, index) {
+                    let _ = program.set_var(&mut carried.state, index, current.clone());
+                }
+            }
+        }
+        carried.changes.retain(|c| {
+            !(matches!(c.kind, ChangeKind::Defaulted)
+                && program
+                    .variable(&c.variable)
+                    .is_some_and(|i| left_out(program.module(), i, &program.module().variables[i])))
+        });
+        // All or nothing: half of what was pending would be worse than what
+        // the scripts started afresh.
+        let latent = saved.latent.as_ref().and_then(|latent| {
+            let calls: Result<Vec<_>, String> = latent
+                .waits
+                .iter()
+                .map(|wait| resumed_call(program, wait, entity_for, part_for))
+                .collect();
+            match calls {
+                Ok(calls) => Some((latent, calls)),
+                Err(reason) => {
+                    report.unreadable.push(("waiting calls".to_owned(), reason));
+                    None
+                }
+            }
+        });
         report.variables_kept = carried.kept;
         report.changes = carried.changes;
-        self.instances
-            .get_mut(object_id)
-            .expect("checked above")
-            .state = carried.state;
+        let now = self.time;
+        let instance = self.instances.get_mut(object_id).expect("checked above");
+        instance.state = carried.state;
+        if let Some((latent, calls)) = latent {
+            instance.waiting.clear();
+            instance.blocked.clear();
+            for (until, call) in calls {
+                match until {
+                    SavedWake::Seconds(seconds) => instance.waiting.push((now + seconds, call)),
+                    SavedWake::Frames(count) => {
+                        instance.blocked.push((Wake::Frames(count), call));
+                    }
+                    SavedWake::Until(predicate) => {
+                        instance.blocked.push((Wake::Until { predicate }, call));
+                    }
+                    SavedWake::Event(name) => instance.blocked.push((Wake::Event { name }, call)),
+                }
+            }
+            let timers = latent.timers.iter().map(|t| Timer {
+                handle: t.handle,
+                key: t.key.clone(),
+                function: t.function.clone(),
+                remaining: t.remaining,
+                repeat: t.repeat,
+            });
+            instance.latent.restore(timers.collect(), latent.last_timer);
+        }
         Ok(report)
     }
+}
+
+/// Whether a saved game leaves this variable out: the class said so, or the
+/// host binds it (a component slot).
+fn left_out(module: &Module, index: usize, variable: &Variable) -> bool {
+    variable.name.starts_with("__") || module.unsaved.iter().any(|&i| i as usize == index)
+}
+
+/// A saved waiting call, in the class as it is now.
+fn resumed_call(
+    program: &Program,
+    wait: &SavedWait,
+    entity_for: &dyn Fn(&str) -> Option<Entity>,
+    part_for: &PartFor<'_>,
+) -> Result<(SavedWake, Continuation), String> {
+    let frames: Vec<FrameState> = wait
+        .frames
+        .iter()
+        .map(|(function, pc)| FrameState {
+            function: function.clone(),
+            pc: *pc,
+        })
+        .collect();
+    let registers = wait
+        .registers
+        .iter()
+        .map(|(ty, json)| match json {
+            serde_json::Value::Null => Ok(None),
+            json => value_from_json_parts(json, ty, entity_for, part_for).map(Some),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    let call = Continuation::from_parts(program, &frames, registers)?;
+    let same_types = call
+        .register_types()
+        .into_iter()
+        .eq(wait.registers.iter().map(|(ty, _)| ty));
+    if !same_types {
+        return Err("the waiting functions changed their registers".to_owned());
+    }
+    Ok((wait.until.clone(), call))
 }
 
 #[cfg(test)]

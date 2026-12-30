@@ -19,8 +19,6 @@ use ui::{
 use ui_common::PulsarWindowExt as _;
 use window_manager::{PulsarWindow, WindowConfig};
 
-use crate::LoadingScreen;
-
 const ISSUE_DATABASE: &str = include_str!("../data/known_issues.json");
 
 /// Machine details used to match the compiled compatibility database.
@@ -249,7 +247,7 @@ pub fn open_before_loading(
         skip_notice,
     );
     if issues.is_empty() {
-        LoadingScreen::open((path, on_complete), cx);
+        crate::open_checked(path, on_complete, skip_notice, cx);
     } else {
         let backend_specific = issues
             .iter()
@@ -414,7 +412,7 @@ impl Render for CompatibilityNotice {
                                     }
                                     (this.project_path.clone(), this.on_complete.clone())
                                 });
-                                LoadingScreen::open((path, callback), cx);
+                                crate::open_checked(path, callback, false, cx);
                                 window.remove_window();
                             }),
                     ),

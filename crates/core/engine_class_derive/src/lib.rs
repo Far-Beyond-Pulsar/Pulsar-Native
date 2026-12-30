@@ -69,6 +69,7 @@ mod derive_engine_class;
 mod engine_class_attr;
 mod field_attrs;
 mod gpu;
+mod history;
 mod properties;
 mod property_fields;
 mod scene_props;
@@ -86,7 +87,12 @@ mod world_component;
         engine_class_deserialize,
         engine_class_scene_store,
         engine_class_gpu_rows,
-        gpu
+        gpu,
+        engine_class_version,
+        removed,
+        upgrade,
+        was,
+        added
     )
 )]
 pub fn derive_engine_class(input: TokenStream) -> TokenStream {

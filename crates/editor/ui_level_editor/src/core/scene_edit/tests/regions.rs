@@ -510,6 +510,8 @@ fn an_undo_of_a_plugins_edit_finds_its_object() {
     let edit = Box::new(ToolEdit(editor.id("start-4").unwrap()));
     let mut state = editor.state.write();
     state.scene.commit_extension_edit(edit);
+    // Regions close only in a saved level.
+    state.scene.has_unsaved_changes = false;
     state.scene.close_regions(&all).unwrap();
     assert!(state.scene.undo());
     state.scene.close_regions(&all).unwrap();

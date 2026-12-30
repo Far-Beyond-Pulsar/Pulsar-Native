@@ -1,24 +1,27 @@
 //! The Game tab's side of `viewport_screenshot` with `camera: "play"`.
 //!
 //! The tool (`crate::ai::game_screenshot`) leaves a request in the play state
-//! and waits on its reply channel. `drive` sees it whether the tab is painted
-//! or not, has the game draw that tick (a hidden game draws none otherwise, so
-//! its texture is old) and calls [`GameViewport::serve_screenshot`]. The UI
-//! thread only submits a copy into a buffer; waiting for the GPU, encoding and
-//! writing the file happen on an editor task.
+//! and waits on its reply channel. The game's thread sees it whether the tab
+//! is painted or not, has the game draw (a hidden game draws nothing
+//! otherwise, so its texture is old) and calls [`serve`]. That thread only
+//! submits a copy into a buffer; waiting for the GPU, encoding and writing the
+//! file happen on an editor task.
 //!
 //! No colour conversion: the game draws into an sRGB texture, whose bytes are
 //! already encoded as an image file wants them. The tab's `LinearToSrgb`
 //! undoes the decode of sampling that texture, which a copy does not do.
 
 use std::sync::mpsc::{self, TryRecvError};
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use gpui::WgpuSurfaceHandle;
 
+use super::running::RunningGame;
 use super::GameViewport;
 use crate::state::build::{McpScreenshotOutcome, ScreenshotFormat};
 use crate::state::GameScreenshotRequest;
+use crate::state::LevelEditorState;
 use crate::ui::viewport::helio_viewport::mcp_screenshot::{encode_jpeg, write_image_file};
 
 /// The largest frame read back (8192 x 8192, 4 bytes a pixel).
@@ -68,37 +71,71 @@ impl UnseenFrames {
     }
 }
 
+/// Answer the pending screenshot request with the frame the game just drew,
+/// or with the reason there is none. While the window is reconfiguring its
+/// surface, or the play state is in use, the request stays for the next tick.
+pub(super) fn serve(
+    surface: &WgpuSurfaceHandle,
+    game: &RunningGame,
+    shared_state: &Arc<parking_lot::RwLock<LevelEditorState>>,
+) {
+    // The render thread has not drawn the first frame yet: next tick.
+    if !game.has_picture() {
+        return;
+    }
+    let started = Instant::now();
+    let copy = match game.out_texture() {
+        None => Err("the running game has no picture to copy".to_string()),
+        Some(texture) => FrameCopy::submit(surface, &texture),
+    };
+    let copy = match copy {
+        Ok(None) => return,
+        Ok(Some(copy)) => Ok(copy),
+        Err(error) => Err(error),
+    };
+    // Gone when the tool timed out in the meantime.
+    let request = shared_state
+        .try_write()
+        .and_then(|mut state| state.play.pie.pending_screenshot.take());
+    let Some(request) = request else {
+        return;
+    };
+    answer(surface, copy, request, started);
+}
+
+fn answer(
+    surface: &WgpuSurfaceHandle,
+    copy: Result<FrameCopy, String>,
+    request: GameScreenshotRequest,
+    started: Instant,
+) {
+    match copy {
+        Ok(copy) => finish_on_task(copy, surface.device().clone(), request, started),
+        Err(error) => {
+            tracing::warn!("MCP game screenshot failed: {error}");
+            let _ = request.reply.send(Err(error));
+        }
+    }
+}
+
 impl GameViewport {
-    /// Answer the pending screenshot request with the frame the game just drew,
-    /// or with the reason there is none. While the window is reconfiguring its
-    /// surface the request stays for the next tick.
-    pub(super) fn serve_screenshot(&mut self, surface: &WgpuSurfaceHandle) {
-        // The render thread has not drawn the first frame yet: next tick.
-        if self.game.as_ref().is_some_and(|game| !game.has_picture()) {
+    /// A screenshot asked for while no game runs has nothing to copy.
+    pub(super) fn refuse_screenshot(&self) {
+        if self
+            .shared_state
+            .read()
+            .play
+            .pie
+            .pending_screenshot
+            .is_none()
+        {
             return;
         }
-        let started = Instant::now();
-        let copy = match self.game.as_ref().map(|game| game.out_texture()) {
-            None => Err("the game stopped before the screenshot was taken".to_string()),
-            Some(None) => Err("the running game has no picture to copy".to_string()),
-            Some(Some(texture)) => FrameCopy::submit(surface, &texture),
-        };
-        let copy = match copy {
-            Ok(None) => return,
-            Ok(Some(copy)) => Ok(copy),
-            Err(error) => Err(error),
-        };
-        // Gone when the tool timed out in the meantime.
         let request = self.shared_state.write().play.pie.pending_screenshot.take();
-        let Some(request) = request else {
-            return;
-        };
-        match copy {
-            Ok(copy) => finish_on_task(copy, surface.device().clone(), request, started),
-            Err(error) => {
-                tracing::warn!("MCP game screenshot failed: {error}");
-                let _ = request.reply.send(Err(error));
-            }
+        if let Some(request) = request {
+            let error = "the game stopped before the screenshot was taken".to_string();
+            tracing::warn!("MCP game screenshot failed: {error}");
+            let _ = request.reply.send(Err(error));
         }
     }
 }
