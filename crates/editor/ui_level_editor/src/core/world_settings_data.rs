@@ -12,6 +12,7 @@
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
+use engine_backend::scene::level_streaming::StreamingSettings;
 use engine_backend::subsystems::render::helio_renderer::pipelines;
 
 /// Gameplay and simulation defaults stored in each `.level` file.
@@ -42,14 +43,29 @@ pub struct WorldSettingsData {
 impl WorldSettingsData {
     /// Whether the level is split into regions, one file per object.
     pub fn is_split(&self) -> bool {
-        use engine_backend::scene::level_streaming::StreamingSettings;
         self.values.get(StreamingSettings::SPLIT_KEY) == Some(&Value::Bool(true))
+    }
+
+    /// From how far an object with the load range `metres` comes in, in metres,
+    /// when neither its size nor its sound asks for more. `None` for a level that
+    /// does not stream, and before the engine picked its sizes.
+    pub(crate) fn range_for(&self, metres: f64) -> Option<f64> {
+        let sizes = StreamingSettings::known_for(&Value::Object(self.values.clone()))?;
+        Some(sizes.range_for(metres))
+    }
+
+    /// Remember what the engine picked for a level that leaves both sizes of its
+    /// cells to it: the size then stays until the level clearly outgrows it.
+    pub(crate) fn keep_picked_sizes(&mut self, sizes: StreamingSettings) {
+        if StreamingSettings::picks_both(&Value::Object(self.values.clone())) {
+            let picked = Some(Value::from(sizes.cell_size));
+            self.set_value(StreamingSettings::PICKED_KEY, picked);
+        }
     }
 
     /// The settings of a copy in one file. What is split always streams, and so
     /// does the copy.
     pub(crate) fn of_one_file(mut self) -> Self {
-        use engine_backend::scene::level_streaming::StreamingSettings;
         if self.is_split() {
             self.values.remove(StreamingSettings::SPLIT_KEY);
             let on = Value::Bool(true);
@@ -58,6 +74,19 @@ impl WorldSettingsData {
         }
         self
     }
+}
+
+/// What a new level has under [`WorldSettingsData::values`]: when it streams,
+/// the engine picks the sizes of its cells. One that is split into regions
+/// streams from the start, any other once its designer turns that on.
+pub fn values_of_new_level() -> Map<String, Value> {
+    [
+        StreamingSettings::CELL_SIZE_KEY,
+        StreamingSettings::LOAD_RANGE_KEY,
+    ]
+    .map(|key| (key.to_owned(), Value::from(StreamingSettings::AUTO)))
+    .into_iter()
+    .collect()
 }
 
 impl Default for WorldSettingsData {

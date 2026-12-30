@@ -1,6 +1,6 @@
 name: CI
 
-# Pull requests run the Linux jobs only, and drafts none. main, the nightly and
+# Pull requests run the Linux jobs only, and drafts none. main, staging, the nightly and
 #   gh workflow run CI --ref <branch> -f full=true
 # also compile-check Windows and macOS and run the packaging smoke test there.
 # Branch pushes run nothing, and release.yml handles releases.
@@ -17,6 +17,7 @@ on:
   push:
     branches:
       - main
+      - staging
     paths-ignore: *documents
   schedule:
     - cron: "17 4 * * *"
@@ -97,9 +98,12 @@ jobs:
       # Every submodule must pin a commit on its upstream default branch, so main
       # never depends on a dependency's feature branch. Merge the dependency PR
       # first, re-pin to its main, then merge here; pins still waiting on an
-      # upstream PR are listed in .github/submodule-pin-exceptions.txt.
+      # upstream PR are listed in .github/submodule-pin-exceptions.txt. staging and
+      # prod may also pin a dependency's release/<version> branch.
       - name: Submodule pins
         if: ${{ !cancelled() }}
+        env:
+          SUBMODULE_PINS_RELEASE: ${{ contains(fromJSON('["staging", "prod"]'), github.base_ref || github.ref_name) }}
         run: scripts/submodule-pins.sh check
 
       - if: ${{ !cancelled() }}
@@ -293,28 +297,16 @@ jobs:
       # Minutes of build script that no lint or test needs.
       PULSAR_SKIP_DIALOG_HELPER: "1"
       AUTO_GENERATE_DOCS: "false"
-    outputs:
-      tests: ${{ steps.version.outputs.tests }}
+      # A GPU test with no adapter fails here instead of skipping: this runner
+      # has lavapipe, so none found means a broken driver.
+      PULSAR_REQUIRE_GPU: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           submodules: recursive
           persist-credentials: false
 
-      # Below 1.0.0 no tests run, here or in release.yml, but two (plugin-costs):
-      # the other steps and jobs that test are skipped. Formatting, clippy, the
-      # guards and the compile checks run.
-      - name: Tests run from 1.0.0
-        id: version
-        run: |
-          version=$(grep -m1 '^version' crates/core/engine/Cargo.toml | cut -d '"' -f2)
-          if [ "${version%%.*}" = "0" ]; then tests=false; else tests=true; fi
-          echo "version $version: tests=$tests"
-          echo "tests=$tests" >> "$GITHUB_OUTPUT"
-
       - uses: ./.github/actions/setup-build
-        with:
-          free-disk: ${{ steps.version.outputs.tests }}
       - uses: ./.github/actions/setup-rust
         with:
           cache: "true"
@@ -334,7 +326,6 @@ jobs:
         run: scripts/check-web.sh
 
       - name: SceneDB GPU byte layout and library tests (CONTRACTS C5)
-        if: ${{ steps.version.outputs.tests == 'true' }}
         shell: bash
         run: |
           # The implementation libraries must be built with the test binaries' feature set.
@@ -347,15 +338,15 @@ jobs:
 
       # A prebuilt binary: compiling nextest from source cost minutes per run.
       - name: Install nextest
-        if: ${{ !cancelled() && steps.version.outputs.tests == 'true' }}
+        if: ${{ !cancelled() }}
         uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
         with:
           tool: nextest
 
       # Per-test limits live in .config/nextest.toml; this bounds the whole step.
       - name: Run tests
-        if: ${{ !cancelled() && steps.version.outputs.tests == 'true' }}
-        timeout-minutes: 60
+        if: ${{ !cancelled() }}
+        timeout-minutes: 80
         run: scripts/run-tests.sh
 
   # Windows and macOS: compile only, no tests. Runs on main, nightly and by
@@ -404,7 +395,7 @@ jobs:
   package-smoke:
     name: packaging smoke test (${{ matrix.run_on }})
     needs: linux
-    if: ${{ github.event.pull_request.draft != true && needs.linux.outputs.tests == 'true' }}
+    if: ${{ github.event.pull_request.draft != true }}
     strategy:
       fail-fast: false
       matrix:
@@ -495,12 +486,38 @@ jobs:
           cargo build $PROFILE -p pulsar_game $IMPL --all-targets
           cargo test $PROFILE -p pulsar_game $IMPL --test integration generated_project_compiles:: -- --ignored
 
+  # A plugin's repository tests its crates, but some have no workflow that does. They are tested here every
+  # night, and before each release (release.yml). Not on pull requests: it compiles most of the engine again.
+  untested-plugins:
+    name: plugins whose repository runs no tests
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      PULSAR_SKIP_DIALOG_HELPER: "1"
+      AUTO_GENERATE_DOCS: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-rust
+
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        with:
+          tool: nextest
+
+      - name: Run tests
+        run: scripts/run-tests.sh --untested-plugins
+
   # What one plugin pays to use another (Pulsar-Native#2750), and what a project's
-  # dedicated server is built from: the tests that run below 1.0.0, because nothing
-  # else sees an api get slow, or a plugin bring the renderer into every server or
-  # stop compiling without it. Unoptimized, the first checks allocations only, never
-  # times, so a busy runner cannot fail it. Not on pull requests: they compile for
-  # 20 minutes. No cache, which would evict main's.
+  # dedicated server is built from: nothing else sees an api get slow, or a plugin
+  # bring the renderer into every server or stop compiling without it.
+  # Unoptimized, the first checks allocations only, never times, so a busy runner
+  # cannot fail it. Not on pull requests: they compile for 20 minutes. No cache,
+  # which would evict main's.
   plugin-costs:
     name: what plugins cost each other and a server
     if: ${{ github.event_name != 'pull_request' }}

@@ -20,8 +20,7 @@ use crate::scripting::test_fixtures as fixtures;
 
 const BUTTON: (&str, &str) = ("Button-guid", "Button");
 
-/// Three events that each remember their argument, and a `secret` for the
-/// owner.
+/// Events that each remember their argument, and a `secret` for the owner.
 fn button() -> Module {
     let natives = NativeRegistry::new();
     let mut module = ModuleBuilder::new("Button", &natives);
@@ -51,6 +50,21 @@ fn button() -> Module {
         f.ret(None);
         module.finish_function(function, f).expect("whole");
     }
+    let turned = module
+        .add_variable("turned", Type::Float, None, None)
+        .expect("new");
+    let turn = module
+        .declare_function("turn", vec![Type::Float], Type::Unit, true)
+        .expect("new");
+    let mut f = module.begin_function(turn);
+    let opened = module.open_remote(&mut f, turn, RunsOn::Server, true);
+    opened.expect("registers");
+    let argument = f.param_reg(0);
+    module
+        .store_var(&mut f, turned, argument)
+        .expect("a number");
+    f.ret(None);
+    module.finish_function(turn, f).expect("whole");
     module.finish().expect("a module")
 }
 
@@ -305,7 +319,10 @@ fn a_player_cannot_become_another_one() {
     let super::Side::Client(client) = &mut games[2].net.as_mut().expect("joined").side else {
         panic!("a client");
     };
-    client.forge(&ClientMessage::Player { proof });
+    client.forge(&ClientMessage::Player {
+        protocol: super::protocol::PROTOCOL,
+        proof,
+    });
     run_until(&mut games, "it is turned away", |g| {
         identity(&g[0], 2).is_none() && g[0].net_status().peers == 1
     });
@@ -466,6 +483,23 @@ fn a_forged_call_is_refused() {
     }
     forge(&mut games[1], 0, vec![4]);
     run_until(&mut games, "a real one", |g| value(&g[0], "asked") == 2);
+
+    // No number at all, then one.
+    let turned = |game: &TickLoop| {
+        let entity = the_button(game);
+        let driver = game.scripts.as_ref().expect("scripts").lock().expect("ok");
+        let instance = driver.instance_of(entity).expect("it runs");
+        let value = driver.runtime().variable(instance, "turned").cloned();
+        value.and_then(|value| value.as_float()).expect("a number")
+    };
+    let number = |value: f32| [&[0], &value.to_le_bytes()[..]].concat();
+    for value in [f32::NAN, f32::INFINITY] {
+        forge(&mut games[1], 3, number(value));
+        wait(&mut games);
+        assert_eq!(turned(&games[0]), 0.0, "{value}");
+    }
+    forge(&mut games[1], 3, number(1.5));
+    run_until(&mut games, "a real number", |g| turned(&g[0]) == 1.5);
 }
 
 /// What the server has `player`'s character do for the next second.

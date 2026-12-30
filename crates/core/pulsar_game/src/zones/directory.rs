@@ -17,7 +17,7 @@
 
 use serde::{Deserialize, Serialize};
 
-use super::map::{usual_border, Area, Changing, Cut, Ground, DEEPEST, FIRST};
+use super::map::{usual_border, Area, Changing, Tree, DEEPEST, FIRST};
 use super::{MapError, Zone, ZoneMap, MAX_ZONES};
 
 /// How a zone is called in the ground of a directory, and in the stores.
@@ -59,7 +59,7 @@ pub(crate) struct Directory {
     version: u64,
     #[serde(default = "usual_border")]
     border: f64,
-    ground: Ground,
+    ground: Tree,
     /// By their numbers.
     zones: Vec<Slot>,
 }
@@ -81,10 +81,20 @@ pub(crate) struct Line {
     pub goes: Half,
 }
 
+/// The axis of a [`Line`]. Ground is wide along x and z, so a zone is never split
+/// by height.
+fn axis_of(x: bool) -> usize {
+    if x {
+        0
+    } else {
+        2
+    }
+}
+
 /// Where a zone that has `area` may be split across x, or z: a part that is less
 /// wide than two borders is all copies.
 pub(crate) fn may_cut(area: &Area, x: bool, border: f64) -> std::ops::Range<f64> {
-    let (axis, wide) = (usize::from(!x), (2.0 * border).max(1.0));
+    let (axis, wide) = (axis_of(x), (2.0 * border).max(1.0));
     area.least[axis] + wide..area.greatest[axis] - wide
 }
 
@@ -95,7 +105,7 @@ impl Directory {
             world,
             version: 1,
             border,
-            ground: Ground::Zone(name_of(FIRST)),
+            ground: Tree::Zone(name_of(FIRST)),
             zones: vec![Slot {
                 state: State::Has,
                 address: String::new(),
@@ -198,12 +208,8 @@ impl Directory {
             Half::Below => (name_of(other), name.clone()),
             Half::Above => (name.clone(), name_of(other)),
         };
-        let cut = Ground::Cut(Box::new(Cut {
-            x: line.x.then_some(line.at),
-            z: (!line.x).then_some(line.at),
-            below: Ground::Zone(below),
-            above: Ground::Zone(above),
-        }));
+        let axis = axis_of(line.x);
+        let cut = Tree::cut(axis, line.at, Tree::Zone(below), Tree::Zone(above));
         if !self.ground.put(&name, cut, DEEPEST - 1) {
             return false;
         }
@@ -259,7 +265,7 @@ impl Directory {
     }
 }
 
-impl Ground {
+impl Tree {
     /// Put `new` where the zone `name` is, no deeper than `deeper` cuts.
     fn put(&mut self, name: &str, new: Self, deeper: usize) -> bool {
         match self {
@@ -387,6 +393,20 @@ mod tests {
         let read = Directory::read(&directory.write()).unwrap();
         assert_eq!(read, directory);
         assert_eq!(read.map().unwrap().version(), directory.version());
+    }
+
+    /// As the store of a world has it that was split before cuts could be across y.
+    #[test]
+    fn a_stored_world_is_read_and_written_as_it_was() {
+        let stored = r#"{"world":"w","version":7,"border":50.0,"ground":{"x":-120.5,"below":{"z":300.0,"below":"zone-2","above":"zone-1"},"above":"zone-0"},"zones":[{"state":"has","address":"10.0.0.1:7790"},{"state":"has"},{"state":"has"},{"state":"rests"}]}"#;
+        let directory = Directory::read(stored).unwrap();
+        assert_eq!(directory.write(), stored);
+        let map = directory.map().unwrap();
+        let at = |x, z| map.at([x, 5000.0, z]).0;
+        assert_eq!(
+            [at(-120.5, 0.0), at(-121.0, 300.0), at(-121.0, 0.0)],
+            [0, 1, 2]
+        );
     }
 
     #[test]

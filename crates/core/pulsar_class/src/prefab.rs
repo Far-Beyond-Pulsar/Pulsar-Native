@@ -235,7 +235,7 @@ impl PrefabAsset {
     pub fn save_to_dir(&self, dir: &Path) -> Result<(), String> {
         let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
         let path = dir.join(PREFAB_FILE);
-        engine_fs::virtual_fs::write_file(&path, text.as_bytes())
+        engine_fs::virtual_fs::save_file(&path, text.as_bytes())
             .map_err(|e| format!("failed to write {}: {e}", path.display()))
     }
 

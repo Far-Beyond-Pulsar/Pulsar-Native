@@ -6,6 +6,7 @@ use gpui::{
     Focusable, IntoElement, Render, TestAppContext, Window, WindowOptions,
 };
 use ui::dock::{LazyPanel, Panel, PanelEvent, PanelState, PanelView, TabPanel};
+use ui_common::file_tabs::FileTabs as _;
 use ui_file_manager::FileManagerDrawer;
 
 use super::renamed_path;
@@ -15,6 +16,7 @@ use crate::app::PulsarApp;
 struct Page {
     name: &'static str,
     file: Option<PathBuf>,
+    unsaved: bool,
     focus: FocusHandle,
 }
 
@@ -32,6 +34,9 @@ impl Panel for Page {
     }
     fn panel_file_path(&self, _: &App) -> Option<PathBuf> {
         self.file.clone()
+    }
+    fn tab_unsaved(&self, _: &App) -> bool {
+        self.unsaved
     }
 }
 
@@ -103,6 +108,7 @@ impl Editor {
         let page = cx.new(|cx| Page {
             name: "Test Editor",
             file: None,
+            unsaved: false,
             focus: cx.focus_handle(),
         });
         page.update(cx, |page, _| change(page));
@@ -211,8 +217,16 @@ fn a_file_open_in_an_editor_keeps_its_name(cx: &mut TestAppContext) {
         })
     })
     .unwrap();
-    cx.run_until_parked();
+    // What uses the file is looked for before it moves.
+    for _ in 0..500 {
+        cx.run_until_parked();
+        if maps.join("c.txt").exists() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    }
     assert!(file.exists() && maps.join("c.txt").exists());
+    assert!(!old.join("Maps").exists());
     editor.assert_tabs(cx, &["Maps/b.level"], 0);
 
     let panel = cx.read(|cx| editor.tabs.read(cx).all_panels().remove(0));
@@ -231,6 +245,43 @@ fn a_file_open_in_an_editor_keeps_its_name(cx: &mut TestAppContext) {
     cx.executor()
         .advance_clock(std::time::Duration::from_secs(10));
     cx.run_until_parked();
+}
+
+#[gpui::test]
+fn an_open_document_that_uses_a_file_holds_its_name(cx: &mut TestAppContext) {
+    let _globals = crate::app::engine_globals();
+    let door = ["Door.class/class.json", "Door.class/prefab.json"];
+    let files = ["one.level", "two.mat", "three.mat", door[0], door[1]];
+    let editor = Editor::open(cx, &files);
+    let refused = |cx: &mut TestAppContext, user: &str| {
+        let user = editor.path(user);
+        cx.read(|cx| super::DockTabs.update_refused(&[user], cx))
+    };
+    editor.add_sleeping(cx, "three.mat");
+    let level = editor.path("one.level");
+    let level = editor.add(cx, |page| page.file = Some(level));
+    for file in ["two.mat", "Door.class/class.json"] {
+        let file = editor.path(file);
+        editor.add(cx, |page| page.file = Some(file));
+    }
+    assert_eq!(
+        refused(cx, "three.mat"),
+        None,
+        "it is read when it is shown"
+    );
+    assert_eq!(refused(cx, "one.level"), None, "it follows its files");
+    level.update(cx, |page, _| page.unsaved = true);
+    let reason = refused(cx, "one.level").expect("it would be saved with the old path");
+    assert!(
+        reason.contains("one.level") && reason.contains("save"),
+        "{reason}"
+    );
+    let reason = refused(cx, "two.mat").expect("an editor does not follow its file");
+    assert!(
+        reason.contains("two.mat") && reason.contains("close"),
+        "{reason}"
+    );
+    assert!(refused(cx, door[1]).is_some(), "its class is open");
 }
 
 /// They keep their text and history: the code editor moves them itself.

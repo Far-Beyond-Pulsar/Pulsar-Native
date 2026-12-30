@@ -401,6 +401,7 @@ impl Merge {
             }
         }
         self.take_players(zone, news.views, news.stood);
+        self.take_answers(zone, news.answers);
         self.take_speaks(zone, news.speaks);
         for mut call in news.calls {
             let to = call.to.map(|player| self.here(player));

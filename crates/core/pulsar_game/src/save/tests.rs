@@ -24,6 +24,7 @@ use crate::scripting::test_fixtures::*;
 
 mod across;
 mod directed;
+mod files;
 mod frames;
 mod gateway;
 mod keep;
@@ -37,6 +38,7 @@ mod served;
 mod streaming;
 mod sublevels;
 mod zones;
+mod zones_by_height;
 mod zones_that_change;
 
 const HERO: &str = "hero-guid";

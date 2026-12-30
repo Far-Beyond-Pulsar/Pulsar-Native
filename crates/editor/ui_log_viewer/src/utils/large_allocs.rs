@@ -31,9 +31,6 @@ use std::time::Instant;
 
 /// Frames kept per large allocation.
 pub const MAX_FRAMES: usize = 48;
-/// Frames at the top of a captured stack that belong to the tracker itself
-/// (`trace_unsynchronized`, `record_alloc`, `GlobalAlloc::alloc`, the shim).
-const TRACKER_FRAMES: usize = 4;
 /// Smallest threshold that can be set, so `record_dealloc` can ignore every
 /// smaller free without a map lookup.
 pub const MIN_THRESHOLD: usize = 64 * 1024;
@@ -184,7 +181,7 @@ pub fn build_snapshot() -> LargeSnapshot {
     let mut raw: HashMap<u64, RawGroup> = HashMap::new();
     for entry in LIVE.iter() {
         let alloc = entry.value();
-        let frames = &alloc.frames[TRACKER_FRAMES.min(alloc.frames.len())..];
+        let frames = &alloc.frames[..];
         let key = stack_key(frames);
         let group = raw.entry(key).or_insert_with(|| RawGroup {
             frames: frames.to_vec(),
@@ -208,11 +205,12 @@ pub fn build_snapshot() -> LargeSnapshot {
     let mut groups: Vec<LargeGroup> = raw
         .into_iter()
         .map(|(key, group)| {
-            let stack: Vec<String> = group
+            let mut stack: Vec<String> = group
                 .frames
                 .iter()
                 .map(|&addr| super::caller_tracking::resolve_symbol(addr as u64))
                 .collect();
+            trim_tracker(&mut stack);
             let label = attribution(&stack);
             LargeGroup {
                 key,
@@ -237,6 +235,28 @@ pub fn build_snapshot() -> LargeSnapshot {
         threshold: threshold(),
         groups,
     }
+}
+
+/// Remove the tracker's own frames from the top of a resolved stack. How many
+/// there are depends on what the compiler inlined, so they are known by name,
+/// not counted: a fixed count would cut into the owner's frames in an optimised
+/// build.
+fn trim_tracker(stack: &mut Vec<String>) {
+    let is_tracker = |symbol: &String| {
+        [
+            "backtrace::",
+            "ui_log_viewer::utils::",
+            "<ui_log_viewer::utils::",
+            "__rust_alloc",
+            "__rust_realloc",
+            "__rg_",
+            "__rdl_",
+        ]
+        .iter()
+        .any(|prefix| symbol.starts_with(prefix))
+    };
+    let first = stack.iter().position(|symbol| !is_tracker(symbol));
+    stack.drain(..first.unwrap_or(0));
 }
 
 /// Symbol prefixes that are plumbing: the first frame without one of them is
@@ -296,8 +316,7 @@ mod tests {
     static LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
 
     fn frames(tag: usize) -> Vec<usize> {
-        // Four tracker frames, then the "real" stack.
-        vec![1, 2, 3, 4, tag, tag + 1]
+        vec![tag, tag + 1]
     }
 
     #[test]
@@ -345,6 +364,19 @@ mod tests {
         assert_eq!(threshold(), MIN_THRESHOLD);
         set_threshold(DEFAULT_THRESHOLD);
         assert!(wants(DEFAULT_THRESHOLD) && !wants(DEFAULT_THRESHOLD - 1));
+    }
+
+    #[test]
+    fn tracker_frames_are_trimmed_however_many_were_inlined() {
+        let mut stack: Vec<String> = [
+            "backtrace::backtrace::trace_unsynchronized",
+            "<ui_log_viewer::utils::tracking_allocator::TrackingAllocator as core::alloc::global::GlobalAlloc>::alloc",
+            "my_game::world::load",
+        ]
+        .map(String::from)
+        .into();
+        trim_tracker(&mut stack);
+        assert_eq!(stack, ["my_game::world::load"]);
     }
 
     #[test]

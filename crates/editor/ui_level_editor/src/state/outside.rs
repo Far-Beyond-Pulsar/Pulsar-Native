@@ -12,10 +12,21 @@ use super::scene::{SceneDomain, SceneEdit};
 use super::LevelEditorState;
 use crate::scene_edit::history::followed::{Before, Outside};
 use crate::scene_edit::outside::{self, Choice, Plan, Report};
-use crate::scene_edit::{classes, split_files, ObjectId, SceneHistoryDelta};
+use crate::scene_edit::{classes, one_file, split_files, ObjectId, SceneHistoryDelta};
 
 const DROPPED_NOTICE: &str = "Another program changed what some of your edits had changed. \
      Those edits are gone from the undo history.";
+
+/// What is left to the level's panel when another program changed the file of a
+/// level in one file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Ask {
+    /// Ask whether a save, which found that, writes over the file.
+    SaveOver,
+    /// Open the level again: the person chose the file's version, or has no edits of
+    /// their own.
+    OpenAgain,
+}
 
 /// The step, unless it is a plugin's own.
 fn steps(edit: &SceneEdit) -> Option<&SceneHistoryDelta> {
@@ -102,7 +113,12 @@ pub(crate) fn look(
     choices: &[Choice],
 ) -> Result<Option<Report>, String> {
     let looked = compare(state, path, touched, choices)?;
-    let keeps = |choice: &Choice| matches!(choice, Choice::Keep(_) | Choice::KeepHeader);
+    let keeps = |choice: &Choice| {
+        matches!(
+            choice,
+            Choice::Keep(_) | Choice::KeepHeader | Choice::KeepFile
+        )
+    };
     if looked.is_some() && choices.iter().any(keeps) {
         // The file has the other version until the next save.
         let mut state = state.write();
@@ -120,18 +136,21 @@ fn compare(
     touched: &Touched,
     choices: &[Choice],
 ) -> Result<Option<Report>, String> {
-    let (files, scene, unsaved) = {
+    let (files, file, scene, unsaved) = {
         let state = state.read();
         let is_open = state.scene.current_scene.as_deref() == Some(path);
         if !is_open || state.scene.cannot_follow() {
             return Ok(None);
         }
-        let files = split_files::files_of(&state.scene.world());
+        let (files, file) = {
+            let world = state.scene.world();
+            (split_files::files_of(&world), one_file::of(&world))
+        };
         let unsaved = state.scene.has_unsaved_changes;
-        (files, state.scene.shared_scene(), unsaved)
+        (files, file, state.scene.shared_scene(), unsaved)
     };
     let Some(files) = files else {
-        return Ok(Some(Report::default()));
+        return compare_file(state, path, &file, choices);
     };
     let scan = outside::scan(&files, touched, choices)?;
     // What a save writes meanwhile looks like a change.
@@ -170,4 +189,37 @@ fn compare(
     }
     tracing::info!(objects, "The open level follows what changed in its files");
     Ok(Some(report))
+}
+
+/// [`compare`] for a level in one file, which is not followed in place: it is opened again,
+/// and with unsaved edits the person chooses between the editor's and the file's.
+fn compare_file(
+    state: &RwLock<LevelEditorState>,
+    path: &Path,
+    file: &one_file::Handle,
+    choices: &[Choice],
+) -> Result<Option<Report>, String> {
+    let keep = choices.iter().any(|it| matches!(it, Choice::KeepFile));
+    if keep {
+        one_file::keep_editors(file, path)?;
+    } else if choices.iter().any(|it| matches!(it, Choice::TakeFile)) {
+        state.write().scene.pending_ask = Some(Ask::OpenAgain);
+        return Ok(Some(Report::default()));
+    }
+    let file_changed = one_file::is_changed(file, path)?;
+    // Nothing is lost: the level has no edits of its own. A file that is still being
+    // written, or is damaged, does not take its place.
+    let whole = file_changed && level_files::read(path).is_ok();
+    let mut state = state.write();
+    // What a save writes meanwhile looks like a change.
+    let busy = state.scene.cannot_follow();
+    let is_open = state.scene.current_scene.as_deref() == Some(path);
+    if whole && !busy && is_open && !state.scene.has_unsaved_changes {
+        state.scene.pending_ask = Some(Ask::OpenAgain);
+        return Ok(Some(Report::default()));
+    }
+    Ok((!busy).then(|| Report {
+        file_changed,
+        ..Report::default()
+    }))
 }

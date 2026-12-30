@@ -394,6 +394,34 @@ pub fn get_object_layer(world: &World, id: &str) -> Option<String> {
     Some(layer.unwrap_or_default().to_owned())
 }
 
+/// Just the range the object itself is loaded from in a level that streams, in
+/// metres (`engine_backend::scene::level_streaming::LOAD_RANGE_PROP`); empty for
+/// none.
+pub fn get_load_range(world: &World, id: &str) -> Option<String> {
+    let entity = world.entity_for(id)?;
+    let props = &world.get::<RenderProps>(entity)?.props;
+    let metres = engine_backend::scene::level_streaming::load_range_of(props);
+    Some(metres.map_or_else(String::new, |metres| metres.to_string()))
+}
+
+/// Set that range as it was `typed`. What is no range sets none. Whether
+/// anything changed.
+pub fn set_load_range(object: &mut SceneObjectData, typed: &str) -> bool {
+    use engine_backend::scene::level_streaming::{load_range_of, LOAD_RANGE_PROP};
+    let before = load_range_of(&object.props);
+    let typed = typed.trim().parse::<f64>().ok();
+    match typed.filter(|metres| metres.is_finite() && *metres > 0.0) {
+        Some(metres) => {
+            let metres = serde_json::Value::from(metres);
+            object.props.insert(LOAD_RANGE_PROP.to_owned(), metres);
+        }
+        None => {
+            object.props.remove(LOAD_RANGE_PROP);
+        }
+    }
+    load_range_of(&object.props) != before
+}
+
 /// Just the object's `(visible, locked)` flags.
 pub fn get_object_visibility(world: &World, id: &str) -> Option<(bool, bool)> {
     let entity = world.entity_for(id)?;

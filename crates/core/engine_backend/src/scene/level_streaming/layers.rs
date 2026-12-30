@@ -526,6 +526,32 @@ pub fn named_in(props: &HashMap<String, Value>) -> Option<&str> {
     (!layer.is_empty()).then_some(layer)
 }
 
+/// The layer of an object by what the head of its file says besides, which is
+/// from [`heads`](super::heads). `None` too when an older version wrote the file.
+pub fn named_in_head(more: &serde_json::Map<String, Value>) -> Option<&str> {
+    let layer = more.get("props")?.get(LAYER_PROP)?.as_str()?.trim();
+    (!layer.is_empty()).then_some(layer)
+}
+
+/// The layers that objects of `world` name, in the order of their names. It
+/// looks at every object: for a menu that opens, not a frame.
+pub fn named_by_objects(world: &World) -> BTreeSet<String> {
+    let mut layers = BTreeSet::new();
+    for (_, it) in world.query::<&RenderProps>() {
+        if let Some(layer) = named_in(&it.props) {
+            if !layers.contains(layer) {
+                layers.insert(layer.to_owned());
+            }
+        }
+    }
+    layers
+}
+
+/// The names in a `text` as [`OFF_AT_START_KEY`] has it.
+pub fn names_in(text: &str) -> impl Iterator<Item = &str> {
+    text.split(',').map(str::trim).filter(|it| !it.is_empty())
+}
+
 /// Whether an object of `world` names a layer, whoever put the level there. It
 /// looks at every object until one does: for the start of a level, not a tick.
 pub fn are_named_in(world: &World) -> bool {
@@ -646,7 +672,7 @@ pub fn begin(
     saved: BTreeMap<String, LayerSetting>,
 ) {
     let off = world_settings.get(OFF_AT_START_KEY).and_then(Value::as_str);
-    let off = off.unwrap_or_default().split(',').map(str::trim);
+    let off = names_in(off.unwrap_or_default());
     with_state(world, |state| {
         *state = State {
             known: layers.iter().cloned().collect(),
