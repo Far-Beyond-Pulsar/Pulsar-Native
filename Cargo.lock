@@ -3467,9 +3467,11 @@ name = "decals_component"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "engine_backend",
  "engine_class_derive",
  "engine_state",
  "glam 0.33.12",
+ "helio",
  "helio-feature-api",
  "helio-pass-decal",
  "helio-scene-join",
@@ -3493,6 +3495,7 @@ dependencies = [
  "engine_backend",
  "engine_state",
  "glam 0.33.12",
+ "gpui-ce",
  "helio",
  "helio-core",
  "helio-feature-api",
@@ -3511,6 +3514,8 @@ dependencies = [
  "scenedb_api",
  "serde_json",
  "tempfile",
+ "ui",
+ "ui_level_editor",
  "wgpu",
 ]
 
