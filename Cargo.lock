@@ -22820,6 +22820,7 @@ dependencies = [
 name = "vehicles_component"
 version = "0.1.0"
 dependencies = [
+ "audio_api",
  "engine_class_derive",
  "engine_fs",
  "engine_state",
