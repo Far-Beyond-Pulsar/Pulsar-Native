@@ -14865,17 +14865,27 @@ dependencies = [
 
 [[package]]
 name = "publisher_steam_plugin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "engine_backend",
  "engine_fs",
  "engine_state",
+ "inventory",
+ "libloading 0.9.1",
  "plugin_editor_api",
+ "pulsar_events",
  "pulsar_platforms",
  "pulsar_plugins",
+ "pulsar_script_vm",
  "pulsar_settings",
+ "pulsar_world_registry",
  "rust-i18n",
+ "serde",
+ "serde_json",
  "smol",
  "tempfile",
+ "tracing",
+ "twox-hash",
 ]
 
 [[package]]

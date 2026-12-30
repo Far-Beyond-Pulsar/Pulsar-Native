@@ -79,6 +79,8 @@ pub(crate) fn run(
         &pulsar_project::local_plugins::TrustStore::user(),
         platform.family().os(),
     );
+    game.beside
+        .extend(pulsar_platforms::shipped_files(project_root, platform));
     let request = PackageRequest {
         platform,
         project_root: project_root.to_path_buf(),
