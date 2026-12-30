@@ -78,11 +78,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
 use engine_state::settings::{
-    ConfigManager, ConfigValue, FieldType, NamespaceSchema, SchemaEntry, Validator, NS_PROJECT,
+    ConfigManager, ConfigValue, FieldType, NS_PROJECT, NamespaceSchema, SchemaEntry, Validator,
 };
 use pulsar_findings::{Action, Category, Finding, FindingSource, Location, Severity};
 use serde::Deserialize;
@@ -2260,9 +2260,10 @@ mod tests {
         // The settings database holds the schema defaults and no saved value.
         let cfg = config(&[]);
         let info = cfg.list_settings(NS_PROJECT, OWNER).expect("registered");
-        assert!(info
-            .iter()
-            .all(|setting| setting.current_value == setting.default_value));
+        assert!(
+            info.iter()
+                .all(|setting| setting.current_value == setting.default_value)
+        );
     }
 
     /// `streaming.max_texture_size` caps every preset, auto included: the
@@ -2725,9 +2726,10 @@ mod tests {
     fn a_plugins_group_gets_its_own_keys_presets_and_claims() {
         let cfg = config(&[(OWNER, "tests_icons_max_size", int(32))]);
         let info = cfg.list_settings(NS_PROJECT, OWNER).unwrap();
-        assert!(info
-            .iter()
-            .any(|setting| setting.key == "tests_icons_mip_bias"));
+        assert!(
+            info.iter()
+                .any(|setting| setting.key == "tests_icons_mip_bias")
+        );
         // Custom: its own key; the rest from its medium preset (it was not a
         // global setting before, so there is nothing older to inherit).
         let custom = Quality::read(cfg);
