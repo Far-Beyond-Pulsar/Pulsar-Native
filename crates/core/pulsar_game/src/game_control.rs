@@ -15,7 +15,7 @@ use engine_backend::scene::EditorCamera;
 use glam::DVec3;
 
 mod window_options;
-pub use window_options::{Display, WindowMode, WindowRequest};
+pub use window_options::{Display, WindowMode, WindowRequest, WindowState};
 
 /// Who the player's devices belong to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -118,6 +118,7 @@ struct State {
     /// 0: the game has not set a cap; else the cap plus one.
     frame_rate_cap: AtomicU64,
     window: window_options::WindowOptions,
+    graphics: Mutex<crate::player_graphics::PlayerGraphics>,
     levels: Mutex<VecDeque<LevelEvent>>,
 }
 
@@ -132,6 +133,10 @@ fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct GameControl(Arc<State>);
 
 impl GameControl {
+    pub(crate) fn player_graphics(&self) -> MutexGuard<'_, crate::player_graphics::PlayerGraphics> {
+        lock(&self.0.graphics)
+    }
+
     pub fn input_mode(&self) -> InputMode {
         match self.0.input_mode.load(Ordering::SeqCst) {
             0 => InputMode::Game,

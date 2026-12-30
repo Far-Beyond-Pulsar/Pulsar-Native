@@ -75,6 +75,9 @@ pulsar_class    = { workspace = true }
 pulsar_events   = { workspace = true }
 engine_state    = { workspace = true }
 pulsar_settings = { workspace = true }
+# The kinds of the renderer's settings a game's options menu chooses
+# (src/player_graphics.rs); no renderer comes with it.
+helio-settings = { workspace = true }
 # A level that streams says that the world has only part of it.
 pulsar_solids = { workspace = true }
 # Shipped content (#926): the content root (pak or loose files, found from

@@ -3,6 +3,9 @@ use pulsar_config::{ConfigManager, FieldType, NamespaceSchema, SchemaEntry, Vali
 pub const NS: &str = "project";
 pub const OWNER: &str = "graphics";
 
+/// The settings here that a game's options menu may choose.
+pub const PLAYER_KEYS: [&str; 2] = ["bloom_enabled", "bloom_intensity"];
+
 pub fn register(cfg: &'static ConfigManager) {
     let schema = NamespaceSchema::new("Graphics", "Real-time graphics feature toggles and quality")
         .setting(

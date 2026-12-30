@@ -127,6 +127,8 @@ pub mod save;
 // What a running game asks of its host (input mode, quit), and the level
 // events a host follows.
 pub mod game_control;
+/// A player's graphics options over the project's settings.
+pub mod player_graphics;
 
 // Whether the local player possesses a pawn: the gate that keeps the free
 // camera off the keys the pawn listens to. What a possession attaches to the

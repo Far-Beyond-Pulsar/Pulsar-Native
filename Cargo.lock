@@ -15107,6 +15107,7 @@ dependencies = [
  "glam 0.33.12",
  "helio",
  "helio-core",
+ "helio-settings",
  "helio-xr",
  "helio_component",
  "inventory",
