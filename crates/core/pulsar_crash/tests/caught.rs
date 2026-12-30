@@ -33,10 +33,8 @@ fn assert_caught(how: &str, what: &str) -> String {
 fn a_bad_read_is_caught_with_its_stack() {
     let what = if cfg!(windows) {
         "access violation (0xC0000005) reading 0x10"
-    } else if cfg!(target_os = "linux") {
-        "segmentation fault (SIGSEGV) at 0x10"
     } else {
-        "at 0x10"
+        "segmentation fault (SIGSEGV) at 0x10"
     };
     let said = assert_caught("read", what);
     assert!(said.contains("thread: wheel"), "{said}");

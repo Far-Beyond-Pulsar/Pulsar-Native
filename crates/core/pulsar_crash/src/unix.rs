@@ -266,11 +266,26 @@ unsafe fn registers(context: *mut c_void) -> Option<(usize, usize)> {
 }
 
 /// # Safety
+/// `context` is what the system gave the handler.
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+unsafe fn registers(context: *mut c_void) -> Option<(usize, usize)> {
+    // SAFETY: the caller's promise; the machine's part is behind a pointer.
+    let state = unsafe { &(*(*context.cast::<libc::ucontext_t>()).uc_mcontext).__ss };
+    Some((state.__pc as usize, state.__sp as usize))
+}
+
+/// # Safety
+/// `context` is what the system gave the handler.
+#[cfg(all(target_os = "macos", target_arch = "x86_64"))]
+unsafe fn registers(context: *mut c_void) -> Option<(usize, usize)> {
+    // SAFETY: the caller's promise; the machine's part is behind a pointer.
+    let state = unsafe { &(*(*context.cast::<libc::ucontext_t>()).uc_mcontext).__ss };
+    Some((state.__rip as usize, state.__rsp as usize))
+}
+
+/// # Safety
 /// None needed: it is not read.
-#[cfg(not(all(
-    target_os = "linux",
-    any(target_arch = "x86_64", target_arch = "aarch64")
-)))]
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
 unsafe fn registers(_context: *mut c_void) -> Option<(usize, usize)> {
     None
 }
