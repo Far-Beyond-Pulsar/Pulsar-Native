@@ -32,6 +32,7 @@ pub mod asset_ref_editor;
 pub mod asset_thumbnails;
 pub mod canvas_edits;
 pub mod card_values;
+pub mod chrome;
 pub mod close_hooks;
 pub mod code_background;
 pub mod command_palette;
@@ -57,7 +58,6 @@ pub mod property_editor_registry;
 pub mod radial_menu;
 pub mod reflected_list;
 pub mod reflected_properties_panel;
-pub mod shared;
 pub mod shared_state;
 pub mod text_line_editor;
 mod texture_asset_editor;
@@ -90,7 +90,6 @@ pub use reflected_properties_panel::{
     decorate_property_override, render_property_row_runtime, PropertyOverride,
     PropertyStateManager, ReflectedPropertiesPanelConfig,
 };
-pub use shared::{PropertyField, StatusBar, Toolbar, ToolbarButton, ViewportControls};
 pub use ui_shell::ThemePicker;
 pub use ui_shell::{editor_tools, profile_dropdown, theme_dropdown};
 pub use ui_shell::{ProfileDropdown, ProfileDropdownEvent};

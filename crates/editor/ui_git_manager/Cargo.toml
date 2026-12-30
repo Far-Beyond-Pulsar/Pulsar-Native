@@ -13,6 +13,8 @@ inventory.workspace = true
 pulsar_plugins = { workspace = true }
 ui = { workspace = true, features = ["tree-sitter-languages"] }
 ui_shell = { workspace = true }
+# The frame every panel is built in (`ui_common::chrome`).
+ui_common = { workspace = true }
 engine_fs.workspace = true
 engine_state = { workspace = true }
 directories = { workspace = true }

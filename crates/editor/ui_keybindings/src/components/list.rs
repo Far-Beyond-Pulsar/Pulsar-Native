@@ -103,7 +103,7 @@ fn render_row(ix: usize, entry: ActionEntry, cx: &mut Context<KeybindingsWindow>
         .id(("keybinding-row", ix))
         .w_full()
         .h(px(ROW_HEIGHT))
-        .px_4()
+        .px_3()
         .gap_4()
         .items_center()
         .border_b_1()

@@ -13,6 +13,7 @@ use ui::{
     menu::context_menu::ContextMenuExt as _,
     v_flex,
 };
+use ui_common::chrome;
 
 const ROW_HEIGHT: f32 = 28.0;
 const INDENT: f32 = 12.0;
@@ -67,14 +68,9 @@ pub(crate) fn render_changes_panel(
                     }
                 )
             });
-        h_flex()
-            .h(px(30.))
-            .flex_shrink_0()
+        chrome::header(cx)
+            // Its checkbox stands over those of the files below.
             .px_2()
-            .gap_2()
-            .items_center()
-            .border_b_1()
-            .border_color(border)
             .child(
                 Checkbox::new("select-all-changes")
                     .checked(all_staged)

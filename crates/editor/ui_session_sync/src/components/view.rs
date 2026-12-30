@@ -11,6 +11,7 @@ use ui::{
     spinner::Spinner,
     v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
 };
+use ui_common::chrome;
 
 use super::{
     kit::{icon_tile, identity_header, path_cell, pill, state_card, tones},
@@ -302,14 +303,7 @@ impl JoinScreen {
                     .on_click(cx.listener(move |this, _, _, cx| this.choose_all(choice, cx))),
             )
         };
-        v_flex()
-            .w_full()
-            .flex_none()
-            .gap_2()
-            .px_4()
-            .py_2()
-            .border_b_1()
-            .border_color(theme.border)
+        chrome::stacked_header(cx)
             .child(
                 h_flex()
                     .w_full()

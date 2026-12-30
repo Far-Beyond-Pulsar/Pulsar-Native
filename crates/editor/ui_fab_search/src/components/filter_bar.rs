@@ -1,5 +1,6 @@
 use gpui::{prelude::*, *};
 use ui::{ActiveTheme, StyledExt};
+use ui_common::chrome;
 
 use crate::FabSearchWindow;
 use crate::utils::actions::{LicenseFilter, SortBy};
@@ -21,17 +22,8 @@ pub fn render_filter_bar(
     let lic_label = window.filter_license.label();
     let show_lic = window.show_license_menu;
 
-    let filter_bar = div()
-        .w_full()
-        .px_4()
-        .py_2()
-        .border_b_1()
-        .border_color(border_col)
-        .flex()
-        .flex_row()
+    let filter_bar = chrome::toolbar(cx)
         .flex_wrap()
-        .gap_2()
-        .items_center()
         .child(
             div()
                 .text_xs()
@@ -62,7 +54,7 @@ pub fn render_filter_bar(
                     }
                 }))
         }))
-        .child(div().w(px(1.0)).h(px(16.0)).bg(border_col))
+        .child(chrome::divider(cx))
         .child(
             div()
                 .id("f-dl")
@@ -126,7 +118,7 @@ pub fn render_filter_bar(
                     }
                 })),
         )
-        .child(div().w(px(1.0)).h(px(16.0)).bg(border_col))
+        .child(chrome::divider(cx))
         .child(
             div()
                 .id("f-lic")

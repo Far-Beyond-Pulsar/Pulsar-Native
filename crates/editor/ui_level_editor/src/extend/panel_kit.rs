@@ -174,6 +174,7 @@ where
     let (dec_state, dec_apply) = (state.clone(), apply.clone());
     let dec = Button::new(format!("{control_id}_dec"))
         .icon(IconName::Minus)
+        .tooltip("Decrease")
         .xsmall()
         .ghost()
         .disabled(value <= min)
@@ -183,6 +184,7 @@ where
 
     let inc = Button::new(format!("{control_id}_inc"))
         .icon(IconName::Plus)
+        .tooltip("Increase")
         .xsmall()
         .ghost()
         .disabled(value >= max)

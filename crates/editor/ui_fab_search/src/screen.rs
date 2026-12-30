@@ -12,6 +12,7 @@ use ui::{
     scroll::ScrollbarState,
     v_flex,
 };
+use ui_common::chrome;
 
 use crate::components;
 use crate::parser::{SketchfabMe, SketchfabModel, SketchfabModelDetail};
@@ -534,7 +535,7 @@ impl Render for FabSearchWindow {
                                         crate::handlers::on_begin_search(this, cx);
                                     }),
                                 ))
-                                .child(div().w(px(1.0)).h(px(20.0)).bg(border_col))
+                                .child(chrome::divider(cx))
                                 .child(auth_section)
                                 .when(show_dl_btn, |el| {
                                     let dl_label = if active_dl > 0 {
@@ -542,7 +543,7 @@ impl Render for FabSearchWindow {
                                     } else {
                                         format!("\u{2193} {} done", dl_count)
                                     };
-                                    el.child(div().w(px(1.0)).h(px(20.0)).bg(border_col)).child(
+                                    el.child(chrome::divider(cx)).child(
                                         Button::new("dl-mgr-btn").label(dl_label).on_click(
                                             cx.listener(|this, _, _, cx| {
                                                 this.show_download_manager =

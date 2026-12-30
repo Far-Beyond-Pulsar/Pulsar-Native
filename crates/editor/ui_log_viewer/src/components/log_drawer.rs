@@ -8,6 +8,7 @@ use ui::{
     table::{Column, Table, TableDelegate},
     v_flex, ActiveTheme as _, ContextModal, IconName,
 };
+use ui_common::chrome;
 
 const MAX_BUFFERED_LINES: usize = 250_000;
 const TRIM_CHUNK_LINES: usize = 10_000;
@@ -825,15 +826,8 @@ impl Render for LogDrawer {
             .size_full()
             .bg(theme.background)
             .child(
-                h_flex()
-                    .w_full()
-                    .h(px(44.0))
-                    .px_4()
-                    .items_center()
+                chrome::toolbar(cx)
                     .justify_between()
-                    .bg(theme.background.opacity(0.98))
-                    .border_b_1()
-                    .border_color(theme.border.opacity(0.4))
                     .child(div().text_color(theme.muted_foreground).child(format!(
                         "{} shown | {} buffered | {} seen | {} dropped",
                         visible_count, buffered_count, total_seen, dropped_total
@@ -861,15 +855,7 @@ impl Render for LogDrawer {
                     ),
             )
             .child(
-                h_flex()
-                    .w_full()
-                    .h(px(44.0))
-                    .px_4()
-                    .items_center()
-                    .gap_2()
-                    .bg(theme.background.opacity(0.94))
-                    .border_b_1()
-                    .border_color(theme.border.opacity(0.35))
+                chrome::toolbar(cx)
                     .child(match self.search_input.as_ref() {
                         Some(search_input) => div()
                             .flex_1()

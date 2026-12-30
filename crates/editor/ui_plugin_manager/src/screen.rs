@@ -15,6 +15,7 @@ use ui::{
     input::{InputEvent, InputState, TextInput},
     v_flex, ActiveTheme as _, Icon, IconName, Selectable as _, StyledExt, TitleBar,
 };
+use ui_common::chrome;
 use ui_common::in_task::InTask as _;
 use ui_common::PulsarWindowExt as _;
 
@@ -665,14 +666,7 @@ fn render_extension_toolbar(
     if narrow {
         // Search on its own row, filters wrapping below it: the drawer is too
         // narrow for one toolbar row.
-        return v_flex()
-            .w_full()
-            .flex_shrink_0()
-            .px_3()
-            .py_2()
-            .gap_2()
-            .border_b_1()
-            .border_color(cx.theme().border.opacity(0.8))
+        return chrome::stacked_header(cx)
             .child(div().w_full().child(search))
             .child(
                 h_flex()
@@ -686,15 +680,7 @@ fn render_extension_toolbar(
             .into_any_element();
     }
 
-    h_flex()
-        .w_full()
-        .flex_shrink_0()
-        .px_4()
-        .py_2()
-        .gap_2()
-        .items_center()
-        .border_b_1()
-        .border_color(cx.theme().border.opacity(0.8))
+    chrome::toolbar(cx)
         .child(div().w(px(300.)).child(search))
         .children(buttons)
         .child(div().flex_1())
@@ -965,15 +951,8 @@ fn render_list_pane(
         .min_h_0()
         .overflow_hidden()
         .child(
-            h_flex()
-                .w_full()
-                .h(px(36.))
-                .flex_shrink_0()
-                .px_3()
-                .items_center()
+            chrome::header(cx)
                 .justify_between()
-                .border_b_1()
-                .border_color(cx.theme().border.opacity(0.7))
                 .child(
                     div()
                         .text_xs()
@@ -1042,15 +1021,8 @@ fn render_footer(
     narrow: bool,
     cx: &mut Context<PluginManagerWindow>,
 ) -> impl IntoElement {
-    let mut footer = h_flex()
-        .w_full()
-        .h(px(26.))
-        .flex_shrink_0()
-        .px_3()
-        .items_center()
+    let mut footer = chrome::status_bar(cx)
         .justify_between()
-        .border_t_1()
-        .border_color(cx.theme().border.opacity(0.75))
         .text_xs()
         .text_color(cx.theme().muted_foreground)
         .child(format!(

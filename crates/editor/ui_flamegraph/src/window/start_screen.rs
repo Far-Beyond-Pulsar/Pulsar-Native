@@ -15,6 +15,7 @@ use ui::{
     button::ButtonVariants, input::TextInput, scroll::ScrollbarAxis, Disableable, Icon, Selectable,
     Sizable, StyledExt,
 };
+use ui_common::chrome;
 
 /// Recent sessions listed in the sidebar.
 const MAX_RECENT: usize = 8;
@@ -238,16 +239,7 @@ impl FlamegraphWindow {
                     cx.notify();
                 }))
         });
-        h_flex()
-            .w_full()
-            .flex_shrink_0()
-            .px_3()
-            .py_2()
-            .gap_2()
-            .items_center()
-            .border_b_1()
-            .border_color(theme.border)
-            .bg(theme.sidebar)
+        chrome::toolbar(cx)
             .child(
                 div().w(px(300.0)).child(
                     TextInput::new(&self.search).small().cleanable().prefix(

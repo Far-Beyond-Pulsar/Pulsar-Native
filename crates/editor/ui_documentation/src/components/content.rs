@@ -11,6 +11,7 @@ use ui::{
     text::TextView,
     v_flex,
 };
+use ui_common::chrome;
 
 use crate::DocumentationWindow;
 use crate::handlers;
@@ -93,16 +94,8 @@ impl DocumentationWindow {
         let category = self.current_category;
         let crumbs = self.crumbs();
 
-        h_flex()
-            .w_full()
-            .h(px(44.0))
-            .flex_none()
-            .px_4()
-            .gap_3()
-            .items_center()
+        chrome::toolbar(cx)
             .justify_between()
-            .border_b_1()
-            .border_color(theme.border)
             .child(
                 h_flex()
                     .min_w_0()

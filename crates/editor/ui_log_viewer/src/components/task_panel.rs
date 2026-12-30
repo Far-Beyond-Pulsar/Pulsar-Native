@@ -28,6 +28,7 @@ use ui::{
     v_flex, v_virtual_list, ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt as _,
     TitleBar,
 };
+use ui_common::chrome;
 
 const ROW_HEIGHT: f32 = 72.0;
 const THREAD_ROW_HEIGHT: f32 = 28.0;
@@ -726,14 +727,7 @@ fn render_detail(
         .border_l_1()
         .border_color(theme.border)
         .child(
-            h_flex()
-                .w_full()
-                .px_4()
-                .py_2()
-                .gap_2()
-                .items_center()
-                .border_b_1()
-                .border_color(theme.border.opacity(0.5))
+            chrome::header(cx)
                 .child(
                     div()
                         .flex_1()

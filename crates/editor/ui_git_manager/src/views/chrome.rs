@@ -10,8 +10,7 @@ use ui::{
     input::TextInput,
     v_flex,
 };
-
-pub(crate) const TOP_BAR_HEIGHT: f32 = 40.0;
+use ui_common::chrome;
 
 fn source_build_root() -> Option<std::path::PathBuf> {
     engine_state::EngineContext::global().and_then(|ctx| {
@@ -28,9 +27,8 @@ pub(crate) fn render_top_bar(
     cx: &mut Context<GitManager>,
 ) -> impl IntoElement + use<> {
     let theme = cx.theme();
-    let (border, tab_bar, muted_fg, foreground, primary, warning, radius, muted_bg) = (
+    let (border, muted_fg, foreground, primary, warning, radius, muted_bg) = (
         theme.border,
-        theme.tab_bar,
         theme.muted_foreground,
         theme.foreground,
         theme.primary,
@@ -45,33 +43,23 @@ pub(crate) fn render_top_bar(
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| gm.project_path.display().to_string());
 
-    let mut bar = h_flex()
-        .w_full()
-        .h(px(TOP_BAR_HEIGHT))
-        .flex_shrink_0()
-        .px_3()
-        .gap_2()
-        .items_center()
-        .bg(tab_bar)
-        .border_b_1()
-        .border_color(border)
-        .child(
-            h_flex()
-                .gap_1p5()
-                .items_center()
-                .child(
-                    Icon::new(IconName::Folder)
-                        .size(px(14.))
-                        .text_color(muted_fg),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(foreground)
-                        .child(repo_name),
-                ),
-        );
+    let mut bar = chrome::toolbar(cx).child(
+        h_flex()
+            .gap_1p5()
+            .items_center()
+            .child(
+                Icon::new(IconName::Folder)
+                    .size(px(14.))
+                    .text_color(muted_fg),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(foreground)
+                    .child(repo_name),
+            ),
+    );
 
     if ready {
         let branch = gm.repo_state.current_branch.clone();
@@ -198,7 +186,7 @@ pub(crate) fn render_top_bar(
                     )
                     .children(ahead_label.map(|n| pill(n, primary, false))),
             )
-            .child(div().w(px(1.)).h(px(18.)).bg(border))
+            .child(chrome::divider(cx))
             .child(layout_toggle(gm.layout, cx));
     } else {
         bar = bar.child(div().flex_1());
@@ -350,6 +338,7 @@ pub(crate) fn render_banners(
             .child(
                 Button::new("dismiss-err")
                     .icon(IconName::Close)
+                    .tooltip("Dismiss")
                     .ghost()
                     .compact()
                     .on_click(cx.listener(|this, _, _, cx| this.dismiss_error(cx))),

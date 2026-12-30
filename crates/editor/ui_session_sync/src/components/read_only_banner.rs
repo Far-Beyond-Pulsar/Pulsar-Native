@@ -202,16 +202,8 @@ impl Render for ReadOnlyBanner {
             .flex_none()
             .when_some(self.shown, |e, shown| {
                 e.child(
-                    h_flex()
+                    chrome::banner(warning)
                         .debug_selector(|| "read-only-banner".to_owned())
-                        .w_full()
-                        .gap_3()
-                        .px_4()
-                        .py_1p5()
-                        .items_center()
-                        .border_b_1()
-                        .border_color(warning.opacity(0.4))
-                        .bg(warning.opacity(0.12))
                         .child(Icon::new(IconName::Lock).small().text_color(warning))
                         .child(
                             div()

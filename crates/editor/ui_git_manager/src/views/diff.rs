@@ -8,6 +8,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     h_flex, v_flex,
 };
+use ui_common::chrome;
 
 pub(crate) fn render_diff_panel(
     gm: &mut GitManager,
@@ -33,14 +34,7 @@ pub(crate) fn render_diff_panel(
         None => (path.clone(), String::new()),
     };
 
-    let header = h_flex()
-        .h(px(32.))
-        .flex_shrink_0()
-        .px_3()
-        .gap_2()
-        .items_center()
-        .border_b_1()
-        .border_color(border)
+    let header = chrome::header(cx)
         .child(
             div()
                 .text_xs()

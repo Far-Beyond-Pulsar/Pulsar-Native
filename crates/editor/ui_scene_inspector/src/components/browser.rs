@@ -3,6 +3,7 @@
 
 use gpui::{prelude::*, *};
 use ui::{h_flex, input::TextInput, v_flex, ActiveTheme, Icon, IconName, Sizable as _};
+use ui_common::chrome;
 
 use crate::components::widgets::{chip, empty_state, virtual_list, MONO};
 use crate::screen::SceneInspectorView;
@@ -73,12 +74,7 @@ impl SceneInspectorView {
             .size_full()
             .bg(theme.sidebar)
             .child(
-                v_flex()
-                    .flex_none()
-                    .gap_2()
-                    .p_2()
-                    .border_b_1()
-                    .border_color(theme.border)
+                chrome::stacked_header(cx)
                     .child(h_flex().gap_1().flex_wrap().children(modes))
                     .child(
                         TextInput::new(&self.search)

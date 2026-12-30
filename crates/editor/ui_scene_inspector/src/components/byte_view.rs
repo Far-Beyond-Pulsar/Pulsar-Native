@@ -14,6 +14,7 @@ use ui::{
     input::TextInput,
     v_flex, ActiveTheme, Disableable as _, IconName, Sizable as _,
 };
+use ui_common::chrome;
 
 use crate::components::widgets::{caption, chip, empty_state, region_color, MONO};
 use crate::screen::{ByteScope, DataTab, SceneInspectorView};
@@ -144,7 +145,6 @@ impl SceneInspectorView {
     }
 
     fn byte_toolbar(&self, data: &ComponentData, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme().clone();
         let scope = self.bytes.scope;
         let column_label = match self
             .index
@@ -176,16 +176,9 @@ impl SceneInspectorView {
         let pages = self.page_count();
         let page = self.bytes.page;
 
-        h_flex()
-            .w_full()
-            .flex_none()
+        chrome::header(cx)
             .flex_wrap()
-            .items_center()
             .gap_1()
-            .px_3()
-            .py_1p5()
-            .border_b_1()
-            .border_color(theme.border)
             .child(chip(
                 "scope-value",
                 "This entity",
@@ -215,6 +208,7 @@ impl SceneInspectorView {
                         .ghost()
                         .xsmall()
                         .icon(IconName::ChevronLeft)
+                        .tooltip("Previous page")
                         .disabled(page == 0)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             this.set_page(page.saturating_sub(1), cx)
@@ -226,6 +220,7 @@ impl SceneInspectorView {
                         .ghost()
                         .xsmall()
                         .icon(IconName::ChevronRight)
+                        .tooltip("Next page")
                         .disabled(page + 1 >= pages)
                         .on_click(cx.listener(move |this, _, _, cx| this.set_page(page + 1, cx))),
                 )

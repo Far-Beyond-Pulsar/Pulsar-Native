@@ -2,6 +2,7 @@ use gpui::{
     prelude::FluentBuilder as _, px, Context, FontWeight, IntoElement, ParentElement, Styled,
 };
 
+use crate::chrome;
 use ui::{button::Button, h_flex, v_flex, ActiveTheme, Icon, IconName, Sizable};
 
 pub fn render_header<V>(
@@ -15,15 +16,8 @@ pub fn render_header<V>(
     let selected_badge_label = selected_badge_label.into();
     let menu_button_id = menu_button_id.into();
 
-    h_flex()
-        .w_full()
-        .px_4()
-        .py_3()
+    chrome::header(cx)
         .justify_between()
-        .items_center()
-        .bg(cx.theme().sidebar)
-        .border_b_1()
-        .border_color(cx.theme().border)
         .child(
             h_flex()
                 .gap_3()

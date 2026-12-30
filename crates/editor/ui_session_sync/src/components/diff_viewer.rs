@@ -13,6 +13,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     h_flex, v_flex, ActiveTheme as _, Icon, IconName,
 };
+use ui_common::chrome;
 
 const FONT_FAMILY: &str = "JetBrains Mono";
 const FONT_SIZE: f32 = 13.0;
@@ -496,12 +497,7 @@ impl DiffViewer {
             .border_color(cx.theme().border)
             .bg(cx.theme().sidebar)
             .child(
-                h_flex()
-                    .h(px(36.))
-                    .px_3()
-                    .items_center()
-                    .border_b_1()
-                    .border_color(cx.theme().border)
+                chrome::header(cx)
                     .child(
                         div()
                             .text_xs()
@@ -591,14 +587,7 @@ impl DiffViewer {
             .next()
             .unwrap_or(&file.path)
             .to_owned();
-        let header = h_flex()
-            .h(px(36.))
-            .flex_shrink_0()
-            .px_3()
-            .gap_2()
-            .items_center()
-            .border_b_1()
-            .border_color(cx.theme().border)
+        let header = chrome::header(cx)
             .child(
                 Icon::new(IconName::Code)
                     .size(px(14.))

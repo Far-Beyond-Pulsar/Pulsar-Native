@@ -13,6 +13,7 @@ use ui::{
     dock::DockPlacement,
     h_flex, ActiveTheme as _, Icon, IconName, StyledExt as _,
 };
+use ui_common::chrome;
 use ui_multiuser_status::render_status_bar_indicator;
 
 use super::PulsarApp;
@@ -272,7 +273,7 @@ impl PulsarApp {
                             // progress; a click lists every server.
                             .children(self.render_language_server_entries(&server_entries, cx)),
                     )
-                    .child(div().w(px(1.)).h(px(18.)).bg(cx.theme().border))
+                    .child(chrome::divider(cx))
                     // Render plugin statusbar buttons for right position
                     .children(
                         self.render_plugin_statusbar_buttons(StatusbarPosition::Right, cx)
@@ -342,7 +343,7 @@ impl PulsarApp {
             .children(self.render_editor_tool_buttons(cx))
             // Render plugin statusbar buttons for left position
             .children(self.render_plugin_statusbar_buttons(StatusbarPosition::Left, cx))
-            .child(div().w(px(1.)).h(px(18.)).bg(cx.theme().border))
+            .child(chrome::divider(cx))
     }
 
     /// The project name that opens the project switcher.

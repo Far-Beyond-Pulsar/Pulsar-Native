@@ -10,6 +10,7 @@ use ui::{
     input::{InputState, TextInput},
     v_flex, v_virtual_list, ActiveTheme, VirtualListScrollHandle,
 };
+use ui_common::chrome;
 
 // ─── Sort state ───────────────────────────────────────────────────────────────
 
@@ -281,15 +282,7 @@ impl Render for CallerSitesPanel {
             .bg(theme.background)
             // ── Toolbar ─────────────────────────────────────────────────────
             .child(
-                h_flex()
-                    .w_full()
-                    .px_3()
-                    .py_2()
-                    .gap_2()
-                    .items_center()
-                    .bg(theme.sidebar)
-                    .border_b_1()
-                    .border_color(theme.border)
+                chrome::toolbar(cx)
                     .child(
                         div()
                             .text_sm()

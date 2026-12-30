@@ -11,6 +11,7 @@ use gpui::{prelude::FluentBuilder as _, *};
 use ui::{
     ActiveTheme as _, Icon, IconName, h_flex, menu::context_menu::ContextMenuExt as _, v_flex,
 };
+use ui_common::chrome;
 
 const ROW_HEIGHT: f32 = 26.0;
 const INDENT: f32 = 12.0;
@@ -173,21 +174,11 @@ fn render_files(gm: &mut GitManager, cx: &mut Context<GitManager>) -> AnyElement
         })
         .unwrap_or_default();
     let theme = cx.theme();
-    let (border, muted_fg, success, danger) = (
-        theme.border,
-        theme.muted_foreground,
-        theme.success,
-        theme.danger,
-    );
+    let (muted_fg, success, danger) = (theme.muted_foreground, theme.success, theme.danger);
 
-    let summary = h_flex()
-        .h(px(28.))
-        .flex_shrink_0()
+    let summary = chrome::header(cx)
+        // The files below are set in this far.
         .px_2()
-        .gap_2()
-        .items_center()
-        .border_b_1()
-        .border_color(border)
         .child(
             div()
                 .flex_1()

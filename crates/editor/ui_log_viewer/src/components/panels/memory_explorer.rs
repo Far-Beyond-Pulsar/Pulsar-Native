@@ -38,6 +38,7 @@ use ui::{
     dock::{Panel, PanelEvent},
     h_flex, v_flex, ActiveTheme,
 };
+use ui_common::chrome;
 use ui_common::in_task::InTask as _;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -605,16 +606,8 @@ impl Render for MemoryExplorerPanel {
         let theme = cx.theme().clone();
         let tracking = is_tracking_active();
 
-        let toolbar = h_flex()
-            .w_full()
-            .px_3()
-            .py_2()
-            .gap_2()
-            .items_center()
+        let toolbar = chrome::toolbar(cx)
             .flex_wrap()
-            .bg(theme.sidebar)
-            .border_b_1()
-            .border_color(theme.border)
             .child(self.chip(
                 "view-heap",
                 "Heap",

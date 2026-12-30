@@ -9,6 +9,7 @@ use ui::{
     popup_menu::PopupMenuExt,
     v_flex, ActiveTheme as _, IconName, Sizable as _,
 };
+use ui_common::chrome;
 
 use crate::components::{kind_color, kind_icon, kind_label};
 use crate::screen::TypeDebuggerDrawer;
@@ -34,14 +35,7 @@ pub fn render_header(
         },
     };
 
-    v_flex()
-        .w_full()
-        .gap_3()
-        .px_4()
-        .py_3()
-        .border_b_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().sidebar)
+    chrome::stacked_header(cx)
         .child(
             h_flex()
                 .w_full()

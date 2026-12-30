@@ -121,6 +121,7 @@ where
                             .child(
                                 Button::new(format!("{id}_dec"))
                                     .icon(IconName::Minus)
+                                    .tooltip("Decrease")
                                     .small()
                                     .ghost()
                                     .disabled(value <= min)
@@ -147,6 +148,7 @@ where
                             .child(
                                 Button::new(format!("{id}_inc"))
                                     .icon(IconName::Plus)
+                                    .tooltip("Increase")
                                     .small()
                                     .ghost()
                                     .disabled(value >= max)

@@ -8,6 +8,7 @@ use ui::{
     input::TextInput,
     v_flex, ActiveTheme, Icon, IconName, Sizable as _,
 };
+use ui_common::chrome;
 
 use crate::components::widgets::{empty_state, virtual_list, MONO};
 use crate::screen::SceneInspectorView;
@@ -51,14 +52,7 @@ impl SceneInspectorView {
         v_flex()
             .size_full()
             .child(
-                h_flex()
-                    .flex_none()
-                    .gap_2()
-                    .items_center()
-                    .px_3()
-                    .py_1p5()
-                    .border_b_1()
-                    .border_color(theme.border)
+                chrome::header(cx)
                     .child(
                         div().flex_1().child(
                             TextInput::new(&self.field_search)
