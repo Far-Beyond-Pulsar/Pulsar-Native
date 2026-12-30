@@ -886,6 +886,13 @@ impl EmbeddedGame {
                         .publish_input(pulsar_events::builtin::KeyUp { key });
                 }
             }
+            input_kind::TEXT => {
+                let typed = char::from_u32(ev.button_or_key)
+                    .and_then(|c| pulsar_events::builtin::TextTyped::of(c.encode_utf8(&mut [0; 4])));
+                if let Some(typed) = typed {
+                    self.session.tick_loop.publish_input(typed);
+                }
+            }
             input_kind::MOUSE_BUTTON => {
                 let button = i64::from(ev.button_or_key);
                 let bit = 1u32.checked_shl(ev.button_or_key).unwrap_or(0);
