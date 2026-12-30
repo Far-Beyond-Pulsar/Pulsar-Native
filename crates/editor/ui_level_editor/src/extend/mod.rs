@@ -243,6 +243,25 @@ pub fn bind_level_editor_shortcuts(cx: &mut gpui::App) {
         gpui::KeyBinding::new("secondary-d", DuplicateObject, CONTEXT),
         gpui::KeyBinding::new("secondary-s", SaveScene, Some("LevelEditor")),
     ]);
+    macro_rules! bookmarks {
+        ($($key:literal $set:ident $jump:ident),*) => {
+            cx.bind_keys([$(
+                gpui::KeyBinding::new(concat!("secondary-", $key), $set, CONTEXT),
+                gpui::KeyBinding::new($key, $jump, CONTEXT),
+            )*]);
+        };
+    }
+    bookmarks!(
+        "1" SetCameraBookmark1 JumpToCameraBookmark1,
+        "2" SetCameraBookmark2 JumpToCameraBookmark2,
+        "3" SetCameraBookmark3 JumpToCameraBookmark3,
+        "4" SetCameraBookmark4 JumpToCameraBookmark4,
+        "5" SetCameraBookmark5 JumpToCameraBookmark5,
+        "6" SetCameraBookmark6 JumpToCameraBookmark6,
+        "7" SetCameraBookmark7 JumpToCameraBookmark7,
+        "8" SetCameraBookmark8 JumpToCameraBookmark8,
+        "9" SetCameraBookmark9 JumpToCameraBookmark9
+    );
 }
 
 // ── Level kinds ─────────────────────────────────────────────────────────────

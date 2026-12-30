@@ -459,6 +459,7 @@ impl Render for LevelEditorPanel {
                     div().child("Loading workspace...").into_any_element()
                 },
             );
+        content = Self::on_camera_bookmarks(content, cx);
         for shortcut in crate::extend::mode_shortcuts(mode.0) {
             let panel = cx.entity();
             content = content.on_boxed_action(&*(shortcut.action)(), move |_, window, cx| {

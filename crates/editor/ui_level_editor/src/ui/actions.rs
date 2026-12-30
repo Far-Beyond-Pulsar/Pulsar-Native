@@ -28,6 +28,42 @@ actions!(
         MoveObjectUp,
         /// Move the selected object down in the hierarchy.
         MoveObjectDown,
+        /// Remember this view as bookmark 1.
+        SetCameraBookmark1,
+        /// Remember this view as bookmark 2.
+        SetCameraBookmark2,
+        /// Remember this view as bookmark 3.
+        SetCameraBookmark3,
+        /// Remember this view as bookmark 4.
+        SetCameraBookmark4,
+        /// Remember this view as bookmark 5.
+        SetCameraBookmark5,
+        /// Remember this view as bookmark 6.
+        SetCameraBookmark6,
+        /// Remember this view as bookmark 7.
+        SetCameraBookmark7,
+        /// Remember this view as bookmark 8.
+        SetCameraBookmark8,
+        /// Remember this view as bookmark 9.
+        SetCameraBookmark9,
+        /// Fly to camera bookmark 1.
+        JumpToCameraBookmark1,
+        /// Fly to camera bookmark 2.
+        JumpToCameraBookmark2,
+        /// Fly to camera bookmark 3.
+        JumpToCameraBookmark3,
+        /// Fly to camera bookmark 4.
+        JumpToCameraBookmark4,
+        /// Fly to camera bookmark 5.
+        JumpToCameraBookmark5,
+        /// Fly to camera bookmark 6.
+        JumpToCameraBookmark6,
+        /// Fly to camera bookmark 7.
+        JumpToCameraBookmark7,
+        /// Fly to camera bookmark 8.
+        JumpToCameraBookmark8,
+        /// Fly to camera bookmark 9.
+        JumpToCameraBookmark9,
         // Scene operations
         NewScene,
         OpenScene,

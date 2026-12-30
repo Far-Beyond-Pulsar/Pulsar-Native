@@ -27,6 +27,7 @@
 //! directly with the renderer (`SceneDomain::shared_scene`).
 
 pub mod build;
+pub(crate) mod camera_bookmarks;
 pub mod editor;
 mod held;
 pub mod hierarchy;

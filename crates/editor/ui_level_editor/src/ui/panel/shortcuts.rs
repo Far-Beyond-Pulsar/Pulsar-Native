@@ -3,6 +3,7 @@
 //! window can change them.
 
 use super::*;
+use crate::state::camera_bookmarks;
 
 impl LevelEditorPanel {
     /// Notes each key press for [`Self::shortcut_taken`]: a binding runs its
@@ -171,5 +172,76 @@ impl LevelEditorPanel {
             );
         }
         cx.notify();
+    }
+
+    fn set_camera_bookmark(&mut self, slot: u8, window: &mut Window, cx: &mut Context<Self>) {
+        use ui::notification::Notification;
+        if self.shortcut_taken(window, cx) {
+            return;
+        }
+        let Some(camera) = self.current_editor_camera_state() else {
+            return;
+        };
+        let level = self.shared_state.read().scene.current_scene.clone();
+        let saved = match (engine_state::get_project_path(), level) {
+            (Some(project), Some(level)) => {
+                camera_bookmarks::set(project.as_ref(), &level, slot, camera)
+            }
+            _ => Err(anyhow::anyhow!("Save the level first")),
+        };
+        let notification = match saved {
+            Ok(()) => Notification::success(format!("Camera bookmark {slot} set")),
+            Err(error) => Notification::error("Camera bookmark not set").message(error.to_string()),
+        };
+        window.push_notification(notification, cx);
+    }
+
+    fn jump_to_camera_bookmark(&mut self, slot: u8, window: &mut Window, cx: &mut Context<Self>) {
+        let key = self
+            .pressed_key
+            .as_ref()
+            .map(|press| press.keystroke.clone());
+        // The number also enters a shape's edit mode, which comes first.
+        if self.shortcut_taken(window, cx) || key.is_some_and(|key| self.key_enters_mode(&key, cx))
+        {
+            return;
+        }
+        let level = self.shared_state.read().scene.current_scene.clone();
+        let (Some(project), Some(level)) = (engine_state::get_project_path(), level) else {
+            return;
+        };
+        if let Some(camera) = camera_bookmarks::get(project.as_ref(), &level, slot) {
+            self.fly_editor_camera_to(&camera);
+        }
+    }
+
+    /// Adds the bookmark actions' listeners to `content`.
+    pub(super) fn on_camera_bookmarks<E: InteractiveElement>(
+        content: E,
+        cx: &mut Context<Self>,
+    ) -> E {
+        macro_rules! listen {
+            ($($slot:literal $set:ident $jump:ident),*) => {
+                content$(
+                    .on_action(cx.listener(|this, _: &$set, window, cx| {
+                        this.set_camera_bookmark($slot, window, cx)
+                    }))
+                    .on_action(cx.listener(|this, _: &$jump, window, cx| {
+                        this.jump_to_camera_bookmark($slot, window, cx)
+                    }))
+                )*
+            };
+        }
+        listen!(
+            1 SetCameraBookmark1 JumpToCameraBookmark1,
+            2 SetCameraBookmark2 JumpToCameraBookmark2,
+            3 SetCameraBookmark3 JumpToCameraBookmark3,
+            4 SetCameraBookmark4 JumpToCameraBookmark4,
+            5 SetCameraBookmark5 JumpToCameraBookmark5,
+            6 SetCameraBookmark6 JumpToCameraBookmark6,
+            7 SetCameraBookmark7 JumpToCameraBookmark7,
+            8 SetCameraBookmark8 JumpToCameraBookmark8,
+            9 SetCameraBookmark9 JumpToCameraBookmark9
+        )
     }
 }
