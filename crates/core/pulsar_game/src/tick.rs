@@ -153,6 +153,8 @@ pub struct TickLoop {
     levels: levels::LevelFlow,
     /// Saved games: what changed in the level, and what is being written.
     saves: saves::SaveFlow,
+    /// The language the game is shown in.
+    pub(crate) language: crate::localization::tick::LanguageFlow,
     /// The part of the world this server has, when it is divided.
     zoned: Option<zones::Zoned>,
     /// The editor that sends this game its changed code.
@@ -328,6 +330,7 @@ impl TickLoop {
             script_stats: ScriptStats::default(),
             levels: Default::default(),
             saves: Default::default(),
+            language: Default::default(),
             zoned: None,
             #[cfg(feature = "hot-reload")]
             hot_reload: None,
@@ -419,6 +422,7 @@ impl TickLoop {
             script_stats: ScriptStats::default(),
             levels: Default::default(),
             saves: Default::default(),
+            language: Default::default(),
             zoned: None,
             #[cfg(feature = "hot-reload")]
             hot_reload: None,
@@ -691,7 +695,9 @@ impl TickLoop {
         self.flush_after_systems();
         self.stats.mark(tick_stats::SYSTEMS);
         self.sync_save_session(clock_delta);
+        self.install_languages();
         self.run_script_phase(time);
+        self.follow_language();
         self.apply_host_requests();
         self.advance_saves();
         crate::latency::tick_scripts_done(latency_stamp);
@@ -803,6 +809,7 @@ impl TickLoop {
             return;
         };
         self.sync_save_session(std::time::Duration::ZERO);
+        self.install_languages();
         {
             let mut driver = driver
                 .lock()
