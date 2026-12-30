@@ -956,7 +956,8 @@ impl TickLoop {
     /// Turn on the script phase for the game's content: the content root
     /// the process installed (`pulsar_content::current`, set by the
     /// standalone launcher and by Play-in-Editor), with the script limits
-    /// and capability allowlist of its project settings. Idempotent. The
+    /// and capability allowlist of its project settings. Idempotent. An error
+    /// when two Rust classes would be one (`crate::class::check`). The
     /// generated `game::setup()` calls this; nothing about the
     /// project's location is compiled into the game.
     pub fn enable_project_scripting(
@@ -965,6 +966,7 @@ impl TickLoop {
         if let Some(driver) = &self.scripts {
             return Ok(Arc::clone(driver));
         }
+        crate::class::check()?;
         let content = match pulsar_content::current() {
             Some(content) => content,
             None => {

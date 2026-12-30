@@ -9,8 +9,9 @@ use super::super::{objects, ObjectId, ObjectType, SceneObjectData, Transform};
 use crate::commands::{execute_command, SceneCommand};
 use crate::LevelEditorState;
 
-fn add(state: &mut LevelEditorState, name: &str, parent: Option<&ObjectId>) -> ObjectId {
-    let data = SceneObjectData {
+/// What a new empty object is made from.
+pub(super) fn empty(name: &str) -> SceneObjectData {
+    SceneObjectData {
         id: String::new(),
         name: name.into(),
         object_type: ObjectType::Empty,
@@ -22,9 +23,12 @@ fn add(state: &mut LevelEditorState, name: &str, parent: Option<&ObjectId>) -> O
         scene_path: String::new(),
         props: Default::default(),
         component_instances: None,
-    };
+    }
+}
+
+fn add(state: &mut LevelEditorState, name: &str, parent: Option<&ObjectId>) -> ObjectId {
     let command = SceneCommand::AddObject {
-        data,
+        data: empty(name),
         parent_id: parent.cloned(),
     };
     execute_command(state, command).affected_ids[0].clone()

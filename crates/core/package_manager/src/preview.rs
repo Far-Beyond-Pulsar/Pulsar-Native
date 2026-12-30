@@ -398,7 +398,8 @@ pub fn preview_add(ctx: &Context<'_>, project: &Path, request: &AddRequest) -> R
     check_plugin_names(project, &plugins)?;
 
     let off =
-        ProjectPlugins::from_project_file(Some(&before.descriptor)).map_err(Error::Refused)?;
+        ProjectPlugins::from_project_file(Some(&before.descriptor))
+            .map_err(|error| Error::Refused(error.to_string()))?;
     let turn_on: BTreeSet<String> = snapshots
         .values()
         .flat_map(|s| s.manifest.requires.iter())

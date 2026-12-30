@@ -129,9 +129,7 @@ impl LevelEditorPanel {
                         let why = match busy {
                             RegionsBusy::Unsaved => t!("LevelEditor.Regions.NoFile").into_owned(),
                             RegionsBusy::InUse => t!("LevelEditor.Regions.InUse").into_owned(),
-                            RegionsBusy::Saving | RegionsBusy::Held | RegionsBusy::Converted => {
-                                busy.text()
-                            }
+                            _ => busy.text(),
                         };
                         notify(why, false, window, cx);
                         return;

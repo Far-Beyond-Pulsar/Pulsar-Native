@@ -5,7 +5,7 @@ use std::sync::Mutex;
 use engine_backend::services::gpu_renderer::GpuRenderer;
 
 use super::{
-    level_edit::LevelEditMode, CameraFrame, EditorCommand, ToolMode, ToolModeContext, ToolModeId,
+    level_edit::LevelEditMode, CameraFrame, EditorCommand, PointerKind, ToolMode, ToolModeContext, ToolModeId,
     ToolPointerEvent, ToolPointerResult, ViewportFrame,
 };
 use crate::state::LevelEditorState;
@@ -40,6 +40,10 @@ impl ToolModeDispatcher {
         camera: CameraFrame,
         viewport: ViewportFrame,
     ) -> ToolPointerResult {
+        let edits = matches!(event.kind, PointerKind::Down | PointerKind::Drag);
+        if edits && Self::is_refused(state) {
+            return ToolPointerResult::PassThrough;
+        }
         Self::with_selected(state, gpu_engine, camera, viewport, |mode, ctx| {
             mode.on_pointer(event, ctx)
         })
@@ -52,6 +56,9 @@ impl ToolModeDispatcher {
         key: &gpui::Keystroke,
         camera: CameraFrame,
     ) -> bool {
+        if Self::is_refused(state) {
+            return false;
+        }
         Self::with_selected(
             state,
             gpu_engine,
@@ -84,6 +91,9 @@ impl ToolModeDispatcher {
         id: &str,
         camera: CameraFrame,
     ) {
+        if Self::is_refused(state) {
+            return;
+        }
         Self::with_selected(
             state,
             gpu_engine,
@@ -114,6 +124,9 @@ impl ToolModeDispatcher {
         command: EditorCommand,
         camera: CameraFrame,
     ) -> bool {
+        if command != EditorCommand::Cancel && Self::is_refused(state) {
+            return false;
+        }
         Self::with_selected(
             state,
             gpu_engine,
@@ -121,6 +134,13 @@ impl ToolModeDispatcher {
             ViewportFrame::default(),
             |mode, ctx| mode.on_command(command, ctx),
         )
+    }
+
+    /// Whether the active mode may do nothing now: a tool writes to the world
+    /// itself, and the copy is not synced. The person is told. Selecting goes on.
+    fn is_refused(state: &mut LevelEditorState) -> bool {
+        let is_tool = state.editor.tool_mode_registry.selected_id() != LevelEditMode.id();
+        is_tool && state.scene.is_out_of_sync() && state.scene.refuses_edits()
     }
 
     /// Run `run` on the active mode, which is taken out of the registry while
@@ -294,5 +314,13 @@ mod tests {
         ));
         // The mode is back in the registry afterwards.
         assert_eq!(state.editor.tool_mode_registry.selected().label(), "Faces");
+
+        // A tool writes to the world itself, so it waits for the session.
+        let sync: &'static engine_fs::sync_status::SyncStatusStore = Box::leak(Box::default());
+        sync.begin(std::path::Path::new("/project"));
+        state.scene.sync = sync;
+        assert!(!command(&mut state, EditorCommand::Delete));
+        sync.set_ready(true);
+        assert!(command(&mut state, EditorCommand::Delete));
     }
 }

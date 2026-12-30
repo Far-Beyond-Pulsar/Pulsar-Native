@@ -104,18 +104,20 @@ pub(super) fn contents_of(
         if generated.contains(&obj.id) {
             continue;
         }
-        if obj.parent.as_ref().is_some_and(|p| generated.contains(p)) {
+        if let Some(made) = obj.parent.clone().filter(|p| generated.contains(p)) {
             while let Some(parent) = obj.parent.clone().filter(|p| generated.contains(p)) {
                 obj.parent = parent_of.get(&parent).cloned().flatten();
             }
-            // Where it is, as its new parent sees it.
-            let parent = obj.parent.as_deref().and_then(|p| world.entity_for(p));
-            if let Some(pose) = world
-                .entity_for(&obj.id)
-                .and_then(|it| hierarchy_transform::world_transform_of(world, it))
-            {
-                obj.transform =
-                    hierarchy_transform::local_for_world(world, parent, &pose).into();
+            // Where it is, as its new parent sees it. The same numbers when
+            // both parents are in one place: converting would round them.
+            let place = |id: &str| {
+                let entity = world.entity_for(id)?;
+                hierarchy_transform::world_transform_of(world, entity)
+            };
+            let moved = place(&made) != obj.parent.as_deref().and_then(place);
+            if let Some(pose) = place(&obj.id).filter(|_| moved) {
+                let parent = obj.parent.as_deref().and_then(|p| world.entity_for(p));
+                obj.transform = hierarchy_transform::local_for_world(world, parent, &pose).into();
             }
         }
         obj.children.retain(|child| !generated.contains(child));

@@ -13,6 +13,7 @@ mod level_rules;
 mod newer_format;
 mod objects;
 mod one_file;
+mod out_of_sync;
 mod outside;
 mod outside_undo;
 mod regions;

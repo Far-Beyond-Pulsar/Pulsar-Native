@@ -208,17 +208,18 @@ pub fn is_project_open(project: &std::path::Path) -> bool {
 /// filesystem library.
 pub fn project_plugins(
     project_root: &std::path::Path,
-) -> Result<pulsar_plugins::ProjectPlugins, String> {
+) -> Result<pulsar_plugins::ProjectPlugins, pulsar_plugins::UnreadableList> {
     let path = project_root.join(pulsar_plugins::PROJECT_FILE);
     let source = match engine_fs::virtual_fs::exists(&path) {
         Ok(false) => None,
         _ => Some(
-            engine_fs::virtual_fs::read_to_string(&path)
-                .map_err(|error| format!("{}: {error:#}", path.display()))?,
+            engine_fs::virtual_fs::read_to_string(&path).map_err(|error| {
+                pulsar_plugins::UnreadableList::no_text(format!("{error:#}")).in_file(&path)
+            })?,
         ),
     };
     pulsar_plugins::ProjectPlugins::from_project_file(source.as_deref())
-        .map_err(|error| format!("{}: {error}", path.display()))
+        .map_err(|error| error.in_file(&path))
 }
 
 /// Get the current project path from EngineContext.

@@ -22,7 +22,7 @@ use crate::asset_ids::{AssetExtensions, IdTable};
 use crate::graph::Role;
 use crate::shipped::{AssetCook, AssetHashes, Content, CookedAgain, FileTime, ShippedFile};
 use crate::{
-    client_only, compile, cook, default_engine_assets, project_natives, project_settings,
+    activate_plugins, client_only, compile, cook, default_engine_assets, project_natives, project_settings,
     saved_settings, translations, PackageError, PackageOptions, PackageReport,
 };
 
@@ -39,7 +39,7 @@ pub(crate) fn cook_content(
     let mut settings = project_settings(project, options.profile)?;
     // The project's plugins, as its game links them: what is cooked (and
     // which plugin folders are snapshotted) follows the project's list.
-    pulsar_plugins::activate_project(project, engine_state::project_plugins(project));
+    activate_plugins(project)?;
     let file_types = plugin_manager::builtin::linked_file_type_definitions();
 
     // 1. Scripts.
