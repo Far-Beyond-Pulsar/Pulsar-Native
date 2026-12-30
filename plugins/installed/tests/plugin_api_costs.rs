@@ -35,7 +35,7 @@ use pulsar_reflection::EngineClass;
 use pulsar_scenedb::{Component, Entity, World};
 use pulsar_solids::{sources, ColumnArea, SolidColumns};
 use pulsar_world_registry::{attach_value, tick_live_components, ComponentRuntimeState, Property};
-use splines_api::{ArcTable, Curve, CurveAlgorithm, SplineCurve, SplinePoint};
+use splines_api::{ArcTable, Curve, CurveAlgorithm, SplineCurve, SplineFrame, SplinePoint};
 use sprites_api::Sprite;
 use voxel_plugin::voxel_component::{
     runtime::wait_for_voxel_worlds, VoxelTerrainComponent, VoxelTerrainLayersComponent,
@@ -318,6 +318,30 @@ fn a_point_along_a_spline_is_found_without_allocating() {
     costs("splines: a point along a curve", || {
         for i in 0..MANY {
             black_box(table.at(black_box(i as f32 * 0.01)));
+        }
+    });
+}
+
+/// A follower asks for its spline where it is now, each frame: the table is
+/// built once and shared by all who ride it.
+#[test]
+fn a_measured_spline_is_shared_without_allocating() {
+    let mut world = World::new();
+    let road = object(&mut world, 0, DVec3::ZERO);
+    let spline = SplineComponent {
+        points: vec![
+            SplinePoint::new([0.0; 3]),
+            SplinePoint::new([4.0, 0.0, 0.0]),
+        ],
+        ..Default::default()
+    };
+    attach_value(&mut world, road, spline).unwrap();
+    let splines = SplineCurve::resolve().unwrap();
+    SplineFrame::of(&mut world, &splines, road).unwrap();
+    costs("splines: a spline in the world", || {
+        for i in 0..MANY {
+            let frame = SplineFrame::of(&mut world, &splines, road).unwrap();
+            black_box(frame.at(black_box(i as f32 * 0.01)));
         }
     });
 }
