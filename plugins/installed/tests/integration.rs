@@ -49,6 +49,7 @@ mod integration {
     mod voxel_online;
     mod voxel_physics;
     mod voxel_sea;
+    mod voxel_rocks_zones;
     mod voxel_worlds;
     mod voxel_zones;
     mod weather;
