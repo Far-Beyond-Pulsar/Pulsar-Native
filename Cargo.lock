@@ -4838,7 +4838,6 @@ dependencies = [
  "scenedb_api",
  "serde",
  "serde_json",
- "ui_level_editor",
 ]
 
 [[package]]
@@ -9113,7 +9112,6 @@ dependencies = [
  "tracing",
  "ui",
  "ui_common",
- "ui_level_editor",
  "uuid",
  "windows 0.62.2",
 ]
@@ -13862,7 +13860,6 @@ dependencies = [
  "tracing",
  "ui",
  "ui_common",
- "ui_level_editor",
 ]
 
 [[package]]
@@ -18400,7 +18397,6 @@ dependencies = [
  "ui",
  "ui_build",
  "ui_common",
- "ui_core",
  "ui_gpu_canvas",
  "ui_helio_viewport",
  "ui_keybindings",
