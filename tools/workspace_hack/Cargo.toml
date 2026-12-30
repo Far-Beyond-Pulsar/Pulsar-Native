@@ -419,8 +419,8 @@ quark = { git = "https://github.com/Far-Beyond-Pulsar/Quark", default-features =
 quark-macros = { git = "https://github.com/Far-Beyond-Pulsar/Quark", default-features = false, features = [] }
 quick-error = { version = "=2.0.1", default-features = false, features = [] }
 quick_cache = { version = "=0.6.24", default-features = false, features = ["ahash", "default", "parking_lot"] }
-quinn = { version = "=0.11.12", default-features = false, features = ["aws-lc-rs", "bloom", "log", "platform-verifier", "runtime-tokio", "rustls-aws-lc-rs"] }
-quinn-proto = { version = "=0.11.19", default-features = false, features = ["aws-lc-rs", "bloom", "log", "platform-verifier", "rustls-aws-lc-rs"] }
+quinn = { version = "=0.11.12", default-features = false, features = ["bloom", "default", "log", "platform-verifier", "ring", "runtime-tokio", "rustls-ring"] }
+quinn-proto = { version = "=0.11.19", default-features = false, features = ["bloom", "log", "platform-verifier", "ring", "rustls-ring"] }
 quinn-udp = { version = "=0.5.16", default-features = false, features = ["log", "tracing"] }
 quote = { version = "=1.0.47", default-features = false, features = ["default", "proc-macro"] }
 rand-0_10_5 = { package = "rand", version = "=0.10.5", default-features = false, features = ["alloc", "default", "std", "std_rng", "sys_rng", "thread_rng"] }
@@ -464,7 +464,7 @@ rustc-demangle = { version = "=0.1.28", default-features = false, features = [] 
 rustc-hash-1_1_0 = { package = "rustc-hash", version = "=1.1.0", default-features = false, features = ["default", "std"] }
 rustc-hash-2_1_5 = { package = "rustc-hash", version = "=2.1.5", default-features = false, features = ["default", "std"] }
 rustc_version = { version = "=0.4.1", default-features = false, features = [] }
-rustls = { version = "=0.23.49", default-features = false, features = ["aws-lc-rs", "aws_lc_rs", "log", "logging", "ring", "std", "tls12"] }
+rustls = { version = "=0.23.49", default-features = false, features = ["aws-lc-rs", "aws_lc_rs", "log", "logging", "prefer-post-quantum", "ring", "std", "tls12"] }
 rustls-native-certs = { version = "=0.8.5", default-features = false, features = [] }
 rustls-pemfile = { version = "=2.2.0", default-features = false, features = ["default", "std"] }
 rustls-pki-types = { version = "=1.16.0", default-features = false, features = ["alloc", "default", "std"] }
@@ -1476,8 +1476,8 @@ quark = { git = "https://github.com/Far-Beyond-Pulsar/Quark", default-features =
 quark-macros = { git = "https://github.com/Far-Beyond-Pulsar/Quark", default-features = false, features = [] }
 quick-error = { version = "=2.0.1", default-features = false, features = [] }
 quick_cache = { version = "=0.6.24", default-features = false, features = ["ahash", "default", "parking_lot"] }
-quinn = { version = "=0.11.12", default-features = false, features = ["aws-lc-rs", "bloom", "log", "platform-verifier", "runtime-tokio", "rustls-aws-lc-rs"] }
-quinn-proto = { version = "=0.11.19", default-features = false, features = ["aws-lc-rs", "bloom", "log", "platform-verifier", "rustls-aws-lc-rs"] }
+quinn = { version = "=0.11.12", default-features = false, features = ["bloom", "default", "log", "platform-verifier", "ring", "runtime-tokio", "rustls-ring"] }
+quinn-proto = { version = "=0.11.19", default-features = false, features = ["bloom", "log", "platform-verifier", "ring", "rustls-ring"] }
 quinn-udp = { version = "=0.5.16", default-features = false, features = ["log", "tracing"] }
 quote = { version = "=1.0.47", default-features = false, features = ["default", "proc-macro"] }
 rand-0_10_5 = { package = "rand", version = "=0.10.5", default-features = false, features = ["alloc", "default", "std", "std_rng", "sys_rng", "thread_rng"] }
@@ -1521,7 +1521,7 @@ rustc-demangle = { version = "=0.1.28", default-features = false, features = [] 
 rustc-hash-1_1_0 = { package = "rustc-hash", version = "=1.1.0", default-features = false, features = ["default", "std"] }
 rustc-hash-2_1_5 = { package = "rustc-hash", version = "=2.1.5", default-features = false, features = ["default", "std"] }
 rustc_version = { version = "=0.4.1", default-features = false, features = [] }
-rustls = { version = "=0.23.49", default-features = false, features = ["aws-lc-rs", "aws_lc_rs", "log", "logging", "ring", "std", "tls12"] }
+rustls = { version = "=0.23.49", default-features = false, features = ["aws-lc-rs", "aws_lc_rs", "log", "logging", "prefer-post-quantum", "ring", "std", "tls12"] }
 rustls-native-certs = { version = "=0.8.5", default-features = false, features = [] }
 rustls-pemfile = { version = "=2.2.0", default-features = false, features = ["default", "std"] }
 rustls-pki-types = { version = "=1.16.0", default-features = false, features = ["alloc", "default", "std"] }

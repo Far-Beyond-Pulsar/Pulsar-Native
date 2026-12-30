@@ -1140,7 +1140,9 @@ sprite_component = { path = "plugins/vendor/sprite_editor/component" }
 pulsar_script_runtime = { path = "crates/core/pulsar_script_runtime" }
 bytemuck = { version = "1", features = ["derive"] }
 similar = "3"
-quinn = { version = "0.11", default-features = false, features = ["bloom", "log", "platform-verifier", "runtime-tokio", "rustls-aws-lc-rs"] }
+# Its connections use the TLS provider they are given; Ring is for its own tokens. With `rustls-aws-lc-rs`
+# it calls AWS-LC's C code directly, which the shared libraries do not export, and nothing links.
+quinn = "0.11"
 rusqlite = { version = "0.32", features = ["bundled"] }
 # Compact binary script modules (#852). Already in the tree through gpui-ce;
 # the VM uses its native derive (not serde), see pulsar_script_module::module.
@@ -1190,7 +1192,8 @@ ring = "0.17"
 rust-i18n-macro = "4.2.1"
 rust-i18n-support = "4.2.1"
 rustc-demangle = "0.1"
-rustls = { version = "0.23", default-features = false }
+# Without the feature a post-quantum key exchange is offered last, and not used.
+rustls = { version = "0.23", default-features = false, features = ["prefer-post-quantum"] }
 sqlx = { version = "0.9", default-features = false }
 sysinfo = { version = "0.39", default-features = false }
 tool_registry_builtin = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "292ac8863c57134620d76697194af3d904c56144" }

@@ -288,11 +288,11 @@ impl QuicServer {
         Ok(())
     }
 
-    /// Configure QUIC server with TLS and post-quantum key exchange
-    fn configure_server(
+    /// The server's TLS, with post-quantum key exchange
+    fn server_tls(
         cert_chain: Vec<CertificateDer<'static>>,
         private_key: PrivateKeyDer<'static>,
-    ) -> Result<ServerConfig> {
+    ) -> Result<rustls::ServerConfig> {
         let provider = rustls::crypto::aws_lc_rs::default_provider();
 
         let mut crypto = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
@@ -303,7 +303,15 @@ impl QuicServer {
             .context("Failed to configure TLS")?;
 
         crypto.alpn_protocols = vec![b"pulsar-relay".to_vec()];
+        Ok(crypto)
+    }
 
+    /// Configure QUIC server with TLS and post-quantum key exchange
+    fn configure_server(
+        cert_chain: Vec<CertificateDer<'static>>,
+        private_key: PrivateKeyDer<'static>,
+    ) -> Result<ServerConfig> {
+        let crypto = Self::server_tls(cert_chain, private_key)?;
         info!("Post-quantum key exchange enabled (X25519MLKEM768)");
 
         let mut config = ServerConfig::with_crypto(Arc::new(
@@ -530,6 +538,34 @@ mod tests {
         assert!(result.is_ok());
         let (certs, _key) = result.unwrap();
         assert!(!certs.is_empty());
+    }
+
+    #[test]
+    fn key_exchange_is_post_quantum() {
+        let (certs, key) = QuicServer::generate_self_signed_cert().unwrap();
+        let server = QuicServer::server_tls(certs, key).unwrap();
+        let provider = rustls::crypto::aws_lc_rs::default_provider();
+        let client = rustls::ClientConfig::builder_with_provider(Arc::new(provider))
+            .with_safe_default_protocol_versions()
+            .unwrap()
+            .dangerous()
+            .with_custom_certificate_verifier(Arc::new(SkipServerVerification))
+            .with_no_client_auth();
+        let name = "localhost".try_into().unwrap();
+        let mut client = rustls::ClientConnection::new(Arc::new(client), name).unwrap();
+        let mut server = rustls::ServerConnection::new(Arc::new(server)).unwrap();
+        while client.is_handshaking() || server.is_handshaking() {
+            let mut sent = Vec::new();
+            client.write_tls(&mut sent).unwrap();
+            server.read_tls(&mut sent.as_slice()).unwrap();
+            server.process_new_packets().unwrap();
+            let mut sent = Vec::new();
+            server.write_tls(&mut sent).unwrap();
+            client.read_tls(&mut sent.as_slice()).unwrap();
+            client.process_new_packets().unwrap();
+        }
+        let group = server.negotiated_key_exchange_group().unwrap();
+        assert_eq!(group.name(), rustls::NamedGroup::X25519MLKEM768);
     }
 
     #[tokio::test]
