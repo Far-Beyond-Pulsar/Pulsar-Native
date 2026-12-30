@@ -21,6 +21,10 @@
 //!    world settings become the session's, and the next script phase starts
 //!    its scripts and roles and tells the game instance (`on_level_loaded`).
 //!
+//! A host that draws can cover all of this with a loading screen
+//! ([`TickLoop::set_loading_screen`], `loading`): then gameplay also waits for
+//! the assets of the new level.
+//!
 //! A saved game ([`TickLoop::load_game`]) is such a request too: its level is
 //! patched with the save on the worker, and between hydration and the start
 //! of gameplay the saved values are written onto it, on the same budget
@@ -71,6 +75,7 @@ use crate::save::sublevels::{self, Sublevel};
 use crate::save::{SaveStore, SlotInfo};
 use crate::zones::{Zone, ZoneMap};
 
+mod loading;
 mod pace;
 mod stages;
 mod streaming;
@@ -155,6 +160,11 @@ enum Stage {
     },
     /// What always stays is in the world; the cells around the start follow.
     Surroundings { incoming: Incoming },
+    /// The level is whole, behind the loading screen; its assets follow.
+    Assets {
+        incoming: Incoming,
+        wait: loading::AssetWait,
+    },
 }
 
 /// The level on its way into the world.
@@ -187,6 +197,8 @@ pub(crate) struct LevelFlow {
     last_error: Option<String>,
     /// The cells of the level in the world, when it streams.
     pub(super) streaming: Option<LevelStreaming>,
+    /// What is shown and told of the level on its way.
+    pub(super) loading: loading::Loading,
     /// How fast the places it streams around move.
     paces: pace::Paces,
     /// Do as little as possible of a load in each tick.
@@ -207,9 +219,10 @@ impl LevelFlow {
         match self.stage {
             Stage::Idle => self.active && is_asked_for,
             Stage::Preparing { .. } => self.active,
-            Stage::Hydrating { .. } | Stage::Restoring { .. } | Stage::Surroundings { .. } => {
-                is_asked_for
-            }
+            Stage::Hydrating { .. }
+            | Stage::Restoring { .. }
+            | Stage::Surroundings { .. }
+            | Stage::Assets { .. } => is_asked_for,
         }
     }
 

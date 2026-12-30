@@ -114,6 +114,11 @@ pub struct ProjectSettings {
     /// folder, or a pattern (`assets/doors/door_*.png`, `assets/ui/**`).
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub always_include: Vec<String>,
+    /// Whether a game with a picture covers a level that is on its way with a
+    /// loading screen, and waits for the level's assets before it plays.
+    /// Absent means it does ([`Self::shows_loading_screen`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loading_screen: Option<bool>,
     pub profile: BuildProfile,
     pub window: WindowSettings,
     pub simulation: SimulationSettings,
@@ -150,6 +155,11 @@ impl ProjectSettings {
             .as_deref()
             .map(str::trim)
             .filter(|class| !class.is_empty())
+    }
+
+    /// What `loading_screen` says.
+    pub fn shows_loading_screen(&self) -> bool {
+        self.loading_screen.unwrap_or(true)
     }
 
     /// The window title: `window.title`, else `name`, else `fallback`.

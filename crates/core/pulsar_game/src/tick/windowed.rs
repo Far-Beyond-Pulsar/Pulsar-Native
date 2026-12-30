@@ -124,6 +124,7 @@ impl TickLoop {
         content: &pulsar_content::ContentRoot,
     ) -> (Arc<WindowBridge>, WindowHandle) {
         self.render_loop_pumps_assets = true;
+        self.set_loading_screen(content.settings().shows_loading_screen());
 
         // Build the bridge using the event loop proxy so the ECS thread can
         // send window commands without polling.

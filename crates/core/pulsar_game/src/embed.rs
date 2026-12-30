@@ -102,12 +102,17 @@ impl PieSession {
         // keep script problems for the problems panel.
         tick_loop.events.set_tap(true, PIE_EVENT_TAP_CAPACITY);
         tick_loop.collect_script_problems(true);
+        let content = pulsar_content::current();
+        if let Some(content) = &content {
+            let shown = tick_loop.play_content.shows_loading_screen(content);
+            tick_loop.set_loading_screen(shown);
+        }
         let level = level.unwrap_or_default();
         let streams = !level.is_empty() && tick_loop.take_out_streaming_level();
         if !streams {
             tick_loop.adopt_open_level(&level);
         }
-        if let Some(content) = pulsar_content::current() {
+        if let Some(content) = content {
             // Read ahead by the host: this runs on the editor's UI thread.
             if let Some(class) = tick_loop.play_content.take_game_instance(&content) {
                 tick_loop.start_game_instance(&class);
@@ -884,6 +889,14 @@ impl EmbeddedGame {
                     self.session
                         .tick_loop
                         .publish_input(pulsar_events::builtin::KeyUp { key });
+                }
+            }
+            input_kind::TEXT => {
+                let typed = char::from_u32(ev.button_or_key).and_then(|c| {
+                    pulsar_events::builtin::TextTyped::of(c.encode_utf8(&mut [0; 4]))
+                });
+                if let Some(typed) = typed {
+                    self.session.tick_loop.publish_input(typed);
                 }
             }
             input_kind::MOUSE_BUTTON => {

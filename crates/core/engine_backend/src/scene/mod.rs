@@ -226,6 +226,11 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
         texture_resize::reload(shared, &mut scene.world, budget.max_assets);
     }
     let report = scene.world.pump_assets_within(budget);
+    {
+        let pumped = scene.world.extension::<Pumped>();
+        let mut pumped = pumped.0.lock();
+        *pumped = (pumped.0 + 1, report.pending);
+    }
     // The copy of finished textures to the GPU, a few rows a frame
     // (`streaming.texture_upload_budget_kb` / `_ms`), nearest the viewer first.
     #[cfg(feature = "render")]
@@ -234,6 +239,17 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
         note_load_peak();
     }
     report
+}
+
+/// What [`pump_assets`] did in a world so far, for who waits for its assets and
+/// is not who pumps them.
+#[derive(Default)]
+struct Pumped(parking_lot::Mutex<(u64, usize)>);
+
+/// How often [`pump_assets`] found work in `world`, and how many assets it left
+/// for later the last time.
+pub fn asset_pumps(world: &pulsar_scenedb::World) -> (u64, usize) {
+    *world.extension::<Pumped>().0.lock()
 }
 
 /// Whether [`pump_assets`] has more to do before the scene shows everything as

@@ -22,7 +22,7 @@ use ui_common::asset_picker::{AssetPickedEvent, AssetPicker, AssetQuery};
 use ui_common::tokens;
 
 use super::SettingsScreen;
-use crate::utils::game::{self, default_map, DefaultLevel};
+use crate::utils::game::{self, default_map, DefaultLevel, GameSettings};
 
 /// A picker and the subscription that takes its choice.
 pub struct GamePicker {
@@ -45,7 +45,7 @@ fn file_name(path: &str) -> String {
 }
 
 /// What the trigger button of the row `key` says.
-fn label_of(settings: &game::GameSettings, key: &str) -> String {
+fn label_of(settings: &GameSettings, key: &str) -> String {
     if key == game::GAME_INSTANCE {
         return settings
             .game_instance()
@@ -278,15 +278,22 @@ impl SettingsScreen {
         cx.notify();
     }
 
-    fn render_package_files_field(&mut self, cx: &mut Context<Self>) -> AnyElement {
+    /// A switch over one of the page's keys.
+    fn render_switch_field(
+        &mut self,
+        id: &'static str,
+        read: fn(&GameSettings) -> bool,
+        write: fn(&mut GameSettings, bool),
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
         let Some(settings) = self.game.as_ref() else {
             return gpui::div().child(self.no_project()).into_any_element();
         };
-        Switch::new("game-only-used-package-files")
-            .checked(settings.only_used_package_files())
-            .on_click(cx.listener(|this, checked: &bool, _, cx| {
+        Switch::new(id)
+            .checked(read(settings))
+            .on_click(cx.listener(move |this, checked: &bool, _, cx| {
                 if let Some(settings) = this.game.as_mut() {
-                    settings.set_only_used_package_files(*checked);
+                    write(settings, *checked);
                     crate::handlers::mark_changed(this, false);
                     cx.notify();
                 }
@@ -308,7 +315,20 @@ impl SettingsScreen {
             return self.render_always_include_field(window, cx);
         }
         if key == game::ONLY_USED_PACKAGE_FILES {
-            return self.render_package_files_field(cx);
+            return self.render_switch_field(
+                "game-only-used-package-files",
+                GameSettings::only_used_package_files,
+                GameSettings::set_only_used_package_files,
+                cx,
+            );
+        }
+        if key == game::LOADING_SCREEN {
+            return self.render_switch_field(
+                "game-loading-screen",
+                GameSettings::loading_screen,
+                GameSettings::set_loading_screen,
+                cx,
+            );
         }
         let Some(picker) = self.game_picker(key, window, cx) else {
             return gpui::div().child(self.no_project()).into_any_element();
