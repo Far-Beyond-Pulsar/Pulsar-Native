@@ -6,6 +6,7 @@ use ui::{
     popover::Popover,
     ActiveTheme as _, Disableable, Icon, IconName,
 };
+use ui_common::tokens;
 
 use crate::screen::FriendsScreen;
 
@@ -28,8 +29,8 @@ pub fn render_header(
                 .items_center()
                 .child(
                     div()
-                        .text_2xl()
-                        .font_weight(FontWeight::BOLD)
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(theme.foreground)
                         .child("Friends"),
                 )
@@ -67,7 +68,7 @@ pub fn render_header(
                 .child(
                     Button::new("refresh-friends")
                         .ghost()
-                        .icon(Icon::new(IconName::Refresh).size(px(13.)))
+                        .icon(Icon::new(IconName::Refresh).size(tokens::ICON_BUTTON))
                         .tooltip("Refresh friends list")
                         .on_click(cx.listener(|this, _, _, cx| {
                             crate::handlers::on_refresh_friends(this, cx);
@@ -76,7 +77,7 @@ pub fn render_header(
                 .child(
                     Button::new("fetch-friend-homes")
                         .ghost()
-                        .icon(Icon::new(IconName::Globe).size(px(13.)))
+                        .icon(Icon::new(IconName::Globe).size(tokens::ICON_BUTTON))
                         .label(if screen.fetching_homes {
                             "Fetching..."
                         } else {
@@ -94,7 +95,7 @@ pub fn render_header(
                         .trigger(
                             Button::new("friends-list-btn")
                                 .ghost()
-                                .icon(Icon::new(IconName::Group).size(px(13.)))
+                                .icon(Icon::new(IconName::Group).size(tokens::ICON_BUTTON))
                                 .label("Friends"),
                         )
                         .content({

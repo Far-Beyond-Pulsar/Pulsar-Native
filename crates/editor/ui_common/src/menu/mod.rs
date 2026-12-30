@@ -632,7 +632,7 @@ impl Render for AppTitleBar {
                             .gap_2()
                             .rounded_md()
                             .px_2()
-                            .py(px(2.))
+                            .py_0p5()
                             .bg(cx.theme().muted.opacity(0.35))
                             .child(self.profile_dropdown.clone())
                             .child(self.child.clone()(window, cx)),

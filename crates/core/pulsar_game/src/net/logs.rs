@@ -1,118 +1,169 @@
-//! Components' logs ([`pulsar_class::replication::ReplicatedLogRegistration`]) on their
-//! way from the server to the players: what is new in them, in order, to
-//! everyone. They go by the bulk channel, which waits for nothing that the
-//! game cannot go on without and overtakes nothing of its own.
+//! Components' logs ([`crate::logs`]) on their way from a server to the
+//! players: what is new in them, in order, to everyone. They go by the bulk
+//! channel, which waits for nothing that the game cannot go on without and
+//! overtakes nothing of its own.
+//!
+//! A gateway tells its players of its own copy ([`super::merge`]).
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::HashMap;
+use std::sync::Arc;
 
-use bincode::{Decode, Encode};
-use engine_backend::scene::SceneWorldExt as _;
-use pulsar_class::replication::{self, ReplicatedLogRegistration};
-use pulsar_scene_model::attachments;
-use pulsar_scenedb::{Entity, World};
+use pulsar_class::replication::{Entries, Heads};
+use pulsar_scenedb::World;
 
-/// Which log it is: of the object `object`, by its stable id, the component
-/// of class `class` that is the `nth` of those it has.
-#[derive(Clone, Debug, PartialEq, Eq, Hash, Encode, Decode)]
-struct Name {
-    object: String,
-    class: String,
-    nth: u16,
-}
+use crate::logs::{hand, instance_of, kind_of, Finder, Name, Piece, Said};
 
-/// A part of a log, as its component wrote it.
-#[derive(Clone, Debug, PartialEq, Encode, Decode)]
-pub(super) struct Piece {
-    log: Name,
-    bytes: Vec<u8>,
-}
-
-/// The components of `object` that are of class `class`.
-fn of_class<'a>(
-    world: &'a World,
-    object: Entity,
-    class: &'a str,
-) -> impl Iterator<Item = Entity> + 'a {
-    let instances = attachments::instances(world, object).into_iter();
-    instances.filter(move |instance| {
-        attachments::meta(world, *instance).is_some_and(|meta| meta.class_name == class)
-    })
-}
-
-fn name(world: &World, class: &str, instance: Entity) -> Option<Name> {
-    let object = attachments::owner_of(world, instance)?;
-    let nth = of_class(world, object, class).position(|other| other == instance)?;
-    Some(Name {
-        object: world.stable_id_of(object)?.to_owned(),
-        class: class.to_owned(),
-        nth: nth.try_into().ok()?,
-    })
-}
-
-/// What the players of a server were told of the logs, by class.
+/// What the players of a server were told of the logs.
 #[derive(Default)]
-pub(super) struct Told(HashMap<&'static str, replication::Told>);
+pub(super) struct Told {
+    finder: Finder,
+    /// How often each began again, and what was told of it since.
+    told: HashMap<Name, (u32, Arc<Heads>)>,
+}
 
 impl Told {
     /// What is new since the last call.
     pub fn news(&mut self, world: &World) -> Vec<Piece> {
         let mut pieces = Vec::new();
-        for log in replication::logs() {
-            let told = self.0.entry(log.class).or_default();
-            (log.news)(world, told, &mut |instance, bytes| {
-                if let Some(log) = name(world, log.class, instance) {
-                    pieces.push(Piece { log, bytes });
-                }
+        let told = &mut self.told;
+        self.finder.look(world, |name, log| {
+            let (kind, instance) = (log.kind, log.instance);
+            let heads = (kind.heads)(world, instance);
+            let (run, before) = told.entry(name.clone()).or_default();
+            if Arc::ptr_eq(before, &heads) || *before == heads {
+                return;
+            }
+            let mut say = |run, said| {
+                let log = name.clone();
+                pieces.push(Piece { log, run, said });
+            };
+            // An older save was loaded, which does not have all that was told.
+            if !heads.covers(before) {
+                *run += 1;
+                *before = Arc::default();
+                say(*run, Said::Anew(Heads::clone(&heads)));
+            }
+            (kind.since)(world, instance, before, &mut |entries| {
+                say(*run, Said::Entries(entries));
             });
-        }
+            *before = heads;
+        });
         pieces
+    }
+}
+
+/// What came for one log.
+struct Came {
+    log: Name,
+    run: u32,
+    /// It began again, and has so much.
+    anew: Option<Heads>,
+    entries: Vec<Entries>,
+}
+
+impl Came {
+    /// Whether what a log has that began again is all here.
+    fn is_whole(&self) -> bool {
+        self.anew.as_ref().is_none_or(|all| {
+            let mut heads = Heads::default();
+            self.entries.iter().for_each(|entries| {
+                heads.take(entries);
+            });
+            heads.covers(all)
+        })
     }
 }
 
 /// What a player heard of the logs and has not taken in.
 #[derive(Default)]
-pub(super) struct Waiting(VecDeque<(u32, Piece)>);
+pub(super) struct Waiting {
+    pieces: Vec<(u32, Piece)>,
+    /// Which run of each log the components have, in the level that began at
+    /// `since`.
+    runs: HashMap<Name, u32>,
+    since: u32,
+}
 
 impl Waiting {
     /// `since`: when the level it is of began.
     pub fn add(&mut self, since: u32, piece: Piece) {
-        self.0.push_back((since, piece));
+        self.pieces.push((since, piece));
     }
 
-    /// Hand the components of the level that began at `since` what is theirs.
-    /// What is of a later level waits for it, and what is of an object that
-    /// is not here yet for that.
+    /// Hand the components of the level that began at `since` what is theirs,
+    /// all that came for one as one change. What is of a later level waits for
+    /// it, what is of an object that is not here yet for that, and a log that
+    /// began again for all it had then.
     pub fn take_in(&mut self, world: &mut World, since: u32) {
-        let mut absent = HashSet::new();
-        self.0.retain(|(of, piece)| {
-            if *of != since || absent.contains(&piece.log) {
-                return *of >= since;
-            }
-            let Name { object, class, nth } = &piece.log;
-            let Some(log) = replication::logs().find(|log| log.class == class) else {
+        if self.since != since {
+            (self.since, self.runs) = (since, HashMap::new());
+        }
+        if self.pieces.is_empty() {
+            return;
+        }
+        for came in self.came(since) {
+            let Some(kind) = kind_of(&came.log.class) else {
                 tracing::error!(
-                    "The server tells of a {class}'s log, which this game does not know"
+                    "The server tells of a {}'s log, which this game does not know",
+                    came.log.class
                 );
-                return false;
+                continue;
             };
-            let object = world.entity_for(object);
-            let instance =
-                object.and_then(|object| of_class(world, object, class).nth((*nth).into()));
-            let Some(instance) = instance else {
-                absent.insert(piece.log.clone());
-                return true;
-            };
-            hand(log, world, instance, &piece.bytes);
-            false
-        });
+            let instance = instance_of(world, &came.log).filter(|_| came.is_whole());
+            if let Some(instance) = instance {
+                hand(world, kind, instance, came.anew.is_some(), &came.entries);
+                self.runs.insert(came.log, came.run);
+                continue;
+            }
+            let Came {
+                log,
+                run,
+                anew,
+                entries,
+            } = came;
+            let said = anew.into_iter().map(Said::Anew);
+            for said in said.chain(entries.into_iter().map(Said::Entries)) {
+                let log = log.clone();
+                self.pieces.push((since, Piece { log, run, said }));
+            }
+        }
     }
-}
 
-fn hand(log: &ReplicatedLogRegistration, world: &mut World, instance: Entity, bytes: &[u8]) {
-    if let Err(error) = (log.hear)(world, instance, bytes) {
-        tracing::error!(
-            "What the server said of a {} is not here: {error}",
-            log.class
-        );
+    /// What came for each log of the level that began at `since`, taken: only
+    /// of its latest run.
+    fn came(&mut self, since: u32) -> Vec<Came> {
+        let mut all: Vec<Came> = Vec::new();
+        for (of, piece) in std::mem::take(&mut self.pieces) {
+            if of > since {
+                self.pieces.push((of, piece));
+                continue;
+            }
+            if of != since {
+                continue;
+            }
+            let Piece { log, run, said } = piece;
+            let at = all.iter().position(|came| came.log == log);
+            let at = at.unwrap_or_else(|| {
+                all.push(Came {
+                    run: self.runs.get(&log).copied().unwrap_or(0),
+                    log,
+                    anew: None,
+                    entries: Vec::new(),
+                });
+                all.len() - 1
+            });
+            let came = &mut all[at];
+            if run > came.run {
+                (came.run, came.anew) = (run, None);
+                came.entries.clear();
+            }
+            if run == came.run {
+                match said {
+                    Said::Anew(heads) => came.anew = Some(heads),
+                    Said::Entries(entries) => came.entries.push(entries),
+                }
+            }
+        }
+        all
     }
 }

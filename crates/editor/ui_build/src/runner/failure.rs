@@ -1,6 +1,7 @@
 //! The dialog shown when a build fails: one card per compiler error.
 
 use std::rc::Rc;
+use ui_common::tokens;
 
 use gpui::{
     ClipboardItem, Context, FontWeight, IntoElement, ListSizingBehavior, Render, Size, Window, div,
@@ -63,7 +64,7 @@ impl FailureList {
                     .child(
                         div()
                             .text_sm()
-                            .font_weight(FontWeight::BOLD)
+                            .font_weight(FontWeight::SEMIBOLD)
                             .child(t!("Build.Failure.Error", number = index + 1).to_string()),
                     )
                     .child(
@@ -85,7 +86,7 @@ impl FailureList {
                     .overflow_y_scroll()
                     .child(
                         div()
-                            .font_family("monospace")
+                            .font_family(tokens::MONO)
                             .text_xs()
                             .text_color(cx.theme().muted_foreground)
                             .child(error),

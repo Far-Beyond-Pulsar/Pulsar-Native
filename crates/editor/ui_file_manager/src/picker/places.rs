@@ -4,6 +4,7 @@ use std::{
     collections::HashSet,
     path::{Component, Path, PathBuf},
 };
+use ui_common::tokens;
 
 use editor_task_queue::{TaskDescription, TaskDuration};
 use engine_fs::picker::Scope;
@@ -310,7 +311,7 @@ fn section(
                     } else {
                         IconName::ChevronRight
                     })
-                    .size(px(12.)),
+                    .size(tokens::ICON_ROW),
                 )
                 .child(title)
                 .on_click(cx.listener(move |drawer, _, _, cx| {

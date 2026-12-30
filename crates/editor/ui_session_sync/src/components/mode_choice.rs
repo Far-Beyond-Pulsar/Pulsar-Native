@@ -45,8 +45,8 @@ impl JoinScreen {
                             .min_w_0()
                             .child(
                                 div()
-                                    .text_xl()
-                                    .font_weight(FontWeight::BOLD)
+                                    .text_lg()
+                                    .font_weight(FontWeight::SEMIBOLD)
                                     .child(format::count(count.files)),
                             )
                             .child(
@@ -163,10 +163,7 @@ impl JoinScreen {
                 [
                     (IconName::Replace, "Your differing files are overwritten"),
                     (IconName::Trash, "Files the host lacks are removed"),
-                    (
-                        IconName::RefreshDouble,
-                        "Every time you connect, without asking",
-                    ),
+                    (IconName::Refresh, "Every time you connect, without asking"),
                 ],
             ))
             .child(card(
@@ -177,7 +174,7 @@ impl JoinScreen {
                 "You decide what happens",
                 [
                     (IconName::Check, "Simple differences are resolved for you"),
-                    (IconName::WarningTriangle, "You are asked about conflicts"),
+                    (IconName::TriangleAlert, "You are asked about conflicts"),
                     (IconName::Page, "Every change is listed before it happens"),
                 ],
             ));
@@ -199,7 +196,7 @@ impl JoinScreen {
                         .py_2()
                         .bg(theme.danger.opacity(0.1))
                         .child(
-                            Icon::new(IconName::WarningTriangle)
+                            Icon::new(IconName::TriangleAlert)
                                 .small()
                                 .text_color(theme.danger),
                         )
@@ -291,8 +288,8 @@ impl JoinScreen {
             .child(
                 div()
                     .w_full()
-                    .text_xl()
-                    .font_weight(FontWeight::BOLD)
+                    .text_lg()
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child("Choose how your copy follows this host"),
             )
             .child(div().w_full().text_sm().text_color(muted).child(

@@ -34,6 +34,7 @@ use serde::{Deserialize, Serialize};
 
 use super::map::{Zone, ZoneMap};
 use super::Heard;
+use crate::logs::rules::Says;
 
 /// What the servers of two zones say to each other about what moves.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
@@ -69,6 +70,8 @@ pub(crate) enum Word {
     Layers(Here),
     /// From the first zone: what all have done.
     LayersDone(Done),
+    /// Of the logs of components (`tick::zones::logs`).
+    Log(Says),
 }
 
 /// How a level is divided among zones (`tick::zones::part`). Raise it when that
@@ -416,7 +419,7 @@ impl Moves {
                 other.known.came = number;
                 Ok(Some(bytes))
             }
-            Word::Shared { .. } | Word::Layers(_) | Word::LayersDone(_) => Ok(None),
+            Word::Shared { .. } | Word::Layers(_) | Word::LayersDone(_) | Word::Log(_) => Ok(None),
         }
     }
 

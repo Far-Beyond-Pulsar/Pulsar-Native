@@ -12,6 +12,8 @@ ignored = [
     "pulsar_language",
     "pulsar_workspace_hack",
     "rfd",
+    # Named only to turn on its `std` feature on macOS.
+    "rustix",
 ]
 
 [[bin]]

@@ -242,7 +242,7 @@ impl Render for ReloadButton {
                 return div().into_any_element();
             }
             return button
-                .icon(Icon::new(IconName::Refresh).size(px(14.)).text_color(muted))
+                .icon(Icon::new(IconName::Refresh).size_4().text_color(muted))
                 .tooltip(t!("LiveEdit.Unavailable").to_string())
                 .into_any_element();
         };
@@ -270,7 +270,7 @@ impl Render for ReloadButton {
             t!("LiveEdit.Waiting", packages = state.waiting.join(", ")).to_string()
         };
         let button = button
-            .icon(Icon::new(icon).size(px(14.)).text_color(colour))
+            .icon(Icon::new(icon).size_4().text_color(colour))
             .label(label)
             .tooltip(tooltip)
             .on_click(|_, window, cx| reload(window, cx));

@@ -12,6 +12,7 @@ use ui::button::{Button, ButtonCustomVariant, ButtonRounded, ButtonVariants as _
 use ui::theme::Theme;
 use ui::PixelsExt as _;
 use ui::{Icon, IconName, Sizable as _, Size};
+use ui_common::tokens;
 
 pub use super::interpret::SpanKind;
 use super::time::Severity;
@@ -27,8 +28,7 @@ mod series {
     pub const IDLE: u32 = 0x2b2b2b;
 }
 
-/// Text sizes of the design, in pixels.
-pub const TEXT: f32 = 12.0;
+/// The size of text painted on the canvas, in pixels.
 pub const SMALL: f32 = ui_gpu_canvas::TEXT_SIZE;
 /// The height of a tab bar.
 pub const TABS_HEIGHT: f32 = 26.0;
@@ -164,7 +164,7 @@ pub fn caption(text: impl Into<SharedString>) -> Div {
     // The button pads 5 px on each side; the design pads 10.
     div()
         .px(px(5.0))
-        .text_size(px(TEXT))
+        .text_xs()
         .line_height(px(16.0))
         .whitespace_nowrap()
         .child(text.into())
@@ -182,7 +182,7 @@ pub fn choice(text: SharedString, min_width: f32) -> Div {
         .child(
             div()
                 .mr(px(3.0))
-                .child(Icon::new(IconName::ChevronDown).with_size(Size::Size(px(12.0)))),
+                .child(Icon::new(IconName::ChevronDown).size(tokens::ICON_ROW)),
         )
 }
 
@@ -220,7 +220,7 @@ pub fn tab(title: &'static str, on: bool, p: &Palette) -> Stateful<Div> {
         .flex()
         .items_center()
         .px(px(14.0))
-        .text_size(px(TEXT))
+        .text_xs()
         .whitespace_nowrap()
         .cursor_pointer()
         .border_r_1()

@@ -101,7 +101,7 @@ impl RenderOnce for ModelStatsSection {
             .child(
                 div()
                     .text_xs()
-                    .font_bold()
+                    .font_semibold()
                     .text_color(muted)
                     .child("Model Stats"),
             )
@@ -109,7 +109,7 @@ impl RenderOnce for ModelStatsSection {
                 h_flex()
                     .w_full()
                     .justify_between()
-                    .py(px(3.0))
+                    .py_1()
                     .child(div().text_xs().text_color(muted).child(row.label))
                     .child(
                         div()

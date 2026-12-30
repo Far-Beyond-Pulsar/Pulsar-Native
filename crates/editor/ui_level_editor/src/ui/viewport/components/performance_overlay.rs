@@ -21,6 +21,7 @@
 
 use std::sync::Arc;
 use std::time::Duration;
+use ui_common::tokens;
 
 use gpui::{prelude::FluentBuilder as _, *};
 use ui::{
@@ -561,7 +562,7 @@ impl Render for PerformanceOverlay {
                         h_flex()
                             .gap_1p5()
                             .items_center()
-                            .child(Icon::new(IconName::Activity).size_3())
+                            .child(Icon::new(IconName::Activity).size(tokens::ICON_ROW))
                             .child(
                                 div()
                                     .text_xs()

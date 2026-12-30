@@ -126,7 +126,7 @@ impl HierarchyItem for ComponentItem {
             .icon(if enabled {
                 IconName::Check
             } else {
-                IconName::Xmark
+                IconName::Close
             })
             .tooltip(if enabled {
                 "Disable component"

@@ -13,6 +13,8 @@ use ui::{
     dock::DockPlacement,
     h_flex, ActiveTheme as _, Icon, IconName, StyledExt as _,
 };
+use ui_common::chrome;
+use ui_common::tokens;
 use ui_multiuser_status::render_status_bar_indicator;
 
 use super::PulsarApp;
@@ -47,7 +49,7 @@ fn count_badge(color: Hsla, label: String) -> Div {
         .child(
             div()
                 .text_xs()
-                .font_bold()
+                .font_semibold()
                 .text_color(rgb(0xFFFFFF))
                 .child(label),
         )
@@ -59,7 +61,7 @@ fn files_button(drawer_open: bool, cx: &mut Context<PulsarApp>) -> Button {
         .label("Files")
         .icon(
             Icon::new(IconName::Folder)
-                .size(px(16.))
+                .size(tokens::ICON_BAR)
                 .text_color(if drawer_open {
                     cx.theme().primary
                 } else {
@@ -86,7 +88,7 @@ fn tasks_button(active_task_count: usize, cx: &mut Context<PulsarApp>) -> Button
         })
         .icon(
             Icon::new(IconName::TaskList)
-                .size(px(16.))
+                .size(tokens::ICON_BAR)
                 .text_color(cx.theme().muted_foreground),
         )
         .px_2()
@@ -115,7 +117,7 @@ fn problems_button(
             } else {
                 IconName::CheckCircle
             })
-            .size(px(16.))
+            .size(tokens::ICON_BAR)
             .text_color(if error_count > 0 {
                 cx.theme().danger
             } else if warning_count > 0 {
@@ -150,7 +152,7 @@ fn problems_button(
 fn type_debugger_button(type_count: usize, cx: &mut Context<PulsarApp>) -> Button {
     Button::new("toggle-type-debugger")
         .ghost()
-        .icon(Icon::new(IconName::Database).size(px(16.)))
+        .icon(Icon::new(IconName::Database).size(tokens::ICON_BAR))
         .relative()
         .px_2()
         .py_1()
@@ -169,7 +171,7 @@ fn multiplayer_button(cx: &mut Context<PulsarApp>) -> Button {
         .ghost()
         .icon(
             Icon::new(IconName::User)
-                .size(px(16.))
+                .size(tokens::ICON_BAR)
                 .text_color(cx.theme().muted_foreground),
         )
         .px_2()
@@ -186,7 +188,7 @@ fn agent_chat_button(is_agent_chat_open: bool, cx: &mut Context<PulsarApp>) -> B
         .ghost()
         .icon(
             Icon::new(IconName::PanelRight)
-                .size(px(16.))
+                .size(tokens::ICON_BAR)
                 .text_color(if is_agent_chat_open {
                     cx.theme().primary
                 } else {
@@ -210,7 +212,7 @@ fn plugin_manager_button(cx: &mut Context<PulsarApp>) -> Button {
         .ghost()
         .icon(
             Icon::new(IconName::Puzzle)
-                .size(px(16.))
+                .size(tokens::ICON_BAR)
                 .text_color(cx.theme().muted_foreground),
         )
         .px_2()
@@ -272,7 +274,7 @@ impl PulsarApp {
                             // progress; a click lists every server.
                             .children(self.render_language_server_entries(&server_entries, cx)),
                     )
-                    .child(div().w(px(1.)).h(px(18.)).bg(cx.theme().border))
+                    .child(chrome::divider(cx))
                     // Render plugin statusbar buttons for right position
                     .children(
                         self.render_plugin_statusbar_buttons(StatusbarPosition::Right, cx)
@@ -342,7 +344,7 @@ impl PulsarApp {
             .children(self.render_editor_tool_buttons(cx))
             // Render plugin statusbar buttons for left position
             .children(self.render_plugin_statusbar_buttons(StatusbarPosition::Left, cx))
-            .child(div().w(px(1.)).h(px(18.)).bg(cx.theme().border))
+            .child(chrome::divider(cx))
     }
 
     /// The project name that opens the project switcher.
@@ -364,7 +366,7 @@ impl PulsarApp {
             )
             .child(
                 Icon::new(IconName::Folder)
-                    .size(px(14.))
+                    .size(tokens::ICON_BUTTON)
                     .text_color(cx.theme().muted_foreground),
             )
             .child(
@@ -397,7 +399,7 @@ impl PulsarApp {
                     .ghost()
                     .icon(
                         Icon::new(tool.icon.clone())
-                            .size(px(16.))
+                            .size(tokens::ICON_BAR)
                             .text_color(if lit {
                                 cx.theme().primary
                             } else {
@@ -493,11 +495,13 @@ fn plugin_statusbar_button(
     let mut button = Button::new(("plugin-statusbar", idx))
         .ghost()
         .icon(
-            Icon::new(btn_def.icon.clone()).size(px(16.)).text_color(
-                btn_def
-                    .icon_color
-                    .unwrap_or_else(|| cx.theme().muted_foreground),
-            ),
+            Icon::new(btn_def.icon.clone())
+                .size(tokens::ICON_BAR)
+                .text_color(
+                    btn_def
+                        .icon_color
+                        .unwrap_or_else(|| cx.theme().muted_foreground),
+                ),
         )
         .relative()
         .px_2()

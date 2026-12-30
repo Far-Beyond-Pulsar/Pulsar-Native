@@ -65,7 +65,7 @@ pub struct GameViewport {
     captured: bool,
     /// Shift and Ctrl as last forwarded to the game: GPUI reports them only
     /// as modifier changes, never as keys.
-    modifiers_down: [bool; 2],
+    modifiers_down: [bool; 3],
     /// The keys and mouse buttons the game was told are down.
     held: Vec<InputEvent>,
     /// Where the panel was last painted, in window coordinates: pointer
@@ -129,7 +129,7 @@ impl GameViewport {
             display_refresh_millihertz: Default::default(),
             last_frame: Instant::now(),
             captured: false,
-            modifiers_down: [false; 2],
+            modifiers_down: [false; 3],
             held: Vec::new(),
             bounds: Default::default(),
             was_active: false,
@@ -203,7 +203,7 @@ impl GameViewport {
                 .overflow_hidden()
                 .child(text)
         };
-        let mut list = div().flex().flex_col().gap(px(2.0));
+        let mut list = div().flex().flex_col().gap_0p5();
         match &self.events {
             None => {
                 list = list.child(row(
@@ -266,7 +266,7 @@ impl GameViewport {
     /// holds down is let go in the game, which hears nothing more of it.
     fn release(&mut self) {
         self.captured = false;
-        self.modifiers_down = [false; 2];
+        self.modifiers_down = [false; 3];
         for held in std::mem::take(&mut self.held) {
             self.forward(InputEvent { pressed: 0, ..held });
         }
@@ -336,17 +336,36 @@ impl GameViewport {
                     delta: 0.0,
                 });
             }
+            // What it types, a held key's repeats included.
+            for c in event
+                .keystroke
+                .key_char
+                .iter()
+                .flat_map(|typed| typed.chars())
+            {
+                self.forward(InputEvent {
+                    kind: input_kind::TEXT,
+                    x: 0.0,
+                    y: 0.0,
+                    button_or_key: u32::from(c),
+                    pressed: 0,
+                    delta: 0.0,
+                });
+            }
             cx.stop_propagation();
         }
     }
 
-    /// Shift and Ctrl reach the game as the keys `ShiftLeft` (60) and
-    /// `ControlLeft` (55), down and up, while the tab is captured.
+    /// Shift, Ctrl and Alt reach the game as the keys `ShiftLeft` (60),
+    /// `ControlLeft` (55) and `AltLeft` (50), down and up, while the tab is
+    /// captured. AltGr is Ctrl with Alt, and types.
     fn forward_modifiers(&mut self, modifiers: Modifiers) {
-        for (slot, (down, code)) in [(modifiers.shift, 60u32), (modifiers.control, 55u32)]
-            .into_iter()
-            .enumerate()
-        {
+        let keys = [
+            (modifiers.shift, 60u32),
+            (modifiers.control, 55u32),
+            (modifiers.alt, 50u32),
+        ];
+        for (slot, (down, code)) in keys.into_iter().enumerate() {
             if self.modifiers_down[slot] != down {
                 self.modifiers_down[slot] = down;
                 self.forward(InputEvent {

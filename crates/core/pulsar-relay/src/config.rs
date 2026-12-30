@@ -30,7 +30,7 @@ pub struct Config {
     /// QUIC relay bind address
     pub quic_bind: SocketAddr,
 
-    /// UDP port for hole punching
+    /// UDP address for games: join codes, and the relay between their players
     pub udp_bind: SocketAddr,
 
     /// TLS certificate path

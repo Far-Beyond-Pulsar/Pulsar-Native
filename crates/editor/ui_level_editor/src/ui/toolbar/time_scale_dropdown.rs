@@ -4,6 +4,7 @@ use ui::{
     popup_menu::PopupMenuExt,
     ActiveTheme, IconName, Sizable,
 };
+use ui_common::tokens;
 
 use super::actions::SetTimeScale;
 
@@ -31,7 +32,7 @@ impl TimeScaleDropdown {
                     .gap_1()
                     .child(
                         ui::Icon::new(IconName::Clock)
-                            .size_3p5()
+                            .size(tokens::ICON_ROW)
                             .text_color(theme.muted_foreground),
                     )
                     .child(

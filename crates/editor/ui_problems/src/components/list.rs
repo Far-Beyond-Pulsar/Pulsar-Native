@@ -13,6 +13,8 @@ use ui::{
     scroll::Scrollbar,
     v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
 };
+use ui_common::chrome;
+use ui_common::tokens;
 
 use super::content::{render_file_preview, render_hint_diff};
 use super::header::severity_style;
@@ -50,7 +52,6 @@ pub fn render_list(drawer: &mut ProblemsDrawer, cx: &mut Context<ProblemsDrawer>
 }
 
 fn render_empty(drawer: &ProblemsDrawer, cx: &mut Context<ProblemsDrawer>) -> impl IntoElement {
-    let theme = cx.theme();
     let (icon, title, body) = if !drawer.search_query.trim().is_empty()
         || drawer.filtered_severity.is_some()
         || drawer.filtered_source.is_some()
@@ -74,16 +75,7 @@ fn render_empty(drawer: &ProblemsDrawer, cx: &mut Context<ProblemsDrawer>) -> im
             Category::Editor => (IconName::CircleCheck, "The editor is responsive", "Stalled tasks and UI freezes report here."),
         }
     };
-    v_flex()
-        .flex_1()
-        .size_full()
-        .items_center()
-        .justify_center()
-        .gap_1()
-        .text_color(theme.muted_foreground)
-        .child(Icon::new(icon).size_6().mb_1())
-        .child(div().text_sm().text_color(theme.foreground).child(title))
-        .child(div().text_xs().child(body))
+    chrome::empty_state(icon, title, body, cx)
 }
 
 impl ProblemsDrawer {
@@ -130,7 +122,7 @@ impl ProblemsDrawer {
                 } else {
                     IconName::ChevronDown
                 })
-                .size_3p5()
+                .size(tokens::ICON_ROW)
                 .text_color(theme.muted_foreground),
             )
             .child(div().size(px(6.0)).rounded_full().bg(color))
@@ -169,7 +161,12 @@ impl ProblemsDrawer {
             .items_center()
             .text_sm()
             .cursor_pointer()
-            .child(Icon::new(icon).size_3p5().flex_shrink_0().text_color(color))
+            .child(
+                Icon::new(icon)
+                    .size(tokens::ICON_ROW)
+                    .flex_shrink_0()
+                    .text_color(color),
+            )
             .child(
                 div()
                     .flex_1()
@@ -183,7 +180,7 @@ impl ProblemsDrawer {
                     div()
                         .flex_shrink_0()
                         .text_xs()
-                        .font_family("monospace")
+                        .font_family(tokens::MONO)
                         .text_color(theme.muted_foreground)
                         .child(metric),
                 )
@@ -264,7 +261,7 @@ impl ProblemsDrawer {
             body = body.child(
                 div()
                     .text_xs()
-                    .font_family("monospace")
+                    .font_family(tokens::MONO)
                     .text_color(theme.muted_foreground)
                     .child(place),
             );

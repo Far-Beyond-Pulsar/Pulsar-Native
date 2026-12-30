@@ -1,4 +1,6 @@
 use super::palette_trait::{PaletteDelegate, PaletteItem};
+use crate::chrome;
+use crate::tokens;
 use gpui::{
     div, prelude::*, px, Axis, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
     KeyDownEvent, MouseButton, Render, ScrollStrategy, SharedString, StyledText,
@@ -204,7 +206,7 @@ impl<D: PaletteDelegate> GenericPalette<D> {
         if let Some(match_pos) = text_lower.find(query_lower) {
             let match_range = match_pos..match_pos + query_lower.len();
             StyledText::new(text)
-                .with_highlights([(match_range, gpui::FontWeight::BOLD.into())])
+                .with_highlights([(match_range, gpui::FontWeight::SEMIBOLD.into())])
                 .into_any_element()
         } else {
             StyledText::new(text).into_any_element()
@@ -340,7 +342,7 @@ impl<D: PaletteDelegate> GenericPalette<D> {
             }))
             .child(
                 Icon::new(IconName::Search)
-                    .size(px(18.0))
+                    .size(tokens::ICON_BAR)
                     .text_color(cx.theme().muted_foreground),
             )
             .child(
@@ -405,25 +407,12 @@ impl<D: PaletteDelegate> GenericPalette<D> {
     fn render_no_results(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         div()
             .h(px(320.))
-            .flex()
-            .items_center()
-            .justify_center()
-            .child(
-                v_flex()
-                    .items_center()
-                    .gap_2()
-                    .child(
-                        Icon::new(IconName::Search)
-                            .size(px(32.0))
-                            .text_color(cx.theme().muted_foreground.opacity(0.3)),
-                    )
-                    .child(
-                        div()
-                            .text_sm()
-                            .text_color(cx.theme().muted_foreground)
-                            .child("No items found"),
-                    ),
-            )
+            .child(chrome::empty_state(
+                IconName::Search,
+                "Nothing matches",
+                "Try another word.",
+                cx,
+            ))
             .into_any_element()
     }
 
@@ -457,7 +446,7 @@ impl<D: PaletteDelegate> GenericPalette<D> {
                         .items_center()
                         .child(
                             Icon::new(IconName::SubmitDocument)
-                                .size(px(16.0))
+                                .size(tokens::ICON_BAR)
                                 .text_color(cx.theme().muted_foreground),
                         )
                         .child(
@@ -561,7 +550,7 @@ impl<D: PaletteDelegate> GenericPalette<D> {
                     .rounded(px(4.))
                     .into_any_element(),
                 None => Icon::new(item.icon())
-                    .size(px(18.0))
+                    .size(tokens::ICON_BAR)
                     .text_color(if is_selected {
                         cx.theme().primary
                     } else {
