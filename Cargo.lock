@@ -10321,6 +10321,7 @@ dependencies = [
  "pulsar_solids",
  "pulsar_treads",
  "pulsar_world_registry",
+ "rayon",
  "rust-i18n",
  "scenedb_api",
  "serde_json",

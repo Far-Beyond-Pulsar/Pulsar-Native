@@ -50,6 +50,7 @@ pub use log::{log_of_task, task_of_event, LogRead, TaskLog, TaskLogLayer, MAX_LO
 pub use micro::{micro, micro_snapshots, MicroSnapshot};
 pub use reveal::{request_reveal, take_reveal_request};
 pub use services::{spawn_service, PersistentTask, ServiceDescription, ServiceHandle};
+pub use survived::{panic_message, report_survived_panic, SURVIVED_PANIC};
 pub use threads::{
     current_thread, on_ui_thread, register_current_thread, service_spawner, spawn_named,
     spawn_thread, thread_snapshots, ThreadGuard, ThreadHandle, ThreadRole, ThreadSnapshot,
@@ -72,6 +73,7 @@ mod context;
 mod queue;
 mod shared;
 mod state;
+mod survived;
 mod types;
 mod workers;
 
