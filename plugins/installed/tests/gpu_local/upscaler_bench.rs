@@ -444,7 +444,7 @@ fn upscalers_on_a_level() {
     .expect("a device");
     let gpu = Gpu { device, queue };
 
-    let state = ui_level_editor::LevelEditorState::new();
+    let mut state = ui_level_editor::LevelEditorState::new();
     ui_level_editor::scene_edit::level_io::load_from_file(&mut state.scene.world_mut(), level)
         .expect("the level");
     assert!(
@@ -454,6 +454,9 @@ fn upscalers_on_a_level() {
     let mut renderer = HelioRenderer::new(state.scene.shared_scene());
     // Nothing moves on its own: every mode sees the same moment.
     renderer.editor_mailbox().set_viewport_realtime(false);
+    if var("UPSCALER_BENCH_BURSTS").is_some() {
+        renderer.set_frame_delta_override(Some(1.0 / 60.0));
+    }
     renderer
         .editor_mailbox()
         .set_render_pipeline(Some(pipelines::migrate_pipeline_id(
@@ -502,6 +505,9 @@ fn upscalers_on_a_level() {
         .flat_map(|upscaler| {
             ["off", "performance", "balanced", "quality", "native"]
                 .into_iter()
+                .filter(|q| {
+                    var("UPSCALER_BENCH_MODES").is_none_or(|m| m.split(',').any(|m| m == *q))
+                })
                 .filter(move |quality| upscaler == TSR || *quality != "off")
                 .map(move |quality| (upscaler, quality))
         });
@@ -568,9 +574,252 @@ fn upscalers_on_a_level() {
             },
             moves.unwrap_or_default(),
         );
+        if let Some(kinds) = var("UPSCALER_BENCH_BURSTS") {
+            for kind in kinds.split(',') {
+                let out = out.join(quality).join(kind);
+                burst(&gpu, &mut renderer, &mut state, &target, camera, kind, &out);
+            }
+        }
     }
     std::fs::write(out.join("passes.csv"), pass_table).unwrap();
     if var("UPSCALER_BENCH_REQUIRED").is_some() {
         assert!(missing.is_empty(), "another upscaler drew in {missing:?}");
+    }
+}
+
+const BURST: usize = 16;
+const LEAD: usize = 64;
+
+fn numbers<const N: usize>(name: &str, default: [f64; N]) -> [f64; N] {
+    var(name).map_or(default, |v| {
+        let v: Vec<f64> = v.split(',').map(|v| v.trim().parse().unwrap()).collect();
+        v.try_into().unwrap()
+    })
+}
+
+/// `LEAD` frames, the last `BURST` of them saved, then the same view at rest (settled.png).
+/// still: camera fixed; strafe: it goes sideways; both with leaves and water moving.
+/// follow: object and camera move together; pass: the object alone. All movement ends at the same place.
+fn burst(
+    gpu: &Gpu,
+    renderer: &mut HelioRenderer,
+    state: &mut ui_level_editor::LevelEditorState,
+    target: &wgpu::Texture,
+    base: EditorCameraState,
+    kind: &str,
+    out: &std::path::Path,
+) {
+    use ui_level_editor::commands::{execute_command, SceneCommand};
+    std::fs::create_dir_all(out).unwrap();
+    let object = var("UPSCALER_BENCH_OBJECT");
+    let object_end = numbers("UPSCALER_BENCH_OBJECT_END", [0.0; 3]);
+    let object_step = numbers("UPSCALER_BENCH_OBJECT_STEP", [0.0, 0.0, -0.25]);
+    let [fx, fy, fz, fyaw, fpitch] = numbers("UPSCALER_BENCH_FOLLOW", [0.0, 2.6, 6.5, 0.0, -0.2]);
+    let strafe = numbers("UPSCALER_BENCH_STRAFE", [0.05])[0];
+    let (sin, cos) = f64::from(base.yaw).sin_cos();
+    let moves_object = matches!(kind, "follow" | "pass");
+    let mut place = |back: f64| {
+        let at = |i: usize| object_end[i] - object_step[i] * back;
+        if moves_object {
+            let id = object.clone().expect("UPSCALER_BENCH_OBJECT");
+            let _ = execute_command(
+                state,
+                SceneCommand::SetTransform {
+                    id,
+                    position: Some([at(0), at(1), at(2)]),
+                    rotation: None,
+                    scale: None,
+                },
+            );
+        }
+        match kind {
+            "still" | "pass" => base,
+            "strafe" => EditorCameraState {
+                position: [
+                    base.position[0] - cos * strafe * back,
+                    base.position[1],
+                    base.position[2] - sin * strafe * back,
+                ],
+                ..base
+            },
+            "follow" => EditorCameraState {
+                position: [at(0) + fx, at(1) + fy, at(2) + fz],
+                yaw: fyaw as f32,
+                pitch: fpitch as f32,
+            },
+            _ => panic!("no burst {kind}"),
+        }
+    };
+    let camera = place(LEAD as f64);
+    for i in 0..LEAD {
+        gpu.frame(renderer, target, camera, i);
+    }
+    renderer.editor_mailbox().set_viewport_realtime(true);
+    let mut saved = Vec::new();
+    for i in 0..LEAD {
+        let camera = place((LEAD - 1 - i) as f64);
+        gpu.frame(
+            renderer,
+            target,
+            camera,
+            if kind == "still" { i } else { 1 },
+        );
+        if i >= LEAD - BURST {
+            saved.push(gpu.read(target));
+        }
+    }
+    renderer.editor_mailbox().set_viewport_realtime(false);
+    let camera = place(0.0);
+    for i in 0..LEAD * 2 {
+        gpu.frame(renderer, target, camera, i);
+    }
+    gpu.read(target).save(out.join("settled.png"));
+    std::thread::scope(|scope| {
+        for (i, picture) in saved.iter().enumerate() {
+            scope.spawn(move || picture.save(out.join(format!("{i:02}.png"))));
+        }
+    });
+}
+
+fn load(path: PathBuf) -> Picture {
+    let image = image::open(&path)
+        .unwrap_or_else(|e| panic!("{path:?}: {e}"))
+        .to_rgb8();
+    Picture {
+        size: [image.width() as usize, image.height() as usize],
+        rgb: image.into_raw().into_iter().map(f32::from).collect(),
+    }
+}
+
+/// How much more the steps between neighbours are at their worst place of 8 than on average, across and down
+/// (1 = no pattern).
+fn grid(picture: &Picture) -> [f64; 2] {
+    let [w, h] = picture.size;
+    let (mut x8, mut y8) = ([0.0f64; 8], [0.0f64; 8]);
+    let at = |x: usize, y: usize| f64::from(picture.rgb[(y * w + x) * 3 + 1]);
+    for y in 0..h / 8 * 8 - 8 {
+        for x in 0..w / 8 * 8 - 8 {
+            x8[x % 8] += (at(x, y) - at(x + 1, y)).abs();
+            y8[y % 8] += (at(x, y) - at(x, y + 1)).abs();
+        }
+    }
+    [x8, y8].map(|v| v.iter().copied().fold(0.0, f64::max) * 8.0 / v.iter().sum::<f64>().max(1e-9))
+}
+
+/// The tile where two pictures differ most, of both and at rest, side by side: before, after, settled after.
+fn sheet(before: &Picture, after: &Picture, settled: &Picture) -> Picture {
+    const TILE: [usize; 2] = [480, 360];
+    let [w, h] = before.size;
+    let apart = |x0: usize, y0: usize| -> f64 {
+        (y0..y0 + TILE[1])
+            .step_by(2)
+            .map(|y| {
+                let (from, to) = ((y * w + x0) * 3, (y * w + x0 + TILE[0]) * 3);
+                before.rgb[from..to]
+                    .iter()
+                    .zip(&after.rgb[from..to])
+                    .map(|(a, b)| f64::from((a - b).abs()))
+                    .sum::<f64>()
+            })
+            .sum()
+    };
+    let (_, x0, y0) = (0..=(h - TILE[1]) / 120)
+        .flat_map(|y| (0..=(w - TILE[0]) / 120).map(move |x| (x * 120, y * 120)))
+        .map(|(x, y)| (apart(x, y), x, y))
+        .max_by(|a, b| a.0.total_cmp(&b.0))
+        .unwrap();
+    let rgb = (y0..y0 + TILE[1])
+        .flat_map(|y| {
+            [before, after, settled].into_iter().flat_map(move |p| {
+                p.rgb[(y * w + x0) * 3..(y * w + x0 + TILE[0]) * 3]
+                    .iter()
+                    .copied()
+            })
+        })
+        .collect();
+    Picture {
+        size: [TILE[0] * 3, TILE[1]],
+        rgb,
+    }
+}
+
+/// TSR_LEVELS: folder with before, after and before2, each <level>/<quality>/<burst>/NN.png. No graphics card.
+#[test]
+#[ignore = "compares pictures that were drawn"]
+fn compare_bursts() {
+    let root = PathBuf::from(var("TSR_LEVELS").expect("TSR_LEVELS"));
+    let sheets = PathBuf::from(var("TSR_SHEETS").expect("TSR_SHEETS"));
+    std::fs::create_dir_all(&sheets).unwrap();
+    println!("level quality burst | change a frame: before after again | before to after, before to again | from settled: before after again | detail: before after | grid across: before after | grid down: before after");
+    let folders = |p: &std::path::Path| {
+        let mut v: Vec<PathBuf> = std::fs::read_dir(p)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .filter(|p| p.is_dir())
+            .collect();
+        v.sort();
+        v
+    };
+    let mut bursts = Vec::new();
+    for level in folders(&root.join("after")) {
+        for quality in folders(&level) {
+            bursts.extend(folders(&quality));
+        }
+    }
+    let next = std::sync::atomic::AtomicUsize::new(0);
+    let rows = std::sync::Mutex::new(BTreeMap::new());
+    std::thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| loop {
+                let i = next.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+                let Some(burst) = bursts.get(i) else { break };
+                let name = burst.strip_prefix(root.join("after")).unwrap();
+                let name = name.to_string_lossy().replace('\\', "/");
+                let sides = ["before", "after", "before2"].map(|side| {
+                    let dir = root.join(side).join(&name);
+                    dir.join("settled.png").is_file().then(|| {
+                        let frames: Vec<Picture> = (0..BURST)
+                            .map(|i| load(dir.join(format!("{i:02}.png"))))
+                            .collect();
+                        (frames, load(dir.join("settled.png")))
+                    })
+                });
+                let of = |f: &dyn Fn(&Vec<Picture>, &Picture) -> f32| {
+                    sides.each_ref().map(|s| s.as_ref().map_or(f32::NAN, |(a, b)| f(a, b)))
+                };
+                let change = of(&|f, _| {
+                    f.windows(2).map(|p| p[0].difference(&p[1])).sum::<f32>() / (BURST - 1) as f32
+                });
+                let settled = of(&|f, s| f[BURST - 1].difference(s));
+                let detail = of(&|f, _| f[BURST - 1].contrast());
+                let apart = |a: usize, b: usize| match (&sides[a], &sides[b]) {
+                    (Some(a), Some(b)) => {
+                        a.0.iter().zip(&b.0).map(|(a, b)| a.difference(b)).sum::<f32>()
+                            / BURST as f32
+                    }
+                    _ => f32::NAN,
+                };
+                let grids = sides
+                    .each_ref()
+                    .map(|s| s.as_ref().map_or([f64::NAN; 2], |(f, _)| grid(&f[BURST - 1])));
+                if let (Some(a), Some(b)) = (&sides[0], &sides[1]) {
+                    let file = name.replace('/', "-");
+                    sheet(&a.0[BURST - 1], &b.0[BURST - 1], &b.1)
+                        .save(sheets.join(format!("{file}.png")));
+                    if name.contains("performance") {
+                        let whole = b.0[BURST - 1].halved();
+                        whole.save(sheets.join(format!("whole-{file}.jpg")));
+                    }
+                }
+                rows.lock().unwrap().insert(name.clone(), format!(
+                    "{name} | {:.3} {:.3} {:.3} | {:.3}, {:.3} | {:.3} {:.3} {:.3} | {:.3} {:.3} | {:.3} {:.3} | {:.3} {:.3}",
+                    change[0], change[1], change[2], apart(0, 1), apart(0, 2), settled[0], settled[1], settled[2],
+                    detail[0], detail[1], grids[0][0], grids[1][0], grids[0][1], grids[1][1],
+                ));
+            });
+        }
+    });
+    for row in rows.into_inner().unwrap().values() {
+        println!("{row}");
     }
 }

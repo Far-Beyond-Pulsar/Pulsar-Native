@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Helio 552 in real levels, for the shared build queue (Pulsar-Benchmarks, builds/README.md). On a test branch only.
+#   tools/tsr_552_levels.sh build before|after    the bench with the Helio this commit pins, or with 552
+#   tools/tsr_552_levels.sh draw before|after     the levels, 1920x1080, Vulkan, our own upscaler alone
+#   tools/tsr_552_levels.sh compare               the table and the sheets, into $JOB_OUT
+# The pictures stay beside $JOB_OUT on the PC.
+set -eo pipefail
+cd "$(dirname "$0")/.."
+AFTER=9576d716ee357d24ebc615bf1c444fa0f7085036 HELIO=crates/renderer/helio
+path() { if command -v cygpath > /dev/null; then cygpath -m "$1"; else echo "$1"; fi; }
+ALL="$(path "$(dirname "$JOB_OUT")")/levels"
+# What `just test-crate-release installed_plugins` selects.
+SELECT="--release -p installed_plugins -p profiling_impl -p scenedb_impl -p pulsar_workspace_hack --features scenedb_impl/gpu"
+BENCH="cargo test $SELECT --test gpu_local"
+export HELIO_SHADER_HOT_RELOAD=0 WGPU_BACKEND=vulkan UPSCALER_BENCH_MODES=native,quality,performance
+level() { # <side> <name> <project> <level> <view> <bursts>
+  local o="$ALL/$1/$2"; mkdir -p "$o"
+  PULSAR_BENCH_OUT="$o" PULSAR_BENCH_PROJECT="$3" PULSAR_BENCH_LEVEL="$4" UPSCALER_BENCH_VIEW="$5" UPSCALER_BENCH_BURSTS="$6" \
+    UPSCALER_BENCH_OBJECT=car UPSCALER_BENCH_OBJECT_END=14.6,0.05,-30 \
+    timeout -k 5 420 $BENCH upscaler_bench::upscalers_on_a_level -- --ignored --nocapture > "$o/log.txt" 2>&1 || echo "FAILED: $1 $2"
+  echo "== $1 $2 $(date +%T)"; grep -aE '^(tsr|adapter|The level)|panicked|test result: .* 1 passed' "$o/log.txt" | cut -c1-220 || true
+}
+case $1 in
+  build)
+    if [ "$2" = after ]; then
+      git -C $HELIO fetch -q origin claude/project-thread-9lchi4
+      git -C $HELIO checkout -q --detach $AFTER
+    fi
+    git -C $HELIO log -1 --format="$2: Helio %h %s"
+    cargo build $SELECT --lib
+    $BENCH --no-run ;;
+  draw)
+    P="$(path "$PWD")/assets/examples"; D=D:/pulsar-builds/projects
+    git -C $HELIO log -1 --format="$2: Helio %h %s"
+    level "$2" voxel_islands "$P/voxel_islands" scene/default.level "" still,strafe
+    level "$2" vehicle_yard "$P/vehicle_yard" scene/default.level 9,2.5,-20,0,-0.2 strafe,follow,pass
+    level "$2" forest "$D/forest-ref" scene/forest_ref_foliage.level "" still,strafe
+    level "$2" impostors "$D/voxel-reference-project" scene/impostor_forest.level "" still,strafe
+    # Once more: how far two runs of one version are apart.
+    [ "$2" = after ] || level before2 forest "$D/forest-ref" scene/forest_ref_foliage.level "" still,strafe ;;
+  compare)
+    TSR_LEVELS="$ALL" TSR_SHEETS="$(path "$JOB_OUT")/sheets" $BENCH compare_bursts -- --ignored --nocapture ;;
+esac
