@@ -177,6 +177,7 @@ mod tests {
             life: 1,
             yours: 1,
             kept: 0,
+            again: false,
         }
     }
 
