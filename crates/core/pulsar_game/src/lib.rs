@@ -124,6 +124,9 @@ pub mod roles;
 // Saved games: what play changed in a level, on disk, and back.
 pub mod save;
 
+// The language the game is shown in, and the player's choice of it.
+pub(crate) mod localization;
+
 // What a running game asks of its host (input mode, quit), and the level
 // events a host follows.
 pub mod game_control;
