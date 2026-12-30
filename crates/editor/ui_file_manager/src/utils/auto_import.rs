@@ -5,14 +5,14 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
-use asset_import::{ImportError, ImportPresets, ImportRequest};
+use asset_import::{ImportPresets, ImportRequest};
 use gpui::*;
 use rust_i18n::t;
 use ui::button::Button;
 use ui::notification::Notification;
 use ui::ContextModal as _;
 
-use crate::configurator::{save_presets, tell_host};
+use crate::configurator::{save_presets, tell_host, Ended};
 
 type FilesByFormat = BTreeMap<String, Vec<PathBuf>>;
 
@@ -81,21 +81,18 @@ async fn import(
         );
     }
     drop(tx);
-    let (mut imported, mut failed) = (FilesByFormat::new(), 0);
+    let (mut imported, mut ended) = (FilesByFormat::new(), Ended::default());
     while let Ok(outcome) = rx.recv().await {
-        match outcome.result {
-            Ok(_) => {
-                let ext = outcome.source.extension().unwrap_or_default();
-                let ext = ext.to_string_lossy().to_ascii_lowercase();
-                imported.entry(ext).or_default().push(outcome.source);
-            }
-            Err(ImportError::Failed(_)) => failed += 1,
-            Err(ImportError::Cancelled) => {}
+        ended.count(&outcome);
+        if outcome.result.is_ok() {
+            let ext = outcome.source.extension().unwrap_or_default();
+            let ext = ext.to_string_lossy().to_ascii_lowercase();
+            imported.entry(ext).or_default().push(outcome.source);
         }
     }
     cx.update(|cx| {
-        if failed > 0 {
-            tell_host(host, 0, failed, cx);
+        if ended.failed > 0 || ended.incomplete > 0 {
+            tell_host(host, ended, cx);
         }
         if !imported.is_empty() {
             say_imported(project_root, imported, host, cx);

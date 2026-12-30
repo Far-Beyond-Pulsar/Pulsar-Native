@@ -28,6 +28,10 @@ build:
 check:
     cargo check
 
+# Check that a game without its renderer compiles for the browser, as CI does (needs LLVM: clang, llvm-ar)
+check-web:
+    bash scripts/check-web.sh
+
 # Build release
 release:
     cargo build -p {{project}} {{impls}} --release --features "{{impl_features}}"
@@ -352,6 +356,12 @@ clean-stale *args:
 # Run tsc over the generated TypeScript declarations and sample classes (needs Node)
 check-typescript-declarations:
     cargo test -p pulsar_script_ts --test tsc -- --ignored
+
+# ── Release branches ──────────────────────────────────────────────────────────
+# main -> staging -> prod: `just release-branch status`, `cut`, `release` and `release-fix`.
+# They only say what they would do; `--apply` pushes. Pushing a release publishes it.
+release-branch *args:
+    bash scripts/release-branch.sh {{args}}
 
 # ── Submodule pins ────────────────────────────────────────────────────────────
 # Fail unless every submodule pins a commit on its upstream default branch (or

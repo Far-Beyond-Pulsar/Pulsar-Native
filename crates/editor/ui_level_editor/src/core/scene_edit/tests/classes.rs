@@ -875,6 +875,9 @@ fn stop_restores_the_pre_play_world_and_removes_runtime_spawns() {
     use engine_backend::scene::{ObjectType, SpawnObject};
 
     let (_project, dir) = project_with_lamp(1.0);
+    // A class of components alone: two languages of this test binary claim the
+    // graph file (this crate's test language and the linked Blueprints).
+    std::fs::remove_file(dir.join("graph_save.json")).unwrap();
     let mut state = LevelEditorState::new();
     let a = place(&mut state.scene.world_mut(), &dir, 0.0);
     let describe = |state: &LevelEditorState| {
@@ -1041,6 +1044,9 @@ fn play_suspends_the_construct_pump_and_stop_resumes_it_with_a_rescan() {
     use crate::state::LevelEditorState;
 
     let (_project, dir) = project_with_lamp(1.0);
+    // A class of components alone: two languages of this test binary claim the
+    // graph file (this crate's test language and the linked Blueprints).
+    std::fs::remove_file(dir.join("graph_save.json")).unwrap();
     let mut state = LevelEditorState::new();
     place(&mut state.scene.world_mut(), &dir, 0.0);
     let pump = state.scene.construct_pump.clone();
@@ -1180,6 +1186,9 @@ fn applying_an_override_to_the_class_is_one_undo_step() {
     use pulsar_class::ApplySelection;
 
     let (_project, dir) = project_with_lamp(1.0);
+    // A class of components alone: two languages of this test binary claim the
+    // graph file (this crate's test language and the linked Blueprints).
+    std::fs::remove_file(dir.join("graph_save.json")).unwrap();
     let mut state = LevelEditorState::new();
     let (a, b) = {
         let mut world = state.scene.world_mut();

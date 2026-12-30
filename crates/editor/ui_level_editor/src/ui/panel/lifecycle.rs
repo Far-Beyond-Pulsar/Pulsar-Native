@@ -150,7 +150,7 @@ impl LevelEditorPanel {
                             starter.install_assets(root);
                         }
                         if let Some(bytes) = starter.level.as_deref() {
-                            engine_fs::virtual_fs::write_file(&prepare_path, bytes).map_err(
+                            engine_fs::virtual_fs::save_file(&prepare_path, bytes).map_err(
                                 |e| format!("Failed to write embedded default level: {e}"),
                             )?;
                         } else {
@@ -270,6 +270,7 @@ impl LevelEditorPanel {
                         Some(level) => level.known()?,
                         None => None,
                     };
+                    let known_file = continued.as_ref().and_then(|level| level.file.clone());
                     let mut prepared = match (load_path, unsaved) {
                         (Some(path), Some(contents)) => {
                             let mut prepared =
@@ -277,22 +278,31 @@ impl LevelEditorPanel {
                             if let Some(known) = known {
                                 prepared.compare_with(known);
                             }
+                            if let Some(known) = known_file {
+                                prepared.compare_with_file(known);
+                            }
                             if let Some(level) = &continued {
                                 prepared.deleted.clone_from(&level.deleted);
                             }
                             prepared
                         }
                         (Some(path), None) => {
-                            use crate::state::regions;
+                            use crate::state::{level_cameras, regions};
                             let project = engine_state::get_project_path();
                             let project = project.as_ref().map(std::path::Path::new);
                             let closed = project.and_then(|it| regions::remembered(it, &path));
                             let heads = project.and_then(|it| regions::heads_cache(it, &path));
-                            level_io::prepare_level_in_part(
+                            let mut prepared = level_io::prepare_level_in_part(
                                 &path,
                                 closed.as_ref(),
                                 heads.as_deref(),
-                            )?
+                            )?;
+                            // The files of a split level have no camera.
+                            if prepared.editor.camera.is_none() {
+                                prepared.editor.camera =
+                                    project.and_then(|it| level_cameras::remembered(it, &path));
+                            }
+                            prepared
                         }
                         (None, unsaved) => {
                             // What another window hands over is not new.
@@ -792,12 +802,12 @@ impl LevelEditorPanel {
                     });
                 }
                 // A refused command's notice needs a window too, whichever panel ran it.
-                let has_notice = {
+                let asked = {
                     let scene = &poll_state.read().scene;
                     let failed = scene.write_failure.lock().is_some();
-                    failed || scene.pending_notice.is_some()
+                    failed || scene.pending_notice.is_some() || scene.pending_ask.is_some()
                 };
-                if has_notice {
+                if asked {
                     cx.update(|cx| {
                         let _ = this.update(cx, |_, cx| cx.notify());
                     });

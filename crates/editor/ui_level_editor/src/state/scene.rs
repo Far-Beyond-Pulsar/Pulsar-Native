@@ -137,6 +137,9 @@ pub struct SceneDomain {
     /// Why a write that runs on its own (an undo of "Apply to class") failed,
     /// for the panel to show like [`Self::pending_notice`].
     pub(crate) write_failure: Arc<parking_lot::Mutex<Option<String>>>,
+    /// What the panel has to do because another program changed the level's
+    /// file.
+    pub(crate) pending_ask: Option<super::outside::Ask>,
     /// Shared with every snapshot that is still to be written.
     pub(crate) saving: Arc<()>,
     /// Shared with whoever needs the level to stay as it is
@@ -285,6 +288,7 @@ impl Default for SceneDomain {
             shared_level: Default::default(),
             pending_notice: None,
             write_failure: Arc::default(),
+            pending_ask: None,
             unfollowed: Before::default(),
             saving: Arc::default(),
             held: Arc::default(),
@@ -326,6 +330,7 @@ impl SceneDomain {
             shared_level: Default::default(),
             pending_notice: None,
             write_failure: Arc::default(),
+            pending_ask: None,
             unfollowed: Before::default(),
             saving: Arc::default(),
             held: Arc::default(),

@@ -70,7 +70,6 @@ const NOT_WITH_THE_PIPELINE: &[(&str, &str)] = &[
     (SCENE, "sprites/feature/batch/src/rows_sprites.wgsl"),
     (SCENE, "sprites/feature/batch/src/rows_sprites2d.wgsl"),
     (SCENE, "water/feature/shaders/rows_volumes.wgsl"),
-    (SCENE, "water/feature/shaders/rows_wind.wgsl"),
     (
         "drawn only while the pipeline builds or fails",
         "helio-pass-status-screen/shaders/status_screen.wgsl",
@@ -231,6 +230,7 @@ fn an_edit_of_any_shader_of_the_default_pipeline_reaches_it() {
     let camera = FrameView {
         coordinate_space: None,
         identity: None,
+        blend: Default::default(),
         eye: eye.as_dvec3(),
         forward: (-eye).normalize(),
         up: glam::Vec3::Y,

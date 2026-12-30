@@ -188,11 +188,5 @@ pub(crate) fn write(path: &Path, content: &[u8]) -> Result<(), SyncError> {
     if let Some(parent) = path.parent() {
         virtual_fs::create_dir_all(parent).map_err(|e| SyncError::io(parent, e))?;
     }
-    match virtual_fs::write_file_atomically(path, content) {
-        Ok(()) => Ok(()),
-        Err(_) if virtual_fs::is_remote() => {
-            virtual_fs::write_file(path, content).map_err(|e| SyncError::io(path, e))
-        }
-        Err(error) => Err(SyncError::io(path, error)),
-    }
+    virtual_fs::save_file(path, content).map_err(|e| SyncError::io(path, e))
 }

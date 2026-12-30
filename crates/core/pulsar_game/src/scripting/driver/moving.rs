@@ -11,12 +11,14 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 
 use engine_backend::scene::hierarchy_transform::{
-    local_for_entity, world_transform_of, write_transforms,
+    from_matrix, local_for_entity, local_for_world, parent_matrix, to_matrix, world_transform_of,
+    write_transforms,
 };
 use engine_backend::scene::SceneWorldExt;
 use pulsar_class::replication::{self, PlayerId};
 use pulsar_scenedb::{Entity, World};
 use pulsar_traits::builtin::PLAYER_CHARACTER_ROLE;
+use pulsar_world_registry::pulsar_scene_model::aboard;
 use pulsar_world_registry::pulsar_scene_model::piloted::{Piloted, Stand};
 use serde::{Deserialize, Serialize};
 
@@ -50,6 +52,10 @@ pub(crate) struct Bundle {
     /// them, and how they stood then.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub stood: BTreeMap<String, Stood>,
+    /// Where the players' characters are in what goes with them: it may have
+    /// gone on when they are put in.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub aboard: BTreeMap<String, InRoom>,
     /// Objects of the level that ended in a zone that gives up all it has.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub ended: BTreeSet<String>,
@@ -71,6 +77,39 @@ pub(crate) struct Stood {
     height: f32,
     #[serde(default)]
     sinks: f32,
+}
+
+/// Where something is in the room of another thing (`pulsar_scene_model::aboard`).
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub(crate) struct InRoom {
+    /// The id of that one.
+    of: String,
+    /// In its axes.
+    at: TransformState,
+}
+
+impl InRoom {
+    fn find(world: &World, object: Entity) -> Option<Self> {
+        let mut rooms = aboard::rooms(world).into_iter();
+        let of = rooms.find_map(|rooms| rooms.around(world, object))?.of;
+        let at = local_for_world(world, Some(of), &world_transform_of(world, object)?);
+        Some(Self {
+            of: world.stable_id_of(of)?.to_owned(),
+            at: TransformState::of(&at)?,
+        })
+    }
+
+    /// Put `object` there, if what it is in is here.
+    fn put(&self, world: &World, object: Entity) {
+        let Some(of) = world.entity_for(&self.of) else {
+            return;
+        };
+        let place = parent_matrix(world, Some(of)) * to_matrix(&self.at.value());
+        let local = local_for_entity(world, object, from_matrix(place));
+        if TransformState::of(&local).is_some() {
+            write_transforms(world, &[(object, local)]);
+        }
+    }
 }
 
 impl Stood {
@@ -126,6 +165,8 @@ pub(super) struct InZone {
     came: Vec<String>,
     /// How the characters stood of players who are to be put in.
     stood: HashMap<String, Stood>,
+    /// And where they are in what they came with.
+    aboard: HashMap<String, InRoom>,
 }
 
 impl InZone {
@@ -161,6 +202,7 @@ impl ScriptDriver {
             gone_on: HashSet::new(),
             came: Vec::new(),
             stood: HashMap::new(),
+            aboard: HashMap::new(),
         });
     }
 
@@ -197,6 +239,19 @@ impl ScriptDriver {
     /// there; once.
     pub(crate) fn take_stood(&mut self, identity: &str) -> Option<Stood> {
         self.zone.as_mut()?.stood.remove(identity)
+    }
+
+    /// Put the character of `player`, who came from another zone in a ship, at
+    /// their `place` in it: it flew on since.
+    pub(super) fn put_aboard(&self, world: &World, place: &InRoom, player: PlayerId) {
+        if let Some(character) = self.character_of(player) {
+            place.put(world, character);
+        }
+    }
+
+    /// Where the character of `identity` was in what they came with.
+    pub(super) fn take_aboard(&mut self, identity: &str) -> Option<InRoom> {
+        self.zone.as_mut()?.aboard.remove(identity)
     }
 
     /// Whether `player`, of whom nothing is here, plays in another zone: only
@@ -249,6 +304,9 @@ impl ScriptDriver {
             let character = self.character_of(*player);
             if let Some(stood) = character.and_then(|it| Stood::of(world, it)) {
                 bundle.stood.insert(who.clone(), stood);
+            }
+            if let Some(place) = character.and_then(|it| InRoom::find(world, it)) {
+                bundle.aboard.insert(who.clone(), place);
             }
             self.see_off(world, *player, true, report);
             self.players.plays_elsewhere(*player);
@@ -333,6 +391,10 @@ impl ScriptDriver {
     pub(crate) fn take_in(&mut self, world: &mut World, bundle: Bundle, report: &mut DriverReport) {
         profiling::profile_scope!("Script::take_in");
         for (who, record) in bundle.players {
+            if let Some(zone) = &mut self.zone {
+                // Of another time they came.
+                zone.aboard.remove(&who);
+            }
             if let Some(player) = replication::player_of(world, &who) {
                 self.players.plays_here(player);
             }
@@ -340,6 +402,7 @@ impl ScriptDriver {
         }
         if let Some(zone) = &mut self.zone {
             zone.stood.extend(bundle.stood);
+            zone.aboard.extend(bundle.aboard);
         }
         if !bundle.things.objects.is_empty() {
             let owners: BTreeMap<String, PlayerId> = (bundle.owners.into_iter())

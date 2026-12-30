@@ -200,6 +200,15 @@ impl LocalFsProvider {
         let (staged_path, mut staged_file) = create_staged(path)?;
 
         let result = (|| -> Result<()> {
+            // The new file is as open to others, and as executable, as the old one. A
+            // read-only one (Git LFS makes a file so until it is locked) stays as it
+            // is, as Windows does by itself.
+            #[cfg(unix)]
+            if let Ok(old) = std::fs::metadata(path) {
+                let permissions = old.permissions();
+                anyhow::ensure!(!permissions.readonly(), "'{}' is read-only", path.display());
+                staged_file.set_permissions(permissions)?;
+            }
             staged_file.write_all(content).with_context(|| {
                 format!("Failed to write staged file '{}'", staged_path.display())
             })?;
@@ -220,9 +229,9 @@ impl LocalFsProvider {
         Ok(())
     }
 
-    /// Gives the name of a mapped file to a new one with `content`. Through a
+    /// Gives the name of the file `path` to a new one with `content`. Through a
     /// link, the file it leads to.
-    fn replace_mapped(&self, path: &Path, content: &[u8]) -> Result<()> {
+    fn replace_whole(&self, path: &Path, content: &[u8]) -> Result<()> {
         let is_link = std::fs::symlink_metadata(path).is_ok_and(|meta| meta.is_symlink());
         if is_link {
             let target = std::fs::canonicalize(path)?;
@@ -762,12 +771,12 @@ impl FsProvider for LocalFsProvider {
             std::fs::create_dir_all(p)?;
         }
         if may_be_mapped(path) {
-            return self.replace_mapped(path, content);
+            return self.replace_whole(path, content);
         }
         let result = match std::fs::write(path, content) {
             // A reader keeps the old contents; the name gets the new file.
             Err(error) if is_mapped(&error) => {
-                return self.replace_mapped(path, content);
+                return self.replace_whole(path, content);
             }
             result => result.map_err(Into::into),
         };
@@ -778,7 +787,7 @@ impl FsProvider for LocalFsProvider {
     }
 
     fn write_file_atomically(&self, path: &Path, content: &[u8]) -> Result<()> {
-        self.write_file_atomically_impl(path, content)
+        self.replace_whole(path, content)
     }
 
     fn change_files(&self, write: &[(PathBuf, &[u8])], delete: &[PathBuf]) -> Result<()> {
@@ -825,11 +834,11 @@ impl FsProvider for LocalFsProvider {
             std::fs::create_dir_all(parent)?;
         }
         if may_be_mapped(to) {
-            return self.replace_mapped(to, &std::fs::read(from)?);
+            return self.replace_whole(to, &std::fs::read(from)?);
         }
         match std::fs::copy(from, to) {
             Err(error) if is_mapped(&error) => {
-                return self.replace_mapped(to, &std::fs::read(from)?);
+                return self.replace_whole(to, &std::fs::read(from)?);
             }
             result => result?,
         };
@@ -1083,6 +1092,38 @@ mod tests {
         // The pauses for a held file add up to about a second.
         assert!(took < std::time::Duration::from_millis(500), "{took:?}");
         assert_eq!(std::fs::read(&path).expect("read kept file"), b"old");
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn atomic_write_goes_through_a_link_and_keeps_the_permissions() {
+        use std::os::unix::fs::PermissionsExt as _;
+        let temp = tempfile::tempdir().expect("create temp directory");
+        let provider =
+            LocalFsProvider::with_root(temp.path().to_path_buf()).expect("create local provider");
+        let (file, link) = (temp.path().join("run.sh"), temp.path().join("link.sh"));
+        std::fs::write(&file, b"old").expect("write existing file");
+        let executable = std::fs::Permissions::from_mode(0o750);
+        std::fs::set_permissions(&file, executable).expect("make executable");
+        std::os::unix::fs::symlink(&file, &link).expect("link to it");
+
+        provider
+            .write_file_atomically(&link, b"new")
+            .expect("replace file");
+
+        let link = std::fs::symlink_metadata(&link).expect("metadata");
+        assert!(link.is_symlink());
+        assert_eq!(std::fs::read(&file).expect("read replaced file"), b"new");
+        let mode = std::fs::metadata(&file)
+            .expect("metadata")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o750);
+
+        std::fs::set_permissions(&file, std::fs::Permissions::from_mode(0o440))
+            .expect("make read-only");
+        assert!(provider.write_file_atomically(&file, b"newer").is_err());
+        assert_eq!(std::fs::read(&file).expect("read kept file"), b"new");
     }
 
     #[test]

@@ -102,12 +102,17 @@ impl PieSession {
         // keep script problems for the problems panel.
         tick_loop.events.set_tap(true, PIE_EVENT_TAP_CAPACITY);
         tick_loop.collect_script_problems(true);
+        let content = pulsar_content::current();
+        if let Some(content) = &content {
+            let shown = tick_loop.play_content.shows_loading_screen(content);
+            tick_loop.set_loading_screen(shown);
+        }
         let level = level.unwrap_or_default();
         let streams = !level.is_empty() && tick_loop.take_out_streaming_level();
         if !streams {
             tick_loop.adopt_open_level(&level);
         }
-        if let Some(content) = pulsar_content::current() {
+        if let Some(content) = content {
             // Read ahead by the host: this runs on the editor's UI thread.
             if let Some(class) = tick_loop.play_content.take_game_instance(&content) {
                 tick_loop.start_game_instance(&class);
@@ -686,8 +691,8 @@ impl EmbeddedGame {
         if !self.pawn_shows_the_game() {
             return false;
         }
-        let target = self.session.tick_loop.view_targets().local();
-        let view = select_world_camera(&self.scene_store.read_traced(), target);
+        let seen = self.session.tick_loop.view_targets().local_view();
+        let view = select_world_camera(&self.scene_store.read_traced(), seen);
         let Some(view) = view else {
             return false;
         };
@@ -774,7 +779,7 @@ impl EmbeddedGame {
         // 2. What the frame is to show.
         self.sync_freecam();
         {
-            let view_target = self.session.tick_loop.view_targets().local();
+            let view = self.session.tick_loop.view_targets().local_view();
             let ejected = self.session.tick_loop.control().is_ejected();
             let drawing = match &self.frames {
                 Frames::Inline(runtime) => !runtime.is_paused(),
@@ -788,7 +793,7 @@ impl EmbeddedGame {
             } else {
                 orders.passed = passed.as_secs_f32();
             }
-            orders.view_target = view_target;
+            orders.view = view;
             orders.ejected = ejected;
         }
 
@@ -1182,6 +1187,7 @@ where
     // The editor keeps this library loaded between sessions, and does not tell
     // it of classes compiled while no game ran.
     pulsar_class::modules::announce_module_changed(None);
+    crate::standalone::own_compute_pool();
     let ctx_ref = &mut *ctx;
     match EmbeddedGame::new(ctx_ref, setup) {
         Ok(game) => {

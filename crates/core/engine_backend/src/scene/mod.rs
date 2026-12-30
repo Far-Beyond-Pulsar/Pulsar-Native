@@ -13,6 +13,7 @@
 // Helio Scene writes.
 /// The geometry of a file a component names.
 pub mod asset_geometry;
+mod camera_shots;
 mod level_part;
 pub mod level_view;
 mod load_budget;
@@ -46,11 +47,14 @@ pub mod view_modifier;
 // A plugin's component classes, registered from its root's build.
 pub mod class_spec;
 pub mod construct_pump;
+// What objects show, as triangles for another thread.
+pub mod content;
 #[cfg(feature = "render")]
 pub use class_spec::ClassRows;
 pub use class_spec::{is_one_servers, ClassSpec, ComponentsBuilder, OneServerClassRegistration};
 pub use construct_pump::EditorConstructPump;
 pub mod game_hooks;
+pub mod game_process;
 pub mod pick;
 pub use asset_event_sources::{
     asset_slots, component_events, component_events_with, node_title, AssetEventSource,
@@ -104,28 +108,7 @@ pub fn install_scenedb_inspector(_world: &mut pulsar_scenedb::World) -> bool {
 }
 pub use level_part::LevelPart;
 
-/// Which scene camera a view looks through. It travels with the frame's
-/// camera to the renderer: a change of it is a camera cut, and what is on
-/// `object` (its lens, its post-process) is the view's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CameraIdentity {
-    /// The object the camera is on.
-    pub object: pulsar_scenedb::Entity,
-    /// The camera component instance; `None` for an object that is the
-    /// camera by itself (`ObjectType::Camera`).
-    pub component: Option<pulsar_scenedb::Entity>,
-}
-
-impl CameraIdentity {
-    /// The identity as `helio::Camera::identity` carries it.
-    pub fn bits(self) -> [u64; 2] {
-        [
-            self.object.bits(),
-            self.component
-                .map_or(u64::MAX, pulsar_scenedb::Entity::bits),
-        ]
-    }
-}
+pub use camera_shots::{CameraIdentity, CameraShare, CameraShares, Shots};
 pub use pulsar_scene_model::{
     attachments, components, frames, hierarchy_transform, instance, level_instances, partitions,
     pivots, shown, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId, Name,
@@ -226,6 +209,11 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
         texture_resize::reload(shared, &mut scene.world, budget.max_assets);
     }
     let report = scene.world.pump_assets_within(budget);
+    {
+        let pumped = scene.world.extension::<Pumped>();
+        let mut pumped = pumped.0.lock();
+        *pumped = (pumped.0 + 1, report.pending);
+    }
     // The copy of finished textures to the GPU, a few rows a frame
     // (`streaming.texture_upload_budget_kb` / `_ms`), nearest the viewer first.
     #[cfg(feature = "render")]
@@ -234,6 +222,17 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
         note_load_peak();
     }
     report
+}
+
+/// What [`pump_assets`] did in a world so far, for who waits for its assets and
+/// is not who pumps them.
+#[derive(Default)]
+struct Pumped(parking_lot::Mutex<(u64, usize)>);
+
+/// How often [`pump_assets`] found work in `world`, and how many assets it left
+/// for later the last time.
+pub fn asset_pumps(world: &pulsar_scenedb::World) -> (u64, usize) {
+    *world.extension::<Pumped>().0.lock()
 }
 
 /// Whether [`pump_assets`] has more to do before the scene shows everything as

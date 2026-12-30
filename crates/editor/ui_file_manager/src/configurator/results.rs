@@ -3,7 +3,7 @@
 use std::sync::Arc;
 use std::time::Duration;
 
-use asset_import::{ImportError, ImportOutcome, STAGE_WAITING};
+use asset_import::{ImportError, ImportOutcome, Written, STAGE_WAITING};
 use editor_task_queue::{TaskId, TaskStatus};
 use ui::{Icon, IconName, Sizable as _};
 
@@ -38,18 +38,18 @@ pub(super) enum State {
     Running(f32),
     Waiting,
     Cancelled,
-    /// The files written, project-relative.
-    Imported(Vec<String>),
+    Imported(Written),
 }
 
 impl State {
-    fn rank(&self) -> u8 {
+    pub(super) fn rank(&self) -> u8 {
         match self {
             Self::Failed(_) => 0,
-            Self::Running(_) => 1,
-            Self::Waiting => 2,
-            Self::Cancelled => 3,
-            Self::Imported(_) => 4,
+            Self::Running(_) => 2,
+            Self::Waiting => 3,
+            Self::Cancelled => 4,
+            Self::Imported(written) if !written.missing.is_empty() => 1,
+            Self::Imported(_) => 5,
         }
     }
 
@@ -58,10 +58,10 @@ impl State {
     }
 }
 
-impl From<Result<Vec<String>, ImportError>> for State {
-    fn from(result: Result<Vec<String>, ImportError>) -> Self {
+impl From<Result<Written, ImportError>> for State {
+    fn from(result: Result<Written, ImportError>) -> Self {
         match result {
-            Ok(files) => Self::Imported(files),
+            Ok(written) => Self::Imported(written),
             Err(ImportError::Cancelled) => Self::Cancelled,
             Err(ImportError::Failed(error)) => Self::Failed(error),
         }
@@ -112,17 +112,13 @@ impl ImportConfigurator {
         // says in the editor window how the import ended.
         let host = self.host;
         cx.spawn(async move |this, cx| {
-            let (mut imported, mut failed) = (0, 0);
+            let mut ended = Ended::default();
             while let Ok(outcome) = rx.recv().await {
-                match &outcome.result {
-                    Ok(_) => imported += 1,
-                    Err(ImportError::Failed(_)) => failed += 1,
-                    Err(ImportError::Cancelled) => {}
-                }
+                ended.count(&outcome);
                 let _ = this.update(cx, |this, cx| this.finished(outcome, cx));
             }
             if this.upgrade().is_none() {
-                cx.update(|cx| tell_host(host, imported, failed, cx));
+                cx.update(|cx| tell_host(host, ended, cx));
             }
         })
         .detach();
@@ -245,7 +241,20 @@ impl ImportConfigurator {
                 theme.foreground.opacity(HELP_OPACITY),
                 t!("FileManager.Import.Cancelled").to_string(),
             ),
-            State::Imported(files) => (IconName::CircleCheck, theme.success, written_text(files)),
+            State::Imported(written) if !written.missing.is_empty() => (
+                IconName::TriangleAlert,
+                theme.warning,
+                t!(
+                    "FileManager.Import.ImportedWithout",
+                    list = written.missing.join("; ")
+                )
+                .to_string(),
+            ),
+            State::Imported(written) => (
+                IconName::CircleCheck,
+                theme.success,
+                written_text(&written.files),
+            ),
         };
         let bar = match row.state {
             State::Running(progress) => Some(
@@ -328,8 +337,8 @@ impl ImportConfigurator {
                         cx.notify();
                     }))]
             }
-            State::Imported(files) => {
-                let Some(asset) = files.first() else {
+            State::Imported(written) => {
+                let Some(asset) = written.files.first() else {
                     return Vec::new();
                 };
                 let request = plugin_editor_api::RevealAsset {
@@ -372,10 +381,11 @@ fn heading(rows: &[ResultRow]) -> String {
             .count()
     };
     [
-        (count(&[4]), "FileManager.Import.CountImported"),
-        (count(&[1, 2]), "FileManager.Import.CountRunning"),
+        (count(&[1, 5]), "FileManager.Import.CountImported"),
+        (count(&[2, 3]), "FileManager.Import.CountRunning"),
         (count(&[0]), "FileManager.Import.CountFailed"),
-        (count(&[3]), "FileManager.Import.CountCancelled"),
+        (count(&[1]), "FileManager.Import.CountIncomplete"),
+        (count(&[4]), "FileManager.Import.CountCancelled"),
     ]
     .into_iter()
     .filter(|(count, _)| *count > 0)
@@ -396,11 +406,41 @@ fn written_text(files: &[String]) -> String {
     }
 }
 
+/// How many files of an import ended how.
+#[derive(Clone, Copy, Default)]
+pub(crate) struct Ended {
+    pub imported: usize,
+    /// Of `imported`, those that did without something.
+    pub incomplete: usize,
+    pub failed: usize,
+}
+
+impl Ended {
+    pub fn count(&mut self, outcome: &ImportOutcome) {
+        match &outcome.result {
+            Ok(written) => {
+                self.imported += 1;
+                self.incomplete += usize::from(!written.missing.is_empty());
+            }
+            Err(ImportError::Failed(_)) => self.failed += 1,
+            Err(ImportError::Cancelled) => {}
+        }
+    }
+}
+
 /// Say in the editor window how an import ended whose window was closed.
-pub(crate) fn tell_host(host: AnyWindowHandle, imported: usize, failed: usize, cx: &mut App) {
+pub(crate) fn tell_host(host: AnyWindowHandle, ended: Ended, cx: &mut App) {
+    let Ended {
+        imported,
+        incomplete,
+        failed,
+    } = ended;
     let notification = if failed > 0 {
         let text = t!("FileManager.Import.EndedWithFailures", count = failed).to_string();
         Notification::error(text).autohide(false)
+    } else if incomplete > 0 {
+        let text = t!("FileManager.Import.EndedIncomplete", count = incomplete).to_string();
+        Notification::warning(text).autohide(false)
     } else if imported > 0 {
         Notification::success(t!("FileManager.Import.CountImported", count = imported).to_string())
     } else {

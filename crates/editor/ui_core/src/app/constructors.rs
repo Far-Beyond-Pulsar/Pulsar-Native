@@ -78,6 +78,7 @@ impl PulsarApp {
         // Performance, project and editor findings, and the plugins' checks.
         super::findings::watch(cx);
         announce_crash_report(window, cx);
+        announce_survived_panics(window, cx);
 
         subscribe_drawer_events(
             &drawers.file_manager_drawer,
@@ -244,4 +245,30 @@ fn announce_crash_report(window: &mut Window, cx: &mut Context<PulsarApp>) {
             cx,
         );
     });
+}
+
+/// Say that something panicked and the editor went on, whenever it happens;
+/// the Problems panel has the report.
+fn announce_survived_panics(window: &mut Window, cx: &mut Context<PulsarApp>) {
+    struct SurvivedPanic;
+    const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
+    cx.spawn_in(window, async move |this, cx| loop {
+        cx.background_executor().timer(LOOK_EVERY).await;
+        let told = this.update_in(cx, |_, window, cx| {
+            if !engine_fs::crash_reports::take_panic_announcement() {
+                return;
+            }
+            window.push_notification(
+                Notification::error(t!("Notification.Message.SurvivedPanic").to_string())
+                    .id::<SurvivedPanic>()
+                    .title(t!("Notification.Title.SurvivedPanic").to_string())
+                    .autohide(false),
+                cx,
+            );
+        });
+        if told.is_err() {
+            return;
+        }
+    })
+    .detach();
 }

@@ -223,6 +223,7 @@ impl TickLoop {
         profiling::profile_scope!("TickLoop::component_phase");
         let scene_identity = Arc::as_ptr(&self.scene_store) as usize;
         self.ensure_actor_bank();
+        self.publish_player_folder();
         if let Some(inbox) = &self.class_inbox {
             if self
                 .component_runtime
@@ -236,7 +237,10 @@ impl TickLoop {
             }
         }
         let mut store = self.scene_store.write_in_turn();
-        let player = self.view_targets.local();
+        self.view_targets
+            .advance(&store.world, time.delta.as_secs_f32());
+        let looks = self.view_targets.local_view();
+        let player = looks.target();
         // The player flew off and is back in the character, here now.
         if let Some(position) = self.control.take_landing() {
             use engine_backend::scene::Transform;
@@ -251,7 +255,7 @@ impl TickLoop {
         // host's free camera shows the game).
         let seen = || {
             self.head_view.get().or_else(|| {
-                let camera = crate::camera_selection::select_world_camera(&store, player)?;
+                let camera = crate::camera_selection::select_world_camera(&store, looks)?;
                 Some(pulsar_component_lifecycle::ViewPose {
                     position: camera.position.to_array(),
                     forward: camera.forward.to_array(),
@@ -261,6 +265,8 @@ impl TickLoop {
         };
         let view = (!ejected).then(seen).flatten();
         let scope = self.component_runtime.scope_mut();
+        // For Rust classes (`Cx::set_view_target`).
+        scope.insert_resource(self.view_targets.clone());
         match view {
             Some(view) => {
                 scope.insert_resource(view);

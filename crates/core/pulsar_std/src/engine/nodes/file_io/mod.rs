@@ -16,7 +16,7 @@
 
 use crate::blueprint;
 use engine_fs::virtual_fs;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::sync::OnceLock;
 
 // ── Path sandbox ──────────────────────────────────────────────────────────────
@@ -71,8 +71,8 @@ fn resolve_read_path(user_path: &str) -> Result<PathBuf, String> {
 
 /// Resolve a user-supplied blueprint path for *write* operations.
 ///
-/// The path need not exist yet, but every existing ancestor must sit inside
-/// the sandbox root.
+/// The path need not exist yet. The part that does must be inside the sandbox
+/// root, and the rest may only go down from there.
 fn resolve_write_path(user_path: &str) -> Result<PathBuf, String> {
     let root = BP_FILE_SANDBOX_ROOT.get().ok_or_else(|| {
         "File I/O sandbox root not set — call set_sandbox_root during startup".to_string()
@@ -85,27 +85,27 @@ fn resolve_write_path(user_path: &str) -> Result<PathBuf, String> {
     };
 
     // Walk up the ancestor chain until we find a path that exists.
-    // The existing ancestor must be inside the sandbox root.
     let canonical_root = engine_fs::virtual_fs::canonicalize(root)
         .map_err(|_| "Sandbox root does not exist".to_string())?;
 
-    let existing_ancestor = raw
-        .ancestors()
+    let mut ancestors = raw.ancestors();
+    let existing = ancestors
         .find(|a| engine_fs::virtual_fs::exists(a).unwrap_or(false))
         .unwrap_or(root.as_path());
-
-    if existing_ancestor != root.as_path() {
-        let canonical_ancestor = engine_fs::virtual_fs::canonicalize(existing_ancestor)
-            .map_err(|e| format!("Cannot resolve path '{}': {}", user_path, e))?;
-        if !canonical_ancestor.starts_with(&canonical_root) {
-            return Err(format!(
-                "Security: path '{}' resolves outside the sandbox root",
-                user_path
-            ));
-        }
+    let rest = raw.strip_prefix(existing).unwrap_or(Path::new(""));
+    let existing = engine_fs::virtual_fs::canonicalize(existing)
+        .map_err(|e| format!("Cannot resolve path '{}': {}", user_path, e))?;
+    let goes_down = |part| matches!(part, Component::Normal(_) | Component::CurDir);
+    if !existing.starts_with(&canonical_root) || !rest.components().all(goes_down) {
+        return Err(format!(
+            "Security: path '{}' resolves outside the sandbox root",
+            user_path
+        ));
     }
-
-    Ok(raw)
+    Ok(match rest.as_os_str().is_empty() {
+        true => existing,
+        false => existing.join(rest),
+    })
 }
 
 // =============================================================================
@@ -713,4 +713,37 @@ pub fn path_stem(path: String) -> Option<String> {
         .file_stem()
         .and_then(|stem| stem.to_str())
         .map(|s| s.to_string())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_written_file_is_in_the_project() {
+        let home = std::env::temp_dir().join(format!("pulsar_file_nodes_{}", std::process::id()));
+        let root = home.join("project");
+        virtual_fs::create_dir_all(&root.join("saves")).unwrap();
+        set_sandbox_root(root.clone());
+
+        for path in ["a.txt", "saves/a.txt", "new/deeper/a.txt", "saves/../a.txt"] {
+            assert!(resolve_write_path(path).is_ok(), "{path}");
+        }
+        let outside = home.join("a.txt");
+        for path in [
+            "../a.txt",
+            "saves/../../a.txt",
+            "new/../../a.txt",
+            "new/deeper/../../../a.txt",
+            outside.to_str().unwrap(),
+        ] {
+            assert!(resolve_write_path(path).is_err(), "{path}");
+        }
+        assert!(file_write("new/../../a.txt".into(), "x".into()).is_err());
+        assert!(!virtual_fs::exists(&outside).unwrap());
+
+        file_write("new/deeper/a.txt".into(), "x".into()).unwrap();
+        assert_eq!(file_read("new/deeper/a.txt".into()).unwrap(), "x");
+        virtual_fs::delete_path(&home).unwrap();
+    }
 }

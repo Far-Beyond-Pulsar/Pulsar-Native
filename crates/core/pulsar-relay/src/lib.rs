@@ -20,7 +20,6 @@
 //!
 //! - **HTTP Server** - REST API + WebSocket signaling (port 8080)
 //! - **QUIC Relay** - Encrypted relay for peer traffic (port 8443)
-//! - **Games** - Join codes, NAT traversal and relay for games (port 7000)
 //! - **Metrics** - Prometheus endpoint (port 9090)
 //!
 //! ## Quick Start
@@ -37,7 +36,6 @@
 //!
 //! - [`config`] - Configuration management
 //! - [`logging`] - Pretty logging with colors
-//! - [`games`] - Join codes for games
 //! - [`http_server`] - HTTP API and WebSocket signaling
 //! - [`session`] - Session lifecycle management
 //! - [`auth`] - Authentication and authorization
@@ -49,9 +47,9 @@
 pub mod auth;
 pub mod config;
 pub mod crdt;
-pub mod games;
 pub mod health;
 pub mod http_server;
+pub mod limits;
 pub mod logging;
 pub mod metrics;
 pub mod nat;
@@ -67,7 +65,6 @@ pub mod transport;
 pub use auth::AuthService;
 pub use config::Config;
 pub use crdt::{ORSet, RGASeq};
-pub use games::Games;
 pub use health::HealthChecker;
 pub use metrics::METRICS;
 pub use persistence::PersistenceLayer;
