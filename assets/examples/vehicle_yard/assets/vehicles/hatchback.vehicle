@@ -151,7 +151,7 @@
   "layer": "Vehicle",
   "mass": 1150,
   "mesh": {
-    "hint": "",
+    "hint": "assets/vehicles/hatchback.mesh",
     "id": ""
   },
   "seats": [
@@ -203,5 +203,6 @@
     ],
     "rate": 180
   },
-  "version": 1
+  "version": 1,
+  "impact_asset": "plugins/Vehicles/examples/sounds/impact.wav"
 }
