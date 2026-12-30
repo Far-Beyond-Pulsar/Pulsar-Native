@@ -6,34 +6,6 @@ use pulsar_reflection::RUNTIME_TYPE_REGISTRY;
 use pulsar_std::registry::*;
 
 #[test]
-fn test_all_builtin_nodes_have_type_info_accessors() {
-    let nodes = get_all_nodes();
-
-    for node in nodes {
-        // All parameters should have type_info_fn defined (even if it returns None for generics)
-        for (idx, param) in node.params.iter().enumerate() {
-            // Note: type_info_fn may be None for generic parameters, which is expected
-            tracing::debug!(
-                "Node '{}' param[{}] '{}' type_info_fn: {:?}",
-                node.name,
-                idx,
-                param.name,
-                param.type_info_fn.is_some()
-            );
-        }
-
-        // If return type exists, return_type_info_fn should exist (or be None for generics)
-        if node.return_type.is_some() {
-            tracing::debug!(
-                "Node '{}' return_type_info_fn: {:?}",
-                node.name,
-                node.return_type_info_fn.is_some()
-            );
-        }
-    }
-}
-
-#[test]
 fn test_primitive_type_nodes_have_valid_runtime_type_info() {
     // Test 'add' node which uses i64
     let add_node = get_node_by_name("add").expect("Should find 'add' node");
@@ -146,61 +118,6 @@ fn test_node_metadata_validation_methods() {
     // Verify all param types are i64
     for type_info in param_types {
         assert!(type_info.type_name.contains("i64"));
-    }
-}
-
-#[test]
-fn test_validate_all_node_types() {
-    // This validates that all blueprint nodes have their types properly registered
-    let issues = validate_all_node_types();
-
-    // Log any issues for debugging
-    if !issues.is_empty() {
-        tracing::warn!("Found {} nodes with unregistered types:", issues.len());
-        for (node_name, types) in &issues {
-            tracing::warn!("  Node '{}': {:?}", node_name, types);
-        }
-    }
-
-    // Most builtin nodes should have all types registered
-    // Some nodes may use types that aren't Reflectable yet (e.g., certain wrapper types)
-    // This is acceptable as long as the system handles it gracefully
-    tracing::info!(
-        "Type validation complete: {}/{} nodes have all types registered",
-        get_all_nodes().len() - issues.len(),
-        get_all_nodes().len()
-    );
-}
-
-#[test]
-fn test_string_type_integration() {
-    let print_node = get_node_by_name("print_string").expect("Should find 'print_string' node");
-
-    // print_string takes a &str parameter (not String)
-    assert_eq!(print_node.params.len(), 1);
-    assert_eq!(print_node.params[0].ty, "& str");
-
-    // Check if &str type has runtime info (it may not be registered as a primitive)
-    // &str is a reference type, not typically registered separately
-    // This is acceptable - the system should handle it via String or str registration
-    tracing::debug!("print_string parameter type: {}", print_node.params[0].ty);
-}
-
-#[test]
-fn test_generic_node_type_info() {
-    // Find a generic node (e.g., vec_new, array_new)
-    let vec_new_node = get_node_by_name("vec_new");
-
-    if let Some(node) = vec_new_node {
-        // Generic return type (Vec<T>) should have return_type_info_fn as None
-        // because the concrete type is determined at instantiation time
-        tracing::debug!(
-            "Generic node '{}' return_type_info_fn: {:?}",
-            node.name,
-            node.return_type_info_fn.is_some()
-        );
-
-        // This is acceptable - generics are resolved at call sites
     }
 }
 

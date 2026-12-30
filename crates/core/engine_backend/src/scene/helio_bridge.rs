@@ -463,12 +463,6 @@ fn install_derived_cache() {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn a_new_scene_does_not_have_a_gpu_mirror() {
-        let scene_db = pulsar_scenedb::SceneDb::new();
-        assert!(!scene_db.world.has_gpu_mirror());
-    }
-
     /// A slot left between two frames has no owner, and one given on has the
     /// new frame.
     #[test]

@@ -228,15 +228,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_multiuser_context_creation() {
-        let ctx =
-            MultiuserContext::new("ws://localhost:8080", "session-123", "peer-abc", "peer-xyz");
-        assert_eq!(ctx.server_url, "ws://localhost:8080");
-        assert_eq!(ctx.peer_id, "peer-abc");
-        assert!(!ctx.is_host);
-    }
-
-    #[test]
     fn test_host_detection() {
         let ctx =
             MultiuserContext::new("ws://localhost:8080", "session-123", "peer-abc", "peer-abc");

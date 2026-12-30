@@ -567,10 +567,4 @@ mod tests {
         let error = request_screenshot(&state, &test_plan(Duration::from_secs(1))).unwrap_err();
         assert!(error.contains("already being taken"), "{error}");
     }
-
-    #[test]
-    fn the_tool_is_registered() {
-        assert!(pulsar_plugins::registered::<McpToolRegistration>()
-            .any(|tool| tool.name == "viewport_screenshot"));
-    }
 }

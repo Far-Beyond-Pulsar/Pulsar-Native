@@ -59,14 +59,14 @@ engine_fs = { workspace = true }
 # BC7 encoder (Intel ISPC Texture Compressor, prebuilt kernels) for cooked
 # textures; see src/cooked_texture.rs. There are no web kernels.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-intel_tex_2 = { version = "0.5", optional = true }
+intel_tex_2 = { workspace = true, optional = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `std::time` panics in a browser (the `clock` module).
-web-time = "1"
+web-time = { workspace = true }
 
 [dev-dependencies]
-pollster = "=0.4.0"
+pollster = { workspace = true }
 bytemuck = { workspace = true }
 tempfile = { workspace = true }
 

@@ -19,6 +19,7 @@ audio_plugin = { workspace = true }
 bake_plugin = { workspace = true }
 blueprint_editor_plugin = { workspace = true, optional = true }
 cables_plugin = { workspace = true }
+camera_rigs_plugin = { workspace = true }
 character_plugin = { workspace = true }
 script_editor_plugin = { workspace = true, optional = true }
 decals_plugin = { workspace = true }
@@ -57,7 +58,6 @@ publisher_steam_plugin = { workspace = true, optional = true }
 render_bps_plugin = { workspace = true, optional = true }
 rust_plugin = { workspace = true, optional = true }
 sequencer_plugin = { workspace = true }
-camera_rigs_plugin = { workspace = true }
 sky_plugin = { workspace = true }
 splines_plugin = { workspace = true }
 sprite_editor_plugin = { workspace = true }
@@ -86,6 +86,7 @@ editor = [
     "bake_plugin/editor",
     "dep:blueprint_editor_plugin",
     "cables_plugin/editor",
+    "camera_rigs_plugin/editor",
     "character_plugin/editor",
     "dep:script_editor_plugin",
     "decals_plugin/editor",
@@ -124,7 +125,6 @@ editor = [
     "dep:render_bps_plugin",
     "dep:rust_plugin",
     "sequencer_plugin/editor",
-    "camera_rigs_plugin/editor",
     "sky_plugin/editor",
     "splines_plugin/editor",
     "sprite_editor_plugin/editor",
@@ -198,7 +198,7 @@ plugin_editor_api = { workspace = true, features = ["editor"] }
 # The absent meshes: no model importer, no skinned access.
 asset_import = { workspace = true }
 wgpu = { workspace = true }
-pollster = "1.0"
+pollster = { workspace = true }
 glam = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
@@ -206,7 +206,7 @@ image = { workspace = true }
 # The headset cost benchmark (tests/gpu_local/vr_stereo_bench.rs): eyes as the VR
 # session draws them, recorded and read back as the profiler does.
 helio-xr = { workspace = true }
-openxr = { version = "0.21", features = [] }
+openxr = { workspace = true, features = [] }
 profiling = { workspace = true }
 profiling_store = { workspace = true }
 # The skinned frames (tests/gpu_local/skinned_frames.rs): a procedural rig.
@@ -282,7 +282,7 @@ helio-vg-format = { workspace = true }
 helio-pass-buffer-view = { workspace = true }
 # The editor markers pass: its shader and row layout (tests/editor_markers.rs) and its render (tests/render_acceptance.rs).
 helio-pass-editor-markers = { workspace = true }
-naga = { version = "31", features = ["wgsl-in"] }
+naga = { workspace = true, features = ["wgsl-in"] }
 helio-pass-water-sim = { workspace = true }
 helio-water-api = { workspace = true }
 # The simulated gas test (tests/render_acceptance.rs) reads the simulation's

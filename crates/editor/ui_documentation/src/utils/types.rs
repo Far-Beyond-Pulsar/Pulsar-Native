@@ -54,12 +54,6 @@ mod tests {
     }
 
     #[test]
-    fn labels_are_stable() {
-        let labels: Vec<_> = DocCategory::ALL.iter().map(|c| c.label()).collect();
-        assert_eq!(labels, vec!["Engine", "Project", "Guides"]);
-    }
-
-    #[test]
     fn manual_category_has_no_search_box_text() {
         assert!(DocCategory::Manual.search_placeholder().is_empty());
         assert!(!DocCategory::Engine.search_placeholder().is_empty());

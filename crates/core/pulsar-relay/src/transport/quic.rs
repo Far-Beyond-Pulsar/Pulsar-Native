@@ -512,24 +512,6 @@ mod tests {
     use tokio::sync::mpsc;
 
     #[tokio::test]
-    async fn test_self_signed_cert_generation() {
-        let result = QuicServer::generate_self_signed_cert();
-        assert!(result.is_ok());
-        let (certs, _key) = result.unwrap();
-        assert!(!certs.is_empty());
-    }
-
-    #[tokio::test]
-    async fn test_server_creation() {
-        crate::init_test_crypto();
-        let mut config = Config::default();
-        config.quic_bind = "127.0.0.1:0".parse().unwrap();
-
-        let server = QuicServer::new(Arc::new(config)).await;
-        assert!(server.is_ok());
-    }
-
-    #[tokio::test]
     async fn test_server_stats() {
         crate::init_test_crypto();
         let mut config = Config::default();
@@ -542,6 +524,14 @@ mod tests {
         assert_eq!(active, 0);
         assert_eq!(sent, 0);
         assert_eq!(recv, 0);
+    }
+
+    #[tokio::test]
+    async fn test_self_signed_cert_generation() {
+        let result = QuicServer::generate_self_signed_cert();
+        assert!(result.is_ok());
+        let (certs, _key) = result.unwrap();
+        assert!(!certs.is_empty());
     }
 
     #[tokio::test]

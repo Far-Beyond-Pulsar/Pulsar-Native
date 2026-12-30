@@ -23,7 +23,7 @@ rayon = { workspace = true }
 
 # getrandom has no browser backend unless asked for.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-getrandom = { version = "0.3", features = ["wasm_js"] }
+getrandom = { workspace = true, features = ["wasm_js"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }

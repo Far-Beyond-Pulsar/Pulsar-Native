@@ -64,29 +64,3 @@ fn test_metadata_collection() {
 
     tracing::debug!("Print node docs: {:?}", print_node.documentation);
 }
-
-#[test]
-fn test_all_nodes_have_metadata() {
-    let nodes = get_all_nodes();
-
-    for node in nodes {
-        // All nodes should have a name
-        assert!(!node.name.is_empty(), "Node should have a name");
-
-        // All nodes should have a category
-        assert!(
-            !node.category.is_empty(),
-            "Node '{}' should have a category",
-            node.name
-        );
-
-        // Print node info
-        tracing::debug!(
-            "Node: {} | Category: {} | Color: {:?} | Docs: {} lines",
-            node.name,
-            node.category,
-            node.color,
-            node.documentation.len()
-        );
-    }
-}

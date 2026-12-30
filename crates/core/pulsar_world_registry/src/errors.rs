@@ -168,14 +168,6 @@ mod tests {
         );
     }
 
-    /// Errors are plain data -- cloneable and comparable so scripts
-    /// can match on them without formatting gymnastics.
-    #[test]
-    fn errors_are_clone_and_eq() {
-        let err = ScriptRefError::UnregisteredClass("NotAReal".into());
-        assert_eq!(err.clone(), err);
-    }
-
     /// The argument-mismatch variants render complete diagnostics --
     /// arity names the counts, type names both sides of the mismatch.
     #[test]

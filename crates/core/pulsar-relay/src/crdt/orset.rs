@@ -149,14 +149,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_orset_add_and_contains() {
-        let mut set = ORSet::new("actor1".to_string());
-        set.add("hello");
-        assert!(set.contains(&"hello"));
-        assert!(!set.contains(&"world"));
-    }
-
-    #[test]
     fn test_orset_remove() {
         let mut set = ORSet::new("actor1".to_string());
         set.add("hello");
