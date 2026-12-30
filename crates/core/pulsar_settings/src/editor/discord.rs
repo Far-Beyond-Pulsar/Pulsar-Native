@@ -19,7 +19,7 @@ pub fn register(cfg: &'static ConfigManager) {
         .setting(
             STATUS,
             SchemaEntry::new(
-                "What your Discord profile shows. Project and file names are visible to anyone who can see your profile.",
+                "What your Discord profile shows. Project and tab names are visible to anyone who can see your profile.",
                 STATUS_PULSAR,
             )
             .label("Discord Status")
@@ -28,7 +28,7 @@ pub fn register(cfg: &'static ConfigManager) {
                 options: vec![
                     DropdownOption::new("Off", STATUS_OFF),
                     DropdownOption::new("Only \"Pulsar\"", STATUS_PULSAR),
-                    DropdownOption::new("Project and File Names", STATUS_NAMES),
+                    DropdownOption::new("Project and Tab Names", STATUS_NAMES),
                 ],
             })
             .validator(Validator::string_one_of([
