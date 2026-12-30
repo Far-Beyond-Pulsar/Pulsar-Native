@@ -16,7 +16,10 @@ fi
 if [ "${RUNNER_OS:-}" = Windows ]; then selection+=(--release); fi
 
 # Symbols are 40% of a test binary that links the engine. A panic still names its file and line.
+# Build scripts and proc macros are set the same way: they share libraries with the tests, and a copy
+# built with other settings overwrites them under the same file name.
 export CARGO_PROFILE_DEV_STRIP=symbols
+export CARGO_PROFILE_DEV_BUILD_OVERRIDE_STRIP=symbols
 
 # Built first: tests load the implementation libraries at run time, which testing does not build.
 cargo build --locked "${selection[@]}" --all-targets
