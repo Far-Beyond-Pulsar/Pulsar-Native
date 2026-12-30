@@ -41,6 +41,7 @@ use pulsar_scenedb::{Entity, World};
 use crate::scene::frames::{FrameError, FramesRead};
 use crate::scene::game_hooks;
 use crate::scene::hierarchy_transform;
+use crate::scene::level_streaming::REACH_KEY;
 use crate::scene::{
     ObjectType, RenderProps, SceneWorldExt, SharedScene, SpawnObject, TransformValue, Visibility,
 };
@@ -871,11 +872,13 @@ impl RuntimeLevel {
 /// (where presence means enabled).
 #[derive(Clone, Debug)]
 pub(super) struct ComponentRecord {
-    #[expect(dead_code)]
     index: usize,
     pub(super) class_name: String,
     pub(super) data: Value,
     pub(super) enabled: bool,
+    /// How far it was measured to go, in what the streaming made of a level
+    /// ([`super::level_streaming`]).
+    pub(super) reach: Option<f32>,
 }
 
 impl ComponentRecord {
@@ -885,6 +888,16 @@ impl ComponentRecord {
             enabled: self.enabled,
             data: self.data,
         }
+    }
+
+    /// Its entry in a level's `components`, as [`records_in`] reads it.
+    pub(super) fn into_entry(self) -> Value {
+        serde_json::json!({
+            "index": self.index,
+            "class_name": self.class_name,
+            "enabled": self.enabled,
+            "data": self.data,
+        })
     }
 }
 
@@ -1001,6 +1014,7 @@ pub(super) fn component_records_of(
                 class_name,
                 data,
                 enabled: true,
+                reach: None,
             })
             .collect(),
     }
@@ -1116,6 +1130,10 @@ pub(super) fn records_in(entries: &[Value]) -> Vec<ComponentRecord> {
                 .get("enabled")
                 .and_then(Value::as_bool)
                 .unwrap_or(true),
+            reach: entry
+                .get(REACH_KEY)
+                .and_then(Value::as_f64)
+                .map(|reach| reach as f32),
         })
     };
     entries.iter().enumerate().filter_map(record).collect()
