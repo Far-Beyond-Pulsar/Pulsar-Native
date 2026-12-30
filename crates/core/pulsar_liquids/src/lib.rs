@@ -11,8 +11,9 @@
 //! ([`LiveLiquid::make_room`]), and it can take over one that lies still
 //! ([`LiveLiquid::has`]).
 //!
-//! A liquid fills everything under its surface, a cave too: it does not know what
-//! is solid.
+//! A liquid that lies still fills everything under its surface, a cave too: it does
+//! not know what is solid. A simulated one does, so while a game plays and one has
+//! taken a sea over, a cave with no way to that sea is dry.
 
 use std::sync::Arc;
 

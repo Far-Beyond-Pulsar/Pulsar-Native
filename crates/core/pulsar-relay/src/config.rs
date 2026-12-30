@@ -30,9 +30,6 @@ pub struct Config {
     /// QUIC relay bind address
     pub quic_bind: SocketAddr,
 
-    /// UDP port for hole punching
-    pub udp_bind: SocketAddr,
-
     /// TLS certificate path
     pub tls_cert_path: Option<PathBuf>,
 
@@ -95,9 +92,6 @@ impl Default for Config {
             quic_bind: "0.0.0.0:8443"
                 .parse()
                 .expect("the literal bind address is valid"),
-            udp_bind: "0.0.0.0:7000"
-                .parse()
-                .expect("the literal bind address is valid"),
             tls_cert_path: None,
             tls_key_path: None,
             database_url: None,
@@ -135,10 +129,6 @@ pub struct Cli {
     /// QUIC bind address
     #[arg(long, env = "PULSAR_QUIC_BIND")]
     pub quic_bind: Option<SocketAddr>,
-
-    /// UDP bind address
-    #[arg(long, env = "PULSAR_UDP_BIND")]
-    pub udp_bind: Option<SocketAddr>,
 
     /// Database URL
     #[arg(long, env = "PULSAR_DATABASE_URL")]
@@ -198,9 +188,6 @@ impl Config {
         }
         if let Some(quic_bind) = cli.quic_bind {
             config.quic_bind = quic_bind;
-        }
-        if let Some(udp_bind) = cli.udp_bind {
-            config.udp_bind = udp_bind;
         }
         if let Some(database_url) = cli.database_url {
             config.database_url = Some(database_url);

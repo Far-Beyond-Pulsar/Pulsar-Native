@@ -1756,6 +1756,7 @@ dependencies = [
  "ui",
  "ui_common",
  "ui_helio_viewport",
+ "ui_keybindings",
  "ui_types_common",
  "uuid",
  "wgpu",
@@ -4757,6 +4758,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "editor_task_queue",
+ "engine_backend",
  "engine_class_derive",
  "engine_fs",
  "engine_state",
@@ -9255,6 +9257,7 @@ dependencies = [
  "pulsar_game",
  "pulsar_gravity",
  "pulsar_language",
+ "pulsar_liquids",
  "pulsar_lsp",
  "pulsar_net",
  "pulsar_package",
@@ -9561,6 +9564,43 @@ checksum = "a1cd2b3c7d559deea925c21c9ec750b70fccb124d77d9d66bdaad54796a61be2"
 dependencies = [
  "getrandom 0.4.4",
  "libc",
+]
+
+[[package]]
+name = "join_codes"
+version = "0.1.0"
+dependencies = [
+ "parking_lot",
+ "pulsar_net",
+ "ring",
+]
+
+[[package]]
+name = "join_codes_plugin"
+version = "0.1.0"
+dependencies = [
+ "editor_task_queue",
+ "engine_state",
+ "join_codes",
+ "plugin_editor_api",
+ "pulsar_net",
+ "pulsar_plugins",
+ "pulsar_sessions",
+ "pulsar_settings",
+ "rust-i18n",
+]
+
+[[package]]
+name = "join_relay"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "join_codes",
+ "pulsar_net",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
 ]
 
 [[package]]
@@ -12037,6 +12077,7 @@ dependencies = [
  "audio_api",
  "character_api",
  "engine_backend",
+ "engine_class_derive",
  "engine_fs",
  "engine_state",
  "glam 0.33.12",
@@ -12045,6 +12086,7 @@ dependencies = [
  "npcs_component",
  "npcs_editor",
  "parking_lot",
+ "physics_api",
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_class",
@@ -12052,12 +12094,16 @@ dependencies = [
  "pulsar_events",
  "pulsar_liquids",
  "pulsar_plugins",
+ "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_settings",
  "pulsar_solids",
  "pulsar_world_registry",
  "rust-i18n",
  "scenedb_api",
+ "serde",
+ "serde_json",
+ "tracing",
  "ui_level_editor",
 ]
 
@@ -14827,6 +14873,7 @@ dependencies = [
  "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_script_vm",
+ "pulsar_sessions",
  "pulsar_settings",
  "pulsar_world_registry",
  "rust-i18n",
@@ -14868,7 +14915,6 @@ dependencies = [
  "async-trait",
  "axum",
  "base64 0.23.1",
- "bincode",
  "bytes",
  "chrono",
  "clap",
@@ -14895,7 +14941,6 @@ dependencies = [
  "rustls-pemfile",
  "serde",
  "serde_json",
- "socket2",
  "sqlx",
  "tokio",
  "toml 1.2.3+spec-1.1.0",
@@ -15212,6 +15257,7 @@ dependencies = [
  "pulsar_script_object_model",
  "pulsar_script_runtime",
  "pulsar_script_vm",
+ "pulsar_sessions",
  "pulsar_settings",
  "pulsar_solids",
  "pulsar_state_sync",
@@ -15721,6 +15767,16 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "keyring",
+]
+
+[[package]]
+name = "pulsar_sessions"
+version = "0.1.0"
+dependencies = [
+ "inventory",
+ "pulsar_net",
+ "pulsar_plugins",
+ "tracing",
 ]
 
 [[package]]
@@ -23887,6 +23943,7 @@ dependencies = [
 name = "widget_component"
 version = "0.1.0"
 dependencies = [
+ "arboard",
  "engine_backend",
  "engine_class_derive",
  "engine_fs",
@@ -23918,6 +23975,7 @@ dependencies = [
  "ui",
  "ui_common",
  "ui_types_common",
+ "unicode-segmentation",
  "wgpu",
  "widget_asset",
  "widget_text",

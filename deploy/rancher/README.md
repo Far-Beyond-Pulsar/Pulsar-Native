@@ -123,7 +123,6 @@ Set these via `configmap.yaml` or `secret.yaml`:
 |---|---|---|
 | `PULSAR_HTTP_BIND` | `0.0.0.0:8080` | HTTP admin API bind address |
 | `PULSAR_QUIC_BIND` | `0.0.0.0:8443` | QUIC relay bind address |
-| `PULSAR_UDP_BIND` | `0.0.0.0:7000` | UDP hole-punching bind address |
 | `PULSAR_LOG_LEVEL` | `info` | Log level (trace/debug/info/warn/error) |
 | `PULSAR_JWT_SECRET` | `change-this-secret-in-production` | ⚠️ JWT signing key |
 | `PULSAR_SERVER_ED25519_KEY` | ephemeral (auto-generated) | Persistent Ed25519 key (hex, 64 chars) |
@@ -138,7 +137,6 @@ Set these via `configmap.yaml` or `secret.yaml`:
 |---|---|---|
 | `8080` | TCP | HTTP API + WebSocket notifications + health checks |
 | `8443` | UDP | QUIC relay for P2P connections |
-| `7000` | UDP | UDP hole-punching (NAT traversal) |
 
 ### Health Checks
 
@@ -205,7 +203,7 @@ Expected: `{"status":"healthy"}`
 1. Verify the LoadBalancer has an external IP or hostname:
    **Service Discovery > Services > pulsar-relay > Endpoints**.
 2. Check firewall/security group rules — the LoadBalancer must allow inbound
-   traffic on TCP 8080, UDP 8443, and UDP 7000.
+   traffic on TCP 8080 and UDP 8443.
 3. Try connecting from outside:
 
    ```bash

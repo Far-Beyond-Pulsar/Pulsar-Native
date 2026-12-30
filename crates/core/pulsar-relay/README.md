@@ -4,13 +4,13 @@ The server through which people who can't reach each other directly edit one pro
 carries the session's messages between them (`CollabFrame`, project files), helps two machines connect directly, and delivers
 notifications. What a session is: [`docs/public/docs/engine-dev/multiplayer/project-sessions.md`](../../../docs/public/docs/engine-dev/multiplayer/project-sessions.md).
 
-It is a program of its own and knows nothing of the editor. Games don't use it yet.
+It is a program of its own and knows nothing of the editor. Games don't use it: what helps their players find each other is a plugin's, such as
+[`plugins/vendor/relay`](../../../plugins/vendor/relay).
 
 | Port | What |
 |---|---|
 | 8080 (HTTP) | sessions, health, metrics, notifications, and the WebSocket at `/ws` or `/v1/signaling` that carries a session |
 | 8443 (UDP) | QUIC relay for two machines that can't connect directly |
-| 7000 (UDP) | hole punching |
 
 ## Run it
 
@@ -49,5 +49,4 @@ so the relay carries what it can't read. It does see who is in which session, wh
 
 ## Deploy
 
-`Dockerfile` and `kubernetes/` (set the secrets in `deployment.yaml`). Open UDP 8443 and 7000 as well as the HTTP port. If hole
-punching fails between two people, the session still works through the relay.
+`Dockerfile` and `kubernetes/` (set the secrets in `deployment.yaml`). Open UDP 8443 as well as the HTTP port.
