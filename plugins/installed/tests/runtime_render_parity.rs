@@ -493,6 +493,167 @@ fn portals_show_their_destination_in_every_runtime_until_disabled() {
     }
 }
 
+/// The picture `camera` has of `scene`, once `renderer` has settled on it.
+fn seen_by(
+    target: &Target,
+    renderer: &mut SceneRenderer,
+    scene: &SharedScene,
+    camera: &FrameView,
+) -> Vec<u8> {
+    let view = target.texture.create_view(&Default::default());
+    for _ in 0..PORTAL_FRAMES {
+        engine_backend::scene::pump_assets(scene);
+        renderer.step_scene(&mut scene.write());
+        let frame = renderer.prepare_frame(camera, [SIZE, SIZE]);
+        renderer.render(frame, &view).expect("render");
+        target.finish_frame();
+    }
+    target.read()
+}
+
+/// Show or hide the mesh of the object `id`.
+fn show_mesh(scene: &SharedScene, id: &str, shown: bool) {
+    let mut scene = scene.write();
+    let object = scene.world.entity_for(id).unwrap();
+    let instance = attachments::instances(&scene.world, object)[0];
+    attachments::set_enabled(&mut scene.world, instance, shown);
+}
+
+/// A camera on a ship (a rigid frame) sees the ship and the world around it, as
+/// does one that came through a portal back into the world. A camera that flew
+/// through a portal into a room of its own sees that room alone.
+#[test]
+fn a_camera_in_a_frame_sees_the_world_and_one_behind_a_portal_only_its_room() {
+    let _project = one_at_a_time();
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    let project = tempfile::tempdir().unwrap();
+    std::fs::create_dir_all(project.path().join("meshes")).unwrap();
+    std::fs::copy(
+        Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/meshes/primitives/SM_Cube.fbx"),
+        project.path().join("meshes/cube.fbx"),
+    )
+    .unwrap();
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(project.path().display().to_string());
+
+    let object = |id: &str, parent: Option<&str>, position: [f64; 3], yaw: f32, frame: bool| {
+        let props = if frame {
+            json!({ "rigid_frame": true })
+        } else {
+            json!({})
+        };
+        // The cube of the file is 200 m wide.
+        let is_cube = ["bow", "rock", "chair"].contains(&id);
+        let scale = [if is_cube { 0.01 } else { 1.0 }; 3];
+        json!({
+            "id": id, "name": id, "object_type": "Empty",
+            "transform": { "position": position, "rotation": [0.0, yaw, 0.0], "scale": scale },
+            "parent": parent, "visible": true, "locked": false, "props": props
+        })
+    };
+    let mesh = json!([{ "index": 0, "class_name": "StaticMeshComponent", "enabled": true, "data": {
+        "mesh_asset": "meshes/cube.fbx",
+        "legacy_material_override": {
+            "base_color": [1.0, 0.5, 0.1, 1.0], "metallic": 0.0, "roughness": 0.7,
+            "emissive_color": [1.0, 0.5, 0.1], "emissive_intensity": 4.0, "alpha": 1.0
+        }
+    } }]);
+    let portal = json!([{ "index": 0, "class_name": "PortalComponent", "enabled": true, "data": {
+        "enabled": true, "link_id": 5, "width": 6.0, "height": 6.0
+    } }]);
+    let load = |name: &str, objects: Vec<serde_json::Value>, components: serde_json::Value| {
+        let path = project.path().join(name);
+        let level = json!({
+            "version": "2.2", "objects": objects, "components": components, "metadata": {}
+        });
+        std::fs::write(&path, level.to_string()).unwrap();
+        RuntimeLevel::load(&path).expect("level loads").scene()
+    };
+    let target = Target::new(device, queue);
+    // How much of the picture the object `id` is.
+    let share =
+        |renderer: &mut SceneRenderer, scene: &SharedScene, camera: &FrameView, id: &str| {
+            let with = seen_by(&target, renderer, scene, camera);
+            show_mesh(scene, id, false);
+            let without = seen_by(&target, renderer, scene, camera);
+            show_mesh(scene, id, true);
+            let share = changed(&with, &without);
+            println!("FRAMES: {id} is {share} pixels");
+            share
+        };
+    let visible = (SIZE * SIZE / 100) as usize;
+
+    // The camera on the deck looks at the bow and past it at a rock.
+    let scene = load(
+        "ship.level",
+        vec![
+            object("ship", None, [50.0, 0.0, 0.0], 0.0, true),
+            object("deck", Some("ship"), [0.0; 3], 0.0, false),
+            object("bow", Some("ship"), [-1.2, 0.0, -5.0], 0.0, false),
+            object("rock", None, [51.2, 0.0, -5.0], 0.0, false),
+        ],
+        json!({
+            "deck": [{ "index": 0, "class_name": "CameraComponent", "data": {}, "enabled": true }],
+            "bow": mesh,
+            "rock": mesh,
+        }),
+    );
+    let on_deck = pulsar_game::camera_selection::select_world_camera(&scene.read(), None)
+        .expect("the deck's camera")
+        .frame_view(1.0);
+    assert!((on_deck.eye.x - 50.0).abs() < 1e-3, "{}", on_deck.eye);
+    let back_in_the_world = FrameView {
+        coordinate_space: Some(0),
+        ..on_deck
+    };
+    let mut renderer = game_renderer(&target, &scene, DeviceOwner::Renderer);
+    for camera in [on_deck, back_in_the_world] {
+        for id in ["bow", "rock"] {
+            let share = share(&mut renderer, &scene, &camera, id);
+            assert!(share > visible, "{id} is not seen ({share} pixels)");
+        }
+    }
+
+    // A portal at the origin leads into a room far away, which a rock of the
+    // world stands in too.
+    let scene = load(
+        "room.level",
+        vec![
+            object("near", None, [0.0; 3], 180.0, false),
+            object("room", None, [500.0, 0.0, 0.0], 0.0, true),
+            object("far", Some("room"), [0.0; 3], 0.0, false),
+            object("chair", Some("room"), [-1.2, 0.0, -6.0], 0.0, false),
+            object("rock", None, [501.2, 0.0, -6.0], 0.0, false),
+        ],
+        json!({ "near": portal, "far": portal, "chair": mesh, "rock": mesh }),
+    );
+    let mut camera =
+        pulsar_game::freecam::FreeCam::default().place(glam::DVec3::new(0.0, 0.0, 1.0), 0.0, 0.0);
+    let view = target.texture.create_view(&Default::default());
+    let mut renderer = game_renderer(&target, &scene, DeviceOwner::Renderer);
+    let frame = renderer.prepare_frame(&camera.to_render_camera().frame_view(1.0), [SIZE, SIZE]);
+    renderer.render(frame, &view).expect("render");
+    camera.on_key(winit::keyboard::KeyCode::KeyW as i64, true);
+    for _ in 0..100 {
+        camera.fly(0.02, &renderer);
+        if camera.position().x > 400.0 {
+            break;
+        }
+    }
+    let in_the_room = camera.to_render_camera().frame_view(1.0);
+    assert!(in_the_room.eye.x > 400.0, "{}", in_the_room.eye);
+    let chair = share(&mut renderer, &scene, &in_the_room, "chair");
+    assert!(chair > visible, "the room is not seen ({chair} pixels)");
+    let rock = share(&mut renderer, &scene, &in_the_room, "rock");
+    assert!(
+        rock < visible / 2,
+        "the world is seen inside the room ({rock} pixels)"
+    );
+}
+
 /// The game clock drives the game's animation: as the
 /// Play-in-Editor game does (`pulsar_game::embed`), every frame ticks the
 /// game loop and hands the renderer the tick's delta. A running game's
