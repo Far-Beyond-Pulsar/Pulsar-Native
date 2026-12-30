@@ -942,7 +942,8 @@ impl SceneRenderer {
                 far,
             ),
         };
-        camera.coordinate_space = view.coordinate_space;
+        // The world is not separate content: the ships in it are seen too.
+        camera.coordinate_space = view.coordinate_space.filter(|space| *space != 0);
         // To the renderer's history a camera is its shot: a blend that arrives
         // at another camera is no cut.
         let shot = self.shots.follow(view.identity, !view.blend.is_empty());

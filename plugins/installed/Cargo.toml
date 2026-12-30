@@ -250,6 +250,7 @@ lifecycle_fixture_plugin = { path = "tests/fixtures/lifecycle_plugin" }
 # ticks, the plugin pass lists, the random world Blueprint and the render
 # parity tests.
 pulsar_game = { workspace = true }
+winit = { workspace = true }
 # A planet that pulls (tests/integration/character.rs).
 pulsar_gravity = { workspace = true }
 # The bad network of the multiplayer test (tests/integration/multiplayer.rs).

@@ -91,7 +91,6 @@ fn render_camera(
         None => (owner_rotation, position),
     };
     let (fov_y, near, far) = RenderCamera::PLAIN_LENS;
-    let space = engine_backend::scene::frames::space_of(world, owner);
     let mut camera = RenderCamera {
         position,
         identity: Some(CameraIdentity {
@@ -99,7 +98,9 @@ fn render_camera(
             component: None,
         }),
         blend: Default::default(),
-        coordinate_space: (space != 0).then_some(space),
+        // A camera on a ship stands in the ship's frame and sees the sea: only
+        // a passage into other content restricts a view (`FreeCam::fly`).
+        coordinate_space: None,
         forward: rotation * glam::Vec3::NEG_Z,
         up: rotation * glam::Vec3::Y,
         fov_y,
@@ -580,6 +581,25 @@ mod tests {
         )
         .unwrap();
         store.world.insert(instance, camera);
+    }
+
+    /// The camera on a ship moves with it, and sees more than the ship.
+    #[test]
+    fn a_camera_inside_a_moving_frame_is_not_restricted_to_it() {
+        let mut store = engine_backend::scene::new_scene();
+        let ship = placed(&mut store, "Ship", [100.0, 0.0, 0.0]);
+        let deck = placed(&mut store, "Deck", [0.0, 5.0, 0.0]);
+        store.world.set_parent(deck, Some(ship)).unwrap();
+        give_camera(&mut store, deck, CameraComponent::default());
+        engine_backend::scene::frames::set_rigid_frame(&mut store.world, ship, true).unwrap();
+        assert_ne!(
+            engine_backend::scene::frames::space_of(&store.world, deck),
+            0
+        );
+
+        let camera = select_world_camera(&store, None).expect("the deck's camera");
+        assert_eq!(camera.position, glam::DVec3::new(100.0, 5.0, 0.0));
+        assert_eq!(camera.coordinate_space, None);
     }
 
     fn priority(priority: i32) -> CameraComponent {
