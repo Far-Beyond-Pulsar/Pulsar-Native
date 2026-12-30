@@ -27,21 +27,22 @@ use pulsar_scenedb::gpu::{
 use pulsar_scenedb::{Entity, World};
 use std::sync::Arc;
 
-fn test_context() -> EngineGpuContext {
+/// `None` on a machine with no adapter: the test returns ([`gpu_test`]).
+fn test_context() -> Option<EngineGpuContext> {
     let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor());
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+    let found = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         compatible_surface: None,
         force_fallback_adapter: false,
         apply_limit_buckets: false,
-    }))
-    .expect("no adapter — GPU tests need a local GPU");
+    }));
+    let adapter = gpu_test::adapter_or_skip(found)?;
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("engine-class-scene-store-delegation-test"),
         ..Default::default()
     }))
     .expect("device");
-    EngineGpuContext::new(Arc::new(device), Arc::new(queue))
+    Some(EngineGpuContext::new(Arc::new(device), Arc::new(queue)))
 }
 
 fn readback(ctx: &EngineGpuContext, buf: &wgpu::Buffer, src_offset: u64, bytes: u64) -> Vec<u8> {
@@ -96,7 +97,9 @@ pub struct ThrowawayComponent {
 
 #[test]
 fn engine_class_scene_store_field_lands_in_its_gpu_buffer_at_entity_index() {
-    let ctx = test_context();
+    let Some(ctx) = test_context() else {
+        return;
+    };
     let store = SceneGpuStore::new(&ctx, scene_cfg());
     ThrowawayComponent::register_gpu_columns(&store, WORLD_GPU_CAPACITY, ctx.device());
     let store = Arc::new(store);

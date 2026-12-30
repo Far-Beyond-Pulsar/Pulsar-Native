@@ -9,6 +9,7 @@ version = "0.1.34"
 ignored = ["crossbeam-channel", "pulsar_content", "pulsar_script_object_model", "ui"]
 
 [dev-dependencies]
+gpu_test = { workspace = true }
 pulsar_language = { workspace = true }
 pulsar_library_image = { workspace = true, features = ["test-support"] }
 helio-scene-join = { workspace = true }
