@@ -50,6 +50,18 @@ For current development priorities, see the [project roadmap](https://github.com
 
 ## Getting Started
 
+### Platform support
+
+A game can be built for the platforms below. The build configuration editor shows the same level beside each one.
+
+| Level | Platforms | What it means |
+|---|---|---|
+| Supported | Windows x64 | The platform of the beta: games are built and run on it. |
+| Preview | Linux x64, macOS (Apple Silicon), Android ARM64 | The build support is written, but has not been verified from end to end. |
+| Experimental | iOS, Meta Quest, Web and every other target | It has never run, or cannot build a game yet. Web builds are refused. |
+
+Consoles are listed in the editor but cannot be built. [Platform support status](docs/public/docs/engine-dev/building/platform-support.md) records what has been tried on each platform.
+
 ### Prebuilt Binaries
 
 Check the [Releases page](https://github.com/Far-Beyond-Pulsar/Pulsar-Native/releases) for available builds for your platform.
