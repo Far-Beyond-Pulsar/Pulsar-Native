@@ -180,7 +180,12 @@ fn apply(
     };
     rendering::set(config, found.group, found.key, config_value(value))
         .map_err(|error| format!("{}.{}: {error}", found.group, found.key))?;
-    state.before.extend(before);
+    // Only the value from before the first choice: a slider chooses every
+    // frame, and a reset goes back to where it began.
+    let name = format!("{}.{}", found.group, found.key);
+    if !state.settings.iter().any(|(chosen, _)| *chosen == name) {
+        state.before.extend(before);
+    }
     Ok(())
 }
 
@@ -268,6 +273,7 @@ impl GameControl {
     }
 
     fn reset_graphics_in(&self, config: &ConfigManager) -> Result<(), String> {
+        self.forget_window_choices();
         let mut state = self.player_graphics();
         state.settings.clear();
         // Newest first, so that the oldest value of each setting is written last.

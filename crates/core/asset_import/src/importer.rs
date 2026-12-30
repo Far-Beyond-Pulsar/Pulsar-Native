@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-use plugin_editor_api::SourceSurface;
+use plugin_editor_api::{ModelComponent, SourceLamp, SourceSurface};
 
 use crate::db::ImportOutput;
 use crate::options::OptionsSchema;
@@ -24,7 +24,7 @@ pub struct Previous<'a> {
 }
 
 /// What an import wrote.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub struct Imported {
     /// The primary native asset: what [`crate::ImportRecord::asset`] records.
     /// The path asked for, unless the source turned out to need another kind
@@ -40,6 +40,13 @@ pub struct Imported {
     /// got its own file; empty for a source that became one. `asset` is the
     /// first of them.
     pub parts: Vec<ImportedPart>,
+    /// The components that show the model, for the class the import writes when
+    /// a companion makes something of [`Self::lamps`] ([`crate::model_class`]).
+    /// Empty where the importer has none; the class then holds the companions'
+    /// alone.
+    pub model: Vec<ModelComponent>,
+    /// The source's lamps, for import companions.
+    pub lamps: Vec<SourceLamp>,
 }
 
 /// One mesh file of a source that held several meshes.
@@ -204,6 +211,8 @@ mod test_importer {
                 outputs: Vec::new(),
                 surfaces: Vec::new(),
                 parts: Vec::new(),
+                model: Vec::new(),
+                lamps: Vec::new(),
             })
         }
     }

@@ -40,7 +40,7 @@ pub(crate) fn rotation_of(t: &TransformValue) -> DQuat {
 }
 
 /// `rotation` as a [`TransformValue`] has it.
-pub(crate) fn euler_degrees(rotation: DQuat) -> [f32; 3] {
+pub fn euler_degrees(rotation: DQuat) -> [f32; 3] {
     let (y, x, z) = rotation.to_euler(EulerRot::YXZ);
     [
         x.to_degrees() as f32,

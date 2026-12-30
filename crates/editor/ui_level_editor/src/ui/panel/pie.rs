@@ -309,17 +309,27 @@ fn play_in_own_window(
             editor_task_queue::TaskDuration::Short,
         ),
         move |_| {
+            // A level still being opened is only partly in the world.
+            while shared.read().scene.is_loading() {
+                std::thread::sleep(std::time::Duration::from_millis(16));
+            }
             let world = crate::ui::save::world_for_play(&shared);
             let written = smol::block_on(world).and_then(|()| {
+                // Held until written, so that no region opens or closes in
+                // between.
+                let _saving = Arc::clone(&shared.read().scene.saving);
                 let registry = crate::scene_edit::classes::project_registry();
                 let snapshot = {
                     let scene = scene.read_traced();
-                    crate::scene_edit::level_io::snapshot_level(
+                    let mut snapshot = crate::scene_edit::level_io::snapshot_level(
                         &scene.world,
                         &registry,
                         view,
                         settings,
-                    )
+                    );
+                    // A split level's closed regions come from its files.
+                    snapshot.copy_of = crate::scene_edit::split_files::files_of(&scene.world);
+                    snapshot
                 };
                 crate::scene_edit::level_io::write_level(snapshot, &level)
             });
