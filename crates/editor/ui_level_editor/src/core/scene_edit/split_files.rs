@@ -202,16 +202,13 @@ pub struct RegionInfo {
     pub is_open: bool,
 }
 
-/// The level in `path` and its files; `None` for a level in one file.
-pub(super) fn open(path: &Path) -> Result<Option<(Value, SplitLevel)>, String> {
+/// The level in `path`, whichever way it is stored.
+pub(super) fn open(path: &Path) -> Result<level_files::Read, String> {
     let read = level_files::read(path).map_err(|e| format!("Failed to read the level: {e:#}"))?;
-    let Some(split) = read.split else {
-        return Ok(None);
-    };
     for problem in &read.problems {
         tracing::error!(level = %path.display(), "{problem}");
     }
-    Ok(Some((read.level, split)))
+    Ok(read)
 }
 
 /// The level in `path` without what is in the regions `closed`, whose files are
