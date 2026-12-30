@@ -143,6 +143,60 @@ fn placing_a_class_twice_gives_two_full_instances() {
     );
 }
 
+/// What is under a part that the class makes is saved under the class's root:
+/// it comes back at the same place.
+#[test]
+fn an_object_under_a_generated_child_is_where_it_was_after_a_reload() {
+    use engine_backend::scene::hierarchy_transform::world_transform_of;
+
+    let (project, dir) = project_with_lamp(1.0);
+    let _root = FallbackProjectRoot::set(project.path());
+    let registry = ClassRegistry::scan(project.path());
+    let mut scene = new_scene();
+    let world = &mut scene.world;
+    let lamp = place(world, &dir, 4.0);
+    objects::set_transform(world, &lamp, None, Some([0.0, 90.0, 0.0]), Some([2.0; 3]));
+    // The class's part, moved, turned and made larger.
+    let part = children(world, &lamp)[0].clone();
+    objects::set_transform(
+        world,
+        &part,
+        Some([0.0, 3.0, 1.0]),
+        Some([0.0, 0.0, 90.0]),
+        Some([2.0; 3]),
+    );
+    let mut moth = objects::get_object(world, &lamp).unwrap();
+    moth.id = "moth".into();
+    moth.name = "Moth".into();
+    moth.children.clear();
+    moth.component_instances = None;
+    moth.props.clear();
+    moth.transform = Transform {
+        position: [1.0, 0.0, 0.0],
+        ..Default::default()
+    };
+    objects::add_object(world, moth, Some(part));
+    let at = |world: &World| {
+        world_transform_of(world, world.entity_for("moth").unwrap()).unwrap()
+    };
+    let before = at(world);
+
+    let level = project.path().join("moth.level");
+    level_io::save_with_classes(world, &level, None, &registry).unwrap();
+    let mut loaded = new_scene();
+    level_io::load_from_file(&mut loaded.world, &level).unwrap();
+    let after = at(&loaded.world);
+    for axis in 0..3 {
+        assert!(
+            (before.position[axis] - after.position[axis]).abs() < 1.0e-4
+                && (before.scale[axis] - after.scale[axis]).abs() < 1.0e-4,
+            "{before:?} {after:?}"
+        );
+    }
+    let moth = objects::get_object(&loaded.world, "moth").unwrap();
+    assert_eq!(moth.parent.as_ref(), Some(&lamp));
+}
+
 #[test]
 fn save_writes_only_overrides_and_load_follows_class_edits() {
     let (project, dir) = project_with_lamp(1.0);

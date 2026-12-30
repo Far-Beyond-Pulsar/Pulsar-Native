@@ -5,6 +5,7 @@ mod collab;
 mod collab_net;
 mod collab_session;
 mod components;
+mod copies;
 mod create;
 mod example_levels;
 mod left_out;

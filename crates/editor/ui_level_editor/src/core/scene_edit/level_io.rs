@@ -14,6 +14,7 @@ use super::split_files::ClosedObject;
 use super::{ComponentInstance, ObjectId, SceneObjectData};
 
 use engine_backend::scene::classes::rebuild_class_instance_from;
+use engine_backend::scene::hierarchy_transform;
 use engine_backend::scene::level_streaming::{layers, placeless};
 use engine_backend::scene::{SceneWorldExt, SiblingIndex};
 
@@ -62,7 +63,7 @@ pub fn save_to_file_with_settings<P: AsRef<Path>>(
 /// the components built from class slots and the generated child objects
 /// are left out, since loading rebuilds them from the class. User objects
 /// parented under a generated child are saved under its nearest saved
-/// ancestor.
+/// ancestor, at the same place in the world.
 pub(crate) fn level_contents(
     world: &World,
     registry: &ClassRegistry,
@@ -103,8 +104,19 @@ pub(super) fn contents_of(
         if generated.contains(&obj.id) {
             continue;
         }
-        while let Some(parent) = obj.parent.clone().filter(|p| generated.contains(p)) {
-            obj.parent = parent_of.get(&parent).cloned().flatten();
+        if obj.parent.as_ref().is_some_and(|p| generated.contains(p)) {
+            while let Some(parent) = obj.parent.clone().filter(|p| generated.contains(p)) {
+                obj.parent = parent_of.get(&parent).cloned().flatten();
+            }
+            // Where it is, as its new parent sees it.
+            let parent = obj.parent.as_deref().and_then(|p| world.entity_for(p));
+            if let Some(pose) = world
+                .entity_for(&obj.id)
+                .and_then(|it| hierarchy_transform::world_transform_of(world, it))
+            {
+                obj.transform =
+                    hierarchy_transform::local_for_world(world, parent, &pose).into();
+            }
         }
         obj.children.retain(|child| !generated.contains(child));
         let mut list = get_components(world, &obj.id);
