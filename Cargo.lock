@@ -18414,6 +18414,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_class",
+ "pulsar_content",
  "pulsar_movie",
  "pulsar_plugins",
  "pulsar_script_vm",

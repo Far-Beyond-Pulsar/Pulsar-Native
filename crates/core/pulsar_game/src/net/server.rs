@@ -17,6 +17,7 @@ use parking_lot::Mutex;
 use pulsar_class::replication::{self, PlayerId};
 use pulsar_net::game::Host;
 use pulsar_scene_model::helm::Helm;
+use pulsar_scene_model::past::Pose;
 use pulsar_scene_model::piloted::{Ask, Piloted};
 use pulsar_scene_model::talk;
 use pulsar_scenedb::cells::{Fanout, Place, Range};
@@ -29,7 +30,7 @@ use super::grid::{Complaints, Grid};
 use super::logs::Told;
 use super::orders::{Heard, Order, Speaks, To, Unloaded};
 use super::protocol::Steered;
-use super::{layout, schema, NetSettings, ServerStats};
+use super::{layout, schema, Lanes, NetSettings, ServerStats};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
 use crate::tick::TickLoop;
 use crate::zones::{Zone, ZoneMap};
@@ -60,6 +61,8 @@ pub(super) struct Object {
     pub place: Option<Place>,
     /// It was logged that the grid does not take it where it is.
     pub complained: bool,
+    /// Where it was in the world at the last send.
+    pub stood: Option<Stood>,
     /// Its transform as last said, if it is not in the grid.
     pub said_place: Vec<u8>,
     pub stable_id: String,
@@ -69,6 +72,15 @@ pub(super) struct Object {
     pub fields: Fields,
     /// How many values it said at first.
     pub values: u16,
+}
+
+/// Where an object is, as [`Server::remember`] last saw it.
+#[derive(Clone, Copy)]
+pub(super) struct Stood {
+    /// Its own transform, and whether that is where it is in the world.
+    pub lanes: Lanes,
+    pub is_free: bool,
+    pub pose: Pose,
 }
 
 /// A player who is in the level.
@@ -127,6 +139,8 @@ pub(super) struct Server {
     pub(super) told_states: bool,
     /// It was said that a zone does not tell of that.
     pub(super) said_no_states: bool,
+    /// Where the copies of the objects next to this zone were at the last send.
+    pub(super) copies: HashMap<Entity, Stood>,
     /// Who is in the level.
     pub(super) players: BTreeMap<u32, Seat>,
     /// Who came again through another gateway, by the number they had.
@@ -243,6 +257,7 @@ impl Server {
             logs: Told::default(),
             told_states: false,
             said_no_states: false,
+            copies: HashMap::new(),
             players: BTreeMap::new(),
             turned_away: Vec::new(),
             piloted: HashSet::new(),
@@ -312,6 +327,7 @@ impl Server {
             self.grid.remove(object.net, object.place);
         }
         self.numbers.clear();
+        self.copies.clear();
         self.rules = None;
         self.logs = Told::default();
         self.told_states = false;
@@ -492,6 +508,7 @@ impl Server {
                             function: call.function,
                             args: call.args,
                             from: Caller::Player(PlayerId::from(player)),
+                            seen: call.seen,
                         });
                     }
                 }
