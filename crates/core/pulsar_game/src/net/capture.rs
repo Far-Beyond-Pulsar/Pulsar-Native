@@ -4,7 +4,7 @@ use engine_backend::scene::SceneWorldExt;
 use std::collections::{BTreeMap, HashSet};
 
 use engine_backend::scene::lock::SceneLockExt as _;
-use pulsar_class::replication::{self, Copied, CopyOf, Owner, PlayerId};
+use pulsar_class::replication::{self, is_same_everywhere, Copied, CopyOf, Owner, PlayerId};
 use pulsar_class::{ReplicationComponent, SeenBy};
 use pulsar_scene_model::piloted::Piloted;
 use pulsar_scene_model::talk::Speaker;
@@ -75,10 +75,12 @@ impl Server {
         } else {
             self.told_states = false;
         }
-        if self.zone && !news.states.pieces.is_empty() {
-            // The other zones would not have it, nor who comes from them.
-            news.states.pieces.clear();
-            if !std::mem::replace(&mut self.said_no_states, true) {
+        if self.zone {
+            // The other zones would not have the rest, nor who comes from them.
+            let pieces = &mut news.states.pieces;
+            let all = pieces.len();
+            pieces.retain(|piece| is_same_everywhere(&piece.state));
+            if pieces.len() < all && !std::mem::replace(&mut self.said_no_states, true) {
                 tracing::error!(
                     "Players of a world in zones do not see what is simulated for all of it"
                 );
