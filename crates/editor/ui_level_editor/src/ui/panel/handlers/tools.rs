@@ -213,9 +213,12 @@ impl LevelEditorPanel {
     pub(in crate::ui::panel) fn on_select_tool(
         &mut self,
         _: &SelectTool,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.shortcut_taken(window, cx) {
+            return;
+        }
         self.shared_state
             .write()
             .editor
@@ -227,9 +230,12 @@ impl LevelEditorPanel {
     pub(in crate::ui::panel) fn on_move_tool(
         &mut self,
         _: &MoveTool,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.shortcut_taken(window, cx) {
+            return;
+        }
         self.shared_state
             .write()
             .editor
@@ -241,9 +247,12 @@ impl LevelEditorPanel {
     pub(in crate::ui::panel) fn on_rotate_tool(
         &mut self,
         _: &RotateTool,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.shortcut_taken(window, cx) {
+            return;
+        }
         self.shared_state
             .write()
             .editor
@@ -255,9 +264,12 @@ impl LevelEditorPanel {
     pub(in crate::ui::panel) fn on_scale_tool(
         &mut self,
         _: &ScaleTool,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.shortcut_taken(window, cx) {
+            return;
+        }
         self.shared_state
             .write()
             .editor

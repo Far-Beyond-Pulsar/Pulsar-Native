@@ -380,6 +380,7 @@ fn a_marker_is_drawn_where_the_frame_shows_its_object() {
             coordinate_space: None,
             identity: None,
             blend: Default::default(),
+            cuts: 0,
             eye,
             forward: Vec3::NEG_Z,
             up: Vec3::Y,

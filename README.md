@@ -167,6 +167,9 @@ The examples are in [`assets/examples`](assets/examples):
 | `voxel_building` | A house with a roof of stairs, posts, panels and paths of slabs |
 | `voxel_falling` | A bridge, a tree and balanced rocks that come down when you dig them while the game plays |
 | `voxel_asteroids` | Five hundred rocks that turn and can be dug |
+| [`coin_run`](assets/examples/coin_run/README.md) | A small complete game: collect coins, keep off the lava |
+| [`first_person`](assets/examples/first_person/README.md) | A first person game: throw switches to open a door |
+| [`platformer_2d`](assets/examples/platformer_2d/README.md) | A 2D platformer: gems, a moving platform and a flag |
 | [`physics_playground`](assets/examples/physics_playground/README.md) | Rigid bodies, colliders, a trigger, force fields and joints |
 | [`vehicle_yard`](assets/examples/vehicle_yard/README.md) | One car to drive, with ramps, a hill and several surfaces |
 

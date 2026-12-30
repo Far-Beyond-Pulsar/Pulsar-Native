@@ -763,8 +763,14 @@ impl BuildConfigurations {
         loaded
     }
 
-    /// Write to the project's file, atomically.
+    /// Write to the project's file, atomically. Refused over a file a newer
+    /// engine wrote, which [`load`](Self::load) left unread.
     pub fn save(&self, project_root: &Path) -> std::io::Result<()> {
+        crate::toml_version::check_replaced(
+            &configurations_path(project_root),
+            FILE_VERSION.into(),
+        )
+        .map_err(std::io::Error::other)?;
         let file = FileFormat {
             version: FILE_VERSION,
             selected: self.selected.clone(),
@@ -1045,5 +1051,17 @@ platforms = ["LinuxX86_64Gnu", "QuantumToaster"]
             TargetPlatform::LinuxX86_64Gnu,
         ];
         assert_eq!(c.platforms_summary(), "Windows x64 +1");
+    }
+
+    #[test]
+    fn a_file_from_a_newer_engine_is_not_saved_over() {
+        let dir = temp_project("newer");
+        let path = configurations_path(&dir);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(&path, "version = 2\n").unwrap();
+        let store = BuildConfigurations::load(&dir);
+        assert!(store.save(&dir).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), "version = 2\n");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
