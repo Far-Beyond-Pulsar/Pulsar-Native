@@ -4,6 +4,7 @@
 //! input plugin's player input mapping and the physics plugin's gravity are
 //! such fields; the shell names neither.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -15,9 +16,11 @@ use ui::{
     h_flex,
     input::{InputEvent, InputState, NumberInput, TextInput},
     popover::Popover,
+    tooltip::Tooltip,
     v_flex, ActiveTheme, Sizable,
 };
 
+use super::number_field::{automatic, number_input, shown};
 use super::{mark_world_settings_dirty, BlueprintCatalogState, WorldSettingsPanelImpl};
 use crate::extend::{SettingPreset, SettingValue, WorldSettingField, WorldSettingKind};
 use crate::state::LevelEditorState;
@@ -41,6 +44,9 @@ pub(super) enum FieldWidget {
 pub(super) struct FieldState {
     pub field: &'static WorldSettingField,
     pub widget: FieldWidget,
+    /// What the empty input says ([`automatic`]), as it was set last: the input
+    /// draws itself again each time.
+    hint: RefCell<Option<String>>,
 }
 
 /// The card key of a section's fields.
@@ -67,30 +73,6 @@ pub(super) fn section_title(fields: &[FieldState], section: &str) -> String {
         .map_or_else(|| section.to_owned(), |state| (state.field.section_title)())
 }
 
-/// A number field's value: stored, else its default.
-fn number(settings: &WorldSettingsData, field: &WorldSettingField, default: f64) -> f64 {
-    settings
-        .value(field.key)
-        .and_then(Value::as_f64)
-        .unwrap_or(default)
-}
-
-/// A three-number field's value: stored, else its default.
-fn vector3(settings: &WorldSettingsData, field: &WorldSettingField, default: [f64; 3]) -> [f64; 3] {
-    match settings.value(field.key).and_then(Value::as_array) {
-        Some(items) if items.len() == 3 => {
-            let mut out = default;
-            for (slot, item) in out.iter_mut().zip(items) {
-                if let Some(value) = item.as_f64() {
-                    *slot = value;
-                }
-            }
-            out
-        }
-        _ => default,
-    }
-}
-
 fn toggle(settings: &WorldSettingsData, field: &WorldSettingField, default: bool) -> bool {
     settings
         .value(field.key)
@@ -102,7 +84,10 @@ fn toggle(settings: &WorldSettingsData, field: &WorldSettingField, default: bool
 fn value_of(settings: &WorldSettingsData, field: &WorldSettingField) -> Option<SettingValue> {
     Some(match field.default_value()? {
         SettingValue::Bool(default) => SettingValue::Bool(toggle(settings, field, default)),
-        SettingValue::Number(default) => SettingValue::Number(number(settings, field, default)),
+        SettingValue::Number(default) => {
+            let stored = settings.value(field.key).and_then(Value::as_f64);
+            SettingValue::Number(stored.unwrap_or(default))
+        }
     })
 }
 
@@ -188,77 +173,6 @@ fn text<'a>(settings: &'a WorldSettingsData, field: &WorldSettingField) -> &'a s
     value.and_then(Value::as_str).unwrap_or_default()
 }
 
-fn numeric_input(
-    value: f64,
-    window: &mut Window,
-    cx: &mut Context<WorldSettingsPanel>,
-) -> Entity<InputState> {
-    cx.new(|cx| {
-        let mut input = InputState::new(window, cx).placeholder(format!("{value:.3}"));
-        input.set_value(format!("{value:.3}"), window, cx);
-        input
-    })
-}
-
-/// Write one number of a field (`axis` for a three-number one) when the text
-/// parses and is allowed; put the stored value back on blur otherwise.
-fn watch_number(
-    state: std::sync::Arc<parking_lot::RwLock<LevelEditorState>>,
-    field: &'static WorldSettingField,
-    axis: Option<usize>,
-    input: &Entity<InputState>,
-    window: &mut Window,
-    cx: &mut Context<WorldSettingsPanel>,
-) -> Subscription {
-    let input_for_event = input.clone();
-    cx.subscribe_in(
-        input,
-        window,
-        move |_panel, _input, event: &InputEvent, window, cx| {
-            if !matches!(event, InputEvent::Change | InputEvent::Blur) {
-                return;
-            }
-            input_for_event.update(cx, |input, input_cx| {
-                let parsed = input.text().to_string().trim().parse::<f64>().ok();
-                let allowed = |value: f64| {
-                    value.is_finite()
-                        && match field.kind {
-                            WorldSettingKind::Number { min: Some(min), .. } => value >= min,
-                            _ => true,
-                        }
-                };
-                let mut state = state.write();
-                let settings = &mut state.scene.world_settings;
-                match (parsed.filter(|value| allowed(*value)), field.kind, axis) {
-                    (Some(value), WorldSettingKind::Number { .. }, _) => {
-                        settings.set_value(field.key, Some(json!(value)));
-                        mark_world_settings_dirty(&mut state);
-                    }
-                    (Some(value), WorldSettingKind::Vector3 { default, .. }, Some(axis)) => {
-                        let mut current = vector3(settings, field, default);
-                        current[axis] = value;
-                        settings.set_value(field.key, Some(json!(current)));
-                        mark_world_settings_dirty(&mut state);
-                    }
-                    _ if matches!(event, InputEvent::Blur) => {
-                        let stored = match (field.kind, axis) {
-                            (WorldSettingKind::Number { default, .. }, _) => {
-                                number(settings, field, default)
-                            }
-                            (WorldSettingKind::Vector3 { default, .. }, Some(axis)) => {
-                                vector3(settings, field, default)[axis]
-                            }
-                            _ => return,
-                        };
-                        input.set_value(format!("{stored:.3}"), window, input_cx);
-                    }
-                    _ => {}
-                }
-            });
-        },
-    )
-}
-
 impl WorldSettingsPanelImpl {
     /// Every enabled field's widgets, and the subscriptions that store what
     /// they edit.
@@ -304,30 +218,16 @@ impl WorldSettingsPanelImpl {
                         subscriptions.push(cx.subscribe(&input, changed));
                         FieldWidget::Text(input)
                     }
-                    WorldSettingKind::Number { default, .. } => {
-                        let input = numeric_input(number(&settings, field, default), window, cx);
-                        subscriptions.push(watch_number(
-                            state.clone(),
-                            field,
-                            None,
-                            &input,
-                            window,
-                            cx,
-                        ));
+                    WorldSettingKind::Number { .. } | WorldSettingKind::NumberOrAuto { .. } => {
+                        let (input, stores) = number_input(state, field, None, window, cx);
+                        subscriptions.push(stores);
                         FieldWidget::Number(input)
                     }
-                    WorldSettingKind::Vector3 { default, .. } => {
-                        let value = vector3(&settings, field, default);
+                    WorldSettingKind::Vector3 { .. } => {
                         let inputs = [0, 1, 2].map(|axis| {
-                            let input = numeric_input(value[axis], window, cx);
-                            subscriptions.push(watch_number(
-                                state.clone(),
-                                field,
-                                Some(axis),
-                                &input,
-                                window,
-                                cx,
-                            ));
+                            let (input, stores) =
+                                number_input(state, field, Some(axis), window, cx);
+                            subscriptions.push(stores);
                             input
                         });
                         FieldWidget::Vector3(inputs)
@@ -365,7 +265,11 @@ impl WorldSettingsPanelImpl {
                         }
                     }
                 };
-                FieldState { field, widget }
+                FieldState {
+                    field,
+                    widget,
+                    hint: RefCell::default(),
+                }
             })
             .collect()
     }
@@ -482,14 +386,20 @@ impl WorldSettingsPanelImpl {
                     let value = text(settings, state.field).to_owned();
                     super::sync_numeric_input(input, value, window, cx);
                 }
-                (FieldWidget::Number(input), WorldSettingKind::Number { default, .. }) => {
-                    let value = number(settings, state.field, default);
-                    super::sync_numeric_input(input, format!("{value:.3}"), window, cx);
+                (FieldWidget::Number(input), _) => {
+                    let text = shown(settings, state.field, None);
+                    super::sync_numeric_input(input, text, window, cx);
+                    let hint = automatic(settings, state.field);
+                    if *state.hint.borrow() != hint {
+                        let said = hint.clone().unwrap_or_default();
+                        input.update(cx, |input, cx| input.set_placeholder(said, window, cx));
+                        state.hint.replace(hint);
+                    }
                 }
-                (FieldWidget::Vector3(inputs), WorldSettingKind::Vector3 { default, .. }) => {
-                    let value = vector3(settings, state.field, default);
-                    for (input, value) in inputs.iter().zip(value) {
-                        super::sync_numeric_input(input, format!("{value:.3}"), window, cx);
+                (FieldWidget::Vector3(inputs), _) => {
+                    for (axis, input) in inputs.iter().enumerate() {
+                        let text = shown(settings, state.field, Some(axis));
+                        super::sync_numeric_input(input, text, window, cx);
                     }
                 }
                 _ => {}
@@ -525,6 +435,13 @@ impl WorldSettingsPanelImpl {
             .text_sm()
             .text_color(cx.theme().muted_foreground)
             .child((field.label)());
+        let label = match field.kind {
+            WorldSettingKind::NumberOrAuto { help, .. } => label
+                .id(field.id)
+                .tooltip(move |window, cx| Tooltip::new(help()).build(window, cx))
+                .into_any_element(),
+            _ => label.into_any_element(),
+        };
         match (&state.widget, field.kind) {
             (FieldWidget::Buttons, WorldSettingKind::Choice { options, .. }) => {
                 let now = value_of(settings, field);
@@ -594,7 +511,10 @@ impl WorldSettingsPanelImpl {
                 .child(label)
                 .child(TextInput::new(input).xsmall())
                 .into_any_element(),
-            (FieldWidget::Number(input), WorldSettingKind::Number { unit, .. }) => h_flex()
+            (
+                FieldWidget::Number(input),
+                WorldSettingKind::Number { unit, .. } | WorldSettingKind::NumberOrAuto { unit, .. },
+            ) => h_flex()
                 .w_full()
                 .gap_2()
                 .items_center()

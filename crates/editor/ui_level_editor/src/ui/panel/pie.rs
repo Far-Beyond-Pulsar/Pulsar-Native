@@ -418,7 +418,7 @@ fn snapshot_streams(path: &Path) -> bool {
         .and_then(|json| serde_json::from_str::<Level>(&json).ok())
         .is_some_and(|level| {
             let mut objects = level.objects.iter();
-            StreamingSettings::of(&level.world_settings).is_some()
+            StreamingSettings::is_on(&level.world_settings)
                 || objects.any(|it| layers::named_in(&it.props).is_some())
         })
 }
