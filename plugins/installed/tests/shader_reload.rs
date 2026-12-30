@@ -232,6 +232,7 @@ fn an_edit_of_any_shader_of_the_default_pipeline_reaches_it() {
         coordinate_space: None,
         identity: None,
         blend: Default::default(),
+        cuts: 0,
         eye: eye.as_dvec3(),
         forward: (-eye).normalize(),
         up: glam::Vec3::Y,
