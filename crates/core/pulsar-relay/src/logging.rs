@@ -75,7 +75,7 @@ pub fn log_config(config: &Config) {
 
     log_config_item("HTTP Server", &format!("{}", config.http_bind), "🌐");
     log_config_item("QUIC Relay", &format!("{}", config.quic_bind), "⚡");
-    log_config_item("UDP Hole Punch", &format!("{}", config.udp_bind), "🔌");
+    log_config_item("Games", &format!("{}", config.udp_bind), "🔌");
     log_config_item("Max Sessions", &format!("{}", config.max_sessions), "👥");
     log_config_item(
         "Bandwidth Limit",

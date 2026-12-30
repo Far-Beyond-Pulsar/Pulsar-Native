@@ -153,7 +153,7 @@ impl EngineSdk {
     }
 
     /// Everything a checkout's index is computed from: the workspace
-    /// manifest and lockfile, the manifest and plugin descriptor of each
+    /// manifest and lockfile, the toolchain file, the manifest and plugin descriptor of each
     /// package in `index`, and the manifest of each nested workspace. A package newly reachable from a game is only
     /// reachable through a change to one of these.
     fn checkout_key(&self, index: &SdkIndex) -> Result<String, SdkError> {
@@ -161,6 +161,11 @@ impl EngineSdk {
         for rel in ["Cargo.toml", "Cargo.lock"] {
             files.push((rel.to_owned(), fs::read(&self.root.join(rel))?));
         }
+        let toolchain = fs::read_if_exists(&self.root.join(crate::paths::TOOLCHAIN))?;
+        files.push((
+            crate::paths::TOOLCHAIN.to_owned(),
+            toolchain.unwrap_or_default(),
+        ));
         let package_files = index.packages.iter().flat_map(|package| {
             ["Cargo.toml", pulsar_plugins::DESCRIPTOR_FILE]
                 .map(|file| format!("{}/{file}", package.dir))
