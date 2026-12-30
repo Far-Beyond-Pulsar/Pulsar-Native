@@ -20,7 +20,7 @@ finish() {
   fi
   cd /
   # Windows frees the files of a stopped program a moment later.
-  rm -rf -- "${dir:?}" 2> /dev/null || { sleep 5; rm -rf -- "${dir:?}"; } || true
+  rm -rf -- "${dir:?}" 2> /dev/null || { sleep 5; rm -rf -- "${dir:?}" 2> /dev/null; } || true
 }
 trap finish EXIT
 project="$(cd "$(dirname "$0")/.." && pwd)/assets/examples/voxel_blocks"

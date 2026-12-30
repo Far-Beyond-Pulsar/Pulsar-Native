@@ -77,12 +77,30 @@ jobs:
           RUST_BACKTRACE: "1"
         run: ${{ matrix.container }} scripts/package-release.sh --target "${{ matrix.target }}" --platform "${{ matrix.platform }}" --out release-artifacts
 
+      # Not in the container, which has no graphics driver the editor can use.
+      - name: Install a display and a software graphics driver
+        if: matrix.smoke && runner.os == 'Linux'
+        run: |
+          packages=(
+            libasound2t64
+            libfontconfig1
+            libx11-xcb1
+            libxcursor1
+            libxi6
+            libxkbcommon-x11-0
+            libxrandr2
+            mesa-vulkan-drivers
+            xvfb
+          )
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends "${packages[@]}"
+
       - name: Check that the packaged editor opens a project
         if: matrix.smoke
         shell: bash
         run: |
           for archive in release-artifacts/*.zip release-artifacts/*.tar.gz; do
-            if [ -f "$archive" ]; then ${{ matrix.container }} scripts/smoke-release.sh "$archive"; fi
+            if [ -f "$archive" ]; then scripts/smoke-release.sh "$archive"; fi
           done
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
