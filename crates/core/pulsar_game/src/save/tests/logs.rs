@@ -10,13 +10,14 @@ use crate::tick::TickLoop;
 /// Something that every zone has, which belongs to none.
 const WALL: &str = "wall";
 
-/// The zones' level, whose wall has a diary with a line that the level brings.
+/// The zones' level, whose wall has an empty diary.
 fn project_with_a_diary() -> Project {
     let dir = land_project(1);
     let path = dir.path().join("test.level");
     let text = std::fs::read_to_string(&path).unwrap();
     let mut level: serde_json::Value = serde_json::from_str(&text).unwrap();
-    let diary = json!({ "class_name": "Diary", "enabled": true, "data": { "enabled": true } });
+    let diary =
+        json!({ "class_name": "Diary", "enabled": true, "data": { "enabled": true, "pages": {} } });
     level["components"][WALL] = json!([diary]);
     std::fs::write(path, level.to_string()).unwrap();
     dir

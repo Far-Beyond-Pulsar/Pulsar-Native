@@ -7,7 +7,6 @@
 
 use std::collections::HashMap;
 use std::hash::Hasher as _;
-use std::sync::Arc;
 
 use bincode::{Decode, Encode};
 use engine_backend::scene::SceneWorldExt as _;

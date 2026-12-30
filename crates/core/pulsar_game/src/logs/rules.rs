@@ -14,7 +14,9 @@
 //!    drops others, and knows then that whoever sent them has more.
 //!
 //! A gateway follows the same rules, but writes nothing and is asked nothing
-//! ([`Rules::listener`]).
+//! ([`Rules::listener`]). It can be the only one left that has what a server
+//! wrote just before it crashed, and its players see that. So it keeps what no
+//! store is known to have, and tells it to the servers if none of them has it.
 //!
 //! Nothing here knows of a network, a world or what is in a log: [`Rules`] says
 //! what to say to whom, and is told what came.
@@ -100,11 +102,16 @@ struct Log<P> {
     refused: bool,
     /// An error about it was logged.
     complained: bool,
-    /// What the store has, and what the cut on its way there has.
+    /// What the store has (for a listener: any store it heard of), and what the
+    /// cut on its way there has.
     stored: Arc<Heads>,
     cut: Option<Arc<Heads>>,
     /// Heard, and not handed over yet.
     came: Vec<Entries>,
+    /// What a listener has and no store is known to have, and when it last told
+    /// some of it to the servers, which had lost it.
+    kept: Vec<Entries>,
+    gave_at: Option<u64>,
 }
 
 /// See the module doc. `P` is who the others are.
@@ -210,8 +217,39 @@ impl<P: Copy + Ord + std::fmt::Debug> Rules<P> {
                     say(*other, says.clone());
                 }
             }
+        } else {
+            self.give_back(now, &mut say);
         }
         self.ask(now, say);
+    }
+
+    /// Tell the servers what only this listener still has.
+    fn give_back(&mut self, now: u64, mut say: impl FnMut(P, Says)) {
+        for (name, log) in &mut self.logs {
+            let is_time = log.gave_at.is_none_or(|at| now >= at + PATIENCE_US);
+            if log.kept.is_empty() || !is_time {
+                continue;
+            }
+            let others = self.others.iter();
+            let have: Vec<_> = others
+                .filter_map(|(other, claims)| {
+                    let claim = claims.get(name).filter(|claim| claim.base == log.base)?;
+                    Some((*other, &claim.heads))
+                })
+                .collect();
+            for entries in &log.kept {
+                let author = entries.author;
+                if have.iter().any(|(_, has)| has.of(author) >= entries.last()) {
+                    continue;
+                }
+                for (other, _) in &have {
+                    let (log, base) = (name.clone(), log.base);
+                    let entries = entries.clone();
+                    say(*other, Says::Entries { log, base, entries });
+                }
+                log.gave_at = Some(now);
+            }
+        }
     }
 
     /// Ask for what others have and this one lacks.
@@ -271,8 +309,8 @@ impl<P: Copy + Ord + std::fmt::Debug> Rules<P> {
                 log: name,
                 base,
                 heads,
+                stored,
                 digest,
-                ..
             } => {
                 if let Some(log) = self.logs.get_mut(&name) {
                     let why = if log.base != base {
@@ -289,6 +327,11 @@ impl<P: Copy + Ord + std::fmt::Debug> Rules<P> {
                     if !why.is_empty() && !std::mem::replace(&mut log.complained, true) {
                         let Name { object, class, .. } = &name;
                         tracing::error!(?other, object, class, "The other server's log {why}");
+                    }
+                    if self.listens && log.base == base {
+                        Arc::make_mut(&mut log.stored).join(&stored);
+                        let stored = &log.stored;
+                        log.kept.retain(|it| it.last() > stored.of(it.author));
                     }
                 }
                 let claims = self.others.entry(other).or_default();
@@ -366,6 +409,11 @@ impl<P: Copy + Ord + std::fmt::Debug> Rules<P> {
         entries.iter().for_each(|entries| {
             heads.take(entries);
         });
+        if self.listens {
+            let stored = &log.stored;
+            let new = entries.iter().filter(|it| it.last() > stored.of(it.author));
+            log.kept.extend(new.cloned());
+        }
         log.is_news = true;
     }
 
@@ -399,6 +447,8 @@ impl<P> Log<P> {
             stored: Arc::default(),
             cut: None,
             came: Vec::new(),
+            kept: Vec::new(),
+            gave_at: None,
         }
     }
 

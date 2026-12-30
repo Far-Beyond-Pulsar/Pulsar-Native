@@ -14885,7 +14885,7 @@ dependencies = [
 name = "pulsar_class"
 version = "0.1.0"
 dependencies = [
- "bincode 2.0.1",
+ "bincode",
  "engine_class_derive",
  "engine_fs",
  "inventory",

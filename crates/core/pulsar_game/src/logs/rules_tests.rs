@@ -232,7 +232,7 @@ impl World {
                 self.said += u64::from(entries.count);
             }
             if zone == ZONES {
-                assert!(matches!(says, Says::Hello | Says::Want { .. }), "{says:?}");
+                assert!(!matches!(says, Says::Heads { .. }), "{says:?}");
             }
             if let Some(wire) = self.wires.get_mut(&(zone, to)) {
                 wire.push_back(says);
@@ -312,7 +312,15 @@ impl World {
         for (n, server) in self.servers.iter().enumerate() {
             let copies = server.as_ref().unwrap().copies.values();
             let has: Vec<_> = copies.map(Copy::all).collect();
-            assert!(has == expected, "server {n} has something else");
+            for (log, (has, all)) in has.iter().zip(&expected).enumerate() {
+                let differs = has.iter().zip(all).find(|(has, all)| has != all);
+                assert!(
+                    has == all,
+                    "server {n} has {} of {} in log {log}, first {differs:?}",
+                    has.len(),
+                    all.len()
+                );
+            }
         }
         let quiet = self.wires.values().all(VecDeque::is_empty);
         assert!(quiet, "they go on talking when nothing is new");
@@ -371,6 +379,32 @@ fn what_is_missing_is_sent_once_and_what_is_new_to_everyone() {
     world.said = 0;
     world.settle();
     assert_eq!(world.said, 110);
+}
+
+/// The only server that is up tells a gateway what it writes and crashes: the
+/// players saw that, so the servers get it back.
+#[test]
+fn what_only_a_gateway_still_has_is_not_lost() {
+    let mut world = World::new();
+    world.settle();
+    [0, 1, 2].map(|server| world.kill(server));
+    world.write(3, 0, 5);
+    [3, ZONES].map(|server| world.tick(server, usize::MAX));
+    world.kill(3);
+    world.settle();
+    let all = world.servers[0].as_ref().unwrap().copies.values().next();
+    assert_eq!(all.unwrap().all().len(), 5);
+
+    // Once a store has it, a gateway does not keep it.
+    let kept = |world: &World| {
+        let logs = world.servers[ZONES].as_ref().unwrap().rules.logs.values();
+        logs.map(|log| log.kept.len()).sum::<usize>()
+    };
+    assert!(kept(&world) > 0);
+    world.cut(1);
+    world.written(1);
+    world.settle();
+    assert_eq!(kept(&world), 0);
 }
 
 #[test]

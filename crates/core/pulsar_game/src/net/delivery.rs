@@ -26,8 +26,6 @@ use super::protocol::{
 };
 use super::states::Row;
 use super::voices::{Voices, MAX_VOICE};
-use crate::logs::{Name, Piece, Said};
-
 use super::{id_of, layout, number_of, NetSettings, ServerStats, StepTimes};
 
 /// How long the thread waits for the game before it looks at the socket.
@@ -339,6 +337,7 @@ impl Delivery {
                 .values_mut()
                 .for_each(|player| player.states = 0);
         }
+        let since = self.since;
         for piece in news.states.pieces {
             let message = encode(&ServerMessage::State {
                 since,

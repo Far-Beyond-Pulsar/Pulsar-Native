@@ -274,7 +274,8 @@ fn a_zone_that_begins_again_has_what_it_had() {
         player: HER,
         identity: "ann".into(),
     };
-    assert_eq!(test.merge.take_says(), [(B, joined)]);
+    let logs = GatewaySays::Log(crate::logs::rules::Says::Hello);
+    assert_eq!(test.merge.take_says(), [(B, joined), (B, logs)]);
     let mut after = whole();
     after.made.pop();
     let news = test.send(News::default(), after);

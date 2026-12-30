@@ -115,10 +115,15 @@ impl Waiting {
                 self.runs.insert(came.log, came.run);
                 continue;
             }
-            let Came { log, run, .. } = &came;
-            let said = came.anew.into_iter().map(Said::Anew);
-            for said in said.chain(came.entries.into_iter().map(Said::Entries)) {
-                let (log, run) = (log.clone(), *run);
+            let Came {
+                log,
+                run,
+                anew,
+                entries,
+            } = came;
+            let said = anew.into_iter().map(Said::Anew);
+            for said in said.chain(entries.into_iter().map(Said::Entries)) {
+                let log = log.clone();
                 self.pieces.push((since, Piece { log, run, said }));
             }
         }
@@ -131,6 +136,7 @@ impl Waiting {
         for (of, piece) in std::mem::take(&mut self.pieces) {
             if of > since {
                 self.pieces.push((of, piece));
+                continue;
             }
             if of != since {
                 continue;

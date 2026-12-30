@@ -30,7 +30,8 @@ impl Shelf for Copies {
         }
     }
 
-    // It cannot read them, and is not asked for any.
+    // It cannot read them, and is not asked for any: what only it has, the
+    // rules keep.
     fn digest(&self, _: &Name) -> u64 {
         0
     }
