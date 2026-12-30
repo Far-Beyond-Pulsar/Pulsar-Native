@@ -1,0 +1,173 @@
+//! What a game's options menu asks of the window, over the project's settings,
+//! and what the menu needs to know to offer it. For a standalone game: one in
+//! the editor has no window of its own.
+
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU8, Ordering};
+use std::sync::Mutex;
+
+use super::{lock, GameControl};
+
+/// How a window stands on its display.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WindowMode {
+    Windowed,
+    /// A window without a border over the whole display, at the display's size.
+    Borderless,
+    /// The display is the game's, in a video mode of its own.
+    Exclusive,
+}
+
+/// How the game's first window is to stand ([`GameControl::set_window`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct WindowRequest {
+    pub mode: WindowMode,
+    /// [`Display::name`]. While no display has it, the one the window is on.
+    pub display: String,
+    /// The picture's size in pixels. A borderless window has its display's
+    /// size, an exclusive one the display's video mode nearest to this.
+    pub size: [u32; 2],
+}
+
+/// A display of this machine.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Display {
+    pub name: String,
+    pub size: [u32; 2],
+    /// 0 where the system does not say.
+    pub refresh_millihertz: u32,
+    pub primary: bool,
+    /// The sizes of its video modes, each once, the smallest first.
+    pub sizes: Vec<[u32; 2]>,
+}
+
+/// [`WindowOptions::vsync`] while the project's present mode applies.
+const VSYNC_UNSET: u8 = 0;
+const VSYNC_OFF: u8 = 1;
+const VSYNC_ON: u8 = 2;
+
+/// The part of the shared state that is about the window.
+#[derive(Default)]
+pub(super) struct WindowOptions {
+    /// Not yet taken by the host.
+    request: Mutex<Option<WindowRequest>>,
+    vsync: AtomicU8,
+    /// Frames a second while the window has no focus; 0 for no cap of its own.
+    unfocused_cap: AtomicU32,
+    unfocused: AtomicBool,
+    displays: Mutex<Vec<Display>>,
+    display: Mutex<String>,
+}
+
+impl GameControl {
+    fn window_options(&self) -> &WindowOptions {
+        &self.0.window
+    }
+
+    /// Change how the first window stands on its display.
+    pub fn set_window(&self, request: WindowRequest) {
+        *lock(&self.window_options().request) = Some(request);
+    }
+
+    /// Show frames with the display's refresh, or as soon as they are done,
+    /// over the project's `window.present_mode`.
+    pub fn set_vsync(&self, on: bool) {
+        let vsync = if on { VSYNC_ON } else { VSYNC_OFF };
+        self.window_options().vsync.store(vsync, Ordering::SeqCst);
+    }
+
+    /// What the game set, or `None` while the project's setting applies.
+    pub fn vsync(&self) -> Option<bool> {
+        match self.window_options().vsync.load(Ordering::SeqCst) {
+            VSYNC_UNSET => None,
+            set => Some(set == VSYNC_ON),
+        }
+    }
+
+    /// Cap the frame rate further while the window has no focus (0: no).
+    pub fn set_unfocused_frame_rate_cap(&self, fps: u32) {
+        self.window_options()
+            .unfocused_cap
+            .store(fps, Ordering::SeqCst);
+    }
+
+    pub fn unfocused_frame_rate_cap(&self) -> u32 {
+        self.window_options().unfocused_cap.load(Ordering::SeqCst)
+    }
+
+    /// The machine's displays, as they were when the game started or
+    /// [`Self::set_window`] was last followed. Empty without a window.
+    pub fn displays(&self) -> Vec<Display> {
+        lock(&self.window_options().displays).clone()
+    }
+
+    /// The name of the display the first window is on, also after the player
+    /// moved it. Empty without a window.
+    pub fn window_display(&self) -> String {
+        lock(&self.window_options().display).clone()
+    }
+
+    /// Whether the game's window has the player's input. True without a window.
+    pub fn has_focus(&self) -> bool {
+        !self.window_options().unfocused.load(Ordering::SeqCst)
+    }
+}
+
+/// The host's side.
+#[cfg(feature = "client")]
+impl GameControl {
+    pub(crate) fn take_window_request(&self) -> Option<WindowRequest> {
+        lock(&self.window_options().request).take()
+    }
+
+    pub(crate) fn set_displays(&self, displays: Vec<Display>) {
+        *lock(&self.window_options().displays) = displays;
+    }
+
+    pub(crate) fn set_window_display(&self, name: String) {
+        *lock(&self.window_options().display) = name;
+    }
+
+    pub(crate) fn set_focus(&self, focused: bool) {
+        self.window_options()
+            .unfocused
+            .store(!focused, Ordering::SeqCst);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_window_is_the_projects_until_the_game_asks() {
+        let control = GameControl::default();
+        assert_eq!(control.vsync(), None);
+        assert_eq!(control.unfocused_frame_rate_cap(), 0);
+        assert!(control.has_focus());
+        control.clone().set_vsync(false);
+        assert_eq!(control.vsync(), Some(false));
+        control.clone().set_vsync(true);
+        assert_eq!(control.vsync(), Some(true));
+        control.clone().set_unfocused_frame_rate_cap(30);
+        assert_eq!(control.unfocused_frame_rate_cap(), 30);
+    }
+
+    #[cfg(feature = "client")]
+    #[test]
+    fn the_newest_window_request_is_followed_once() {
+        let control = GameControl::default();
+        let request = |mode| WindowRequest {
+            mode,
+            display: String::new(),
+            size: [1280, 720],
+        };
+        assert_eq!(control.take_window_request(), None);
+        control.set_window(request(WindowMode::Exclusive));
+        control.set_window(request(WindowMode::Borderless));
+        assert_eq!(
+            control.take_window_request(),
+            Some(request(WindowMode::Borderless))
+        );
+        assert_eq!(control.take_window_request(), None);
+    }
+}

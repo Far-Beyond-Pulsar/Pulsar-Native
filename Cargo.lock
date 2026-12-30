@@ -7364,7 +7364,6 @@ dependencies = [
  "bytemuck",
  "helio-core",
  "helio-frame-api",
- "log",
  "wgpu",
 ]
 
