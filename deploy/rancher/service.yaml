@@ -10,6 +10,9 @@ metadata:
     field.cattle.io/targetWorkloadIds: '["deployment:pulsar-relay:pulsar-relay"]'
 spec:
   type: LoadBalancer
+  # The relay tells players of a game where the other is: it has to see their
+  # own addresses.
+  externalTrafficPolicy: Local
   selector:
     app: pulsar-relay
   ports:
