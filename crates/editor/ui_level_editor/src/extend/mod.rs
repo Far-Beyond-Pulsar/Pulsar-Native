@@ -31,6 +31,7 @@
 //! a component.
 
 mod commands;
+pub mod handles;
 pub mod panel_kit;
 mod plugin_state;
 mod starter_content;
