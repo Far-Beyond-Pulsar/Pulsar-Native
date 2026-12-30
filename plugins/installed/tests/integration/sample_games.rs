@@ -7,13 +7,13 @@ use std::sync::{Arc, Mutex};
 
 use installed_plugins as _;
 
-use engine_backend::scene::{SceneWorldExt, Transform, attachments, hierarchy_transform};
+use engine_backend::scene::{attachments, hierarchy_transform, SceneWorldExt, Transform};
 use installed_plugins::input_plugin::keys;
 use installed_plugins::ui_editor_plugin::model::ValueClass;
 use installed_plugins::ui_editor_plugin::widget_component::WidgetComponent;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
-use pulsar_game::standalone::{self, HEADLESS_STEP, HeadlessHooks};
+use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
 use pulsar_game::tick::TickLoop;
 use pulsar_traits::builtin::PLAYER_CHARACTER_ROLE;
 
