@@ -23333,8 +23333,19 @@ dependencies = [
 name = "water_editor"
 version = "0.1.0"
 dependencies = [
+ "engine_backend",
+ "engine_fs",
+ "engine_state",
+ "glam 0.33.12",
+ "gpui-ce",
+ "helio-water-api",
  "pulsar_plugins",
+ "pulsar_world_registry",
  "rust-i18n",
+ "scenedb_api",
+ "splines_api",
+ "tracing",
+ "ui",
  "ui_level_editor",
  "water_component",
 ]
