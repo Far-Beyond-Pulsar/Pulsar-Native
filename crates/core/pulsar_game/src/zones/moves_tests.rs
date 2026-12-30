@@ -365,6 +365,7 @@ fn a_store_is_one_zones() {
         life: 2,
         yours: 1,
         kept: 0,
+        again: false,
     };
     assert_eq!(moves.hear(Zone(1), hello), Err(ZoneError::OtherGround));
 }
