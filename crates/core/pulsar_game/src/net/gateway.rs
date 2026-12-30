@@ -132,7 +132,7 @@ impl Gateway {
         let (orders, receiver) = channel();
         let (hear, heard) = channel();
         let shown = Arc::new(Mutex::new(Shown::default()));
-        let started = Instant::now();
+        let started = pulsar_net::clock::now();
         let ends = (receiver, hear);
         let delivery = Delivery::new(host, settings, world, ends, shown.clone(), started)
             .as_gateway(merge.base());
@@ -192,7 +192,7 @@ impl Gateway {
         self.links.call(calls(map));
         self.zones = names(map);
         let there = map.zones().filter(|zone| !map.rests(*zone));
-        let now = self.started.elapsed().as_micros() as u64;
+        let now = pulsar_net::clock::micros_since(self.started);
         self.merge.set_zones(&there.collect(), now);
     }
 
@@ -244,7 +244,7 @@ impl Gateway {
         }
         let mut events = Vec::new();
         self.links.poll(&mut events);
-        let now = self.started.elapsed().as_micros() as u64;
+        let now = pulsar_net::clock::micros_since(self.started);
         for event in events {
             self.hear(event, now);
         }
