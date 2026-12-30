@@ -1,5 +1,5 @@
 //! The `graphics::` natives every script has: what a game's options menu
-//! shows and chooses (the window, vsync, frame rate caps and the renderer's
+//! shows and chooses (the window, vsync, HDR, frame rate caps and the renderer's
 //! settings), and keeping those choices.
 //!
 //! Choices go straight to the host's shared [`GameControl`], so a script
@@ -292,6 +292,62 @@ inventory::submit! {
 inventory::submit! {
     NativeRegistration {
         build: || {
+            NativeFn::builder("graphics::set_hdr")
+                .doc(
+                    "Send an HDR display HDR: highlights go on above white, up to the brightest \
+                     the display shows. Nothing changes on a display without it (Is HDR \
+                     Available). Standalone games only.",
+                )
+                .attr("category", "Graphics")
+                .attr("display_name", "Set HDR")
+                .params(["on"])
+                .build(|host: &mut Host<'_>, on: bool| control(host).set_hdr(on))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("graphics::hdr")
+                .doc("Whether HDR is chosen, or while nothing is, whether the display is sent it.")
+                .side_effect_free()
+                .attr("category", "Graphics")
+                .attr("display_name", "Get HDR")
+                .build(|host: &mut Host<'_>| -> bool {
+                    let control = control(host);
+                    control
+                        .hdr()
+                        .or_else(|| control.window_state().map(|state| state.hdr))
+                        .unwrap_or(false)
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("graphics::hdr_available")
+                .doc(
+                    "Whether the window is on a display that has HDR on, in the system's settings \
+                     too: whether an options menu offers Set HDR.",
+                )
+                .side_effect_free()
+                .attr("category", "Graphics")
+                .attr("display_name", "Is HDR Available")
+                .build(|host: &mut Host<'_>| -> bool {
+                    control(host)
+                        .window_state()
+                        .is_some_and(|state| state.hdr_available)
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
             NativeFn::builder("graphics::frame_rate_cap")
                 .doc("The most frames a second the game draws (Set Frame Rate Cap); 0 for no cap.")
                 .side_effect_free()
@@ -493,7 +549,7 @@ inventory::submit! {
         build: || {
             NativeFn::builder("graphics::save")
                 .doc(
-                    "Keep the player's graphics choices (window, vsync, frame rate caps and \
+                    "Keep the player's graphics choices (window, vsync, HDR, frame rate caps and \
                      quality settings) for the next time the game starts. Standalone games only.",
                 )
                 .attr("category", "Graphics")
@@ -509,7 +565,7 @@ inventory::submit! {
             NativeFn::builder("graphics::reset")
                 .doc(
                     "Put the quality settings back to the project's and forget the saved \
-                     choices. The window and vsync are the project's again from the next start.",
+                     choices. The window, vsync and HDR are the project's again from the next start.",
                 )
                 .attr("category", "Graphics")
                 .attr("display_name", "Reset Graphics Options")
