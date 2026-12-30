@@ -14,7 +14,7 @@ use super::split_files::ClosedObject;
 use super::{ComponentInstance, ObjectId, SceneObjectData};
 
 use engine_backend::scene::classes::rebuild_class_instance_from;
-use engine_backend::scene::level_streaming::placeless;
+use engine_backend::scene::level_streaming::{layers, placeless};
 use engine_backend::scene::{SceneWorldExt, SiblingIndex};
 
 use super::components::{get_components, replace_components};
@@ -706,6 +706,7 @@ impl PreparedLevel {
                     region,
                     // It gets one when the others are there.
                     place: 0,
+                    layer: layers::named_in(&object.props).map(str::to_owned),
                 };
                 self.closed_objects.insert(object.id.clone(), closed);
             }
@@ -771,6 +772,7 @@ fn closed_in(read: &level_files::ReadInPart) -> Option<BTreeMap<ObjectId, Closed
             region: *read.regions.get(&object.id)?,
             // It gets one when the others are there.
             place: 0,
+            layer: layers::named_in_head(&object.more).map(str::to_owned),
         };
         Some((object.id.clone(), closed))
     });
@@ -1078,6 +1080,7 @@ pub(crate) fn close_regions(
         let entity = world.entity_for(&object.id);
         let place = entity.and_then(|entity| world.get::<SiblingIndex>(entity));
         let closed = ClosedObject {
+            layer: layers::named_in(&object.props).map(str::to_owned),
             name: object.name,
             object_type: object.object_type,
             parent: object.parent,

@@ -6,6 +6,7 @@ use level_files::RegionSize;
 use serde_json::Value;
 
 use crate::extend::{WorldSettingField, WorldSettingKind};
+use crate::scene_edit::split_files::layers_of;
 use crate::ui::actions::{ConvertToOneFile, SplitIntoRegions};
 
 fn section_title() -> String {
@@ -117,8 +118,9 @@ inventory::submit! {
         || rust_i18n::t!("LevelEditor.Streaming.LayersOff").into_owned(),
         30,
         layers::OFF_AT_START_KEY,
-        WorldSettingKind::Text {
+        WorldSettingKind::Names {
             placeholder: || rust_i18n::t!("LevelEditor.Streaming.LayersOffHint").into_owned(),
+            known: layers_of,
         },
     )
 }

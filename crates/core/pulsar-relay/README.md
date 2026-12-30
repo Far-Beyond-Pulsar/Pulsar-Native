@@ -24,7 +24,7 @@ Each option is a flag, an environment variable or a key of the JSON or TOML file
 | Variable | What | Default |
 |---|---|---|
 | `PULSAR_HTTP_BIND`, `PULSAR_QUIC_BIND` | addresses | ports above, every interface |
-| `PULSAR_JWT_SECRET` | signs session tokens. **Set your own on a server** | a public placeholder |
+| `PULSAR_JWT_SECRET` | signs the sign-in for notifications, for an hour. Set your own (`openssl rand -base64 32`) so that people stay signed in when the relay restarts; several relays behind one address need the same | made at start |
 | `PULSAR_TLS_CERT`, `PULSAR_TLS_KEY` | certificate; without one it makes its own, for development only | none |
 | `PULSAR_SERVER_ED25519_KEY` | the server's identity, 32 bytes in hex | made at start |
 | `PULSAR_DATABASE_URL` | PostgreSQL, to keep sessions (`schema.sql`) | none: sessions are in memory |
@@ -43,6 +43,10 @@ Each option is a flag, an environment variable or a key of the JSON or TOML file
 | `GET /api/v1/users/{username}/online` | whether somebody is online |
 
 ## Security
+
+Anybody may create a session, so one address may create ten at once and then ten a minute, and the relay keeps at most
+`max_sessions` (10,000). Beyond that it answers 429 or 503. Behind a proxy, it takes the address from the last entry of
+`X-Forwarded-For`, and only from a proxy in a private network.
 
 The editors encrypt a session from one person to the other with a key made from its password (`crates/editor/project_session/src/link.rs`),
 so the relay carries what it can't read. It does see who is in which session, when, and how much they send.

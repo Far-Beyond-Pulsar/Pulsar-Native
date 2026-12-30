@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
-use engine_backend::scene::level_streaming::heads;
+use engine_backend::scene::level_streaming::{heads, layers};
 use engine_backend::scene::{SceneWorldExt as _, SiblingIndex, StableId};
 use engine_fs::virtual_fs;
 use level_files::{ClosedRegions, Region, SplitLevel, Stamps};
@@ -185,6 +185,8 @@ pub struct ClosedObject {
     pub region: Region,
     /// Its [`SiblingIndex`], which it has again when it opens.
     pub place: u64,
+    /// The streaming layer it is in.
+    pub layer: Option<String>,
 }
 
 /// A region with something in it, as the Regions tab shows it.
@@ -332,6 +334,18 @@ pub fn regions_revision(world: &World) -> u64 {
 /// The objects that are not open.
 pub fn closed_objects(world: &World) -> BTreeMap<ObjectId, ClosedObject> {
     files_of(world).map_or_else(BTreeMap::new, |files| lock(&files).closed_objects.clone())
+}
+
+/// The streaming layers that the level's objects name, those that are not open
+/// too. It looks at every object: for a menu that opens, not a frame.
+pub fn layers_of(world: &World) -> BTreeSet<String> {
+    let mut layers = layers::named_by_objects(world);
+    if let Some(files) = files_of(world) {
+        let files = lock(&files);
+        let closed = files.closed_objects.values();
+        layers.extend(closed.filter_map(|it| it.layer.clone()));
+    }
+    layers
 }
 
 /// The closed regions the objects `ids` are in: an edit of them has to open
