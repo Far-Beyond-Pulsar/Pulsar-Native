@@ -27,7 +27,13 @@ test-group = "gpu-device"
 #   lost ~90 tests that way and hit the step's 60-minute limit); the chunk
 #   bit-identity tests also bind 147 MB terrain tables, past lavapipe's 128 MB
 #   storage binding limit;
-# - one level-editor test saves a level while the renderer draws its voxels.
+# - one level-editor test saves a level while the renderer draws its voxels;
+# - the installed set's impostor, mesh instance set and `gpu_local` programs,
+#   and the default pipelines tests that open a device: with tests turned on in
+#   CI they crashed or passed the ten-minute limit on lavapipe. So did the
+#   mesh-object Clade, stored pose, runtime parity (all of it), virtual geometry
+#   acceptance and heap-over-ticks programs, or they gave up waiting for a
+#   frame; so did the cable mesh, absent plugin, rain and shader reload ones.
 #
 # Everything else (the CPU tests of the same crates included) still runs. Run
 # the GPU suites on a GPU machine: `cargo test -p <package> --test <binary>`.
@@ -50,10 +56,30 @@ not (
     | (package(installed_plugins) & (
         binary(render_acceptance)
         | binary(voxel_render_parity)
-        | (binary(runtime_render_parity) & test(=every_runtime_renders_the_same_level))
+        | binary(runtime_render_parity)
     ))
     | (package(installed_plugins) & binary(level_editor)
         & test(=a_level_save_files_the_voxel_edits_beside_it))
+    | (package(installed_plugins) & (
+        binary(impostor_acceptance)
+        | binary(mesh_instance_sets)
+        | binary(gpu_local)
+        | binary(mesh_object_clade)
+        | binary(stored_pose_render)
+        | binary(virtual_geometry_acceptance)
+        | binary(memory_over_ticks)
+        | binary(cable_meshes)
+        | binary(absent_plugins)
+        | binary(rain)
+        | binary(shader_reload)
+    ))
+    | (package(installed_plugins) & binary(default_pipelines) & (
+        test(=the_deferred_file_builds_the_deferred_preset_with_every_plugin)
+        | test(=the_editor_renderer_builds_and_draws_on_every_backend)
+        | test(=a_copy_of_the_shipped_deferred_is_the_projects_own_pipeline)
+        | test(=every_shipped_pipeline_draws_an_opaque_frame)
+        | test(=every_debug_view_id_is_one_view)
+    ))
 )
 """
 
@@ -63,3 +89,27 @@ not (
 # The job-level timeout in ci.yml is the backstop; this one fails the hung test
 # by name so the cause is visible instead of an opaque cancelled job.
 slow-timeout = { period = "60s", terminate-after = 10, grace-period = "10s" }
+
+# These follow something through a world that is built while it moves, by the
+# clock, and fail when other tests take the machine from them: run each alone.
+[[profile.ci.overrides]]
+filter = """
+package(installed_plugins) & binary(integration) & (
+    test(=integration::npcs_planets::a_far_place_is_reached_over_ground_that_comes_on_the_way)
+    | test(=integration::npcs_voxel::an_npc_walks_around_a_hole_dug_while_playing)
+    | test(=integration::loose_ground_saved::a_saved_game_has_the_tracks_of_who_waded_there)
+)
+"""
+threads-required = "num-test-threads"
+
+# These render on the CPU on a hosted runner and take minutes each: beside one
+# another they pass the ten-minute limit, so each runs alone too.
+[[profile.ci.overrides]]
+filter = """
+package(installed_plugins) & (
+    binary(movie_render)
+    | (binary(lightning) & test(=lightning_lights_the_clouds_and_the_ground))
+    | binary(pipelines_on_device)
+)
+"""
+threads-required = "num-test-threads"

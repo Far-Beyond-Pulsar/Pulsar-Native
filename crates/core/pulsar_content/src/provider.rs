@@ -7,6 +7,7 @@
 //! disk. So one loading path serves the editor, dev builds and shipped
 //! games.
 
+use std::io::Read as _;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
@@ -53,6 +54,13 @@ impl ContentFsProvider {
             .filter(|rel| !rel.is_empty() && self.pak.contains(rel))
     }
 
+    fn refuse_packed(&self, path: &Path) -> Result<()> {
+        if self.pak_file(path).is_some() {
+            anyhow::bail!("{} is packed content and cannot be changed", path.display());
+        }
+        Ok(())
+    }
+
     fn pak_dir(&self, path: &Path) -> Option<String> {
         self.rel(path).filter(|rel| self.pak.contains_dir(rel))
     }
@@ -63,6 +71,20 @@ impl FsProvider for ContentFsProvider {
         match self.pak_file(path) {
             Some(rel) => Ok(self.pak.read(&rel)?),
             None => self.local.read_file(path),
+        }
+    }
+
+    fn read_file_prefix(&self, path: &Path, len: usize) -> Result<Vec<u8>> {
+        match self.pak_file(path) {
+            Some(rel) => {
+                let mut bytes = Vec::new();
+                self.pak
+                    .open_entry(&rel)?
+                    .take(len as u64)
+                    .read_to_end(&mut bytes)?;
+                Ok(bytes)
+            }
+            None => self.local.read_file_prefix(path, len),
         }
     }
 
@@ -96,14 +118,37 @@ impl FsProvider for ContentFsProvider {
         self.local.write_file(path, content)
     }
 
+    /// Saved games and the player's choices are written so: the trait's own
+    /// refuses.
+    fn write_file_atomically(&self, path: &Path, content: &[u8]) -> Result<()> {
+        self.local.write_file_atomically(path, content)
+    }
+
+    fn change_files(&self, write: &[(PathBuf, &[u8])], delete: &[PathBuf]) -> Result<()> {
+        for path in delete {
+            self.refuse_packed(path)?;
+        }
+        self.local.change_files(write, delete)
+    }
+
     fn create_file(&self, path: &Path, content: &[u8]) -> Result<()> {
         self.local.create_file(path, content)
     }
 
-    fn delete_path(&self, path: &Path) -> Result<()> {
-        if self.pak_file(path).is_some() {
-            anyhow::bail!("{} is packed content and cannot be deleted", path.display());
+    fn append_file(&self, path: &Path, content: &[u8]) -> Result<()> {
+        self.refuse_packed(path)?;
+        self.local.append_file(path, content)
+    }
+
+    fn copy(&self, from: &Path, to: &Path) -> Result<()> {
+        match self.pak_file(from) {
+            Some(rel) => self.local.write_file(to, &self.pak.read(&rel)?),
+            None => self.local.copy(from, to),
         }
+    }
+
+    fn delete_path(&self, path: &Path) -> Result<()> {
+        self.refuse_packed(path)?;
         self.local.delete_path(path)
     }
 
@@ -244,5 +289,50 @@ mod tests {
             .map(|e| (e.name, e.is_dir))
             .collect();
         assert_eq!(classes, [("A".to_string(), true)]);
+    }
+
+    #[test]
+    fn a_game_with_a_pak_keeps_its_saves() {
+        let tmp = tempfile::tempdir().unwrap();
+        let root = tmp.path().join("Content");
+        std::fs::create_dir_all(&root).unwrap();
+        let files = [("levels/a.json".to_string(), b"level".to_vec())].into();
+
+        write_pak_set(
+            &root,
+            &files,
+            ContentKey([3; 32]),
+            PackSettings::DEV,
+            &mut |_| {},
+            &|| false,
+        )
+        .unwrap();
+        let fs = ContentFsProvider::new(
+            root.clone(),
+            Arc::new(PakSet::open(&root, ContentKey([3; 32])).unwrap()),
+        );
+        let packed = root.join("levels/a.json");
+        let saves = tmp.path().join("saves");
+        fs.create_dir_all(&saves).unwrap();
+
+        let slot = saves.join("language.txt");
+        fs.write_file_atomically(&slot, b"de").unwrap();
+        fs.write_file_atomically(&slot, b"hi").unwrap();
+        assert_eq!(fs.read_file(&slot).unwrap(), b"hi");
+        assert_eq!(fs.read_file_prefix(&slot, 1).unwrap(), b"h");
+        assert_eq!(fs.read_file_prefix(&packed, 3).unwrap(), b"lev");
+
+        let other = saves.join("other");
+        fs.change_files(&[(other.clone(), b"1")], &[slot.clone()])
+            .unwrap();
+        assert!(!fs.exists(&slot).unwrap());
+        fs.append_file(&other, b"2").unwrap();
+        assert_eq!(fs.read_file(&other).unwrap(), b"12");
+        fs.copy(&packed, &other).unwrap();
+        assert_eq!(fs.read_file(&other).unwrap(), b"level");
+
+        assert!(fs.append_file(&packed, b"x").is_err());
+        let refused = fs.change_files(&[(slot.clone(), b"x")], &[packed]);
+        assert!(refused.is_err() && !fs.exists(&slot).unwrap());
     }
 }

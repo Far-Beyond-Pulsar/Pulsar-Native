@@ -14,13 +14,14 @@ use engine_class_derive::{engine_class, register_world_component};
 pub const NATIVE_SCRIPT_COMPONENT: &str = "NativeScriptComponent";
 
 /// Runs the actor type `actor_type` from script crate `script_crate` on
-/// this object.
+/// this object while the game plays.
 #[engine_class(category = "Scripting", default, clone, debug, serialize, deserialize)]
 pub struct NativeScriptComponent {
     /// Cargo package name of the script crate under `<project>/scripts/`.
     #[property]
     pub script_crate: String,
-    /// Actor type the crate registers (`register_native_actor::<Type>`), short name.
+    /// Actor type the crate offers (`TickLoop::offer_native_actor::<Type>`): its
+    /// name, or its path in the crate when two modules have a type of that name.
     #[property]
     pub actor_type: String,
 }
@@ -34,31 +35,7 @@ impl NativeScriptComponent {
     }
 }
 
-// Spawning native actors from this binding is the script-runtime phase's
-// job; the component is data only for now.
+// What runs it is `pulsar_game::placed_actors`, which has the actors: this
+// crate also serves the editor and tools, which run none.
 #[register_world_component]
 impl NativeScriptComponent {}
-
-// Reported unfinished : the
-// properties card shows the reason and issue, and attaching one logs them once.
-pulsar_world_registry::declare_unfinished_component!(
-    NATIVE_SCRIPT_COMPONENT,
-    "nothing at runtime spawns the native actor it names yet",
-    "https://github.com/Far-Beyond-Pulsar/Pulsar-Native/issues/1079",
-);
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn native_script_component_is_declared_unfinished() {
-        let unfinished = pulsar_world_registry::unfinished_component(NATIVE_SCRIPT_COMPONENT)
-            .expect("NativeScriptComponent is declared unfinished");
-        assert!(!unfinished.reason.is_empty());
-        assert_eq!(
-            unfinished.issue,
-            "https://github.com/Far-Beyond-Pulsar/Pulsar-Native/issues/1079"
-        );
-    }
-}

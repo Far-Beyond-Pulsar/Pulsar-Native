@@ -56,6 +56,7 @@ impl Merge {
                 };
                 let zone = object.zone;
                 call.net = object.there;
+                call.seen = call.seen.and_then(|seen| self.slot_of(seen));
                 let player = self.base + player;
                 self.say_to(zone, GatewaySays::Call { player, call });
             }
@@ -78,6 +79,31 @@ impl Merge {
                     asks,
                 };
                 self.say_to(zone, says);
+            }
+            Heard::Steers {
+                player,
+                number,
+                steered,
+            } => {
+                // Each goes to the zone that has the object.
+                let mut by_zone: BTreeMap<Zone, Vec<Steered>> = BTreeMap::new();
+                for one in steered {
+                    if let Some(object) = self.objects.get(&one.net) {
+                        by_zone.entry(object.zone).or_default().push(Steered {
+                            net: object.there,
+                            ..one
+                        });
+                    }
+                }
+                let player = self.base + player;
+                for (zone, steered) in by_zone {
+                    let says = GatewaySays::Steers {
+                        player,
+                        number,
+                        steered,
+                    };
+                    self.say_to(zone, says);
+                }
             }
             // What zones say to each other.
             Heard::Met(_) | Heard::Lost(_) | Heard::Near(..) => {}

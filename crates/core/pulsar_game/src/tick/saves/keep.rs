@@ -31,7 +31,7 @@ use super::left::left_states;
 use crate::clock::Instant;
 use crate::save::capture::Capture;
 use crate::save::format::SaveData;
-use crate::save::keep::{run, Answer, Cut, KeepError, Keeper, Order};
+use crate::save::keep::{run, Answer, Cut, HasAsk, KeepError, Keeper, Order};
 use crate::save::news::{gather, LastCut, News};
 use crate::save::track::ChangeTracker;
 use crate::save::SlotInfo;
@@ -240,6 +240,7 @@ impl TickLoop {
     }
 
     fn take_answer(&mut self, answer: Answer) {
+        let others_began = self.others_began();
         let Some(keep) = &mut self.saves.keep else {
             return;
         };
@@ -257,8 +258,14 @@ impl TickLoop {
                     driver
                         .lock()
                         .unwrap_or_else(|poisoned| poisoned.into_inner())
-                        .take_record(era, identity, found);
+                        .take_record(era, identity, found, others_began);
                 }
+            }
+            Answer::Has { by, number, has } => {
+                let has = has.map_err(|error| {
+                    tracing::error!("Whether a player is here cannot be read: {error}");
+                });
+                self.hear_who_is_kept(by, number, has.ok());
             }
             Answer::Away(away) => {
                 let away = away.map_err(|error| {
@@ -322,6 +329,14 @@ impl TickLoop {
         let level = self.levels.current_level().map(str::to_owned);
         if let (Some(keep), Some(level)) = (&self.saves.keep, level) {
             let _ = keep.orders.send(Order::Away { level, here });
+        }
+    }
+
+    /// Ask which of the players another zone looks for the store has.
+    pub(in crate::tick) fn ask_who_is_kept(&self, ask: HasAsk) {
+        let level = self.levels.current_level().map(str::to_owned);
+        if let (Some(keep), Some(level)) = (&self.saves.keep, level) {
+            let _ = keep.orders.send(Order::Has { level, ask });
         }
     }
 
