@@ -5104,6 +5104,7 @@ dependencies = [
  "pollster 0.4.0",
  "pulsar_air",
  "pulsar_class",
+ "pulsar_content",
  "pulsar_events",
  "pulsar_plugins",
  "pulsar_settings",

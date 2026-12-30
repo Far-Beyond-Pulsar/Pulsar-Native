@@ -66,7 +66,8 @@ pub(crate) fn cook_content(
         resolver: cook::AssetResolver::new(project, engine_assets)
             .with_ids(ids)
             .with_file_types(extensions.clone(), packages_whole)
-            .with_path_files(pulsar_plugins::registered()),
+            .with_path_files(pulsar_plugins::registered())
+            .with_references(pulsar_plugins::registered()),
         assets: cook::AssetSet::default(),
         files: BTreeMap::new(),
         package_files: Content::new(),
@@ -1244,7 +1245,8 @@ fn collect_asset_dependencies(
         }
         // Only a file that ships as it is has no other input than itself. Its
         // time is taken after the preparation, which may write into it.
-        let time = (cook.is_copy() && !is_render_graph(source))
+        let reads_bytes = is_render_graph(source) || resolver.has_path_reader(source);
+        let time = (cook.is_copy() && !reads_bytes)
             .then(|| cooked_assets.hashes.as_ref().and(FileTime::of(source)))
             .flatten();
         if let (Some(hashes), Some(time)) = (&mut cooked_assets.hashes, time) {
@@ -1328,8 +1330,8 @@ fn path_dependencies(
         .collect()
 }
 
-/// The assets one asset needs by id: what its reader lists (a binary file's
-/// references, and paths named beside an id), and every string of its cooked
+/// The assets one asset needs, but for paths in its JSON: what its readers list
+/// (a binary file's references, and paths named beside an id), and every string of its cooked
 /// JSON that is some asset's id, but for those its reader marks editor-only.
 fn id_dependencies(
     resolver: &cook::AssetResolver,
@@ -1337,7 +1339,7 @@ fn id_dependencies(
     files: &[plugin_editor_api::file_types::CookedFile],
 ) -> Vec<String> {
     let references = resolver.ids().references_of(source);
-    let mut found = BTreeSet::new();
+    let mut found: BTreeSet<String> = resolver.listed(source).into_iter().collect();
     for file in files {
         if let Some(value) = json_of(&file.bytes) {
             collect_ids(&value, resolver, &mut found);
