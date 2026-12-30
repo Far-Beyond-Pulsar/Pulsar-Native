@@ -175,7 +175,7 @@ impl ScriptDriver {
             if let Some(template) = self.templates.get(&entry.id) {
                 return Some(Arc::clone(template));
             }
-            match entry.load_definition() {
+            match self.definition(&entry) {
                 Ok(def) => {
                     let template = pulsar_class::template(&def);
                     self.templates

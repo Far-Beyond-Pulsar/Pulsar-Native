@@ -29,6 +29,8 @@ use pulsar_scenedb::Entity;
 
 pub mod commands;
 mod construction;
+#[cfg(not(target_arch = "wasm32"))]
+mod debug;
 pub mod driver;
 pub mod events;
 pub mod export;
@@ -204,6 +206,7 @@ pub(crate) fn new_read_content_driver(
         read.config,
         read.traits,
         read.modules,
+        read.read_ahead,
     )
 }
 

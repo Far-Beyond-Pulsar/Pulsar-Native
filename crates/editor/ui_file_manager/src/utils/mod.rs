@@ -15,6 +15,7 @@ pub(crate) mod import_state;
 pub(crate) mod open_tabs;
 pub mod operations;
 mod project_files;
+pub(crate) mod references;
 mod rename;
 pub(crate) mod state;
 pub mod sync_badge;

@@ -468,7 +468,7 @@ mod tests {
         // Deleted, back with Ctrl+Z, deleted again with Ctrl+Y.
         drawer.update_in(&mut cx, |drawer, window, cx| {
             drawer.selected_items.insert(hero.clone());
-            crate::handlers::handle_delete_item(drawer, window, cx);
+            drawer.delete_paths(std::slice::from_ref(&hero), window, cx);
         });
         assert!(!hero.exists());
         assert_eq!(notices(&mut cx), 1, "the delete says so");

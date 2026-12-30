@@ -165,45 +165,6 @@ impl PieSession {
     /// pending). Returns the game clock: a paused tick reports a zero delta.
     pub fn tick(&mut self) -> pulsar_core::GameTime {
         let time = self.tick_loop.tick_once();
-        // Script stop locations use the same problems bus as VM errors, so
-        // the Blueprint editor's existing node selection/highlight path can
-        // follow a live debugger stop across the PIE dylib boundary.
-        if let Some(driver) = &self.tick_loop.scripts {
-            let mut driver = driver
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            for (instance, snapshot) in driver.take_debug_events() {
-                let Some(frame) = snapshot.call_stack.last() else {
-                    continue;
-                };
-                let class = driver.runtime().class_of(&instance).map(str::to_owned);
-                let stop = match snapshot.reason {
-                    pulsar_script_vm::StopReason::Breakpoint => "breakpoint",
-                    pulsar_script_vm::StopReason::Step => "step",
-                };
-                self.problems.push(pulsar_events::ScriptProblem {
-                    severity: pulsar_events::ProblemSeverity::Warning,
-                    class,
-                    instance: Some(instance),
-                    function: Some(frame.function.clone()),
-                    node: frame.location.as_ref().and_then(|location| {
-                        (!location.node.is_empty()).then(|| location.node.clone())
-                    }),
-                    line: frame.location.as_ref().and_then(|location| location.line),
-                    message: format!("Paused at {stop}"),
-                    output_values: frame
-                        .output_values
-                        .iter()
-                        .map(|output| pulsar_events::ScriptOutputValue {
-                            node: output.node.clone(),
-                            pin: output.pin.clone(),
-                            value: format!("{:?}", output.value),
-                        })
-                        .collect(),
-                    ..Default::default()
-                });
-            }
-        }
         let problems = self.tick_loop.take_script_problems();
         if !problems.is_empty() {
             self.problems.extend(problems);
@@ -1020,6 +981,9 @@ pub struct InEditorStart {
 pub struct InEditorGame {
     game: Option<EmbeddedGame>,
     content_before: Option<pulsar_content::ContentRoot>,
+    /// Open while the game runs, for its debugger connection.
+    #[cfg(not(target_arch = "wasm32"))]
+    debug_line: Option<engine_backend::services::game_line::OpenLine>,
 }
 
 /// The host log callback of an in-editor game, which has none: its lines go
@@ -1044,12 +1008,30 @@ impl InEditorGame {
         let mut this = Self {
             game: None,
             content_before,
+            #[cfg(not(target_arch = "wasm32"))]
+            debug_line: None,
         };
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
         let mut tick_loop = TickLoop::for_new_game(start.world, TickMode::default(), threads);
         tick_loop.set_session_kind(SessionKind::PlayInEditor);
         tick_loop.play_content = start.content;
         tick_loop.enable_project_scripting()?;
+        // The script debugger reaches this game as it reaches one in a
+        // process of its own.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use engine_backend::services::game_line;
+            match game_line::open_in_editor("Play in Editor").and_then(|line| {
+                let connected = game_line::EditorLine::connect_to(&line.variable().1)?;
+                Ok((line, connected))
+            }) {
+                Ok((line, connected)) => {
+                    tick_loop.attach_editor_line(connected);
+                    this.debug_line = Some(line);
+                }
+                Err(error) => tracing::warn!("Scripts cannot be debugged: {error}"),
+            }
+        }
         this.game = Some(EmbeddedGame::assemble(
             tick_loop,
             GameParts {

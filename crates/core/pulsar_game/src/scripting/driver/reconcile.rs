@@ -136,9 +136,13 @@ impl ScriptDriver {
 
     pub(super) fn reconcile_into(&mut self, world: &mut World, report: &mut DriverReport) {
         let reloads = std::mem::take(&mut *self.reloads.lock().unwrap_or_else(|p| p.into_inner()));
-        if !reloads.is_empty() {
+        if reloads
+            .iter()
+            .any(|event| event.kind == pulsar_events::AssetKind::Blueprint)
+        {
             // A class asset changed: spawn from its new definition.
             self.templates.clear();
+            self.refresh_for_updates(&reloads);
         }
         for event in reloads {
             if let Some(class) = self.reload_class_for_asset_into(world, &event, report) {
