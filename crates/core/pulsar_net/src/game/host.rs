@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 
 #[cfg(not(target_family = "wasm"))]
 use super::browser::Identity;
@@ -291,6 +291,14 @@ impl Host {
     /// What only this end and `peer` know, and is of this connection alone.
     pub fn binding(&self, peer: u32) -> Option<[u8; 32]> {
         self.joined.peers.get(&peer).map(|p| p.link.binding)
+    }
+
+    /// Whose connection it is, as far as addresses tell
+    /// ([`customer`](super::door::customer)). `None` for one from this
+    /// machine.
+    pub fn customer(&self, peer: u32) -> Option<IpAddr> {
+        let customer = super::door::customer(self.joined.peers.get(&peer)?.link.addr);
+        (!customer.is_loopback()).then_some(customer)
     }
 
     /// What is known of the way to `peer`.
