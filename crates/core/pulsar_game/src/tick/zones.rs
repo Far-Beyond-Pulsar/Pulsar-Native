@@ -588,6 +588,12 @@ impl TickLoop {
         self.advance_search();
     }
 
+    /// Whether somebody this zone does not know may be in another one.
+    pub(super) fn may_have_forgotten(&mut self) -> bool {
+        let zoned = self.zoned.as_mut();
+        zoned.is_some_and(|zoned| zoned.moves.may_have_forgotten(&zoned.map))
+    }
+
     /// How often another zone began anew, for what the store knows of players
     /// who went there.
     pub(super) fn others_began(&self) -> u64 {
