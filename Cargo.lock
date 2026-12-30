@@ -3465,6 +3465,7 @@ dependencies = [
  "bytemuck",
  "engine_class_derive",
  "engine_state",
+ "glam 0.33.12",
  "helio-feature-api",
  "helio-pass-decal",
  "helio-scene-join",
@@ -4134,6 +4135,7 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "glam 0.33.12",
+ "gpu_test",
  "gpui-ce",
  "helio",
  "helio-core",
@@ -4191,6 +4193,7 @@ dependencies = [
 name = "engine_class_derive"
 version = "0.1.0"
 dependencies = [
+ "gpu_test",
  "helio-core",
  "pollster 1.0.3",
  "proc-macro2",
@@ -5542,6 +5545,7 @@ dependencies = [
  "scenedb_api",
  "serde",
  "serde_json",
+ "splines_api",
  "tool_registry",
  "tool_registry_macros",
  "tracing",
@@ -5940,6 +5944,10 @@ dependencies = [
  "thiserror 2.0.27",
  "windows 0.62.2",
 ]
+
+[[package]]
+name = "gpu_test"
+version = "0.1.0"
 
 [[package]]
 name = "gpui-ce"
@@ -11620,6 +11628,7 @@ dependencies = [
  "engine_class_derive",
  "engine_fs",
  "engine_state",
+ "glam 0.33.12",
  "helio-feature-api",
  "helio-pass-neural-fluids",
  "helio-scene-join",
@@ -13694,6 +13703,8 @@ dependencies = [
  "engine_backend",
  "engine_class_derive",
  "engine_state",
+ "glam 0.33.12",
+ "gpui-ce",
  "helio",
  "helio_component",
  "inventory",
@@ -13702,6 +13713,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_plugins",
  "pulsar_reflection",
+ "pulsar_script_vm",
  "pulsar_settings",
  "pulsar_world_registry",
  "rapier2d",
@@ -13710,6 +13722,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "ui",
  "ui_level_editor",
 ]
 
@@ -14922,6 +14935,7 @@ dependencies = [
  "chacha20",
  "engine_fs",
  "getrandom 0.3.4",
+ "level_files",
  "parking_lot",
  "pulsar_plugins",
  "rayon",
@@ -17975,6 +17989,7 @@ name = "scenedb_impl"
 version = "0.1.0"
 dependencies = [
  "ahash",
+ "gpu_test",
  "inventory",
  "naga",
  "pollster 1.0.3",
@@ -19262,7 +19277,9 @@ dependencies = [
  "engine_class_derive",
  "glam 0.33.12",
  "pulsar_reflection",
+ "pulsar_scene_model",
  "pulsar_world_registry",
+ "scenedb_api",
  "serde",
  "serde_json",
  "tracing",
@@ -19276,6 +19293,7 @@ dependencies = [
  "engine_class_derive",
  "glam 0.33.12",
  "helio",
+ "pulsar_events",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_world_registry",
@@ -19313,8 +19331,10 @@ name = "splines_plugin"
 version = "0.1.1"
 dependencies = [
  "engine_backend",
+ "glam 0.33.12",
  "helio",
  "plugin_editor_api",
+ "pulsar_events",
  "pulsar_plugins",
  "pulsar_scene_model",
  "pulsar_world_registry",
@@ -21810,6 +21830,7 @@ dependencies = [
  "parking_lot",
  "plugin_editor_api",
  "pulsar_class",
+ "pulsar_content",
  "pulsar_language",
  "pulsar_lsp",
  "pulsar_mcp",
