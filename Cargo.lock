@@ -1281,6 +1281,7 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "glam 0.33.12",
+ "gpui-ce",
  "helio",
  "helio-bake",
  "helio-mesh-api",
@@ -1298,6 +1299,7 @@ dependencies = [
  "serde_json",
  "tracing",
  "twox-hash",
+ "ui_common",
  "wgpu",
 ]
 
