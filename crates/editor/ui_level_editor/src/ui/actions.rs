@@ -24,6 +24,10 @@ actions!(
         SelectAll,
         /// Select every object with the same settings as the selection.
         SelectSimilar,
+        /// Drop the selected objects onto what is below them.
+        DropToFloor,
+        /// Rest what the move tool drags on the surface under it.
+        ToggleSurfaceSnap,
         /// Move the selected object up in the hierarchy.
         MoveObjectUp,
         /// Move the selected object down in the hierarchy.

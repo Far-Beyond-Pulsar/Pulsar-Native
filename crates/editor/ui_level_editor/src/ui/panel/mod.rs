@@ -370,6 +370,8 @@ impl Render for LevelEditorPanel {
             .on_action(cx.listener(Self::on_select_similar))
             .on_action(cx.listener(Self::on_move_object_up))
             .on_action(cx.listener(Self::on_move_object_down))
+            .on_action(cx.listener(Self::on_drop_to_floor))
+            .on_action(cx.listener(Self::on_toggle_surface_snap))
             // Toolbar actions
             .on_action(cx.listener(Self::on_set_tool_mode))
             .on_action(cx.listener(Self::on_run_tool_menu_item))
@@ -431,6 +433,11 @@ impl Render for LevelEditorPanel {
                     return;
                 }
                 let key = &event.keystroke;
+                // Held: a move snaps corner to corner. A tool mode's own V
+                // still reaches it.
+                if key.key == "v" && !key.modifiers.modified() {
+                    engine_backend::subsystems::render::helio_renderer::set_vertex_snap(true);
+                }
                 let consumed = if key.key == "escape" && !key.modifiers.modified() {
                     this.mode_takes_command(crate::tool_modes::EditorCommand::Cancel, cx)
                 } else {
@@ -441,6 +448,9 @@ impl Render for LevelEditorPanel {
                 }
             }))
             .on_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, window, cx| {
+                if event.keystroke.key == "v" {
+                    engine_backend::subsystems::render::helio_renderer::set_vertex_snap(false);
+                }
                 if this.has_editor_keys(window, cx) {
                     this.mode_key_released(&event.keystroke, cx);
                 }

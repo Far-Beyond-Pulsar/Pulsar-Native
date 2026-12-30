@@ -241,6 +241,7 @@ pub fn bind_level_editor_shortcuts(cx: &mut gpui::App) {
         #[cfg(target_os = "macos")]
         gpui::KeyBinding::new("backspace", DeleteObject, CONTEXT),
         gpui::KeyBinding::new("secondary-d", DuplicateObject, CONTEXT),
+        gpui::KeyBinding::new("end", DropToFloor, CONTEXT),
         gpui::KeyBinding::new("secondary-s", SaveScene, Some("LevelEditor")),
     ]);
     macro_rules! bookmarks {

@@ -60,6 +60,9 @@ pub struct EditorDomain {
     /// selected object's (`viewport/gizmo_space`). Set with
     /// [`Self::set_world_gizmo`].
     pub world_gizmo: bool,
+    /// Whether a move rests what it drags on the surface under it. Set with
+    /// [`Self::set_surface_snap`].
+    pub surface_snap: bool,
 
     // ── Viewport rendering toggles ────────────────────────────────────────
     pub show_grid: bool,
@@ -136,6 +139,7 @@ impl Default for EditorDomain {
             rotation_snap: setting_float("rotation_snap", 15.0).clamp(0.1, 360.0),
             scale_snap: setting_float("scale_snap", 0.1).clamp(0.01, 10.0),
             world_gizmo,
+            surface_snap: false,
             show_grid: true,
             feature_bloom_enabled: true,
             realtime_viewport: true,
@@ -164,6 +168,7 @@ impl EditorDomain {
             rotation_snap: self.rotation_snap,
             scale_snap: self.scale_snap,
             world_gizmo: self.world_gizmo,
+            surface_snap: self.surface_snap,
             show_grid: self.show_grid,
             feature_bloom_enabled: self.feature_bloom_enabled,
             realtime_viewport: self.realtime_viewport,
@@ -194,6 +199,11 @@ impl EditorDomain {
         ) {
             tracing::warn!(%error, "Could not persist the gizmo orientation");
         }
+    }
+
+    pub fn set_surface_snap(&mut self, on: bool) {
+        self.surface_snap = on;
+        engine_backend::subsystems::render::helio_renderer::set_surface_snap(on);
     }
 
     pub fn set_camera_mode(&mut self, mode: CameraMode) {

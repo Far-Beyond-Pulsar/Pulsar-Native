@@ -64,6 +64,47 @@ impl Surfaces {
         }
     }
 
+    /// The box around everything gathered.
+    pub fn bounds(&self) -> Option<(DVec3, DVec3)> {
+        self.objects.iter().fold(None, |union, object| {
+            Some(match union {
+                Some((min, max)) => (object.min.min(min), object.max.max(max)),
+                None => (object.min, object.max),
+            })
+        })
+    }
+
+    /// The objects whose box, as `project` draws it, comes within `margin` pixels of `cursor`.
+    pub(crate) fn near_screen(
+        &self,
+        cursor: glam::Vec2,
+        margin: f32,
+        project: impl Fn(DVec3) -> Option<glam::Vec2>,
+    ) -> Vec<Entity> {
+        self.objects
+            .iter()
+            .filter(|object| {
+                let (mut low, mut high) = (glam::Vec2::INFINITY, glam::Vec2::NEG_INFINITY);
+                for corner in 0..8 {
+                    let pick = |bit: u32, a: f64, b: f64| if corner & bit == 0 { a } else { b };
+                    let point = DVec3::new(
+                        pick(1, object.min.x, object.max.x),
+                        pick(2, object.min.y, object.max.y),
+                        pick(4, object.min.z, object.max.z),
+                    );
+                    // A box that reaches behind the camera has no screen box.
+                    let Some(screen) = project(point) else {
+                        return false;
+                    };
+                    low = low.min(screen);
+                    high = high.max(screen);
+                }
+                cursor.cmpge(low - margin).all() && cursor.cmple(high + margin).all()
+            })
+            .map(|object| object.entity)
+            .collect()
+    }
+
     /// The distance along the unit `direction` from `origin` to the nearest content surface, if
     /// the ray meets one. Waits for geometry that must be read.
     pub fn cast(&self, world: &World, origin: DVec3, direction: DVec3) -> Option<f64> {

@@ -174,6 +174,41 @@ impl LevelEditorPanel {
         cx.notify();
     }
 
+    pub(super) fn on_drop_to_floor(
+        &mut self,
+        _: &DropToFloor,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.shortcut_taken(window, cx) {
+            return;
+        }
+        {
+            let mut state = self.shared_state.write();
+            let moved = engine_backend::scene::pick::drop_to_floor(&mut state.scene.world_mut());
+            state.scene.record_gizmo_drag(&moved);
+        }
+        self.sync_gizmo_to_helio();
+        cx.notify();
+    }
+
+    pub(super) fn on_toggle_surface_snap(
+        &mut self,
+        _: &ToggleSurfaceSnap,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.shortcut_taken(window, cx) {
+            return;
+        }
+        {
+            let mut state = self.shared_state.write();
+            let on = !state.editor.surface_snap;
+            state.editor.set_surface_snap(on);
+        }
+        self.notify_tool_views(cx);
+    }
+
     fn set_camera_bookmark(&mut self, slot: u8, window: &mut Window, cx: &mut Context<Self>) {
         use ui::notification::Notification;
         if self.shortcut_taken(window, cx) {
