@@ -445,16 +445,36 @@ fn a_cave_under_the_sea_is_drawn_dry_until_it_is_open() {
         let wall = world.entity_for(TO_THE_SEA).unwrap();
         world.despawn_tree(wall);
     }
+    // The first wave stands high at the far wall while the middle is shallow.
     level.play_until("full cave", |world| {
-        let inside = world.sample(to_sim([0.0, -3.0, 4.0]));
-        inside.is_some_and(|sample| sample.under > 1.9)
+        [4.0, 0.0, -4.0].iter().all(|&z| {
+            let inside = world.sample(to_sim([0.0, -3.0, z]));
+            inside.is_some_and(|sample| sample.under > 1.9)
+        })
     });
+    level.play(4.0);
+    let filled = screen.frame(&level.editor, &mut renderer, "cave-filled");
+    // The same cave in a game that begins with it open.
+    end_session(
+        &mut level.editor.scene.world_mut(),
+        &level.hub,
+        &mut level.state,
+    );
+    level.state = ComponentRuntimeState::default();
+    level.state.scope_mut().set_kind(SessionKind::PlayInEditor);
+    level.play(1.0);
     let open = screen.frame(&level.editor, &mut renderer, "cave-open");
 
     const ALL: [u32; 4] = [0, 0, 100, 100];
-    let [wet, filled] = [&closed, &open].map(|frame| changed(&without, frame, ALL));
+    let wet = changed(&without, &closed, ALL);
     assert!(wet < 0.05, "{wet} of the dry cave has water in it");
-    assert!(filled > 0.9, "the water covers {filled} of the open cave");
+    let covered = changed(&without, &filled, ALL);
+    assert!(covered > 0.9, "the water covers {covered} of the open cave");
+    let other = changed(&open, &filled, ALL);
+    assert!(
+        other < 0.05,
+        "{other} of the cave that filled looks unlike one that was always open"
+    );
 }
 
 /// The sun in the flat sea, which the boat crosses, and far off to its side.
