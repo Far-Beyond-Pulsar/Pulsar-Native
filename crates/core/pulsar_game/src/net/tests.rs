@@ -134,6 +134,69 @@ fn players_follow_the_server_to_another_level() {
     pulsar_content::set_current(before);
 }
 
+/// A game that hosts while it runs, one that joins it from a level of its
+/// own, and both ways of the session ending.
+#[test]
+fn a_running_game_hosts_joins_and_leaves() {
+    use super::{standing, SessionState};
+
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = tempfile::tempdir().expect("a folder");
+    write_level(project.path(), "menu.level", 1.0);
+    write_level(project.path(), "arena.level", 2.0);
+    let before = pulsar_content::current();
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+    let state = |game: &TickLoop| standing(&game.scene_store.read_traced().world).state;
+    let decides = |game: &TickLoop| {
+        pulsar_class::replication::has_authority(&game.scene_store.read_traced().world)
+    };
+    let in_menu = || {
+        let mut game = game();
+        game.request_level("menu.level");
+        game.tick_once();
+        game
+    };
+    // A port nobody listens on, as far as this machine knows.
+    let port = std::net::UdpSocket::bind("127.0.0.1:0")
+        .and_then(|socket| socket.local_addr())
+        .expect("a port")
+        .port();
+
+    let mut games = vec![in_menu(), in_menu()];
+    games[0].host_session(port, "secret", "arena.level");
+    games[1].join_session(&format!("127.0.0.1:{port}"), "secret", None);
+    assert_eq!(state(&games[1]), SessionState::Joining);
+    assert_eq!(games[1].current_level(), Some("menu.level"));
+    run_until(&mut games, "the player is in the host's level", |g| {
+        state(&g[1]) == SessionState::Joined && g[1].current_level() == Some("arena.level")
+    });
+    assert_eq!(state(&games[0]), SessionState::Hosting);
+    assert!(!decides(&games[1]));
+
+    games[1].leave_session("menu.level");
+    assert_eq!(state(&games[1]), SessionState::Offline);
+    assert!(decides(&games[1]));
+    run_until(&mut games, "the player is back in the menu", |g| {
+        g[1].current_level() == Some("menu.level")
+    });
+
+    // Joining again, and the host leaving.
+    games[1].join_session(&format!("127.0.0.1:{port}"), "secret", None);
+    run_until(&mut games, "joined again", |g| {
+        state(&g[1]) == SessionState::Joined && g[1].current_level() == Some("arena.level")
+    });
+    games[0].leave_session("menu.level");
+    assert_eq!(state(&games[0]), SessionState::Offline);
+    run_until(&mut games, "the player hears the host is gone", |g| {
+        state(&g[1]) == SessionState::Lost
+    });
+    games[1].leave_session("menu.level");
+    assert_eq!(state(&games[1]), SessionState::Offline);
+    pulsar_content::set_current(before);
+}
+
 mod values {
     //! What objects say of themselves: variables of their classes and
     //! properties of their components.

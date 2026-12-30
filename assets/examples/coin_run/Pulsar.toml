@@ -1,0 +1,7 @@
+# Pulsar project: Coin Run, a small complete game: collect five coins, keep off the lava.
+# Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/coin_run
+[project]
+name = "Coin Run"
+version = "0.1.0"
+
+[plugins]

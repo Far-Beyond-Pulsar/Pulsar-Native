@@ -132,6 +132,14 @@ pub fn mirror_server(world: &mut World, player: PlayerId) {
     world.insert(marker, MirrorsServer { player });
 }
 
+/// Undo [`mirror_server`]: this game decides what happens in `world` again.
+pub fn decide_here(world: &mut World) {
+    let markers: Vec<_> = world.query::<&MirrorsServer>().map(|(at, _)| at).collect();
+    for marker in markers {
+        world.despawn(marker);
+    }
+}
+
 /// The player at this machine.
 pub fn local_player(world: &World) -> PlayerId {
     world

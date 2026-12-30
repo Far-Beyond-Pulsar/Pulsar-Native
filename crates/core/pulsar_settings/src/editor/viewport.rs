@@ -1,4 +1,6 @@
-use pulsar_config::{ConfigManager, FieldType, NamespaceSchema, SchemaEntry, Validator};
+use pulsar_config::{
+    ConfigManager, DropdownOption, FieldType, NamespaceSchema, SchemaEntry, Validator,
+};
 
 pub const NS: &str = "editor";
 pub const OWNER: &str = "viewport";
@@ -26,6 +28,21 @@ pub fn register(cfg: &'static ConfigManager) {
                         )
                     }
                 })),
+        )
+        .setting(
+            "gizmo_space",
+            SchemaEntry::new(
+                "The axes the move and rotate handles follow: the selected object's, or the world's (X in the level editor)",
+                "local",
+            )
+            .label("Gizmo Orientation")
+            .page("Viewport")
+            .field_type(FieldType::Dropdown {
+                options: vec![
+                    DropdownOption::new("Local", "local"),
+                    DropdownOption::new("World", "world"),
+                ],
+            }),
         )
         .setting(
             "location_snap",

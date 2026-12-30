@@ -1,10 +1,9 @@
 //! Following the cursor while a gizmo handle is held: solving the dragged
 //! pose, snapping it, and carrying it to every object of a group.
-use super::math::{
-    axis_param, projected_ring_angle, ray_plane_intersection, rotation_matrix, rotation_quat,
-};
+use super::math::{axis_param, projected_ring_angle, ray_plane_intersection, rotation_quat};
 use super::{
-    DragState, Handle, SceneInteraction, HANDLE_PIXELS, LOCATION_SNAP, ROTATION_SNAP, SCALE_SNAP,
+    gizmo_basis, DragState, Handle, SceneInteraction, HANDLE_PIXELS, LOCATION_SNAP, ROTATION_SNAP,
+    SCALE_SNAP,
 };
 use crate::scene::hierarchy_transform::{
     local_for_entity, set_world_transform, world_transform_of, write_transforms,
@@ -99,13 +98,10 @@ fn rotated(drag: &mut DragState, ray: &DragRay) -> Option<[f32; 3]> {
     drag.angle += angle_delta;
     drag.previous_angle = angle;
     let snapped_angle = snapped_rotation_angle(drag.angle);
-    // The gizmo ring is parameterized in the object's initial
-    // local basis, so compose the delta about that same local axis.
-    let local_axis = [Vec3::X, Vec3::Y, Vec3::Z][i];
-    let initial_rotation = Quat::from_mat3(&ray.basis);
-    Some(euler_degrees(
-        initial_rotation * Quat::from_axis_angle(local_axis, snapped_angle),
-    ))
+    // The turn is about the grabbed ring's axis, whether that is the
+    // object's own or the world's.
+    let turn = Quat::from_axis_angle(ray.basis.col(i).normalize(), snapped_angle);
+    Some(euler_degrees(turn * rotation_quat(drag.initial)))
 }
 
 /// The dragged pose before snapping, or `None` to leave the drag unchanged.
@@ -170,7 +166,7 @@ impl SceneInteraction {
             d,
             cursor,
             pivot: drag.view.relative(drag.initial.position),
-            basis: rotation_matrix(drag.initial),
+            basis: gizmo_basis(drag.mode, drag.initial, drag.world_axes),
         };
         let Some(mut next) = solve_drag(&mut drag, current, &ray) else {
             return;

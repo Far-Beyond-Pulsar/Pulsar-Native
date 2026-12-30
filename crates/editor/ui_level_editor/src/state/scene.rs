@@ -853,6 +853,30 @@ impl SceneDomain {
         true
     }
 
+    /// Copy and cut take whole objects, so with sub-objects selected they are
+    /// refused and [`Self::pending_notice`] says why. Whether it was refused.
+    pub fn refuse_copy_of_sub_objects(&mut self) -> bool {
+        if self.drop_stale_sub_selections() {
+            return true;
+        }
+        let Some((_, noun)) = self.live_sub_selection() else {
+            return false;
+        };
+        self.pending_notice = Some(format!(
+            "The selected {noun} cannot be copied yet, so nothing was copied. To copy the \
+             whole object, click it in the hierarchy, then copy it."
+        ));
+        true
+    }
+
+    /// The level that is open, as the clipboard tells levels apart.
+    pub(crate) fn clipboard_origin(&self) -> crate::scene_edit::clipboard::Origin {
+        crate::scene_edit::clipboard::Origin {
+            path: self.current_scene.clone(),
+            epoch: self.level_epoch,
+        }
+    }
+
     /// How many sub-objects are selected inside the primary selection, and whether a box select
     /// held more than it took.
     pub fn sub_object_selection(&self) -> Option<(u64, bool)> {

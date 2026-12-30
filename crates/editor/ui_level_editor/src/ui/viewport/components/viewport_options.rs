@@ -157,6 +157,29 @@ fn gizmo_tool_buttons(
                     state_clone.write().editor.set_tool(TransformTool::Scale);
                 })
         })
+        .child({
+            let state_clone = state_arc.clone();
+            let world = state.editor.world_gizmo;
+            let (label, tooltip) = if world {
+                (
+                    t!("LevelEditor.Viewport.GizmoWorld"),
+                    t!("LevelEditor.Viewport.GizmoWorldHint"),
+                )
+            } else {
+                (
+                    t!("LevelEditor.Viewport.GizmoLocal"),
+                    t!("LevelEditor.Viewport.GizmoLocalHint"),
+                )
+            };
+            Button::new("gizmo_space")
+                .label(label.to_string())
+                .small()
+                .ghost()
+                .tooltip(tooltip.to_string())
+                .on_click(move |_, _, _| {
+                    state_clone.write().editor.set_world_gizmo(!world);
+                })
+        })
 }
 
 /// Render the complete viewport options toolbar.

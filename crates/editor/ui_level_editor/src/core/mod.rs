@@ -18,5 +18,6 @@ pub mod collab;
 pub mod commands;
 pub mod hand_over;
 pub mod native_scripts;
+pub mod recovery;
 pub mod scene_edit;
 pub mod world_settings_data;
