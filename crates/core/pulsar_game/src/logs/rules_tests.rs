@@ -374,7 +374,9 @@ fn what_is_missing_is_sent_once_and_what_is_new_to_everyone() {
     world.write(0, 0, 100);
     for _ in 0..8 {
         world.now += APART_US;
-        [0, 2, 3, ZONES].map(|server| world.tick(server, usize::MAX));
+        for server in [0, 2, 3, ZONES] {
+            world.tick(server, usize::MAX);
+        }
     }
     world.said = 0;
     world.settle();
@@ -387,9 +389,10 @@ fn what_is_missing_is_sent_once_and_what_is_new_to_everyone() {
 fn what_only_a_gateway_still_has_is_not_lost() {
     let mut world = World::new();
     world.settle();
-    [0, 1, 2].map(|server| world.kill(server));
+    (0..3).for_each(|server| world.kill(server));
     world.write(3, 0, 5);
-    [3, ZONES].map(|server| world.tick(server, usize::MAX));
+    world.tick(3, usize::MAX);
+    world.tick(ZONES, usize::MAX);
     world.kill(3);
     world.settle();
     let all = world.servers[0].as_ref().unwrap().copies.values().next();
