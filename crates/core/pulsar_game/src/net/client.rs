@@ -454,6 +454,7 @@ impl Client {
                     function: call.function,
                     args: call.args,
                     from: Caller::Server,
+                    seen: None,
                 });
             }
             (None, _) if self.expected.contains_key(&call.net) && self.held.len() < MAX_HELD => {
@@ -478,8 +479,9 @@ impl Client {
         }
     }
 
-    /// Send the calls that run on the server.
-    fn pass_on(&mut self, game: &TickLoop, now: u64) {
+    /// Send the calls that run on the server. Who made them was shown its tick
+    /// `seen`.
+    fn pass_on(&mut self, game: &TickLoop, seen: Option<f64>, now: u64) {
         let Some(driver) = &game.scripts else {
             return;
         };
@@ -505,6 +507,7 @@ impl Client {
                     net,
                     function,
                     args,
+                    seen,
                 };
                 self.remote.call(sent, call.reliable, now);
             }
@@ -744,6 +747,8 @@ impl Client {
 
     pub fn tick(&mut self, game: &mut TickLoop, now: u64, loading: bool) {
         self.remote.receive(now);
+        // Scripts ran before this: what they called for is of the last tick shown.
+        let seen = self.shown.as_ref().map(Shown::tick);
         if !loading {
             self.apply(game);
             if !game.level_load_pending() {
@@ -763,7 +768,7 @@ impl Client {
                 self.steer(game, now);
             }
             self.look(game);
-            self.pass_on(game, now);
+            self.pass_on(game, seen, now);
         } else {
             // Nobody hears it in a level that is not here.
             self.remote.take_voices();

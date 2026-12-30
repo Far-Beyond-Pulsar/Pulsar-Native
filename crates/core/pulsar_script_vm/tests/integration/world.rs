@@ -7,8 +7,8 @@ use crate::common::{float, Asm, Harness};
 use pulsar_reflection::{reflect_methods, Reflectable};
 use pulsar_scenedb::{component_methods, ComponentRef, Entity, World};
 use pulsar_script_vm::{
-    script_component, script_value_type, Instr, NativeRegistry, Object, Param, ScriptErrorKind,
-    Type, Value,
+    call_command_method, command_methods, script_component, script_value_type, Instr,
+    NativeRegistry, Object, Param, ScriptErrorKind, Type, Value,
 };
 
 use Instr::*;
@@ -29,6 +29,11 @@ impl Health {
     #[reflect_method]
     fn damage(&mut self, amount: f32) {
         self.value = (self.value - amount).max(0.0);
+    }
+
+    #[reflect_method]
+    fn restore(&mut self) {
+        self.value = self.max;
     }
 
     /// Heal `other` by `amount`, taking it from this entity.
@@ -93,6 +98,27 @@ fn spawn_health(h: &mut Harness, value: f32) -> Entity {
     let e = h.world.spawn();
     h.world.insert(e, Health { value, max: 100.0 });
     e
+}
+
+#[test]
+fn command_methods_run_by_name() {
+    let cid = pulsar_scenedb::component_id::<Health>();
+    // `damage` takes an argument and `fraction` returns a value.
+    let names: Vec<_> = command_methods(cid).map(|m| m.info().name).collect();
+    assert_eq!(names, ["restore"]);
+
+    let mut world = World::new();
+    let e = world.spawn();
+    world.insert(
+        e,
+        Health {
+            value: 1.0,
+            max: 100.0,
+        },
+    );
+    call_command_method(&mut world, e, cid, "restore").unwrap();
+    assert_eq!(world.get::<Health>(e).unwrap().value, 100.0);
+    assert!(call_command_method(&mut world, e, cid, "damage").is_err());
 }
 
 #[test]
@@ -418,6 +444,7 @@ fn frontends_can_query_methods_by_reference_type() {
             "Health::fraction",
             "Health::get_max",
             "Health::get_value",
+            "Health::restore",
             "Health::set_max",
             "Health::set_value",
         ]
