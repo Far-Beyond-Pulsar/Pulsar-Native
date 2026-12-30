@@ -17,11 +17,11 @@ use parking_lot::Mutex;
 use pulsar_scenedb::cells::{Fanout, Range};
 
 use super::delivery::{Delivery, Shown};
-use super::feed::ZoneSays;
 use super::door::{Command, Door};
+use super::feed::ZoneSays;
 use super::merge::Merge;
-use super::refused::RefusedPlayers;
 use super::orders::{Heard, Order};
+use super::refused::RefusedPlayers;
 use super::{layout, NetSettings, ServerStats};
 use crate::clock::Instant;
 use crate::zones::desk::{Desk, Told};
@@ -189,7 +189,13 @@ impl Gateway {
                 continue;
             };
             let gateway = Self::open(
-                number, &map, secret, address, password, max_players, refused,
+                number,
+                &map,
+                secret,
+                address,
+                password,
+                max_players,
+                refused,
             );
             let desk = Some(desk);
             return Ok(Some(Self { desk, ..gateway? }));

@@ -14,12 +14,23 @@ pub(crate) enum Command {
     /// Say who plays.
     Players,
     /// This player leaves; they may join again.
-    Remove { player: u32, reason: String },
+    Remove {
+        player: u32,
+        reason: String,
+    },
     /// This player leaves and is not let in again.
-    Refuse { player: u32, reason: String },
+    Refuse {
+        player: u32,
+        reason: String,
+    },
     /// Whoever this is is not let in, here or not.
-    RefuseIdentity { identity: String, reason: String },
-    Allow { identity: String },
+    RefuseIdentity {
+        identity: String,
+        reason: String,
+    },
+    Allow {
+        identity: String,
+    },
     /// Say who is refused.
     Refused,
 }
@@ -135,10 +146,7 @@ mod tests {
             Ok(Command::Remove { player, reason })
         );
         let reason = String::new();
-        assert_eq!(
-            read("refuse 12"),
-            Ok(Command::Refuse { player, reason })
-        );
+        assert_eq!(read("refuse 12"), Ok(Command::Refuse { player, reason }));
         let (identity, reason) = (ann.to_lowercase(), "Cheating".to_owned());
         assert_eq!(
             read(&format!("refuse {ann} Cheating")),
@@ -151,7 +159,15 @@ mod tests {
             read(&format!("allow {ann}")),
             Ok(Command::Allow { identity })
         );
-        for wrong in ["", "remove", "remove 0", "remove Ann", "refuse", "allow 12", "kick 1"] {
+        for wrong in [
+            "",
+            "remove",
+            "remove 0",
+            "remove Ann",
+            "refuse",
+            "allow 12",
+            "kick 1",
+        ] {
             assert!(read(wrong).is_err(), "{wrong}");
         }
     }

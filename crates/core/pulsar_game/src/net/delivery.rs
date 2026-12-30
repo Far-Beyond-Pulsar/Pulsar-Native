@@ -560,7 +560,12 @@ impl Delivery {
         match proven {
             Some(identity) => {
                 if let Some(reason) = self.refused.reason(&identity) {
-                    tracing::info!(player = id, identity, reason, "A refused player is turned away");
+                    tracing::info!(
+                        player = id,
+                        identity,
+                        reason,
+                        "A refused player is turned away"
+                    );
                     self.turn_away(id, &reason);
                     return;
                 }

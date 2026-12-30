@@ -465,7 +465,9 @@ impl TickLoop {
     /// Do as whoever runs this server says of its players.
     pub(crate) fn obey_host(&mut self, command: door::Command) -> Result<String, String> {
         match self.net.as_deref().map(|net| &net.side) {
-            Some(Side::Server { server, .. }) if !server.zone => door::Door::obey(&**server, command),
+            Some(Side::Server { server, .. }) if !server.zone => {
+                door::Door::obey(&**server, command)
+            }
             Some(Side::Server { .. }) => Err("Players join this world at its gateways".into()),
             _ => Err("This game has no players of other machines: it is not the server".into()),
         }

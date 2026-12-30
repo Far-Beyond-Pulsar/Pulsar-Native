@@ -41,7 +41,12 @@ pub(super) fn stop_signal_and_lines(stdin: bool) -> (Arc<AtomicBool>, Receiver<S
                 .owner("pulsar_game");
         let listening = editor_task_queue::spawn_thread(listener, move || {
             let other = |line: &str| tell.send(line.to_owned()).is_ok();
-            listen(std::io::stdin().lock(), &told, || std::process::exit(1), other);
+            listen(
+                std::io::stdin().lock(),
+                &told,
+                || std::process::exit(1),
+                other,
+            );
         });
         if let Err(error) = listening {
             tracing::warn!("--stdin: the server cannot be stopped by it: {error}");
