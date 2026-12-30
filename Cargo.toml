@@ -965,8 +965,8 @@ glam                  = { version = "0.33", features = ["bytemuck"] }
 pulsar-config         = { path = "crates/third-party/pulsar-config" }
 graphy                = { path = "crates/third-party/graphy" }
 graphy-blueprint      = { path = "crates/third-party/graphy/crates/graphy-blueprint" }
-tool_registry         = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "116b9028bad6b9467073de2534be60ef4df9b279" }
-tool_registry_macros  = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "116b9028bad6b9467073de2534be60ef4df9b279" }
+tool_registry         = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "292ac8863c57134620d76697194af3d904c56144" }
+tool_registry_macros  = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "292ac8863c57134620d76697194af3d904c56144" }
 
 # ---------- Installer ----------
 rustup = { git = "https://github.com/tristanpoland/rustup", default-features = false, features = ["reqwest-native-tls"] }
@@ -997,7 +997,7 @@ indoc = "2.0.7"
 instant = "0.1"
 intel_tex_2 = "0.5"
 js-sys = "0.3"
-jsonwebtoken = { version = "10.0", default-features = false }
+jsonwebtoken = { version = "12.0", default-features = false }
 libc = "0.2"
 markdown = "1.0.0"
 markup5ever_rcdom = "0.39"
@@ -1162,7 +1162,7 @@ graphy-gpui = { path = "crates/third-party/graphy/crates/graphy-gpui" }
 half = "2"
 ignore = "0.4"
 indexmap = "2"
-keyring = "3"
+keyring = "4"
 live_edit_link = { path = "crates/core/live_edit_link" }
 mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
 mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
@@ -1193,7 +1193,7 @@ rustc-demangle = "0.1"
 rustls = { version = "0.23", default-features = false }
 sqlx = { version = "0.9", default-features = false }
 sysinfo = { version = "0.39", default-features = false }
-tool_registry_builtin = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "116b9028bad6b9467073de2534be60ef4df9b279" }
+tool_registry_builtin = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "292ac8863c57134620d76697194af3d904c56144" }
 tracing-appender = "0.2.4"
 ui_live_edit = { path = "crates/editor/ui_live_edit" }
 winresource = "0.1"
