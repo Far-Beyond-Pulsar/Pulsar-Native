@@ -85,6 +85,27 @@ pub fn at(world: &World, place: DVec3) -> Option<Weather> {
     one.pop().flatten()
 }
 
+/// The weather at `place`; in a level without any, the rain of its clouds
+/// ([`crate::clouds::rain`]) and its wind on a mild day.
+pub fn or_clouds(world: &World, place: DVec3) -> Weather {
+    at(world, place).unwrap_or_else(|| {
+        let rain = crate::clouds::rain(world, place) as f32;
+        Weather {
+            warmth: MILD,
+            day_warmth: MILD,
+            // Rain makes the air damp.
+            damp: if rain > 0.0 { 0.97 } else { 0.6 },
+            wind: crate::wind_at(world, place),
+            rain,
+            runs: 1.0,
+            ..Weather::default()
+        }
+    })
+}
+
+/// 15 °C.
+const MILD: f32 = 288.15;
+
 /// The weather at each of `places`, in `into`, which is emptied first. None at
 /// one that has none. For many places: it looks for the weather once.
 pub fn at_all(world: &World, places: &[DVec3], into: &mut Vec<Option<Weather>>) {
