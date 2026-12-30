@@ -61,6 +61,9 @@ pub struct TickLoop {
     /// The native script actors this loop runs through the component
     /// lifecycle (`crate::lifecycle`); the session scope holds a handle.
     pub(crate) actor_bank: crate::lifecycle::ActorBank,
+    /// The actor types a level's `NativeScriptComponent`s can name
+    /// (`crate::placed_actors`); the session scope holds a handle.
+    pub(crate) actor_types: crate::placed_actors::ActorTypes,
     pub tasks: Arc<TaskPool>,
     /// The script phase: the script runtime, following the world's class
     /// instances (see `crate::scripting::ScriptDriver`). `None` runs no
@@ -291,6 +294,7 @@ impl TickLoop {
             scene_store,
             schedule: Schedule::new(),
             actor_bank: crate::lifecycle::ActorBank::default(),
+            actor_types: crate::placed_actors::ActorTypes::default(),
             tasks: Arc::new(TaskPool::new(task_threads)),
             scripts: None,
             class_inbox: None,
@@ -384,6 +388,7 @@ impl TickLoop {
             scene_store,
             schedule: Schedule::new(),
             actor_bank: crate::lifecycle::ActorBank::default(),
+            actor_types: crate::placed_actors::ActorTypes::default(),
             tasks: Arc::new(TaskPool::new(task_threads)),
             scripts: None,
             class_inbox: None,
@@ -1032,10 +1037,11 @@ impl TickLoop {
         self.ensure_actor_bank();
     }
 
-    /// Put the actor bank's handle in the session scope when it is not there
+    /// Put the handles of the actor bank and of the actor types in the
+    /// session scope when they are not there
     /// (a session end or a replaced world drops the scope's resources).
     fn ensure_actor_bank(&mut self) {
-        if self.actor_bank.len() == 0 {
+        if self.actor_bank.len() == 0 && self.actor_types.is_empty() {
             return;
         }
         if self
@@ -1047,6 +1053,16 @@ impl TickLoop {
             self.component_runtime
                 .scope_mut()
                 .insert_resource(self.actor_bank.clone());
+        }
+        if self
+            .component_runtime
+            .scope()
+            .resource::<crate::placed_actors::ActorTypes>()
+            .is_none()
+        {
+            self.component_runtime
+                .scope_mut()
+                .insert_resource(self.actor_types.clone());
         }
     }
 

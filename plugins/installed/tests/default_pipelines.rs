@@ -52,6 +52,26 @@ fn node_kinds(text: &str) -> Vec<String> {
 }
 
 #[test]
+fn forward_says_what_it_leaves_out_and_deferred_leaves_out_nothing() {
+    let _one = PROJECT.lock().unwrap_or_else(|e| e.into_inner());
+    let _project = open_project("# a test project\n");
+    pipelines::ensure_project_pipelines();
+    // By what the plugins call it: no plugin says anything for this.
+    let left_out = pipelines::left_out_of("plugins/Default Pipelines/default/Forward.rendergraph");
+    for name in [
+        "Decals",
+        "Foliage",
+        "Mesh Impostors",
+        "Virtual Geometry",
+        "Voxel",
+    ] {
+        assert!(left_out.iter().any(|n| n == name), "{name} in {left_out:?}");
+    }
+    println!("{left_out:?}");
+    assert!(pipelines::left_out_of(DEFERRED).is_empty());
+}
+
+#[test]
 fn the_shipped_pipelines_are_the_plugins_files_and_old_levels_run_them() {
     let _one = PROJECT.lock().unwrap_or_else(|e| e.into_inner());
     let project = open_project("# a test project\n");

@@ -13,9 +13,9 @@
 //!   `ClassInstance`, every prefab component); its script's `begin_play`
 //!   runs at the next reconcile, in spawn order. Until then the entity has
 //!   no components, so component access on it resolves to nothing.
-//! - **destroy** runs the `end_play` of every script instance on the object
-//!   and its descendants (while their components still exist), then
-//!   despawns the object tree.
+//! - **destroy** (also under its older name, `entity::despawn`) runs the
+//!   `end_play` of every script instance on the object and its descendants
+//!   (while their components still exist), then despawns the object tree.
 //! - **set_view_target** points the local player's view at an object
 //!   (`view_target`); it takes effect at the end of the phase too.
 //!
@@ -245,6 +245,16 @@ fn spawn(host: &mut Host<'_>, parent: Option<Entity>, class: String, position: [
     entity
 }
 
+/// Queue the destruction of `entity` for the native `name`.
+fn destroy(name: &str, entity: Entity) {
+    if entity == Entity::DANGLING {
+        return;
+    }
+    if !queue(WorldCommand::Destroy { entity }) {
+        tracing::warn!("{name} called outside a script driver frame; nothing destroyed");
+    }
+}
+
 inventory::submit! {
     NativeRegistration {
         build: || {
@@ -291,14 +301,24 @@ inventory::submit! {
                 )
                 .attr("category", "World")
                 .params(["entity"])
-                .build(|entity: Entity| {
-                    if entity == Entity::DANGLING {
-                        return;
-                    }
-                    if !queue(WorldCommand::Destroy { entity }) {
-                        tracing::warn!("world::destroy called outside a script driver frame; nothing destroyed");
-                    }
-                })
+                .build(|entity: Entity| destroy("world::destroy", entity))
+        },
+    }
+}
+
+// The older name of `world::destroy`, which saved graphs use: one behaviour,
+// so an object never goes while its script still runs.
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("entity::despawn")
+                .doc(
+                    "The same as world::destroy: destroy an object and its children at the end of \
+                     the script phase. Their scripts get end_play first.",
+                )
+                .attr("category", "Entity")
+                .params(["entity"])
+                .build(|entity: Entity| destroy("entity::despawn", entity))
         },
     }
 }

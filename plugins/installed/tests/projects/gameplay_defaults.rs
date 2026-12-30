@@ -13,7 +13,7 @@ use crate::common::session::session;
 
 use installed_plugins as _;
 
-use gameplay_plugin::files::{FILES, PLAYER_CHARACTER_GRAPH};
+use gameplay_plugin::files::{FILES, INTERACT_PROMPT, PLAYER_CHARACTER_GRAPH};
 const CHARACTER_CLASS: &str = "CharacterComponent";
 use pulsar_events::gamma::{Channel, DynEvent, DynValue};
 use pulsar_events::{EventHub, FlushPoint};
@@ -71,7 +71,8 @@ fn the_shipped_class_is_a_player_character_blueprint() {
             CHARACTER_CLASS,
             "CharacterControllerComponent",
             "PlayerInputComponent",
-            "CameraComponent"
+            "CameraComponent",
+            "InteractorComponent"
         ]
     );
     assert!(PLAYER_CHARACTER_GRAPH.ends_with("classes/PlayerCharacter.class/graph_save.json"));
@@ -310,6 +311,23 @@ fn a_level_that_selects_the_mounted_class_spawns_it_through_the_roles_system() {
     // The jump asked for above waited for the ground; a crouched character drops it.
     assert_eq!(read(&world, pawn, "jump"), serde_json::json!(false));
 
+    // Interact: asks the interactor to use what is in front.
+    let asked = |world: &World| {
+        world
+            .query::<&gameplay_plugin::interaction::InteractorComponent>()
+            .any(|(_, interactor)| interactor.requested)
+    };
+    assert!(!asked(&world));
+    send(
+        &mut driver,
+        &mut world,
+        "IA_Interact",
+        "triggered",
+        1.0,
+        0.0,
+    );
+    assert!(asked(&world));
+
     // Look: the horizontal axis turns the CONTROL rotation (the view), not the
     // body: the body follows by the character's rotation options.
     let control_yaw = |world: &World| {
@@ -391,6 +409,126 @@ fn a_level_that_selects_the_mounted_class_spawns_it_through_the_roles_system() {
     send(&mut driver, &mut world, "IA_Jump", "started", 1.0, 0.0);
     assert_eq!(read(&world, pawn, "jump"), serde_json::json!(false));
     engine_fs::virtual_fs::unmount_project(root);
+}
+
+/// The shipped prompt is a sound widget with the parameter the interactor writes.
+#[test]
+fn the_shipped_prompt_widget_is_valid() {
+    let _guard = session();
+    everything_on();
+    let project = tempfile::tempdir().unwrap();
+    engine_fs::virtual_fs::mount_project(project.path());
+    let loaded = widget_component::assets::load_from(project.path(), INTERACT_PROMPT).unwrap();
+    let issues = loaded.asset.validate(&loaded.library);
+    assert!(issues.is_empty(), "{issues:?}");
+    assert!(loaded.asset.parameters.iter().any(|p| p.name == "Prompt"));
+    engine_fs::virtual_fs::unmount_project(project.path());
+}
+
+/// An interactor with a prompt widget gives its object the widget while
+/// something is in reach, with that object's words, and hides it after.
+#[test]
+fn an_interactor_shows_its_prompt_while_something_is_in_reach() {
+    use pulsar_world_registry::pulsar_scene_model::attachments::{self, NewInstance};
+    use pulsar_world_registry::pulsar_scene_model::{SceneWorldExt as _, SpawnObject};
+    use pulsar_world_registry::{attach_component, ComponentPayload, ComponentRuntimeState};
+
+    let _guard = session();
+    everything_on();
+    let mut world = World::new();
+    let place = |world: &mut World, id: &str, z: f64, class: &str, data: serde_json::Value| {
+        let mut spec = SpawnObject::new(id).with_id(id);
+        spec.transform.position = [0.0, 0.0, z];
+        let object = world.spawn_object(spec).unwrap();
+        let instance = attach_component(
+            world,
+            object,
+            NewInstance::new(class),
+            ComponentPayload::Json(data),
+        )
+        .unwrap();
+        (object, instance)
+    };
+    let (player, interactor) = place(
+        &mut world,
+        "player",
+        0.0,
+        "InteractorComponent",
+        serde_json::json!({ "prompt_widget": INTERACT_PROMPT }),
+    );
+    let (door, _) = place(
+        &mut world,
+        "door",
+        -1.5,
+        "InteractableComponent",
+        serde_json::json!({ "prompt": "Open" }),
+    );
+    place(
+        &mut world,
+        "chest",
+        1.5,
+        "InteractableComponent",
+        serde_json::json!({ "prompt": "Loot" }),
+    );
+
+    let hub = EventHub::new();
+    let mut state = ComponentRuntimeState::default();
+    let mut tick = |world: &mut World| {
+        pulsar_world_registry::tick_live_components(world, &hub, 1.0 / 60.0, 1, &mut state);
+    };
+    // Every widget of the player: whether it shows, and the words.
+    let widgets = |world: &World| -> Vec<(serde_json::Value, serde_json::Value)> {
+        attachments::instances(world, player)
+            .into_iter()
+            .filter(|i| {
+                attachments::meta(world, *i).is_some_and(|m| m.class_name == "WidgetComponent")
+            })
+            .map(|instance| {
+                let get = |name: &str| {
+                    pulsar_world_registry::get_component_property(
+                        world,
+                        instance,
+                        "WidgetComponent",
+                        0,
+                        name,
+                    )
+                    .unwrap()
+                };
+                assert_eq!(get("widget_asset"), serde_json::json!(INTERACT_PROMPT));
+                assert_eq!(
+                    attachments::meta(world, instance).and_then(|m| m.parent),
+                    attachments::meta(world, interactor).map(|m| m.id),
+                    "nested under the interactor"
+                );
+                (get("enabled"), get("parameters")["Prompt"].clone())
+            })
+            .collect()
+    };
+    let shows =
+        |enabled: bool, prompt: &str| vec![(serde_json::json!(enabled), serde_json::json!(prompt))];
+
+    tick(&mut world);
+    assert_eq!(widgets(&world), shows(true, "Open"), "the door is in front");
+    world.despawn_tree(door);
+    tick(&mut world);
+    assert_eq!(
+        widgets(&world),
+        shows(false, "Open"),
+        "only the chest behind"
+    );
+    place(
+        &mut world,
+        "lever",
+        -1.5,
+        "InteractableComponent",
+        serde_json::json!({ "prompt": "Pull" }),
+    );
+    tick(&mut world);
+    assert_eq!(
+        widgets(&world),
+        shows(true, "Pull"),
+        "the same widget again"
+    );
 }
 
 /// By default nothing but the free camera: with no character selected the role
