@@ -2088,6 +2088,78 @@ fn an_idle_scene_encodes_nothing_and_an_edit_wakes_it() {
     );
 }
 
+/// Pixels of `frame` a quarter to three quarters of the way from the backdrop
+/// to the brightest pixel: what smoothing leaves along an edge.
+fn edge_pixels(frame: &[u8]) -> usize {
+    let bright = |p: &[u8]| p[..3].iter().map(|&c| u32::from(c)).sum::<u32>();
+    let backdrop = bright(&frame[..4]);
+    let most = frame.chunks_exact(4).map(bright).max().unwrap();
+    let range = most.saturating_sub(backdrop);
+    assert!(range > 200, "nothing bright was drawn: {range}");
+    frame
+        .chunks_exact(4)
+        .filter(|p| {
+            let above = bright(p).saturating_sub(backdrop) * 4;
+            above > range && above < range * 3
+        })
+        .count()
+}
+
+/// The frames a capture draws before the one it keeps smooth its edges, as a
+/// still viewport's do. Each one used to start the upscaler again, so every
+/// screenshot had the jagged edges of a single frame.
+#[test]
+fn a_captures_warm_up_frames_smooth_its_edges() {
+    let Some((device, queue)) = device() else {
+        eprintln!("SKIP: no GPU adapter with the required features");
+        return;
+    };
+    let radius = mesh_component::cached_mesh_bounds(&mesh_asset())
+        .expect("primitive mesh bounds")
+        .radius;
+    let harness = Harness::new(device, queue, radius);
+    let mut state = LevelEditorState::new();
+    let id = drop_mesh(&mut state);
+    rotate_y(&mut state, &id, 30.0);
+    let mut renderer = harness.renderer(&state);
+    harness.still_frames(&mut renderer, 0);
+    renderer.set_camera_jitter_override(None);
+
+    let view = harness.texture.create_view(&Default::default());
+    let crop = engine_backend::subsystems::render::FrameCrop {
+        full_size: [SIZE; 2],
+        origin: [0; 2],
+        tile_size: [SIZE; 2],
+    };
+    let mut capture = |frames: u32| {
+        for _ in 0..frames {
+            renderer
+                .render_capture_tile(
+                    &harness.device,
+                    &harness.queue,
+                    &view,
+                    SIZE,
+                    SIZE,
+                    FORMAT,
+                    crop,
+                )
+                .expect("a capture draws every frame");
+            harness
+                .device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .unwrap();
+        }
+        edge_pixels(&harness.read_texture(&harness.texture, wgpu::TextureAspect::All))
+    };
+    let first = capture(1);
+    let settled = capture(90);
+    println!("edge pixels: {first} in a capture's first frame, {settled} once it has settled");
+    assert!(
+        settled > first * 2,
+        "a capture's edges are as jagged after its warm-up: {first}, then {settled}"
+    );
+}
+
 /// Mean RGB sum over the top quarter of a frame: above the horizon from the
 /// harness camera, where only the sky can be.
 fn sky_brightness(frame: &Frame) -> f64 {
