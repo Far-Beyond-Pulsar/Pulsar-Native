@@ -1,0 +1,13 @@
+[package]
+name = "pulsar_keyframes"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Keys on a timeline: values at times, the curve between them and the edits of them. Pure data that knows nothing of what it animates, shared by every asset with keyed tracks (sequences, widget animations)."
+
+[dependencies]
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+
+[lints]
+workspace = true
