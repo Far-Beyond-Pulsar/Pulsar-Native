@@ -107,6 +107,45 @@ impl LevelEditorPanel {
         cx.notify();
     }
 
+    pub(in crate::ui::panel) fn on_copy(
+        &mut self,
+        _: &crate::ui::actions::Copy,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        crate::ui::hierarchy::copy_selection(&mut self.shared_state.write());
+        cx.notify();
+    }
+
+    pub(in crate::ui::panel) fn on_cut(
+        &mut self,
+        _: &crate::ui::actions::Cut,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        // Cut ends in a delete, which a tool mode may mean for something of
+        // its own (a spline's point).
+        if self.mode_takes_command(crate::tool_modes::EditorCommand::Delete, cx) {
+            return;
+        }
+        if crate::ui::hierarchy::cut_selection(&mut self.shared_state.write()) > 0 {
+            self.sync_gizmo_to_helio();
+        }
+        cx.notify();
+    }
+
+    pub(in crate::ui::panel) fn on_paste(
+        &mut self,
+        _: &crate::ui::actions::Paste,
+        _: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !crate::ui::hierarchy::paste_clipboard(&mut self.shared_state.write()).is_empty() {
+            self.sync_gizmo_to_helio();
+        }
+        cx.notify();
+    }
+
     /// Undo the last mutating scene command. The restore
     /// writes through the World like any edit, so the renderer follows it
     /// from the revision; only the gizmo needs re-syncing.

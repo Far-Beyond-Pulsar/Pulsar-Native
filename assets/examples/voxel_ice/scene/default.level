@@ -348,11 +348,48 @@
               "ratio3": 0.0,
               "region_km": 100.0,
               "scale_km": 0.512
+            },
+            {
+              "base_m": 0.0,
+              "coverage": 0.6,
+              "enabled": true,
+              "height_m": 5.0,
+              "kind": "Dunes",
+              "mask": "Everywhere",
+              "octaves": 2,
+              "persistence": 0.04,
+              "ratio": 0.6,
+              "ratio2": 0.05,
+              "ratio3": 1.0,
+              "region_km": 30.0,
+              "scale_km": 0.05
             }
           ],
           "materials": "Rules",
           "rock": "Ice",
           "rules": [
+            {
+              "band_m": 0.0,
+              "dunes": "Only",
+              "material": "Snow",
+              "max_depth_m": 3.0,
+              "max_erosion": 1.0,
+              "max_height_m": 1000000.0,
+              "max_moisture": 1.0,
+              "max_slope": 1000.0,
+              "max_temperature_c": 1000.0,
+              "min_depth_m": 0.0,
+              "min_erosion": -1.0,
+              "min_height_m": -1000000.0,
+              "min_moisture": 0.0,
+              "min_slope": 0.0,
+              "min_temperature_c": -1000.0,
+              "odd_bands": false,
+              "patch_km": 0.0,
+              "patch_share": 0.5,
+              "river_bed": "Any",
+              "speck_share": 1.0
+            },
             {
               "band_m": 0.0,
               "material": "DarkStone",

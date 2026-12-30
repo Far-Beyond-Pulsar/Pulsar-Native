@@ -222,6 +222,7 @@ impl LevelEditorPanel {
             if let Some(path) = picked.await.and_then(|paths| paths.into_iter().next()) {
                 cx.update(|cx| {
                     let _ = this.update(cx, |panel, cx| {
+                        crate::ui::panel::discard_recovery(&panel.shared_state);
                         panel.begin_scene_load(path, cx);
                     });
                 });
@@ -248,6 +249,7 @@ impl LevelEditorPanel {
                 .as_ref()
                 .map(|level| level.to_vec())
         });
+        crate::ui::panel::discard_recovery(&self.shared_state);
         self.begin_scene_load_from(None, embedded, cx);
     }
 

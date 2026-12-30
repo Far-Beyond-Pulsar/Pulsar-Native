@@ -149,12 +149,11 @@ jobs:
             return $nodes[0]
           }
 
-          # jsonwebtoken 10 panics on first use when neither backend is
-          # selected. Relay JWTs use the pure-Rust provider so the provider is
-          # deterministic without reintroducing AWS-LC.
-          $jsonwebtoken = Get-ResolvedPackage "jsonwebtoken" "10.4.0"
+          # jsonwebtoken panics on the first token unless exactly one crypto provider
+          # is on. deny.toml keeps the other one off.
+          $jsonwebtoken = Get-ResolvedPackage "jsonwebtoken"
           if ($jsonwebtoken["features"] -notcontains "rust_crypto") {
-            throw "jsonwebtoken 10.4.0 has no RustCrypto provider"
+            throw "jsonwebtoken has no RustCrypto provider"
           }
 
           # Static built-ins use Rust APIs directly. They must not emit the

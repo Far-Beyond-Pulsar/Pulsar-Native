@@ -14,7 +14,9 @@ use installed_plugins as _;
 use installed_plugins::meshes_plugin::meshes_component::components::{
     held_pose, SkeletalMeshComponent,
 };
-use installed_plugins::physics_plugin::{simulated_counts, wait_idle, ColliderComponent};
+use installed_plugins::physics_plugin::{
+    simulated_counts, wait_idle, ColliderComponent, RagdollComponent,
+};
 use pulsar_core::TickMode;
 use pulsar_game::tick::TickLoop;
 use pulsar_reflection::{AssetKind as _, SkeletalMeshAssetKind, SkeletonAssetKind};
@@ -256,6 +258,67 @@ fn a_ragdoll_on_a_mesh_with_no_animator_falls_and_hands_over() {
         "the ragdoll falls on from where the animator left it: {taken_back:?} then {later:?}"
     );
     assert_eq!(simulated_counts(game.session()), ragdoll);
+}
+
+#[test]
+fn a_ragdoll_is_turned_on_and_off() {
+    let project = tempfile::tempdir().unwrap();
+    let (_one, root) = open(&project);
+    let asset = write_project(&root);
+    let (mut game, owner, mesh) = game_with(asset.id.as_str());
+    let ragdoll = with(&game, |world| {
+        let component = RagdollComponent {
+            get_up_seconds: 0.5,
+            ..Default::default()
+        };
+        pulsar_world_registry::attach_value(world, owner, component).unwrap()
+    });
+    until_loaded(&mut game, mesh);
+    let set = |game: &TickLoop, on: bool, weight: f32| {
+        with(game, |world| {
+            let mut held = world.get_mut::<RagdollComponent>(ragdoll).unwrap();
+            held.ragdoll = on;
+            held.blend_weight = weight;
+        })
+    };
+    let at_rest = |heights: &[f32]| heights.iter().all(|y| y.abs() < 0.05);
+
+    frames(&mut game, 30);
+    assert!(
+        at_rest(&heights(&game, mesh)),
+        "a ragdoll that is off stands"
+    );
+    let off = simulated_counts(game.session());
+
+    // On at no weight: simulated, but the animation is drawn.
+    set(&game, true, 0.0);
+    frames(&mut game, 30);
+    assert_eq!(simulated_counts(game.session()).0, off.0 + 2);
+    assert!(at_rest(&heights(&game, mesh)));
+
+    set(&game, true, 1.0);
+    frames(&mut game, 30);
+    let fallen = heights(&game, mesh);
+    assert!(fallen.iter().all(|y| *y < -0.5), "{fallen:?}");
+    let lying = with(&game, |world| {
+        world.get::<RagdollComponent>(ragdoll).unwrap().lying_at
+    });
+    assert!(lying.is_some(), "the ragdoll says where it is");
+
+    // Off: the bodies go at once, the pose over half a second.
+    set(&game, false, 1.0);
+    frames(&mut game, 15);
+    assert_eq!(simulated_counts(game.session()), off);
+    let halfway = heights(&game, mesh);
+    assert!(
+        halfway
+            .iter()
+            .zip(&fallen)
+            .all(|(y, low)| y > low && *y < -0.05),
+        "halfway up: {halfway:?} from {fallen:?}"
+    );
+    frames(&mut game, 40);
+    assert!(at_rest(&heights(&game, mesh)));
 }
 
 /// The animation plugin's example person.

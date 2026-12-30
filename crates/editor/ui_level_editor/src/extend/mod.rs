@@ -205,6 +205,18 @@ pub fn bind_mode_shortcuts(cx: &mut gpui::App) {
     cx.bind_keys(bindings);
 }
 
+/// Binds the level editor's clipboard keys. Called once, at startup. They
+/// hold in the level editor only, and a text field inside it keeps its own.
+pub fn bind_clipboard_shortcuts(cx: &mut gpui::App) {
+    use crate::ui::actions::{Copy, Cut, Paste};
+    const CONTEXT: Option<&str> = Some("LevelEditor");
+    cx.bind_keys([
+        gpui::KeyBinding::new("secondary-c", Copy, CONTEXT),
+        gpui::KeyBinding::new("secondary-x", Cut, CONTEXT),
+        gpui::KeyBinding::new("secondary-v", Paste, CONTEXT),
+    ]);
+}
+
 // ── Level kinds ─────────────────────────────────────────────────────────────
 
 /// A kind of level a plugin brings, with its own file extension: the level

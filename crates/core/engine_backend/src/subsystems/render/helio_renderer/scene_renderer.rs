@@ -662,6 +662,8 @@ impl SceneRenderer {
             || self.project_settings.needs_frame()
             // Tiles on their way from the loader thread.
             || helio_component::texture_tiles::loading()
+            // Textures that arrived coarse and still grow.
+            || crate::scene::textures_settling(&self.scene.read_traced())
     }
 
     /// Whether the scene's content said it is still settling (a world
@@ -1081,6 +1083,14 @@ impl SceneRenderer {
     /// window. [`Self::render`] does it first. `turn` ([`PreparedFrame::turn`])
     /// ends after the last read of the scene, before the work that reads none.
     pub fn upload(&mut self, turn: SceneTurn) {
+        self.upload_scene();
+        drop(turn);
+        self.finish_publishing();
+    }
+
+    /// The part of [`Self::upload`] that reads the scene, in the turn of the
+    /// frame that calls it. [`Self::draw_uploaded`] does the rest.
+    pub fn upload_scene(&mut self) {
         // Loads start nearest the viewer first (the previous frame's camera).
         if let Some(view) = self.asset_view {
             crate::scene::set_asset_view(&self.scene, view);
@@ -1136,7 +1146,11 @@ impl SceneRenderer {
             let _vram_owner = helio_core::vram::root_scope(*owner);
             part.publish_frame(&self.scene, &mut self.renderer, self.camera.as_ref());
         }
-        drop(turn);
+    }
+
+    /// What the plugins do with what they read of the scene.
+    fn finish_publishing(&mut self) {
+        profiling::profile_scope!("helio_finish_publishing");
         for (part, owner) in self.host_parts.iter_mut().zip(&self.host_part_owners) {
             let _part = profiling::ProfileScope::new_static(owner);
             let _vram_owner = helio_core::vram::root_scope(*owner);
@@ -1150,11 +1164,25 @@ impl SceneRenderer {
         frame: PreparedFrame,
         target: &wgpu::TextureView,
     ) -> helio::Result<()> {
-        self.upload(frame.turn);
+        let PreparedFrame { camera, turn, .. } = frame;
+        self.upload_scene();
+        drop(turn);
+        self.draw_uploaded(&camera, target)
+    }
+
+    /// Draw `camera`'s frame of what [`Self::upload_scene`] left, into `target`:
+    /// for a host that ends the frame's turn with the scene itself, between the
+    /// two.
+    pub fn draw_uploaded(
+        &mut self,
+        camera: &Camera,
+        target: &wgpu::TextureView,
+    ) -> helio::Result<()> {
+        self.finish_publishing();
         let rendered = {
             profiling::profile_scope!("helio_renderer_render");
             let submitting = profiling::current_scope_id();
-            let rendered = self.renderer.render(&frame.camera, target);
+            let rendered = self.renderer.render(camera, target);
             self.note_gpu_submit(submitting);
             rendered
         };

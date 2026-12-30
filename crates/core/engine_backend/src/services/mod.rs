@@ -24,6 +24,8 @@ pub mod pie_host;
 #[cfg(feature = "render")]
 pub mod render_runtimes;
 pub mod scene_directory;
+#[cfg(not(target_arch = "wasm32"))]
+pub mod script_debug;
 // What a renderer reports to the Problems panel (`pulsar_findings`).
 #[cfg(feature = "render")]
 pub mod renderer_findings;

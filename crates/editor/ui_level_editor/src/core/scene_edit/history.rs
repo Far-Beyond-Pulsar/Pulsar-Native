@@ -16,6 +16,9 @@
 //! states too ([`followed`]), so undo does not take it back.
 
 pub(crate) mod followed;
+mod paste;
+
+pub(crate) use paste::PasteOutcome;
 
 use std::collections::{HashMap, HashSet};
 

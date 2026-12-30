@@ -155,6 +155,7 @@ mod tests {
             ScriptingConfig::default(),
             Arc::new(pulsar_traits::TraitIndex::live(root)),
             ClassModules::read(root, &registry),
+            Default::default(),
         );
         // Nothing left to read: loading the class can only use what is held.
         ModuleStore::of_project(root).remove(&entry.id);

@@ -458,6 +458,8 @@ fn cargo_tree(root: &Path, roots: &BTreeSet<String>) -> Result<String, String> {
     command
         .args(["tree", "--locked", "-e", "normal,build", "--target", "all"])
         .args(["--prefix", "none", "--format", "{p}"])
+        // It is read here, whatever the terminal or `CARGO_TERM_COLOR` asks for.
+        .args(["--color", "never"])
         .args(["--features", &GAME_FEATURES.join(",")])
         .arg("--manifest-path")
         .arg(root.join("Cargo.toml"));

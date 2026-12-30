@@ -697,6 +697,21 @@
               "ratio": 0.035,
               "ratio2": 0.0,
               "ratio3": 0.0
+            },
+            {
+              "kind": "Dunes",
+              "enabled": true,
+              "mask": "Land",
+              "height_m": 12.0,
+              "base_m": 0.0,
+              "scale_km": 0.1,
+              "octaves": 2,
+              "persistence": 0.04,
+              "coverage": 0.7,
+              "region_km": 60.0,
+              "ratio": 0.6,
+              "ratio2": 0.05,
+              "ratio3": 0.17
             }
           ],
           "volumes": {

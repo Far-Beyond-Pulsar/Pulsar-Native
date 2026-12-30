@@ -2,7 +2,7 @@
 //! its profiles, platforms and steps are named here.
 
 use engine_state::build_config::{
-    BuildConfiguration, BuildProfile, BuildSteps, PlatformFamily, TargetPlatform,
+    BuildConfiguration, BuildProfile, BuildSteps, PlatformFamily, PlatformMaturity, TargetPlatform,
 };
 use rust_i18n::t;
 use ui::IconName;
@@ -59,6 +59,15 @@ pub fn family_icon(family: PlatformFamily) -> IconName {
 /// Keyed by the platform's saved id: `Build.Target.WindowsX86_64Msvc`.
 pub fn platform_label(platform: TargetPlatform) -> String {
     t!(format!("Build.Target.{}", platform.id())).to_string()
+}
+
+pub fn maturity_label(maturity: PlatformMaturity) -> String {
+    match maturity {
+        PlatformMaturity::Supported => t!("Build.Maturity.Supported"),
+        PlatformMaturity::Preview => t!("Build.Maturity.Preview"),
+        PlatformMaturity::Experimental => t!("Build.Maturity.Experimental"),
+    }
+    .to_string()
 }
 
 /// `Update › Clean › Build › Run`, or `No steps` when empty.
