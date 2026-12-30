@@ -27,7 +27,10 @@ test-group = "gpu-device"
 #   lost ~90 tests that way and hit the step's 60-minute limit); the chunk
 #   bit-identity tests also bind 147 MB terrain tables, past lavapipe's 128 MB
 #   storage binding limit;
-# - one level-editor test saves a level while the renderer draws its voxels.
+# - one level-editor test saves a level while the renderer draws its voxels;
+# - the installed set's impostor, mesh instance set and `gpu_local` programs,
+#   and the default pipelines tests that open a device: with tests turned on in
+#   CI they crashed or passed the ten-minute limit on lavapipe.
 #
 # Everything else (the CPU tests of the same crates included) still runs. Run
 # the GPU suites on a GPU machine: `cargo test -p <package> --test <binary>`.
@@ -54,6 +57,18 @@ not (
     ))
     | (package(installed_plugins) & binary(level_editor)
         & test(=a_level_save_files_the_voxel_edits_beside_it))
+    | (package(installed_plugins) & (
+        binary(impostor_acceptance)
+        | binary(mesh_instance_sets)
+        | binary(gpu_local)
+    ))
+    | (package(installed_plugins) & binary(default_pipelines) & (
+        test(=the_deferred_file_builds_the_deferred_preset_with_every_plugin)
+        | test(=the_editor_renderer_builds_and_draws_on_every_backend)
+        | test(=a_copy_of_the_shipped_deferred_is_the_projects_own_pipeline)
+        | test(=every_shipped_pipeline_draws_an_opaque_frame)
+        | test(=every_debug_view_id_is_one_view)
+    ))
 )
 """
 
