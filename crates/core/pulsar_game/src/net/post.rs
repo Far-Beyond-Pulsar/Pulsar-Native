@@ -17,7 +17,6 @@ use super::orders::{Heard, Order, Speech};
 use super::protocol::{read_asks, MAX_CALL};
 use super::server::Server;
 use super::{NetSession, NetSettings, Side};
-use crate::clock::Instant;
 use crate::logs::rules::Says;
 use crate::tick::TickLoop;
 use crate::zones::links::{decode, encode, End, Event, Links};
@@ -179,7 +178,7 @@ impl TickLoop {
                 server: Box::new(server),
                 dedicated: true,
             },
-            started: Instant::now(),
+            started: pulsar_net::clock::now(),
             told: super::session::Told::Nothing,
             was_playing: None,
             online: None,

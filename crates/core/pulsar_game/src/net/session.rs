@@ -124,7 +124,7 @@ impl TickLoop {
             Ok((client, online)) => {
                 self.net = Some(Box::new(NetSession {
                     side: Side::Joining(Box::new(client)),
-                    started: crate::clock::Instant::now(),
+                    started: pulsar_net::clock::now(),
                     told: Told::Nothing,
                     was_playing: None,
                     online,
@@ -150,7 +150,7 @@ impl TickLoop {
             }
             return;
         };
-        let now = net.started.elapsed().as_micros() as u64;
+        let now = pulsar_net::clock::micros_since(net.started);
         let told = net.told;
         match net.side {
             Side::Joining(mut client) => {
