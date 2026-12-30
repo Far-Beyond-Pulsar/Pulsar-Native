@@ -5,7 +5,7 @@ use std::time::{Duration, Instant};
 
 use engine_backend::scene::lock::SceneLockExt as _;
 use installed_plugins::voxel_plugin;
-use pulsar_game::net::Gateway;
+use pulsar_game::net::{standing, Gateway, SessionState};
 use pulsar_game::tick::TickLoop;
 use pulsar_scenedb::{Entity, World};
 use pulsar_solids::loose::{LooseBody, LooseSource as _};
@@ -80,6 +80,10 @@ struct Play {
     servers: [Option<TickLoop>; 2],
     players: Vec<TickLoop>,
     edits: usize,
+    /// When the games last ran, and the longest they did not: a player who is
+    /// not heard of for too long is out.
+    ran: Instant,
+    longest: Duration,
     /// Last: another test may begin when it is gone.
     shared: Shared,
 }
@@ -94,6 +98,8 @@ impl Play {
     }
 
     fn tick(&mut self) {
+        self.longest = self.longest.max(self.ran.elapsed());
+        self.ran = Instant::now();
         let servers = self.servers.iter_mut().flatten();
         for game in servers.chain(&mut self.players) {
             game.tick_once();
@@ -110,10 +116,20 @@ impl Play {
     fn until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
         let end = Instant::now() + Duration::from_secs(30);
         while !done(self) {
-            let edits: Vec<_> = self.games().map(edits).collect();
-            assert!(Instant::now() < end, "never {what}: {edits:?}");
+            assert!(Instant::now() < end, "never {what}: {}", self.how());
             self.tick();
         }
+    }
+
+    /// How everyone is, for a test that fails.
+    fn how(&self) -> String {
+        let edits: Vec<_> = self.games().map(edits).collect();
+        let players = self.players.iter();
+        let players: Vec<SessionState> = players
+            .map(|game| standing(&game.scene_store.read_traced().world).state)
+            .collect();
+        let (gateway, longest) = (self.gateway.status(), self.longest);
+        format!("edits {edits:?}, players {players:?}, {gateway:?}, longest pause {longest:?}")
     }
 
     /// The server `zone` digs into `rock`, `side` metres from its middle.
@@ -163,6 +179,8 @@ fn servers_that_dig_a_rock_at_once_have_the_same_rock() {
         servers: ["west", "east"].map(|zone| Some(shared.server(zone))),
         players: Vec::new(),
         edits: 0,
+        ran: Instant::now(),
+        longest: Duration::ZERO,
         shared,
     };
     play.until("the gateway finds both", |play| {

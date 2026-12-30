@@ -59,6 +59,11 @@ pub struct Shared {
 impl Shared {
     /// `write_level` writes `scene/a.level` into the project.
     pub fn new(write_level: impl FnOnce(&std::path::Path)) -> Self {
+        // Who was cut off and why, beside a test that fails.
+        let _ = tracing_subscriber::fmt()
+            .with_env_filter("warn,pulsar_game::net=info,pulsar_game::zones=info")
+            .with_test_writer()
+            .try_init();
         let alone = session();
         let folder = tempfile::tempdir().expect("a folder");
         let root = folder.path();
