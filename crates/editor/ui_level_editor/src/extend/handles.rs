@@ -11,7 +11,7 @@
 use glam::{DQuat, DVec3};
 
 use super::ExtensionCommand;
-use crate::commands::{CommandResult, SceneCommand, execute_command};
+use crate::commands::{execute_command, CommandResult, SceneCommand};
 use crate::scene_edit::components;
 use crate::state::LevelEditorState;
 use crate::tool_modes::{
@@ -212,7 +212,7 @@ fn along(view: &View, anchor: DVec3, axis: DVec3, x: f32, y: f32) -> Option<f64>
 }
 
 /// A face of a box.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Face {
     /// 0, 1 or 2 for X, Y or Z.
     pub axis: usize,
@@ -512,18 +512,15 @@ mod tests {
         let face = BoxShape::FACES[1];
         let other = BoxShape::FACES[0];
         let moved = shape.moved(face, 2.0, 0.1);
-        assert!(
-            moved
-                .face_center(other)
-                .abs_diff_eq(shape.face_center(other), 1e-9)
-        );
+        assert!(moved
+            .face_center(other)
+            .abs_diff_eq(shape.face_center(other), 1e-9));
         assert!((moved.half.x - 2.0).abs() < 1e-9);
         let thin = shape.moved(face, -100.0, 0.1);
         assert!((thin.half.x - 0.05).abs() < 1e-9);
-        assert!(
-            thin.face_center(other)
-                .abs_diff_eq(shape.face_center(other), 1e-9)
-        );
+        assert!(thin
+            .face_center(other)
+            .abs_diff_eq(shape.face_center(other), 1e-9));
         assert_eq!(shape.outline([1.0; 4], 1.0).len(), 12);
     }
 
