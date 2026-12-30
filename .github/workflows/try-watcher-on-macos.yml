@@ -1,0 +1,21 @@
+name: Try the file watcher on macOS
+on:
+  push:
+    branches: [claude/try-watcher-on-macos]
+permissions:
+  contents: read
+jobs:
+  watcher:
+    runs-on: macos-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-rust
+      - name: With FSEvents
+        run: |
+          for i in 1 2 3; do cargo test --locked -p engine_fs watchers; done
+          cargo tree --locked -p engine_fs -e features -i notify | head -20
