@@ -60,12 +60,17 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 clap = { workspace = true }
 toml = { workspace = true }
+# The patterns of the project's "always include" list.
+globset = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 thiserror = { workspace = true }
 plugin_editor_api = { workspace = true }
-# The class name of a level display: the levels it shows ship too.
-helio_component = { workspace = true }
+# The class name of a level display: the levels it shows ship too. `gpu`: the
+# textures made ready for the GPU (`content::textures`).
+helio_component = { workspace = true, features = ["gpu"] }
+# Decodes and compresses several textures at once.
+rayon = { workspace = true }
 pulsar_world_registry.workspace = true
 engine_backend = { workspace = true }
 # The project's packages: the package commands, and restoring before a package.
@@ -80,6 +85,9 @@ editor_task_queue = { workspace = true }
 # Repositories of packages made for the tests.
 git2 = { workspace = true }
 pulsar_core = { workspace = true }
+# The textures of the packaged-game test, and that its game makes none.
+image = { workspace = true }
+pulsar_scenedb = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use engine_fs::virtual_fs;
+use helio_component::shipped_textures::Prepared;
 use plugin_editor_api::file_types::{CookCallback, CookOutput, CookedFile};
 use plugin_editor_api::{CookContext, CookOptimization};
 use pulsar_content::pak::content_hash;
@@ -38,6 +39,9 @@ enum Source {
     Held(Vec<u8>),
     /// This file as it is.
     File(PathBuf),
+    /// A texture made ready for the GPU, made again (read from the project's
+    /// cache) when needed.
+    Texture(Prepared),
     /// One of the files a cook handler makes, made again when needed.
     Cooked {
         cook: AssetCook,
@@ -129,6 +133,16 @@ impl ShippedFile {
         }
     }
 
+    /// The file `texture` makes, once: its bytes are let go.
+    pub fn texture(texture: Prepared) -> Result<Self, String> {
+        let bytes = texture.bytes()?;
+        Ok(Self {
+            len: bytes.len() as u64,
+            hash: content_hash(&bytes),
+            source: Source::Texture(texture),
+        })
+    }
+
     /// The file at `path`, known to have this length and hash.
     fn known(path: &Path, len: u64, hash: u128) -> Self {
         Self {
@@ -142,7 +156,7 @@ impl ShippedFile {
     pub fn held_bytes(&self) -> Option<&[u8]> {
         match &self.source {
             Source::Held(bytes) => Some(bytes),
-            Source::File(_) | Source::Cooked { .. } => None,
+            Source::File(_) | Source::Texture(_) | Source::Cooked { .. } => None,
         }
     }
 
@@ -167,6 +181,7 @@ impl ShippedFile {
             Source::File(path) => virtual_fs::read_file(path)
                 .map(Cow::Owned)
                 .map_err(|error| io::Error::other(format!("{}: {error:#}", path.display()))),
+            Source::Texture(texture) => texture.bytes().map(Cow::Owned).map_err(io::Error::other),
             Source::Cooked { cook, path } => cook
                 .file_again(path)
                 .map_err(io::Error::other)?
@@ -320,7 +335,7 @@ impl AssetHashes {
     }
 }
 
-fn write_file(path: &Path, content: &[u8]) -> Result<(), String> {
+pub(crate) fn write_file(path: &Path, content: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         virtual_fs::create_dir_all(parent).map_err(|error| format!("{error:#}"))?;
     }
