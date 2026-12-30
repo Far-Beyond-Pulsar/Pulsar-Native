@@ -57,7 +57,13 @@ pub(crate) fn begin_pie(
             let state = shared_state.read();
             state.play.pie.active || state.play.pie.building
         };
-        if !running_here && plays_in_own_window(&root, plugin_editor_api::SHARED_DYLIBS) {
+        // A multiplayer Play is several games, so it runs outside the editor
+        // whatever the project is made of.
+        let in_session = engine_state::playback::playback().get().multiplayer.mode
+            != engine_state::playback::MultiplayerMode::Standalone;
+        if !running_here
+            && (in_session || plays_in_own_window(&root, plugin_editor_api::SHARED_DYLIBS))
+        {
             play_in_own_window(shared_state, root, view, window, cx);
             return;
         }
@@ -279,9 +285,15 @@ fn play_in_own_window(
                 .and_then(|level| project_relative(&root, level)),
         )
     };
+    let why = match engine_state::playback::playback().get().multiplayer.mode {
+        engine_state::playback::MultiplayerMode::Standalone => {
+            t!("Notification.Message.PlayingInOwnWindow")
+        }
+        _ => t!("Notification.Message.PlayingSession"),
+    };
     window.push_notification(
         Notification::info(t!("Notification.Title.PlayInEditor").to_string())
-            .message(t!("Notification.Message.PlayingInOwnWindow").to_string()),
+            .message(why.to_string()),
         cx,
     );
 
