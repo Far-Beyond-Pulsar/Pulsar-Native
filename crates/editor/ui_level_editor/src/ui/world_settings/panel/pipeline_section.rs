@@ -8,9 +8,9 @@
 use gpui::{prelude::*, *};
 use ui::{
     button::{Button, ButtonVariants as _},
-    h_flex, v_flex, ActiveTheme, Sizable,
+    h_flex, v_flex, ActiveTheme, Icon, IconName, Sizable,
 };
-use ui_common::{AssetPickedEvent, AssetPicker, AssetQuery};
+use ui_common::{tokens::ICON_ROW, AssetPickedEvent, AssetPicker, AssetQuery};
 
 use super::{mark_world_settings_dirty, WorldSettingsPanelImpl};
 use crate::WorldSettingsPanel;
@@ -42,6 +42,18 @@ fn origin_text(id: &str) -> String {
         Some(plugin) => format!("Provided by the {plugin} plugin"),
         None => "Project render graph".to_string(),
     }
+}
+
+/// What a pipeline without a G-buffer does not show; `None` when it leaves
+/// nothing out.
+fn left_out_text(left_out: &[String]) -> Option<String> {
+    (!left_out.is_empty()).then(|| {
+        format!(
+            "This pipeline has no G-buffer, so it leaves out the steps that need one: {}. \
+             Choose a pipeline with a G-buffer, such as Deferred, to see what they draw.",
+            left_out.join(", ")
+        )
+    })
 }
 
 impl WorldSettingsPanelImpl {
@@ -136,6 +148,9 @@ impl WorldSettingsPanelImpl {
         } else {
             muted
         };
+        let left_out = info
+            .as_ref()
+            .and_then(|info| left_out_text(&pipelines::left_out_of(&info.id)));
         let entity = cx.entity();
 
         v_flex()
@@ -178,6 +193,15 @@ impl WorldSettingsPanelImpl {
                     ),
             )
             .child(div().text_xs().text_color(detail_color).child(detail))
+            .children(left_out.map(|text| {
+                h_flex()
+                    .items_start()
+                    .gap_2()
+                    .text_xs()
+                    .text_color(cx.theme().warning)
+                    .child(Icon::new(IconName::TriangleAlert).size(ICON_ROW))
+                    .child(div().flex_1().min_w_0().child(text))
+            }))
             .into_any_element()
     }
 

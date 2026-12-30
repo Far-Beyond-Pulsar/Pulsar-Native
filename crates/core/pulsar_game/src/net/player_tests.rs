@@ -7,6 +7,7 @@ use std::time::{Duration, Instant};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SceneWorldExt;
 use pulsar_class::replication::{identity_of, owner_of, set_owner, PlayerId};
+use pulsar_scene_model::helm::Helm;
 use pulsar_scene_model::piloted::{Ask, Held, Piloted};
 use pulsar_scenedb::Entity;
 use pulsar_script_vm::{Module, ModuleBuilder, NativeRegistry, ReplicateTo, RunsOn, Type, Value};
@@ -467,6 +468,45 @@ fn a_forged_call_is_refused() {
 }
 
 /// What the server has `player`'s character do for the next second.
+/// What the server hears a player ask of `object`.
+fn steered(game: &TickLoop, object: Entity) -> Option<(PlayerId, Vec<u8>)> {
+    let mut store = game.scene_store.write_traced();
+    let mut helm = store.world.get_mut::<Helm>(object).expect("it has one");
+    helm.take()
+}
+
+#[test]
+fn only_its_owner_steers_a_thing() {
+    let project = project();
+    let mut games = session(project.path());
+    let put = |game: &TickLoop, asks: &[u8]| {
+        let button = the_button(game);
+        let mut helm = Helm::default();
+        helm.ask(asks);
+        game.scene_store.write_traced().world.insert(button, helm);
+    };
+    put(&games[0], &[]);
+    put(&games[1], &[1]);
+    put(&games[2], &[2]);
+    let button = the_button(&games[0]);
+    let hear = |games: &mut Vec<TickLoop>| {
+        wait(games);
+        steered(&games[0], button);
+        wait(games);
+        steered(&games[0], button)
+    };
+    assert_eq!(hear(&mut games), None, "it is nobody's");
+    for (owner, asks) in [(1, 1), (2, 2), (1, 1)] {
+        give(&games[0], Some(owner));
+        assert_eq!(hear(&mut games), Some((owner, vec![asks])));
+    }
+    // A player who says it is theirs is not believed.
+    give(&games[2], Some(2));
+    assert_eq!(hear(&mut games), Some((1, vec![1])));
+    give(&games[0], None);
+    assert_eq!(hear(&mut games), None);
+}
+
 fn asked_of(game: &TickLoop, player: PlayerId) -> Vec<Ask> {
     let pawn = role(game, PLAYER_CHARACTER_ROLE, player).expect("spawned");
     let mut store = game.scene_store.write_traced();
