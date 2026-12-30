@@ -826,8 +826,13 @@ impl Cook<'_> {
             Startup::Level(level) => pulsar_content::normalize_rel(level),
             Startup::Missing => None,
         };
+        settings.earlier_name.clear();
         if settings.name.is_empty() {
             settings.name = project_name(self.project);
+            // The packager did not read `Pulsar.toml` for the name before.
+            if let Some(folder) = folder_name(self.project).filter(|f| *f != settings.name) {
+                settings.earlier_name = folder;
+            }
         }
         self.report.startup_level = settings.startup_level.clone().filter(|l| !l.is_empty());
         self.files.insert(
@@ -1456,8 +1461,12 @@ fn project_name(project: &Path) -> String {
     pulsar_project::descriptor::ProjectDescriptor::read(project)
         .ok()
         .and_then(|descriptor| descriptor.name)
-        .or_else(|| Some(project.file_name()?.to_string_lossy().into_owned()))
+        .or_else(|| folder_name(project))
         .unwrap_or_else(|| "Pulsar Game".into())
+}
+
+fn folder_name(project: &Path) -> Option<String> {
+    Some(project.file_name()?.to_string_lossy().into_owned())
 }
 
 #[cfg(test)]
@@ -1546,6 +1555,29 @@ mod asset_dependency_tests {
             Some(&b"plain"[..])
         );
         engine_fs::virtual_fs::unmount_project(project.path());
+    }
+
+    #[test]
+    fn a_package_knows_the_name_that_earlier_ones_had() {
+        let work = tempfile::tempdir().unwrap();
+        let project = work.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let earlier = |name: &str| {
+            let options = PackageOptions::new(&project, work.path().join("out"));
+            let mut report = PackageReport::default();
+            let mut settings = ProjectSettings {
+                name: name.into(),
+                ..ProjectSettings::default()
+            };
+            test_cook(&project, &options, &mut report)
+                .add_project_settings(&mut settings, &Startup::None);
+            settings.earlier_name
+        };
+        assert_eq!(earlier(""), "", "it still has the folder's name");
+        let toml = "[project]\nname = \"Star Fall\"\n";
+        std::fs::write(project.join("Pulsar.toml"), toml).unwrap();
+        assert_eq!(earlier(""), "project");
+        assert_eq!(earlier("Star Fall 2"), "", "it always had this name");
     }
 
     #[test]

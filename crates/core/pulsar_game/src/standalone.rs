@@ -254,6 +254,7 @@ pub fn install_content(options: &LaunchOptions) -> Result<ContentRoot, String> {
 /// `assets/...` paths against.
 pub fn prepare_engine(content: &ContentRoot) -> Result<(), String> {
     engine_state::EngineContext::new().set_global();
+    crate::save::earlier::bring_over(content);
     let assets = load_settings(content)?;
     engine_state::set_project_path(assets.display().to_string());
     Ok(())
