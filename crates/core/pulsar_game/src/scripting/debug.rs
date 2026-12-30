@@ -15,9 +15,6 @@ use super::driver::ScriptDriver;
 const MAX_OBJECTS: usize = 256;
 /// Characters of a value shown at most.
 const MAX_VALUE: usize = 120;
-/// Stopped calls continued at once at most: one that stops again at once
-/// (a breakpoint in a loop) must not hang the game.
-const MAX_CONTINUED: usize = 1024;
 
 /// Which stop the debugger is shown.
 #[derive(Default)]
@@ -81,22 +78,20 @@ impl ScriptDriver {
         Reply { objects, stop }
     }
 
-    /// Continue every stopped call: the game was resumed past them.
+    /// Continue every stopped call: the game was resumed past them. One that
+    /// stops again stays stopped, and pauses the game at the next tick's end.
     pub fn continue_stopped(&mut self, world: &mut World) {
-        for _ in 0..MAX_CONTINUED {
-            let Some((object, _)) = self.current_stop() else {
-                return;
-            };
-            if let Err(error) = self.resume_paused(&object, 0, DebugCommand::Continue, world) {
-                tracing::error!("Debugger: {error}");
+        for stats in self.runtime_stats() {
+            // Last first: a call keeps its place when it stops again.
+            for index in (0..stats.paused_calls).rev() {
+                let resumed =
+                    self.resume_paused(&stats.object_id, index, DebugCommand::Continue, world);
+                if let Err(error) = resumed {
+                    tracing::error!("Debugger: {error}");
+                }
             }
-            self.debug_cursor.serial += 1;
         }
-    }
-
-    /// Whether any call is stopped.
-    pub fn is_stopped(&mut self) -> bool {
-        self.current_stop().is_some()
+        self.debug_cursor.serial += 1;
     }
 
     /// The editor is gone: drop its breakpoints and let stopped calls finish.
