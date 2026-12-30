@@ -1,3 +1,4 @@
+use super::autosave;
 use super::startup_level;
 use super::*;
 use crate::hand_over;
@@ -399,6 +400,11 @@ impl LevelEditorPanel {
                                 camera.or(editor_state.camera.as_ref()),
                                 camera_mark,
                             );
+                            // What this editor hands over, or a copy that is
+                            // being restored, is not asked about again.
+                            if continued.is_none() {
+                                panel.pending_recovery = autosave::offer_for(path.as_deref());
+                            }
                             let mut state = state_arc.write();
                             // A plugin's kind of level opens in its own view
                             // (a 2D world: looking straight along -Z).
@@ -529,6 +535,8 @@ impl LevelEditorPanel {
             .lock()
             .ok()
             .and_then(|engine| engine.editor_mailbox());
+
+        Self::spawn_autosave(cx);
 
         let playback_host_id = engine_state::playback::new_playback_host_id();
         let poll_state = Arc::clone(&shared_state);
@@ -889,6 +897,7 @@ impl LevelEditorPanel {
             level_panels: std::collections::HashMap::new(),
             _root_input_poller: poller,
             pending_static_drag_warning: None,
+            pending_recovery: None,
             warned_static_drags: Default::default(),
         }
     }

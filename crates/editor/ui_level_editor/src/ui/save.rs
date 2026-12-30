@@ -243,8 +243,15 @@ fn after_save(
     }
     match result {
         Ok(SaveOutcome::Saved) => {
+            let before = open.scene.tab_file().map(std::path::Path::to_owned);
             open.scene.set_current_scene(Some(path.to_owned()), true);
+            let all_saved = !open.scene.has_unsaved_changes;
             drop(open);
+            if let Some(recovery) = crate::recovery::folder().filter(|_| all_saved) {
+                // Under the name it had too: Save As from there is a save.
+                crate::recovery::discard(&recovery, before.as_deref());
+                crate::recovery::discard(&recovery, Some(path));
+            }
             request_thumbnail_capture(state);
         }
         Ok(SaveOutcome::Superseded) => {}

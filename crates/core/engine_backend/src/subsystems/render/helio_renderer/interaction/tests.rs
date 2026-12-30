@@ -4,6 +4,7 @@ use super::*;
 use crate::scene::pick::{PickRegistration, PickShape, RayTest};
 use crate::scene::{SpawnObject, StableId};
 use crate::subsystems::render::helio_renderer::gizmo_geometry::rotation_grid;
+use glam::Quat;
 
 fn setup(mode: GizmoType) -> (World, SceneInteraction, Entity) {
     let mut world = World::new();
@@ -1210,4 +1211,74 @@ fn a_click_replaces_the_selection_and_a_shift_click_toggles_it() {
     assert_eq!(world.selection(), vec![b]);
     assert!(SceneInteraction::select_picked(&mut world, None));
     assert!(world.selection().is_empty());
+}
+
+/// The object turned a quarter about Y, so that its own X is the world's -Z.
+fn turned(mode: GizmoType) -> (World, SceneInteraction, Entity) {
+    let (mut world, interaction, entity) = setup(mode);
+    let mut transform = world.get::<Transform>(entity).unwrap().load();
+    transform.rotation = [0.0, 90.0, 0.0];
+    world.insert(entity, Transform::new(transform));
+    (world, interaction, entity)
+}
+
+#[test]
+fn world_axes_move_a_turned_object_along_the_world_and_its_own_along_itself() {
+    for world_axes in [false, true] {
+        TEST_WORLD_GIZMO.with(|it| it.set(world_axes));
+        let (world, mut interaction, entity) = turned(GizmoType::Translate);
+        let pivot = Vec3::new(0.0, 0.0, -10.0);
+        let length = interaction.view.length(pivot).unwrap();
+        // On the world's +X there is a handle only with world axes: the
+        // object's own point away from it.
+        let start = pivot + Vec3::X * length * 0.7;
+        let grabbed = interaction.try_start_drag(&world, DVec3::ZERO, start.normalize());
+        if world_axes {
+            assert!(grabbed);
+            let away = pivot + Vec3::X * length * 4.0;
+            interaction.update_drag(&world, DVec3::ZERO, away.normalize());
+            let moved = world.get::<Transform>(entity).unwrap().load();
+            assert!(moved.position[0] > 0.5, "{:?}", moved.position);
+            assert!((moved.position[2] + 10.0).abs() < 1e-3);
+        } else {
+            assert_ne!(interaction.drag.map(|it| it.handle), Some(Handle::Axis(0)));
+        }
+    }
+    TEST_WORLD_GIZMO.with(|it| it.set(false));
+}
+
+#[test]
+fn a_world_ring_turns_a_turned_object_about_the_world_axis() {
+    TEST_WORLD_GIZMO.with(|it| it.set(true));
+    let (world, mut interaction, entity) = turned(GizmoType::Rotate);
+    let pivot = Vec3::new(0.0, 0.0, -10.0);
+    let length = interaction.view.length(pivot).unwrap();
+    // The ring about the world's Z faces the camera.
+    let at = |angle: f32| {
+        (pivot + (Vec3::X * angle.cos() + Vec3::Y * angle.sin()) * length * 0.85).normalize()
+    };
+    assert!(interaction.try_start_drag(&world, DVec3::ZERO, at(0.5)));
+    assert_eq!(interaction.drag.unwrap().handle, Handle::Axis(2));
+    interaction.update_drag(&world, DVec3::ZERO, at(0.5 + 30f32.to_radians()));
+    let turned_to = world.get::<Transform>(entity).unwrap().load();
+    let expected =
+        Quat::from_rotation_z(30f32.to_radians()) * Quat::from_rotation_y(90f32.to_radians());
+    let got = math::rotation_quat(turned_to);
+    assert!(got.dot(expected).abs() > 0.9999, "{got:?} != {expected:?}");
+    TEST_WORLD_GIZMO.with(|it| it.set(false));
+}
+
+#[test]
+fn scale_handles_stay_on_the_object() {
+    let transform = TransformValue {
+        position: [0.0; 3],
+        rotation: [0.0, 90.0, 0.0],
+        scale: [1.0; 3],
+    };
+    let own = rotation_matrix(transform);
+    assert_eq!(gizmo_basis(GizmoType::Scale, transform, true), own);
+    assert_eq!(
+        gizmo_basis(GizmoType::Translate, transform, true),
+        Mat3::IDENTITY
+    );
 }

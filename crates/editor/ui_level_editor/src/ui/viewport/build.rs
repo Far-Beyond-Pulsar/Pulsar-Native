@@ -11,8 +11,8 @@ use super::build_mouse::{
 };
 
 use crate::ui::actions::{
-    AddObjectOfType, DeleteObject, DuplicateObject, FocusSelected, OpenEnvironmentConfig,
-    OpenHighResScreenshot,
+    AddObjectOfType, Copy, Cut, DeleteObject, DuplicateObject, FocusSelected,
+    OpenEnvironmentConfig, OpenHighResScreenshot,
 };
 
 /// Map the context-menu pointer to the editor's ground plane. When the ray
@@ -113,6 +113,9 @@ fn build_selection_menu(
             t!("LevelEditor.Menu.FocusSelected"),
             Box::new(FocusSelected),
         )
+        .menu(t!("LevelEditor.Menu.Cut"), Box::new(Cut))
+        .menu(t!("LevelEditor.Menu.Copy"), Box::new(Copy))
+        .menu(t!("LevelEditor.Menu.Paste"), Box::new(Paste))
         .menu(t!("LevelEditor.Menu.Duplicate"), Box::new(DuplicateObject))
         .menu(t!("LevelEditor.Menu.Delete"), Box::new(DeleteObject))
         .separator()
@@ -317,16 +320,27 @@ fn context_menu_builder(
                         )
                 }
             });
-            menu.menu_with_disabled(
-                t!("LevelEditor.Menu.Duplicate"),
-                Box::new(DuplicateObject),
-                !selected_object,
-            )
-            .menu_with_disabled(
-                t!("LevelEditor.Menu.Delete"),
-                Box::new(DeleteObject),
-                !selected_object,
-            )
+            menu.menu_with_disabled(t!("LevelEditor.Menu.Cut"), Box::new(Cut), !selected_object)
+                .menu_with_disabled(
+                    t!("LevelEditor.Menu.Copy"),
+                    Box::new(Copy),
+                    !selected_object,
+                )
+                .menu_with_disabled(
+                    t!("LevelEditor.Menu.Paste"),
+                    Box::new(Paste),
+                    !crate::scene_edit::clipboard::has_content(),
+                )
+                .menu_with_disabled(
+                    t!("LevelEditor.Menu.Duplicate"),
+                    Box::new(DuplicateObject),
+                    !selected_object,
+                )
+                .menu_with_disabled(
+                    t!("LevelEditor.Menu.Delete"),
+                    Box::new(DeleteObject),
+                    !selected_object,
+                )
         },
     )
 }

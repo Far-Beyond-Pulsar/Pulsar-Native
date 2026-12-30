@@ -6,6 +6,7 @@
 pub mod advanced;
 pub mod ai;
 pub mod appearance;
+pub mod autosave;
 pub mod build_notifications;
 pub mod code_editor;
 pub mod compatibility;
@@ -32,6 +33,7 @@ pub fn register_all(cfg: &'static ConfigManager) {
     ai::register(cfg);
     source_control::register(cfg);
     appearance::register(cfg);
+    autosave::register(cfg);
     build_notifications::register(cfg);
     code_editor::register(cfg);
     compatibility::register(cfg);

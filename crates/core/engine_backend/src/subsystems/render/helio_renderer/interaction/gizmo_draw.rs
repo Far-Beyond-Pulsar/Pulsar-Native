@@ -1,7 +1,7 @@
 //! Drawing the selected object's gizmo as debug geometry.
 use super::drag_update::snapped_rotation_angle;
-use super::math::{rotation_axis_color, rotation_axis_highlight_color, rotation_matrix};
-use super::{DragState, Handle, SceneInteraction, ROTATION_SNAP};
+use super::math::{rotation_axis_color, rotation_axis_highlight_color};
+use super::{gizmo_basis, world_gizmo, DragState, Handle, SceneInteraction, ROTATION_SNAP};
 use crate::scene::GizmoType;
 use crate::subsystems::render::helio_renderer::gizmo_geometry::{rotation_grid, shapes};
 use glam::{Mat3, Quat, Vec3};
@@ -63,8 +63,11 @@ impl SceneInteraction {
         let basis = self
             .drag
             .filter(|drag| drag.mode == GizmoType::Rotate)
-            .map(|drag| rotation_matrix(drag.initial))
-            .unwrap_or_else(|| rotation_matrix(t));
+            .map(|drag| gizmo_basis(drag.mode, drag.initial, drag.world_axes))
+            .unwrap_or_else(|| {
+                let world = self.drag.map_or_else(world_gizmo, |drag| drag.world_axes);
+                gizmo_basis(self.mode, t, world)
+            });
         let active_rotation_axis = self.drag.and_then(|drag| {
             (drag.mode == GizmoType::Rotate)
                 .then_some(drag.handle)
@@ -229,7 +232,7 @@ impl SceneInteraction {
         let segments = ((shown_angle.abs() / std::f32::consts::TAU) * 96.0)
             .ceil()
             .max(1.0) as usize;
-        let initial_basis = rotation_matrix(drag.initial);
+        let initial_basis = gizmo_basis(drag.mode, drag.initial, drag.world_axes);
         let axis_vector = initial_basis.col(axis);
         let u = initial_basis.col((axis + 1) % 3);
         let v = initial_basis.col((axis + 2) % 3);

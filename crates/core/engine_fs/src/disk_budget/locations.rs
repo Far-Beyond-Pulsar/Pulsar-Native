@@ -137,6 +137,14 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
             warn_bytes: 256 * MIB,
         },
     ),
+    // Autosaved copies of unsaved levels (`ui_level_editor::recovery`).
+    at(
+        "recovery",
+        Policy::LimitedByOwner(
+            "the level editor: two generations of one copy a level and one set aside, rewritten in \
+             place; a save or a discard deletes a level's copy",
+        ),
+    ),
     // Games saved while playing in the editor or running from the project.
     at(
         "saves",
