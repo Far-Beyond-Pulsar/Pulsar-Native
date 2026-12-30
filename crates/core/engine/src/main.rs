@@ -300,7 +300,7 @@ fn main() {
 /// Process-wide setup that must happen before anything else in `main`: TLS
 /// provider, the dialog helper, the DXC requirement and the startup hint.
 fn prepare_process() {
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     // The dialog helper rides inside this executable; put it beside us if it is
     // not there, before the first prompt that might need it. Failing is fine:

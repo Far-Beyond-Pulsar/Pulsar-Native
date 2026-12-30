@@ -23,10 +23,19 @@ use engine_backend::subsystems::render::{
 };
 
 use crate::camera_selection::{camera_for_frame_turned, view_target_drives_camera};
+use crate::frame_turn::FrameTurn;
 use crate::freecam::FreeCam;
 use crate::game_control::{GameControl, InputMode, LevelEvent};
 use crate::touch::{PrimaryTouch, TouchInput};
 use crate::window::{RenderCamera, WindowBridge, WindowCommand, WindowDescriptor, WindowHandle};
+
+mod gpu;
+mod gpu_work;
+mod recovery;
+mod window_options;
+
+use gpu::GpuContext;
+use gpu_work::GpuWork;
 
 // ── Per-window GPU state ──────────────────────────────────────────────────────
 
@@ -52,7 +61,7 @@ struct GameWindow {
     scene_target: SceneTarget,
     /// The renderer as an engine runtime the window's event loop drives: listed
     /// with its frame time, and a paused one draws nothing.
-    runtime: engine_backend::services::render_runtimes::DrivenRuntime,
+    runtime: Arc<engine_backend::services::render_runtimes::DrivenRuntime>,
     /// Built-in free-look camera — active when no ECS camera has been set.
     freecam: FreeCam,
     /// Whether the OS says this window has input focus.
@@ -63,6 +72,9 @@ struct GameWindow {
     /// cannot present (occluded, minimised) and, with several game copies
     /// running, the ones nobody is looking at.
     next_redraw: Instant,
+    /// The game's vsync choice its surface is configured for; `None` while that
+    /// is the project's present mode.
+    vsync: Option<bool>,
     /// Built with the editor's overlays (kept to rebuild it on a new device).
     editor_mode: bool,
     /// The frame-time breakdown `PULSAR_FRAME_STATS` logs (`crate::frame_stats`).
@@ -252,11 +264,12 @@ impl GameWindow {
             renderer,
             drawn_at: None,
             scene_target,
-            runtime,
+            runtime: Arc::new(runtime),
             freecam: FreeCam::default(),
             focused: true,
             cap: Default::default(),
             next_redraw: Instant::now(),
+            vsync: None,
             editor_mode,
             stats: crate::frame_stats::FrameStats::new(),
         }
@@ -402,22 +415,32 @@ impl GameWindow {
     /// own, the GPU starts on it at once, and only the copy into the image
     /// waits for the acquire. `sample` steps the scene and answers the camera
     /// as late as the frame allows (right before the uniform upload); `None`
-    /// means the built-in freecam is used.
+    /// means the built-in freecam is used. No tick starts from there to the end
+    /// of the upload ([`FrameTurn`], with the ticks that drain `ticks`).
+    ///
+    /// `None` when the device was lost: no picture, and `work` has let go of the
+    /// scene's GPU copy before the next tick writes the scene.
     fn render(
         &mut self,
+        work: &GpuWork<'_>,
         pacer: &crate::frame_pacer::FramePacer,
+        ticks: &crate::pointer::PointerSampler,
         time_scale: f32,
-        sample: impl FnOnce(&mut SceneRenderer) -> Option<RenderCamera>,
-    ) {
+        sample: impl FnOnce(&mut SceneRenderer, &FrameTurn) -> Option<RenderCamera>,
+    ) -> Option<()> {
         // Nothing to show on while the app is in the background.
         if self.surface.is_none() {
-            return;
+            return Some(());
+        }
+        if work.is_lost() {
+            return None;
         }
         // A paused runtime draws nothing; the frame's logs are its task's.
-        let Some(_frame) = self.runtime.begin_frame() else {
-            return;
+        let runtime = Arc::clone(&self.runtime);
+        let Some(_frame) = runtime.begin_frame() else {
+            return Some(());
         };
-        let _span = self.runtime.task().span().entered();
+        let _span = runtime.task().span().entered();
         self.stats.begin();
         // The renderer's animation clock (wind, particles, shader `time`) goes
         // by wall time; while game time is dilated it is told the dilated time.
@@ -433,8 +456,26 @@ impl GameWindow {
         // moment it reads what the tick wrote.
         let latency_frame = crate::latency::frame_started();
         pacer.sampling();
+        let turn = {
+            profiling::profile_scope!("Game::frame_turn");
+            FrameTurn::take(ticks, || self.renderer.begin_frame())
+        };
+        self.stats.mark(crate::frame_stats::SCENE_LOCK);
+        let camera = work.run(|| self.read_world(&turn, latency_frame, sample))?;
+        drop(turn);
+        work.run(|| self.draw_and_present(work, &camera, latency_frame))
+    }
+
+    /// The part of the frame that reads the world, in its turn: place the camera
+    /// and bring the GPU up to date with the scene.
+    fn read_world(
+        &mut self,
+        turn: &FrameTurn,
+        latency_frame: u64,
+        sample: impl FnOnce(&mut SceneRenderer, &FrameTurn) -> Option<RenderCamera>,
+    ) -> helio::Camera {
         let cam = {
-            let ecs_camera = sample(&mut self.renderer);
+            let ecs_camera = sample(&mut self.renderer, turn);
             ecs_camera.unwrap_or_else(|| self.freecam.view(&mut self.renderer))
         };
         // `Renderer::render` tracks its own frame delta internally (wind/TAA/
@@ -456,8 +497,18 @@ impl GameWindow {
         crate::latency::frame_stage(latency_frame, crate::latency::FrameStage::Prepared);
         self.stats.mark(crate::frame_stats::PREPARE);
         {
+            profiling::profile_scope!("Game::upload");
+            self.renderer.upload_scene();
+        }
+        frame.camera
+    }
+
+    /// The rest of the frame, beside the next tick.
+    fn draw_and_present(&mut self, work: &GpuWork<'_>, camera: &helio::Camera, latency_frame: u64) {
+        {
             profiling::profile_scope!("Game::render");
-            if let Err(e) = self.renderer.render(frame, &self.scene_target.view) {
+            let drawn = self.renderer.draw_uploaded(camera, &self.scene_target.view);
+            if let Err(e) = drawn {
                 tracing::error!(window = self.handle.id(), "Render error: {:?}", e);
             }
         }
@@ -507,6 +558,12 @@ impl GameWindow {
             );
             self.queue.submit([encoder.finish()]);
         }
+        // On a lost device neither `present` nor the image's drop gives it back
+        // to the swapchain, whose own drop then panics. wgpu lets the image go
+        // while it unwinds, so the frame ends that way (`GpuWork::run`).
+        if work.is_lost() {
+            std::panic::resume_unwind(Box::new("the GPU device was lost"));
+        }
 
         {
             profiling::profile_scope!("Game::present");
@@ -532,112 +589,10 @@ impl GameWindow {
         if self.stats.end(
             [self.surface_config.width, self.surface_config.height],
             self.renderer.renderer.timing_snapshot(),
+            || self.renderer.renderer.diagnostics(),
         ) {
             crate::frame_stats::log_gpu_memory();
         }
-    }
-}
-
-// ── Shared GPU context ────────────────────────────────────────────────────────
-
-struct GpuContext {
-    instance: wgpu::Instance,
-    adapter: Option<wgpu::Adapter>,
-    device: Option<Arc<wgpu::Device>>,
-    queue: Option<Arc<wgpu::Queue>>,
-    /// Whether `device` was lost (`PulsarApp::recover_lost_device`).
-    device_loss: Option<engine_backend::services::device_loss::DeviceLoss>,
-    /// What this game's device is created with: its project's
-    /// (`project.renderer_device`), which `prepare_engine` loaded before the
-    /// app exists. A game has no editor settings file to read.
-    policy: engine_state::settings::DevicePolicy,
-}
-
-impl GpuContext {
-    fn new(display: winit::event_loop::OwnedDisplayHandle) -> Self {
-        let policy = engine_state::settings::DevicePolicy::project();
-        tracing::info!(
-            backend = policy.backend.as_str(),
-            gpu = policy.gpu.as_str(),
-            ray_queries = policy.hardware_ray_queries,
-            static_blas = policy.static_blas_build.as_str(),
-            frame_latency = policy.max_frame_latency,
-            "Game device policy (Project Settings > Renderer Device)"
-        );
-        Self {
-            instance: wgpu::Instance::new(
-                wgpu::InstanceDescriptor {
-                    backends: policy.backends(),
-                    flags: wgpu::InstanceFlags::empty(),
-                    ..wgpu::InstanceDescriptor::new_without_display_handle()
-                }
-                .with_display_handle(Box::new(display)),
-            ),
-            adapter: None,
-            device: None,
-            queue: None,
-            device_loss: None,
-            policy,
-        }
-    }
-
-    fn ensure_device(&mut self, surface: &wgpu::Surface<'_>) {
-        if self.device.is_some() {
-            return;
-        }
-
-        let adapter =
-            pollster::block_on(self.instance.request_adapter(&wgpu::RequestAdapterOptions {
-                power_preference: self.policy.power_preference(),
-                compatible_surface: Some(surface),
-                force_fallback_adapter: false,
-                apply_limit_buckets: false,
-            }))
-            .expect("No suitable GPU adapter found");
-
-        // The engine's device, as the editor's window gets it: Helio's
-        // features and limits, and the project's ray tracing tier.
-        let (device, queue) = engine_backend::services::render_runtimes::request_engine_device(
-            &adapter,
-            &wgpu::DeviceDescriptor {
-                label: Some("Pulsar GPU Device"),
-                // A phone's GPU shares the system's memory: allocate in small
-                // blocks there, so what is reserved follows what is used.
-                memory_hints: if cfg!(target_os = "android") {
-                    wgpu::MemoryHints::MemoryUsage
-                } else {
-                    wgpu::MemoryHints::default()
-                },
-                ..Default::default()
-            },
-            &self.policy,
-        )
-        .expect("Failed to create GPU device");
-
-        let info = adapter.get_info();
-        tracing::info!(
-            backend = ?info.backend,
-            device = %info.name,
-            driver = %info.driver,
-            "GPU initialised"
-        );
-
-        self.device_loss = Some(engine_backend::services::device_loss::DeviceLoss::watch(
-            &device,
-        ));
-        self.adapter = Some(adapter);
-        self.device = Some(Arc::new(device));
-        self.queue = Some(Arc::new(queue));
-    }
-
-    fn adapter(&self) -> &wgpu::Adapter {
-        self.adapter.as_ref().expect("GPU not initialised")
-    }
-    fn device(&self) -> Arc<wgpu::Device> {
-        self.device.clone().expect("GPU not initialised")
-    }
-    fn queue(&self) -> Arc<wgpu::Queue> {
-        self.queue.clone().expect("GPU not initialised")
     }
 }
 
@@ -652,6 +607,9 @@ pub struct PulsarApp {
     initial_windows: Vec<(WindowHandle, WindowDescriptor)>,
     winit_to_handle: HashMap<WindowId, WindowHandle>,
     windows: HashMap<WindowHandle, GameWindow>,
+    /// The windows whose device was lost, until they are built on another.
+    waiting: Vec<recovery::WaitingWindow>,
+    recovery: recovery::Recovery,
     /// The game's content (project or packaged); levels and classes load
     /// from it.
     content: pulsar_content::ContentRoot,
@@ -742,6 +700,8 @@ impl PulsarApp {
             initial_windows,
             winit_to_handle: HashMap::new(),
             windows: HashMap::new(),
+            waiting: Vec::new(),
+            recovery: Default::default(),
             content,
             control,
             input_mode: InputMode::Game,
@@ -808,8 +768,9 @@ impl PulsarApp {
                 LevelEvent::Begun { .. } | LevelEvent::Failed { .. } => {
                     // Whatever would have let a held cursor go ends with the level.
                     self.control.set_cursor_held(false);
+                    let work = GpuWork::new(self.gpu.loss(), &self.scene_store);
                     for window in self.windows.values_mut() {
-                        window.renderer.follow_level_pipeline();
+                        work.run(|| window.renderer.follow_level_pipeline());
                     }
                 }
                 LevelEvent::Loaded {
@@ -831,6 +792,11 @@ impl PulsarApp {
             }
         }
         self.follow_cursor_requests();
+        self.follow_window_options(event_loop);
+        self.follow_quit(event_loop);
+    }
+
+    fn follow_quit(&mut self, event_loop: &ActiveEventLoop) {
         if self.control.quit_requested() {
             self.release_cursor();
             tracing::info!("The game quit: closing");
@@ -930,22 +896,28 @@ impl PulsarApp {
         self.ungrab_cursor();
     }
 
+    /// The OS window of `handle` and whether it has focus, also while it waits
+    /// for a device: the cursor can be captured in it then too.
+    fn os_window(&self, handle: WindowHandle) -> Option<(Arc<Window>, bool)> {
+        if let Some(gw) = self.windows.get(&handle) {
+            return Some((gw.window.clone(), gw.focused));
+        }
+        let waiting = self.waiting.iter().find(|w| w.handle == handle)?;
+        Some((waiting.window.clone(), waiting.window.has_focus()))
+    }
+
     /// Free the cursor. One held for a drag goes back where it was, however
     /// the hold ended: the game letting go, Escape, a menu.
     fn ungrab_cursor(&mut self) {
         let held = self.held.take();
-        if let Some(handle) = self.focused_window {
-            if let Some(gw) = self.windows.get(&handle) {
-                let _ = gw.window.set_cursor_grab(CursorGrabMode::None);
-                gw.window.set_cursor_visible(true);
-                if let Some((x, y)) = restore_position(held, gw.focused) {
-                    // Not every platform can move the cursor.
-                    let _ = gw
-                        .window
-                        .set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
-                    self.last_cursor = Some((x, y));
-                    self.pointer.set_cursor(x, y);
-                }
+        if let Some((window, focused)) = self.focused_window.and_then(|at| self.os_window(at)) {
+            let _ = window.set_cursor_grab(CursorGrabMode::None);
+            window.set_cursor_visible(true);
+            if let Some((x, y)) = restore_position(held, focused) {
+                // Not every platform can move the cursor.
+                let _ = window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
+                self.last_cursor = Some((x, y));
+                self.pointer.set_cursor(x, y);
             }
         }
         self.cursor_captured = false;
@@ -1029,52 +1001,6 @@ impl PulsarApp {
         }
     }
 
-    // ── Device loss ───────────────────────────────────────────────────────────
-
-    /// After the GPU device is lost (a driver reset, a removed GPU): make a
-    /// new one and rebuild every window's surface and renderer on it. The
-    /// shared world's GPU copy moves to the new device as the first renderer
-    /// is built (`ensure_gpu_mirror`), uploading the scene again from the
-    /// data SceneDB holds. Each window keeps its camera and focus.
-    fn recover_lost_device(&mut self) {
-        tracing::warn!("GPU device lost; recreating it and rebuilding the game's windows");
-        let old: Vec<GameWindow> = self.windows.drain().map(|(_, window)| window).collect();
-        let Some(first) = old.first() else {
-            self.gpu.device = None;
-            self.gpu.queue = None;
-            self.gpu.adapter = None;
-            self.gpu.device_loss = None;
-            return;
-        };
-        let probe_window = first.window.clone();
-        // Surfaces and renderers on the dead device go first.
-        let kept: Vec<(WindowHandle, Arc<Window>, FreeCam, bool, bool)> = old
-            .into_iter()
-            .map(|gw| (gw.handle, gw.window, gw.freecam, gw.focused, gw.editor_mode))
-            .collect();
-        self.gpu.device = None;
-        self.gpu.queue = None;
-        self.gpu.adapter = None;
-        self.gpu.device_loss = None;
-        let probe = match self.gpu.instance.create_surface(probe_window) {
-            Ok(surface) => surface,
-            Err(error) => {
-                tracing::error!("Could not make a surface to find a new GPU: {error}");
-                return;
-            }
-        };
-        self.gpu.ensure_device(&probe);
-        drop(probe);
-        for (handle, window, freecam, focused, editor_mode) in kept {
-            let mut game_window =
-                GameWindow::new(handle, window, &self.gpu, editor_mode, &self.scene_store);
-            game_window.freecam = freecam;
-            game_window.focused = focused;
-            game_window.window.request_redraw();
-            self.windows.insert(handle, game_window);
-        }
-    }
-
     // ── Background ────────────────────────────────────────────────────────────
 
     /// Back from the background: surfaces again, then the simulation.
@@ -1083,18 +1009,15 @@ impl PulsarApp {
             return;
         }
         // A device lost meanwhile gets new surfaces with the new one
-        // (`recover_lost_device`).
-        let lost = self
-            .gpu
-            .device_loss
-            .as_ref()
-            .is_some_and(engine_backend::services::device_loss::DeviceLoss::is_lost);
-        if !lost {
+        // (`recovery`).
+        let work = GpuWork::new(self.gpu.loss(), &self.scene_store);
+        if !work.is_lost() {
             for window in self.windows.values_mut() {
-                window.restore_surface(&self.gpu.instance);
+                work.run(|| window.restore_surface(&self.gpu.instance));
                 window.window.request_redraw();
             }
         }
+        self.recovery.back_in_foreground(Instant::now());
         for (handle, desc) in std::mem::take(&mut self.initial_windows) {
             self.open_window(event_loop, handle, desc);
         }
@@ -1130,36 +1053,69 @@ impl PulsarApp {
             }
         };
 
-        if self.gpu.device.is_none() {
+        self.winit_to_handle.insert(window.id(), handle);
+        let waiting = recovery::WaitingWindow {
+            handle,
+            window: window.clone(),
+            freecam: FreeCam::default(),
+            editor_mode: desc.editor_mode,
+        };
+        if self.recovery.is_waiting() {
+            self.waiting.push(waiting);
+            return;
+        }
+        if !self.gpu.has_device() {
             profiling::profile_scope!("Game::init_gpu_device");
             let temp_surface = self
                 .gpu
                 .instance
                 .create_surface(window.clone())
                 .expect("Failed to create surface for GPU init");
-            self.gpu.ensure_device(&temp_surface);
+            if let Err(error) = self.gpu.ensure_device(&temp_surface) {
+                panic!("The game cannot draw: {error}");
+            }
         }
 
-        let winit_id = window.id();
         let game_window = {
             profiling::profile_scope!("Game::create_window_renderer");
-            GameWindow::new(
-                handle,
-                window,
-                &self.gpu,
-                desc.editor_mode,
-                &self.scene_store,
-            )
+            // The renderer fills the scene's GPU copy: see `GpuWork::run`.
+            let _turn = self.scene_store.turn();
+            GpuWork::new(self.gpu.loss(), &self.scene_store).run(|| {
+                GameWindow::new(
+                    handle,
+                    window,
+                    &self.gpu,
+                    desc.editor_mode,
+                    &self.scene_store,
+                )
+            })
         };
-
-        self.winit_to_handle.insert(winit_id, handle);
+        let Some(game_window) = game_window else {
+            // Built with the others on the next device.
+            self.waiting.push(waiting);
+            return;
+        };
         self.windows.insert(handle, game_window);
         tracing::info!(id = handle.id(), title = %desc.title, "Window opened");
     }
 
     fn close_window(&mut self, handle: WindowHandle) {
-        if let Some(gw) = self.windows.remove(&handle) {
-            self.winit_to_handle.remove(&gw.window.id());
+        let closed = match self.windows.remove(&handle) {
+            Some(gw) => {
+                let (closed, panic) = gw.leave_device();
+                if let Some(panic) = panic {
+                    // Goes on when the device turns out not to be lost.
+                    GpuWork::new(self.gpu.loss(), &self.scene_store)
+                        .run(|| std::panic::resume_unwind(panic));
+                }
+                Some(closed)
+            }
+            None => (self.waiting.iter())
+                .position(|waiting| waiting.handle == handle)
+                .map(|at| self.waiting.swap_remove(at)),
+        };
+        if let Some(closed) = closed {
+            self.winit_to_handle.remove(&closed.window.id());
             self.bridge.remove_camera(handle);
             if self.focused_window == Some(handle) {
                 self.focused_window = None;
@@ -1169,6 +1125,11 @@ impl PulsarApp {
             }
             tracing::info!(id = handle.id(), "Window closed");
         }
+    }
+
+    /// Whether no window is left, those that wait for a device included.
+    fn all_closed(&self) -> bool {
+        self.windows.is_empty() && self.waiting.is_empty()
     }
 
     fn spawn_ecs_thread(&mut self) {
@@ -1275,6 +1236,8 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
             tick_loop.set_tick_rate_hz(rate);
         }
         tracing::info!(tick_rate_hz = rate, "Simulation tick rate");
+        self.control
+            .set_displays(window_options::displays(event_loop));
         self.late_look = self.content.settings().simulation.late_look;
         tracing::info!(late_look = self.late_look, "Late look");
         self.project_frame_rate_cap = project_frame_rate_cap();
@@ -1305,8 +1268,9 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
             self.apply_touch(input);
         }
         self.release_cursor();
+        let work = GpuWork::new(self.gpu.loss(), &self.scene_store);
         for window in self.windows.values_mut() {
-            window.release_surface();
+            work.run(|| window.release_surface());
         }
         tracing::info!("In the background");
     }
@@ -1328,7 +1292,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
             }
             WindowCommand::Close { handle } => {
                 self.close_window(handle);
-                if self.windows.is_empty() {
+                if self.all_closed() {
                     tracing::info!("All windows closed — exiting");
                     event_loop.exit();
                 }
@@ -1382,16 +1346,17 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
             WindowEvent::CloseRequested => {
                 self.release_cursor();
                 self.close_window(handle);
-                if self.windows.is_empty() {
+                if self.all_closed() {
                     event_loop.exit();
                 }
             }
 
+            WindowEvent::Moved(_) => self.note_display(),
+
             WindowEvent::Resized(size) => {
                 if let Some(gw) = self.windows.get_mut(&handle) {
-                    if let Some(device) = &self.gpu.device {
-                        gw.resize(device, size.width, size.height);
-                    }
+                    GpuWork::new(self.gpu.loss(), &self.scene_store)
+                        .run(|| gw.resize(&self.gpu.device(), size.width, size.height));
                 }
             }
 
@@ -1579,8 +1544,9 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 // bridge camera wins, then the SHARED world's (the view
                 // target's camera, the best CameraComponent, a Camera-typed
                 // entity), then the freecam. See `camera_selection`.
-                let background = self.throttle_background;
+                let unfocused_interval = self.unfocused_interval();
                 let frame_interval = self.frame_interval();
+                let work = GpuWork::new(self.gpu.loss(), &self.scene_store);
                 let scene_store = &self.scene_store;
                 let bridge = &self.bridge;
                 let view_targets = &self.view_targets;
@@ -1590,6 +1556,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 let late_look = self.late_look
                     && self.control.input_mode() == InputMode::Game
                     && !self.control.input_locked();
+                let time_scale = self.control.time_scale();
                 if let Some(gw) = self.windows.get_mut(&handle) {
                     // Lock wait, scene step and camera, for `frame_stats`.
                     let mut sampled = [std::time::Duration::ZERO; 3];
@@ -1598,7 +1565,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     if let Some(interval) = frame_interval {
                         gw.next_redraw = gw.cap.frame_drawn(interval, now);
                     }
-                    gw.render(pacer, self.control.time_scale(), |renderer| {
+                    let drawn = gw.render(&work, pacer, pointer, time_scale, |renderer, turn| {
                         let started = Instant::now();
                         {
                             profiling::profile_scope!("Game::step_scene");
@@ -1611,39 +1578,40 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                         // The view as the last tick left it, turned by the mouse
                         // motion no tick has consumed yet (`late_look`).
                         profiling::profile_scope!("Game::camera_for_frame");
-                        let (camera, late) =
-                            crate::late_look::read_with_pending_motion(pointer, |motion| {
-                                let store = scene_store.read_traced();
-                                let turn =
-                                    match (motion.filter(|_| late_look), view_targets.local()) {
-                                        (Some(motion), Some(pawn)) if motion != [0.0; 2] => {
-                                            engine_backend::scene::game_hooks::pending_view_turn(
-                                                &store.world,
-                                                pawn,
-                                                motion,
-                                            )
-                                        }
-                                        _ => None,
-                                    };
-                                let camera = camera_for_frame_turned(
-                                    bridge.camera(handle),
-                                    &store,
-                                    view_targets.local(),
-                                    turn.as_ref(),
-                                );
-                                (camera, turn.is_some())
-                            });
-                        if late {
+                        let motion = crate::late_look::pending_motion(pointer, turn);
+                        let store = scene_store.read_traced();
+                        let look = match (motion.filter(|_| late_look), view_targets.local()) {
+                            (Some(motion), Some(pawn)) if motion != [0.0; 2] => {
+                                engine_backend::scene::game_hooks::pending_view_turn(
+                                    &store.world,
+                                    pawn,
+                                    motion,
+                                )
+                            }
+                            _ => None,
+                        };
+                        let camera = camera_for_frame_turned(
+                            bridge.camera(handle),
+                            &store,
+                            view_targets.local(),
+                            look.as_ref(),
+                        );
+                        if look.is_some() {
                             crate::latency::look_shown(pointer.take_unshown_motion());
                         }
                         sampled[2] = stepped.elapsed();
                         camera
                     });
+                    if drawn.is_none() {
+                        return;
+                    }
                     gw.finish_stats(sampled);
                     // Asked of the window: one that never had focus gets no
                     // event saying so.
-                    if background && !gw.window.has_focus() {
-                        gw.next_redraw = gw.next_redraw.max(Instant::now() + BACKGROUND_FRAME);
+                    if let Some(interval) = unfocused_interval {
+                        if !gw.window.has_focus() {
+                            gw.next_redraw = gw.next_redraw.max(now + interval);
+                        }
                     }
                 }
             }
@@ -1665,13 +1633,10 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 self.drive_freecam(dx, dy);
             }
         }
-        if self
-            .gpu
-            .device_loss
-            .as_ref()
-            .is_some_and(engine_backend::services::device_loss::DeviceLoss::is_lost)
-        {
-            self.recover_lost_device();
+        if !self.follow_device_loss(event_loop) {
+            // The simulation goes on without a device, and may end the game.
+            self.follow_quit(event_loop);
+            return;
         }
         self.follow_game_control(event_loop);
         let now = Instant::now();
@@ -1692,13 +1657,14 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     &self.scene_store.read_traced(),
                     self.view_targets.local(),
                 ));
+        let work = GpuWork::new(self.gpu.loss(), &self.scene_store);
         for gw in self.windows.values_mut() {
             gw.freecam.set_suspended(suspended);
             gw.freecam.fly(dt, &gw.renderer);
             // A surface that could not be made on the way back to the
             // foreground: a redraw would only spin without it.
             if gw.surface.is_none() && now >= gw.next_redraw {
-                gw.restore_surface(&self.gpu.instance);
+                work.run(|| gw.restore_surface(&self.gpu.instance));
             }
             if now >= gw.next_redraw && gw.surface.is_some() {
                 gw.window.request_redraw();
@@ -1707,6 +1673,8 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
             }
         }
         event_loop.set_control_flow(match wake {
+            // Since the look above.
+            _ if work.is_lost() => ControlFlow::Poll,
             Some(at) => ControlFlow::WaitUntil(at),
             None => ControlFlow::Wait,
         });
