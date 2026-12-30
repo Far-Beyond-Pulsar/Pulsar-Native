@@ -4792,21 +4792,27 @@ dependencies = [
 name = "fluids_editor"
 version = "0.1.0"
 dependencies = [
+ "engine_backend",
  "engine_class_derive",
  "engine_fs",
  "fluids_component",
+ "glam 0.33.12",
  "gpui-ce",
  "plugin_editor_api",
  "plugin_manager",
+ "pulsar_gravity",
  "pulsar_reflection",
+ "pulsar_solids",
  "pulsar_world_registry",
  "rust-i18n",
+ "scenedb_api",
  "serde",
  "serde_json",
  "tempfile",
  "tracing",
  "ui",
  "ui_common",
+ "ui_level_editor",
 ]
 
 [[package]]
