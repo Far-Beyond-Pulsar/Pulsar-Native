@@ -19251,7 +19251,9 @@ dependencies = [
  "engine_class_derive",
  "glam 0.33.12",
  "pulsar_reflection",
+ "pulsar_scene_model",
  "pulsar_world_registry",
+ "scenedb_api",
  "serde",
  "serde_json",
  "tracing",
@@ -19265,6 +19267,7 @@ dependencies = [
  "engine_class_derive",
  "glam 0.33.12",
  "helio",
+ "pulsar_events",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_world_registry",
@@ -19302,8 +19305,10 @@ name = "splines_plugin"
 version = "0.1.1"
 dependencies = [
  "engine_backend",
+ "glam 0.33.12",
  "helio",
  "plugin_editor_api",
+ "pulsar_events",
  "pulsar_plugins",
  "pulsar_scene_model",
  "pulsar_world_registry",
