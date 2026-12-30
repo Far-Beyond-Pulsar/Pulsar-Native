@@ -6,7 +6,7 @@ use glam::{DMat4, DVec3, Vec3};
 use pulsar_scene_model::hierarchy_transform::world_matrix_of;
 use pulsar_scenedb::{Entity, World};
 
-use super::{local_bounds, local_hits, PickRay};
+use super::{PickRay, local_bounds, local_hits};
 use crate::scene::{SceneWorldExt, StableId};
 use crate::subsystems::render::helio_renderer::camera_ground::GroundQueries;
 
@@ -88,6 +88,35 @@ impl Surfaces {
             });
         }
         best.map(f64::from)
+    }
+
+    /// [`Self::cast`], with the unit outward side of the surface where the ray
+    /// meets it, measured by rays a little to either side. Faces the ray's
+    /// origin; against the ray where the neighbours miss (an edge).
+    pub fn cast_with_normal(
+        &self,
+        world: &World,
+        origin: DVec3,
+        direction: DVec3,
+    ) -> Option<(f64, DVec3)> {
+        const SPREAD: f64 = 1.0e-3;
+        let distance = self.cast(world, origin, direction)?;
+        let hit = origin + direction * distance;
+        let across = direction.any_orthonormal_vector();
+        let other = direction.cross(across);
+        // A neighbour of the hit: `None` when it misses or lands on something
+        // much nearer or farther.
+        let neighbour = |offset: DVec3| {
+            let aside = (direction + offset * SPREAD).normalize();
+            let at = origin + aside * self.cast(world, origin, aside)?;
+            ((at - hit).length() <= distance * SPREAD * 20.0).then_some(at - hit)
+        };
+        let side = |axis: DVec3| neighbour(axis).or_else(|| neighbour(-axis).map(|v| -v));
+        let normal = side(across)
+            .zip(side(other))
+            .and_then(|(a, b)| a.cross(b).try_normalize())
+            .map_or(-direction, |n| if n.dot(direction) > 0.0 { -n } else { n });
+        Some((distance, normal))
     }
 
     /// The height of the ground straight below `from`: the higher of the content's surface and
