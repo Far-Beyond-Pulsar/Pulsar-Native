@@ -1,13 +1,14 @@
-//! Per-frame driving of the embedded game: honouring stop and start requests,
-//! starting it (in the editor, or by loading the game library), ticking it
-//! and blitting its output.
+//! Per-frame looking after the embedded game: honouring stop and start
+//! requests, starting its thread (in the editor, or by loading the game
+//! library), passing on what is asked of it and reading how it is doing.
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
-use engine_backend::services::{PieBlit, PieHost, PieLibraryCopy};
+use engine_backend::services::{PieHost, PieLibraryCopy};
 use gpui::WgpuSurfaceHandle;
 use pulsar_game::embed::{InEditorGame, InEditorStart};
 
+use super::game_thread::{GameHost, GameThread, Stage};
 use super::running::{EditorHosted, RunningGame};
 use super::GameViewport;
 use crate::state::PieStartRequest;
@@ -42,11 +43,9 @@ fn play_end(
 }
 
 impl GameViewport {
-    /// Drive the game while the tab is not painted (another tab in front, the
-    /// window minimized): requests are honoured and the simulation advances,
-    /// nothing is drawn unless a screenshot is asked for. Runs on the UI
-    /// thread, as painting does, which is the one thread a game may be called
-    /// from.
+    /// Look after the game while the tab is not painted (another tab in front,
+    /// the window minimized): requests are honoured and the game is told that
+    /// nothing shows it.
     ///
     /// A lost GPU device waits for the next paint, which has the window that
     /// makes the new surface.
@@ -58,7 +57,7 @@ impl GameViewport {
             return;
         };
         let (w, h) = surface.size();
-        self.drive(&surface, None, false, w, h);
+        self.drive(&surface, false, w, h);
         // The game still writes to GPU buffers (loaded assets, components with
         // lists), and wgpu holds what is written until a submit. In a
         // minimized window nothing else on this device submits.
@@ -71,18 +70,9 @@ impl GameViewport {
         }
     }
 
-    /// Load a pending game, honour a stop request and tick the active game.
-    /// Not `painted`, nothing shows it, so it draws nothing but the frame of
-    /// a requested screenshot. A game library's picture is copied into
-    /// `view`.
-    pub(super) fn drive(
-        &mut self,
-        surface: &WgpuSurfaceHandle,
-        view: Option<&wgpu::TextureView>,
-        painted: bool,
-        w: u32,
-        h: u32,
-    ) {
+    /// Start a pending game, honour a stop request and look after the active
+    /// game. `painted`: the tab is on screen.
+    pub(super) fn drive(&mut self, surface: &WgpuSurfaceHandle, painted: bool, w: u32, h: u32) {
         let (stop, pending) = self.take_play_requests();
         if stop {
             self.stop_game();
@@ -92,29 +82,11 @@ impl GameViewport {
         if let Some(req) = pending {
             self.load_game(surface, req, w, h);
         }
-        let screenshot = {
-            let state = self.shared_state.read();
-            state.play.pie.pending_screenshot.is_some()
-        };
-        let (size, ready) = self.unseen.plan(painted, (w, h), screenshot);
-        // An in-editor game draws on the render thread into the surface, which
-        // nobody composites while unseen (and is a pixel when minimized): draw
-        // a screenshot's frames here instead.
-        let offscreen =
-            screenshot && !painted && self.game.as_ref().is_some_and(RunningGame::is_in_editor);
-        let draw = painted || (screenshot && !offscreen);
-        self.tick_game(size.0, size.1, draw, surface.is_device_lost());
-        if offscreen {
-            if let Some(game) = &mut self.game {
-                game.draw_offscreen(size.0, size.1);
-            }
+        match &mut self.game {
+            Some(game) => game.set_view(painted, w, h),
+            None => self.refuse_screenshot(),
         }
-        if screenshot && ready {
-            self.serve_screenshot(surface);
-        }
-        if let Some(view) = view {
-            self.blit_game(surface, view);
-        }
+        self.check_on_game(surface.is_device_lost());
     }
 
     /// Take the stop flag and the pending start from the shared play state.
@@ -177,6 +149,7 @@ impl GameViewport {
         }
         self.frame_times.report_and_reset();
         self.loaded = None;
+        self.loading = None;
         self.play_hold = None;
         self.waiting_for_memory = None;
         self.release();
@@ -255,145 +228,101 @@ impl GameViewport {
         // before the game allocates.
         let _ = surface.device().poll(wgpu::PollType::Poll);
         // Before the start: one that fails may have changed the world by then.
-        self.shared_state.write().play.pie.game_had_world = true;
-        let started = match &req.library {
-            Some(library) => self.load_library(surface, &req, library, w, h),
-            None => self.start_in_editor(surface, &req, w, h),
-        };
-        match started {
+        {
+            let mut st = self.shared_state.write();
+            st.play.pie.game_had_world = true;
+            // The game has the world from here on: a Stop waits for its
+            // thread to let go of it before the world is restored.
+            st.play.pie.active = true;
+            st.play.pie.supports_control = false;
+            st.play.pie.paused = false;
+        }
+        match self.spawn_game(surface, &req, w, h) {
             Ok(game) => {
-                if let Some(hold) = &mut self.play_hold {
-                    hold.game_loaded();
-                }
-                let mut st = self.shared_state.write();
-                st.play.pie.active = true;
-                st.play.pie.last_error = None;
-                st.play.pie.supports_control = game.has_simulation_control();
-                st.play.pie.paused = false;
-                st.play.pie.loaded_artifact = req.library.clone().zip(req.library_built);
-                drop(st);
                 self.game = Some(game);
-                // A later restart reads the project again: it may have changed.
-                self.loaded = Some(PieStartRequest {
-                    content: Default::default(),
-                    // A later load makes its own copy.
-                    library_copy: None,
-                    ..req.clone()
-                });
-                self.last_frame = Instant::now();
+                self.was_running_before = was_running;
+                self.loading = Some(req);
             }
-            Err(e) => {
-                tracing::error!("PiE load failed: {e}");
-                self.play_hold = None;
-                // On a failed reload the previous game is already gone;
-                // surface why instead of leaving a dead viewport silent.
-                let mut st = self.shared_state.write();
-                st.play.pie.active = false;
-                st.play.pie.last_error = Some(if was_running {
-                    format!("Hot reload failed — game stopped. {e}")
-                } else {
-                    e
-                });
-            }
+            Err(error) => self.start_failed(error, was_running),
         }
     }
 
-    /// Start the game in the editor's process, on the editor's world and the
-    /// viewport's GPU device.
-    fn start_in_editor(
+    /// Start the game's thread, which starts the game.
+    fn spawn_game(
         &self,
         surface: &WgpuSurfaceHandle,
         req: &PieStartRequest,
         w: u32,
         h: u32,
-    ) -> Result<RunningGame, String> {
-        let frame_times = self.frame_times.clone();
-        let output = Arc::new(
-            ui_helio_viewport::SurfaceTarget::new(
-                surface.clone(),
-                self.frames_published.clone(),
-                self.display_refresh_millihertz.clone(),
-            )
-            .on_publish(move || frame_times.game_frame()),
-        );
-        let start = InEditorStart {
-            output,
-            device: surface.device().clone(),
-            queue: surface.queue().clone(),
-            color_format: surface.format(),
-            width: w,
-            height: h,
-            world: self.shared_state.read().scene.shared_scene(),
-            project_root: req.project_root.clone(),
-            scene_path: req.scene_path.clone(),
-            level_name: req.level_name.clone(),
-            view: req
-                .view
-                .as_ref()
-                .map(|view| (view.position, view.yaw, view.pitch)),
-            content: req.content.clone(),
+    ) -> Result<GameThread, String> {
+        let host = GameHost {
+            shared_state: self.shared_state.clone(),
+            surface: surface.clone(),
+            frames_published: self.frames_published.clone(),
+            display_refresh_millihertz: self.display_refresh_millihertz.clone(),
+            frame_times: self.frame_times.clone(),
         };
-        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| InEditorGame::start(start)))
-            .map_err(|_| "The game panicked while starting".to_string())?
-            .map(|game| RunningGame::Editor(Box::new(EditorHosted::new(game))))
-    }
-
-    /// Load the project's compiled game library.
-    fn load_library(
-        &self,
-        surface: &WgpuSurfaceHandle,
-        req: &PieStartRequest,
-        library: &std::path::Path,
-        w: u32,
-        h: u32,
-    ) -> Result<RunningGame, String> {
-        // ABI v2: hand the guest THE editor's world -- one count is
-        // transferred for the session; the editor keeps its own. The
-        // guest adopts it, so mid-session edits and gameplay mutations
-        // meet in one world.
-        let shared_world = self.shared_state.read().scene.shared_scene();
-        let copy = match &req.library_copy {
-            Some(copy) => copy.clone(),
-            // The same build again (a new GPU device): copied here.
-            None => Arc::new(PieLibraryCopy::new(library)?),
-        };
-        // SAFETY: `PieHost::load` requires `device`/`queue` to be valid for
-        // the call and the game library to share the editor's `wgpu`
-        // version. Both handles are borrowed from `surface`, which outlives
-        // this call; the game library is the project's own `cdylib`, built
-        // by the editor's play-in-editor build step against this workspace's
-        // `wgpu`. The ABI-version check inside `load` guards the struct
-        // contract. `shared_world` is an owned `SharedScene`, so the count
-        // handed to the guest is ours to transfer.
-        unsafe {
-            PieHost::load(
-                copy,
-                surface.device(),
-                surface.queue(),
-                surface.format(),
-                w,
-                h,
-                &req.project_root,
-                Some(&req.scene_path),
-                shared_world,
-                req.reload,
-                req.view.as_ref().map(|view| {
-                    engine_backend::subsystems::render::EditorCameraState {
-                        position: view.position,
-                        yaw: view.yaw,
-                        pitch: view.pitch,
-                    }
-                }),
-                req.level_name.as_deref(),
-            )
+        let world = self.shared_state.read().scene.shared_scene();
+        let surface = surface.clone();
+        let req = req.clone();
+        match req.library.clone() {
+            Some(library) => GameThread::spawn(host, false, move || {
+                load_library(&surface, &req, &library, world, w, h)
+            }),
+            None => {
+                let frame_times = self.frame_times.clone();
+                let output = Arc::new(
+                    ui_helio_viewport::SurfaceTarget::new(
+                        surface.clone(),
+                        self.frames_published.clone(),
+                        self.display_refresh_millihertz.clone(),
+                    )
+                    .on_publish(move || frame_times.game_frame()),
+                );
+                GameThread::spawn(host, true, move || {
+                    start_in_editor(&surface, output, req, world, w, h)
+                })
+            }
         }
-        .map(|host| RunningGame::Library(Box::new(host)))
     }
 
-    /// Feed the running game its queued asset updates and pause/step
-    /// requests, then advance it to now, with a frame drawn if `draw`.
-    fn tick_game(&mut self, w: u32, h: u32, draw: bool, device_lost: bool) {
-        let Some(host) = self.game.as_mut() else {
+    fn start_failed(&mut self, error: String, was_running: bool) {
+        tracing::error!("PiE load failed: {error}");
+        self.play_hold = None;
+        // On a failed reload the previous game is already gone;
+        // surface why instead of leaving a dead viewport silent.
+        let mut st = self.shared_state.write();
+        st.play.pie.active = false;
+        st.play.pie.last_error = Some(if was_running {
+            format!("Hot reload failed — game stopped. {error}")
+        } else {
+            error
+        });
+    }
+
+    /// The game started: remember what it was started from.
+    fn started(&mut self, req: PieStartRequest, supports_control: bool) {
+        if let Some(hold) = &mut self.play_hold {
+            hold.game_loaded();
+        }
+        let mut st = self.shared_state.write();
+        st.play.pie.last_error = None;
+        st.play.pie.supports_control = supports_control;
+        st.play.pie.loaded_artifact = req.library.clone().zip(req.library_built);
+        drop(st);
+        // A later restart reads the project again: it may have changed.
+        self.loaded = Some(PieStartRequest {
+            content: Default::default(),
+            // A later load makes its own copy.
+            library_copy: None,
+            ..req
+        });
+    }
+
+    /// Pass on queued asset updates and pause/step requests, and act on what
+    /// the game reports.
+    fn check_on_game(&mut self, device_lost: bool) {
+        let Some(game) = &self.game else {
             return;
         };
         // Class edits made while playing: the game reloads them
@@ -406,48 +335,55 @@ impl GameViewport {
                 std::mem::take(&mut st.play.pie.step_request),
             )
         };
-        for event in &pending {
-            host.asset_updated(event);
+        // An in-editor game hears the editor's asset bus itself.
+        if !game.is_in_editor() {
+            for event in pending {
+                game.asset_updated(event);
+            }
         }
-        // Pause / step, wired to the game's TickLoop.
-        match pause {
-            Some(true) => {
-                host.pause();
-            }
-            Some(false) => {
-                host.resume();
-            }
-            None => {}
+        if let Some(paused) = pause {
+            game.set_paused(paused);
         }
         if step > 0 {
-            host.step(step);
+            game.step(step);
         }
-        if draw {
-            host.resize(w, h);
+
+        // Looked at before the status: a thread that ends says why first.
+        let died = game.has_died();
+        let (stage, paused, problems, quit_requested, draw_failure) = {
+            let mut status = game.status();
+            (
+                status.stage.clone(),
+                status.paused,
+                std::mem::take(&mut status.problems),
+                status.quit_requested,
+                status.draw_failure.clone(),
+            )
+        };
+        match stage {
+            Stage::Failed(error) => {
+                self.game = None;
+                self.loading = None;
+                self.start_failed(error, self.was_running_before);
+                return;
+            }
+            Stage::Running { supports_control } => {
+                if let Some(req) = self.loading.take() {
+                    self.started(req, supports_control);
+                }
+            }
+            Stage::Starting => {}
         }
-        host.set_drawing(draw);
-        if !draw {
-            self.frame_times.gap();
-        }
-        let now = Instant::now();
-        let dt = now.duration_since(self.last_frame).as_secs_f32().min(0.1);
-        self.last_frame = now;
-        host.tick(dt);
-        self.frame_times.tick(now.elapsed());
-        Self::report_problems(host, &self.shared_state);
+        self.report_problems(problems, paused);
         // Quit Game and a game that cannot be drawn end Play, as Stop does;
         // the next frame shuts the game down and restores the editor's world.
         let stopping = {
             let st = self.shared_state.read();
             st.play.pie.stop_requested || st.play.pie.restore_after_stop
         };
-        let end = play_end(
-            stopping,
-            device_lost,
-            host.draw_failure(),
-            host.quit_requested(),
-        );
-        match end {
+        let draw_failure = draw_failure
+            .or_else(|| died.then(|| "the game's thread stopped unexpectedly".to_string()));
+        match play_end(stopping, device_lost, draw_failure, quit_requested) {
             None => return,
             Some(PlayEnd::Quit) => tracing::info!("PiE: the game quit; stopping Play"),
             Some(PlayEnd::DrawFailed(reason)) => {
@@ -462,24 +398,90 @@ impl GameViewport {
         self.captured = false;
         crate::ui::panel::pie::end_pie(self.shared_state.clone());
     }
+}
 
-    /// Copy a game library's offscreen texture into the surface's back buffer.
-    fn blit_game(&mut self, surface: &WgpuSurfaceHandle, view: &wgpu::TextureView) {
-        if self.game_draws_itself() {
-            return;
-        }
-        let format = surface.format();
-        if self.pie_blit.as_ref().map(|b| b.format) != Some(format) {
-            self.pie_blit = Some(PieBlit::new(surface.device(), format));
-        }
-        if let (Some(blit), Some(game)) = (self.pie_blit.as_mut(), self.game.as_ref()) {
-            // The texture is only used for this blit, while the game is
-            // borrowed.
-            if let Some(tex) = game.out_texture() {
-                blit.blit(surface.device(), surface.queue(), &tex, view);
-            }
-        }
+/// Start the game in the editor's process, on the editor's world and the
+/// viewport's GPU device. Runs on the game's thread.
+fn start_in_editor(
+    surface: &WgpuSurfaceHandle,
+    output: Arc<ui_helio_viewport::SurfaceTarget>,
+    req: PieStartRequest,
+    world: engine_backend::scene::SharedScene,
+    w: u32,
+    h: u32,
+) -> Result<RunningGame, String> {
+    let start = InEditorStart {
+        output,
+        device: surface.device().clone(),
+        queue: surface.queue().clone(),
+        color_format: surface.format(),
+        width: w,
+        height: h,
+        world,
+        project_root: req.project_root,
+        scene_path: req.scene_path,
+        level_name: req.level_name,
+        view: req
+            .view
+            .as_ref()
+            .map(|view| (view.position, view.yaw, view.pitch)),
+        content: req.content,
+    };
+    InEditorGame::start(start).map(|game| RunningGame::Editor(Box::new(EditorHosted::new(game))))
+}
+
+/// Load the project's compiled game library. Runs on the game's thread, the
+/// only one the library is then called from.
+fn load_library(
+    surface: &WgpuSurfaceHandle,
+    req: &PieStartRequest,
+    library: &std::path::Path,
+    // ABI v2: hand the guest THE editor's world -- one count is
+    // transferred for the session; the editor keeps its own. The
+    // guest adopts it, so mid-session edits and gameplay mutations
+    // meet in one world.
+    shared_world: engine_backend::scene::SharedScene,
+    w: u32,
+    h: u32,
+) -> Result<RunningGame, String> {
+    let copy = match &req.library_copy {
+        Some(copy) => copy.clone(),
+        // The same build again (a new GPU device): copied here.
+        None => Arc::new(PieLibraryCopy::new(library)?),
+    };
+    // The library's setup submits to the shared device.
+    let _permission = surface.submit_guard();
+    // SAFETY: `PieHost::load` requires `device`/`queue` to be valid for
+    // the call and the game library to share the editor's `wgpu`
+    // version. Both handles are borrowed from `surface`, which outlives
+    // this call; the game library is the project's own `cdylib`, built
+    // by the editor's play-in-editor build step against this workspace's
+    // `wgpu`. The ABI-version check inside `load` guards the struct
+    // contract. `shared_world` is an owned `SharedScene`, so the count
+    // handed to the guest is ours to transfer.
+    unsafe {
+        PieHost::load(
+            copy,
+            surface.device(),
+            surface.queue(),
+            surface.format(),
+            w,
+            h,
+            &req.project_root,
+            Some(&req.scene_path),
+            shared_world,
+            req.reload,
+            req.view.as_ref().map(
+                |view| engine_backend::subsystems::render::EditorCameraState {
+                    position: view.position,
+                    yaw: view.yaw,
+                    pitch: view.pitch,
+                },
+            ),
+            req.level_name.as_deref(),
+        )
     }
+    .map(|host| RunningGame::Library(Box::new(host)))
 }
 
 #[cfg(test)]
