@@ -28,6 +28,7 @@ use std::collections::{BTreeMap, HashMap};
 
 pub(crate) mod arrival;
 pub mod classes;
+pub mod clipboard;
 pub mod collab;
 pub mod components;
 pub mod create;

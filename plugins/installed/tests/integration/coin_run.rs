@@ -1,0 +1,273 @@
+//! The `assets/examples/coin_run` sample game, packaged and played headless to
+//! the end: two steps into the lava cost a life and the character respawns,
+//! five coins win the match and the level starts again.
+
+use std::path::Path;
+use std::sync::{Arc, Mutex};
+
+use installed_plugins as _;
+
+use engine_backend::scene::{attachments, hierarchy_transform, SceneWorldExt, Transform};
+use installed_plugins::gameplay_plugin::health::HealthComponent;
+use installed_plugins::ui_editor_plugin::model::ValueClass;
+use installed_plugins::ui_editor_plugin::widget_component::WidgetComponent;
+use pulsar_content::ContentRoot;
+use pulsar_core::TickMode;
+use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
+use pulsar_game::tick::TickLoop;
+use pulsar_script_vm::Value as Script;
+use pulsar_traits::builtin::PLAYER_CHARACTER_ROLE;
+
+use crate::common::blueprint_game::package_loose;
+use crate::common::session::session;
+
+/// Where the level puts the coins, on the ground plane.
+const COINS: [[f64; 2]; 5] = [
+    [0.0, 6.0],
+    [-8.0, 2.0],
+    [8.0, 2.0],
+    [-6.0, -9.0],
+    [6.0, -10.0],
+];
+const START: [f64; 2] = [0.0, 12.0];
+const LAVA: [f64; 2] = [0.0, -3.0];
+/// Ticks a step may take before the run is called stuck.
+const BUDGET: u64 = 600;
+
+#[derive(Debug, Default)]
+struct Seen {
+    pawn: Option<u64>,
+    position: [f64; 3],
+    health: Option<f32>,
+    coins: i64,
+    lives: i64,
+    result: Option<bool>,
+    coins_text: String,
+    message: String,
+}
+
+fn see(game: &TickLoop) -> Seen {
+    let mut seen = Seen::default();
+    let driver = game.scripts.as_ref().expect("scripting").lock().unwrap();
+    let store = game.scene_store.read();
+    let world = &store.world;
+    seen.result = driver.match_result();
+    if let Some(pawn) = driver.role_entity(PLAYER_CHARACTER_ROLE) {
+        if driver.possessed_pawn() == Some(pawn) {
+            seen.pawn = Some(pawn.bits());
+        }
+        if let Some(transform) = world.get::<Transform>(pawn) {
+            seen.position = transform.load().position.map(f64::from);
+        }
+        seen.health = attachments::instances(world, pawn)
+            .into_iter()
+            .find_map(|c| world.get::<HealthComponent>(c).map(|h| h.health));
+    }
+    let Some(rules) = world.entity_for("rules") else {
+        return seen;
+    };
+    if let Some(id) = driver.instance_of(rules) {
+        let int = |name: &str| match driver.runtime().variable(id, name) {
+            Some(Script::Int(value)) => *value,
+            _ => -1,
+        };
+        seen.coins = int("coins");
+        seen.lives = int("lives");
+    }
+    let hud = attachments::instances(world, rules)
+        .into_iter()
+        .find_map(|c| world.get::<WidgetComponent>(c));
+    if let Some(hud) = hud {
+        let text = |name: &str| {
+            let value = hud.parameter_value(name, ValueClass::Text);
+            value.as_str().unwrap_or_default().to_owned()
+        };
+        seen.coins_text = text("Coins");
+        seen.message = text("Message");
+    }
+    seen
+}
+
+/// Put the player's character on the ground plane at `[x, z]`, as high as it
+/// stands.
+fn walk_to(game: &mut TickLoop, [x, z]: [f64; 2]) {
+    let pawn = game
+        .scripts
+        .as_ref()
+        .expect("scripting")
+        .lock()
+        .unwrap()
+        .role_entity(PLAYER_CHARACTER_ROLE)
+        .expect("a character");
+    let store = game.scene_store.write();
+    let mut pose = store
+        .world
+        .get::<Transform>(pawn)
+        .expect("a transform")
+        .load();
+    pose.position[0] = x as _;
+    pose.position[2] = z as _;
+    hierarchy_transform::set_world_transform(&store.world, pawn, pose);
+}
+
+/// One step of the playthrough: where to go first, and what has to happen
+/// before the next step begins.
+struct Step {
+    name: String,
+    go: Option<[f64; 2]>,
+    /// Ticks to wait even when `done` already holds.
+    settle: u64,
+    done: Box<dyn Fn(&Seen, &Seen) -> bool + Send>,
+}
+
+fn step(
+    name: impl Into<String>,
+    go: Option<[f64; 2]>,
+    settle: u64,
+    done: impl Fn(&Seen, &Seen) -> bool + Send + 'static,
+) -> Step {
+    Step {
+        name: name.into(),
+        go,
+        settle,
+        done: Box::new(done),
+    }
+}
+
+/// The playthrough. `done` sees what there is now and what there was when the
+/// step began.
+fn playthrough() -> Vec<Step> {
+    let mut steps = vec![
+        step("the character stands", None, 60, |now, _| {
+            now.pawn.is_some() && now.health == Some(100.0) && now.lives == 3
+        }),
+        step("the lava burns", Some(LAVA), 1, |now, _| {
+            now.health == Some(50.0)
+        }),
+        step("out of the lava", Some(START), 30, |now, _| {
+            now.health == Some(50.0)
+        }),
+        step("the lava kills", Some(LAVA), 1, |now, _| now.lives == 2),
+        step("the character respawns", None, 1, |now, before| {
+            now.pawn.is_some()
+                && now.pawn != before.pawn
+                && now.health == Some(100.0)
+                && (now.position[2] - START[1]).abs() < 0.5
+        }),
+        step("the new character stands", None, 30, |_, _| true),
+    ];
+    for (index, coin) in COINS.into_iter().enumerate() {
+        let count = index as i64 + 1;
+        steps.push(step(
+            format!("coin {count}"),
+            Some(coin),
+            10,
+            move |now, _| now.coins == count && now.coins_text == format!("Coins {count} / 5"),
+        ));
+    }
+    steps.push(step("the match is won", None, 1, |now, _| {
+        now.result == Some(true) && now.message == "You win!"
+    }));
+    steps.push(step("the level starts again", None, 1, |now, _| {
+        now.result.is_none() && now.coins == 0 && now.lives == 3 && now.pawn.is_some()
+    }));
+    steps
+}
+
+struct Player {
+    steps: std::vec::IntoIter<Step>,
+    current: Option<Step>,
+    began: u64,
+    tick: u64,
+    before: Seen,
+}
+
+impl Player {
+    fn play(&mut self, game: &mut TickLoop) {
+        self.tick += 1;
+        let Some(current) = &self.current else {
+            return;
+        };
+        let now = see(game);
+        let waited = self.tick - self.began;
+        if waited >= current.settle && (current.done)(&now, &self.before) {
+            self.current = self.steps.next();
+            self.began = self.tick;
+            self.before = now;
+            if let Some(to) = self.current.as_ref().and_then(|step| step.go) {
+                walk_to(game, to);
+            }
+            return;
+        }
+        assert!(waited < BUDGET, "stuck at \"{}\": {now:?}", current.name);
+    }
+}
+
+fn copy(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let target = to.join(entry.file_name());
+        if entry.file_type().unwrap().is_dir() {
+            // Not what an editor session left behind.
+            if entry.file_name() != "target" {
+                copy(&entry.path(), &target);
+            }
+        } else {
+            std::fs::copy(entry.path(), target).unwrap();
+        }
+    }
+}
+
+#[test]
+fn coin_run_is_played_to_the_end() {
+    let _one = session();
+    // Packaging compiles the classes into the project, so it works on a copy.
+    let source = tempfile::tempdir().unwrap();
+    copy(
+        &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/examples/coin_run"),
+        source.path(),
+    );
+    let out = tempfile::tempdir().unwrap();
+    package_loose(source.path(), out.path());
+    let content = ContentRoot::open(out.path().join("Content")).unwrap();
+    content.install();
+
+    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
+    game.enable_project_scripting().expect("scripting starts");
+    let mut steps = playthrough().into_iter();
+    let player = Arc::new(Mutex::new(Player {
+        current: steps.next(),
+        steps,
+        began: 0,
+        tick: 0,
+        before: Seen::default(),
+    }));
+    let playing = Arc::clone(&player);
+    let report = standalone::run_headless_with(
+        &mut game,
+        &content,
+        // Enough for every wait in the game's rules, and then some.
+        1500,
+        HeadlessHooks {
+            after_load: None,
+            after_tick: Some(Box::new(move |game: &mut TickLoop, _| {
+                installed_plugins::physics_plugin::wait_idle(game.session());
+                playing.lock().unwrap().play(game);
+            })),
+        },
+    )
+    .expect("the headless run completes");
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    let player = player.lock().unwrap();
+    assert!(
+        player.current.is_none(),
+        "the run ended during \"{}\"",
+        player.current.as_ref().map_or("", |step| &step.name)
+    );
+    assert_eq!(
+        report.levels_loaded,
+        ["scene/default.level", "scene/default.level"],
+        "won, then restarted"
+    );
+}

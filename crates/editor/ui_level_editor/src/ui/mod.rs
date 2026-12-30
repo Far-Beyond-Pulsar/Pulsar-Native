@@ -1,7 +1,7 @@
 //! Panels of the level editor: hierarchy, properties, viewport, toolbar, world settings and
 //! the `LevelEditorPanel` that hosts them.
 
-mod actions;
+pub(crate) mod actions;
 mod environment_config_window;
 pub(crate) use ui_common::frame_pump;
 pub(crate) mod hierarchy;
