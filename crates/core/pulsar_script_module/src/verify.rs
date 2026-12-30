@@ -119,6 +119,16 @@ fn verify_variable_rules(module: &Module) -> Result<(), VerifyError> {
         }
     }
     seen.clear();
+    for &unsaved in &module.unsaved {
+        let var = variable(unsaved, "unsaved")?;
+        if !seen.insert(unsaved) {
+            return Err(VerifyError::module(format!(
+                "variable `{}` is left out of saves twice",
+                var.name
+            )));
+        }
+    }
+    seen.clear();
     for watched in &module.watched {
         let var = variable(watched.variable, "watched")?;
         if !seen.insert(watched.variable) {

@@ -704,6 +704,12 @@ impl TickLoop {
         let streaming = self.levels.streaming.take();
         let mut store = self.scene_store.write_traced();
         let world = &mut store.world;
+        // The next level starts running, also when a pause menu asked for it.
+        if let Some(presentation) =
+            pulsar_world_registry::pulsar_scene_model::presentation::get(world)
+        {
+            presentation.set_game_paused(false);
+        }
         if let Some(mut streaming) = streaming {
             let gone = streaming.end();
             events::tell(world, self.component_runtime.scope_mut(), &gone);

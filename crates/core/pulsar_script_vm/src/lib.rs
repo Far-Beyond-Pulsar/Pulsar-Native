@@ -59,7 +59,7 @@ pub use debugger::{
 };
 pub use error::{LinkError, ScriptError, ScriptErrorKind, VerifyError};
 pub use events::{EventCatalog, EventSignature, EventSink, EventTarget};
-pub use interp::{Budget, Completion, Continuation, Vm, DEFAULT_MAX_DEPTH};
+pub use interp::{Budget, Completion, Continuation, FrameState, Vm, DEFAULT_MAX_DEPTH};
 pub use latent::{Fired, Latent, Timer, Wake};
 pub use library::{
     ForwardingAllocator, HostAllocator, LibraryError, LibraryId, LibraryRegistrar, NativeLibraries,

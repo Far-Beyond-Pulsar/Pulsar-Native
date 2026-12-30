@@ -42,13 +42,13 @@ use serde::{Deserialize, Serialize};
 
 use crate::types::Type;
 
-/// Bumped on any incompatible change to the format. Version 7 added
-/// [`Module::remote`]; version 6 added
+/// Bumped on any incompatible change to the format. Version 8 added
+/// [`Module::unsaved`]; version 7 added [`Module::remote`]; version 6 added
 /// [`Module::replicated`] and [`Module::watched`]; version 5 added
 /// component-reference subscriptions; version 3 added [`Constant::Value`],
 /// [`Variable::id`] and [`Module::class_version`]; version 2 added
 /// [`Module::events`] and [`Module::subscriptions`].
-pub const FORMAT_VERSION: u32 = 7;
+pub const FORMAT_VERSION: u32 = 8;
 
 /// The oldest format version this VM still reads. Version 1 modules have
 /// no events or subscriptions (both default to empty).
@@ -127,6 +127,10 @@ pub struct Module {
     /// The functions that may have to run on another machine.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub remote: Vec<Remote>,
+    /// Indices in [`Module::variables`] of the variables a saved game leaves
+    /// out: after a load they have what the level starts them with.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub unsaved: Vec<u32>,
 }
 
 /// A function of which a multiplayer game decides where a call runs. Its code
@@ -232,6 +236,7 @@ impl Module {
             replicated: Vec::new(),
             watched: Vec::new(),
             remote: Vec::new(),
+            unsaved: Vec::new(),
         }
     }
 

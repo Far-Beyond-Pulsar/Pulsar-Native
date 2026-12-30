@@ -13,12 +13,13 @@
 //! plain string either way.
 
 use pulsar_scenedb::Entity;
-use pulsar_script_vm::{Host, NativeFn, NativeRegistration};
+use pulsar_script_vm::{Host, NativeFn, NativeRegistration, ScriptError};
 
 use super::commands::{queue, WorldCommand};
 use super::driver::GameInstanceEntity;
 use crate::game_control::{HostRequest, InputMode};
 use pulsar_traits::builtin::{GAME_MODE_ROLE, GAME_STATE_ROLE};
+use pulsar_world_registry::pulsar_scene_model::presentation;
 
 /// Called by [`new_runtime`](super::new_runtime) so the linker keeps this
 /// module's registrations in every host that builds the engine's runtime.
@@ -139,6 +140,47 @@ inventory::submit! {
                 .build(|fps: i64| {
                     let fps = u32::try_from(fps.max(0)).unwrap_or(u32::MAX);
                     request("game::set_frame_rate_cap", HostRequest::SetFrameRateCap(fps));
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::set_paused")
+                .doc(
+                    "Pause the game, or go on. While paused, game time stands still: physics, \
+                     animation, timers and `wait` do not move, `tick` gets a delta of 0, and \
+                     input actions that do not work while paused are silent. Menus, events and \
+                     saving go on (show the menu and set the input mode to `UI` yourself). A \
+                     level load ends the pause. A client of a multiplayer game cannot pause it.",
+                )
+                .attr("category", "Game")
+                .attr("display_name", "Set Game Paused")
+                .params(["paused"])
+                .build(|host: &mut Host<'_>, paused: bool| -> Result<(), ScriptError> {
+                    if !pulsar_class::replication::has_authority(host.world()) {
+                        tracing::warn!("game::set_paused: only the server can pause the game");
+                        return Ok(());
+                    }
+                    presentation::of(host.world_mut()?).set_game_paused(paused);
+                    Ok(())
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::is_paused")
+                .doc("Whether the game is paused (`game::set_paused`).")
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Is Game Paused")
+                .build(|host: &mut Host<'_>| {
+                    presentation::get(host.world()).is_some_and(|p| p.game_paused())
                 })
         },
     }

@@ -114,6 +114,7 @@ pub struct ModuleBuilder<'n> {
     subscriptions: Vec<Subscription>,
     class_version: u32,
     replicated: Vec<Replicated>,
+    unsaved: Vec<u32>,
     watched: Vec<Watched>,
     remote: Vec<Remote>,
 }
@@ -136,6 +137,7 @@ impl<'n> ModuleBuilder<'n> {
             subscriptions: Vec::new(),
             class_version: 0,
             replicated: Vec::new(),
+            unsaved: Vec::new(),
             watched: Vec::new(),
             remote: Vec::new(),
         }
@@ -240,6 +242,14 @@ impl<'n> ModuleBuilder<'n> {
     pub fn replicate_variable(&mut self, var: u32, to: ReplicateTo) {
         let replicated = Replicated { variable: var, to };
         self.replicated.push(replicated);
+    }
+
+    /// Saved games leave variable `var` out: a loaded game starts it as the
+    /// level does.
+    pub fn leave_out_of_saves(&mut self, var: u32) {
+        if !self.unsaved.contains(&var) {
+            self.unsaved.push(var);
+        }
     }
 
     /// Run `handler`, which takes and returns nothing, when variable `var`
@@ -554,6 +564,7 @@ impl<'n> ModuleBuilder<'n> {
         let mut module = Module::new(self.name);
         module.class_version = self.class_version;
         module.replicated = self.replicated;
+        module.unsaved = self.unsaved;
         module.watched = self.watched;
         module.remote = self.remote;
         module.constants = self.constants;

@@ -76,6 +76,16 @@ pub(crate) struct Referred {
     pub id: String,
     /// The save holds it, or it is the session's own (the game instance).
     pub kept: bool,
+    /// The entity is this component instance of the object `id`.
+    pub part: Option<ReferredPart>,
+}
+
+/// Which component instance of an object, as a load can find it again.
+pub(crate) struct ReferredPart {
+    /// The class-prefab slot it was placed from.
+    pub slot: Option<String>,
+    /// How many instances of its class come before it on the object.
+    pub nth: usize,
 }
 
 #[derive(Default)]
