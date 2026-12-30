@@ -266,6 +266,42 @@ impl PrefabAsset {
         result
     }
 
+    /// Remove the component at `index`. Parents are stored as positions, so
+    /// its children take its parent and the positions after it move up.
+    pub fn remove_component(&mut self, index: usize) -> PrefabComponent {
+        let parent_of = |component: &PrefabComponent| {
+            component
+                .data
+                .get(crate::PARENT_INDEX_KEY)
+                .and_then(Value::as_u64)
+        };
+        let removed = self.components.remove(index);
+        let grandparent = parent_of(&removed);
+        for component in &mut self.components {
+            let Some(parent) = parent_of(component) else {
+                continue;
+            };
+            let parent = if parent == index as u64 {
+                grandparent
+            } else {
+                Some(parent)
+            };
+            let Some(data) = component.data.as_object_mut() else {
+                continue;
+            };
+            match parent {
+                Some(parent) => {
+                    let moved = parent - u64::from(parent > index as u64);
+                    data.insert(crate::PARENT_INDEX_KEY.to_owned(), moved.into());
+                }
+                None => {
+                    data.remove(crate::PARENT_INDEX_KEY);
+                }
+            }
+        }
+        removed
+    }
+
     /// The component in slot `slot_id`.
     pub fn slot(&self, slot_id: &str) -> Option<&PrefabComponent> {
         self.components.iter().find(|c| c.slot_id == slot_id)
@@ -509,5 +545,36 @@ mod tests {
         let (_, outcome) = PrefabAsset::load_and_repair(dir.path()).unwrap();
         assert_eq!(outcome, RepairOutcome::Unchanged);
         assert_eq!(std::fs::read(&path).unwrap(), bytes);
+    }
+
+    #[test]
+    fn removing_a_component_keeps_the_others_under_their_parents() {
+        let component = |name: &str, parent: Option<u64>| PrefabComponent {
+            slot_id: name.to_owned(),
+            class_name: name.to_owned(),
+            enabled: true,
+            data: match parent {
+                Some(parent) => serde_json::json!({ crate::PARENT_INDEX_KEY: parent }),
+                None => serde_json::json!({}),
+            },
+        };
+        // a > b > c, and d > e
+        let mut prefab = PrefabAsset {
+            components: vec![
+                component("a", None),
+                component("b", Some(0)),
+                component("c", Some(1)),
+                component("d", None),
+                component("e", Some(3)),
+            ],
+            ..Default::default()
+        };
+        prefab.remove_component(1);
+        let parents: Vec<_> = prefab
+            .components
+            .iter()
+            .map(|c| c.data.get(crate::PARENT_INDEX_KEY).and_then(Value::as_u64))
+            .collect();
+        assert_eq!(parents, [None, Some(0), None, Some(2)]);
     }
 }
