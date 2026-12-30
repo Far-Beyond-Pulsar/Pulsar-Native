@@ -83,7 +83,7 @@ jobs:
         run: |
           CRASH="-p pulsar_package -p pulsar_game -p pulsar_crash"
           cargo build $PROFILE $CRASH $IMPL --lib --example crashing_game --example crash
-          cargo test $PROFILE $CRASH $IMPL --test crash_reports --test caught
+          cargo test $PROFILE $CRASH $IMPL --test crash_reports --test caught --no-fail-fast
 
       - name: What it wrote
         if: always()
