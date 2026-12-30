@@ -23,10 +23,10 @@ on:
         default: false
         type: boolean
 
-# A newer staging commit replaces the older one. A release is never cut off.
+# One run at a time for a branch or tag. The newest staging commit waits for the run before it.
 concurrency:
   group: release-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref == 'refs/heads/staging' }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
