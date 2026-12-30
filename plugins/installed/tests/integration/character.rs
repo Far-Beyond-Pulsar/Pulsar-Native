@@ -616,16 +616,17 @@ fn a_character_swims_around_a_planet() {
     for (class, properties) in [
         (
             "ColliderComponent",
-            [
+            vec![
                 ("shape", serde_json::json!("Sphere")),
                 ("radius", serde_json::json!(PLANET)),
             ],
         ),
         (
             WATER_VOLUME_CLASS_NAME,
-            [
+            vec![
                 ("bounded", serde_json::json!(false)),
                 ("surface_height_offset", serde_json::json!(5.0)),
+                ("wave_amplitude", serde_json::json!(0.0)),
             ],
         ),
     ] {

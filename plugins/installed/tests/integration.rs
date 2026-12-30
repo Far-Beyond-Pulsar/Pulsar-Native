@@ -53,6 +53,7 @@ mod integration {
     mod voxel_sea;
     mod voxel_worlds;
     mod voxel_zones;
+    mod waves;
     mod weather;
     mod widget_calls;
     mod widget_typescript;
