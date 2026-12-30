@@ -548,3 +548,71 @@ fn a_floor_made_of_meshes_is_solid_when_a_body_gets_there() {
     };
     assert!(long < 2.0 * TILE + 1.0, "it is straight: {long}");
 }
+
+/// A ball hangs on a joint from a fixed one 60 m above, cells apart, with nothing
+/// else to keep that one's cell: the joint names `name`, which `anchor` is
+/// called.
+fn hangs_from_another_cell(name: &str) {
+    let _project = session();
+    let project = tempfile::tempdir().unwrap();
+    let mut objects: Vec<Value> = (-10..10)
+        .map(|n| {
+            let half = TILE * 0.5;
+            let collider = json!({ "half_extents": [half, 0.5, half] });
+            let floor = vec![component("ColliderComponent", collider)];
+            at(&format!("tile{n}"), [f64::from(n) * TILE, -0.5, 0.0], floor)
+        })
+        .collect();
+    let fixed = body(json!({ "body_type": "Static" }));
+    let mut anchor = at("anchor", [-2000.0, 80.0, 0.0], vec![ball(), fixed]);
+    anchor["name"] = json!(name);
+    objects.push(anchor);
+    let joint = component(
+        "JointComponent",
+        json!({
+            "kind": "BallSocket",
+            "connected_object": name,
+            "anchor": [0.0, 60.0, 0.0],
+        }),
+    );
+    objects.push(at(
+        "hanging",
+        [-2000.0, 20.0, 0.0],
+        vec![ball(), body(json!({})), joint],
+    ));
+    let level = json!({
+        "version": "2.3", "objects": objects, "components": {}, "metadata": {},
+        "world_settings": {
+            "level_streaming": true, "streaming_cell_size": 32.0, "streaming_load_range": 100.0
+        },
+    });
+    std::fs::write(project.path().join("a.level"), level.to_string()).unwrap();
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+
+    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 0);
+    game.request_level("a.level");
+    game.process_level_requests().expect("it loads");
+    assert!(game.level_streaming().is_some(), "it streams");
+    for step in 0..180 {
+        tick(&mut game);
+        let [_, y, _] = position(&game, "hanging");
+        assert!(
+            (y - 20.0).abs() < 0.5,
+            "it let go: {y} in tick {step}, the anchor in the world: {}",
+            in_world(&game, "anchor")
+        );
+    }
+    assert!(in_world(&game, "anchor"), "the joint holds it here");
+}
+
+#[test]
+fn a_joint_holds_across_a_cell_edge_to_one_whose_name_is_its_id() {
+    hangs_from_another_cell("anchor");
+}
+
+/// A joint names its partner by the object's name, as the editor shows it, which
+/// need not be its id.
+#[test]
+fn a_joint_holds_across_a_cell_edge_to_one_named_otherwise_than_its_id() {
+    hangs_from_another_cell("Hook");
+}
