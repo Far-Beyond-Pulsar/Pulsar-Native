@@ -35,7 +35,7 @@ const BLOCK: f64 = 0.1;
 const RADIUS: f64 = 0.42;
 
 /// A built-in material.
-const STONE: u32 = 1;
+const STONE: u32 = 3;
 
 /// A block, by its place in the plane's grid.
 type Block = [i64; 3];
