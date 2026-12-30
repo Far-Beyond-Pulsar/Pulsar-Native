@@ -23968,6 +23968,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "unicode-segmentation",
  "uuid",
 ]
 
