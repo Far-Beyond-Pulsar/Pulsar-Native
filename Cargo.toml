@@ -267,13 +267,15 @@ members = [
     # probes' contract the voxel terrain traces; no SceneDB component, its
     # component crate holds its registrations) and the sky (atmosphere and
     # clouds; what others read of it is the frame's).
-    # Baked lighting (p24): Nebula bakes and the feature that renders them
+    # Baked lighting (p24): the baker and the feature that renders its light
     # through the frame's contracts. Nebula is a Cargo workspace of its own,
     # but its crates sit under the bake plugin's member path, so Cargo makes
     # them members here (an `exclude` cannot override a member path); they
     # are named like every other crate inside a plugin repository.
     "plugins/vendor/bake",
     "plugins/vendor/bake/api",
+    "plugins/vendor/bake/component",
+    "plugins/vendor/bake/editor",
     "plugins/vendor/bake/feature",
     "plugins/vendor/bake/host",
     "plugins/vendor/bake/vendor/nebula/crates/nebula",
@@ -943,6 +945,8 @@ helio-pass-debug-overlay = { path = "crates/renderer/helio/crates/passes/3d/heli
 helio-pass-perf-overlay = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-perf-overlay" }
 helio-pass-selection-outline = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-selection-outline" }
 helio-pass-editor-markers = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-editor-markers" }
+bake_component = { path = "plugins/vendor/bake/component" }
+bake_editor = { path = "plugins/vendor/bake/editor" }
 helio-bake = { path = "plugins/vendor/bake/feature" }
 helio-bake-api = { path = "plugins/vendor/bake/api" }
 helio-bake-host = { path = "plugins/vendor/bake/host" }

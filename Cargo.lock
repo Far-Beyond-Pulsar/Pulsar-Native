@@ -1270,15 +1270,88 @@ dependencies = [
 ]
 
 [[package]]
-name = "bake_plugin"
-version = "0.1.1"
+name = "bake_component"
+version = "0.1.0"
 dependencies = [
+ "bincode",
+ "bytemuck",
+ "editor_task_queue",
  "engine_backend",
+ "engine_class_derive",
+ "engine_fs",
+ "engine_state",
+ "glam 0.33.12",
+ "gpui-ce",
  "helio",
  "helio-bake",
+ "helio-mesh-api",
+ "helio-pass-reference",
+ "lights_component",
+ "lz4_flex",
+ "meshes_component",
+ "parking_lot",
+ "profiling_api",
+ "pulsar_reflection",
+ "pulsar_scene_model",
+ "pulsar_world_registry",
+ "rayon",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "tracing",
+ "twox-hash",
+ "ui_common",
+ "wgpu",
+]
+
+[[package]]
+name = "bake_editor"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "bake_component",
+ "editor_task_queue",
+ "engine_backend",
+ "gpui-ce",
+ "helio-bake",
+ "parking_lot",
+ "pulsar_scene_model",
+ "rust-i18n",
+ "serde_json",
+ "tool_registry",
+ "tool_registry_macros",
+ "ui",
+ "ui_common",
+ "ui_level_editor",
+]
+
+[[package]]
+name = "bake_plugin"
+version = "0.2.0"
+dependencies = [
+ "bake_component",
+ "bake_editor",
+ "default_pipelines_plugin",
+ "engine_backend",
+ "engine_state",
+ "glam 0.33.12",
+ "helio",
+ "helio-bake",
+ "helio-core",
  "helio-feature-api",
+ "lights_plugin",
+ "materials_plugin",
+ "meshes_plugin",
  "plugin_editor_api",
+ "pollster 1.0.3",
+ "post_plugin",
  "pulsar_plugins",
+ "pulsar_world_registry",
+ "scenedb_api",
+ "serde_json",
+ "tempfile",
+ "ui_level_editor",
+ "wgpu",
 ]
 
 [[package]]
@@ -6505,7 +6578,7 @@ dependencies = [
 
 [[package]]
 name = "helio-bake"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "bincode",
  "bytemuck",
@@ -6516,13 +6589,13 @@ dependencies = [
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
+ "helio-pass-reference",
  "log",
+ "lz4_flex",
  "nebula",
  "pollster 1.0.3",
+ "rayon",
  "serde",
- "thiserror 2.0.27",
- "twox-hash",
- "uuid",
  "wgpu",
 ]
 
@@ -6543,19 +6616,25 @@ dependencies = [
  "bytemuck",
  "engine_fs",
  "glam 0.33.12",
+ "half",
  "helio",
  "helio-bake",
  "helio-components",
  "helio-core",
  "helio-feature-api",
+ "helio-frame-api",
  "helio-light-api",
+ "helio-light-host",
  "helio-mats",
  "helio-mesh-api",
  "helio-mesh-host",
+ "helio-pass-deferred-light",
+ "helio-pass-reference",
  "helio-presets",
  "log",
  "pollster 1.0.3",
  "scenedb_api",
+ "twox-hash",
  "uuid",
  "wgpu",
 ]
@@ -7019,6 +7098,7 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-light-api",
+ "helio-scene-join",
  "pollster 0.4.0",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
@@ -10082,6 +10162,7 @@ dependencies = [
  "helio-light-api",
  "helio-mesh-api",
  "helio-pass-billboard",
+ "helio-pass-deferred-light",
  "helio-pass-object-batch",
  "helio-presets",
  "helio_component",
