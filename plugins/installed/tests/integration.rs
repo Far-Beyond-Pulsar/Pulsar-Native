@@ -7,6 +7,7 @@ mod integration {
     mod bare_ragdoll;
     mod character;
     mod clade_regress_fixture;
+    mod coin_run;
     mod fluids;
     mod fluids_gas;
     mod fluids_online;
@@ -18,6 +19,8 @@ mod integration {
     mod gameplay_framework;
     mod geometry;
     mod level_streaming_physics;
+    mod loose_ground;
+    mod loose_ground_saved;
     mod mesh_reimport;
     mod multiplayer;
     mod node_animations;

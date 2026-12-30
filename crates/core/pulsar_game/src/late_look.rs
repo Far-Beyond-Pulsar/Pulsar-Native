@@ -15,43 +15,27 @@
 //! camera selection that rotation ([`crate::camera_selection::turned_rig`]).
 //! The next tick takes the same motion from the sampler and applies it through
 //! its own look path, by the same rules, so the world reaches the view the frame
-//! showed and the motion is counted once: [`PointerSampler`]'s totals and the
-//! tick's sequence number make "not consumed yet" exact (see its docs).
+//! showed and the motion is counted once: [`PointerSampler`]'s totals, read in a
+//! turn with the scene that no tick starts in ([`crate::frame_turn`]), make "not
+//! consumed yet" exact.
 
+use crate::frame_turn::FrameTurn;
 use crate::pointer::PointerSampler;
-use std::time::Duration;
 
-/// How long the frame waits for a running tick to end before it shows the
-/// tick's view as it is. The tick costs a fraction of a millisecond.
-const TICK_WAIT: Duration = Duration::from_millis(2);
-/// Reads of the world that a tick interrupted before the frame gives up.
-const ATTEMPTS: usize = 3;
-
-/// Read the world for a frame with the pointer motion no finished tick has
-/// applied: `read` gets that motion (device counts, x right and y down; `None`
-/// when no tick loop consumes the sampler, a tick would not end in time or kept
-/// interrupting) and is run again if a tick ran while it read, so what it
-/// returns pairs a world with exactly the motion that world lacks.
-pub fn read_with_pending_motion<T>(
-    pointer: &PointerSampler,
-    mut read: impl FnMut(Option<[f32; 2]>) -> T,
-) -> T {
-    for _ in 0..ATTEMPTS {
-        let Some(before) = pointer.wait_for_idle_tick(TICK_WAIT) else {
-            break;
-        };
-        let motion = pointer.unapplied_motion();
-        let value = read(motion);
-        if pointer.tick_sequence() == before {
-            return value;
-        }
-    }
-    read(None)
+/// The pointer motion the world the frame reads in `turn` lacks (device counts, x
+/// right and y down): what no finished tick has applied. `None` when no tick loop
+/// consumes the sampler, or when a tick runs beside the frame, which may have
+/// applied it already.
+pub fn pending_motion(pointer: &PointerSampler, turn: &FrameTurn) -> Option<[f32; 2]> {
+    turn.is_between_ticks()
+        .then(|| pointer.unapplied_motion())
+        .flatten()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::time::Duration;
 
     fn captured() -> std::sync::Arc<PointerSampler> {
         let sampler = PointerSampler::new();
@@ -78,18 +62,13 @@ mod tests {
         assert_eq!((sample.dx, sample.dy), (5.0, -2.0));
         // Taken but not yet in the world: still pending, and a tick is running.
         assert_eq!(sampler.unapplied_motion(), Some([5.0, -2.0]));
-        assert!(sampler
-            .wait_for_idle_tick(Duration::from_micros(200))
-            .is_none());
+        assert!(!sampler.wait_for_idle_tick(Duration::from_micros(200)));
         add(&sampler, 1.0, 1.0);
         sampler.end_tick();
 
         // What arrived during the tick is pending, what the tick took is not.
         assert_eq!(sampler.unapplied_motion(), Some([1.0, 1.0]));
-        assert_eq!(
-            sampler.wait_for_idle_tick(Duration::ZERO),
-            Some(sampler.tick_sequence())
-        );
+        assert!(sampler.wait_for_idle_tick(Duration::ZERO));
         sampler.begin_tick();
         let next = sampler.drain().unwrap();
         assert_eq!((next.dx, next.dy), (1.0, 1.0));
@@ -113,49 +92,5 @@ mod tests {
         sampler.set_captured(true);
         assert_eq!(sampler.unapplied_motion(), Some([0.0, 0.0]));
         assert!(sampler.drain().is_none());
-    }
-
-    /// A tick that runs while the frame reads the world makes the read void: the
-    /// frame reads again, so the world and the pending motion it pairs are from
-    /// the same side of the tick.
-    #[test]
-    fn a_read_a_tick_interrupted_is_done_again() {
-        let sampler = captured();
-        add(&sampler, 2.0, 0.0);
-        let mut reads = Vec::new();
-        let seen = read_with_pending_motion(&sampler, |motion| {
-            reads.push(motion);
-            if reads.len() == 1 {
-                // The tick takes the motion and ends while the read is going on.
-                sampler.begin_tick();
-                sampler.drain();
-                sampler.end_tick();
-            }
-            motion
-        });
-        assert_eq!(reads, [Some([2.0, 0.0]), Some([0.0, 0.0])]);
-        assert_eq!(seen, Some([0.0, 0.0]));
-    }
-
-    /// A tick that never ends in time, or keeps interrupting, leaves the frame
-    /// showing the tick's view with no late motion rather than a wrong one.
-    #[test]
-    fn a_frame_that_cannot_pair_a_read_shows_the_ticks_view() {
-        let sampler = captured();
-        add(&sampler, 2.0, 0.0);
-        sampler.begin_tick();
-        let seen = read_with_pending_motion(&sampler, |motion| motion);
-        assert_eq!(seen, None);
-        sampler.end_tick();
-
-        let mut calls = 0;
-        let seen = read_with_pending_motion(&sampler, |motion| {
-            calls += 1;
-            sampler.begin_tick();
-            sampler.end_tick();
-            motion
-        });
-        assert_eq!(calls, ATTEMPTS + 1);
-        assert_eq!(seen, None);
     }
 }

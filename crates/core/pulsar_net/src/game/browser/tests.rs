@@ -54,7 +54,7 @@ impl Page {
         let mut roots = rustls::RootCertStore::empty();
         let own = CertificateDer::from_pem_slice(trusted).expect("a certificate");
         roots.add(own).expect("a root");
-        let provider = Arc::new(rustls::crypto::ring::default_provider());
+        let provider = Arc::new(rustls::crypto::aws_lc_rs::default_provider());
         let mut tls = rustls::ClientConfig::builder_with_provider(provider)
             .with_protocol_versions(&[&rustls::version::TLS13])
             .expect("TLS 1.3")

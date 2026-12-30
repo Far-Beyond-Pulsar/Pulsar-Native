@@ -176,3 +176,9 @@ Build.Requirements.InstallTask: "Installation de %{name}"
 Build.Requirements.Downloading: "Téléchargement de %{source}"
 Build.Requirements.InstallFailed: "Impossible d'installer %{name} : %{error}"
 Build.Requirements.InstallStopped: "L'installation s'est arrêtée; voir la fenêtre des tâches"
+
+# Platform maturity
+Build.Maturity.Supported: "Pris en charge"
+Build.Maturity.Preview: "Aperçu"
+Build.Maturity.Experimental: "Expérimental"
+Build.Maturity.Legend: "Pris en charge : la plateforme sur laquelle les jeux sont compilés et lancés. Aperçu : écrit, mais pas encore vérifié. Expérimental : jamais lancé, ou ne peut pas encore compiler un jeu."

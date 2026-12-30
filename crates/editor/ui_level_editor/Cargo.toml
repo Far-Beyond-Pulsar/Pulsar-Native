@@ -104,7 +104,7 @@ sha2 = { workspace = true }
 # The direct connection's transport (core/collab/tcp.rs adapts it to the session's wires).
 project_session = { workspace = true }
 pulsar_net = { workspace = true }
-ureq = "2.12"
+ureq = { workspace = true, features = ["default"] }
 chrono = { workspace = true, features = ["serde"] }
 schemars = { workspace = true }
 device_query = { workspace = true }
@@ -142,7 +142,7 @@ pulsar_studio_client = { workspace = true }
 base64 = { workspace = true }
 tokio = { workspace = true }
 futures = { workspace = true }
-rustls = { workspace = true, features = ["ring", "std", "tls12"] }
+rustls = { workspace = true, features = ["aws_lc_rs", "std", "tls12"] }
 pulsar_language.workspace = true
 # The engine's four roles, as the gameplay plugin registers them in a game.
 pulsar_traits = { workspace = true, features = ["test-roles"] }

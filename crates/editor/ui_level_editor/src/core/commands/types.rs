@@ -110,6 +110,11 @@ pub enum SceneCommand {
         count: usize,
         position_offset: Option<[f32; 3]>,
     },
+    /// Put copies of the clipboard's objects into the level, in one undo
+    /// step. The result names the copies.
+    PasteObjects {
+        clipboard: Box<crate::scene_edit::clipboard::Clipboard>,
+    },
     /// Change the editor selection (`None` clears it).
     SelectObject {
         id: Option<String>,
@@ -240,6 +245,14 @@ pub enum SceneCommand {
     ResetClassOverrides {
         id: String,
     },
+    /// Put an instance of a class made from `ids` in their place
+    /// ([`crate::scene_edit::new_class`]). One undo step.
+    ReplaceWithClass {
+        ids: Vec<String>,
+        template: std::sync::Arc<pulsar_class::ClassTemplate>,
+        transform: crate::scene_edit::Transform,
+        parent_id: Option<String>,
+    },
     /// Set the `movability` of every mesh and light component on each of
     /// `ids` ("Mark selection Static"). One undo step;
     /// objects with neither component are skipped.
@@ -331,6 +344,11 @@ impl std::fmt::Debug for SceneCommand {
                 .field("source_id", source_id)
                 .field("count", count)
                 .field("position_offset", position_offset)
+                .finish(),
+            Self::PasteObjects { .. } => f.debug_struct("PasteObjects").finish(),
+            Self::ReplaceWithClass { ids, .. } => f
+                .debug_struct("ReplaceWithClass")
+                .field("ids", ids)
                 .finish(),
             Self::SelectObject { id } => f.debug_struct("SelectObject").field("id", id).finish(),
             Self::SetTransform {

@@ -48,6 +48,21 @@ pub(crate) struct Level {
 }
 
 impl Level {
+    /// The level's file; none for one that was never saved.
+    pub fn path(&self) -> Option<&Path> {
+        self.path.as_deref()
+    }
+
+    /// The contents and what they compare with are in `folder` now, under
+    /// the names they had.
+    pub(crate) fn moved_to(&mut self, folder: &Path) {
+        for file in [&mut self.contents, &mut self.known] {
+            if let Some(name) = file.as_deref().and_then(Path::file_name) {
+                *file = Some(folder.join(name));
+            }
+        }
+    }
+
     pub fn is_unsaved(&self) -> bool {
         self.contents.is_some()
     }
@@ -88,7 +103,7 @@ pub fn write(folder: &Path) -> Result<(), String> {
 }
 
 /// `None` for an empty level nobody touched. `file` is for its unsaved changes.
-fn write_level(
+pub(crate) fn write_level(
     state: &Arc<RwLock<LevelEditorState>>,
     camera: Option<LevelEditorCameraState>,
     file: &Path,
@@ -176,6 +191,14 @@ fn read(folder: &Path) -> Vec<Level> {
         tracing::error!(folder = %folder.display(), "The last editor's work was not read: {error}");
         Vec::new()
     })
+}
+
+/// Leave `level` for the next load of its file to take, as if the editor
+/// before this one had handed it over.
+pub(crate) fn give(level: Level) {
+    let mut left = LEFT.lock();
+    left.retain(|other| other.path != level.path);
+    left.push(level);
 }
 
 /// Whether the editor before this one had a level open that was never saved.

@@ -25,6 +25,7 @@
 //! | [`KeyDown`] / [`KeyUp`], [`MouseButtonDown`] / [`MouseButtonUp`] | global | the game window / Play-in-Editor input forwarding |
 //! | [`PointerClaimedDown`] / [`PointerClaimedUp`] | global | the same, for a press something on screen claimed |
 //! | [`GamepadChanged`] | global | a game in a headset, for its controllers |
+//! | [`ControllerChanged`] | global | the input runtime, for controllers a pad library reads |
 //! | [`Hit`], [`BeginOverlap`], [`EndOverlap`] | the entity hit / overlapping | contact producers (see below) |
 //! | [`TimerFired`] | the timer owner's entity (global for unbound scripts) | `timer::set` timers |
 //! | [`Damage`] | the damaged entity | `game::apply_damage` |
@@ -33,6 +34,7 @@
 //! | [`GameBegan`] / [`GameEnded`] | global | the script driver, when play starts (after the roles spawned) and when it ends (before the roles go) |
 //! | [`RoleSpawned`] | global | the script driver, for each role entity it spawns (any registered role, the engine's or a plugin's) |
 //! | [`GameSaved`] / [`GameLoaded`] | global | the tick loop, when a save is on disk or failed / the script driver, when a saved game is back (the tick loop when it failed) |
+//! | [`SessionStarted`] / [`SessionEnded`] | global | the tick loop, when a multiplayer session this game asked for began or failed / is over |
 //! | [`PlayerJoined`] / [`PlayerLeft`] | global | the script driver, when a player starts to play the level, before their character is there / when they are gone, before it goes |
 //! | [`PossessionChanged`] | global | the script driver, when the local player's controller takes or releases its pawn |
 //!
@@ -51,6 +53,18 @@ use crate::hub::EventCategory;
 #[pulsar_event(dynamic, name = "GamepadChanged", crate = gamma)]
 #[derive(Clone, Debug, PartialEq)]
 pub struct GamepadChanged {
+    pub control: String,
+    pub value: f64,
+}
+
+/// A game controller's control changed, as a controller library read it: the
+/// same `control` ids and values as [`GamepadChanged`]. The input runtime
+/// publishes it in every input mode, also while gameplay input is not read, so
+/// that what is not a gameplay action (moving through a menu) hears the pad.
+/// Controls a host reads itself arrive as [`GamepadChanged`] only.
+#[pulsar_event(dynamic, name = "ControllerChanged", crate = gamma)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct ControllerChanged {
     pub control: String,
     pub value: f64,
 }
@@ -299,6 +313,23 @@ pub struct GameLoaded {
     pub error: String,
 }
 
+/// A session this game asked for began (`error` is empty) or could not.
+/// `hosting` says whether this game is the server.
+#[pulsar_event(dynamic, name = "SessionStarted", crate = gamma)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionStarted {
+    pub hosting: bool,
+    pub error: String,
+}
+
+/// The session is over: `reason` says why, and is empty when this game left
+/// it.
+#[pulsar_event(dynamic, name = "SessionEnded", crate = gamma)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionEnded {
+    pub reason: String,
+}
+
 /// A mouse button went down on something that takes the pointer for itself
 /// (`engine_backend::scene::game_hooks::PointerClaimRegistration`: an
 /// on-screen button), at window pixel `(x, y)`. Published instead of
@@ -343,6 +374,7 @@ pub fn builtin_events() -> Vec<(EventDescriptor, EventCategory)> {
         d::<MouseMoved>(C::Input),
         d::<MouseWheel>(C::Input),
         d::<GamepadChanged>(C::Input),
+        d::<ControllerChanged>(C::Input),
         d::<PointerClaimedDown>(C::Input),
         d::<PointerClaimedUp>(C::Input),
         d::<Hit>(C::Physics),
@@ -360,6 +392,8 @@ pub fn builtin_events() -> Vec<(EventDescriptor, EventCategory)> {
         d::<PossessionChanged>(C::Gameplay),
         d::<GameSaved>(C::Lifecycle),
         d::<GameLoaded>(C::Lifecycle),
+        d::<SessionStarted>(C::Lifecycle),
+        d::<SessionEnded>(C::Lifecycle),
     ]
 }
 
@@ -373,9 +407,10 @@ mod tests {
         let events = builtin_events();
         // 18 plus the four session events (GameBegan, GameEnded,
         // RoleSpawned, PossessionChanged) and the two of saved games
-        // (GameSaved, GameLoaded), MatchEnded, GamepadChanged, and the two of
-        // players who come and go (PlayerJoined, PlayerLeft), and TraitReplied.
-        assert_eq!(events.len(), 29);
+        // (GameSaved, GameLoaded), MatchEnded, GamepadChanged,
+        // ControllerChanged, the two of players who come and go (PlayerJoined,
+        // PlayerLeft), TraitReplied, and SessionStarted and SessionEnded.
+        assert_eq!(events.len(), 32);
         let hit = &events.iter().find(|(d, _)| d.name == "Hit").unwrap().0;
         assert_eq!(hit.id, Hit::stable_type_id());
         assert_eq!(

@@ -101,6 +101,7 @@ pub fn init(cx: &mut gpui::App) {
     plugin_editor_api::bind_undo_keys(cx);
     // The keys of the level editor's tool modes, plugins' included.
     ui_level_editor::extend::bind_mode_shortcuts(cx);
+    ui_level_editor::extend::bind_clipboard_shortcuts(cx);
 
     // File-browser shortcuts (Ctrl/Cmd + C/X/V/A), scoped to the file manager focus.
     ui_file_manager::init(cx);

@@ -114,6 +114,26 @@ impl Client {
         (usize::from(self.remote.joined()), self.objects.len())
     }
 
+    /// Why the server is gone, once it is.
+    pub fn gone(&self) -> Option<&str> {
+        self.remote.gone()
+    }
+
+    /// Keep the connection while nothing is applied.
+    pub fn wait(&mut self, now: u64) {
+        self.remote.receive(now);
+        self.remote.send(now);
+    }
+
+    /// Whether the server took this player: `None` while it has not said.
+    pub fn poll_join(&mut self, now: u64) -> Option<Result<(), String>> {
+        self.wait(now);
+        match self.remote.gone() {
+            Some(reason) => Some(Err(reason.to_owned())),
+            None => self.remote.joined().then_some(Ok(())),
+        }
+    }
+
     pub fn corrections(&self) -> usize {
         self.corrections
     }

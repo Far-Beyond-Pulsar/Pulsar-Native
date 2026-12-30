@@ -704,6 +704,11 @@ impl HeldClass {
         Self { template, as_of }
     }
 
+    /// The template as it was read.
+    pub fn template(&self) -> &Arc<ClassTemplate> {
+        &self.template
+    }
+
     /// The template, unless its class was updated since.
     pub fn current(&self) -> Option<&Arc<ClassTemplate>> {
         (!class_changed_since(&self.template.def, self.as_of)).then_some(&self.template)

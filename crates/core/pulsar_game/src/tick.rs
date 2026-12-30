@@ -1,3 +1,5 @@
+#[cfg(not(target_arch = "wasm32"))]
+mod debugging;
 pub mod levels;
 mod phases;
 mod saves;
@@ -160,6 +162,9 @@ pub struct TickLoop {
     /// (`engine_backend::services::game_line`).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) editor_line: Option<engine_backend::services::game_line::EditorLine>,
+    /// Paused by the script debugger, at a stop (`debugging`).
+    #[cfg(not(target_arch = "wasm32"))]
+    debug_paused: bool,
     /// The network session, when this game hosts or has joined one
     /// (`crate::net`).
     pub(crate) net: Option<Box<crate::net::NetSession>>,
@@ -328,6 +333,8 @@ impl TickLoop {
             hot_reload: None,
             #[cfg(not(target_arch = "wasm32"))]
             editor_line: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            debug_paused: false,
             net: None,
             net_launch: None,
             player: None,
@@ -417,6 +424,8 @@ impl TickLoop {
             hot_reload: None,
             #[cfg(not(target_arch = "wasm32"))]
             editor_line: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            debug_paused: false,
             net: None,
             net_launch: None,
             player: None,
@@ -437,9 +446,7 @@ impl TickLoop {
         #[cfg(feature = "hot-reload")]
         self.follow_editor();
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(line) = &self.editor_line {
-            line.answer(&self.scene_store);
-        }
+        self.answer_editor();
         if self.paused {
             if self.pending_steps == 0 {
                 return GameTime {
@@ -643,6 +650,9 @@ impl TickLoop {
         self.ensure_static_move_watch();
 
         if let Some(pointer) = &self.pointer {
+            // Not while a frame has its turn: it draws the world as the tick
+            // before left it (`crate::frame_turn`).
+            let _between_frames = self.scene_store.turn();
             pointer.begin_tick();
         }
         self.sample_pointer();
@@ -707,6 +717,8 @@ impl TickLoop {
         self.run_net(false);
         self.read_changes();
         self.check_static_moves();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.pause_on_debug_stop();
 
         // What the sample took is in the world now: the frame's late look stops
         // counting it.
@@ -753,6 +765,15 @@ impl TickLoop {
                     Some(level) => self.request_level(level),
                     None => tracing::warn!("game::restart_level: no level is loaded"),
                 },
+                HostRequest::HostSession {
+                    port,
+                    password,
+                    level,
+                } => self.host_session(port, &password, &level),
+                HostRequest::JoinSession { address, password } => {
+                    self.join_session(&address, &password, None);
+                }
+                HostRequest::LeaveSession(level) => self.leave_session(&level),
                 HostRequest::Quit => {
                     tracing::info!("The game asked to quit");
                     self.control.request_quit();
@@ -854,6 +875,9 @@ impl TickLoop {
                     }
                 }
             }
+            // A tick starts between two frames' turns. What it waits for that is
+            // not what it costs, which is what the pacer wants.
+            drop(self.scene_store.turn());
             let start = crate::clock::Instant::now();
             self.tick_once();
             if let Some(pacer) = &self.pacer {

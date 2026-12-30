@@ -171,9 +171,14 @@ impl FreeCam {
     /// fly on them too.
     pub fn set_suspended(&mut self, suspended: bool) {
         if suspended && !self.suspended {
-            self.keys = KeyState::default();
+            self.forget_keys();
         }
         self.suspended = suspended;
+    }
+
+    /// Take every key as up: from here on the camera may not hear one go up.
+    pub fn forget_keys(&mut self) {
+        self.keys = KeyState::default();
     }
 
     pub fn is_suspended(&self) -> bool {
@@ -381,6 +386,16 @@ mod tests {
         assert!(camera.position().y > start.y);
         camera.on_mouse_delta(100.0, 0.0);
         assert!(!camera.to_render_camera().forward.abs_diff_eq(forward, 1e-3));
+    }
+
+    #[test]
+    fn a_key_that_went_up_unheard_does_not_fly_the_camera_on() {
+        let start = DVec3::new(0.0, 2.0, 0.0);
+        let mut camera = FreeCam::default().place(start, 0.0, 0.0);
+        press(&mut camera, KeyCode::KeyW);
+        camera.forget_keys();
+        camera.update(1.0);
+        assert_eq!(camera.position(), start);
     }
 
     /// A 2D world's camera looks straight down -Z through an orthographic lens,

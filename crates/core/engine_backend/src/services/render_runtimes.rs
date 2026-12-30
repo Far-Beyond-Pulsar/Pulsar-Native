@@ -67,7 +67,7 @@ pub use headset::{HeadsetClaim, Picture};
 pub use offscreen::OffscreenTarget;
 pub use pacing::{FrameKind, Pace, PacingPolicy, Presence};
 pub use performance::RuntimePerformance;
-pub use play::{frees_pending, hold_for_play, PlayHold};
+pub use play::{frees_pending, hold_for_external_game, hold_for_play, ExternalPlayHold, PlayHold};
 pub use runtime::RuntimeHandle;
 pub use service::{global, RenderRuntimes, SubmitGate};
 pub use types::{

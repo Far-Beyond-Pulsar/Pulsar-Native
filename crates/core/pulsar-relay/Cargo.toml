@@ -22,7 +22,7 @@ tower-http = { workspace = true, features = ["trace", "cors", "timeout"] }
 
 # QUIC transport
 quinn = { workspace = true }
-rustls = { workspace = true, features = ["ring", "std", "tls12"] }
+rustls = { workspace = true, features = ["aws_lc_rs", "std", "tls12"] }
 rustls-pemfile = { workspace = true }
 # No crypto of its own: rcgen's `ring` feature here would turn it on across the
 # workspace, and plugin libraries then do not link on Windows. The certificate
@@ -30,8 +30,6 @@ rustls-pemfile = { workspace = true }
 rcgen = { workspace = true }
 pulsar_net = { path = "../pulsar_net" }
 webpki-roots = { workspace = true }
-# Commented out post-quantum until aws-lc-sys Windows support improves
-# rustls-post-quantum = "0.2"
 
 # Networking
 socket2 = { workspace = true }
@@ -40,8 +38,7 @@ socket2 = { workspace = true }
 ed25519-dalek = { workspace = true, features = ["rand_core"] }
 rand = { workspace = true }
 
-# JWT. Keep the workspace on the pure-Rust provider; enabling neither provider
-# panics on first token operation, while AWS-LC violates Pulsar's TLS policy.
+# JWT. Panics on the first token unless exactly one of its two crypto providers is on.
 jsonwebtoken = { workspace = true, features = ["rust_crypto"] }
 
 # Async trait support
