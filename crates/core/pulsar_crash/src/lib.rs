@@ -74,6 +74,14 @@ pub fn ask(title: &str, question: &str) -> Option<bool> {
     system::ask(title, question)
 }
 
+/// Tell the person at the computer something in a window of the system's own,
+/// and wait until they have read it. False where there is none to show; it is
+/// printed too.
+pub fn tell(title: &str, text: &str) -> bool {
+    eprintln!("{title}\n\n{text}");
+    system::show_message(title, text)
+}
+
 /// Crashes are caught while the program runs: see [`watch`].
 #[derive(Debug)]
 pub struct Watch(());
