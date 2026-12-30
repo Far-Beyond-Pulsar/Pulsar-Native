@@ -369,8 +369,16 @@ fn a_mesh_whose_slots_the_level_does_not_list_leaves() {
         tick(&mut game);
     }
     assert!(in_world(&game, "far") && !in_world(&game, "near"));
-    // What play changed leaves too, and comes back as it was.
-    assert!(!in_world(&game, "painted"));
+    // What play changed leaves too, and comes back as it was. A mesh with another
+    // value is measured in the background first, and looked at every five seconds.
+    for _ in 0..1200 {
+        if !in_world(&game, "painted") {
+            break;
+        }
+        tick(&mut game);
+        std::thread::sleep(std::time::Duration::from_millis(1));
+    }
+    assert!(!in_world(&game, "painted"), "it stays for good");
     game.scene_store
         .write()
         .world
