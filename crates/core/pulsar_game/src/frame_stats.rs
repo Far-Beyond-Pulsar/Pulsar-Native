@@ -11,8 +11,8 @@
 //! diagnostic for reading a run from its log; the editor's profiler records the
 //! same timings while it records.
 //!
-//! The stages, in frame order: `scene_lock` (waiting for the shared world's write
-//! lock, which the tick thread holds while it ticks), `step_scene`, `camera`,
+//! The stages, in frame order: `scene_lock` (waiting for a running tick to end and
+//! for the shared world's write lock, [`crate::frame_turn`]), `step_scene`, `camera`,
 //! `prepare` (scene flush and frame extraction), `record_submit` (render graph
 //! recording and the queue submit), `acquire` (the swapchain wait: vsync and the
 //! GPU finishing the frame before), `copy_present`, and `between` (from the end
