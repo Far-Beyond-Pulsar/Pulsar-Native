@@ -71,7 +71,8 @@ fn the_shipped_class_is_a_player_character_blueprint() {
             CHARACTER_CLASS,
             "CharacterControllerComponent",
             "PlayerInputComponent",
-            "CameraComponent"
+            "CameraComponent",
+            "WidgetComponent"
         ]
     );
     assert!(PLAYER_CHARACTER_GRAPH.ends_with("classes/PlayerCharacter.class/graph_save.json"));

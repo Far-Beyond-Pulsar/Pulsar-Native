@@ -125,6 +125,26 @@ impl Stance {
     }
 }
 
+/// How whoever moves an object says it holds itself, for what animates it: an
+/// animation graph parameter can follow each of these. Whoever moves the object
+/// puts it there and keeps it current.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Posture {
+    pub crouching: bool,
+    pub swimming: bool,
+    /// Off the ground and not swimming: it jumps or falls.
+    pub falling: bool,
+}
+
+impl Posture {
+    /// Say on `object` how it holds itself now.
+    pub fn say(self, world: &mut World, object: Entity) {
+        if world.get::<Posture>(object) != Some(&self) {
+            world.insert(object, self);
+        }
+    }
+}
+
 /// On an object that a server moves, on a player's machine: it is put where
 /// the server has it. What would move it here (its controller, its script)
 /// leaves it there, and what shows it can see how it goes.
