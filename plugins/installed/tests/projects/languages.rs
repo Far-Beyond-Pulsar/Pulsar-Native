@@ -338,6 +338,19 @@ fn a_disabled_plugins_server_settings_group_is_withdrawn() {
     );
 }
 
+/// What the editor asks before it plays a project: one with code runs as a game of
+/// its own where the editor cannot load that code.
+#[test]
+fn a_project_has_code_once_it_has_a_rust_file() {
+    let _guard = session();
+    pulsar_plugins::deactivate();
+    let root = tempfile::tempdir().unwrap();
+    assert!(!pulsar_project::has_code(root.path()), "scripts only");
+    std::fs::create_dir_all(root.path().join("src")).unwrap();
+    std::fs::write(root.path().join("src/door.rs"), "pub struct Door;").unwrap();
+    assert!(pulsar_project::has_code(root.path()));
+}
+
 #[test]
 fn rust_is_a_default_plugin_that_registers_the_rust_language() {
     let _guard = session();
