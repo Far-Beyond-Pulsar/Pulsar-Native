@@ -496,10 +496,32 @@ pub enum Constant {
     /// struct. A module without one is written exactly as before this
     /// variant existed, so [`FORMAT_VERSION`] did not change for it.
     Tuple(Vec<Constant>),
+    /// A list, e.g. the default of an array field. It names its element type,
+    /// so an empty one has a type too. Like [`Constant::Tuple`], a module
+    /// without one is written as before, so [`FORMAT_VERSION`] did not change.
+    List {
+        element: Type,
+        items: Vec<Constant>,
+    },
+    /// A map as `(key, value)` entries; a later entry of a key replaces an
+    /// earlier one.
+    Map {
+        key: Type,
+        value: Type,
+        entries: Vec<(Constant, Constant)>,
+    },
+}
+
+/// A container's length, as [`bincode::Encode`] writes it.
+fn decode_len<D: bincode::de::Decoder>(
+    decoder: &mut D,
+) -> Result<usize, bincode::error::DecodeError> {
+    let len = <u64 as Decode<D::Context>>::decode(decoder)?;
+    usize::try_from(len).map_err(|_| bincode::error::DecodeError::OutsideUsizeRange(len))
 }
 
 /// Decode a [`Constant`] from the bytes the derived [`bincode::Encode`]
-/// writes, refusing tuples nested past [`MAX_TYPE_DEPTH`].
+/// writes, refusing constants nested past [`MAX_TYPE_DEPTH`].
 fn decode_constant<D: bincode::de::Decoder>(
     decoder: &mut D,
     depth: usize,
@@ -520,8 +542,7 @@ fn decode_constant<D: bincode::de::Decoder>(
             json: <String as Decode<D::Context>>::decode(decoder)?,
         },
         5 => {
-            let len = <u64 as Decode<D::Context>>::decode(decoder)?;
-            let len = usize::try_from(len).map_err(|_| DecodeError::OutsideUsizeRange(len))?;
+            let len = decode_len(decoder)?;
             decoder.claim_container_read::<Constant>(len)?;
             let mut items = Vec::with_capacity(len);
             for _ in 0..len {
@@ -530,11 +551,39 @@ fn decode_constant<D: bincode::de::Decoder>(
             }
             Constant::Tuple(items)
         }
+        6 => {
+            let element = <Type as Decode<D::Context>>::decode(decoder)?;
+            let len = decode_len(decoder)?;
+            decoder.claim_container_read::<Constant>(len)?;
+            let mut items = Vec::with_capacity(len);
+            for _ in 0..len {
+                decoder.unclaim_bytes_read(std::mem::size_of::<Constant>());
+                items.push(decode_constant(decoder, depth + 1)?);
+            }
+            Constant::List { element, items }
+        }
+        7 => {
+            let key = <Type as Decode<D::Context>>::decode(decoder)?;
+            let value = <Type as Decode<D::Context>>::decode(decoder)?;
+            let len = decode_len(decoder)?;
+            decoder.claim_container_read::<(Constant, Constant)>(len)?;
+            let mut entries = Vec::with_capacity(len);
+            for _ in 0..len {
+                decoder.unclaim_bytes_read(std::mem::size_of::<(Constant, Constant)>());
+                let entry_key = decode_constant(decoder, depth + 1)?;
+                entries.push((entry_key, decode_constant(decoder, depth + 1)?));
+            }
+            Constant::Map {
+                key,
+                value,
+                entries,
+            }
+        }
         found => {
             return Err(DecodeError::UnexpectedVariant {
                 found,
                 type_name: "Constant",
-                allowed: &AllowedEnumVariants::Range { min: 0, max: 5 },
+                allowed: &AllowedEnumVariants::Range { min: 0, max: 7 },
             })
         }
     })
@@ -565,6 +614,43 @@ impl Constant {
             Self::Str(_) => Type::Str,
             Self::Value { ty, .. } => Type::Object(ty.clone()),
             Self::Tuple(items) => Type::Tuple(items.iter().map(Constant::ty).collect()),
+            Self::List { element, .. } => Type::list(element.clone()),
+            Self::Map { key, value, .. } => Type::map(key.clone(), value.clone()),
+        }
+    }
+
+    /// Whether every item of a list or map, however deep, has the type its
+    /// container names, and every map key can be a key.
+    pub fn check(&self) -> Result<(), String> {
+        let is = |constant: &Constant, ty: &Type| {
+            constant.check()?;
+            if constant.ty() == *ty {
+                Ok(())
+            } else {
+                Err(format!(
+                    "a constant {} is in a container of {ty}",
+                    constant.ty()
+                ))
+            }
+        };
+        match self {
+            Self::Tuple(items) => items.iter().try_for_each(Constant::check),
+            Self::List { element, items } => {
+                self.ty().validate()?;
+                items.iter().try_for_each(|item| is(item, element))
+            }
+            Self::Map {
+                key,
+                value,
+                entries,
+            } => {
+                self.ty().validate()?;
+                entries.iter().try_for_each(|(k, v)| {
+                    is(k, key)?;
+                    is(v, value)
+                })
+            }
+            _ => Ok(()),
         }
     }
 }

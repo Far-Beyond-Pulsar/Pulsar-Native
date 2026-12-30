@@ -372,3 +372,28 @@ fn a_tuple_constant_round_trips_and_is_bounded() {
     module.constants.push(deep);
     assert!(Module::from_binary(&module.to_binary()).is_err());
 }
+
+#[test]
+fn list_and_map_constants_round_trip_and_are_checked() {
+    let list = Constant::List {
+        element: Type::Int,
+        items: vec![Constant::Int(1), Constant::Int(2)],
+    };
+    let mut module = Module::new("Containers");
+    module.constants.push(Constant::Map {
+        key: Type::Str,
+        value: Type::list(Type::Int),
+        entries: vec![(Constant::Str("a".into()), list)],
+    });
+    let binary = module.to_binary();
+    assert_eq!(Module::from_binary(&binary).unwrap(), module);
+    let json = module.to_json().unwrap();
+    assert_eq!(Module::decode(json.as_bytes()).unwrap(), module);
+
+    let mut wrong = Module::new("Wrong");
+    wrong.constants.push(Constant::List {
+        element: Type::Int,
+        items: vec![Constant::Bool(true)],
+    });
+    assert!(pulsar_script_vm::verify::verify(&wrong).is_err());
+}

@@ -10,7 +10,7 @@ use crate::events::{check_handler, EventCatalog, EventSignature};
 use crate::module::{BinOp, Constant, EventRef, Instr, Module, SubscriptionScope, UnOp};
 use crate::native::{NativeFn, NativeRegistry};
 use crate::types::{Type, TypeRegistry};
-use crate::value::Value;
+use crate::value::{MapKey, Value};
 use crate::verify::verify;
 
 /// A module bound to the natives it imports, ready to run. Holds its
@@ -357,6 +357,18 @@ fn constant_value(constant: &Constant) -> Result<Value, LinkError> {
         }
         Constant::Tuple(items) => {
             Value::tuple(items.iter().map(constant_value).collect::<Result<_, _>>()?)
+        }
+        Constant::List { items, .. } => {
+            Value::list(items.iter().map(constant_value).collect::<Result<_, _>>()?)
+        }
+        Constant::Map { entries, .. } => {
+            let mut map = std::collections::BTreeMap::new();
+            for (key, value) in entries {
+                let key = MapKey::from_value(&constant_value(key)?)
+                    .expect("the verifier checked the key type");
+                map.insert(key, constant_value(value)?);
+            }
+            Value::Map(Arc::new(map))
         }
     })
 }
