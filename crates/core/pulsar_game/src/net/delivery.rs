@@ -22,8 +22,8 @@ use crate::logs::{Name, Piece, Said};
 use super::allowance::Allowance;
 use super::orders::{Heard, Made, Order, Passed, Publication, Speech};
 use super::protocol::{
-    decode, encode, read_asks, Call, ClientMessage, Loose, Report, ServerMessage, Steered, Stood,
-    Voice, MAX_CALL, MAX_STEERED, PROTOCOL,
+    decode, encode, read_asks, Answered, Call, ClientMessage, Loose, Report, ServerMessage,
+    Steered, Stood, Voice, MAX_ANSWERED, MAX_CALL, MAX_STEERED, PROTOCOL,
 };
 use super::states::Row;
 use super::voices::{Voices, MAX_VOICE};
@@ -121,6 +121,8 @@ pub(super) struct Delivery {
     mail: Vec<(u32, ServerMessage)>,
     calls: Vec<Passed>,
     stood: Vec<(u32, Stood)>,
+    /// The same of what they steer.
+    answers: Vec<(u32, Answered)>,
     tick: u32,
     flushed_us: u64,
     times: StepTimes,
@@ -172,6 +174,7 @@ impl Delivery {
             mail: Vec::new(),
             calls: Vec::new(),
             stood: Vec::new(),
+            answers: Vec::new(),
             tick: 0,
             flushed_us: 0,
             times: StepTimes::default(),
@@ -243,6 +246,7 @@ impl Delivery {
                 self.mail.clear();
                 self.calls.clear();
                 self.stood.clear();
+                self.answers.clear();
                 self.destroyed.clear();
                 self.layers.clear();
                 self.spawns.clear();
@@ -353,6 +357,7 @@ impl Delivery {
         }
         // A newer one is all they need.
         self.stood = news.stood;
+        self.answers = news.answers;
         for player in self.players.values_mut() {
             player.placed = false;
         }
@@ -604,7 +609,7 @@ impl Delivery {
                 }
             }
             Some(Loose::Say(packet)) => self.spread(id, packet),
-            Some(Loose::Stood(_) | Loose::Voice(_)) | None => {
+            Some(Loose::Stood(_) | Loose::Answers(_) | Loose::Voice(_)) | None => {
                 tracing::debug!(player = id, "Unreadable datagram")
             }
         }
@@ -696,6 +701,16 @@ impl Delivery {
         for (player, stood) in std::mem::take(&mut self.stood) {
             let bytes = encode(&Loose::Stood(stood));
             self.host.send_loose(player, &bytes, now);
+        }
+        let mut answers: BTreeMap<u32, Vec<Answered>> = BTreeMap::new();
+        for (player, answered) in std::mem::take(&mut self.answers) {
+            answers.entry(player).or_default().push(answered);
+        }
+        for (player, answers) in answers {
+            for some in answers.chunks(MAX_ANSWERED) {
+                let bytes = encode(&Loose::Answers(some.to_vec()));
+                self.host.send_loose(player, &bytes, now);
+            }
         }
         for passed in std::mem::take(&mut self.calls) {
             let everywhere = self.everywhere.contains_key(&passed.net);
