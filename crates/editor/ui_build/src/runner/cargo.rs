@@ -9,6 +9,7 @@ use std::time::Duration;
 
 use editor_task_queue::TaskContext;
 use parking_lot::Mutex;
+use pulsar_platforms::{Requirement, TargetPlatform};
 use rust_i18n::t;
 
 use super::plan::Invocation;
@@ -21,6 +22,8 @@ pub const ERROR_SEPARATOR: &str = "--- PULSAR BUILD ERROR ---";
 #[derive(Debug, PartialEq, Eq)]
 pub enum StepError {
     Failed(String),
+    /// What the platform's build needs and this machine lacks.
+    Missing(TargetPlatform, Vec<Requirement>),
     Cancelled,
 }
 

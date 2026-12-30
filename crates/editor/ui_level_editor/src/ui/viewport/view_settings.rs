@@ -67,16 +67,10 @@ impl OwnViewPicker {
                     return;
                 };
                 let mut state = state.write();
-                state.editor.viewport_debug_mode = match selected_mode {
+                state.set_view_mode(match selected_mode {
                     ViewModeSelection::Lit => 0,
                     ViewModeSelection::Debug(mode) => *mode,
-                };
-                state.overlays.state.debug_overlays =
-                    crate::extend::viewport::overlays_of_mode(state.editor.viewport_debug_mode)
-                        .map(|overlay| overlay.id)
-                        .collect();
-                state.editor.show_wireframe = false;
-                state.editor.show_lighting = true;
+                });
             },
         );
         Self {

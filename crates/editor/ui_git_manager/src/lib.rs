@@ -324,6 +324,10 @@ pub struct GitManager {
     // ── Remote operations ────────────────────────────────────────────────
     /// Last error from a background git operation (push/pull/fetch/switch)
     pub(crate) op_error: Option<String>,
+    /// What the last merge did.
+    pub(crate) notice: Option<String>,
+    /// A commit summary to put in the box, unless one is typed.
+    pending_summary: Option<String>,
     /// When set, the top bar shows a credential prompt bound to the failed operation target.
     pub(crate) pending_auth: Option<PendingAuth>,
     pub(crate) remote_busy: Option<PendingAuthOp>,
@@ -481,6 +485,8 @@ impl GitManager {
             menu_rows: Rc::new(Vec::new()),
             menu_list: ListState::default(),
             op_error: None,
+            notice: None,
+            pending_summary: None,
             pending_auth: None,
             remote_busy: None,
             remote_operation_generation: 0,
@@ -511,6 +517,17 @@ impl Render for GitManager {
                 .update(cx, |input, cx| input.set_value("", window, cx));
             self.commit_description_input
                 .update(cx, |input, cx| input.set_value("", window, cx));
+        }
+        if let Some(summary) = self.pending_summary.take()
+            && self
+                .commit_message_input
+                .read(cx)
+                .text()
+                .to_string()
+                .is_empty()
+        {
+            self.commit_message_input
+                .update(cx, |input, cx| input.set_value(summary, window, cx));
         }
 
         let background = cx.theme().background;
