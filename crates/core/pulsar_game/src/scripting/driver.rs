@@ -113,7 +113,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use pulsar_class::{ClassId, ClassInbox, ClassRegistry};
+use pulsar_class::{ClassDefinition, ClassId, ClassInbox, ClassRegistry};
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_runtime::{InstanceRuntimeStats, ScriptRuntime};
 use pulsar_script_vm::{DebugCommand, DebugSnapshot, LibraryId};
@@ -122,6 +122,7 @@ use super::events::ScriptEvents;
 use super::traits::RuntimeTraits;
 use crate::save::format::SaveData;
 use calls::Calls;
+pub(crate) use native_libs::{scan_native_libraries, NativeArtifacts};
 use possession::Players;
 use pulsar_script_runtime::RuntimeError;
 use roles::{RoleHook, SessionRole};
@@ -252,6 +253,43 @@ pub struct ScriptDriver {
     /// The source path remains stable while Cargo replaces the build artifact;
     /// ScriptRuntime maps a shadow copy on each reload.
     native_libraries: HashMap<PathBuf, (LibraryId, PathBuf, std::time::SystemTime)>,
+    /// Watches for rebuilt native libraries, from the first frame on.
+    native_watch: Option<native_libs::NativeWatch>,
+    /// Class definitions read ahead of the first spawn of each class.
+    definitions: HashMap<ClassId, ClassDefinition>,
+    /// What the class update subscription read since the last frame.
+    scanned: Arc<Mutex<Option<ScannedClasses>>>,
+}
+
+/// The classes as the thread that announced an update read them.
+pub(crate) struct ScannedClasses {
+    registry: ClassRegistry,
+    definitions: HashMap<ClassId, ClassDefinition>,
+}
+
+/// What a Play session reads for its driver before making it. What is left
+/// empty is read when first needed.
+#[derive(Clone, Default)]
+pub(crate) struct ReadAhead {
+    pub(crate) definitions: HashMap<ClassId, ClassDefinition>,
+    pub(crate) native_libraries: Option<NativeArtifacts>,
+}
+
+impl ReadAhead {
+    /// The definitions of `registry`'s classes and the project's built native
+    /// libraries. Reads the disk.
+    pub(crate) fn read(project_root: &Path, registry: &ClassRegistry) -> Self {
+        let definitions = registry
+            .entries()
+            .iter()
+            // One that does not read is reported when it is spawned.
+            .filter_map(|entry| Some((entry.id.clone(), entry.load_definition().ok()?)))
+            .collect();
+        Self {
+            definitions,
+            native_libraries: Some(scan_native_libraries(&project_root.join("native"))),
+        }
+    }
 }
 
 impl ScriptDriver {
@@ -263,7 +301,7 @@ impl ScriptDriver {
         let config = ScriptingConfig::load(&project_root);
         let mut driver = Self::with_parts(runtime, project_root, registry, config);
         driver.rescan_registry = true;
-        driver.load_project_native_libraries();
+        driver.load_project_native_libraries(None);
         driver
     }
 
@@ -275,12 +313,14 @@ impl ScriptDriver {
         config: ScriptingConfig,
         traits: Arc<pulsar_traits::TraitIndex>,
         modules: ClassModules,
+        read_ahead: ReadAhead,
     ) -> Self {
         let mut driver = Self::with_parts(runtime, project_root, registry, config);
         driver.rescan_registry = true;
         driver.traits.seed(traits);
         driver.modules = modules;
-        driver.load_project_native_libraries();
+        driver.definitions = read_ahead.definitions;
+        driver.load_project_native_libraries(read_ahead.native_libraries);
         driver
     }
 
@@ -343,6 +383,9 @@ impl ScriptDriver {
             events: None,
             level: String::new(),
             native_libraries: HashMap::new(),
+            native_watch: None,
+            definitions: HashMap::new(),
+            scanned: Arc::new(Mutex::new(None)),
         }
     }
 

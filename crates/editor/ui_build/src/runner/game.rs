@@ -6,6 +6,7 @@
 //! build's log, keeps what it measures for the dashboard's charts
 //! ([`resources`]), and reports how it ended.
 
+use engine_state::playback::{MultiplayerMode, MultiplayerSettings};
 use std::collections::VecDeque;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -117,12 +118,12 @@ pub(crate) fn launch_request(
                 .cloned(),
         );
     }
-    request.instances = u16::from(
-        engine_state::playback::playback()
-            .get()
-            .multiplayer
-            .instance_count(),
-    );
+    let multiplayer = engine_state::playback::playback().get().multiplayer;
+    request.instance_args = network_args(&multiplayer, project_port());
+    request.instances = match request.instance_args.len() {
+        0 => u16::from(multiplayer.instance_count()),
+        copies => copies as u16,
+    };
     // Every copy shares one driver pipeline cache: the first compiles the
     // shaders and saves it, the others wait for it and load.
     let cache = project_root
@@ -140,6 +141,49 @@ pub(crate) fn launch_request(
         .first_env
         .push((profiling::remote::ENV_FLAG.into(), "1".into()));
     request
+}
+
+/// The port the project's multiplayer games listen on.
+fn project_port() -> u16 {
+    use pulsar_settings::project::multiplayer as keys;
+    let (key, _, _, _, default, min, max) = keys::PORT;
+    engine_state::settings::global_config()
+        .get(keys::NS, keys::OWNER, key)
+        .ok()
+        .and_then(|value| value.as_int().ok())
+        .unwrap_or(default)
+        .clamp(min, max) as u16
+}
+
+/// What each copy of a run is given for its part in a session on this
+/// machine; nothing in a run without one. A dedicated server is a copy of its
+/// own beside the players'.
+fn network_args(settings: &MultiplayerSettings, port: u16) -> Vec<Vec<String>> {
+    let text = |args: &[&str]| args.iter().map(|arg| (*arg).to_owned()).collect::<Vec<_>>();
+    let port_text = port.to_string();
+    let address = format!("127.0.0.1:{port}");
+    let mut client = text(&["--connect", &address]);
+    if settings.latency_ms > 0 {
+        client.extend(text(&["--net-latency", &settings.latency_ms.to_string()]));
+    }
+    if settings.packet_loss_pct > 0 {
+        client.extend(text(&["--net-loss", &settings.packet_loss_pct.to_string()]));
+    }
+    let players = usize::from(settings.instance_count());
+    match settings.mode {
+        MultiplayerMode::Standalone => Vec::new(),
+        MultiplayerMode::Client => vec![client],
+        MultiplayerMode::ListenServer => {
+            let mut copies = vec![client; players];
+            copies[0] = text(&["--listen", &port_text]);
+            copies
+        }
+        MultiplayerMode::DedicatedServer => {
+            let mut copies = vec![client; players + 1];
+            copies[0] = text(&["--serve", &port_text]);
+            copies
+        }
+    }
 }
 
 /// Watch `game`, running on `device`, as an editor task: a failure is a finding
@@ -205,7 +249,7 @@ pub(crate) async fn monitor(
             }
             Some(Err(failure)) => {
                 tracing::error!(target: "game", parent: &log, "{}", failure.reason);
-                report_failure(&failure, &project_root, window_handle, async_app);
+                report_failure(&failure, &project_root, window_handle, async_app).await;
             }
         }
     };
@@ -214,7 +258,7 @@ pub(crate) async fn monitor(
 }
 
 /// Keep a crash report of what a failed game said, and tell the user.
-fn report_failure(
+async fn report_failure(
     failure: &GameFailure,
     project_root: &Path,
     window_handle: AnyWindowHandle,
@@ -225,7 +269,13 @@ fn report_failure(
     } else {
         failure.output.trim()
     };
-    let report = save_crash_report(project_root, said);
+    let report = {
+        let (root, said) = (project_root.to_path_buf(), said.to_owned());
+        async_app
+            .background_executor()
+            .spawn(async move { save_crash_report(&root, &said) })
+            .await
+    };
     crate::findings::game_crashed(said, report.as_deref());
     let mut from = said.len().saturating_sub(600);
     while !said.is_char_boundary(from) {
@@ -325,5 +375,44 @@ mod tests {
             "2000 is a leap year"
         );
         assert_eq!(civil_from_days(20_000), (2024, 10, 4));
+    }
+}
+
+#[cfg(test)]
+mod network_tests {
+    use super::*;
+
+    fn settings(mode: MultiplayerMode, players: u8) -> MultiplayerSettings {
+        MultiplayerSettings {
+            mode,
+            players,
+            latency_ms: 80,
+            packet_loss_pct: 1,
+            ..MultiplayerSettings::default()
+        }
+    }
+
+    #[test]
+    fn each_copy_is_told_its_part() {
+        let none = network_args(&settings(MultiplayerMode::Standalone, 3), 7777);
+        assert!(none.is_empty());
+
+        let listen = network_args(&settings(MultiplayerMode::ListenServer, 3), 7777);
+        assert_eq!(listen.len(), 3);
+        assert_eq!(listen[0], ["--listen", "7777"]);
+        let client = [
+            "--connect",
+            "127.0.0.1:7777",
+            "--net-latency",
+            "80",
+            "--net-loss",
+            "1",
+        ];
+        assert_eq!(listen[1], client);
+        assert_eq!(listen[2], client);
+
+        let dedicated = network_args(&settings(MultiplayerMode::DedicatedServer, 2), 9);
+        assert_eq!(dedicated.len(), 3);
+        assert_eq!(dedicated[0], ["--serve", "9"]);
     }
 }
