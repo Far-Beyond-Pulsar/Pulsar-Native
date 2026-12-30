@@ -288,7 +288,8 @@ pub fn run_gateway(scenario: &str, folder: &Path, number: u8) -> Result<()> {
         let director = directed::director_of(folder)?;
         let stop = AtomicBool::new(false);
         let director = (director.as_str(), SECRET);
-        Gateway::open_directed(number, director, local, None, None, &stop)?
+        let refused = Default::default();
+        Gateway::open_directed(number, director, local, None, None, refused, &stop)?
             .ok_or("nobody told it to stop")?
     };
     let give_up = Instant::now() + Duration::from_secs(20);
