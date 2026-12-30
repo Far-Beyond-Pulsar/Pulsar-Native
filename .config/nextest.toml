@@ -89,3 +89,15 @@ not (
 # The job-level timeout in ci.yml is the backstop; this one fails the hung test
 # by name so the cause is visible instead of an opaque cancelled job.
 slow-timeout = { period = "60s", terminate-after = 10, grace-period = "10s" }
+
+# These follow something through a world that is built while it moves, by the
+# clock, and fail when other tests take the machine from them: run each alone.
+[[profile.ci.overrides]]
+filter = """
+package(installed_plugins) & binary(integration) & (
+    test(=integration::npcs_planets::a_far_place_is_reached_over_ground_that_comes_on_the_way)
+    | test(=integration::npcs_voxel::an_npc_walks_around_a_hole_dug_while_playing)
+    | test(=integration::loose_ground_saved::a_saved_game_has_the_tracks_of_who_waded_there)
+)
+"""
+threads-required = "num-test-threads"
