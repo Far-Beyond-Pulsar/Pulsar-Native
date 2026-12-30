@@ -107,6 +107,18 @@ pub enum LevelEvent {
 /// Level events kept for a host that is not reading them (a headless run).
 const MAX_KEPT_EVENTS: usize = 64;
 
+/// What the game's window shows of the world, for who waits for it.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Picture {
+    /// The frames told of so far.
+    pub(crate) frames: u64,
+    /// The render pipeline is not there yet: nothing of the world, nor of the
+    /// game's interface, is drawn.
+    pub(crate) is_building: bool,
+    /// The renderer still has to finish what the last frame shows.
+    pub(crate) is_settling: bool,
+}
+
 #[derive(Default)]
 struct State {
     input_mode: AtomicU8,
@@ -122,6 +134,7 @@ struct State {
     /// all of it, with nothing on its way.
     load_progress: AtomicU32,
     is_loading: AtomicBool,
+    picture: Mutex<Option<Picture>>,
     landing: Mutex<Option<DVec3>>,
     /// 0: the game has not set a cap; else the cap plus one.
     frame_rate_cap: AtomicU64,
@@ -200,6 +213,40 @@ impl GameControl {
         self.0
             .is_loading
             .store(progress.is_some(), Ordering::SeqCst);
+    }
+
+    /// What the window shows; `None` in a host that does not tell.
+    pub(crate) fn picture(&self) -> Option<Picture> {
+        *self.lock_picture()
+    }
+
+    /// The host draws the game in a window and tells of its frames
+    /// ([`Self::tell_picture`]) while a level is on its way. There is none yet.
+    #[cfg(any(feature = "client", test))]
+    pub(crate) fn will_tell_picture(&self) {
+        *self.lock_picture() = Some(Picture {
+            is_building: true,
+            ..Default::default()
+        });
+    }
+
+    /// The window drew a frame.
+    #[cfg(any(feature = "client", test))]
+    pub(crate) fn tell_picture(&self, is_building: bool, is_settling: bool) {
+        let mut picture = self.lock_picture();
+        let frames = picture.map_or(0, |picture| picture.frames) + 1;
+        *picture = Some(Picture {
+            frames,
+            is_building,
+            is_settling,
+        });
+    }
+
+    fn lock_picture(&self) -> std::sync::MutexGuard<'_, Option<Picture>> {
+        self.0
+            .picture
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner())
     }
 
     /// Whether a click in [`InputMode::Game`] leaves the cursor alone.
