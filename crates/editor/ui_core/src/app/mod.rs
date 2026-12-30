@@ -175,7 +175,7 @@ impl PulsarApp {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let activated = self.activate_open_editor_by_global_index(action.index, window, cx);
+        let activated = open_editors::activate(&self.state.dock_area, action.index, window, cx);
 
         if !activated {
             tracing::warn!("ActivateOpenEditor index out of range: {}", action.index);

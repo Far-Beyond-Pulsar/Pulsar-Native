@@ -2,12 +2,13 @@
 
 use gpui::*;
 use ui::{h_flex, ActiveTheme as _, Icon, IconName};
+use ui_common::tokens;
 
 use crate::screen::MultiplayerWindow;
 
 pub fn label(text: &'static str, cx: &Context<MultiplayerWindow>) -> Div {
     div()
-        .text_size(px(10.))
+        .text_xs()
         .font_weight(FontWeight::SEMIBOLD)
         .text_color(cx.theme().muted_foreground)
         .child(text)
@@ -31,7 +32,7 @@ pub fn error_box(message: String, cx: &Context<MultiplayerWindow>) -> Div {
         .bg(cx.theme().danger.opacity(0.08))
         .child(
             Icon::new(IconName::TriangleAlert)
-                .size(px(15.))
+                .size(tokens::ICON_BUTTON)
                 .text_color(cx.theme().danger),
         )
         .child(

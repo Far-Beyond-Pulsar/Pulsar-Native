@@ -475,9 +475,18 @@ fn the_wind_and_the_fog_are_the_weathers_where_they_follow_it() {
     let folder = tempfile::tempdir().expect("a folder");
     let mut game = windy(folder.path(), true);
     play(&mut game);
-    let near = weather(&game.scene_store).expect("weather");
-    // It asks once a second, and the weather goes ten minutes on in that.
-    let off = (blows(&game.scene_store) - near.wind).length();
+    // It asks once a second, and the weather goes ten minutes on in that: it
+    // is the weather's as it asks, and behind it until it asks again.
+    let mut near = weather(&game.scene_store).expect("weather");
+    let mut off = (blows(&game.scene_store) - near.wind).length();
+    for _ in 0..90 {
+        if off < 0.5 {
+            break;
+        }
+        game.tick_once();
+        near = weather(&game.scene_store).expect("weather");
+        off = (blows(&game.scene_store) - near.wind).length();
+    }
     assert!(off < 0.5, "{off} m/s off {near:?}");
     assert_ne!(blows(&game.scene_store), OWN_WIND);
     // A desert like Mars: cold, dry, and dust in the air.

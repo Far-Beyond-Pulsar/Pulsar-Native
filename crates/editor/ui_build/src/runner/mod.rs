@@ -62,6 +62,20 @@ pub fn cancel_build() {
     build_cancel().read().0.store(true, Ordering::Release);
 }
 
+/// Whether the build running now is the one [`run_for_play`] started.
+pub fn play_build_running() -> bool {
+    playback().read().build_running
+        && session::current().is_some_and(|build| build.name == play_configuration().name)
+}
+
+/// [`cancel_build`], when the running build is a Play's: Stop ends that Play,
+/// and leaves any other build alone.
+pub fn cancel_play_build() {
+    if play_build_running() {
+        cancel_build();
+    }
+}
+
 /// Stop the game a run started, wherever its platform runs it. The Stop button
 /// and the MCP `build_stop` tool call this. Returns how many runs it stopped.
 pub fn stop_game() -> usize {
@@ -178,6 +192,8 @@ struct BuildRun {
     /// The build task's log: what shipping and running say goes after the
     /// build's output.
     log: BuildLog,
+    /// Whether this is the Play button's run ([`run_for_play`]).
+    plays: bool,
 }
 
 /// The span of the build task, once the task runs.
@@ -185,11 +201,37 @@ type BuildLog = Arc<std::sync::OnceLock<tracing::Span>>;
 
 /// Run `config` against the current project.
 pub fn run_configuration(config: &BuildConfiguration, window: &mut Window, cx: &mut App) {
-    run_from(config, None, window, cx);
+    run_from(config, None, Vec::new(), window, cx);
+}
+
+/// The id of the configuration [`run_for_play`] makes. It is not listed and
+/// not saved.
+const PLAY_RUN_ID: &str = "pulsar.play-own-window";
+
+/// Play for a project whose code the editor cannot load: Build & Run on this
+/// machine, whatever device is targeted, passing `game_args` to the game. Code
+/// changes are applied to the game while it runs.
+pub fn run_for_play(game_args: Vec<String>, window: &mut Window, cx: &mut App) {
+    run_from(&play_configuration(), None, game_args, window, cx);
+}
+
+/// The Build & Run that [`run_for_play`] runs.
+fn play_configuration() -> BuildConfiguration {
+    let mut config = BuildConfiguration::new(t!("Build.Button.PlayInEditor").to_string());
+    config.id = PLAY_RUN_ID.to_owned();
+    config.steps.run = true;
+    config.steps.hot_reload = true;
+    config
 }
 
 /// Run `config`: anew, or `again` for a game with hot reload that goes on.
-fn run_from(config: &BuildConfiguration, again: Option<HotRun>, window: &mut Window, cx: &mut App) {
+fn run_from(
+    config: &BuildConfiguration,
+    again: Option<HotRun>,
+    game_args: Vec<String>,
+    window: &mut Window,
+    cx: &mut App,
+) {
     let name = config.name.clone();
 
     let Some(project_root) = project_root(&name, window, cx) else {
@@ -199,11 +241,18 @@ fn run_from(config: &BuildConfiguration, again: Option<HotRun>, window: &mut Win
     let Some((plan, mut shipment)) = target_plan(config, &name, window, cx) else {
         return;
     };
+    if let Some(game) = shipment
+        .as_mut()
+        .and_then(|shipment| shipment.game.as_mut())
+    {
+        append_game_args(game, &game_args);
+    }
     if let Some(shipment) = shipment.as_mut().filter(|_| config.hot_reloads()) {
-        shipment.hot_run = Some(again.unwrap_or_else(|| HotRun::first(config)));
+        shipment.hot_run = Some(again.unwrap_or_else(|| HotRun::first(config, game_args)));
     }
 
-    start(name, project_root, plan, shipment, None, window, cx);
+    let plays = config.id == PLAY_RUN_ID;
+    start(name, project_root, plan, shipment, None, plays, window, cx);
 }
 
 /// Build `config` and, once it succeeds, upload what it packaged with
@@ -219,11 +268,32 @@ pub fn publish_configuration(
         return;
     };
     match publish::plan(config, publisher, TargetPlatform::host()) {
-        Ok(plan) => start(name, project_root, plan, None, Some(publisher), window, cx),
+        Ok(plan) => start(
+            name,
+            project_root,
+            plan,
+            None,
+            Some(publisher),
+            false,
+            window,
+            cx,
+        ),
         Err(reason) => {
             window.push_notification(Notification::warning(reason).title(name), cx);
         }
     }
+}
+
+/// Add `args` to what the run step `game` gives the game itself, which is
+/// what follows `--`.
+fn append_game_args(game: &mut plan::Invocation, args: &[String]) {
+    if args.is_empty() {
+        return;
+    }
+    if !game.args.iter().any(|arg| arg == "--") {
+        game.args.push("--".to_owned());
+    }
+    game.args.extend_from_slice(args);
 }
 
 /// The open project, or a notification saying there is none.
@@ -240,12 +310,14 @@ fn project_root(name: &str, window: &mut Window, cx: &mut App) -> Option<PathBuf
 }
 
 /// Run `plan`, then ship or publish what it built.
+#[expect(clippy::too_many_arguments)]
 fn start(
     name: String,
     project_root: PathBuf,
     plan: Plan,
     shipment: Option<Shipment>,
     publication: Option<&'static pulsar_platforms::Publisher>,
+    plays: bool,
     window: &mut Window,
     cx: &mut App,
 ) {
@@ -314,6 +386,7 @@ fn start(
         shipment,
         publication,
         log,
+        plays,
     };
     cx.spawn(async move |async_app: &mut AsyncApp| {
         let mut run = run;
@@ -395,7 +468,11 @@ fn target_plan(
     // ends in a run step, any other is shipped it once it is built.
     let steps = config.steps.normalized();
     let host = TargetPlatform::host();
-    let mut device = connected_devices().read().target_for(Some(config)).clone();
+    let mut device = if config.id == PLAY_RUN_ID {
+        ConnectedDevice::this_device()
+    } else {
+        connected_devices().read().target_for(Some(config)).clone()
+    };
     // A run of something this machine cannot run goes to the connected device
     // that can, when there is just one.
     let elsewhere = !config.platforms.is_empty()
@@ -690,6 +767,7 @@ async fn report_build_result(
         shipment: _,
         publication: _,
         log,
+        plays,
     } = run;
     let cancelled = result.is_some();
     match result {
@@ -722,6 +800,11 @@ async fn report_build_result(
             // Its line stays open for as long as it is watched.
             if let Some((started, device, follower, _line)) = started {
                 let log = log.get().cloned().unwrap_or_else(tracing::Span::none);
+                // A played game has its own copy of the scene on the graphics
+                // card: the editor's viewports give theirs back while it is in
+                // front (#2349).
+                let _memory =
+                    plays.then(engine_backend::services::render_runtimes::hold_for_external_game);
                 let again = game::monitor(
                     started,
                     device,
@@ -735,7 +818,8 @@ async fn report_build_result(
                 if let Some(again) = again {
                     let _ = async_app.update_window(window_handle, |_, window, cx| {
                         let config = again.config.clone();
-                        run_from(&config, Some(again), window, cx);
+                        let args = again.game_args.clone();
+                        run_from(&config, Some(again), args, window, cx);
                     });
                 }
             }
@@ -1062,6 +1146,8 @@ mod tests {
     /// A game built without a plugin of the project is built, and says so.
     #[test]
     fn what_a_build_leaves_out_of_the_game_is_said() {
+        // A build can be cancelled through the engine context.
+        engine_state::EngineContext::new().set_global();
         let dir = tempfile::tempdir().unwrap();
         let write = |path: &str, text: &str| {
             let path = dir.path().join(path);
@@ -1105,5 +1191,29 @@ mod tests {
             progress_message("Building (2/3)", "Compiling serde", 40),
             "Building (2/3): Compiling serde (40%)"
         );
+    }
+}
+
+#[cfg(test)]
+mod play_tests {
+    use super::*;
+
+    #[test]
+    fn play_builds_and_runs_and_hands_the_game_its_arguments() {
+        let config = play_configuration();
+        let plan = plan::plan(&config, TargetPlatform::host()).unwrap();
+        let mut run = plan
+            .steps
+            .iter()
+            .find_map(|step| match step {
+                Step::Run { invocation, .. } => Some(invocation.clone()),
+                _ => None,
+            })
+            .expect("a run step");
+        append_game_args(&mut run, &["--play-level".to_owned(), "a b".to_owned()]);
+        let given: Vec<&String> = run.args.iter().skip_while(|a| *a != "--").collect();
+        assert_eq!(given, ["--", "--play-level", "a b"]);
+        append_game_args(&mut run, &["--more".to_owned()]);
+        assert_eq!(run.args.iter().filter(|a| *a == "--").count(), 1);
     }
 }

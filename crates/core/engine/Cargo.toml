@@ -12,6 +12,8 @@ ignored = [
     "pulsar_language",
     "pulsar_workspace_hack",
     "rfd",
+    # Named only to turn on its `std` feature on macOS.
+    "rustix",
 ]
 
 [[bin]]
@@ -58,7 +60,7 @@ serde_json = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["env-filter", "fmt"] }
-rustls = { workspace = true, features = ["ring", "std", "tls12"] }
+rustls = { workspace = true, features = ["aws_lc_rs", "std", "tls12"] }
 rust-embed = { workspace = true, features = ["interpolate-folder-path", "include-exclude"] }
 tokio = { workspace = true, features = ["full"] }
 futures = { workspace = true }
@@ -155,17 +157,21 @@ shared-dylibs = [
 static-bundle = ["link-plugins"]
 
 [target.'cfg(windows)'.dependencies]
+pulsar_crash = { workspace = true }
 windows = { workspace = true, features = ["Win32_System_Diagnostics_Debug", "Win32_System_LibraryLoader"] }
 
 # Windows on ARM has no static DXC, so the engine installs and loads Microsoft's (dxc.rs).
 [target.'cfg(all(windows, target_arch = "aarch64"))'.dependencies]
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "rustls-no-provider", "system-proxy"] }
-zip = { version = "9.0", default-features = false, features = ["deflate"] }
+reqwest = { workspace = true, features = ["blocking", "rustls-no-provider", "system-proxy"] }
+zip = { workspace = true, features = ["deflate"] }
 sha2 = { workspace = true }
 dirs = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation-sys = { workspace = true }
+# For the terminal plugin's `alacritty_terminal`: its `rustix-openpty` needs rustix 0.38's `std`
+# feature, which nothing else in the macOS graph turns on.
+rustix = { version = "0.38", default-features = false, features = ["std"] }
 
 [build-dependencies]
 winresource = { workspace = true }

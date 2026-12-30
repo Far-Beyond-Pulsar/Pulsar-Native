@@ -43,6 +43,9 @@ mod logs;
 #[cfg(test)]
 mod logs_tests;
 mod merge;
+mod online;
+#[cfg(test)]
+mod online_tests;
 mod orders;
 #[cfg(test)]
 mod player_tests;
@@ -50,6 +53,7 @@ mod post;
 mod protocol;
 mod remote;
 mod server;
+mod session;
 mod shown;
 mod slots;
 mod states;
@@ -65,6 +69,8 @@ pub use browsers::{AdmitBrowsersError, Certificate};
 pub use gateway::{Gateway, GatewayStatus, OpenGatewayError};
 pub(crate) use identity::HeldKey;
 pub use post::ServeZoneError;
+pub use pulsar_net::relay::Code;
+pub use session::{standing, SessionState, Standing};
 pub use slots::InStep;
 
 use crate::clock::Instant;
@@ -73,7 +79,7 @@ use engine_backend::scene::SceneWorldExt;
 use std::net::SocketAddr;
 use std::time::Duration;
 
-use pulsar_net::link_sim::{LinkQuality, LinkSim};
+use pulsar_net::link_sim::LinkQuality;
 use pulsar_net::udp::Datagrams;
 use pulsar_settings::project::multiplayer as keys;
 use pulsar_state_sync::{Lane, Schema};
@@ -117,10 +123,19 @@ pub enum NetLaunch {
         port: Option<u16>,
         password: Option<String>,
     },
-    /// Join the server at `host:port`.
+    /// Host on this port (`None`: the project's) with no player here.
+    Serve {
+        port: Option<u16>,
+        password: Option<String>,
+    },
+    /// Join the server at `host:port`, or the game with a join code.
     Connect {
         server: String,
         password: Option<String>,
+        /// Delay added to the connection, one way, in milliseconds.
+        latency_ms: u16,
+        /// Share of datagrams the connection loses, in percent.
+        loss_pct: u8,
     },
 }
 
@@ -278,11 +293,23 @@ pub(crate) fn number_of(id: NetId) -> u32 {
     id.object() as u32
 }
 
+/// The connection a game is to have when its network is to be worse than it
+/// is (testing); `None` for the real one.
+pub fn simulated_link(latency_ms: u16, loss_pct: u8) -> Option<LinkQuality> {
+    (latency_ms > 0 || loss_pct > 0).then(|| LinkQuality {
+        latency: Duration::from_millis(latency_ms.into()),
+        loss: f64::from(loss_pct.min(100)) / 100.0,
+        ..LinkQuality::default()
+    })
+}
+
 enum Side {
     Server {
         server: Box<server::Server>,
         dedicated: bool,
     },
+    /// A client that the server has not answered; the game here goes on.
+    Joining(Box<client::Client>),
     Client(Box<client::Client>),
 }
 
@@ -290,14 +317,27 @@ enum Side {
 pub struct NetSession {
     side: Side,
     started: Instant,
+    /// What scripts were told of it.
+    told: session::Told,
+    /// The level played here when the server took this player: what leaving
+    /// goes back to while the server's level is still on its way.
+    was_playing: Option<String>,
+    /// The relay's part in it, if it has one.
+    online: Option<online::Online>,
 }
 
 impl NetSession {
+    /// What players in other homes join this game with.
+    fn hosting_code(&self) -> Option<Code> {
+        let hosts = matches!(self.side, Side::Server { .. });
+        self.online.as_ref().filter(|_| hosts)?.code()
+    }
+
     /// The objects this server tells players of.
     pub(crate) fn told_of(&self) -> impl Iterator<Item = Entity> + '_ {
         let server = match &self.side {
             Side::Server { server, .. } => Some(server),
-            Side::Client(_) => None,
+            Side::Client(_) | Side::Joining(_) => None,
         };
         server.into_iter().flat_map(|it| it.objects.keys().copied())
     }
@@ -389,7 +429,14 @@ impl TickLoop {
         let socket = pulsar_net::game::bind(address)
             .map_err(|e| format!("Cannot listen on {address}: {e}"))?;
         let bound = socket.local_addr().map_err(|e| e.to_string())?;
-        let host = pulsar_net::game::Host::new(Box::new(socket), password, settings.timeout_us)
+        let (socket, online): (Box<dyn Datagrams>, _) = match self.relay() {
+            Some(relay) => {
+                let (line, online) = online::host(socket, relay)?;
+                (Box::new(line), Some(online))
+            }
+            None => (Box::new(socket), None),
+        };
+        let host = pulsar_net::game::Host::new(socket, password, settings.timeout_us)
             .map_err(|e| e.to_string())?;
         let started = Instant::now();
         let mut server = server::Server::new(host, settings, started)
@@ -405,13 +452,17 @@ impl TickLoop {
                 dedicated,
             },
             started,
+            told: session::Told::Nothing,
+            was_playing: None,
+            online,
         }));
         tracing::info!(%bound, "Listening for players");
         Ok(bound)
     }
 
     /// Join the server at `address` (`host:port`; in a browser also
-    /// `host:port#hash`, `pulsar_net::game::page`). Call after scripting is
+    /// `host:port#hash`, `pulsar_net::game::page`), or the game with this join
+    /// code ([`Self::join_code`]). Call after scripting is
     /// enabled and before the first level: a client spawns no game mode and
     /// loads the server's level.
     pub fn connect(&mut self, address: &str, password: Option<&str>) -> Result<(), String> {
@@ -435,19 +486,7 @@ impl TickLoop {
         password: Option<&str>,
         link: Option<LinkQuality>,
     ) -> Result<(), String> {
-        let settings = NetSettings::load();
-        let (socket, server) = way_to(address)?;
-        let socket: Box<dyn Datagrams> = match link {
-            None => Box::new(socket),
-            Some(link) => {
-                let seed = uuid::Uuid::new_v4().as_u64_pair().0;
-                Box::new(LinkSim::new(socket, link, seed))
-            }
-        };
-        let connection =
-            pulsar_net::game::Client::new(socket, server, password, settings.timeout_us)
-                .map_err(|e| e.to_string())?;
-        let key = self.player_key()?;
+        let (client, online) = self.open_client(address, password, link)?;
         if let Some(driver) = &self.scripts {
             let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
             driver.set_authority(false);
@@ -455,11 +494,44 @@ impl TickLoop {
         }
         pulsar_class::replication::mirror_server(&mut self.scene_store.write_traced().world, 0);
         self.net = Some(Box::new(NetSession {
-            side: Side::Client(Box::new(client::Client::new(connection, key))),
+            side: Side::Client(Box::new(client)),
             started: Instant::now(),
+            told: session::Told::Nothing,
+            was_playing: None,
+            online,
         }));
         tracing::info!(server = address, "Joining");
         Ok(())
+    }
+
+    /// A connection to the server at `address` or with this join code, which
+    /// changes nothing here.
+    fn open_client(
+        &mut self,
+        address: &str,
+        password: Option<&str>,
+        link: Option<LinkQuality>,
+    ) -> Result<(client::Client, Option<online::Online>), String> {
+        let settings = NetSettings::load();
+        let (socket, server, online) = match Code::parse(address) {
+            Some(code) => {
+                let (line, online) = self.way_by_code(code)?;
+                (
+                    online::over(line, link),
+                    pulsar_net::relay::HOST,
+                    Some(online),
+                )
+            }
+            None => {
+                let (socket, server) = way_to(address)?;
+                (online::over(socket, link), server, None)
+            }
+        };
+        let connection =
+            pulsar_net::game::Client::new(socket, server, password, settings.timeout_us)
+                .map_err(|e| e.to_string())?;
+        let key = self.player_key()?;
+        Ok((client::Client::new(connection, key), online))
     }
 
     /// Host or join when the game starts ([`Self::start_net`]).
@@ -477,9 +549,20 @@ impl TickLoop {
                 self.host(([0, 0, 0, 0], port).into(), password.as_deref())
                     .map(drop)
             }
-            Some(NetLaunch::Connect { server, password }) => {
-                self.connect(&server, password.as_deref())
+            Some(NetLaunch::Serve { port, password }) => {
+                let port = port.unwrap_or_else(|| NetSettings::load().port);
+                self.serve(([0, 0, 0, 0], port).into(), password.as_deref(), None)
+                    .map(drop)
             }
+            Some(NetLaunch::Connect {
+                server,
+                password,
+                latency_ms,
+                loss_pct,
+            }) => match simulated_link(latency_ms, loss_pct) {
+                Some(link) => self.connect_over(&server, password.as_deref(), link),
+                None => self.connect(&server, password.as_deref()),
+            },
         };
         if let Err(error) = result {
             tracing::error!("{error}");
@@ -489,7 +572,7 @@ impl TickLoop {
     /// This game's part in a session.
     pub fn net_role(&self) -> NetRole {
         match self.net.as_ref().map(|net| &net.side) {
-            None => NetRole::Standalone,
+            None | Some(Side::Joining(_)) => NetRole::Standalone,
             Some(Side::Server {
                 dedicated: true, ..
             }) => NetRole::DedicatedServer,
@@ -501,7 +584,7 @@ impl TickLoop {
     /// Who is connected and how much is replicated.
     pub fn net_status(&self) -> NetStatus {
         let (peers, objects) = match self.net.as_ref().map(|net| &net.side) {
-            None => (0, 0),
+            None | Some(Side::Joining(_)) => (0, 0),
             Some(Side::Server { server, .. }) => server.counts(),
             Some(Side::Client(client)) => client.counts(),
         };
@@ -556,8 +639,10 @@ impl TickLoop {
         match &mut net.side {
             Side::Server { server, .. } => server.tick(self, now, loading),
             Side::Client(client) => client.tick(self, now, loading),
+            Side::Joining(_) => {}
         }
-        self.net = Some(net);
+        self.net = self.follow_session(net, now, loading);
+        self.note_session();
     }
 
     /// Tell the other side this one is leaving.
@@ -568,7 +653,7 @@ impl TickLoop {
         let now = net.started.elapsed().as_micros() as u64;
         match &mut net.side {
             Side::Server { server, .. } => server.close(),
-            Side::Client(client) => client.close(now),
+            Side::Client(client) | Side::Joining(client) => client.close(now),
         }
     }
 }

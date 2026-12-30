@@ -11,6 +11,9 @@
 // Play-mode level bootstrap -- hydrates a `.level` file
 // into SceneDb instead of pulsar_scene::SceneLoader's direct
 // Helio Scene writes.
+/// The geometry of a file a component names.
+pub mod asset_geometry;
+mod camera_shots;
 mod level_part;
 pub mod level_view;
 mod load_budget;
@@ -102,28 +105,7 @@ pub fn install_scenedb_inspector(_world: &mut pulsar_scenedb::World) -> bool {
 }
 pub use level_part::LevelPart;
 
-/// Which scene camera a view looks through. It travels with the frame's
-/// camera to the renderer: a change of it is a camera cut, and what is on
-/// `object` (its lens, its post-process) is the view's.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct CameraIdentity {
-    /// The object the camera is on.
-    pub object: pulsar_scenedb::Entity,
-    /// The camera component instance; `None` for an object that is the
-    /// camera by itself (`ObjectType::Camera`).
-    pub component: Option<pulsar_scenedb::Entity>,
-}
-
-impl CameraIdentity {
-    /// The identity as `helio::Camera::identity` carries it.
-    pub fn bits(self) -> [u64; 2] {
-        [
-            self.object.bits(),
-            self.component
-                .map_or(u64::MAX, pulsar_scenedb::Entity::bits),
-        ]
-    }
-}
+pub use camera_shots::{CameraIdentity, CameraShare, CameraShares, Shots};
 pub use pulsar_scene_model::{
     attachments, components, frames, hierarchy_transform, instance, level_instances, partitions,
     pivots, shown, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId, Name,
@@ -232,6 +214,27 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
         note_load_peak();
     }
     report
+}
+
+/// Whether [`pump_assets`] has more to do before the scene shows everything as
+/// it should: asset work, or a texture that arrived coarse and still grows. A
+/// loop that waits for a level ends on this.
+pub fn assets_settling(shared: &SharedScene) -> bool {
+    let scene = shared.read_traced();
+    #[cfg(feature = "render")]
+    if textures_settling(&scene) {
+        return true;
+    }
+    scene.world.asset_work_pending()
+}
+
+/// Whether textures `scene` shows still wait to change their detail.
+#[cfg(feature = "render")]
+pub fn textures_settling(scene: &pulsar_scenedb::SceneDb) -> bool {
+    scene
+        .world
+        .gpu_mirror()
+        .is_some_and(helio_component::texture_assets::detail_pending)
 }
 
 /// Assets settled: logs the most the loads in flight took, once per new height.

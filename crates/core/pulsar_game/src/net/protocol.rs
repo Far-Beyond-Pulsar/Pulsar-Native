@@ -7,11 +7,11 @@ use engine_backend::scene::level_streaming::layers::LayerState;
 use pulsar_scene_model::piloted::{Ask, Stand};
 use pulsar_scenedb::cells::Ack;
 
-use super::logs::Piece;
 use super::states;
+use crate::logs::Piece;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 15;
+pub(super) const PROTOCOL: u32 = 16;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
@@ -76,6 +76,7 @@ pub(super) struct Stood {
     vertical: f32,
     grounded: bool,
     height: f32,
+    sinks: f32,
 }
 
 impl Stood {
@@ -88,6 +89,7 @@ impl Stood {
             vertical,
             grounded,
             height,
+            sinks,
         } = stand;
         Self {
             turn,
@@ -99,6 +101,7 @@ impl Stood {
             vertical,
             grounded,
             height,
+            sinks,
         }
     }
 
@@ -111,6 +114,7 @@ impl Stood {
             vertical: self.vertical,
             grounded: self.grounded,
             height: self.height,
+            sinks: self.sinks,
         }
     }
 }

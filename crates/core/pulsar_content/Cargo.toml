@@ -6,6 +6,8 @@ description = "Shipped game content (Pulsar-Native#926): the game.pak archive fo
 
 [dependencies]
 engine_fs  = { workspace = true }
+# A split level's objects count as the level (`references`).
+level_files = { workspace = true }
 # The project file's name (`PROJECT_FILE`): what makes a folder a project.
 pulsar_plugins = { workspace = true }
 serde      = { workspace = true, features = ["derive"] }
@@ -23,7 +25,7 @@ rayon = { workspace = true }
 
 # getrandom has no browser backend unless asked for.
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-getrandom = { version = "0.3", features = ["wasm_js"] }
+getrandom = { workspace = true, features = ["wasm_js"] }
 
 [dev-dependencies]
 tempfile = { workspace = true }

@@ -19,6 +19,7 @@ proc-macro2 = { workspace = true }
 # compile and run that generated code against this crate's own tests.
 
 [dev-dependencies]
+gpu_test = { workspace = true }
 # Was a TEMPORARY branch pin (`engine-class-scenestore-export`) while
 # SceneDB#44's `pulsar_scenedb::SceneStore` re-export was unmerged and the
 # root Cargo.toml's rev predated it. SceneDB#44 has since merged to `main`
@@ -48,7 +49,7 @@ wgpu = { workspace = true }
 # The GL-free instance every test makes: with GL, parallel device tests
 # deadlock or crash in the NVIDIA Windows driver (Pulsar-Native#1647).
 helio-core = { workspace = true }
-pollster = "=1.0.1"
+pollster = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
 

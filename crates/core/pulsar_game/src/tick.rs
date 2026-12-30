@@ -1,3 +1,5 @@
+#[cfg(not(target_arch = "wasm32"))]
+mod debugging;
 pub mod levels;
 mod phases;
 mod saves;
@@ -59,6 +61,9 @@ pub struct TickLoop {
     /// The native script actors this loop runs through the component
     /// lifecycle (`crate::lifecycle`); the session scope holds a handle.
     pub(crate) actor_bank: crate::lifecycle::ActorBank,
+    /// The actor types a level's `NativeScriptComponent`s can name
+    /// (`crate::placed_actors`); the session scope holds a handle.
+    pub(crate) actor_types: crate::placed_actors::ActorTypes,
     pub tasks: Arc<TaskPool>,
     /// The script phase: the script runtime, following the world's class
     /// instances (see `crate::scripting::ScriptDriver`). `None` runs no
@@ -151,6 +156,8 @@ pub struct TickLoop {
     levels: levels::LevelFlow,
     /// Saved games: what changed in the level, and what is being written.
     saves: saves::SaveFlow,
+    /// The language the game is shown in.
+    pub(crate) language: crate::localization::tick::LanguageFlow,
     /// The part of the world this server has, when it is divided.
     zoned: Option<zones::Zoned>,
     /// The editor that sends this game its changed code.
@@ -160,10 +167,17 @@ pub struct TickLoop {
     /// (`engine_backend::services::game_line`).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) editor_line: Option<engine_backend::services::game_line::EditorLine>,
+    /// Paused by the script debugger, at a stop (`debugging`).
+    #[cfg(not(target_arch = "wasm32"))]
+    debug_paused: bool,
+    /// A script call is stopped in the debugger, whoever paused the game.
+    debug_stopped: bool,
     /// The network session, when this game hosts or has joined one
     /// (`crate::net`).
     pub(crate) net: Option<Box<crate::net::NetSession>>,
     pub(crate) net_launch: Option<crate::net::NetLaunch>,
+    /// The relay to use instead of the project's (`TickLoop::set_relay`).
+    pub(crate) relay: Option<String>,
     /// Who plays here, once a network asked.
     pub(crate) player: Option<crate::net::HeldKey>,
     /// What scripts ask of the host, and level events for it.
@@ -282,6 +296,7 @@ impl TickLoop {
             scene_store,
             schedule: Schedule::new(),
             actor_bank: crate::lifecycle::ActorBank::default(),
+            actor_types: crate::placed_actors::ActorTypes::default(),
             tasks: Arc::new(TaskPool::new(task_threads)),
             scripts: None,
             class_inbox: None,
@@ -323,13 +338,18 @@ impl TickLoop {
             script_stats: ScriptStats::default(),
             levels: Default::default(),
             saves: Default::default(),
+            language: Default::default(),
             zoned: None,
             #[cfg(feature = "hot-reload")]
             hot_reload: None,
             #[cfg(not(target_arch = "wasm32"))]
             editor_line: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            debug_paused: false,
+            debug_stopped: false,
             net: None,
             net_launch: None,
+            relay: None,
             player: None,
             control: Default::default(),
             _asset_reloads: Some(asset_reloads),
@@ -371,6 +391,7 @@ impl TickLoop {
             scene_store,
             schedule: Schedule::new(),
             actor_bank: crate::lifecycle::ActorBank::default(),
+            actor_types: crate::placed_actors::ActorTypes::default(),
             tasks: Arc::new(TaskPool::new(task_threads)),
             scripts: None,
             class_inbox: None,
@@ -412,13 +433,18 @@ impl TickLoop {
             script_stats: ScriptStats::default(),
             levels: Default::default(),
             saves: Default::default(),
+            language: Default::default(),
             zoned: None,
             #[cfg(feature = "hot-reload")]
             hot_reload: None,
             #[cfg(not(target_arch = "wasm32"))]
             editor_line: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            debug_paused: false,
+            debug_stopped: false,
             net: None,
             net_launch: None,
+            relay: None,
             player: None,
             control: Default::default(),
             _asset_reloads: None,
@@ -437,9 +463,7 @@ impl TickLoop {
         #[cfg(feature = "hot-reload")]
         self.follow_editor();
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(line) = &self.editor_line {
-            line.answer(&self.scene_store);
-        }
+        self.answer_editor();
         if self.paused {
             if self.pending_steps == 0 {
                 return GameTime {
@@ -643,6 +667,9 @@ impl TickLoop {
         self.ensure_static_move_watch();
 
         if let Some(pointer) = &self.pointer {
+            // Not while a frame has its turn: it draws the world as the tick
+            // before left it (`crate::frame_turn`).
+            let _between_frames = self.scene_store.turn();
             pointer.begin_tick();
         }
         self.sample_pointer();
@@ -681,7 +708,9 @@ impl TickLoop {
         self.flush_after_systems();
         self.stats.mark(tick_stats::SYSTEMS);
         self.sync_save_session(clock_delta);
+        self.install_languages();
         self.run_script_phase(time);
+        self.follow_language();
         self.apply_host_requests();
         self.advance_saves();
         crate::latency::tick_scripts_done(latency_stamp);
@@ -707,6 +736,8 @@ impl TickLoop {
         self.run_net(false);
         self.read_changes();
         self.check_static_moves();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.pause_on_debug_stop();
 
         // What the sample took is in the world now: the frame's late look stops
         // counting it.
@@ -744,6 +775,11 @@ impl TickLoop {
                     tracing::info!(fps, "Frame rate cap set");
                     self.control.set_frame_rate_cap(fps);
                 }
+                HostRequest::SaveGraphicsOptions => {
+                    if let Err(error) = self.control.save_graphics() {
+                        tracing::warn!("graphics::save: {error}");
+                    }
+                }
                 HostRequest::SaveGame(slot) => self.save_game(slot),
                 HostRequest::LoadGame(slot) => self.load_game(slot),
                 HostRequest::DeleteSave(slot) => self.delete_save(slot),
@@ -753,6 +789,15 @@ impl TickLoop {
                     Some(level) => self.request_level(level),
                     None => tracing::warn!("game::restart_level: no level is loaded"),
                 },
+                HostRequest::HostSession {
+                    port,
+                    password,
+                    level,
+                } => self.host_session(port, &password, &level),
+                HostRequest::JoinSession { address, password } => {
+                    self.join_session(&address, &password, None);
+                }
+                HostRequest::LeaveSession(level) => self.leave_session(&level),
                 HostRequest::Quit => {
                     tracing::info!("The game asked to quit");
                     self.control.request_quit();
@@ -782,6 +827,7 @@ impl TickLoop {
             return;
         };
         self.sync_save_session(std::time::Duration::ZERO);
+        self.install_languages();
         {
             let mut driver = driver
                 .lock()
@@ -854,6 +900,9 @@ impl TickLoop {
                     }
                 }
             }
+            // A tick starts between two frames' turns. What it waits for that is
+            // not what it costs, which is what the pacer wants.
+            drop(self.scene_store.turn());
             let start = crate::clock::Instant::now();
             self.tick_once();
             if let Some(pacer) = &self.pacer {
@@ -992,10 +1041,11 @@ impl TickLoop {
         self.ensure_actor_bank();
     }
 
-    /// Put the actor bank's handle in the session scope when it is not there
+    /// Put the handles of the actor bank and of the actor types in the
+    /// session scope when they are not there
     /// (a session end or a replaced world drops the scope's resources).
     fn ensure_actor_bank(&mut self) {
-        if self.actor_bank.len() == 0 {
+        if self.actor_bank.len() == 0 && self.actor_types.is_empty() {
             return;
         }
         if self
@@ -1007,6 +1057,16 @@ impl TickLoop {
             self.component_runtime
                 .scope_mut()
                 .insert_resource(self.actor_bank.clone());
+        }
+        if self
+            .component_runtime
+            .scope()
+            .resource::<crate::placed_actors::ActorTypes>()
+            .is_none()
+        {
+            self.component_runtime
+                .scope_mut()
+                .insert_resource(self.actor_types.clone());
         }
     }
 

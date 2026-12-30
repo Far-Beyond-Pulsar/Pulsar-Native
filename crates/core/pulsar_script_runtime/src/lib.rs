@@ -82,7 +82,7 @@ pub use json::{value_from_json, value_from_json_with};
 pub use limits::{ScriptLimits, DEFAULT_BUDGET};
 pub use phase::{PhaseStats, DEFAULT_PARALLEL_THRESHOLD};
 pub use reload::{ChangeKind, DroppedCall, RelinkReport, ReloadReport, VariableChange};
-pub use runtime::{InstanceRuntimeStats, ScriptRuntime};
+pub use runtime::{ClassBreakpoints, InstanceRuntimeStats, ScriptRuntime};
 pub use state::{
     value_to_json, CapturedState, EntityName, RestoreReport, SavedState, SavedVariable,
 };

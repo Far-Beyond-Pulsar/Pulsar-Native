@@ -1,7 +1,7 @@
 //! World Settings dock panel.
 
 use crate::state::LevelEditorState;
-use crate::ui::WorldSettingsPanelImpl;
+use crate::ui::{WorldSettingsPanelImpl, WorldSettingsWatch};
 use gpui::*;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -11,11 +11,11 @@ use ui::{
 };
 
 /// How often the panel rebuilds for changes to the world while a game plays.
-/// A running game changes the world every frame, and a rebuild of this panel
-/// rebuilds every view above it.
+/// A running game can change what the panel shows every frame (the sky's time
+/// of day), and a rebuild of this panel rebuilds every view above it.
 const PLAY_REFRESH: Duration = Duration::from_millis(250);
 
-/// Whether a changed world is shown now.
+/// Whether a change is shown now.
 fn refresh_due(playing: bool, since_rendered: Duration) -> bool {
     !playing || since_rendered >= PLAY_REFRESH
 }
@@ -25,9 +25,11 @@ pub struct WorldSettingsPanel {
     pub(crate) world_settings: WorldSettingsPanelImpl,
     focus_handle: FocusHandle,
     state: Arc<parking_lot::RwLock<LevelEditorState>>,
-    /// World revision last painted: the Sky section shows a component of the
-    /// world, which edits anywhere (properties panel, undo) can change.
-    last_revision: u64,
+    /// What the panel shows of the level, which edits anywhere (properties
+    /// panel, undo) can change.
+    watch: WorldSettingsWatch,
+    /// Something shown changed and is not drawn yet.
+    changed: bool,
     rendered_at: Instant,
     pump_started: bool,
     environment_only: bool,
@@ -39,12 +41,13 @@ impl WorldSettingsPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let last_revision = state.read().scene.world_revision();
+        let watch = WorldSettingsWatch::new(&state.read(), false);
         Self {
             world_settings: WorldSettingsPanelImpl::new(state.clone(), window, cx),
             focus_handle: cx.focus_handle(),
             state,
-            last_revision,
+            watch,
+            changed: false,
             rendered_at: Instant::now(),
             pump_started: false,
             environment_only: false,
@@ -56,7 +59,9 @@ impl WorldSettingsPanel {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let watch = WorldSettingsWatch::new(&state.read(), true);
         let mut panel = Self::new(state, window, cx);
+        panel.watch = watch;
         panel.environment_only = true;
         panel
     }
@@ -67,17 +72,16 @@ impl WorldSettingsPanel {
         }
         self.pump_started = true;
         crate::ui::frame_pump::spawn_frame_pump(&cx.entity(), window, |this, _window, cx| {
-            let state = this.state.read();
+            let state = this.state.clone();
+            let state = state.read();
             // The environment list walks the level; wait for a load to end.
             if state.editor_loading.snapshot().is_some() {
                 return;
             }
-            let revision = state.scene.world_revision();
+            this.changed |= this.watch.poll(&state);
             let playing = state.play.pie.active;
             drop(state);
-            // Not taken until it is due: the next poll sees it again.
-            if revision != this.last_revision && refresh_due(playing, this.rendered_at.elapsed()) {
-                this.last_revision = revision;
+            if this.changed && refresh_due(playing, this.rendered_at.elapsed()) {
                 cx.notify();
             }
         });
@@ -101,7 +105,8 @@ impl WorldSettingsPanel {
         let _t = gpui::render_stats::scope("world settings panel: render");
 
         self.start_pump(window, cx);
-        self.last_revision = self.state.read().scene.world_revision();
+        self.watch.poll(&self.state.read());
+        self.changed = false;
         self.rendered_at = Instant::now();
 
         v_flex()

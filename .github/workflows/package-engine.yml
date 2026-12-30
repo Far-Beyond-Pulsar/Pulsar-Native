@@ -13,12 +13,17 @@ on:
         description: The Pulsar-Native commit to build (default, the one that started the run)
         type: string
         default: ""
+      build_macos: &build_macos
+        description: Build the macOS package too. Nightly builds it in a run of its own, because GitHub often has no free Mac
+        type: boolean
+        default: true
       build_relay: &build_relay
         description: Build the relay too
         type: boolean
         default: true
   workflow_dispatch:
     inputs:
+      build_macos: *build_macos
       build_relay: *build_relay
 
 permissions:
@@ -48,8 +53,7 @@ jobs:
           - { platform: windows-arm64, os: windows-latest, target: aarch64-pc-windows-msvc }
           - { platform: linux-x86_64, os: ubuntu-latest, target: x86_64-unknown-linux-gnu, smoke: true, container: scripts/in-linux-container }
           - { platform: linux-arm64, os: ubuntu-24.04-arm, target: aarch64-unknown-linux-gnu, smoke: true, container: scripts/in-linux-container }
-          - { platform: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, smoke: true }
-    steps:
+    steps: &package_steps
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
           repository: Far-Beyond-Pulsar/Pulsar-Native
@@ -105,6 +109,18 @@ jobs:
           path: symbols/
           if-no-files-found: error
           retention-days: 7
+
+  # A job of its own, so that a caller can leave it out.
+  package-macos:
+    name: macos-arm64
+    if: inputs.build_macos
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 300
+    strategy:
+      matrix:
+        include:
+          - { platform: macos-arm64, os: macos-latest, target: aarch64-apple-darwin, smoke: true, container: "" }
+    steps: *package_steps
 
   # The relay is a server: one self-contained executable, std linked in (.cargo/static-bundle.toml). Its
   # asset names avoid the engine's platform words: Hubs already installed match any asset that has them.

@@ -21,7 +21,7 @@ workspace = true
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `std::time` panics in a browser (the `clock` module).
-web-time = "1"
+web-time = { workspace = true }
 
 [dev-dependencies]
 pulsar_script_math = { workspace = true }

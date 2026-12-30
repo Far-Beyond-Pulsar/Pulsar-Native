@@ -9,6 +9,7 @@ use gpui::*;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use ui::{input::InputState, resizable::ResizableState, scroll::ScrollbarState, ActiveTheme as _};
+use ui_common::tokens;
 
 mod content;
 mod grid;
@@ -32,6 +33,8 @@ pub struct FileManagerDrawer {
     pub(crate) content_revision: u64,
     pub(crate) selected_folder: Option<PathBuf>,
     pub(crate) selected_items: HashSet<PathBuf>,
+    /// Items a delete is searching the references of (`utils/references.rs`).
+    pub(crate) checking_delete: HashSet<PathBuf>,
     /// Anchor item for Shift-click range selection.
     pub(crate) selection_anchor: Option<PathBuf>,
     /// Focus handle so the drawer participates in keyboard dispatch (Ctrl+C/V/X/A).
@@ -231,6 +234,7 @@ impl FileManagerDrawer {
             project_path: project_path.clone(),
             selected_folder: project_path.clone(),
             selected_items: HashSet::new(),
+            checking_delete: HashSet::new(),
             selection_anchor: None,
             focus_handle: cx.focus_handle(),
             operations,
@@ -360,6 +364,9 @@ impl FileManagerDrawer {
             }
         }));
 
+        if let Some(root) = this.project_path.clone() {
+            crate::utils::references::read_ahead(root);
+        }
         this.scan_for_imports(window, cx);
         this.import_watch = this.watch_for_imports(window, cx);
         this
@@ -525,6 +532,9 @@ impl FileManagerDrawer {
             .on_action(cx.listener(|this, a: &ToggleHidden, _w, cx| {
                 crate::handlers::handle_toggle_hidden(this, a, cx)
             }))
+            .on_action(cx.listener(|this, a: &ShowReferences, w, cx| {
+                crate::utils::references::handle_show_references(this, a, w, cx)
+            }))
             .on_action(cx.listener(|this, a: &ShowHistory, _w, cx| {
                 crate::handlers::handle_show_history(this, a, cx)
             }))
@@ -558,7 +568,7 @@ impl FileManagerDrawer {
                         .child(
                             ui::Icon::new(ui::IconName::Lock)
                                 .text_color(warning)
-                                .size_3p5(),
+                                .size(tokens::ICON_ROW),
                         )
                         .child("Editing is disabled until your files are synced with the session."),
                 )

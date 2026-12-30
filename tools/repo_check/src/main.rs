@@ -5,13 +5,15 @@
 //! - `fs`: the file access gate over `architecture/std-fs-allowed.txt` ([`fs_gate`]);
 //! - `plugins`: how plugins use each other ([`plugins`]);
 //! - `sdk`: a game's crates embed no file the SDK leaves out ([`sdk`]);
-//! - `arch [--update]`: `layers`, `fs`, `plugins` and `sdk`.
+//! - `design [--update]`: the editor's panels follow the design system ([`design`]);
+//! - `arch [--update]`: `layers`, `fs`, `plugins`, `sdk` and `design`.
 //!
 //! `--root DIR` names the repository to check; the current directory otherwise. `layers` and `fs`
 //! follow Helio's `scripts/architecture/check_layers.py` and `check_fs.py`, which Helio's own
 //! repository runs: a rule changed there is changed here too.
 
 mod code;
+mod design;
 mod disk;
 mod fmt;
 mod fs_gate;
@@ -26,7 +28,7 @@ use std::process::ExitCode;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-const USAGE: &str = "usage: repo_check <fmt [--fix] [--plugins] | layers [--update] | fs | plugins | sdk | arch [--update]> [--root DIR]";
+const USAGE: &str = "usage: repo_check <fmt [--fix] [--plugins] | layers [--update] | fs | plugins | sdk | design [--update] | arch [--update]> [--root DIR]";
 
 struct Args {
     command: String,
@@ -40,7 +42,7 @@ impl Args {
         let command = args.next().ok_or(USAGE)?;
         let allowed: &[&str] = match command.as_str() {
             "fmt" => &["--fix", "--plugins"],
-            "layers" | "arch" => &["--update"],
+            "layers" | "design" | "arch" => &["--update"],
             "fs" | "plugins" | "sdk" => &[],
             _ => return Err(format!("unknown command: {command}\n{USAGE}").into()),
         };
@@ -73,12 +75,20 @@ impl Args {
             "fs" => fs_gate::run(&self.root),
             "plugins" => plugins::run(&self.root),
             "sdk" => sdk::run(&self.root),
+            "design" => design::run(&self.root, self.has("--update")),
             _ => {
                 // Every gate reports, whatever the others find.
                 let layers = layers::run(&self.root, self.has("--update"))?;
                 let fs = fs_gate::run(&self.root)?;
                 let plugins = plugins::run(&self.root)?;
-                Ok(sdk::run(&self.root)? && layers && fs && plugins)
+                let sdk = sdk::run(&self.root)?;
+                Ok(
+                    design::run(&self.root, self.has("--update"))?
+                        && layers
+                        && fs
+                        && plugins
+                        && sdk,
+                )
             }
         }
     }

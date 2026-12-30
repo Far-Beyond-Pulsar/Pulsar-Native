@@ -10,6 +10,8 @@ pub(crate) use camera::editor_camera;
 mod handlers;
 // The undo and redo every part of the editor shares.
 pub(crate) use handlers::step_history;
+mod autosave;
+pub(in crate::ui::panel) use autosave::discard_unsaved as discard_recovery;
 mod lifecycle;
 pub(crate) mod pie;
 mod playback_host;
@@ -118,6 +120,9 @@ pub struct LevelEditorPanel {
     /// A gizmo drag on a Static/Stationary object, handed over by the
     /// poller and shown as a notification on the next render.
     pending_static_drag_warning: Option<engine_backend::subsystems::render::StaticDragWarning>,
+    /// A recovery copy of the level that was just loaded, to be asked about on
+    /// the next render.
+    pending_recovery: Option<crate::recovery::Offer>,
     /// Objects already warned about this session: one notice per object,
     /// not one per drag.
     warned_static_drags: std::collections::HashSet<String>,
@@ -266,6 +271,7 @@ impl Render for LevelEditorPanel {
 
         // Initialize workspace on first render
         self.initialize_workspace(window, cx);
+        ai_sessions::mark_shown(&self.shared_state);
         if window.is_window_active() {
             self._playback_host.shown();
         }
@@ -283,6 +289,10 @@ impl Render for LevelEditorPanel {
             .and_then(|mut state| state.scene.pending_notice.take());
         if let Some(notice) = notice {
             window.push_notification(Notification::warning(notice), cx);
+        }
+
+        if let Some(offer) = self.pending_recovery.take() {
+            self.ask_to_restore(offer, window, cx);
         }
 
         if let Some(warning) = self.pending_static_drag_warning.take() {
@@ -362,6 +372,9 @@ impl Render for LevelEditorPanel {
             .on_action(cx.listener(crate::extend::on_cancel_starter_content::<Self>))
             .on_action(cx.listener(Self::on_delete_object))
             .on_action(cx.listener(Self::on_duplicate_object))
+            .on_action(cx.listener(Self::on_copy))
+            .on_action(cx.listener(Self::on_cut))
+            .on_action(cx.listener(Self::on_paste))
             .on_action(cx.listener(Self::on_undo))
             .on_action(cx.listener(Self::on_redo))
             // The shared Undo/Redo (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z, Ctrl+Y;
@@ -473,6 +486,14 @@ impl Render for LevelEditorPanel {
                         }
                     }
                     "f" => this.on_focus_selected(&FocusSelected, window, cx),
+                    "x" => {
+                        {
+                            let mut state = this.shared_state.write();
+                            let world = !state.editor.world_gizmo;
+                            state.editor.set_world_gizmo(world);
+                        }
+                        this.notify_tool_views(cx);
+                    }
                     _ => {}
                 }
             }))

@@ -180,6 +180,9 @@ pub(crate) struct LevelFlow {
     /// Levels read from another file than their own (Play-in-Editor: the
     /// open level is read from the snapshot of the unsaved editor world).
     sources: Vec<(String, PathBuf)>,
+    /// The level the game starts with instead of the startup level
+    /// (`TickLoop::start_from_level`).
+    start: Option<String>,
     blocking: bool,
     last_error: Option<String>,
     /// The cells of the level in the world, when it streams.
@@ -361,7 +364,8 @@ fn prepare(
         .find(|(name, _)| same_level(name, &level))
         .map(|(_, file)| file.clone());
     if let (None, None, None) = (&source, &saved, &shape.zone) {
-        if let Some((prepared, cells)) = open_cooked(content, &level) {
+        if let Some((mut prepared, cells)) = open_cooked(content, &level) {
+            prepared.read_classes();
             let settings = serde_json::json!({ "world_settings": prepared.world_settings() });
             let settings = settings.to_string();
             return Ok(Prepared {
@@ -378,6 +382,9 @@ fn prepare(
         }
     }
     let (path, mut prepared) = read_level(content, &level, source)?;
+    // Here, not as the tick builds the instances. Before the sublevels take
+    // a copy of the registry.
+    prepared.read_classes();
     let layers = prepared.layers();
     let zone = shape.zone.as_ref();
     let part = zone.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
@@ -527,6 +534,20 @@ impl TickLoop {
         self.levels.sources.push((level, file.into()));
     }
 
+    /// Start with the level `level`, read from `file`, instead of the startup
+    /// level (the editor's Play in a game of its own). Loading `level` again
+    /// reads `file` too.
+    pub fn start_from_level(&mut self, level: impl Into<String>, file: impl Into<PathBuf>) {
+        let level = level.into();
+        self.set_level_source(level.clone(), file);
+        self.levels.start = Some(level);
+    }
+
+    /// The level [`Self::start_from_level`] named, once.
+    pub(crate) fn take_start_level(&mut self) -> Option<String> {
+        self.levels.start.take()
+    }
+
     /// The host put `level` into the world itself (Play-in-Editor adopts the
     /// editor's world): its roles are set already ([`Self::load_world_roles`]),
     /// and a later switch ends it like any level.
@@ -615,7 +636,7 @@ impl TickLoop {
         result
     }
 
-    pub(super) fn content_for_levels(&self) -> Option<ContentRoot> {
+    pub(crate) fn content_for_levels(&self) -> Option<ContentRoot> {
         pulsar_content::current().or_else(|| {
             let driver = self.scripts.as_ref()?;
             let root = driver
@@ -678,7 +699,7 @@ impl TickLoop {
     /// in it), its objects, and what plugins keep for a level. The game
     /// instance and its components, global scripts, timers they own and
     /// native script actors go on.
-    pub(super) fn end_level(&mut self) {
+    pub(crate) fn end_level(&mut self) {
         profiling::profile_scope!("TickLoop::end_level");
         let streaming = self.levels.streaming.take();
         let mut store = self.scene_store.write_traced();
@@ -742,7 +763,7 @@ impl TickLoop {
 
     /// Drop a level request that is waiting or being loaded (the session is
     /// ending).
-    pub(super) fn cancel_level_requests(&mut self) {
+    pub(crate) fn cancel_level_requests(&mut self) {
         self.levels.requested = None;
         self.levels.stage = Stage::Idle;
         self.frames_to_come = None;

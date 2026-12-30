@@ -29,13 +29,17 @@ use pulsar_scenedb::Entity;
 
 pub mod commands;
 mod construction;
+#[cfg(not(target_arch = "wasm32"))]
+mod debug;
 pub mod driver;
 pub mod events;
 pub mod export;
 pub mod game_natives;
+pub(crate) mod graphics_natives;
 mod object_natives;
 mod player_natives;
 pub mod remote;
+mod session_natives;
 mod streaming_natives;
 #[cfg(test)]
 pub(crate) mod test_fixtures;
@@ -117,11 +121,14 @@ pub fn new_runtime() -> ScriptRuntime {
     // Reference pulsar_std so its natives are linked into this binary.
     let _ = pulsar_std::get_all_nodes().len();
     game_natives::keep_linked();
+    graphics_natives::keep_linked();
     object_natives::keep_linked();
     player_natives::keep_linked();
+    session_natives::keep_linked();
     streaming_natives::keep_linked();
     view_natives::keep_linked();
     crate::save::natives::keep_linked();
+    crate::localization::natives::keep_linked();
     ScriptRuntime::new(std::env::temp_dir().join("pulsar_script_libraries"))
 }
 
@@ -200,6 +207,7 @@ pub(crate) fn new_read_content_driver(
         read.config,
         read.traits,
         read.modules,
+        read.read_ahead,
     )
 }
 

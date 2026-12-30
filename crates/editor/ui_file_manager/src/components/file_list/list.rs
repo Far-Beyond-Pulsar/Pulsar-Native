@@ -10,6 +10,7 @@ use ui::{
     Sizable as _,
 };
 use ui::{menu::context_menu::ContextMenuExt, StyledExt};
+use ui_common::tokens;
 
 use crate::components::sync_badge::sync_badge;
 use crate::utils::{
@@ -203,7 +204,7 @@ pub(super) fn out_of_date_badge(name: &str, cx: &App) -> impl IntoElement {
         .text_color(theme.warning_foreground)
         .text_xs()
         .font_weight(gpui::FontWeight::MEDIUM)
-        .child(Icon::new(IconName::WarningTriangle).size_3())
+        .child(Icon::new(IconName::TriangleAlert).size(tokens::ICON_ROW))
         .child(t!("FileManager.OutOfDate").to_string())
         .tooltip(|window, cx| {
             ui::tooltip::Tooltip::new(t!("FileManager.OutOfDateTooltip").to_string())
@@ -417,7 +418,7 @@ pub(super) fn render_list_item(
                 .child(name)
                 .child(
                     Icon::new(IconName::Lock)
-                        .size_3()
+                        .size(tokens::ICON_ROW)
                         .text_color(cx.theme().muted_foreground),
                 )
                 .id(SharedString::from(format!("read-only-{}", item.name)))

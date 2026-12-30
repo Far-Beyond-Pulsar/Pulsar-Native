@@ -1,0 +1,143 @@
+//! When the level editor writes recovery copies, and asking about one
+//! ([`crate::recovery`]).
+
+use super::*;
+use crate::recovery;
+use rust_i18n::t;
+use std::path::Path;
+use std::time::{Duration, Instant};
+use ui::confirm::Confirmation;
+
+/// How often the settings and the level are looked at.
+const TICK: Duration = Duration::from_secs(5);
+
+/// `editor/autosave`: how often to write a copy, `None` when turned off.
+fn interval() -> Option<Duration> {
+    let config = engine_state::settings::global_config();
+    let get = |key| config.get(engine_state::settings::NS_EDITOR, "autosave", key);
+    let enabled = get("enabled")
+        .ok()
+        .and_then(|value| value.as_bool().ok())
+        .unwrap_or(true);
+    let seconds = get("interval_seconds")
+        .ok()
+        .and_then(|value| value.as_int().ok())
+        .unwrap_or(120);
+    enabled.then(|| Duration::from_secs(seconds.clamp(30, 3600) as u64))
+}
+
+/// The copy to ask about now that the level at `path` is loaded: its own, or
+/// else that of a level that was never saved.
+pub(super) fn offer_for(path: Option<&Path>) -> Option<recovery::Offer> {
+    let root = recovery::folder()?;
+    let before = recovery::session_start();
+    recovery::offer(&root, path, before).or_else(|| recovery::offer(&root, None, before))
+}
+
+/// Delete the copy of the level in `state` when the person throws its changes
+/// away.
+pub(super) fn discard_unsaved(state: &parking_lot::RwLock<LevelEditorState>) {
+    let (unsaved, path) = {
+        let state = state.read();
+        let path = state.scene.tab_file().map(Path::to_owned);
+        (state.scene.is_unsaved(), path)
+    };
+    if let Some(root) = recovery::folder().filter(|_| unsaved) {
+        recovery::discard(&root, path.as_deref());
+    }
+}
+
+impl LevelEditorPanel {
+    /// Write a recovery copy when the level has changes and the last copy is
+    /// older than the setting says. It ends with the panel.
+    pub(super) fn spawn_autosave(window: &mut Window, cx: &mut Context<Self>) {
+        recovery::session_start();
+        // Changes thrown away with the window are not offered again.
+        let panel = cx.weak_entity();
+        ui_common::close_hooks::on_discard(
+            window,
+            move |cx| {
+                panel
+                    .update(cx, |panel, _| discard_unsaved(&panel.shared_state))
+                    .is_ok()
+            },
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let mut last = Instant::now();
+            // The level and its revision as last copied.
+            let mut copied = None;
+            loop {
+                cx.background_executor().timer(TICK).await;
+                let due = interval().is_some_and(|interval| last.elapsed() >= interval);
+                let mut job = None;
+                let alive = cx.update(|cx| {
+                    this.update(cx, |panel, _| {
+                        if !due {
+                            return;
+                        }
+                        let state = panel.shared_state.read();
+                        let now = (state.scene.level_epoch, state.scene.revision);
+                        if !state.scene.is_unsaved() || copied == Some(now) {
+                            return;
+                        }
+                        drop(state);
+                        let camera = panel.current_editor_camera_state();
+                        job = Some((panel.shared_state.clone(), camera, now));
+                    })
+                    .is_ok()
+                });
+                if !alive {
+                    break;
+                }
+                let (Some((state, camera, now)), Some(root)) = (job, recovery::folder()) else {
+                    continue;
+                };
+                last = Instant::now();
+                let written = cx
+                    .background_executor()
+                    .spawn(async move { recovery::write(&root, &state, camera) })
+                    .await;
+                match written {
+                    Ok(true) => copied = Some(now),
+                    Ok(false) => {}
+                    // While Play runs, or a level loads: the next one gets it.
+                    Err(reason) => tracing::debug!("No recovery copy now: {reason}"),
+                }
+            }
+        })
+        .detach();
+    }
+
+    /// Ask whether to take the changes of `offer` back.
+    pub(super) fn ask_to_restore(
+        &mut self,
+        offer: recovery::Offer,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let name = offer
+            .level
+            .path()
+            .and_then(Path::file_name)
+            .map(|name| name.to_string_lossy().into_owned())
+            .unwrap_or_else(|| t!("LevelEditor.UntitledLevel").to_string());
+        let minutes = (offer.age.as_secs() / 60).max(1);
+        let what = Confirmation::new(t!("LevelEditor.Recovery.Title").to_string())
+            .message(
+                t!(
+                    "LevelEditor.Recovery.Message",
+                    name = name,
+                    minutes = minutes
+                )
+                .to_string(),
+            )
+            .ok_text(t!("LevelEditor.Recovery.Restore").to_string());
+        let level = offer.level;
+        self.confirm.ask(what, window, cx, move |panel, _, cx| {
+            let path = level.path().map(Path::to_owned);
+            crate::hand_over::give(level);
+            panel.begin_scene_load_from(path, None, cx);
+        });
+    }
+}

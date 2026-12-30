@@ -3,6 +3,9 @@ use pulsar_config::{ConfigManager, FieldType, NamespaceSchema, SchemaEntry, Vali
 pub const NS: &str = "project";
 pub const OWNER: &str = "graphics";
 
+/// The settings here that a game's options menu may choose.
+pub const PLAYER_KEYS: [&str; 2] = ["bloom_enabled", "bloom_intensity"];
+
 pub fn register(cfg: &'static ConfigManager) {
     let schema = NamespaceSchema::new("Graphics", "Real-time graphics feature toggles and quality")
         .setting(
@@ -27,7 +30,7 @@ pub fn register(cfg: &'static ConfigManager) {
         .setting(
             "frame_rate_cap",
             SchemaEntry::new(
-                "Most frames a second a standalone game draws in each window. 0 is no cap: vsync (the window's present mode) is then the only limit. Scripts can change it while the game runs (Set Frame Rate Cap). The editor and Play-in-Editor are not capped",
+                "Most frames a second a standalone game draws in each window. 0 is no cap: vsync (the window's present mode) is then the only limit. It is also the frame time that dynamic resolution (Upscaling: Dynamic) aims for; with no cap, that is the display's refresh interval. Scripts can change it while the game runs (Set Frame Rate Cap). The editor and Play-in-Editor are not capped",
                 0_i64,
             )
             .label("Frame Rate Cap (FPS)")

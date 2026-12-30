@@ -47,6 +47,7 @@ impl ViewportPanel {
                 editor.location_snap.to_bits(),
                 editor.rotation_snap.to_bits(),
                 editor.scale_snap.to_bits(),
+                editor.world_gizmo,
                 self.input_state.get_move_speed().to_bits(),
             ),
             (
@@ -430,7 +431,7 @@ where
                 div()
                     .w(px(280.0))
                     .rounded(px(8.0))
-                    .p(px(16.0))
+                    .p_4()
                     .bg(cx.theme().background)
                     .border_1()
                     .border_color(cx.theme().border)
@@ -501,7 +502,7 @@ where
         div()
             .w(px(380.0))
             .rounded(px(8.0))
-            .p(px(16.0))
+            .p_4()
             .bg(background)
             .border_1()
             .border_color(border)

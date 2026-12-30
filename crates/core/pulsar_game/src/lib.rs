@@ -47,10 +47,13 @@ pub mod frame_pacer;
 #[cfg(feature = "client")]
 pub mod frame_stats;
 #[cfg(feature = "client")]
+pub mod frame_turn;
+#[cfg(feature = "client")]
 pub mod late_look;
 pub mod latency;
 pub mod lifecycle;
 pub mod log;
+mod logs;
 pub mod pointer;
 mod stage_times;
 mod tick_stats;
@@ -102,6 +105,12 @@ pub mod android;
 // Standalone entry point: content discovery, headless runs
 #[cfg(feature = "alloc-profile")]
 pub mod alloc_profile;
+/// The log and the crash reports of a released game.
+#[cfg_attr(
+    not(any(windows, target_os = "linux", target_os = "macos")),
+    path = "crash_report/none.rs"
+)]
+mod crash_report;
 #[cfg(feature = "hot-reload")]
 mod hot_reload;
 pub mod standalone;
@@ -122,9 +131,14 @@ pub mod roles;
 // Saved games: what play changed in a level, on disk, and back.
 pub mod save;
 
+// The language the game is shown in, and the player's choice of it.
+pub(crate) mod localization;
+
 // What a running game asks of its host (input mode, quit), and the level
 // events a host follows.
 pub mod game_control;
+/// A player's graphics options over the project's settings.
+pub mod player_graphics;
 
 // Whether the local player possesses a pawn: the gate that keeps the free
 // camera off the keys the pawn listens to. What a possession attaches to the
@@ -145,6 +159,9 @@ pub mod time;
 // reload. Generated projects and scripts/ crates register through
 // `TickLoop::register_native_actor`.
 pub mod scripts;
+
+// `NativeScriptComponent`: actors of a script crate that a level places.
+pub mod placed_actors;
 
 // Cross-object reference resolution for blueprint graphs: the one
 // implementation BOTH compile targets call (VM trampolines + generated Rust).
@@ -270,6 +287,7 @@ pub mod prelude {
         render_camera::RenderCamera,
         scripting::ScriptRuntime,
         tick::{ScriptStats, SharedTickLoop, TickLoop},
+        view_target::{BlendCurve, ViewBlend},
     };
     pub use pulsar_core::{EventReader, EventWriter, GameTime, TaskPool, TickMode};
     pub use pulsar_scenedb::{Component, Entity, QueryIter, Schedule, World, WorldQuery};

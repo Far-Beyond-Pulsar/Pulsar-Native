@@ -217,6 +217,13 @@ pub struct ToggleHidden {
 
 #[derive(Action, Clone, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
 #[action(namespace = file_manager)]
+pub struct ShowReferences {
+    #[serde(default)]
+    pub item_path: String,
+}
+
+#[derive(Action, Clone, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[action(namespace = file_manager)]
 pub struct ShowHistory {
     #[serde(default)]
     pub item_path: String,

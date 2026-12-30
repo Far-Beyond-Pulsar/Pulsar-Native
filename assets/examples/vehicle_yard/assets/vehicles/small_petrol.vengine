@@ -23,7 +23,8 @@
     "reverse": [
       3.4
     ],
-    "shift_time": 0.3
+    "shift_time": 0.3,
+    "shift_asset": "plugins/Vehicles/examples/sounds/shift.wav"
   },
   "id": "7e1c0000-0020-4a00-9000-000000000002",
   "idle": 850,
@@ -32,7 +33,7 @@
   "red_line": 6500,
   "sound": {
     "rpm": 3000,
-    "sound_asset": "",
+    "sound_asset": "plugins/Vehicles/examples/sounds/small_petrol.wav",
     "volume": [
       [
         0,

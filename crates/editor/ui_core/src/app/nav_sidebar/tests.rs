@@ -102,7 +102,7 @@ struct Editor {
 
 fn open(cx: &mut TestAppContext, root: &Path) -> Editor {
     // As the engine binary does at startup, for the window's HTTP clients.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     engine_state::EngineContext::new().set_global();
     cx.update(|cx| {
         // As the engine's startup does, before any init.
@@ -823,6 +823,12 @@ fn content_tree(ed: &mut Editor, root: &Path, shots: &Screenshots, cx: &mut Test
     ed.nav.update_in(&mut ed.cx, |nav, window, cx| {
         nav.delete_path(materials.join("Duel.level"), window, cx)
     });
+    // It looks for what refers to the file on a background thread first.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while materials.join("Duel.level").exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        ed.cx.run_until_parked();
+    }
     assert!(!materials.join("Duel.level").exists());
     // Its notification, which offers to undo the delete, hides itself.
     ed.cx

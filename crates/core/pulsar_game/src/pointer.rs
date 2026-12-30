@@ -58,9 +58,8 @@ pub struct PointerSampler {
     /// ([`Self::end_tick`]).
     applied_dx: AtomicI64,
     applied_dy: AtomicI64,
-    /// Odd while a tick is running, even between ticks, one step per start and
-    /// per end ([`Self::begin_tick`]).
-    tick_seq: AtomicU64,
+    /// Set from a tick's start to its end ([`Self::begin_tick`]).
+    tick_running: AtomicBool,
     /// A tick loop drains this sampler: the motion between `applied` and `total`
     /// will be applied by the next tick.
     tick_consumer: AtomicBool,
@@ -98,7 +97,7 @@ impl PointerSampler {
             taken_dy: AtomicI64::new(0),
             applied_dx: AtomicI64::new(0),
             applied_dy: AtomicI64::new(0),
-            tick_seq: AtomicU64::new(0),
+            tick_running: AtomicBool::new(false),
             tick_consumer: AtomicBool::new(false),
             view_dx: AtomicI64::new(0),
             view_dy: AtomicI64::new(0),
@@ -245,17 +244,18 @@ impl PointerSampler {
     // the tick ends; the frame wants the motion in between, to turn the view by it
     // ahead of the tick. It must count exactly what no finished tick has applied:
     // a delta counted twice (once by the frame, once by the world) or in neither
-    // would show as the view jumping. So a tick brackets itself with a sequence
-    // number the frame checks around its read of the world.
+    // would show as the view jumping. So a tick marks its start and its end, and
+    // the frame reads the world where no tick runs (`crate::frame_turn`).
 
     /// A tick loop drains this sampler.
     pub fn attach_tick_consumer(&self) {
         self.tick_consumer.store(true, Ordering::Release);
     }
 
-    /// The tick starts (before it takes its sample).
+    /// The tick starts (before it takes its sample). In a turn with the scene, so
+    /// that it does not start in a frame's.
     pub fn begin_tick(&self) {
-        self.tick_seq.fetch_add(1, Ordering::AcqRel);
+        self.tick_running.store(true, Ordering::Release);
     }
 
     /// The tick is over and every change it made is in the world: what it took
@@ -267,7 +267,7 @@ impl PointerSampler {
             .store(self.taken_dy.load(Ordering::Acquire), Ordering::Release);
         // The motion the tick applied is no longer one a frame shows ahead of it.
         self.unshown_motion.store(0, Ordering::Release);
-        self.tick_seq.fetch_add(1, Ordering::AcqRel);
+        self.tick_running.store(false, Ordering::Release);
     }
 
     /// The arrival stamp of the oldest motion the late look shows for the first
@@ -276,32 +276,26 @@ impl PointerSampler {
         self.unshown_motion.swap(0, Ordering::AcqRel)
     }
 
-    /// The tick sequence number; even when no tick is running. A frame that read
-    /// the world between two equal even values read it with no tick between.
-    pub fn tick_sequence(&self) -> u64 {
-        self.tick_seq.load(Ordering::Acquire)
+    /// Whether a tick has started and not ended.
+    pub fn tick_is_running(&self) -> bool {
+        self.tick_running.load(Ordering::Acquire)
     }
 
-    /// Wait (at most `limit`) for a running tick to end, then the sequence number.
-    /// `None` when it did not end in time.
-    pub fn wait_for_idle_tick(&self, limit: std::time::Duration) -> Option<u64> {
+    /// Wait (at most `limit`) for a running tick to end. False when it did not.
+    pub fn wait_for_idle_tick(&self, limit: std::time::Duration) -> bool {
         let start = crate::clock::Instant::now();
-        loop {
-            let seq = self.tick_sequence();
-            if seq.is_multiple_of(2) {
-                return Some(seq);
-            }
+        while self.tick_is_running() {
             if start.elapsed() > limit {
-                return None;
+                return false;
             }
             std::hint::spin_loop();
         }
+        true
     }
 
     /// Motion (device counts, x right and y down) that no finished tick has
     /// applied, when a tick loop drains this sampler: what the next tick will
-    /// apply. Read it with the world held and between two equal
-    /// [`Self::tick_sequence`] values.
+    /// apply. Read it with the world, between two ticks.
     pub fn unapplied_motion(&self) -> Option<[f32; 2]> {
         if !self.tick_consumer.load(Ordering::Acquire) {
             return None;

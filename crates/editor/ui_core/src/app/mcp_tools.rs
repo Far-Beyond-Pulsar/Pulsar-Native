@@ -4,8 +4,8 @@
 //! it in the Content browser does (the same `create_editor_for_file` and
 //! `add_panel` the chat panel's `open_file_in_default_editor` tool uses), so an
 //! AI client can put an asset in front of the person. A file that already has a
-//! tab anywhere in the dock gets that tab activated, as the Content browser does,
-//! instead of a second editor.
+//! tab anywhere in the window or its pop-outs gets that tab activated, as the
+//! Content browser does, instead of a second editor.
 //!
 //! `editor_redraw` draws every window again.
 
@@ -69,8 +69,7 @@ pub(super) fn show_file_in(
     // The chat tools pass canonical paths, which on Windows carry a `\\?\`
     // prefix no tab's path has.
     let path = &plugin_editor_api::strip_verbatim(path.to_path_buf());
-    let items = dock.read(cx).items().clone();
-    if super::tab_management::activate_editor_for_path(&items, path, window, cx) {
+    if super::tab_management::activate_editor_for_path(dock, path, window, cx) {
         return Ok(true);
     }
     let manager =
@@ -171,10 +170,13 @@ mod tests {
         div, point, px, size, AppContext as _, Bounds, Context, Entity, EventEmitter, FocusHandle,
         Focusable, IntoElement, Render, TestAppContext, Window, WindowBounds, WindowOptions,
     };
-    use ui::dock::{Panel, PanelEvent, PanelView, TabPanel};
+    use ui::dock::{
+        open_popout_with, DockChannel, Panel, PanelEvent, PanelView, PopoutSpec, TabPanel,
+    };
+    use ui::Placement;
 
-    use super::show_file;
-    use crate::app::PulsarApp;
+    use super::{show_file, OpenTarget};
+    use crate::app::{open_editors, PulsarApp};
 
     /// A stand-in editor tab for one file.
     struct Page {
@@ -205,6 +207,14 @@ mod tests {
         }
     }
 
+    fn page(file: &Path, cx: &mut gpui::App) -> Arc<dyn PanelView> {
+        let file = file.to_path_buf();
+        Arc::new(cx.new(|cx| Page {
+            file,
+            focus: cx.focus_handle(),
+        }))
+    }
+
     /// An editor window (no level editor) with a tab for each of `files`, the
     /// last one active.
     fn editor_with_tabs(
@@ -213,7 +223,7 @@ mod tests {
         files: &[PathBuf],
     ) -> (gpui::AnyWindowHandle, Entity<TabPanel>) {
         // As the engine binary does at startup, for the window's HTTP clients.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         engine_state::EngineContext::new().set_global();
         cx.update(|cx| {
             cx.set_global(window_manager::WindowManager::new());
@@ -240,13 +250,8 @@ mod tests {
                 });
                 let tabs = view.read(cx).state.center_tabs.clone();
                 for file in files {
-                    let page = cx.new(|cx| Page {
-                        file,
-                        focus: cx.focus_handle(),
-                    });
-                    tabs.update(cx, |tabs, cx| {
-                        tabs.add_panel(Arc::new(page) as Arc<dyn PanelView>, window, cx)
-                    });
+                    let page = page(&file, cx);
+                    tabs.update(cx, |tabs, cx| tabs.add_panel(page, window, cx));
                 }
                 center = Some(tabs);
                 cx.new(|cx| ui::Root::new(view.into(), window, cx))
@@ -273,6 +278,102 @@ mod tests {
                 .active_panel(cx)
                 .and_then(|panel| panel.panel_file_path(cx))
         })
+    }
+
+    #[gpui::test]
+    fn a_file_in_a_pane_split_off_by_dragging_is_already_open(cx: &mut TestAppContext) {
+        let _globals = crate::app::engine_globals();
+        let project = tempfile::tempdir().unwrap();
+        let arena = project.path().join("Arena.level");
+        let canyon = project.path().join("Canyon.level");
+        let (window, tabs) = editor_with_tabs(cx, project.path(), std::slice::from_ref(&arena));
+        cx.update_window(window, |_, window, cx| {
+            let beside = page(&canyon, cx);
+            tabs.update(cx, |tabs, cx| {
+                tabs.add_panel_at(beside, Placement::Right, None, window, cx)
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+        let before = tab_files(&tabs, cx);
+        assert_eq!(before, [Some(arena)], "the split made a group of its own");
+
+        let shown = cx
+            .update_window(window, |_, window, cx| show_file(&canyon, None, window, cx))
+            .unwrap();
+        cx.run_until_parked();
+        assert_eq!(shown, Ok(true));
+        assert_eq!(tab_files(&tabs, cx), before, "no second editor");
+    }
+
+    #[gpui::test]
+    fn the_ai_tools_see_and_switch_tabs_across_a_split(cx: &mut TestAppContext) {
+        let _globals = crate::app::engine_globals();
+        let project = tempfile::tempdir().unwrap();
+        let files = ["Arena.level", "Canyon.level", "Dunes.level"].map(|f| project.path().join(f));
+        let (window, tabs) = editor_with_tabs(cx, project.path(), &files[..2]);
+        cx.update_window(window, |_, window, cx| {
+            let beside = page(&files[2], cx);
+            tabs.update(cx, |tabs, cx| {
+                tabs.add_panel_at(beside, Placement::Right, None, window, cx)
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+
+        // The split itself brought the list up to date.
+        let list = open_editors::snapshot_json();
+        let listed: Vec<_> = list["editors"].as_array().unwrap().iter().collect();
+        let paths: Vec<_> = listed.iter().map(|e| e["file_path"].as_str()).collect();
+        assert_eq!(paths, files.each_ref().map(|file| file.to_str()));
+
+        let dock = cx.read(|cx| cx.global::<OpenTarget>().dock.clone());
+        let mut switch = |index| {
+            cx.update_window(window, |_, window, cx| {
+                open_editors::activate(&dock, index, window, cx)
+            })
+            .unwrap()
+        };
+        assert!(switch(0));
+        assert!(!switch(files.len()));
+        assert_eq!(active_file(&tabs, cx).as_deref(), Some(files[0].as_path()));
+    }
+
+    #[gpui::test]
+    fn a_file_in_a_pop_out_window_is_shown_there(cx: &mut TestAppContext) {
+        let _globals = crate::app::engine_globals();
+        let project = tempfile::tempdir().unwrap();
+        let arena = project.path().join("Arena.level");
+        let canyon = project.path().join("Canyon.level");
+        let (window, tabs) = editor_with_tabs(cx, project.path(), std::slice::from_ref(&arena));
+        let popout = cx.update(|cx| {
+            let bounds = Bounds::new(point(px(0.), px(0.)), size(px(800.), px(600.)));
+            let spec = PopoutSpec::panel(
+                page(&canyon, cx),
+                WindowBounds::Windowed(bounds),
+                DockChannel::default(),
+                None,
+            );
+            open_popout_with(spec, cx).expect("pop-out")
+        });
+        cx.run_until_parked();
+        let before = tab_files(&tabs, cx);
+
+        // Asked for in the main window, and in the pop-out itself, which is then
+        // the window being updated.
+        for asked_in in [window, popout] {
+            cx.update_window(window, |_, window, _| window.activate_window())
+                .unwrap();
+            let shown = cx
+                .update_window(asked_in, |_, window, cx| {
+                    show_file(&canyon, None, window, cx)
+                })
+                .unwrap();
+            cx.run_until_parked();
+            assert_eq!(shown, Ok(true));
+            assert_eq!(tab_files(&tabs, cx), before, "no second editor");
+            assert_eq!(cx.update(|cx| cx.active_window()), Some(popout));
+        }
     }
 
     #[gpui::test]

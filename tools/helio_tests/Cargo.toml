@@ -127,7 +127,7 @@ helio-presets = { workspace = true }
 helio-spine = { workspace = true }
 helio-settings = { workspace = true }
 image = { workspace = true, features = ["png"] }
-pollster = "0.4"
+pollster = { workspace = true }
 profiling = { workspace = true }
 pulsar_scenedb = { workspace = true }
 serde_json = { workspace = true }

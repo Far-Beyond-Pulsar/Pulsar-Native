@@ -165,45 +165,6 @@ impl PieSession {
     /// pending). Returns the game clock: a paused tick reports a zero delta.
     pub fn tick(&mut self) -> pulsar_core::GameTime {
         let time = self.tick_loop.tick_once();
-        // Script stop locations use the same problems bus as VM errors, so
-        // the Blueprint editor's existing node selection/highlight path can
-        // follow a live debugger stop across the PIE dylib boundary.
-        if let Some(driver) = &self.tick_loop.scripts {
-            let mut driver = driver
-                .lock()
-                .unwrap_or_else(|poisoned| poisoned.into_inner());
-            for (instance, snapshot) in driver.take_debug_events() {
-                let Some(frame) = snapshot.call_stack.last() else {
-                    continue;
-                };
-                let class = driver.runtime().class_of(&instance).map(str::to_owned);
-                let stop = match snapshot.reason {
-                    pulsar_script_vm::StopReason::Breakpoint => "breakpoint",
-                    pulsar_script_vm::StopReason::Step => "step",
-                };
-                self.problems.push(pulsar_events::ScriptProblem {
-                    severity: pulsar_events::ProblemSeverity::Warning,
-                    class,
-                    instance: Some(instance),
-                    function: Some(frame.function.clone()),
-                    node: frame.location.as_ref().and_then(|location| {
-                        (!location.node.is_empty()).then(|| location.node.clone())
-                    }),
-                    line: frame.location.as_ref().and_then(|location| location.line),
-                    message: format!("Paused at {stop}"),
-                    output_values: frame
-                        .output_values
-                        .iter()
-                        .map(|output| pulsar_events::ScriptOutputValue {
-                            node: output.node.clone(),
-                            pin: output.pin.clone(),
-                            value: format!("{:?}", output.value),
-                        })
-                        .collect(),
-                    ..Default::default()
-                });
-            }
-        }
         let problems = self.tick_loop.take_script_problems();
         if !problems.is_empty() {
             self.problems.extend(problems);
@@ -725,8 +686,8 @@ impl EmbeddedGame {
         if !self.pawn_shows_the_game() {
             return false;
         }
-        let target = self.session.tick_loop.view_targets().local();
-        let view = select_world_camera(&self.scene_store.read_traced(), target);
+        let seen = self.session.tick_loop.view_targets().local_view();
+        let view = select_world_camera(&self.scene_store.read_traced(), seen);
         let Some(view) = view else {
             return false;
         };
@@ -813,7 +774,7 @@ impl EmbeddedGame {
         // 2. What the frame is to show.
         self.sync_freecam();
         {
-            let view_target = self.session.tick_loop.view_targets().local();
+            let view = self.session.tick_loop.view_targets().local_view();
             let ejected = self.session.tick_loop.control().is_ejected();
             let drawing = match &self.frames {
                 Frames::Inline(runtime) => !runtime.is_paused(),
@@ -827,7 +788,7 @@ impl EmbeddedGame {
             } else {
                 orders.passed = passed.as_secs_f32();
             }
-            orders.view_target = view_target;
+            orders.view = view;
             orders.ejected = ejected;
         }
 
@@ -925,6 +886,14 @@ impl EmbeddedGame {
                         .publish_input(pulsar_events::builtin::KeyUp { key });
                 }
             }
+            input_kind::TEXT => {
+                let typed = char::from_u32(ev.button_or_key).and_then(|c| {
+                    pulsar_events::builtin::TextTyped::of(c.encode_utf8(&mut [0; 4]))
+                });
+                if let Some(typed) = typed {
+                    self.session.tick_loop.publish_input(typed);
+                }
+            }
             input_kind::MOUSE_BUTTON => {
                 let button = i64::from(ev.button_or_key);
                 let bit = 1u32.checked_shl(ev.button_or_key).unwrap_or(0);
@@ -1020,6 +989,9 @@ pub struct InEditorStart {
 pub struct InEditorGame {
     game: Option<EmbeddedGame>,
     content_before: Option<pulsar_content::ContentRoot>,
+    /// Open while the game runs, for its debugger connection.
+    #[cfg(not(target_arch = "wasm32"))]
+    debug_line: Option<engine_backend::services::game_line::OpenLine>,
 }
 
 /// The host log callback of an in-editor game, which has none: its lines go
@@ -1044,12 +1016,30 @@ impl InEditorGame {
         let mut this = Self {
             game: None,
             content_before,
+            #[cfg(not(target_arch = "wasm32"))]
+            debug_line: None,
         };
         let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
         let mut tick_loop = TickLoop::for_new_game(start.world, TickMode::default(), threads);
         tick_loop.set_session_kind(SessionKind::PlayInEditor);
         tick_loop.play_content = start.content;
         tick_loop.enable_project_scripting()?;
+        // The script debugger reaches this game as it reaches one in a
+        // process of its own.
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            use engine_backend::services::game_line;
+            match game_line::open_in_editor("Play in Editor").and_then(|line| {
+                let connected = game_line::EditorLine::connect_to(&line.variable().1)?;
+                Ok((line, connected))
+            }) {
+                Ok((line, connected)) => {
+                    tick_loop.attach_editor_line(connected);
+                    this.debug_line = Some(line);
+                }
+                Err(error) => tracing::warn!("Scripts cannot be debugged: {error}"),
+            }
+        }
         this.game = Some(EmbeddedGame::assemble(
             tick_loop,
             GameParts {

@@ -23,7 +23,7 @@
 mod browser;
 mod client;
 mod congestion;
-mod door;
+pub(crate) mod door;
 mod halves;
 mod host;
 mod link;
@@ -50,7 +50,7 @@ pub const OPEN_SECRET: &str = "pulsar-game-open";
 
 const MAGIC: &[u8; 4] = b"PSH1";
 /// Largest datagram read. A browser's are longer than ours ([`browser`]).
-const MAX_READ: usize = 1500;
+pub(crate) const MAX_READ: usize = 1500;
 /// Datagrams read in one poll, so that a flood does not hold up the rest.
 const MAX_READS: usize = 8192;
 /// What the system is asked to keep of what was not read or sent yet. It may
@@ -123,7 +123,10 @@ fn handshake_step(datagram: &[u8]) -> Option<(u8, &[u8])> {
 }
 
 /// Read every waiting datagram.
-fn drain(io: &mut dyn Datagrams, mut each: impl FnMut(&mut dyn Datagrams, &mut [u8], SocketAddr)) {
+pub(crate) fn drain(
+    io: &mut dyn Datagrams,
+    mut each: impl FnMut(&mut dyn Datagrams, &mut [u8], SocketAddr),
+) {
     let mut buffer = [0u8; MAX_READ];
     for _ in 0..MAX_READS {
         match io.recv_from(&mut buffer) {

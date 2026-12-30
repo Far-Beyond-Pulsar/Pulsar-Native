@@ -34,7 +34,7 @@ use crate::{hash, paths};
 
 /// Bumped when the index's meaning changes; an index of another format is
 /// rebuilt (checkout) or refused (exported SDK).
-pub const INDEX_FORMAT: u32 = 4;
+pub const INDEX_FORMAT: u32 = 5;
 
 /// Features of the engine's crates that a build of a game may turn on, as
 /// Cargo takes them: what they need is part of the SDK.
@@ -63,6 +63,9 @@ pub struct SdkIndex {
     /// (`include_str!` and the like): the engine workspace's
     /// `[workspace.metadata.pulsar] sdk-files`, relative to the SDK root.
     pub files: Vec<String>,
+    /// The Rust version the engine pins (`rust-toolchain.toml`'s channel),
+    /// which a game is built with too.
+    pub toolchain: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -203,7 +206,9 @@ impl SdkIndex {
 
         let files = sdk_files(root, &manifest)?;
         let lock = read(&root.join("Cargo.lock"))?;
+        let toolchain = toolchain_channel(root)?;
         Ok(Self {
+            toolchain,
             files,
             format: INDEX_FORMAT,
             packages,
@@ -222,6 +227,21 @@ impl SdkIndex {
             .get_key_value(package.workspace.as_deref()?)?;
         Some((dir.as_str(), workspace))
     }
+}
+
+/// The channel the engine's `rust-toolchain.toml` pins, if it has one.
+fn toolchain_channel(root: &Path) -> Result<Option<String>, SdkError> {
+    let path = root.join(crate::paths::TOOLCHAIN);
+    if !is_file(&path) {
+        return Ok(None);
+    }
+    let file: toml::Table =
+        toml::from_str(&read(&path)?).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok(file
+        .get("toolchain")
+        .and_then(|toolchain| toolchain.get("channel"))
+        .and_then(toml::Value::as_str)
+        .map(str::to_owned))
 }
 
 /// `[workspace.metadata.pulsar] sdk-files`, each checked to exist.
@@ -458,6 +478,8 @@ fn cargo_tree(root: &Path, roots: &BTreeSet<String>) -> Result<String, String> {
     command
         .args(["tree", "--locked", "-e", "normal,build", "--target", "all"])
         .args(["--prefix", "none", "--format", "{p}"])
+        // It is read here, whatever the terminal or `CARGO_TERM_COLOR` asks for.
+        .args(["--color", "never"])
         .args(["--features", &GAME_FEATURES.join(",")])
         .arg("--manifest-path")
         .arg(root.join("Cargo.toml"));

@@ -14,6 +14,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use engine_backend::scene::EditorCamera;
 use glam::DVec3;
 
+mod window_options;
+pub use window_options::{Display, WindowMode, WindowRequest, WindowState};
+
 /// Who the player's devices belong to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum InputMode {
@@ -52,6 +55,10 @@ pub enum HostRequest {
     SetCursorHeld(bool),
     /// Draw at most this many frames a second; 0 for no cap.
     SetFrameRateCap(u32),
+    /// Keep the player's graphics options ([`GameControl::save_graphics`]),
+    /// after the requests made before it: a frame rate cap set just before is
+    /// part of what is kept.
+    SaveGraphicsOptions,
     /// Save the game to this slot.
     SaveGame(String),
     /// Load the game saved in this slot.
@@ -64,6 +71,19 @@ pub enum HostRequest {
     ForgetLevels,
     /// Load the level being played again, from its file.
     RestartLevel,
+    /// Host a multiplayer session (`TickLoop::host_session`).
+    HostSession {
+        port: u16,
+        password: String,
+        level: String,
+    },
+    /// Join the server at `address` (`TickLoop::join_session`).
+    JoinSession {
+        address: String,
+        password: String,
+    },
+    /// End the session and go on alone in this level.
+    LeaveSession(String),
     /// End the game.
     Quit,
 }
@@ -101,6 +121,8 @@ struct State {
     landing: Mutex<Option<DVec3>>,
     /// 0: the game has not set a cap; else the cap plus one.
     frame_rate_cap: AtomicU64,
+    window: window_options::WindowOptions,
+    graphics: Mutex<crate::player_graphics::PlayerGraphics>,
     levels: Mutex<VecDeque<LevelEvent>>,
 }
 
@@ -115,6 +137,10 @@ fn lock<T>(state: &Mutex<T>) -> MutexGuard<'_, T> {
 pub struct GameControl(Arc<State>);
 
 impl GameControl {
+    pub(crate) fn player_graphics(&self) -> MutexGuard<'_, crate::player_graphics::PlayerGraphics> {
+        lock(&self.0.graphics)
+    }
+
     pub fn input_mode(&self) -> InputMode {
         match self.0.input_mode.load(Ordering::SeqCst) {
             0 => InputMode::Game,

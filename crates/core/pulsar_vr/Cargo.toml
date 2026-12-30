@@ -14,7 +14,7 @@ glam = { workspace = true }
 
 [target.'cfg(not(any(target_arch = "wasm32", target_os = "ios")))'.dependencies]
 helio-xr = { workspace = true, optional = true }
-openxr = { version = "0.21", features = [], optional = true }
+openxr = { workspace = true, features = [], optional = true }
 
 [lints]
 workspace = true

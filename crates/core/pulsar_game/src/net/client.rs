@@ -114,6 +114,31 @@ impl Client {
         (usize::from(self.remote.joined()), self.objects.len())
     }
 
+    /// Why the server is gone, once it is.
+    pub fn gone(&self) -> Option<&str> {
+        self.remote.gone()
+    }
+
+    /// The relay cannot help this player to the server, which has not answered.
+    pub fn give_up(&mut self, why: &str) {
+        self.remote.give_up(why);
+    }
+
+    /// Keep the connection while nothing is applied.
+    pub fn wait(&mut self, now: u64) {
+        self.remote.receive(now);
+        self.remote.send(now);
+    }
+
+    /// Whether the server took this player: `None` while it has not said.
+    pub fn poll_join(&mut self, now: u64) -> Option<Result<(), String>> {
+        self.wait(now);
+        match self.remote.gone() {
+            Some(reason) => Some(Err(reason.to_owned())),
+            None => self.remote.joined().then_some(Ok(())),
+        }
+    }
+
     pub fn corrections(&self) -> usize {
         self.corrections
     }
@@ -673,7 +698,7 @@ impl Client {
     fn look(&mut self, game: &TickLoop) {
         let store = game.scene_store.read_traced();
         let camera =
-            crate::camera_selection::select_world_camera(&store, game.view_targets().local());
+            crate::camera_selection::select_world_camera(&store, game.view_targets().local_view());
         if let Some(camera) = camera {
             self.remote.look_from(camera.position.to_array());
         }

@@ -25,7 +25,7 @@ pulsar_macros = { workspace = true }
 profiling   = { workspace = true }
 tracing     = { workspace = true }
 # A game's log (`src/log.rs`) and a dedicated server's (`src/server`).
-tracing-appender = "0.2.4"
+tracing-appender = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
 
 # The engine script VM runtime (scripting.rs) and pulsar_std, whose
@@ -48,7 +48,7 @@ pulsar_state_sync = { path = "../pulsar_state_sync" }
 # Where a dedicated server keeps its world (src/save/keep.rs).
 pulsar_world_store = { path = "../pulsar_world_store" }
 bincode = { workspace = true }
-rayon = "1"
+rayon = { workspace = true }
 pulsar_scene_model = { workspace = true }
 
 # Script object model (#654): ActorRef/ComponentRef identity types behind the
@@ -60,11 +60,11 @@ helio   = { workspace = true, optional = true }
 winit   = { workspace = true, optional = true }
 wgpu    = { workspace = true, optional = true }
 glam    = { workspace = true }
-pollster = { version = "1.0", optional = true }
+pollster = { workspace = true, optional = true }
 # Shared-world store locking (same crate engine_backend's RwLock<SceneDb> uses)
 parking_lot = { workspace = true }
 # The entry points a Play-in-Editor library exports (export_pie_runtime_attach!).
-parking_lot_core = "0.9"
+parking_lot_core = { workspace = true }
 helio-core = { workspace = true, optional = true }
 
 # The movie render process (src/movie.rs): its job, driver and files.
@@ -75,6 +75,13 @@ pulsar_class    = { workspace = true }
 pulsar_events   = { workspace = true }
 engine_state    = { workspace = true }
 pulsar_settings = { workspace = true }
+# The kinds of the renderer's settings a game's options menu chooses
+# (src/player_graphics.rs); no renderer comes with it.
+helio-settings = { workspace = true }
+# The game's texts in several languages (src/localization), and which one the
+# player's system is set to.
+pulsar_localization = { workspace = true }
+sys-locale = { workspace = true }
 # A level that streams says that the world has only part of it.
 pulsar_solids = { workspace = true }
 # Shipped content (#926): the content root (pak or loose files, found from
@@ -86,8 +93,11 @@ engine_fs       = { workspace = true }
 anyhow      = { workspace = true }
 thiserror   = { workspace = true }
 directories = { workspace = true }
+# A released game's log and crash reports (src/run_log.rs, src/crash_report).
+chrono      = { workspace = true }
+pulsar_crash = { workspace = true }
 twox-hash   = { workspace = true }
-zstd = "0.13"
+zstd = { workspace = true }
 # Traits and roles: the trait index, the role registry.
 pulsar_traits   = { workspace = true }
 
@@ -107,12 +117,12 @@ pulsar_hot_reload = { workspace = true, features = ["game"], optional = true }
 # The headset (`src/headset`): OpenXR, where a headset's runtime exists.
 [target.'cfg(any(windows, target_os = "linux", target_os = "android"))'.dependencies]
 helio-xr = { workspace = true, optional = true }
-openxr = { version = "0.21", features = [], optional = true }
+openxr = { workspace = true, features = [], optional = true }
 pulsar_vr = { workspace = true, optional = true, features = ["openxr"] }
 
 [target.'cfg(target_os = "android")'.dependencies]
 # Points OpenXR at the activity (`src/android.rs`).
-ndk-context = "0.1"
+ndk-context = { workspace = true }
 # winit's Android backend (`android-activity`) builds only with an activity
 # glue chosen. NativeActivity is part of Android itself; GameActivity would
 # need its Java library packaged with every game.
@@ -120,13 +130,13 @@ winit = { workspace = true, optional = true, features = ["android-native-activit
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 # Ending a dedicated server cleanly when its process is told to stop.
-signal-hook = { version = "0.3", default-features = false }
+signal-hook = { workspace = true }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `std::time` panics in a browser (the `clock` module).
-web-time = "1"
+web-time = { workspace = true }
 # The page's storage has who plays (src/net/identity.rs).
-wasm-bindgen = "0.2"
+wasm-bindgen = { workspace = true }
 # UUIDs take their randomness from the browser.
 uuid = { workspace = true, features = ["js"] }
 # A browser build has one thread: let the engine keep GPU handles in the
@@ -147,8 +157,8 @@ pulsar_language = { workspace = true }
 engine_class_derive = { workspace = true }
 tempfile = { workspace = true }
 # Certificates for a server that browsers join (src/net/browsers.rs).
-rcgen = { version = "0.14", default-features = false }
-pem = "3"
+rcgen = { workspace = true }
+pem = { workspace = true }
 # Loads pulsar_events' separately compiled test plugin (script events from
 # a plugin library, #924).
 libloading = { workspace = true }

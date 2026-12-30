@@ -76,6 +76,7 @@ use self::model::{
     HoverAction, HoverState, SidebarModel, SidebarSection, SidebarTab, TabKey, HOVER_CLOSE_DELAY,
 };
 use self::panes::PaneKind;
+use super::open_editors::{self, OpenTab};
 use super::PulsarApp;
 
 pub(crate) use self::render::{decorate_horizontal_tab_preview, NavSidebarOverlay};
@@ -821,7 +822,7 @@ impl NavSidebar {
         cx: &mut Context<Self>,
     ) {
         self.drawer.update(cx, |drawer, cx| {
-            drawer.delete_paths(std::slice::from_ref(&path), window, cx)
+            drawer.delete_asking(vec![path.clone()], window, cx)
         });
         if self
             .selected
@@ -890,34 +891,10 @@ impl NavSidebar {
     }
 }
 
-/// An open editor tab and where it lives.
-struct OpenTab {
-    tabs: Entity<TabPanel>,
-    local_ix: usize,
-    panel: Arc<dyn PanelView>,
-}
-
 impl PulsarApp {
     /// Every editor tab in the centre area, in order, across splits.
     fn center_tab_list(&self, cx: &gpui::App) -> Vec<OpenTab> {
-        self.state
-            .dock_area
-            .read(cx)
-            .tab_panels(cx)
-            .into_iter()
-            .filter(|(placement, _)| *placement == DockPlacement::Center)
-            .flat_map(|(_, tabs)| {
-                tabs.read(cx)
-                    .all_panels()
-                    .into_iter()
-                    .enumerate()
-                    .map(move |(local_ix, panel)| OpenTab {
-                        tabs: tabs.clone(),
-                        local_ix,
-                        panel,
-                    })
-            })
-            .collect()
+        open_editors::center_tabs(&self.state.dock_area, cx)
     }
 
     /// The open editors as the sidebar lists them.
@@ -1061,11 +1038,7 @@ impl PulsarApp {
     ) {
         match tab.index {
             Some(index) => {
-                if let Some(open) = self.center_tab_list(cx).into_iter().nth(index) {
-                    open.tabs.update(cx, |tabs, cx| {
-                        tabs.set_active_tab(open.local_ix, window, cx)
-                    });
-                }
+                open_editors::activate(&self.state.dock_area, index, window, cx);
             }
             None => {
                 if let TabKey::File(path) = &tab.key {

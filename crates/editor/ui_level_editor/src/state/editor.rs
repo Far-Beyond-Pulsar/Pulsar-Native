@@ -53,6 +53,10 @@ pub struct EditorDomain {
     pub snap_typed_values: bool,
     pub rotation_snap: f32,
     pub scale_snap: f32,
+    /// Whether the move and rotate handles follow the world axes, not the
+    /// selected object's (`viewport/gizmo_space`). Set with
+    /// [`Self::set_world_gizmo`].
+    pub world_gizmo: bool,
 
     // ── Viewport rendering toggles ────────────────────────────────────────
     pub show_wireframe: bool,
@@ -88,6 +92,9 @@ pub struct EditorDomain {
     /// Where the viewport camera is, for a tool view that depends on it.
     /// Updated while a viewport draws.
     pub view_eye: Option<[f64; 3]>,
+    /// Half the world height the viewport under the pointer shows, when its
+    /// view is orthographic. Set for each pointer event a tool mode gets.
+    pub view_ortho_half_height: Option<f32>,
 }
 
 impl Default for EditorDomain {
@@ -115,6 +122,12 @@ impl Default for EditorDomain {
             .and_then(|value| value.as_bool().ok())
             .unwrap_or(false);
 
+        let world_gizmo = engine_state::settings::global_config()
+            .get(engine_state::settings::NS_EDITOR, "viewport", "gizmo_space")
+            .ok()
+            .is_some_and(|value| value.as_str().is_ok_and(|space| space == "world"));
+        engine_backend::subsystems::render::helio_renderer::set_world_gizmo(world_gizmo);
+
         Self {
             current_tool: TransformTool::Move,
             camera_mode: CameraMode::Perspective,
@@ -123,6 +136,7 @@ impl Default for EditorDomain {
             snap_typed_values,
             rotation_snap: setting_float("rotation_snap", 15.0).clamp(0.1, 360.0),
             scale_snap: setting_float("scale_snap", 0.1).clamp(0.01, 10.0),
+            world_gizmo,
             show_wireframe: false,
             show_lighting: true,
             show_grid: true,
@@ -137,6 +151,7 @@ impl Default for EditorDomain {
             plugins: Default::default(),
             camera_request: None,
             view_eye: None,
+            view_ortho_half_height: None,
         }
     }
 }
@@ -153,6 +168,7 @@ impl EditorDomain {
             snap_typed_values: self.snap_typed_values,
             rotation_snap: self.rotation_snap,
             scale_snap: self.scale_snap,
+            world_gizmo: self.world_gizmo,
             show_wireframe: self.show_wireframe,
             show_lighting: self.show_lighting,
             show_grid: self.show_grid,
@@ -167,11 +183,27 @@ impl EditorDomain {
             plugins: self.plugins.clone_for_tool_query(),
             camera_request: None,
             view_eye: self.view_eye,
+            view_ortho_half_height: self.view_ortho_half_height,
         }
     }
 
     pub fn set_tool(&mut self, tool: TransformTool) {
         self.current_tool = tool;
+    }
+
+    /// Switch the gizmo between world and object axes, for the handles and
+    /// the next start of the editor.
+    pub fn set_world_gizmo(&mut self, world: bool) {
+        self.world_gizmo = world;
+        engine_backend::subsystems::render::helio_renderer::set_world_gizmo(world);
+        let space = if world { "world" } else { "local" };
+        if let Err(error) = engine_state::GlobalSettings::new().set_and_save(
+            "viewport",
+            "gizmo_space",
+            engine_state::ConfigValue::String(space.into()),
+        ) {
+            tracing::warn!(%error, "Could not persist the gizmo orientation");
+        }
     }
 
     pub fn set_camera_mode(&mut self, mode: CameraMode) {

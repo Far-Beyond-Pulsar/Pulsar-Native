@@ -70,11 +70,11 @@ category = "Scripting"
 world_registered = true
 own_gpu_columns = false
 owner = "pulsar_class::native_script"
-disposition = "non-render: native script attachment; typed VM adapters. Declared with declare_unfinished_component! (tracked in #1079): the properties card shows the reason and issue, and the first attach logs them once"
+disposition = "non-render: native script attachment; typed VM adapters. Its lifecycle table (pulsar_game::placed_actors) runs the actor of a script crate it names"
 target_contract = "Phase 3; 02-typed-reflection-and-writes.md"
-test = "crates/core/pulsar_class/src/native_script.rs (native_script_component_is_declared_unfinished); crates/core/scene_inventory/tests/ledger.rs (unfinished_rows_match_unfinished_declarations); tracked in #1079"
-status = "unfinished"
-notes = "Attach, edit, save and undo are typed; nothing at runtime spawns the native actor it names."
+test = "crates/core/pulsar_game/src/placed_actors.rs (a_placed_actor_plays_and_ends_with_its_component)"
+status = "verified"
+notes = "Attach, edit, save and undo are typed; a crate offers its actor types with TickLoop::offer_native_actor."
 
 
 
@@ -566,7 +566,7 @@ status = "unverified"
 [[buffer]]
 key = "object_frame"
 producers = ["ObjectFrame"]
-consumers = ["engine_backend"]
+consumers = ["helio-scene-join"]
 owner = "ObjectFrame"
 disposition = "keep: the kind's own, moved with it into its plugin (plugin-migration.md Phases B and C)"
 target_contract = "Phase C; plugin-migration.md"
@@ -576,7 +576,7 @@ status = "unverified"
 [[buffer]]
 key = "object_parent"
 producers = ["ObjectParent"]
-consumers = ["engine_backend"]
+consumers = ["helio-scene-join"]
 owner = "ObjectParent"
 disposition = "keep: the kind's own, moved with it into its plugin (plugin-migration.md Phases B and C)"
 target_contract = "Phase C; plugin-migration.md"

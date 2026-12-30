@@ -18,7 +18,7 @@ mod log;
 mod shared;
 mod state;
 
-pub use log::{logs, ReplicatedLogRegistration, Told, MAX_PIECE};
+pub use log::{logs, Entries, Heads, ReplicatedLogRegistration, MAX_PIECE};
 pub use shared::{shared_states, SharedStateRegistration};
 pub use state::{states, ReplicatedStateRegistration};
 
@@ -132,6 +132,14 @@ pub fn mirror_server(world: &mut World, player: PlayerId) {
     world.insert(marker, MirrorsServer { player });
 }
 
+/// Undo [`mirror_server`]: this game decides what happens in `world` again.
+pub fn decide_here(world: &mut World) {
+    let markers: Vec<_> = world.query::<&MirrorsServer>().map(|(at, _)| at).collect();
+    for marker in markers {
+        world.despawn(marker);
+    }
+}
+
 /// The player at this machine.
 pub fn local_player(world: &World) -> PlayerId {
     world
@@ -144,6 +152,26 @@ pub fn local_player(world: &World) -> PlayerId {
 /// game's does, a multiplayer client's shows what its server decided.
 pub fn has_authority(world: &World) -> bool {
     world.query::<&MirrorsServer>().next().is_none()
+}
+
+/// Marks the world of a server that has a part of it only, on an entity of its
+/// own.
+#[derive(Clone, Copy, Debug)]
+struct SharedOut;
+
+/// `world` is one server's of several that have a part of it each:
+/// [`is_shared_out`] is true in it.
+pub fn share_out(world: &mut World) {
+    if !is_shared_out(world) {
+        let marker = world.spawn();
+        world.insert(marker, SharedOut);
+    }
+}
+
+/// Whether other servers decide what happens in other parts of `world`, and
+/// have what is everywhere as this one has it. False on a player's machine.
+pub fn is_shared_out(world: &World) -> bool {
+    world.query::<&SharedOut>().next().is_some()
 }
 
 /// Who the players of a session are from one session to the next, on an entity

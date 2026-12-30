@@ -107,12 +107,13 @@ pub(super) struct Server {
     pub(super) watch: PropertyWatch,
     /// Follows who owns what, once it was opened.
     pub(super) owners: Option<ChangeCursor>,
-    /// What was told of the components' logs.
+    /// What was told of the components' logs. In a zone `tick::zones::logs`
+    /// tells of them.
     pub(super) logs: Told,
     /// The players were told of what plugins simulate.
     pub(super) told_states: bool,
-    /// It was said that a zone tells of neither.
-    pub(super) said_no_logs: bool,
+    /// It was said that a zone does not tell of that.
+    pub(super) said_no_states: bool,
     /// Who is in the level.
     pub(super) players: BTreeMap<u32, Seat>,
     /// Who came again through another gateway, by the number they had.
@@ -228,7 +229,7 @@ impl Server {
             owners: None,
             logs: Told::default(),
             told_states: false,
-            said_no_logs: false,
+            said_no_states: false,
             players: BTreeMap::new(),
             turned_away: Vec::new(),
             piloted: HashSet::new(),
@@ -560,6 +561,15 @@ impl Server {
         let destroyed = self.capture(game);
         self.capture = start.elapsed();
         game.note_ended(destroyed);
+    }
+
+    /// The session ends: every player leaves the level.
+    pub fn part_all(&mut self, driver: &mut ScriptDriver) {
+        let players: Vec<_> = self.players.keys().copied().collect();
+        self.players.clear();
+        for player in players {
+            driver.part_with(PlayerId::from(player));
+        }
     }
 
     /// Tell the players, and wait until that is sent.

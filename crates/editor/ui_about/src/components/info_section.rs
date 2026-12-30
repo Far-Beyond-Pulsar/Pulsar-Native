@@ -10,8 +10,8 @@ pub fn render_title_version(theme: &ui::Theme) -> impl IntoElement {
         .gap_2()
         .child(
             div()
-                .text_3xl()
-                .font_weight(gpui::FontWeight::BOLD)
+                .text_lg()
+                .font_weight(gpui::FontWeight::SEMIBOLD)
                 .text_color(theme.foreground)
                 .child("Pulsar Engine"),
         )

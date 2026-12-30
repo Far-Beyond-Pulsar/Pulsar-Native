@@ -591,6 +591,14 @@ impl GpuRenderer {
         self.helio_renderer.as_ref().map(|r| r.drawn_fov_y())
     }
 
+    /// Half the world height the viewport's orthographic view shows; `None`
+    /// in a perspective view or before the renderer exists.
+    pub fn editor_ortho_half_height(&self) -> Option<f32> {
+        self.helio_renderer
+            .as_ref()
+            .and_then(|r| r.visible_ortho_half_height())
+    }
+
     /// Resolve a normalized viewport pixel to the editor ground plane.
     pub fn editor_placement_position(
         &self,

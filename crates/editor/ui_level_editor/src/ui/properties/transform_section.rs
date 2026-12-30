@@ -8,6 +8,7 @@ use gpui::{prelude::*, *};
 use pulsar_reflection::prims::style;
 use std::sync::Arc;
 use ui::{h_flex, v_flex, ActiveTheme, IconName, Sizable};
+use ui_common::tokens;
 
 use super::bindings::bound_field::NumberBoundField;
 use crate::core::commands::{execute_command, SceneCommand};
@@ -362,7 +363,7 @@ impl TransformSection {
             .rounded(px(3.0))
             .bg(cx.theme().muted.opacity(0.3))
             .overflow_hidden()
-            .font_family(style::MONO)
+            .font_family(tokens::MONO)
             .child(div().text_xs().text_color(axis_color).child(label))
             .child(
                 div().flex_1().min_w_0().h_full().child(
@@ -406,7 +407,7 @@ impl Render for TransformSection {
                     .child(style::chevron(!self.collapsed, cx))
                     .child(
                         ui::Icon::new(IconName::Axes)
-                            .size(px(14.0))
+                            .size(tokens::ICON_BUTTON)
                             .text_color(cx.theme().info),
                     )
                     .child(

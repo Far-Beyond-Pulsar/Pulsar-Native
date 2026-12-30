@@ -164,6 +164,7 @@ fn a_synced_project_is_a_portable_cargo_workspace() {
         "/.pulsar/sdk/",
         "/.pulsar/build/",
         "/.pulsar/saves/",
+        "/.pulsar/player_graphics.json",
     ] {
         assert!(gitignore.lines().any(|l| l == line), "{line}");
     }
@@ -475,6 +476,12 @@ fn an_exported_sdk_generates_the_same_project_as_its_checkout() {
     let exported_dir = f.project.parent().unwrap().join("install/sdk");
     let checkout = EngineSdk::at(&f.engine.root).unwrap();
     checkout.export(&exported_dir).unwrap();
+    assert!(
+        !exported_dir.join("sdk.json").exists(),
+        "no mirror record ships"
+    );
+    // Exporting over an earlier export is allowed.
+    checkout.export(&exported_dir).unwrap();
     let exported = EngineSdk::at(&exported_dir).unwrap();
     assert_eq!(exported.kind(), SdkKind::Exported);
 
@@ -501,6 +508,42 @@ fn an_exported_sdk_generates_the_same_project_as_its_checkout() {
             .collect::<Vec<_>>(),
         "the mirrors match"
     );
+}
+
+#[test]
+fn an_export_never_clears_a_folder_that_is_not_an_sdk() {
+    let f = fixture();
+    let folder = f.project.parent().unwrap().join("documents");
+    write(&folder.join("notes.txt"), "keep");
+    let checkout = EngineSdk::at(&f.engine.root).unwrap();
+    assert!(checkout.export(&folder).is_err());
+    assert_eq!(read(&folder.join("notes.txt")), "keep");
+}
+
+#[test]
+fn a_game_is_pinned_to_the_engines_rust_unless_the_project_chooses() {
+    let f = fixture();
+    write(
+        &f.engine.root.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"1.99.1\"\ncomponents = [\"clippy\"]\n",
+    );
+    sync(&f.project, &f.engine);
+    let pin = f.project.join("rust-toolchain.toml");
+    assert!(read(&pin).contains("channel = \"1.99.1\""));
+    assert!(!read(&pin).contains("clippy"), "the version only");
+
+    // The user's own file in its place is neither replaced nor deleted.
+    write(&pin, "[toolchain]\nchannel = \"stable\"\n");
+    sync(&f.project, &f.engine);
+    assert_eq!(read(&pin), "[toolchain]\nchannel = \"stable\"\n");
+
+    // The older file name, which rustup prefers, leaves no pin beside it.
+    std::fs::remove_file(&pin).unwrap();
+    sync(&f.project, &f.engine);
+    assert!(pin.is_file());
+    write(&f.project.join("rust-toolchain"), "stable\n");
+    sync(&f.project, &f.engine);
+    assert!(!pin.exists());
 }
 
 #[test]

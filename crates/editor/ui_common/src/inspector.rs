@@ -17,6 +17,7 @@ use crate::inspector_model::{
     category_color, category_default_collapsed, flatten, CardDesc, CollapseState, InspectorItem,
     Query,
 };
+use crate::tokens;
 use gpui::{prelude::*, *};
 use pulsar_reflection::prims::style;
 use ui::button::{Button, ButtonVariants as _};
@@ -558,7 +559,7 @@ impl<V: Render + 'static> Inspector<V> {
                             .child(style::chevron(!collapsed, cx))
                             .child(
                                 Icon::new(IconName::Component)
-                                    .size_3p5()
+                                    .size(tokens::ICON_ROW)
                                     .text_color(cx.theme().info),
                             )
                             .child(

@@ -112,8 +112,10 @@ pub struct FrameView {
     /// The authored space of a camera traversing space boundaries.
     pub coordinate_space: Option<u32>,
     /// Which scene camera this is; `None` for the host's own. A change of it
-    /// is a camera cut.
+    /// is a camera cut, unless the view blends.
     pub identity: Option<crate::scene::CameraIdentity>,
+    /// The cameras the view is mixed from while it blends between some.
+    pub blend: crate::scene::CameraShares,
     pub forward: Vec3,
     pub up: Vec3,
     /// Width over height.
@@ -239,6 +241,8 @@ pub struct SceneRenderer {
     pub(super) view_transitions: bool,
     /// The object of the scene camera it looked through, if one.
     view_object: Option<pulsar_scenedb::Entity>,
+    /// The cuts between the cameras of its frames.
+    shots: crate::scene::Shots,
     /// Where that camera was and what it saw, for ranking loads and texture
     /// uploads ([`crate::scene::set_asset_view`]).
     asset_view: Option<pulsar_scenedb::AssetViewer>,
@@ -429,6 +433,7 @@ impl SceneRenderer {
             outgoing: Default::default(),
             view_transitions: true,
             view_object: None,
+            shots: Default::default(),
             asset_view: None,
             ground: GroundQueries::default(),
             host_parts,
@@ -662,6 +667,8 @@ impl SceneRenderer {
             || self.project_settings.needs_frame()
             // Tiles on their way from the loader thread.
             || helio_component::texture_tiles::loading()
+            // Textures that arrived coarse and still grow.
+            || crate::scene::textures_settling(&self.scene.read_traced())
     }
 
     /// Whether the scene's content said it is still settling (a world
@@ -936,7 +943,10 @@ impl SceneRenderer {
             ),
         };
         camera.coordinate_space = view.coordinate_space;
-        camera.identity = view.identity.map(crate::scene::CameraIdentity::bits);
+        // To the renderer's history a camera is its shot: a blend that arrives
+        // at another camera is no cut.
+        let shot = self.shots.follow(view.identity, !view.blend.is_empty());
+        camera.identity = Some([shot, 0]);
         // What the plugins match to this view: the camera's own object first.
         let view_camera = super::render_features::ViewCamera {
             view_id: camera.view_id,
@@ -956,10 +966,27 @@ impl SceneRenderer {
             FrameProjection::Perspective { fov_y, .. } => {
                 let optics = {
                     profiling::profile_scope!("helio_view_field_of_view");
-                    super::render_features::view_optics_field_of_view(
-                        &self.scene.read_traced().world,
-                        &view_camera,
-                    )
+                    let scene = self.scene.read_traced();
+                    let optics_of = |object| {
+                        let camera = super::render_features::ViewCamera {
+                            object,
+                            ..view_camera
+                        };
+                        super::render_features::view_optics_field_of_view(&scene.world, &camera)
+                    };
+                    let nearest = optics_of(view_camera.object);
+                    if view.blend.is_empty() {
+                        nearest
+                    } else {
+                        // Between cameras, also between their optics.
+                        let radians = view.blend.with_optics(fov_y, |object| {
+                            optics_of(object).map(|optics| optics.radians)
+                        });
+                        (radians != fov_y).then_some(super::DrawnFieldOfView {
+                            radians,
+                            set_by: nearest.and_then(|optics| optics.set_by),
+                        })
+                    }
                 };
                 if let Some(optics) = optics {
                     camera.proj =
@@ -1081,6 +1108,14 @@ impl SceneRenderer {
     /// window. [`Self::render`] does it first. `turn` ([`PreparedFrame::turn`])
     /// ends after the last read of the scene, before the work that reads none.
     pub fn upload(&mut self, turn: SceneTurn) {
+        self.upload_scene();
+        drop(turn);
+        self.finish_publishing();
+    }
+
+    /// The part of [`Self::upload`] that reads the scene, in the turn of the
+    /// frame that calls it. [`Self::draw_uploaded`] does the rest.
+    pub fn upload_scene(&mut self) {
         // Loads start nearest the viewer first (the previous frame's camera).
         if let Some(view) = self.asset_view {
             crate::scene::set_asset_view(&self.scene, view);
@@ -1136,7 +1171,11 @@ impl SceneRenderer {
             let _vram_owner = helio_core::vram::root_scope(*owner);
             part.publish_frame(&self.scene, &mut self.renderer, self.camera.as_ref());
         }
-        drop(turn);
+    }
+
+    /// What the plugins do with what they read of the scene.
+    fn finish_publishing(&mut self) {
+        profiling::profile_scope!("helio_finish_publishing");
         for (part, owner) in self.host_parts.iter_mut().zip(&self.host_part_owners) {
             let _part = profiling::ProfileScope::new_static(owner);
             let _vram_owner = helio_core::vram::root_scope(*owner);
@@ -1150,11 +1189,25 @@ impl SceneRenderer {
         frame: PreparedFrame,
         target: &wgpu::TextureView,
     ) -> helio::Result<()> {
-        self.upload(frame.turn);
+        let PreparedFrame { camera, turn, .. } = frame;
+        self.upload_scene();
+        drop(turn);
+        self.draw_uploaded(&camera, target)
+    }
+
+    /// Draw `camera`'s frame of what [`Self::upload_scene`] left, into `target`:
+    /// for a host that ends the frame's turn with the scene itself, between the
+    /// two.
+    pub fn draw_uploaded(
+        &mut self,
+        camera: &Camera,
+        target: &wgpu::TextureView,
+    ) -> helio::Result<()> {
+        self.finish_publishing();
         let rendered = {
             profiling::profile_scope!("helio_renderer_render");
             let submitting = profiling::current_scope_id();
-            let rendered = self.renderer.render(&frame.camera, target);
+            let rendered = self.renderer.render(camera, target);
             self.note_gpu_submit(submitting);
             rendered
         };

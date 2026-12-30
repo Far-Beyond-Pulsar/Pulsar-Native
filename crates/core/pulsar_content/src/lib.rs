@@ -27,6 +27,7 @@
 //! | Module | What |
 //! |--------|------|
 //! | [`asset_ids`] | [`AssetIdReader`]: how a plugin's files say their own id, for the file index and the cook |
+//! | [`references`](mod@references) | which files of a project name which, for the editor's References view |
 //! | [`path_files`] | [`PathFileReader`]: which of a plugin's files are named by path, for the cook |
 //! | [`bundle`] | content carried inside an app package, unpacked on first start |
 //! | [`pak`] | the pak set format: [`write_pak_set`], [`PakSet`], [`ContentKey`] |
@@ -46,11 +47,12 @@ pub mod packer;
 pub mod pak;
 pub mod path_files;
 pub mod provider;
+pub mod references;
 pub mod registry;
 pub mod root;
 pub mod settings;
 
-pub use asset_ids::{index_asset_ids, AssetIdReader, FileAssetId};
+pub use asset_ids::{index_asset_ids, AssetIdReader, AssetReferenceReader, FileAssetId};
 pub use packer::{packer, ContentPacker, PackJob};
 pub use pak::{
     install_content_key, installed_content_key, write_pak_set, write_pak_set_from, ContentKey,
@@ -59,6 +61,7 @@ pub use pak::{
 };
 pub use path_files::PathFileReader;
 pub use provider::ContentFsProvider;
+pub use references::{read_references_ahead, references, References};
 pub use registry::{AssetKind, AssetRecord, AssetRegistry, ASSET_REGISTRY_FILE};
 pub use root::{
     current, is_shipped, set_current, ContentRoot, RootError, CONTENT_DIR_ENV, CONTENT_DIR_NAME,

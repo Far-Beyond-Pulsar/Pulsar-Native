@@ -13,7 +13,9 @@ mod gpu_trace_calibrated;
 pub mod host_parts;
 mod interaction;
 pub mod pad_control;
-pub use interaction::{SceneInteraction, ViewIconImageRegistration, ViewIconRegistration};
+pub use interaction::{
+    set_world_gizmo, SceneInteraction, ViewIconImageRegistration, ViewIconRegistration,
+};
 // The pick contract is the scene's; the plugins still name it here.
 pub use crate::scene::pick::{
     clear_instance_selection, commit_instance_edit, content_triangles, describe_sub_object,
@@ -22,6 +24,7 @@ pub use crate::scene::pick::{
     PickRegistration, PickShape, RayTest, SelectionVolume, SubObjectFns, SubObjectSummary,
     VolumeHits, VolumeRelation, MAX_BOX_SUB_OBJECTS,
 };
+mod pipeline_coverage;
 pub mod pipelines;
 pub mod project_settings;
 pub mod render_features;

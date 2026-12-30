@@ -217,6 +217,11 @@ members = [
     "plugins/vendor/fluids/component",
     "plugins/vendor/fluids/editor",
     "plugins/vendor/fluids/sim",
+    "plugins/vendor/loose_ground",
+    "plugins/vendor/loose_ground/api",
+    "plugins/vendor/loose_ground/component",
+    "plugins/vendor/loose_ground/feature",
+    "plugins/vendor/loose_ground/sim",
     "plugins/vendor/fog",
     "plugins/vendor/fog/api",
     "plugins/vendor/fog/component",
@@ -477,10 +482,15 @@ helio-voxel-world = { opt-level = 3 }
 # lists from the shared libraries, whose allocator is not the test program's, so its test that a warm streaming
 # grid allocates nothing (`stream_alloc`) counts nothing.
 scenedb_impl = { opt-level = 3 }
+# For the same reason: unoptimised, the Memory Explorer's end-to-end test (`large_alloc_tracking`) takes its
+# buffer from the shared standard library, whose allocator is not the test program's, and lists nothing.
+ui_log_viewer = { opt-level = 3 }
 # Training a small network takes seconds optimized and many minutes unoptimized.
 helio-network-fit = { opt-level = 3 }
 # The fluid world runs every frame too, for every column that moves.
 fluids_sim = { opt-level = 3 }
+# And the cells of loose ground under every foot and wheel.
+loose_ground_sim = { opt-level = 3 }
 # And the weather of a planet, for every cell of its air.
 weather_sim = { opt-level = 3 }
 # What it is at each of thousands of places a second, for the fog (`helio_pass_sky::weather`).
@@ -532,6 +542,8 @@ lyon = { opt-level = 3 }
 [workspace.dependencies]
 cosmic-text = "0.18.2"
 ttf-parser = "0.25.1"
+# The script of a letter: cosmic-text asks its font fallback by it.
+unicode-script = "0.5"
 owo-colors = "4"
 
 # ---------- GPUI (vendored) ----------
@@ -627,6 +639,9 @@ fluids_plugin                      = { path = "plugins/vendor/fluids" }
 fluids_component                   = { path = "plugins/vendor/fluids/component" }
 fluids_editor                      = { path = "plugins/vendor/fluids/editor" }
 fluids_sim                         = { path = "plugins/vendor/fluids/sim" }
+loose_ground_plugin                = { path = "plugins/vendor/loose_ground" }
+loose_ground_component             = { path = "plugins/vendor/loose_ground/component" }
+loose_ground_sim                   = { path = "plugins/vendor/loose_ground/sim" }
 fog_plugin                         = { path = "plugins/vendor/fog" }
 fog_editor                         = { path = "plugins/vendor/fog/editor" }
 neural_fluids_component = { path = "plugins/vendor/neural_fluids/component" }
@@ -704,7 +719,10 @@ engine_state                       = { path = "crates/core/engine_state" }
 pulsar_auth                        = { path = "crates/core/pulsar_auth" }
 pulsar_air                         = { path = "crates/core/pulsar_air" }
 pulsar_gravity                     = { path = "crates/core/pulsar_gravity" }
+pulsar_crash                       = { path = "crates/core/pulsar_crash" }
 pulsar_solids                      = { path = "crates/core/pulsar_solids" }
+pulsar_treads                      = { path = "crates/core/pulsar_treads" }
+pulsar_localization                = { path = "crates/core/pulsar_localization" }
 pulsar_liquids                     = { path = "crates/core/pulsar_liquids" }
 pulsar_movie                       = { path = "crates/core/pulsar_movie" }
 pulsar_timeline                    = { path = "crates/core/pulsar_timeline" }
@@ -720,6 +738,8 @@ pulsar_pie_abi                     = { path = "crates/core/pulsar_pie_abi" }
 scenedb_impl = { path = "crates/external/scenedb/crates/scenedb_impl" }
 pulsar_scenedb = { package = "scenedb_api", path = "crates/external/scenedb/crates/scenedb_api" }
 pulsar_scenedb_derive = { path = "crates/external/scenedb/crates/pulsar_scenedb_derive" }
+# For tests that need a GPU: skipped where there is no adapter.
+gpu_test = { path = "crates/external/scenedb/crates/gpu_test" }
 pulsar_reflection = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection" }
 pulsar_reflection_codegen = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection_codegen" }
 pulsar_events                      = { path = "crates/core/pulsar_events" }
@@ -864,6 +884,8 @@ nf_core   = { path = "plugins/vendor/neural_fluids/sim/nf_core", default-feature
 nf_solver = { path = "plugins/vendor/neural_fluids/sim/nf_solver", default-features = false }
 nf_liquid = { path = "plugins/vendor/neural_fluids/sim/nf_liquid", default-features = false }
 helio-pass-post-volumes = { path = "plugins/vendor/post/feature" }
+helio-loose-ground-api = { path = "plugins/vendor/loose_ground/api", default-features = false }
+helio-pass-loose-ground = { path = "plugins/vendor/loose_ground/feature" }
 helio-water-api = { path = "plugins/vendor/water/api" }
 helio-pass-water-sim = { path = "plugins/vendor/water/feature" }
 helio-foliage-api = { path = "plugins/vendor/foliage/api" }
@@ -965,8 +987,8 @@ glam                  = { version = "0.33", features = ["bytemuck"] }
 pulsar-config         = { path = "crates/third-party/pulsar-config" }
 graphy                = { path = "crates/third-party/graphy" }
 graphy-blueprint      = { path = "crates/third-party/graphy/crates/graphy-blueprint" }
-tool_registry         = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "116b9028bad6b9467073de2534be60ef4df9b279" }
-tool_registry_macros  = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "116b9028bad6b9467073de2534be60ef4df9b279" }
+tool_registry         = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "292ac8863c57134620d76697194af3d904c56144" }
+tool_registry_macros  = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "292ac8863c57134620d76697194af3d904c56144" }
 
 # ---------- Installer ----------
 rustup = { git = "https://github.com/tristanpoland/rustup", default-features = false, features = ["reqwest-native-tls"] }
@@ -979,13 +1001,63 @@ rustup = { git = "https://github.com/tristanpoland/rustup", default-features = f
 wgpu = { version = "31", features = ["static-dxc", "counters"] }
 
 # ---------- crates.io ----------
+aho-corasick = "1.1.3"
+ash = "0.38"
+ashpd = { version = "0.13", default-features = false }
+async-channel = "2.3.1"
+async-task = "4.7"
+async-trait = "0.1.92"
+bytes = "1.7"
+colored = "3.0"
+config = "0.15"
+core-graphics2 = "0.6"
+data-url = "0.3"
+dotenvy = "0.15"
+ed25519-dalek = "3.0"
+html5ever = "0.39"
+indoc = "2.0.7"
+instant = "0.1"
+intel_tex_2 = "0.5"
+js-sys = "0.3"
+jsonwebtoken = { version = "12.0", default-features = false }
+libc = "0.2"
+markdown = "1.0.0"
+markup5ever_rcdom = "0.39"
+ndk-context = "0.1"
+objc2 = "0.6"
+objc2-app-kit = "0.3"
+objc2-foundation = "0.3"
+opentelemetry = "0.33"
+opentelemetry-otlp = "0.33"
+opentelemetry_sdk = "0.33"
+pollster = "1.0"
+prometheus = "0.14"
+quinn-proto = { version = "0.11", default-features = false }
+rcgen = { version = "0.14", default-features = false }
+rodio = { version = "0.23", default-features = false }
+rustls-pemfile = "2.1"
+signal-hook = { version = "0.3", default-features = false }
+time = { version = "0.3", default-features = false }
+unicode-segmentation = "1.12.0"
+ureq = { version = "3.0", default-features = false }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+wayland-backend = "0.3"
+wayland-client = "0.31"
+wayland-protocols = "0.32"
+web-sys = "0.3"
+web-time = "1"
+webpki-roots = "1.0"
+winreg = "0.56"
+wtransport-proto = "0.7"
+zip = { version = "9.0", default-features = false }
 anyhow = "1.0.100"
 log = "0.4.29"
 serde = { version = "1.0.228", features = ["derive"] }
 serde_repr = "0.1.20"
 serde_json = "1.0.149"
 serde_path_to_error = "0.1"
-socket2 = "0.5"
+socket2 = "0.6"
 schemars = "1.2.0"
 smallvec = "1.15.1"
 image = { version = "0.25.9", default-features = false, features = ["png", "jpeg", "bmp", "tga", "gif", "webp"] }
@@ -993,13 +1065,17 @@ image_dds = { version = "0.7.2", default-features = false, features = ["ddsfile"
 bevy_mikktspace = "1.0"
 png = "0.18.1"
 exr = "1.74"
-rust-i18n = "=4.2.1"
+rust-i18n = "4.2.1"
+# Plural forms by the Unicode rules (pulsar_localization).
+intl_pluralrules = "7.0.2"
+unic-langid = "0.9"
+sys-locale = "0.3.2"
 raw-window-handle = "0.6.2"
 winit = "0.30.12"
 smol = "2.0.0"
 event-listener = "5.4"
 tracing = "0.1.44"
-notify = "8.2.0"
+notify = { version = "8.2.0", default-features = false }
 lsp-types = "0.97.0"
 directories = "6.0.0"
 itertools = "0.15.0"
@@ -1038,10 +1114,10 @@ axum = { version = "0.8", features = ["ws", "macros"] }
 parking_lot = { version = "0.12", features = ["deadlock_detection"] }
 syn = { version = "2.0", features = ["full", "extra-traits"] }
 chrono = { version = "0.4", features = ["serde"] }
-tempfile = "=3.27.0"
+tempfile = "3.27.0"
 base64 = "0.23"
 linkme = "0.3"
-tracing-subscriber = "=0.3.23"
+tracing-subscriber = "0.3.23"
 rand = "0.10"
 core-foundation-sys = "0.8"
 libloading = "0.9"
@@ -1069,7 +1145,7 @@ toml = "1.0"
 # The features `proc-macro-crate` takes it with. Its `default` adds nothing to
 # them but is another set, and a build with it replaces the shared libraries of
 # one without: they no longer fit what was linked to them.
-toml_edit = { version = "0.22", default-features = false, features = ["display", "parse"] }
+toml_edit = { version = "0.25", default-features = false, features = ["display", "parse"] }
 semver = "1"
 unicode-normalization = "0.1"
 proc-macro2 = { version = "1.0", features = ["span-locations"] }
@@ -1090,6 +1166,8 @@ sprite_component = { path = "plugins/vendor/sprite_editor/component" }
 pulsar_script_runtime = { path = "crates/core/pulsar_script_runtime" }
 bytemuck = { version = "1", features = ["derive"] }
 similar = "3"
+# Its connections use the TLS provider they are given; Ring is for its own tokens. With `rustls-aws-lc-rs`
+# it calls AWS-LC's C code directly, which the shared libraries do not export, and nothing links.
 quinn = "0.11"
 rusqlite = { version = "0.32", features = ["bundled"] }
 # Compact binary script modules (#852). Already in the tree through gpui-ce;
@@ -1104,7 +1182,7 @@ collab = { path = "crates/ui/wgpui-component/crates/collab" }
 device_query = "4.0.1"
 dhat = "0.3"
 dotenv = "0.15"
-env_logger = "=0.11.11"
+env_logger = "0.11.11"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.3"
 gilrs = "0.11.2"
@@ -1112,7 +1190,7 @@ graphy-gpui = { path = "crates/third-party/graphy/crates/graphy-gpui" }
 half = "2"
 ignore = "0.4"
 indexmap = "2"
-keyring = "3"
+keyring = "4"
 live_edit_link = { path = "crates/core/live_edit_link" }
 mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
 mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
@@ -1123,7 +1201,7 @@ openxr = "0.21"
 parking_lot_core = "0.9"
 pdb = "0.8"
 pem = "3"
-petgraph = "0.6.0"
+petgraph = "0.8"
 plugin_builder = { path = "tools/plugin_builder" }
 plugin_loader_fixture = { path = "crates/core/plugin_manager/tests/fixtures/plugin_loader_fixture" }
 prettyplease = "0.2"
@@ -1137,13 +1215,14 @@ pulsar_workspace_hack = { path = "tools/workspace_hack" }
 rayon = "1"
 reqwest = { version = "0.13", default-features = false }
 ring = "0.17"
-rust-i18n-macro = "=4.2.1"
-rust-i18n-support = "=4.2.1"
+rust-i18n-macro = "4.2.1"
+rust-i18n-support = "4.2.1"
 rustc-demangle = "0.1"
-rustls = { version = "0.23", default-features = false }
+# Without the feature a post-quantum key exchange is offered last, and not used.
+rustls = { version = "0.23", default-features = false, features = ["prefer-post-quantum"] }
 sqlx = { version = "0.9", default-features = false }
 sysinfo = { version = "0.39", default-features = false }
-tool_registry_builtin = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "116b9028bad6b9467073de2534be60ef4df9b279" }
+tool_registry_builtin = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "292ac8863c57134620d76697194af3d904c56144" }
 tracing-appender = "0.2.4"
 ui_live_edit = { path = "crates/editor/ui_live_edit" }
 winresource = "0.1"

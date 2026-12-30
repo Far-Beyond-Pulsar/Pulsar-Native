@@ -13,6 +13,8 @@ use ui::{
     menu::context_menu::ContextMenuExt as _,
     v_flex,
 };
+use ui_common::chrome;
+use ui_common::tokens;
 
 const ROW_HEIGHT: f32 = 28.0;
 const INDENT: f32 = 12.0;
@@ -67,14 +69,9 @@ pub(crate) fn render_changes_panel(
                     }
                 )
             });
-        h_flex()
-            .h(px(30.))
-            .flex_shrink_0()
+        chrome::header(cx)
+            // Its checkbox stands over those of the files below.
             .px_2()
-            .gap_2()
-            .items_center()
-            .border_b_1()
-            .border_color(border)
             .child(
                 Checkbox::new("select-all-changes")
                     .checked(all_staged)
@@ -160,7 +157,7 @@ fn render_row(gm: &mut GitManager, row: ChangeRow, cx: &mut Context<GitManager>)
                     } else {
                         IconName::ChevronDown
                     })
-                    .size(px(12.))
+                    .size(tokens::ICON_ROW)
                     .text_color(muted_fg),
                 )
                 .child(
@@ -228,7 +225,7 @@ fn render_row(gm: &mut GitManager, row: ChangeRow, cx: &mut Context<GitManager>)
                     } else {
                         IconName::ChevronDown
                     })
-                    .size(px(12.))
+                    .size(tokens::ICON_ROW)
                     .text_color(muted_fg),
                 )
                 .child(
@@ -237,13 +234,13 @@ fn render_row(gm: &mut GitManager, row: ChangeRow, cx: &mut Context<GitManager>)
                     } else {
                         IconName::FolderOpen
                     })
-                    .size(px(13.))
+                    .size(tokens::ICON_ROW)
                     .text_color(muted_fg),
                 )
                 .child(div().flex_1().text_xs().text_color(foreground).child(name))
                 .child(
                     div()
-                        .text_size(px(10.))
+                        .text_xs()
                         .text_color(muted_fg)
                         .child(count.to_string()),
                 )
@@ -294,7 +291,7 @@ fn render_row(gm: &mut GitManager, row: ChangeRow, cx: &mut Context<GitManager>)
                     div()
                         .w(px(14.))
                         .text_xs()
-                        .font_weight(FontWeight::BOLD)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(status_fg)
                         .child(change.status.short_str()),
                 )
@@ -409,7 +406,7 @@ fn render_row(gm: &mut GitManager, row: ChangeRow, cx: &mut Context<GitManager>)
                                 .min_w_0()
                                 .overflow_hidden()
                                 .whitespace_nowrap()
-                                .text_size(px(10.))
+                                .text_xs()
                                 .text_color(muted_fg)
                                 .child(directory),
                         ),
@@ -418,7 +415,7 @@ fn render_row(gm: &mut GitManager, row: ChangeRow, cx: &mut Context<GitManager>)
                     div()
                         .w(px(14.))
                         .text_xs()
-                        .font_weight(FontWeight::BOLD)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(status_fg)
                         .child(change.status.short_str()),
                 )
@@ -474,7 +471,7 @@ fn render_commit_box(
         .when(staged_count == 0 && !merging, |this| {
             this.child(
                 div()
-                    .text_size(px(10.))
+                    .text_xs()
                     .text_color(muted_fg)
                     .child("Stage files to commit them."),
             )
