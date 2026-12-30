@@ -283,10 +283,11 @@ impl Render for LevelEditorPanel {
         }
 
         // Why a command did nothing (Delete with sub-objects selected).
-        let notice = self
-            .shared_state
-            .try_write()
-            .and_then(|mut state| state.scene.pending_notice.take());
+        let notice = self.shared_state.try_write().and_then(|mut state| {
+            let scene = &mut state.scene;
+            let notice = scene.pending_notice.take();
+            notice.or_else(|| scene.write_failure.lock().take())
+        });
         if let Some(notice) = notice {
             window.push_notification(Notification::warning(notice), cx);
         }

@@ -134,6 +134,9 @@ pub struct SceneDomain {
     pub shared_level: crate::core::collab::session::SharedLevel,
     /// Why a command did nothing, for the panel to show as a notification.
     pub pending_notice: Option<String>,
+    /// Why a write that runs on its own (an undo of "Apply to class") failed,
+    /// for the panel to show like [`Self::pending_notice`].
+    pub(crate) write_failure: Arc<parking_lot::Mutex<Option<String>>>,
     /// Shared with every snapshot that is still to be written.
     pub(crate) saving: Arc<()>,
     /// Shared with whoever needs the level to stay as it is
@@ -281,6 +284,7 @@ impl Default for SceneDomain {
             collab: None,
             shared_level: Default::default(),
             pending_notice: None,
+            write_failure: Arc::default(),
             unfollowed: Before::default(),
             saving: Arc::default(),
             held: Arc::default(),
@@ -321,6 +325,7 @@ impl SceneDomain {
             collab: self.collab.clone(),
             shared_level: Default::default(),
             pending_notice: None,
+            write_failure: Arc::default(),
             unfollowed: Before::default(),
             saving: Arc::default(),
             held: Arc::default(),
