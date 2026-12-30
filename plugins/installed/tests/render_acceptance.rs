@@ -1334,6 +1334,152 @@ fn every_pass_of_the_editor_graph_runs() {
     }
 }
 
+/// The pre-exposure (`helio_frame_api::color`) is no part of the picture: a step of it changes no
+/// frame, neither its own nor the ones after it, more than a still scene changes by itself. A pass
+/// that stores or reads the scene colour without it, or keeps some from an earlier frame, shows
+/// here. Left to itself it follows the exposure.
+#[test]
+fn a_step_of_the_pre_exposure_does_not_show() {
+    use helio_frame_api::color::PRE_EXPOSURE;
+    use installed_plugins::fog_plugin::fog_component::GlobalFogComponent;
+    use installed_plugins::lights_plugin::lights_component::LightType;
+    use installed_plugins::post_plugin::post_component::PostProcessVolumeComponent;
+    use ui_level_editor::commands::TypedComponent;
+
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let radius = typed_mesh().bounds_local[3];
+    let harness = Harness::new(device, queue, radius);
+    let mut state = LevelEditorState::new();
+    // A lamp that shines, a lit wall behind it, glass in front, and fog.
+    let lamp = drop_mesh(&mut state);
+    move_to(&mut state, &lamp, [-0.7 * radius, 0.0, 0.0]);
+    let wall = drop_matte_mesh(&mut state);
+    move_to(&mut state, &wall, [0.7 * radius, 0.0, -2.0 * radius]);
+    let glass = drop_mesh_with(
+        &mut state,
+        json!({
+            "base_color": [0.2, 0.5, 0.9, 0.4],
+            "metallic": 0.0,
+            "roughness": 0.2,
+            "emissive_color": [0.0, 0.0, 0.0],
+            "emissive_intensity": 0.0,
+            "alpha": 0.4,
+        }),
+    );
+    move_to(&mut state, &glass, [0.7 * radius, 0.0, 0.5 * radius]);
+    add_light(
+        &mut state,
+        [0.0, 2.0 * radius, radius],
+        LightType::Point,
+        200.0,
+    );
+    let mut fog = GlobalFogComponent::default();
+    fog.medium.extinction = 0.02;
+    fog.medium.emission = [0.05, 0.05, 0.05];
+    let mut volume = PostProcessVolumeComponent::default();
+    volume.unbound = true;
+    volume.blend_weight = 1.0;
+    volume.overrides.override_exposure = true;
+    let add = |state: &mut LevelEditorState, component: TypedComponent| {
+        let added = execute_command(
+            state,
+            SceneCommand::AddObjectWithComponents {
+                data: SceneObjectData {
+                    id: String::new(),
+                    name: "Environment".to_string(),
+                    object_type: ObjectType::Empty,
+                    transform: Transform::default(),
+                    visible: true,
+                    locked: false,
+                    parent: None,
+                    children: vec![],
+                    scene_path: String::new(),
+                    props: Default::default(),
+                    component_instances: None,
+                },
+                parent_id: None,
+                components: vec![component],
+            },
+        );
+        assert!(added.changed, "the component was refused");
+    };
+    add(&mut state, TypedComponent::new(fog));
+
+    let mut renderer = harness.renderer(&state);
+    harness.still_frames(&mut renderer, 0);
+    let pre_exposure = |renderer: &HelioRenderer| {
+        renderer
+            .debug_offered(PRE_EXPOSURE)
+            .expect("the tone map offers the pre-exposure")
+    };
+    pre_exposure(&renderer).hold(Some(0));
+    // The histories and the eye's adaptation come to rest.
+    harness.frames_at_least(&mut renderer, || {}, 240);
+
+    let view = harness.texture.create_view(&Default::default());
+    let next = |renderer: &mut HelioRenderer| -> Vec<u8> {
+        renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
+        renderer
+            .render_frame(&harness.device, &harness.queue, &view, SIZE, SIZE, FORMAT)
+            .expect("a frame is encoded");
+        harness.read_texture(&harness.texture, wgpu::TextureAspect::All)
+    };
+    // Mean change of a channel, and the most of an 8x8 tile's mean: a small thing that flickers.
+    let change = |a: &[u8], b: &[u8]| -> (f32, f32) {
+        let mut tiles = vec![0u32; (SIZE * SIZE / 64) as usize];
+        for (i, (a, b)) in a.chunks_exact(4).zip(b.chunks_exact(4)).enumerate() {
+            let (x, y) = (i as u32 % SIZE, i as u32 / SIZE);
+            tiles[(y / 8 * (SIZE / 8) + x / 8) as usize] +=
+                (0..3).map(|c| u32::from(a[c].abs_diff(b[c]))).sum::<u32>();
+        }
+        let sum: u32 = tiles.iter().sum();
+        let most = tiles.iter().max().copied().unwrap_or(0);
+        (
+            sum as f32 / (3 * SIZE * SIZE) as f32,
+            most as f32 / (3 * 64) as f32,
+        )
+    };
+    let worst = |a: (f32, f32), b: (f32, f32)| (a.0.max(b.0), a.1.max(b.1));
+
+    let rest = next(&mut renderer);
+    assert!(
+        rest.chunks_exact(4).filter(|p| p[0] > 24).count() > (SIZE * SIZE / 50) as usize,
+        "the scene is black"
+    );
+    let usual = (0..24)
+        .map(|_| change(&next(&mut renderer), &rest))
+        .fold((0.0, 0.0), worst);
+    for ev in [1, 0, -1, 4, -4, 0] {
+        pre_exposure(&renderer).hold(Some(ev));
+        let step = (0..12)
+            .map(|_| change(&next(&mut renderer), &rest))
+            .fold((0.0, 0.0), worst);
+        println!("pre-exposure to {ev}: {step:?} of 255, {usual:?} without a step");
+        assert!(
+            step.0 < 1.5 * usual.0 + 0.5 && step.1 < 1.5 * usual.1 + 2.0,
+            "the step to {ev} stops shows: {step:?}, {usual:?} without"
+        );
+    }
+
+    pre_exposure(&renderer).hold(None);
+    harness.frames(&mut renderer, || {});
+    let before = pre_exposure(&renderer).ev();
+    volume.settings.exposure_compensation = 3.0;
+    add(&mut state, TypedComponent::new(volume));
+    harness.frames_at_least(&mut renderer, || {}, 240);
+    let after = pre_exposure(&renderer).ev();
+    println!("pre-exposure by itself: {before}, and {after} three stops brighter");
+    assert!(
+        (2..=4).contains(&(after - before)),
+        "{before}, then {after}"
+    );
+}
+
 /// Sum of a frame's RGB: how much light reaches the camera.
 fn brightness(frame: &Frame) -> u64 {
     frame
