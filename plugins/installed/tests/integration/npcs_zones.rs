@@ -4,7 +4,6 @@
 //! on both.
 
 use std::collections::BTreeMap;
-use std::sync::{Arc, MutexGuard};
 use std::time::{Duration, Instant};
 
 use engine_backend::scene::lock::SceneLockExt as _;
@@ -17,18 +16,15 @@ use npcs_plugin::npcs_component::{
     budget, watch, AiControllerComponent, DayClockComponent, NavAgentComponent, ScheduleComponent,
 };
 use pulsar_class::replication::Copied;
-use pulsar_content::ContentRoot;
-use pulsar_core::TickMode;
 use pulsar_game::standalone::HEADLESS_STEP;
 use pulsar_game::tick::TickLoop;
-use pulsar_game::zones::ZoneMap;
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments;
 use pulsar_world_registry::pulsar_scene_model::Transform;
 use serde_json::{json, Value};
 
 use crate::common::blueprint_game::{component, level, object, write};
-use crate::common::session::session;
+use crate::common::shared_world::Shared;
 
 const WEST: usize = 0;
 const EAST: usize = 1;
@@ -97,27 +93,6 @@ fn write_level(root: &std::path::Path) {
     write(&root.join("scene/a.level"), &text);
 }
 
-/// The game of the server of `zone`.
-fn server(root: &std::path::Path, map: &Arc<ZoneMap>, zone: &str) -> TickLoop {
-    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
-    game.enable_project_scripting().expect("scripting starts");
-    game.set_session_kind(pulsar_world_registry::SessionKind::Headless);
-    game.set_blocking_level_loads(true);
-    let store = root.join(format!("{zone}.world"));
-    let known = game
-        .keep_world(store.to_str().expect("a path"), Duration::from_secs(1))
-        .expect("a store");
-    let me = map.named(zone).expect("a zone of the map");
-    game.serve_zone(Arc::clone(map), me, "secret for this test", None)
-        .expect("listens");
-    // One that was here before goes on with what its store has.
-    if !(known && game.request_kept_world()) {
-        game.request_level("scene/a.level");
-    }
-    game.process_level_requests().expect("the level loads");
-    game
-}
-
 /// The NPCs in the world of `game`, by id: where they are, and whether they
 /// are copies of another server's.
 fn npcs(game: &TickLoop) -> BTreeMap<String, (DVec3, bool)> {
@@ -169,48 +144,12 @@ fn scouts(games: &[TickLoop; 2]) -> [usize; 2] {
     })
 }
 
-fn free_address() -> String {
-    let free = std::net::TcpListener::bind("127.0.0.1:0").expect("a port");
-    free.local_addr().expect("its address").to_string()
-}
-
-/// A project that two servers share.
-struct Shared {
-    folder: tempfile::TempDir,
-    map: Arc<ZoneMap>,
-    /// The project is the process's: one test at a time has one.
-    _alone: MutexGuard<'static, ()>,
-}
-
-impl Shared {
-    fn new(write_level: impl FnOnce(&std::path::Path)) -> Self {
-        let alone = session();
+fn shared(write_level: impl FnOnce(&std::path::Path)) -> Shared {
+    Shared::new(|root| {
         // An unoptimized build gets too little done in a frame's share.
         budget::take_the_time_it_needs();
-        let folder = tempfile::tempdir().expect("a folder");
-        let root = folder.path();
-        write(&root.join("Pulsar.toml"), "[project]\nname = \"t\"\n");
         write_level(root);
-        engine_state::EngineContext::new().set_global();
-        engine_state::set_project_path(root.to_string_lossy().into_owned());
-        engine_fs::virtual_fs::mount_project(root);
-        pulsar_content::set_current(Some(ContentRoot::project(root)));
-        let map = json!({
-            "zones": { "west": free_address(), "east": free_address() },
-            "ground": { "x": 0.0, "below": "west", "above": "east" },
-            "border": 20.0,
-        });
-        let map = Arc::new(ZoneMap::read(&map.to_string()).expect("a map"));
-        Self {
-            folder,
-            map,
-            _alone: alone,
-        }
-    }
-
-    fn server(&self, zone: &str) -> TickLoop {
-        server(self.folder.path(), &self.map, zone)
-    }
+    })
 }
 
 /// The clocks of `game`: how many there are, and what the first says.
@@ -284,7 +223,7 @@ fn it_is_the_same_hour_on_every_server_whichever_was_away() {
     let begins = json!({ "hour": 6.0, "minutes_per_day": 4.0 });
     for clock_of_the_level in [Some(begins), None] {
         let has_clock = clock_of_the_level.is_some();
-        let world = Shared::new(|root| write_day(root, clock_of_the_level));
+        let world = shared(|root| write_day(root, clock_of_the_level));
         let mut games = vec![world.server("west"), world.server("east")];
         let first = if has_clock { 6.0 } else { 8.0 };
         until(&mut games, "at the first hour", |games| {
@@ -335,7 +274,7 @@ fn it_is_the_same_hour_on_every_server_whichever_was_away() {
 
 #[test]
 fn each_npc_thinks_on_one_server_and_keeps_its_round_across_the_edge() {
-    let world = Shared::new(write_level);
+    let world = shared(write_level);
     let mut games = ["west", "east"].map(|zone| world.server(zone));
     assert_eq!(own(&games[WEST]).keys().collect::<Vec<_>>(), ["guard"]);
     assert_eq!(own(&games[EAST]).keys().collect::<Vec<_>>(), ["villager"]);

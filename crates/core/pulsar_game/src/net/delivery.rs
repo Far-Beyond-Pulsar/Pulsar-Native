@@ -16,6 +16,8 @@ use pulsar_net::reliable::MAX_MESSAGE;
 use pulsar_scenedb::cells::{Budget, EncodePart, Fanout, Frame, Parcel, Value, Viewer};
 use rayon::prelude::*;
 
+use crate::logs::{Name, Piece, Said};
+
 use super::allowance::Allowance;
 use super::orders::{Heard, Made, Order, Passed, Publication, Speech};
 use super::protocol::{
@@ -94,8 +96,9 @@ pub(super) struct Delivery {
     /// The same for those every player has.
     everywhere: BTreeMap<u32, Vec<u8>>,
     /// All that was said of components' logs in this level, for those who
-    /// come late.
-    logs: Vec<Vec<u8>>,
+    /// come late: of which log, by its number, and the message.
+    logs: Vec<(usize, Vec<u8>)>,
+    log_numbers: HashMap<Name, usize>,
     /// What plugins simulate, as it is now.
     states: Row,
     destroyed: VecDeque<String>,
@@ -150,6 +153,7 @@ impl Delivery {
             spawns: HashMap::new(),
             everywhere: BTreeMap::new(),
             logs: Vec::new(),
+            log_numbers: HashMap::new(),
             states: Row::default(),
             destroyed: VecDeque::new(),
             layers: BTreeMap::new(),
@@ -238,6 +242,7 @@ impl Delivery {
                 self.spawns.clear();
                 self.everywhere.clear();
                 self.logs.clear();
+                self.log_numbers.clear();
                 self.states.clear();
                 self.values.clear();
                 self.gone.clear();
@@ -325,16 +330,14 @@ impl Delivery {
         self.gone.extend(news.gone);
         self.mail.extend(news.mail);
         self.calls.extend(news.calls);
-        let since = self.since;
-        let logs = news.logs.into_iter();
-        self.logs
-            .extend(logs.map(|piece| encode(&ServerMessage::Log { since, piece })));
+        self.keep_logs(news.logs);
         if news.states.anew {
             self.states.clear();
             self.players
                 .values_mut()
                 .for_each(|player| player.states = 0);
         }
+        let since = self.since;
         for piece in news.states.pieces {
             let message = encode(&ServerMessage::State {
                 since,
@@ -723,11 +726,30 @@ impl Delivery {
         self.times.state += lap(&mut since);
     }
 
+    /// Keep what is new in the logs for all players. Of a log that began again
+    /// nobody needs what was before.
+    fn keep_logs(&mut self, pieces: Vec<Piece>) {
+        let since = self.since;
+        for piece in pieces {
+            let next = self.log_numbers.len();
+            let number = *self.log_numbers.entry(piece.log.clone()).or_insert(next);
+            if matches!(piece.said, Said::Anew(_)) {
+                for player in self.players.values_mut() {
+                    let heard = self.logs[..player.logs].iter();
+                    player.logs = heard.filter(|(of, _)| *of != number).count();
+                }
+                self.logs.retain(|(of, _)| *of != number);
+            }
+            let message = encode(&ServerMessage::Log { since, piece });
+            self.logs.push((number, message));
+        }
+    }
+
     /// Tell the players what they have not heard of the logs, no faster than
     /// it gets there.
     fn tell_logs(&mut self) {
         for (id, player) in &mut self.players {
-            while let Some(piece) = self.logs.get(player.logs) {
+            while let Some((_, piece)) = self.logs.get(player.logs) {
                 if self.host.queued(*id, Channel::Bulk) > MAX_LOGS_QUEUED {
                     break;
                 }
