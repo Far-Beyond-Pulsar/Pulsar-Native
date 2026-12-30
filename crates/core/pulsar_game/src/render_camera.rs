@@ -21,7 +21,8 @@ pub struct RenderCamera {
     pub identity: Option<engine_backend::scene::CameraIdentity>,
     /// The cameras this one is mixed from while the view blends between some.
     pub blend: engine_backend::scene::CameraShares,
-    /// The authored coordinate-space slot, when the view is restricted to it.
+    /// The coordinate space whose content alone the view shows, after a passage
+    /// into it. `None` and 0 (the world) show everything.
     pub coordinate_space: Option<u32>,
     /// The view direction in world space.
     pub forward: glam::Vec3,
