@@ -132,11 +132,12 @@ impl Server {
         }
         let (frame, placed) = self.grid.publish();
         news.placed = placed;
+        let anchors = self.anchors.take_moved();
         self.order(Order::Publish(Box::new(Publication {
             tick: self.tick,
             slot: self.slot,
             frame,
-            anchors: self.anchors.take_moved(),
+            anchors,
             news,
         })));
         destroyed
