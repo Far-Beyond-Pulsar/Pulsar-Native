@@ -129,12 +129,20 @@ impl LevelEditorPanel {
                 .spawn(async move {
                     // `<project>/scene/default.level`, two levels below the root.
                     let prepare_path = match fallback.parent().and_then(|p| p.parent()) {
-                        Some(root) => startup_level::choose(
-                            root,
-                            saved_level(),
-                            default_map.as_deref(),
-                            |path| engine_fs::virtual_fs::is_file(path),
-                        ),
+                        Some(root) => {
+                            let kinds: Vec<&str> = crate::extend::level_kinds()
+                                .into_iter()
+                                .map(|kind| kind.extension)
+                                .collect();
+                            startup_level::choose(
+                                root,
+                                saved_level(),
+                                startup_level::of_project(root).as_deref(),
+                                default_map.as_deref(),
+                                &kinds,
+                                |path| engine_fs::virtual_fs::is_file(path),
+                            )
+                        }
                         None => fallback.clone(),
                     };
                     if let Some(parent) = prepare_path.parent() {
