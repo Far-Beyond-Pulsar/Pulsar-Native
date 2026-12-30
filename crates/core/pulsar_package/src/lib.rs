@@ -161,7 +161,10 @@ pub fn default_engine_assets() -> Option<PathBuf> {
         .ok()
         .map(|sdk| sdk.root().join("assets"));
     let built_from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets");
-    let dir = sdk.into_iter().chain([built_from]).find(|dir| dir.is_dir())?;
+    let dir = sdk
+        .into_iter()
+        .chain([built_from])
+        .find(|dir| dir.is_dir())?;
     Some(dir.canonicalize().unwrap_or(dir))
 }
 
