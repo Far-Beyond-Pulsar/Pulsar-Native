@@ -31,6 +31,7 @@
 //! | [`TimerFired`] | the timer owner's entity (global for unbound scripts) | `timer::set` timers |
 //! | [`Damage`] | the damaged entity | `game::apply_damage` |
 //! | [`MatchEnded`] | global | `game::end_match`, once per level |
+//! | [`MatchPhaseChanged`] | global | `game::set_match_phase` and `game::end_match`; on a client, the server's phase |
 //! | [`TraitReplied`] | the caller's entity | the script driver, when a trait call a script made got a reply |
 //! | [`GameBegan`] / [`GameEnded`] | global | the script driver, when play starts (after the roles spawned) and when it ends (before the roles go) |
 //! | [`RoleSpawned`] | global | the script driver, for each role entity it spawns (any registered role, the engine's or a plugin's) |
@@ -264,6 +265,16 @@ pub struct MatchEnded {
     pub won: bool,
 }
 
+/// The match moved to another phase (`game::set_match_phase`, or `over` from
+/// `game::end_match`). A client hears the server's phase, with `previous`
+/// empty for the first one it is told.
+#[pulsar_event(dynamic, name = "MatchPhaseChanged", crate = gamma)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MatchPhaseChanged {
+    pub phase: String,
+    pub previous: String,
+}
+
 /// Play started: every role the level selected was spawned (the player's
 /// character from the next frame) and the game mode heard
 /// `on_game_start`.
@@ -423,6 +434,7 @@ pub fn builtin_events() -> Vec<(EventDescriptor, EventCategory)> {
         d::<TimerFired>(C::Gameplay),
         d::<Damage>(C::Gameplay),
         d::<MatchEnded>(C::Gameplay),
+        d::<MatchPhaseChanged>(C::Gameplay),
         d::<TraitReplied>(C::Gameplay),
         d::<GameBegan>(C::Lifecycle),
         d::<GameEnded>(C::Lifecycle),
@@ -452,8 +464,8 @@ mod tests {
         // (GameSaved, GameLoaded), MatchEnded, GamepadChanged,
         // ControllerChanged, the two of players who come and go (PlayerJoined,
         // PlayerLeft), TraitReplied, SessionStarted, SessionEnded and
-        // JoinCodeChanged, and LanguageChanged and TextTyped.
-        assert_eq!(events.len(), 35);
+        // JoinCodeChanged, LanguageChanged and TextTyped, and MatchPhaseChanged.
+        assert_eq!(events.len(), 36);
         let hit = &events.iter().find(|(d, _)| d.name == "Hit").unwrap().0;
         assert_eq!(hit.id, Hit::stable_type_id());
         assert_eq!(

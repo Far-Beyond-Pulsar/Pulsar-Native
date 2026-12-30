@@ -77,6 +77,7 @@ mod event_hub;
 mod frame;
 mod game_instance;
 mod kept;
+pub(crate) mod match_state;
 mod mirrored;
 mod modules;
 mod moving;

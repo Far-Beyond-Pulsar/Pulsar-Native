@@ -446,7 +446,7 @@ impl Keeper {
             layers: save.layers.clone(),
             layers_shared: save.layers_shared.clone(),
             spawn_serial: save.spawn_serial,
-            rules: save.rules,
+            rules: save.rules.clone(),
             ..SaveData::default()
         };
         write(self, format!("{prefix}about"), &about)?;

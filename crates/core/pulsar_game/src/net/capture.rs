@@ -72,6 +72,13 @@ impl Server {
         if self.counts().0 > 0 {
             let anew = !std::mem::replace(&mut self.told_states, true);
             news.states = states::news(world, anew);
+            if self.zone {
+                // Zones keep no match together: say nothing rather than complain.
+                let match_state = crate::scripting::driver::match_state::STATE;
+                news.states
+                    .pieces
+                    .retain(|piece| piece.state != match_state);
+            }
         } else {
             self.told_states = false;
         }

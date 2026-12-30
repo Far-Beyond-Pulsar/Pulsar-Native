@@ -22,7 +22,7 @@ use crate::save::capture::{Capture, Referred, Savable};
 use crate::save::format::{RulesState, SaveData};
 use crate::save::restore::Restore;
 use crate::scripting::commands::{queue, CommandScope, WorldCommand};
-use crate::scripting::game_natives::MatchClock;
+use crate::scripting::driver::match_state::MatchClock;
 
 /// The steps a kept world's match clock is written in, seconds.
 pub(crate) const KEPT_CLOCK_STEP: f64 = 10.0;
@@ -85,14 +85,18 @@ impl ScriptDriver {
     pub(crate) fn rules_state(&self, world: &World) -> Option<RulesState> {
         let clock = self
             .role_entity(GAME_MODE_ROLE)
-            .and_then(|mode| world.get::<MatchClock>(mode).copied());
+            .and_then(|mode| world.get::<MatchClock>(mode).cloned());
         let state = RulesState {
             checkpoint: self.spawn_point,
             own_checkpoint: self
                 .player_spawn_points
                 .get(&self.local_player_id())
                 .copied(),
-            match_seconds: clock.map(|clock| clock.elapsed(self.runtime.time())),
+            match_seconds: clock
+                .as_ref()
+                .map(|clock| clock.elapsed(self.runtime.time())),
+            phase: clock.as_ref().map(|clock| clock.phase.clone()),
+            phase_seconds: clock.map(|clock| clock.phase_elapsed(self.runtime.time())),
             won: self.match_result,
         };
         (state != RulesState::default()).then_some(state)
@@ -105,6 +109,7 @@ impl ScriptDriver {
         let mut rules = self.rules_state(world)?;
         let steps = |seconds: f64| (seconds / KEPT_CLOCK_STEP).floor() * KEPT_CLOCK_STEP;
         rules.match_seconds = rules.match_seconds.map(steps);
+        rules.phase_seconds = rules.phase_seconds.map(steps);
         Some(rules)
     }
 
@@ -125,14 +130,15 @@ impl ScriptDriver {
         if world.is_alive(mode) {
             world.insert(
                 mode,
-                MatchClock::resumed(self.runtime.time(), seconds, rules.won),
+                MatchClock::resumed(self.runtime.time(), seconds, rules.won)
+                    .in_phase(rules.phase.as_deref(), rules.phase_seconds),
             );
         }
     }
 
     /// [`restore_rules`](Self::restore_rules) of the level that comes back.
     pub(super) fn restore_saved_rules(&mut self, world: &mut World) {
-        if let Some(rules) = self.saved_level.as_ref().and_then(|s| s.save.rules) {
+        if let Some(rules) = self.saved_level.as_ref().and_then(|s| s.save.rules.clone()) {
             self.restore_rules(world, &rules);
         }
     }
@@ -208,7 +214,7 @@ impl ScriptDriver {
         for problem in frames::put_back_again(world) {
             tracing::warn!("{problem}");
         }
-        if let Some(rules) = save.rules {
+        if let Some(rules) = save.rules.clone() {
             // `begin_play` set the game up as new: its match and checkpoint
             // give way to the saved ones.
             self.restore_rules(world, &rules);
@@ -216,6 +222,7 @@ impl ScriptDriver {
             for command in scope.take() {
                 let overruled = match command {
                     WorldCommand::SetSpawnPoint { .. } => rules.checkpoint.is_some(),
+                    WorldCommand::SetMatchPhase { .. } => rules.phase.is_some(),
                     WorldCommand::SetPlayerSpawnPoint { player, .. } => {
                         player == me && rules.own_checkpoint.is_some()
                     }

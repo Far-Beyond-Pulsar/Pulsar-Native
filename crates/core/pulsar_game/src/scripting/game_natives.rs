@@ -16,6 +16,7 @@ use pulsar_scenedb::Entity;
 use pulsar_script_vm::{Host, NativeFn, NativeRegistration};
 
 use super::commands::{queue, WorldCommand};
+use super::driver::match_state::MatchClock;
 use super::driver::GameInstanceEntity;
 use crate::game_control::{HostRequest, InputMode};
 use pulsar_traits::builtin::{GAME_MODE_ROLE, GAME_STATE_ROLE};
@@ -209,53 +210,11 @@ pub(super) fn command(native: &str, command: WorldCommand) {
     }
 }
 
-/// How long the match has run, on the game mode's object: the server's and a
-/// lone game's, not saved.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct MatchClock {
-    /// Game time when the game mode spawned, seconds.
-    pub started: f64,
-    /// The match's end: how long it ran and whether it was won.
-    pub ended: Option<(f64, bool)>,
-}
-
-impl MatchClock {
-    pub fn new(now: f64) -> Self {
-        Self {
-            started: now,
-            ended: None,
-        }
-    }
-
-    /// A clock that had run `seconds` at `now`, ended with `won` if it had.
-    pub fn resumed(now: f64, seconds: f64, won: Option<bool>) -> Self {
-        Self {
-            started: now - seconds,
-            ended: won.map(|won| (seconds, won)),
-        }
-    }
-
-    /// The first end counts.
-    pub fn end(&mut self, now: f64, won: bool) {
-        if self.ended.is_none() {
-            self.ended = Some(((now - self.started).max(0.0), won));
-        }
-    }
-
-    /// Seconds the match has run; it stops at the end.
-    pub fn elapsed(&self, now: f64) -> f64 {
-        match self.ended {
-            Some((ran, _)) => ran,
-            None => (now - self.started).max(0.0),
-        }
-    }
-}
-
 fn match_clock(host: &Host<'_>) -> Option<MatchClock> {
     host.world()
         .query::<&MatchClock>()
         .next()
-        .map(|(_, clock)| *clock)
+        .map(|(_, clock)| clock.clone())
 }
 
 /// The session's object for `role`, or none.
@@ -364,6 +323,65 @@ inventory::submit! {
                 .attr("display_name", "End Match")
                 .params(["won"])
                 .build(|won: bool| command("game::end_match", WorldCommand::EndMatch { won }))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::set_match_phase")
+                .doc(
+                    "Move the match to another phase, by a name of your own such as waiting, \
+                     warmup or overtime. A match starts in playing, and End Match moves it to \
+                     over. Scripts on every machine hear On MatchPhaseChanged. The server \
+                     decides this, and the level needs a game mode. A phase stops nothing and \
+                     does not reset Get Match Time.",
+                )
+                .attr("category", "Game")
+                .attr("display_name", "Set Match Phase")
+                .params(["phase"])
+                .build(|phase: String| {
+                    command("game::set_match_phase", WorldCommand::SetMatchPhase { phase })
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::match_phase")
+                .doc(
+                    "The match's phase: playing until Set Match Phase or End Match says \
+                     otherwise. Empty in a level with no game mode, and on a client before \
+                     the server told it.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Get Match Phase")
+                .build(|host: &mut Host<'_>| -> String {
+                    match_clock(host).map_or_else(String::new, |clock| clock.phase)
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::match_phase_time")
+                .doc(
+                    "Seconds since the match's phase began; 0 in a level with no game mode. \
+                     Use it for a warmup or overtime countdown.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Get Match Phase Time")
+                .build(|host: &mut Host<'_>| -> f64 {
+                    let now = host.time;
+                    match_clock(host).map_or(0.0, |clock| clock.phase_elapsed(now))
+                })
         },
     }
 }
