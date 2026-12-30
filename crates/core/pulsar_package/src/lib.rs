@@ -151,13 +151,18 @@ pub struct PackageReport {
 }
 
 /// The engine's own `assets/` directory, where built-in assets (mesh
-/// primitives, the default level's meshes) live. A packaging-time lookup
-/// only: shipped content never names it.
-// std::fs allowed: looks up the engine's own source checkout on the real machine, not a project
+/// primitives, the default level's meshes) live: the engine SDK's, which an
+/// install ships, else the checkout this was built from. A packaging-time
+/// lookup only: shipped content never names it.
+// std::fs allowed: looks up the engine's own install or checkout on the real machine, not a project
 #[expect(clippy::disallowed_methods)]
 pub fn default_engine_assets() -> Option<PathBuf> {
-    let dir = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets");
-    dir.is_dir().then(|| dir.canonicalize().unwrap_or(dir))
+    let sdk = pulsar_project::EngineSdk::locate()
+        .ok()
+        .map(|sdk| sdk.root().join("assets"));
+    let built_from = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets");
+    let dir = sdk.into_iter().chain([built_from]).find(|dir| dir.is_dir())?;
+    Some(dir.canonicalize().unwrap_or(dir))
 }
 
 /// Compile a project's scripts and verify them (`pulsar build-scripts`).
