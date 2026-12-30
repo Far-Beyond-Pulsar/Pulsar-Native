@@ -717,7 +717,7 @@ fn morph_target_frames() {
             (share - 1.0).abs() < 0.1 && apart < 1.5,
             "{what}: the target gives {share:.3} of what bones give, {apart:.3} apart"
         );
-        // 0.15 with the right motion vectors, 1.15 with those of an unmoved target.
+        // 0.15 with the right motion vectors, about 1 with those of an unmoved target.
         let tube = mean_difference(&around_the_tube(&bones[k]), &around_the_tube(&by_target[k]));
         println!("{what}: the tubes are {tube:.3} apart");
         assert!(tube < 0.5, "{what}: the tubes are {tube:.3} apart");
