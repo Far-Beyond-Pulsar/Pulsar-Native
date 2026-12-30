@@ -492,6 +492,8 @@ mod tests {
         for assets in [1_000, 10_000, 50_000] {
             let project = large_project(assets);
             let root = project.path();
+            // A search may not keep what was written only just now.
+            std::thread::sleep(std::time::Duration::from_millis(100));
             for (what, target) in [
                 ("one asset", "assets/things/0/0.thing"),
                 ("a folder", "assets/things/0"),
@@ -513,6 +515,28 @@ mod tests {
                     times[2]
                 );
             }
+
+            // And with 1% of the assets rewritten since the last search.
+            let changed = assets / 100;
+            let mut times: Vec<f64> = (0..5)
+                .map(|_| {
+                    for i in (0..changed).map(|i| i * 100) {
+                        let file = root.join(format!("assets/things/{}/{i}.thing", i / 500));
+                        let text = std::fs::read_to_string(&file).unwrap();
+                        std::fs::write(&file, text + "\n").unwrap();
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    let start = std::time::Instant::now();
+                    let targets = [root.join("assets/things/0/0.thing")];
+                    references(root, &targets, &|_| false).unwrap();
+                    start.elapsed().as_secs_f64() * 1e3
+                })
+                .collect();
+            times.sort_by(f64::total_cmp);
+            println!(
+                "REFERENCES after {changed} of {assets} assets changed: {:.1} ms",
+                times[2]
+            );
         }
     }
 }
