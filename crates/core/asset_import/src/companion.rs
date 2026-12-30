@@ -216,7 +216,7 @@ pub fn complete_from_siblings(
 
 /// Whether an image for `has` already gives what one for `role` would: a
 /// packed roughness and metalness map is both of the separate ones.
-fn covers(has: SourceImageRole, role: SourceImageRole) -> bool {
+pub fn covers(has: SourceImageRole, role: SourceImageRole) -> bool {
     use SourceImageRole::{Metallic, MetallicRoughness, Roughness};
     has == role
         || matches!(
@@ -226,7 +226,7 @@ fn covers(has: SourceImageRole, role: SourceImageRole) -> bool {
 }
 
 /// Run the registered companions named in `ids`. A companion that fails is
-/// logged and skipped: the import itself has already succeeded.
+/// skipped and told in `missing`: the import itself has already succeeded.
 ///
 /// Returns what they wrote, project-relative, and the surface slot each
 /// output is the suggested default for.
@@ -236,6 +236,7 @@ pub fn run_companions(
     source: &Path,
     native_asset: &Path,
     surfaces: &[SourceSurface],
+    missing: &mut Vec<String>,
 ) -> (Vec<ImportOutput>, Vec<(u32, String)>) {
     let context = ImportCompanionContext {
         project_root,
@@ -249,7 +250,7 @@ pub fn run_companions(
         let written: Vec<CompanionOutput> = match companion.run(&context) {
             Ok(written) => written,
             Err(error) => {
-                tracing::warn!("import companion '{}' failed: {error}", companion.id());
+                missing.push(format!("{}: {error}", companion.id()));
                 continue;
             }
         };
