@@ -2,7 +2,7 @@
 //! Similar to the drawer but in a separate window
 
 use gpui::*;
-use ui::drawer_window_entity;
+use ui::{drawer_window_entity, Root};
 
 use crate::{FileManagerDrawer, FileSelected};
 
@@ -58,8 +58,21 @@ impl FileManagerWindow {
 impl EventEmitter<FileSelected> for FileManagerWindow {}
 
 impl Render for FileManagerWindow {
-    fn render(&mut self, _window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
-        drawer_window_entity(self.title.clone(), self.file_manager.clone(), cx)
+    fn render(&mut self, window: &mut gpui::Window, cx: &mut Context<Self>) -> impl IntoElement {
+        // This window's root draws no dialogs or notifications by itself,
+        // and the drawer asks before some deletes.
+        let modals = Root::render_modal_layer(window, cx).map(IntoElement::into_any_element);
+        let notices =
+            Root::render_notification_layer(window, cx).map(IntoElement::into_any_element);
+        div()
+            .size_full()
+            .child(drawer_window_entity(
+                self.title.clone(),
+                self.file_manager.clone(),
+                cx,
+            ))
+            .children(modals)
+            .children(notices)
     }
 }
 
