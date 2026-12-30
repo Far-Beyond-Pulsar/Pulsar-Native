@@ -5,6 +5,7 @@ mod preload;
 mod recent_projects;
 mod screen;
 mod tasks;
+mod upgrade;
 
 use gpui::AppContext;
 use std::path::{Path, PathBuf};
@@ -14,6 +15,7 @@ pub use compatibility::open_before_loading;
 pub use engine_state::known_issues::HardwareProfile;
 pub use preload::{take_preloaded_files, PreloadedFileEntry};
 pub use screen::LoadingScreen;
+pub use upgrade::open_checked;
 
 fn prepare_project_filesystem(path: &Path) {
     if !engine_fs::is_cloud_path(path) {

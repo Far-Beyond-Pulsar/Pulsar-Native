@@ -47,40 +47,40 @@ pub struct KnownIssue {
     pub title: String,
     pub description: String,
     #[serde(default)]
-    manufacturer: String,
+    pub manufacturer: String,
     #[serde(default)]
-    driver: String,
+    pub driver: String,
     #[serde(default)]
-    gpu_brand: String,
+    pub gpu_brand: String,
     /// A family of devices: the entry fits any one of these (none: all).
     #[serde(default)]
-    devices: Vec<DevicePattern>,
+    pub devices: Vec<DevicePattern>,
     #[serde(default)]
-    os: String,
+    pub os: String,
     #[serde(default)]
     pub backend: String,
     /// The graphics API to use instead of `backend`, as the Graphics Backend
     /// setting writes it, where `backend` is too dangerous to start unasked.
     #[serde(default)]
     pub use_backend: Option<String>,
-    engine_version: VersionRange,
+    pub engine_version: VersionRange,
 }
 
 /// One way to recognise a device of a family.
 #[derive(Clone, Debug, Default, Deserialize)]
-struct DevicePattern {
+pub struct DevicePattern {
     #[serde(default)]
-    gpu_brand: String,
+    pub gpu_brand: String,
     #[serde(default)]
-    arch: String,
+    pub arch: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
-struct VersionRange {
+pub struct VersionRange {
     /// Inclusive lower bound. Omit to match all earlier versions.
-    min_inclusive: Option<String>,
+    pub min_inclusive: Option<String>,
     /// Exclusive upper bound. Omit to match all later versions.
-    max_exclusive: Option<String>,
+    pub max_exclusive: Option<String>,
 }
 
 impl KnownIssue {

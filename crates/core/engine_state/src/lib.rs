@@ -88,6 +88,7 @@ pub mod known_issues;
 pub mod playback;
 pub mod resource;
 pub mod store;
+mod toml_version;
 
 // Settings system — backed by PulsarConfig
 pub mod plugin_settings;
