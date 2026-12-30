@@ -879,11 +879,7 @@ fn the_example_cooks_and_runs_its_physics() {
     let report = package(&options).unwrap_or_else(|e| panic!("cooking failed: {e}"));
     assert_eq!(report.startup_level.as_deref(), Some("scene/default.level"));
     assert!(
-        // The sun light's default disk texture is the string "None": an engine quirk, harmless.
-        report
-            .warnings
-            .iter()
-            .all(|w| w.contains("emitter_disk.texture")),
+        report.warnings.is_empty(),
         "level warnings: {:?}",
         report.warnings
     );
