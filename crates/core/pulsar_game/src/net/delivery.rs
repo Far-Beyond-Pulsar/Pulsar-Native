@@ -13,6 +13,7 @@ use engine_backend::scene::level_streaming::layers::LayerState;
 use parking_lot::Mutex;
 use pulsar_net::game::{Channel, Event, Host, Outlet, Socket};
 use pulsar_net::reliable::MAX_MESSAGE;
+use pulsar_scene_model::helm::MAX_ASK;
 use pulsar_scenedb::cells::{Budget, EncodePart, Fanout, Frame, Parcel, Value, Viewer};
 use rayon::prelude::*;
 
@@ -21,8 +22,8 @@ use crate::logs::{Name, Piece, Said};
 use super::allowance::Allowance;
 use super::orders::{Heard, Made, Order, Passed, Publication, Speech};
 use super::protocol::{
-    decode, encode, read_asks, Call, ClientMessage, Loose, Report, ServerMessage, Stood, Voice,
-    MAX_CALL, PROTOCOL,
+    decode, encode, read_asks, Answered, Call, ClientMessage, Loose, Report, ServerMessage,
+    Steered, Stood, Voice, MAX_ANSWERED, MAX_CALL, MAX_STEERED, PROTOCOL,
 };
 use super::states::Row;
 use super::voices::{Voices, MAX_VOICE};
@@ -47,6 +48,10 @@ const CALLS_PER_S: f64 = 60.0;
 /// The same for datagrams with what they ask of their character. They send
 /// one for each step at most, 60 a second.
 const ASKS_PER_S: f64 = 120.0;
+/// The same for what they ask of their other objects. They send all of it
+/// [`STEERS_PER_S`](super::client::STEERS_PER_S) times a second, in as many
+/// datagrams as it takes.
+const STEERS_PER_S: f64 = 240.0;
 /// What the state of a region needs in one datagram ([`Budget::datagram`]). Where
 /// less goes in one piece, it goes in two.
 const LEAST_DATAGRAM: usize = 1150;
@@ -70,6 +75,7 @@ struct Player {
     lost: bool,
     calls: Allowance,
     asks: Allowance,
+    steers: Allowance,
     /// How many of [`Delivery::logs`] it was sent.
     logs: usize,
     /// The place in [`Delivery::states`] up to which it was told.
@@ -115,6 +121,8 @@ pub(super) struct Delivery {
     mail: Vec<(u32, ServerMessage)>,
     calls: Vec<Passed>,
     stood: Vec<(u32, Stood)>,
+    /// The same of what they steer.
+    answers: Vec<(u32, Answered)>,
     tick: u32,
     flushed_us: u64,
     times: StepTimes,
@@ -166,6 +174,7 @@ impl Delivery {
             mail: Vec::new(),
             calls: Vec::new(),
             stood: Vec::new(),
+            answers: Vec::new(),
             tick: 0,
             flushed_us: 0,
             times: StepTimes::default(),
@@ -237,6 +246,7 @@ impl Delivery {
                 self.mail.clear();
                 self.calls.clear();
                 self.stood.clear();
+                self.answers.clear();
                 self.destroyed.clear();
                 self.layers.clear();
                 self.spawns.clear();
@@ -347,6 +357,7 @@ impl Delivery {
         }
         // A newer one is all they need.
         self.stood = news.stood;
+        self.answers = news.answers;
         for player in self.players.values_mut() {
             player.placed = false;
         }
@@ -493,6 +504,7 @@ impl Delivery {
                 lost: false,
                 calls: Allowance::new(CALLS_PER_S, now),
                 asks: Allowance::new(ASKS_PER_S, now),
+                steers: Allowance::new(STEERS_PER_S, now),
                 logs: 0,
                 states: 0,
             },
@@ -584,8 +596,20 @@ impl Delivery {
                     });
                 }
             }
+            Some(Loose::Steers { number, steered }) => {
+                let player = self.players.get_mut(&id);
+                let may = player.is_some_and(|player| player.steers.take(now));
+                let fits = |one: &Steered| one.asks.len() <= MAX_ASK;
+                if may && steered.len() <= MAX_STEERED && steered.iter().all(fits) {
+                    self.say(Heard::Steers {
+                        player: id,
+                        number,
+                        steered,
+                    });
+                }
+            }
             Some(Loose::Say(packet)) => self.spread(id, packet),
-            Some(Loose::Stood(_) | Loose::Voice(_)) | None => {
+            Some(Loose::Stood(_) | Loose::Answers(_) | Loose::Voice(_)) | None => {
                 tracing::debug!(player = id, "Unreadable datagram")
             }
         }
@@ -677,6 +701,16 @@ impl Delivery {
         for (player, stood) in std::mem::take(&mut self.stood) {
             let bytes = encode(&Loose::Stood(stood));
             self.host.send_loose(player, &bytes, now);
+        }
+        let mut answers: BTreeMap<u32, Vec<Answered>> = BTreeMap::new();
+        for (player, answered) in std::mem::take(&mut self.answers) {
+            answers.entry(player).or_default().push(answered);
+        }
+        for (player, answers) in answers {
+            for some in answers.chunks(MAX_ANSWERED) {
+                let bytes = encode(&Loose::Answers(some.to_vec()));
+                self.host.send_loose(player, &bytes, now);
+            }
         }
         for passed in std::mem::take(&mut self.calls) {
             let everywhere = self.everywhere.contains_key(&passed.net);

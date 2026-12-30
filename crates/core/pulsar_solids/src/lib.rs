@@ -509,6 +509,19 @@ pub trait SolidSource: Send + Sync {
         out.extend(self.coming());
     }
 
+    /// Adds the objects that take along, wherever they go, what comes with them
+    /// ([`Self::comes_with`]), and where each is in the scene now. They are told
+    /// of whether or not something is to come: who holds what waits there has to
+    /// know how they go before it does.
+    fn spaces(&self, _out: &mut Vec<(Entity, Placement)>) {}
+
+    /// Which of [`Self::spaces`] takes `place` along, one of [`Self::all_coming`].
+    /// What waits there goes with it, or it would be left behind. None for a
+    /// place of the scene's own.
+    fn comes_with(&self, _place: &Region) -> Option<Entity> {
+        None
+    }
+
     /// [`Self::changes`] of its blocks, in its own frame: moving it changes
     /// none.
     fn block_changes(&self, _cursor: u64, _out: &mut Vec<Region>) -> u64 {

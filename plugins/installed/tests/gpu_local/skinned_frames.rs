@@ -10,6 +10,9 @@
 //! With `SKINNED_FRAMES_DIR` set it also writes the frames (PNG and raw
 //! RGBA, tagged `SKINNED_FRAMES_TAG`) for an A/B against a baseline build.
 //!
+//! A second test bends the same tube by a morph target and expects the frames
+//! that bones give.
+//!
 //! Needs hardware ray queries: without them it prints `skipped`.
 
 use crate::common::session::session;
@@ -25,6 +28,7 @@ use installed_plugins::meshes_plugin::meshes_component::components::{
 use installed_plugins::meshes_plugin::meshes_component::mesh_cache::{
     ImportedSurfaceMaterial, MeshSection,
 };
+use skeletal_assets::skmesh::SkeletalMeshAsset;
 use ui_level_editor::LevelEditorState;
 
 use glam::{Mat4, Vec3};
@@ -165,7 +169,7 @@ fn tube(mesh: &mut SkeletalMeshComponent) {
             indices.extend_from_slice(&[a, c, b, b, c, d]);
         }
     }
-    let mut asset = skeletal_assets::skmesh::SkeletalMeshAsset::new(None);
+    let mut asset = SkeletalMeshAsset::new(None);
     asset.joints = vec![
         skeletal_assets::skmesh::Joint {
             bone: "root".into(),
@@ -276,8 +280,70 @@ fn scene() -> Scene {
     }
 }
 
+/// A morph target of the tube that is the shape bones bent by `angle` give
+/// it, so at weight 1 on unbent bones it has to look the same.
+fn bend_as_a_morph_target(mesh: &mut SkeletalMeshComponent, angle: f32) {
+    let (_, pose) = bent(angle);
+    let upper = Mat4::from_cols_array_2d(&pose[1]) * Mat4::from_translation(-Vec3::Y * 1.5);
+    let vertices = mesh.vertices.len();
+    let mut starts = Vec::new();
+    let mut entries = Vec::new();
+    for (i, (vertex, skin)) in mesh
+        .vertices
+        .iter()
+        .zip(mesh.skin_vertices.iter())
+        .enumerate()
+    {
+        starts.push((vertices + 1 + entries.len()) as u32);
+        let w = skin.weights[1];
+        if w == 0.0 {
+            continue;
+        }
+        // As `tube` made it: 24 vertices to a ring, their normals level.
+        let a = std::f32::consts::TAU * (i % 24) as f32 / 24.0;
+        let normal = Vec3::new(a.cos(), 0.0, a.sin());
+        let position = Vec3::from(vertex.position);
+        let moved = (upper.transform_point3(position) - position) * w;
+        let skinned = normal * (1.0 - w) + upper.transform_vector3(normal) * w;
+        let turned = (skinned.normalize() - normal).to_array();
+        let half = turned.map(|v| ((v * 0.5 * 511.0).round() as i32 as u32) & 1023);
+        entries.push(0);
+        entries.extend(moved.to_array().map(f32::to_bits));
+        entries.push(half[0] | half[1] << 10 | half[2] << 20);
+    }
+    starts.push((vertices + 1 + entries.len()) as u32);
+    starts.extend(entries);
+    let mut asset = SkeletalMeshAsset::clone(mesh.loaded_mesh.as_ref().unwrap());
+    asset.morph_targets = vec!["bent".into()];
+    mesh.loaded_mesh = Some(Arc::new(asset));
+    mesh.morph_words = starts.into();
+    mesh.geometry_key = MeshGeometryKey(0x5ce1_0002);
+}
+
 struct Target {
     texture: wgpu::Texture,
+}
+
+impl Target {
+    fn new(device: &wgpu::Device) -> Self {
+        Self {
+            texture: device.create_texture(&wgpu::TextureDescriptor {
+                label: Some("skinned-frames"),
+                size: wgpu::Extent3d {
+                    width: WIDTH,
+                    height: HEIGHT,
+                    depth_or_array_layers: 1,
+                },
+                mip_level_count: 1,
+                sample_count: 1,
+                dimension: wgpu::TextureDimension::D2,
+                format: FORMAT,
+                usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+                view_formats: &[],
+                texture_binding_view_dimension: None,
+            }),
+        }
+    }
 }
 
 fn read(device: &wgpu::Device, queue: &wgpu::Queue, texture: &wgpu::Texture) -> Vec<u8> {
@@ -322,6 +388,17 @@ fn mean_difference(a: &[u8], b: &[u8]) -> f64 {
     sum as f64 / (a.len() / 4) as f64
 }
 
+/// The part of a frame around the tube, bent or straight: wrong motion shows
+/// at its edges, too little to count in the whole frame.
+fn around_the_tube(rgba: &[u8]) -> Vec<u8> {
+    let (left, right) = (170 * 4, 280 * 4);
+    rgba.chunks_exact(WIDTH as usize * 4)
+        .skip(60)
+        .take(145)
+        .flat_map(|line| line[left..right].iter().copied())
+        .collect()
+}
+
 /// What `a` has more of than `b`, by channel.
 fn difference(a: &[u8], b: &[u8]) -> Vec<f64> {
     let channels = a.iter().zip(b).enumerate().filter(|(i, _)| i % 4 != 3);
@@ -363,23 +440,7 @@ fn skinned_frames() {
     let dir = dir.as_deref();
     let tag = std::env::var("SKINNED_FRAMES_TAG").unwrap_or_else(|_| "new".into());
     let pipeline = shipped_pipeline();
-    let target = Target {
-        texture: device.create_texture(&wgpu::TextureDescriptor {
-            label: Some("skinned-frames"),
-            size: wgpu::Extent3d {
-                width: WIDTH,
-                height: HEIGHT,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: 1,
-            dimension: wgpu::TextureDimension::D2,
-            format: FORMAT,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        }),
-    };
+    let target = Target::new(&device);
     let view = target.texture.create_view(&Default::default());
     // Temporal super resolution at native scale: the final frame then
     // depends on the motion vectors (the skinned mesh's previous positions),
@@ -471,7 +532,7 @@ fn skinned_frames() {
     let share = |angle: f32| {
         let (bones, pose) = bent(angle);
         let mut world = scene.state.scene.world_mut();
-        let pose = Arc::new(SharedPose::new(bones, pose));
+        let pose = Arc::new(SharedPose::new(bones, pose, Default::default()));
         show_shared_pose(&mut world, scene.tube, &pose);
         let shown = world.get::<ShownShared>(scene.tube);
         shown.is_some_and(|shown| Arc::ptr_eq(&shown.0, &pose))
@@ -491,7 +552,7 @@ fn skinned_frames() {
     {
         let (bones, pose) = bent(0.0);
         let mut world = scene.state.scene.world_mut();
-        show_own_pose(&mut world, scene.tube, bones, pose);
+        show_own_pose(&mut world, scene.tube, bones, pose, Default::default());
     }
     // What rays see: the indirect view with the tree, then also the tube,
     // left out of the ray-traced scene by its culling (`ray_tracing`'s
@@ -554,5 +615,111 @@ fn skinned_frames() {
         }
     } else {
         println!("no ray_tracing settings group: the TLAS membership scenarios are skipped");
+    }
+}
+
+/// Whole frames of a morph target: the tube bent by one, on bones that stay
+/// straight, is lit, shadowed and seen by rays as the tube that its bones bend,
+/// and is as smooth in motion. With `SKINNED_FRAMES_DIR` set it writes the
+/// frames.
+#[test]
+fn morph_target_frames() {
+    let _session = session();
+    let Some((device, queue)) = device() else {
+        return;
+    };
+    let dir = std::env::var("SKINNED_FRAMES_DIR")
+        .ok()
+        .map(std::path::PathBuf::from);
+    if let Some(dir) = &dir {
+        std::fs::create_dir_all(dir).unwrap();
+    }
+    let target = Target::new(&device);
+    let view = target.texture.create_view(&Default::default());
+    let config = engine_state::settings::global_config();
+    pulsar_settings::project::rendering::register(config);
+    let rendering = config
+        .owner_handle(engine_state::settings::NS_PROJECT, "rendering")
+        .expect("the rendering settings");
+    // So that the motion vectors matter to the frame.
+    rendering
+        .set("tsr_quality", "native".to_string())
+        .expect("tsr setting");
+    const ANGLE: f32 = 0.9;
+    // The same frames of a tube its bones bend and one its target bends.
+    let shoot = |name: &str, by_target: bool| -> [Vec<u8>; 3] {
+        let scene = scene();
+        if by_target {
+            let mut world = scene.state.scene.world_mut();
+            let mut mesh = world.get_mut::<SkeletalMeshComponent>(scene.tube).unwrap();
+            bend_as_a_morph_target(&mut mesh, ANGLE);
+        }
+        let mut renderer = HelioRenderer::new(scene.state.scene.shared_scene());
+        renderer.set_editor_camera_state(EditorCameraState {
+            position: [0.0, 3.0, 9.0],
+            yaw: 0.0,
+            pitch: -0.25,
+        });
+        renderer
+            .editor_mailbox()
+            .set_render_pipeline(Some(shipped_pipeline()));
+        let show = |is_bent: bool| {
+            let mut world = scene.state.scene.world_mut();
+            let mut mesh = world.get_mut::<SkeletalMeshComponent>(scene.tube).unwrap();
+            let on = is_bent && by_target;
+            let (bones, pose) = bent(if is_bent && !by_target { ANGLE } else { 0.0 });
+            let curves = [("bent".to_string(), f32::from(on))];
+            mesh.show_pose_with(bones, pose, Arc::new(curves.into()));
+            assert_eq!(mesh.morph_target("bent"), f32::from(on));
+        };
+        let mut render = |frames: usize| {
+            for _ in 0..frames {
+                renderer.queue_gizmo_mode(engine_backend::scene::GizmoType::None);
+                let _ = renderer.render_frame(&device, &queue, &view, WIDTH, HEIGHT, FORMAT);
+                device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+            }
+            read(&device, &queue, &target.texture)
+        };
+        show(false);
+        let rest = render(240);
+        show(true);
+        let still = render(120);
+        // To and fro each frame: where it was is as far off as it gets.
+        for k in 0..31 {
+            show(k % 2 == 0);
+            render(1);
+        }
+        let moving = render(0);
+        let frames = [rest, still, moving];
+        for (frame, what) in frames.iter().zip(["rest", "still", "moving"]) {
+            save(dir.as_deref(), &format!("morph_{name}_{what}"), frame);
+        }
+        frames
+    };
+    let bones = shoot("bones", false);
+    let by_target = shoot("target", true);
+    let rest = mean_difference(&bones[0], &by_target[0]);
+    println!("at rest: {rest:.3}");
+    assert!(rest < 1.5, "a target at 0 changed the frame ({rest:.3})");
+    for (k, what) in [(1, "still"), (2, "moving")] {
+        let change = mean_difference(&bones[0], &bones[k]);
+        let share = share_of(
+            &difference(&by_target[k], &by_target[0]),
+            &difference(&bones[k], &bones[0]),
+        );
+        let apart = mean_difference(&bones[k], &by_target[k]);
+        println!("{what}: bones change {change:.3}, the target {share:.3} of it, {apart:.3} apart");
+        assert!(
+            change > 0.2,
+            "{what}: the bones changed nothing ({change:.3})"
+        );
+        assert!(
+            (share - 1.0).abs() < 0.1 && apart < 1.5,
+            "{what}: the target gives {share:.3} of what bones give, {apart:.3} apart"
+        );
+        // 0.15 with the right motion vectors, about 1 with those of an unmoved target.
+        let tube = mean_difference(&around_the_tube(&bones[k]), &around_the_tube(&by_target[k]));
+        println!("{what}: the tubes are {tube:.3} apart");
+        assert!(tube < 0.5, "{what}: the tubes are {tube:.3} apart");
     }
 }

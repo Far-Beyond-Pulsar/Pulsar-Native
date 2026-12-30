@@ -20,7 +20,8 @@ use engine_backend::scene::{SceneWorldExt, SiblingIndex};
 use super::components::{get_components, replace_components};
 use super::objects::{add_object, clear, get_all_objects};
 use super::{LevelEditorCameraState, LevelEditorFileState, LevelFile, LevelMetadata};
-use crate::world_settings_data::WorldSettingsData;
+use crate::state::level_cameras;
+use crate::world_settings_data::{values_of_new_level, WorldSettingsData};
 
 /// Serialize the scene to a JSON level file.
 pub fn save_to_file<P: AsRef<Path>>(world: &World, path: P) -> Result<(), String> {
@@ -281,7 +282,7 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
         keep_older_format(path, json, existing_file.as_ref(), &components)?;
     }
     let mut editor = existing_file.as_ref().and_then(|file| file.editor.clone());
-    if let Some(camera) = editor_camera {
+    if let Some(camera) = editor_camera.clone() {
         editor.get_or_insert_with(Default::default).camera = Some(camera);
     }
     if let Some(editor_data) = editor_data {
@@ -322,6 +323,10 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
     };
     if let Some(split) = split {
         super::split_files::save(&split, path, &level_file, places)?;
+        // Its files are everybody's, and have no camera.
+        if let Some(camera) = editor_camera {
+            level_cameras::remember(path, camera);
+        }
         tracing::info!("Scene saved to: {} and its objects", path.display());
         return Ok(());
     }
@@ -818,7 +823,14 @@ pub(crate) fn prepare_new_level_for_hydration(
 ) -> Result<PreparedLevel, String> {
     let path = Path::new("Untitled.level");
     let embedded = match embedded {
-        None if split => Some(br#"{"version":"2.0","objects":[]}"#.to_vec()),
+        None if split => {
+            let level = serde_json::json!({
+                "version": "2.0",
+                "objects": [],
+                "world_settings": values_of_new_level(),
+            });
+            Some(level.to_string().into_bytes())
+        }
         embedded => embedded,
     };
     match embedded {
@@ -843,7 +855,10 @@ pub(crate) fn prepare_new_level_for_hydration(
             objects: Vec::new(),
             components: HashMap::new(),
             editor: LevelEditorFileState::default(),
-            world_settings: WorldSettingsData::default(),
+            world_settings: WorldSettingsData {
+                values: values_of_new_level(),
+                ..Default::default()
+            },
             registry: ClassRegistry::default(),
             classes: HashMap::new(),
             split: None,

@@ -1163,3 +1163,181 @@ fn an_unloaded_layer_brings_back_what_ended_here() {
         assert_eq!(land.game(0).ended_before(), [""; 0]);
     }
 }
+
+impl Land {
+    /// The server of `zone` ends, its store is lost, and another begins.
+    fn lose_store(&mut self, zone: usize) {
+        self.crash(zone);
+        self.shelves[zone] = Shelf::default();
+        self.start(zone);
+    }
+
+    /// A player who joined and went from the south, where all begin, through
+    /// `zones`. Every store has it.
+    fn with_traveller(dir: Project, zones: &[usize]) -> Self {
+        let mut land = Self::new(dir);
+        land.join(&[(1, "ann")]);
+        let mut from = 1;
+        for &to in zones {
+            let character = roles_of(land.game(from), 1)[0].clone();
+            land.put(from, &character, INSIDE[to].1);
+            land.until(|land| land.plays_in(1) == [to]);
+            land.settle();
+            from = to;
+        }
+        land
+    }
+
+    /// Nothing is on its way any more, in any store.
+    fn settle(&mut self) {
+        self.until(|land| {
+            (0..3).for_each(|zone| keep(land.game(zone)));
+            (0..3).all(|zone| land.game(zone).parcels_waiting() == 0)
+        });
+        (0..3).for_each(|zone| keep(self.game(zone)));
+    }
+}
+
+/// A player whose zone lost its store begins anew where all begin, while
+/// they are connected as well as when they join again.
+#[test]
+fn a_player_whose_zone_lost_its_store_plays_again() {
+    for joins_again in [false, true] {
+        let mut land = Land::with_traveller(land_project(1), &[0]);
+        if joins_again {
+            land.join(&[]);
+        }
+        land.lose_store(0);
+        land.rest();
+        land.join(&[(1, "ann")]);
+        land.until(|land| land.plays_in(1) == [1]);
+        land.rest();
+        assert_eq!(land.plays_in(1), [1]);
+        // And is one like any other: they go on, and are known there.
+        let character = roles_of(land.game(1), 1)[0].clone();
+        land.put(1, &character, INSIDE[0].1);
+        land.until(|land| land.plays_in(1) == [0]);
+        land.settle();
+        land.join(&[]);
+        land.join(&[(2, "ann")]);
+        assert_eq!(land.plays_in(2), [0]);
+    }
+}
+
+/// A player who had gone on from the zone that lost its store stays where they
+/// are, connected or not, and also when that server is away as they come.
+#[test]
+fn a_player_who_went_on_before_is_not_there_twice() {
+    let mut land = Land::with_traveller(land_project(1), &[0, 2]);
+    land.lose_store(0);
+    land.rest();
+    assert_eq!(land.plays_in(1), [2]);
+    land.join(&[]);
+    land.join(&[(2, "ann")]);
+    assert_eq!(land.plays_in(2), [2]);
+    land.join(&[]);
+    land.settle();
+
+    land.lose_store(0);
+    land.crash(2);
+    for zone in 0..2 {
+        seat(land.game(zone), &[(3, "ann")]);
+    }
+    land.rest();
+    for zone in 0..2 {
+        let game = land.game(zone);
+        let driver = game.scripts.as_ref().unwrap().lock().unwrap();
+        assert!(driver.character_of(3).is_none(), "zone {zone} did not wait");
+    }
+    land.start(2);
+    land.join(&[(3, "ann")]);
+    assert_eq!(land.plays_in(3), [2]);
+}
+
+/// A zone that is only away, or comes back with its store, has its players.
+#[test]
+fn a_player_whose_zone_comes_back_is_not_there_twice() {
+    let mut land = Land::with_traveller(land_project(1), &[0]);
+    // Another one that lost its store makes the south ask.
+    land.crash(0);
+    land.crash(2);
+    land.shelves[2] = Shelf::default();
+    land.start(2);
+    for zone in [1, 2] {
+        seat(land.game(zone), &[(1, "ann")]);
+    }
+    land.rest();
+    let game = land.game(1);
+    let driver = game.scripts.as_ref().unwrap().lock().unwrap();
+    assert!(driver.character_of(1).is_none());
+    drop(driver);
+    land.start(0);
+    land.join(&[(1, "ann")]);
+    assert_eq!(land.plays_in(1), [0]);
+}
+
+/// The south hears of the loss only when it begins itself, and stores of older
+/// games do not say when a player went.
+#[test]
+fn a_zone_that_was_away_learns_that_another_lost_its_store() {
+    for is_older in [false, true] {
+        let mut land = Land::with_traveller(land_project(1), &[0]);
+        land.join(&[]);
+        land.settle();
+        land.crash(1);
+        land.lose_store(0);
+        if is_older {
+            let mut books = land.shelves[1].books();
+            let went = books.values.iter_mut();
+            let went = went.filter(|(key, _)| key.starts_with("zone/went/"));
+            went.for_each(|(_, value)| value.clear());
+        }
+        land.start(1);
+        land.join(&[(1, "ann")]);
+        assert_eq!(land.plays_in(1), [1]);
+    }
+}
+
+/// The south, where all begin, loses its own store: it knows nobody any more. A
+/// player who is in another zone is not taken for a new one, and one who was
+/// lost with it begins anew.
+#[test]
+fn the_start_that_lost_its_store_takes_nobody_twice() {
+    for joins_again in [false, true] {
+        let mut land = Land::with_traveller(land_project(1), &[0]);
+        if joins_again {
+            land.join(&[]);
+            land.settle();
+        }
+        land.lose_store(1);
+        land.join(&[(1, "ann"), (2, "bob")]);
+        assert_eq!(land.plays_in(1), [0]);
+        assert_eq!(land.plays_in(2), [1]);
+    }
+}
+
+/// While the zone that has a player is away, the south that lost its store does
+/// not take them in, not even after it began once more.
+#[test]
+fn the_start_that_lost_its_store_waits_for_every_zone() {
+    let mut land = Land::with_traveller(land_project(1), &[0]);
+    land.crash(0);
+    land.lose_store(1);
+    for begins_again in [false, true] {
+        if begins_again {
+            keep(land.game(1));
+            land.crash(1);
+            land.start(1);
+        }
+        for zone in [1, 2] {
+            seat(land.game(zone), &[(1, "ann")]);
+        }
+        land.rest();
+        let game = land.game(1);
+        let driver = game.scripts.as_ref().unwrap().lock().unwrap();
+        assert!(driver.character_of(1).is_none(), "{begins_again}");
+    }
+    land.start(0);
+    land.join(&[(1, "ann")]);
+    assert_eq!(land.plays_in(1), [0]);
+}
