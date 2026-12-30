@@ -340,6 +340,32 @@ jobs:
       - name: The Windows editor is there
         run: test -f all-artifacts/pulsar_engine-windows-x86_64.zip
 
+      # The manifest of each package records the commit it was built from (scripts/package-release.sh). A
+      # package of any other commit than the tag's must not go out under this version.
+      - name: Every package was built from the tag's commit
+        shell: bash
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          shopt -s nullglob
+          wrong=0
+          for archive in all-artifacts/pulsar_engine-*.zip all-artifacts/pulsar_engine-*.tar.gz; do
+            name=${archive##*/}
+            case "$name" in
+              *.app.zip) manifest=$(unzip -p "$archive" Pulsar.app/Contents/Resources/manifest.json) || manifest="" ;;
+              *.zip) manifest=$(unzip -p "$archive" "${name%.zip}/manifest.json") || manifest="" ;;
+              *) manifest=$(tar -xzOf "$archive" manifest.json) || manifest="" ;;
+            esac
+            built=$(jq -r '.commit // empty' <<< "$manifest") || built=""
+            if [ "$built" = "$COMMIT" ]; then
+              echo "$name: $built"
+            else
+              echo "::error::$name was built from '$built', but the tag is at $COMMIT."
+              wrong=1
+            fi
+          done
+          exit "$wrong"
+
       # What reads the crash dumps of this version, for as long as the release is there. The names leave out
       # the engine's platform words, which an old Hub looks for (docs/public/docs/engine-dev/building/ci.md).
       - name: Download the Windows debug symbols
