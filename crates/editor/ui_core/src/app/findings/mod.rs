@@ -7,6 +7,7 @@
 //! Everything runs on a worker: each collector reads process-wide state that
 //! is safe from any thread and never waits on the frame.
 
+mod crash;
 mod device;
 mod editor;
 mod performance;
@@ -37,6 +38,7 @@ pub(crate) fn watch<T: 'static>(cx: &mut Context<T>) {
                 .background_executor()
                 .spawn(async move {
                     pulsar_findings::publish(editor::SOURCE, editor::collect());
+                    pulsar_findings::publish(crash::SOURCE, crash::collect());
                     let findings = performance.collect();
                     pulsar_findings::publish(performance::SOURCE, findings);
                     if run_project {
