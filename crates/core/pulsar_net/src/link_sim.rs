@@ -1,7 +1,7 @@
 //! A worse network than the one at hand: a [`Datagrams`] that loses and
 //! delays what passes through it, both ways, for tests and load tests.
 
-use crate::clock::{self, Instant};
+use crate::clock::Instant;
 use std::collections::VecDeque;
 use std::io;
 use std::net::SocketAddr;
@@ -129,7 +129,7 @@ impl<D: Datagrams> Datagrams for LinkSim<D> {
     }
 
     fn send_to(&mut self, buf: &[u8], to: SocketAddr) -> io::Result<usize> {
-        let now = clock::now();
+        let now = Instant::now();
         let through = self.outward.squeeze(buf.len(), &self.quality, now);
         if let (Some(through), Some(delay)) = (through, self.delay()) {
             self.outward.push(buf, to, through + delay, now);
@@ -139,7 +139,7 @@ impl<D: Datagrams> Datagrams for LinkSim<D> {
     }
 
     fn recv_from(&mut self, buf: &mut [u8]) -> io::Result<(usize, SocketAddr)> {
-        let now = clock::now();
+        let now = Instant::now();
         self.deliver_outward(now)?;
         let mut incoming = [0u8; MAX_DATAGRAM + 1];
         while let Ok((length, from)) = self.inner.recv_from(&mut incoming) {

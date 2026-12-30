@@ -28,11 +28,12 @@ impl HelioRenderer {
     }
 
     /// Frames the passes' temporal histories (the resolve, stochastic draws) need to settle on a
-    /// still view: what a capture draws before the frame it keeps.
+    /// still view: what a capture draws before the frame it keeps. What only follows the picture
+    /// over time (eye adaptation) takes its final value in a capture and adds none.
     pub fn capture_settling_frames(&self) -> u32 {
         self.inner
             .as_ref()
-            .map_or(0, |inner| inner.scene.renderer.settling_frames())
+            .map_or(0, |inner| inner.scene.renderer.capture_settling_frames())
     }
 
     /// Draw one crop of a larger output while keeping scene time fixed.
