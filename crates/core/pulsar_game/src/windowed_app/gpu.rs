@@ -24,6 +24,8 @@ struct GpuDevice {
 /// Why there is no GPU device.
 #[derive(Debug, thiserror::Error)]
 pub(super) enum GpuError {
+    #[error("no graphics driver can show the game's window: {0}")]
+    Surface(#[from] wgpu::CreateSurfaceError),
     #[error("no graphics card was found that can show the game's window: {0}")]
     Adapter(#[from] wgpu::RequestAdapterError),
     #[error("{card} could not be used: {error}")]
