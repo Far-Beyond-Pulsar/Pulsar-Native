@@ -15,7 +15,7 @@ use pulsar_content::AssetIdReader;
 use crate::cook::canonical;
 
 /// The extensions of the registered file types, lower case.
-#[derive(Debug, Default)]
+#[derive(Clone, Debug, Default)]
 pub(crate) struct AssetExtensions {
     /// Of single files that are assets.
     pub files: BTreeSet<String>,
@@ -24,6 +24,8 @@ pub(crate) struct AssetExtensions {
     /// Those of `files` that a script may name an asset by: not what a person
     /// writes, such as code and notes, which no game reads.
     pub named: BTreeSet<String>,
+    /// The others of `files`: text that a person writes.
+    pub written: BTreeSet<String>,
     /// Of levels, which ship as such, and whose `id` names the level itself.
     pub levels: BTreeSet<String>,
 }
@@ -46,9 +48,12 @@ impl AssetExtensions {
             }
             match file_type.structure {
                 FileStructure::Standalone => {
-                    if !file_type.is_written_text() {
-                        all.named.insert(extension.clone());
-                    }
+                    let kind = if file_type.is_written_text() {
+                        &mut all.written
+                    } else {
+                        &mut all.named
+                    };
+                    kind.insert(extension.clone());
                     all.files.insert(extension);
                 }
                 FileStructure::FolderBased { .. } => {

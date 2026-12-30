@@ -63,6 +63,8 @@ pub(super) struct Object {
     pub complained: bool,
     /// Where it was in the world at the last send.
     pub stood: Option<Stood>,
+    /// What its plugin last had to say to the player who steers it.
+    pub answered: Vec<u8>,
     /// Its transform as last said, if it is not in the grid.
     pub said_place: Vec<u8>,
     pub stable_id: String,

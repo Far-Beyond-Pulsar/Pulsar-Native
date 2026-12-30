@@ -348,6 +348,60 @@ fn a_package_that_drops_out_of_the_game_waits_until_its_crates_are_allowed() {
     assert_eq!(built_with(&f.project).as_deref(), Some("1.1.0"));
 }
 
+/// The checkout the editor is built from locks its own versions, so building
+/// for the editor can take a crate that the game does not.
+#[test]
+fn a_build_refused_for_its_crates_is_not_offered_until_they_are_allowed() {
+    let library = "talk_sdk = \"1\"\n\n[lib]\ncrate-type = [\"cdylib\", \"rlib\"]\n\n\
+                   [features]\ndll = []\n";
+    let f = Fixture::new();
+    f.own_registry();
+    f.publish("talk_sdk", "1.0.0");
+    f.release_for("1.0.0", "// other crates for the editor", "", library);
+    f.sync();
+    f.add();
+    allow(&f);
+    let plan = || editor::plan(&f.project, &f.trust, &[], &Default::default()).unwrap();
+    let failed = [editor::Status {
+        id: "acme.talk".to_owned(),
+        dir: String::new(),
+        state: editor::LoadState::Failed("refused".to_owned()),
+    }];
+    let planned = plan();
+    assert_eq!(planned.to_build(&failed).len(), 1, "{planned:?}");
+
+    let package = planned.build[0].package.clone().unwrap();
+    let allowed = package.crates.first().unwrap();
+    let newer = allowed.replace("talk_sdk 1.0.0", "talk_sdk 1.1.0");
+    let check = |crates: &[&String]| {
+        let crates = crates.iter().map(|line| (*line).clone()).collect();
+        package_plugins::check_editor_build(&package.sha256, &package.crates, crates)
+    };
+    check(&[allowed]).unwrap();
+    assert_eq!(plan(), planned);
+    let why = check(&[&newer]).unwrap_err();
+    assert!(why.contains("(talk_sdk 1.1.0)"), "{why}");
+
+    let Plan { build, refused } = plan();
+    assert!(build.is_empty(), "{build:?}");
+    assert_eq!(refused[0].why, why);
+    assert_eq!(refused[0].review.as_deref(), Some("acme.talk"));
+    // The game is still built with what was allowed.
+    assert!(package_plugins::awaiting(&f.project, &f.trust).is_empty());
+
+    // The review lists that crate, and allowing it brings the build back.
+    let review = package_plugins::review(&f.project, &f.sdk(), &f.trust, "acme.talk").unwrap();
+    assert!(!review.crates.contains(&newer));
+    assert!(review.editor_crates.contains(&newer));
+    f.trust.allow_package(&f.project, &review).unwrap();
+    assert_eq!(plan().to_build(&failed).len(), 1);
+    f.sync();
+    assert!(f.game_manifest().contains("packages/acme.talk-"));
+    assert_eq!(built_with(&f.project).as_deref(), Some("1.0.0"));
+    let lock = read(&f.project.join("Pulsar.lock"));
+    assert!(!lock.contains("talk_sdk 1.1.0"), "{lock}");
+}
+
 #[test]
 fn a_package_whose_crates_cannot_be_found_out_is_named() {
     let f = allowed_with_a_crate("// not found out");

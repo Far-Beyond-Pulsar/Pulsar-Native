@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashSet};
 use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_class::replication::{self, Copied, CopyOf, Owner, PlayerId};
 use pulsar_class::{ReplicationComponent, SeenBy};
+use pulsar_scene_model::helm::Helm;
 use pulsar_scene_model::past::{Past, Pose};
 use pulsar_scene_model::piloted::Piloted;
 use pulsar_scene_model::talk::Speaker;
@@ -20,7 +21,7 @@ use pulsar_traits::builtin::{
 use super::across::{Near, Shown};
 use super::fields::{self, Fields};
 use super::orders::{Made, News, Order, Passed, Publication, Said, Speaks, To};
-use super::protocol::{Call, ServerMessage, Stood as Answer};
+use super::protocol::{Answered, Call, ServerMessage, Stood as Answer};
 use super::server::{away, Object, Seat, Seen, Server, Stood};
 use super::{lanes_of, states, Replicated};
 use crate::roles::RoleEntity;
@@ -111,6 +112,7 @@ impl Server {
         }
         let views = self.read_players(world, driver.as_deref(), &mut news);
         let stood = self.read_stands(world);
+        news.answers = self.read_answers(world);
         news.speaks = self.read_speakers(world, driver.as_deref());
         let mut near = Vec::new();
         let mut calls = Vec::new();
@@ -212,6 +214,7 @@ impl Server {
             place: None,
             complained: false,
             stood: None,
+            answered: Vec::new(),
             said_place: Vec::new(),
             stable_id: stable_id.to_owned(),
             seen,
@@ -369,6 +372,24 @@ impl Server {
             new.then(|| (*player, Answer::new(seat.turn, number, stand)))
         });
         stood.collect()
+    }
+
+    /// What plugins say of the objects that players steer.
+    fn read_answers(&mut self, world: &World) -> Vec<(u32, Answered)> {
+        let helms = world.query::<&Helm>();
+        let answers = helms.filter_map(|(entity, helm)| {
+            let object = self.objects.get_mut(&entity)?;
+            let new = !helm.answers().is_empty() && object.answered != helm.answers();
+            let player = replication::owner_of(world, entity).and_then(away);
+            let player = player.filter(|_| new)?;
+            object.answered = helm.answers().to_vec();
+            let answered = Answered {
+                net: object.net,
+                answer: object.answered.clone(),
+            };
+            Some((player, answered))
+        });
+        answers.collect()
     }
 
     /// What values call `entity`; `None`: its stable id.

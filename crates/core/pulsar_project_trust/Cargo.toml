@@ -1,0 +1,18 @@
+[package]
+name = "pulsar_project_trust"
+version = "0.1.0"
+edition = "2021"
+publish = false
+description = "Which projects' own native code the user allowed on this machine"
+
+[dependencies]
+engine_fs = { workspace = true }
+pulsar_install_layout = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+
+[lints]
+workspace = true
