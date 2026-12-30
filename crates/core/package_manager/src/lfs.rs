@@ -102,7 +102,7 @@ struct Download {
 pub(crate) fn client_builder() -> reqwest::blocking::ClientBuilder {
     // The command line has not chosen one; the editor has, and this then does
     // nothing.
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     reqwest::blocking::Client::builder()
         .user_agent("pulsar-packages")
         .connect_timeout(Duration::from_secs(30))

@@ -20,7 +20,7 @@ socket2 = { workspace = true }
 # certificate a browser asks for. Neither has threads, sockets or a clock.
 quinn-proto = { workspace = true, features = ["rustls-ring"] }
 wtransport-proto = { workspace = true }
-rustls = { workspace = true, features = ["ring", "std"] }
+rustls = { workspace = true, features = ["aws_lc_rs", "std"] }
 rcgen = { workspace = true }
 time = { workspace = true, features = ["std"] }
 bytes = { workspace = true }
