@@ -151,6 +151,8 @@ pub struct ScriptDriver {
     /// Which debugger stop is shown (`super::debug`).
     #[cfg(not(target_arch = "wasm32"))]
     pub(super) debug_cursor: super::debug::DebugCursor,
+    /// The classes the editor's debugger looked at last.
+    pub(super) debug_classes: Vec<String>,
     project_root: PathBuf,
     registry: ClassRegistry,
     /// Rescan `project_root` when a class is not in the registry (a class
@@ -341,6 +343,7 @@ impl ScriptDriver {
             inbox: ClassInbox::default(),
             #[cfg(not(target_arch = "wasm32"))]
             debug_cursor: Default::default(),
+            debug_classes: Vec::new(),
             own_lifecycle: Some(reconcile::OwnLifecycle::new()),
             tracked: HashMap::new(),
             by_instance: HashMap::new(),

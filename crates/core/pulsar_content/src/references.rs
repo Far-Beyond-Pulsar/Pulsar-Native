@@ -20,7 +20,7 @@ use anyhow::Result;
 use engine_fs::virtual_fs;
 use rayon::prelude::*;
 
-use crate::AssetIdReader;
+use crate::{AssetIdReader, AssetReferenceReader};
 
 /// A text file larger than this is not searched.
 const LARGEST_TEXT: u64 = 256 * 1024 * 1024;
@@ -34,6 +34,8 @@ const SHORTEST_ID: usize = 32;
 pub struct References {
     pub used_by: Vec<PathBuf>,
     pub uses: Vec<PathBuf>,
+    /// Files that could not be read, so they may use the set too.
+    pub unchecked: Vec<PathBuf>,
 }
 
 /// What one file is called, and what it names.
@@ -41,6 +43,10 @@ pub struct References {
 struct Names {
     ids: HashSet<String>,
     mentions: HashSet<String>,
+    /// The `(class, class_name)` of each placed class in it: the name stands
+    /// for a class whose id is empty or not in the project.
+    placed: HashSet<(String, String)>,
+    unread: bool,
 }
 
 /// The references to and from `targets`, files or folders of `project`.
@@ -51,6 +57,8 @@ pub fn references(
     generated: &(dyn Fn(&str) -> bool + Sync),
 ) -> Result<References> {
     let readers: Vec<&AssetIdReader> = pulsar_plugins::registered::<AssetIdReader>().collect();
+    let listers: Vec<&AssetReferenceReader> =
+        pulsar_plugins::registered::<AssetReferenceReader>().collect();
     let files: Vec<String> = virtual_fs::manifest(project)?
         .into_iter()
         .filter(|entry| !entry.is_dir && searched(&entry.path))
@@ -80,7 +88,7 @@ pub fn references(
     let project_text = project.to_string_lossy().replace('\\', "/");
     let mut names: BTreeMap<&str, Names> = files
         .par_iter()
-        .map(|file| (file.as_str(), read(&project.join(file), &readers)))
+        .map(|file| (file.as_str(), read(&project.join(file), &readers, &listers)))
         .collect();
 
     // The ids the editor recorded, and the edges its extractors did.
@@ -130,10 +138,27 @@ pub fn references(
         })
         .collect();
 
+    // The classes among the targets, by the name levels also call them.
+    let classes: HashSet<&str> = names
+        .keys()
+        .filter(|file| is_target(file))
+        .filter_map(|file| class_name_of(file))
+        .collect();
+
     let mut used_by = BTreeSet::new();
     let mut uses = BTreeSet::new();
+    let mut unchecked = BTreeSet::new();
     for (file, own) in &names {
         let inside = is_target(file);
+        if !inside && own.unread {
+            unchecked.insert((*file).to_owned());
+        }
+        let places_a_target = own.placed.iter().any(|(class, name)| {
+            classes.contains(name.as_str()) && !keys.contains_key(&normalize_id(class))
+        });
+        if !inside && !generated(file) && places_a_target {
+            used_by.insert(owner(file));
+        }
         for mention in &own.mentions {
             let mention = mention
                 .strip_prefix(&project_text)
@@ -188,6 +213,7 @@ pub fn references(
     Ok(References {
         used_by: absolute(used_by),
         uses: absolute(uses),
+        unchecked: absolute(unchecked),
     })
 }
 
@@ -253,14 +279,51 @@ fn normalize_mention(text: &str) -> Option<String> {
     (!text.is_empty() && text.len() <= 1024).then(|| text.to_owned())
 }
 
-fn read(path: &Path, readers: &[&AssetIdReader]) -> Names {
+/// The name of the class whose `class.json` the file at `rel` is.
+fn class_name_of(rel: &str) -> Option<&str> {
+    let folder = rel.strip_suffix("/class.json")?;
+    let name = folder.rsplit('/').next()?;
+    Some(name.strip_suffix(".class").unwrap_or(name))
+}
+
+fn placed_classes(value: &serde_json::Value, into: &mut HashSet<(String, String)>) {
+    match value {
+        serde_json::Value::Array(items) => items.iter().for_each(|v| placed_classes(v, into)),
+        serde_json::Value::Object(map) => {
+            let text = |key: &str| map.get(key).and_then(serde_json::Value::as_str);
+            if let Some(name) = text("class_name").filter(|name| !name.is_empty()) {
+                // A component's record also has a `class_name`, the type's;
+                // only a placed class has a `class` with it.
+                if let Some(class) = text("class") {
+                    into.insert((class.to_owned(), name.to_owned()));
+                }
+            }
+            map.values().for_each(|v| placed_classes(v, into));
+        }
+        _ => {}
+    }
+}
+
+fn read(path: &Path, readers: &[&AssetIdReader], listers: &[&AssetReferenceReader]) -> Names {
     let mut names = Names::default();
     let extension = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     let readers: Vec<_> = readers
         .iter()
         .filter(|reader| reader.extension.eq_ignore_ascii_case(extension))
         .collect();
+    for lister in listers {
+        if !lister.extension.eq_ignore_ascii_case(extension) {
+            continue;
+        }
+        match (lister.read)(path) {
+            Some(listed) => names
+                .mentions
+                .extend(listed.iter().filter_map(|text| normalize_mention(text))),
+            None => names.unread = true,
+        }
+    }
     let Ok(start) = virtual_fs::read_file_prefix(path, 1024) else {
+        names.unread = true;
         return names;
     };
     let binary = start.contains(&0);
@@ -272,6 +335,7 @@ fn read(path: &Path, readers: &[&AssetIdReader]) -> Names {
         return names;
     }
     let Ok(bytes) = virtual_fs::read_file(path) else {
+        names.unread = true;
         return names;
     };
     for reader in readers {
@@ -301,6 +365,16 @@ fn read(path: &Path, readers: &[&AssetIdReader]) -> Names {
                 }
             }
             strings(&value, &mut names.mentions);
+            placed_classes(&value, &mut names.placed);
+            // A class is named by the id in its `class.json`.
+            if path.file_name().is_some_and(|name| name == "class.json") {
+                if let Some(id) = value.get("class_id").and_then(serde_json::Value::as_str) {
+                    let id = normalize_id(id);
+                    if id.len() >= SHORTEST_ID {
+                        names.ids.insert(id);
+                    }
+                }
+            }
             return names;
         }
     }
@@ -412,6 +486,23 @@ mod tests {
             ["maps/by_id.level", "maps/by_path.level", "scripts/spawn.ts"]
         );
         assert_eq!(uses, ["assets/paints/stone.paint"]);
+    }
+
+    #[test]
+    fn a_placed_class_is_found_by_its_id_and_else_by_its_name() {
+        let dir = project();
+        let root = dir.path();
+        let id = "22222222-2222-4222-8222-222222222222";
+        let meta = format!(r#"{{"class_id":"{id}"}}"#);
+        write(root, "src/classes/Coin/class.json", &meta);
+        let by_id = format!(r#"{{"data":{{"class":"{id}"}}}}"#);
+        write(root, "maps/coins.level", &by_id);
+        let by_name = r#"{"data":{"class":"","class_name":"Coin"}}"#;
+        write(root, "maps/old.level", by_name);
+        // A component type, not a placed class.
+        write(root, "maps/type.level", r#"{"class_name":"Coin"}"#);
+        let (used_by, _) = found(root, &["src/classes/Coin"]);
+        assert_eq!(used_by, ["maps/coins.level", "maps/old.level"]);
     }
 
     #[test]
