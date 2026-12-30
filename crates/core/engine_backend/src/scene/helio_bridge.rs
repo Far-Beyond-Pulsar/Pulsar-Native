@@ -418,8 +418,10 @@ pub fn respond_to_low_memory(world: &mut pulsar_scenedb::World) {
 /// within `streaming.derived_cache_mb` (default 32768: a large scene cooks more than the old 4096 MiB, and a cache smaller than one scene is evicted and recooked on every launch), pruning the least
 /// recently used files on a background thread now, and whenever what is written
 /// takes it past the limit (a level's first load can write gigabytes). Done once
-/// per process: a second scene in the same project only repeats it.
-fn install_derived_cache() {
+/// per process: a second scene in the same project only repeats it. For a
+/// program that opens no scene but makes derived data (`pulsar package`), once
+/// the project and its settings are loaded.
+pub fn install_derived_cache() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let Some(project) = engine_state::get_project_path() else {
