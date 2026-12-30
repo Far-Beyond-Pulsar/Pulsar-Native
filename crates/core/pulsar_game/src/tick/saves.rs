@@ -350,6 +350,7 @@ impl TickLoop {
         self.saves.played += elapsed;
         let played = self.saves.played.as_secs_f64();
         let store = self.scene_store.read_traced();
+        crate::scripting::graphics_natives::attach(&store.world, &self.control);
         let known = with_session(&store.world, |session| {
             session.play_seconds = played;
             session.store.is_some()

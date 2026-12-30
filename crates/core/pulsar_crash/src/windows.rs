@@ -4,14 +4,18 @@
 //! only wakes the watching thread and waits: that one reads the other's stack
 //! out of the exception's registers.
 
+use std::fs::File;
+use std::os::windows::io::AsRawHandle;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU32, AtomicUsize, Ordering};
 use std::thread::Thread;
 use std::time::Duration;
 
-use windows::Win32::Foundation::{CloseHandle, HLOCAL, HMODULE, LocalFree};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, HLOCAL, HMODULE, LocalFree};
 use windows::Win32::System::Diagnostics::Debug::{
-    CONTEXT, EXCEPTION_POINTERS, EXCEPTION_RECORD, SetUnhandledExceptionFilter,
+    CONTEXT, EXCEPTION_POINTERS, EXCEPTION_RECORD, MINIDUMP_EXCEPTION_INFORMATION, MINIDUMP_TYPE,
+    MiniDumpWithThreadInfo, MiniDumpWithUnloadedModules, MiniDumpWriteDump,
+    SetUnhandledExceptionFilter,
 };
 use windows::Win32::System::LibraryLoader::{
     GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS, GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
@@ -19,18 +23,18 @@ use windows::Win32::System::LibraryLoader::{
 };
 use windows::Win32::System::SystemInformation::OSVERSIONINFOW;
 use windows::Win32::System::Threading::{
-    GetCurrentThreadId, GetCurrentThreadStackLimits, GetThreadDescription, OpenThread,
-    THREAD_QUERY_LIMITED_INFORMATION,
+    GetCurrentProcess, GetCurrentProcessId, GetCurrentThreadId, GetCurrentThreadStackLimits,
+    GetThreadDescription, OpenThread, THREAD_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     IDYES, MB_ICONERROR, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW,
 };
-use windows::core::{HSTRING, PCWSTR};
+use windows::core::{BOOL, HSTRING, PCWSTR};
 
 use crate::{Crash, Stack};
 
 /// How long the thread that crashed waits before it lets the process end.
-const WAIT: Duration = Duration::from_secs(15);
+const WAIT: Duration = Duration::from_secs(30);
 const STEP: Duration = Duration::from_millis(5);
 
 /// Go on to the next handler, so that the system's own error reporting runs.
@@ -74,6 +78,30 @@ pub(crate) fn wait() -> Crash {
         stack: walk(context, ends),
         thread: thread_name(CRASHED.load(Ordering::Acquire)),
     }
+}
+
+/// Call this before [`let_it_end`]: the exception is on the crashed thread's
+/// stack.
+pub(crate) fn write_dump(file: &File) -> std::io::Result<()> {
+    let information = MINIDUMP_EXCEPTION_INFORMATION {
+        ThreadId: CRASHED.load(Ordering::Acquire),
+        ExceptionPointers: EXCEPTION.load(Ordering::Acquire),
+        ClientPointers: BOOL(0),
+    };
+    // SAFETY: the handles are this process's and an open file's, and the
+    // exception stays where it is while the crashed thread waits in `filter`.
+    unsafe {
+        MiniDumpWriteDump(
+            GetCurrentProcess(),
+            GetCurrentProcessId(),
+            HANDLE(file.as_raw_handle()),
+            MINIDUMP_TYPE(MiniDumpWithThreadInfo.0 | MiniDumpWithUnloadedModules.0),
+            Some(&information),
+            None,
+            None,
+        )
+    }
+    .map_err(|error| std::io::Error::other(error.message()))
 }
 
 pub(crate) fn let_it_end() {
@@ -156,7 +184,7 @@ fn walk(context: &CONTEXT, [low, high]: [usize; 2]) -> Stack {
         }
         let mut base = 0;
         // SAFETY: looks the address up in the loaded modules' tables.
-        let entry = unsafe { RtlLookupFunctionEntry(address as u64, &mut base, None) };
+        let entry = unsafe { RtlLookupFunctionEntry(address as _, &mut base, None) };
         if entry.is_null() {
             // SAFETY: `pointer` is inside the waiting thread's stack.
             unsafe { leave_leaf(&mut at, pointer) };
@@ -169,7 +197,7 @@ fn walk(context: &CONTEXT, [low, high]: [usize; 2]) -> Stack {
                 RtlVirtualUnwind(
                     UNW_FLAG_NHANDLER,
                     base,
-                    address as u64,
+                    address as _,
                     entry,
                     &mut at,
                     &mut data,

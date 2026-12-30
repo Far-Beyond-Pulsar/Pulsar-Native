@@ -171,7 +171,7 @@ unsafe fn catch(signal: c_int, info: *mut libc::siginfo_t, context: *mut c_void)
     // SAFETY: the registers of the interrupted code.
     let registers = unsafe { registers(context) };
     caught.overflow = signal != libc::SIGABRT
-        && registers.is_some_and(|(_, stack)| caught.address.abs_diff(stack) < NEAR_STACK);
+        && registers.is_some_and(|at| caught.address.abs_diff(at.stack) < NEAR_STACK);
     // SAFETY: writes a name that ends in a zero into the buffer.
     unsafe {
         #[cfg(target_os = "linux")]
@@ -184,31 +184,67 @@ unsafe fn catch(signal: c_int, info: *mut libc::siginfo_t, context: *mut c_void)
         );
     }
     tell();
-    if let Some((address, _)) = registers {
-        caught.stack.push(address);
+    if let Some(at) = registers {
+        caught.stack.push(at.code);
     }
     // The handler's own stack is small, and one that overflowed is long.
     if !caught.overflow {
-        walk(&mut caught.stack, registers.map(|(address, _)| address));
+        walk(&mut caught.stack, registers);
     }
     tell();
 }
 
 /// The calls out from `from`, which the stack already has; all of them,
 /// this handler's too, when it is not known.
-fn walk(stack: &mut Stack, from: Option<usize>) {
+#[cfg(not(target_os = "macos"))]
+fn walk(stack: &mut Stack, from: Option<Registers>) {
     let mut found = from.is_none();
     let step = |frame: &backtrace::Frame| {
         let address = frame.ip() as usize;
         if found {
             return stack.push(address.saturating_sub(1));
         }
-        found = from == Some(address);
+        found = from.is_some_and(|from| from.code == address);
         true
     };
     // SAFETY: the unsynchronized form takes no lock of the crate's, which the
     // code that crashed might hold. No other thread walks a stack through it.
     unsafe { backtrace::trace_unsynchronized(step) };
+}
+
+/// The calls out from `from`, which the stack already has. The system's
+/// unwinder does not say where a signal came in, but every program for macOS
+/// keeps a chain of frames: the caller's frame, then the address to return to.
+#[cfg(target_os = "macos")]
+fn walk(stack: &mut Stack, from: Option<Registers>) {
+    const WORD: usize = size_of::<usize>();
+    /// A system library may sign an address in the bits above these.
+    const ADDRESS: usize = (1 << 47) - 1;
+
+    let Some(from) = from else {
+        return;
+    };
+    // SAFETY: both only read what the system keeps of the calling thread.
+    let (high, size) = unsafe {
+        let thread = libc::pthread_self();
+        (
+            libc::pthread_get_stackaddr_np(thread) as usize,
+            libc::pthread_get_stacksize_np(thread),
+        )
+    };
+    let mut frame = from.frame;
+    let mut inside = from.stack.max(high.saturating_sub(size));
+    // Only this thread's own stack is read, and every step goes out.
+    while frame >= inside && frame % WORD == 0 && frame.saturating_add(2 * WORD) <= high {
+        // SAFETY: two aligned words in the used part of this thread's stack.
+        let [caller, back] = unsafe { (frame as *const [usize; 2]).read() };
+        let back = back & ADDRESS;
+        if back == 0 || !stack.push(back - 1) {
+            return;
+        }
+        inside = frame + 2 * WORD;
+        frame = caller;
+    }
 }
 
 fn tell() {
@@ -243,50 +279,74 @@ unsafe fn go_on(signal: c_int, info: *mut libc::siginfo_t) {
     }
 }
 
-/// The interrupted code's address and stack pointer, where this knows how the
+/// Where the interrupted code was.
+#[derive(Clone, Copy)]
+struct Registers {
+    code: usize,
+    stack: usize,
+    /// The innermost of the chain of frames ([`walk`]).
+    #[cfg(target_os = "macos")]
+    frame: usize,
+}
+
+/// The interrupted code's registers, where this knows how the
 /// system keeps them.
 ///
 /// # Safety
 /// `context` is what the system gave the handler.
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
-unsafe fn registers(context: *mut c_void) -> Option<(usize, usize)> {
+unsafe fn registers(context: *mut c_void) -> Option<Registers> {
     // SAFETY: the caller's promise.
     let registers = unsafe { &(*context.cast::<libc::ucontext_t>()).uc_mcontext.gregs };
     let register = |number: c_int| registers[number as usize] as usize;
-    Some((register(libc::REG_RIP), register(libc::REG_RSP)))
+    Some(Registers {
+        code: register(libc::REG_RIP),
+        stack: register(libc::REG_RSP),
+    })
 }
 
 /// # Safety
 /// `context` is what the system gave the handler.
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
-unsafe fn registers(context: *mut c_void) -> Option<(usize, usize)> {
+unsafe fn registers(context: *mut c_void) -> Option<Registers> {
     // SAFETY: the caller's promise.
     let machine = unsafe { &(*context.cast::<libc::ucontext_t>()).uc_mcontext };
-    Some((machine.pc as usize, machine.sp as usize))
+    Some(Registers {
+        code: machine.pc as usize,
+        stack: machine.sp as usize,
+    })
 }
 
 /// # Safety
 /// `context` is what the system gave the handler.
 #[cfg(all(target_os = "macos", target_arch = "aarch64"))]
-unsafe fn registers(context: *mut c_void) -> Option<(usize, usize)> {
+unsafe fn registers(context: *mut c_void) -> Option<Registers> {
     // SAFETY: the caller's promise; the machine's part is behind a pointer.
     let state = unsafe { &(*(*context.cast::<libc::ucontext_t>()).uc_mcontext).__ss };
-    Some((state.__pc as usize, state.__sp as usize))
+    Some(Registers {
+        code: state.__pc as usize,
+        stack: state.__sp as usize,
+        frame: state.__fp as usize,
+    })
 }
 
 /// # Safety
 /// `context` is what the system gave the handler.
 #[cfg(all(target_os = "macos", target_arch = "x86_64"))]
-unsafe fn registers(context: *mut c_void) -> Option<(usize, usize)> {
+unsafe fn registers(context: *mut c_void) -> Option<Registers> {
     // SAFETY: the caller's promise; the machine's part is behind a pointer.
     let state = unsafe { &(*(*context.cast::<libc::ucontext_t>()).uc_mcontext).__ss };
-    Some((state.__rip as usize, state.__rsp as usize))
+    Some(Registers {
+        code: state.__rip as usize,
+        stack: state.__rsp as usize,
+        frame: state.__rbp as usize,
+    })
 }
 
 /// # Safety
 /// None needed: it is not read.
 #[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
-unsafe fn registers(_context: *mut c_void) -> Option<(usize, usize)> {
+unsafe fn registers(_context: *mut c_void) -> Option<Registers> {
     None
 }
 

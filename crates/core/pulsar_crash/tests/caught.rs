@@ -6,14 +6,14 @@
 use std::process::{Command, Output};
 
 /// Cargo builds a package's examples before it runs its tests, beside them.
-fn crash(how: &str) -> (Output, String) {
+fn crash(args: &[&str]) -> (Output, String) {
     let mut program = std::env::current_exe().expect("this test");
     program.pop();
     program.pop();
     program.push("examples");
     program.push(format!("crash{}", std::env::consts::EXE_SUFFIX));
     let output = Command::new(&program)
-        .arg(how)
+        .args(args)
         .output()
         .unwrap_or_else(|error| panic!("{}: {error}", program.display()));
     let said = String::from_utf8_lossy(&output.stdout).into_owned();
@@ -21,7 +21,7 @@ fn crash(how: &str) -> (Output, String) {
 }
 
 fn assert_caught(how: &str, what: &str) -> String {
-    let (output, said) = crash(how);
+    let (output, said) = crash(&[how]);
     assert!(said.contains(what), "{output:?}");
     assert!(said.contains("told"), "{output:?}");
     assert!(!said.contains("still here"), "the program went on: {said}");
@@ -57,4 +57,18 @@ fn a_stack_overflow_is_caught() {
 #[cfg(unix)]
 fn an_abort_is_caught() {
     assert_caught("abort", "SIGABRT");
+}
+
+#[test]
+#[cfg(windows)]
+#[expect(clippy::disallowed_methods, reason = "a file outside any project")]
+fn a_dump_can_be_written() {
+    let folder = tempfile::tempdir().expect("a temporary folder");
+    let path = folder.path().join("crash.dmp");
+    for how in ["read", "overflow"] {
+        let (output, said) = crash(&[how, &path.to_string_lossy()]);
+        assert!(said.contains("dump: Ok(())"), "{output:?}");
+        let dump = std::fs::read(&path).expect("the dump");
+        assert!(dump.starts_with(b"MDMP") && dump.len() > 10_000);
+    }
 }

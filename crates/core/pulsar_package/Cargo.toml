@@ -44,6 +44,8 @@ pulsar_script_runtime = { workspace = true }
 # against exactly what the game will run.
 pulsar_game = { workspace = true }
 pulsar_events = { workspace = true }
+# The game's translation files.
+pulsar_localization = { workspace = true }
 engine_state = { workspace = true }
 # What has to be made from an asset before it ships.
 asset_preparation = { workspace = true }

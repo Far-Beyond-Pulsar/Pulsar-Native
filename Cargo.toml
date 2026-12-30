@@ -539,6 +539,8 @@ lyon = { opt-level = 3 }
 [workspace.dependencies]
 cosmic-text = "0.18.2"
 ttf-parser = "0.25.1"
+# The script of a letter: cosmic-text asks its font fallback by it.
+unicode-script = "0.5"
 owo-colors = "4"
 
 # ---------- GPUI (vendored) ----------
@@ -717,6 +719,7 @@ pulsar_gravity                     = { path = "crates/core/pulsar_gravity" }
 pulsar_crash                       = { path = "crates/core/pulsar_crash" }
 pulsar_solids                      = { path = "crates/core/pulsar_solids" }
 pulsar_treads                      = { path = "crates/core/pulsar_treads" }
+pulsar_localization                = { path = "crates/core/pulsar_localization" }
 pulsar_liquids                     = { path = "crates/core/pulsar_liquids" }
 pulsar_movie                       = { path = "crates/core/pulsar_movie" }
 pulsar_timeline                    = { path = "crates/core/pulsar_timeline" }
@@ -1060,6 +1063,10 @@ bevy_mikktspace = "1.0"
 png = "0.18.1"
 exr = "1.74"
 rust-i18n = "4.2.1"
+# Plural forms by the Unicode rules (pulsar_localization).
+intl_pluralrules = "7.0.2"
+unic-langid = "0.9"
+sys-locale = "0.3.2"
 raw-window-handle = "0.6.2"
 winit = "0.30.12"
 smol = "2.0.0"

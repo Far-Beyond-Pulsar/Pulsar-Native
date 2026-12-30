@@ -1,7 +1,11 @@
-//! Crash as asked and print what was caught: `crash read|overflow|abort`.
-//! What `tests/caught.rs` runs, and a way to look at another system by hand.
+//! Crash as asked and print what was caught: `crash read|overflow|abort`,
+//! and on Windows write a dump to a second argument. What `tests/caught.rs` runs, and a way to look at another system by hand.
 
 #![allow(clippy::print_stdout, reason = "what it prints is what it is for")]
+#![cfg_attr(
+    windows,
+    expect(clippy::disallowed_methods, reason = "a file outside any project")
+)]
 
 fn main() {
     let how = std::env::args().nth(1).unwrap_or_default();
@@ -12,6 +16,11 @@ fn main() {
         println!("what: {}", crash.what);
         println!("thread: {}", crash.thread.as_deref().unwrap_or("-"));
         println!("{}", crash.stack);
+        #[cfg(windows)]
+        if let Some(path) = std::env::args_os().nth(2) {
+            let written = std::fs::File::create(path).and_then(|file| crash.write_dump(&file));
+            println!("dump: {written:?}");
+        }
         println!("told");
     });
     // The watcher has to be waiting.

@@ -42,6 +42,14 @@ pub struct Crash {
 }
 
 impl Crash {
+    /// Write a minidump of the program to `file`. It holds what was on every
+    /// thread's stack, names and paths included, so it is for a developer's
+    /// own crash and never part of what a player is asked to send.
+    #[cfg(windows)]
+    pub fn write_dump(&self, file: &std::fs::File) -> std::io::Result<()> {
+        system::write_dump(file)
+    }
+
     /// Let the program end.
     pub fn end(self) {}
 }

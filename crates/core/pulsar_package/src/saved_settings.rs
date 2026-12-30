@@ -6,6 +6,7 @@ use std::path::Path;
 use engine_fs::virtual_fs;
 use engine_state::settings::{FieldType, NS_PROJECT};
 use pulsar_content::ENGINE_SETTINGS_DIR;
+use pulsar_settings::project::localization;
 
 use crate::PackageError;
 
@@ -38,6 +39,19 @@ pub fn files(project: &Path) -> Result<Vec<(String, Vec<u8>)>, PackageError> {
     Ok(files)
 }
 
+/// The language the game's texts are written in, by the saved settings in
+/// `files`.
+pub fn source_language(files: &[(String, Vec<u8>)]) -> String {
+    let rel = format!("{ENGINE_SETTINGS_DIR}/{}.toml", localization::OWNER);
+    files
+        .iter()
+        .find(|(name, _)| *name == rel)
+        .and_then(|(_, bytes)| std::str::from_utf8(bytes).ok()?.parse::<toml::Table>().ok())
+        .and_then(|saved| Some(saved.get("source_language")?.as_str()?.trim().to_owned()))
+        .filter(|code| !code.is_empty())
+        .unwrap_or_else(|| localization::DEFAULT_SOURCE_LANGUAGE.to_owned())
+}
+
 /// The files the saved settings in `files` name: the value of every project
 /// setting declared as a path to a file (the physics' collision layers), as
 /// `(setting, value)`.
@@ -67,4 +81,22 @@ pub fn named_files(files: &[(String, Vec<u8>)]) -> Vec<(String, String)> {
         }
     }
     named
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_source_language_is_the_saved_one_else_the_default() {
+        let file = |text: &str| {
+            vec![(
+                format!("{ENGINE_SETTINGS_DIR}/localization.toml"),
+                text.as_bytes().to_vec(),
+            )]
+        };
+        assert_eq!(source_language(&[]), "en");
+        assert_eq!(source_language(&file("source_language = \"ja\"")), "ja");
+        assert_eq!(source_language(&file("source_language = \" \"")), "en");
+    }
 }
