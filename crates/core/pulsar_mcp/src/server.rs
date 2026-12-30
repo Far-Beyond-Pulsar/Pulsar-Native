@@ -125,8 +125,9 @@ fn pid_in_name(name: &str) -> Option<u32> {
 
 /// Remove the endpoint files in `dir` whose process is gone: it crashed or was
 /// killed, and its file, token included, would stay for good. The process is
-/// the one the file names, or its name does when it does not parse.
-fn remove_left_endpoints(dir: &Path) {
+/// the one the file names, or its name does when it does not parse. `own` is
+/// the starting server's file, which may be half written as this runs.
+fn remove_left_endpoints(dir: &Path, own: Option<&Path>) {
     let Ok(entries) = engine_fs::virtual_fs::list_dir(dir) else {
         return;
     };
@@ -136,6 +137,9 @@ fn remove_left_endpoints(dir: &Path) {
             continue;
         };
         let file = dir.join(&entry.name);
+        if own.and_then(Path::file_name) == file.file_name() {
+            continue;
+        }
         let written = engine_fs::virtual_fs::read_file(&file)
             .ok()
             .and_then(|bytes| serde_json::from_slice::<serde_json::Value>(&bytes).ok())
@@ -251,19 +255,15 @@ impl McpServer {
         }
 
         let accept_stop = Arc::clone(&stop);
-        let endpoints = config
-            .endpoint_file
-            .as_deref()
-            .and_then(Path::parent)
-            .map(Path::to_path_buf);
+        let own = config.endpoint_file.clone();
         services.push(spawn_service(
             ServiceDescription::new("MCP server", "mcp", "mcp-accept", ThreadRole::Service)
                 .owner("pulsar_mcp")
                 .heartbeat(Duration::from_secs(5)),
             move |ctx| {
-                if let Some(dir) = endpoints {
+                if let Some(dir) = own.as_deref().and_then(Path::parent) {
                     ctx.set_phase("Removing the endpoint files of closed editors");
-                    remove_left_endpoints(&dir);
+                    remove_left_endpoints(dir, own.as_deref());
                 }
                 ctx.set_phase("Accepting connections");
                 tracing::info!(%addr, "MCP server listening (loopback only, bearer token required)");
