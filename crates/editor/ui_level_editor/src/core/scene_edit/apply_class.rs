@@ -62,7 +62,9 @@ pub fn plan(
     let old =
         classes::built_template(world, root).ok_or("The object's class is not in this project")?;
     let def = &old.def;
-    if pulsar_class::code::by_id(&def.id).is_some()
+    if pulsar_class::code::classes()
+        .iter()
+        .any(|class| class.class_id() == def.id)
         || engine_state::get_project_path().is_some_and(|project| {
             def.dir
                 .starts_with(pulsar_class::registry::code_classes_dir(Path::new(
@@ -155,10 +157,11 @@ pub fn finish(state: &mut LevelEditorState, planned: Planned, template: Arc<Clas
     let after = {
         let mut world = state.scene.world_mut();
         rebuild_instances_of(&mut world, &template);
-        world.entity_for(&source).and_then(|root| {
+        let root = world.entity_for(&source);
+        root.and_then(|root| {
             let mut instance = class_world::class_instance_of(&world, root)?;
             plan.strip(&mut instance);
-            class_world::store_class_instance(&world, root, &instance);
+            class_world::store_class_instance(&mut world, root, &instance);
             Some(instance)
         })
     };
@@ -211,7 +214,7 @@ impl AppliedToClass {
                 let Some(root) = world.entity_for(id) else {
                     continue;
                 };
-                class_world::store_class_instance(&world, root, instance);
+                class_world::store_class_instance(&mut world, root, instance);
                 engine_backend::scene::classes::rebuild_class_instance_from(
                     &mut world, root, template,
                 );

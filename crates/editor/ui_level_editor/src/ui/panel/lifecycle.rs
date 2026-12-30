@@ -792,11 +792,12 @@ impl LevelEditorPanel {
                     });
                 }
                 // A refused command's notice needs a window too, whichever panel ran it.
-                if {
-                    let state = poll_state.read();
-                    let failed = state.scene.write_failure.lock().is_some();
-                    failed || state.scene.pending_notice.is_some()
-                } {
+                let has_notice = {
+                    let scene = &poll_state.read().scene;
+                    let failed = scene.write_failure.lock().is_some();
+                    failed || scene.pending_notice.is_some()
+                };
+                if has_notice {
                     cx.update(|cx| {
                         let _ = this.update(cx, |_, cx| cx.notify());
                     });
