@@ -127,10 +127,11 @@ impl CameraIdentity {
     }
 }
 pub use pulsar_scene_model::{
-    attachments, components, frames, hierarchy_transform, instance, level_instances, partitions,
-    pivots, shown, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId, Name,
-    ObjectId, ObjectType, Parent, RemoteSelected, RenderProps, SceneError, SceneWorldExt, Selected,
-    SiblingIndex, SpawnObject, StableId, Transform, TransformValue, ViewOverride, Visibility,
+    attachments, components, frames, hierarchy_transform, instance, level_instances, level_version,
+    partitions, pivots, shown, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId,
+    Name, ObjectId, ObjectType, Parent, RemoteSelected, RenderProps, SceneError, SceneWorldExt,
+    Selected, SiblingIndex, SpawnObject, StableId, Transform, TransformValue, ViewOverride,
+    Visibility,
 };
 pub use pulsar_scene_model::{HandleSet, InstanceHandle, InstanceSelection, Transient};
 pub use runtime_level::{

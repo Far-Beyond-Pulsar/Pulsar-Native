@@ -922,12 +922,8 @@ pub(super) fn prepare_level_value_for_hydration<P: AsRef<Path>>(
     let size = RegionSize::of(&value);
     let level_file: LevelFile =
         serde_json::from_value(value).map_err(|e| format!("Failed to parse JSON: {e}"))?;
-    if !level_file.version.starts_with("2.") && !level_file.version.starts_with("1.") {
-        return Err(format!(
-            "Unsupported scene version: {}. Expected 1.x or 2.x",
-            level_file.version
-        ));
-    }
+    engine_backend::scene::level_version::check_level_version(&level_file.version)
+        .map_err(|why| format!("Unsupported scene version: {why}"))?;
     let mut frames = engine_backend::scene::frames::FramesRead::default();
     let no_world = World::new();
     for object in &level_file.objects {

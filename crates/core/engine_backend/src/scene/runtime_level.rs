@@ -52,7 +52,7 @@ pub enum RuntimeLevelError {
     Io { path: String, message: String },
     #[error("failed to parse '{path}': {message}")]
     Parse { path: String, message: String },
-    #[error("unsupported scene version '{0}' (expected 1.x or 2.x)")]
+    #[error("unsupported scene version '{0}': one above 2.3 was saved by a newer Pulsar")]
     UnsupportedVersion(String),
     #[error("failed to hydrate component {class_name} on object {object_id}: {message}")]
     ComponentHydration {
@@ -977,12 +977,11 @@ fn migrate_scene_file(file: &mut SceneFile, registry: &pulsar_class::ClassRegist
         .unwrap_or_default();
 }
 
-/// The accepted level versions, as the editor's own loader: 1.x and 2.x.
+/// The accepted level versions, as the editor's own loader
+/// (`pulsar_scene_model::level_version`).
 fn check_version(version: &str) -> Result<(), RuntimeLevelError> {
-    if !version.starts_with("1.") && !version.starts_with("2.") && version != "1" {
-        return Err(RuntimeLevelError::UnsupportedVersion(version.to_owned()));
-    }
-    Ok(())
+    pulsar_scene_model::level_version::check_level_version(version)
+        .map_err(|_| RuntimeLevelError::UnsupportedVersion(version.to_owned()))
 }
 
 /// One object's component records: a persisted entry is authoritative,

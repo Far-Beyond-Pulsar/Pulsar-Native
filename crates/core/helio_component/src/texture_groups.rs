@@ -78,11 +78,11 @@
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU8, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex};
 
 use engine_state::settings::{
-    ConfigManager, ConfigValue, FieldType, NS_PROJECT, NamespaceSchema, SchemaEntry, Validator,
+    ConfigManager, ConfigValue, FieldType, NamespaceSchema, SchemaEntry, Validator, NS_PROJECT,
 };
 use pulsar_findings::{Action, Category, Finding, FindingSource, Location, Severity};
 use serde::Deserialize;
@@ -752,6 +752,10 @@ struct Rule {
     values: Override,
 }
 
+/// The overrides file format this engine reads and writes. A file without a
+/// `version` is version 1.
+const OVERRIDES_VERSION: u32 = 1;
+
 /// The parsed overrides file.
 #[derive(Clone, Debug, Default, Deserialize, PartialEq, Eq)]
 #[serde(default)]
@@ -774,6 +778,14 @@ fn normal(path: &str) -> String {
 
 impl Overrides {
     pub fn parse(text: &str) -> Result<Self, String> {
+        // Before the parse, which a newer shape may fail with no reason why.
+        engine_fs::format_version::check_json(
+            Path::new(OVERRIDES_FILE),
+            text.as_bytes(),
+            "version",
+            OVERRIDES_VERSION.into(),
+        )
+        .map_err(|error| error.to_string())?;
         let mut parsed: Self = serde_json::from_str(text).map_err(|error| error.to_string())?;
         parsed.textures = std::mem::take(&mut parsed.textures)
             .into_iter()
@@ -2248,10 +2260,9 @@ mod tests {
         // The settings database holds the schema defaults and no saved value.
         let cfg = config(&[]);
         let info = cfg.list_settings(NS_PROJECT, OWNER).expect("registered");
-        assert!(
-            info.iter()
-                .all(|setting| setting.current_value == setting.default_value)
-        );
+        assert!(info
+            .iter()
+            .all(|setting| setting.current_value == setting.default_value));
     }
 
     /// `streaming.max_texture_size` caps every preset, auto included: the
@@ -2714,10 +2725,9 @@ mod tests {
     fn a_plugins_group_gets_its_own_keys_presets_and_claims() {
         let cfg = config(&[(OWNER, "tests_icons_max_size", int(32))]);
         let info = cfg.list_settings(NS_PROJECT, OWNER).unwrap();
-        assert!(
-            info.iter()
-                .any(|setting| setting.key == "tests_icons_mip_bias")
-        );
+        assert!(info
+            .iter()
+            .any(|setting| setting.key == "tests_icons_mip_bias"));
         // Custom: its own key; the rest from its medium preset (it was not a
         // global setting before, so there is nothing older to inherit).
         let custom = Quality::read(cfg);
@@ -3129,5 +3139,13 @@ mod tests {
             log.by_source.is_empty() && log.by_epoch.is_empty(),
             "read entries are forgotten"
         );
+    }
+
+    #[test]
+    fn an_overrides_file_from_a_newer_engine_is_refused() {
+        assert!(Overrides::parse(r#"{"version":1,"textures":{}}"#).is_ok());
+        let error = Overrides::parse(r#"{"version":2}"#).unwrap_err();
+        assert!(error.contains("newer"), "{error}");
+        assert!(with_entry(Some(r#"{"version":2}"#), "a.png", &Override::default()).is_err());
     }
 }

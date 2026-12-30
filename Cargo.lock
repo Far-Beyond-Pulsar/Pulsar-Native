@@ -9825,6 +9825,7 @@ dependencies = [
  "pulsar_class",
  "pulsar_language",
  "pulsar_reflection",
+ "pulsar_scene_model",
  "pulsar_world_registry",
  "scenedb_api",
  "serde_json",

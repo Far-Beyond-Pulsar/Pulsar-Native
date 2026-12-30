@@ -242,6 +242,12 @@ pub fn persist_multiplayer_settings() {
         settings: playback().get().multiplayer.normalized(),
     };
     let path = multiplayer_settings_path(&project);
+    if let Err(error) =
+        crate::toml_version::check_replaced(&path, MULTIPLAYER_SETTINGS_VERSION.into())
+    {
+        tracing::warn!("multiplayer settings not saved: {error}");
+        return;
+    }
     let text = match toml::to_string_pretty(&file) {
         Ok(text) => text,
         Err(error) => {
