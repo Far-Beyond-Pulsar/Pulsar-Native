@@ -377,7 +377,7 @@ impl PublisherPicker {
         h_flex()
             .w_full()
             .px_3()
-            .py(px(6.))
+            .py_1p5()
             .gap_2()
             .items_center()
             .bg(if is_selected { active_bg } else { bg })
@@ -413,7 +413,7 @@ impl Render for PublisherPicker {
             .child(
                 div()
                     .px_3()
-                    .py(px(6.))
+                    .py_1p5()
                     .border_b_1()
                     .border_color(border)
                     .text_xs()

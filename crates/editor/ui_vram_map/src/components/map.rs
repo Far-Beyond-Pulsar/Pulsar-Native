@@ -247,7 +247,7 @@ impl VramMapView {
         div()
             .id(id)
             .px_2()
-            .py(px(3.0))
+            .py_1()
             .rounded(px(4.0))
             .text_xs()
             .cursor_pointer()

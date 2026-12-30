@@ -66,7 +66,7 @@ where
                     .items_center()
                     .rounded(px(6.0))
                     .bg(theme.muted.opacity(0.1))
-                    .p(px(2.0))
+                    .p_0p5()
                     .gap_1();
 
                 for (opt_label, opt_value) in options {

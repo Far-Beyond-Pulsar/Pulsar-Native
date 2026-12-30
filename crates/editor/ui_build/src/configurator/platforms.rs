@@ -120,7 +120,7 @@ impl BuildConfiguratorWindow {
                 .id(SharedString::from(format!("bc-fam-{family:?}")))
                 .w_full()
                 .px_2()
-                .py(px(5.))
+                .py_1p5()
                 .gap_2()
                 .items_center()
                 .cursor_pointer()
@@ -239,7 +239,7 @@ fn chip(
         .gap_1()
         .pl_3()
         .pr_2()
-        .py(px(3.))
+        .py_1()
         .items_center()
         .rounded_full()
         .bg(p.primary.opacity(0.14))
@@ -267,7 +267,7 @@ fn platform_row(
         .triple()
         .map(str::to_owned)
         .unwrap_or_else(|| t!("Build.Platforms.NeedsSdk").to_string());
-    let row = h_flex().w_full().px_2().py(px(3.)).gap_3().items_center();
+    let row = h_flex().w_full().px_2().py_1().gap_3().items_center();
     if platform.is_buildable() {
         row.child(
             Checkbox::new(SharedString::from(format!("bc-plat-{}", platform.id())))

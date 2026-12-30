@@ -539,7 +539,7 @@ impl BuildConfiguratorWindow {
                                     .id(SharedString::from(format!("bc-row-{}", config.id)))
                                     .w_full()
                                     .px_3()
-                                    .py(px(7.))
+                                    .py_2()
                                     .gap_3()
                                     .items_center()
                                     .cursor_pointer()
@@ -740,7 +740,7 @@ enum Field {
 fn active_badge(p: Palette) -> impl IntoElement {
     div()
         .px_2()
-        .py(px(1.))
+        .py_0p5()
         .rounded_full()
         .text_xs()
         .text_color(p.primary)

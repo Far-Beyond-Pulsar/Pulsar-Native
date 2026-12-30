@@ -307,9 +307,9 @@ impl AgentChatPanel {
                                         .flex_none()
                                         .w_full()
                                         .min_w_0()
-                                        .px(px(13.))
-                                        .pt(px(11.))
-                                        .pb(px(5.))
+                                        .px_3p5()
+                                        .pt_3()
+                                        .pb_1p5()
                                         .whitespace_normal()
                                         .line_clamp(5)
                                         .child(text.clone()),
@@ -334,9 +334,9 @@ impl AgentChatPanel {
                         .child(
                             h_flex()
                                 .justify_end()
-                                .gap(px(2.))
-                                .px(px(6.))
-                                .pb(px(5.))
+                                .gap_0p5()
+                                .px_1p5()
+                                .pb_1p5()
                                 .when(count > 1, |el| {
                                     el.child(
                                         control("agent-next-previous", IconName::ChevronLeft)

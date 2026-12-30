@@ -646,7 +646,7 @@ impl Render for MemoryExplorerPanel {
             .child(
                 div()
                     .px_3()
-                    .py(px(4.0))
+                    .py_1()
                     .rounded(px(4.0))
                     .bg(if tracking {
                         theme.success.opacity(0.2)
@@ -764,7 +764,7 @@ impl MemoryExplorerPanel {
         div()
             .id(id)
             .px_2()
-            .py(px(3.0))
+            .py_1()
             .rounded(px(4.0))
             .text_xs()
             .cursor_pointer()
@@ -908,7 +908,7 @@ impl MemoryExplorerPanel {
                     h_flex()
                         .w_full()
                         .px_3()
-                        .py(px(5.0))
+                        .py_1p5()
                         .gap_2()
                         .items_center()
                         .cursor_pointer()
@@ -945,7 +945,7 @@ impl MemoryExplorerPanel {
                             .mx_3()
                             .mb_2()
                             .p_2()
-                            .gap(px(1.0))
+                            .gap_0p5()
                             .rounded(px(4.0))
                             .bg(theme.muted.opacity(0.12))
                             .children(group.stack.iter().enumerate().map(|(i, frame)| {
@@ -1051,7 +1051,7 @@ impl MemoryExplorerPanel {
                         h_flex()
                             .w_full()
                             .px_3()
-                            .py(px(4.0))
+                            .py_1()
                             .gap_2()
                             .items_center()
                             .child(
@@ -1112,7 +1112,7 @@ impl MemoryExplorerPanel {
                         h_flex()
                             .w_full()
                             .px_3()
-                            .py(px(4.0))
+                            .py_1()
                             .gap_2()
                             .items_center()
                             .child(
@@ -1147,7 +1147,7 @@ impl MemoryExplorerPanel {
                         h_flex()
                             .w_full()
                             .px_3()
-                            .py(px(3.0))
+                            .py_1()
                             .gap_2()
                             .items_center()
                             .child(
@@ -1566,7 +1566,7 @@ impl MemoryExplorerPanel {
                 h_flex()
                     .w_full()
                     .px_3()
-                    .py(px(4.0))
+                    .py_1()
                     .gap_2()
                     .items_center()
                     .child(
@@ -1598,7 +1598,7 @@ impl MemoryExplorerPanel {
                 h_flex()
                     .w_full()
                     .px_3()
-                    .py(px(3.0))
+                    .py_1()
                     .gap_2()
                     .child(
                         div()

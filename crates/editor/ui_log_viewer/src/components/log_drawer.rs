@@ -148,7 +148,7 @@ fn open_log_entry_modal(details: LogEntryDetails, window: &mut Window, cx: &mut 
                                     .child(
                                         div()
                                             .px_2()
-                                            .py(px(2.0))
+                                            .py_0p5()
                                             .rounded(px(999.0))
                                             .bg(level_color.opacity(0.2))
                                             .text_color(level_color)

@@ -22,7 +22,7 @@ pub fn chip(
         .id(id.into())
         .flex_none()
         .px_2()
-        .py(px(3.0))
+        .py_1()
         .rounded(px(4.0))
         .text_xs()
         .cursor_pointer()

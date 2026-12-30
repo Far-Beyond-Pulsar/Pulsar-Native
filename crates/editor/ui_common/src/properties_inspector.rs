@@ -33,7 +33,7 @@ pub fn render_header<V>(
                     this.child(
                         gpui::div()
                             .px_2()
-                            .py(px(2.0))
+                            .py_0p5()
                             .rounded(px(4.0))
                             .bg(cx.theme().accent.opacity(0.15))
                             .text_xs()

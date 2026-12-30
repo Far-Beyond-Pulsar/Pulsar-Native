@@ -168,7 +168,7 @@ fn row(
         .items_start()
         .child(
             div()
-                .pt(px(2.))
+                .pt_0p5()
                 .child(Icon::new(icon).size(tokens::ICON_ROW).text_color(color)),
         )
         .child(

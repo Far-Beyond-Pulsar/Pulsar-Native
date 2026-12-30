@@ -203,7 +203,7 @@ impl GameViewport {
                 .overflow_hidden()
                 .child(text)
         };
-        let mut list = div().flex().flex_col().gap(px(2.0));
+        let mut list = div().flex().flex_col().gap_0p5();
         match &self.events {
             None => {
                 list = list.child(row(

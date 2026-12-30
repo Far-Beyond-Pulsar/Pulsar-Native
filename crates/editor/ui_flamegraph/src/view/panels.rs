@@ -670,7 +670,7 @@ impl SessionView {
                                 div()
                                     .w_full()
                                     .h(px(4.0))
-                                    .mb(px(5.0))
+                                    .mb_1p5()
                                     .rounded(px(3.0))
                                     .bg(secondary)
                                     .child(

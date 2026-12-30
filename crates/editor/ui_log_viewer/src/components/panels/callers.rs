@@ -293,7 +293,7 @@ impl Render for CallerSitesPanel {
                     .child(
                         div()
                             .px_2()
-                            .py(px(2.0))
+                            .py_0p5()
                             .rounded(px(4.0))
                             .bg(theme.muted.opacity(0.5))
                             .text_xs()
@@ -303,7 +303,7 @@ impl Render for CallerSitesPanel {
                     .child(
                         div()
                             .px_2()
-                            .py(px(2.0))
+                            .py_0p5()
                             .rounded(px(4.0))
                             .bg(theme.danger.opacity(0.15))
                             .text_xs()
@@ -317,7 +317,7 @@ impl Render for CallerSitesPanel {
                         // Toggle button
                         div()
                             .px_3()
-                            .py(px(4.0))
+                            .py_1()
                             .rounded(px(4.0))
                             .bg(btn_bg)
                             .text_xs()

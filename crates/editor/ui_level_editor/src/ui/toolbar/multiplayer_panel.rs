@@ -207,7 +207,7 @@ fn section(
 ) -> Div {
     let mut s = v_flex()
         .gap_2()
-        .py(px(12.))
+        .py_3p5()
         .child(
             h_flex()
                 .justify_between()
@@ -238,7 +238,7 @@ fn segmented(
     let on_pick = std::rc::Rc::new(on_pick);
     h_flex()
         .gap_0p5()
-        .p(px(2.))
+        .p_0p5()
         .rounded_md()
         .border_1()
         .border_color(p.border)
@@ -248,7 +248,7 @@ fn segmented(
             let mut item = div()
                 .id(SharedString::from(format!("{id_prefix}-{i}")))
                 .flex_1()
-                .py(px(4.))
+                .py_1()
                 .rounded(px(5.))
                 .cursor_pointer();
             item = if selected {
@@ -355,8 +355,8 @@ impl Render for MultiplayerPanel {
             .w_full()
             .items_center()
             .gap_2()
-            .px(px(12.))
-            .py(px(10.))
+            .px_3p5()
+            .py_3()
             .border_b_1()
             .border_color(p.border)
             .child(
@@ -537,7 +537,7 @@ impl Render for MultiplayerPanel {
 
         // Sections: divider-separated rows. Standalone hides everything but the mode.
         let mut body = v_flex()
-            .px(px(12.))
+            .px_3p5()
             .child(section("Session type", "", true, p, modes));
         if networked {
             body = body

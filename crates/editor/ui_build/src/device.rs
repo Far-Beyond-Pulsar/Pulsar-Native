@@ -177,7 +177,7 @@ impl DevicePicker {
         let (border, muted) = (theme.border, theme.muted_foreground);
         h_flex()
             .px_3()
-            .py(px(6.))
+            .py_1p5()
             .gap_2()
             .items_center()
             .border_b_1()
@@ -234,7 +234,7 @@ impl DevicePicker {
             .id(SharedString::from(format!("device-{}", device.id)))
             .w_full()
             .px_3()
-            .py(px(6.))
+            .py_1p5()
             .gap_3()
             .items_center()
             .bg(if is_selected { active_bg } else { bg })

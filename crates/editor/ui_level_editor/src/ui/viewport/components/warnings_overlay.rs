@@ -243,7 +243,7 @@ fn row(index: usize, entry: &Entry, cx: &App) -> impl IntoElement {
         .child(
             div()
                 .w(px(22.0))
-                .pt(px(5.0))
+                .pt_1p5()
                 .flex_shrink_0()
                 .text_xs()
                 .font_family(tokens::MONO)
@@ -253,7 +253,7 @@ fn row(index: usize, entry: &Entry, cx: &App) -> impl IntoElement {
         )
         .child(
             div()
-                .pt(px(5.0))
+                .pt_1p5()
                 .flex_shrink_0()
                 .child(Icon::new(entry.severity.icon()).xsmall().text_color(color)),
         )
@@ -261,7 +261,7 @@ fn row(index: usize, entry: &Entry, cx: &App) -> impl IntoElement {
             div()
                 .flex_1()
                 .min_w_0()
-                .pt(px(4.0))
+                .pt_1()
                 .text_xs()
                 .line_height(px(15.0))
                 .text_color(theme.foreground)
@@ -290,7 +290,7 @@ impl Render for WarningsOverlay {
                         div()
                             .flex()
                             .flex_col()
-                            .gap(px(2.0))
+                            .gap_0p5()
                             .children((0..3).map(|_| div().w(px(10.0)).h(px(1.5)).bg(muted))),
                     )
                     .child(

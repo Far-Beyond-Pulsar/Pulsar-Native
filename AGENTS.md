@@ -36,6 +36,7 @@ is empty, run `just submodule-init`.
 | add or move a crate, move a submodule pin | `docs/public/docs/engine-dev/foundations/crates.md` |
 | add a plugin, or use one plugin from another | `docs/public/docs/engine-dev/foundations/plugin-system.md` |
 | read or write scene data | `docs/public/docs/engine-dev/scene-data/scene-data.md`, `docs/public/docs/engine-dev/scene-data/ecs.md` |
+| draw or change anything in the editor's interface | the `design-system` skill ("Required for editor interface work" below) |
 | touch anything that renders | the `helio-architecture` skill ("Required for rendering work" below) |
 | create, draw or present a renderer | `docs/public/docs/engine-dev/rendering/render-runtimes.md` |
 | spawn a thread, a task or any background job | `docs/public/docs/engine-dev/foundations/editor-tasks.md` |
@@ -63,6 +64,7 @@ not add plan or status documents to this repository.
 | `/add-language` | add a scripting language (and its server): `Language`, front end through `ModuleBuilder`, `ScriptLanguage`, tests, checklist |
 | `/add-component` | create a world component: class, `ClassSpec`, `Actor`/`WorldActor` lifecycle, session scope, script methods and events |
 | `/add-blueprint-node`, `/blueprint-system` | add a `pulsar_std` node; how a Blueprint compiles and runs |
+| `/design-system` | draw or change anything in the editor: panels, bars, spacing, text, icons, empty panels, words |
 | `/add-editor-panel`, `/gpui-patterns` | add a dockable editor panel; GPUI idioms |
 | `/bump-deps` | move a submodule pin, SceneDB (its submodule pin and the two Helio manifests that name a rev) or the Pulsar-Profiling rev |
 | `/debug-compile-errors`, `/repo-map` | duplicate-crate and Blueprint compile errors; where things live |
@@ -117,7 +119,7 @@ just check        cargo check
 just build        cargo build -p pulsar_engine
 just test         this repository's tests, as CI runs them (just test-all: the submodules' too)
 just clippy       lint this repository's crates, as CI does (just clippy-all: the submodules' too)
-just arch         the gates: core and editor depend on no plugin or tool and name no kind; file access; plugins use each other through contracts; a game has every file its crates embed
+just arch         the gates: core and editor depend on no plugin or tool and name no kind; file access; plugins use each other through contracts; a game has every file its crates embed; editor panels follow the design system
 just submodule-init   git submodule update --init --recursive
 cargo run -p plugin_builder   build every plugin except render_bps as its own DLL (its root crate, feature `dll`) and install it
 just build-linked   build the editor (release) with EVERY installed plugin linked into the executable (`--features link-plugins` on `pulsar_engine`); no plugin DLLs
@@ -163,6 +165,15 @@ the newest build no longer uses). Cargo never removes those. Rules, with the num
 - Build & Run builds a game in `<project>/target` (one per project, reused, not per run); the dialog helper and
   tests use stable directories (`CARGO_HOME/pulsar-dialog/target-<rev>`, `target/tmp`). Add new tools the same
   way: a directory keyed by what it builds, never by the time of the run.
+
+## Required for editor interface work
+
+Any change to what the editor draws, in `crates/editor` or in a plugin's editor crate, must load the
+**`design-system`** skill first: [`.claude/commands/design-system.md`](.claude/commands/design-system.md). Small
+changes count too, such as one button or one label. Anything you brief must load it as well. Build panels from
+`ui_common::chrome` and `ui_common::tokens`, and do not draw your own toolbar, header, empty message, text size or
+icon size. `just arch` fails on the parts a program can check (`cargo repo-check design`). Ask the person before you
+change typography or the meaning of an icon.
 
 ## Required for rendering work
 

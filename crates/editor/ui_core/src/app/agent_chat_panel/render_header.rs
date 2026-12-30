@@ -44,7 +44,7 @@ impl AgentChatPanel {
             .w_full()
             .h_full()
             .min_w_0()
-            .gap(px(7.))
+            .gap_2()
             .text_xs()
             .child(
                 div()
@@ -114,7 +114,7 @@ impl AgentChatPanel {
             .child(
                 div()
                     .mt(px(20.))
-                    .mb(px(6.))
+                    .mb_1p5()
                     .px_2()
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
@@ -124,7 +124,7 @@ impl AgentChatPanel {
             .child(
                 v_flex()
                     .id("agent-chat-history-list")
-                    .gap(px(3.))
+                    .gap_1()
                     .min_h_0()
                     .overflow_y_scroll()
                     .children(self.chat_history_entries.iter().map(|entry| {

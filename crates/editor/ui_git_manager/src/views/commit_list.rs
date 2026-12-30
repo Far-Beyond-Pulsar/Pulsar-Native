@@ -300,8 +300,8 @@ fn compact_row(
         )
         .child(
             div()
-                .px(px(5.))
-                .py(px(2.))
+                .px_1p5()
+                .py_0p5()
                 .rounded(px(4.))
                 .bg(primary.opacity(0.12))
                 .flex_shrink_0()

@@ -125,8 +125,8 @@ pub(crate) fn relative_time(time: DateTime<Utc>) -> String {
 /// A small rounded label.
 pub(crate) fn pill(text: impl Into<SharedString>, color: Hsla, filled: bool) -> Div {
     let base = div()
-        .px(px(5.))
-        .py(px(1.))
+        .px_1p5()
+        .py_0p5()
         .rounded(px(4.))
         .flex_shrink_0()
         .text_xs()

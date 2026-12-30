@@ -114,7 +114,7 @@ impl AgentChatPanel {
                             .id(("tool-call-header", ix))
                             .w_full()
                             .px_3()
-                            .py(px(6.0))
+                            .py_1p5()
                             .gap_2()
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -330,7 +330,7 @@ impl AgentChatPanel {
                         h_flex()
                             .w_full()
                             .px_3()
-                            .py(px(6.0))
+                            .py_1p5()
                             .gap_2()
                             .items_center()
                             .child(Icon::new(icon).size(tokens::ICON_ROW).text_color(accent))
@@ -344,7 +344,7 @@ impl AgentChatPanel {
                             )
                             .child(
                                 div()
-                                    .px(px(6.))
+                                    .px_1p5()
                                     .rounded(px(4.))
                                     .border_1()
                                     .border_color(cx.theme().border)
@@ -496,7 +496,7 @@ impl AgentChatPanel {
                             .id(("compaction-header", ix))
                             .w_full()
                             .px_3()
-                            .py(px(5.0))
+                            .py_1p5()
                             .gap_2()
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -623,7 +623,7 @@ impl AgentChatPanel {
                             .id(("system-prompt-header", ix))
                             .w_full()
                             .px_3()
-                            .py(px(6.0))
+                            .py_1p5()
                             .gap_2()
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -761,7 +761,7 @@ impl AgentChatPanel {
                             .id(("thinking-header", ix))
                             .w_full()
                             .px_3()
-                            .py(px(6.0))
+                            .py_1p5()
                             .gap_2()
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -912,7 +912,7 @@ impl AgentChatPanel {
                             .id(("subagent-header", ix))
                             .w_full()
                             .px_3()
-                            .py(px(6.0))
+                            .py_1p5()
                             .gap_2()
                             .cursor_pointer()
                             .on_click(cx.listener(move |this, _, _, cx| {
@@ -1103,7 +1103,7 @@ impl AgentChatPanel {
                 .hover(|style| style.bg(theme.list_hover))
                 .child(
                     h_flex()
-                        .gap(px(6.))
+                        .gap_1p5()
                         .text_sm()
                         .child(Icon::new(icon).size(tokens::ICON_BAR).text_color(color))
                         .children(label.map(|label| div().child(label))),
@@ -1226,18 +1226,18 @@ impl AgentChatPanel {
                 h_flex()
                     .items_start()
                     .w_full()
-                    .gap(px(10.))
+                    .gap_3()
                     .pb(px(22.))
                     .child(self.render_chat_avatar(is_user, cx))
                     .child(
                         v_flex()
                             .flex_1()
                             .min_w_0()
-                            .gap(px(6.))
+                            .gap_1p5()
                             .child(
                                 h_flex()
                                     .gap_2()
-                                    .pt(px(3.))
+                                    .pt_1()
                                     .child(div().font_semibold().child(if is_user {
                                         "You"
                                     } else {
@@ -1259,8 +1259,8 @@ impl AgentChatPanel {
                                             .border_1()
                                             .border_color(theme.border)
                                             .bg(theme.secondary)
-                                            .px(px(12.))
-                                            .py(px(10.))
+                                            .px_3p5()
+                                            .py_3()
                                     })
                                     .when(!image_only, |el| el.child(body))
                                     .when(is_user, |el| {

@@ -1500,8 +1500,8 @@ impl SessionView {
                 .child(
                     v_flex()
                         .max_w(px(340.0))
-                        .px(px(9.0))
-                        .py(px(6.0))
+                        .px_2p5()
+                        .py_1p5()
                         .rounded(px(style::RADIUS))
                         .bg(p.tooltip)
                         .border_1()

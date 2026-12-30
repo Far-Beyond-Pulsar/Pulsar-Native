@@ -82,7 +82,7 @@ impl Render for CommitPicker {
             .child(
                 h_flex()
                     .px_2()
-                    .py(px(6.))
+                    .py_1p5()
                     .gap_2()
                     .items_center()
                     .border_b_1()
@@ -130,7 +130,7 @@ impl Render for CommitPicker {
                                     .id(SharedString::from(format!("commit-{}", short)))
                                     .w_full()
                                     .px_3()
-                                    .py(px(6.))
+                                    .py_1p5()
                                     .gap_2()
                                     .items_center()
                                     .cursor_pointer()
