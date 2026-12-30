@@ -236,3 +236,108 @@ fn hierarchy_list_keeps_its_scroll_across_renders(cx: &mut TestAppContext) {
     let top = state.first_visible_row();
     assert!(top > 0, "the scroll position was lost on re-render");
 }
+
+/// `folders` folders of `each` objects, and the ids of the first folder and
+/// of an object in it.
+fn level(folders: usize, each: usize) -> (crate::state::LevelEditorState, String, String) {
+    use crate::scene_edit::objects::{add_folder, add_object};
+    let state = crate::state::LevelEditorState::new();
+    let mut first = None;
+    {
+        let mut world = state.scene.world_mut();
+        for f in 0..folders {
+            let folder = add_folder(&mut world, &format!("Folder {f}"), None);
+            for o in 0..each {
+                let data = crate::scene_edit::SceneObjectData {
+                    id: String::new(),
+                    name: format!("Object {f}.{o}"),
+                    object_type: crate::scene_edit::ObjectType::Empty,
+                    transform: Default::default(),
+                    visible: true,
+                    locked: false,
+                    parent: None,
+                    children: vec![],
+                    scene_path: String::new(),
+                    props: Default::default(),
+                    component_instances: None,
+                };
+                let id = add_object(&mut world, data, Some(folder.clone()));
+                first.get_or_insert((folder.clone(), id));
+            }
+        }
+    }
+    let (folder, object) = first.unwrap();
+    (state, folder, object)
+}
+
+/// What one edit costs the panel, from the poll to the drawn frame, in a
+/// level whose folders are closed but for the first and in one where all are
+/// open.
+///
+/// ```text
+/// cargo test -p ui_level_editor --lib hierarchy_edit_report -- --ignored --nocapture --test-threads=1
+/// ```
+#[gpui::test]
+#[ignore = "manual measurement; see above"]
+fn hierarchy_edit_report(cx: &mut TestAppContext) {
+    use crate::scene_edit::objects;
+    use engine_backend::scene::SceneWorldExt as _;
+    let _lock = RENDER_LOCK.lock().unwrap_or_else(|e| e.into_inner());
+    cx.update(ui::init);
+    for (folders, all_open) in [(10, false), (200, false), (500, false), (200, true)] {
+        let (mut state, folder, object) = level(folders, 100);
+        let mut open = vec![folder.clone()];
+        if all_open {
+            let world = state.scene.world();
+            let roots = world.children_of(None).into_iter();
+            open.extend(roots.filter_map(|it| world.stable_id_of(it).map(str::to_string)));
+        }
+        state.hierarchy.expanded_objects.extend(open);
+        let state = Arc::new(parking_lot::RwLock::new(state));
+        let shared = state.clone();
+        let window = cx.open_window(size(px(320.), px(700.)), move |window, cx| {
+            super::HierarchyPanelWrapper::new(shared, None, window, cx)
+        });
+        let panel = window.root(cx).unwrap();
+        let mut vcx = VisualTestContext::from_window(window.into(), cx);
+        vcx.run_until_parked();
+        let mut other = false;
+        let mut edit = |name: &str, edit: &dyn Fn(&mut pulsar_scenedb::World, bool)| {
+            let mut times = Vec::new();
+            for _ in 0..9 {
+                other = !other;
+                edit(&mut state.read().scene.world_mut(), other);
+                let start = Instant::now();
+                panel.update(&mut vcx, |panel, cx| {
+                    assert!(panel.hierarchy.poll_changes(&state.read()), "{name}");
+                    cx.notify();
+                });
+                vcx.update(|w, c| w.draw(c).clear());
+                times.push(start.elapsed());
+            }
+            times.sort();
+            eprintln!(
+                "{:>6} objects{}, {name:<9} {:>7.2} ms",
+                folders * 101,
+                if all_open { ", all open" } else { "" },
+                times[times.len() / 2].as_secs_f64() * 1e3
+            );
+        };
+        edit("select", &|world, other| {
+            let id = if other { &object } else { &folder };
+            objects::select_objects(world, std::slice::from_ref(id));
+        });
+        edit("rename", &|world, other| {
+            let name = if other { "one" } else { "two" };
+            objects::set_name(world, &object, name.into());
+        });
+        edit("add", &|world, _| {
+            objects::add_folder(world, "new", Some(folder.clone()));
+        });
+        edit("reparent", &|world, other| {
+            let entity = world.entity_for(&object).unwrap();
+            let folder = world.entity_for(&folder);
+            world.reparent(entity, folder.filter(|_| other)).unwrap();
+        });
+    }
+}

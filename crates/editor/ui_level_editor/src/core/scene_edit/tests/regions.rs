@@ -1,6 +1,6 @@
 //! Regions of a split level that open and close in the editor.
 
-use std::collections::{BTreeMap, BTreeSet, HashMap};
+use std::collections::{BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -16,13 +16,14 @@ use crate::scene_edit::level_io::{
     hydrate, load_from_file, prepare_level_in_part, prepare_regions, save_to_file, write_level,
     PreparedLevel,
 };
-use crate::scene_edit::objects::{add_object, get_all_objects, get_hierarchy_projection};
+use crate::scene_edit::objects::{add_object, get_all_objects};
 use crate::scene_edit::{split_files, ObjectType, SceneObjectData, Transform};
 use crate::state::regions::{
     bring_closed_regions, open_in_steps, open_prepared, RegionsBusy, AFTER_SLICE, SLICE,
 };
 use crate::state::LevelEditorState;
 use crate::state::SceneDomain;
+use crate::ui::hierarchy::rows::listed;
 use crate::ui::save::{save_now, snapshot, SaveKind};
 
 pub(super) fn object(name: &str, x: f64) -> SceneObjectData {
@@ -521,11 +522,7 @@ fn a_closed_object_is_listed_where_it_was() {
     let rows = || {
         let state = editor.state.read();
         let world = state.scene.world();
-        let (mut rows, mut roots) = get_hierarchy_projection(&world);
-        crate::ui::hierarchy::add_closed(&world, &mut rows, &mut roots);
-        let children: HashMap<String, Vec<String>> =
-            rows.into_iter().map(|row| (row.id, row.children)).collect();
-        (roots, children)
+        listed(&world)
     };
     let all_open = rows();
     let middle = BTreeSet::from([Region { x: 1, z: 0 }]);
@@ -554,10 +551,7 @@ fn a_level_opens_with_its_closed_regions_unread() {
             &ClassRegistry::default(),
             &mut |_| {},
         );
-        let (mut rows, mut roots) = get_hierarchy_projection(&world);
-        crate::ui::hierarchy::add_closed(&world, &mut rows, &mut roots);
-        let rows: Vec<_> = rows.into_iter().map(|row| (row.id, row.children)).collect();
-        let rows: BTreeMap<String, Vec<String>> = rows.into_iter().collect();
+        let (roots, rows) = listed(&world);
         let regions = split_files::regions(&world);
         let closed = split_files::closed_objects(&world).len();
         (ids, roots, rows, regions, closed)
