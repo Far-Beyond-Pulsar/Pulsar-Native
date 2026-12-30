@@ -123,7 +123,10 @@ pub fn references(
                 .filter(move |(_, _, rel)| rel.as_str() == *folder)
                 .map(|(_, id, _)| normalize_id(id))
                 .filter(|id| id.len() >= SHORTEST_ID);
-            path_keys(folder).chain(ids)
+            // `assets/audio` must not be found by every string `audio`.
+            path_keys(folder)
+                .filter(|key| key.contains(['/', '.']))
+                .chain(ids)
         })
         .collect();
 
@@ -417,6 +420,15 @@ mod tests {
         let (used_by, uses) = found(dir.path(), &["assets", "maps/by_id.level"]);
         assert_eq!(used_by, ["maps/by_path.level", "scripts/spawn.ts"]);
         assert!(uses.is_empty(), "{uses:?}");
+    }
+
+    #[test]
+    fn a_folder_is_not_named_by_a_bare_word() {
+        let dir = project();
+        let root = dir.path();
+        std::fs::create_dir_all(root.join("assets/thing")).unwrap();
+        let (used_by, _) = found(root, &["assets/thing"]);
+        assert!(used_by.is_empty(), "{used_by:?}");
     }
 
     #[test]
