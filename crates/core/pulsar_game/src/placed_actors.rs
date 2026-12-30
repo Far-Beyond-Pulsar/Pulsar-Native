@@ -321,7 +321,7 @@ mod tests {
         game.offer_native_actor::<other::Twin>();
         game.offer_native_actor::<other::deeper::Twin>();
         let types = &game.actor_types;
-        let why = types.find("pulsar_game", "Twin").err().expect("ambiguous");
+        let why = types.find("pulsar_game", "Twin").expect_err("ambiguous");
         assert!(
             why.contains("other::Twin") && why.contains("deeper::Twin"),
             "{why}"
