@@ -1217,7 +1217,10 @@ pub(crate) fn spawn_tick_thread(
     let handle = editor_task_queue::spawn_thread(
         editor_task_queue::ThreadSpec::new("pulsar-ecs", editor_task_queue::ThreadRole::Service)
             .owner("pulsar_game"),
-        move || tick_loop.run_blocking(),
+        move || {
+            let control = tick_loop.control();
+            crate::crash_report::watch_tick(|| control.request_quit(), || tick_loop.run_blocking());
+        },
     )
     .expect("Failed to spawn ECS tick thread");
     tracing::info!("ECS tick thread started");

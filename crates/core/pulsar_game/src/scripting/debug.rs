@@ -45,7 +45,15 @@ impl ScriptDriver {
     /// Answer the editor's debugger.
     pub fn debug_request(&mut self, world: &mut World, request: Request) -> Reply {
         let names: Vec<String> = request.classes.iter().map(|c| c.class.clone()).collect();
+        let closed: Vec<String> = self
+            .debug_classes
+            .iter()
+            .filter(|class| !names.contains(class))
+            .cloned()
+            .collect();
+        self.debug_classes = names.clone();
         self.set_debug_classes(request.classes);
+        self.release_classes(world, &closed);
         if let Some(command) = request.command {
             let current = self.current_stop().map(|(object, _)| object);
             if let Some(object) = current.filter(|_| command.serial == self.debug_cursor.serial) {
@@ -76,6 +84,33 @@ impl ScriptDriver {
             .take(MAX_OBJECTS)
             .collect();
         Reply { objects, stop }
+    }
+
+    /// Let the objects of `classes` go on: the debugger does not look at them
+    /// any more (their Blueprint editor closed), so nobody could continue
+    /// them.
+    fn release_classes(&mut self, world: &mut World, classes: &[String]) {
+        if classes.is_empty() {
+            return;
+        }
+        let gone: Vec<_> = self
+            .runtime_stats()
+            .into_iter()
+            .filter(|stats| classes.contains(&bare(&stats.class)))
+            .map(|stats| (stats.object_id, stats.paused_calls))
+            .collect();
+        for (object, paused_calls) in gone {
+            // A step in progress would stop it again later.
+            self.runtime_mut().reset_debugger(&object);
+            // Last first: a call keeps its place when it stops again.
+            for index in (0..paused_calls).rev() {
+                let resumed = self.resume_paused(&object, index, DebugCommand::Continue, world);
+                if let Err(error) = resumed {
+                    tracing::error!("Debugger: {error}");
+                }
+            }
+        }
+        self.debug_cursor.serial += 1;
     }
 
     /// Continue every stopped call: the game was resumed past them. One that

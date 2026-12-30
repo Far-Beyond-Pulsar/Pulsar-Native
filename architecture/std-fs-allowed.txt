@@ -83,6 +83,7 @@ tools/repo_check/src/disk.rs | a repository tool reading the checkout it checks 
 tools/todo_check/src/main.rs | a repository tool reading the files git lists
 crates/core/pulsar_project/src/sdk/fs.rs | the engine SDK: reads the engine's checkout or install and writes its per-machine mirror under a project's .pulsar/sdk, which the local Cargo reads from the real disk
 crates/core/engine_fs/src/disk_budget.rs | trims the engine's own generated folders on the local disk, the per-user app data included
+crates/core/engine_fs/src/crash_reports.rs | crash reports in the per-user app data, outside any project: a locked marker per run, the tail of its log and its crash dump
 plugins/vendor/terminal/shell/src/lib.rs | the terminal's shell: its commands (ls, cp, rm, redirections) see the disk the programs it starts see (the whole crate)
 tools/load_tester/src/main.rs | a test tool over an engine install on the real disk (the whole crate)
 plugins/vendor/lights/tools/ltc_gen/src/main.rs | a developer's generator: writes the lights' LTC table into the plugin's repository

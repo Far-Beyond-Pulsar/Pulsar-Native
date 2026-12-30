@@ -41,6 +41,7 @@ pub mod cook;
 mod project_natives;
 mod saved_settings;
 mod shipped;
+mod translations;
 
 // Links every installed plugin's registrations (record migrations among them) into the
 // `pulsar` CLI, which loads no plugin libraries. The editor loads them instead.

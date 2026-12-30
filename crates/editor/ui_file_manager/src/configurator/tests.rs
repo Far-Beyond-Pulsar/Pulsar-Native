@@ -120,6 +120,8 @@ impl asset_import::Importer for DemoFormats {
             outputs: Vec::new(),
             surfaces: Vec::new(),
             parts: Vec::new(),
+            model: Vec::new(),
+            lamps: Vec::new(),
         })
     }
 }

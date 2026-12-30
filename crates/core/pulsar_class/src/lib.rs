@@ -67,9 +67,10 @@ pub use prefab::{
     RepairOutcome, PREFAB_FILE,
 };
 pub use registry::{
-    class_name_of_dir, copy_class_dir, find_class_dirs, project_root_of_class_dir, strip_class_ext,
-    ClassDefinition, ClassEntry, ClassIndex, ClassIndexEntry, ClassRegistry, ClassVariable,
-    VariableKind, CLASS_DIR_EXTENSION, CLASS_INDEX_FILE,
+    class_name_of_dir, copy_class_dir, find_class_dirs, note_class_changed,
+    project_root_of_class_dir, strip_class_ext, ClassDefinition, ClassEntry, ClassIndex,
+    ClassIndexEntry, ClassRegistry, ClassVariable, VariableKind, CLASS_DIR_EXTENSION,
+    CLASS_INDEX_FILE,
 };
 pub use replication::{ReplicationComponent, SeenBy};
 pub use save_rule::SaveGameComponent;

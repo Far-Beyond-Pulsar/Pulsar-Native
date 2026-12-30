@@ -153,6 +153,8 @@ pub struct TickLoop {
     levels: levels::LevelFlow,
     /// Saved games: what changed in the level, and what is being written.
     saves: saves::SaveFlow,
+    /// The language the game is shown in.
+    pub(crate) language: crate::localization::tick::LanguageFlow,
     /// The part of the world this server has, when it is divided.
     zoned: Option<zones::Zoned>,
     /// The editor that sends this game its changed code.
@@ -165,6 +167,8 @@ pub struct TickLoop {
     /// Paused by the script debugger, at a stop (`debugging`).
     #[cfg(not(target_arch = "wasm32"))]
     debug_paused: bool,
+    /// A script call is stopped in the debugger, whoever paused the game.
+    debug_stopped: bool,
     /// The network session, when this game hosts or has joined one
     /// (`crate::net`).
     pub(crate) net: Option<Box<crate::net::NetSession>>,
@@ -328,6 +332,7 @@ impl TickLoop {
             script_stats: ScriptStats::default(),
             levels: Default::default(),
             saves: Default::default(),
+            language: Default::default(),
             zoned: None,
             #[cfg(feature = "hot-reload")]
             hot_reload: None,
@@ -335,6 +340,7 @@ impl TickLoop {
             editor_line: None,
             #[cfg(not(target_arch = "wasm32"))]
             debug_paused: false,
+            debug_stopped: false,
             net: None,
             net_launch: None,
             player: None,
@@ -419,6 +425,7 @@ impl TickLoop {
             script_stats: ScriptStats::default(),
             levels: Default::default(),
             saves: Default::default(),
+            language: Default::default(),
             zoned: None,
             #[cfg(feature = "hot-reload")]
             hot_reload: None,
@@ -426,6 +433,7 @@ impl TickLoop {
             editor_line: None,
             #[cfg(not(target_arch = "wasm32"))]
             debug_paused: false,
+            debug_stopped: false,
             net: None,
             net_launch: None,
             player: None,
@@ -691,7 +699,9 @@ impl TickLoop {
         self.flush_after_systems();
         self.stats.mark(tick_stats::SYSTEMS);
         self.sync_save_session(clock_delta);
+        self.install_languages();
         self.run_script_phase(time);
+        self.follow_language();
         self.apply_host_requests();
         self.advance_saves();
         crate::latency::tick_scripts_done(latency_stamp);
@@ -756,6 +766,11 @@ impl TickLoop {
                     tracing::info!(fps, "Frame rate cap set");
                     self.control.set_frame_rate_cap(fps);
                 }
+                HostRequest::SaveGraphicsOptions => {
+                    if let Err(error) = self.control.save_graphics() {
+                        tracing::warn!("graphics::save: {error}");
+                    }
+                }
                 HostRequest::SaveGame(slot) => self.save_game(slot),
                 HostRequest::LoadGame(slot) => self.load_game(slot),
                 HostRequest::DeleteSave(slot) => self.delete_save(slot),
@@ -803,6 +818,7 @@ impl TickLoop {
             return;
         };
         self.sync_save_session(std::time::Duration::ZERO);
+        self.install_languages();
         {
             let mut driver = driver
                 .lock()
