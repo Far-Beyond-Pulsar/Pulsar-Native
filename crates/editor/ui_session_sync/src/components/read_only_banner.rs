@@ -14,6 +14,7 @@ use ui::{
     modal::ModalButtonProps,
     v_flex, ActiveTheme as _, ContextModal as _, Icon, IconName, Sizable as _,
 };
+use ui_common::chrome;
 
 use super::kit;
 use super::notices::{OverruledNotices, Reveal};

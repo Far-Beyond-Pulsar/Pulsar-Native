@@ -129,10 +129,7 @@ pub fn empty_state(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{
-        Context, InteractiveElement as _, IntoElement, ParentElement as _, Render, TestAppContext,
-        Window,
-    };
+    use gpui::{Context, InteractiveElement as _, IntoElement, Render, TestAppContext, Window};
 
     /// A toolbar, a header and a status bar, holding `controls` controls each.
     struct Bars {

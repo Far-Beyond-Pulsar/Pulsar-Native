@@ -158,7 +158,6 @@ impl DocumentationWindow {
     }
 
     fn render_empty_tree(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let theme = cx.theme();
         let searching = match self.current_category {
             DocCategory::Engine => !self.engine_docs.search_query.is_empty(),
             DocCategory::Project => !self.project_docs.search_query.is_empty(),
