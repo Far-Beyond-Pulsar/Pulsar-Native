@@ -589,7 +589,7 @@ mod tests {
         let mut store = engine_backend::scene::new_scene();
         let ship = placed(&mut store, "Ship", [100.0, 0.0, 0.0]);
         let deck = placed(&mut store, "Deck", [0.0, 5.0, 0.0]);
-        store.world.set_parent(deck, Some(ship)).unwrap();
+        store.world.reparent(deck, Some(ship)).unwrap();
         give_camera(&mut store, deck, CameraComponent::default());
         engine_backend::scene::frames::set_rigid_frame(&mut store.world, ship, true).unwrap();
         assert_ne!(
