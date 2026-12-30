@@ -128,6 +128,11 @@ just run-linked --project-path <dir>   build and run that editor from the reposi
 just check-submodule-pins   every submodule pinned to a commit on its upstream main
 ```
 
+Work branches from `main` and merges into `main`. `staging` (the version being tested) and `prod` (the released one)
+take only fixes, which are then merged back into `main` with a merge commit. Never push to them or run
+`just release-branch ... --apply` unless the person you work for asked for that cut or release ("Release branches" in
+`docs/public/docs/engine-dev/building/ci.md`).
+
 Submodule changes merge dependency-first: merge the dependency PR into its
 main, re-pin the submodule to that main commit, then merge the Pulsar PR (see
 "Submodule pins" in `docs/public/docs/engine-dev/foundations/crates.md`).

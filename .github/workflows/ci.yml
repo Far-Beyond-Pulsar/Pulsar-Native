@@ -1,6 +1,6 @@
 name: CI
 
-# Pull requests run the Linux jobs only, and drafts none. main, the nightly and
+# Pull requests run the Linux jobs only, and drafts none. main, staging, the nightly and
 #   gh workflow run CI --ref <branch> -f full=true
 # also compile-check Windows and macOS and run the packaging smoke test there.
 # Branch pushes run nothing, and release.yml handles releases.
@@ -17,6 +17,7 @@ on:
   push:
     branches:
       - main
+      - staging
     paths-ignore: *documents
   schedule:
     - cron: "17 4 * * *"
@@ -97,9 +98,12 @@ jobs:
       # Every submodule must pin a commit on its upstream default branch, so main
       # never depends on a dependency's feature branch. Merge the dependency PR
       # first, re-pin to its main, then merge here; pins still waiting on an
-      # upstream PR are listed in .github/submodule-pin-exceptions.txt.
+      # upstream PR are listed in .github/submodule-pin-exceptions.txt. staging and
+      # prod may also pin a dependency's release/<version> branch.
       - name: Submodule pins
         if: ${{ !cancelled() }}
+        env:
+          SUBMODULE_PINS_RELEASE: ${{ contains(fromJSON('["staging", "prod"]'), github.base_ref || github.ref_name) }}
         run: scripts/submodule-pins.sh check
 
       - if: ${{ !cancelled() }}
