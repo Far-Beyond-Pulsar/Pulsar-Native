@@ -15,7 +15,7 @@ Deploy the Pulsar relay server on **Rancher** (or any Kubernetes cluster) using 
 
 ## ⚙️ Before You Deploy — Configure Secrets
 
-**You must generate secrets** before deploying. Do not use the default values.
+Set your own secrets before you deploy.
 
 ### 1. JWT Secret
 
@@ -31,9 +31,9 @@ openssl rand -base64 32
 [Convert]::ToBase64String((1..32 | ForEach-Object { Get-Random -Max 256 }))
 ```
 
-### 2. Update `secret.yaml` — JWT secret (REQUIRED)
+### 2. Update `secret.yaml` — JWT secret
 
-Replace the placeholder in `deploy/rancher/secret.yaml`:
+Put it in `deploy/rancher/secret.yaml`:
 
 ```yaml
 stringData:
@@ -41,6 +41,10 @@ stringData:
   # Ed25519 key is optional — see step 3
   server-ed25519-key: ""
 ```
+
+The JWT secret signs the sign-in for notifications, which lasts an hour. If it is empty, the relay makes a new one at
+each start and says so in its log. To change it later, edit the secret and restart the deployment. People then sign in
+to notifications again; the restart itself ends the sessions that are open. Several replicas need the same secret.
 
 ### 3. Ed25519 Server Key (optional)
 
@@ -124,7 +128,7 @@ Set these via `configmap.yaml` or `secret.yaml`:
 | `PULSAR_HTTP_BIND` | `0.0.0.0:8080` | HTTP admin API bind address |
 | `PULSAR_QUIC_BIND` | `0.0.0.0:8443` | QUIC relay bind address |
 | `PULSAR_LOG_LEVEL` | `info` | Log level (trace/debug/info/warn/error) |
-| `PULSAR_JWT_SECRET` | `change-this-secret-in-production` | ⚠️ JWT signing key |
+| `PULSAR_JWT_SECRET` | made at each start | ⚠️ JWT signing key |
 | `PULSAR_SERVER_ED25519_KEY` | ephemeral (auto-generated) | Persistent Ed25519 key (hex, 64 chars) |
 | `PULSAR_DATABASE_URL` | (none) | PostgreSQL connection string (optional) |
 | `PULSAR_STORAGE_DIR` | (none) | Local snapshot storage directory (optional) |
@@ -179,13 +183,18 @@ The default is **1 replica**. To scale:
 Check the logs: **Workloads > Deployments > pulsar-relay > ⋮ > View Logs**.
 
 Common causes:
-- **Missing JWT secret**: The `secret.yaml` wasn't applied, or the values are empty.
+- **Missing JWT secret**: The `secret.yaml` wasn't applied.
 - **`Invalid Ed25519 key length`**: The `server-ed25519-key` in the Secret is empty
   but the env var `PULSAR_SERVER_ED25519_KEY` is set in the deployment. Either
   generate a real key, or comment out / remove the env var from `deployment.yaml`
   so the relay uses an ephemeral key (the shipped YAML already has it commented out).
 - **Port conflict**: Another service is binding the same ports in the same namespace.
 - **Image not found**: The image name in `deployment.yaml` doesn't exist in your registry.
+
+### "The JWT secret is the public example, so it is not used"
+
+The deployment still has the example secret of an older version of these files. The relay runs with a secret of its own
+until it stops. Set yours as in step 1 and 2, apply `secret.yaml` and restart the deployment.
 
 ### Health check fails
 

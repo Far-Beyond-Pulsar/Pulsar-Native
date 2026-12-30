@@ -140,7 +140,9 @@ metadata:
   name: pulsar-secrets
 type: Opaque
 stringData:
-  jwt-secret: "CHANGE-THIS-SECRET-IN-PRODUCTION"
+  # Paste the output of `openssl rand -base64 32`. While it is empty, each
+  # relay makes its own at start, so with several of them set one.
+  jwt-secret: ""
   # database-url: "postgresql://user:pass@postgres:5432/pulsar"
 ---
 apiVersion: policy/v1

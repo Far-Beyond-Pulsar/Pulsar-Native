@@ -66,7 +66,8 @@ pub struct Config {
     /// Log level
     pub log_level: String,
 
-    /// JWT secret for signing tokens
+    /// JWT secret for signing tokens. Empty: the relay makes one at start
+    /// (`AuthService::new`).
     pub jwt_secret: String,
 
     /// Server Ed25519 private key (base64 encoded)
@@ -104,7 +105,7 @@ impl Default for Config {
             prometheus_port: 9090,
             otlp_endpoint: None,
             log_level: "info".to_string(),
-            jwt_secret: "change-this-secret-in-production".to_string(),
+            jwt_secret: String::new(),
             server_ed25519_key: None,
             mtls_enabled: false,
             client_ca_path: None,
@@ -224,10 +225,6 @@ impl Config {
     /// Ensures all required parameters are set correctly and warns about
     /// insecure defaults that should be changed in production.
     fn validate(&self) -> Result<()> {
-        if self.jwt_secret == "change-this-secret-in-production" {
-            warn!("⚠️  Using default JWT secret - CHANGE THIS IN PRODUCTION!");
-        }
-
         if self.max_sessions == 0 {
             anyhow::bail!("❌ max_sessions must be greater than 0");
         }

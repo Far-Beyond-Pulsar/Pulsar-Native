@@ -49,6 +49,7 @@ pub mod config;
 pub mod crdt;
 pub mod health;
 pub mod http_server;
+pub mod limits;
 pub mod logging;
 pub mod metrics;
 pub mod nat;
