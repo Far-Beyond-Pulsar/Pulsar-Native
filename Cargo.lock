@@ -1756,6 +1756,7 @@ dependencies = [
  "ui",
  "ui_common",
  "ui_helio_viewport",
+ "ui_keybindings",
  "ui_types_common",
  "uuid",
  "wgpu",

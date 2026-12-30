@@ -46,9 +46,9 @@ impl ScriptDriver {
                     tracing::warn!(object, "Not destroyed: another server of this world has it; an event of it that runs on the server can");
                 }
                 WorldCommand::Destroy { entity } => self.apply_destroy(world, entity, report),
-                WorldCommand::SetViewTarget { entity } => {
+                WorldCommand::SetViewTarget { entity, blend } => {
                     let target = (entity != Entity::DANGLING).then_some(entity);
-                    self.set_view_target(world, target);
+                    self.set_view_target(world, target, blend);
                 }
                 WorldCommand::Remote(call) => self.pass_on(call),
                 WorldCommand::Host(request) => self.host_requests.push(request),
