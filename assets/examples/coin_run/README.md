@@ -9,8 +9,11 @@ Rust code, so **Play** runs it without building anything first.
 From the Pulsar-Native repository root, open it in the editor and press **Play**:
 
 ```bash
-cargo run --release -p pulsar_engine -- --project-path assets/examples/coin_run
+just run-linked --project-path assets/examples/coin_run
 ```
+
+`just run-linked` builds the editor with every plugin linked into it, so it needs
+[`just`](https://github.com/casey/just). A plain `cargo run` does not build the plugins.
 
 Each round starts at a menu. Choose **Play**, then move with WASD, look with
 the mouse, jump with Space and sprint with Shift. The menu also works with the
