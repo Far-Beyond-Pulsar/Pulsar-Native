@@ -176,3 +176,9 @@ Build.Requirements.InstallTask: "Установка %{name}"
 Build.Requirements.Downloading: "Загрузка %{source}"
 Build.Requirements.InstallFailed: "Не удалось установить %{name}: %{error}"
 Build.Requirements.InstallStopped: "Установка прервана; см. окно задач"
+
+# Platform maturity
+Build.Maturity.Supported: "Поддерживается"
+Build.Maturity.Preview: "Предварительная"
+Build.Maturity.Experimental: "Экспериментальная"
+Build.Maturity.Legend: "Поддерживается: на этой платформе игры собираются и запускаются. Предварительная: реализована, но ещё не проверена. Экспериментальная: ни разу не запускалась или пока не может собрать игру."

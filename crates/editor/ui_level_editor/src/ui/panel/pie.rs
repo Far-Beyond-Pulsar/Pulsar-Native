@@ -57,7 +57,13 @@ pub(crate) fn begin_pie(
             let state = shared_state.read();
             state.play.pie.active || state.play.pie.building
         };
-        if !running_here && plays_in_own_window(&root, plugin_editor_api::SHARED_DYLIBS) {
+        // A multiplayer Play is several games, so it runs outside the editor
+        // whatever the project is made of.
+        let in_session = engine_state::playback::playback().get().multiplayer.mode
+            != engine_state::playback::MultiplayerMode::Standalone;
+        if !running_here
+            && (in_session || plays_in_own_window(&root, plugin_editor_api::SHARED_DYLIBS))
+        {
             play_in_own_window(shared_state, root, view, window, cx);
             return;
         }
@@ -192,7 +198,8 @@ pub(crate) fn begin_pie(
                         &task,
                     )
                 })
-                .and_then(read_for_start);
+                .and_then(read_for_start)
+                .map(|req| announce_reload(&shared, generation, req));
             let mut st = shared.write();
             // A Stop (or a later Play) while cargo ran retired this build:
             // the state now describes that newer session, not this one.
@@ -279,9 +286,15 @@ fn play_in_own_window(
                 .and_then(|level| project_relative(&root, level)),
         )
     };
+    let why = match engine_state::playback::playback().get().multiplayer.mode {
+        engine_state::playback::MultiplayerMode::Standalone => {
+            t!("Notification.Message.PlayingInOwnWindow")
+        }
+        _ => t!("Notification.Message.PlayingSession"),
+    };
     window.push_notification(
         Notification::info(t!("Notification.Title.PlayInEditor").to_string())
-            .message(t!("Notification.Message.PlayingInOwnWindow").to_string()),
+            .message(why.to_string()),
         cx,
     );
 
@@ -617,6 +630,87 @@ fn read_for_start(mut req: PieStartRequest) -> Result<PieStartRequest, String> {
         req.reload_events = class_reload_events(&req.project_root);
     }
     Ok(req)
+}
+
+/// Start the game `loaded` again, on a new GPU device. The project is read
+/// in a task first, so that the viewport has nothing to read as it starts it.
+pub(crate) fn restart_play(
+    shared: Arc<parking_lot::RwLock<LevelEditorState>>,
+    loaded: PieStartRequest,
+) {
+    let generation = shared.read().play.pie.build_generation;
+    editor_task_queue::global().submit(
+        editor_task_queue::TaskDescription::new(
+            "Read the project to restart Play",
+            "Build",
+            editor_task_queue::TaskDuration::Short,
+        ),
+        move |_| {
+            let mut req = PieStartRequest {
+                reload: true,
+                scripts_only: false,
+                ..loaded
+            };
+            if req.library.is_none() {
+                req.content = pulsar_game::play_content::PlayContent::read(
+                    &req.project_root,
+                    &req.scene_path,
+                );
+            }
+            let read = read_for_start(req);
+            let mut st = shared.write();
+            // A Stop or another Play since then has the say.
+            let wanted = st.play.pie.build_generation == generation
+                && st.scene.is_play_mode()
+                && !st.play.pie.stop_requested;
+            if !wanted {
+                return Ok(());
+            }
+            match read {
+                Ok(req) => {
+                    st.play.pie.pending_start.get_or_insert(req);
+                    Ok(())
+                }
+                Err(error) => {
+                    tracing::error!("PiE restart failed: {error}");
+                    st.play.pie.last_error = Some(error.clone());
+                    Err(error)
+                }
+            }
+        },
+    );
+}
+
+/// Announce a script-only Play again of an in-editor game here, on the
+/// build's thread: the editor and the game read the classes as they hear of
+/// them, which on the viewport's thread would freeze it. (A game library is
+/// told by the viewport, the only thread it may be called from.)
+fn announce_reload(
+    shared: &parking_lot::RwLock<LevelEditorState>,
+    generation: u64,
+    mut req: PieStartRequest,
+) -> PieStartRequest {
+    if !req.scripts_only || req.library.is_some() {
+        return req;
+    }
+    // Not held while publishing: a subscriber takes the lock.
+    let wanted = {
+        let st = shared.read();
+        st.play.pie.build_generation == generation
+            && st.scene.is_play_mode()
+            && !st.play.pie.stop_requested
+    };
+    if wanted {
+        let events = std::mem::take(&mut req.reload_events);
+        tracing::info!(
+            classes = events.len(),
+            "PiE: announcing the recompiled classes"
+        );
+        events
+            .into_iter()
+            .for_each(pulsar_events::publish_asset_updated);
+    }
+    req
 }
 
 /// Compile every script class of the project into its module store, as a

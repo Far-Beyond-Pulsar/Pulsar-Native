@@ -84,13 +84,16 @@ pub const HEADLESS_REPORT_PREFIX: &str = "PULSAR_HEADLESS_REPORT ";
 
 pub const USAGE: &str =
     "usage: <game> [--headless] [--frames N] [--content DIR] [--pulsar-profile]\n\
-    \n              [--listen [PORT] | --connect HOST:PORT] [--password TEXT]\n\
+    \n              [--listen [PORT] | --serve [PORT] | --connect HOST:PORT] [--password TEXT]\n\
+    \n              [--net-latency MS] [--net-loss PERCENT]\n\
     \n  --headless       run the game loop without a window or renderer\
     \n  --frames N       with --headless: run N ticks, then exit (default 60)\
     \n  --content DIR    read content from DIR instead of <exe dir>/Content or the project\
     \n  --pulsar-profile let the editor's profiler record this process\
     \n  --listen [PORT]  host a multiplayer session (the project's port without one)\
+    \n  --serve [PORT]   host a session with no player here\
     \n  --connect HOST:PORT  join a multiplayer session\
+    \n  --net-latency MS, --net-loss PERCENT  with --connect: play over a worse network\
     \n  --password TEXT  with either: who may join (also PULSAR_NET_PASSWORD)\
     \n  --export-natives FILE  list what scripts can call in this program, then exit\
     \n  --render-movie FILE    render the movie job in FILE without a window, then exit\
@@ -106,6 +109,7 @@ impl LaunchOptions {
     {
         let mut options = Self::default();
         let mut args = args.into_iter().map(Into::into).peekable();
+        let (mut latency_ms, mut loss_pct) = (0_u16, 0_u8);
         let mut password = std::env::var("PULSAR_NET_PASSWORD")
             .ok()
             .filter(|p| !p.is_empty());
@@ -144,26 +148,46 @@ impl LaunchOptions {
                 "--play-level-name" => {
                     options.play_level_name = Some(value("--play-level-name")?);
                 }
-                "--listen" => {
+                "--listen" | "--serve" => {
                     let raw = inline
                         .clone()
                         .or_else(|| args.next_if(|next| !next.starts_with("--")));
                     let port = raw
                         .map(|raw| {
                             raw.parse()
-                                .map_err(|_| format!("--listen: `{raw}` is not a port\n{USAGE}"))
+                                .map_err(|_| format!("{flag}: `{raw}` is not a port\n{USAGE}"))
                         })
                         .transpose()?;
-                    options.net = Some(NetLaunch::Listen {
-                        port,
-                        password: None,
+                    options.net = Some(match flag.as_str() {
+                        "--serve" => NetLaunch::Serve {
+                            port,
+                            password: None,
+                        },
+                        _ => NetLaunch::Listen {
+                            port,
+                            password: None,
+                        },
                     });
+                }
+                "--net-latency" => {
+                    let raw = value("--net-latency")?;
+                    latency_ms = raw.parse().map_err(|_| {
+                        format!("--net-latency: `{raw}` is not a number of milliseconds\n{USAGE}")
+                    })?;
+                }
+                "--net-loss" => {
+                    let raw = value("--net-loss")?;
+                    loss_pct = raw
+                        .parse()
+                        .map_err(|_| format!("--net-loss: `{raw}` is not a percentage\n{USAGE}"))?;
                 }
                 "--connect" => {
                     let server = value("--connect")?;
                     options.net = Some(NetLaunch::Connect {
                         server,
                         password: None,
+                        latency_ms: 0,
+                        loss_pct: 0,
                     });
                 }
                 "--password" => password = Some(value("--password")?),
@@ -172,9 +196,19 @@ impl LaunchOptions {
                 other => return Err(format!("unknown argument `{other}`\n{USAGE}")),
             }
         }
+        if let Some(NetLaunch::Connect {
+            latency_ms: l,
+            loss_pct: p,
+            ..
+        }) = &mut options.net
+        {
+            (*l, *p) = (latency_ms, loss_pct);
+        }
         match &mut options.net {
             Some(
-                NetLaunch::Listen { password: p, .. } | NetLaunch::Connect { password: p, .. },
+                NetLaunch::Listen { password: p, .. }
+                | NetLaunch::Serve { password: p, .. }
+                | NetLaunch::Connect { password: p, .. },
             ) => {
                 *p = password;
             }

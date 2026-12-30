@@ -208,6 +208,7 @@ Notification.Message.NoProjectOpenForPlay: "Не відкрито жодного
 Notification.Message.FailedToWriteScene: "Не вдалося записати сцену: %{error}"
 Notification.Message.BuildingGame: "Збірка гри..."
 Notification.Message.PlayingInOwnWindow: "У цьому проєкті є код Rust, тому гра збирається й запускається в окремому вікні. «Зупинити» закриває його."
+Notification.Message.PlayingSession: "Увімкнено мережеву гру, тому гра збирається, а кожен гравець запускається у власному вікні. «Стоп» закриває їх."
 Notification.Message.GameStillRunning: "Гра ще працює у своєму вікні. Спочатку зупиніть її."
 Notification.Message.GameRunning: "Гра запущена — клацніть для керування, Esc для виходу"
 Notification.Message.CannotDetermineWorkspaceRoot: "Не вдається визначити корінь робочого простору — це збірка з вихідного коду?"
