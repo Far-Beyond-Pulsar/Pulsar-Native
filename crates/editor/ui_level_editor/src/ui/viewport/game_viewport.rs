@@ -117,6 +117,13 @@ impl GameViewport {
         shared_state: Arc<parking_lot::RwLock<LevelEditorState>>,
         cx: &mut Context<Self>,
     ) -> Self {
+        // Quitting the editor during Play ends the game as Stop does (its
+        // scripts get `end_play`), not by ending the process under its thread.
+        cx.on_app_quit(|this, _| {
+            this.game = None;
+            async {}
+        })
+        .detach();
         Self {
             shared_state,
             focus_handle: cx.focus_handle(),

@@ -69,6 +69,9 @@ pub(super) enum Stage {
 pub(super) struct Status {
     pub stage: Stage,
     pub paused: bool,
+    /// Pause and resume commands not yet applied: until then `paused` is what
+    /// the tab last asked for.
+    pending_pauses: u32,
     /// The game asked to quit, or can no longer run. It is not ticked again.
     pub quit_requested: bool,
     /// Why it can no longer be drawn. It is not ticked again.
@@ -177,7 +180,11 @@ impl GameThread {
 
     pub(super) fn set_paused(&self, paused: bool) {
         // Said at once, so that nothing reads the old value meanwhile.
-        self.status.lock().paused = paused;
+        {
+            let mut status = self.status.lock();
+            status.paused = paused;
+            status.pending_pauses += 1;
+        }
         self.send(Command::Pause(paused));
     }
 
@@ -320,11 +327,14 @@ impl Running {
                 self.size = (width, height);
             }
             Command::Asset(event) => self.game.asset_updated(&event),
-            Command::Pause(true) => {
-                self.game.pause();
-            }
-            Command::Pause(false) => {
-                self.game.resume();
+            Command::Pause(pause) => {
+                if pause {
+                    self.game.pause();
+                } else {
+                    self.game.resume();
+                }
+                let mut status = self.status.lock();
+                status.pending_pauses = status.pending_pauses.saturating_sub(1);
             }
             Command::Step(frames) => {
                 self.game.step(frames);
@@ -440,7 +450,10 @@ impl Running {
         let quit_requested = self.game.quit_requested();
         let draw_failure = self.game.draw_failure();
         let mut status = self.status.lock();
-        status.paused = paused;
+        // A command sent since `paused` was read has the say.
+        if status.pending_pauses == 0 {
+            status.paused = paused;
+        }
         status.quit_requested = quit_requested;
         status.draw_failure = draw_failure;
         status.problems.extend(problems);
