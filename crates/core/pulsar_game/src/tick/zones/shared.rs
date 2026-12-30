@@ -79,6 +79,7 @@ impl Shared {
             Word::Layers(here) => layers::hear_asks(world, from.0, here.clone()),
             Word::LayersDone(done) => layers::hear_done_by_all(world, done.clone()),
             Word::Parcel { .. } | Word::Kept { .. } | Word::Log(_) | Word::Search(_) => {}
+            Word::Frames(_) => {}
         }
     }
 

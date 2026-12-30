@@ -142,6 +142,14 @@ pub struct StructField {
     pub visibility: Visibility,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub doc: Option<String>,
+    /// The value a script's new struct has here; without one, the type's own
+    /// zero, or for another struct or enum, its default.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub default: Option<serde_json::Value>,
+    /// The field's place in a script value. Kept when fields are reordered or
+    /// renamed, so that saved values stay with their field.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slot: Option<u32>,
 }
 
 /// Struct type definition
@@ -182,6 +190,10 @@ pub enum VariantPayload {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 pub struct EnumVariant {
     pub name: String,
+    /// The number a script holds for this variant. Kept when variants are
+    /// reordered or renamed; without one, the variant's position.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub value: Option<i64>,
     #[serde(default)]
     pub payload: VariantPayload,
     #[serde(default, skip_serializing_if = "Option::is_none")]

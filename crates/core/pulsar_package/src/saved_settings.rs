@@ -1,18 +1,19 @@
-//! The project's saved settings, which ship as they are, and the files they
-//! name, which ship with them.
+//! The project's saved settings, which ship without those that are only the
+//! developer's, and the files they name, which ship with them.
 
 use std::path::Path;
 
 use engine_fs::virtual_fs;
 use engine_state::settings::{FieldType, NS_PROJECT};
 use pulsar_content::ENGINE_SETTINGS_DIR;
-use pulsar_settings::project::localization;
+use pulsar_settings::project::{localization, TAG_NOT_SHIPPED};
 
 use crate::PackageError;
 
 /// The settings saved from the editor's Project Settings
 /// ([`ENGINE_SETTINGS_DIR`]: the renderer's, its features'), content-relative,
-/// as the game loads them.
+/// as the game loads them. What a setting tagged [`TAG_NOT_SHIPPED`] holds is
+/// left out.
 pub fn files(project: &Path) -> Result<Vec<(String, Vec<u8>)>, PackageError> {
     let failed = |rel: &str, e: &dyn std::fmt::Display| {
         PackageError::Cook(format!("project settings {rel}: {e}"))
@@ -31,12 +32,44 @@ pub fn files(project: &Path) -> Result<Vec<(String, Vec<u8>)>, PackageError> {
             } else if entry.name.ends_with(".toml") {
                 let bytes =
                     virtual_fs::read_file(&project.join(&rel)).map_err(|e| failed(&rel, &e))?;
-                files.push((rel, bytes));
+                let shipped = without_developers_own(&rel, bytes);
+                files.push((rel, shipped));
             }
         }
     }
     files.sort_unstable();
     Ok(files)
+}
+
+/// The owner whose settings the file `rel` holds.
+fn owner_of(rel: &str) -> Option<&str> {
+    rel.strip_prefix(ENGINE_SETTINGS_DIR)?
+        .trim_start_matches('/')
+        .strip_suffix(".toml")
+}
+
+/// The settings file `rel` as the game gets it.
+fn without_developers_own(rel: &str, bytes: Vec<u8>) -> Vec<u8> {
+    let config = engine_state::settings::global_config();
+    pulsar_settings::register_all_settings(config);
+    let own: Vec<String> = owner_of(rel)
+        .and_then(|owner| config.list_settings(NS_PROJECT, owner))
+        .into_iter()
+        .flatten()
+        .filter(|setting| setting.tags.iter().any(|tag| tag == TAG_NOT_SHIPPED))
+        .map(|setting| setting.key)
+        .collect();
+    let text = std::str::from_utf8(&bytes).unwrap_or_default();
+    // A file the game cannot read either, which then runs on the defaults.
+    let Ok(mut saved) = text.parse::<toml::Table>() else {
+        return bytes;
+    };
+    let before = saved.len();
+    saved.retain(|key, _| !own.iter().any(|own| own == key));
+    match saved.len() == before {
+        true => bytes,
+        false => saved.to_string().into_bytes(),
+    }
 }
 
 /// The language the game's texts are written in, by the saved settings in
@@ -60,12 +93,9 @@ pub fn named_files(files: &[(String, Vec<u8>)]) -> Vec<(String, String)> {
     pulsar_settings::register_all_settings(config);
     let mut named = Vec::new();
     for (rel, bytes) in files {
-        let owner = rel
-            .strip_prefix(ENGINE_SETTINGS_DIR)
-            .and_then(|rel| rel.trim_start_matches('/').strip_suffix(".toml"));
         let text = std::str::from_utf8(bytes).unwrap_or_default();
         // A file the game cannot read either, which then runs on the defaults.
-        let (Some(owner), Ok(saved)) = (owner, text.parse::<toml::Table>()) else {
+        let (Some(owner), Ok(saved)) = (owner_of(rel), text.parse::<toml::Table>()) else {
             continue;
         };
         let declared = config.list_settings(NS_PROJECT, owner);
@@ -85,7 +115,29 @@ pub fn named_files(files: &[(String, Vec<u8>)]) -> Vec<(String, String)> {
 
 #[cfg(test)]
 mod tests {
+    use engine_state::settings::{NamespaceSchema, SchemaEntry};
+
     use super::*;
+
+    #[test]
+    fn the_developers_own_settings_do_not_ship() {
+        let config = engine_state::settings::global_config();
+        let text = |tag: &str| SchemaEntry::new("", "").tag(tag);
+        config
+            .register(
+                NS_PROJECT,
+                "saved_settings_test",
+                NamespaceSchema::new("Test", "")
+                    .setting("sdk", text(TAG_NOT_SHIPPED))
+                    .setting("app", text("other")),
+            )
+            .unwrap();
+        let rel = format!("{ENGINE_SETTINGS_DIR}/saved_settings_test.toml");
+        let ship = |text: &str| without_developers_own(&rel, text.as_bytes().to_vec());
+        assert_eq!(ship("app = \"1\"\nsdk = \"C:/x\""), b"app = \"1\"\n");
+        let kept = "# a note\napp = \"1\"";
+        assert_eq!(ship(kept), kept.as_bytes());
+    }
 
     #[test]
     fn the_source_language_is_the_saved_one_else_the_default() {

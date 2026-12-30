@@ -73,7 +73,12 @@ fn every_create_kind_adds_one_selected_object_with_its_components() {
         ("mesh_plane", &["StaticMeshComponent"]),
         ("sky", &["AtmosphereComponent"]),
         ("wind", &["WindComponent"]),
+        ("fluid_pond", &["FluidBodyComponent"]),
+        ("fluid_spring", &["FluidPortComponent"]),
+        ("fluid_drain", &["FluidPortComponent"]),
+        ("fluid_fire", &["FluidFireComponent"]),
         ("sprite2d", &["Sprite2DComponent"]),
+        ("tilemap2d", &["Tilemap2DComponent"]),
         ("physics2d.static_collider", &["Collider2DComponent"]),
         (
             "physics2d.body",
@@ -187,12 +192,17 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
             "spline",
             // Geometry uses splines when they are there, so it registers after.
             "geometry.model",
+            "sprites.tile_paint",
+            "physics.colliders",
             "physics2d.colliders",
             "voxel_sculpt",
             "terrain",
             "foliage",
             "npcs.navigation",
-            "bake.lighting"
+            "decals.place",
+            "bake.lighting",
+            "water.edit",
+            "fluids.edit"
         ]
     );
     let sections: Vec<_> = extend::level_component_sections()
@@ -231,6 +241,7 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
             "RayFogComponent",
             "PostProcessVolumeComponent",
             "ReflectionCaptureComponent",
+            "TimeOfDayComponent",
             "RayFogVolumeComponent",
             "FluidVolumeComponent",
             "WaterVolumeComponent",

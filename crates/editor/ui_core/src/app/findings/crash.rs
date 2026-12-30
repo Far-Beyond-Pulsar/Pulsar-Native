@@ -26,7 +26,7 @@ fn finding(report: &Report) -> Finding {
         .unwrap_or_default();
     let severity = match report.kind {
         ReportKind::UncleanExit => Severity::Warning,
-        ReportKind::Incident => Severity::Error,
+        ReportKind::Incident | ReportKind::SurvivedPanic => Severity::Error,
     };
     let folder = report.folder.clone();
     Finding::new(

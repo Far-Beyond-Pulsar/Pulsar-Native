@@ -15,21 +15,26 @@ use pulsar_scenedb::stream::{
 use pulsar_scenedb::ChangeRead;
 use pulsar_scenedb::{Entity, World};
 use pulsar_solids::Region;
+use pulsar_world_registry::component_id_for_class;
 use pulsar_world_registry::instances::decode_record;
 use pulsar_world_registry::{instance_engine_class, value_engine_class};
 use std::sync::Arc;
 
 use super::bodies::{bodies_of, set_awaited, Awaits};
-use super::changed::{Changed, Held};
+use super::changed::{Before, Changed, Held, Leaving};
 use super::events::{CellChanges, CellId, CellInfo};
 use super::grid::LevelGrid;
 use super::layers::{self, LayerState};
+use super::measured::Measuring;
 use super::missed::Told;
 use super::plan::{components_of, part_of, StreamedCells};
 use super::sources::{AreaState, SourceId, StreamingSource};
 use super::unload::Unloads;
 use super::written::Written;
-use super::{AsLoaded, Box3, StreamingClassRegistration, StreamingSettings};
+use super::{
+    AsLoaded, Box3, HowFar, SolidClassRegistration, StreamingClassRegistration, StreamingSettings,
+};
+use crate::scene::content::{is_arriving, set_incomplete};
 use crate::scene::runtime_level::{
     component_records_of, persisted_components, ComponentRecord, HydrationProgress, LevelHydration,
 };
@@ -52,7 +57,7 @@ pub(super) enum Presence {
     Out,
     In,
     /// Its cell is out, and it leaves too once no script holds something of it
-    /// ([`LevelStreaming::look_again`]).
+    /// and it is known how far it goes ([`LevelStreaming::look_again`]).
     Waits,
     /// It does not leave with its cell: play changed it in a way that cannot be
     /// written down ([`super::changed`]), or [`LevelStreaming::keep`] was asked.
@@ -119,6 +124,8 @@ pub struct LevelStreaming {
     pub(super) units: Vec<Presence>,
     /// The units play changed that left, as they were then.
     pub(super) changed: HashMap<usize, Changed>,
+    /// How far units go that wait for that, by unit.
+    measuring: HashMap<usize, Measuring>,
     /// Whether what play changed may leave.
     pub(super) changed_leaves: bool,
     /// `None`: nothing is held.
@@ -142,6 +149,9 @@ pub struct LevelStreaming {
     pub(super) destroyed: HashSet<String>,
     /// What scripts were told of the objects they looked for ([`Self::missed`]).
     pub(super) told_missed: Told,
+    /// Cells of scenery that play changed. Once out, they come and go as far as
+    /// what is no scenery.
+    changed_scenery: BTreeSet<usize>,
     /// The component instances play wrote to.
     written: Written,
     /// The cells whose objects [`Self::keep`] or [`Self::give_way`] has read.
@@ -159,6 +169,9 @@ pub struct LevelStreaming {
     lacking: Vec<ChunkId>,
     /// The ground bodies wait for, as [`Self::hold_bodies`] said last.
     awaited: Vec<Awaits>,
+    /// The solid objects of cells that are in, by cell, which are made of what
+    /// they show, while that is still loading.
+    unshown: Vec<(usize, Entity)>,
     /// The cells asked of the store for the units that outlasted them. The grid
     /// may have asked for one too: it is read once.
     pub(super) late: HashSet<usize>,
@@ -186,6 +199,7 @@ impl LevelStreaming {
             grid,
             units: vec![Presence::Out; plan.units.len()],
             changed: HashMap::new(),
+            measuring: HashMap::new(),
             changed_leaves: false,
             held: None,
             held_now: None,
@@ -196,6 +210,7 @@ impl LevelStreaming {
             leftover: Vec::new(),
             destroyed: std::mem::take(&mut plan.gone),
             told_missed: Told::default(),
+            changed_scenery: BTreeSet::new(),
             written: Written::default(),
             lent: Vec::new(),
             work: HashMap::new(),
@@ -203,6 +218,7 @@ impl LevelStreaming {
             unreadable: HashSet::new(),
             lacking: Vec::new(),
             awaited: Vec::new(),
+            unshown: Vec::new(),
             late: HashSet::new(),
             late_next: BTreeSet::new(),
             arrived: Vec::new(),
@@ -215,6 +231,17 @@ impl LevelStreaming {
     /// The sizes the level's cells were made with.
     pub fn settings(&self) -> StreamingSettings {
         self.plan.settings
+    }
+
+    /// Bring in what is only there to be seen
+    /// ([`crate::scene::ClassSpec::scenery`]) from `part` of the level's range,
+    /// a tenth to four times. A level starts with all of it, 1. Nothing else comes or
+    /// goes for it. A cell of scenery that play changed leaves once and is no scenery
+    /// after that: what play did is there from as far on every machine.
+    pub fn set_scenery_distance(&mut self, part: f64) {
+        let part = if part.is_finite() { part } else { 1.0 };
+        self.grid
+            .set_scenery_distance(self.plan.settings, part.clamp(0.1, 4.0));
     }
 
     /// `(in the world, all)` cells.
@@ -330,6 +357,7 @@ impl LevelStreaming {
             && self.arrived.is_empty()
             && self.leftover.is_empty()
             && !self.is_look_due()
+            && !self.changed_scenery.iter().any(|cell| self.is_out(*cell))
             && !self.grid.grid.has_work()
     }
 
@@ -343,6 +371,24 @@ impl LevelStreaming {
     fn is_look_due(&self) -> bool {
         let first = self.waiting.first_key_value();
         first.is_some_and(|((at, ..), _)| *at <= self.played)
+    }
+
+    fn is_out(&self, cell: usize) -> bool {
+        self.grid.state(cell) == ChunkState::Out
+            && !self.reading.contains_key(&cell)
+            && !self.work.contains_key(&cell)
+    }
+
+    /// What play changed is no scenery any more, as soon as its cell is out.
+    fn follow_changed_scenery(&mut self) {
+        for cell in std::mem::take(&mut self.changed_scenery) {
+            if self.is_out(cell) {
+                self.grid.make_ordinary(cell);
+                self.plan.cells[cell].scenery = false;
+            } else {
+                self.changed_scenery.insert(cell);
+            }
+        }
     }
 
     /// Look at what the layers are set to ([`layers`]). [`Self::step`] does it too;
@@ -881,6 +927,30 @@ impl LevelStreaming {
         self.lacking.retain(is_out);
     }
 
+    /// Of the `objects` that `cell` just brought, those that are made of what
+    /// they show are not solid before that is loaded.
+    fn watch_shown(&mut self, world: &World, cell: usize, objects: &[Entity]) {
+        if self.plan.cells[cell].solid == Box3::EMPTY {
+            return;
+        }
+        let classes = pulsar_plugins::registered::<SolidClassRegistration>();
+        let classes: Vec<_> = classes
+            .filter_map(|class| Some((component_id_for_class(class.class_name)?, class.reach)))
+            .collect();
+        let is_shown = |object: Entity| {
+            attachments::instances(world, object)
+                .into_iter()
+                .any(|instance| {
+                    classes.iter().any(|(component, reach)| {
+                        let value = world.get_dyn(instance, *component);
+                        value.is_some_and(|value| reach(value) == Some(HowFar::Shown))
+                    })
+                })
+        };
+        let shown = objects.iter().copied().filter(|&object| is_shown(object));
+        self.unshown.extend(shown.map(|object| (cell, object)));
+    }
+
     /// Say in `world` which ground is still to come, so that the bodies that
     /// would touch it, and no others, stay where they are until it is there
     /// ([`super::bodies`]). It is read before anything else. Over ground that
@@ -890,8 +960,15 @@ impl LevelStreaming {
     pub fn hold_bodies(&mut self, world: &World) {
         self.pass_over_what_came();
         self.awaited.clear();
-        for chunk in &self.lacking {
-            let cell = self.grid.cell(*chunk);
+        self.unshown
+            .retain(|(_, object)| world.is_alive(*object) && is_arriving(world, *object));
+        let lacking: Vec<usize> = self.lacking.iter().map(|it| self.grid.cell(*it)).collect();
+        // Whether or not a body is there: it costs nothing, and lasts only as
+        // long as they load.
+        let mut unshown: Vec<usize> = self.unshown.iter().map(|(cell, _)| *cell).collect();
+        unshown.retain(|cell| !lacking.contains(cell));
+        unshown.dedup();
+        for cell in lacking.into_iter().chain(unshown) {
             if let (true, Some(store)) = (self.reading.contains_key(&cell), &self.plan.store) {
                 store.hurry(cell);
             }
@@ -1047,6 +1124,7 @@ impl LevelStreaming {
 
     fn work_until(&mut self, world: &mut World, started: Instant, budget: Duration) -> bool {
         loop {
+            self.follow_changed_scenery();
             self.take_read(false);
             self.take_late(world, started, budget);
             if let Some(order) = self.grid.grid.next(self.now) {
@@ -1110,6 +1188,11 @@ impl LevelStreaming {
             }
         };
         let cell = self.grid.cell(chunk);
+        let objects = match &did {
+            Did::More(Work::Load(loading)) => Some(loading.hydration.spawned()),
+            _ => None,
+        };
+        set_incomplete(world, cell, objects);
         let outcome = match did {
             Did::More(work) => {
                 self.work.insert(cell, work);
@@ -1315,6 +1398,7 @@ impl LevelStreaming {
             Ok(HydrationProgress::More) => Did::More(Work::Load(loading)),
             Ok(HydrationProgress::Done(_)) => {
                 self.take_out_destroyed(world, &loading);
+                self.watch_shown(world, cell, loading.hydration.spawned());
                 for unit in self.plan.cells[cell].units.clone() {
                     if self.units[unit] != Presence::Stays {
                         self.units[unit] = Presence::In;
@@ -1440,7 +1524,9 @@ impl LevelStreaming {
         };
         let mut tops = Vec::new();
         let mut all = Vec::with_capacity(trees.len());
-        let mut as_authored = true;
+        // One that left with its layer is asked for more when it is to leave by
+        // distance.
+        let mut as_authored = came.as_ref().is_none_or(|came| !came.is_unasked);
         // Nothing but what the level put there, and whole.
         let mut is_whole = true;
         for tree in trees {
@@ -1493,11 +1579,27 @@ impl LevelStreaming {
             let members = level.objects[range].to_vec();
             let components = components_of(&level.components, &members);
             let as_level_has_it = part_of(&level, members, components);
-            let settings = self.plan.settings;
-            match super::changed::record(world, &all, &level, as_level_has_it, settings, is_off) {
-                Some(changed) => self.changed.insert(unit, changed),
-                None => return Presence::Stays,
+            let before = Before {
+                level: &level,
+                unit: as_level_has_it,
+                came_with: authored,
+                written: &self.written,
+                measuring: self.measuring.remove(&unit),
             };
+            let settings = self.plan.settings;
+            match super::changed::record(world, &all, before, settings, is_off) {
+                Leaving::As(changed) => self.changed.insert(unit, changed),
+                Leaving::Stays => return Presence::Stays,
+                Leaving::Unknown(measuring) => {
+                    let objects = all.iter().flatten().map(|(_, entity)| *entity).collect();
+                    self.measuring.insert(unit, measuring);
+                    self.wait(cell, unit, objects);
+                    return Presence::Waits;
+                }
+            };
+            if self.plan.cells[cell].scenery {
+                self.changed_scenery.insert(cell);
+            }
         }
         if tops.is_empty() {
             return Presence::Out;
@@ -1585,8 +1687,18 @@ fn has_authored_components(
                 attachments::is_enabled(world, instance) == record.enabled
                     && attachments::meta(world, instance)
                         .is_some_and(|meta| meta.class_name == record.class_name)
-                    && (!written.contains(instance) || has_authored_value(world, instance, record))
+                    && has_value_of(world, instance, &record, written)
             })
+}
+
+/// Whether `instance` still has the value it came in with, which `record` says.
+pub(super) fn has_value_of(
+    world: &World,
+    instance: Entity,
+    record: &ComponentRecord,
+    written: &Written,
+) -> bool {
+    !written.contains(instance) || has_authored_value(world, instance, record.clone())
 }
 
 /// Whether the value of `instance` is what a load makes of `record`, as far as

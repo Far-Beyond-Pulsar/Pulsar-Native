@@ -172,6 +172,11 @@ pub struct Step {
     /// The upward speed it jumps with if it stands on something; 0 for none.
     pub jump: f32,
     pub crouch: bool,
+    /// How far its animation takes it in this step, besides where it goes:
+    /// metres, x, up and z as if it stood level
+    /// ([`Drawn`](crate::motion::Drawn)). Each machine says what its own
+    /// animation does; where they differ, the server's stand corrects it.
+    pub drawn: [f32; 3],
     /// The capsule's height it asks for, and what it has standing.
     pub height: f32,
     pub standing_height: f32,

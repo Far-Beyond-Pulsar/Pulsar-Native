@@ -356,7 +356,40 @@ impl FileManagerDrawer {
     /// "copy" suffix, so nothing is overwritten; a cut item already in
     /// `folder` stays put. Returns where the items went, or are going: copies
     /// are made in the background.
+    ///
+    /// What names a cut item keeps its old path: [`Self::paste_updating`] does not.
     pub fn paste_into(&mut self, folder: &Path, cx: &mut Context<Self>) -> Vec<PathBuf> {
+        self.paste(folder, &mut Vec::new(), cx)
+    }
+
+    /// [`Self::paste_into`], which also gives the files that name a cut item its new path.
+    pub fn paste_updating(&mut self, folder: &Path, cx: &mut Context<Self>) {
+        let cut = match &self.clipboard {
+            Some((items, true)) => items.clone(),
+            _ => {
+                self.paste_into(folder, cx);
+                return;
+            }
+        };
+        let planned = cut.into_iter().filter_map(|item| {
+            let to = cloud_join(folder, item.file_name()?.to_str()?);
+            (to != item).then_some((item, to))
+        });
+        let folder = folder.to_path_buf();
+        self.move_updating(planned.collect(), cx, move |drawer, cx| {
+            let mut moved = Vec::new();
+            drawer.paste(&folder, &mut moved, cx);
+            moved
+        });
+    }
+
+    /// [`Self::paste_into`]. What it moved is added to `moved`, from where and to where.
+    fn paste(
+        &mut self,
+        folder: &Path,
+        moved: &mut Vec<(PathBuf, PathBuf)>,
+        cx: &mut Context<Self>,
+    ) -> Vec<PathBuf> {
         let Some((items, is_cut)) = self.clipboard.clone() else {
             return Vec::new();
         };
@@ -395,6 +428,7 @@ impl FileManagerDrawer {
             match level_files::rename(item, &target) {
                 Ok(()) => {
                     open_tabs::renamed(item, &target, cx);
+                    moved.push((item.clone(), target.clone()));
                     pasted.push(target);
                 }
                 Err(error) => tracing::error!("paste: {}", error),
@@ -412,32 +446,18 @@ impl FileManagerDrawer {
 
     /// Rename `old` to `new_name` in the same folder, carrying its colour and
     /// other metadata. Refuses an invalid name or one already taken.
+    ///
+    /// What names `old` keeps the old path: [`Self::rename_updating`] does not.
     pub fn rename_path(
         &mut self,
         old: &Path,
         new_name: &str,
         cx: &mut Context<Self>,
     ) -> Result<PathBuf, String> {
-        let new_name = new_name.trim();
-        if new_name.is_empty() {
-            return Err("A name is required".into());
-        }
-        if new_name.contains(INVALID_NAME_CHARS) {
-            return Err("Invalid file name".into());
-        }
-        if old.file_name().and_then(|n| n.to_str()) == Some(new_name) {
+        if self.may_rename(old, new_name, cx)? == old {
             return Ok(old.to_path_buf());
         }
-        if let Some(parent) = old.parent() {
-            let new = cloud_join(parent, new_name);
-            if exists(&new) && !same_file(old, &new) {
-                return Err(format!("{new_name} already exists"));
-            }
-            if let Some(reason) = open_tabs::rename_refused(old, &new, cx) {
-                file_tabs::say_refused(reason.clone(), cx);
-                return Err(reason);
-            }
-        }
+        let new_name = new_name.trim();
         let new = self
             .operations
             .rename_item(old, new_name)
@@ -455,6 +475,35 @@ impl FileManagerDrawer {
             self.selected_items.insert(new.clone());
         }
         self.files_changed(cx);
+        Ok(new)
+    }
+
+    /// The path `old` gets when it is renamed to `new_name`, or why it may not be.
+    pub(crate) fn may_rename(
+        &self,
+        old: &Path,
+        new_name: &str,
+        cx: &mut App,
+    ) -> Result<PathBuf, String> {
+        let new_name = new_name.trim();
+        if new_name.is_empty() {
+            return Err("A name is required".into());
+        }
+        if new_name.contains(INVALID_NAME_CHARS) {
+            return Err("Invalid file name".into());
+        }
+        if old.file_name().and_then(|n| n.to_str()) == Some(new_name) {
+            return Ok(old.to_path_buf());
+        }
+        let parent = old.parent().ok_or("No parent directory")?;
+        let new = cloud_join(parent, new_name);
+        if exists(&new) && !same_file(old, &new) {
+            return Err(format!("{new_name} already exists"));
+        }
+        if let Some(reason) = open_tabs::rename_refused(old, &new, cx) {
+            file_tabs::say_refused(reason.clone(), cx);
+            return Err(reason);
+        }
         Ok(new)
     }
 

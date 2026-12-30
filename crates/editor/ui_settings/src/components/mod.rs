@@ -5,6 +5,7 @@
 
 mod background;
 mod content;
+mod disk_usage;
 mod fields;
 mod game;
 mod multiuser;
@@ -41,6 +42,7 @@ const SIDEBAR_WIDTH: f32 = 280.0;
 
 pub struct SettingsScreen {
     temp_files: temp_files::TempFiles,
+    disk_usage: disk_usage::DiskUsage,
     /// The window's one question at a time.
     pub(crate) confirm: ConfirmHost,
     pub(crate) ai_connections: Option<gpui::AnyView>,
@@ -93,6 +95,8 @@ pub struct SettingsScreen {
     pub(crate) multiuser: Option<crate::utils::multiuser::MultiUserSettings>,
     /// The Game page's asset pickers, by key.
     pub(crate) game_pickers: HashMap<String, game::GamePicker>,
+    /// Where a new Always Include entry is typed.
+    pub(crate) always_include: Option<game::EntryInput>,
     /// The classes the game instance picker offers.
     pub(crate) instance_classes: Vec<String>,
     /// The `default_map` setting `game` was last probed for.
@@ -181,12 +185,14 @@ impl SettingsScreen {
         let mut this = Self {
             ai_connections: None,
             temp_files: Default::default(),
+            disk_usage: Default::default(),
             confirm: ConfirmHost::new(cx),
             kind,
             project_path,
             game: None,
             multiuser: None,
             game_pickers: HashMap::new(),
+            always_include: None,
             instance_classes: Vec::new(),
             probed_map: crate::utils::game::default_map(),
             reading: None,

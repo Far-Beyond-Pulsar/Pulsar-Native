@@ -42,6 +42,8 @@ mod identity;
 mod logs;
 #[cfg(test)]
 mod logs_tests;
+#[cfg(test)]
+mod match_tests;
 mod merge;
 mod online;
 #[cfg(test)]
@@ -89,7 +91,7 @@ use pulsar_scenedb::{Entity, World};
 
 use crate::scripting::ScriptDriver;
 use crate::tick::TickLoop;
-use crate::zones::ZoneMap;
+use crate::zones::{Zone, ZoneMap};
 
 pub use pulsar_class::replication::Replicated;
 
@@ -197,6 +199,8 @@ pub(crate) struct NetSettings {
     pub port: u16,
     pub timeout_us: u64,
     pub max_players: usize,
+    /// Of those, how many may come from one address.
+    pub max_per_address: usize,
     pub send_interval_us: u64,
     pub bytes_per_s: u64,
     pub burst_bytes: u64,
@@ -229,6 +233,7 @@ impl NetSettings {
             port: read(keys::PORT) as u16,
             timeout_us: read(keys::TIMEOUT_S) * 1_000_000,
             max_players: read(keys::MAX_PLAYERS) as usize,
+            max_per_address: read(keys::MAX_PER_ADDRESS) as usize,
             send_interval_us: 1_000_000 / send_hz,
             bytes_per_s: read(keys::BUDGET_KB) * 1024,
             burst_bytes: read(keys::BURST_KB) * 1024,
@@ -344,6 +349,14 @@ impl NetSession {
             Side::Client(_) | Side::Joining(_) => None,
         };
         server.into_iter().flat_map(|it| it.objects.keys().copied())
+    }
+
+    /// The zone that has what `copy` is a copy of.
+    pub(crate) fn zone_of_copy(&self, copy: Entity) -> Option<Zone> {
+        match &self.side {
+            Side::Server { server, .. } => server.across.as_ref()?.whose(copy),
+            Side::Client(_) | Side::Joining(_) => None,
+        }
     }
 
     /// The borders between the zones of the world are those of `map` now.

@@ -3,6 +3,7 @@
 use std::collections::BTreeSet;
 use std::path::Path;
 
+use engine_backend::scene::level_streaming::layers::LAYER_PROP;
 use engine_backend::scene::{new_scene, SceneWorldExt as _};
 use engine_fs::watchers::Touched;
 use level_files::Region;
@@ -20,7 +21,7 @@ use crate::scene_edit::objects::{
     set_name, update_object,
 };
 use crate::scene_edit::outside::{self, Choice, Report};
-use crate::scene_edit::split_files::{closed_objects, closings, files_of};
+use crate::scene_edit::split_files::{closed_objects, closings, files_of, layers_of};
 use crate::state::outside::look;
 use crate::state::regions::{open_prepared, SLICE};
 use crate::ui::save::save_now;
@@ -225,6 +226,17 @@ fn a_closed_region_changes_only_its_heads() {
     assert_eq!(closed_name().as_deref(), Some("Inn"));
     assert_eq!(editor.id("Inn"), None);
 
+    // Its layer can be chosen all the same.
+    let layers = || layers_of(&editor.state.read().scene.world());
+    assert!(layers().is_empty());
+    elsewhere(&editor.level, |world| {
+        let mut object = get_object(world, &id).unwrap();
+        object.props.insert(LAYER_PROP.to_owned(), "Night".into());
+        assert!(update_object(world, object));
+    });
+    assert_eq!(report(&editor, &[]), Report::default());
+    assert_eq!(layers(), BTreeSet::from(["Night".to_owned()]));
+
     // It is moved into an open region, and comes in.
     elsewhere(&editor.level, |world| {
         let mut object = get_object(world, &id).unwrap();
@@ -234,6 +246,13 @@ fn a_closed_region_changes_only_its_heads() {
     assert_eq!(report(&editor, &[]), Report::default());
     assert_eq!(closed_name(), None);
     assert_eq!(editor.id("Inn").as_ref(), Some(&id));
+    assert_eq!(layers().len(), 1);
+
+    // The editor closes its region itself.
+    let start = BTreeSet::from([Region { x: 0, z: 0 }]);
+    editor.state.write().scene.close_regions(&start).unwrap();
+    assert_eq!(closed_name().as_deref(), Some("Inn"));
+    assert_eq!(layers().len(), 1);
 }
 
 /// What was read is older than what is known of the files then. The next save

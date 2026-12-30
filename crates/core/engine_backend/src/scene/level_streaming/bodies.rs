@@ -17,6 +17,8 @@ use pulsar_solids::{
     SolidsRegistration,
 };
 
+use crate::scene::content::clear_incomplete;
+
 /// Something that falls or walks, and so needs what is solid around it.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct StreamingBody {
@@ -183,6 +185,7 @@ pub(super) fn set_awaited(world: &World, now: &[Awaits], spaces: &[(Entity, Plac
 pub fn clear(world: &World) {
     set_awaited(world, &[], &[]);
     world.extension::<Shared>().0.state().is_there = false;
+    clear_incomplete(world);
 }
 
 #[cfg(test)]

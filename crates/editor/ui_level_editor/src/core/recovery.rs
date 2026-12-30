@@ -10,7 +10,9 @@
 //! A copy is what [`crate::hand_over`] hands to the editor that starts next, so
 //! restoring it is loading a level with that. What a plugin's save hook writes
 //! beside a level is in it only where the plugin keeps it
-//! ([`crate::extend::KeptEdits`]: painted plants; new voxel edits are not).
+//! ([`crate::extend::KeptEdits`]: painted plants). Voxel edits need no such
+//! thing: the level lists the ones its edit files do not have yet, so the copy
+//! has them.
 //!
 //! Each level has a folder of two generations, `a` and `b`: one is written
 //! while the manifest names the other, so a crash leaves a whole copy.
@@ -278,6 +280,34 @@ mod tests {
 
         state.write().scene.has_unsaved_changes = false;
         assert_eq!(write(&root, &state, None), Ok(false));
+    }
+
+    /// A stroke of a plugin's tool (voxel sculpting) changes no object the
+    /// editor's own commands touch.
+    #[test]
+    fn a_plugins_edit_alone_is_kept() {
+        #[derive(Debug)]
+        struct Stroke;
+        impl crate::extend::ExtensionUndo for Stroke {
+            fn label(&self) -> String {
+                "Stroke".into()
+            }
+            fn undo(&mut self, _: &mut crate::state::SceneDomain) -> bool {
+                true
+            }
+            fn redo(&mut self, _: &mut crate::state::SceneDomain) -> bool {
+                true
+            }
+        }
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().join("recovery");
+        let path = project.path().join("town.level");
+        let state = level_with_unsaved_changes(&path);
+        state.write().scene.has_unsaved_changes = false;
+
+        state.write().scene.commit_extension_edit(Box::new(Stroke));
+        assert!(state.read().scene.is_unsaved());
+        assert_eq!(write(&root, &state, None), Ok(true));
     }
 
     /// What one recovery copy of a large level takes, off the UI thread. The
