@@ -1281,7 +1281,6 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "glam 0.33.12",
- "gpui-ce",
  "helio",
  "helio-bake",
  "helio-mesh-api",
@@ -1289,7 +1288,6 @@ dependencies = [
  "lights_component",
  "lz4_flex",
  "meshes_component",
- "parking_lot",
  "profiling_api",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -1300,7 +1298,6 @@ dependencies = [
  "serde_json",
  "tracing",
  "twox-hash",
- "ui_common",
  "wgpu",
 ]
 
@@ -1313,9 +1310,7 @@ dependencies = [
  "editor_task_queue",
  "engine_backend",
  "gpui-ce",
- "helio-bake",
  "parking_lot",
- "pulsar_scene_model",
  "rust-i18n",
  "serde_json",
  "tool_registry",
