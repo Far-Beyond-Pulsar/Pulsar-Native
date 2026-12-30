@@ -70,6 +70,8 @@ fn feature_tree(selection: &[&str], features: &[String], dev: bool) -> Result<St
     };
     command.args([
         "tree", "--edges", edges, "--prefix", "none", "--format", "{p}|{f}",
+        // The lines are parsed, so no colour even where `CARGO_TERM_COLOR` asks for it.
+        "--color", "never",
     ]);
     for package in selection {
         command.args(["-p", package]);

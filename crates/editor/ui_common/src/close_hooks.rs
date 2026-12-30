@@ -133,6 +133,32 @@ pub fn wait_for_writes_on_quit(cx: &mut App) {
     .detach();
 }
 
+type Discard = Rc<dyn Fn(&mut App) -> bool>;
+
+#[derive(Default)]
+struct DiscardHooks(Vec<(WindowId, Discard)>);
+
+impl Global for DiscardHooks {}
+
+/// Run `hook` when the person throws away the unsaved changes of `window` (it
+/// closes, or the editor quits). A hook returns `false` once what it belongs to
+/// is gone, and is dropped.
+pub fn on_discard(window: &Window, hook: impl Fn(&mut App) -> bool + 'static, cx: &mut App) {
+    cx.default_global::<DiscardHooks>()
+        .0
+        .push((window.window_handle().window_id(), Rc::new(hook)));
+}
+
+/// Tell the hooks of `window`, or of every window, that its changes go.
+pub fn discarding(window: Option<WindowId>, cx: &mut App) {
+    let hooks = std::mem::take(&mut cx.default_global::<DiscardHooks>().0);
+    let kept: Vec<_> = hooks
+        .into_iter()
+        .filter(|(of, hook)| window.is_some_and(|window| window != *of) || hook(cx))
+        .collect();
+    cx.default_global::<DiscardHooks>().0.extend(kept);
+}
+
 /// Run `window`'s hooks and remove it, asking no guard.
 pub fn close_window_now(window: &mut Window, cx: &mut App) {
     let id = window.window_handle().window_id();

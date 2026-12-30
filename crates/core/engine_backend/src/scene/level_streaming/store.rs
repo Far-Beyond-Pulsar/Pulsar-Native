@@ -19,6 +19,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::plan::{part_of, StreamedCells};
+use crate::scene::game_hooks;
+use crate::scene::runtime_level::{component_records_of, persisted_components};
 
 /// Where a cell is in the file.
 #[derive(Clone, Copy, Debug)]
@@ -197,6 +199,23 @@ impl StreamedCells {
     }
 }
 
+/// Ask what the components of a cell will about their assets, so that the
+/// thread that brings it in finds the answers kept
+/// ([`game_hooks::read_assets_ahead`]). Only what is kept for longer than one
+/// load helps a cell: it is brought in whenever a viewer comes near.
+fn read_assets_of(cell: &SceneFile) {
+    let persisted = persisted_components(&cell.components);
+    let records: Vec<_> = cell
+        .objects
+        .iter()
+        .flat_map(|object| component_records_of(&persisted, object))
+        .collect();
+    let records = records
+        .iter()
+        .map(|record| (record.class_name.as_str(), &record.data));
+    game_hooks::read_assets_ahead(&Default::default(), records);
+}
+
 pub(super) fn serve(mut source: Source, level: SceneFile) -> std::io::Result<CellStore> {
     let (wanted, asked) = std::sync::mpsc::channel::<(usize, Extent)>();
     let (answer, read) = std::sync::mpsc::channel();
@@ -208,6 +227,9 @@ pub(super) fn serve(mut source: Source, level: SceneFile) -> std::io::Result<Cel
                 .read(extent)
                 .map_err(|e| e.to_string())
                 .and_then(|bytes| decode(&level, &bytes));
+            if let Ok(cell) = &objects {
+                read_assets_of(cell);
+            }
             if answer.send((cell, objects.map(Arc::new))).is_err() {
                 return;
             }

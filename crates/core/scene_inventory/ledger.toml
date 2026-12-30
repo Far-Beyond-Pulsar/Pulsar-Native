@@ -566,7 +566,7 @@ status = "unverified"
 [[buffer]]
 key = "object_frame"
 producers = ["ObjectFrame"]
-consumers = ["engine_backend"]
+consumers = ["helio-scene-join"]
 owner = "ObjectFrame"
 disposition = "keep: the kind's own, moved with it into its plugin (plugin-migration.md Phases B and C)"
 target_contract = "Phase C; plugin-migration.md"
@@ -576,7 +576,7 @@ status = "unverified"
 [[buffer]]
 key = "object_parent"
 producers = ["ObjectParent"]
-consumers = ["engine_backend"]
+consumers = ["helio-scene-join"]
 owner = "ObjectParent"
 disposition = "keep: the kind's own, moved with it into its plugin (plugin-migration.md Phases B and C)"
 target_contract = "Phase C; plugin-migration.md"

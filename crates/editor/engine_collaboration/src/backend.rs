@@ -34,6 +34,21 @@ pub trait SceneBackend: Send + 'static {
     /// glides a remotely moved object) needs to tell a change another
     /// participant made from the adapter's own rollbacks and replays.
     fn applying(&mut self, _scope: Option<ApplyScope>) {}
+    /// Apply a plugin's change to what it holds for object `id`
+    /// ([`crate::Edit::Plugin`]) and give the data that takes it back, empty
+    /// when nothing changed. The data must say what is to be true afterwards
+    /// (not what to do to what is there), so that two participants who make
+    /// the same change, or one who joins halfway, end with the same thing.
+    fn plugin_apply(&mut self, _id: &str, kind: &str, _data: &[u8]) -> Result<Vec<u8>, String> {
+        Err(format!("nothing here takes '{kind}' edits"))
+    }
+    /// What plugins hold that no node says, as `(object, kind, data)` changes
+    /// that [`Self::plugin_apply`] takes: what someone joining has to be told
+    /// besides the nodes. Each data is at most
+    /// [`crate::ops::MAX_PLUGIN_DATA`] bytes.
+    fn plugin_state(&self) -> Vec<(String, String, Vec<u8>)> {
+        Vec::new()
+    }
 }
 
 /// What an op being applied is.

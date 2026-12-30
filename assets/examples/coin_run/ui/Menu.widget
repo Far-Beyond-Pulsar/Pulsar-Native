@@ -1,0 +1,594 @@
+{
+  "format": 1,
+  "id": "c0111a00-0000-4000-8000-0000000000f1",
+  "design_size": [
+    1920,
+    1080
+  ],
+  "description": "Coin Run's title menu and options menu. The script of the Menu class shows one panel at a time.",
+  "parameters": [
+    {
+      "id": 1,
+      "name": "Main",
+      "type": "choice",
+      "default": "visible",
+      "targets": [
+        {
+          "node": 2,
+          "prop": "visibility"
+        }
+      ]
+    },
+    {
+      "id": 2,
+      "name": "Options",
+      "type": "choice",
+      "default": "collapsed",
+      "targets": [
+        {
+          "node": 11,
+          "prop": "visibility"
+        }
+      ]
+    },
+    {
+      "id": 3,
+      "name": "Window",
+      "type": "text",
+      "default": "Window: Borderless",
+      "targets": [
+        {
+          "node": 15,
+          "prop": "text"
+        }
+      ]
+    },
+    {
+      "id": 4,
+      "name": "VSync",
+      "type": "text",
+      "default": "VSync: On",
+      "targets": [
+        {
+          "node": 17,
+          "prop": "text"
+        }
+      ]
+    },
+    {
+      "id": 5,
+      "name": "FrameRate",
+      "type": "text",
+      "default": "Frame rate: No limit",
+      "targets": [
+        {
+          "node": 19,
+          "prop": "text"
+        }
+      ]
+    },
+    {
+      "id": 6,
+      "name": "Upscaling",
+      "type": "text",
+      "default": "Upscaling: auto",
+      "targets": [
+        {
+          "node": 21,
+          "prop": "text"
+        }
+      ]
+    },
+    {
+      "id": 7,
+      "name": "Bloom",
+      "type": "text",
+      "default": "Bloom: On",
+      "targets": [
+        {
+          "node": 23,
+          "prop": "text"
+        }
+      ]
+    }
+  ],
+  "next_node_id": 28,
+  "next_param_id": 8,
+  "root": {
+    "id": 1,
+    "name": "Root",
+    "kind": "canvas",
+    "children": [
+      {
+        "id": 2,
+        "name": "MainPanel",
+        "kind": "border",
+        "props": {
+          "background": "#1b1f2aee",
+          "border_color": "#ffffff22",
+          "border_width": 1,
+          "corner_radius": [
+            12,
+            12,
+            12,
+            12
+          ]
+        },
+        "slot": {
+          "anchor_min": [
+            0.5,
+            0.55
+          ],
+          "anchor_max": [
+            0.5,
+            0.55
+          ],
+          "offsets": [
+            0,
+            0,
+            460,
+            0
+          ],
+          "alignment": [
+            0.5,
+            0.5
+          ],
+          "auto_size": true
+        },
+        "children": [
+          {
+            "id": 3,
+            "name": "MainPanelBox",
+            "kind": "vertical_box",
+            "slot": {
+              "padding": [
+                32,
+                32,
+                32,
+                20
+              ]
+            },
+            "children": [
+              {
+                "id": 4,
+                "name": "Title",
+                "kind": "text",
+                "props": {
+                  "text": "COIN RUN",
+                  "font_size": 44,
+                  "justify": "center",
+                  "color": "#f2f4f8",
+                  "weight": "bold"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    24
+                  ]
+                }
+              },
+              {
+                "id": 5,
+                "name": "PlayButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636",
+                  "default_focus": true
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 6,
+                    "name": "PlayLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Play",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 7,
+                "name": "OptionsButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 8,
+                    "name": "OptionsLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Options",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 9,
+                "name": "QuitButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 10,
+                    "name": "QuitLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Quit",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": 11,
+        "name": "OptionsPanel",
+        "kind": "border",
+        "props": {
+          "background": "#1b1f2aee",
+          "border_color": "#ffffff22",
+          "border_width": 1,
+          "corner_radius": [
+            12,
+            12,
+            12,
+            12
+          ],
+          "visibility": "collapsed"
+        },
+        "slot": {
+          "anchor_min": [
+            0.5,
+            0.55
+          ],
+          "anchor_max": [
+            0.5,
+            0.55
+          ],
+          "offsets": [
+            0,
+            0,
+            460,
+            0
+          ],
+          "alignment": [
+            0.5,
+            0.5
+          ],
+          "auto_size": true
+        },
+        "children": [
+          {
+            "id": 12,
+            "name": "OptionsPanelBox",
+            "kind": "vertical_box",
+            "slot": {
+              "padding": [
+                32,
+                32,
+                32,
+                20
+              ]
+            },
+            "children": [
+              {
+                "id": 13,
+                "name": "OptionsTitle",
+                "kind": "text",
+                "props": {
+                  "text": "Options",
+                  "font_size": 32,
+                  "justify": "center",
+                  "color": "#f2f4f8",
+                  "weight": "bold"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    24
+                  ]
+                }
+              },
+              {
+                "id": 14,
+                "name": "WindowButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 15,
+                    "name": "WindowLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Window: Borderless",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 16,
+                "name": "VSyncButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 17,
+                    "name": "VSyncLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "VSync: On",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 18,
+                "name": "FrameRateButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 19,
+                    "name": "FrameRateLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Frame rate: No limit",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 20,
+                "name": "UpscalingButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 21,
+                    "name": "UpscalingLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Upscaling: auto",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 22,
+                "name": "BloomButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 23,
+                    "name": "BloomLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Bloom: On",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 24,
+                "name": "ResetButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 25,
+                    "name": "ResetLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Reset to defaults",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 26,
+                "name": "BackButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 27,
+                    "name": "BackLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Back",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      }
+    ]
+  }
+}

@@ -9,7 +9,8 @@
 //!
 //! A copy is what [`crate::hand_over`] hands to the editor that starts next, so
 //! restoring it is loading a level with that. What a plugin's save hook writes
-//! beside a level (new voxel edits) is not in it.
+//! beside a level is in it only where the plugin keeps it
+//! ([`crate::extend::KeptEdits`]: painted plants; new voxel edits are not).
 //!
 //! Each level has a folder of two generations, `a` and `b`: one is written
 //! while the manifest names the other, so a crash leaves a whole copy.
@@ -277,5 +278,32 @@ mod tests {
 
         state.write().scene.has_unsaved_changes = false;
         assert_eq!(write(&root, &state, None), Ok(false));
+    }
+
+    /// What one recovery copy of a large level takes, off the UI thread. The
+    /// objects are empty ones: a level with components takes longer.
+    ///
+    /// cargo test --release -p ui_level_editor what_a_recovery_copy_costs -- --ignored --nocapture
+    #[test]
+    #[ignore = "benchmark"]
+    fn what_a_recovery_copy_costs() {
+        for count in [100, 1_000, 10_000] {
+            let project = tempfile::tempdir().unwrap();
+            let root = project.path().join("recovery");
+            let path = project.path().join("town.level");
+            let state = level_with_unsaved_changes(&path);
+            for i in 0..count {
+                add(&state, &format!("House {i}"));
+            }
+            let mut times: Vec<f64> = (0..9)
+                .map(|_| {
+                    let start = std::time::Instant::now();
+                    assert_eq!(write(&root, &state, None), Ok(true));
+                    start.elapsed().as_secs_f64() * 1e3
+                })
+                .collect();
+            times.sort_by(f64::total_cmp);
+            println!("RECOVERY {count} objects: {:.1} ms a copy", times[4]);
+        }
     }
 }

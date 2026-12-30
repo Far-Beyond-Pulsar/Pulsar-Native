@@ -17,11 +17,11 @@ impl PulsarApp {
         if unsaved.is_empty() {
             return true;
         }
-        Confirmation::discard_unsaved(&unsaved).ask_window(
-            window,
-            cx,
-            ui_common::close_hooks::close_window_now,
-        );
+        Confirmation::discard_unsaved(&unsaved).ask_window(window, cx, |window, cx| {
+            let id = window.window_handle().window_id();
+            ui_common::close_hooks::discarding(Some(id), cx);
+            ui_common::close_hooks::close_window_now(window, cx);
+        });
         false
     }
 
@@ -44,7 +44,10 @@ impl PulsarApp {
         if unsaved.is_empty() {
             quit(window, cx);
         } else {
-            Confirmation::discard_unsaved(&unsaved).ask_window(window, cx, quit);
+            Confirmation::discard_unsaved(&unsaved).ask_window(window, cx, move |window, cx| {
+                ui_common::close_hooks::discarding(None, cx);
+                quit(window, cx);
+            });
         }
     }
 }

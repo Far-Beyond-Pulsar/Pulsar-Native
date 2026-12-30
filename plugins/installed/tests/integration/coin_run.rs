@@ -1,5 +1,5 @@
 //! The `assets/examples/coin_run` sample game, packaged and played headless to
-//! the end: two steps into the lava cost a life and the character respawns,
+//! the end: the title and options menus work, two steps into the lava cost a life and the character respawns,
 //! five coins win the match and the level starts again.
 
 use std::path::Path;
@@ -9,10 +9,14 @@ use installed_plugins as _;
 
 use engine_backend::scene::{attachments, hierarchy_transform, SceneWorldExt, Transform};
 use installed_plugins::gameplay_plugin::health::HealthComponent;
-use installed_plugins::ui_editor_plugin::model::ValueClass;
+use installed_plugins::ui_editor_plugin::model::{NodeId, ValueClass, WidgetId};
+use installed_plugins::ui_editor_plugin::widget_component::events::{
+    queue_button_event, ButtonPhase,
+};
 use installed_plugins::ui_editor_plugin::widget_component::WidgetComponent;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
+use pulsar_game::game_control::InputMode;
 use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
 use pulsar_game::tick::TickLoop;
 use pulsar_script_vm::Value as Script;
@@ -33,6 +37,12 @@ const START: [f64; 2] = [0.0, 12.0];
 const LAVA: [f64; 2] = [0.0, -3.0];
 /// Ticks a step may take before the run is called stuck.
 const BUDGET: u64 = 600;
+/// `ui/Menu.widget` and its buttons.
+const MENU: &str = "c0111a00-0000-4000-8000-0000000000f1";
+// A button is named by its node ids from the widget's root down.
+const PLAY: &[u32] = &[1, 2, 3, 5];
+const OPTIONS: &[u32] = &[1, 2, 3, 7];
+const VSYNC: &[u32] = &[1, 11, 12, 16];
 
 #[derive(Debug, Default)]
 struct Seen {
@@ -44,6 +54,11 @@ struct Seen {
     result: Option<bool>,
     coins_text: String,
     message: String,
+    /// Which of the menu's panels shows.
+    title_menu: bool,
+    options_menu: bool,
+    menu_input: bool,
+    vsync: Option<bool>,
 }
 
 fn see(game: &TickLoop) -> Seen {
@@ -52,6 +67,19 @@ fn see(game: &TickLoop) -> Seen {
     let store = game.scene_store.read();
     let world = &store.world;
     seen.result = driver.match_result();
+    seen.menu_input = game.control().input_mode() == InputMode::Ui;
+    seen.vsync = game.control().vsync();
+    let menu = world.entity_for("menu").and_then(|menu| {
+        attachments::instances(world, menu)
+            .into_iter()
+            .find_map(|c| world.get::<WidgetComponent>(c))
+    });
+    if let Some(menu) = menu {
+        let shows =
+            |name: &str| menu.parameter_value(name, ValueClass::Choice).as_str() == Some("visible");
+        seen.title_menu = shows("Main");
+        seen.options_menu = shows("Options");
+    }
     if let Some(pawn) = driver.role_entity(PLAYER_CHARACTER_ROLE) {
         if driver.possessed_pawn() == Some(pawn) {
             seen.pawn = Some(pawn.bits());
@@ -110,11 +138,32 @@ fn walk_to(game: &mut TickLoop, [x, z]: [f64; 2]) {
     hierarchy_transform::set_world_transform(&store.world, pawn, pose);
 }
 
+/// Click a button of the menu, as the pointer or a gamepad would.
+fn click(game: &mut TickLoop, button: &[u32]) {
+    let key: Vec<NodeId> = button.iter().copied().map(NodeId).collect();
+    let widget = WidgetId::parse(MENU).expect("the menu's id");
+    let mut store = game.scene_store.write();
+    let menu = store.world.entity_for("menu").expect("the menu object");
+    let component = attachments::instances(&store.world, menu)
+        .into_iter()
+        .find(|c| store.world.get::<WidgetComponent>(*c).is_some())
+        .expect("the menu's widget");
+    queue_button_event(
+        &mut store.world,
+        component,
+        &widget,
+        &key,
+        ButtonPhase::Clicked,
+    );
+}
+
 /// One step of the playthrough: where to go first, and what has to happen
 /// before the next step begins.
 struct Step {
     name: String,
     go: Option<[f64; 2]>,
+    /// The menu button to click first.
+    press: Option<&'static [u32]>,
     /// Ticks to wait even when `done` already holds.
     settle: u64,
     done: Box<dyn Fn(&Seen, &Seen) -> bool + Send>,
@@ -129,8 +178,20 @@ fn step(
     Step {
         name: name.into(),
         go,
+        press: None,
         settle,
         done: Box::new(done),
+    }
+}
+
+fn press(
+    name: &str,
+    button: &'static [u32],
+    done: impl Fn(&Seen, &Seen) -> bool + Send + 'static,
+) -> Step {
+    Step {
+        press: Some(button),
+        ..step(name, None, 1, done)
     }
 }
 
@@ -138,6 +199,18 @@ fn step(
 /// step began.
 fn playthrough() -> Vec<Step> {
     let mut steps = vec![
+        step("the title menu is up", None, 5, |now, _| {
+            now.title_menu && !now.options_menu && now.menu_input
+        }),
+        press("the options open", OPTIONS, |now, _| {
+            now.options_menu && !now.title_menu
+        }),
+        press("vsync is turned off", VSYNC, |now, _| {
+            now.vsync == Some(false)
+        }),
+        press("play", PLAY, |now, _| {
+            !now.title_menu && !now.options_menu && !now.menu_input
+        }),
         step("the character stands", None, 60, |now, _| {
             now.pawn.is_some() && now.health == Some(100.0) && now.lives == 3
         }),
@@ -169,7 +242,11 @@ fn playthrough() -> Vec<Step> {
         now.result == Some(true) && now.message == "You win!"
     }));
     steps.push(step("the level starts again", None, 1, |now, _| {
-        now.result.is_none() && now.coins == 0 && now.lives == 3 && now.pawn.is_some()
+        now.result.is_none()
+            && now.coins == 0
+            && now.lives == 3
+            && now.pawn.is_some()
+            && now.title_menu
     }));
     steps
 }
@@ -196,6 +273,9 @@ impl Player {
             self.before = now;
             if let Some(to) = self.current.as_ref().and_then(|step| step.go) {
                 walk_to(game, to);
+            }
+            if let Some(button) = self.current.as_ref().and_then(|step| step.press) {
+                click(game, button);
             }
             return;
         }
