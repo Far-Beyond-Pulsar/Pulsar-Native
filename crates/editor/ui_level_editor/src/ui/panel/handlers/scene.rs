@@ -1,5 +1,5 @@
 use super::*;
-use crate::scene_edit::one_file;
+use crate::scene_edit::{framing, one_file};
 use crate::state::outside::Ask;
 use crate::state::regions::RegionsBusy;
 use engine_backend::scene::level_streaming::heads;
@@ -311,11 +311,15 @@ impl LevelEditorPanel {
         cx: &mut Context<Self>,
     ) {
         let camera = self.current_editor_camera_state();
+        // Not waited for: the renderer holds it while it draws.
+        let fov_y = self.gpu_engine.try_lock().ok();
+        let fov_y = fov_y.and_then(|engine| engine.editor_fov_y());
+        let fov_y = fov_y.unwrap_or(framing::DEFAULT_FOV_Y);
         let framed = {
             let state = self.shared_state.read();
             let world = state.scene.world();
             engine_backend::scene::SceneWorldExt::selected_entity(&*world)
-                .and_then(|entity| focus_camera(&world, entity, camera.as_ref()))
+                .and_then(|entity| focus_camera(&world, entity, camera.as_ref(), fov_y))
         };
         if let Some(framed) = framed {
             self.fly_editor_camera_to(&framed);
@@ -325,12 +329,14 @@ impl LevelEditorPanel {
 }
 
 /// A camera framing `entity`: as a plugin frames it
-/// ([`crate::extend::CameraFraming`]: a voxel world over its ground), or a
-/// few metres back from any other object along the current view.
+/// ([`crate::extend::CameraFraming`]: a voxel world over its ground), or back
+/// from any other object along the current view until its bounds fit
+/// ([`framing`]).
 fn focus_camera(
     world: &pulsar_scenedb::World,
     entity: pulsar_scenedb::Entity,
     camera: Option<&crate::scene_edit::LevelEditorCameraState>,
+    fov_y: f32,
 ) -> Option<crate::scene_edit::LevelEditorCameraState> {
     use glam::DVec3;
     let eye = camera.map_or(DVec3::ZERO, |c| DVec3::from_array(c.position));
@@ -349,13 +355,8 @@ fn focus_camera(
                 }
             }
         } else {
-            // Where the object is in the world, under any folder it is in.
-            let position =
-                engine_backend::scene::hierarchy_transform::world_transform_of(world, entity)
-                    .map(|pose| pose.position)
-                    .unwrap_or_default();
-            let target = DVec3::from_array(position.map(f64::from));
-            (target - forward * 8.0, forward)
+            let position = framing::viewpoint(world, entity, forward, fov_y);
+            (position, forward)
         };
     Some(crate::scene_edit::LevelEditorCameraState {
         position: position.to_array(),

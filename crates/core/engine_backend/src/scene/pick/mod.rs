@@ -318,8 +318,7 @@ impl pulsar_plugins::Contribution for PickRegistration {
 pulsar_plugins::registration!(PickRegistration);
 
 /// The union of every kind's local box around `object`.
-#[cfg(feature = "render")]
-pub(crate) fn local_bounds(world: &World, object: Entity) -> Option<(Vec3, Vec3)> {
+pub fn local_bounds(world: &World, object: Entity) -> Option<(Vec3, Vec3)> {
     pulsar_plugins::registered::<PickRegistration>()
         .filter_map(|registration| (registration.shape)(world, object).map(|shape| shape.bounds()))
         .fold(None, |union, (min, max)| {
