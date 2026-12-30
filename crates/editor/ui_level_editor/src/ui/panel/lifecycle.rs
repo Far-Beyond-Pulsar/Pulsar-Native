@@ -895,8 +895,12 @@ impl LevelEditorPanel {
         let asset_reloads =
             crate::core::asset_updates::subscribe_asset_reloads(shared_state.clone());
 
+        let key_watch = Self::watch_keys(cx);
+
         Self {
             focus_handle: cx.focus_handle(),
+            pressed_key: None,
+            _key_watch: key_watch,
             confirm: ui::confirm::ConfirmHost::new(cx),
             toolbar,
             viewport_input_state,

@@ -217,6 +217,34 @@ pub fn bind_clipboard_shortcuts(cx: &mut gpui::App) {
     ]);
 }
 
+/// Binds the level editor's own keys, so that the Keyboard Shortcuts window
+/// lists and changes them. Called once, at startup, before
+/// [`bind_mode_shortcuts`]: a tool mode's key on the same keystroke wins.
+pub fn bind_level_editor_shortcuts(cx: &mut gpui::App) {
+    use crate::ui::actions::*;
+    // A text field keeps its letters.
+    const CONTEXT: Option<&str> = Some("LevelEditor && !Input");
+    cx.bind_keys([
+        gpui::KeyBinding::new("q", SelectTool, CONTEXT),
+        gpui::KeyBinding::new("w", MoveTool, CONTEXT),
+        gpui::KeyBinding::new("e", RotateTool, CONTEXT),
+        gpui::KeyBinding::new("r", ScaleTool, CONTEXT),
+        gpui::KeyBinding::new("space", CycleTool, CONTEXT),
+        gpui::KeyBinding::new("x", ToggleGizmoSpace, CONTEXT),
+        gpui::KeyBinding::new("f", FocusSelected, CONTEXT),
+        gpui::KeyBinding::new("escape", Deselect, CONTEXT),
+        gpui::KeyBinding::new("secondary-a", SelectAll, CONTEXT),
+        gpui::KeyBinding::new("secondary-shift-a", SelectSimilar, CONTEXT),
+        gpui::KeyBinding::new("alt-up", MoveObjectUp, CONTEXT),
+        gpui::KeyBinding::new("alt-down", MoveObjectDown, CONTEXT),
+        gpui::KeyBinding::new("delete", DeleteObject, CONTEXT),
+        #[cfg(target_os = "macos")]
+        gpui::KeyBinding::new("backspace", DeleteObject, CONTEXT),
+        gpui::KeyBinding::new("secondary-d", DuplicateObject, CONTEXT),
+        gpui::KeyBinding::new("secondary-s", SaveScene, Some("LevelEditor")),
+    ]);
+}
+
 // ── Level kinds ─────────────────────────────────────────────────────────────
 
 /// A kind of level a plugin brings, with its own file extension: the level

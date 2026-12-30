@@ -8,6 +8,7 @@
 mod camera;
 pub(crate) use camera::editor_camera;
 mod handlers;
+mod shortcuts;
 // The undo and redo every part of the editor shares.
 pub(crate) use handlers::step_history;
 mod autosave;
@@ -55,6 +56,10 @@ use engine_backend::subsystems::render::{EditorCameraState, HelioEditorMailbox};
 /// `frame_pump`'s doc for why polling beats cross-panel notify cascades here.
 pub struct LevelEditorPanel {
     focus_handle: FocusHandle,
+    /// The key press being dispatched, if a key press is what runs an action
+    /// ([`Self::shortcut_taken`]). None for a menu or button.
+    pressed_key: Option<gpui::KeyDownEvent>,
+    _key_watch: gpui::Subscription,
     /// Asks before another scene replaces unsaved changes.
     confirm: ConfirmHost,
 
@@ -358,6 +363,13 @@ impl Render for LevelEditorPanel {
             .on_action(cx.listener(Self::on_move_tool))
             .on_action(cx.listener(Self::on_rotate_tool))
             .on_action(cx.listener(Self::on_scale_tool))
+            .on_action(cx.listener(Self::on_cycle_tool))
+            .on_action(cx.listener(Self::on_toggle_gizmo_space))
+            .on_action(cx.listener(Self::on_deselect))
+            .on_action(cx.listener(Self::on_select_all))
+            .on_action(cx.listener(Self::on_select_similar))
+            .on_action(cx.listener(Self::on_move_object_up))
+            .on_action(cx.listener(Self::on_move_object_down))
             // Toolbar actions
             .on_action(cx.listener(Self::on_set_tool_mode))
             .on_action(cx.listener(Self::on_run_tool_menu_item))
@@ -431,142 +443,6 @@ impl Render for LevelEditorPanel {
             .on_key_up(cx.listener(|this, event: &gpui::KeyUpEvent, window, cx| {
                 if this.has_editor_keys(window, cx) {
                     this.mode_key_released(&event.keystroke, cx);
-                }
-            }))
-            // Conventional tool shortcuts; camera navigation owns keys during capture.
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                // Ignore repeats so releasing RMB while a movement key is still
-                // held cannot unexpectedly switch tools.
-                if !this.has_editor_keys(window, cx)
-                    || event.is_held
-                    || window.pressed_mouse_button().is_some()
-                    || event.keystroke.modifiers.control
-                    || event.keystroke.modifiers.alt
-                    || event.keystroke.modifiers.shift
-                    || event.keystroke.modifiers.platform
-                    || event.keystroke.modifiers.function
-                {
-                    return;
-                }
-
-                match event.keystroke.key.as_ref() {
-                    "escape" => {
-                        // Update UI state unconditionally — always clear GPUI selection.
-                        this.shared_state.write().scene.select_object(None);
-                        // Mailbox, not `gpu_engine.lock()` -- `queue_deselect`
-                        // was already just an atomic-flag write internally;
-                        // the lock here was pure incidental overhead from the
-                        // wrapper shape, not a real dependency.
-                        if let Some(mailbox) = &this.helio_mailbox {
-                            mailbox.queue_deselect();
-                        }
-                        cx.notify();
-                    }
-                    // Tool selection — call handlers directly to avoid action-dispatch drift.
-                    "q" => this.on_select_tool(&SelectTool, window, cx),
-                    "w" => this.on_move_tool(&MoveTool, window, cx),
-                    "e" => this.on_rotate_tool(&RotateTool, window, cx),
-                    "r" => this.on_scale_tool(&ScaleTool, window, cx),
-                    "space" => {
-                        let current_tool = this.shared_state.read().editor.current_tool;
-                        match current_tool {
-                            TransformTool::Select | TransformTool::Scale => {
-                                this.on_move_tool(&MoveTool, window, cx)
-                            }
-                            TransformTool::Move => this.on_rotate_tool(&RotateTool, window, cx),
-                            TransformTool::Rotate => this.on_scale_tool(&ScaleTool, window, cx),
-                        }
-                    }
-                    "f" => this.on_focus_selected(&FocusSelected, window, cx),
-                    "x" => {
-                        {
-                            let mut state = this.shared_state.write();
-                            let world = !state.editor.world_gizmo;
-                            state.editor.set_world_gizmo(world);
-                        }
-                        this.notify_tool_views(cx);
-                    }
-                    _ => {}
-                }
-            }))
-            // Ctrl/Cmd+A selects everything in the scene; with Shift, every
-            // object with the same settings as the selection, wherever it is
-            // (the handler above ignores modified keys).
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                let modifiers = &event.keystroke.modifiers;
-                if !event.keystroke.key.eq_ignore_ascii_case("a")
-                    || !(modifiers.control || modifiers.platform)
-                    || modifiers.alt
-                    || event.is_held
-                    || !this.focus_handle.contains_focused(window, cx)
-                {
-                    return;
-                }
-                if modifiers.shift {
-                    crate::ui::selection::select(
-                        &mut this.shared_state.write(),
-                        crate::ui::selection::SelectOp::Similar(
-                            crate::ui::selection::Similarity::Settings,
-                        ),
-                    );
-                } else {
-                    crate::ui::selection::select(
-                        &mut this.shared_state.write(),
-                        crate::ui::selection::SelectOp::All,
-                    );
-                }
-                this.sync_gizmo_to_helio();
-                cx.stop_propagation();
-                cx.notify();
-            }))
-            // Additional keyboard shortcuts for Alt+Up/Down (object reordering)
-            .on_key_down(cx.listener(|this, event: &gpui::KeyDownEvent, window, cx| {
-                // Only respond if Alt key is pressed and this panel or any child has focus
-                if !this.focus_handle.contains_focused(window, cx) || !event.keystroke.modifiers.alt
-                {
-                    return;
-                }
-
-                match event.keystroke.key.as_ref() {
-                    "up" => {
-                        // Move selected object up in hierarchy
-                        let selected = this.shared_state.read().scene.selected_object();
-                        if let Some(id) = selected {
-                            let mut state = this.shared_state.write();
-                            let neighbor = crate::core::commands::object::sibling_neighbor(
-                                &state.scene.world(),
-                                &id,
-                                true,
-                            );
-                            if let Some(other) = neighbor {
-                                crate::core::commands::execute_command(
-                                    &mut state,
-                                    crate::core::commands::SceneCommand::SwapSiblings { id, other },
-                                );
-                            }
-                            cx.notify();
-                        }
-                    }
-                    "down" => {
-                        // Move selected object down in hierarchy
-                        let selected = this.shared_state.read().scene.selected_object();
-                        if let Some(id) = selected {
-                            let mut state = this.shared_state.write();
-                            let neighbor = crate::core::commands::object::sibling_neighbor(
-                                &state.scene.world(),
-                                &id,
-                                false,
-                            );
-                            if let Some(other) = neighbor {
-                                crate::core::commands::execute_command(
-                                    &mut state,
-                                    crate::core::commands::SceneCommand::SwapSiblings { id, other },
-                                );
-                            }
-                            cx.notify();
-                        }
-                    }
-                    _ => {}
                 }
             }))
             .child(

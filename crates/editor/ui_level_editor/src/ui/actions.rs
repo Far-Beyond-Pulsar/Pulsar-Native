@@ -6,11 +6,28 @@ use serde::Deserialize;
 actions!(
     level_editor,
     [
-        // Transform tools
-        SelectTool, // Keyboard: Q
-        MoveTool,   // Keyboard: W
-        RotateTool, // Keyboard: E
-        ScaleTool,  // Keyboard: R
+        /// The select tool.
+        SelectTool,
+        /// The move tool.
+        MoveTool,
+        /// The rotate tool.
+        RotateTool,
+        /// The scale tool.
+        ScaleTool,
+        /// Step through the move, rotate and scale tools.
+        CycleTool,
+        /// Switch the handles between the world's axes and the object's.
+        ToggleGizmoSpace,
+        /// Deselect, or cancel what the tool mode is doing.
+        Deselect,
+        /// Select everything in the level.
+        SelectAll,
+        /// Select every object with the same settings as the selection.
+        SelectSimilar,
+        /// Move the selected object up in the hierarchy.
+        MoveObjectUp,
+        /// Move the selected object down in the hierarchy.
+        MoveObjectDown,
         // Scene operations
         NewScene,
         OpenScene,
@@ -22,7 +39,8 @@ actions!(
         AddObject,
         DeleteObject,
         DuplicateObject,
-        FocusSelected, // Keyboard: F - Frame selected object
+        /// Frame the selected object in the viewport.
+        FocusSelected,
         // View operations
         ToggleGrid,
         ToggleWireframe,

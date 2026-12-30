@@ -256,9 +256,12 @@ impl LevelEditorPanel {
     pub(in crate::ui::panel) fn on_focus_selected(
         &mut self,
         _: &FocusSelected,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.shortcut_taken(window, cx) {
+            return;
+        }
         let camera = self.current_editor_camera_state();
         let framed = {
             let state = self.shared_state.read();
