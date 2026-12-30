@@ -2,7 +2,6 @@
 //! one as it was, and is in one of them, whichever server ends when.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
@@ -102,7 +101,7 @@ impl Wire for Line {
 /// goes on for a moment, which a process that is gone does not.
 struct Fragile {
     shelf: Shelf,
-    alive: Arc<AtomicBool>,
+    alive: Arc<Mutex<bool>>,
 }
 
 impl Store for Fragile {
@@ -119,7 +118,9 @@ impl Store for Fragile {
     }
 
     fn commit(&mut self, batch: &Batch) -> Result<(), StoreError> {
-        if !self.alive.load(Ordering::SeqCst) {
+        // Held: a commit that began is over when the server is gone.
+        let alive = self.alive.lock().unwrap();
+        if !*alive {
             return Err(StoreError::Failed("crashed".into()));
         }
         self.shelf.commit(batch)
@@ -128,7 +129,7 @@ impl Store for Fragile {
 
 pub(super) struct Server {
     pub game: TickLoop,
-    alive: Arc<AtomicBool>,
+    alive: Arc<Mutex<bool>>,
 }
 
 /// A world in zones.
@@ -163,7 +164,7 @@ impl Land {
             self.servers.push(None);
             self.shelves.push(Shelf::default());
         }
-        let alive = Arc::new(AtomicBool::new(true));
+        let alive = Arc::new(Mutex::new(true));
         let store = Fragile {
             shelf: self.shelves[zone].clone(),
             alive: Arc::clone(&alive),
@@ -188,7 +189,7 @@ impl Land {
 
     pub fn crash(&mut self, zone: usize) {
         let server = self.servers[zone].take().unwrap();
-        server.alive.store(false, Ordering::SeqCst);
+        *server.alive.lock().unwrap() = false;
         self.hub.unplug(Zone(zone as u16));
         drop(server);
     }
