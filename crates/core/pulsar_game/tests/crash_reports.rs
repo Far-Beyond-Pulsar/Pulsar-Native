@@ -135,6 +135,15 @@ fn a_game_that_ends_well_leaves_its_log_alone() {
 }
 
 #[test]
+fn a_job_that_panics_does_not_end_the_game() {
+    let left = play("job", "");
+    assert!(left.output.status.success(), "{:?}", left.output);
+    assert_eq!((left.logs.len(), left.reports.len()), (1, 0));
+    let log = &left.logs[0];
+    assert!(log.contains("A job of the compute pool panicked"), "{log}");
+}
+
+#[test]
 fn a_developer_can_turn_both_off() {
     let left = play("panic", "write_log = false\n");
     assert!(left.logs.is_empty());
