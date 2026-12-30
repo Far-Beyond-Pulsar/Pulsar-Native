@@ -320,7 +320,7 @@ impl AssetHashes {
     }
 }
 
-fn write_file(path: &Path, content: &[u8]) -> Result<(), String> {
+pub(crate) fn write_file(path: &Path, content: &[u8]) -> Result<(), String> {
     if let Some(parent) = path.parent() {
         virtual_fs::create_dir_all(parent).map_err(|error| format!("{error:#}"))?;
     }

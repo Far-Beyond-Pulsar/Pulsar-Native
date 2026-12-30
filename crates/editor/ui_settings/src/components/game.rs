@@ -13,11 +13,13 @@ use gpui::{
 use ui::{
     button::{Button, ButtonVariants as _},
     h_flex,
+    input::{InputEvent, InputState, TextInput},
     popover::Popover,
     switch::Switch,
     v_flex, Disableable as _, Sizable as _,
 };
 use ui_common::asset_picker::{AssetPickedEvent, AssetPicker, AssetQuery};
+use ui_common::tokens;
 
 use super::SettingsScreen;
 use crate::utils::game::{self, default_map, DefaultLevel};
@@ -25,6 +27,12 @@ use crate::utils::game::{self, default_map, DefaultLevel};
 /// A picker and the subscription that takes its choice.
 pub struct GamePicker {
     picker: Entity<AssetPicker>,
+    _subscription: Subscription,
+}
+
+/// The text field that adds to a list, and the subscription to its Enter key.
+pub struct EntryInput {
+    input: Entity<InputState>,
     _subscription: Subscription,
 }
 
@@ -180,6 +188,96 @@ impl SettingsScreen {
             .into_any_element()
     }
 
+    /// The Always Include row: each entry with a remove button, and a field to
+    /// add one.
+    fn render_always_include_field(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let Some(settings) = self.game.as_ref() else {
+            return gpui::div().child(self.no_project()).into_any_element();
+        };
+        let entries = settings.always_include();
+        let input = self.always_include_input(window, cx);
+        let mut column = v_flex().gap_1().items_end();
+        for (index, entry) in entries.into_iter().enumerate() {
+            let removed = entry.clone();
+            let remove = Button::new(SharedString::from(format!("game-include-remove-{index}")))
+                .label("Remove")
+                .ghost()
+                .small()
+                .on_click(cx.listener(move |this, _, _, cx| {
+                    if let Some(settings) = this.game.as_mut() {
+                        settings.remove_always_include(&removed);
+                        crate::handlers::mark_changed(this, false);
+                        cx.notify();
+                    }
+                }));
+            column = column.child(
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .child(
+                        gpui::div()
+                            .text_sm()
+                            .font_family(tokens::MONO)
+                            .child(SharedString::from(entry)),
+                    )
+                    .child(remove),
+            );
+        }
+        let add = Button::new("game-include-add")
+            .label("Add")
+            .outline()
+            .small()
+            .on_click(cx.listener(|this, _, window, cx| this.add_always_include(window, cx)));
+        column
+            .child(
+                h_flex()
+                    .gap_1()
+                    .items_center()
+                    .child(gpui::div().w_64().child(TextInput::new(&input).small()))
+                    .child(add),
+            )
+            .into_any_element()
+    }
+
+    fn always_include_input(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Entity<InputState> {
+        if let Some(existing) = &self.always_include {
+            return existing.input.clone();
+        }
+        let input = cx.new(|cx| InputState::new(window, cx).placeholder("assets/ui/**"));
+        let subscription =
+            cx.subscribe_in(&input, window, |this, _, event: &InputEvent, window, cx| {
+                if matches!(event, InputEvent::PressEnter { .. }) {
+                    this.add_always_include(window, cx);
+                }
+            });
+        self.always_include = Some(EntryInput {
+            input: input.clone(),
+            _subscription: subscription,
+        });
+        input
+    }
+
+    /// Add what was typed to the files that always ship.
+    fn add_always_include(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (Some(field), Some(settings)) = (&self.always_include, self.game.as_mut()) else {
+            return;
+        };
+        let input = field.input.clone();
+        if settings.add_always_include(&input.read(cx).value()) {
+            crate::handlers::mark_changed(self, false);
+        }
+        input.update(cx, |input, cx| input.set_value("", window, cx));
+        cx.notify();
+    }
+
     fn render_package_files_field(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let Some(settings) = self.game.as_ref() else {
             return gpui::div().child(self.no_project()).into_any_element();
@@ -205,6 +303,9 @@ impl SettingsScreen {
     ) -> AnyElement {
         if key == game::LEVELS {
             return self.render_levels_field(window, cx);
+        }
+        if key == game::ALWAYS_INCLUDE {
+            return self.render_always_include_field(window, cx);
         }
         if key == game::ONLY_USED_PACKAGE_FILES {
             return self.render_package_files_field(cx);
