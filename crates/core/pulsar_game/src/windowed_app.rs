@@ -542,6 +542,7 @@ impl GameWindow {
         if self.stats.end(
             [self.surface_config.width, self.surface_config.height],
             self.renderer.renderer.timing_snapshot(),
+            || self.renderer.renderer.diagnostics(),
         ) {
             crate::frame_stats::log_gpu_memory();
         }

@@ -6,10 +6,11 @@
 //! time of a whole frame (from the end of one to the end of the next), those of
 //! each CPU stage of [`crate::windowed_app`]'s frame, the render graph's
 //! CPU time by pass, and the renderer's GPU time (timestamp queries, a frame or
-//! two late) by pass; every fifth report also wgpu's allocator report by
-//! allocation name (`GPU_MEMORY`). Off, it costs one branch per stage. A
-//! diagnostic for reading a run from its log; the editor's profiler records the
-//! same timings while it records.
+//! two late) by pass. With each report come the lines the render passes have to
+//! say of themselves (`PASS_STATS`: a pass's `RenderPass::diagnostics`), and with
+//! every fifth wgpu's allocator report by allocation name (`GPU_MEMORY`). Off, it
+//! costs one branch per stage. A diagnostic for reading a run from its log; the
+//! editor's profiler records the same timings while it records.
 //!
 //! The stages, in frame order: `scene_lock` (waiting for a running tick to end and
 //! for the shared world's write lock, [`crate::frame_turn`]), `step_scene`, `camera`,
@@ -136,8 +137,14 @@ impl FrameStats {
     }
 
     /// The frame ended; read the renderer's newest GPU timings and log when the
-    /// interval is over. True every fifth report: time for [`log_gpu_memory`].
-    pub fn end(&mut self, size: [u32; 2], timing: &helio::RenderTimingSnapshot) -> bool {
+    /// interval is over, with what `passes` then says of the render passes. True
+    /// every fifth report: time for [`log_gpu_memory`].
+    pub fn end(
+        &mut self,
+        size: [u32; 2],
+        timing: &helio::RenderTimingSnapshot,
+        passes: impl FnOnce() -> Vec<String>,
+    ) -> bool {
         let Some(interval) = self.interval else {
             return false;
         };
@@ -178,11 +185,11 @@ impl FrameStats {
         let cpu = self.stages.report(&STAGES, frames);
         let gpu_ms = self.gpu_total / f64::from(self.gpu_samples.max(1));
         let graph_cpu_ms = self.cpu_total / f64::from(self.cpu_samples.max(1));
-        let passes = top(&mut self.gpu_passes, 48);
+        let gpu_passes = top(&mut self.gpu_passes, 48);
         let cpu_passes = top(&mut self.cpu_passes, 12);
         tracing::info!(
             target: "pulsar_game::frame_stats",
-            "FRAME_STATS {}x{} fps={:.1} frame_ms={:.2}/{:.2} gpu_ms={gpu_ms:.2} (samples {}) | cpu mean/worst ms:{cpu} | graph cpu ms {graph_cpu_ms:.2}:{cpu_passes} | gpu passes ms:{passes}",
+            "FRAME_STATS {}x{} fps={:.1} frame_ms={:.2}/{:.2} gpu_ms={gpu_ms:.2} (samples {}) | cpu mean/worst ms:{cpu} | graph cpu ms {graph_cpu_ms:.2}:{cpu_passes} | gpu passes ms:{gpu_passes}",
             size[0],
             size[1],
             f64::from(self.frames) / elapsed.as_secs_f64(),
@@ -190,6 +197,9 @@ impl FrameStats {
             ms(self.worst),
             self.gpu_samples,
         );
+        for line in passes() {
+            tracing::info!(target: "pulsar_game::frame_stats", "PASS_STATS {line}");
+        }
         let reports = self.reports + 1;
         *self = Self::new();
         self.interval = Some(interval);
@@ -292,4 +302,29 @@ pub fn log_gpu_memory() {
         mb(snapshot.reserved()),
         snapshot.devices.len(),
     );
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_passes_are_asked_once_a_report_and_not_between_reports() {
+        let frames = |interval, count| {
+            let mut asked = 0;
+            let mut stats = FrameStats::new();
+            stats.interval = interval;
+            for _ in 0..count {
+                stats.begin();
+                stats.end([1, 1], &Default::default(), || {
+                    asked += 1;
+                    vec!["pass: 1 draw".into()]
+                });
+            }
+            asked
+        };
+        assert_eq!(frames(None, 3), 0, "off");
+        assert_eq!(frames(Some(Duration::from_secs(3600)), 3), 0);
+        assert_eq!(frames(Some(Duration::ZERO), 3), 3, "a report each frame");
+    }
 }
