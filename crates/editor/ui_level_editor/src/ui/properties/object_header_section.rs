@@ -3,7 +3,8 @@
 //! This component provides editable fields for basic object properties that appear
 //! at the top of the properties panel.
 
-use engine_backend::scene::level_streaming::{layers::LAYER_PROP, ALWAYS_LOADED_PROP};
+use engine_backend::scene::level_streaming::layers::LAYER_PROP;
+use engine_backend::scene::level_streaming::ALWAYS_LOADED_PROP;
 use engine_backend::scene::lock::SceneLockExt as _;
 use gpui::{prelude::*, *};
 use rust_i18n::t;
@@ -12,8 +13,46 @@ use ui::{h_flex, v_flex, ActiveTheme};
 
 use super::bindings::bound_field::{BoolBoundField, StringBoundField};
 use crate::core::commands::{execute_command, SceneCommand};
+use crate::scene_edit::split_files::layers_of;
 use crate::state::LevelEditorState;
+use crate::ui::names_menu::{listed, names_button};
 use engine_backend::scene::{SceneWorldExt, SharedScene};
+
+/// The layer that `text` puts an object in, empty for none. `None` when the
+/// object, in the layer `now`, is in that already.
+fn layer_from(text: &str, now: &str) -> Option<String> {
+    if text == now {
+        // Also one with a comma, which a level may have.
+        return None;
+    }
+    // Lists of layers have commas between them.
+    let layer = text.replace(',', " ").trim().to_owned();
+    // Showing the layer in its field is a change to that too.
+    (now.trim() != layer).then_some(layer)
+}
+
+/// Put the object `id` in `layer`, or in none when that is empty. Whether
+/// anything changed.
+fn set_layer(state: &mut LevelEditorState, id: &str, layer: &str) -> bool {
+    let found = {
+        let world = state.scene.world();
+        crate::scene_edit::objects::get_object(&world, id)
+    };
+    let Some(mut data) = found else {
+        return false;
+    };
+    let now = data.props.get(LAYER_PROP).and_then(|now| now.as_str());
+    let Some(layer) = layer_from(layer, now.unwrap_or_default()) else {
+        return false;
+    };
+    if layer.is_empty() {
+        data.props.remove(LAYER_PROP);
+    } else {
+        let layer = serde_json::Value::String(layer);
+        data.props.insert(LAYER_PROP.to_owned(), layer);
+    }
+    execute_command(state, SceneCommand::UpdateObject { data }).changed
+}
 
 /// Object header section showing name, visibility, and locked status
 pub struct ObjectHeaderSection {
@@ -83,24 +122,7 @@ impl ObjectHeaderSection {
                         let world = db.read_traced();
                         crate::scene_edit::objects::get_object_layer(&world.world, id)
                     },
-                    move |id, layer, _db| {
-                        let mut state = state_arc.write();
-                        let found = {
-                            let world = state.scene.world();
-                            crate::scene_edit::objects::get_object(&world, id)
-                        };
-                        let Some(mut data) = found else {
-                            return false;
-                        };
-                        let layer = layer.trim();
-                        if layer.is_empty() {
-                            data.props.remove(LAYER_PROP);
-                        } else {
-                            let layer = serde_json::Value::String(layer.to_owned());
-                            data.props.insert(LAYER_PROP.to_owned(), layer);
-                        }
-                        execute_command(&mut state, SceneCommand::UpdateObject { data }).changed
-                    },
+                    move |id, layer, _db| set_layer(&mut state_arc.write(), id, &layer),
                 ),
                 "Layer",
                 object_id.clone(),
@@ -277,6 +299,38 @@ impl ObjectHeaderSection {
 }
 
 impl ObjectHeaderSection {
+    /// The layer's field, with a menu of the layers there are. A click on the
+    /// one the object is in takes it out.
+    fn layer_row(&self) -> impl IntoElement {
+        let names = {
+            let (id, scene) = (self.object_id.clone(), self.scene_db.clone());
+            move || {
+                let scene = scene.read_traced();
+                let own = crate::scene_edit::objects::get_object_layer(&scene.world, &id);
+                listed(&layers_of(&scene.world), own.as_deref())
+            }
+        };
+        let (id, state) = (self.object_id.clone(), self.state_arc.clone());
+        let field = self.layer_field.downgrade();
+        let choose = move |name: &str, window: &mut Window, cx: &mut App| {
+            let mut state = state.write();
+            let own = crate::scene_edit::objects::get_object_layer(&state.scene.world(), &id);
+            let name = if own.as_deref().map(str::trim) == Some(name) {
+                ""
+            } else {
+                name
+            };
+            set_layer(&mut state, &id, name);
+            drop(state);
+            let _ = field.update(cx, |field, cx| field.show(window, cx));
+        };
+        h_flex()
+            .w_full()
+            .items_center()
+            .child(div().flex_1().child(self.layer_field.clone()))
+            .child(names_button("object-layers", names, choose))
+    }
+
     /// "3 of 4,007,012 plants selected" when the object holds selected sub-objects (a layer's plants).
     fn sub_object_row(&self) -> Option<String> {
         let scene = self.scene_db.read_traced();
@@ -318,7 +372,7 @@ impl Render for ObjectHeaderSection {
             .border_color(cx.theme().border)
             // Name field
             .child(self.name_field.clone())
-            .child(self.layer_field.clone())
+            .child(self.layer_row())
             .child(self.always_field.clone())
             .child(
                 div()
@@ -358,5 +412,21 @@ impl Render for ObjectHeaderSection {
                         .child(row),
                 )
             })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::layer_from;
+
+    #[test]
+    fn a_layer_changes_only_when_another_one_is_typed() {
+        let layer = |text, now| layer_from(text, now);
+        assert_eq!(layer("Night", ""), Some("Night".to_owned()));
+        assert_eq!(layer("Night ", "Night"), None);
+        assert_eq!(layer("", "Night"), Some(String::new()));
+        assert_eq!(layer("A,B", "A"), Some("A B".to_owned()));
+        assert_eq!(layer("A,B", "A B"), None);
+        assert_eq!(layer("A,B", "A,B"), None, "nobody typed anything");
     }
 }
