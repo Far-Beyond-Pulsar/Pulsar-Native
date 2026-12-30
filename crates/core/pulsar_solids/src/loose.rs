@@ -27,11 +27,23 @@ impl Everything for LooseId {
     const EVERYTHING: Self = Self(u64::MAX);
 }
 
-/// Cubes that are solid: cell `c` is from `c` to `c + 1`, times the side of a
+/// What is solid of a body. Cubes: cell `c` is from `c` to `c + 1`, times the side of a
 /// cell, in the body's frame.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SolidCells {
     pub cells: Vec<IVec3>,
+    /// What is met first where the cubes are only the inside of a body: its
+    /// surface, which runs outside them. In parts that close it together: a
+    /// body that is dug shares those that are as they were.
+    pub skin: Vec<Arc<Skin>>,
+}
+
+/// A part of a surface: corners in sides of a cell, and the three of each
+/// triangle, counterclockwise as seen from outside.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Skin {
+    pub vertices: Vec<Vec3>,
+    pub triangles: Vec<[u32; 3]>,
 }
 
 /// What a body weighs.
