@@ -88,6 +88,19 @@ pub enum PipelineBuildMode {
 }
 
 impl SceneRendererOptions {
+    /// While the pipeline builds, a player sees a bar like the loading screen's
+    /// and no names of assets; whoever makes the game (`packaged` is off) sees
+    /// what is built.
+    pub fn for_players(self, packaged: bool) -> Self {
+        use helio_core::shader::BuildPresentation;
+        self.build_monitor.set_presentation(if packaged {
+            BuildPresentation::Bar
+        } else {
+            BuildPresentation::Details
+        });
+        self
+    }
+
     /// A game's renderer: no overlays unless `editor_mode`, nobody saving.
     pub fn game(device: DeviceOwner, editor_mode: bool) -> Self {
         Self {
@@ -968,7 +981,8 @@ impl SceneRenderer {
                 far,
             ),
         };
-        camera.coordinate_space = view.coordinate_space;
+        // The world is not separate content: the ships in it are seen too.
+        camera.coordinate_space = view.coordinate_space.filter(|space| *space != 0);
         // To the renderer's history a camera is its shot: a blend that arrives
         // at another camera is no cut.
         let shot = self.shots.follow(view.identity, !view.blend.is_empty());

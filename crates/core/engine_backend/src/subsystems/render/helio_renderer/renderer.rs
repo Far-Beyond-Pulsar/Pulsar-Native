@@ -584,10 +584,16 @@ pub struct StaticDragWarning {
 
 impl HelioEditorMailbox {
     /// The progress of the viewport's pipeline builds. A UI that shows it
-    /// says so ([`helio_core::shader::BuildMonitor::set_presented_by_host`]),
-    /// and the status screen then leaves it to the UI.
+    /// says so ([`Self::show_builds_in_ui`]).
     pub fn build_monitor(&self) -> helio_core::shader::BuildMonitor {
         self.build_monitor.clone()
+    }
+
+    /// A UI shows the progress of the viewport's pipeline builds: the status
+    /// screen leaves it to that UI.
+    pub fn show_builds_in_ui(&self) {
+        self.build_monitor
+            .set_presentation(helio_core::shader::BuildPresentation::Host);
     }
 
     pub fn set_follow_space_transitions(&self, follow: bool) {
