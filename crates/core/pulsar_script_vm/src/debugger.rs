@@ -134,6 +134,23 @@ impl Debugger {
         self.set_source_breakpoint(module, function, &location)
     }
 
+    /// Set breakpoints for a graph node in every function it was compiled
+    /// into (a node inlined from a macro is in each caller). Returns how many
+    /// instructions can now stop; zero when the module has no such node.
+    pub fn set_node_breakpoints(&mut self, module: &crate::Module, node: &str) -> usize {
+        let mut set = 0;
+        for function in &module.functions {
+            let Some(debug) = &function.debug else {
+                continue;
+            };
+            for range in debug.ranges.iter().filter(|r| r.loc.node == node) {
+                self.set_breakpoint(function.name.clone(), range.start as usize);
+                set += 1;
+            }
+        }
+        set
+    }
+
     pub fn remove_breakpoint(&mut self, function: &str, pc: usize) -> bool {
         self.breakpoints.remove(&Breakpoint {
             function: function.into(),

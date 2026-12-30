@@ -264,7 +264,9 @@ pub fn start_game(game: &mut TickLoop, content: &ContentRoot) -> Option<String> 
     crate::hot_reload::go_on(game);
     #[cfg(not(target_arch = "wasm32"))]
     {
-        game.editor_line = engine_backend::services::game_line::EditorLine::connect();
+        if let Some(line) = engine_backend::services::game_line::EditorLine::connect() {
+            game.attach_editor_line(line);
+        }
     }
     if let Some(requested) = game.requested_level() {
         return Some(requested);

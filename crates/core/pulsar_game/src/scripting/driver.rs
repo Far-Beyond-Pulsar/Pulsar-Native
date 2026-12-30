@@ -147,6 +147,9 @@ pub type ReloadRequests = Arc<Mutex<Vec<pulsar_events::AssetUpdated>>>;
 /// Keeps the script runtime in step with the world. See the module doc.
 pub struct ScriptDriver {
     runtime: ScriptRuntime,
+    /// Which debugger stop is shown (`super::debug`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) debug_cursor: super::debug::DebugCursor,
     project_root: PathBuf,
     registry: ClassRegistry,
     /// Rescan `project_root` when a class is not in the registry (a class
@@ -296,6 +299,8 @@ impl ScriptDriver {
             modules: ClassModules::default(),
             config,
             inbox: ClassInbox::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            debug_cursor: Default::default(),
             own_lifecycle: Some(reconcile::OwnLifecycle::new()),
             tracked: HashMap::new(),
             by_instance: HashMap::new(),

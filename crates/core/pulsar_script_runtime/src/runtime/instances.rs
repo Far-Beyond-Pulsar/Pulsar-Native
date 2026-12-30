@@ -7,6 +7,8 @@ use pulsar_scenedb::{Entity, World};
 use pulsar_script_vm::migrate;
 use pulsar_script_vm::{Debugger, Latent, Module, Value};
 
+use super::debugging::arm;
+
 use super::ScriptRuntime;
 use crate::class::{ScriptInstance, END_PLAY};
 use crate::json::value_from_json_with;
@@ -73,6 +75,11 @@ impl ScriptRuntime {
                 instructions_executed: 0,
             },
         );
+        if let (Some(class), Some(instance)) =
+            (self.classes.get(class), self.instances.get_mut(&object_id))
+        {
+            arm(&self.class_breakpoints, &object_id, class, instance);
+        }
         self.order.push(object_id.clone());
         self.pending_begin_play.push(object_id);
         Ok(())

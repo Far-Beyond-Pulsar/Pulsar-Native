@@ -1,3 +1,5 @@
+#[cfg(not(target_arch = "wasm32"))]
+mod debugging;
 pub mod levels;
 mod phases;
 mod saves;
@@ -160,6 +162,9 @@ pub struct TickLoop {
     /// (`engine_backend::services::game_line`).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) editor_line: Option<engine_backend::services::game_line::EditorLine>,
+    /// Paused by the script debugger, at a stop (`debugging`).
+    #[cfg(not(target_arch = "wasm32"))]
+    debug_paused: bool,
     /// The network session, when this game hosts or has joined one
     /// (`crate::net`).
     pub(crate) net: Option<Box<crate::net::NetSession>>,
@@ -328,6 +333,8 @@ impl TickLoop {
             hot_reload: None,
             #[cfg(not(target_arch = "wasm32"))]
             editor_line: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            debug_paused: false,
             net: None,
             net_launch: None,
             player: None,
@@ -417,6 +424,8 @@ impl TickLoop {
             hot_reload: None,
             #[cfg(not(target_arch = "wasm32"))]
             editor_line: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            debug_paused: false,
             net: None,
             net_launch: None,
             player: None,
@@ -437,9 +446,7 @@ impl TickLoop {
         #[cfg(feature = "hot-reload")]
         self.follow_editor();
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(line) = &self.editor_line {
-            line.answer(&self.scene_store);
-        }
+        self.answer_editor();
         if self.paused {
             if self.pending_steps == 0 {
                 return GameTime {
@@ -710,6 +717,8 @@ impl TickLoop {
         self.run_net(false);
         self.read_changes();
         self.check_static_moves();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.pause_on_debug_stop();
 
         // What the sample took is in the world now: the frame's late look stops
         // counting it.
