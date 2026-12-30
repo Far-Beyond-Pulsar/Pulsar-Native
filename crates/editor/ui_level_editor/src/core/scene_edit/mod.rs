@@ -35,6 +35,7 @@ pub mod create;
 pub mod history;
 mod left_out;
 pub mod level_io;
+pub mod new_class;
 pub mod objects;
 pub mod origin;
 pub(crate) mod outside;
@@ -108,7 +109,9 @@ pub struct SceneObjectData {
     /// Parent object ID (`None` = root level).
     pub parent: Option<ObjectId>,
     /// Direct children (filled in on read, ignored on write).
+    #[serde(default)]
     pub children: Vec<ObjectId>,
+    #[serde(default)]
     pub scene_path: String,
     /// Type-specific properties that round-trip through the level file.
     /// Lights: `"color_r"`, `"color_g"`, `"color_b"`, `"intensity"`, `"range"`.

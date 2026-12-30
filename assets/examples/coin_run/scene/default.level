@@ -210,6 +210,32 @@
       "props": {}
     },
     {
+      "id": "menu",
+      "name": "Menu",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
       "id": "coin_1",
       "name": "Coin 1",
       "object_type": "Empty",
@@ -819,6 +845,16 @@
         "enabled": true,
         "data": {
           "body_type": "Static"
+        }
+      }
+    ],
+    "menu": [
+      {
+        "class_name": "ClassInstance",
+        "enabled": true,
+        "data": {
+          "class": "",
+          "class_name": "Menu"
         }
       }
     ],

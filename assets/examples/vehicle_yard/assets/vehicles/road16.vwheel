@@ -4,7 +4,7 @@
   "inertia": 0,
   "mass": 17,
   "mesh": {
-    "hint": "",
+    "hint": "assets/vehicles/road_wheel.mesh",
     "id": ""
   },
   "radius": 0.31,
@@ -46,7 +46,7 @@
     "reference_load": 3200,
     "relaxation": 0.3,
     "rolling_resistance": 0.012,
-    "skid_asset": "",
+    "skid_asset": "plugins/Vehicles/examples/sounds/skid.wav",
     "slide": 0.75
   },
   "version": 1,

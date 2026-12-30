@@ -482,6 +482,9 @@ helio-voxel-world = { opt-level = 3 }
 # lists from the shared libraries, whose allocator is not the test program's, so its test that a warm streaming
 # grid allocates nothing (`stream_alloc`) counts nothing.
 scenedb_impl = { opt-level = 3 }
+# For the same reason: unoptimised, the Memory Explorer's end-to-end test (`large_alloc_tracking`) takes its
+# buffer from the shared standard library, whose allocator is not the test program's, and lists nothing.
+ui_log_viewer = { opt-level = 3 }
 # Training a small network takes seconds optimized and many minutes unoptimized.
 helio-network-fit = { opt-level = 3 }
 # The fluid world runs every frame too, for every column that moves.
@@ -539,6 +542,8 @@ lyon = { opt-level = 3 }
 [workspace.dependencies]
 cosmic-text = "0.18.2"
 ttf-parser = "0.25.1"
+# The script of a letter: cosmic-text asks its font fallback by it.
+unicode-script = "0.5"
 owo-colors = "4"
 
 # ---------- GPUI (vendored) ----------
@@ -714,8 +719,10 @@ engine_state                       = { path = "crates/core/engine_state" }
 pulsar_auth                        = { path = "crates/core/pulsar_auth" }
 pulsar_air                         = { path = "crates/core/pulsar_air" }
 pulsar_gravity                     = { path = "crates/core/pulsar_gravity" }
+pulsar_crash                       = { path = "crates/core/pulsar_crash" }
 pulsar_solids                      = { path = "crates/core/pulsar_solids" }
 pulsar_treads                      = { path = "crates/core/pulsar_treads" }
+pulsar_localization                = { path = "crates/core/pulsar_localization" }
 pulsar_liquids                     = { path = "crates/core/pulsar_liquids" }
 pulsar_movie                       = { path = "crates/core/pulsar_movie" }
 pulsar_timeline                    = { path = "crates/core/pulsar_timeline" }
@@ -731,6 +738,8 @@ pulsar_pie_abi                     = { path = "crates/core/pulsar_pie_abi" }
 scenedb_impl = { path = "crates/external/scenedb/crates/scenedb_impl" }
 pulsar_scenedb = { package = "scenedb_api", path = "crates/external/scenedb/crates/scenedb_api" }
 pulsar_scenedb_derive = { path = "crates/external/scenedb/crates/pulsar_scenedb_derive" }
+# For tests that need a GPU: skipped where there is no adapter.
+gpu_test = { path = "crates/external/scenedb/crates/gpu_test" }
 pulsar_reflection = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection" }
 pulsar_reflection_codegen = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection_codegen" }
 pulsar_events                      = { path = "crates/core/pulsar_events" }
@@ -1057,6 +1066,10 @@ bevy_mikktspace = "1.0"
 png = "0.18.1"
 exr = "1.74"
 rust-i18n = "4.2.1"
+# Plural forms by the Unicode rules (pulsar_localization).
+intl_pluralrules = "7.0.2"
+unic-langid = "0.9"
+sys-locale = "0.3.2"
 raw-window-handle = "0.6.2"
 winit = "0.30.12"
 smol = "2.0.0"

@@ -210,6 +210,66 @@ fn players_have_the_ground_the_server_dug() {
     });
 }
 
+/// An older save is loaded while someone plays: what was dug after it is whole
+/// again for them too, and for who joins later.
+#[test]
+fn an_older_save_takes_the_ground_back() {
+    let _session = session();
+    let project = tempfile::tempdir().expect("a folder");
+    write_level(project.path());
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+    let mut server = game();
+    server.set_save_dir(project.path().join("saves"));
+    server.request_level("a.level");
+    server.tick_once();
+    let address = server
+        .host(([127, 0, 0, 1], 0).into(), None)
+        .expect("listens")
+        .to_string();
+    let join = || {
+        let mut client = game();
+        client.connect(&address, None).expect("connects");
+        client
+    };
+    let mut games = vec![server, join()];
+    run_until(&mut games, "the player loads the level", |g| {
+        g[1].current_level() == Some("a.level")
+    });
+
+    let points: [[f64; 3]; 4] = std::array::from_fn(|n| [n as f64 * 10.0, 1.5, 0.0]);
+    let hole = |n: usize| vec![ball(points[n], 1.0, VoxelBrushOp::Remove)];
+    let open = |game: &TickLoop| cells(game, &points).iter().map(|c| *c == 0).collect();
+    let all_have = |games: &mut Vec<TickLoop>, wanted: [bool; 4]| {
+        let count = wanted.iter().filter(|dug| **dug).count();
+        run_until(games, "all have the same edits", |g| {
+            let has =
+                |game: &TickLoop| game.current_level() == Some("a.level") && edits(game) == count;
+            g.iter().all(has)
+        });
+        for game in games.iter() {
+            let open: Vec<bool> = open(game);
+            assert_eq!(open, wanted);
+        }
+    };
+    dig(&games[0], hole(0)).unwrap();
+    all_have(&mut games, [true, false, false, false]);
+    games[0].save_game("one hole");
+    let saves = games[0].save_store().expect("it has saves");
+    run_until(&mut games, "it is saved", |_| {
+        saves.info("one hole").is_ok()
+    });
+    dig(&games[0], [hole(1), hole(2)].concat()).unwrap();
+    all_have(&mut games, [true, true, true, false]);
+
+    games[0].load_game("one hole");
+    all_have(&mut games, [true, false, false, false]);
+    // As many as there were before it was loaded, but others.
+    dig(&games[0], [hole(3), hole(2)].concat()).unwrap();
+    all_have(&mut games, [true, false, true, true]);
+    games.push(join());
+    all_have(&mut games, [true, false, true, true]);
+}
+
 /// A storm moves the server's dunes, and its players walk on the same ones.
 #[test]
 fn players_have_the_dunes_the_storm_moved() {

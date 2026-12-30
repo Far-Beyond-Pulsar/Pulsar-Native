@@ -35,6 +35,11 @@ pub const GITIGNORE: &str = ".gitignore";
 pub const ENGINE_RECORD: &str = ".pulsar/engine.toml";
 /// Copies of the project made before another engine opened it.
 pub const BACKUPS_DIR: &str = ".pulsar/backups";
+/// The Rust version the game is built with: generated, portable, committed,
+/// unless the project has its own (`crate::toolchain`).
+pub const TOOLCHAIN: &str = "rust-toolchain.toml";
+/// The older name rustup also reads, and prefers. Only ever the user's.
+pub const LEGACY_TOOLCHAIN: &str = "rust-toolchain";
 
 /// The folder of the project's own plugins (`crate::local_plugins`). Not
 /// `plugins/`, which is the virtual folder of the files plugins provide.
@@ -51,6 +56,7 @@ pub const IGNORED: &[&str] = &[
     "/.pulsar/packages/",
     "/.pulsar/saves/",
     "/.pulsar/backups/",
+    "/.pulsar/player_graphics.json",
 ];
 
 /// `root` joined with a forward-slash relative path.

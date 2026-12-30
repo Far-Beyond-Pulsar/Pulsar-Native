@@ -1,3 +1,5 @@
+#[cfg(not(target_arch = "wasm32"))]
+mod debugging;
 pub mod levels;
 mod phases;
 mod saves;
@@ -151,6 +153,8 @@ pub struct TickLoop {
     levels: levels::LevelFlow,
     /// Saved games: what changed in the level, and what is being written.
     saves: saves::SaveFlow,
+    /// The language the game is shown in.
+    pub(crate) language: crate::localization::tick::LanguageFlow,
     /// The part of the world this server has, when it is divided.
     zoned: Option<zones::Zoned>,
     /// The editor that sends this game its changed code.
@@ -160,10 +164,17 @@ pub struct TickLoop {
     /// (`engine_backend::services::game_line`).
     #[cfg(not(target_arch = "wasm32"))]
     pub(crate) editor_line: Option<engine_backend::services::game_line::EditorLine>,
+    /// Paused by the script debugger, at a stop (`debugging`).
+    #[cfg(not(target_arch = "wasm32"))]
+    debug_paused: bool,
+    /// A script call is stopped in the debugger, whoever paused the game.
+    debug_stopped: bool,
     /// The network session, when this game hosts or has joined one
     /// (`crate::net`).
     pub(crate) net: Option<Box<crate::net::NetSession>>,
     pub(crate) net_launch: Option<crate::net::NetLaunch>,
+    /// The relay to use instead of the project's (`TickLoop::set_relay`).
+    pub(crate) relay: Option<String>,
     /// Who plays here, once a network asked.
     pub(crate) player: Option<crate::net::HeldKey>,
     /// What scripts ask of the host, and level events for it.
@@ -323,13 +334,18 @@ impl TickLoop {
             script_stats: ScriptStats::default(),
             levels: Default::default(),
             saves: Default::default(),
+            language: Default::default(),
             zoned: None,
             #[cfg(feature = "hot-reload")]
             hot_reload: None,
             #[cfg(not(target_arch = "wasm32"))]
             editor_line: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            debug_paused: false,
+            debug_stopped: false,
             net: None,
             net_launch: None,
+            relay: None,
             player: None,
             control: Default::default(),
             _asset_reloads: Some(asset_reloads),
@@ -412,13 +428,18 @@ impl TickLoop {
             script_stats: ScriptStats::default(),
             levels: Default::default(),
             saves: Default::default(),
+            language: Default::default(),
             zoned: None,
             #[cfg(feature = "hot-reload")]
             hot_reload: None,
             #[cfg(not(target_arch = "wasm32"))]
             editor_line: None,
+            #[cfg(not(target_arch = "wasm32"))]
+            debug_paused: false,
+            debug_stopped: false,
             net: None,
             net_launch: None,
+            relay: None,
             player: None,
             control: Default::default(),
             _asset_reloads: None,
@@ -437,9 +458,7 @@ impl TickLoop {
         #[cfg(feature = "hot-reload")]
         self.follow_editor();
         #[cfg(not(target_arch = "wasm32"))]
-        if let Some(line) = &self.editor_line {
-            line.answer(&self.scene_store);
-        }
+        self.answer_editor();
         if self.paused {
             if self.pending_steps == 0 {
                 return GameTime {
@@ -684,7 +703,9 @@ impl TickLoop {
         self.flush_after_systems();
         self.stats.mark(tick_stats::SYSTEMS);
         self.sync_save_session(clock_delta);
+        self.install_languages();
         self.run_script_phase(time);
+        self.follow_language();
         self.apply_host_requests();
         self.advance_saves();
         crate::latency::tick_scripts_done(latency_stamp);
@@ -710,6 +731,8 @@ impl TickLoop {
         self.run_net(false);
         self.read_changes();
         self.check_static_moves();
+        #[cfg(not(target_arch = "wasm32"))]
+        self.pause_on_debug_stop();
 
         // What the sample took is in the world now: the frame's late look stops
         // counting it.
@@ -746,6 +769,11 @@ impl TickLoop {
                 HostRequest::SetFrameRateCap(fps) => {
                     tracing::info!(fps, "Frame rate cap set");
                     self.control.set_frame_rate_cap(fps);
+                }
+                HostRequest::SaveGraphicsOptions => {
+                    if let Err(error) = self.control.save_graphics() {
+                        tracing::warn!("graphics::save: {error}");
+                    }
                 }
                 HostRequest::SaveGame(slot) => self.save_game(slot),
                 HostRequest::LoadGame(slot) => self.load_game(slot),
@@ -794,6 +822,7 @@ impl TickLoop {
             return;
         };
         self.sync_save_session(std::time::Duration::ZERO);
+        self.install_languages();
         {
             let mut driver = driver
                 .lock()

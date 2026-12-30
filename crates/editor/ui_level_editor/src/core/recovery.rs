@@ -9,7 +9,8 @@
 //!
 //! A copy is what [`crate::hand_over`] hands to the editor that starts next, so
 //! restoring it is loading a level with that. What a plugin's save hook writes
-//! beside a level (new voxel edits) is not in it.
+//! beside a level is in it only where the plugin keeps it
+//! ([`crate::extend::KeptEdits`]: painted plants; new voxel edits are not).
 //!
 //! Each level has a folder of two generations, `a` and `b`: one is written
 //! while the manifest names the other, so a crash leaves a whole copy.
@@ -46,6 +47,11 @@ pub(crate) struct Offer {
 /// Copies are written and deleted one at a time: one that was being written
 /// while its level was saved would be offered later.
 static WRITING: Mutex<()> = Mutex::new(());
+
+/// How often copies were deleted, and held while one is deleted or named in its
+/// manifest. A save is not kept waiting by a copy that is being written: that
+/// copy sees the count changed and is not kept.
+static DISCARDS: Mutex<u64> = Mutex::new(0);
 
 /// When this run began to edit: what it wrote itself is never offered to it.
 pub(crate) fn session_start() -> u64 {
@@ -95,6 +101,9 @@ pub(crate) fn write(
     camera: Option<LevelEditorCameraState>,
 ) -> Result<bool, String> {
     let _writing = WRITING.lock();
+    let discards = *DISCARDS.lock();
+    // Taken before the level is read: a save made from here on is newer.
+    let saved_at = now();
     let (path, epoch, saving) = {
         let state = state.read();
         if !state.scene.is_unsaved() {
@@ -132,11 +141,15 @@ pub(crate) fn write(
         return Ok(false);
     }
     let manifest = Manifest {
-        saved_at: now(),
+        saved_at,
         generation: generation.into(),
         level,
     };
     let bytes = serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())?;
+    let discarded = DISCARDS.lock();
+    if *discarded != discards {
+        return Ok(false);
+    }
     virtual_fs::write_file_atomically(&slot.join(MANIFEST), &bytes)
         .map_err(|error| error.to_string())?;
     Ok(true)
@@ -145,6 +158,8 @@ pub(crate) fn write(
 /// Delete the copy of the level at `path`: its changes are saved, or thrown
 /// away.
 pub(crate) fn discard(root: &Path, path: Option<&Path>) {
+    let mut discarded = DISCARDS.lock();
+    *discarded += 1;
     let slot = slot(root, path);
     if virtual_fs::is_dir(&slot) {
         if let Err(error) = virtual_fs::delete_path(&slot) {
@@ -263,5 +278,32 @@ mod tests {
 
         state.write().scene.has_unsaved_changes = false;
         assert_eq!(write(&root, &state, None), Ok(false));
+    }
+
+    /// What one recovery copy of a large level takes, off the UI thread. The
+    /// objects are empty ones: a level with components takes longer.
+    ///
+    /// cargo test --release -p ui_level_editor what_a_recovery_copy_costs -- --ignored --nocapture
+    #[test]
+    #[ignore = "benchmark"]
+    fn what_a_recovery_copy_costs() {
+        for count in [100, 1_000, 10_000] {
+            let project = tempfile::tempdir().unwrap();
+            let root = project.path().join("recovery");
+            let path = project.path().join("town.level");
+            let state = level_with_unsaved_changes(&path);
+            for i in 0..count {
+                add(&state, &format!("House {i}"));
+            }
+            let mut times: Vec<f64> = (0..9)
+                .map(|_| {
+                    let start = std::time::Instant::now();
+                    assert_eq!(write(&root, &state, None), Ok(true));
+                    start.elapsed().as_secs_f64() * 1e3
+                })
+                .collect();
+            times.sort_by(f64::total_cmp);
+            println!("RECOVERY {count} objects: {:.1} ms a copy", times[4]);
+        }
     }
 }

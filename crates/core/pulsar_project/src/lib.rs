@@ -8,6 +8,8 @@
 //!   extensions/<plugin>/     user: the project's own plugins ([`local_plugins`])
 //!   Cargo.toml               generated, committed: the virtual workspace, every path relative
 //!   Cargo.lock               seeded from the engine's, then Cargo's; committed
+//!   rust-toolchain.toml      generated, committed: the engine's Rust version, unless the
+//!                            project has a toolchain file of its own
 //!   .pulsar/sdk/             generated per machine: the engine SDK mirror (sdk)
 //!   src/                     user: the game's code
 //!   .pulsar/build/code/      generated: the crate that compiles src/
@@ -40,6 +42,7 @@ pub mod render;
 pub mod sdk;
 mod sync;
 mod toml_out;
+mod toolchain;
 
 pub use error::SyncError;
 pub use model::{has_code, CODE_PACKAGE};

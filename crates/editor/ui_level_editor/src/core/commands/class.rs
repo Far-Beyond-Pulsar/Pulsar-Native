@@ -13,6 +13,7 @@ use crate::state::LevelEditorState;
 pub(super) fn label(cmd: &SceneCommand) -> Option<&'static str> {
     Some(match cmd {
         SceneCommand::InstantiateClass { .. } => "LevelEditor.Undo.Add",
+        SceneCommand::ReplaceWithClass { .. } => "LevelEditor.Undo.CreateClass",
         SceneCommand::SetClassVariable { .. }
         | SceneCommand::RevertClassSlot { .. }
         | SceneCommand::ResetClassOverrides { .. } => "LevelEditor.Undo.Edit",
@@ -29,6 +30,7 @@ pub(super) fn scope(cmd: &SceneCommand) -> Option<Vec<String>> {
         | SceneCommand::ResetClassOverrides { id } => vec![id.clone()],
         // Placed objects are captured after the command, from its result.
         SceneCommand::InstantiateClass { .. } => Vec::new(),
+        SceneCommand::ReplaceWithClass { ids, .. } => ids.clone(),
         _ => return None,
     })
 }
@@ -51,6 +53,12 @@ pub(super) fn apply(
             revert_class_slot(state, &id, &slot_id, path.as_deref())
         }
         SceneCommand::ResetClassOverrides { id } => reset_class_overrides(state, &id),
+        SceneCommand::ReplaceWithClass {
+            ids,
+            template,
+            transform,
+            parent_id,
+        } => replace_with_class(state, &ids, &template, &transform, parent_id.as_deref()),
         other => return Err(other),
     })
 }
@@ -77,6 +85,28 @@ fn instantiate_class(
             CommandResult::noop("Class could not be placed")
         }
     }
+}
+
+fn replace_with_class(
+    state: &mut LevelEditorState,
+    ids: &[String],
+    template: &std::sync::Arc<pulsar_class::ClassTemplate>,
+    transform: &crate::scene_edit::Transform,
+    parent_id: Option<&str>,
+) -> CommandResult {
+    let placed = crate::scene_edit::new_class::replace_with_instance(
+        &mut state.scene.world_mut(),
+        ids,
+        template,
+        transform,
+        parent_id,
+    );
+    let Some(placed) = placed else {
+        return CommandResult::noop("The objects could not be replaced");
+    };
+    state.scene.select_object(placed.first().cloned());
+    state.scene.bump_revision(true);
+    CommandResult::ok(placed)
 }
 
 fn set_class_variable(

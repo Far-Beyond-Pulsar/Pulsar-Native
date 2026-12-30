@@ -15,4 +15,5 @@ pub mod regress_target;
 pub mod screen;
 pub mod session;
 pub mod settled_frames;
+pub mod shared_world;
 pub mod widget_nodes;

@@ -19,6 +19,7 @@ use crate::reload::RelinkReport;
 
 mod classes;
 mod debugging;
+pub use debugging::ClassBreakpoints;
 pub(crate) mod dispatch;
 mod events;
 mod instances;
@@ -43,6 +44,8 @@ pub struct ScriptRuntime {
     pub(crate) capabilities: CapabilityPolicy,
     pub(crate) events: Option<Arc<dyn EventHost>>,
     pub(crate) debug_events: Vec<(String, DebugSnapshot)>,
+    /// The graph breakpoints of the attached debugger, by class.
+    pub(crate) class_breakpoints: Vec<ClassBreakpoints>,
     /// Errors from calls resumed outside a tick (by an event), reported by
     /// the next `tick_all`.
     pub(crate) deferred_errors: Vec<RuntimeError>,
@@ -89,6 +92,7 @@ impl ScriptRuntime {
             capabilities: CapabilityPolicy::allow_all(),
             events: None,
             debug_events: Vec::new(),
+            class_breakpoints: Vec::new(),
             deferred_errors: Vec::new(),
             phase_stats: PhaseStats::default(),
             parallel_threshold: DEFAULT_PARALLEL_THRESHOLD,

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Check that a packaged editor loads: unpack it away from the checkout and start it with a clean
 # library path. Without a project the editor quits by itself (or is stopped after a minute); what
-# fails here is a library missing from the archive.
+# fails here is a library missing from the archive, or an engine SDK that is not all there.
 #
 #   scripts/smoke-release.sh <archive>
 set -euo pipefail
@@ -28,6 +28,17 @@ root=$(dirname "$manifest")
 root=${root%/Contents/Resources}
 entry=$(sed -n 's/.*"entry": "\(.*\)",/\1/p' "$manifest")
 [ -f "$root/$entry" ] || { echo "the archive has no $entry" >&2; exit 1; }
+
+# The SDK games are built from: its index, and a manifest for every package the index lists.
+sdk="$root/$(dirname "$entry")/sdk"
+[ -f "$sdk/pulsar-sdk.json" ] || { echo "the archive has no engine SDK" >&2; exit 1; }
+packages=0
+while IFS= read -r package; do
+  [ -f "$sdk/$package/Cargo.toml" ] || { echo "the engine SDK has no $package/Cargo.toml" >&2; exit 1; }
+  packages=$((packages + 1))
+done < <(sed -n 's/^ *"dir": "\(.*\)",\{0,1\}\r\{0,1\}$/\1/p' "$sdk/pulsar-sdk.json")
+[ "$packages" -gt 0 ] || { echo "the engine SDK lists no packages" >&2; exit 1; }
+echo "engine SDK: $packages packages"
 
 # Found before PATH is narrowed: Windows' own `timeout` is a different program.
 limit=$(command -v timeout || true)

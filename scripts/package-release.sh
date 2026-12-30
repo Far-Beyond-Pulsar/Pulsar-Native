@@ -3,8 +3,9 @@
 #
 # The release format is one archive per platform: the editor (every installed plugin linked into the
 # executable), the shared framework libraries, the implementation libraries the editor loads at run
-# time, Rust's std library, and on Windows DirectML (docs/public/docs/engine-dev/foundations/plugin-system.md, "Linked mode" and
-# "Shared libraries"). Whatever publishes the editor builds it through this script, so there is one
+# time, Rust's std library, on Windows DirectML (docs/public/docs/engine-dev/foundations/plugin-system.md, "Linked mode" and
+# "Shared libraries"), and the engine SDK that games are built from, in sdk/ beside the editor
+# (docs/public/docs/engine-dev/building/game-build.md). Whatever publishes the editor builds it through this script, so there is one
 # list of what ships.
 #
 #   scripts/package-release.sh --platform <name> [--target <triple>] [--out <dir>] [--skip-build]
@@ -143,6 +144,13 @@ if [[ "$target" == *linux* ]]; then
   needs="It needs glibc 2.28 or newer, libstdc++, X11, fontconfig, ALSA, udev, zlib, xkbcommon and a Vulkan driver."
 fi
 
+# The engine SDK (`pulsar_project::sdk`): the sources a game is built from, where the editor looks
+# for them. It is the same for every target, so the exporter is built for and run on this machine.
+native() {
+  if command -v cygpath > /dev/null; then cygpath -w "$1"; else printf '%s\n' "$1"; fi
+}
+PULSAR_SDK="$(native "$root")" cargo run --locked -p pulsar_project --bin pulsar-sdk-export -- "$(native "$bin/sdk")"
+
 cp LICENSE.md "$docs/"
 if [[ "$target" == *apple* ]]; then
   start="open Pulsar.app --args --project-path <project folder>"
@@ -154,6 +162,8 @@ Pulsar Engine $version ($platform)
 
 Keep the editor and the libraries beside it together: it does not start without them.
 Every plugin is built into the executable.
+The sdk folder holds the engine sources your game is built from. Building a game needs Rust
+(https://rustup.rs).
 ${needs:-}
 
 Open a project:
@@ -163,15 +173,19 @@ Open a project:
 A blank project: https://github.com/Far-Beyond-Pulsar/Template-Blank
 README
 
+shasum256=(sha256sum)
+command -v sha256sum > /dev/null || shasum256=(shasum -a 256)
 sha() {
-  if command -v sha256sum > /dev/null; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
+  "${shasum256[@]}" "$1" | cut -d' ' -f1
 }
 
 # manifest.json: what an installer (the Hub) checks and runs.
 (
   cd "$package"
-  files=()
-  while IFS= read -r file; do files+=("${file#./}"); done < <(find . -type f ! -name manifest.json | LC_ALL=C sort)
+  # The SDK is thousands of files: they are hashed and measured in batches, not a process each.
+  find . -type f -print0 | LC_ALL=C sort -z > "$stage/files"
+  xargs -0 wc -c < "$stage/files" > "$stage/sizes"
+  xargs -0 "${shasum256[@]}" < "$stage/files" > "$stage/hashes"
   {
     echo "{"
     echo "  \"name\": \"pulsar_engine\","
@@ -182,11 +196,15 @@ sha() {
     echo "  \"rustc\": \"$(cd "$root" && rustc --version)\","
     echo "  \"entry\": \"$entry\","
     echo "  \"files\": ["
-    separator=""
-    for file in "${files[@]}"; do
-      printf '%s    {"path": "%s", "size": %s, "sha256": "%s"}' "$separator" "$file" "$(wc -c < "$file" | tr -d ' ')" "$(sha "$file")"
-      separator=$',\n'
-    done
+    # Every path starts with "./", which tells wc's "total" lines apart from files.
+    awk '
+      FNR == NR { size = $1; sub(/^ *[0-9]+ /, ""); if (index($0, "./") == 1) sizes[$0] = size; next }
+      {
+        hash = $1; sub(/^[0-9a-f]+ [ *]/, "")
+        printf "%s    {\"path\": \"%s\", \"size\": %s, \"sha256\": \"%s\"}", separator, substr($0, 3), sizes[$0], hash
+        separator = ",\n"
+      }
+    ' "$stage/sizes" "$stage/hashes"
     printf '\n  ]\n}\n'
   } > "$docs/manifest.json"
 )

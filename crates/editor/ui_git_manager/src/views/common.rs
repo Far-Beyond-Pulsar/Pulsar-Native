@@ -7,12 +7,8 @@ use crate::{
 use chrono::{DateTime, Utc};
 use gpui::*;
 use std::sync::Arc;
-use ui::{
-    ActiveTheme as _, Icon, IconName, h_flex, menu::popup_menu::PopupMenu, scroll::Scrollbar,
-    v_flex,
-};
-
-pub(crate) const FONT_MONO: &str = "JetBrains Mono";
+use ui::{ActiveTheme as _, IconName, h_flex, menu::popup_menu::PopupMenu, scroll::Scrollbar};
+use ui_common::chrome;
 
 /// A windowed list with its scrollbar, filling the space it is given. Rows
 /// have one fixed height, so nothing is measured or allocated per row: the
@@ -94,7 +90,7 @@ pub(crate) fn avatar(
             .justify_center()
             .bg(hsla(author_hue(author), 0.55, 0.45, 1.0))
             .text_size(px((diameter * 0.36).max(8.0)))
-            .font_weight(FontWeight::BOLD)
+            .font_weight(FontWeight::SEMIBOLD)
             .text_color(white())
             .child(author_initials(author))
             .into_any_element(),
@@ -126,11 +122,11 @@ pub(crate) fn relative_time(time: DateTime<Utc>) -> String {
 /// A small rounded label.
 pub(crate) fn pill(text: impl Into<SharedString>, color: Hsla, filled: bool) -> Div {
     let base = div()
-        .px(px(5.))
-        .py(px(1.))
+        .px_1p5()
+        .py_0p5()
         .rounded(px(4.))
         .flex_shrink_0()
-        .text_size(px(10.))
+        .text_xs()
         .font_weight(FontWeight::SEMIBOLD)
         .child(text.into());
     if filled {
@@ -145,21 +141,7 @@ pub(crate) fn pill(text: impl Into<SharedString>, color: Hsla, filled: bool) -> 
 
 /// Centered icon + message.
 pub(crate) fn placeholder(icon: IconName, message: impl Into<SharedString>, cx: &App) -> Div {
-    let muted = cx.theme().muted_foreground;
-    v_flex()
-        .size_full()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .p_4()
-        .child(Icon::new(icon).size(px(28.)).text_color(muted.opacity(0.7)))
-        .child(
-            div()
-                .text_xs()
-                .text_color(muted)
-                .text_center()
-                .child(message.into()),
-        )
+    chrome::empty_state(icon, message, "", cx)
 }
 
 /// The file context menu of a working-tree file.

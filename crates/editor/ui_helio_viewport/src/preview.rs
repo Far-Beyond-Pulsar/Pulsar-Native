@@ -31,7 +31,7 @@ use gpui::{
     Styled as _, Subscription, SurfaceColorConversion, WgpuSurfaceHandle, Window,
 };
 use pulsar_scene_model::SceneWorldExt as _;
-use pulsar_scenedb::Entity;
+use pulsar_scenedb::{Entity, World};
 
 use crate::{follow_window, PublishedFramePump, SurfaceTarget};
 
@@ -309,12 +309,21 @@ impl PreviewView {
     /// Selects `entity` without reporting it back. False while the renderer is
     /// reading the scene: the caller tries again.
     pub fn select(&mut self, entity: Option<Entity>) -> bool {
+        self.edit(|_| entity)
+    }
+
+    /// Writes into the scene and selects what `edit` returns, without reporting
+    /// it back. Both under one lock: an edit that replaces the selected object
+    /// never shows as the user having deselected it. False, with nothing done,
+    /// while the renderer is reading the scene: the caller tries again.
+    pub fn edit(&mut self, edit: impl FnOnce(&mut World) -> Option<Entity>) -> bool {
         let Some(live) = &self.live else {
             return false;
         };
         let Some(mut scene) = live.scene.try_write() else {
             return false;
         };
+        let entity = edit(&mut scene.world);
         if scene.world.selected_entity() != entity {
             scene.world.select(entity);
         }

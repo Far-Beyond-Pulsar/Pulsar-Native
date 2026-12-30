@@ -9,8 +9,9 @@ use std::time::Duration;
 
 use blueprint_compiler::{authored::expand_graph, compile, ClassSource, VariableSource};
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform};
-use glam::Vec3;
+use glam::{DVec3, Vec3};
 use graphy_blueprint::codec::deserialize_blueprint;
+use helio_water_api::SurfaceChange;
 use installed_plugins::fluids_plugin::fluids_component::ground::to_sim;
 use installed_plugins::fluids_plugin::fluids_component::session::FluidSession;
 use installed_plugins::fluids_plugin::fluids_component::simulation::Simulation;
@@ -22,8 +23,10 @@ use installed_plugins::voxel_plugin::voxel_component::{
     runtime::wait_for_voxel_worlds, VoxelTerrainComponent, VoxelTerrainLayersComponent,
 };
 use pulsar_events::{EventHub, FlushPoint};
+use pulsar_liquids::Liquids;
 use pulsar_scenedb::{component_id, Entity, World};
 use pulsar_script_vm::{Budget, Host, NativeRegistry, Program, Value, Vm};
+use pulsar_world_registry::pulsar_component_lifecycle::SessionKind;
 use pulsar_world_registry::pulsar_scene_model::attachments::{self, NewInstance};
 use pulsar_world_registry::{
     attach_value, tick_live_components, ComponentPayload, ComponentRuntimeState,
@@ -48,6 +51,13 @@ impl Level {
             state: ComponentRuntimeState::default(),
             hub: EventHub::new(),
         }
+    }
+
+    /// One that somebody sees.
+    fn seen(world: World) -> Self {
+        let mut level = Self::new(world);
+        level.state.scope_mut().set_kind(SessionKind::Standalone);
+        level
     }
 
     /// And one of the basin's walls.
@@ -463,4 +473,131 @@ fn a_pond_in_voxel_ground_drains_through_a_dug_channel() {
                 surface(simulation, point).is_some_and(|surface| (surface - height).abs() < 0.1)
             })
     });
+}
+
+/// A sea a metre under level voxel ground: a pit is part of it, and a cave
+/// beside that is not, until somebody digs through to it. A script that asks the
+/// water, whatever swims and what is drawn are told the same.
+#[test]
+fn a_cave_under_the_sea_is_dry_until_it_is_dug_open() {
+    let _session = session();
+    let mut world = World::new();
+    let ground = world.spawn();
+    let terrain = pulsar_world_registry::attach_value(
+        &mut world,
+        ground,
+        VoxelTerrainComponent::plane(512.0),
+    )
+    .unwrap();
+    pulsar_world_registry::attach_value(&mut world, ground, VoxelTerrainLayersComponent::flat(2.0))
+        .unwrap();
+    assert!(wait_for_voxel_worlds(&mut world, Duration::from_secs(60)));
+    dig(&mut world, terrain, [0.0, -1.0, 0.0], 4.0);
+    dig(&mut world, terrain, [12.0, -3.0, 0.0], 2.0);
+    const WATER: &str = "WaterVolumeComponent";
+    let sea = basin::place(
+        &mut world,
+        "Sea",
+        [0.0, 1.0, 0.0],
+        WATER,
+        &[("bounded", json!(false))],
+    );
+    let [pit, cave] = [[0.0, -2.0, 0.0], [12.0, -4.0, 0.0]];
+    world.set_asset_focus(cave);
+
+    let mut level = Level::seen(world);
+    let depths = |level: &mut Level, point: [f64; 3]| {
+        let felt = Liquids::of(&level.world).at(point.into());
+        let point = DVec3::from(point).as_vec3();
+        let told = level.ask(sea, WATER, "depth_at", vec![Box::new(point)]);
+        (felt.map_or(0.0, |wet| wet.depth), told)
+    };
+    level.play(1.0);
+    assert_eq!(depths(&mut level, pit), (3.0, 3.0));
+    // The first question about a place nobody came near may be too early.
+    depths(&mut level, cave);
+    level.play(0.2);
+    assert_eq!(depths(&mut level, cave), (0.0, 0.0));
+    // The picture has the sea everywhere but where it is told otherwise.
+    let changes = |level: &Level| level.world.query::<&SurfaceChange>().count();
+    assert_eq!(changes(&level), 1, "the cave is drawn dry");
+
+    for x in [5.0, 7.0, 9.0] {
+        dig(&mut level.world, terrain, [x, -3.5, 0.0], 1.0);
+    }
+    level.play_until("the cave runs full", |simulation| {
+        let world = simulation.world();
+        assert!(world.balance().is_empty(), "off by {:?}", world.balance());
+        let filled = world.sample(to_sim(cave));
+        filled.is_some_and(|sample| sample.under > 2.9) && world.stats().awake == 0
+    });
+    // Up to its roof, 3 m over there. All of so small a pit was in motion, and it
+    // is lower by what ran out.
+    assert_eq!(depths(&mut level, cave), (3.0, 3.0));
+    let (felt, told) = depths(&mut level, pit);
+    assert!((1.2..1.7).contains(&felt) && felt == told, "{felt}, {told}");
+}
+
+/// What it costs to find which caves are dry while somebody moves over them:
+/// the work of the fluid thread for a frame of the game, and how long it takes
+/// until all of them around a place are known.
+#[test]
+#[ignore = "a measurement: run it alone, with --ignored --nocapture"]
+fn what_looking_for_caves_costs() {
+    let _session = session();
+    let mut world = World::new();
+    let ground = world.spawn();
+    let terrain = VoxelTerrainComponent::plane(8192.0);
+    pulsar_world_registry::attach_value(&mut world, ground, terrain).unwrap();
+    // Land everywhere, so every cave is dry and is searched to its end.
+    let mut layers = VoxelTerrainLayersComponent::flat(2.0);
+    layers.stack.volumes.caves.enabled = true;
+    pulsar_world_registry::attach_value(&mut world, ground, layers).unwrap();
+    assert!(wait_for_voxel_worlds(&mut world, Duration::from_secs(60)));
+    basin::place(
+        &mut world,
+        "Sea",
+        [0.0, 1.0, 0.0],
+        "WaterVolumeComponent",
+        &[("bounded", json!(false))],
+    );
+    let mut level = Level::seen(world);
+    let mut frame = |at: [f64; 3]| {
+        level.world.set_asset_focus(at);
+        let begun = std::time::Instant::now();
+        level.play(1.0 / 60.0);
+        let took = begun.elapsed().as_secs_f64() * 1000.0;
+        let changes = level.world.query::<&SurfaceChange>();
+        let drawn: usize = changes.map(|(_, change)| change.squares.len()).sum();
+        (took, drawn)
+    };
+    // How fast, at what height, and from where along x. High up no cave is near.
+    let ways = [
+        ("nobody near", 0.0, 1000.0, -3000.0),
+        ("on foot, 5 m/s", 5.0, 10.0, -3000.0),
+        ("driving, 30 m/s", 30.0, 10.0, -2000.0),
+        ("flying, 100 m/s", 100.0, 10.0, -1000.0),
+    ];
+    for (name, speed, height, from) in ways {
+        let mut settled = None;
+        let mut before = 0;
+        for n in 0..600 {
+            let (_, drawn) = frame([from, height, 0.0]);
+            if drawn != before {
+                (before, settled) = (drawn, Some(n + 1));
+            }
+        }
+        let mut frames: Vec<f64> = (0..600)
+            .map(|n| frame([from + f64::from(n) / 60.0 * speed, height, 0.0]).0)
+            .collect();
+        frames.sort_by(f64::total_cmp);
+        let mean = frames.iter().sum::<f64>() / frames.len() as f64;
+        println!(
+            "{name}: all {before} dry squares there are known after {settled:?} frames; then ms a frame: \
+             mean {mean:.2}, middle {:.2}, 99 % under {:.2}, most {:.2}",
+            frames[frames.len() / 2],
+            frames[frames.len() * 99 / 100],
+            frames[frames.len() - 1]
+        );
+    }
 }

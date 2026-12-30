@@ -19,7 +19,7 @@ impl Render for SceneInspectorWindow {
                 TitleBar::new().child(
                     h_flex().flex_1().items_center().child(
                         div()
-                            .text_size(px(14.0))
+                            .text_base()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.foreground)
                             .child("SceneDB Inspector"),

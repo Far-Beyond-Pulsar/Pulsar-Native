@@ -12,7 +12,10 @@
 //!   (a named surface slot plus the image files it refers to, by role);
 //! - the companion answers with an [`ImportOffer`] and, when accepted,
 //!   [`CompanionOutput`]s: files it wrote, optionally to be used as the
-//!   default for a surface slot.
+//!   default for a surface slot;
+//! - the host describes the lamps of the source as [`SourceLamp`]s, and the
+//!   companion answers with the [`ModelComponent`]s it makes of them. The host
+//!   writes them, with the model's own, as one class the user places.
 //!
 //! Nothing here names a material, a shader or a blueprint. A companion is
 //! registered by the host (built-in providers at startup); the registry lives
@@ -205,6 +208,69 @@ pub struct SourceSurface {
     pub double_sided: bool,
 }
 
+/// What kind of lamp a [`SourceLamp`] is.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum SourceLampKind {
+    /// Parallel light, as a sun's.
+    Directional,
+    Point,
+    /// A cone, from its axis: full inside `inner`, none outside `outer`
+    /// (radians).
+    Spot {
+        inner: f32,
+        outer: f32,
+    },
+    /// A rectangle that shines from one face, its width along
+    /// [`SourceLamp::across`] (metres).
+    Area {
+        width: f32,
+        height: f32,
+    },
+}
+
+/// A lamp of an imported source, where it stands in the model: in the space of
+/// the native asset, the import's scale and up axis applied.
+#[derive(Clone, Debug, PartialEq)]
+pub struct SourceLamp {
+    /// Names this lamp in its source, the same on every import: the names of
+    /// the nodes above it and its own.
+    pub key: String,
+    pub kind: SourceLampKind,
+    /// Linear, without the intensity.
+    pub color: [f32; 3],
+    /// Lux for [`SourceLampKind::Directional`], candela for the others.
+    pub intensity: f32,
+    /// How far it reaches, in metres; `None` where the source sets no end.
+    pub range: Option<f32>,
+    pub position: [f32; 3],
+    /// Unit vector: where it shines.
+    pub direction: [f32; 3],
+    /// Unit vector across [`Self::direction`].
+    pub across: [f32; 3],
+}
+
+/// Where a [`ModelComponent`] stands in the model.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct ModelPlace {
+    pub position: [f64; 3],
+    /// A unit quaternion, `x, y, z, w`.
+    pub rotation: [f32; 4],
+}
+
+/// A component of an imported model, made by the plugin that owns its class.
+#[derive(Clone, Debug, PartialEq)]
+pub struct ModelComponent {
+    /// Names what it was made from, the same on every import. Unique among the
+    /// components of one maker.
+    pub key: String,
+    pub class_name: String,
+    /// The component as a level stores it. What it leaves out is the class's
+    /// default.
+    pub data: serde_json::Value,
+    /// `None` for one that stands at the model's origin.
+    pub place: Option<ModelPlace>,
+}
+
 /// What the host knows before the user decides, cheap to compute.
 pub struct ImportProbe<'a> {
     /// The importer that will convert the sources (`mesh`).
@@ -258,4 +324,10 @@ pub trait ImportCompanion: Send + Sync {
     /// Do the work. Must not overwrite anything the user may have edited:
     /// a file that already exists is reported as an output and left alone.
     fn run(&self, context: &ImportCompanionContext) -> Result<Vec<CompanionOutput>, String>;
+
+    /// The components this companion makes of the source's lamps. The host
+    /// writes them and keeps what the user changed since the last import.
+    fn components(&self, _lamps: &[SourceLamp]) -> Result<Vec<ModelComponent>, String> {
+        Ok(Vec::new())
+    }
 }

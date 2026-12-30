@@ -2,6 +2,7 @@
 //! session. Nothing here owns a connection, so closing it ends nothing.
 
 use std::time::Duration;
+use ui_common::tokens;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -190,7 +191,7 @@ impl Render for MultiplayerWindow {
                         .gap_2()
                         .child(
                             Icon::new(IconName::User)
-                                .size(px(14.))
+                                .size(tokens::ICON_BUTTON)
                                 .text_color(cx.theme().primary),
                         )
                         .child(
@@ -247,13 +248,13 @@ impl Render for MultiplayerWindow {
                                         .items_center()
                                         .child(
                                             Icon::new(IconName::TriangleAlert)
-                                                .size(px(24.))
+                                                .size(tokens::ICON_LARGE)
                                                 .text_color(cx.theme().danger),
                                         )
                                         .child(
                                             div()
                                                 .text_lg()
-                                                .font_bold()
+                                                .font_semibold()
                                                 .text_color(cx.theme().foreground)
                                                 .child("Session ended"),
                                         ),

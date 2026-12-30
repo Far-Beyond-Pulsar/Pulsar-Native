@@ -179,3 +179,9 @@ Build.Requirements.InstallTask: "正在安裝 %{name}"
 Build.Requirements.Downloading: "正在下載 %{source}"
 Build.Requirements.InstallFailed: "無法安裝 %{name}：%{error}"
 Build.Requirements.InstallStopped: "安裝已中止，請查看工作視窗"
+
+# Platform maturity
+Build.Maturity.Supported: "支援"
+Build.Maturity.Preview: "預覽"
+Build.Maturity.Experimental: "實驗性"
+Build.Maturity.Legend: "支援：遊戲在此平台上建置及執行。預覽：已實作，但尚未驗證。實驗性：從未執行過，或尚未能建置遊戲。"

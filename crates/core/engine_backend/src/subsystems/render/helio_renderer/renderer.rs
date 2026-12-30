@@ -1514,6 +1514,15 @@ impl HelioRenderer {
         self.spike_log_config
     }
 
+    /// Half the world height an orthographic view shows; `None` in a
+    /// perspective view. A tool turns a pointer position into world units with
+    /// it.
+    pub fn visible_ortho_half_height(&self) -> Option<f32> {
+        self.active_view
+            .is_orthographic()
+            .then(|| self.ortho_half_height())
+    }
+
     /// Half the height of the orthographic view: what a 45 degree perspective
     /// camera sees at the boom length.
     fn ortho_half_height(&self) -> f32 {

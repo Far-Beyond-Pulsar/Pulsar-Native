@@ -44,16 +44,8 @@ impl AgentChatPanel {
             .w_full()
             .h_full()
             .min_w_0()
-            .gap(px(7.))
-            .text_size(px(11.))
-            .child(
-                div()
-                    .flex_none()
-                    .text_size(px(9.))
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(cx.theme().muted_foreground)
-                    .child("AGENT CHAT"),
-            )
+            .gap_2()
+            .text_xs()
             .child(history)
             .child(title)
             .when(!compact, |el| {
@@ -64,7 +56,7 @@ impl AgentChatPanel {
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
-                        .text_size(px(10.))
+                        .text_xs()
                         .text_color(cx.theme().muted_foreground)
                         .child(model),
                 )
@@ -114,7 +106,7 @@ impl AgentChatPanel {
             .child(
                 div()
                     .mt(px(20.))
-                    .mb(px(6.))
+                    .mb_1p5()
                     .px_2()
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
@@ -124,7 +116,7 @@ impl AgentChatPanel {
             .child(
                 v_flex()
                     .id("agent-chat-history-list")
-                    .gap(px(3.))
+                    .gap_1()
                     .min_h_0()
                     .overflow_y_scroll()
                     .children(self.chat_history_entries.iter().map(|entry| {

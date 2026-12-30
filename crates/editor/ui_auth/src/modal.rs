@@ -43,8 +43,8 @@ pub fn open_device_code_modal(
                             .border_1()
                             .border_color(cx.theme().accent.opacity(0.35))
                             .text_center()
-                            .text_2xl()
-                            .font_weight(FontWeight::BOLD)
+                            .text_lg()
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(cx.theme().foreground)
                             .child(c.clone()),
                     )

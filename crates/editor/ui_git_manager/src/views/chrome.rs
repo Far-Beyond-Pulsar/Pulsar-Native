@@ -10,8 +10,8 @@ use ui::{
     input::TextInput,
     v_flex,
 };
-
-pub(crate) const TOP_BAR_HEIGHT: f32 = 40.0;
+use ui_common::chrome;
+use ui_common::tokens;
 
 fn source_build_root() -> Option<std::path::PathBuf> {
     engine_state::EngineContext::global().and_then(|ctx| {
@@ -28,9 +28,8 @@ pub(crate) fn render_top_bar(
     cx: &mut Context<GitManager>,
 ) -> impl IntoElement + use<> {
     let theme = cx.theme();
-    let (border, tab_bar, muted_fg, foreground, primary, warning, radius, muted_bg) = (
+    let (border, muted_fg, foreground, primary, warning, radius, muted_bg) = (
         theme.border,
-        theme.tab_bar,
         theme.muted_foreground,
         theme.foreground,
         theme.primary,
@@ -45,33 +44,23 @@ pub(crate) fn render_top_bar(
         .map(|n| n.to_string_lossy().to_string())
         .unwrap_or_else(|| gm.project_path.display().to_string());
 
-    let mut bar = h_flex()
-        .w_full()
-        .h(px(TOP_BAR_HEIGHT))
-        .flex_shrink_0()
-        .px_3()
-        .gap_2()
-        .items_center()
-        .bg(tab_bar)
-        .border_b_1()
-        .border_color(border)
-        .child(
-            h_flex()
-                .gap_1p5()
-                .items_center()
-                .child(
-                    Icon::new(IconName::Folder)
-                        .size(px(14.))
-                        .text_color(muted_fg),
-                )
-                .child(
-                    div()
-                        .text_sm()
-                        .font_weight(FontWeight::SEMIBOLD)
-                        .text_color(foreground)
-                        .child(repo_name),
-                ),
-        );
+    let mut bar = chrome::toolbar(cx).child(
+        h_flex()
+            .gap_1p5()
+            .items_center()
+            .child(
+                Icon::new(IconName::Folder)
+                    .size(tokens::ICON_BUTTON)
+                    .text_color(muted_fg),
+            )
+            .child(
+                div()
+                    .text_sm()
+                    .font_weight(FontWeight::SEMIBOLD)
+                    .text_color(foreground)
+                    .child(repo_name),
+            ),
+    );
 
     if ready {
         let branch = gm.repo_state.current_branch.clone();
@@ -102,7 +91,7 @@ pub(crate) fn render_top_bar(
                     )
                     .child(
                         Icon::new(IconName::GitBranch)
-                            .size(px(13.))
+                            .size(tokens::ICON_ROW)
                             .text_color(primary),
                     )
                     .child(
@@ -120,7 +109,7 @@ pub(crate) fn render_top_bar(
                     )
                     .child(
                         Icon::new(IconName::ChevronDown)
-                            .size(px(12.))
+                            .size(tokens::ICON_ROW)
                             .text_color(muted_fg),
                     ),
             )
@@ -198,7 +187,7 @@ pub(crate) fn render_top_bar(
                     )
                     .children(ahead_label.map(|n| pill(n, primary, false))),
             )
-            .child(div().w(px(1.)).h(px(18.)).bg(border))
+            .child(chrome::divider(cx))
             .child(layout_toggle(gm.layout, cx));
     } else {
         bar = bar.child(div().flex_1());
@@ -268,7 +257,7 @@ pub(crate) fn render_banners(
             .my_1()
             .px_2()
             .py_2()
-            .gap(px(6.))
+            .gap_1p5()
             .rounded(radius)
             .bg(warning.opacity(0.08))
             .border_1()
@@ -279,7 +268,7 @@ pub(crate) fn render_banners(
                     .items_center()
                     .child(
                         Icon::new(IconName::TriangleAlert)
-                            .size(px(12.))
+                            .size(tokens::ICON_ROW)
                             .text_color(warning),
                     )
                     .child(
@@ -327,8 +316,8 @@ pub(crate) fn render_banners(
             .mx_2()
             .my_1()
             .px_2()
-            .py(px(6.))
-            .gap(px(6.))
+            .py_1p5()
+            .gap_1p5()
             .items_center()
             .rounded(radius)
             .bg(danger.opacity(0.1))
@@ -336,7 +325,7 @@ pub(crate) fn render_banners(
             .border_color(danger.opacity(0.25))
             .child(
                 Icon::new(IconName::CircleX)
-                    .size(px(12.))
+                    .size(tokens::ICON_ROW)
                     .text_color(danger),
             )
             .child(
@@ -350,6 +339,7 @@ pub(crate) fn render_banners(
             .child(
                 Button::new("dismiss-err")
                     .icon(IconName::Close)
+                    .tooltip("Dismiss")
                     .ghost()
                     .compact()
                     .on_click(cx.listener(|this, _, _, cx| this.dismiss_error(cx))),
@@ -360,19 +350,7 @@ pub(crate) fn render_banners(
 }
 
 pub(crate) fn render_loading(cx: &mut Context<GitManager>) -> impl IntoElement + use<> {
-    let muted = cx.theme().muted_foreground;
-    v_flex()
-        .size_full()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .child(Icon::new(IconName::Loader).size(px(22.)).text_color(muted))
-        .child(
-            div()
-                .text_xs()
-                .text_color(muted)
-                .child("Reading repository…"),
-        )
+    chrome::empty_state(IconName::Loader, "Reading repository…", "", cx)
 }
 
 /// The folder is not a git repository: offer to turn it into one.
@@ -380,37 +358,19 @@ pub(crate) fn render_not_a_repository(
     gm: &mut GitManager,
     cx: &mut Context<GitManager>,
 ) -> impl IntoElement + use<> {
-    let theme = cx.theme();
-    let (muted, foreground) = (theme.muted_foreground, theme.foreground);
     let path = gm.project_path.display().to_string();
-    v_flex()
-        .size_full()
-        .items_center()
-        .justify_center()
-        .gap_3()
-        .child(Icon::new(IconName::GitBranch).size(px(40.)).text_color(muted.opacity(0.6)))
+    chrome::empty_state(
+        IconName::GitBranch,
+        "This project is not a Git repository",
+        "Initialize a repository to track changes, browse history and use branches. You can add a remote afterwards.",
+        cx,
+    )
         .child(
             div()
-                .text_base()
-                .font_weight(FontWeight::SEMIBOLD)
-                .text_color(foreground)
-                .child("This project is not a Git repository"),
-        )
-        .child(
-            div()
-                .max_w(px(520.))
                 .text_xs()
-                .text_color(muted)
-                .text_center()
+                .font_family(tokens::MONO)
+                .text_color(cx.theme().muted_foreground)
                 .child(path),
-        )
-        .child(
-            div()
-                .max_w(px(480.))
-                .text_xs()
-                .text_color(muted)
-                .text_center()
-                .child("Initialize a repository to track changes, browse history and use branches. You can add a remote afterwards."),
         )
         .child(
             h_flex()
@@ -444,7 +404,7 @@ pub(crate) fn render_failed(
         .gap_3()
         .child(
             Icon::new(IconName::CircleX)
-                .size(px(36.))
+                .size(tokens::ICON_LARGE)
                 .text_color(danger),
         )
         .child(

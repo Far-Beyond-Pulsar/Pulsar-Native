@@ -20,7 +20,7 @@ fn icon_of(sync: SyncBadge, theme: &ui::Theme) -> (IconName, Hsla) {
         SyncBadge::Syncing { upload: true, .. } => (IconName::Upload, theme.info),
         SyncBadge::Syncing { .. } => (IconName::Download, theme.info),
         SyncBadge::Modified => (IconName::EditPencil, theme.warning),
-        SyncBadge::Conflict => (IconName::WarningTriangle, theme.danger),
+        SyncBadge::Conflict => (IconName::TriangleAlert, theme.danger),
     }
 }
 

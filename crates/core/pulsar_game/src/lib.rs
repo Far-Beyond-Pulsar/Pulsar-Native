@@ -53,6 +53,7 @@ pub mod late_look;
 pub mod latency;
 pub mod lifecycle;
 pub mod log;
+mod logs;
 pub mod pointer;
 mod stage_times;
 mod tick_stats;
@@ -104,6 +105,12 @@ pub mod android;
 // Standalone entry point: content discovery, headless runs
 #[cfg(feature = "alloc-profile")]
 pub mod alloc_profile;
+/// The log and the crash reports of a released game.
+#[cfg_attr(
+    not(any(windows, target_os = "linux", target_os = "macos")),
+    path = "crash_report/none.rs"
+)]
+mod crash_report;
 #[cfg(feature = "hot-reload")]
 mod hot_reload;
 pub mod standalone;
@@ -124,9 +131,14 @@ pub mod roles;
 // Saved games: what play changed in a level, on disk, and back.
 pub mod save;
 
+// The language the game is shown in, and the player's choice of it.
+pub(crate) mod localization;
+
 // What a running game asks of its host (input mode, quit), and the level
 // events a host follows.
 pub mod game_control;
+/// A player's graphics options over the project's settings.
+pub mod player_graphics;
 
 // Whether the local player possesses a pawn: the gate that keeps the free
 // camera off the keys the pawn listens to. What a possession attaches to the

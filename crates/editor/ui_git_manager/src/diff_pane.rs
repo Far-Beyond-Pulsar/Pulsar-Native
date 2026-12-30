@@ -14,8 +14,8 @@ use mockaco_gpui::{EditorSurface, Language, SurfaceColor, SurfaceGeometry, Surfa
 use similar::{DiffOp, TextDiff};
 use std::collections::HashMap;
 use ui::ActiveTheme as _;
+use ui_common::tokens;
 
-const FONT_FAMILY: &str = "JetBrains Mono";
 const FONT_SIZE: f32 = 13.0;
 const LINE_HEIGHT: f32 = 20.0;
 
@@ -180,7 +180,7 @@ fn new_view(cx: &mut Context<GitManager>) -> Entity<WgpuiEditorView> {
             Language::Plain,
         );
         let mut view = WgpuiEditorView::new_read_only(surface, cx);
-        view.set_font(FONT_FAMILY, FONT_SIZE, LINE_HEIGHT);
+        view.set_font(tokens::MONO, FONT_SIZE, LINE_HEIGHT);
         view.set_show_minimap(false, cx);
         view.set_theme(theme, cx);
         view

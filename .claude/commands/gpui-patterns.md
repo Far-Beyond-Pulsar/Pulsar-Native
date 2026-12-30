@@ -1,6 +1,7 @@
 # GPUI Patterns for Pulsar Engine
 
-Quick reference for GPUI-ce (the Pulsar fork of GPUI) patterns that come up constantly in this codebase.
+Quick reference for GPUI-ce (the Pulsar fork of GPUI) patterns that come up constantly in this codebase. This page says how to write the calls. `/design-system` says which
+sizes, spacing, icons and shared pieces a panel uses: load it as well before you draw anything in the editor.
 
 ---
 
@@ -56,8 +57,8 @@ v_flex()       // vertical flexbox   (ui::v_flex helper)
 
 ### Text
 ```rust
-.text_sm()  .text_base()  .text_lg()
-.font_semibold()  .font_bold()
+.text_xs()  .text_sm()  .text_base()  .text_lg()   // the only four sizes
+.font_semibold()  .font_medium()                   // titles; the selected item. Nothing is bold
 .text_color(cx.theme().foreground)
 .line_height(relative(1.5))
 .truncate()   // overflow: hidden; text-overflow: ellipsis
@@ -65,11 +66,10 @@ v_flex()       // vertical flexbox   (ui::v_flex helper)
 
 ### Borders and radius
 ```rust
-.border_1()  .border_2()
+.border_1()
 .border_color(cx.theme().border)
 .border_b_1()   // only bottom border
 .rounded(cx.theme().radius)
-.rounded_lg()
 .overflow_hidden()
 ```
 
@@ -82,10 +82,10 @@ v_flex()       // vertical flexbox   (ui::v_flex helper)
 
 ### Padding / margin
 ```rust
-.p_4()    // padding: 16px (scale: 1 = 4px)
-.px_3()   // padding horizontal: 12px
-.py_2()   // padding vertical: 8px
-.pt_3p5() // padding-top: 14px (3.5 × 4)
+.p_4()    // padding: 14px (scale: 1 = a quarter of the font size, 3.5px at the default of 14)
+.px_3()   // padding horizontal: 10.5px
+.py_2()   // padding vertical: 7px
+.pt_3p5() // padding-top: 12.25px
 .m_2()    .mx_auto()
 ```
 

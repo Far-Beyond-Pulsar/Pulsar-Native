@@ -9,6 +9,7 @@ use ui::{
     input::{InputState, TextInput},
     v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
 };
+use ui_common::tokens;
 
 use crate::utils::git_integration::CommitInfo;
 
@@ -81,12 +82,16 @@ impl Render for CommitPicker {
             .child(
                 h_flex()
                     .px_2()
-                    .py(px(6.))
+                    .py_1p5()
                     .gap_2()
                     .items_center()
                     .border_b_1()
                     .border_color(border)
-                    .child(Icon::new(IconName::Search).size(px(14.)).text_color(muted))
+                    .child(
+                        Icon::new(IconName::Search)
+                            .size(tokens::ICON_BUTTON)
+                            .text_color(muted),
+                    )
                     .child(
                         div()
                             .flex_1()
@@ -125,7 +130,7 @@ impl Render for CommitPicker {
                                     .id(SharedString::from(format!("commit-{}", short)))
                                     .w_full()
                                     .px_3()
-                                    .py(px(6.))
+                                    .py_1p5()
                                     .gap_2()
                                     .items_center()
                                     .cursor_pointer()
@@ -147,7 +152,7 @@ impl Render for CommitPicker {
                                                     .items_center()
                                                     .child(
                                                         div()
-                                                            .font_family("monospace")
+                                                            .font_family(tokens::MONO)
                                                             .text_xs()
                                                             .text_color(muted)
                                                             .child(short),

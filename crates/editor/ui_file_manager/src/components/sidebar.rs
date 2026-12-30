@@ -4,6 +4,8 @@ use rust_i18n::t;
 use ui::button::{Button, ButtonVariants as _};
 use ui::input::TextInput;
 use ui::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt};
+use ui_common::chrome;
+use ui_common::tokens;
 
 use crate::components::file_list::FileManagerDrawer;
 use crate::utils::tree::FolderNode;
@@ -44,13 +46,13 @@ pub fn render_folder_tree(
                                 .items_center()
                                 .child(
                                     Icon::new(IconName::Folder)
-                                        .size_4()
+                                        .size(tokens::ICON_BUTTON)
                                         .text_color(cx.theme().foreground),
                                 )
                                 .child(
                                     div()
                                         .text_base()
-                                        .font_weight(gpui::FontWeight::BOLD)
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_color(cx.theme().foreground)
                                         .child(t!("FileManager.ProjectFiles").to_string()),
                                 ),
@@ -94,7 +96,7 @@ pub fn render_folder_tree(
                             .min_w_0()
                             .prefix(
                                 Icon::new(IconName::Search)
-                                    .size_3()
+                                    .size(tokens::ICON_ROW)
                                     .text_color(cx.theme().muted_foreground),
                             ),
                     ),
@@ -124,56 +126,12 @@ pub fn render_folder_tree(
                     )
                 })
                 .when(d.folder_tree.is_none(), |this| {
-                    this.child(
-                        div()
-                            .size_full()
-                            .flex()
-                            .items_center()
-                            .justify_center()
-                            .p_4()
-                            .child(
-                                v_flex()
-                                    .gap_3()
-                                    .items_center()
-                                    .max_w(px(200.))
-                                    .px_4()
-                                    .py_6()
-                                    .rounded_lg()
-                                    .bg(cx.theme().secondary.opacity(0.2))
-                                    .border_1()
-                                    .border_color(cx.theme().border.opacity(0.3))
-                                    .child(
-                                        div()
-                                            .w(px(48.))
-                                            .h(px(48.))
-                                            .rounded_full()
-                                            .bg(cx.theme().muted.opacity(0.3))
-                                            .flex()
-                                            .items_center()
-                                            .justify_center()
-                                            .child(
-                                                Icon::new(IconName::FolderOpen)
-                                                    .size(px(24.))
-                                                    .text_color(cx.theme().muted_foreground),
-                                            ),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_sm()
-                                            .font_weight(gpui::FontWeight::SEMIBOLD)
-                                            .text_color(cx.theme().foreground)
-                                            .child("No Project"),
-                                    )
-                                    .child(
-                                        div()
-                                            .text_xs()
-                                            .text_center()
-                                            .text_color(cx.theme().muted_foreground)
-                                            .line_height(rems(1.4))
-                                            .child("Open a project folder to see files"),
-                                    ),
-                            ),
-                    )
+                    this.child(chrome::empty_state(
+                        IconName::FolderOpen,
+                        "No project",
+                        "Open a project folder to see its files.",
+                        cx,
+                    ))
                 }),
         )
 }
@@ -308,7 +266,7 @@ pub fn render_folder_node(
                         } else {
                             IconName::ChevronRight
                         })
-                        .size(px(12.))
+                        .size(tokens::ICON_ROW)
                         .text_color(mc),
                     )
                     .on_mouse_down(
@@ -336,7 +294,7 @@ pub fn render_folder_node(
                     .bg(ic.opacity(0.15))
                     .child(
                         Icon::new(icon)
-                            .size(px(14.))
+                            .size(tokens::ICON_BUTTON)
                             .text_color(if sel { tc } else { ic }),
                     ),
             )

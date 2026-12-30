@@ -279,7 +279,7 @@ pub fn handle_delete_item(
     cx: &mut Context<FileManagerDrawer>,
 ) {
     let items: Vec<PathBuf> = d.selected_items.iter().cloned().collect();
-    d.delete_paths(&items, w, cx);
+    d.delete_asking(items, w, cx);
 }
 
 pub fn handle_rename_item(
@@ -690,6 +690,7 @@ impl FileManagerDrawer {
         self.refresh_folder_tree(cx);
         self.selected_folder = Some(path.clone());
         load_folder_colors(&mut self.fs_metadata, &path, cx);
+        crate::utils::references::read_ahead(path);
         self.mark_directory_cache_dirty();
         cx.notify();
     }

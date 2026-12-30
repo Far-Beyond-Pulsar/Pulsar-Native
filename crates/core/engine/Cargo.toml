@@ -12,6 +12,8 @@ ignored = [
     "pulsar_language",
     "pulsar_workspace_hack",
     "rfd",
+    # Named only to turn on its `std` feature on macOS.
+    "rustix",
 ]
 
 [[bin]]
@@ -155,6 +157,7 @@ shared-dylibs = [
 static-bundle = ["link-plugins"]
 
 [target.'cfg(windows)'.dependencies]
+pulsar_crash = { workspace = true }
 windows = { workspace = true, features = ["Win32_System_Diagnostics_Debug", "Win32_System_LibraryLoader"] }
 
 # Windows on ARM has no static DXC, so the engine installs and loads Microsoft's (dxc.rs).
@@ -166,6 +169,9 @@ dirs = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-foundation-sys = { workspace = true }
+# For the terminal plugin's `alacritty_terminal`: its `rustix-openpty` needs rustix 0.38's `std`
+# feature, which nothing else in the macOS graph turns on.
+rustix = { version = "0.38", default-features = false, features = ["std"] }
 
 [build-dependencies]
 winresource = { workspace = true }

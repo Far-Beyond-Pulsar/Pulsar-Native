@@ -57,6 +57,9 @@ pub struct LaunchOptions {
     pub profile: bool,
     /// Host or join a multiplayer session (`--listen`, `--connect`).
     pub net: Option<crate::net::NetLaunch>,
+    /// The relay for games between homes, instead of the project's
+    /// (`--relay`).
+    pub relay: Option<String>,
     /// Write what the program offers to scripts to this file and exit
     /// (`--export-natives`), for the packager.
     pub export_natives: Option<PathBuf>,
@@ -85,14 +88,15 @@ pub const HEADLESS_REPORT_PREFIX: &str = "PULSAR_HEADLESS_REPORT ";
 pub const USAGE: &str =
     "usage: <game> [--headless] [--frames N] [--content DIR] [--pulsar-profile]\n\
     \n              [--listen [PORT] | --serve [PORT] | --connect HOST:PORT] [--password TEXT]\n\
-    \n              [--net-latency MS] [--net-loss PERCENT]\n\
+    \n              [--relay HOST[:PORT]] [--net-latency MS] [--net-loss PERCENT]\n\
     \n  --headless       run the game loop without a window or renderer\
     \n  --frames N       with --headless: run N ticks, then exit (default 60)\
     \n  --content DIR    read content from DIR instead of <exe dir>/Content or the project\
     \n  --pulsar-profile let the editor's profiler record this process\
     \n  --listen [PORT]  host a multiplayer session (the project's port without one)\
     \n  --serve [PORT]   host a session with no player here\
-    \n  --connect HOST:PORT  join a multiplayer session\
+    \n  --connect HOST:PORT  join a multiplayer session; also --connect CODE\
+    \n  --relay HOST[:PORT]  the relay that gives out join codes, instead of the project's\
     \n  --net-latency MS, --net-loss PERCENT  with --connect: play over a worse network\
     \n  --password TEXT  with either: who may join (also PULSAR_NET_PASSWORD)\
     \n  --export-natives FILE  list what scripts can call in this program, then exit\
@@ -190,6 +194,7 @@ impl LaunchOptions {
                         loss_pct: 0,
                     });
                 }
+                "--relay" => options.relay = Some(value("--relay")?),
                 "--password" => password = Some(value("--password")?),
                 profiling::remote::ARG_FLAG => options.profile = true,
                 "--help" | "-h" => return Err(USAGE.to_owned()),
@@ -240,14 +245,21 @@ pub fn install_content(options: &LaunchOptions) -> Result<ContentRoot, String> {
 /// schemas, the engine context, and the directory asset loaders resolve
 /// `assets/...` paths against.
 pub fn prepare_engine(content: &ContentRoot) -> Result<(), String> {
-    pulsar_settings::register_all_settings(engine_state::settings::global_config());
     engine_state::EngineContext::new().set_global();
+    let assets = load_settings(content)?;
+    engine_state::set_project_path(assets.display().to_string());
+    Ok(())
+}
+
+/// Load the settings the project was saved with, and give the directory its
+/// assets are in.
+pub(crate) fn load_settings(content: &ContentRoot) -> Result<PathBuf, String> {
+    pulsar_settings::register_all_settings(engine_state::settings::global_config());
     let assets = content
         .asset_root()
         .map_err(|e| format!("cannot prepare assets of {}: {e}", content.root().display()))?;
-    engine_state::set_project_path(assets.display().to_string());
     load_project_settings(&assets);
-    Ok(())
+    Ok(assets)
 }
 
 /// The project's saved settings (the renderer's, its features'), as the
@@ -297,6 +309,18 @@ pub fn startup_level(content: &ContentRoot) -> Option<PathBuf> {
         .map(|rel| content.path(&rel))
 }
 
+/// Apply the player's saved graphics options and keep later ones: a
+/// standalone game calls it after [`prepare_engine`] and before the game
+/// starts ([`crate::player_graphics`]).
+pub fn load_player_graphics(game: &mut TickLoop, content: &ContentRoot) {
+    let saves = crate::save::SaveStore::of_content(content);
+    // Beside the folder of the saves.
+    if let Some(folder) = saves.dir().parent() {
+        game.control()
+            .load_graphics(folder.join(crate::player_graphics::FILE));
+    }
+}
+
 /// Start the game instance `content`'s settings name, if any: before any
 /// level (`TickLoop::start_game_instance`). Every host calls it after the
 /// project's setup enabled scripting.
@@ -311,13 +335,16 @@ pub fn start_game_instance(game: &mut TickLoop, content: &ContentRoot) {
 /// level that will load first, content-relative.
 pub fn start_game(game: &mut TickLoop, content: &ContentRoot) -> Option<String> {
     game.start_net();
+    // Before the game instance runs, so breakpoints in it stop it too.
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        if let Some(line) = engine_backend::services::game_line::EditorLine::connect() {
+            game.attach_editor_line(line);
+        }
+    }
     start_game_instance(game, content);
     #[cfg(feature = "hot-reload")]
     crate::hot_reload::go_on(game);
-    #[cfg(not(target_arch = "wasm32"))]
-    {
-        game.editor_line = engine_backend::services::game_line::EditorLine::connect();
-    }
     if let Some(requested) = game.requested_level() {
         return Some(requested);
     }
@@ -334,6 +361,12 @@ pub fn start_game(game: &mut TickLoop, content: &ContentRoot) -> Option<String> 
     level
 }
 
+/// Say which version of the game this is, for its log and crash reports. The
+/// generated `main` calls it before [`run`].
+pub fn set_game_version(version: &'static str) {
+    crate::crash_report::set_version(version);
+}
+
 /// The game's `setup()`: registers actors and turns on scripting (the
 /// generated `game::setup`).
 pub type Setup = fn(&mut TickLoop) -> Result<(), String>;
@@ -342,6 +375,9 @@ pub type Setup = fn(&mut TickLoop) -> Result<(), String>;
 /// 0 on success, 1 when setup, content or (headless) scripts failed, 2 for
 /// bad arguments.
 pub fn run(setup: impl FnOnce(&mut TickLoop) -> Result<(), String>) -> i32 {
+    if crate::crash_report::told_player() {
+        return 0;
+    }
     let options = match LaunchOptions::from_env() {
         Ok(options) => options,
         Err(message) => {
@@ -351,8 +387,8 @@ pub fn run(setup: impl FnOnce(&mut TickLoop) -> Result<(), String>) -> i32 {
             return 2;
         }
     };
-    let printing = pulsar_std::console::start();
-    let ran = run_with(options, setup);
+    let printing = crate::crash_report::start_printing();
+    let ran = crate::crash_report::run(&options.clone(), || run_with(options, setup));
     // What the game printed comes before what is said about its run.
     drop(printing);
     match ran {
@@ -394,6 +430,7 @@ pub fn run_with(
         std::env::set_var("HELIO_SHADER_HOT_RELOAD", "0");
     }
     let content = install_content(&options)?;
+    crate::crash_report::begin(&content);
     #[cfg(all(feature = "client", not(target_arch = "wasm32")))]
     keep_pipeline_cache(&content);
     if options.profile || profiling::remote::requested() {
@@ -436,13 +473,22 @@ pub fn run_with(
         if let Some(net) = options.net.clone() {
             game.set_net_launch(net);
         }
+        if let Some(relay) = options.relay.clone() {
+            game.set_relay(relay);
+        }
         if let Some((name, file)) = play_level {
             game.start_from_level(name, file);
         }
         let frames = options.frames.unwrap_or(DEFAULT_HEADLESS_FRAMES);
         return run_headless(&mut game, &content, frames).map(Some);
     }
-    run_windowed(setup, content, threads, options.net, play_level)
+    run_windowed(
+        setup,
+        content,
+        threads,
+        (options.net, options.relay),
+        play_level,
+    )
 }
 
 #[cfg(feature = "client")]
@@ -488,7 +534,7 @@ fn run_windowed(
     _setup: impl FnOnce(&mut TickLoop) -> Result<(), String>,
     _content: ContentRoot,
     _threads: usize,
-    _net: Option<NetLaunch>,
+    _net: (Option<NetLaunch>, Option<String>),
     _play_level: Option<(String, PathBuf)>,
 ) -> Result<Option<HeadlessReport>, String> {
     Err("this program is a server build: it has no window or renderer".to_owned())
@@ -500,13 +546,16 @@ fn run_windowed(
     setup: impl FnOnce(&mut TickLoop) -> Result<(), String>,
     content: ContentRoot,
     threads: usize,
-    net: Option<NetLaunch>,
+    (net, relay): (Option<NetLaunch>, Option<String>),
     play_level: Option<(String, PathBuf)>,
 ) -> Result<Option<HeadlessReport>, String> {
     let mut game = TickLoop::new(TickMode::default(), threads);
     setup(&mut game).map_err(|e| format!("Level setup failed: {e}"))?;
     if let Some(net) = net {
         game.set_net_launch(net);
+    }
+    if let Some(relay) = relay {
+        game.set_relay(relay);
     }
     if let Some((name, file)) = play_level {
         game.start_from_level(name, file);
@@ -529,7 +578,7 @@ fn run_windowed(
 /// The simulation step of a headless run.
 pub const HEADLESS_STEP: Duration = Duration::from_micros(16_667);
 
-fn game_name() -> String {
+pub(crate) fn game_name() -> String {
     std::env::current_exe()
         .ok()
         .and_then(|exe| exe.file_stem().map(|s| s.to_string_lossy().into_owned()))
@@ -636,6 +685,7 @@ pub fn run_headless_with(
         }
     };
     game.collect_script_problems(true);
+    load_player_graphics(game, content);
     let level = start_game(game, content);
     // The first level is in the world before the first tick.
     game.process_level_requests()?;
@@ -782,6 +832,9 @@ mod tests {
                 .render_movie,
             Some(PathBuf::from("job.json"))
         );
+        let options = ["--connect=7KQ2-M9XD", "--relay", "relay.example:7001"];
+        let options = LaunchOptions::from_args(options).unwrap();
+        assert_eq!(options.relay.as_deref(), Some("relay.example:7001"));
         assert!(LaunchOptions::from_args(["--frames"]).is_err());
         assert!(LaunchOptions::from_args(["--frames", "many"]).is_err());
         assert!(LaunchOptions::from_args(["--bogus"]).is_err());

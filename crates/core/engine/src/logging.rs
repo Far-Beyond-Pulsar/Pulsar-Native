@@ -77,6 +77,9 @@ pub fn init(verbose: bool) -> LogGuard {
         .expect("Failed to open engine.log for writing");
     let guard = subscribe(engine_log_file, verbose);
 
+    // Record the run, so a crash from here on is reported at the next start.
+    record_run(appdata_dir);
+
     // Earlier runs' logs and the other per-user folders, off this thread.
     let appdata = appdata_dir.to_path_buf();
     editor_task_queue::spawn_named(
@@ -89,6 +92,22 @@ pub fn init(verbose: bool) -> LogGuard {
     );
 
     guard
+}
+
+fn record_run(appdata: &std::path::Path) {
+    let log = std::env::var_os("PULSAR_ENGINE_LOG_FILE").unwrap_or_default();
+    engine_fs::crash_reports::start(
+        appdata,
+        engine_fs::crash_reports::Run {
+            stamp: Local::now().format("%Y-%m-%d_%H-%M-%S").to_string(),
+            version: env!("CARGO_PKG_VERSION").to_string(),
+            log: log.into(),
+        },
+    );
+    #[cfg(windows)]
+    if let Some(dump) = engine_fs::crash_reports::dump_path() {
+        crate::crash_dump::install(dump);
+    }
 }
 
 /// The log file, shared by the appender's thread and the threads that panic.

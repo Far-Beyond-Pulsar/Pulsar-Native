@@ -94,6 +94,7 @@ mod component_warnings;
 pub use component_warnings::{component_warning_check, ComponentWarningRegistration};
 mod gpu_mirror;
 /// The reflected type of the input mode pin.
+pub mod graphics_pins;
 pub mod input_mode;
 mod registration;
 #[cfg(test)]
