@@ -6,7 +6,7 @@ use glam::{DMat4, DVec3, Vec3};
 use pulsar_scene_model::hierarchy_transform::world_matrix_of;
 use pulsar_scenedb::{Entity, World};
 
-use super::{PickRay, local_bounds, local_hits};
+use super::{local_bounds, local_hits, PickRay};
 use crate::scene::{SceneWorldExt, StableId};
 use crate::subsystems::render::helio_renderer::camera_ground::GroundQueries;
 
