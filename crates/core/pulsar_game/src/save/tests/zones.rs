@@ -1297,3 +1297,47 @@ fn a_zone_that_was_away_learns_that_another_lost_its_store() {
         assert_eq!(land.plays_in(1), [1]);
     }
 }
+
+/// The south, where all begin, loses its own store: it knows nobody any more. A
+/// player who is in another zone is not taken for a new one, and one who was
+/// lost with it begins anew.
+#[test]
+fn the_start_that_lost_its_store_takes_nobody_twice() {
+    for joins_again in [false, true] {
+        let mut land = Land::with_traveller(land_project(1), &[0]);
+        if joins_again {
+            land.join(&[]);
+            land.settle();
+        }
+        land.lose_store(1);
+        land.join(&[(1, "ann"), (2, "bob")]);
+        assert_eq!(land.plays_in(1), [0]);
+        assert_eq!(land.plays_in(2), [1]);
+    }
+}
+
+/// While the zone that has a player is away, the south that lost its store does
+/// not take them in, not even after it began once more.
+#[test]
+fn the_start_that_lost_its_store_waits_for_every_zone() {
+    let mut land = Land::with_traveller(land_project(1), &[0]);
+    land.crash(0);
+    land.lose_store(1);
+    for begins_again in [false, true] {
+        if begins_again {
+            keep(land.game(1));
+            land.crash(1);
+            land.start(1);
+        }
+        for zone in [1, 2] {
+            seat(land.game(zone), &[(1, "ann")]);
+        }
+        land.rest();
+        let game = land.game(1);
+        let driver = game.scripts.as_ref().unwrap().lock().unwrap();
+        assert!(driver.character_of(1).is_none(), "{begins_again}");
+    }
+    land.start(0);
+    land.join(&[(1, "ann")]);
+    assert_eq!(land.plays_in(1), [0]);
+}

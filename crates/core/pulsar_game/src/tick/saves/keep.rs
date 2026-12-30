@@ -241,6 +241,7 @@ impl TickLoop {
 
     fn take_answer(&mut self, answer: Answer) {
         let others_began = self.others_began();
+        let may_have_forgotten = self.may_have_forgotten();
         let Some(keep) = &mut self.saves.keep else {
             return;
         };
@@ -250,6 +251,14 @@ impl TickLoop {
                 identity,
                 found,
             } => {
+                let found = found.map(|mut found| {
+                    if found.record.is_none() && may_have_forgotten {
+                        // As if they had gone on before any other zone began anew:
+                        // all zones are asked for them.
+                        found.went_on.get_or_insert(0);
+                    }
+                    found
+                });
                 let found = found.map_err(|error| {
                     // They wait: a new start would write over what they own.
                     tracing::error!("A player waits, what is theirs cannot be read: {error}");
