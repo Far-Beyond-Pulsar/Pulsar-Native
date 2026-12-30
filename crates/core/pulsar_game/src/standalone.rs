@@ -313,11 +313,44 @@ pub fn startup_level(content: &ContentRoot) -> Option<PathBuf> {
 /// standalone game calls it after [`prepare_engine`] and before the game
 /// starts ([`crate::player_graphics`]).
 pub fn load_player_graphics(game: &mut TickLoop, content: &ContentRoot) {
+    // The platform's preset first: the player's choices go on top of it.
+    pulsar_settings::project::platform_quality::apply(
+        engine_state::settings::global_config(),
+        running_platform(),
+    );
     let saves = crate::save::SaveStore::of_content(content);
     // Beside the folder of the saves.
     if let Some(folder) = saves.dir().parent() {
         game.control()
             .load_graphics(folder.join(crate::player_graphics::FILE));
+    }
+}
+
+/// Set by a host that draws into a standalone headset.
+static STANDALONE_HEADSET: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Say that the game runs in a standalone headset, before it starts.
+#[cfg(target_os = "android")]
+pub(crate) fn set_standalone_headset() {
+    STANDALONE_HEADSET.store(true, std::sync::atomic::Ordering::Release);
+}
+
+/// This platform's key in [`pulsar_settings::project::platform_quality`].
+fn running_platform() -> &'static str {
+    if STANDALONE_HEADSET.load(std::sync::atomic::Ordering::Acquire) {
+        "quest"
+    } else if cfg!(target_arch = "wasm32") {
+        "web"
+    } else if cfg!(target_os = "android") {
+        "android"
+    } else if cfg!(target_os = "ios") {
+        "ios"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "linux"
     }
 }
 

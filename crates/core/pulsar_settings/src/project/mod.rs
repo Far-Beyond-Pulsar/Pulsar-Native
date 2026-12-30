@@ -1,4 +1,4 @@
-//! Project settings: the project, graphics, renderer device, rendering, simulation, localization, streaming, multiplayer and crash report groups.
+//! Project settings: the project, graphics, renderer device, rendering, simulation, localization, streaming, multiplayer, platform quality and crash report groups.
 //! `register_all` adds them to a `ConfigManager`.
 
 pub mod crash_reports;
@@ -6,6 +6,7 @@ pub mod general;
 pub mod graphics;
 pub mod localization;
 pub mod multiplayer;
+pub mod platform_quality;
 pub mod renderer_device;
 pub mod rendering;
 pub mod residency;
@@ -49,6 +50,7 @@ pub fn register_all(cfg: &'static ConfigManager) {
     general::register(cfg);
     graphics::register(cfg);
     rendering::register(cfg);
+    platform_quality::register(cfg);
     multiplayer::register(cfg);
     renderer_device::register(cfg);
     simulation::register(cfg);
