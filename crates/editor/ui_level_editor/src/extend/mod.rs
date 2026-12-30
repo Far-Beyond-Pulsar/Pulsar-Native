@@ -700,6 +700,24 @@ pub fn run_play_hooks(scene: &engine_backend::scene::SharedScene) {
     }
 }
 
+/// Edits a plugin keeps outside the level until a level save writes them (the
+/// painted plants). A game in a window of its own reads the project's files,
+/// so Play says which edits it will not have.
+pub struct UnsavedEdits {
+    pub origin: &'static str,
+    /// Stable id within the plugin (`"foliage.plants"`).
+    pub id: &'static str,
+    /// What the edits are (`"foliage"`), when there are unsaved ones.
+    pub pending: fn(&engine_backend::scene::SharedScene) -> Option<&'static str>,
+}
+
+/// What a save would still write beside the level.
+pub fn unsaved_edits(scene: &engine_backend::scene::SharedScene) -> Vec<&'static str> {
+    pulsar_plugins::registered::<UnsavedEdits>()
+        .filter_map(|edits| (edits.pending)(scene))
+        .collect()
+}
+
 // ── Interactions, selection, properties, framing ────────────────────────────
 
 /// An interaction a plugin's tool keeps going across frames (a sculpt
@@ -928,6 +946,7 @@ extension_point!(
     WorldSettingField: "editor.world_setting_field", |r| r.id, (r.label)();
     SaveHook: "editor.save_hook", |r| r.id, r.id;
     PlayHook: "editor.play_hook", |r| r.id, r.id;
+    UnsavedEdits: "editor.unsaved_edits", |r| r.id, r.id;
     EditHook: "editor.edit_hook", |r| r.id, r.id;
     EditRecorder: "editor.edit_recorder", |r| r.id, r.id;
     EditorData: "editor.level_data", |r| r.key, r.key;
