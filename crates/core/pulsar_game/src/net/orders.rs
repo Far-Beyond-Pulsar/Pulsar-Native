@@ -9,7 +9,7 @@ use pulsar_scenedb::cells::{Audience, Frame, Value};
 
 use super::across::Near;
 use super::id_of;
-use super::protocol::{Call, ServerMessage, Stood, Voice};
+use super::protocol::{Call, ServerMessage, Steered, Stood, Voice};
 use super::states;
 use crate::logs::Piece;
 use crate::zones::Zone;
@@ -221,6 +221,12 @@ pub(super) enum Heard {
         turn: u32,
         first: u32,
         asks: Vec<Ask>,
+    },
+    /// What the player asks of other objects, which may not be theirs.
+    Steers {
+        player: u32,
+        number: u32,
+        steered: Vec<Steered>,
     },
     /// Another player says something to the one on this machine.
     Voice(Voice),
