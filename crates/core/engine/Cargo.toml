@@ -182,6 +182,10 @@ pulsar_language = { workspace = true }
 [lints]
 workspace = true
 
+# Named only to turn on its `std` feature on macOS.
+[package.metadata.cargo-shear]
+ignored = ["rustix"]
+
 [package.metadata.bundle]
 name = "Pulsar"
 identifier = "dev.pulsar.engine"
