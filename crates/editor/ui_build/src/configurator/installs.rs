@@ -13,12 +13,29 @@ use rust_i18n::t;
 
 use super::BuildConfiguratorWindow;
 
+/// A view that shows requirements and runs what they offer to install.
+pub(crate) trait InstallHost: Sized + 'static {
+    fn installs(&mut self) -> &mut Installs;
+    /// What was checked of each platform; an install forgets its platform's.
+    fn finished(&mut self, key: Key, result: Result<(), String>);
+}
+
+impl InstallHost for BuildConfiguratorWindow {
+    fn installs(&mut self) -> &mut Installs {
+        &mut self.installs
+    }
+
+    fn finished(&mut self, key: Key, result: Result<(), String>) {
+        self.installs.finished(key, result, &mut self.requirements);
+    }
+}
+
 /// Which requirement of which platform.
-pub(super) type Key = (TargetPlatform, String);
+pub(crate) type Key = (TargetPlatform, String);
 
 /// Where an install asked for stands.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) enum State {
+pub(crate) enum State {
     /// Running, this far through its download.
     Running(u8),
     /// It failed: what to show.
@@ -27,7 +44,7 @@ pub(super) enum State {
 
 /// The installs the window has started.
 #[derive(Default)]
-pub(super) struct Installs(HashMap<Key, State>);
+pub(crate) struct Installs(HashMap<Key, State>);
 
 /// What the task tells the window.
 enum Said {
@@ -40,7 +57,7 @@ fn percent(received: u64, size: u64) -> u8 {
 }
 
 impl Installs {
-    pub(super) fn state(&self, key: &Key) -> Option<&State> {
+    pub(crate) fn state(&self, key: &Key) -> Option<&State> {
         self.0.get(key)
     }
 
@@ -55,7 +72,7 @@ impl Installs {
 
     /// `key`'s install ended. What was checked of its platform is forgotten,
     /// so that it is checked again.
-    fn finished(
+    pub(crate) fn finished(
         &mut self,
         key: Key,
         result: Result<(), String>,
@@ -69,59 +86,54 @@ impl Installs {
     }
 }
 
-impl BuildConfiguratorWindow {
-    /// Run `offer` as an editor task: the user clicked its button.
-    pub(super) fn install(&mut self, key: Key, offer: Install, cx: &mut Context<Self>) {
-        if !self.installs.start(key.clone()) {
-            return;
-        }
-        cx.notify();
-        let description = editor_task_queue::TaskDescription::new(
-            t!("Build.Requirements.InstallTask", name = &offer.name).to_string(),
-            "Build",
-            editor_task_queue::TaskDuration::Long,
-        );
-        let (said, heard) = smol::channel::unbounded();
-        editor_task_queue::global().submit(description, move |task| {
-            task.set_phase(t!("Build.Requirements.Downloading", source = &offer.source));
-            let mut shown = 0;
-            let result = offer.run(&mut |received| {
-                let now = percent(received, offer.size);
-                if now > shown {
-                    shown = now;
-                    task.report_progress(f32::from(now) / 100.0, "");
-                    let _ = said.send_blocking(Said::Percent(now));
-                }
-            });
-            let _ = said.send_blocking(Said::Done(result.clone()));
-            result
-        });
-        cx.spawn(async move |this, cx| {
-            loop {
-                // A closed channel without a result is a task that died.
-                let said = heard.recv().await.unwrap_or_else(|_| {
-                    Said::Done(Err(t!("Build.Requirements.InstallStopped").to_string()))
-                });
-                let done = matches!(said, Said::Done(_));
-                let updated = this.update(cx, |this, cx| {
-                    match said {
-                        Said::Percent(now) => {
-                            this.installs.0.insert(key.clone(), State::Running(now));
-                        }
-                        Said::Done(result) => {
-                            this.installs
-                                .finished(key.clone(), result, &mut this.requirements);
-                        }
-                    }
-                    cx.notify();
-                });
-                if done || updated.is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
+/// Run `offer` as an editor task: the user clicked its button.
+pub(crate) fn install<H: InstallHost>(host: &mut H, key: Key, offer: Install, cx: &mut Context<H>) {
+    if !host.installs().start(key.clone()) {
+        return;
     }
+    cx.notify();
+    let description = editor_task_queue::TaskDescription::new(
+        t!("Build.Requirements.InstallTask", name = &offer.name).to_string(),
+        "Build",
+        editor_task_queue::TaskDuration::Long,
+    );
+    let (said, heard) = smol::channel::unbounded();
+    editor_task_queue::global().submit(description, move |task| {
+        task.set_phase(t!("Build.Requirements.Downloading", source = &offer.source));
+        let mut shown = 0;
+        let result = offer.run(&mut |received| {
+            let now = percent(received, offer.size);
+            if now > shown {
+                shown = now;
+                task.report_progress(f32::from(now) / 100.0, "");
+                let _ = said.send_blocking(Said::Percent(now));
+            }
+        });
+        let _ = said.send_blocking(Said::Done(result.clone()));
+        result
+    });
+    cx.spawn(async move |this, cx| {
+        loop {
+            // A closed channel without a result is a task that died.
+            let said = heard.recv().await.unwrap_or_else(|_| {
+                Said::Done(Err(t!("Build.Requirements.InstallStopped").to_string()))
+            });
+            let done = matches!(said, Said::Done(_));
+            let updated = this.update(cx, |this, cx| {
+                match said {
+                    Said::Percent(now) => {
+                        this.installs().0.insert(key.clone(), State::Running(now));
+                    }
+                    Said::Done(result) => this.finished(key.clone(), result),
+                }
+                cx.notify();
+            });
+            if done || updated.is_err() {
+                break;
+            }
+        }
+    })
+    .detach();
 }
 
 #[cfg(test)]

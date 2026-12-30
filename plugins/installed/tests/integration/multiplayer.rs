@@ -16,7 +16,6 @@ use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::{self, HEADLESS_STEP};
 use pulsar_game::tick::TickLoop;
-use pulsar_net::clock::ByHand;
 use pulsar_net::link_sim::LinkQuality;
 use pulsar_scenedb::{Entity, SharedCell};
 use pulsar_script_vm::Value as Script;
@@ -257,12 +256,10 @@ fn new_game(kind: SessionKind) -> TickLoop {
 struct Session {
     games: Vec<TickLoop>,
     due: Instant,
-    network: ByHand,
 }
 
 impl Session {
     fn open(content: &ContentRoot, players: usize) -> Self {
-        let network = ByHand::stop();
         let mut server = new_game(SessionKind::Headless);
         let address = server
             .serve(([127, 0, 0, 1], 0).into(), None, Some(players))
@@ -286,24 +283,19 @@ impl Session {
         Self {
             games,
             due: Instant::now(),
-            network,
         }
     }
 
-    /// One tick of every machine and of the network's clock, no faster than
-    /// real time. A machine that has too much to do makes all of it slower.
+    /// One tick of every machine, in real time: the network is.
     fn tick(&mut self) {
         for game in &mut self.games {
             game.tick_once();
-            // Else a step may show a tick late, and two of them in the next.
-            installed_plugins::physics_plugin::wait_idle(game.session());
         }
-        self.network.pass(HEADLESS_STEP);
         self.due += HEADLESS_STEP;
-        // The server's network thread needs a moment too.
-        let least = Instant::now() + Duration::from_millis(5);
-        self.due = self.due.max(least);
-        std::thread::sleep(self.due - Instant::now());
+        match self.due.checked_duration_since(Instant::now()) {
+            Some(wait) => std::thread::sleep(wait),
+            None => self.due = Instant::now(),
+        }
     }
 
     fn tick_until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
@@ -481,7 +473,6 @@ fn who_hears_player_1(session: &mut Session) -> Vec<usize> {
     let mut talker = Talker::new(48_000);
     talker.set_opens(Opens::Always);
     let mut heard = [0; PLAYERS + 1];
-    let began = Instant::now();
     for tick in 0..90 {
         let tone = (0..800).map(|n| 0.3 * ((tick * 800 + n) as f32 * 0.04).sin());
         let tone: Vec<f32> = tone.collect();
@@ -497,15 +488,11 @@ fn who_hears_player_1(session: &mut Session) -> Vec<usize> {
             *heard += usize::from(audio::talking(&store.world).any(talks));
         }
     }
-    // The loudspeakers keep real time: in a slower game there are pauses
-    // between the words.
-    let is_slow = began.elapsed() > 100 * HEADLESS_STEP;
-    let least = if is_slow { 10 } else { 60 };
     // For the next one, who has walked away.
     session.walk(30);
     let hears = |game: &usize| {
         // With 100 ms on the way there and back, and the lost packets made up.
-        assert!(heard[*game] == 0 || heard[*game] > least, "{heard:?}");
+        assert!(heard[*game] == 0 || heard[*game] > 60, "{heard:?}");
         heard[*game] > 0
     };
     (0..=PLAYERS).filter(hears).collect()
