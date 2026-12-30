@@ -128,6 +128,11 @@ impl Client {
         self.remote.gone()
     }
 
+    /// The relay cannot help this player to the server, which has not answered.
+    pub fn give_up(&mut self, why: &str) {
+        self.remote.give_up(why);
+    }
+
     /// Keep the connection while nothing is applied.
     pub fn wait(&mut self, now: u64) {
         self.remote.receive(now);
