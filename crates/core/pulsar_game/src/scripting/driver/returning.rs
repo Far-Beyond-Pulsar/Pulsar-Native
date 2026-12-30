@@ -229,6 +229,7 @@ impl ScriptDriver {
             &owner,
             report,
         ) {
+            self.put_on_frames(world, &identity);
             if let Some(place) = aboard {
                 self.put_aboard(world, &place, player);
             }
