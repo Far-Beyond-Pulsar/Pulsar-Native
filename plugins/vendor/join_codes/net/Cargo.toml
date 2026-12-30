@@ -1,0 +1,16 @@
+[package]
+name = "join_codes"
+license = "MPL-2.0"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Joining a game by a code: the relay's part and that of both ends, over any datagram socket, without threads or a clock of their own"
+
+[dependencies]
+ring = { workspace = true }
+parking_lot = { workspace = true }
+# The datagram seam, and what guards a server that strangers call.
+pulsar_net = { workspace = true }
+
+[lints]
+workspace = true
