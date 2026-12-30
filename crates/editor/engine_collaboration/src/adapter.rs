@@ -11,9 +11,12 @@ use collab::{
 use serde_json::Value;
 
 use crate::backend::{ApplyScope, SceneBackend};
-use crate::ops::{Edit, SceneOp, MAX_EDITS, MAX_ID_LEN, MAX_JSON_LEN};
+use crate::ops::{Edit, SceneOp, MAX_EDITS, MAX_ID_LEN, MAX_JSON_LEN, MAX_PLUGIN_DATA};
 use crate::path::{self, canonical, instance_id};
 use crate::tags::Tags;
+
+/// Most plugin state entries a snapshot carries.
+const MAX_PLUGIN_STATE: usize = 64 * 1024;
 
 /// Bounds on what an op or a snapshot may make the scene hold.
 #[derive(Clone, Copy, Debug)]
@@ -41,6 +44,8 @@ enum Step {
     Removed(Vec<Gone>),
     /// Moved among its siblings: the sibling it followed before.
     Placed(String, Option<String>),
+    /// A plugin's change, with the data that takes it back.
+    Plugin(String, String, Vec<u8>),
 }
 
 /// What takes an applied op back out.
@@ -56,6 +61,36 @@ impl SceneUndo {
     pub fn none() -> Self {
         SceneUndo(Vec::new())
     }
+}
+
+/// A plugin's change already made to the backend ([`crate::Edit::Plugin`]).
+#[derive(Clone, Debug)]
+pub struct PluginChange {
+    pub id: String,
+    pub kind: String,
+    /// What was done.
+    pub data: Vec<u8>,
+    /// What takes it back.
+    pub inverse: Vec<u8>,
+}
+
+/// `changes` as one op to send and what takes it back.
+pub fn plugin_changes(changes: Vec<PluginChange>) -> (SceneOp, SceneUndo) {
+    let mut edits = Vec::with_capacity(changes.len());
+    let mut steps = Vec::with_capacity(changes.len());
+    for change in changes {
+        steps.push(Step::Plugin(
+            change.id.clone(),
+            change.kind.clone(),
+            change.inverse,
+        ));
+        edits.push(Edit::Plugin {
+            id: change.id,
+            kind: change.kind,
+            data: change.data,
+        });
+    }
+    (SceneOp(edits), SceneUndo(steps))
 }
 
 pub struct SceneAdapter<B: SceneBackend> {
@@ -426,6 +461,16 @@ impl<B: SceneBackend> SceneAdapter<B> {
                 }
                 undo.push(Step::Placed(id.clone(), old_after));
             }
+            Edit::Plugin { id, kind, data } => {
+                self.node(id)?;
+                let inverse = self
+                    .backend
+                    .plugin_apply(id, kind, data)
+                    .map_err(|_| bad())?;
+                if !inverse.is_empty() {
+                    undo.push(Step::Plugin(id.clone(), kind.clone(), inverse));
+                }
+            }
         }
         Ok(())
     }
@@ -449,6 +494,9 @@ impl<B: SceneBackend> SceneAdapter<B> {
                 }
                 Step::Placed(id, after) => {
                     let _ = self.backend.place(&id, after.as_deref());
+                }
+                Step::Plugin(id, kind, inverse) => {
+                    let _ = self.backend.plugin_apply(&id, &kind, &inverse);
                 }
             }
         }
@@ -485,7 +533,8 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
                 | Edit::MoveComponent { id, .. }
                 | Edit::MoveSibling { id, .. }
                 | Edit::Set { id, .. }
-                | Edit::Unset { id, .. } => {
+                | Edit::Unset { id, .. }
+                | Edit::Plugin { id, .. } => {
                     // Existence is `apply`'s to check: a local edit is recorded after
                     // it already ran, so a removed object is gone by now.
                     check_id(id)?;
@@ -511,6 +560,11 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
                 Edit::MoveSibling { id, .. } => out.push(Touch {
                     key: field_key(id, "@order"),
                     policy: self.tags.policy("order"),
+                    structural: false,
+                }),
+                Edit::Plugin { id, kind, .. } => out.push(Touch {
+                    key: field_key(id, &format!("@{kind}")),
+                    policy: Policy::SHARED,
                     structural: false,
                 }),
                 Edit::Create { .. } => {}
@@ -598,6 +652,11 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
                     id: id.clone(),
                     after: old.clone(),
                 }),
+                Step::Plugin(id, kind, data) => edits.push(Edit::Plugin {
+                    id: id.clone(),
+                    kind: kind.clone(),
+                    data: data.clone(),
+                }),
             }
         }
         (!edits.is_empty() && edits.len() <= MAX_EDITS).then_some(SceneOp(edits))
@@ -612,6 +671,15 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
             canonical(&node, &mut buf);
             w.str(&id);
             w.bytes(&buf);
+        }
+        // What plugins hold that the nodes do not say. Not part of the digest:
+        // two participants may hold the same thing written differently.
+        let state = self.backend.plugin_state();
+        w.u32(state.len() as u32);
+        for (id, kind, data) in state {
+            w.str(&id);
+            w.str(&kind);
+            w.bytes(&data);
         }
     }
 
@@ -652,11 +720,24 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
             }
             nodes.push((id, node));
         }
+        // The smallest entry is three length-prefixed fields.
+        let n = r.count(MAX_PLUGIN_STATE, 12, "plugin state")?;
+        let mut state = Vec::with_capacity(n.min(4096));
+        for _ in 0..n {
+            let id = r.string(MAX_ID_LEN, "object id")?;
+            let kind = r.string(MAX_ID_LEN, "plugin edit kind")?;
+            let data = r.bytes(MAX_PLUGIN_DATA, "plugin state")?.to_vec();
+            state.push((id, kind, data));
+        }
         self.backend.clear();
         for (id, node) in &nodes {
             self.backend
                 .write(id, node)
                 .map_err(|_| DecodeError::Invalid("scene write"))?;
+        }
+        for (id, kind, data) in &state {
+            // One this build cannot take (a plugin it lacks) leaves the rest.
+            let _ = self.backend.plugin_apply(id, kind, data);
         }
         Ok(())
     }
