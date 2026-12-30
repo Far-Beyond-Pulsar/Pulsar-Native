@@ -686,8 +686,8 @@ impl EmbeddedGame {
         if !self.pawn_shows_the_game() {
             return false;
         }
-        let target = self.session.tick_loop.view_targets().local();
-        let view = select_world_camera(&self.scene_store.read_traced(), target);
+        let seen = self.session.tick_loop.view_targets().local_view();
+        let view = select_world_camera(&self.scene_store.read_traced(), seen);
         let Some(view) = view else {
             return false;
         };
@@ -774,7 +774,7 @@ impl EmbeddedGame {
         // 2. What the frame is to show.
         self.sync_freecam();
         {
-            let view_target = self.session.tick_loop.view_targets().local();
+            let view = self.session.tick_loop.view_targets().local_view();
             let ejected = self.session.tick_loop.control().is_ejected();
             let drawing = match &self.frames {
                 Frames::Inline(runtime) => !runtime.is_paused(),
@@ -788,7 +788,7 @@ impl EmbeddedGame {
             } else {
                 orders.passed = passed.as_secs_f32();
             }
-            orders.view_target = view_target;
+            orders.view = view;
             orders.ejected = ejected;
         }
 
@@ -884,6 +884,14 @@ impl EmbeddedGame {
                     self.session
                         .tick_loop
                         .publish_input(pulsar_events::builtin::KeyUp { key });
+                }
+            }
+            input_kind::TEXT => {
+                let typed = char::from_u32(ev.button_or_key).and_then(|c| {
+                    pulsar_events::builtin::TextTyped::of(c.encode_utf8(&mut [0; 4]))
+                });
+                if let Some(typed) = typed {
+                    self.session.tick_loop.publish_input(typed);
                 }
             }
             input_kind::MOUSE_BUTTON => {

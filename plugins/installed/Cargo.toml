@@ -31,6 +31,7 @@ gameplay_plugin = { workspace = true }
 geometry_plugin = { workspace = true }
 gi_plugin = { workspace = true }
 input_plugin = { workspace = true }
+join_codes_plugin = { workspace = true }
 lens_plugin = { workspace = true }
 light2d_plugin = { workspace = true }
 lights_plugin = { workspace = true }
@@ -98,6 +99,7 @@ editor = [
     "geometry_plugin/editor",
     "gi_plugin/editor",
     "input_plugin/editor",
+    "join_codes_plugin/editor",
     "lens_plugin/editor",
     "light2d_plugin/editor",
     "lights_plugin/editor",
@@ -169,6 +171,8 @@ pulsar_scenedb = { workspace = true }
 pulsar_air = { workspace = true }
 # What is solid, as water reads it (tests/integration/voxel_physics.rs).
 pulsar_solids = { workspace = true }
+# Where there is water, as whoever swims asks (tests/integration/fluids.rs).
+pulsar_liquids = { workspace = true }
 # Who treads on loose ground (tests/loose_ground.rs).
 pulsar_treads = { workspace = true }
 helio = { workspace = true }

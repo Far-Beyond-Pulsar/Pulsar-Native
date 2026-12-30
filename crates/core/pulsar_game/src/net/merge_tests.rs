@@ -178,6 +178,24 @@ fn an_object_keeps_its_number_from_zone_to_zone() {
         player,
         call: call_here,
     });
+    // Of what she steers, one is there and one is in the other zone.
+    let steered = |nets: &[u32]| {
+        let one = |net: &u32| Steered {
+            net: *net,
+            asks: vec![5],
+        };
+        nets.iter().map(one).collect::<Vec<_>>()
+    };
+    test.merge.hear_player(Heard::Steers {
+        player: ANN,
+        number: 3,
+        steered: steered(&[1, 2, 99]),
+    });
+    let steers = |net| GatewaySays::Steers {
+        player: HER,
+        number: 3,
+        steered: steered(&[net]),
+    };
     let said = test.merge.take_says();
     let to_b = GatewaySays::Asks {
         player: HER,
@@ -191,7 +209,7 @@ fn an_object_keeps_its_number_from_zone_to_zone() {
     };
     assert_eq!(
         said,
-        [(B, to_b), (B, called)],
+        [(B, to_b), (B, called), (A, steers(2)), (B, steers(7))],
         "and nothing of another turn"
     );
 

@@ -8,6 +8,7 @@ use std::sync::Arc;
 use pulsar_class::{ClassInstance, ClassRegistry};
 use pulsar_core::TickMode;
 use pulsar_game::tick::TickLoop;
+use pulsar_game::view_target::{BlendCurve, ViewBlend};
 use pulsar_game::{Class, Cx};
 use pulsar_scenedb::Entity;
 
@@ -97,4 +98,74 @@ fn an_exported_class_is_placed_and_runs_its_behaviour() {
         "state is kept between ticks"
     );
     assert!(store.read().world.is_alive(root));
+}
+
+/// Turns the player's view to the object it is on.
+#[pulsar_game::class]
+pub struct Director {
+    refused: bool,
+}
+
+impl Class for Director {
+    fn begin_play(&mut self, cx: &mut Cx) {
+        let gone = cx.world.spawn();
+        cx.world.despawn(gone);
+        self.refused = !cx.set_view_target(Some(gone), ViewBlend::CUT);
+        assert!(self.refused, "a dead target");
+        let blend = ViewBlend::over(0.1).with_curve(BlendCurve::Linear);
+        assert!(cx.set_view_target(Some(cx.entity), blend));
+    }
+}
+
+#[test]
+fn a_class_blends_the_players_view_and_the_game_moves_it_along() {
+    use engine_backend::scene::{Transform, TransformValue};
+    use pulsar_scene_model::attachments::{self, NewInstance};
+    use pulsar_scene_model::{SceneWorldExt, SpawnObject};
+
+    let store = Arc::new(parking_lot::RwLock::new(engine_backend::scene::new_scene()));
+    let at = |x: f64| {
+        Transform::new(TransformValue {
+            position: [x, 0.0, 0.0],
+            rotation: [0.0; 3],
+            scale: [1.0; 3],
+        })
+    };
+    let director = {
+        use helio_component::components::{CameraComponent, CAMERA_CLASS_NAME};
+        let world = &mut store.write().world;
+        let mut camera_at = |name: &str, x: f64, priority: i32| {
+            let object = world.spawn_object(SpawnObject::new(name)).unwrap();
+            world.insert(object, at(x));
+            let camera = NewInstance::new(CAMERA_CLASS_NAME);
+            let instance = attachments::spawn_instance(world, object, camera).unwrap();
+            let camera = CameraComponent {
+                priority,
+                ..Default::default()
+            };
+            world.insert(instance, camera);
+            object
+        };
+        camera_at("Shown", 0.0, 1);
+        let director = camera_at("Director", 10.0, 0);
+        let class = NewInstance::new("Director");
+        let instance = attachments::spawn_instance(world, director, class).unwrap();
+        world.insert(instance, Director::default());
+        director
+    };
+    let fixed = TickMode::Fixed {
+        dt: std::time::Duration::from_millis(20),
+    };
+    let mut game = TickLoop::with_scene_store(Arc::clone(&store), fixed, 0);
+    let mut eyes = Vec::new();
+    for _ in 0..8 {
+        game.tick_once();
+        let view = game.view_targets().local_view();
+        let camera = pulsar_game::camera_selection::select_world_camera(&store.read(), view);
+        eyes.push(camera.unwrap().position.x.round());
+    }
+    assert_eq!(game.view_targets().local(), Some(director));
+    // A tick is a fifth of the blend.
+    let moving = eyes.iter().position(|x| *x > 0.0).expect("it moves");
+    assert_eq!(eyes[moving..moving + 5], [2.0, 4.0, 6.0, 8.0, 10.0]);
 }

@@ -1,0 +1,19 @@
+[package]
+name = "join_relay"
+license = "MPL-2.0"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "The relay server that gives games their join codes"
+
+[dependencies]
+join_codes = { workspace = true }
+pulsar_net = { workspace = true }
+anyhow = { workspace = true }
+clap = { workspace = true, features = ["derive", "env"] }
+tokio = { workspace = true, features = ["net", "macros", "rt", "signal", "time"] }
+tracing = { workspace = true }
+tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
+
+[lints]
+workspace = true

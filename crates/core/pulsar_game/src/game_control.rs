@@ -84,6 +84,10 @@ pub enum HostRequest {
     },
     /// End the session and go on alone in this level.
     LeaveSession(String),
+    /// Look for games to join (`TickLoop::find_sessions`).
+    FindSessions,
+    /// Let the player choose whom to invite (`TickLoop::invite_friends`).
+    InviteFriends,
     /// End the game.
     Quit,
 }
