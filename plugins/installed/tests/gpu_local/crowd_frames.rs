@@ -172,10 +172,24 @@ fn project() -> (tempfile::TempDir, String, String) {
         id
     };
     add("skeleton/humanoid.skeleton", "skeleton");
-    for clip in ["idle", "walk", "run", "jump"] {
+    for clip in [
+        "idle",
+        "walk",
+        "run",
+        "jump",
+        "crouch_idle",
+        "crouch_walk",
+        "swim_idle",
+        "swim",
+    ] {
         add(&format!("animations/humanoid_{clip}.animseq"), "animseq");
     }
-    add("blend_spaces/humanoid_locomotion.blendspace", "blendspace");
+    for space in ["locomotion", "crouch", "swim"] {
+        add(
+            &format!("blend_spaces/humanoid_{space}.blendspace"),
+            "blendspace",
+        );
+    }
     let graph = add(
         "animation_graphs/humanoid_locomotion.animgraph",
         "anim_graph",

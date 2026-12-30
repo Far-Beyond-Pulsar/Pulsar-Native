@@ -115,6 +115,7 @@ pub mod object_feed;
 pub mod runtime;
 pub mod scene_payloads;
 pub mod scene_subsystems;
+pub mod schema;
 pub mod systems;
 pub mod type_shims;
 pub mod unfinished;
@@ -184,3 +185,4 @@ pub use gpu_mirror::{GpuMirrored, GpuRepr, NoGpuMirror};
 pub use registration::{
     is_internal, Presentation, WorldComponentClass, WorldComponentRegistration,
 };
+pub use schema::{NewerData, Schema, Versioned, VERSION_KEY};

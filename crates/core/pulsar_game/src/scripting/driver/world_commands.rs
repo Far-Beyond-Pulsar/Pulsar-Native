@@ -76,6 +76,7 @@ impl ScriptDriver {
                     }
                 }
                 WorldCommand::EndMatch { won } => self.end_match(world, won),
+                WorldCommand::SetMatchPhase { phase } => self.set_match_phase(world, phase),
             }
         }
     }

@@ -132,6 +132,29 @@ pub trait ScriptLanguage: Send + Sync {
         Ok(None)
     }
 
+    /// The class's defaults were changed from outside its editor: values
+    /// of a placed instance were applied to the class, or that was undone.
+    /// `change` is a `pulsar_class::DefaultsChange`; its components are in
+    /// the class's `prefab.json` already. The language writes the variable
+    /// defaults into the files it keeps them in and brings open editors of
+    /// the class up to date. Called off the UI thread. The default refuses a
+    /// change of variables: the language keeps their defaults in the source.
+    fn apply_class_defaults(
+        &self,
+        class_dir: &Path,
+        change: &serde_json::Value,
+    ) -> Result<(), String> {
+        let _ = class_dir;
+        let variables = change.get("variables").and_then(|v| v.as_array());
+        if variables.is_some_and(|variables| !variables.is_empty()) {
+            return Err(
+                "This class's language keeps variable defaults in its source; change them there"
+                    .to_string(),
+            );
+        }
+        Ok(())
+    }
+
     /// Whether the editor should run [`ScriptLanguage::check_source`] as the
     /// person types. A language reads its own plugin setting here; the host
     /// clears the language's compiler diagnostics when it turns false.
