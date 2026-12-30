@@ -52,11 +52,8 @@ fn see(game: &TickLoop) -> Seen {
             .find_map(|c| world.get::<WidgetComponent>(c))
     });
     if let Some(hud) = hud {
-        let text = |name: &str| {
-            let value = hud.parameter_value(name, ValueClass::Text);
-            value.as_str().unwrap_or_default().to_owned()
-        };
-        seen.counter = text("Counter");
+        let counter = hud.parameter_value("Counter", ValueClass::Text);
+        seen.counter = counter.as_str().unwrap_or_default().to_owned();
     }
     seen.can_use = player.is_some_and(|player| {
         attachments::instances(world, player).into_iter().any(|c| {
