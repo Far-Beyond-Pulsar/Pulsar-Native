@@ -150,7 +150,7 @@ impl CallerSitesPanel {
         };
 
         let color = if is_active {
-            theme.accent
+            theme.foreground
         } else {
             theme.muted_foreground
         };

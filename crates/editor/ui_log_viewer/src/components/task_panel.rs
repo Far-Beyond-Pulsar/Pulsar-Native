@@ -568,7 +568,14 @@ fn render_row(task: TaskSnapshot, open: bool, cx: &mut Context<TaskQueuePanel>) 
                         .w_full()
                         .gap_2()
                         .items_center()
-                        .child(div().flex_1().min_w_0().text_sm().child(task.title.clone()))
+                        .child(
+                            div()
+                                .flex_1()
+                                .min_w_0()
+                                .truncate()
+                                .text_sm()
+                                .child(task.title.clone()),
+                        )
                         .when(task.stall.is_some(), |header| {
                             header.child(chip("Stalled", cx.theme().warning, cx))
                         })
@@ -592,7 +599,7 @@ fn render_row(task: TaskSnapshot, open: bool, cx: &mut Context<TaskQueuePanel>) 
                                 .flex_1()
                                 .min_w_0()
                                 .text_xs()
-                                .overflow_hidden()
+                                .truncate()
                                 .text_color(if task.stall.is_some() {
                                     cx.theme().warning
                                 } else {

@@ -164,8 +164,8 @@ impl Render for MemoryBreakdownPanel {
                                     format!("{} / {} MiB", c, l)
                                 } else { opt_mb(snap.committed_mb) }
                             }, theme.warning))
-                            .child(stat_card("Paged Pool",     opt_mb(snap.paged_pool_mb),     theme.accent))
-                            .child(stat_card("Non-Paged Pool", opt_mb(snap.non_paged_pool_mb), theme.accent))
+                            .child(stat_card("Paged Pool",     opt_mb(snap.paged_pool_mb),     theme.foreground))
+                            .child(stat_card("Non-Paged Pool", opt_mb(snap.non_paged_pool_mb), theme.foreground))
                             .child(stat_card("Page File", {
                                 if snap.swap_total_mb > 0 {
                                     format!("{} / {} MiB", snap.swap_used_mb, snap.swap_total_mb)

@@ -6,7 +6,7 @@ use crate::models::*;
 use crate::{GitManager, manager::GRAPH_ROW_HEIGHT};
 use gpui::{prelude::FluentBuilder as _, *};
 use ui::{ActiveTheme as _, IconName, h_flex, input::TextInput, v_flex};
-use ui_common::tokens;
+use ui_common::{chrome, tokens};
 
 const LANE_WIDTH: f32 = 14.0;
 const MAX_LANES: usize = 12;
@@ -19,14 +19,17 @@ pub(crate) fn render_commit_list(
     cx: &mut Context<GitManager>,
 ) -> impl IntoElement + use<> {
     if gm.commits.is_empty() {
-        let message = if gm.commits_loading || !gm.commits_exhausted {
-            "Loading history…"
+        let (message, next) = if gm.commits_loading || !gm.commits_exhausted {
+            ("Loading history…", "")
         } else if gm.repo_state.has_commits {
-            "No commits to show"
+            ("No commits to show", "")
         } else {
-            "No commits yet. Stage your files and make the first commit."
+            (
+                "No commits yet",
+                "Stage your files and make the first commit.",
+            )
         };
-        return placeholder(IconName::GitCommit, message, cx).into_any_element();
+        return chrome::empty_state(IconName::GitCommit, message, next, cx).into_any_element();
     }
 
     let border = cx.theme().border;

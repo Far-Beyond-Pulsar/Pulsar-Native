@@ -305,8 +305,8 @@ impl Render for ResourceMonitorPanel {
                                 AreaChart::<_, SharedString, f64>::new(fps_data)
                                     .x(|d| format!("{}", d.index).into())
                                     .y(|d| d.fps)
-                                    .stroke(theme.accent)
-                                    .fill(theme.accent.opacity(0.15))
+                                    .stroke(theme.info)
+                                    .fill(theme.info.opacity(0.15))
                                     .linear()
                                     .tick_margin(0)
                                     .max_points(

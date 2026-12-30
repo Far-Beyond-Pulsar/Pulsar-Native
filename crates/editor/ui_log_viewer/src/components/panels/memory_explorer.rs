@@ -769,12 +769,12 @@ impl MemoryExplorerPanel {
             .text_xs()
             .cursor_pointer()
             .bg(if active {
-                theme.accent.opacity(0.25)
+                theme.accent
             } else {
                 theme.muted.opacity(0.2)
             })
             .text_color(if active {
-                theme.accent
+                theme.accent_foreground
             } else {
                 theme.muted_foreground
             })
@@ -953,7 +953,7 @@ impl MemoryExplorerPanel {
                                     .text_xs()
                                     .font_family(tokens::MONO)
                                     .text_color(if frame == &group.label {
-                                        theme.accent
+                                        theme.foreground
                                     } else {
                                         theme.muted_foreground
                                     })
@@ -1160,7 +1160,7 @@ impl MemoryExplorerPanel {
                                         div()
                                             .h_full()
                                             .rounded(px(2.0))
-                                            .bg(theme.accent)
+                                            .bg(theme.info)
                                             .w(relative(used.clamp(0.0, 1.0))),
                                     ),
                             )
@@ -1245,7 +1245,7 @@ impl MemoryExplorerPanel {
 
         // Resident bytes by use, as one bar and its legend.
         let colors = [
-            theme.accent,
+            theme.info,
             theme.success,
             theme.warning,
             theme.muted_foreground,
@@ -1393,7 +1393,7 @@ impl MemoryExplorerPanel {
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(if sort.key == key {
-                        theme.accent
+                        theme.foreground
                     } else {
                         theme.muted_foreground
                     })

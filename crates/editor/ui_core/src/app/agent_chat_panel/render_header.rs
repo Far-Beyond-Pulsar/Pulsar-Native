@@ -46,14 +46,6 @@ impl AgentChatPanel {
             .min_w_0()
             .gap_2()
             .text_xs()
-            .child(
-                div()
-                    .flex_none()
-                    .text_xs()
-                    .font_weight(FontWeight::SEMIBOLD)
-                    .text_color(cx.theme().muted_foreground)
-                    .child("AGENT CHAT"),
-            )
             .child(history)
             .child(title)
             .when(!compact, |el| {
