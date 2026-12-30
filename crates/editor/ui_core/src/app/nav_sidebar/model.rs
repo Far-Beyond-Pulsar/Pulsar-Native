@@ -37,8 +37,8 @@ impl TabKey {
 #[derive(Clone, Debug)]
 pub struct SidebarTab {
     pub key: TabKey,
-    /// Position among all open tabs, as `activate_open_editor_by_global_index`
-    /// counts them. `None` for a pinned file whose tab is closed.
+    /// Position among all open tabs (`open_editors::center_tabs`). `None` for a
+    /// pinned file whose tab is closed.
     pub index: Option<usize>,
     pub title: String,
     /// The editor's panel name; tabs are grouped by it.
