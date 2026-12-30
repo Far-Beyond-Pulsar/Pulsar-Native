@@ -111,6 +111,11 @@ pub const ENABLED_WHEN_PREFIX: &str = "enabled_when:";
 /// the page's other settings.
 pub const TAG_ADVANCED: &str = "advanced";
 
+/// A tag on a setting that is the developer's and no part of the game, such as
+/// a folder of their machine or the account they upload with: the packager
+/// leaves it out of the settings it ships.
+pub const TAG_NOT_SHIPPED: &str = "not_shipped";
+
 /// A tag on a setting whose change shows only after some seconds (the renderer
 /// is rebuilt while the old one keeps drawing).
 pub const TAG_TAKES_A_MOMENT: &str = "takes_a_moment";
