@@ -250,6 +250,16 @@ test = "crates/core/engine_class_derive/tests/component_instances.rs"
 status = "verified"
 
 [[site]]
+pattern = "property-edit"
+file = "crates/editor/ui_level_editor/src/extend/handles.rs"
+count = 1
+owner = "editor::ui_level_editor::extend::handles"
+disposition = "viewport drag handles: a drag writes reflected values live through update_live_component_property, then puts the old values back and records one HandleEdit command that writes the new ones; no JSON"
+target_contract = "Phase 3; 02-typed-reflection-and-writes.md"
+test = "none: the unit tests in handles.rs cover the handle geometry, not the write or its undo step"
+status = "unverified"
+
+[[site]]
 pattern = "add-component"
 file = "crates/editor/ui_level_editor/src/ai/tools/components.rs"
 count = 1
