@@ -136,10 +136,15 @@ pub fn level_editor_play_control(
     match action.as_str() {
         "play" => state_arc.write().play.pie.play_requested = true,
         "stop" => {
-            if state_arc.read().scene.is_edit_mode() {
-                bail!("Play-In-Editor is not running");
+            // A game Play started in a window of its own leaves the editor in edit mode.
+            if engine_state::playback::playback().get().game_running {
+                ui_build::stop_game();
+            } else {
+                if state_arc.read().scene.is_edit_mode() {
+                    bail!("Play-In-Editor is not running");
+                }
+                crate::ui::panel::pie::end_pie(state_arc.clone())
             }
-            crate::ui::panel::pie::end_pie(state_arc.clone())
         }
         "pause" | "resume" => {
             let mut state = state_arc.write();
