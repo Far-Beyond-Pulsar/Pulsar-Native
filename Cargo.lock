@@ -21886,6 +21886,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_findings",
+ "pulsar_keyframes",
  "pulsar_localization",
  "pulsar_plugins",
  "pulsar_reflection",

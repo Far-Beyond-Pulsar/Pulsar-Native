@@ -39,6 +39,14 @@ pub enum Interp {
     Auto,
     /// Flat tangents.
     Ease,
+    /// Starts slow and arrives at full speed.
+    EaseIn,
+    /// Leaves at full speed and settles.
+    EaseOut,
+    /// [`Interp::EaseIn`], first drawing back a little.
+    BackIn,
+    /// [`Interp::EaseOut`], going a little past the key and back to it.
+    BackOut,
     /// A cubic with tangents set by hand, both sides in one line.
     User,
     /// A cubic with tangents set by hand, each side its own.
