@@ -288,8 +288,8 @@ impl ScriptDriver {
         let Some(entry) = self.resolve_class_ref(class) else {
             return false;
         };
-        let class_rule = entry
-            .load_definition()
+        let class_rule = self
+            .definition(&entry)
             .ok()
             .and_then(|def| save_rule::class_rule(&def));
         class_rule.unwrap_or_else(|| match parent {

@@ -249,7 +249,7 @@ pub(crate) async fn monitor(
             }
             Some(Err(failure)) => {
                 tracing::error!(target: "game", parent: &log, "{}", failure.reason);
-                report_failure(&failure, &project_root, window_handle, async_app);
+                report_failure(&failure, &project_root, window_handle, async_app).await;
             }
         }
     };
@@ -258,7 +258,7 @@ pub(crate) async fn monitor(
 }
 
 /// Keep a crash report of what a failed game said, and tell the user.
-fn report_failure(
+async fn report_failure(
     failure: &GameFailure,
     project_root: &Path,
     window_handle: AnyWindowHandle,
@@ -269,7 +269,13 @@ fn report_failure(
     } else {
         failure.output.trim()
     };
-    let report = save_crash_report(project_root, said);
+    let report = {
+        let (root, said) = (project_root.to_path_buf(), said.to_owned());
+        async_app
+            .background_executor()
+            .spawn(async move { save_crash_report(&root, &said) })
+            .await
+    };
     crate::findings::game_crashed(said, report.as_deref());
     let mut from = said.len().saturating_sub(600);
     while !said.is_char_boundary(from) {
