@@ -290,12 +290,14 @@ fn report(ending: &Ending) {
         _ => format!("crash_{}_{}.txt", run.file, number + 1),
     };
     let when = chrono::Local::now().format("%Y-%m-%d %H:%M:%S %:z");
+    let gpu = engine_fs::crash_reports::gpu();
     let about = About {
         name: &run.name,
         version: VERSION.get().copied(),
         when: &when.to_string(),
         ran_for: run.started.elapsed(),
         send_to: &run.settings.send_to,
+        gpu: gpu.as_ref(),
     };
     let private = Private::of_this_player();
     let path = folder.join(&file);

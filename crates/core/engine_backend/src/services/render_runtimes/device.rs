@@ -84,6 +84,14 @@ pub fn engine_device_descriptor<'a>(
     let ray_query = wgpu::Features::EXPERIMENTAL_RAY_QUERY;
     let adapter_features = helio::usable_adapter_features(adapter);
     let info = adapter.get_info();
+    // For crash reports: said before the device is asked for, so that a driver
+    // that fails there is named too.
+    engine_fs::crash_reports::set_gpu(engine_fs::crash_reports::Gpu::new(
+        &info.name,
+        backend_name(info.backend),
+        &info.driver,
+        &info.driver_info,
+    ));
     tracing::info!(
         "Engine device: {} through {:?} (driver {} {}), pipeline cache {}, static BLAS {}",
         info.name,
@@ -183,6 +191,18 @@ pub fn no_gpu_advice() -> &'static str {
         "It needs a graphics card with Vulkan or, on Windows, Direct3D 12.\n\nInstall the newest \
          graphics driver from the maker of the card (NVIDIA, AMD or Intel), restart the computer \
          and try again. If that does not help, the graphics card may be too old."
+    }
+}
+
+/// The graphics API as a report names it.
+fn backend_name(backend: wgpu::Backend) -> &'static str {
+    match backend {
+        wgpu::Backend::Vulkan => "Vulkan",
+        wgpu::Backend::Dx12 => "Direct3D 12",
+        wgpu::Backend::Metal => "Metal",
+        wgpu::Backend::Gl => "OpenGL",
+        wgpu::Backend::BrowserWebGpu => "WebGPU",
+        _ => "unknown",
     }
 }
 
