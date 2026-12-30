@@ -8,6 +8,8 @@
 use std::io::Write;
 use std::time::{Duration, Instant};
 
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+use crate::crash_report::run_log;
 use tracing_appender::non_blocking::{ErrorCounter, NonBlocking, NonBlockingBuilder, WorkerGuard};
 
 /// How many lines may wait to be written.
@@ -21,7 +23,7 @@ const CLOSE_WAIT: Duration = Duration::from_secs(2);
 /// so keep it until the game has ended, and drop it before
 /// [`std::process::exit`], which drops nothing.
 #[must_use = "the log ends when this is dropped"]
-pub struct LogGuard(Option<Writer>);
+pub struct LogGuard(Vec<Writer>);
 
 struct Writer {
     dropped: ErrorCounter,
@@ -30,7 +32,7 @@ struct Writer {
 
 impl Drop for LogGuard {
     fn drop(&mut self) {
-        if let Some(Writer { dropped, thread }) = self.0.take() {
+        for Writer { dropped, thread } in std::mem::take(&mut self.0) {
             note_missing(&dropped);
             close(thread);
         }
@@ -87,25 +89,49 @@ pub(crate) fn on_a_thread(out: impl Write + Send + 'static) -> (NonBlocking, Log
         dropped: lines.error_counter(),
         thread,
     };
-    (lines, LogGuard(Some(writer)))
+    (lines, LogGuard(vec![writer]))
 }
 
-/// Send the log of this program to its standard output. `RUST_LOG` picks what
-/// is logged. The `main` of every game calls this first.
+/// Send the log of this program to its standard output, and a released game's
+/// to its file (`crash_report`). `RUST_LOG` picks what is logged. The `main` of
+/// every game calls this first.
 pub fn start() -> LogGuard {
     let filter = std::env::var("RUST_LOG").unwrap_or_else(|_| "info,psgc=warn".into());
-    let log = tracing_subscriber::fmt().with_env_filter(filter);
     // A browser gives no thread to write from, and reading the time through
     // `std` panics there.
     #[cfg(target_arch = "wasm32")]
     {
-        log.without_time().init();
-        LogGuard(None)
+        tracing_subscriber::fmt()
+            .with_env_filter(filter)
+            .without_time()
+            .init();
+        LogGuard(Vec::new())
     }
     #[cfg(not(target_arch = "wasm32"))]
     {
-        let (lines, guard) = on_a_thread(std::io::stdout());
-        log.with_writer(lines).init();
+        use tracing_subscriber::layer::SubscriberExt as _;
+        use tracing_subscriber::util::SubscriberInitExt as _;
+
+        let (lines, mut guard) = on_a_thread(std::io::stdout());
+        let log = tracing_subscriber::registry().with(tracing_subscriber::EnvFilter::new(filter));
+        // Before standard output's: the two share how a span's fields are
+        // written, and those would have that one's colours.
+        #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+        let log = {
+            use tracing_subscriber::Layer as _;
+
+            let (lines, mut file) = on_a_thread(run_log::Lines);
+            guard.0.append(&mut file.0);
+            let wanted = tracing_subscriber::filter::dynamic_filter_fn(|_, _| run_log::wanted());
+            log.with(
+                tracing_subscriber::fmt::layer()
+                    .with_ansi(false)
+                    .with_writer(lines)
+                    .with_filter(wanted),
+            )
+        };
+        let log = log.with(tracing_subscriber::fmt::layer().with_writer(lines));
+        log.init();
         guard
     }
 }
