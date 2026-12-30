@@ -3,6 +3,8 @@
 //! window can change them.
 
 use super::*;
+// Named: gpui has a `SelectAll` of its own.
+use crate::ui::actions::SelectAll;
 
 impl LevelEditorPanel {
     /// Notes each key press for [`Self::shortcut_taken`]: a binding runs its
