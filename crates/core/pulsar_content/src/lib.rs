@@ -52,7 +52,7 @@ pub mod registry;
 pub mod root;
 pub mod settings;
 
-pub use asset_ids::{index_asset_ids, AssetIdReader, FileAssetId};
+pub use asset_ids::{index_asset_ids, AssetIdReader, AssetReferenceReader, FileAssetId};
 pub use packer::{packer, ContentPacker, PackJob};
 pub use pak::{
     install_content_key, installed_content_key, write_pak_set, write_pak_set_from, ContentKey,
@@ -61,7 +61,7 @@ pub use pak::{
 };
 pub use path_files::PathFileReader;
 pub use provider::ContentFsProvider;
-pub use references::{references, References};
+pub use references::{read_references_ahead, references, References};
 pub use registry::{AssetKind, AssetRecord, AssetRegistry, ASSET_REGISTRY_FILE};
 pub use root::{
     current, is_shipped, set_current, ContentRoot, RootError, CONTENT_DIR_ENV, CONTENT_DIR_NAME,

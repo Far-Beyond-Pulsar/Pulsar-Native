@@ -38,7 +38,9 @@ use ui::{
     dock::{Panel, PanelEvent},
     h_flex, v_flex, ActiveTheme,
 };
+use ui_common::chrome;
 use ui_common::in_task::InTask as _;
+use ui_common::tokens;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum View {
@@ -605,16 +607,8 @@ impl Render for MemoryExplorerPanel {
         let theme = cx.theme().clone();
         let tracking = is_tracking_active();
 
-        let toolbar = h_flex()
-            .w_full()
-            .px_3()
-            .py_2()
-            .gap_2()
-            .items_center()
+        let toolbar = chrome::toolbar(cx)
             .flex_wrap()
-            .bg(theme.sidebar)
-            .border_b_1()
-            .border_color(theme.border)
             .child(self.chip(
                 "view-heap",
                 "Heap",
@@ -652,7 +646,7 @@ impl Render for MemoryExplorerPanel {
             .child(
                 div()
                     .px_3()
-                    .py(px(4.0))
+                    .py_1()
                     .rounded(px(4.0))
                     .bg(if tracking {
                         theme.success.opacity(0.2)
@@ -770,17 +764,17 @@ impl MemoryExplorerPanel {
         div()
             .id(id)
             .px_2()
-            .py(px(3.0))
+            .py_1()
             .rounded(px(4.0))
             .text_xs()
             .cursor_pointer()
             .bg(if active {
-                theme.accent.opacity(0.25)
+                theme.accent
             } else {
                 theme.muted.opacity(0.2)
             })
             .text_color(if active {
-                theme.accent
+                theme.accent_foreground
             } else {
                 theme.muted_foreground
             })
@@ -914,7 +908,7 @@ impl MemoryExplorerPanel {
                     h_flex()
                         .w_full()
                         .px_3()
-                        .py(px(5.0))
+                        .py_1p5()
                         .gap_2()
                         .items_center()
                         .cursor_pointer()
@@ -951,15 +945,15 @@ impl MemoryExplorerPanel {
                             .mx_3()
                             .mb_2()
                             .p_2()
-                            .gap(px(1.0))
+                            .gap_0p5()
                             .rounded(px(4.0))
                             .bg(theme.muted.opacity(0.12))
                             .children(group.stack.iter().enumerate().map(|(i, frame)| {
                                 div()
                                     .text_xs()
-                                    .font_family("monospace")
+                                    .font_family(tokens::MONO)
                                     .text_color(if frame == &group.label {
-                                        theme.accent
+                                        theme.foreground
                                     } else {
                                         theme.muted_foreground
                                     })
@@ -1057,7 +1051,7 @@ impl MemoryExplorerPanel {
                         h_flex()
                             .w_full()
                             .px_3()
-                            .py(px(4.0))
+                            .py_1()
                             .gap_2()
                             .items_center()
                             .child(
@@ -1118,7 +1112,7 @@ impl MemoryExplorerPanel {
                         h_flex()
                             .w_full()
                             .px_3()
-                            .py(px(4.0))
+                            .py_1()
                             .gap_2()
                             .items_center()
                             .child(
@@ -1153,7 +1147,7 @@ impl MemoryExplorerPanel {
                         h_flex()
                             .w_full()
                             .px_3()
-                            .py(px(3.0))
+                            .py_1()
                             .gap_2()
                             .items_center()
                             .child(
@@ -1166,7 +1160,7 @@ impl MemoryExplorerPanel {
                                         div()
                                             .h_full()
                                             .rounded(px(2.0))
-                                            .bg(theme.accent)
+                                            .bg(theme.info)
                                             .w(relative(used.clamp(0.0, 1.0))),
                                     ),
                             )
@@ -1251,7 +1245,7 @@ impl MemoryExplorerPanel {
 
         // Resident bytes by use, as one bar and its legend.
         let colors = [
-            theme.accent,
+            theme.info,
             theme.success,
             theme.warning,
             theme.muted_foreground,
@@ -1399,7 +1393,7 @@ impl MemoryExplorerPanel {
                     .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(if sort.key == key {
-                        theme.accent
+                        theme.foreground
                     } else {
                         theme.muted_foreground
                     })
@@ -1572,7 +1566,7 @@ impl MemoryExplorerPanel {
                 h_flex()
                     .w_full()
                     .px_3()
-                    .py(px(4.0))
+                    .py_1()
                     .gap_2()
                     .items_center()
                     .child(
@@ -1604,13 +1598,13 @@ impl MemoryExplorerPanel {
                 h_flex()
                     .w_full()
                     .px_3()
-                    .py(px(3.0))
+                    .py_1()
                     .gap_2()
                     .child(
                         div()
                             .flex_1()
                             .text_xs()
-                            .font_family("monospace")
+                            .font_family(tokens::MONO)
                             .text_color(theme.muted_foreground)
                             .child(format!(
                                 "{:#018x}  {}  {}",

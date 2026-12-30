@@ -364,7 +364,8 @@ fn prepare(
         .find(|(name, _)| same_level(name, &level))
         .map(|(_, file)| file.clone());
     if let (None, None, None) = (&source, &saved, &shape.zone) {
-        if let Some((prepared, cells)) = open_cooked(content, &level) {
+        if let Some((mut prepared, cells)) = open_cooked(content, &level) {
+            prepared.read_classes();
             let settings = serde_json::json!({ "world_settings": prepared.world_settings() });
             let settings = settings.to_string();
             return Ok(Prepared {
@@ -381,6 +382,9 @@ fn prepare(
         }
     }
     let (path, mut prepared) = read_level(content, &level, source)?;
+    // Here, not as the tick builds the instances. Before the sublevels take
+    // a copy of the registry.
+    prepared.read_classes();
     let layers = prepared.layers();
     let zone = shape.zone.as_ref();
     let part = zone.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));

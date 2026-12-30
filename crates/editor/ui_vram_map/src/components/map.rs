@@ -12,7 +12,8 @@ use engine_backend::services::vram::{self, VramSnapshot};
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use parking_lot::RwLock;
-use ui::{h_flex, v_flex, ActiveTheme};
+use ui::{v_flex, ActiveTheme};
+use ui_common::chrome;
 
 use crate::utils::format::{bytes, percent};
 use crate::utils::layout::Rect;
@@ -246,7 +247,7 @@ impl VramMapView {
         div()
             .id(id)
             .px_2()
-            .py(px(3.0))
+            .py_1()
             .rounded(px(4.0))
             .text_xs()
             .cursor_pointer()
@@ -340,16 +341,8 @@ impl Render for VramMapView {
             }
         };
 
-        let toolbar = h_flex()
-            .w_full()
-            .px_3()
-            .py_2()
-            .gap_2()
-            .items_center()
+        let toolbar = chrome::toolbar(cx)
             .flex_wrap()
-            .bg(theme.sidebar)
-            .border_b_1()
-            .border_color(theme.border)
             .child(self.chip(
                 "by-owner",
                 "By owner",

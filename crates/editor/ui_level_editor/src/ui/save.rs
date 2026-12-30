@@ -319,6 +319,12 @@ fn save_blocking(
     }
     let outcome = written?;
     if kind == SaveKind::Level {
+        // A plugin's file that could not be written is only logged: the level stays unsaved,
+        // so its recovery copy is kept and closing asks.
+        let scene = state.read().scene.shared_scene();
+        if !crate::extend::unsaved_edits(&scene).is_empty() {
+            state.write().scene.has_unsaved_changes = true;
+        }
         crate::ui::streaming_findings::level_saved();
     }
     Ok(outcome)

@@ -53,6 +53,7 @@ pub mod late_look;
 pub mod latency;
 pub mod lifecycle;
 pub mod log;
+mod logs;
 pub mod pointer;
 mod stage_times;
 mod tick_stats;
@@ -104,6 +105,12 @@ pub mod android;
 // Standalone entry point: content discovery, headless runs
 #[cfg(feature = "alloc-profile")]
 pub mod alloc_profile;
+/// The log and the crash reports of a released game.
+#[cfg_attr(
+    not(any(windows, target_os = "linux", target_os = "macos")),
+    path = "crash_report/none.rs"
+)]
+mod crash_report;
 #[cfg(feature = "hot-reload")]
 mod hot_reload;
 pub mod standalone;

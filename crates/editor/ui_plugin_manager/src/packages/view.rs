@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use ui_common::tokens;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -1221,7 +1222,7 @@ impl PluginManagerWindow {
         }
         body.extend(review.crates.iter().map(|line| {
             div()
-                .font_family("monospace")
+                .font_family(tokens::MONO)
                 .child(text_line(line.clone(), cx))
                 .into_any_element()
         }));
@@ -1723,7 +1724,7 @@ fn render_incoming(n: usize, incoming: &Incoming, cx: &App) -> AnyElement {
                 .w_full()
                 .gap_3()
                 .justify_between()
-                .font_family("monospace")
+                .font_family(tokens::MONO)
                 .child(text_line(path.clone(), cx))
                 .child(text_line(size(*bytes), cx))
         });

@@ -66,21 +66,21 @@ impl Server {
         self.read_owners(world, &mut news);
         self.read_places(world, &mut news);
         self.read_fields(world, driver.as_deref(), &mut news);
-        news.logs = self.logs.news(world);
+        if !self.zone {
+            news.logs = self.logs.news(world);
+        }
         if self.counts().0 > 0 {
             let anew = !std::mem::replace(&mut self.told_states, true);
             news.states = states::news(world, anew);
         } else {
             self.told_states = false;
         }
-        if self.zone && !(news.logs.is_empty() && news.states.pieces.is_empty()) {
+        if self.zone && !news.states.pieces.is_empty() {
             // The other zones would not have it, nor who comes from them.
-            news.logs.clear();
             news.states.pieces.clear();
-            if !std::mem::replace(&mut self.said_no_logs, true) {
+            if !std::mem::replace(&mut self.said_no_states, true) {
                 tracing::error!(
-                    "Players of a world in zones do not see what its terrain is changed to, \
-                     nor what else is simulated for all of it"
+                    "Players of a world in zones do not see what is simulated for all of it"
                 );
             }
         }

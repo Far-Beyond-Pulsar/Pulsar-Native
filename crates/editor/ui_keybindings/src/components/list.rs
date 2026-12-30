@@ -9,6 +9,8 @@ use ui::{
     scroll::Scrollbar,
     v_flex,
 };
+use ui_common::chrome;
+use ui_common::tokens;
 
 use crate::handlers;
 use crate::screen::KeybindingsWindow;
@@ -57,25 +59,16 @@ impl KeybindingsWindow {
     }
 
     fn render_empty(&self, cx: &mut Context<Self>) -> AnyElement {
-        let theme = cx.theme();
-        let (icon, text) = if self.entries.is_empty() {
-            (IconName::Key, "No actions are registered yet.")
+        let (icon, title, next) = if self.entries.is_empty() {
+            (IconName::Key, "No actions are registered yet", "")
         } else {
             (
                 IconName::Search,
-                "No action matches. Try another word or filter.",
+                "No action matches",
+                "Try another word or filter.",
             )
         };
-        v_flex()
-            .flex_1()
-            .items_center()
-            .justify_center()
-            .gap_2()
-            .text_sm()
-            .text_color(theme.muted_foreground)
-            .child(Icon::new(icon).size_8())
-            .child(text)
-            .into_any_element()
+        chrome::empty_state(icon, title, next, cx).into_any_element()
     }
 }
 
@@ -103,7 +96,7 @@ fn render_row(ix: usize, entry: ActionEntry, cx: &mut Context<KeybindingsWindow>
         .id(("keybinding-row", ix))
         .w_full()
         .h(px(ROW_HEIGHT))
-        .px_4()
+        .px_3()
         .gap_4()
         .items_center()
         .border_b_1()
@@ -297,7 +290,7 @@ pub(super) fn render_chip(
         .when(shadowed, |chip| {
             chip.child(
                 Icon::new(IconName::TriangleAlert)
-                    .size_3p5()
+                    .size(tokens::ICON_ROW)
                     .text_color(theme.warning),
             )
         })

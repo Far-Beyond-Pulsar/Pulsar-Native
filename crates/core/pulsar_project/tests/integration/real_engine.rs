@@ -6,8 +6,11 @@
 //! so ignored by default:
 //!
 //! ```text
-//! cargo test -p pulsar_project --test real_engine -- --ignored --nocapture
+//! cargo test -p pulsar_project --test main real_engine -- --ignored --nocapture
 //! ```
+//!
+//! `PULSAR_SDK=<dir>` checks that SDK instead of this checkout: an export of
+//! it (`pulsar-sdk-export <dir>`) is what an install ships.
 //!
 //! `PULSAR_REAL_CHECK_DIR=<dir>` generates the project there and keeps it
 //! (an empty or missing directory), to inspect or re-check by hand. The check
@@ -16,7 +19,7 @@
 use std::path::{Path, PathBuf};
 
 use crate::common::{cargo, write, write_module};
-use pulsar_project::sdk::SdkKind;
+use pulsar_project::sdk::{SdkKind, SDK_ENV};
 use pulsar_project::{sync_with, EngineSdk, SyncOptions};
 use pulsar_script_vm::{BinOp, Constant, Function, Instr, Module, Type, Variable};
 
@@ -84,8 +87,14 @@ fn a_generated_project_compiles_against_this_engine() {
         "{\"compile_target\": \"rust\"}",
     );
 
-    let sdk = EngineSdk::at(&engine_root()).unwrap();
-    assert_eq!(sdk.kind(), SdkKind::Checkout);
+    let sdk = match std::env::var_os(SDK_ENV) {
+        Some(dir) => EngineSdk::at(Path::new(&dir)).unwrap(),
+        None => {
+            let checkout = EngineSdk::at(&engine_root()).unwrap();
+            assert_eq!(checkout.kind(), SdkKind::Checkout);
+            checkout
+        }
+    };
     let started = std::time::Instant::now();
     let report = sync_with(&project, &sdk, SyncOptions::default()).expect("sync");
     println!(

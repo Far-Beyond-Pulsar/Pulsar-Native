@@ -1,5 +1,6 @@
 use super::*;
 use editor_task_queue::{TaskDescription, TaskDuration};
+use ui_common::tokens;
 
 impl AgentChatPanel {
     pub(super) fn watch_chat_avatar(&mut self, cx: &mut Context<Self>) {
@@ -103,7 +104,7 @@ impl AgentChatPanel {
                 } else {
                     IconName::Bot
                 })
-                .size(px(16.))
+                .size(tokens::ICON_BAR)
                 .into_any_element(),
             })
     }

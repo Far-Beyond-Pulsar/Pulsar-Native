@@ -14,6 +14,7 @@ use ui::{
     modal::ModalButtonProps,
     v_flex, ActiveTheme as _, ContextModal as _, Icon, IconName, Sizable as _,
 };
+use ui_common::chrome;
 
 use super::kit;
 use super::notices::{OverruledNotices, Reveal};
@@ -147,7 +148,7 @@ impl ReadOnlyBanner {
                     h_flex()
                         .gap_2()
                         .items_center()
-                        .child(Icon::new(IconName::WarningTriangle).text_color(danger))
+                        .child(Icon::new(IconName::TriangleAlert).text_color(danger))
                         .child("Edit without the host?"),
                 )
                 .child(
@@ -202,16 +203,8 @@ impl Render for ReadOnlyBanner {
             .flex_none()
             .when_some(self.shown, |e, shown| {
                 e.child(
-                    h_flex()
+                    chrome::banner(warning)
                         .debug_selector(|| "read-only-banner".to_owned())
-                        .w_full()
-                        .gap_3()
-                        .px_4()
-                        .py_1p5()
-                        .items_center()
-                        .border_b_1()
-                        .border_color(warning.opacity(0.4))
-                        .bg(warning.opacity(0.12))
                         .child(Icon::new(IconName::Lock).small().text_color(warning))
                         .child(
                             div()

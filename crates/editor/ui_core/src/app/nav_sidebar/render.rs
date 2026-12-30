@@ -18,6 +18,7 @@ use ui::menu::PopupMenuItem;
 use ui::scroll::Scrollbar;
 use ui::tooltip::{HoverTooltip, Tooltip};
 use ui::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _};
+use ui_common::tokens;
 
 use super::model::{SectionId, SidebarSection, SidebarTab, TabSection};
 use super::panes::{Pane, PaneKind};
@@ -696,7 +697,7 @@ impl NavSidebar {
                 } else {
                     IconName::ChevronDown
                 })
-                .size(px(12.))
+                .size(tokens::ICON_ROW)
                 .text_color(theme.muted_foreground),
             )
             .child(div().flex_1().child(section_caption(title, cx)))
@@ -892,13 +893,13 @@ impl NavSidebar {
                 } else {
                     IconName::ChevronDown
                 })
-                .size(px(12.)),
+                .size(tokens::ICON_ROW),
             )
             .when(pinned, |el| {
-                el.child(Icon::new(IconName::Pin).size(px(11.)))
+                el.child(Icon::new(IconName::Pin).size(tokens::ICON_ROW))
             })
             .when(custom.is_some(), |el| {
-                el.child(Icon::new(IconName::Group).size(px(11.)))
+                el.child(Icon::new(IconName::Group).size(tokens::ICON_ROW))
             })
             .child(title)
             .when_some(custom.filter(|_| rename_field.is_none()), |el, group| {

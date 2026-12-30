@@ -709,10 +709,14 @@ dependencies = [
  "anyhow",
  "editor_task_queue",
  "engine_fs",
+ "glam 0.33.12",
  "inventory",
  "parking_lot",
  "plugin_editor_api",
+ "pulsar_class",
+ "pulsar_events",
  "pulsar_plugins",
+ "pulsar_scene_model",
  "serde",
  "serde_json",
  "tempfile",
@@ -5060,6 +5064,8 @@ dependencies = [
  "engine_state",
  "foliage_component",
  "gpui-ce",
+ "helio-foliage-api",
+ "meshes_component",
  "parking_lot",
  "pulsar_scene_model",
  "rust-i18n",
@@ -5526,6 +5532,7 @@ name = "geometry_editor"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "editor_task_queue",
  "engine_backend",
  "engine_fs",
  "engine_state",
@@ -10046,8 +10053,10 @@ dependencies = [
  "gpui-ce",
  "helio",
  "lights_component",
+ "plugin_editor_api",
  "rust-i18n",
  "scenedb_api",
+ "serde_json",
  "ui",
  "ui_level_editor",
 ]
@@ -10060,7 +10069,9 @@ version = "0.1.0"
 name = "lights_plugin"
 version = "0.1.1"
 dependencies = [
+ "asset_import",
  "bytemuck",
+ "editor_task_queue",
  "engine_backend",
  "glam 0.33.12",
  "helio",
@@ -10911,6 +10922,7 @@ dependencies = [
  "helio-frame-api",
  "helio-impostor-bake",
  "helio-impostor-format",
+ "helio-light-api",
  "helio-mats",
  "helio-mesh-api",
  "helio-pass-forward-lit",
@@ -11036,6 +11048,7 @@ dependencies = [
  "plugin_manager",
  "pollster 0.4.0",
  "pulsar_class",
+ "pulsar_content",
  "pulsar_game",
  "pulsar_mcp",
  "pulsar_plugins",
@@ -14918,6 +14931,7 @@ dependencies = [
 name = "pulsar_class"
 version = "0.1.0"
 dependencies = [
+ "bincode",
  "engine_class_derive",
  "engine_fs",
  "inventory",
@@ -14978,6 +14992,16 @@ dependencies = [
  "tracing",
  "wasm-bindgen-futures",
  "web-time",
+]
+
+[[package]]
+name = "pulsar_crash"
+version = "0.1.0"
+dependencies = [
+ "backtrace",
+ "libc",
+ "tempfile",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -15048,6 +15072,7 @@ dependencies = [
  "profiling",
  "profiling_api",
  "pulsar_auth",
+ "pulsar_crash",
  "pulsar_dialog_embed",
  "pulsar_dialog_protocol",
  "pulsar_game",
@@ -15062,6 +15087,7 @@ dependencies = [
  "reqwest",
  "rfd",
  "rust-embed",
+ "rustix 0.38.44",
  "rustls",
  "scenedb_api",
  "serde",
@@ -15132,6 +15158,7 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "bincode",
+ "chrono",
  "directories",
  "editor_task_queue",
  "engine_backend",
@@ -15158,6 +15185,7 @@ dependencies = [
  "pulsar_component_lifecycle",
  "pulsar_content",
  "pulsar_core",
+ "pulsar_crash",
  "pulsar_events",
  "pulsar_hot_reload",
  "pulsar_language",
@@ -21925,6 +21953,7 @@ dependencies = [
  "smol",
  "tracing",
  "ui",
+ "ui_common",
 ]
 
 [[package]]
@@ -21965,6 +21994,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "ui",
+ "ui_common",
  "ui_shell",
  "window_manager",
 ]
@@ -22821,6 +22851,7 @@ dependencies = [
 name = "vehicles_component"
 version = "0.1.0"
 dependencies = [
+ "audio_api",
  "engine_class_derive",
  "engine_fs",
  "engine_state",

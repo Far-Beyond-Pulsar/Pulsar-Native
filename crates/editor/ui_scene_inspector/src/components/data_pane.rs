@@ -5,6 +5,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     h_flex, v_flex, ActiveTheme, IconName, Sizable as _,
 };
+use ui_common::chrome;
 
 use crate::components::widgets::{chip, empty_state, MONO};
 use crate::screen::{DataTab, SceneInspectorView};
@@ -100,13 +101,7 @@ impl SceneInspectorView {
         let full = data.full;
         let json = data.fields.as_ref().map(|set| set.to_json());
         let bytes = data.bytes.clone();
-        v_flex()
-            .flex_none()
-            .gap_1p5()
-            .px_3()
-            .py_2()
-            .border_b_1()
-            .border_color(theme.border)
+        chrome::stacked_header(cx)
             .child(
                 h_flex()
                     .gap_2()

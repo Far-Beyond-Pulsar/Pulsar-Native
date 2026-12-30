@@ -4,10 +4,11 @@ use gpui::{prelude::*, *};
 use ui::{
     ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _,
     button::{Button, ButtonGroup, ButtonVariants as _},
-    h_flex,
     input::TextInput,
     v_flex,
 };
+use ui_common::chrome;
+use ui_common::tokens;
 
 use crate::handlers;
 use crate::screen::{KeybindingsWindow, Notice};
@@ -20,22 +21,14 @@ impl KeybindingsWindow {
         let filter = self.filter;
         let has_changes = self.count(Filter::Customized) > 0;
 
-        h_flex()
-            .w_full()
-            .h(px(56.0))
-            .flex_none()
-            .px_4()
-            .gap_3()
-            .items_center()
-            .border_b_1()
-            .border_color(theme.border)
+        chrome::toolbar(cx)
             .child(
                 div().flex_1().max_w(px(480.0)).child(
                     TextInput::new(&self.search_input)
                         .w_full()
                         .prefix(
                             Icon::new(IconName::Search)
-                                .size_4()
+                                .size(tokens::ICON_BUTTON)
                                 .text_color(theme.muted_foreground),
                         )
                         .appearance(true)
@@ -134,20 +127,12 @@ impl KeybindingsWindow {
                 .flex_none()
                 .children(lines.into_iter().map(|(error, text)| {
                     let color = if error { theme.danger } else { theme.warning };
-                    h_flex()
-                        .w_full()
-                        .px_4()
-                        .py_1p5()
-                        .gap_2()
-                        .items_center()
+                    chrome::banner(color)
                         .text_sm()
                         .text_color(theme.foreground)
-                        .bg(color.opacity(0.12))
-                        .border_b_1()
-                        .border_color(color.opacity(0.3))
                         .child(
                             Icon::new(IconName::TriangleAlert)
-                                .size_4()
+                                .size(tokens::ICON_BUTTON)
                                 .text_color(color),
                         )
                         .child(div().flex_1().min_w_0().child(text))
@@ -179,16 +164,8 @@ impl KeybindingsWindow {
             }
         );
 
-        h_flex()
-            .w_full()
-            .h(px(28.0))
-            .flex_none()
-            .px_4()
-            .gap_3()
-            .items_center()
+        chrome::status_bar(cx)
             .justify_between()
-            .border_t_1()
-            .border_color(theme.border)
             .text_xs()
             .text_color(theme.muted_foreground)
             .child(summary)

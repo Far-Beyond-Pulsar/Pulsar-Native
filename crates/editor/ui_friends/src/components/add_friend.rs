@@ -3,6 +3,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     h_flex, v_flex, ActiveTheme as _, Disableable, Icon, IconName,
 };
+use ui_common::tokens;
 
 use crate::screen::FriendsScreen;
 use crate::utils::types::AddFriendState;
@@ -43,7 +44,7 @@ pub fn render_add_friend_bar(
                                 .items_center()
                                 .child(
                                     Icon::new(IconName::Search)
-                                        .size(px(15.))
+                                        .size(tokens::ICON_BUTTON)
                                         .text_color(theme.muted_foreground),
                                 )
                                 .child(
@@ -94,7 +95,7 @@ pub fn render_add_friend_bar(
                         .items_center()
                         .child(
                             Icon::new(IconName::Check)
-                                .size(px(13.))
+                                .size(tokens::ICON_BUTTON)
                                 .text_color(theme.success),
                         )
                         .child(
@@ -115,7 +116,7 @@ pub fn render_add_friend_bar(
                         .items_center()
                         .child(
                             Icon::new(IconName::TriangleAlert)
-                                .size(px(13.))
+                                .size(tokens::ICON_BUTTON)
                                 .text_color(theme.warning),
                         )
                         .child(
@@ -152,7 +153,7 @@ pub fn render_add_friend_bar(
                         .items_center()
                         .child(
                             Icon::new(IconName::TriangleAlert)
-                                .size(px(13.))
+                                .size(tokens::ICON_BUTTON)
                                 .text_color(theme.danger),
                         )
                         .child(div().text_sm().text_color(theme.danger).child(msg)),

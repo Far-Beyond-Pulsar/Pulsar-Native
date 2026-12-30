@@ -30,6 +30,7 @@ mod keep;
 mod killed;
 mod killed_zones;
 mod left;
+mod logs;
 mod news;
 mod players;
 mod served;

@@ -29,7 +29,9 @@ use collab::{
     LocalError, Presence, Role,
 };
 use engine_backend::scene::SceneWorldExt as _;
-use engine_collaboration::{ApplyScope, Edit, SceneAdapter, SceneBackend, SceneOp, SceneUndo};
+use engine_collaboration::{
+    plugin_changes, ApplyScope, Edit, PluginChange, SceneAdapter, SceneBackend, SceneOp, SceneUndo,
+};
 use parking_lot::Mutex;
 use pulsar_scene_model::{hierarchy_transform::write_transforms, Transform, TransformValue};
 use pulsar_scenedb::World;
@@ -104,6 +106,9 @@ pub struct PoseState {
     pub structural_applied: bool,
     /// Any remote op was applied since the host last looked.
     pub remote_applied: bool,
+    /// What takes back the plugin changes applied since the host's undo
+    /// cleared it: no capture of nodes says them.
+    pub plugin_inverses: Vec<Edit>,
 }
 
 /// The live world as the adapter's backend, with the watcher kept honest: a
@@ -228,6 +233,28 @@ impl SceneBackend for WatchedScene {
     }
     fn order_hash(&self) -> u64 {
         self.inner.order_hash()
+    }
+    fn plugin_apply(&mut self, id: &str, kind: &str, data: &[u8]) -> Result<Vec<u8>, String> {
+        let watch = Arc::clone(&self.watch);
+        let inverse = self.inner.with_world_mut(|w| {
+            let mut watch = watch.lock();
+            let now = watch.now_us;
+            watch.collect(w, now);
+            let r = crate::scene_edit::collab::apply_shared(w, id, kind, data);
+            watch.discard(w);
+            r
+        })?;
+        if !inverse.is_empty() {
+            self.poses.lock().plugin_inverses.push(Edit::Plugin {
+                id: id.to_string(),
+                kind: kind.to_string(),
+                data: inverse.clone(),
+            });
+        }
+        Ok(inverse)
+    }
+    fn plugin_state(&self) -> Vec<(String, String, Vec<u8>)> {
+        self.inner.plugin_state()
     }
     fn applying(&mut self, scope: Option<ApplyScope>) {
         if let Some(s) = scope {
@@ -359,6 +386,7 @@ impl NetCore {
             shown: HashMap::new(),
             structural_applied: false,
             remote_applied: false,
+            plugin_inverses: Vec::new(),
         }));
         let backend = WatchedScene::new(scene.clone(), Arc::clone(&watch), Arc::clone(&poses));
         (watch, poses, backend)
@@ -519,6 +547,13 @@ impl NetCore {
                 } => {
                     let _ = self.record_cmd(&before, &after, undoable, now, now_us);
                 }
+                Cmd::Plugin(changes) => {
+                    if let Err(e) = self.record_plugin(changes, now) {
+                        tracing::warn!("a shared plugin edit was not accepted: {e:?}");
+                        self.out(|o| o.error = Some(format!("an edit was not accepted: {e:?}")));
+                    }
+                    self.snap_dirty = true;
+                }
                 Cmd::Undo => {
                     if let Err(e) = self.undo_step(true, now) {
                         tracing::warn!("shared undo was not accepted: {e:?}");
@@ -655,6 +690,57 @@ impl NetCore {
         }
     }
 
+    /// Share changes a plugin already made to the world, as one undo step.
+    pub(super) fn record_plugin(
+        &mut self,
+        changes: Vec<PluginChange>,
+        now: u64,
+    ) -> Result<(), LocalError> {
+        let id = self.id.clone();
+        let (op, u) = plugin_changes(changes);
+        match &mut self.side {
+            Side::Host {
+                host,
+                wire,
+                undo,
+                redo,
+                ..
+            } => {
+                let Some(doc) = host.doc::<SceneDoc>(&id) else {
+                    return Ok(());
+                };
+                let inverse = doc.inverse(&op, &u);
+                let (outs, _) = host.submit_local_applied::<SceneDoc>(&id, op, now)?;
+                self.shared.counters.ops_out.fetch_add(1, Relaxed);
+                send_all(wire.as_mut(), &self.shared, outs);
+                redo.clear();
+                if let Some(inverse) = inverse {
+                    undo.push(inverse);
+                    if undo.len() > 256 {
+                        undo.remove(0);
+                    }
+                }
+                Ok(())
+            }
+            Side::Guest { client, .. } => {
+                let Some(replica) = client.doc_mut::<SceneDoc>(&id) else {
+                    return Ok(());
+                };
+                self.shared.counters.ops_out.fetch_add(1, Relaxed);
+                replica.local_applied(op, u, now).map(drop)
+            }
+        }
+    }
+
+    /// [`Self::record_plugin`] on this core's own clock (manual mode).
+    pub(super) fn record_plugin_now(&mut self, changes: Vec<PluginChange>) {
+        let now = self.now_us() / 1000;
+        if let Err(e) = self.record_plugin(changes, now) {
+            tracing::warn!("a shared plugin edit was not accepted: {e:?}");
+        }
+        self.refresh();
+    }
+
     /// [`Self::record_cmd`] on this core's own clock (manual mode).
     pub(super) fn record_now(
         &mut self,
@@ -693,15 +779,21 @@ impl NetCore {
                 };
                 let ids = op.object_ids();
                 let before = scene.with_world(|w| capture_ids(w, &ids));
+                // What a plugin's change is taken back by comes from applying it.
+                self.poses.lock().plugin_inverses.clear();
                 match host.submit_local::<SceneDoc>(&id, op, now) {
                     Ok((outs, _)) => {
                         send_all(wire.as_mut(), &self.shared, outs);
                         let after = scene.with_world(|w| capture_ids(w, &ids));
-                        if let Some(back) = host
+                        let mut back = host
                             .doc::<SceneDoc>(&id)
                             .and_then(|d| d.local_change(&after.0, &before.0))
-                        {
-                            to.push(back.0);
+                            .map_or_else(Vec::new, |(op, _)| op.0);
+                        let mut inverses = std::mem::take(&mut self.poses.lock().plugin_inverses);
+                        inverses.reverse();
+                        back.extend(inverses);
+                        if !back.is_empty() {
+                            to.push(SceneOp(back));
                         }
                         true
                     }

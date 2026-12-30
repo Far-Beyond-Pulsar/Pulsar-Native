@@ -267,6 +267,7 @@ where
         .child(
             Button::new("collapse_camera_mode")
                 .icon(IconName::Close)
+                .tooltip("Hide camera options")
                 .small()
                 .ghost()
                 .on_click(move |_, _, _| {

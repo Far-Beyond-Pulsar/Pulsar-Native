@@ -402,6 +402,44 @@ impl LevelCollab {
         done
     }
 
+    /// Tell the session what plugins changed that no node says
+    /// (`crate::extend::SharedEdits`), already in the world. Changes too big
+    /// for one op are sent as several, each an undo step.
+    pub fn record_plugin(&mut self, changes: Vec<engine_collaboration::PluginChange>) {
+        let mut op: Vec<engine_collaboration::PluginChange> = Vec::new();
+        let mut size = 0;
+        for change in changes {
+            let bytes = change.data.len().max(change.inverse.len());
+            if !op.is_empty()
+                && (size + bytes > engine_collaboration::ops::MAX_PLUGIN_DATA
+                    || op.len() == engine_collaboration::ops::MAX_EDITS)
+            {
+                self.record_plugin_op(std::mem::take(&mut op));
+                size = 0;
+            }
+            size += bytes;
+            op.push(change);
+        }
+        if !op.is_empty() {
+            self.record_plugin_op(op);
+        }
+    }
+
+    fn record_plugin_op(&mut self, changes: Vec<engine_collaboration::PluginChange>) {
+        // Nothing of a node changes, so there is nothing to warn about on undo;
+        // the entry keeps the warnings in step with the history.
+        if self.mine.len() == REMEMBERED_EDITS {
+            self.mine.pop_front();
+        }
+        self.mine.push_back(Default::default());
+        self.taken_back.clear();
+        self.undo_asked = false;
+        match &mut self.core {
+            Some(core) => core.record_plugin_now(changes),
+            None => self.send(Cmd::Plugin(changes)),
+        }
+    }
+
     /// Whether to hold an undo back and ask: it would also undo a change
     /// someone else made to the same object since our edit. Says so once, so
     /// that asking again goes ahead.

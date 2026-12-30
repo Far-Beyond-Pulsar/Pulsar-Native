@@ -18,10 +18,11 @@ use super::protocol::{read_asks, MAX_CALL};
 use super::server::Server;
 use super::{NetSession, NetSettings, Side};
 use crate::clock::Instant;
+use crate::logs::rules::Says;
 use crate::tick::TickLoop;
 use crate::zones::links::{decode, encode, End, Event, Links};
 use crate::zones::moves::Word;
-use crate::zones::{self, Wire, Zone, ZoneError, ZoneMap};
+use crate::zones::{self, GatewayHeard, Wire, Zone, ZoneError, ZoneMap};
 
 /// How long the thread waits for the game before it looks at the network.
 const POLL: Duration = Duration::from_millis(1);
@@ -51,6 +52,8 @@ pub(super) struct ZoneWire {
     /// How often each zone was met: what is for a conversation that ended is
     /// not said in the next.
     met: BTreeMap<Zone, u64>,
+    from_gateways: Receiver<(u8, GatewayHeard)>,
+    to_gateways: Sender<(u8, Says)>,
 }
 
 impl Wire for ZoneWire {
@@ -69,6 +72,15 @@ impl Wire for ZoneWire {
         // The thread ends with the game.
         let _ = self.say.send((to, met, word));
     }
+
+    fn listen_to_gateways(&mut self) -> Vec<(u8, GatewayHeard)> {
+        self.from_gateways.try_iter().collect()
+    }
+
+    // One that comes again meanwhile takes nothing it did not ask for.
+    fn say_to_gateway(&mut self, to: u8, says: Says) {
+        let _ = self.to_gateways.send((to, says));
+    }
 }
 
 struct Worker {
@@ -79,6 +91,8 @@ struct Worker {
     heard: Sender<Heard>,
     said: Sender<(Zone, zones::Heard)>,
     say: Receiver<Spoken>,
+    from_gateways: Sender<(u8, GatewayHeard)>,
+    to_gateways: Receiver<(u8, Says)>,
     met: BTreeMap<Zone, u64>,
     /// The gateways that are there, each with its players.
     gateways: BTreeMap<u8, BTreeSet<u32>>,
@@ -91,6 +105,8 @@ impl Post {
         let (hear, heard) = channel();
         let (tell, said) = channel();
         let (say, words) = channel();
+        let (gateways_say, from_gateways) = channel();
+        let (to_gateways, for_gateways) = channel();
         let worker = Worker {
             me,
             links,
@@ -99,6 +115,8 @@ impl Post {
             heard: hear,
             said: tell,
             say: words,
+            from_gateways: gateways_say,
+            to_gateways: for_gateways,
             met: BTreeMap::new(),
             gateways: BTreeMap::new(),
         };
@@ -112,7 +130,13 @@ impl Post {
         Ok(Self {
             orders,
             heard,
-            wire: Box::new(ZoneWire { said, say, met }),
+            wire: Box::new(ZoneWire {
+                said,
+                say,
+                met,
+                from_gateways,
+                to_gateways,
+            }),
             thread,
         })
     }
@@ -157,6 +181,7 @@ impl TickLoop {
             },
             started: Instant::now(),
             told: super::session::Told::Nothing,
+            was_playing: None,
         }));
         Ok(())
     }
@@ -197,6 +222,12 @@ impl Worker {
                 if self.met.get(&zone) == Some(&met) {
                     self.links
                         .say(End::Zone(zone.0), encode(&Between::Moves(word)).into());
+                }
+            }
+            for (gateway, says) in self.to_gateways.try_iter() {
+                if self.gateways.contains_key(&gateway) {
+                    let bytes = encode(&ZoneSays::Log(says)).into();
+                    self.links.say(End::Gateway(gateway), bytes);
                 }
             }
             let mut events = Vec::new();
@@ -257,6 +288,7 @@ impl Worker {
             }
             Event::Lost(End::Gateway(gateway)) => {
                 tracing::warn!(gateway, "A gateway is gone, with its players");
+                self.pass_on_gateway(gateway, GatewayHeard::Lost);
                 for player in self.gateways.remove(&gateway).unwrap_or_default() {
                     self.leaves(player);
                 }
@@ -300,6 +332,10 @@ impl Worker {
         let _ = self.said.send((zone, heard));
     }
 
+    fn pass_on_gateway(&self, gateway: u8, heard: GatewayHeard) {
+        let _ = self.from_gateways.send((gateway, heard));
+    }
+
     fn leaves(&mut self, player: u32) {
         self.feed.forget(player);
         let _ = self.heard.send(Heard::Left { player });
@@ -326,6 +362,9 @@ impl Worker {
             }
             GatewaySays::Call { .. } => return,
             GatewaySays::Speech(speech) => return self.relay(gateway, speech),
+            GatewaySays::Log(says) => {
+                return self.pass_on_gateway(gateway, GatewayHeard::Says(says));
+            }
             GatewaySays::Asks {
                 player,
                 turn,

@@ -468,7 +468,7 @@ impl FlamegraphWindow {
                     .child(
                         div()
                             .text_lg()
-                            .font_weight(FontWeight::BOLD)
+                            .font_weight(FontWeight::SEMIBOLD)
                             .text_color(theme.danger)
                             .child(if saving {
                                 "Writing the recording…".to_string()
@@ -665,15 +665,15 @@ impl Render for FlamegraphWindow {
                         .flex_1()
                         .child(
                             div()
-                                .text_size(px(13.0))
-                                .font_weight(FontWeight::BOLD)
+                                .text_sm()
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme.foreground)
                                 .child("Profiler"),
                         )
                         .when_some(subtitle, |bar, subtitle| {
                             bar.child(
                                 div()
-                                    .text_size(px(13.0))
+                                    .text_sm()
                                     .text_color(theme.muted_foreground)
                                     .child(subtitle),
                             )
@@ -683,7 +683,7 @@ impl Render for FlamegraphWindow {
                             bar.child(
                                 div()
                                     .mr_3()
-                                    .text_size(px(11.0))
+                                    .text_xs()
                                     .text_color(theme.muted_foreground)
                                     .child(notice),
                             )
