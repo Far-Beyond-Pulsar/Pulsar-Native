@@ -560,7 +560,7 @@ impl Test {
     /// the segments of the players' side.
     fn moves_to(&mut self, zone: &mut Grid, position: [f64; 3]) -> Frame {
         // What cannot be sent is seen in what is said.
-        let _ = zone.set(1, &mut None, &lanes_at(position));
+        let _ = zone.set(1, Default::default(), &mut None, &lanes_at(position));
         let news = News {
             placed: zone.publish().1,
             ..News::default()

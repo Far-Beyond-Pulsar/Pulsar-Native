@@ -21,8 +21,8 @@ use pulsar_scene_model::talk;
 use pulsar_scenedb::cells::{Fanout, Place, Range};
 use pulsar_scenedb::{ChangeCursor, Entity, World};
 
-use super::anchors::Anchors;
 use super::across::{Across, Near};
+use super::anchors::Anchors;
 use super::delivery::{Delivery, Shown};
 use super::fields::{Fields, PropertyWatch};
 use super::grid::{Complaints, Grid};
