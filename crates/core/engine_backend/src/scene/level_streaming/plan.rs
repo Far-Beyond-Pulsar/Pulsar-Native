@@ -774,10 +774,7 @@ struct References<'a> {
 }
 
 impl<'a> References<'a> {
-    fn new(
-        by_id: &'a HashMap<&'a str, usize>,
-        by_name: &'a HashMap<&'a str, Vec<usize>>,
-    ) -> Self {
+    fn new(by_id: &'a HashMap<&'a str, usize>, by_name: &'a HashMap<&'a str, Vec<usize>>) -> Self {
         Self {
             by_id,
             by_name,
