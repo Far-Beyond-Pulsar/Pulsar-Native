@@ -30,7 +30,10 @@ test-group = "gpu-device"
 # - one level-editor test saves a level while the renderer draws its voxels;
 # - the installed set's impostor, mesh instance set and `gpu_local` programs,
 #   and the default pipelines tests that open a device: with tests turned on in
-#   CI they crashed or passed the ten-minute limit on lavapipe.
+#   CI they crashed or passed the ten-minute limit on lavapipe. So did the
+#   mesh-object Clade, stored pose, runtime parity (all of it), virtual geometry
+#   acceptance and heap-over-ticks programs, or they gave up waiting for a
+#   frame.
 #
 # Everything else (the CPU tests of the same crates included) still runs. Run
 # the GPU suites on a GPU machine: `cargo test -p <package> --test <binary>`.
@@ -53,7 +56,7 @@ not (
     | (package(installed_plugins) & (
         binary(render_acceptance)
         | binary(voxel_render_parity)
-        | (binary(runtime_render_parity) & test(=every_runtime_renders_the_same_level))
+        | binary(runtime_render_parity)
     ))
     | (package(installed_plugins) & binary(level_editor)
         & test(=a_level_save_files_the_voxel_edits_beside_it))
@@ -61,6 +64,10 @@ not (
         binary(impostor_acceptance)
         | binary(mesh_instance_sets)
         | binary(gpu_local)
+        | binary(mesh_object_clade)
+        | binary(stored_pose_render)
+        | binary(virtual_geometry_acceptance)
+        | binary(memory_over_ticks)
     ))
     | (package(installed_plugins) & binary(default_pipelines) & (
         test(=the_deferred_file_builds_the_deferred_preset_with_every_plugin)

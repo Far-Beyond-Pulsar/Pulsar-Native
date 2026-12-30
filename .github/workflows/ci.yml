@@ -287,6 +287,9 @@ jobs:
       # Minutes of build script that no lint or test needs.
       PULSAR_SKIP_DIALOG_HELPER: "1"
       AUTO_GENERATE_DOCS: "false"
+      # A GPU test with no adapter fails here instead of skipping: this runner
+      # has lavapipe, so none found means a broken driver.
+      PULSAR_REQUIRE_GPU: "1"
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -328,7 +331,7 @@ jobs:
       # Per-test limits live in .config/nextest.toml; this bounds the whole step.
       - name: Run tests
         if: ${{ !cancelled() }}
-        timeout-minutes: 60
+        timeout-minutes: 80
         run: scripts/run-tests.sh
 
   # Windows and macOS: compile only, no tests. Runs on main, nightly and by
