@@ -310,8 +310,15 @@ impl Delivery {
 
     fn publish(&mut self, publication: Publication) {
         let Publication {
-            tick, frame, news, ..
+            tick,
+            frame,
+            anchors,
+            news,
+            ..
         } = publication;
+        for (key, anchor) in anchors {
+            self.world.set_anchor(key, anchor);
+        }
         self.due = Some(tick);
         self.tick = tick;
         self.frames.extend(frame);

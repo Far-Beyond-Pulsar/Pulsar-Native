@@ -65,6 +65,8 @@ pub(super) struct Publication {
     pub slot: u64,
     /// What became of the segments, if the objects are in some.
     pub frame: Option<Frame>,
+    /// The frames of its objects that moved, for the segments.
+    pub anchors: super::anchors::Moved,
     pub news: News,
 }
 

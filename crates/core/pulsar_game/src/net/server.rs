@@ -21,6 +21,7 @@ use pulsar_scene_model::talk;
 use pulsar_scenedb::cells::{Fanout, Place, Range};
 use pulsar_scenedb::{ChangeCursor, Entity, World};
 
+use super::anchors::Anchors;
 use super::across::{Across, Near};
 use super::delivery::{Delivery, Shown};
 use super::fields::{Fields, PropertyWatch};
@@ -149,6 +150,8 @@ pub(super) struct Server {
     /// This server has one zone of its world: gateways talk to the players,
     /// with numbers of their own for the objects.
     pub(super) zone: bool,
+    /// Where the frames of replicated objects are.
+    pub(super) anchors: Anchors,
     /// What it and the zones next to it tell each other.
     pub(super) across: Option<Across>,
     /// The span of time of the last send, which servers of one world count
@@ -252,6 +255,7 @@ impl Server {
             capture: Duration::ZERO,
             zone: false,
             across: None,
+            anchors: Anchors::default(),
             slot: 0,
         }
     }

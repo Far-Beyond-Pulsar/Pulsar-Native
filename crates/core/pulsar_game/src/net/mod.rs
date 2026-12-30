@@ -27,6 +27,7 @@
 
 mod across;
 mod allowance;
+mod anchors;
 mod bot;
 #[cfg(not(target_arch = "wasm32"))]
 mod browsers;

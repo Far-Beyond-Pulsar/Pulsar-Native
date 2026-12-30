@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, HashSet};
 use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_class::replication::{self, Copied, CopyOf, Owner, PlayerId};
 use pulsar_class::{ReplicationComponent, SeenBy};
+use pulsar_scene_model::hierarchy_transform::world_transform_of;
 use pulsar_scene_model::piloted::Piloted;
 use pulsar_scene_model::talk::Speaker;
 use pulsar_scene_model::{attachments, Transform};
@@ -135,6 +136,7 @@ impl Server {
             tick: self.tick,
             slot: self.slot,
             frame,
+            anchors: self.anchors.take_moved(),
             news,
         })));
         destroyed
@@ -280,7 +282,13 @@ impl Server {
         news: &mut News,
     ) -> Vec<(u32, [f64; 3])> {
         let mut views = Vec::new();
+        // Segments are measured in the world. Gateways have theirs by the
+        // transforms as they are.
+        let zone = self.zone;
         let place = |pawn: Entity| {
+            if !zone {
+                return world_transform_of(world, pawn).map(|at| at.position);
+            }
             let transform = world.get::<Transform>(pawn)?;
             Some(pulsar_scenedb::SharedCell::load(transform).position)
         };
@@ -481,7 +489,9 @@ impl Server {
                 }
                 continue;
             }
-            if let Err(why) = self.grid.set(object.net, &mut object.place, &lanes) {
+            let frame = self.anchors.frame_of(world, *entity);
+            let set = self.grid.set(object.net, frame, &mut object.place, &lanes);
+            if let Err(why) = set {
                 let said = &mut object.complained;
                 self.complaints.hear(why, &object.stable_id, said);
             }
