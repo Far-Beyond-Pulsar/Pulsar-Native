@@ -25,12 +25,15 @@
 //! | [`KeyDown`] / [`KeyUp`], [`MouseButtonDown`] / [`MouseButtonUp`] | global | the game window / Play-in-Editor input forwarding |
 //! | [`TextTyped`] | global | the same, for the characters the keys typed |
 //! | [`PointerClaimedDown`] / [`PointerClaimedUp`] | global | the same, for a press something on screen claimed |
+//! | [`TouchDown`] / [`TouchMoved`] / [`TouchUp`] | global | a game on a touch screen, for every finger |
+//! | [`VirtualKey`] | global | on-screen sticks and buttons |
 //! | [`GamepadChanged`] | global | a game in a headset, for its controllers |
 //! | [`ControllerChanged`] | global | the input runtime, for controllers a pad library reads |
 //! | [`Hit`], [`BeginOverlap`], [`EndOverlap`] | the entity hit / overlapping | contact producers (see below) |
 //! | [`TimerFired`] | the timer owner's entity (global for unbound scripts) | `timer::set` timers |
 //! | [`Damage`] | the damaged entity | `game::apply_damage` |
 //! | [`MatchEnded`] | global | `game::end_match`, once per level |
+//! | [`MatchPhaseChanged`] | global | `game::set_match_phase` and `game::end_match`; on a client, the server's phase |
 //! | [`TraitReplied`] | the caller's entity | the script driver, when a trait call a script made got a reply |
 //! | [`GameBegan`] / [`GameEnded`] | global | the script driver, when play starts (after the roles spawned) and when it ends (before the roles go) |
 //! | [`RoleSpawned`] | global | the script driver, for each role entity it spawns (any registered role, the engine's or a plugin's) |
@@ -266,6 +269,16 @@ pub struct MatchEnded {
     pub won: bool,
 }
 
+/// The match moved to another phase (`game::set_match_phase`, or `over` from
+/// `game::end_match`). A client hears the server's phase, with `previous`
+/// empty for the first one it is told.
+#[pulsar_event(dynamic, name = "MatchPhaseChanged", crate = gamma)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct MatchPhaseChanged {
+    pub phase: String,
+    pub previous: String,
+}
+
 /// Play started: every role the level selected was spawned (the player's
 /// character from the next frame) and the game mode heard
 /// `on_game_start`.
@@ -403,6 +416,49 @@ pub struct PointerClaimedUp {
     pub y: f64,
 }
 
+/// A finger went down on a touch screen, at window pixel `(x, y)`. `finger` is
+/// the number it keeps until it lifts, from 0; `claimed` says that something on
+/// screen takes it (`engine_backend::scene::game_hooks::PointerClaimRegistration`).
+/// The first finger down is also the pointer, with the mouse's events.
+#[pulsar_event(dynamic, name = "TouchDown", crate = gamma)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TouchDown {
+    pub finger: i64,
+    pub x: f64,
+    pub y: f64,
+    pub claimed: bool,
+}
+
+/// A finger that is down moved to window pixel `(x, y)`.
+#[pulsar_event(dynamic, name = "TouchMoved", crate = gamma)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TouchMoved {
+    pub finger: i64,
+    pub x: f64,
+    pub y: f64,
+}
+
+/// A finger lifted, or the system took it (then `(x, y)` may be off the
+/// screen).
+#[pulsar_event(dynamic, name = "TouchUp", crate = gamma)]
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct TouchUp {
+    pub finger: i64,
+    pub x: f64,
+    pub y: f64,
+}
+
+/// An on-screen control drives the input key `key` (`Touch.LeftStick`): `x` is
+/// its value (1 down and 0 up for a button), and `y` the second axis of a
+/// stick, positive up.
+#[pulsar_event(dynamic, name = "VirtualKey", crate = gamma)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct VirtualKey {
+    pub key: String,
+    pub x: f64,
+    pub y: f64,
+}
+
 /// The game is shown in another language from now on; `language` is its code
 /// (`de`). A text put together from translated parts is put together again here.
 #[pulsar_event(dynamic, name = "LanguageChanged", crate = gamma)]
@@ -437,12 +493,17 @@ pub fn builtin_events() -> Vec<(EventDescriptor, EventCategory)> {
         d::<ControllerChanged>(C::Input),
         d::<PointerClaimedDown>(C::Input),
         d::<PointerClaimedUp>(C::Input),
+        d::<TouchDown>(C::Input),
+        d::<TouchMoved>(C::Input),
+        d::<TouchUp>(C::Input),
+        d::<VirtualKey>(C::Input),
         d::<Hit>(C::Physics),
         d::<BeginOverlap>(C::Physics),
         d::<EndOverlap>(C::Physics),
         d::<TimerFired>(C::Gameplay),
         d::<Damage>(C::Gameplay),
         d::<MatchEnded>(C::Gameplay),
+        d::<MatchPhaseChanged>(C::Gameplay),
         d::<TraitReplied>(C::Gameplay),
         d::<GameBegan>(C::Lifecycle),
         d::<GameEnded>(C::Lifecycle),
@@ -474,8 +535,9 @@ mod tests {
         // (GameSaved, GameLoaded), MatchEnded, GamepadChanged,
         // ControllerChanged, the two of players who come and go (PlayerJoined,
         // PlayerLeft), TraitReplied, SessionStarted, SessionEnded and
-        // JoinCodeChanged, GamesFound, InvitationAccepted, and LanguageChanged and TextTyped.
-        assert_eq!(events.len(), 37);
+        // JoinCodeChanged, GamesFound, InvitationAccepted, LanguageChanged and TextTyped,
+        // MatchPhaseChanged, and the three of fingers and VirtualKey.
+        assert_eq!(events.len(), 42);
         let hit = &events.iter().find(|(d, _)| d.name == "Hit").unwrap().0;
         assert_eq!(hit.id, Hit::stable_type_id());
         assert_eq!(

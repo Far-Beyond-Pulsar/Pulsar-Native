@@ -98,17 +98,23 @@ impl CameraShares {
 
 /// Counts the shots of a view: each cut starts one. Looking through another
 /// camera is a cut, unless the view got there by blending, which is one
-/// movement: what the renderer keeps from frame to frame stays good.
+/// movement: what the renderer keeps from frame to frame stays good. A cut
+/// that game code asks for (`pulsar_scene_model::camera_cuts`) is one always.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Shots {
     camera: Option<CameraIdentity>,
+    /// The cuts asked for, as the last frame came with them.
+    cuts: u64,
     shot: u64,
 }
 
 impl Shots {
     /// The shot of a frame seen through `camera`, whose view `is_blending` or
-    /// stands still in one camera.
-    pub fn follow(&mut self, camera: Option<CameraIdentity>, is_blending: bool) -> u64 {
+    /// stands still in one camera, with `cuts` asked for by then.
+    pub fn follow(&mut self, camera: Option<CameraIdentity>, is_blending: bool, cuts: u64) -> u64 {
+        if std::mem::replace(&mut self.cuts, cuts) != cuts {
+            self.shot += 1;
+        }
         if self.camera != camera {
             self.camera = camera;
             if !is_blending {
@@ -141,14 +147,24 @@ mod tests {
     #[test]
     fn another_camera_is_another_shot_unless_the_view_blended_there() {
         let mut shots = Shots::default();
-        let first = shots.follow(camera(1), false);
-        assert_eq!(shots.follow(camera(1), false), first, "it only moved");
-        assert_eq!(shots.follow(camera(1), true), first);
-        assert_eq!(shots.follow(camera(2), true), first, "halfway there");
-        assert_eq!(shots.follow(camera(2), false), first, "arrived");
-        let back = shots.follow(camera(1), false);
+        let first = shots.follow(camera(1), false, 0);
+        assert_eq!(shots.follow(camera(1), false, 0), first, "it only moved");
+        assert_eq!(shots.follow(camera(1), true, 0), first);
+        assert_eq!(shots.follow(camera(2), true, 0), first, "halfway there");
+        assert_eq!(shots.follow(camera(2), false, 0), first, "arrived");
+        let back = shots.follow(camera(1), false, 0);
         assert_ne!(back, first, "a cut, also to a camera seen before");
-        assert_ne!(shots.follow(None, false), back, "the host's own camera");
+        assert_ne!(shots.follow(None, false, 0), back, "the host's own camera");
+    }
+
+    #[test]
+    fn a_cut_asked_for_starts_a_shot_of_the_same_camera() {
+        let mut shots = Shots::default();
+        let first = shots.follow(camera(1), false, 0);
+        let second = shots.follow(camera(1), false, 1);
+        assert_ne!(second, first, "it jumped");
+        assert_eq!(shots.follow(camera(1), false, 1), second, "told once");
+        assert_ne!(shots.follow(camera(1), true, 2), second, "also in a blend");
     }
 
     #[test]

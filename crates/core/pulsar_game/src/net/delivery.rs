@@ -197,7 +197,7 @@ impl Delivery {
     }
 
     fn now(&self) -> u64 {
-        pulsar_net::clock::micros_since(self.started)
+        self.started.elapsed().as_micros() as u64
     }
 
     /// Serve the players until the game lets go of its end.
@@ -207,10 +207,7 @@ impl Delivery {
             let mut since = Instant::now();
             #[cfg(not(target_arch = "wasm32"))]
             if let Some(shown) = &mut self.certificate {
-                shown.renew(
-                    &mut self.host,
-                    pulsar_net::clock::micros_since(self.started),
-                );
+                shown.renew(&mut self.host, self.started.elapsed().as_micros() as u64);
             }
             self.receive();
             self.times.receive += lap(&mut since);
