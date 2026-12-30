@@ -15338,6 +15338,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulsar_keyframes"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "pulsar_language"
 version = "0.1.0"
 dependencies = [
@@ -18392,6 +18400,7 @@ dependencies = [
 name = "sequencer_format"
 version = "0.1.0"
 dependencies = [
+ "pulsar_keyframes",
  "serde",
  "serde_json",
 ]
