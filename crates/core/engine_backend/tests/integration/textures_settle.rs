@@ -25,8 +25,11 @@ const SIZE: u32 = 512;
 fn scene_on_a_gpu() -> Option<SharedScene> {
     let instance = wgpu::Instance::new(helio::wgpu_instance_descriptor());
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
+    // Without arrays of textures each of these would be held tiled, which is not
+    // what this looks at.
+    let wanted = wgpu::Features::TEXTURE_COMPRESSION_BC | helio_core::TEXTURE_BINDING_ARRAYS;
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
-        required_features: adapter.features() & wgpu::Features::TEXTURE_COMPRESSION_BC,
+        required_features: adapter.features() & wanted,
         required_limits: helio::required_wgpu_limits(adapter.limits()),
         ..Default::default()
     }))
