@@ -160,6 +160,22 @@ impl Tree {
             || objects.sum::<usize>() > MOST_OBJECTS
     }
 
+    /// Keep the objects a save speaks of, by their ids in `kept`. One in a
+    /// layer may leave all the same: the save is put back when it comes in. Only
+    /// a folder there stays, an object without a component under nothing but such
+    /// objects.
+    pub(super) fn keep_for_save(&mut self, file: &SceneFile, kept: &HashSet<String>) {
+        let mut is_folder: Vec<bool> = Vec::with_capacity(file.objects.len());
+        for (index, object) in file.objects.iter().enumerate() {
+            let in_folder = self.parent[index].is_none_or(|parent| is_folder[parent]);
+            is_folder.push(in_folder && !self.has_components[index]);
+            let stays = self.layer_of[index] == 0 || is_folder[index];
+            if stays && kept.contains(&object.id) {
+                self.keep(index, || KeptReason::KeptBySave);
+            }
+        }
+    }
+
     /// `object` and everything it is under stays in the world.
     fn keep(&mut self, object: usize, reason: impl FnOnce() -> KeptReason) {
         self.reasons[object].get_or_insert_with(reason);
