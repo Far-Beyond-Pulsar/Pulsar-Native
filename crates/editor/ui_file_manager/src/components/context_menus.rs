@@ -232,6 +232,11 @@ pub fn folder_context_menu(
         menu = menu
             .separator()
             .menu_with_icon(
+                t!("FileManager.References").to_string(),
+                ui::Icon::new(ui::IconName::Link),
+                Box::new(ShowReferences::default()),
+            )
+            .menu_with_icon(
                 t!("FileManager.Rename").to_string(),
                 ui::Icon::new(ui::IconName::EditPencil),
                 Box::new(RenameItem::default()),
@@ -378,6 +383,11 @@ pub fn item_context_menu(
 
         menu = menu
             .separator()
+            .menu_with_icon(
+                t!("FileManager.References").to_string(),
+                ui::Icon::new(ui::IconName::Link),
+                Box::new(ShowReferences::default()),
+            )
             .menu_with_icon(
                 t!("FileManager.Rename").to_string(),
                 ui::Icon::new(ui::IconName::EditPencil),

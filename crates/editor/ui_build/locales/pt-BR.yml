@@ -176,3 +176,9 @@ Build.Requirements.InstallTask: "Instalando %{name}"
 Build.Requirements.Downloading: "Baixando %{source}"
 Build.Requirements.InstallFailed: "Não foi possível instalar %{name}: %{error}"
 Build.Requirements.InstallStopped: "A instalação parou; veja a janela de tarefas"
+
+# Platform maturity
+Build.Maturity.Supported: "Compatível"
+Build.Maturity.Preview: "Prévia"
+Build.Maturity.Experimental: "Experimental"
+Build.Maturity.Legend: "Compatível: a plataforma em que os jogos são compilados e executados. Prévia: implementada, mas ainda não verificada. Experimental: nunca foi executada ou ainda não consegue compilar um jogo."

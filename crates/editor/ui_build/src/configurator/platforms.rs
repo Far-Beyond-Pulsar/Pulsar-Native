@@ -4,7 +4,9 @@
 //! built in turn. The long list is grouped by family, collapsible, and filtered
 //! by the search box.
 
-use engine_state::build_config::{BuildConfiguration, PlatformFamily, TargetPlatform};
+use engine_state::build_config::{
+    BuildConfiguration, PlatformFamily, PlatformMaturity, TargetPlatform,
+};
 use gpui::{
     AnyElement, Context, InteractiveElement as _, IntoElement, ParentElement as _, SharedString,
     StatefulInteractiveElement as _, Styled as _, div, prelude::FluentBuilder as _, px,
@@ -19,7 +21,7 @@ use ui_common::tokens;
 
 use super::form::section;
 use super::{BuildConfiguratorWindow, Palette};
-use crate::text::{family_icon, family_label, platform_label};
+use crate::text::{family_icon, family_label, maturity_label, platform_label};
 
 /// The "Desktop" preset: the three platforms most games ship on.
 const DESKTOP: [TargetPlatform; 3] = [
@@ -27,6 +29,24 @@ const DESKTOP: [TargetPlatform; 3] = [
     TargetPlatform::LinuxX86_64Gnu,
     TargetPlatform::MacOsAarch64,
 ];
+
+/// The most proven level any platform of `family` has reached, or `None` for a
+/// family cargo cannot build for.
+fn family_maturity(family: PlatformFamily) -> Option<PlatformMaturity> {
+    TargetPlatform::ALL
+        .iter()
+        .filter(|p| p.family() == family && p.is_buildable())
+        .map(|p| p.maturity())
+        .min()
+}
+
+/// A platform's name, with its level when it is not fully supported.
+fn chip_label(platform: TargetPlatform) -> String {
+    match platform.maturity() {
+        PlatformMaturity::Supported => platform_label(platform),
+        level => format!("{} · {}", platform_label(platform), maturity_label(level)),
+    }
+}
 
 /// Whether `platform` passes the search `query` (lowercase, may be empty).
 fn matches_query(platform: TargetPlatform, query: &str) -> bool {
@@ -78,7 +98,7 @@ impl BuildConfiguratorWindow {
         } else {
             selected
                 .iter()
-                .map(|&platform| chip(platform_label(platform), Some(platform), p, cx))
+                .map(|&platform| chip(chip_label(platform), Some(platform), p, cx))
                 .collect()
         };
 
@@ -144,6 +164,7 @@ impl BuildConfiguratorWindow {
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .child(family_label(family)),
                 )
+                .children(family_maturity(family).map(|level| maturity_badge(level, p)))
                 .child(
                     div()
                         .text_xs()
@@ -178,6 +199,12 @@ impl BuildConfiguratorWindow {
                 .gap_3()
                 .child(h_flex().gap_2().flex_wrap().children(chips))
                 .child(presets)
+                .child(
+                    div()
+                        .text_xs()
+                        .text_color(p.muted)
+                        .child(t!("Build.Maturity.Legend").to_string()),
+                )
                 .child(
                     h_flex()
                         .gap_2()
@@ -226,6 +253,23 @@ impl BuildConfiguratorWindow {
                 .children(requirements),
         )
     }
+}
+
+/// The word that says how far a platform has been taken.
+fn maturity_badge(level: PlatformMaturity, p: Palette) -> AnyElement {
+    div()
+        .text_xs()
+        .px(px(6.))
+        .rounded_full()
+        .border_1()
+        .border_color(p.border)
+        .text_color(if level == PlatformMaturity::Supported {
+            p.primary
+        } else {
+            p.muted
+        })
+        .child(maturity_label(level))
+        .into_any_element()
 }
 
 /// A selected platform, with a button to remove it (`None` is the default chip).
@@ -278,6 +322,7 @@ fn platform_row(
                 ),
         )
         .child(div().flex_1())
+        .child(maturity_badge(platform.maturity(), p))
         .child(div().text_xs().text_color(p.muted).child(detail))
         .into_any_element()
     } else {
@@ -292,6 +337,21 @@ fn platform_row(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_family_shows_its_most_proven_platform() {
+        use PlatformMaturity::*;
+        assert_eq!(family_maturity(PlatformFamily::Windows), Some(Supported));
+        assert_eq!(family_maturity(PlatformFamily::Android), Some(Preview));
+        for family in [
+            PlatformFamily::Ios,
+            PlatformFamily::Quest,
+            PlatformFamily::Web,
+        ] {
+            assert_eq!(family_maturity(family), Some(Experimental), "{family:?}");
+        }
+        assert_eq!(family_maturity(PlatformFamily::Console), None);
+    }
 
     #[test]
     fn search_matches_label_triple_and_family() {

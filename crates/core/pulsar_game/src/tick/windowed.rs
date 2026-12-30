@@ -144,6 +144,8 @@ impl TickLoop {
         if let Err(error) = crate::standalone::prepare_engine(content) {
             tracing::error!("{error}");
         }
+        // What the player chose last time, over the project's settings.
+        crate::standalone::load_player_graphics(self, content);
         // The game instance first, then the startup level is asked for; the
         // tick thread loads it. The windows' renderers take its pipeline (or,
         // with no level, the fallback) when they are made.

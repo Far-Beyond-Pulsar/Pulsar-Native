@@ -483,15 +483,7 @@ impl GameViewport {
         };
         game.stop();
         if let Some(loaded) = self.loaded.take() {
-            let mut st = self.shared_state.write();
-            st.play
-                .pie
-                .pending_start
-                .get_or_insert(crate::state::PieStartRequest {
-                    reload: true,
-                    scripts_only: false,
-                    ..loaded
-                });
+            crate::ui::panel::pie::restart_play(self.shared_state.clone(), loaded);
         }
     }
 
