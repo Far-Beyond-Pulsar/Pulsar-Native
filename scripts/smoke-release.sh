@@ -1,13 +1,29 @@
 #!/usr/bin/env bash
-# Check that a packaged editor loads: unpack it away from the checkout and start it with a clean
-# library path. Without a project the editor quits by itself (or is stopped after a minute); what
-# fails here is a library missing from the archive, or an engine SDK that is not all there.
+# Check that a packaged editor works: unpack it away from the checkout, start it with a clean library
+# path and let it open a project. It fails when a library or part of the engine SDK is missing, when the
+# editor ends or panics, and when the project's level is not open in time.
 #
 #   scripts/smoke-release.sh <archive>
+#
+# It needs a graphics driver, for which a software one will do, and on Linux without a display xvfb-run.
 set -euo pipefail
+if [ "$(uname)" = Linux ] && [ -z "${DISPLAY:-}${WAYLAND_DISPLAY:-}" ]; then
+  exec xvfb-run -a -s "-screen 0 1280x720x24" "$0" "$@"
+fi
 archive="$(cd "$(dirname "$1")" && pwd)/$(basename "$1")"
 dir=$(mktemp -d)
-trap 'cd /; rm -rf -- "${dir:?}"' EXIT
+editor=""
+finish() {
+  if [ -n "$editor" ]; then
+    kill "$editor" 2> /dev/null || true
+    wait "$editor" 2> /dev/null || true
+  fi
+  cd /
+  # Windows frees the files of a stopped program a moment later.
+  rm -rf -- "${dir:?}" 2> /dev/null || { sleep 5; rm -rf -- "${dir:?}" 2> /dev/null; } || true
+}
+trap finish EXIT
+project="$(cd "$(dirname "$0")/.." && pwd)/assets/examples/voxel_blocks"
 mkdir "$dir/package"
 cd "$dir/package"
 
@@ -40,24 +56,68 @@ done < <(sed -n 's/^ *"dir": "\(.*\)",\{0,1\}\r\{0,1\}$/\1/p' "$sdk/pulsar-sdk.j
 [ "$packages" -gt 0 ] || { echo "the engine SDK lists no packages" >&2; exit 1; }
 echo "engine SDK: $packages packages"
 
-# Found before PATH is narrowed: Windows' own `timeout` is a different program.
-limit=$(command -v timeout || true)
-runner=()
-if [ -n "$limit" ]; then runner=("$limit" 60); fi
+# A library named by a path of the machine that built it is found here and on no other Mac.
+if [ "$(uname)" = Darwin ]; then
+  programs="$root/$(dirname "$entry")"
+  strangers=$(otool -L "$programs"/pulsar_engine "$programs"/*.dylib | grep '^[[:space:]]' |
+    grep -v '^[[:space:]]*\(@rpath/\|/usr/lib/\|/System/\)' | sort -u || true)
+  if [ -n "$strangers" ]; then
+    echo "the package loads libraries from outside itself:" >&2
+    echo "$strangers" >&2
+    exit 1
+  fi
+fi
+
+# A copy, because the editor writes into the project it has open.
+cp -R "$project" "$dir/project"
+opened="$dir/project"
+command -v cygpath > /dev/null && opened=$(cygpath -m "$opened")
 
 log="$dir/run.log"
-status=0
+start=()
 if [[ "$entry" == *.exe ]]; then
   # Only the system folders on PATH: nothing from the Rust toolchain or the target directory.
-  (cd "$root" && PATH="/c/Windows/System32:/c/Windows" ${runner[@]+"${runner[@]}"} "./$entry") > "$log" 2>&1 || status=$?
+  start=(env "PATH=/c/Windows/System32:/c/Windows")
 else
-  (cd "$root" && env -u LD_LIBRARY_PATH -u DYLD_LIBRARY_PATH ${runner[@]+"${runner[@]}"} "./$entry") > "$log" 2>&1 || status=$?
+  start=(env -u LD_LIBRARY_PATH -u DYLD_LIBRARY_PATH)
 fi
-tail -20 "$log" || true
-echo "exit status: $status"
-# 127: a missing library (Linux, and Git Bash for 0xC0000135); 134: dyld aborts on macOS.
-if [ "$status" = 127 ] || [ "$status" = 126 ] || { [ "$status" = 134 ] && grep -qi "library not loaded" "$log"; } ||
-  grep -qiE "error while loading shared libraries|library not loaded|implementation library .* did not load" "$log"; then
-  echo "the packaged editor does not load" >&2
+cd "$root"
+"${start[@]}" "./$entry" --verbose --skip-compatibility-notice --project-path "$opened" > "$log" 2>&1 &
+editor=$!
+
+fail() {
+  # The lines that say what happened, then the end of the log.
+  # A panic's message is on the line after its place.
+  grep -aE -A1 "ERROR|panicked at" "$log" | grep -av "Slow UI work\|UI thread" | head -40 | cut -c1-400 >&2 || true
+  echo "..." >&2
+  tail -40 "$log" | cut -c1-400 >&2
+  echo "$1" >&2
   exit 1
-fi
+}
+
+# The level opens within seconds. A machine without a graphics card is slow, so it gets minutes. Then the
+# editor has to live for a while with it, drawing.
+level_wait=300
+alive_after=30
+opened_at=""
+SECONDS=0
+while :; do
+  if ! kill -0 "$editor" 2> /dev/null; then
+    status=0
+    wait "$editor" || status=$?
+    editor=""
+    fail "the packaged editor ended by itself, exit status $status"
+  fi
+  if grep -aqE "panicked at" "$log"; then fail "the packaged editor panicked"; fi
+  if [ -z "$opened_at" ] && grep -aq "Scene loaded from: " "$log"; then
+    opened_at=$SECONDS
+    echo "the project's level is open after $opened_at s"
+  fi
+  if [ -n "$opened_at" ] && [ $((SECONDS - opened_at)) -ge "$alive_after" ]; then break; fi
+  if [ -z "$opened_at" ] && [ "$SECONDS" -ge "$level_wait" ]; then
+    fail "the packaged editor did not open the project within $level_wait s"
+  fi
+  sleep 1
+done
+grep -a "Engine device: " "$log" | head -1 | cut -c1-300 || true
+echo "the packaged editor opened a project and still runs"
