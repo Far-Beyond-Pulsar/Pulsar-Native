@@ -97,6 +97,7 @@ fn floors_in(frames: Vec<Frame>, is_broken: bool) -> (LevelStreaming, Sender<()>
         plan.cells.push(Cell {
             frame: plan.frames.len(),
             layer: 0,
+            scenery: false,
             place: (0, [i64::from(n) * 100, 0, 0]),
             bounds: around,
             solid: around,

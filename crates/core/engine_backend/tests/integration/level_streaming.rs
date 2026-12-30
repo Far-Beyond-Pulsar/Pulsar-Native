@@ -19,6 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 mod on_the_way;
+mod scenery;
 
 mod unload;
 
@@ -72,6 +73,7 @@ pulsar_plugins::inventory::submit! {
         },
         in_metres: false,
         reach_assets: None,
+        scenery: false,
         as_loaded: Some(|now, authored| {
             let now = now.downcast_ref::<StreamingBlock>().unwrap();
             let authored = authored.downcast_mut::<StreamingBlock>().unwrap();
@@ -106,6 +108,7 @@ impl StreamingMesh {}
 pulsar_plugins::inventory::submit! {
     StreamingClassRegistration {
         origin: "engine:level_streaming_test",
+        scenery: false,
         class_name: "StreamingMesh",
         reach: |value| value.is::<StreamingMesh>().then_some(0.1),
         in_metres: false,
@@ -203,6 +206,7 @@ pulsar_plugins::inventory::submit! {
         reach: |value| Some(value.downcast_ref::<StreamingBell>()?.metres),
         in_metres: true,
         reach_assets: None,
+        scenery: false,
         as_loaded: None,
     }
 }
