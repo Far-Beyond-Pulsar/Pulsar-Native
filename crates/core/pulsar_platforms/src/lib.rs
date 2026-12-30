@@ -34,6 +34,7 @@ mod host_program;
 mod install;
 mod local;
 mod model;
+pub mod notices;
 mod publish;
 mod registry;
 mod requirement;
