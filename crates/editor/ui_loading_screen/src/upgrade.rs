@@ -249,8 +249,8 @@ impl Render for UpgradeNotice {
             .p_5()
             .child(
                 div()
-                    .text_xl()
-                    .font_weight(FontWeight::BOLD)
+                    .text_lg()
+                    .font_weight(FontWeight::SEMIBOLD)
                     .child("Back up before opening"),
             )
             .child(div().text_sm().child(self.message()))
