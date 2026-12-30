@@ -32,7 +32,6 @@ is empty, run `just submodule-init`.
 
 | Before you | Read |
 |---|---|
-| CI | Do not change the CI |  
 | write or edit documentation | `Voice.md` |
 | add or move a crate, move a submodule pin | `docs/public/docs/engine-dev/foundations/crates.md` |
 | add a plugin, or use one plugin from another | `docs/public/docs/engine-dev/foundations/plugin-system.md` |
