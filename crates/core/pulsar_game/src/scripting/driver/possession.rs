@@ -289,7 +289,9 @@ impl ScriptDriver {
     /// End a player's possession: the controller hears `on_unpossess`, the
     /// pawn (when it still exists) `on_unpossessed`, and what the plugins
     /// attached for the possession leaves the pawn. For the player at this
-    /// machine the free camera may fly again.
+    /// machine the free camera may fly again, and a view that follows the pawn
+    /// stops; one that gameplay turned elsewhere (a camera that watches the
+    /// pawn die) stays there.
     fn end_possession_of(
         &mut self,
         world: &mut World,
@@ -326,7 +328,9 @@ impl ScriptDriver {
             return;
         }
         self.possession_gate.set(false);
-        self.view_targets.clear(LOCAL_PLAYER);
+        if self.view_targets.local() == Some(possessed.pawn) {
+            self.view_targets.clear(LOCAL_PLAYER);
+        }
         self.publish(
             Channel::Global,
             PossessionChanged {

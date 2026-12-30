@@ -99,6 +99,7 @@ pub mod input_mode;
 mod registration;
 #[cfg(test)]
 mod tests;
+pub mod view_blend;
 
 pub mod audit;
 pub mod change_watch;

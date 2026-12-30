@@ -24,6 +24,7 @@ pub use crate::scene::pick::{
     PickRegistration, PickShape, RayTest, SelectionVolume, SubObjectFns, SubObjectSummary,
     VolumeHits, VolumeRelation, MAX_BOX_SUB_OBJECTS,
 };
+mod pipeline_coverage;
 pub mod pipelines;
 pub mod project_settings;
 pub mod render_features;
