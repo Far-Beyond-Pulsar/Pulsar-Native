@@ -7,8 +7,8 @@
 use std::path::Path;
 
 use gpui::{
-    px, AnyElement, AppContext as _, Context, Corner, Entity, IntoElement, ParentElement as _,
-    SharedString, Styled, Subscription, Window,
+    px, AnyElement, AppContext as _, Context, Corner, Entity, InteractiveElement as _, IntoElement,
+    ParentElement as _, SharedString, Styled, Subscription, Window,
 };
 use ui::{
     button::{Button, ButtonVariants as _},
@@ -23,6 +23,17 @@ use ui_common::tokens;
 
 use super::SettingsScreen;
 use crate::utils::game::{self, default_map, DefaultLevel, GameSettings};
+
+/// The path of an Always Include entry. A long one takes more lines, so that
+/// it is readable to its end and the buttons stay in the window.
+fn entry_path(entry: String) -> gpui::Div {
+    gpui::div()
+        .debug_selector(|| "game-include-path".into())
+        .max_w_80()
+        .text_sm()
+        .font_family(tokens::MONO)
+        .child(SharedString::from(entry))
+}
 
 /// A picker and the subscription that takes its choice.
 pub struct GamePicker {
@@ -218,13 +229,13 @@ impl SettingsScreen {
                 h_flex()
                     .gap_1()
                     .items_center()
+                    .child(entry_path(entry))
                     .child(
                         gpui::div()
-                            .text_sm()
-                            .font_family(tokens::MONO)
-                            .child(SharedString::from(entry)),
-                    )
-                    .child(remove),
+                            .debug_selector(|| "game-include-remove".into())
+                            .flex_shrink_0()
+                            .child(remove),
+                    ),
             );
         }
         let add = Button::new("game-include-add")
@@ -380,5 +391,86 @@ impl SettingsScreen {
                     })),
             )
             .into_any_element()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use gpui::{
+        point, px, size, AppContext as _, Bounds, TestAppContext, VisualTestContext, WindowBounds,
+        WindowOptions,
+    };
+
+    use crate::{SettingsScreen, WindowKind};
+
+    /// A long path in Always Include keeps the row's width: the path takes
+    /// more lines, and Remove stays in the window.
+    #[test]
+    fn a_long_always_include_path_stays_in_its_row() {
+        let mut cx = TestAppContext::with_real_text_system().with_assets(ui::assets::Assets);
+        cx.executor().allow_parking();
+        cx.update(|cx| {
+            ui::init(cx);
+            ui::themes::init(cx);
+        });
+        engine_state::register_default_settings();
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().to_path_buf();
+        let mut screen = None;
+        let window = cx.update(|cx| {
+            let options = WindowOptions {
+                window_bounds: Some(WindowBounds::Windowed(Bounds::new(
+                    point(px(0.), px(0.)),
+                    // As wide as the settings window opens, and high enough
+                    // for the whole page.
+                    size(px(1200.), px(2400.)),
+                ))),
+                ..Default::default()
+            };
+            cx.open_window(options, |window, cx| {
+                let view = cx.new(|cx| {
+                    let page = Some("Game".to_owned());
+                    SettingsScreen::new(WindowKind::Project, Some(root), page, window, cx)
+                });
+                screen = Some(view.clone());
+                cx.new(|cx| ui::Root::new(view.into(), window, cx))
+            })
+            .expect("window")
+        });
+        let screen = screen.expect("the window was built");
+        let mut cx = VisualTestContext::from_window(window.into(), &cx);
+        let give_up = std::time::Instant::now() + std::time::Duration::from_secs(30);
+        while screen.read_with(&cx, |screen, _| screen.reading.is_some()) {
+            assert!(
+                std::time::Instant::now() < give_up,
+                "the project is not read"
+            );
+            std::thread::sleep(std::time::Duration::from_millis(4));
+            cx.run_until_parked();
+        }
+        let mut heights = Vec::new();
+        for path in [
+            "assets/ui/**".to_owned(),
+            format!(
+                "assets/{}/leaf_litter_*.png",
+                "northern_forest/".repeat(7).trim_end_matches('/')
+            ),
+        ] {
+            screen.update(&mut cx, |screen, cx| {
+                let game = screen.game.as_mut().expect("the project was read");
+                for entry in game.always_include() {
+                    game.remove_always_include(&entry);
+                }
+                assert!(game.add_always_include(&path));
+                cx.notify();
+            });
+            cx.run_until_parked();
+            let remove = cx.debug_bounds("game-include-remove").expect("Remove");
+            assert!(remove.right() < px(1200.), "Remove is at {remove:?}");
+            let drawn = cx.debug_bounds("game-include-path").expect("the path");
+            assert!(drawn.right() <= remove.left(), "{drawn:?} {remove:?}");
+            heights.push(drawn.size.height);
+        }
+        assert!(heights[1] > heights[0] * 2., "lines: {heights:?}");
     }
 }
