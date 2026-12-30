@@ -22,8 +22,8 @@ use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 use helio_component::skinning::SharedPose;
 use installed_plugins as _;
 use installed_plugins::meshes_plugin::meshes_component::components::{
-    MeshAssetPath, MeshGeometryKey, ShownShared, SkeletalMeshComponent, StaticMeshComponent,
-    StaticMeshMaterialSlot, StaticMeshMaterialSlots, show_own_pose, show_shared_pose,
+    show_own_pose, show_shared_pose, MeshAssetPath, MeshGeometryKey, ShownShared,
+    SkeletalMeshComponent, StaticMeshComponent, StaticMeshMaterialSlot, StaticMeshMaterialSlots,
 };
 use installed_plugins::meshes_plugin::meshes_component::mesh_cache::{
     ImportedSurfaceMaterial, MeshSection,
