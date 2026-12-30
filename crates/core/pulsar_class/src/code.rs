@@ -148,7 +148,7 @@ fn write_json(path: &Path, value: &serde_json::Value) -> std::io::Result<()> {
     if virtual_fs::read_to_string(path).is_ok_and(|old| old == text) {
         return Ok(());
     }
-    virtual_fs::write_file(path, text.as_bytes()).map_err(std::io::Error::other)
+    virtual_fs::save_file(path, text.as_bytes()).map_err(std::io::Error::other)
 }
 
 #[cfg(test)]

@@ -93,6 +93,8 @@ pub struct SettingsScreen {
     pub(crate) multiuser: Option<crate::utils::multiuser::MultiUserSettings>,
     /// The Game page's asset pickers, by key.
     pub(crate) game_pickers: HashMap<String, game::GamePicker>,
+    /// Where a new Always Include entry is typed.
+    pub(crate) always_include: Option<game::EntryInput>,
     /// The classes the game instance picker offers.
     pub(crate) instance_classes: Vec<String>,
     /// The `default_map` setting `game` was last probed for.
@@ -187,6 +189,7 @@ impl SettingsScreen {
             game: None,
             multiuser: None,
             game_pickers: HashMap::new(),
+            always_include: None,
             instance_classes: Vec::new(),
             probed_map: crate::utils::game::default_map(),
             reading: None,

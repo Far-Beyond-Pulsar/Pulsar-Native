@@ -61,6 +61,7 @@ use engine_backend::scene::{
 };
 use pulsar_content::ContentRoot;
 use pulsar_scenedb::{Entity, World};
+use pulsar_settings::project::Watch;
 use pulsar_solids::absent;
 
 use super::TickLoop;
@@ -187,6 +188,8 @@ pub(crate) struct LevelFlow {
     last_error: Option<String>,
     /// The cells of the level in the world, when it streams.
     pub(super) streaming: Option<LevelStreaming>,
+    /// Of the project's settings about it, which may change while it plays.
+    streaming_settings: Option<Watch>,
     /// How fast the places it streams around move.
     paces: pace::Paces,
     /// Do as little as possible of a load in each tick.

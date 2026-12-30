@@ -223,7 +223,8 @@ fn a_split_does_not_lose_what_another_window_saves_meanwhile() {
     std::fs::write(&level, town().to_string()).unwrap();
     let theirs = town_with_tavern();
     let split = split_into_regions(&level, "town.level", |_| {
-        assert!(save_one_file(&level, &theirs).unwrap());
+        let saved = save_one_file(&level, &theirs, None).unwrap();
+        assert!(matches!(saved, SavedOneFile::Saved(_)));
         Heads::default()
     });
     assert!(split.is_err());
@@ -260,14 +261,16 @@ fn a_level_in_one_file_is_saved_only_while_it_is_one() {
     let project = split_town();
     let before = files(project.folder.path());
     let theirs = town_with_tavern();
-    assert!(!save_one_file(&project.level, &theirs).unwrap());
+    let split = save_one_file(&project.level, &theirs, None).unwrap();
+    assert_eq!(split, SavedOneFile::Split);
     assert_eq!(files(project.folder.path()), before);
 
     // It replaces the level: what was split there is gone.
     write_one_file(&project.level, &theirs).unwrap();
     assert!(!objects_folder(&project.level).exists());
     std::fs::remove_file(&project.level).unwrap();
-    assert!(save_one_file(&project.level, &theirs).unwrap());
+    let saved = save_one_file(&project.level, &theirs, None).unwrap();
+    assert!(matches!(saved, SavedOneFile::Saved(_)));
     assert_eq!(std::fs::read(&project.level).unwrap(), theirs);
 }
 
@@ -281,15 +284,18 @@ fn a_save_as_one_file_finishes_a_split_that_was_left() {
     changes.header = Some(header.clone());
     let folder = objects_folder(&project.level);
     changes.note(&project.level, &folder).unwrap();
-    assert!(!save_one_file(&project.level, &town_with_tavern()).unwrap());
+    let saved = save_one_file(&project.level, &town_with_tavern(), None).unwrap();
+    assert_eq!(saved, SavedOneFile::Split);
     assert_eq!(std::fs::read_to_string(&project.level).unwrap(), header);
 }
 
 /// Somebody may be splitting the level, which has no objects until that is done.
 #[test]
 fn a_level_in_one_file_waits_for_who_writes_it() {
-    let save: fn(&Path, &[u8]) -> Result<()> = |path, text| save_one_file(path, text).map(|_| ());
-    for write in [write_one_file, save] {
+    let replace: fn(&Path, &[u8]) -> Result<()> = |path, text| write_one_file(path, text).map(drop);
+    let save: fn(&Path, &[u8]) -> Result<()> =
+        |path, text| save_one_file(path, text, None).map(drop);
+    for write in [replace, save] {
         let folder = tempfile::tempdir().unwrap();
         let level = folder.path().join("town.level");
         std::fs::write(&level, town().to_string()).unwrap();
@@ -491,6 +497,7 @@ fn what_is_wrong_is_said_and_kept() {
         level: broken,
         split,
         problems,
+        ..
     } = read(&project.level).unwrap();
     assert_eq!(names(&broken), ["Mill", "Inn"]);
     let town = id_of(&level, "Town");
@@ -1938,4 +1945,146 @@ fn what_is_known_of_the_files_can_be_handed_over() {
         assert_eq!(read.parent, known.parent);
     }
     assert_eq!(read.header, split.header);
+}
+
+/// The files of a level in one file, as its text and as [`read`] gives it.
+fn one_file(text: &str) -> (tempfile::TempDir, PathBuf, Read) {
+    let folder = tempfile::tempdir().unwrap();
+    let level = folder.path().join("town.level");
+    std::fs::write(&level, text).unwrap();
+    let read = read(&level).unwrap();
+    (folder, level, read)
+}
+
+#[test]
+fn a_level_in_order_is_read_as_it_is() {
+    let text = town().to_string();
+    let (_folder, level, read) = one_file(&text);
+    assert_eq!((read.level, read.problems), (town(), Vec::new()));
+    assert_eq!(read_text(&level).unwrap(), text);
+}
+
+#[test]
+fn parents_come_before_what_is_under_them() {
+    let mut mixed = town();
+    let town_first = mixed["objects"].as_array_mut().unwrap();
+    town_first.insert(0, object("deep", "Cup", Some("object_2")));
+    let first = town_first.remove(1);
+    town_first.push(first);
+    let (_folder, level, read) = one_file(&mixed.to_string());
+    assert!(read.problems.is_empty());
+    // What is under one parent keeps the file's order.
+    let ordered = ["Lamp", "Town", "Mill", "Inn", "Cup"];
+    assert_eq!(names(&read.level), ordered);
+    // Loaders that take the text have the same.
+    let text: Value = serde_json::from_str(&read_text(&level).unwrap()).unwrap();
+    assert_eq!(text, read.level);
+}
+
+#[test]
+fn an_object_without_its_parent_or_under_itself_is_at_the_top() {
+    let mut torn = town();
+    torn["objects"] = json!([
+        object("a", "A", Some("b")),
+        object("b", "B", Some("a")),
+        object("c", "C", Some("gone")),
+        object("d", "D", Some("c")),
+    ]);
+    let (_folder, _, read) = one_file(&torn.to_string());
+    assert_eq!(names(&read.level), ["A", "B", "C", "D"]);
+    let parents = ["A", "B", "C", "D"].map(|name| named(&read.level, name)["parent"].clone());
+    assert_eq!(parents, [json!(null), json!("a"), json!(null), json!("c")]);
+    let ring = Problem::UnderItself {
+        id: "a".into(),
+        parent: "b".into(),
+    };
+    let lost = Problem::NoParent {
+        id: "c".into(),
+        parent: "gone".into(),
+    };
+    assert_eq!(read.problems, [ring, lost]);
+}
+
+#[test]
+fn objects_with_the_same_id_get_their_own() {
+    let record = |light: u32| {
+        json!([{"class_name": "Lamp", "enabled": true,
+                "data": {"__instance_id": format!("{:032x}", 5), "light": light}}])
+    };
+    // As text: a JSON value has one entry for a key.
+    let text = format!(
+        r#"{{"version":"2.3","objects":[{},{},{}],"components":{{"x":{},"x":{}}}}}"#,
+        object("x", "One", None),
+        object("x", "Two", None),
+        object("x", "One", None),
+        record(1),
+        record(2),
+    );
+    let (_folder, level, first) = one_file(&text);
+    // The third has the components of the second, so it is no copy of the first.
+    assert_eq!(names(&first.level), ["One", "Two", "One"]);
+    let ids: HashSet<&str> = {
+        let objects = first.level["objects"].as_array().unwrap().iter();
+        objects.map(|it| it["id"].as_str().unwrap()).collect()
+    };
+    assert_eq!(ids.len(), 3);
+    let of = |id: &str| &first.level["components"][id][0]["data"];
+    assert_eq!(of("x")["light"], 1);
+    let two = id_of(&first.level, "Two");
+    assert_eq!(of(&two)["light"], 2);
+    let instances: HashSet<_> = ids
+        .iter()
+        .map(|id| of(id)["__instance_id"].as_str())
+        .collect();
+    assert_eq!(instances.len(), 3);
+    assert!(instances
+        .iter()
+        .all(|id| id.is_some_and(|id| id.len() == 32)));
+    assert_eq!(first.problems.len(), 2);
+    // A saved game or another machine names them the same.
+    assert_eq!(read(&level).unwrap().level, first.level);
+}
+
+/// A merge can bring the same object in twice.
+#[test]
+fn an_exact_copy_is_left_out() {
+    let mut doubled = town();
+    let objects = doubled["objects"].as_array_mut().unwrap();
+    objects.push(objects[3].clone());
+    let (_folder, _, read) = one_file(&doubled.to_string());
+    assert_eq!((read.level, read.problems), (town(), Vec::new()));
+}
+
+#[test]
+fn a_level_that_was_mixed_up_is_split_whole() {
+    let mut mixed = town();
+    mixed["objects"].as_array_mut().unwrap().reverse();
+    let (_folder, level, _) = one_file(&mixed.to_string());
+    let done = split_into_regions(&level, "town.level", |_| Heads::default()).unwrap();
+    assert_eq!(done.objects, 4);
+    assert!(read(&level).unwrap().problems.is_empty());
+}
+
+#[test]
+fn a_save_in_one_file_does_not_replace_another_programs() {
+    let (_folder, level, read) = one_file(&town().to_string());
+    let mine = town_with_tavern();
+    let known = read.file.unwrap();
+    // Version control may write other line ends.
+    let text = serde_json::to_string_pretty(&town()).unwrap();
+    std::fs::write(&level, &text).unwrap();
+    let theirs = file_version(&level).unwrap().unwrap();
+    let saved = save_one_file(&level, &mine, Some(&known)).unwrap();
+    assert_eq!(saved, SavedOneFile::Changed(theirs.clone()));
+    assert_eq!(std::fs::read_to_string(&level).unwrap(), text);
+
+    std::fs::write(&level, text.replace('\n', "\r\n")).unwrap();
+    let saved = save_one_file(&level, &mine, Some(&theirs)).unwrap();
+    let now = file_version(&level).unwrap().unwrap();
+    assert_eq!(saved, SavedOneFile::Saved(now.clone()));
+    // Deleted: nothing of anybody's is lost.
+    std::fs::remove_file(&level).unwrap();
+    assert_eq!(file_version(&level).unwrap(), None);
+    let saved = save_one_file(&level, &town().to_string().into_bytes(), Some(&now)).unwrap();
+    assert!(matches!(saved, SavedOneFile::Saved(_)));
 }

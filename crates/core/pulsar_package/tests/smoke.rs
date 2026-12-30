@@ -744,6 +744,93 @@ fn a_game_can_leave_out_the_package_files_it_does_not_use() {
     );
 }
 
+/// What the packager cannot see ships when the project asks for it, what a
+/// component names under any key ships by itself, and the record of the build
+/// says why.
+#[test]
+fn a_game_has_what_its_components_name_and_what_it_always_includes() {
+    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    engine_fs::virtual_fs::serve_packaged_folders(None);
+    engine_fs::virtual_fs::reset_to_local();
+    let work = tempfile::tempdir().unwrap();
+    let project = work.path().join("project");
+    copy_dir(&fixture(), &project);
+    install_modules(&project);
+    for (file, bytes) in [
+        ("effects/fire.particles", r#"{"emitters":[]}"#),
+        ("lights/lamp.ies", "IESNA"),
+        ("sprites/hero.sprite", "{}"),
+        ("sprites/hero.sheet.png", "not decoded by the cook"),
+        ("assets/doors/door_1.png", "one"),
+        ("assets/doors/door_2.png", "two"),
+        ("assets/doors/sketch.png", "not asked for"),
+        ("data/items.csv", "a,b"),
+    ] {
+        let path = project.join(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, bytes).unwrap();
+    }
+    let level_path = project.join("scenes/main.level");
+    std::fs::copy(&level_path, project.join("scenes/cave.level")).unwrap();
+    let mut level: serde_json::Value =
+        serde_json::from_slice(&std::fs::read(&level_path).unwrap()).unwrap();
+    level["objects"][1]["props"]["effect"] = "effects/fire.particles".into();
+    level["objects"][1]["props"]["ies_profile"] = "lights/lamp.ies".into();
+    level["objects"][1]["props"]["sprite"] = "sprites/hero.sprite".into();
+    std::fs::write(&level_path, serde_json::to_vec_pretty(&level).unwrap()).unwrap();
+    pulsar_content::edit_project_file(&project, |file| {
+        let always = [
+            "assets/doors/door_*.png",
+            "data",
+            "scenes/cave.level",
+            "gone/**",
+        ];
+        file.insert("always_include".into(), serde_json::json!(always));
+    })
+    .unwrap();
+
+    let mut options = pulsar_package::PackageOptions::new(&project, work.path().join("game"));
+    options.skip_build = true;
+    options.loose = true;
+    let report = pulsar_package::package(&options).expect("it is packaged");
+    assert_eq!(report.warnings.len(), 1, "{:#?}", report.warnings);
+    assert!(
+        report.warnings[0].contains("`gone/**`"),
+        "{:?}",
+        report.warnings
+    );
+    for file in [
+        "assets/data/items.csv",
+        "assets/doors/door_1.png",
+        "assets/doors/door_2.png",
+        "assets/effects/fire.particles",
+        "assets/lights/lamp.ies",
+        "assets/sprites/hero.sheet.png",
+        "assets/sprites/hero.sprite",
+        "scenes/cave.level",
+    ] {
+        assert!(report.files.contains_key(file), "{file}");
+    }
+    assert!(!report.files.contains_key("assets/doors/sketch.png"));
+
+    let graph = std::fs::read(project.join(".pulsar/build/cook/graph.json")).unwrap();
+    let graph: serde_json::Value = serde_json::from_slice(&graph).unwrap();
+    let why = |item: &str, key: &str| graph["items"][item][0][key].clone();
+    assert_eq!(why("scenes/main.level", "via"), "startup_level");
+    assert_eq!(
+        why("assets/effects/fire.particles", "from"),
+        "scenes/main.level"
+    );
+    assert_eq!(
+        why("assets/sprites/hero.sheet.png", "from"),
+        "assets/sprites/hero.sprite"
+    );
+    assert_eq!(
+        why("assets/doors/door_1.png", "via"),
+        "always_include assets/doors/door_*.png"
+    );
+}
+
 /// A dedicated server gets the game's levels, scripts and meshes (physics makes
 /// colliders of them), and nothing that is only seen: no texture, no pipeline.
 #[test]

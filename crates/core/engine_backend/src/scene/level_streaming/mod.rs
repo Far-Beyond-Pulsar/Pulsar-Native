@@ -27,6 +27,7 @@ mod cooked;
 pub mod events;
 mod grid;
 pub mod layers;
+mod measured;
 pub mod missed;
 mod plan;
 mod run;
@@ -38,6 +39,7 @@ mod written;
 pub use bodies::{StreamingBodiesRegistration, StreamingBody};
 pub use changed::ChangedPart;
 pub use cooked::{cook, cooked_path, open_cooked};
+pub(super) use measured::REACH_KEY;
 pub(super) use plan::part_of;
 pub use plan::{
     heads, load_range_of, placeless, KeptGroup, KeptReason, StreamedCells, StreamingReport,
@@ -77,6 +79,8 @@ pub struct StreamingClassRegistration {
     pub in_metres: bool,
     /// `None` for a class whose reach follows from its own values alone.
     pub reach_assets: Option<ReachAssets>,
+    /// It is only there to be seen ([`super::ClassSpec::scenery`]).
+    pub scenery: bool,
     /// `None` for a class whose loading changes nothing a level saves.
     pub as_loaded: Option<AsLoaded>,
 }

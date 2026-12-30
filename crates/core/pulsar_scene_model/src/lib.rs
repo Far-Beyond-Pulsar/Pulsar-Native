@@ -9,6 +9,7 @@
 
 #![warn(clippy::undocumented_unsafe_blocks)]
 
+pub mod aboard;
 pub mod angles;
 pub mod attachments;
 mod child_index;

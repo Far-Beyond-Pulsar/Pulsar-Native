@@ -18,7 +18,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod files;
 mod on_the_way;
+mod scenery;
 
 mod unload;
 
@@ -72,6 +74,7 @@ pulsar_plugins::inventory::submit! {
         },
         in_metres: false,
         reach_assets: None,
+        scenery: false,
         as_loaded: Some(|now, authored| {
             let now = now.downcast_ref::<StreamingBlock>().unwrap();
             let authored = authored.downcast_mut::<StreamingBlock>().unwrap();
@@ -98,6 +101,10 @@ pub struct StreamingMesh {
     #[property]
     #[serde(default)]
     pub skeleton: String,
+    /// Changes nothing of how far it goes.
+    #[property]
+    #[serde(default)]
+    pub shade: f32,
 }
 
 #[register_world_component]
@@ -106,8 +113,9 @@ impl StreamingMesh {}
 pulsar_plugins::inventory::submit! {
     StreamingClassRegistration {
         origin: "engine:level_streaming_test",
+        scenery: false,
         class_name: "StreamingMesh",
-        reach: |value| value.is::<StreamingMesh>().then_some(0.1),
+        reach: |value| files::read(&value.downcast_ref::<StreamingMesh>()?.asset),
         in_metres: false,
         reach_assets: Some(|value| {
             let mesh = value.downcast_ref::<StreamingMesh>().unwrap();
@@ -203,6 +211,7 @@ pulsar_plugins::inventory::submit! {
         reach: |value| Some(value.downcast_ref::<StreamingBell>()?.metres),
         in_metres: true,
         reach_assets: None,
+        scenery: false,
         as_loaded: None,
     }
 }

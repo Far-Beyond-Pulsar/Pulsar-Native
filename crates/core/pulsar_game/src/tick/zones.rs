@@ -10,7 +10,9 @@
 //! A thing goes when it is [`EDGE`] outside, so one that walks along the edge
 //! does not go back and forth, and with all that is under it. The folder it is
 //! in is in every zone and stays (`crate::zones::folders`). A player goes
-//! with what is theirs; one who rides goes when what they ride does.
+//! with what is theirs; one who rides goes when what they ride does. So does
+//! what is loose in a ship (`pulsar_scene_model::aboard`): the ship and all in
+//! it go with one cut, and who boards a ship of another zone goes to that zone.
 //!
 //! It goes with a cut of the world (`tick::saves::keep`), and what came is put
 //! in after one, so no cut has a thing in part.
@@ -22,6 +24,7 @@ mod report;
 mod search;
 mod shared;
 
+use std::cell::OnceCell;
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -29,6 +32,7 @@ use std::time::Duration;
 use engine_backend::scene::level_streaming::{layers, Unloaded};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SceneWorldExt;
+use pulsar_world_registry::pulsar_scene_model::aboard::rooms;
 
 use logs::Logs;
 use look::Look;
@@ -324,6 +328,9 @@ impl TickLoop {
         let bare = zoned.is_bare();
         let mut look = Look {
             zoned,
+            net: self.net.as_deref(),
+            rooms: rooms(world),
+            aboard: OnceCell::new(),
             world,
             tracker,
             going: BTreeMap::new(),
