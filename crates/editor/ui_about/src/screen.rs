@@ -1,4 +1,4 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::*;
@@ -24,6 +24,21 @@ pub struct AboutWindow {
     pub(crate) logo: Option<Arc<RenderImage>>,
     /// Whom the enabled plugins credit, once read.
     credits: Option<Credits>,
+    /// The third-party licence notices of this install, once found. A build made from a checkout
+    /// has none.
+    pub(crate) notices: Option<PathBuf>,
+}
+
+/// The notices file a release ships (scripts/package-release.sh): beside the editor, or in a macOS
+/// app's `Resources`.
+fn find_notices(executable_dir: &Path) -> Option<PathBuf> {
+    [
+        executable_dir.to_path_buf(),
+        executable_dir.join("../Resources"),
+    ]
+    .into_iter()
+    .map(|folder| folder.join("THIRD-PARTY-NOTICES.txt"))
+    .find(|path| engine_fs::virtual_fs::is_file(path))
 }
 
 impl AboutWindow {
@@ -42,10 +57,25 @@ impl AboutWindow {
             });
         })
         .detach();
+        cx.spawn(async move |this, cx| {
+            let notices = cx
+                .background_executor()
+                .spawn(async {
+                    let executable = std::env::current_exe().ok()?;
+                    find_notices(executable.parent()?)
+                })
+                .await;
+            let _ = this.update(cx, |this, cx| {
+                this.notices = notices;
+                cx.notify();
+            });
+        })
+        .detach();
         Self {
             focus_handle: cx.focus_handle(),
             logo: decode_png(LOGO_PNG),
             credits: None,
+            notices: None,
         }
     }
 }
@@ -123,7 +153,13 @@ impl Render for AboutWindow {
                                             .ghost()
                                             .on_click(cx.listener(handlers::on_open_docs)),
                                     ),
-                            ),
+                            )
+                            .children(self.notices.is_some().then(|| {
+                                Button::new("licences-button")
+                                    .label("Third-party licences")
+                                    .ghost()
+                                    .on_click(cx.listener(handlers::on_open_licences))
+                            })),
                     ),
             )
     }
@@ -160,6 +196,12 @@ mod tests {
     #[test]
     fn bundled_logo_decodes() {
         assert!(decode_png(LOGO_PNG).is_some());
+    }
+
+    #[test]
+    fn notices_are_found_only_when_the_install_has_them() {
+        let folder = std::env::temp_dir().join("ui_about_no_notices_here");
+        assert_eq!(find_notices(&folder), None);
     }
 
     #[test]

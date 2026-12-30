@@ -62,7 +62,7 @@ pub struct SaveData {
 
 /// What a level's rules hold that no object does: the checkpoint and the
 /// match.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RulesState {
     /// Where the player's character spawns (`game::set_spawn_point`).
@@ -79,6 +79,12 @@ pub struct RulesState {
     /// The match's result, once one was decided.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub won: Option<bool>,
+    /// The match's phase (`game::set_match_phase`); `None` without a game mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    /// How long that phase had lasted, seconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase_seconds: Option<f64>,
 }
 
 impl SaveData {

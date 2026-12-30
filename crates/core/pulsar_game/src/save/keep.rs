@@ -472,7 +472,7 @@ impl Keeper {
             layers_shared: save.layers_shared.clone(),
             spawn_serial: save.spawn_serial,
             frames: save.frames.clone(),
-            rules: save.rules,
+            rules: save.rules.clone(),
             ..SaveData::default()
         };
         write(self, format!("{prefix}about"), &about)?;

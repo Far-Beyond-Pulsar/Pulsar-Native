@@ -2,7 +2,7 @@
 //! timers (set, repeat, retrigger, clear).
 
 use pulsar_scenedb::World;
-use pulsar_script_runtime::ScriptRuntime;
+use pulsar_script_runtime::{EntityName, SavedState, ScriptRuntime};
 use pulsar_script_vm::{
     BinOp, Constant, Function, Import, Instr, Module, Param, Signature, Type, Value, Variable,
 };
@@ -579,4 +579,90 @@ fn the_construction_hook_runs_only_when_asked() {
     rt.construct("b", &mut world).unwrap();
     assert_eq!(rt.variable("b", "state").and_then(Value::as_int), Some(1));
     assert_eq!(rt.variable("b", "fired").and_then(Value::as_int), Some(0));
+}
+
+/// `state` as a saved game has it: written as JSON and read back.
+fn save(rt: &ScriptRuntime) -> SavedState {
+    let saved = rt
+        .capture_state("a")
+        .expect("an instance")
+        .encode(&|_| EntityName::Nothing);
+    serde_json::from_str(&serde_json::to_string(&saved).unwrap()).unwrap()
+}
+
+fn waits_three_frames() -> Module {
+    class(
+        vec![
+            import("wait::frames", vec![Type::Int], Type::Unit),
+            import("schedule::call", vec![Type::Str, Type::Float], Type::Int),
+        ],
+        vec![
+            Constant::Int(3),
+            Constant::Str("fire".into()),
+            Constant::Float(TICK * 4.0),
+        ],
+        vec![
+            Const { dst: 1, index: 3 },
+            Const { dst: 2, index: 4 },
+            CallNative {
+                import: 1,
+                args: vec![1, 2],
+                dst: None,
+            },
+            Const { dst: 0, index: 2 },
+            CallNative {
+                import: 0,
+                args: vec![0],
+                dst: None,
+            },
+        ],
+        vec![Type::Str, Type::Float],
+    )
+}
+
+#[test]
+fn a_saved_game_keeps_waiting_calls_and_timers() {
+    let (mut rt, mut world) = start(waits_three_frames());
+    rt.send_event("a", "go", &[], &mut world).unwrap();
+    tick(&mut rt, &mut world, 1);
+    let saved = save(&rt);
+
+    let (mut loaded, mut world) = start(waits_three_frames());
+    loaded.restore_state("a", &saved).unwrap();
+    assert_eq!(state(&loaded), 1);
+    assert_eq!(loaded.waiting_calls("a"), 1);
+    tick(&mut loaded, &mut world, 2);
+    assert_eq!(state(&loaded), 2, "the two frames that were left");
+    assert_eq!(fired(&loaded), 0);
+    tick(&mut loaded, &mut world, 1);
+    assert_eq!(fired(&loaded), 1, "the timer had one tick less to go");
+}
+
+#[test]
+fn a_saved_game_without_anything_pending_ends_what_was_started_anew() {
+    let (rt, _) = start(waits_three_frames());
+    let saved = save(&rt);
+
+    let (mut loaded, mut world) = start(waits_three_frames());
+    loaded.send_event("a", "go", &[], &mut world).unwrap();
+    loaded.restore_state("a", &saved).unwrap();
+    assert_eq!(loaded.waiting_calls("a"), 0);
+    tick(&mut loaded, &mut world, 6);
+    assert_eq!(fired(&loaded), 0);
+}
+
+#[test]
+fn a_variable_left_out_of_saves_keeps_what_the_game_starts_it_with() {
+    let mut module = waits_three_frames();
+    module.unsaved.push(2);
+    let (mut rt, _) = start(module.clone());
+    rt.set_variable("a", "fired", Value::Int(7)).unwrap();
+    rt.set_variable("a", "state", Value::Int(5)).unwrap();
+    let saved = save(&rt);
+    assert!(saved.variables.iter().all(|v| v.name != "fired"));
+
+    let (mut loaded, _) = start(module);
+    loaded.restore_state("a", &saved).unwrap();
+    assert_eq!(state(&loaded), 5);
+    assert_eq!(fired(&loaded), 0);
 }
