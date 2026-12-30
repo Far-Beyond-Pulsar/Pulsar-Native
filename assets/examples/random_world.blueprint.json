@@ -1635,8 +1635,8 @@
         "id": "desert_own_hills",
         "node_type": "native::VoxelTerrainLayersComponent::remove_layers_of_kind",
         "position": {
-          "x": 3120.0,
-          "y": 200.0
+          "x": 2600.0,
+          "y": 400.0
         },
         "properties": {
           "kind": "Hills"
