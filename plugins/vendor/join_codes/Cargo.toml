@@ -30,6 +30,11 @@ editor_task_queue = { workspace = true }
 engine_state = { workspace = true }
 pulsar_settings = { workspace = true }
 
+[dev-dependencies]
+# The games of `tests/games.rs`.
+pulsar_core = { workspace = true }
+pulsar_game = { workspace = true }
+
 [lints]
 workspace = true
 

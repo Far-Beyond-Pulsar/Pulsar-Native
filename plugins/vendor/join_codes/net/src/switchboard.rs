@@ -9,9 +9,9 @@
 use std::collections::HashMap;
 use std::net::SocketAddr;
 
-use super::{random, Code, Message, Refusal, Secret};
-use pulsar_net::guard::{customer, Admission, Allowance, Cookies};
+use super::{Code, Message, Refusal, Secret, random};
 use pulsar_net::guard::drain;
+use pulsar_net::guard::{Admission, Allowance, Cookies, customer};
 use pulsar_net::secure::SecureError;
 use pulsar_net::udp::{Datagrams, HEADERS, MAX_DATAGRAM};
 
@@ -362,10 +362,10 @@ impl Switchboard {
 
     /// The game with this code is over.
     fn end(&mut self, code: Code) {
-        if let Some(game) = self.games.remove(&code) {
-            if self.hosts.get(&game.host) == Some(&code) {
-                self.hosts.remove(&game.host);
-            }
+        if let Some(game) = self.games.remove(&code)
+            && self.hosts.get(&game.host) == Some(&code)
+        {
+            self.hosts.remove(&game.host);
         }
         let numbers = &mut self.numbers;
         self.players.retain(|_, player| {

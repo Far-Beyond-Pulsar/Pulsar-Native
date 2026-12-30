@@ -45,7 +45,6 @@ mod logs_tests;
 mod merge;
 mod online;
 #[cfg(test)]
-
 mod online_tests;
 mod orders;
 #[cfg(test)]

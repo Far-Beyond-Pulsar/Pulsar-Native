@@ -9,9 +9,9 @@ use std::time::Duration;
 use parking_lot::{Mutex, RwLock};
 
 use super::line::State;
-use super::{random, Message, Secret, HOST};
-use std::time::Instant;
+use super::{HOST, Message, Secret, random};
 use pulsar_net::udp::Datagrams;
+use std::time::Instant;
 
 /// How often another end is knocked at: at first, once it answers, and when it
 /// did not for a while.
@@ -66,11 +66,12 @@ impl Way {
 
     /// The other end may be at `at` too.
     pub fn may_be_at(&mut self, at: SocketAddr) {
-        if self.doors.len() < MAX_DOORS && self.doors.iter().all(|door| door.at != at) {
-            if let Ok(nonce) = random() {
-                let nonce = u64::from_be_bytes(nonce);
-                self.doors.push(Door { at, nonce });
-            }
+        if self.doors.len() < MAX_DOORS
+            && self.doors.iter().all(|door| door.at != at)
+            && let Ok(nonce) = random()
+        {
+            let nonce = u64::from_be_bytes(nonce);
+            self.doors.push(Door { at, nonce });
         }
     }
 

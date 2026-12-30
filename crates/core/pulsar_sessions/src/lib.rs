@@ -223,8 +223,7 @@ pub const NONE: &str = "none";
 
 /// The services of the enabled plugins, by name.
 pub fn services() -> Vec<&'static SessionServiceRegistration> {
-    let mut services: Vec<_> =
-        pulsar_plugins::registered::<SessionServiceRegistration>().collect();
+    let mut services: Vec<_> = pulsar_plugins::registered::<SessionServiceRegistration>().collect();
     services.sort_by_key(|service| service.name);
     services
 }
@@ -239,9 +238,8 @@ pub fn chosen(wanted: &str) -> Result<Option<&'static SessionServiceRegistration
     }
     if !wanted.is_empty() {
         let services = services();
-        let named = |service: &&&SessionServiceRegistration| {
-            service.name.eq_ignore_ascii_case(wanted)
-        };
+        let named =
+            |service: &&&SessionServiceRegistration| service.name.eq_ignore_ascii_case(wanted);
         let Some(&service) = services.iter().find(named) else {
             return Err(format!("There is no session service called `{wanted}`"));
         };

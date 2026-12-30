@@ -46,9 +46,7 @@ service!(1, "second", "The Second");
 service!(0, "first", "The First");
 
 fn stand(first: Readiness, second: Readiness) -> MutexGuard<'static, ()> {
-    let turn = ONE_AT_A_TIME
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let turn = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
     *STAND.lock().unwrap() = [first, second];
     turn
 }

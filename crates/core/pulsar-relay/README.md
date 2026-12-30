@@ -23,7 +23,7 @@ Each option is a flag, an environment variable or a key of the JSON or TOML file
 
 | Variable | What | Default |
 |---|---|---|
-| `PULSAR_HTTP_BIND`, `PULSAR_QUIC_BIND`, `PULSAR_UDP_BIND` | addresses | ports above, every interface |
+| `PULSAR_HTTP_BIND`, `PULSAR_QUIC_BIND` | addresses | ports above, every interface |
 | `PULSAR_JWT_SECRET` | signs session tokens. **Set your own on a server** | a public placeholder |
 | `PULSAR_TLS_CERT`, `PULSAR_TLS_KEY` | certificate; without one it makes its own, for development only | none |
 | `PULSAR_SERVER_ED25519_KEY` | the server's identity, 32 bytes in hex | made at start |

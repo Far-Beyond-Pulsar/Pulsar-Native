@@ -52,10 +52,7 @@ fn game_id() -> GameId {
 }
 
 /// `way`, over a worse network if there is to be one.
-pub(super) fn over(
-    way: impl Datagrams + 'static,
-    link: Option<LinkQuality>,
-) -> Box<dyn Datagrams> {
+pub(super) fn over(way: impl Datagrams + 'static, link: Option<LinkQuality>) -> Box<dyn Datagrams> {
     match link {
         None => Box::new(way),
         Some(link) => {
@@ -168,12 +165,18 @@ impl TickLoop {
         };
         Ok(match service.service.host(socket, &game) {
             Ok(end) => {
-                tracing::info!(service = service.name, "Players find this game with a service");
+                tracing::info!(
+                    service = service.name,
+                    "Players find this game with a service"
+                );
                 (end.way, Some(Online::new(end.session)))
             }
             Err(error) => {
                 let why = format!("{}: {}", service.label, error.why);
-                (Box::new(error.socket), Some(Online::new(Box::new(Absent(why)))))
+                (
+                    Box::new(error.socket),
+                    Some(Online::new(Box::new(Absent(why)))),
+                )
             }
         })
     }

@@ -1,7 +1,9 @@
 //! Project settings of a networked game (`project.multiplayer`). The server's
 //! values win: clients are told those that matter when they join.
 
-use pulsar_config::{ConfigManager, DropdownOption, FieldType, NamespaceSchema, SchemaEntry, Validator};
+use pulsar_config::{
+    ConfigManager, DropdownOption, FieldType, NamespaceSchema, SchemaEntry, Validator,
+};
 
 pub const NS: &str = "project";
 pub const OWNER: &str = "multiplayer";

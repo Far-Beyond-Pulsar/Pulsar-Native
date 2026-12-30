@@ -1,11 +1,11 @@
 //! A host and a player of a game meet through a real relay, over real sockets.
 
-use std::sync::mpsc::{channel, Receiver};
+use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
-use pulsar_net::game::{bind, Channel, Client, Event, Host, HOST as THE_HOST};
 use join_codes::{HOST, Limits, Line, LocateError, State, Whereabouts, locate};
 use join_relay::Relay;
+use pulsar_net::game::{Channel, Client, Event, HOST as THE_HOST, Host, bind};
 use tokio::sync::oneshot;
 
 const TIMEOUT_US: u64 = 10_000_000;

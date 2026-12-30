@@ -197,7 +197,7 @@ impl LaunchOptions {
                 }
                 "--session-service" => {
                     options.session_service = Some(value("--session-service")?);
-                },
+                }
                 "--password" => password = Some(value("--password")?),
                 profiling::remote::ARG_FLAG => options.profile = true,
                 "--help" | "-h" => return Err(USAGE.to_owned()),

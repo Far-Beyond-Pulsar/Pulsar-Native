@@ -38,6 +38,7 @@ runs:
           libx11-dev
           libxkbcommon-x11-dev
           lld
+          llvm
           mesa-vulkan-drivers
           pkg-config
         )

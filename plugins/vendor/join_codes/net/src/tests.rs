@@ -4,8 +4,8 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::io;
 use std::net::SocketAddr;
-use std::sync::mpsc::channel;
 use std::sync::Arc;
+use std::sync::mpsc::channel;
 use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
@@ -168,7 +168,7 @@ impl Play {
         }));
         let machine = Machine::new(&net, Some(0), "10.0.0.1:7777");
         let near = whereabouts(machine.at);
-        let (line, hosting) = Line::host(machine, near).unwrap();
+        let (line, hosting) = Line::host(machine, near).ok().unwrap();
         let host = game::Host::new(Box::new(line), Some("pw"), 10_000_000).unwrap();
         let mut play = Self {
             net,
@@ -353,7 +353,9 @@ fn a_wrong_code_and_a_game_that_is_over_are_said_so() {
     // The host ends: the code is of no use at once.
     let (machine, _) = play.relay.as_ref().unwrap();
     let other = Machine::new(&machine.net, Some(0), "10.0.0.9:7777");
-    let (line, _) = Line::host(other, whereabouts("10.0.0.9:7777".parse().unwrap())).unwrap();
+    let (line, _) = Line::host(other, whereabouts("10.0.0.9:7777".parse().unwrap()))
+        .ok()
+        .unwrap();
     play.host = game::Host::new(Box::new(line), None, 10_000_000).unwrap();
     play.join(1, "10.0.0.2:5000", code);
     play.until("the player hears that too", failed);

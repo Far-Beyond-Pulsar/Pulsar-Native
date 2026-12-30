@@ -2,16 +2,16 @@
 
 use std::io;
 use std::net::SocketAddr;
-use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
+use std::sync::mpsc::{Receiver, TryRecvError};
 use std::time::Duration;
 
-use super::way::{send, Door, Outward, Routes, Shared, Way};
-use super::{random, Code, LocateError, Message, Refusal, Secret, Whereabouts, HOST, MAGIC};
-use std::time::Instant;
+use super::way::{Door, Outward, Routes, Shared, Way, send};
+use super::{Code, HOST, LocateError, MAGIC, Message, Refusal, Secret, Whereabouts, random};
 use pulsar_net::guard::MAX_READ;
 use pulsar_net::secure::SecureError;
 use pulsar_net::udp::Datagrams;
+use std::time::Instant;
 
 /// How often the clock is looked at for what is due.
 const STEP: Duration = Duration::from_millis(20);

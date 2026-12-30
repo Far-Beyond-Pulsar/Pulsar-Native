@@ -24,8 +24,6 @@ pulsar_macros = { workspace = true }
 # Profiling + logging
 profiling   = { workspace = true }
 tracing     = { workspace = true }
-# A game's log (`src/log.rs`) and a dedicated server's (`src/server`).
-tracing-appender = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
 
 # The engine script VM runtime (scripting.rs) and pulsar_std, whose
@@ -131,6 +129,8 @@ ndk-context = { workspace = true }
 winit = { workspace = true, optional = true, features = ["android-native-activity"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# A game's log (`src/log.rs`) and a dedicated server's (`src/server`).
+tracing-appender = { workspace = true }
 # Ending a dedicated server cleanly when its process is told to stop.
 signal-hook = { workspace = true }
 

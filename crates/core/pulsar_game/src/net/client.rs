@@ -8,6 +8,7 @@ use engine_backend::scene::level_streaming::layers;
 use engine_backend::scene::{SceneWorldExt, SpawnObject};
 use pulsar_class::replication::{self, PlayerId};
 use pulsar_net::player::PlayerKey;
+use pulsar_scene_model::helm::Helm;
 use pulsar_scene_model::motion::Mirrored;
 use pulsar_scene_model::piloted::Piloted;
 use pulsar_scene_model::talk;
@@ -17,7 +18,7 @@ use pulsar_scenedb::{Entity, World};
 use super::copies::Copies;
 use super::fields;
 use super::logs::Waiting;
-use super::protocol::{Call, ClientMessage, ServerMessage};
+use super::protocol::{Call, ClientMessage, ServerMessage, Steered, MAX_STEERED};
 use super::remote::Remote;
 use super::shown::Shown;
 use super::states;
@@ -27,6 +28,8 @@ use crate::tick::TickLoop;
 
 /// Calls that wait for their objects to be here, at most.
 const MAX_HELD: usize = 256;
+/// How often a second it says what the player asks of what is theirs.
+pub(super) const STEERS_PER_S: u64 = 60;
 
 #[derive(Clone, Copy)]
 struct Object {
@@ -72,6 +75,10 @@ pub(super) struct Client {
     piloted: Option<Entity>,
     /// The number of the last ask that was sent.
     asked: u32,
+    /// How often it was sent what they ask of other objects of theirs, and
+    /// when last.
+    steers: u32,
+    steered: u64,
     /// When the objects were last put where they belong.
     enforced: u64,
     /// How often their character was not where it should be.
@@ -101,6 +108,8 @@ impl Client {
             kept: None,
             piloted: None,
             asked: 0,
+            steers: 0,
+            steered: 0,
             enforced: 0,
             corrections: 0,
             held: Vec::new(),
@@ -404,6 +413,34 @@ impl Client {
         if newest > self.asked {
             self.asked = newest;
             self.remote.ask(self.turn, asks, now);
+        }
+    }
+
+    /// Send what the player asks of the other objects that are theirs. All of
+    /// it goes each time, whether it changed or not: one may get lost.
+    fn steer(&mut self, game: &TickLoop, now: u64) {
+        if now.saturating_sub(self.steered) < 1_000_000 / STEERS_PER_S {
+            return;
+        }
+        self.steered = now;
+        let store = game.scene_store.read_traced();
+        let world = &store.world;
+        if world.query::<&Helm>().next().is_none() {
+            return;
+        }
+        let asked = self.objects.iter().filter_map(|(net, object)| {
+            let helm = world.get::<Helm>(object.entity)?;
+            // Not of one that is another player's by now.
+            let mine = replication::owner_of(world, object.entity) == Some(self.player);
+            (mine && !helm.asks().is_empty()).then(|| Steered {
+                net: *net,
+                asks: helm.asks().to_vec(),
+            })
+        });
+        let asked: Vec<Steered> = asked.collect();
+        for steered in asked.chunks(MAX_STEERED) {
+            self.steers += 1;
+            self.remote.steer(self.steers, steered.to_vec(), now);
         }
     }
 
@@ -723,6 +760,7 @@ impl Client {
                 self.talk(&mut store.world, now);
                 drop(store);
                 self.ask(game, now);
+                self.steer(game, now);
             }
             self.look(game);
             self.pass_on(game, now);
