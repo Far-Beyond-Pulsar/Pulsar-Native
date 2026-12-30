@@ -37,9 +37,6 @@ set-logo = "run --manifest-path tools/set-logo/Cargo.toml --"
 repo-check = "run --quiet --locked --manifest-path tools/repo_check/Cargo.toml --"
 
 [env]
-AWS_LC_SYS_NO_PREFIX = "1"
-AWS_LC_SYS_CMAKE_BUILDER = "0"
-AWS_LC_SYS_C_STD = "c11"
 CMAKE_C_STANDARD = "11"
 
 [target.aarch64-apple-darwin.env]
