@@ -11,7 +11,6 @@ description = "Services that bring players of a game together: the contract thro
 pulsar_plugins = { workspace = true }
 # The socket that a service puts itself around (`udp::Datagrams`).
 pulsar_net = { workspace = true }
-tracing = { workspace = true }
 
 [dev-dependencies]
 inventory = { workspace = true }

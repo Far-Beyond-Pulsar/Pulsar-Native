@@ -15765,7 +15765,6 @@ dependencies = [
  "inventory",
  "pulsar_net",
  "pulsar_plugins",
- "tracing",
 ]
 
 [[package]]
