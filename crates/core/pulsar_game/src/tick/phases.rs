@@ -267,6 +267,8 @@ impl TickLoop {
         let scope = self.component_runtime.scope_mut();
         // For Rust classes (`Cx::set_view_target`).
         scope.insert_resource(self.view_targets.clone());
+        // For Rust classes (`Cx::save_game`, `Cx::load_game`).
+        scope.insert_resource(self.control.clone());
         match view {
             Some(view) => {
                 scope.insert_resource(view);

@@ -28,14 +28,23 @@
 //! Methods Blueprints and scripts can call go in a `#[pulsar::methods]` block
 //! with `#[reflect_method]`, as on any component.
 //!
+//! A class hears events with [`Cx::listen`] (the keys are
+//! [`KeyDown`](pulsar_events::builtin::KeyDown) and `KeyUp`), and saves and
+//! loads with [`Cx::save_game`] and [`Cx::load_game`].
+//! `tests/rust_gameplay/gameplay.rs` shows these with components and spawning.
+//!
 //! Limit: [`Class::end_play`] runs when the class's component is still there
 //! (disabled, or the session ending). An object that is despawned takes its
 //! component with it, so nothing is left to call.
 
+use std::sync::{Arc, Mutex, PoisonError};
+
 use pulsar_component_lifecycle::ActorCx;
+use pulsar_events::gamma::{Event, SyncSubscription};
 use pulsar_scenedb::{Component, Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments;
 
+use crate::game_control::{GameControl, HostRequest};
 use crate::view_target::{ViewBlend, ViewTargets, LOCAL_PLAYER};
 
 // What the file manager writes into a new `.rs` file of a project's `src/`,
@@ -118,6 +127,94 @@ impl Cx<'_, '_> {
             return false;
         };
         views.follow(self.world, LOCAL_PLAYER, target, blend)
+    }
+
+    /// Hear every `E` published for the whole game from now on. Keep what
+    /// this returns in a field, usually from `begin_play`: the class hears
+    /// while it does.
+    ///
+    /// ```ignore
+    /// self.keys = cx.listen::<KeyDown>();   // keys: Heard<KeyDown>
+    /// for KeyDown { key } in self.keys.take() { .. }
+    /// ```
+    pub fn listen<E: Event + Clone + Send>(&self) -> Heard<E> {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&events);
+        let listening = self.lifecycle.events.bus().subscribe(move |event: &E| {
+            let mut heard = heard.lock().unwrap_or_else(PoisonError::into_inner);
+            if heard.len() >= Heard::<E>::KEPT {
+                heard.remove(0);
+            }
+            heard.push(event.clone());
+        });
+        Heard {
+            events,
+            listening: Some(Arc::new(Mutex::new(listening))),
+        }
+    }
+
+    /// Save the game to `slot`, replacing what it held, as the Save Game node
+    /// does: `GameSaved` says when it is written, or why it was not.
+    pub fn save_game(&self, slot: impl Into<String>) {
+        self.ask(HostRequest::SaveGame(slot.into()));
+    }
+
+    /// Load the game saved in `slot`, as the Load Game node does: the level
+    /// starts again as it was saved, and `GameLoaded` follows.
+    pub fn load_game(&self, slot: impl Into<String>) {
+        self.ask(HostRequest::LoadGame(slot.into()));
+    }
+
+    fn ask(&self, request: HostRequest) {
+        match self.lifecycle.session.resource::<GameControl>() {
+            Some(control) => control.ask(request),
+            None => tracing::warn!(?request, "No game is running to ask this of"),
+        }
+    }
+}
+
+/// The events of one type a class has heard and not yet taken
+/// ([`Cx::listen`]). The newest [`Heard::KEPT`] are kept.
+pub struct Heard<E> {
+    events: Arc<Mutex<Vec<E>>>,
+    /// Ends when the last holder is dropped.
+    listening: Option<Arc<Mutex<SyncSubscription>>>,
+}
+
+impl<E> Heard<E> {
+    /// How many events wait at most: the oldest goes first.
+    pub const KEPT: usize = 256;
+
+    /// What was heard since the last call, oldest first.
+    pub fn take(&self) -> Vec<E> {
+        std::mem::take(&mut *self.events.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+/// Hears nothing: what a class's field holds before [`Cx::listen`].
+impl<E> Default for Heard<E> {
+    fn default() -> Self {
+        Self {
+            events: Arc::default(),
+            listening: None,
+        }
+    }
+}
+
+impl<E> Clone for Heard<E> {
+    fn clone(&self) -> Self {
+        Self {
+            events: Arc::clone(&self.events),
+            listening: self.listening.clone(),
+        }
+    }
+}
+
+impl<E> std::fmt::Debug for Heard<E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Heard")
+            .field("listening", &self.listening.is_some())
+            .finish_non_exhaustive()
     }
 }
 
