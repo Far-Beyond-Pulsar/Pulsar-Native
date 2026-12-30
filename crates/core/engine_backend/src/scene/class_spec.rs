@@ -92,7 +92,8 @@ pub struct ClassSpec {
     pub streams_metres: Option<Reach>,
     /// With either, for a class whose reach is read from assets: which ones. A
     /// level's files say how far an object matters, and with this also as of
-    /// which versions of them ([`crate::scene::level_streaming::heads`]).
+    /// which versions of them ([`crate::scene::level_streaming::heads`]). No tick
+    /// asks for such a reach: it may read files.
     pub reach_assets: Option<ReachAssets>,
     /// With either, for a class whose loading fills in what a level may
     /// leave out.

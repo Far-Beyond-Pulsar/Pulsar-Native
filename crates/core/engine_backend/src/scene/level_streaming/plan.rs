@@ -10,6 +10,7 @@ use pulsar_scene::format::{SceneFile, SceneObject};
 use serde_json::Value;
 
 use super::layers::named_in;
+use super::measured::{read_from_files, REACH_KEY};
 use super::missed::{hash_of, Named};
 use super::store::{CellStore, Extent};
 use super::ALWAYS_LOADED_PROP;
@@ -208,7 +209,19 @@ impl PreparedLevelFile {
             );
             return None;
         }
-        let mut tree = Tree::of(&self.file, &own_reaches());
+        // A tick that asks later how far something goes must not read files.
+        let from_files = read_from_files();
+        let mut read = Vec::new();
+        let mut tree =
+            Tree::measured_by(&self.file, &own_reaches(), &mut |of, record, declared| {
+                let reach = measure(record, declared);
+                if let Some(reach) =
+                    reach.filter(|_| from_files.contains(record.class_name.as_str()))
+                {
+                    read.push((of, reach));
+                }
+                reach
+            });
         tree.by_distance = sizes.is_some();
         // Before anything is kept: a saved game gets the sizes of a new one.
         let settings = sizes.map_or(StreamingSettings::DEFAULT, |sizes| sizes.settle(&tree));
@@ -227,6 +240,7 @@ impl PreparedLevelFile {
             return None;
         }
         let file = Arc::make_mut(&mut self.file);
+        note_reaches(file, read);
         let mut cells = take_units(file, tree, units, settings);
         if !cells.layers.is_empty() {
             let kept = kept.iter().filter_map(|id| cells.unit_of.get(id).copied());
@@ -369,7 +383,7 @@ impl Own {
 
 /// The value `record` holds; `None` when its class is not there or cannot read
 /// it.
-fn decoded(record: &ComponentRecord) -> Option<Box<dyn Any + Send + Sync>> {
+pub(super) fn decoded(record: &ComponentRecord) -> Option<Box<dyn Any + Send + Sync>> {
     let record = pulsar_scene_model::ComponentInstance {
         class_name: record.class_name.clone(),
         enabled: record.enabled,
@@ -390,7 +404,23 @@ fn reach_of(value: &dyn Any, declared: Declared) -> Option<f32> {
     reach(value).filter(|reach| reach.is_finite())
 }
 
-fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> Own {
+/// How far the component of `record` goes. It decodes it, and may read files.
+pub(super) fn measure(record: &ComponentRecord, declared: Declared) -> Option<f32> {
+    reach_of(decoded(record)?.as_ref(), declared)
+}
+
+/// Says how far a component goes: the object, the place of the component among
+/// those of the object, its record and what its class declared.
+pub(super) type Measure<'a> =
+    &'a mut dyn FnMut((usize, usize), &ComponentRecord, Declared) -> Option<f32>;
+
+fn own(
+    index: usize,
+    object: &SceneObject,
+    records: &[ComponentRecord],
+    reaches: &Reaches,
+    measure: Measure,
+) -> Own {
     let reason = if object_type(object.object_type) == ObjectType::Camera {
         Some(KeptReason::Camera)
     } else if object.props.contains_key(FRAME_PROP) || object.props.contains_key(CONTENT_SPACE_PROP)
@@ -409,7 +439,7 @@ fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> 
         solid: None,
         reason,
     };
-    for record in records {
+    for (place, record) in records.iter().enumerate() {
         if !own.streams {
             break;
         }
@@ -426,7 +456,7 @@ fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> 
             break;
         }
         own.scenery &= matches!(declared, Some(Declared::Scenery(_)));
-        let reach = declared.and_then(|declared| reach_of(decoded(record)?.as_ref(), declared));
+        let reach = declared.and_then(|declared| measure((index, place), record, declared));
         match (reach, declared) {
             (Some(reach), Some(Declared::Scaled(_) | Declared::Scenery(_))) => {
                 own.has_extent = true;
@@ -455,7 +485,14 @@ fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> 
 }
 
 impl Tree {
+    /// The components are measured: it may read files.
     pub(super) fn of(file: &SceneFile, reaches: &Reaches) -> Self {
+        Self::measured_by(file, reaches, &mut |_, record, declared| {
+            measure(record, declared)
+        })
+    }
+
+    pub(super) fn measured_by(file: &SceneFile, reaches: &Reaches, measure: Measure) -> Self {
         let objects = &file.objects;
         let by_id: HashMap<&str, usize> = objects
             .iter()
@@ -544,7 +581,7 @@ impl Tree {
             for value in object.props.values() {
                 named.read(Some(index), value);
             }
-            let mut own = own(object, &records, reaches);
+            let mut own = own(index, object, &records, reaches, measure);
             let is_solid = |record: &ComponentRecord| {
                 let declared = reaches.get(record.class_name.as_str());
                 matches!(declared, Some(Declared::Solid(_)))
@@ -727,6 +764,28 @@ impl<'a> References<'a> {
 
 /// A cell's key: its grid level, then its place.
 pub(super) type Place = (i32, [i64; 3]);
+
+/// Put each of `read` with the record of its component: the object in `file`, the
+/// place among its components, and how far that was measured to go.
+fn note_reaches(file: &mut SceneFile, read: Vec<((usize, usize), f32)>) {
+    let Some(components) = file.components.as_object_mut() else {
+        return;
+    };
+    for ((object, place), reach) in read {
+        let object = &file.objects[object];
+        // An object may bring its components itself.
+        let entries = components.entry(&object.id).or_insert_with(|| {
+            let records = component_records_of(&HashMap::new(), object).into_iter();
+            Value::Array(records.map(ComponentRecord::into_entry).collect())
+        });
+        // Those that `records_in` reads.
+        let records = entries.as_array_mut().into_iter().flatten();
+        let mut records = records.filter(|entry| entry["class_name"].is_string());
+        if let Some(record) = records.nth(place) {
+            record[REACH_KEY] = reach.into();
+        }
+    }
+}
 
 fn take_units(
     file: &mut SceneFile,
