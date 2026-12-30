@@ -34,6 +34,7 @@
 //! | [`GameBegan`] / [`GameEnded`] | global | the script driver, when play starts (after the roles spawned) and when it ends (before the roles go) |
 //! | [`RoleSpawned`] | global | the script driver, for each role entity it spawns (any registered role, the engine's or a plugin's) |
 //! | [`GameSaved`] / [`GameLoaded`] | global | the tick loop, when a save is on disk or failed / the script driver, when a saved game is back (the tick loop when it failed) |
+//! | [`SessionStarted`] / [`SessionEnded`] | global | the tick loop, when a multiplayer session this game asked for began or failed / is over |
 //! | [`PlayerJoined`] / [`PlayerLeft`] | global | the script driver, when a player starts to play the level, before their character is there / when they are gone, before it goes |
 //! | [`PossessionChanged`] | global | the script driver, when the local player's controller takes or releases its pawn |
 //!
@@ -312,6 +313,23 @@ pub struct GameLoaded {
     pub error: String,
 }
 
+/// A session this game asked for began (`error` is empty) or could not.
+/// `hosting` says whether this game is the server.
+#[pulsar_event(dynamic, name = "SessionStarted", crate = gamma)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionStarted {
+    pub hosting: bool,
+    pub error: String,
+}
+
+/// The session is over: `reason` says why, and is empty when this game left
+/// it.
+#[pulsar_event(dynamic, name = "SessionEnded", crate = gamma)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct SessionEnded {
+    pub reason: String,
+}
+
 /// A mouse button went down on something that takes the pointer for itself
 /// (`engine_backend::scene::game_hooks::PointerClaimRegistration`: an
 /// on-screen button), at window pixel `(x, y)`. Published instead of
@@ -374,6 +392,8 @@ pub fn builtin_events() -> Vec<(EventDescriptor, EventCategory)> {
         d::<PossessionChanged>(C::Gameplay),
         d::<GameSaved>(C::Lifecycle),
         d::<GameLoaded>(C::Lifecycle),
+        d::<SessionStarted>(C::Lifecycle),
+        d::<SessionEnded>(C::Lifecycle),
     ]
 }
 
@@ -389,8 +409,8 @@ mod tests {
         // RoleSpawned, PossessionChanged) and the two of saved games
         // (GameSaved, GameLoaded), MatchEnded, GamepadChanged,
         // ControllerChanged, the two of players who come and go (PlayerJoined,
-        // PlayerLeft), and TraitReplied.
-        assert_eq!(events.len(), 30);
+        // PlayerLeft), TraitReplied, and SessionStarted and SessionEnded.
+        assert_eq!(events.len(), 32);
         let hit = &events.iter().find(|(d, _)| d.name == "Hit").unwrap().0;
         assert_eq!(hit.id, Hit::stable_type_id());
         assert_eq!(
