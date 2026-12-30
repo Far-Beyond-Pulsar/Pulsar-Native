@@ -363,6 +363,9 @@ impl FileManagerDrawer {
             }
         }));
 
+        if let Some(root) = this.project_path.clone() {
+            crate::utils::references::read_ahead(root);
+        }
         this.scan_for_imports(window, cx);
         this.import_watch = this.watch_for_imports(window, cx);
         this
