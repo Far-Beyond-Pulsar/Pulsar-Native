@@ -167,3 +167,9 @@ Build.Requirements.InstallTask: "INSTALLIN %{name}"
 Build.Requirements.Downloading: "DOWNLOADIN %{source}"
 Build.Requirements.InstallFailed: "CANT INSTALL %{name}: %{error}"
 Build.Requirements.InstallStopped: "INSTALL STOPPD; LOOK AT TASKS WINDOW"
+
+# Platform maturity
+Build.Maturity.Supported: "SUPPORTD"
+Build.Maturity.Preview: "PREVIEW"
+Build.Maturity.Experimental: "EXPERIMENTAL"
+Build.Maturity.Legend: "SUPPORTD IZ WER GAMEZ BUILD AN RUN. PREVIEW IZ RITTEN BUT NOT CHECKD. EXPERIMENTAL NEVR RAN, OR CANT BUILD GAMEZ YET."

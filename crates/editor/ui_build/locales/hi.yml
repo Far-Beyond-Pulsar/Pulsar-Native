@@ -176,3 +176,9 @@ Build.Requirements.InstallTask: "%{name} इंस्टॉल हो रहा 
 Build.Requirements.Downloading: "%{source} डाउनलोड हो रहा है"
 Build.Requirements.InstallFailed: "%{name} इंस्टॉल नहीं हो सका: %{error}"
 Build.Requirements.InstallStopped: "इंस्टॉल रुक गया; कार्य विंडो देखें"
+
+# Platform maturity
+Build.Maturity.Supported: "समर्थित"
+Build.Maturity.Preview: "पूर्वावलोकन"
+Build.Maturity.Experimental: "प्रायोगिक"
+Build.Maturity.Legend: "समर्थित: इस प्लेटफ़ॉर्म पर गेम बिल्ड और चलाए जाते हैं। पूर्वावलोकन: लिखा गया है, पर अभी जाँचा नहीं गया। प्रायोगिक: कभी चलाया नहीं गया, या अभी गेम बिल्ड नहीं कर सकता।"
