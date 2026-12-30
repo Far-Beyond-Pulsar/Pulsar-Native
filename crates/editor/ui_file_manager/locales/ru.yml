@@ -140,3 +140,5 @@ FileManager.Import.WithLast: "Импортировать с последними
 FileManager.Import.ImportedNewFile: "Импортирован 1 новый файл"
 FileManager.Import.ImportedNewFiles: "Импортировано новых файлов: %{count}"
 FileManager.Import.AskNextTime: "Спросить в следующий раз"
+FileManager.PathsUpdated: "Файлы обновлены на новый путь: %{count}"
+FileManager.PathsNotUpdated: "Эти файлы всё ещё используют старый путь, измените их вручную: %{files}"

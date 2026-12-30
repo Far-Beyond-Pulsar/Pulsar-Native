@@ -140,3 +140,5 @@ FileManager.Import.WithLast: "Імпортувати з останніми на�
 FileManager.Import.ImportedNewFile: "Імпортовано 1 новий файл"
 FileManager.Import.ImportedNewFiles: "Імпортовано нових файлів: %{count}"
 FileManager.Import.AskNextTime: "Запитати наступного разу"
+FileManager.PathsUpdated: "Файли оновлено на новий шлях: %{count}"
+FileManager.PathsNotUpdated: "Ці файли досі використовують старий шлях, змініть їх вручну: %{files}"

@@ -360,7 +360,7 @@ pub fn handle_paste(d: &mut FileManagerDrawer, cx: &mut Context<FileManagerDrawe
     let Some(target) = d.selected_folder.clone() else {
         return;
     };
-    d.paste_into(&target, cx);
+    d.paste_updating(&target, cx);
 }
 
 pub fn handle_open_in_file_manager(

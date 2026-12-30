@@ -140,3 +140,5 @@ FileManager.Import.WithLast: "पिछली सेटिंग से आय�
 FileManager.Import.ImportedNewFile: "1 नई फ़ाइल आयात हुई"
 FileManager.Import.ImportedNewFiles: "%{count} नई फ़ाइलें आयात हुईं"
 FileManager.Import.AskNextTime: "अगली बार पूछें"
+FileManager.PathsUpdated: "नए पथ पर अपडेट की गई फ़ाइलें: %{count}"
+FileManager.PathsNotUpdated: "ये फ़ाइलें अब भी पुराने पथ का उपयोग करती हैं, इन्हें हाथ से बदलें: %{files}"
