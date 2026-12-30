@@ -70,6 +70,12 @@ pub fn render(model: &ProjectModel, index: &SdkIndex) -> Result<FileSet, SyncErr
         crate::paths::ROOT_MANIFEST.to_owned(),
         root.render().into_bytes(),
     );
+    if let Some(channel) = index.toolchain.as_ref().filter(|_| !model.own_toolchain) {
+        files.insert(
+            crate::paths::TOOLCHAIN.to_owned(),
+            crate::toolchain::render(channel).into_bytes(),
+        );
+    }
     for (rel, content) in game::render(model, &root)? {
         files.insert(rel, content.into_bytes());
     }
