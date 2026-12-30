@@ -103,7 +103,6 @@ impl PropertiesPanel {
             t!("LevelEditor.Properties.Title").to_string(),
             has_selection,
             t!("LevelEditor.Properties.Selected").to_string(),
-            "level-editor-properties-more",
             cx,
         )
     }

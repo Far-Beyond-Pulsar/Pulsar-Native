@@ -6,7 +6,6 @@
 1 icon-size crates/editor/ui_build/src/publisher.rs
 1 spacing crates/editor/ui_common/src/credits.rs
 1 spacing crates/editor/ui_common/src/menu/mod.rs
-1 tooltip crates/editor/ui_common/src/properties_inspector.rs
 2 spacing crates/editor/ui_common/src/reflected_list.rs
 1 spacing crates/editor/ui_core/src/app/agent_chat_panel/render_header.rs
 1 spacing crates/editor/ui_core/src/app/agent_chat_panel/render_items.rs
