@@ -325,7 +325,7 @@ fn prepare_process() {
     #[cfg(all(windows, target_arch = "aarch64"))]
     dxc::require_or_exit();
 
-    macos_permissions::ensure_accessibility_permission_blocking();
+    macos_permissions::ask_for_accessibility();
 
     println!(
         "If Pulsar Engine exits immediately, launch it from Pulsar Hub (https://github.com/Far-Beyond-Pulsar/Pulsar-Hub) or pass a project path manually with `--project-path <PROJECT_PATH>`."
