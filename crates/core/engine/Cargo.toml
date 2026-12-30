@@ -12,6 +12,8 @@ ignored = [
     "pulsar_language",
     "pulsar_workspace_hack",
     "rfd",
+    # Named only to turn on its `std` feature on macOS.
+    "rustix",
 ]
 
 [[bin]]
@@ -181,10 +183,6 @@ pulsar_language = { workspace = true }
 
 [lints]
 workspace = true
-
-# Named only to turn on its `std` feature on macOS.
-[package.metadata.cargo-shear]
-ignored = ["rustix"]
 
 [package.metadata.bundle]
 name = "Pulsar"
