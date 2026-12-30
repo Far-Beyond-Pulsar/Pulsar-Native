@@ -161,6 +161,9 @@ pub mod time;
 // `TickLoop::register_native_actor`.
 pub mod scripts;
 
+// `NativeScriptComponent`: actors of a script crate that a level places.
+pub mod placed_actors;
+
 // Cross-object reference resolution for blueprint graphs: the one
 // implementation BOTH compile targets call (VM trampolines + generated Rust).
 pub mod script_refs;
