@@ -13999,6 +13999,7 @@ dependencies = [
  "plugin_editor_api",
  "pulsar_platforms",
  "pulsar_plugins",
+ "smol",
 ]
 
 [[package]]
@@ -15480,6 +15481,7 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "pulsar_content",
+ "pulsar_download",
  "pulsar_plugins",
  "pulsar_settings",
  "serde_json",
@@ -17744,14 +17746,17 @@ dependencies = [
  "pulsar-config",
  "pulsar_download",
  "pulsar_language",
+ "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_project",
  "pulsar_settings",
  "rust-i18n",
  "serde_json",
  "sha2",
+ "smol",
  "tar",
  "tempfile",
+ "toml 1.2.3+spec-1.1.0",
  "tracing",
  "zip",
 ]

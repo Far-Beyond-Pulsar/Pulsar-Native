@@ -108,6 +108,7 @@ fn version_in_lock(lock: &str, package: &str) -> Option<String> {
 /// the Rust language plugin's tool (the layer gate, `architecture/layers.toml`); the check itself belongs in that
 /// plugin and moves there with it.
 const TOOLCHAIN_MANAGER: &str = concat!("rust", "up");
+const NO_AUTO_INSTALL: &str = concat!("RUST", "UP_AUTO_INSTALL");
 
 /// The Rust standard library of `platform`, on the toolchain that builds the
 /// project at `project_root` (a project's own toolchain file is honoured, so
@@ -121,8 +122,10 @@ pub fn std_target(platform: TargetPlatform, project_root: &Path) -> Requirement 
     };
     let name = format!("Standard library for {triple}");
     let query = |args: &'static [&'static str]| {
-        smol::block_on(tool::run_in(
+        // A check must not start downloading the toolchain the project pins.
+        smol::block_on(tool::run_with(
             project_root,
+            &[(NO_AUTO_INSTALL.to_owned(), "0".to_owned())],
             TOOLCHAIN_MANAGER,
             args,
             QUERY_TIMEOUT,

@@ -14,7 +14,7 @@ use ui::button::Button;
 use ui::{Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex};
 use ui_common::tokens;
 
-use super::installs::{Installs, State};
+use super::installs::{InstallHost, Installs, State, install};
 use super::{BuildConfiguratorWindow, Palette};
 use crate::text::platform_label;
 
@@ -143,12 +143,12 @@ fn note(text: String, p: Palette) -> AnyElement {
 
 /// One requirement: whether it is there, and if not, what is wrong, how to
 /// get it and, when the platform offers to install it, a button that does.
-fn row(
+pub(crate) fn row<H: InstallHost>(
     platform: TargetPlatform,
     requirement: &Requirement,
     installs: &Installs,
     p: Palette,
-    cx: &mut Context<BuildConfiguratorWindow>,
+    cx: &mut Context<H>,
 ) -> AnyElement {
     let offer = (!matches!(requirement.state, RequirementState::Met(_)))
         .then_some(requirement.install.as_ref())
@@ -189,13 +189,13 @@ fn row(
 
 /// What installing would fetch, from where and under which licence, and the
 /// button that does it.
-fn install_offer(
+fn install_offer<H: InstallHost>(
     platform: TargetPlatform,
     requirement: &str,
     offer: &Install,
     installs: &Installs,
     p: Palette,
-    cx: &mut Context<BuildConfiguratorWindow>,
+    cx: &mut Context<H>,
 ) -> AnyElement {
     let key = (platform, requirement.to_owned());
     let (running, failed) = match installs.state(&key) {
@@ -203,26 +203,32 @@ fn install_offer(
         Some(State::Failed(error)) => (None, Some(error.clone())),
         None => (None, None),
     };
+    // A size of zero is an install that downloads nothing of its own to count.
     let label = match running {
+        Some(_) if offer.size == 0 => t!("Build.Requirements.Running"),
         Some(percent) => t!("Build.Requirements.Installing", percent = percent),
         None => t!("Build.Requirements.Install"),
+    };
+    let what = if offer.size == 0 {
+        t!(
+            "Build.Requirements.OfferRuns",
+            name = &offer.name,
+            licence = &offer.licence
+        )
+    } else {
+        t!(
+            "Build.Requirements.Offer",
+            name = &offer.name,
+            size = megabytes(offer.size),
+            licence = &offer.licence
+        )
     };
     let id = SharedString::from(format!("bc-install-{platform:?}-{requirement}"));
     let chosen = offer.clone();
     v_flex()
         .gap_1()
         .items_start()
-        .child(
-            div().text_color(p.muted).child(
-                t!(
-                    "Build.Requirements.Offer",
-                    name = &offer.name,
-                    size = megabytes(offer.size),
-                    licence = &offer.licence
-                )
-                .to_string(),
-            ),
-        )
+        .child(div().text_color(p.muted).child(what.to_string()))
         .child(div().text_color(p.muted).child(offer.source.clone()))
         .child(
             Button::new(id)
@@ -230,7 +236,7 @@ fn install_offer(
                 .label(label.to_string())
                 .disabled(running.is_some())
                 .on_click(cx.listener(move |this, _, _, cx| {
-                    this.install(key.clone(), chosen.clone(), cx);
+                    install(this, key.clone(), chosen.clone(), cx);
                 })),
         )
         .children(failed.map(|error| {

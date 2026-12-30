@@ -196,42 +196,9 @@ pub fn support_for(platform: TargetPlatform) -> Option<&'static PlatformSupport>
     pulsar_plugins::registered::<PlatformSupport>().find(|s| (s.handles)(platform))
 }
 
-/// Check what `context`'s target needs and give the settings to build it
-/// with, so a build with something missing stops before Cargo, saying what.
-/// A target no plugin handles is built with plain Cargo.
-pub fn preflight(context: &TargetContext<'_>) -> Result<BuildSettings, String> {
-    match support_for(context.platform) {
-        Some(support) => checked(support, context),
-        None => Ok(BuildSettings::default()),
-    }
-}
-
-fn checked(
-    support: &PlatformSupport,
-    context: &TargetContext<'_>,
-) -> Result<BuildSettings, String> {
-    let missing: Vec<String> = (support.requirements)(context)
-        .into_iter()
-        .filter_map(|requirement| match requirement.state {
-            RequirementState::Missing { problem, remedy } => {
-                Some(format!("{}: {problem}\n    {remedy}", requirement.name))
-            }
-            _ => None,
-        })
-        .collect();
-    if !missing.is_empty() {
-        return Err(format!(
-            "{} cannot be built on this machine yet:\n\n{}",
-            context.platform.label(),
-            missing.join("\n")
-        ));
-    }
-    (support.build_settings)(context)
-}
-
-/// The settings Cargo needs for `context`'s target, without checking its
-/// requirements: for a build for this machine, where Cargo itself says what
-/// is missing. A target no plugin handles needs none.
+/// The settings Cargo needs for `context`'s target. Its requirements are
+/// checked first ([`crate::missing_requirements`]). A target no plugin handles
+/// needs none.
 pub fn build_settings(context: &TargetContext<'_>) -> Result<BuildSettings, String> {
     match support_for(context.platform) {
         Some(support) => (support.build_settings)(context),
@@ -277,55 +244,4 @@ pub fn scan() -> Option<Vec<Pin<Box<dyn Future<Output = ()> + Send>>>> {
             })
             .collect(),
     )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn support(requirements: fn(&TargetContext<'_>) -> Vec<Requirement>) -> PlatformSupport {
-        PlatformSupport {
-            origin: "test",
-            id: "test",
-            label: "Test",
-            handles: |_| true,
-            requirements,
-            build_settings: |_| {
-                Ok(BuildSettings {
-                    env: vec![("CC".into(), "found".into())],
-                })
-            },
-            prepare: None,
-            devices: None,
-            package: None,
-            ship: None,
-        }
-    }
-
-    fn context() -> TargetContext<'static> {
-        TargetContext {
-            platform: TargetPlatform::AndroidAarch64,
-            project_root: Path::new("."),
-        }
-    }
-
-    #[test]
-    fn something_missing_stops_the_build_and_says_how_to_get_it() {
-        let support = support(|_| {
-            vec![
-                Requirement::met("SDK", "here"),
-                Requirement::missing("NDK", "not found", "install it"),
-            ]
-        });
-        let error = checked(&support, &context()).unwrap_err();
-        assert!(error.contains("NDK: not found"), "{error}");
-        assert!(error.contains("install it"), "{error}");
-        assert!(!error.contains("SDK:"), "{error}");
-    }
-
-    #[test]
-    fn what_could_not_be_checked_does_not_stop_a_build() {
-        let support = support(|_| vec![Requirement::unknown("Rust target", "no rustup")]);
-        assert_eq!(checked(&support, &context()).unwrap().env.len(), 1);
-    }
 }
