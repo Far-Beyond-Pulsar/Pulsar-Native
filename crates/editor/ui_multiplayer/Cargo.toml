@@ -4,9 +4,6 @@ version = "0.1.0"
 edition = "2021"
 publish = false
 
-[package.metadata.cargo-shear]
-ignored = ["ui_common"]
-
 [dependencies]
 # The project-wide editing session this window starts, joins, shows and leaves.
 project_session = { workspace = true }
