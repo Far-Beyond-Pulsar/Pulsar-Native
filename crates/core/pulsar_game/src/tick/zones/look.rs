@@ -7,17 +7,19 @@ use engine_backend::scene::hierarchy_transform::world_transform_of;
 use engine_backend::scene::{is_one_servers, SceneWorldExt};
 use pulsar_class::replication::{self, Copied, ReplicationComponent};
 use pulsar_scenedb::{Entity, World};
-use pulsar_world_registry::pulsar_scene_model::aboard::{Aboard, Rooms};
+use pulsar_world_registry::pulsar_scene_model::aboard::{rooms, Aboard, Rooms};
 use pulsar_world_registry::pulsar_scene_model::attachments;
 
+use super::frames::Loose;
 use super::shared::is_on_every_server;
-use super::{Zoned, EDGE, OF_A_PLAYER};
+use super::{Zoned, AT_ONCE, EDGE, OF_A_PLAYER};
 use crate::net::NetSession;
 use crate::roles::RoleEntity;
 use crate::save::capture::Savable;
 use crate::save::track::ChangeTracker;
 use crate::scripting::driver::{Going, PlayerSpawn};
-use crate::zones::map::FIRST;
+use crate::zones::grounds::{is_frame_of, Grounds};
+use crate::zones::map::{Ground, FIRST};
 use crate::zones::Zone;
 
 /// Rooms in rooms past this many are not followed further out.
@@ -34,6 +36,9 @@ pub(super) struct Look<'w> {
     /// one goes.
     pub aboard: OnceCell<HashMap<Entity, Vec<Entity>>>,
     pub world: &'w World,
+    pub grounds: Grounds<'w>,
+    /// Everything is looked at, not only what moved.
+    pub all: bool,
     pub tracker: &'w ChangeTracker,
     pub going: BTreeMap<Zone, Going>,
     /// Objects that go by themselves, and were looked at with all that is in
@@ -43,23 +48,78 @@ pub(super) struct Look<'w> {
     pub room: usize,
 }
 
-impl Look<'_> {
+impl<'w> Look<'w> {
+    pub fn new(
+        zoned: &'w Zoned,
+        net: Option<&'w NetSession>,
+        world: &'w World,
+        tracker: &'w ChangeTracker,
+    ) -> Self {
+        Self {
+            zoned,
+            net,
+            rooms: rooms(world),
+            aboard: OnceCell::new(),
+            world,
+            grounds: Grounds::new(world, &zoned.map),
+            all: true,
+            tracker,
+            going: BTreeMap::new(),
+            seen: HashSet::new(),
+            room: AT_ONCE,
+        }
+    }
+
+    /// What is on the frames of the map without being under them, and where: all
+    /// that goes from zone to zone by itself.
+    pub fn loose_on_frames(&self) -> Vec<Loose> {
+        let mut loose = Vec::new();
+        let mut folders = vec![None];
+        while let Some(folder) = folders.pop() {
+            for object in self.world.children_of(folder) {
+                if is_frame_of(&self.zoned.map, self.world, object) {
+                    continue;
+                }
+                if self.zoned.folders.has(self.world, object) {
+                    folders.push(Some(object));
+                    continue;
+                }
+                let on = self.grounds.of(object).map(|on| on.ground);
+                let Some(on) = on.filter(|on| *on != Ground::Level) else {
+                    continue;
+                };
+                if !self.is_a_players(object) && !self.goes_by_itself(object) {
+                    continue;
+                }
+                let place = self.grounds.transform_on(object, on);
+                let was = world_transform_of(self.world, object).map(|it| it.position.into());
+                if let (Some(place), Some(was)) = (place, was) {
+                    loose.push(Loose {
+                        object,
+                        on,
+                        place,
+                        was,
+                    });
+                }
+            }
+        }
+        loose
+    }
+
     /// The zone `object` is in, if that is another one and it is well inside.
     fn elsewhere(&self, object: Entity) -> Option<Zone> {
-        let Zoned { map, me, .. } = self.zoned;
+        let Zoned { me, .. } = self.zoned;
         if self.is_copy(object) {
             // Whoever has the ship is to have who boards it.
             if let Some(zone) = self.net.and_then(|net| net.zone_of_copy(object)) {
                 return Some(zone);
             }
         }
-        let Some(transform) = world_transform_of(self.world, object) else {
+        if self.grounds.of(object).is_none() {
             // It is nowhere, and belongs to whoever has it.
             return self.zoned.is_bare().then_some(FIRST);
-        };
-        let place = transform.position;
-        let outside = map.area(*me).distance(place) > EDGE;
-        outside.then(|| map.at(place)).filter(|zone| zone != me)
+        }
+        self.grounds.elsewhere(object, *me, EDGE)
     }
 
     /// What `object` goes with.
@@ -77,6 +137,10 @@ impl Look<'_> {
         let mut rooms = self.rooms.iter();
         let Aboard { of, leaving } = rooms.find_map(|it| it.around(self.world, object))?;
         let top = self.top_of(of);
+        if self.zoned.folders.has(self.world, top) {
+            // Such as a planet: it stays, and what is on it goes by itself.
+            return None;
+        }
         let goes = if self.is_copy(top) {
             // Who only stands in the doorway of another zone's is not in it.
             !leaving
@@ -145,6 +209,10 @@ impl Look<'_> {
         }
         if !self.zoned.folders.has(self.world, object) {
             return self.look_at(object);
+        }
+        // What is on a frame did not move because that did.
+        if !self.all && is_frame_of(&self.zoned.map, self.world, object) {
+            return;
         }
         for inside in self.world.children_of(Some(object)) {
             self.at_thing(inside);

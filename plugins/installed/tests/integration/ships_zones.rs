@@ -188,7 +188,7 @@ fn a_ship_takes_all_that_is_loose_in_it_to_the_next_zone() {
     let (mut before, mut cuts) = (BTreeMap::new(), 0);
     until(&mut games, "the ship is in the east", |games| {
         let [west, east] = [&games[WEST], &games[EAST]].map(|game| owned(game, &ids));
-        for (id, _) in &west {
+        for id in west.keys() {
             assert!(!east.contains_key(id), "both have {id}");
         }
         // Never one without the others.
