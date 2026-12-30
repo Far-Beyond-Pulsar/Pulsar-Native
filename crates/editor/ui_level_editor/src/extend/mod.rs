@@ -45,7 +45,7 @@ pub use commands::{ExtensionCommand, ExtensionUndo};
 pub use plugin_state::{PluginState, PluginStates};
 pub use starter_content::*;
 
-use crate::commands::{CommandResult, SceneCommand, TypedComponent, execute_command};
+use crate::commands::{execute_command, CommandResult, SceneCommand, TypedComponent};
 use crate::scene_edit::{ObjectType, SceneObjectData, Transform};
 use crate::state::LevelEditorState;
 use crate::tool_modes::ToolMode;
@@ -1000,10 +1000,10 @@ extension_point!(
 /// The shared editor state the panels hold.
 pub type SharedState = Arc<parking_lot::RwLock<LevelEditorState>>;
 
-pub use crate::ui::SetToolMode;
 /// The shell's pieces a plugin's panels reuse: the frame pump that polls
 /// the shared state, and the action that switches tool modes.
 pub use crate::ui::frame_pump::spawn_frame_pump;
+pub use crate::ui::SetToolMode;
 
 /// The extensions a level file dialog offers: the editor's own and every
 /// registered kind's.

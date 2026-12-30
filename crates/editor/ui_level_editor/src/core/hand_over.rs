@@ -17,9 +17,9 @@ use level_files::SplitLevel;
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
+use crate::scene_edit::{level_io, split_files, LevelEditorCameraState, ObjectId};
+use crate::ui::save::{snapshot, SaveKind};
 use crate::LevelEditorState;
-use crate::scene_edit::{LevelEditorCameraState, ObjectId, level_io, split_files};
-use crate::ui::save::{SaveKind, snapshot};
 
 /// Names the folder an editor before this one wrote.
 pub const CONTINUE_FROM: &str = "PULSAR_CONTINUE_FROM";
@@ -257,7 +257,7 @@ fn take_from(levels: &mut Vec<Level>, path: Option<&Path>) -> Option<Level> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::commands::{SceneCommand, execute_command};
+    use crate::commands::{execute_command, SceneCommand};
     use crate::scene_edit::{ObjectType, SceneObjectData, Transform};
 
     fn add(state: &Arc<RwLock<LevelEditorState>>, name: &str) {
