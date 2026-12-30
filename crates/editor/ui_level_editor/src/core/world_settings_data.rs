@@ -46,6 +46,14 @@ impl WorldSettingsData {
         self.values.get(StreamingSettings::SPLIT_KEY) == Some(&Value::Bool(true))
     }
 
+    /// From how far an object with the load range `metres` comes in, in metres,
+    /// when neither its size nor its sound asks for more. `None` for a level that
+    /// does not stream, and before the engine picked its sizes.
+    pub(crate) fn range_for(&self, metres: f64) -> Option<f64> {
+        let sizes = StreamingSettings::known_for(&Value::Object(self.values.clone()))?;
+        Some(sizes.range_for(metres))
+    }
+
     /// Remember what the engine picked for a level that leaves both sizes of its
     /// cells to it: the size then stays until the level clearly outgrows it.
     pub(crate) fn keep_picked_sizes(&mut self, sizes: StreamingSettings) {
