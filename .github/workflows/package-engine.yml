@@ -13,6 +13,10 @@ on:
         description: The Pulsar-Native commit to build (default, the one that started the run)
         type: string
         default: ""
+      optional_platforms:
+        description: Platforms (space separated, e.g. macos-arm64) whose engine build may fail or find no machine without failing the run
+        type: string
+        default: ""
       build_relay: &build_relay
         description: Build the relay too
         type: boolean
@@ -39,6 +43,7 @@ jobs:
   package:
     name: ${{ matrix.platform }}
     runs-on: ${{ matrix.os }}
+    continue-on-error: ${{ contains(inputs.optional_platforms, matrix.platform) }}
     timeout-minutes: 300
     strategy:
       fail-fast: false
