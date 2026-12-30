@@ -38,6 +38,7 @@ pub mod events;
 pub mod file_index;
 pub mod import_options;
 pub mod picker;
+pub mod private_paths;
 pub mod project_temp;
 pub mod providers;
 pub mod read_ahead;

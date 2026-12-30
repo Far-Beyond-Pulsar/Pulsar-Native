@@ -1,4 +1,6 @@
-//! Taking the player's name out of text that they may send to somebody.
+//! Taking the person's name out of text that they may send to somebody: a
+//! released game's log and crash report (`pulsar_game`), and the files of the
+//! editor's reports ([`crate::crash_reports`]).
 //!
 //! A path below the player's own folder names them (`C:\Users\Ann Smith\...`).
 
@@ -8,12 +10,12 @@ use std::path::Path;
 /// Shorter folders (`/`, `/root`'s parent) name nobody, and are part of others.
 const SHORTEST: usize = 4;
 
-/// The texts that say who the player is, each with what is written instead.
+/// The texts that say who the person is, each with what is written instead.
 #[derive(Clone, Debug, Default)]
-pub(super) struct Private(Vec<(Vec<u8>, &'static str)>);
+pub struct Private(Vec<(Vec<u8>, &'static str)>);
 
 impl Private {
-    pub(super) fn of<'a>(folders: impl IntoIterator<Item = (&'a str, &'static str)>) -> Self {
+    pub fn of<'a>(folders: impl IntoIterator<Item = (&'a str, &'static str)>) -> Self {
         let mut found = Vec::new();
         for (folder, instead) in folders {
             let folder = folder.trim_end_matches(['/', '\\']);
@@ -37,9 +39,9 @@ impl Private {
         Self(found)
     }
 
-    /// The player's own folder and the one for temporary files, which is often
+    /// The person's own folder and the one for temporary files, which is often
     /// inside it and written in a short form (`C:\Users\ANNSMI~1\...`).
-    pub(super) fn of_this_player() -> Self {
+    pub fn of_this_user() -> Self {
         let home = directories::BaseDirs::new().map(|dirs| dirs.home_dir().to_path_buf());
         let temporary = std::env::temp_dir();
         let short_home = temporary
@@ -60,7 +62,7 @@ impl Private {
     }
 
     /// `text` with none of them in it.
-    pub(super) fn without<'a>(&self, text: &'a [u8]) -> Cow<'a, [u8]> {
+    pub fn without<'a>(&self, text: &'a [u8]) -> Cow<'a, [u8]> {
         let mut out: Option<Vec<u8>> = None;
         let (mut at, mut kept) = (0, 0);
         while at < text.len() {
@@ -84,7 +86,7 @@ impl Private {
         }
     }
 
-    pub(super) fn without_in(&self, text: &str) -> String {
+    pub fn without_in(&self, text: &str) -> String {
         String::from_utf8_lossy(&self.without(text.as_bytes())).into_owned()
     }
 }

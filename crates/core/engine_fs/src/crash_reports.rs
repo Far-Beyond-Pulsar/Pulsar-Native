@@ -7,6 +7,9 @@
 //! `<appdata>/crash-reports/`: a summary, the end of that run's log and, when
 //! the program wrote one to [`dump_path`], a native crash dump.
 //!
+//! People attach a report's files to a public issue, so the log and the
+//! summary leave out the person's home folder ([`Private`]).
+//!
 //! A failure the program lives through, such as a lost GPU device, gets a
 //! report at once ([`record_incident`]).
 //!
@@ -23,6 +26,8 @@ use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
+
+use crate::private_paths::Private;
 
 /// The summary in a report folder.
 pub const REPORT_FILE: &str = "report.txt";
@@ -247,7 +252,9 @@ fn write_report(
     dump: Option<&Path>,
 ) -> io::Result<Report> {
     fs::create_dir_all(folder)?;
+    let private = Private::of_this_user();
     let tail = tail_of(&run.log, LOG_TAIL_BYTES).unwrap_or_default();
+    let tail = private.without(&tail);
     fs::write(folder.join(LOG_FILE), &tail)?;
     let dumped = dump.is_some_and(|dump| {
         fs::metadata(dump).is_ok_and(|data| data.len() > 0)
@@ -275,8 +282,9 @@ fn write_report(
          Native crash dump: {dump}\n\
          GPU device lost: {lost}\n\
          Last panic logged: {panic}\n\n\
-         This report is on your computer only: nothing was sent. The log and the dump hold \
-         file paths and can hold data from your project, so look before you share them.\n",
+         This report is on your computer only: nothing was sent. In this file and the log, your \
+         home folder is written as ~. The log can still hold other paths and data from your \
+         project, and the dump holds what was in memory, so look before you share them.\n",
         stamp = run.stamp,
         version = run.version,
         os = std::env::consts::OS,
@@ -285,7 +293,7 @@ fn write_report(
         lost = if device_lost { "yes" } else { "no" },
         panic = panic.as_deref().unwrap_or("none"),
     );
-    fs::write(folder.join(REPORT_FILE), text)?;
+    fs::write(folder.join(REPORT_FILE), private.without_in(&text))?;
     Ok(Report {
         folder: folder.to_path_buf(),
         kind,
@@ -300,6 +308,12 @@ fn tail_of(path: &Path, bytes: u64) -> io::Result<Vec<u8>> {
     file.seek(SeekFrom::Start(length.saturating_sub(bytes)))?;
     let mut tail = Vec::new();
     file.take(bytes).read_to_end(&mut tail)?;
+    // A cut can fall inside a path, which would then be left in: start at a
+    // whole line.
+    if length > bytes {
+        let whole = tail.iter().position(|byte| *byte == b'\n');
+        tail.drain(..whole.map_or(tail.len(), |end| end + 1));
+    }
     Ok(tail)
 }
 
@@ -461,6 +475,35 @@ mod tests {
         assert_eq!(kept, log);
         let fourth = Recorder::start(appdata.path(), run(appdata.path(), "fourth", ""));
         assert!(fourth.reports.is_empty(), "{:?}", fourth.reports);
+    }
+
+    #[test]
+    fn a_report_leaves_out_the_home_folder() {
+        let appdata = tempfile::tempdir().expect("a temporary folder");
+        let home = directories::BaseDirs::new()
+            .expect("a home folder")
+            .home_dir()
+            .display()
+            .to_string();
+        let log = format!("thread 'main' panicked at src/a.rs:1:2:\ncannot read {home}/a.level\n");
+        let first = Recorder::start(appdata.path(), run(appdata.path(), "first", &log));
+        drop(first);
+        let second = Recorder::start(appdata.path(), run(appdata.path(), "second", ""));
+        let folder = &second.reports[0].folder;
+        for file in [REPORT_FILE, LOG_FILE] {
+            let text = fs::read_to_string(folder.join(file)).expect("the file");
+            assert!(!text.contains(&home), "{text}");
+            assert!(text.contains("cannot read ~/a.level"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_long_log_is_cut_at_a_whole_line() {
+        let folder = tempfile::tempdir().expect("a temporary folder");
+        let path = folder.path().join("a.log");
+        fs::write(&path, "first line\nsecond\nthird\n").expect("the log is written");
+        assert_eq!(tail_of(&path, 10).expect("the tail"), b"third\n");
+        assert_eq!(tail_of(&path, 100).expect("all").len(), 24);
     }
 
     #[test]
