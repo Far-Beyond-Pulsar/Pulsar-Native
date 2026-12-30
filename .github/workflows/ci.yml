@@ -328,6 +328,11 @@ jobs:
       - name: SceneDB graphics-free core guard (CONTRACTS C0)
         run: cargo check --locked -p scenedb_api -p scenedb_impl --no-default-features
 
+      # Nothing else compiles for the browser, whose code and dependencies differ.
+      - name: A game without its renderer compiles for the browser
+        if: ${{ !cancelled() }}
+        run: scripts/check-web.sh
+
       - name: SceneDB GPU byte layout and library tests (CONTRACTS C5)
         if: ${{ steps.version.outputs.tests == 'true' }}
         shell: bash
@@ -451,7 +456,7 @@ jobs:
       - name: Packaging smoke test
         run: |
           cargo build $PROFILE -p pulsar_package $IMPL --all-targets
-          cargo test $PROFILE -p pulsar_package $IMPL --test smoke -- --nocapture
+          cargo test $PROFILE -p pulsar_package $IMPL --test smoke --test required_component -- --nocapture
 
       # A released game that crashes leaves a report. How a crash is caught differs on every system,
       # so this is the one lane that runs it on all three. The tests run these examples.

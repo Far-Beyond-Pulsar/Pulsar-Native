@@ -52,6 +52,10 @@ impl ProjectFileIndex {
         match self.never {}
     }
 
+    pub(crate) fn follow_move(&self, _from: &Path, _to: &Path) -> Result<()> {
+        match self.never {}
+    }
+
     pub fn refresh_path(&self, _path: &Path) -> Result<()> {
         match self.never {}
     }

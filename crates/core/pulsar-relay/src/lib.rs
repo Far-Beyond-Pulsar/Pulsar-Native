@@ -20,7 +20,6 @@
 //!
 //! - **HTTP Server** - REST API + WebSocket signaling (port 8080)
 //! - **QUIC Relay** - Encrypted relay for peer traffic (port 8443)
-//! - **UDP Punch** - NAT traversal coordinator (port 7000)
 //! - **Metrics** - Prometheus endpoint (port 9090)
 //!
 //! ## Quick Start
@@ -70,7 +69,7 @@ pub use metrics::METRICS;
 pub use persistence::PersistenceLayer;
 pub use pulsar_multiplayer_core::session::Role;
 pub use session::SessionStore;
-pub use transport::{QuicServer, TcpSimultaneousOpen, UdpHolePuncher};
+pub use transport::{QuicServer, TcpSimultaneousOpen};
 
 #[cfg(test)]
 pub(crate) fn init_test_crypto() {

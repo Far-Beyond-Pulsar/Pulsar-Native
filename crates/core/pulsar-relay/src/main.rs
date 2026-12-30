@@ -3,7 +3,6 @@
 //! This binary starts the complete Pulsar Relay service including:
 //! - HTTP admin server (health, metrics, session management)
 //! - QUIC relay server
-//! - UDP hole punching coordinator
 //! - WebSocket rendezvous signaling
 //! - Session garbage collection
 //! - Telemetry and metrics collection

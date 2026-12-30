@@ -24,6 +24,9 @@ use std::sync::{Arc, Mutex, OnceLock, RwLock};
 
 use helio::{IntoGraph, PipelineFactory, PipelineInfo, RenderPipelineRegistry};
 
+use super::pipeline_coverage::left_out;
+pub use super::pipeline_coverage::left_out_of;
+
 /// Project-relative suffix of a render-graph asset.
 pub const RENDER_GRAPH_EXTENSION: &str = "rendergraph";
 
@@ -374,6 +377,7 @@ pub fn refresh_project_pipelines(project_root: &std::path::Path) -> ProjectGraph
     let mut bumped: Vec<String> = Vec::new();
     let mut report = ProjectGraphReport::default();
     let mut failed_now: HashMap<String, String> = HashMap::new();
+    let mut left_out_now: HashMap<String, Vec<String>> = HashMap::new();
     for path in engine_fs::virtual_fs::find_by_extension(project_root, RENDER_GRAPH_EXTENSION) {
         // The id a level stores is the project-relative path.
         let relative = path
@@ -406,6 +410,7 @@ pub fn refresh_project_pipelines(project_root: &std::path::Path) -> ProjectGraph
         let changed = build_keys().lock().map_or(true, |mut keys| {
             keys.insert(id.clone(), built) != Some(built)
         });
+        left_out_now.insert(id.clone(), left_out(&asset, &nodes));
         let label = if asset.name.trim().is_empty() {
             relative
                 .file_stem()
@@ -451,6 +456,7 @@ pub fn refresh_project_pipelines(project_root: &std::path::Path) -> ProjectGraph
     if let Ok(mut failures) = failures().lock() {
         *failures = failed_now;
     }
+    super::pipeline_coverage::set(left_out_now);
     // A graph whose file is gone forgets its key, so a new file of that path is new.
     if let Ok(mut keys) = build_keys().lock() {
         keys.retain(|id, _| report.registered.contains(id));

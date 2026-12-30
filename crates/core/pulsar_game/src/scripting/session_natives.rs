@@ -11,7 +11,7 @@ use pulsar_script_vm::{Host, NativeFn, NativeRegistration};
 
 use super::game_natives::request;
 use crate::game_control::HostRequest;
-use crate::net::standing;
+use crate::net::{found, standing, FoundGames};
 
 /// Called by [`new_runtime`](super::new_runtime) so the linker keeps this
 /// module's registrations in every host that builds the engine's runtime.
@@ -47,8 +47,8 @@ inventory::submit! {
         build: || {
             NativeFn::builder("session::join")
                 .doc(
-                    "Join the multiplayer game at `address` (`host:port`). The game goes on as \
-                     it is until the server answers; then the current level ends and the \
+                    "Join the multiplayer game at `address`: `host:port`, the join code its host \
+                     was given, or what `GamesFound` or `InvitationAccepted` brought. The game goes on as it is until the server answers; then the current level ends and the \
                      server's loads. The event `SessionStarted` says whether it worked, with \
                      an error text that is empty when it did.",
                 )
@@ -115,6 +115,171 @@ inventory::submit! {
                 .attr("category", "Multiplayer")
                 .attr("display_name", "Get Remote Player Count")
                 .build(|host: &mut Host<'_>| standing(host.world()).remote_players as i64)
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("session::join_code")
+                .doc(
+                    "What players give to Join Game to join the game hosted here without \
+                     knowing its address, like `7KQ2-M9XD`. Empty when this game does not \
+                     host, when no session service is set up (Project Settings, \
+                     Multiplayer), and until the service answered: the event \
+                     `JoinCodeChanged` says when that is.",
+                )
+                .side_effect_free()
+                .attr("category", "Multiplayer")
+                .attr("display_name", "Get Join Code")
+                .build(|host: &mut Host<'_>| {
+                    standing(host.world()).code.unwrap_or_default()
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("session::find")
+                .doc("Look for games to join, with the project's session service. The event `GamesFound` answers, and `session::found_games` has the games.")
+                .attr("category", "Multiplayer")
+                .attr("display_name", "Find Games")
+                .build(|| request("session::find", HostRequest::FindSessions))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("session::invite")
+                .doc("Let the player choose friends to invite to this session, in the window of the session service.")
+                .attr("category", "Multiplayer")
+                .attr("display_name", "Invite Friends")
+                .build(|| request("session::invite", HostRequest::InviteFriends))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("session::found_games")
+                .doc("The games that the last Find Games found, each as the address that Join Game takes.")
+                .side_effect_free()
+                .attr("category", "Multiplayer")
+                .attr("display_name", "Get Found Games")
+                .build(|host: &mut Host<'_>| -> Vec<String> {
+                    let mut games = host.world().query::<&FoundGames>();
+                    let games = games.next().map(|(_, FoundGames(games))| games);
+                    let games = games.into_iter().flatten();
+                    games.map(|game| game.address.clone()).collect()
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("session::found_name")
+                .doc("What a list calls the found game at `address`, such as its host.")
+                .side_effect_free()
+                .attr("category", "Multiplayer")
+                .attr("display_name", "Get Found Game Name")
+                .params(["address"])
+                .build(|host: &mut Host<'_>, address: String| {
+                    let game = found(host.world(), &address);
+                    game.map(|game| game.name.clone()).unwrap_or_default()
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("session::found_level")
+                .doc("The level of the found game at `address`.")
+                .side_effect_free()
+                .attr("category", "Multiplayer")
+                .attr("display_name", "Get Found Game Level")
+                .params(["address"])
+                .build(|host: &mut Host<'_>, address: String| {
+                    let game = found(host.world(), &address);
+                    game.map(|game| game.level.clone()).unwrap_or_default()
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("session::found_players")
+                .doc("How many players are in the found game at `address`.")
+                .side_effect_free()
+                .attr("category", "Multiplayer")
+                .attr("display_name", "Get Found Game Players")
+                .params(["address"])
+                .build(|host: &mut Host<'_>, address: String| {
+                    let game = found(host.world(), &address);
+                    game.map(|game| game.players as i64).unwrap_or_default()
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("session::found_max_players")
+                .doc("How many players the found game at `address` takes.")
+                .side_effect_free()
+                .attr("category", "Multiplayer")
+                .attr("display_name", "Get Found Game Max Players")
+                .params(["address"])
+                .build(|host: &mut Host<'_>, address: String| {
+                    let game = found(host.world(), &address);
+                    game.map(|game| game.max_players as i64).unwrap_or_default()
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("session::found_has_password")
+                .doc("Whether joining the found game at `address` takes a password.")
+                .side_effect_free()
+                .attr("category", "Multiplayer")
+                .attr("display_name", "Does Found Game Have Password")
+                .params(["address"])
+                .build(|host: &mut Host<'_>, address: String| {
+                    let game = found(host.world(), &address);
+                    game.map(|game| game.password).unwrap_or_default()
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("session::found_ping")
+                .doc("Milliseconds to the found game at `address` and back; -1 when that is not known.")
+                .side_effect_free()
+                .attr("category", "Multiplayer")
+                .attr("display_name", "Get Found Game Ping")
+                .params(["address"])
+                .build(|host: &mut Host<'_>, address: String| {
+                    let game = found(host.world(), &address);
+                    game.and_then(|game| game.ping_ms).map_or(-1, i64::from)
+                })
         },
     }
 }

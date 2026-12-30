@@ -521,6 +521,32 @@ fn an_export_never_clears_a_folder_that_is_not_an_sdk() {
 }
 
 #[test]
+fn a_game_is_pinned_to_the_engines_rust_unless_the_project_chooses() {
+    let f = fixture();
+    write(
+        &f.engine.root.join("rust-toolchain.toml"),
+        "[toolchain]\nchannel = \"1.99.1\"\ncomponents = [\"clippy\"]\n",
+    );
+    sync(&f.project, &f.engine);
+    let pin = f.project.join("rust-toolchain.toml");
+    assert!(read(&pin).contains("channel = \"1.99.1\""));
+    assert!(!read(&pin).contains("clippy"), "the version only");
+
+    // The user's own file in its place is neither replaced nor deleted.
+    write(&pin, "[toolchain]\nchannel = \"stable\"\n");
+    sync(&f.project, &f.engine);
+    assert_eq!(read(&pin), "[toolchain]\nchannel = \"stable\"\n");
+
+    // The older file name, which rustup prefers, leaves no pin beside it.
+    std::fs::remove_file(&pin).unwrap();
+    sync(&f.project, &f.engine);
+    assert!(pin.is_file());
+    write(&f.project.join("rust-toolchain"), "stable\n");
+    sync(&f.project, &f.engine);
+    assert!(!pin.exists());
+}
+
+#[test]
 fn a_folder_without_pulsar_toml_is_not_a_project() {
     let f = fixture();
     std::fs::remove_file(f.project.join("Pulsar.toml")).unwrap();
