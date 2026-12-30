@@ -786,6 +786,10 @@ impl PulsarApp {
             }
         }
         self.follow_cursor_requests();
+        self.follow_quit(event_loop);
+    }
+
+    fn follow_quit(&mut self, event_loop: &ActiveEventLoop) {
         if self.control.quit_requested() {
             self.release_cursor();
             tracing::info!("The game quit: closing");
@@ -885,22 +889,28 @@ impl PulsarApp {
         self.ungrab_cursor();
     }
 
+    /// The OS window of `handle` and whether it has focus, also while it waits
+    /// for a device: the cursor can be captured in it then too.
+    fn os_window(&self, handle: WindowHandle) -> Option<(Arc<Window>, bool)> {
+        if let Some(gw) = self.windows.get(&handle) {
+            return Some((gw.window.clone(), gw.focused));
+        }
+        let waiting = self.waiting.iter().find(|w| w.handle == handle)?;
+        Some((waiting.window.clone(), waiting.window.has_focus()))
+    }
+
     /// Free the cursor. One held for a drag goes back where it was, however
     /// the hold ended: the game letting go, Escape, a menu.
     fn ungrab_cursor(&mut self) {
         let held = self.held.take();
-        if let Some(handle) = self.focused_window {
-            if let Some(gw) = self.windows.get(&handle) {
-                let _ = gw.window.set_cursor_grab(CursorGrabMode::None);
-                gw.window.set_cursor_visible(true);
-                if let Some((x, y)) = restore_position(held, gw.focused) {
-                    // Not every platform can move the cursor.
-                    let _ = gw
-                        .window
-                        .set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
-                    self.last_cursor = Some((x, y));
-                    self.pointer.set_cursor(x, y);
-                }
+        if let Some((window, focused)) = self.focused_window.and_then(|at| self.os_window(at)) {
+            let _ = window.set_cursor_grab(CursorGrabMode::None);
+            window.set_cursor_visible(true);
+            if let Some((x, y)) = restore_position(held, focused) {
+                // Not every platform can move the cursor.
+                let _ = window.set_cursor_position(winit::dpi::PhysicalPosition::new(x, y));
+                self.last_cursor = Some((x, y));
+                self.pointer.set_cursor(x, y);
             }
         }
         self.cursor_captured = false;
@@ -1000,6 +1010,7 @@ impl PulsarApp {
                 window.window.request_redraw();
             }
         }
+        self.recovery.back_in_foreground(Instant::now());
         for (handle, desc) in std::mem::take(&mut self.initial_windows) {
             self.open_window(event_loop, handle, desc);
         }
@@ -1060,6 +1071,8 @@ impl PulsarApp {
 
         let game_window = {
             profiling::profile_scope!("Game::create_window_renderer");
+            // The renderer fills the scene's GPU copy: see `GpuWork::run`.
+            let _turn = self.scene_store.turn();
             GpuWork::new(self.gpu.loss(), &self.scene_store).run(|| {
                 GameWindow::new(
                     handle,
@@ -1608,6 +1621,8 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
             }
         }
         if !self.follow_device_loss(event_loop) {
+            // The simulation goes on without a device, and may end the game.
+            self.follow_quit(event_loop);
             return;
         }
         self.follow_game_control(event_loop);

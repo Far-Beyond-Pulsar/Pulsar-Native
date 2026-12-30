@@ -171,9 +171,14 @@ impl FreeCam {
     /// fly on them too.
     pub fn set_suspended(&mut self, suspended: bool) {
         if suspended && !self.suspended {
-            self.keys = KeyState::default();
+            self.forget_keys();
         }
         self.suspended = suspended;
+    }
+
+    /// Take every key as up: from here on the camera may not hear one go up.
+    pub fn forget_keys(&mut self) {
+        self.keys = KeyState::default();
     }
 
     pub fn is_suspended(&self) -> bool {

@@ -17,6 +17,7 @@ use super::{GameWindow, PulsarApp};
 use crate::clock::Instant;
 use crate::freecam::FreeCam;
 use crate::window::WindowHandle;
+use engine_backend::scene::lock::SceneLockExt as _;
 use std::panic::AssertUnwindSafe;
 use std::sync::Arc;
 use std::time::Duration;
@@ -64,17 +65,21 @@ enum Step {
 }
 
 impl Recovery {
+    /// The windows' device was lost. One that goes before the windows are on it
+    /// is a failed try ([`Self::failed`]) of the same loss.
     fn lost(&mut self, now: Instant) {
+        if self.state != State::Drawing {
+            return;
+        }
         self.losses.retain(|at| now - *at < LOSSES_WITHIN);
         self.losses.push(now);
-        self.state = match self.state {
-            State::GivenUp => State::GivenUp,
-            _ if self.losses.len() > MAX_LOSSES => State::GivenUp,
-            State::Lost { since, .. } => State::Lost { since, next: now },
-            State::Drawing => State::Lost {
+        self.state = if self.losses.len() > MAX_LOSSES {
+            State::GivenUp
+        } else {
+            State::Lost {
                 since: now,
                 next: now,
-            },
+            }
         };
     }
 
@@ -97,6 +102,16 @@ impl Recovery {
                     since,
                     next: now + TRY_AGAIN,
                 }
+            };
+        }
+    }
+
+    /// No device was asked for in the background, so that time does not count.
+    pub(super) fn back_in_foreground(&mut self, now: Instant) {
+        if let State::Lost { .. } = self.state {
+            self.state = State::Lost {
+                since: now,
+                next: now,
             };
         }
     }
@@ -150,10 +165,12 @@ impl GameWindow {
             renderer,
             scene_target,
             runtime,
-            freecam,
+            mut freecam,
             editor_mode,
             ..
         } = self;
+        // No key reaches it while the window waits.
+        freecam.forget_keys();
         // The surface after the renderer: textures and command buffers of the
         // frame that was lost can still hold its image.
         let panics = [
@@ -231,17 +248,17 @@ impl PulsarApp {
     }
 
     fn try_new_device(&mut self) -> Result<(), RecoveryError> {
+        // A new renderer fills the scene's GPU copy. No tick writes the scene
+        // before a copy that broke with the device is gone.
+        let scene = self.scene_store.clone();
+        let _turn = scene.turn();
         let built = std::panic::catch_unwind(AssertUnwindSafe(|| self.rebuild_windows()))
             .unwrap_or(Err(RecoveryError::Panicked));
         if built.is_ok() {
             self.recovery.recovered();
         } else {
-            let now = Instant::now();
-            if self.gpu.is_lost() {
-                self.recovery.lost(now);
-            }
             self.leave_lost_device();
-            self.recovery.failed(now);
+            self.recovery.failed(Instant::now());
         }
         built
     }
@@ -355,16 +372,38 @@ mod tests {
         assert_eq!(recovery.step(at), Step::Close);
     }
 
-    /// A new device that is lost before the windows are on it counts as a loss,
-    /// and the time since the first one goes on.
+    /// New devices that go before the windows are on them are tries of one loss:
+    /// the driver has all of its time, and no more.
     #[test]
-    fn a_new_device_lost_too_does_not_start_the_wait_over() {
+    fn new_devices_lost_too_are_tries_of_the_same_loss() {
         let mut recovery = Recovery::default();
         let start = Instant::now();
         recovery.lost(start);
-        let late = start + RECOVER_WITHIN + MOMENT;
-        recovery.lost(late);
-        recovery.failed(late);
-        assert_eq!(recovery.step(late), Step::Close);
+        let mut at = start;
+        while at <= start + RECOVER_WITHIN {
+            assert_eq!(recovery.step(at), Step::AskForDevice);
+            recovery.lost(at);
+            recovery.failed(at);
+            at += TRY_AGAIN;
+        }
+        assert_eq!(recovery.losses.len(), 1);
+        recovery.failed(at);
+        assert_eq!(recovery.step(at), Step::Close);
+    }
+
+    #[test]
+    fn the_time_in_the_background_does_not_count() {
+        let mut recovery = Recovery::default();
+        let start = Instant::now();
+        recovery.lost(start);
+        recovery.failed(start);
+        let back = start + RECOVER_WITHIN * 2;
+        recovery.back_in_foreground(back);
+        assert_eq!(recovery.step(back), Step::AskForDevice);
+        recovery.failed(back);
+        assert_eq!(recovery.step(back + TRY_AGAIN), Step::AskForDevice);
+        recovery.recovered();
+        recovery.back_in_foreground(back);
+        assert_eq!(recovery.step(back), Step::Draw);
     }
 }
