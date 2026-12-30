@@ -365,3 +365,9 @@ Build.Publish.NoPlatform: "%{configuration} builds no platform %{publisher} take
 Build.Publish.NotPackaged: "The %{platform} build was not packaged: enable that platform's plugin"
 Build.Publish.NothingBuilt: "The build made nothing %{publisher} takes"
 Build.Publish.Failed: "Publishing to %{publisher} failed: %{error}"
+
+# Platform maturity
+Build.Maturity.Supported: "Supported"
+Build.Maturity.Preview: "Preview"
+Build.Maturity.Experimental: "Experimental"
+Build.Maturity.Legend: "Supported is the platform games are built and run on. Preview is written but not yet verified. Experimental has never run, or cannot build a game yet."
