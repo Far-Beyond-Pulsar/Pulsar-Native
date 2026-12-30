@@ -76,6 +76,10 @@ pub mod window;
 #[cfg(feature = "client")]
 pub mod windowed_app;
 
+// The movie render process (`--render-movie`).
+#[cfg(feature = "client")]
+pub mod movie;
+
 // Play In Editor — host-driven embedding
 #[cfg(feature = "client")]
 pub mod embed;

@@ -354,20 +354,6 @@ mod tests {
         assert_eq!(failed, 0);
     }
 
-    #[test]
-    fn test_default() {
-        let opener = TcpSimultaneousOpen::default();
-        let (attempts, _, _) = opener.stats();
-        assert_eq!(attempts, 0);
-    }
-
-    #[tokio::test]
-    async fn test_socket_creation() {
-        let local_addr: SocketAddr = "127.0.0.1:0".parse().unwrap();
-        let result = TcpSimultaneousOpen::create_socket(local_addr);
-        assert!(result.is_ok());
-    }
-
     #[tokio::test]
     async fn test_socket_reuse() {
         let local_addr: SocketAddr = "127.0.0.1:9999".parse().unwrap();

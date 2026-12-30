@@ -215,6 +215,8 @@ impl ProjectGraphSettingsCache {
 pub(super) struct GraphSettingsRecord {
     cache: ProjectGraphSettingsCache,
     built_from: Arc<ProjectGraphSettings>,
+    /// Those the newest frame was drawn with.
+    drawn_with: Arc<ProjectGraphSettings>,
 }
 
 impl GraphSettingsRecord {
@@ -226,12 +228,33 @@ impl GraphSettingsRecord {
 
     fn over(mut cache: ProjectGraphSettingsCache) -> Self {
         let built_from = cache.load();
-        Self { cache, built_from }
+        Self {
+            cache,
+            drawn_with: Arc::clone(&built_from),
+            built_from,
+        }
     }
 
-    /// The settings in effect now, for those a frame applies itself.
+    /// The settings in effect now.
     pub fn load(&mut self) -> Arc<ProjectGraphSettings> {
         self.cache.load()
+    }
+
+    /// The same, for the frame about to be drawn, which applies some itself.
+    pub fn load_for_frame(&mut self) -> Arc<ProjectGraphSettings> {
+        self.drawn_with = self.load();
+        Arc::clone(&self.drawn_with)
+    }
+
+    /// Whether a setting changed since the newest frame: a host that draws on
+    /// demand owes it one.
+    pub fn needs_frame(&self) -> bool {
+        self.cache.dirty.load(Ordering::Acquire)
+            || !self
+                .cache
+                .current
+                .as_ref()
+                .is_some_and(|now| Arc::ptr_eq(now, &self.drawn_with))
     }
 
     /// What changed since the graph was built that only a rebuild applies, as
@@ -346,13 +369,18 @@ mod tests {
         };
         let (mut window, mut eye) = (record(), record());
         assert_eq!(window.take_rebuild(), None);
+        assert!(!window.needs_frame());
 
         rendering.set("render_scale", 0.5).unwrap();
+        assert!(window.needs_frame());
         assert_eq!(window.take_rebuild(), None, "applied each frame");
+        assert!(window.needs_frame(), "asking is not drawing");
+        window.load_for_frame();
+        assert!(!window.needs_frame(), "once");
 
         sampler.set("anisotropy", 16_i64).unwrap();
         // A frame reading the live settings first does not take the rebuild.
-        window.load();
+        window.load_for_frame();
         assert!(window.take_rebuild().is_some());
         assert_eq!(window.take_rebuild(), None);
         assert!(

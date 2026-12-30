@@ -29,6 +29,7 @@ pub use bake_plugin;
 #[cfg(feature = "editor")]
 pub use blueprint_editor_plugin;
 pub use cables_plugin;
+pub use camera_rigs_plugin;
 pub use character_plugin;
 pub use decals_plugin;
 pub use default_pipelines_plugin;
@@ -46,6 +47,7 @@ pub use input_plugin;
 pub use lens_plugin;
 pub use light2d_plugin;
 pub use lights_plugin;
+pub use loose_ground_plugin;
 pub use materials_plugin;
 pub use meshes_plugin;
 #[cfg(feature = "editor")]

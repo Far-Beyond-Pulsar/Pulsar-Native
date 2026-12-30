@@ -43,7 +43,7 @@ p.components().class::<MyComponent>(ClassSpec {
 `ClassSpec` (`crates/core/engine_backend/src/scene/class_spec.rs`) is `Default`; use `..ClassSpec::default()`. Each field:
 
 - **requires**: classes attached with it as their own component-instance entities when it is placed (editor Add Component, a script's attach). The required class must come from a plugin whose `class` contract this plugin requires; loading never places.
-- **systems**: `System::new("pulsar.mykind.step", run).after(&[COMPONENTS])`, ordered by labels around the engine's lifecycle step (`pulsar_world_registry::systems::COMPONENTS`); run while the class is registered. Physics' `STEP` is the model (`registrations.rs`).
+- **systems**: `System::new("pulsar.mykind.step", run).after(&[COMPONENTS])`, ordered by labels around the engine's lifecycle step (`pulsar_world_registry::systems::COMPONENTS`); run in a game while the class is registered, and in the editor before Play only with `.while_editing(waits)`. Physics' `STEP` is the model (`registrations.rs`).
 - **actor**: the lifecycle table (next section). Registered as an `ActorRegistration` (category `component.lifecycle`, origin the plugin root), gated with the class: a disabled plugin's table is not handed out or driven.
 - **gpu**: `ClassRows { name, register_columns, derivation }`, the class's source rows and their join (needs the `render` feature of `engine_backend`).
 - **streams**: `Some(reach)` when a streaming level may take its objects out of the world while they are far away (`docs/public/docs/engine-dev/scene-data/level-streaming.md`); leave it out for a class with state or behaviour that goes on unseen.
@@ -113,7 +113,7 @@ Physics is the reference: `plugins/vendor/physics_plugin/src/{lifecycle.rs, regi
 Lifecycle is a registry of its own, **never** `#[component_methods]`/reflected methods, so it is not a Blueprint node by construction:
 
 - `pulsar_component_lifecycle` depends on SceneDB, the event hub and the plugin gate only, never `pulsar_reflection` or the script VM (its `crate_edges` test pins this).
-- A reflected method or script native named `construct`, `begin_play`, `tick` or `end_play` (`RESERVED_METHODS`) is a leak: `pulsar_world_registry::audit::find_lifecycle_problems` fails it, because the reflection registry has no hidden flag. `plugins/installed/tests/lifecycle.rs` runs it over every installed class. Name script-facing methods differently (`step`, `start`, ...).
+- A reflected method or script native named `construct`, `begin_play`, `tick` or `end_play` (`RESERVED_METHODS`) is a leak: `pulsar_world_registry::audit::find_lifecycle_problems` fails it, because the reflection registry has no hidden flag. `plugins/installed/tests/projects/lifecycle.rs` runs it over every installed class. Name script-facing methods differently (`step`, `start`, ...).
 
 ## 5. Methods the scripts call
 
@@ -142,12 +142,12 @@ Work a lifecycle callback or system starts is recorded with `profiling::profile_
 
 ## 8. Tests
 
-- Lifecycle order and the gate: copy `plugins/installed/tests/fixtures/lifecycle_plugin` and `plugins/installed/tests/lifecycle.rs` (a fixture plugin with a probe class; order on disable, removal, despawn; plugin gate; session kinds; construct coalescing).
+- Lifecycle order and the gate: copy `plugins/installed/tests/fixtures/lifecycle_plugin` and `plugins/installed/tests/projects/lifecycle.rs` (a fixture plugin with a probe class; order on disable, removal, despawn; plugin gate; session kinds; construct coalescing).
 - Drive a class in a unit test with `pulsar_world_registry::{tick_live_components, ComponentRuntimeState, end_session}`; physics' `runtime.rs` tests are the model (two sessions do not share state, the last component ends the thread).
 - Table lookups: `ActorIndex` tests in `pulsar_component_lifecycle`.
 - The leak audit runs for every installed class once your plugin is installed (`/add-plugin`); `just arch` for layering.
 
 ```bash
-cargo test -p installed_plugins --test lifecycle
+cargo test -p installed_plugins --test projects lifecycle::
 cargo test -p pulsar_component_lifecycle -p pulsar_world_registry
 ```

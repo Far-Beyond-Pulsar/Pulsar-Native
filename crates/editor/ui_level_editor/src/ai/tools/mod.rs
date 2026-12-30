@@ -693,6 +693,34 @@ mod tests {
     }
 
     #[test]
+    fn a_level_open_twice_resolves_to_the_editor_on_screen() {
+        let _registry = registry_lock();
+        let dir = tempfile::tempdir().unwrap();
+        let level = dir.path().join("Hangar.level");
+        std::fs::write(&level, "{}").unwrap();
+        let first = open_editor(Some(&level));
+        let second = open_editor(Some(&level));
+        let found = |path: Option<&Path>| sessions::find_editor(path).unwrap();
+
+        for visible in [&second, &first, &second] {
+            sessions::mark_shown(visible);
+            assert!(Arc::ptr_eq(&found(Some(&level)), visible));
+            // One level open is not a choice, however many editors show it.
+            assert!(Arc::ptr_eq(&found(None), visible));
+        }
+
+        // Two levels are a choice, whichever is on screen.
+        let other = open_editor(Some(&dir.path().join("Other.level")));
+        sessions::mark_shown(&other);
+        assert!(sessions::find_editor(None).is_err());
+        assert!(Arc::ptr_eq(&found(Some(&level)), &second));
+
+        for state in [&first, &second, &other] {
+            sessions::unregister_editor(state);
+        }
+    }
+
+    #[test]
     fn calls_reach_the_live_editor_not_the_file() {
         let _registry = registry_lock();
         let dir = std::env::temp_dir().join(format!("le_ai_route_{}", std::process::id()));

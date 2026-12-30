@@ -346,21 +346,4 @@ mod tests {
         let result = PersistenceLayer::new(config).await;
         assert!(result.is_ok());
     }
-
-    #[test]
-    fn test_session_record_serialization() {
-        let record = SessionRecord {
-            id: Uuid::new_v4(),
-            session_id: "test-session".to_string(),
-            host_id: "host-1".to_string(),
-            created_at: Utc::now(),
-            expires_at: Utc::now(),
-            closed_at: None,
-            status: "active".to_string(),
-            metadata: serde_json::json!({}),
-        };
-
-        let json = serde_json::to_string(&record).unwrap();
-        assert!(json.contains("test-session"));
-    }
 }

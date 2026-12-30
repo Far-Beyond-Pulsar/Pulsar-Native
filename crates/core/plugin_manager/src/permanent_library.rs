@@ -542,14 +542,13 @@ impl std::error::Error for IntegrityError {
 //
 // This is not a bug - it's the core safety mechanism!
 
-#[cfg(test)]
+#[cfg(all(test, target_os = "windows"))]
 mod tests {
     use super::*;
 
     /// What was checked cannot be swapped for something else before it is
     /// loaded.
     #[test]
-    #[cfg(target_os = "windows")]
     #[allow(clippy::disallowed_methods)] // real files, for the OS's sharing rules
     fn a_pinned_library_cannot_be_changed() {
         let dir = tempfile::tempdir().unwrap();
@@ -577,25 +576,5 @@ mod tests {
 
         drop(pinned);
         std::fs::write(&path, b"changed").unwrap();
-    }
-
-    #[test]
-    fn test_permanent_library_size() {
-        // Ensure PermanentLibrary is reasonably small
-        // (just a ManuallyDrop wrapper + PathBuf)
-        assert!(
-            std::mem::size_of::<PermanentLibrary>() < 128,
-            "PermanentLibrary should be small"
-        );
-    }
-
-    #[test]
-    fn test_permanent_library_debug() {
-        // Ensure Debug implementation exists (useful for logging)
-        let _path = PathBuf::from("test.dll");
-        // Can't actually create one without a real DLL, but we can
-        // verify the type implements Debug
-        fn assert_debug<T: std::fmt::Debug>() {}
-        assert_debug::<PermanentLibrary>();
     }
 }

@@ -1,7 +1,4 @@
-//! Blueprints written node by node and the projects around them, for the end-to-end tests (each includes
-//! this file with `#[path]`).
-
-#![allow(dead_code)]
+//! Blueprints written node by node and the projects around them, for the end-to-end tests.
 
 use std::path::Path;
 

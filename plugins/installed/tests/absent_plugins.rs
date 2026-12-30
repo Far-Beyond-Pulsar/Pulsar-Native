@@ -20,8 +20,8 @@
 
 #![expect(clippy::disallowed_methods)]
 
-#[path = "common/graph_passes.rs"]
-mod graph_passes;
+mod common;
+use common::graph_passes;
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
@@ -649,6 +649,7 @@ fn render_with_stand_ins(scene: &SharedScene) {
     let camera = FrameView {
         eye: eye.as_dvec3(),
         coordinate_space: None,
+        identity: None,
         forward: (-eye).normalize(),
         up: glam::Vec3::Y,
         aspect: 1.0,

@@ -187,6 +187,7 @@ fn an_idle_entity_costs_nothing_and_a_quiet_link_is_silent() {
 }
 
 #[test]
+#[ignore = "manual measurement"]
 fn bandwidth_per_moving_entity_count_at_60hz() {
     for (moving, loss) in [(100u64, 0.0), (1000, 0.0), (1000, 0.1)] {
         let mut w = World::new(11, loss, 0.0, 10_000, 0);

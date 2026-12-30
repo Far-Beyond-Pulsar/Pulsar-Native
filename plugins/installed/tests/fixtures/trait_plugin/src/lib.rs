@@ -1,5 +1,5 @@
 //! The trait proof's fixture plugin (`pulsar.test_traits`,
-//! `plugins/installed/tests/traits.rs`): one root crate that defines a trait
+//! `plugins/installed/tests/projects/traits.rs`): one root crate that defines a trait
 //! and a role and implements the trait with a component.
 //!
 //! - The trait `pulsar.test_traits.Greeter` is a file of the plugin's folder

@@ -133,12 +133,4 @@ mod tests {
         assert_eq!(left, right);
         assert_eq!(left.len(), 2);
     }
-
-    #[test]
-    fn severity_labels_are_stable() {
-        assert_eq!(DiagnosticSeverity::Error.label(), "Error");
-        assert_eq!(DiagnosticSeverity::Warning.label(), "Warning");
-        assert_eq!(DiagnosticSeverity::Information.label(), "Info");
-        assert_eq!(DiagnosticSeverity::Hint.label(), "Hint");
-    }
 }

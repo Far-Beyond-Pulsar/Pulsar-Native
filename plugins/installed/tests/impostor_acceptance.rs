@@ -30,14 +30,10 @@ use installed_plugins::meshes_plugin::meshes_component::mesh_cache::{
 use pulsar_scenedb::AssetId;
 use ui_level_editor::LevelEditorState;
 
-#[path = "common/impostor_scene.rs"]
-mod impostor_scene;
-use impostor_scene::*;
-#[path = "common/material_graphs.rs"]
-mod material_graphs;
-use material_graphs::{textured_graph, write_png};
-#[path = "common/settled_frames.rs"]
-mod settled_frames;
+mod common;
+use common::impostor_scene::*;
+use common::material_graphs::{textured_graph, write_png};
+use common::settled_frames;
 
 /// Reverse-Z: nothing was drawn.
 const DEPTH_CLEAR: f32 = 0.0;

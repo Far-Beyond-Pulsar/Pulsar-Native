@@ -266,6 +266,7 @@ impl Render for LevelEditorPanel {
 
         // Initialize workspace on first render
         self.initialize_workspace(window, cx);
+        ai_sessions::mark_shown(&self.shared_state);
         if window.is_window_active() {
             self._playback_host.shown();
         }

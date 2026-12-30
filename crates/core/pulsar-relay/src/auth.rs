@@ -38,8 +38,10 @@ pub struct AuthService {
 
 impl AuthService {
     pub fn new(config: &Config) -> Result<Self> {
-        let jwt_encoding_key = EncodingKey::from_secret(config.jwt_secret.as_bytes());
-        let jwt_decoding_key = DecodingKey::from_secret(config.jwt_secret.as_bytes());
+        let jwt_encoding_key =
+            EncodingKey::from_secret(config.jwt_secret.as_bytes()).context("Invalid JWT secret")?;
+        let jwt_decoding_key =
+            DecodingKey::from_secret(config.jwt_secret.as_bytes()).context("Invalid JWT secret")?;
 
         // Generate or load server Ed25519 keys
         let server_signing_key = if let Some(key_b64) = &config.server_ed25519_key {

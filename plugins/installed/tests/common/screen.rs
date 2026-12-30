@@ -1,8 +1,5 @@
 //! A level as the editor draws it, read back as a picture.
 
-// Every test binary compiles this module and uses its own part of it.
-#![allow(dead_code)]
-
 use std::collections::BTreeMap;
 use std::time::{Duration, Instant};
 
@@ -231,6 +228,21 @@ impl Screen {
         };
         taken.into_iter().map(|(k, ms)| (k, median(ms))).collect()
     }
+}
+
+/// What a frame costs in all, and each pass that takes more or less than it does
+/// in `than` ([`Screen::costs`]), milliseconds.
+pub fn compared(costs: &BTreeMap<&str, f32>, than: &BTreeMap<&str, f32>) -> String {
+    // The timers round all passes of a queue: the others are in them.
+    let all = costs.iter().filter(|(name, _)| name.starts_with("__graph"));
+    let all: f32 = all.map(|(_, ms)| ms).sum();
+    let mut more: Vec<(&str, f32)> = costs
+        .iter()
+        .map(|(name, ms)| (*name, ms - than.get(name).copied().unwrap_or(0.0)))
+        .filter(|(_, ms)| ms.abs() > 0.005)
+        .collect();
+    more.sort_by(|a, b| b.1.total_cmp(&a.1));
+    format!("{all:.3} ms, more than in the first: {more:.3?}")
 }
 
 /// The engine as a level needs it, and a renderer that looks at one.

@@ -19,6 +19,7 @@ audio_plugin = { workspace = true }
 bake_plugin = { workspace = true }
 blueprint_editor_plugin = { workspace = true, optional = true }
 cables_plugin = { workspace = true }
+camera_rigs_plugin = { workspace = true }
 character_plugin = { workspace = true }
 script_editor_plugin = { workspace = true, optional = true }
 decals_plugin = { workspace = true }
@@ -33,6 +34,7 @@ input_plugin = { workspace = true }
 lens_plugin = { workspace = true }
 light2d_plugin = { workspace = true }
 lights_plugin = { workspace = true }
+loose_ground_plugin = { workspace = true }
 materials_plugin = { workspace = true }
 plugin_matter = { workspace = true, optional = true }
 meshes_plugin = { workspace = true }
@@ -84,6 +86,7 @@ editor = [
     "bake_plugin/editor",
     "dep:blueprint_editor_plugin",
     "cables_plugin/editor",
+    "camera_rigs_plugin/editor",
     "character_plugin/editor",
     "dep:script_editor_plugin",
     "decals_plugin/editor",
@@ -98,6 +101,7 @@ editor = [
     "lens_plugin/editor",
     "light2d_plugin/editor",
     "lights_plugin/editor",
+    "loose_ground_plugin/editor",
     "materials_plugin/editor",
     "dep:plugin_matter",
     "meshes_plugin/editor",
@@ -138,18 +142,18 @@ editor = [
 # END installed plugins
 
 [dev-dependencies]
-# Levels split into regions, for the script tests (tests/scripting_plugins.rs).
+# Levels split into regions, for the script tests (tests/integration/scripting_plugins.rs).
 level_files = { workspace = true }
 # Level geometry in the editor (tests/integration/geometry.rs).
 geometry_kernel = { workspace = true }
-# Cars in a level against the bench they are tuned on (tests/vehicles.rs).
+# Cars in a level against the bench they are tuned on (tests/integration/vehicles.rs).
 pulsar_findings = { workspace = true }
 vehicles_sim = { workspace = true }
 vehicles_assets = { workspace = true }
-# Water by the litre (tests/fluids_online.rs).
+# Water by the litre (tests/integration/fluids_online.rs).
 fluids_sim = { workspace = true }
 toml = { workspace = true }
-# What a microphone sends (tests/multiplayer.rs).
+# What a microphone sends (tests/integration/multiplayer.rs).
 quasar-voice = { workspace = true }
 # A project's dedicated server, built and run (tests/integration/server_build.rs).
 pulsar_project = { workspace = true }
@@ -161,14 +165,16 @@ engine_state = { workspace = true }
 pulsar_world_registry = { workspace = true }
 pulsar_settings = { workspace = true }
 pulsar_scenedb = { workspace = true }
-# The wind and the weather of a level (tests/weather.rs).
+# The wind and the weather of a level (tests/integration/weather.rs).
 pulsar_air = { workspace = true }
 # What is solid, as water reads it (tests/integration/voxel_physics.rs).
 pulsar_solids = { workspace = true }
+# Who treads on loose ground (tests/loose_ground.rs).
+pulsar_treads = { workspace = true }
 helio = { workspace = true }
 helio-core = { workspace = true }
 helio-presets = { workspace = true }
-# The UI plugin presence test (tests/ui_widgets.rs).
+# The UI plugin presence test (tests/projects/ui_widgets.rs).
 helio-feature-api = { workspace = true }
 helio-ui-api = { workspace = true }
 # The shipped pipelines as the editor and a game read them (tests/default_pipelines.rs).
@@ -192,18 +198,18 @@ plugin_editor_api = { workspace = true, features = ["editor"] }
 # The absent meshes: no model importer, no skinned access.
 asset_import = { workspace = true }
 wgpu = { workspace = true }
-pollster = "1.0"
+pollster = { workspace = true }
 glam = { workspace = true }
 serde_json = { workspace = true }
 tempfile = { workspace = true }
 image = { workspace = true }
-# The headset cost benchmark (tests/vr_stereo_bench.rs): eyes as the VR
+# The headset cost benchmark (tests/gpu_local/vr_stereo_bench.rs): eyes as the VR
 # session draws them, recorded and read back as the profiler does.
 helio-xr = { workspace = true }
-openxr = { version = "0.21", features = [] }
+openxr = { workspace = true, features = [] }
 profiling = { workspace = true }
 profiling_store = { workspace = true }
-# The skinned frames (tests/skinned_frames.rs): a procedural rig.
+# The skinned frames (tests/gpu_local/skinned_frames.rs): a procedural rig.
 skeletal_assets = { workspace = true }
 # The Clade regression case (examples/clade_regress.rs) and its fixture test
 # (tests/integration/clade_regress_fixture.rs): the generated plant, the stored layer, the cook.
@@ -220,16 +226,16 @@ helio-pass-mesh-rays = { workspace = true }
 # extension points.
 ui_level_editor = { workspace = true }
 parking_lot = { workspace = true }
-# The plugin catalog's proofs (tests/catalog.rs): the host catalog and a
+# The plugin catalog's proofs (tests/projects/catalog.rs): the host catalog and a
 # fixture plugin whose root registers its component and editor crates' code.
 plugin_manager = { workspace = true }
 catalog_fixture_plugin = { path = "tests/fixtures/catalog_plugin", features = ["editor"] }
 catalog_fixture_component = { path = "tests/fixtures/catalog_plugin/component" }
-# The trait proof (tests/traits.rs): a fixture plugin defining a trait and a role,
+# The trait proof (tests/projects/traits.rs): a fixture plugin defining a trait and a role,
 # a Blueprint implementing the trait, and the game dispatching to both.
 trait_fixture_plugin = { path = "tests/fixtures/trait_plugin" }
 pulsar_traits = { workspace = true }
-# The component lifecycle proof (tests/lifecycle.rs): a fixture plugin whose
+# The component lifecycle proof (tests/projects/lifecycle.rs): a fixture plugin whose
 # class has an ActorTable.
 lifecycle_fixture_plugin = { path = "tests/fixtures/lifecycle_plugin" }
 
@@ -240,27 +246,28 @@ lifecycle_fixture_plugin = { path = "tests/fixtures/lifecycle_plugin" }
 # ticks, the plugin pass lists, the random world Blueprint and the render
 # parity tests.
 pulsar_game = { workspace = true }
-# A planet that pulls (tests/character.rs).
+# A planet that pulls (tests/integration/character.rs).
 pulsar_gravity = { workspace = true }
-# The bad network of the multiplayer test (tests/multiplayer.rs).
+# The bad network of the multiplayer test (tests/integration/multiplayer.rs).
 pulsar_net = { path = "../../crates/core/pulsar_net" }
 # The simulated scene a test stands in for, and what the apis cost (tests/plugin_api_costs.rs).
 physics_api = { workspace = true }
 character_api = { workspace = true }
 sprites_api = { workspace = true }
+splines_api = { workspace = true }
 pulsar_events = { workspace = true }
 pulsar_reflection = { workspace = true }
 engine_class_derive = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 pulsar_script_vm = { workspace = true }
-# The script driver with plugin components (tests/scripting_plugins.rs).
+# The script driver with plugin components (tests/integration/scripting_plugins.rs).
 pulsar_script_runtime = { workspace = true }
 inventory = { workspace = true }
 pulsar_std = { workspace = true }
 pulsar_class = { workspace = true }
-# The language tests (tests/languages.rs): the registry the host routes through.
+# The language tests (tests/projects/languages.rs): the registry the host routes through.
 pulsar_language = { workspace = true }
-# The language-server service the Rust tests drive (tests/languages.rs).
+# The language-server service the Rust tests drive (tests/projects/languages.rs).
 pulsar_lsp = { workspace = true }
 ui = { workspace = true }
 pulsar-config = { workspace = true }
@@ -275,12 +282,12 @@ helio-vg-format = { workspace = true }
 helio-pass-buffer-view = { workspace = true }
 # The editor markers pass: its shader and row layout (tests/editor_markers.rs) and its render (tests/render_acceptance.rs).
 helio-pass-editor-markers = { workspace = true }
-naga = { version = "31", features = ["wgsl-in"] }
+naga = { workspace = true, features = ["wgsl-in"] }
 helio-pass-water-sim = { workspace = true }
 helio-water-api = { workspace = true }
 # The simulated gas test (tests/render_acceptance.rs) reads the simulation's
 # density texture back through the pass.
-# The effects in the meshes' shadow by rays (tests/traced_effect_shadows.rs).
+# The effects in the meshes' shadow by rays (tests/gpu_local/traced_effect_shadows.rs).
 helio-pass-corona = { workspace = true }
 helio-pass-neural-fluids = { workspace = true }
 helio-lens-api = { workspace = true }
@@ -293,14 +300,14 @@ helio-pass-foliage-place = { workspace = true }
 blueprint_compiler = { path = "../vendor/blueprint_editor/compiler" }
 graphy-blueprint = { workspace = true }
 
-# The game instance and level switching, end to end (tests/game_instance.rs):
+# The game instance and level switching, end to end (tests/integration/game_instance.rs):
 # packaged through the real path, with the widget plugin's click.
 pulsar_package = { workspace = true, features = ["scripting"] }
 widget_component = { workspace = true }
 pulsar_pie_abi = { workspace = true }
 pulsar_content = { workspace = true }
 pulsar_core = { workspace = true }
-# The sessions of tests/memory_over_ticks.rs finish tasks; the test clears the
+# The sessions of tests/memory_over_ticks finish tasks; the test clears the
 # queue's history so it counts only what a session leaves behind.
 editor_task_queue = { workspace = true }
 

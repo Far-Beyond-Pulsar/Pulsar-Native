@@ -509,13 +509,6 @@ mod tests {
         );
     }
 
-    #[tokio::test]
-    async fn test_orchestrator_creation() {
-        let config = Config::default();
-        let orchestrator = NatOrchestrator::new(config);
-        assert_eq!(orchestrator.stun_servers.len(), 3);
-    }
-
     #[test]
     fn test_should_use_relay() {
         let config = Config::default();

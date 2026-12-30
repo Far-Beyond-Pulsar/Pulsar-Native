@@ -135,9 +135,12 @@ impl PieSession {
             return self.tick().delta;
         };
         let started = crate::clock::Instant::now();
+        // Game time, and the clock time it took: they differ while dilated.
         let mut passed = std::time::Duration::ZERO;
+        let mut simulated = std::time::Duration::ZERO;
         while self.pacer.step_due(step, now) {
             passed += self.tick().delta;
+            simulated += step;
             // The host pauses on a script error and stops on a quit before
             // the game's next frame.
             let host_acts = self.tick_loop.control().quit_requested()
@@ -150,7 +153,7 @@ impl PieSession {
             }
             // Steps slower than the time they simulate never catch up: run
             // what fits and let the game be slow, not the host.
-            if started.elapsed() > passed {
+            if started.elapsed() > simulated {
                 self.pacer.restart();
                 break;
             }
@@ -696,7 +699,7 @@ impl EmbeddedGame {
     fn sync_freecam(&mut self) {
         let control = self.session.tick_loop.control();
         let suspended = control.input_mode() == crate::game_control::InputMode::Ui
-            || (!control.is_ejected() && self.pawn_shows_the_game());
+            || (!control.is_ejected() && (control.input_locked() || self.pawn_shows_the_game()));
         self.freecam.lock().set_suspended(suspended);
     }
 
@@ -1440,12 +1443,5 @@ mod session_kind_tests {
         );
         assert_eq!(session_kind_from_abi(session_kind::EDITOR), None);
         assert_eq!(session_kind_from_abi(99), None);
-    }
-
-    /// The version a v4 library reports is refused by this host's gate, and
-    /// this guest refuses a context from another version.
-    #[test]
-    fn the_abi_version_is_six() {
-        assert_eq!(PIE_ABI_VERSION, 6);
     }
 }

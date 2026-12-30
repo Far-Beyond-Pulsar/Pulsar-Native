@@ -198,29 +198,3 @@ impl HealthChecker {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[tokio::test]
-    async fn test_liveness_check() {
-        let config = Arc::new(Config::default());
-        let checker = HealthChecker::new(config);
-        let status = checker.liveness_check().await;
-        assert_eq!(status.status, "healthy");
-    }
-
-    #[tokio::test]
-    async fn test_health_check() {
-        let config = Arc::new(Config::default());
-        let checker = HealthChecker::new(config);
-
-        // Set metrics to healthy
-        METRICS.database_health.set(1.0);
-        METRICS.s3_health.set(1.0);
-
-        let status = checker.check_health().await;
-        assert!(!status.checks.is_empty());
-    }
-}

@@ -161,7 +161,7 @@ impl HelioRenderer {
             }) {
                 self.cam.transport(position, rotation);
                 self.camera_space = space;
-                self.reset_taa_next_frame = true;
+                self.reset_upscaler_next_frame = true;
                 return true;
             }
         }

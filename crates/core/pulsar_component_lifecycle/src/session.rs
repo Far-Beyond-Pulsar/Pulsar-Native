@@ -47,8 +47,15 @@ impl SessionKind {
 /// of each tick; the input runtime releases its keys while it is there.
 /// On-screen widgets still get the pointer, and scripts still hear raw key
 /// events.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct GameplayInputSuppressed;
+///
+/// While something stages the game (a cutscene), the host names the actions
+/// that still arrive (a skip).
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct GameplayInputSuppressed {
+    /// Actions, by event name, the input runtime still reads and publishes;
+    /// every other key reads released. Empty in a menu.
+    pub passthrough: Vec<String>,
+}
 
 /// Where the local player's view is this frame: the pose of the camera the
 /// frame will be drawn from, without what no tick has applied yet; in a headset,

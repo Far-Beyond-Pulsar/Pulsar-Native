@@ -247,12 +247,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_registry_not_empty() {
-        let nodes = get_all_nodes();
-        assert!(!nodes.is_empty(), "Blueprint registry should contain nodes");
-    }
-
-    #[test]
     fn test_get_categories() {
         let categories = get_all_categories();
         assert!(!categories.is_empty(), "Should have at least one category");

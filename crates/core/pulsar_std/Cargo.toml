@@ -25,7 +25,7 @@ rand           = { workspace = true, features = [] }
 
 # The thread that writes what a game prints (`src/console.rs`).
 [target.'cfg(not(target_family = "wasm"))'.dependencies]
-tracing-appender = "0.2.4"
+tracing-appender = { workspace = true }
 
 # `rand`'s source in a browser: getrandom has no backend there unless asked for.
 [target.'cfg(target_arch = "wasm32")'.dependencies]

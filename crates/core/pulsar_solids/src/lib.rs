@@ -21,6 +21,9 @@
 //! ([`SolidSource::columns_around`]). Who wants the whole planet at once asks
 //! for its map ([`SolidSource::round_map`]).
 //!
+//! Who works something out about many places round an eye (the weather's mist,
+//! the depth of a sea) keeps them in a map that moves with it ([`map`]).
+//!
 //! What is thinner than a reader's columns stands between two of them as often
 //! as not. A reader to whom that matters asks for it as it is
 //! ([`SolidSource::panels`]).
@@ -61,6 +64,7 @@ use pulsar_scenedb::{Entity, World};
 
 pub mod absent;
 pub mod loose;
+pub mod map;
 pub mod round;
 
 /// The surface of what does not say what it is made of.
@@ -701,6 +705,24 @@ pub fn sources(world: &World) -> Vec<(&'static str, PlacedSource)> {
         all.extend(placed.drain(..).map(|source| (registration.name, source)));
     }
     all
+}
+
+/// Where a line through the world first meets the surface of any source in the
+/// scene ([`SolidSource::raycast`]). It asks each of them, so it is for what
+/// happens now and then.
+pub fn raycast(world: &World, ray: &Ray) -> Option<Met> {
+    let met = sources(world).into_iter().filter_map(|(_, placed)| {
+        let frame = placed.source.frame()?;
+        let back = frame.rotation.inverse();
+        let mut met = placed.source.raycast(&Ray {
+            from: frame.to_local(ray.from),
+            way: back * ray.way,
+            reach: ray.reach,
+        })?;
+        met.normal = frame.rotation * met.normal;
+        Some(met)
+    });
+    met.min_by(|a, b| a.distance.total_cmp(&b.distance))
 }
 
 /// One side of a passage: a rectangle to go in at.

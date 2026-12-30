@@ -23,5 +23,5 @@ pub use construct::pump_construct;
 pub use session::{ComponentInstanceKey, ComponentRuntimeState, ConstructStats, Session};
 pub use tick::{
     end_live_components, end_session, process_component_removals, process_component_removals_mut,
-    tick_live_components,
+    step_while_editing, tick_live_components, waits_while_editing,
 };

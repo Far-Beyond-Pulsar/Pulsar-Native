@@ -13,6 +13,12 @@
 pub struct RenderCamera {
     /// The eye in world space.
     pub position: glam::DVec3,
+    /// Which scene camera this is; `None` for a camera that is no scene
+    /// object (the free camera, one made with [`Self::look_at`]). The frame
+    /// draws with that object's lens and post-process, and a change of it is
+    /// a camera cut. Gameplay that pushes its own cameras sets it to have its
+    /// switches between them cut.
+    pub identity: Option<engine_backend::scene::CameraIdentity>,
     /// The authored coordinate-space slot, when the view is restricted to it.
     pub coordinate_space: Option<u32>,
     /// The view direction in world space.
@@ -38,6 +44,7 @@ impl RenderCamera {
     pub fn look_at(position: glam::DVec3, target: glam::DVec3, up: glam::Vec3) -> Self {
         Self {
             position,
+            identity: None,
             coordinate_space: None,
             forward: (target - position)
                 .as_vec3()
@@ -56,6 +63,7 @@ impl RenderCamera {
         use engine_backend::subsystems::render::{FrameProjection, FrameView};
         FrameView {
             coordinate_space: self.coordinate_space,
+            identity: self.identity,
             eye: self.position,
             forward: self.forward.normalize_or(glam::Vec3::NEG_Z),
             up: self.up.normalize_or(glam::Vec3::Y),

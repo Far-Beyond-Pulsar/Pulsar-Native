@@ -12,9 +12,9 @@ serde = { workspace = true, features = ["derive"] }
 anyhow.workspace = true
 serde_json.workspace = true
 directories.workspace = true
-reqwest = { version = "0.13", default-features = false, features = ["blocking", "json", "form", "rustls-no-provider"] }
-keyring = "3"
-dotenvy = "0.15"
+reqwest = { workspace = true, features = ["blocking", "json", "form", "rustls-no-provider"] }
+keyring = { workspace = true }
+dotenvy = { workspace = true }
 
 [lints]
 workspace = true
