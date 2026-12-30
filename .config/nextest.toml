@@ -33,7 +33,7 @@ test-group = "gpu-device"
 #   CI they crashed or passed the ten-minute limit on lavapipe. So did the
 #   mesh-object Clade, stored pose, runtime parity (all of it), virtual geometry
 #   acceptance and heap-over-ticks programs, or they gave up waiting for a
-#   frame.
+#   frame; so did the cable mesh, absent plugin, rain and shader reload ones.
 #
 # Everything else (the CPU tests of the same crates included) still runs. Run
 # the GPU suites on a GPU machine: `cargo test -p <package> --test <binary>`.
@@ -68,6 +68,10 @@ not (
         | binary(stored_pose_render)
         | binary(virtual_geometry_acceptance)
         | binary(memory_over_ticks)
+        | binary(cable_meshes)
+        | binary(absent_plugins)
+        | binary(rain)
+        | binary(shader_reload)
     ))
     | (package(installed_plugins) & binary(default_pipelines) & (
         test(=the_deferred_file_builds_the_deferred_preset_with_every_plugin)
