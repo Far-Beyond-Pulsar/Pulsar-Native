@@ -397,7 +397,16 @@ fn start(
             (Some(Ok(Done { built, warnings })), Some(shipment)) => {
                 watch.show_deploying(&shipment.device.name, run.window_handle, async_app);
                 let log = run.log.get().cloned().unwrap_or_else(tracing::Span::none);
-                match ship_after_build(shipment, built, &run.project_root, run.plays, log, async_app).await {
+                match ship_after_build(
+                    shipment,
+                    built,
+                    &run.project_root,
+                    run.plays,
+                    log,
+                    async_app,
+                )
+                .await
+                {
                     Ok(deployed) => (
                         Some(Ok(Done {
                             built: Vec::new(),

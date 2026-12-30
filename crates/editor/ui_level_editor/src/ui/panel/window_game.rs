@@ -71,13 +71,12 @@ fn with_game<R>(read: impl FnOnce(&mut Seen) -> R) -> Option<R> {
 
 /// The game, asking it how it is doing if that is due.
 pub(crate) fn status() -> Option<Status> {
-    let (id, status, due) =
-        with_game(|seen| {
-            let status = Status {
-                paused: seen.paused,
-            };
-            (seen.id, status, seen.status_ask.due())
-        })?;
+    let (id, status, due) = with_game(|seen| {
+        let status = Status {
+            paused: seen.paused,
+        };
+        (seen.id, status, seen.status_ask.due())
+    })?;
     if due {
         ask(id, Request::Status);
     }

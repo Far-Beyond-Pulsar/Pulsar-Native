@@ -18,7 +18,9 @@ pub enum Request {
     Pause,
     Resume,
     /// Run this many ticks of a paused game.
-    Step { frames: u32 },
+    Step {
+        frames: u32,
+    },
     /// The reply carries [`Reply::events`].
     Events,
 }
