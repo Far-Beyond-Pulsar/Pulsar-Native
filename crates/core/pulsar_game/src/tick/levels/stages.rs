@@ -1,6 +1,7 @@
 //! The stages of a level load, one after the other: prepared on a worker,
 //! hydrated within the tick's budget, a saved game's values restored, the
-//! cells around the start brought in, and begun. See the parent module.
+//! cells around the start brought in, its assets waited for behind a loading
+//! screen, and begun. See the parent module.
 
 use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
@@ -11,6 +12,7 @@ use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{HydrationProgress, LevelHydration};
 use pulsar_solids::absent;
 
+use super::loading::AssetWait;
 use super::{level_name, prepare, Incoming, Prepared, Request, Shape, Stage, HYDRATION_BUDGET};
 use crate::game_control::LevelEvent;
 use crate::save::restore::Restore;
@@ -33,6 +35,12 @@ impl TickLoop {
     /// Advance the level requests at a tick boundary. `true` while a level is
     /// partly in the world: the tick must run nothing of gameplay.
     pub(in crate::tick) fn advance_level_flow(&mut self) -> bool {
+        let holds = self.advance_stages();
+        self.tell_load_progress();
+        holds
+    }
+
+    fn advance_stages(&mut self) -> bool {
         loop {
             let turn = match std::mem::take(&mut self.levels.stage) {
                 Stage::Idle => self.start_requested(),
@@ -43,6 +51,7 @@ impl TickLoop {
                 } => self.hydrate(incoming, hydration),
                 Stage::Restoring { incoming, restore } => self.restore(incoming, restore),
                 Stage::Surroundings { incoming } => self.surroundings(incoming),
+                Stage::Assets { incoming, wait } => self.wait_for_assets(incoming, wait),
             };
             match turn {
                 Turn::Next => {}
@@ -70,8 +79,10 @@ impl TickLoop {
             }
             self.poll_save_jobs(true);
         }
+        let level = self.requested_level();
         match self.levels.requested.take() {
             Some(request) => {
+                self.levels.loading.begin(level.unwrap_or_default());
                 // When it fails at once, a newer request may be waiting.
                 self.start_preparing(request);
                 Turn::Next
@@ -113,6 +124,7 @@ impl TickLoop {
         let stepped = hydration.step(&mut self.scene_store.write_in_turn().world, budget);
         match stepped {
             Ok(HydrationProgress::More) => {
+                self.levels.loading.hydrated(hydration.fraction());
                 self.levels.stage = Stage::Hydrating {
                     incoming,
                     hydration,
@@ -170,12 +182,27 @@ impl TickLoop {
     fn surroundings(&mut self, incoming: Incoming) -> Turn {
         self.settle_frames();
         if self.stream_surroundings(&incoming) {
+            self.levels.loading.hydrated(1.0);
+            if self.levels.loading.is_shown_for_levels() && !self.levels.blocking {
+                let wait = self.begin_asset_wait();
+                self.levels.stage = Stage::Assets { incoming, wait };
+                return Turn::Next;
+            }
             self.finish_level(incoming);
             Turn::Play
         } else {
             self.levels.stage = Stage::Surroundings { incoming };
             Turn::Hold
         }
+    }
+
+    fn wait_for_assets(&mut self, incoming: Incoming, mut wait: AssetWait) -> Turn {
+        if self.is_ready_to_begin(&mut wait) {
+            self.finish_level(incoming);
+            return Turn::Play;
+        }
+        self.levels.stage = Stage::Assets { incoming, wait };
+        Turn::Hold
     }
 
     pub(super) fn hydration_budget(&self) -> Duration {
