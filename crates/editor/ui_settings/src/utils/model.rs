@@ -126,6 +126,10 @@ pub fn build_pages(kind: WindowKind) -> Vec<Page> {
             let from_plugins = pulsar_settings::plugin::editor_owners();
             let mut pages = owner_pages(NS_EDITOR, |owner| !from_plugins.contains(owner), "editor");
             pages.extend(grouped_by_plugin(plugin_editor_owners(&from_plugins)));
+            pages.push(disk_usage_page(
+                "editor",
+                "What the editor keeps in your app data folder, for every project.",
+            ));
             pages
         }
         WindowKind::Project => {
@@ -138,6 +142,10 @@ pub fn build_pages(kind: WindowKind) -> Vec<Page> {
                     sections: Vec::new(),
                     plugin: false,
                 },
+                disk_usage_page(
+                    "project",
+                    "What the engine keeps in this project's .pulsar folder.",
+                ),
             ];
             pages.extend(owner_pages(
                 NS_PROJECT,
@@ -147,6 +155,18 @@ pub fn build_pages(kind: WindowKind) -> Vec<Page> {
             pages.extend(plugin_pages());
             pages
         }
+    }
+}
+
+/// The Disk Usage page of a window. It has no settings: the screen draws it
+/// (`components/disk_usage.rs`).
+fn disk_usage_page(prefix: &str, description: &str) -> Page {
+    Page {
+        id: format!("{prefix}:disk-usage"),
+        title: "Disk Usage".into(),
+        description: Some(description.into()),
+        sections: Vec::new(),
+        plugin: false,
     }
 }
 

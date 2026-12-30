@@ -23,6 +23,10 @@ impl MyComponent {}
 
 `#[engine_class]` gives reflection (properties, the inspector); `#[world_component]` makes it a `World` class named after the type, **without registering it** (`crates/core/engine_class_derive/src/lib.rs`). `#[register_world_component]` registers at the type and is for the engine's own components only.
 
+**Changing what a component saves.** Data saved before must still load. Raise `#[engine_class(version = N)]` and
+mark the change (`#[was]`, `#[removed]`, `#[added]`, `#[upgrade]`), then update `component_schemas.json`; a test
+fails otherwise. See `docs/public/docs/engine-dev/scene-data/component-versions.md`.
+
 ## 2. Register it from the plugin root
 
 In the root's `build` (`plugins/vendor/fog/src/runtime.rs`):

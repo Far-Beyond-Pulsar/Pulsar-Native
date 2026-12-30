@@ -27,7 +27,13 @@ impl ScriptDriver {
     /// `objects`, a tree of the world, as another zone needs them for copies.
     pub(crate) fn capture_for_copies(&self, world: &World, objects: &HashSet<Entity>) -> SaveData {
         let savable = Savable::new(world, HashSet::new());
-        encode_player(&self.capture_of(world, &savable, objects), &self.registry)
+        let mut save = encode_player(&self.capture_of(world, &savable, objects), &self.registry);
+        // A copy shows the object: what its script waits for runs where the
+        // object is.
+        save.scripts
+            .values_mut()
+            .for_each(|state| state.latent = None);
+        save
     }
 
     /// Whether the scripts of `objects` are there: those of what just came are

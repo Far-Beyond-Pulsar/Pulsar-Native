@@ -3,3 +3,6 @@ contact_links:
   - name: Ask on Discord
     url: https://discord.gg/BXyZDMeUJc
     about: Questions, and talking with the people who build Pulsar.
+  - name: Known issues
+    url: https://github.com/Far-Beyond-Pulsar/docs/blob/main/public/docs/getting-started/known-issues.md
+    about: Problems that are already known. Look here before you report one.

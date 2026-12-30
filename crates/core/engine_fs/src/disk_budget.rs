@@ -12,12 +12,18 @@
 #![allow(clippy::disallowed_methods)]
 
 mod capped_log;
+mod limits;
 mod locations;
 #[cfg(test)]
 mod tests;
+mod usage;
 
 pub use capped_log::CappedLog;
-pub use locations::{Location, Policy, PROJECT_LOCATIONS, USER_LOCATIONS};
+pub use limits::{budget, load_limits, set_limit, MAX_LIMIT, MIN_LIMIT};
+pub use locations::{
+    Location, Policy, PROJECT_LOCATIONS, PROJECT_REBUILDABLE, USER_LOCATIONS, USER_REBUILDABLE,
+};
+pub use usage::{clear, total_bytes, usage, Cleared, Limit, Usage};
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -159,11 +165,39 @@ pub fn remove_stale_temporaries(dir: &Path, idle: Duration) -> Trimmed {
 
 const MIB: u64 = 1024 * 1024;
 
-fn sweep(root: &Path, locations: &[Location]) {
-    for location in locations {
-        let dir = root.join(location.path);
+/// The two folders whose contents are declared in [`locations`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Root {
+    /// `<project>/.pulsar/`.
+    Project,
+    /// The per-user app data folder.
+    User,
+}
+
+impl Root {
+    pub fn locations(self) -> &'static [Location] {
+        match self {
+            Self::Project => PROJECT_LOCATIONS,
+            Self::User => USER_LOCATIONS,
+        }
+    }
+
+    /// The locations the engine can make again, with what each holds.
+    pub fn rebuildable(self) -> &'static [(&'static str, &'static str)] {
+        match self {
+            Self::Project => PROJECT_REBUILDABLE,
+            Self::User => USER_REBUILDABLE,
+        }
+    }
+}
+
+fn sweep(dir: &Path, root: Root) {
+    for location in root.locations() {
+        let dir = dir.join(location.path);
         match location.policy {
-            Policy::Capped(budget) => {
+            Policy::Capped(declared) => {
+                // The limit the user chose, where there is one.
+                let budget = budget(root, location.path).unwrap_or(declared);
                 let trimmed = enforce(&dir, &budget);
                 if trimmed.removed_entries > 0 {
                     tracing::info!(
@@ -208,12 +242,12 @@ fn sweep(root: &Path, locations: &[Location]) {
 /// Reads whole folders: call off the UI and render threads.
 pub fn sweep_project(project_root: &Path) {
     let generated = project_root.join(".pulsar");
-    sweep(&generated, PROJECT_LOCATIONS);
+    sweep(&generated, Root::Project);
     remove_stale_temporaries(&generated.join("cache"), Duration::from_secs(60 * 60));
 }
 
 /// Trim and check the generated folders of the per-user app data at `appdata`.
 /// Reads whole folders: call off the UI and render threads.
 pub fn sweep_user(appdata: &Path) {
-    sweep(appdata, USER_LOCATIONS);
+    sweep(appdata, Root::User);
 }

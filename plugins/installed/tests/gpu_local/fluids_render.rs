@@ -554,6 +554,79 @@ fn a_boat_leaves_a_wake_on_the_sea() {
     assert!(aside < 0.05, "{aside} of the sea far from it changed");
 }
 
+/// Rafts on high waves are drawn on them: as much of each is over the water in a trough
+/// as on a crest. One that the waves went over, or that hung over a trough, would show
+/// less or more.
+#[test]
+fn rafts_ride_the_waves_that_are_drawn() {
+    let _session = session();
+    let Some(screen) = screen() else { return };
+    let mut level = Level::new(&[], [0.0, 50.0, 0.0]);
+    level.fill(&["Pond"], false);
+    let half = [2.0, 0.5, 2.0];
+    let places = [-9.0, 0.0, 9.0];
+    {
+        let world = &mut *level.editor.scene.world_mut();
+        let sea = [("bounded", json!(false)), ("wave_amplitude", json!(0.15))];
+        basin::place(world, "Sea", [0.0; 3], "WaterVolumeComponent", &sea);
+        for (index, x) in places.into_iter().enumerate() {
+            let size = [("half_extents", json!(half))];
+            let at = [x, 0.0, -14.0];
+            let raft = basin::place(
+                world,
+                &format!("Raft {index}"),
+                at,
+                "ColliderComponent",
+                &size,
+            );
+            draw_as_a_block(world, raft, half);
+            let class = NewInstance::new("RigidBodyComponent");
+            let body = ComponentPayload::Json(json!({ "mass": 8000.0 }));
+            pulsar_world_registry::place_component(world, raft, class, body).unwrap();
+        }
+        let sun = world.entity_for("Sun").unwrap();
+        let mut sun = world.get_mut::<Transform>(sun).unwrap();
+        sun.get_mut().rotation = [-40.0, 30.0, 0.0];
+    }
+    let camera = EditorCameraState {
+        position: [0.0, 9.0, 12.0],
+        yaw: 0.0,
+        pitch: -0.3,
+    };
+    let mut renderer = stage(&level.editor, camera);
+    level.play(10.0);
+    let show = |level: &mut Level, scale: f64| {
+        let world = &mut *level.editor.scene.world_mut();
+        for index in 0..places.len() {
+            let raft = world.entity_for(&format!("Raft {index}")).unwrap();
+            let mut at = world.get_mut::<Transform>(raft).unwrap();
+            at.get_mut().scale = half.map(|half| (half * scale / 100.0) as f32);
+        }
+    };
+    let (mut seen, mut rose) = (Vec::new(), Vec::new());
+    for moment in 0..6 {
+        level.play(1.7);
+        let name = format!("rafts-{moment}");
+        let with = screen.frame(&level.editor, &mut renderer, &name);
+        show(&mut level, 0.001);
+        let without = screen.frame(&level.editor, &mut renderer, &format!("{name}-gone"));
+        show(&mut level, 1.0);
+        seen.push(changed(&with, &without, [0, 0, 100, 100]));
+        let world = level.editor.scene.world();
+        let raft = world.entity_for("Raft 1").unwrap();
+        rose.push(world.get::<Transform>(raft).unwrap().load().position[1]);
+    }
+    println!("the rafts cover {seen:?} of the picture, the middle one at {rose:?} m");
+    let range = |of: &[f64]| {
+        let least = of.iter().copied().fold(f64::MAX, f64::min);
+        (least, of.iter().copied().fold(f64::MIN, f64::max))
+    };
+    let (lowest, highest) = range(&rose);
+    assert!(highest - lowest > 1.0, "the sea is high: {rose:?}");
+    let (least, most) = range(&seen);
+    assert!(least > 0.4 * most, "{seen:?}");
+}
+
 /// What a sea costs at 1920x1080, flat and with a wake on it.
 #[test]
 #[ignore = "diagnostic: prints GPU timings"]
