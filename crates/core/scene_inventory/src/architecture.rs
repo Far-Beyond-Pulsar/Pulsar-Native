@@ -128,7 +128,7 @@ pub const RENDERER_QUERY_SITES: &[(&str, usize, &str)] = &[
     ),
     (
         "plugins/vendor/bake/host/src/lib.rs",
-        3,
+        4,
         "bake_scene_from_world: a standalone host's explicit one-shot bake input, not the frame path",
     ),
     (
