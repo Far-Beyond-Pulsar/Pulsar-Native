@@ -887,13 +887,15 @@ impl SceneDomain {
     }
 
     /// Commit a plugin's own undo step (a sculpt stroke's appended edits,
-    /// without capturing the terrain component).
+    /// without capturing the terrain component). The level is unsaved from
+    /// then on, so autosave keeps it and closing asks first.
     pub fn commit_extension_edit(&mut self, edit: Box<dyn crate::extend::ExtensionUndo>) {
         {
             let mut history = lock(&self.history);
             history.push(SceneEdit::Extension(edit));
             history.seal();
         }
+        self.bump_revision(true);
         self.share_plugin_edits();
     }
 
