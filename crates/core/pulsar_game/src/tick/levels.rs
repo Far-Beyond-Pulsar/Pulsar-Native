@@ -632,7 +632,7 @@ impl TickLoop {
         result
     }
 
-    pub(super) fn content_for_levels(&self) -> Option<ContentRoot> {
+    pub(crate) fn content_for_levels(&self) -> Option<ContentRoot> {
         pulsar_content::current().or_else(|| {
             let driver = self.scripts.as_ref()?;
             let root = driver

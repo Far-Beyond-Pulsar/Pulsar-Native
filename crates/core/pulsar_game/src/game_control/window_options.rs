@@ -17,6 +17,33 @@ pub enum WindowMode {
     Exclusive,
 }
 
+impl WindowMode {
+    /// As scripts write it.
+    pub const fn name(self) -> &'static str {
+        match self {
+            Self::Windowed => "Windowed",
+            Self::Borderless => "Borderless",
+            Self::Exclusive => "Exclusive",
+        }
+    }
+
+    /// From [`Self::name`], in any case.
+    pub fn parse(text: &str) -> Option<Self> {
+        [Self::Windowed, Self::Borderless, Self::Exclusive]
+            .into_iter()
+            .find(|mode| mode.name().eq_ignore_ascii_case(text.trim()))
+    }
+}
+
+/// How the game's first window stands now.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct WindowState {
+    pub mode: WindowMode,
+    /// The picture's size in pixels.
+    pub size: [u32; 2],
+    pub vsync: bool,
+}
+
 /// How the game's first window is to stand ([`GameControl::set_window`]).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct WindowRequest {
@@ -50,6 +77,9 @@ const VSYNC_ON: u8 = 2;
 pub(super) struct WindowOptions {
     /// Not yet taken by the host.
     request: Mutex<Option<WindowRequest>>,
+    /// The newest request, followed or not: what an options menu saves.
+    chosen: Mutex<Option<WindowRequest>>,
+    state: Mutex<Option<WindowState>>,
     vsync: AtomicU8,
     /// Frames a second while the window has no focus; 0 for no cap of its own.
     unfocused_cap: AtomicU32,
@@ -58,14 +88,40 @@ pub(super) struct WindowOptions {
     display: Mutex<String>,
 }
 
+/// The longest side a window is given, as large as a surface can be.
+const LARGEST_SIDE: u32 = 16384;
+
 impl GameControl {
     fn window_options(&self) -> &WindowOptions {
         &self.0.window
     }
 
-    /// Change how the first window stands on its display.
-    pub fn set_window(&self, request: WindowRequest) {
+    /// Change how the first window stands on its display. A size no display
+    /// has is taken to the nearest a window can be.
+    pub fn set_window(&self, mut request: WindowRequest) {
+        request.size = request.size.map(|side| side.clamp(1, LARGEST_SIDE));
+        *lock(&self.window_options().chosen) = Some(request.clone());
         *lock(&self.window_options().request) = Some(request);
+    }
+
+    /// The newest [`Self::set_window`] request, or `None` while the project's
+    /// window applies.
+    pub fn chosen_window(&self) -> Option<WindowRequest> {
+        lock(&self.window_options().chosen).clone()
+    }
+
+    /// Leave the window and vsync to the project from the next start: nothing
+    /// chosen so far is saved. The window stays as it is until then.
+    pub(crate) fn forget_window_choices(&self) {
+        *lock(&self.window_options().chosen) = None;
+        self.window_options()
+            .vsync
+            .store(VSYNC_UNSET, Ordering::SeqCst);
+    }
+
+    /// How the first window stands. `None` without a window.
+    pub fn window_state(&self) -> Option<WindowState> {
+        *lock(&self.window_options().state)
     }
 
     /// Show frames with the display's refresh, or as soon as they are done,
@@ -117,6 +173,10 @@ impl GameControl {
 impl GameControl {
     pub(crate) fn take_window_request(&self) -> Option<WindowRequest> {
         lock(&self.window_options().request).take()
+    }
+
+    pub(crate) fn set_window_state(&self, state: WindowState) {
+        *lock(&self.window_options().state) = Some(state);
     }
 
     pub(crate) fn set_displays(&self, displays: Vec<Display>) {

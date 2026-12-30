@@ -822,7 +822,7 @@ impl NavSidebar {
         cx: &mut Context<Self>,
     ) {
         self.drawer.update(cx, |drawer, cx| {
-            drawer.delete_paths(std::slice::from_ref(&path), window, cx)
+            drawer.delete_asking(vec![path.clone()], window, cx)
         });
         if self
             .selected

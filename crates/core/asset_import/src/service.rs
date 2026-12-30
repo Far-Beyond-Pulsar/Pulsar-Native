@@ -9,10 +9,11 @@ use engine_fs::virtual_fs;
 use parking_lot::Mutex;
 use plugin_editor_api::SourceSurface;
 
-use crate::db::{hash_file, relative_key, ImportDb, ImportRecord};
+use crate::db::{hash_file, relative_key, ImportDb, ImportOutput, ImportRecord};
 use crate::importer::{
     importer_by_id, importer_for, Imported, ImportedPart, Importer, OptionValues, Previous,
 };
+use crate::model_class::Made;
 
 const TASK_CATEGORY: &str = "Import";
 
@@ -251,6 +252,7 @@ fn convert(
         &mut imported,
         task,
     );
+    write_model_class(project_root, source, companions, &earlier, &mut imported);
 
     task.report_progress(0.9, "Recording");
     let written = files_written(project_root, &imported);
@@ -364,6 +366,35 @@ fn run_companions(
             tracing::warn!(
                 "could not assign companion outputs to {}: {error}",
                 asset.display()
+            );
+        }
+    }
+}
+
+/// Write the class that places the model with what the companions made of its
+/// lamps ([`crate::model_class`]). Failing never fails the import.
+fn write_model_class(
+    project_root: &Path,
+    source: &Path,
+    companions: &[String],
+    previous: &[ImportOutput],
+    imported: &mut Imported,
+) {
+    let mut made = vec![Made {
+        maker: String::new(),
+        components: std::mem::take(&mut imported.model),
+    }];
+    made.extend(crate::companion::components_of(companions, &imported.lamps));
+    match crate::model_class::write(project_root, source, &imported.asset, previous, made) {
+        Ok(class) => imported.outputs.extend(class),
+        Err(error) => {
+            tracing::warn!("the class of {} is not written: {error}", source.display());
+            // Still this source's: the next import looks for it.
+            imported.outputs.extend(
+                previous
+                    .iter()
+                    .filter(|output| output.kind == crate::model_class::OUTPUT_KIND)
+                    .cloned(),
             );
         }
     }
@@ -488,6 +519,13 @@ pub fn submit_reimport(project_root: PathBuf, source: &str) -> Option<TaskId> {
                 &record.companions,
                 &mut imported,
                 &task,
+            );
+            write_model_class(
+                &project_root,
+                &source,
+                &record.companions,
+                &record.outputs,
+                &mut imported,
             );
             task.report_progress(0.9, "Recording");
             with_db(&project_root, |db| {
