@@ -1,29 +1,35 @@
 //! Game viewport — a dock tab that runs the embedded game for Play-In-Editor.
 //!
 //! Unlike the editor's `HelioViewport` (which renders the *scene* for editing),
-//! this panel hosts the running game and ticks it each window frame (`pump`,
-//! without rendering the panel again). A scripts-only
+//! this panel hosts the running game, which lives on a thread of its own
+//! (`game_thread`): the panel sends it input and reads how it is doing each
+//! window frame (`pump`, without rendering the panel again). A scripts-only
 //! game runs in the editor and draws into this panel's `WgpuSurface` from the
 //! engine's render thread; a project with native code is a library whose
-//! offscreen picture the panel copies into the surface. The panel captures keyboard/mouse when clicked and
-//! releases on `Esc`, so the game — not the editor — receives input while you
-//! play in this tab.
+//! offscreen picture the game's thread copies into the surface. The panel
+//! captures keyboard/mouse when clicked and releases on `Esc`, so the game —
+//! not the editor — receives input while you play in this tab.
 //!
 //! The tab is created once at workspace init and self-manages off the shared
 //! `play.pie` state set by `begin_pie`/`end_pie`: build → load → run → stop.
 //!
 //! **Not painted.** Behind another tab or in a minimized window the panel gets
-//! no paint. A timer then drives the game instead (`drive_unpainted`), on the
-//! same thread and without drawing, so game time and Stop don't wait for the
-//! tab to come back. Only a screenshot request makes it draw (`screenshot`).
+//! no paint. A timer then does its part instead (`drive_unpainted`), so that
+//! Stop and a game's quit don't wait for the tab to come back, and the game is
+//! told to stop drawing. Only a screenshot request makes it draw
+//! (`screenshot`).
 //!
 //! **Events panel.** The "Events" chip opens an overlay listing the
 //! game's recently flushed events (frame, flush point, name, channel,
 //! payload summary, subscribers on that channel) and the events with
 //! global subscribers, from the game's event hub debug tap
-//! (`PieHost::events_snapshot`, polled a few times a second).
+//! (`PieHost::events_snapshot`, polled a few times a second). With no game in
+//! the tab, it lists those of Play's game in a window of its own
+//! (`window_game`).
 
 mod drive;
+mod frame_times;
+mod game_thread;
 #[cfg(test)]
 mod input_tests;
 mod pump;
@@ -34,7 +40,6 @@ use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 use std::sync::Arc;
 use std::time::Instant;
 
-use engine_backend::services::PieBlit;
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
 use pulsar_pie_abi::{input_kind, InputEvent};
@@ -42,12 +47,13 @@ use rust_i18n::t;
 use ui::{notification::Notification, ActiveTheme as _, ContextModal as _};
 
 use crate::state::LevelEditorState;
+use crate::ui::panel::window_game;
 
 pub struct GameViewport {
     shared_state: Arc<parking_lot::RwLock<LevelEditorState>>,
     focus_handle: FocusHandle,
     surface: Option<WgpuSurfaceHandle>,
-    game: Option<running::RunningGame>,
+    game: Option<game_thread::GameThread>,
     /// Held while a game runs: hidden editor viewports give their video
     /// memory back.
     play_hold: Option<engine_backend::services::render_runtimes::PlayHold>,
@@ -55,14 +61,14 @@ pub struct GameViewport {
     waiting_for_memory: Option<Instant>,
     /// What loaded the running game, to load it again on a new GPU device.
     loaded: Option<crate::state::PieStartRequest>,
-    /// Copies a game library's picture into the surface (an in-editor game
-    /// draws into the surface itself).
-    pie_blit: Option<PieBlit>,
-    /// Frames the render thread published into the surface, and the display's
-    /// refresh in millihertz (0: unknown): an in-editor game's output.
+    /// What the game still starting is started from, and whether it replaces
+    /// a running one.
+    loading: Option<crate::state::PieStartRequest>,
+    was_running_before: bool,
+    /// Frames published into the surface, and the display's refresh in
+    /// millihertz (0: unknown).
     frames_published: Arc<AtomicU64>,
     display_refresh_millihertz: Arc<AtomicU32>,
-    last_frame: Instant,
     /// Whether this tab currently owns input (click to capture, Esc to release).
     captured: bool,
     /// Shift and Ctrl as last forwarded to the game: GPUI reports them only
@@ -77,9 +83,8 @@ pub struct GameViewport {
     was_active: bool,
     /// The events overlay is open.
     events_open: bool,
-    /// The game's last event hub snapshot, and when it was taken.
+    /// The game's last event hub snapshot.
     events: Option<pulsar_events::EventsSnapshot>,
-    events_polled: Instant,
     /// While no game runs, watches the shared play state for a reason to
     /// draw again (see [`Self::watch_while_idle`]).
     idle_watch: Option<Task<()>>,
@@ -95,16 +100,15 @@ pub struct GameViewport {
     /// When the view was last rendered, and the window's size then.
     rendered_at: Instant,
     rendered_window_size: Option<Size<Pixels>>,
-    /// For screenshots of a game nobody sees.
-    unseen: screenshot::UnseenFrames,
-    /// Drives the game while nothing paints the tab.
+    /// What this Play measured.
+    frame_times: frame_times::FrameTimes,
+    /// Stands in for the pump while nothing paints the tab.
     _unpainted_driver: Task<()>,
 }
 
-/// How long the tab goes without a paint before the timer drives the game.
+/// How long the tab goes without a paint before the timer stands in.
 const UNPAINTED_AFTER: std::time::Duration = std::time::Duration::from_millis(50);
-/// How often the timer looks, and drives an unpainted game. Its precision does
-/// not matter: the game runs the steps that are due.
+/// How often the timer looks.
 const UNPAINTED_POLL: std::time::Duration = std::time::Duration::from_millis(16);
 /// How often the events overlay re-reads the game's event tap.
 const EVENTS_POLL: std::time::Duration = std::time::Duration::from_millis(250);
@@ -118,6 +122,13 @@ impl GameViewport {
         shared_state: Arc<parking_lot::RwLock<LevelEditorState>>,
         cx: &mut Context<Self>,
     ) -> Self {
+        // Quitting the editor during Play ends the game as Stop does (its
+        // scripts get `end_play`), not by ending the process under its thread.
+        cx.on_app_quit(|this, _| {
+            this.game = None;
+            async {}
+        })
+        .detach();
         Self {
             shared_state,
             focus_handle: cx.focus_handle(),
@@ -126,10 +137,10 @@ impl GameViewport {
             play_hold: None,
             waiting_for_memory: None,
             loaded: None,
-            pie_blit: None,
+            loading: None,
+            was_running_before: false,
             frames_published: Default::default(),
             display_refresh_millihertz: Default::default(),
-            last_frame: Instant::now(),
             captured: false,
             modifiers_down: [false; 3],
             held: Vec::new(),
@@ -137,7 +148,6 @@ impl GameViewport {
             was_active: false,
             events_open: false,
             events: None,
-            events_polled: Instant::now(),
             idle_watch: None,
             last_painted: Instant::now(),
             dock_tab_active: true,
@@ -146,7 +156,7 @@ impl GameViewport {
             seen_published: 0,
             rendered_at: Instant::now(),
             rendered_window_size: None,
-            unseen: Default::default(),
+            frame_times: Default::default(),
             _unpainted_driver: cx.spawn(async move |this, cx| loop {
                 cx.background_executor().timer(UNPAINTED_POLL).await;
                 if this.update(cx, |this, _| this.drive_unpainted()).is_err() {
@@ -163,6 +173,7 @@ impl GameViewport {
     /// re-rendered every view above the tab, 60 times a second.
     fn watch_while_idle(&self, cx: &mut Context<Self>) -> Task<()> {
         let shared = self.shared_state.clone();
+        let events_open = self.events_open;
         let signature = move || {
             let state = shared.read();
             let pie = &state.play.pie;
@@ -171,6 +182,8 @@ impl GameViewport {
                 pie.stop_requested,
                 pie.building,
                 pie.active,
+                // New events of a game in a window of its own.
+                events_open.then(window_game::events_version).flatten(),
             )
         };
         let seen = signature();
@@ -183,16 +196,16 @@ impl GameViewport {
         })
     }
 
-    /// Refresh the events snapshot (on the thread that ticks the game).
+    /// Take the game's new events snapshot, if there is one.
     fn poll_events(&mut self) -> bool {
-        if !self.events_open || self.events_polled.elapsed() < EVENTS_POLL {
+        let Some(game) = &mut self.game else {
             return false;
-        }
-        self.events_polled = Instant::now();
-        self.events = self
-            .game
-            .as_ref()
-            .and_then(running::RunningGame::events_snapshot);
+        };
+        game.watch_events(self.events_open);
+        let Some(events) = game.status().events.take() else {
+            return false;
+        };
+        self.events = Some(events);
         true
     }
 
@@ -259,8 +272,8 @@ impl GameViewport {
                 self.held.push(ev);
             }
         }
-        if let Some(game) = &mut self.game {
-            game.input(&ev);
+        if let Some(game) = &self.game {
+            game.input(ev);
         }
     }
 
@@ -520,37 +533,18 @@ impl GameViewport {
     fn restart_after_device_loss(&mut self) {
         tracing::warn!("PiE: GPU device lost; the game restarts on the new device");
         self.surface = None;
-        self.pie_blit = None;
         let Some(mut game) = self.game.take() else {
             return;
         };
         game.stop();
-        if let Some(loaded) = self.loaded.take() {
+        if let Some(loaded) = self.loading.take().or_else(|| self.loaded.take()) {
             crate::ui::panel::pie::restart_play(self.shared_state.clone(), loaded);
         }
     }
 
     /// Forward the game's script problems to the editor: the
     /// problems panel and the Blueprint editor hear them on the host bus.
-    /// With the "pause on script error" setting, an error pauses the game
-    /// before its next frame.
-    fn report_problems(
-        host: &mut running::RunningGame,
-        shared_state: &Arc<parking_lot::RwLock<LevelEditorState>>,
-    ) {
-        let problems = host.take_problems();
-        if problems.is_empty() {
-            let paused = host.is_paused().unwrap_or(false);
-            let mut st = shared_state.write();
-            if st.play.pie.paused != paused {
-                st.play.pie.paused = paused;
-            }
-            return;
-        }
-        let pause = pause_on_script_error()
-            && problems
-                .iter()
-                .any(|p| p.severity == pulsar_events::ProblemSeverity::Error);
+    fn report_problems(&self, problems: Vec<pulsar_events::ScriptProblem>, paused: bool) {
         for problem in &problems {
             match problem.severity {
                 pulsar_events::ProblemSeverity::Error => {
@@ -562,11 +556,10 @@ impl GameViewport {
             }
             pulsar_events::publish_script_problem(problem.clone());
         }
-        if pause {
-            host.pause();
+        if problems.is_empty() && self.shared_state.read().play.pie.paused == paused {
+            return;
         }
-        let paused = host.is_paused().unwrap_or(false);
-        let mut st = shared_state.write();
+        let mut st = self.shared_state.write();
         st.play.pie.paused = paused;
         st.play.pie.problems.extend(problems);
         let excess = st
@@ -578,11 +571,14 @@ impl GameViewport {
         st.play.pie.problems.drain(..excess);
     }
 
-    /// Notify once when the game becomes active. Build progress + failures are
+    /// Notify once when the game runs. Build progress + failures are
     /// surfaced by the level-editor panel (which always exists); this panel only
     /// exists while a game is starting/running.
     fn poll_status(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let active = self.shared_state.read().play.pie.active;
+        let active = self
+            .game
+            .as_ref()
+            .is_some_and(|game| matches!(game.status().stage, game_thread::Stage::Running { .. }));
         if active && !self.was_active {
             window.push_notification(
                 Notification::success(t!("Notification.Title.PlayInEditor").to_string())
@@ -639,45 +635,29 @@ impl GameViewport {
         }
     }
 
-    /// Load / tick the game. True when a game library's picture was copied
-    /// into the surface, which the window then has to composite.
-    fn drive_surface(&mut self) -> bool {
+    /// Start, stop and check on the game, with the tab on screen.
+    fn drive_surface(&mut self) {
         let Some(surface) = self.surface.clone() else {
-            return false;
+            return;
         };
-        if self.game_draws_itself() {
-            // The render thread owns the back buffer: only drive the game.
-            let (w, h) = surface.size();
-            self.drive(&surface, None, true, w, h);
-            self.last_painted = Instant::now();
-        } else if !surface.is_resize_pending() {
-            if let Some((view, (w, h))) = surface.back_view_with_size() {
-                self.drive(&surface, Some(&view), true, w, h);
-                drop(view);
-                self.last_painted = Instant::now();
-                // A game that started during this call presents its own.
-                if !self.game_draws_itself() {
-                    surface.swap_buffers();
-                    return true;
-                }
-            }
-        }
-        false
-    }
-
-    fn game_draws_itself(&self) -> bool {
-        self.game
-            .as_ref()
-            .is_some_and(running::RunningGame::is_in_editor)
+        let (w, h) = surface.size();
+        self.drive(&surface, true, w, h);
+        self.last_painted = Instant::now();
     }
 
     fn status_text(&self, running: bool) -> SharedString {
         let building = self.shared_state.read().play.pie.building;
-        if running {
-            if self.captured {
-                "Playing · Esc releases the mouse · F8 flies, and puts you down again".into()
+        if running && self.loading.is_some() {
+            "Starting game…".into()
+        } else if running {
+            let help = if self.captured {
+                "Playing · Esc releases the mouse · F8 flies, and puts you down again"
             } else {
-                "Click to control · Esc releases".into()
+                "Click to control · Esc releases"
+            };
+            match self.frame_times.recent() {
+                Some(recent) => format!("{help} · {}", recent.label()).into(),
+                None => help.into(),
             }
         } else if building {
             "Building game…".into()
@@ -741,8 +721,6 @@ impl GameViewport {
                 MouseButton::Left,
                 cx.listener(|this, _, _, cx| {
                     this.events_open = !this.events_open;
-                    // Poll right away when opened.
-                    this.events_polled = Instant::now() - EVENTS_POLL;
                     cx.stop_propagation();
                     cx.notify();
                 }),
@@ -774,9 +752,15 @@ impl Render for GameViewport {
         self.rendered(window);
 
         let running = self.game.is_some();
+        // With none here, the events are a windowed game's.
+        if !running && self.events_open {
+            if let Some(events) = window_game::events() {
+                self.events = Some(events);
+            }
+        }
         if running || self.has_play_request() {
-            // The pump ticks the game every frame; this view is rendered again
-            // only when what it shows changes.
+            // The pump looks after the game every frame; this view is rendered
+            // again only when what it shows changes.
             self.idle_watch = None;
             self.start_pump(window, cx);
         } else {
@@ -787,7 +771,15 @@ impl Render for GameViewport {
 
         div()
             .track_focus(&self.focus_handle)
-            .key_context("GameViewport")
+            // Captured, the game has the keys: the editor's shortcuts stay out.
+            .key_context(
+                if self.captured {
+                    format!("GameViewport {}", crate::extend::GAME_CAPTURE)
+                } else {
+                    "GameViewport".to_string()
+                }
+                .as_str(),
+            )
             .size_full()
             .relative()
             .bg(gpui::rgb(0x000000))

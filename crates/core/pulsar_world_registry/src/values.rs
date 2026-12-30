@@ -62,7 +62,7 @@ pub fn decode_world_component_value(
     class_name: &str,
     data: &Value,
 ) -> Option<Result<Box<dyn Any + Send + Sync>, String>> {
-    crate::find(class_name).map(|registration| (registration.decode)(data))
+    crate::find(class_name).map(|registration| registration.decode_data(data))
 }
 
 /// A clone of `entity`'s live `class_name` value, or `None` if the class is

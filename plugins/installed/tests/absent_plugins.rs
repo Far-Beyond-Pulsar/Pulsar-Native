@@ -135,6 +135,7 @@ fn a_disabled_plugin_is_absent() {
     for class in [
         "LightComponent",
         "ReflectionCaptureComponent",
+        "TimeOfDayComponent",
         "VoxelTerrainComponent",
     ] {
         assert!(!registered(class), "{class} is registered");
@@ -682,6 +683,7 @@ fn render_with_stand_ins(scene: &SharedScene) {
         coordinate_space: None,
         identity: None,
         blend: Default::default(),
+        cuts: 0,
         forward: (-eye).normalize(),
         up: glam::Vec3::Y,
         aspect: 1.0,
