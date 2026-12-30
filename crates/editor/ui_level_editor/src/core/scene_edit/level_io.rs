@@ -304,6 +304,11 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
     let preserved_bindings = existing_file
         .map(|file| unmigrated_bindings(&class_names, file.blueprint_bindings))
         .unwrap_or_default();
+    // Each component's data says which version of its class wrote it.
+    let mut components = components;
+    for component in components.values_mut().flatten() {
+        pulsar_class::records::stamp_version(&component.class_name, &mut component.data);
+    }
     let level_file = LevelFile {
         version: engine_backend::scene::hierarchy_transform::PARENT_RELATIVE_FILE_VERSION.into(),
         objects,

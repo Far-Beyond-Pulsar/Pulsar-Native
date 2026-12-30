@@ -23421,6 +23421,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_world_registry",
  "scenedb_api",
+ "serde_json",
  "ui_level_editor",
  "water_component",
  "water_editor",

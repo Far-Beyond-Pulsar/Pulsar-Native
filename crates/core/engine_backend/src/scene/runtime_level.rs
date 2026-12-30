@@ -956,6 +956,7 @@ fn migrate_scene_file(file: &mut SceneFile, registry: &pulsar_class::ClassRegist
             nested = records.nested.len(),
             stripped_props = records.stripped_props.len(),
             retired_fields = records.retired_fields.len(),
+            upgraded = records.upgraded.len(),
             "Migrated legacy component records"
         );
     }

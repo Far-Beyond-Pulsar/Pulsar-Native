@@ -174,6 +174,9 @@ fn print_record_migrations(records: &pulsar_class::records::RecordMigrations) {
     for (object, class, fields) in &records.retired_fields {
         println!("  retired fields removed: {object} ({class}) {fields:?}");
     }
+    for (object, class, version) in &records.upgraded {
+        println!("  component data upgraded from version {version}: {object} ({class})");
+    }
 }
 
 /// The project a level belongs to: the first ancestor with `src/classes`.

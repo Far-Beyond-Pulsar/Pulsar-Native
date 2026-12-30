@@ -233,7 +233,11 @@ impl PrefabAsset {
 
     /// Write `<dir>/prefab.json`.
     pub fn save_to_dir(&self, dir: &Path) -> Result<(), String> {
-        let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        let mut saved = self.clone();
+        for component in &mut saved.components {
+            crate::records::stamp_version(&component.class_name, &mut component.data);
+        }
+        let text = serde_json::to_string_pretty(&saved).map_err(|e| e.to_string())?;
         let path = dir.join(PREFAB_FILE);
         engine_fs::virtual_fs::write_file(&path, text.as_bytes())
             .map_err(|e| format!("failed to write {}: {e}", path.display()))
