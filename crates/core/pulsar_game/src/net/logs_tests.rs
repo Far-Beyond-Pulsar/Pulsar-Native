@@ -161,3 +161,57 @@ fn an_older_save_takes_a_log_back() {
     all_have(&mut games, &[1]);
     pulsar_content::set_current(before);
 }
+
+/// The level that is played starts over, as it does for a game that begins to
+/// host in it: its players hear that what was written in it is gone.
+#[test]
+fn a_level_that_starts_over_has_new_logs() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = tempfile::tempdir().expect("a folder");
+    write_level(project.path(), "a.level", 10.0);
+    let before = pulsar_content::current();
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+    let port = std::net::UdpSocket::bind("127.0.0.1:0")
+        .and_then(|socket| socket.local_addr())
+        .expect("a port")
+        .port();
+
+    // Alone at first, it hosts in the level that it plays.
+    let mut server = game();
+    server.request_level("a.level");
+    server.tick_once();
+    write(&server, "door", ME, 0..3);
+    server.host_session(port, "", "");
+    let mut player = game();
+    player
+        .connect(&format!("127.0.0.1:{port}"), None)
+        .expect("connects");
+    let mut games = vec![server, player];
+    run_until(&mut games, "both play the level that began again", |g| {
+        g[1].current_level() == Some("a.level") && lines(&g[0], "door").is_empty()
+    });
+    write(&games[1], "door", ME, []);
+    let both_have = |games: &mut Vec<TickLoop>, wanted: &[u32]| {
+        run_until(games, "both have the same", |g| {
+            g.iter().all(|game| lines(game, "door") == wanted)
+        });
+    };
+    write(&games[0], "door", ME + 1, [10, 11]);
+    both_have(&mut games, &[10, 11]);
+
+    // With a player in it, and as many new entries as there were, or none.
+    let start_over = |games: &mut Vec<TickLoop>| {
+        games[0].request_level("a.level");
+        games[0].tick_once();
+        assert!(lines(&games[0], "door").is_empty());
+    };
+    start_over(&mut games);
+    write(&games[0], "door", ME + 2, [20, 21]);
+    both_have(&mut games, &[20, 21]);
+    start_over(&mut games);
+    write(&games[0], "door", ME, []);
+    both_have(&mut games, &[]);
+    pulsar_content::set_current(before);
+}
