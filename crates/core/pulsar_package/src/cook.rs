@@ -23,8 +23,10 @@
 //! - **The trait index** (`.pulsar/trait_index.json`): the packaged game
 //!   checks its classes' traits against the index the editor writes.
 //!
-//! Not yet (follow-up): converting source assets into GPU-ready runtime
-//! formats (e.g. importing `.fbx` to `.mesh`, texture compression). The
+//! Textures ship as authored and, for a computer, a second time ready for the
+//! GPU (`content::textures`).
+//!
+//! Not yet (follow-up): importing source models (`.fbx`) to `.mesh`. The
 //! runtime loads the same formats the editor does.
 
 use std::collections::{BTreeMap, BTreeSet};

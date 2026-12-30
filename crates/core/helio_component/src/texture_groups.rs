@@ -487,6 +487,8 @@ pub struct Quality {
     /// The tier `auto` goes by: the project's `auto_tier` when it names one,
     /// else the one detected.
     tier: PlatformTier,
+    /// Whether `tier` is the detected one.
+    tier_from_device: bool,
     /// The tier of the devices seen when this was read ([`platform_tier`]).
     detected: PlatformTier,
     legacy: GroupValues,
@@ -555,14 +557,14 @@ impl Quality {
                 },
             );
         }
+        let named_tier = match cfg.get(NS_PROJECT, OWNER, "auto_tier") {
+            Ok(ConfigValue::String(text)) => PlatformTier::parse(&text),
+            _ => None,
+        };
         Self {
             choice,
-            tier: match cfg.get(NS_PROJECT, OWNER, "auto_tier") {
-                Ok(ConfigValue::String(text)) => {
-                    PlatformTier::parse(&text).unwrap_or_else(platform_tier)
-                }
-                _ => platform_tier(),
-            },
+            tier: named_tier.unwrap_or_else(platform_tier),
+            tier_from_device: named_tier.is_none(),
             detected: platform_tier(),
             legacy: GroupValues::legacy(legacy_max, legacy_coarse),
             groups,
@@ -660,6 +662,34 @@ impl Quality {
             .find(|group| group.default_for.contains(&usage))
             .map_or("color", |group| group.id)
     }
+}
+
+/// The largest sides, in texels (0: no limit), at which a game of this project
+/// can cook a texture sampled as `usage`, each with the format of its normal
+/// maps: the size and the first version's, for every preset the project's
+/// choice can mean on a player's device. Without the project's per-texture
+/// overrides ([`OVERRIDES_FILE`]), which a package does not carry.
+pub(crate) fn sizes_in_games(usage: TextureUse) -> Vec<(u32, NormalFormat)> {
+    let quality = quality();
+    let by_device = quality.choice == PresetChoice::Auto && quality.tier_from_device;
+    let tiers = if by_device {
+        vec![PlatformTier::Low, PlatformTier::Mid, PlatformTier::High]
+    } else {
+        vec![quality.tier]
+    };
+    let mut sizes = Vec::new();
+    for tier in tiers {
+        let quality = Quality {
+            tier,
+            ..(*quality).clone()
+        };
+        let values = quality.values(quality.default_group_for(usage));
+        sizes.push((values.max_size, values.normal_format));
+        if values.coarse_size > 0 {
+            sizes.push((values.coarse_size, values.normal_format));
+        }
+    }
+    sizes
 }
 
 struct Cache {
