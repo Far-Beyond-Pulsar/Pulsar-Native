@@ -12,7 +12,7 @@ use glam::DVec3;
 use installed_plugins as _;
 use npcs_plugin::npcs_component::agent::{self, Goal, Status};
 use npcs_plugin::npcs_component::budget::{self, FRAME_MS, OWNER};
-use npcs_plugin::npcs_component::build::{needs_steps, save, NavmeshBuilder};
+use npcs_plugin::npcs_component::build::{self, needs_steps, save, NavmeshBuilder};
 use npcs_plugin::npcs_component::navigation::{self, follow};
 use npcs_plugin::npcs_component::npcs_behavior::{document::ValueType, tree::Value};
 use npcs_plugin::npcs_component::{
@@ -431,6 +431,61 @@ fn agents_walk_where_they_are_sent_and_say_how_it_ended() {
         get_component_property(&world, person, "CharacterComponent", 0, "world_input").unwrap();
     assert!(asked[2].as_f64().unwrap() > 0.9, "{asked}");
     assert_eq!(position(&world, person), DVec3::new(-6.0, 0.0, 4.0));
+}
+
+/// Fly to `goal`, and say how many seconds it took.
+fn fly(world: &mut World, bird: Entity, goal: [f64; 3]) -> f32 {
+    agent::move_to(world, bird, Goal::Point(goal.into())).unwrap();
+    let mut seconds = 0.0;
+    while agent::status(world, bird) == Status::Moving && seconds < 40.0 {
+        build::play(world);
+        agent::drive(world, 1.0 / 60.0);
+        std::thread::sleep(Duration::from_millis(16));
+        seconds += 1.0 / 60.0;
+    }
+    assert_eq!(agent::status(world, bird), Status::Arrived);
+    seconds
+}
+
+/// A door on a kinematic body, which physics leaves where a script puts it.
+#[test]
+fn a_bird_goes_through_a_door_when_a_script_opens_it() {
+    let _session = session();
+    let mut world = world();
+    let world = &mut world;
+    for side in [-1.0, 1.0] {
+        let at = [0.0, 20.0, side * 21.5];
+        collider(world, &format!("wall {side}"), at, [0.5, 40.0, 20.0]);
+    }
+    let door = collider(world, "door", [0.0, 20.0, 0.0], [0.3, 40.0, 1.5]);
+    place_component(
+        world,
+        door,
+        NewInstance::new("RigidBodyComponent"),
+        ComponentPayload::Json(json!({ "body_type": "Kinematic" })),
+    )
+    .unwrap();
+    let object = object(world, "bird", [-6.0, 2.0, 0.0]);
+    let bird = attach_value(
+        world,
+        object,
+        NavAgentComponent {
+            movement: agent::Movement::Flying,
+            walk_speed: 5.0,
+            ..NavAgentComponent::default()
+        },
+    )
+    .unwrap();
+    let shut = fly(world, bird, [6.0, 2.0, 0.0]);
+    assert!(shut > 10.0, "{shut} s with the door shut");
+    move_to(world, door, [0.0, 20.0, 3.0]);
+    // Until that is noticed: a way that is still free is kept.
+    for _ in 0..60 {
+        build::play(world);
+        std::thread::sleep(Duration::from_millis(16));
+    }
+    let open = fly(world, bird, [-6.0, 2.0, 0.0]);
+    assert!(open < 6.0, "{open} s with the door open");
 }
 
 #[test]
