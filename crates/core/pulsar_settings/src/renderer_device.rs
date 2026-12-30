@@ -61,7 +61,7 @@ pub fn schema(title: &'static str, description: &'static str) -> NamespaceSchema
     NamespaceSchema::new(title, description)
         .setting(
             BACKEND_PREFERENCE,
-            SchemaEntry::new("Graphics API backend (Automatic prefers Vulkan)", BACKEND_PREFERENCE_DEFAULT)
+            SchemaEntry::new("Graphics API backend (Automatic prefers Vulkan). One that the graphics card does not offer gives what Automatic does", BACKEND_PREFERENCE_DEFAULT)
                 .label("Graphics Backend")
                 .page("Renderer / Device")
                 .requires_restart()

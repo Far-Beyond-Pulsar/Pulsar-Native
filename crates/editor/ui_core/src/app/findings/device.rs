@@ -4,7 +4,7 @@
 //! that changes the picture is ray tracing, which meshes need to block and
 //! bounce light.
 
-use engine_state::settings::DevicePolicy;
+use engine_state::settings::{BackendPreference, DevicePolicy};
 use pulsar_findings::{Action, Category, Finding, SettingsWindow, Severity};
 
 pub(super) const SOURCE: &str = "Renderer device";
@@ -13,7 +13,35 @@ pub(super) fn collect() -> Vec<Finding> {
     if engine_state::get_project_path().is_none() {
         return Vec::new();
     }
-    findings(&DevicePolicy::editor(), &DevicePolicy::project())
+    let missing = engine_state::EngineContext::global()
+        .and_then(|context| context.store.get::<engine_state::LaunchContext>())
+        .and_then(|launch| launch.get().missing_backend);
+    let mut findings = findings(&DevicePolicy::editor(), &DevicePolicy::project());
+    findings.extend(missing.map(missing_backend));
+    findings
+}
+
+fn missing_backend(backend: BackendPreference) -> Finding {
+    let label = backend.label();
+    Finding::new(
+        "backend-missing",
+        Category::Project,
+        Severity::Warning,
+        format!("The editor does not run on {label}, which this computer does not offer"),
+    )
+    .detail(format!(
+        "Graphics Backend is set to {label} in Editor Settings, and no graphics card or driver \
+         here offers it, so the editor started as if it were set to Automatic. Install the newest \
+         graphics driver, or set Graphics Backend to Automatic."
+    ))
+    .subject("Renderer device")
+    .action(
+        "Open Editor Settings",
+        Action::OpenSettings {
+            window: SettingsWindow::Editor,
+            page: None,
+        },
+    )
 }
 
 fn findings(editor: &DevicePolicy, project: &DevicePolicy) -> Vec<Finding> {
@@ -55,6 +83,19 @@ fn findings(editor: &DevicePolicy, project: &DevicePolicy) -> Vec<Finding> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_backend_that_is_not_there_is_reported_with_the_setting_to_change() {
+        let finding = missing_backend(BackendPreference::Dx12);
+        assert!(finding.title.contains("Direct3D 12"));
+        assert!(matches!(
+            finding.actions[0].action,
+            Action::OpenSettings {
+                window: SettingsWindow::Editor,
+                ..
+            }
+        ));
+    }
 
     #[test]
     fn a_device_that_traces_rays_on_one_side_only_is_reported_with_the_side_to_change() {

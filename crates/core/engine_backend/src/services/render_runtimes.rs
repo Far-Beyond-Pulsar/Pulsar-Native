@@ -61,7 +61,9 @@ mod service;
 mod tests;
 mod types;
 
-pub use device::{engine_device_descriptor, pipeline_cache_files, request_engine_device};
+pub use device::{
+    engine_device_descriptor, no_gpu_advice, pipeline_cache_files, request_engine_device,
+};
 pub use driven::{DrivenFrame, DrivenRuntime};
 pub use headset::{HeadsetClaim, Picture};
 pub use offscreen::OffscreenTarget;
