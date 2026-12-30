@@ -302,7 +302,7 @@ fn a_server_that_was_away_and_a_late_player_have_the_same_ground() {
         let zone = ["west", "east"][away];
         play.servers[away] = Some(play.shared.server(zone));
         let told = play.agree(&[0.2, x, x * 20.0]);
-        assert_eq!(told, [[], []], "nobody dug since");
+        assert!(told.iter().all(Vec::is_empty), "nobody dug since: {told:?}");
         play.join();
         play.agree(&[0.2, x, x * 20.0]);
         // Who came back digs on.
