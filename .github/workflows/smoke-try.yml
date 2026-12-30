@@ -1,0 +1,34 @@
+name: Smoke try
+on: { push: { branches: [claude/smoke-try] } }
+permissions: { contents: read }
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: ubuntu-latest, asset: linux-x64, run: scripts/in-linux-container }
+          - { os: ubuntu-24.04-arm, asset: linux-arm64, run: scripts/in-linux-container }
+          - { os: windows-latest, asset: _x64 }
+          - { os: macos-latest, asset: macos-arm64 }
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+      - env: { GH_TOKEN: "${{ github.token }}" }
+        run: |
+          mkdir pkg
+          gh release download nightly-2f86a4c -R Far-Beyond-Pulsar/Nightly -p "*${{ matrix.asset }}*" -D pkg
+          ls -l pkg
+      # The nightly still asks about the graphics card: answer it in the settings.
+      - run: |
+          for d in "${APPDATA:-$HOME/x}" "$HOME/Library/Application Support"; do
+            mkdir -p "$d/PulsarEngine/editor"; printf 'gpu_preference = "auto"\n' > "$d/PulsarEngine/editor/renderer.toml"
+          done
+      - run: |
+          if [ -n "${{ matrix.run }}" ]; then
+            ${{ matrix.run }} bash -c 'mkdir -p ~/.config/PulsarEngine/editor; printf "gpu_preference = \"auto\"\n" > ~/.config/PulsarEngine/editor/renderer.toml; scripts/smoke-release.sh pkg/*.zip'
+          else
+            scripts/smoke-release.sh pkg/*.zip
+          fi
