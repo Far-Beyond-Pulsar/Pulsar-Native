@@ -13,6 +13,7 @@
 //! paths); [`PrefabAsset::load_and_repair`] and [`PrefabLoad::repair`] save
 //! the migrated form so the ids stay stable, and report a failed save.
 
+use engine_fs::format_version;
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
 
@@ -21,6 +22,10 @@ use serde_json::{Map, Value};
 
 /// Prefab file name inside a class directory.
 pub const PREFAB_FILE: &str = "prefab.json";
+
+/// The `prefab.json` format this engine reads and writes. 0 (no
+/// `prefab_version`) is the same shape, from before the number.
+pub const PREFAB_VERSION: u32 = 1;
 
 /// A class prefab: its components and blueprint defaults.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -161,6 +166,14 @@ impl PrefabAsset {
             .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
         let text = String::from_utf8(bytes)
             .map_err(|e| format!("failed to read {}: {e}", path.display()))?;
+        // Before the parse, which a newer shape may fail with no reason why.
+        format_version::check_json(
+            &path,
+            text.as_bytes(),
+            "prefab_version",
+            PREFAB_VERSION.into(),
+        )
+        .map_err(|e| e.to_string())?;
         let mut prefab: Self = serde_json::from_str(&text)
             .map_err(|e| format!("failed to parse {}: {e}", path.display()))?;
         // The plugins' record migrations, as a level's objects get them.
@@ -231,10 +244,16 @@ impl PrefabAsset {
         }
     }
 
-    /// Write `<dir>/prefab.json`.
+    /// Write `<dir>/prefab.json`. Refused over one a newer engine wrote.
     pub fn save_to_dir(&self, dir: &Path) -> Result<(), String> {
-        let text = serde_json::to_string_pretty(self).map_err(|e| e.to_string())?;
+        let mut saved = self.clone();
+        for component in &mut saved.components {
+            crate::records::stamp_version(&component.class_name, &mut component.data);
+        }
+        let text = serde_json::to_string_pretty(&saved).map_err(|e| e.to_string())?;
         let path = dir.join(PREFAB_FILE);
+        format_version::check_replaced_json(&path, "prefab_version", PREFAB_VERSION.into())
+            .map_err(|e| e.to_string())?;
         engine_fs::virtual_fs::save_file(&path, text.as_bytes())
             .map_err(|e| format!("failed to write {}: {e}", path.display()))
     }
@@ -637,5 +656,17 @@ mod tests {
             .data
             .get(crate::PARENT_INDEX_KEY)
             .is_none());
+    }
+
+    #[test]
+    fn a_prefab_from_a_newer_engine_is_neither_read_nor_replaced() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(PREFAB_FILE);
+        let newer = r#"{"prefab_version":2,"components":"another shape"}"#;
+        std::fs::write(&path, newer).unwrap();
+        let error = PrefabAsset::load_and_repair(dir.path()).unwrap_err();
+        assert!(error.contains("newer"), "{error}");
+        assert!(PrefabAsset::default().save_to_dir(dir.path()).is_err());
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), newer);
     }
 }

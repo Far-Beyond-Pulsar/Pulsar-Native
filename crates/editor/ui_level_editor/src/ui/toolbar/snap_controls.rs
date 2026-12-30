@@ -132,6 +132,19 @@ impl Render for SnapPanel {
         let title = self.kind.title();
         let current = self.kind.current(&self.state.read());
         let snap_typed = self.state.read().editor.snap_typed_values;
+        let surface_snap = self.state.read().editor.surface_snap;
+        let surfaces = matches!(self.kind, SnapKind::Location).then(|| {
+            let panel = cx.entity();
+            Checkbox::new("snap-to-surfaces")
+                .label("Snap to surfaces")
+                .checked(surface_snap)
+                .on_click(move |_, _, cx| {
+                    panel.update(cx, |this, cx| {
+                        this.state.write().editor.set_surface_snap(!surface_snap);
+                        cx.notify();
+                    })
+                })
+        });
         let typed = matches!(self.kind, SnapKind::Location).then(|| {
             let panel = cx.entity();
             Checkbox::new("snap-typed-positions")
@@ -184,6 +197,7 @@ impl Render for SnapPanel {
             .child(div().h_px().w_full().bg(theme.border))
             .child(TextInput::new(&self.input).w_full())
             .children(typed)
+            .children(surfaces)
     }
 }
 

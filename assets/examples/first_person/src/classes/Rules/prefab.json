@@ -1,0 +1,15 @@
+{
+  "prefab_version": 1,
+  "name": "Rules",
+  "components": [
+    {
+      "slot_id": "f1a57000-0000-4000-8000-0000000000a1",
+      "class_name": "WidgetComponent",
+      "enabled": true,
+      "data": {
+        "widget_asset": "ui/HUD.widget",
+        "enabled": true
+      }
+    }
+  ]
+}

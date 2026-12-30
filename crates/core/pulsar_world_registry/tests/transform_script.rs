@@ -251,6 +251,9 @@ fn getters_are_side_effect_free_but_not_deterministic() {
         "Transform::position",
         "Transform::rotation_degrees",
         "Transform::scale",
+        "Transform::forward_vector",
+        "Transform::right_vector",
+        "Transform::up_vector",
     ] {
         let native = registry
             .get(name)
