@@ -26,6 +26,7 @@ mod id_index;
 pub mod instance;
 pub mod journal_follower;
 pub mod level_instances;
+pub mod level_version;
 pub mod motion;
 pub mod object_ref;
 pub mod partitions;

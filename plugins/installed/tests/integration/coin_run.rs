@@ -16,11 +16,13 @@ use installed_plugins::ui_editor_plugin::widget_component::events::{
 use installed_plugins::ui_editor_plugin::widget_component::WidgetComponent;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
+use pulsar_events::builtin::{KeyDown, KeyUp};
 use pulsar_game::game_control::InputMode;
 use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
 use pulsar_game::tick::TickLoop;
 use pulsar_script_vm::Value as Script;
 use pulsar_traits::builtin::PLAYER_CHARACTER_ROLE;
+use pulsar_world_registry::pulsar_scene_model::presentation;
 
 use crate::common::blueprint_game::package_loose;
 use crate::common::session::session;
@@ -43,6 +45,12 @@ const MENU: &str = "c0111a00-0000-4000-8000-0000000000f1";
 const PLAY: &[u32] = &[1, 2, 3, 5];
 const OPTIONS: &[u32] = &[1, 2, 3, 7];
 const VSYNC: &[u32] = &[1, 11, 12, 16];
+const RESUME: &[u32] = &[1, 28, 29, 31];
+const SAVE: &[u32] = &[1, 28, 29, 33];
+const LOAD: &[u32] = &[1, 28, 29, 35];
+const SLOT_1: &[u32] = &[1, 42, 43, 45];
+/// The `P` key (`pulsar_events::keycodes`).
+const PAUSE_KEY: i64 = 34;
 
 #[derive(Debug, Default)]
 struct Seen {
@@ -58,6 +66,10 @@ struct Seen {
     title_menu: bool,
     options_menu: bool,
     menu_input: bool,
+    pause_menu: bool,
+    slots_menu: bool,
+    pause_status: String,
+    paused: bool,
     vsync: Option<bool>,
 }
 
@@ -79,7 +91,12 @@ fn see(game: &TickLoop) -> Seen {
             |name: &str| menu.parameter_value(name, ValueClass::Choice).as_str() == Some("visible");
         seen.title_menu = shows("Main");
         seen.options_menu = shows("Options");
+        seen.pause_menu = shows("Pause");
+        seen.slots_menu = shows("Slots");
+        let status = menu.parameter_value("PauseStatus", ValueClass::Text);
+        seen.pause_status = status.as_str().unwrap_or_default().to_owned();
     }
+    seen.paused = presentation::get(world).is_some_and(|p| p.game_paused());
     if let Some(pawn) = driver.role_entity(PLAYER_CHARACTER_ROLE) {
         if driver.possessed_pawn() == Some(pawn) {
             seen.pawn = Some(pawn.bits());
@@ -164,6 +181,8 @@ struct Step {
     go: Option<[f64; 2]>,
     /// The menu button to click first.
     press: Option<&'static [u32]>,
+    /// The key to tap first.
+    key: Option<i64>,
     /// Ticks to wait even when `done` already holds.
     settle: u64,
     done: Box<dyn Fn(&Seen, &Seen) -> bool + Send>,
@@ -179,6 +198,7 @@ fn step(
         name: name.into(),
         go,
         press: None,
+        key: None,
         settle,
         done: Box::new(done),
     }
@@ -193,6 +213,32 @@ fn press(
         press: Some(button),
         ..step(name, None, 1, done)
     }
+}
+
+fn tap(name: &str, key: i64, done: impl Fn(&Seen, &Seen) -> bool + Send + 'static) -> Step {
+    Step {
+        key: Some(key),
+        ..step(name, None, 1, done)
+    }
+}
+
+/// Pause, try the lava while nothing moves, and go on.
+fn pause_and_resume() -> [Step; 4] {
+    [
+        tap("P pauses", PAUSE_KEY, |now, _| {
+            now.paused && now.pause_menu && now.menu_input
+        }),
+        step(
+            "the lava waits while paused",
+            Some(LAVA),
+            30,
+            |now, before| now.paused && now.health == before.health,
+        ),
+        step("back out of the lava", Some(START), 2, |now, _| now.paused),
+        press("resume", RESUME, |now, _| {
+            !now.paused && !now.pause_menu && !now.menu_input
+        }),
+    ]
 }
 
 /// The playthrough. `done` sees what there is now and what there was when the
@@ -229,6 +275,7 @@ fn playthrough() -> Vec<Step> {
         }),
         step("the new character stands", None, 30, |_, _| true),
     ];
+    steps.extend(pause_and_resume());
     for (index, coin) in COINS.into_iter().enumerate() {
         let count = index as i64 + 1;
         steps.push(step(
@@ -237,6 +284,37 @@ fn playthrough() -> Vec<Step> {
             10,
             move |now, _| now.coins == count && now.coins_text == format!("Coins {count} / 5"),
         ));
+        if count == 2 {
+            steps.extend([
+                tap("pause to save", PAUSE_KEY, |now, _| {
+                    now.paused && now.pause_menu
+                }),
+                press("the slots open", SAVE, |now, _| now.slots_menu),
+                press("the game is saved", SLOT_1, |now, _| {
+                    now.pause_menu && now.pause_status == "Game saved."
+                }),
+                press("resume after saving", RESUME, |now, _| !now.paused),
+            ]);
+        }
+        if count == 3 {
+            steps.extend([
+                tap("pause to load", PAUSE_KEY, |now, _| {
+                    now.paused && now.pause_menu
+                }),
+                press("the slots open to load", LOAD, |now, _| now.slots_menu),
+                press("the saved game is back", SLOT_1, |now, _| {
+                    now.coins == 2
+                        && now.lives == 2
+                        && !now.paused
+                        && !now.slots_menu
+                        && !now.pause_menu
+                        && !now.menu_input
+                        && now.pawn.is_some()
+                }),
+                step("the loaded character stands", Some(START), 30, |_, _| true),
+                step("coin 3 again", Some(COINS[2]), 10, |now, _| now.coins == 3),
+            ]);
+        }
     }
     steps.push(step("the match is won", None, 1, |now, _| {
         now.result == Some(true) && now.message == "You win!"
@@ -277,6 +355,10 @@ impl Player {
             if let Some(button) = self.current.as_ref().and_then(|step| step.press) {
                 click(game, button);
             }
+            if let Some(key) = self.current.as_ref().and_then(|step| step.key) {
+                game.publish_input(KeyDown { key });
+                game.publish_input(KeyUp { key });
+            }
             return;
         }
         assert!(waited < BUDGET, "stuck at \"{}\": {now:?}", current.name);
@@ -315,6 +397,8 @@ fn coin_run_is_played_to_the_end() {
 
     let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
     game.enable_project_scripting().expect("scripting starts");
+    let saves = tempfile::tempdir().unwrap();
+    game.set_save_dir(saves.path());
     let mut steps = playthrough().into_iter();
     let player = Arc::new(Mutex::new(Player {
         current: steps.next(),
@@ -328,7 +412,7 @@ fn coin_run_is_played_to_the_end() {
         &mut game,
         &content,
         // Enough for every wait in the game's rules, and then some.
-        1500,
+        2500,
         HeadlessHooks {
             after_load: None,
             after_tick: Some(Box::new(move |game: &mut TickLoop, _| {
@@ -347,7 +431,11 @@ fn coin_run_is_played_to_the_end() {
     );
     assert_eq!(
         report.levels_loaded,
-        ["scene/default.level", "scene/default.level"],
-        "won, then restarted"
+        [
+            "scene/default.level",
+            "scene/default.level",
+            "scene/default.level"
+        ],
+        "a game loaded, then won and restarted"
     );
 }

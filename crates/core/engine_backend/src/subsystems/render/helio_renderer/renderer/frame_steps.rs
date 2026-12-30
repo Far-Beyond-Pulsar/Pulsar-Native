@@ -333,6 +333,8 @@ impl HelioRenderer {
             // Animation time is frozen independently through the frame
             // clock override below; Helio requires a positive delta for
             // temporal filters even while that clock is paused.
+            // A crop is a tile of a capture: the frames repeat one moment.
+            renderer.set_still_capture(crop.is_some());
             renderer.set_frame_delta_override(if crop.is_some() {
                 Some(1.0 / 60.0)
             } else {

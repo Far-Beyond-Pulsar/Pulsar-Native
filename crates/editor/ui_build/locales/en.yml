@@ -116,6 +116,14 @@ Build.Requirements.InstallTask: "Installing %{name}"
 Build.Requirements.Downloading: "Downloading %{source}"
 Build.Requirements.InstallFailed: "Could not install %{name}: %{error}"
 Build.Requirements.InstallStopped: "The install stopped; see the Tasks window"
+Build.Requirements.OfferRuns: "%{name}: %{licence} licence, runs"
+Build.Requirements.Running: "Installing…"
+
+# The window Build and Play open when something is missing
+Build.Tools.Title: "%{name}: something is missing"
+Build.Tools.Intro: "Install what is missing, then start again."
+Build.Tools.Ready: "Everything is there now. Start again."
+Build.Tools.Close: "Close"
 
 # Platform families
 Build.Family.Windows: "Windows"
@@ -244,6 +252,8 @@ Build.Step.Build: "Building"
 Build.Step.BuildFor: "Building for %{platform}"
 Build.Step.Run: "Launching"
 Build.Step.RunFor: "Launching for %{platform}"
+
+Build.Warning.LinuxFromWindows: "Windows cannot mark files as programs. On Linux, run chmod +x on the game's program before starting it."
 
 # Plan errors and warnings
 Build.Plan.NoSteps: "This configuration has no steps enabled."

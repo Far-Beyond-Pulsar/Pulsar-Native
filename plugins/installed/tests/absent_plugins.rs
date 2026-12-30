@@ -133,6 +133,7 @@ fn a_disabled_plugin_is_absent() {
     for class in [
         "LightComponent",
         "ReflectionCaptureComponent",
+        "TimeOfDayComponent",
         "VoxelTerrainComponent",
     ] {
         assert!(!registered(class), "{class} is registered");
