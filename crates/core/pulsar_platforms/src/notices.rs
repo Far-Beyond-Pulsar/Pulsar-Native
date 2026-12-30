@@ -272,7 +272,7 @@ fn license_files(package: &Value) -> Vec<PathBuf> {
         .is_some_and(|source| source.starts_with("git+"));
     if git {
         let mut folder = folder;
-        while found.is_empty() && !virtual_fs::exists(&folder.join(".git")) {
+        while found.is_empty() && !virtual_fs::exists(&folder.join(".git")).unwrap_or(false) {
             let Some(parent) = folder.parent() else {
                 break;
             };
