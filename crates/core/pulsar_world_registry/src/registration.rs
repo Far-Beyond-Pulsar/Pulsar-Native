@@ -111,6 +111,31 @@ pub struct WorldComponentRegistration {
     pub requires: &'static [&'static str],
     /// How the editor and scripts present it ([`Presentation`]).
     pub presentation: Presentation,
+    /// The saved shape of its data ([`crate::schema`]).
+    pub schema: &'static crate::Schema,
+}
+
+impl WorldComponentRegistration {
+    /// Decode saved component data: [`Self::decode`], refusing data from a
+    /// later version of the class. Older data is upgraded when its file loads
+    /// ([`crate::Schema::upgrade`]), not here.
+    pub fn decode_data(
+        &self,
+        data: &Value,
+    ) -> Result<Box<dyn std::any::Any + Send + Sync>, String> {
+        match data.as_object() {
+            Some(map) if map.contains_key(crate::VERSION_KEY) => {
+                self.schema
+                    .refuse_newer(data)
+                    .map_err(|error| error.to_string())?;
+                // Not part of the class's shape, which may refuse unknown keys.
+                let mut map = map.clone();
+                map.remove(crate::VERSION_KEY);
+                (self.decode)(&Value::Object(map))
+            }
+            _ => (self.decode)(data),
+        }
+    }
 }
 
 /// How a class shows in the inspector, the component tree and to scripts.

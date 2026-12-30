@@ -9,6 +9,7 @@
 //! |--------|------|
 //! | [`id`] | [`ClassId`], the class GUID, kept in the class dir's `class.json` |
 //! | [`language`] | which language a class is, the one-language rule ([`ClassProblem`]) |
+//! | [`apply`] | making an instance's overrides the class's defaults |
 //! | [`prefab`] | the `prefab.json` read model, with a stable slot id per component |
 //! | [`registry`] | [`ClassRegistry`]: GUID → class dir, by scanning `src/classes/*` |
 //! | [`component`] | the [`ClassInstance`] world component a placed class carries |
@@ -32,6 +33,7 @@
 
 #![cfg_attr(test, expect(clippy::disallowed_methods))]
 
+pub mod apply;
 pub mod capture;
 pub mod code;
 pub mod component;
@@ -52,6 +54,7 @@ pub mod save_rule;
 pub mod template;
 pub mod world;
 
+pub use apply::{ApplyPlan, ApplySelection, DefaultsChange, VariableChange};
 pub use capture::{capture_prefab, CaptureError, Captured};
 pub use component::ClassInstance;
 pub use id::{ClassId, ClassMeta, CLASS_META_FILE};

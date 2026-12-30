@@ -562,7 +562,9 @@ fn people_swim_a_river_on_a_planet_that_goes_and_turns() {
     });
     append_edits(&mut level.world, level.terrain, bed.collect()).unwrap();
     const SEA: f64 = -0.3;
-    let sea = serde_json::json!({ "bounded": false, "surface_height_offset": SEA });
+    let sea = serde_json::json!({
+        "bounded": false, "surface_height_offset": SEA, "wave_amplitude": 0.0,
+    });
     let new = NewInstance::new("WaterVolumeComponent");
     place_component(
         &mut level.world,

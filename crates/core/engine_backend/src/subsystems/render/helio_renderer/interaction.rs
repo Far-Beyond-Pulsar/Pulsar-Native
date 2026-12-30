@@ -6,11 +6,14 @@ mod nudge;
 mod pick_query;
 mod picking;
 mod registrations;
+mod snap;
 #[cfg(test)]
 mod tests;
 
 pub use pick_query::{PendingPick, PickQuery, PickedObject};
 pub use registrations::{ViewIconImageRegistration, ViewIconRegistration};
+pub(crate) use snap::subtree;
+pub use snap::{set_surface_snap, set_vertex_snap};
 
 use super::gizmo_geometry::{shapes, Handle};
 use crate::scene::hierarchy_transform::world_transform_of;
@@ -229,6 +232,8 @@ pub struct SceneInteraction {
     drag: Option<DragState>,
     /// The objects the drag in progress moves (empty without one).
     drag_targets: Vec<DragTarget>,
+    /// What the drag in progress snaps to (`snap`).
+    snapping: snap::SnapState,
     /// A move of the selection without a cursor (`nudge`).
     nudge: Option<nudge::Nudge>,
     view: View,
@@ -240,6 +245,7 @@ impl Default for SceneInteraction {
             hovered: None,
             drag: None,
             drag_targets: Vec::new(),
+            snapping: snap::SnapState::default(),
             nudge: None,
             view: View::default(),
         }
@@ -509,6 +515,8 @@ impl SceneInteraction {
                 pivot_offset: pivot_offset_of(world, entity),
             })
             .collect();
+        let roots: Vec<Entity> = self.drag_targets.iter().map(|t| t.entity).collect();
+        self.snapping = snap::SnapState::begin(world, &roots, DVec3::from_array(initial.position));
         self.drag = Some(DragState {
             primary: world.selected_entity(),
             handle,

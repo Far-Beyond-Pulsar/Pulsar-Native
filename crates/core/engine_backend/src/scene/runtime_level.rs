@@ -54,7 +54,7 @@ pub enum RuntimeLevelError {
     Io { path: String, message: String },
     #[error("failed to parse '{path}': {message}")]
     Parse { path: String, message: String },
-    #[error("unsupported scene version '{0}' (expected 1.x or 2.x)")]
+    #[error("unsupported scene version '{0}': one above 2.3 was saved by a newer Pulsar")]
     UnsupportedVersion(String),
     #[error("failed to hydrate component {class_name} on object {object_id}: {message}")]
     ComponentHydration {
@@ -240,6 +240,32 @@ impl PreparedLevelFile {
             }
             file.components[obj.id.as_str()] = records;
             file.objects.push(obj);
+        }
+    }
+
+    /// Leave out the components that `drop` selects by their object's id and
+    /// their class.
+    pub fn drop_components(&mut self, drop: &dyn Fn(&str, &str) -> bool) {
+        let persisted = persisted_components(&self.file.components);
+        let mut left: Vec<(String, Value)> = Vec::new();
+        for object in &self.file.objects {
+            let mut records = component_records_of(&persisted, object);
+            let had = records.len();
+            records.retain(|record| !drop(&object.id, &record.class_name));
+            if records.len() != had {
+                let entries = records.into_iter().map(ComponentRecord::into_entry);
+                left.push((object.id.clone(), entries.collect()));
+            }
+        }
+        if left.is_empty() {
+            return;
+        }
+        let file = Arc::make_mut(&mut self.file);
+        if !file.components.is_object() {
+            file.components = Value::Object(Default::default());
+        }
+        for (id, entries) in left {
+            file.components[id.as_str()] = entries;
         }
     }
 
@@ -970,6 +996,7 @@ fn migrate_scene_file(file: &mut SceneFile, registry: &pulsar_class::ClassRegist
             nested = records.nested.len(),
             stripped_props = records.stripped_props.len(),
             retired_fields = records.retired_fields.len(),
+            upgraded = records.upgraded.len(),
             "Migrated legacy component records"
         );
     }
@@ -991,12 +1018,11 @@ fn migrate_scene_file(file: &mut SceneFile, registry: &pulsar_class::ClassRegist
         .unwrap_or_default();
 }
 
-/// The accepted level versions, as the editor's own loader: 1.x and 2.x.
+/// The accepted level versions, as the editor's own loader
+/// (`pulsar_scene_model::level_version`).
 fn check_version(version: &str) -> Result<(), RuntimeLevelError> {
-    if !version.starts_with("1.") && !version.starts_with("2.") && version != "1" {
-        return Err(RuntimeLevelError::UnsupportedVersion(version.to_owned()));
-    }
-    Ok(())
+    pulsar_scene_model::level_version::check_level_version(version)
+        .map_err(|_| RuntimeLevelError::UnsupportedVersion(version.to_owned()))
 }
 
 /// One object's component records: a persisted entry is authoritative,
