@@ -9,6 +9,7 @@ use rust_i18n::t;
 use ui::button::Button;
 use ui::switch::Switch;
 use ui::{Icon, IconName, Selectable as _, Sizable as _, h_flex, v_flex};
+use ui_common::tokens;
 
 use super::form::section;
 use super::{BuildConfiguratorWindow, Palette};
@@ -233,8 +234,8 @@ fn preview(config: &BuildConfiguration, p: Palette) -> AnyElement {
             .gap_2()
             .items_center()
             .child(
-                Icon::new(IconName::WarningTriangle)
-                    .size(px(14.))
+                Icon::new(IconName::TriangleAlert)
+                    .size(tokens::ICON_BUTTON)
                     .text_color(p.danger),
             )
             .child(
@@ -283,7 +284,7 @@ fn preview(config: &BuildConfiguration, p: Palette) -> AnyElement {
                             div()
                                 .flex_1()
                                 .min_w_0()
-                                .font_family("monospace")
+                                .font_family(tokens::MONO)
                                 .text_xs()
                                 .text_color(p.muted)
                                 .child(command),
@@ -292,7 +293,7 @@ fn preview(config: &BuildConfiguration, p: Palette) -> AnyElement {
                 .children(env.map(|env| {
                     div()
                         .pt_1()
-                        .font_family("monospace")
+                        .font_family(tokens::MONO)
                         .text_xs()
                         .text_color(p.muted)
                         .child(t!("Build.Preview.Environment", env = env).to_string())
@@ -303,8 +304,8 @@ fn preview(config: &BuildConfiguration, p: Palette) -> AnyElement {
                         .gap_2()
                         .items_center()
                         .child(
-                            Icon::new(IconName::WarningTriangle)
-                                .size(px(14.))
+                            Icon::new(IconName::TriangleAlert)
+                                .size(tokens::ICON_BUTTON)
                                 .text_color(p.warning),
                         )
                         .child(div().text_sm().text_color(p.warning).child(warning.clone()))

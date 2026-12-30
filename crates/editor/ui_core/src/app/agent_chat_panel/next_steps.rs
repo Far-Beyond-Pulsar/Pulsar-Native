@@ -1,6 +1,7 @@
 use super::*;
 use agent_chat_core::ChatRequest;
 use editor_task_queue::{TaskDescription, TaskDuration, TaskId};
+use ui_common::tokens;
 
 const STACK_LIMIT: usize = 12;
 
@@ -261,7 +262,7 @@ impl AgentChatPanel {
                 .hover(|style| style.bg(theme.list_hover))
                 .child(
                     Icon::new(icon)
-                        .size(px(14.))
+                        .size(tokens::ICON_BUTTON)
                         .text_color(theme.muted_foreground),
                 )
         };
@@ -306,9 +307,9 @@ impl AgentChatPanel {
                                         .flex_none()
                                         .w_full()
                                         .min_w_0()
-                                        .px(px(13.))
-                                        .pt(px(11.))
-                                        .pb(px(5.))
+                                        .px_3p5()
+                                        .pt_3()
+                                        .pb_1p5()
                                         .whitespace_normal()
                                         .line_clamp(5)
                                         .child(text.clone()),
@@ -333,9 +334,9 @@ impl AgentChatPanel {
                         .child(
                             h_flex()
                                 .justify_end()
-                                .gap(px(2.))
-                                .px(px(6.))
-                                .pb(px(5.))
+                                .gap_0p5()
+                                .px_1p5()
+                                .pb_1p5()
                                 .when(count > 1, |el| {
                                     el.child(
                                         control("agent-next-previous", IconName::ChevronLeft)

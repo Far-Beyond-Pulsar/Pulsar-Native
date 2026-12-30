@@ -52,7 +52,7 @@ pub fn render_auth_section(
                     div()
                         .text_xs()
                         .px_2()
-                        .py(px(2.0))
+                        .py_0p5()
                         .rounded_full()
                         .bg(gpui::rgb(0x6366F1))
                         .text_color(gpui::rgb(0xFFFFFF))

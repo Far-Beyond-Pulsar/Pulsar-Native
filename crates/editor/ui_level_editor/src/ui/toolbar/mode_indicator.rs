@@ -1,5 +1,6 @@
 use gpui::*;
 use ui::ActiveTheme;
+use ui_common::tokens;
 
 use crate::state::LevelEditorState;
 
@@ -67,7 +68,7 @@ impl ModeIndicator {
             )
             .child(
                 ui::Icon::new(tool_icon)
-                    .size_3p5()
+                    .size(tokens::ICON_ROW)
                     .text_color(theme.muted_foreground),
             )
             .child(

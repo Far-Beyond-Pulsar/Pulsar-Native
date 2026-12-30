@@ -17,6 +17,7 @@ use ui::checkbox::Checkbox;
 use ui::input::TextInput;
 use ui::scroll::Scrollbar;
 use ui::{Icon, IconName, Sizable as _, h_flex, v_flex};
+use ui_common::tokens;
 
 use super::form::section;
 use super::{BuildConfiguratorWindow, Palette};
@@ -139,7 +140,7 @@ impl BuildConfiguratorWindow {
                 .id(SharedString::from(format!("bc-fam-{family:?}")))
                 .w_full()
                 .px_2()
-                .py(px(5.))
+                .py_1p5()
                 .gap_2()
                 .items_center()
                 .cursor_pointer()
@@ -152,10 +153,10 @@ impl BuildConfiguratorWindow {
                     } else {
                         IconName::ChevronRight
                     })
-                    .size(px(14.))
+                    .size(tokens::ICON_BUTTON)
                     .text_color(p.muted),
                 )
-                .child(Icon::new(family_icon(family)).size(px(14.)))
+                .child(Icon::new(family_icon(family)).size(tokens::ICON_BUTTON))
                 .child(
                     div()
                         .flex_1()
@@ -210,7 +211,7 @@ impl BuildConfiguratorWindow {
                         .items_center()
                         .child(
                             Icon::new(IconName::Search)
-                                .size(px(14.))
+                                .size(tokens::ICON_BUTTON)
                                 .text_color(p.muted),
                         )
                         .child(
@@ -282,7 +283,7 @@ fn chip(
         .gap_1()
         .pl_3()
         .pr_2()
-        .py(px(3.))
+        .py_1()
         .items_center()
         .rounded_full()
         .bg(p.primary.opacity(0.14))
@@ -295,7 +296,7 @@ fn chip(
                 .rounded_full()
                 .hover(|s| s.bg(p.hover))
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_platform(platform, cx)))
-                .child(Icon::new(IconName::Close).size(px(12.)))
+                .child(Icon::new(IconName::Close).size(tokens::ICON_ROW))
         }))
         .into_any_element()
 }
@@ -310,7 +311,7 @@ fn platform_row(
         .triple()
         .map(str::to_owned)
         .unwrap_or_else(|| t!("Build.Platforms.NeedsSdk").to_string());
-    let row = h_flex().w_full().px_2().py(px(3.)).gap_3().items_center();
+    let row = h_flex().w_full().px_2().py_1().gap_3().items_center();
     if platform.is_buildable() {
         row.child(
             Checkbox::new(SharedString::from(format!("bc-plat-{}", platform.id())))

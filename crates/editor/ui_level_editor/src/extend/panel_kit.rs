@@ -15,6 +15,7 @@ use ui::{
     checkbox::Checkbox,
     h_flex, v_flex, ActiveTheme, Disableable, Icon, IconName, Sizable,
 };
+use ui_common::tokens;
 
 use crate::state::LevelEditorState;
 
@@ -68,7 +69,7 @@ pub fn collapsible_header(
             } else {
                 IconName::ChevronDown
             })
-            .size_3p5()
+            .size(tokens::ICON_ROW)
             .text_color(theme.muted_foreground),
         )
         .child(
@@ -131,7 +132,7 @@ pub fn tool_grid(theme: &ui::Theme, state: SharedState, tools: Vec<ToolSpec>) ->
                 .on_click(move |_, _, _| {
                     apply(&mut state.write());
                 })
-                .child(Icon::new(tool.icon).size_5())
+                .child(Icon::new(tool.icon).size(tokens::ICON_BAR))
                 .child(
                     div()
                         .text_xs()
@@ -174,6 +175,7 @@ where
     let (dec_state, dec_apply) = (state.clone(), apply.clone());
     let dec = Button::new(format!("{control_id}_dec"))
         .icon(IconName::Minus)
+        .tooltip("Decrease")
         .xsmall()
         .ghost()
         .disabled(value <= min)
@@ -183,6 +185,7 @@ where
 
     let inc = Button::new(format!("{control_id}_inc"))
         .icon(IconName::Plus)
+        .tooltip("Increase")
         .xsmall()
         .ghost()
         .disabled(value >= max)

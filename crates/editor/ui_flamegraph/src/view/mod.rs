@@ -37,6 +37,7 @@ use ui::{
     scroll::ScrollbarState,
     v_flex, ActiveTheme,
 };
+use ui_common::chrome;
 use ui_common::in_task::InTask as _;
 
 use jobs::Job;
@@ -1102,22 +1103,14 @@ impl SessionView {
 
     fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let p = Palette::new(cx.theme());
-        let (border, muted) = (p.border, p.muted);
+        let muted = p.muted;
         let this = cx.entity();
         let label = |s: &str| {
             div()
-                .text_size(px(style::TEXT))
+                .text_xs()
                 .text_color(muted)
                 .child(s.to_owned())
                 .into_any_element()
-        };
-        let separator = move || {
-            div()
-                .w(px(1.0))
-                .h(px(18.0))
-                .mx_1()
-                .bg(border)
-                .flex_shrink_0()
         };
         let button = |id: &'static str, text: &'static str, cx: &App| {
             style::control(id, false, &p, cx).child(style::caption(text))
@@ -1184,15 +1177,8 @@ impl SessionView {
                 })
             });
 
-        h_flex()
-            .w_full()
-            .flex_shrink_0()
+        chrome::toolbar(cx)
             .gap_1p5()
-            .px_3()
-            .h(px(39.0))
-            .items_center()
-            .border_b_1()
-            .border_color(border)
             .overflow_hidden()
             .whitespace_nowrap()
             .child(
@@ -1204,12 +1190,12 @@ impl SessionView {
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(SessionEvent::Open))),
             )
             .child(export)
-            .child(separator())
+            .child(chrome::divider(cx).mx_1())
             .child(label("Frames of"))
             .child(stream_menu)
             .child(label("budget"))
             .child(budget_menu)
-            .child(separator())
+            .child(chrome::divider(cx).mx_1())
             .child(
                 style::control("profiler-prev", false, &p, cx)
                     .tooltip("Previous frame (←)")
@@ -1232,7 +1218,7 @@ impl SessionView {
                     cx.notify();
                 })),
             )
-            .child(separator())
+            .child(chrome::divider(cx).mx_1())
             .child(
                 style::control("profiler-sync", self.docks.sync_arrows, &p, cx)
                     .child(style::caption("Sync arrows"))
@@ -1476,16 +1462,9 @@ impl SessionView {
         };
         let totals = &self.recording.totals;
         let p = Palette::new(theme);
-        h_flex()
-            .w_full()
-            .h(px(24.0))
-            .flex_shrink_0()
-            .px_3()
+        chrome::status_bar(cx)
             .gap_4()
-            .items_center()
-            .border_t_1()
-            .border_color(theme.border)
-            .text_size(px(style::SMALL))
+            .text_xs()
             .text_color(p.muted)
             .overflow_hidden()
             .whitespace_nowrap()
@@ -1521,17 +1500,17 @@ impl SessionView {
                 .child(
                     v_flex()
                         .max_w(px(340.0))
-                        .px(px(9.0))
-                        .py(px(6.0))
+                        .px_2p5()
+                        .py_1p5()
                         .rounded(px(style::RADIUS))
                         .bg(p.tooltip)
                         .border_1()
                         .border_color(p.strong_border)
                         .shadow_lg()
-                        .text_size(px(style::TEXT))
+                        .text_xs()
                         .line_height(px(16.0))
                         .text_color(p.foreground)
-                        .child(div().font_weight(FontWeight::BOLD).child(hover.title))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(hover.title))
                         .children(hover.lines.into_iter().enumerate().map(|(i, l)| {
                             // The first line reads as the value; the rest are quiet.
                             div()

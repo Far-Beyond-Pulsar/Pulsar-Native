@@ -21951,6 +21951,7 @@ dependencies = [
  "smol",
  "tracing",
  "ui",
+ "ui_common",
 ]
 
 [[package]]
@@ -21991,6 +21992,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "ui",
+ "ui_common",
  "ui_shell",
  "window_manager",
 ]

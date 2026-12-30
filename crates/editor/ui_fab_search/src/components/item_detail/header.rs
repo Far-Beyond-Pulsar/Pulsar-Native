@@ -57,7 +57,7 @@ impl RenderOnce for DetailHeader {
                 div()
                     .flex_1()
                     .text_base()
-                    .font_bold()
+                    .font_semibold()
                     .text_color(fg)
                     .truncate()
                     .child(self.title),

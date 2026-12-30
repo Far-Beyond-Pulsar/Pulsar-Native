@@ -11,6 +11,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     h_flex, v_flex, ActiveTheme as _, Icon, IconName, Sizable as _, StyledExt,
 };
+use ui_common::tokens;
 
 use super::plugin_card::render_plugin_icon;
 use crate::license_window::{megabytes, LicenseWindow, VendorFiles};
@@ -187,7 +188,7 @@ fn render_header(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> impl I
                 .child(
                     div()
                         .text_xs()
-                        .font_family("monospace")
+                        .font_family(tokens::MONO)
                         .text_color(cx.theme().muted_foreground)
                         .child(format!("{} · {}", entry.id, entry.source)),
                 ),
@@ -271,7 +272,7 @@ fn render_requirements(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> 
             h_flex()
                 .gap_2()
                 .items_start()
-                .child(Icon::new(icon).size_4().text_color(color))
+                .child(Icon::new(icon).size(tokens::ICON_BUTTON).text_color(color))
                 .child(
                     v_flex()
                         .min_w_0()
@@ -282,7 +283,7 @@ fn render_requirements(entry: &Entry, cx: &mut Context<PluginManagerWindow>) -> 
                                 .child(
                                     div()
                                         .text_xs()
-                                        .font_family("monospace")
+                                        .font_family(tokens::MONO)
                                         .text_color(cx.theme().foreground)
                                         .child(requirement.contract.clone()),
                                 )
@@ -327,7 +328,7 @@ fn contribution_group(group: &Group, cx: &mut Context<PluginManagerWindow>) -> A
                             this.child(
                                 div()
                                     .text_xs()
-                                    .font_family("monospace")
+                                    .font_family(tokens::MONO)
                                     .text_color(muted_color)
                                     .child(item.id.clone()),
                             )

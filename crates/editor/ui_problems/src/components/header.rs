@@ -11,6 +11,8 @@ use ui::{
     menu::PopupMenuItem,
     ActiveTheme as _, Icon, IconName, Sizable as _,
 };
+use ui_common::chrome;
+use ui_common::tokens;
 
 use crate::screen::ProblemsDrawer;
 use crate::utils::items::{self, TabCount};
@@ -33,16 +35,7 @@ pub fn render_header(
     let dismissed = items::dismissed_count(&drawer.items, drawer.tab, &drawer.dismissed);
     let theme = cx.theme().clone();
 
-    h_flex()
-        .w_full()
-        .flex_shrink_0()
-        .h(px(40.0))
-        .px_2()
-        .gap_1()
-        .items_center()
-        .border_b_1()
-        .border_color(theme.border)
-        .bg(theme.sidebar)
+    chrome::toolbar(cx)
         .children(
             Category::ALL
                 .into_iter()
@@ -68,7 +61,7 @@ pub fn render_header(
                     .cleanable()
                     .prefix(
                         Icon::new(IconName::Search)
-                            .size_3p5()
+                            .size(tokens::ICON_ROW)
                             .text_color(theme.muted_foreground),
                     ),
             ),

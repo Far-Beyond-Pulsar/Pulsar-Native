@@ -267,7 +267,7 @@ unless they say otherwise.
 | `just clippy`, `just test` | this repository's crates, as CI does |
 | `just clippy-all`, `just test-all` | the submodules' crates too |
 | `just test-crate <name>` | one crate, with the libraries its tests load |
-| `just arch` | layers, names of kinds, access to the disk |
+| `just arch` | layers, names of kinds, access to the disk, the look of editor panels |
 | `cargo test -p one_owner` | no copied shader function or key: every concept has one owner |
 | `cargo test -p installed_plugins` | the plugins together, and each one absent |
 | `just render-regress` | rendered frames against stored pictures; needs a GPU ([`RENDER_REGRESSION.md`](docs/public/docs/engine-dev/rendering/render-regression.md)) |
