@@ -110,6 +110,11 @@ pub enum SceneCommand {
         count: usize,
         position_offset: Option<[f32; 3]>,
     },
+    /// Put copies of the clipboard's objects into the level, in one undo
+    /// step. The result names the copies.
+    PasteObjects {
+        clipboard: Box<crate::scene_edit::clipboard::Clipboard>,
+    },
     /// Change the editor selection (`None` clears it).
     SelectObject {
         id: Option<String>,
@@ -332,6 +337,7 @@ impl std::fmt::Debug for SceneCommand {
                 .field("count", count)
                 .field("position_offset", position_offset)
                 .finish(),
+            Self::PasteObjects { .. } => f.debug_struct("PasteObjects").finish(),
             Self::SelectObject { id } => f.debug_struct("SelectObject").field("id", id).finish(),
             Self::SetTransform {
                 id,

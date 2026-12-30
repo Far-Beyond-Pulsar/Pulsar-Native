@@ -14030,6 +14030,7 @@ dependencies = [
  "engine_state",
  "glam 0.33.12",
  "gpui-ce",
+ "helio",
  "helio-frame-api",
  "helio_component",
  "inventory",

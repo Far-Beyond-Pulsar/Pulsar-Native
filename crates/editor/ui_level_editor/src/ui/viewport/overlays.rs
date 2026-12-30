@@ -47,6 +47,7 @@ impl ViewportPanel {
                 editor.location_snap.to_bits(),
                 editor.rotation_snap.to_bits(),
                 editor.scale_snap.to_bits(),
+                editor.world_gizmo,
                 self.input_state.get_move_speed().to_bits(),
             ),
             (
