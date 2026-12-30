@@ -108,6 +108,17 @@ impl BackendPreference {
             Self::Gl => "gl",
         }
     }
+
+    /// Its name in the settings window.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Automatic",
+            Self::Vulkan => "Vulkan",
+            Self::Dx12 => "Direct3D 12",
+            Self::Metal => "Metal",
+            Self::Gl => "OpenGL",
+        }
+    }
 }
 
 /// The adapter a host prefers.
@@ -315,44 +326,47 @@ impl DevicePolicy {
         }
     }
 
-    /// The `wgpu` backends this policy asks for. `Auto` prefers Vulkan wherever
-    /// an adapter exposes it (the renderer is developed and validated on it, and
-    /// the same GPU through DX12 compiles every pipeline again through
-    /// Direct3D's shader compiler); without a Vulkan adapter
-    /// [`any_backends`] is available.
+    /// The `wgpu` backends to make this policy's device with. `Auto` prefers
+    /// Vulkan wherever an adapter exposes it (the renderer is developed and
+    /// validated on it, and the same GPU through DX12 compiles every pipeline
+    /// again through Direct3D's shader compiler); without a Vulkan adapter
+    /// [`any_backends`] is available. A chosen one that no adapter here offers
+    /// gives what `Auto` does.
     #[cfg(feature = "gpu")]
-    pub fn backends(self) -> wgpu::Backends {
-        match self.backend {
+    pub fn choose_backends(self) -> BackendChoice {
+        let auto = || {
+            if any_adapter(wgpu::Backends::VULKAN) {
+                wgpu::Backends::VULKAN
+            } else {
+                any_backends()
+            }
+        };
+        let chosen = match self.backend {
             BackendPreference::Vulkan => wgpu::Backends::VULKAN,
             BackendPreference::Dx12 => wgpu::Backends::DX12,
             BackendPreference::Metal => wgpu::Backends::METAL,
             BackendPreference::Gl => wgpu::Backends::GL,
             BackendPreference::Auto => {
-                let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-                    backends: wgpu::Backends::VULKAN,
-                    flags: wgpu::InstanceFlags::default(),
-                    backend_options: wgpu::BackendOptions::default(),
-                    memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
-                    display: None,
-                });
-                let vulkan = futures::executor::block_on(
-                    instance.enumerate_adapters(wgpu::Backends::VULKAN),
-                );
-                tracing::info!(
-                    "graphics backend: {} Vulkan adapter(s) found: {}",
-                    vulkan.len(),
-                    if vulkan.is_empty() {
-                        "every backend is available"
-                    } else {
-                        "Vulkan"
-                    }
-                );
-                if vulkan.is_empty() {
-                    any_backends()
-                } else {
-                    wgpu::Backends::VULKAN
+                return BackendChoice {
+                    backends: auto(),
+                    missing: None,
                 }
             }
+        };
+        if any_adapter(chosen) {
+            return BackendChoice {
+                backends: chosen,
+                missing: None,
+            };
+        }
+        let backends = auto();
+        tracing::warn!(
+            "The Graphics Backend setting asks for {}, which no graphics card here offers: using {backends:?} instead",
+            self.backend.label()
+        );
+        BackendChoice {
+            backends,
+            missing: Some(self.backend),
         }
     }
 
@@ -360,6 +374,30 @@ impl DevicePolicy {
     pub fn power_preference(self) -> wgpu::PowerPreference {
         self.gpu.power()
     }
+}
+
+/// What [`DevicePolicy::choose_backends`] found.
+#[cfg(feature = "gpu")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BackendChoice {
+    pub backends: wgpu::Backends,
+    /// The backend the settings ask for, when no adapter here offers it.
+    pub missing: Option<BackendPreference>,
+}
+
+/// Whether this machine has an adapter for one of `backends`.
+#[cfg(feature = "gpu")]
+fn any_adapter(backends: wgpu::Backends) -> bool {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends,
+        flags: wgpu::InstanceFlags::default(),
+        backend_options: wgpu::BackendOptions::default(),
+        memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
+        display: None,
+    });
+    let found = futures::executor::block_on(instance.enumerate_adapters(backends)).len();
+    tracing::info!("graphics backend: {found} adapter(s) for {backends:?}");
+    found > 0
 }
 
 /// The backends to make an instance with when no particular one is asked for.
@@ -1407,6 +1445,33 @@ unknown_extension = "keep me"
     }
 
     // ─── The device policy (what a host creates its GPU with) ─────────────────
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_chosen_backend_that_is_not_there_gives_what_automatic_does() {
+        // No system has both.
+        let absent = if cfg!(target_os = "macos") {
+            BackendPreference::Dx12
+        } else {
+            BackendPreference::Metal
+        };
+        let choose = |backend| {
+            DevicePolicy {
+                backend,
+                ..DevicePolicy::project()
+            }
+            .choose_backends()
+        };
+        let auto = choose(BackendPreference::Auto);
+        assert_eq!(auto.missing, None);
+        assert_eq!(
+            choose(absent),
+            BackendChoice {
+                backends: auto.backends,
+                missing: Some(absent),
+            }
+        );
+    }
 
     /// The policy reads the mount it is given and nothing else, so the editor's
     /// device (this machine) and a game's device (its project) can never be

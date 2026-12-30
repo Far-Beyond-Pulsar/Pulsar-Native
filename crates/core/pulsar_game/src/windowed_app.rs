@@ -1099,6 +1099,7 @@ impl PulsarApp {
                 .create_surface(window.clone())
                 .expect("Failed to create surface for GPU init");
             if let Err(error) = self.gpu.ensure_device(&temp_surface) {
+                crate::crash_report::cannot_draw(&error.to_string());
                 panic!("The game cannot draw: {error}");
             }
         }
