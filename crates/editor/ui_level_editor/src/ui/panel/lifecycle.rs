@@ -380,6 +380,10 @@ impl LevelEditorPanel {
                         }
                         executor.timer(std::time::Duration::from_millis(16)).await;
                     }
+                    // After the files: what they hold is what the edits go over.
+                    if let Some(level) = &continued {
+                        level.restore_edits(&scene_db);
+                    }
                     set_progress(0.98);
                     tracing::info!(
                         "Scene loaded from: {} (version: {})",

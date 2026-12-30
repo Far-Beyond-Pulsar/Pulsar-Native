@@ -45,7 +45,7 @@ pub use commands::{ExtensionCommand, ExtensionUndo};
 pub use plugin_state::{PluginState, PluginStates};
 pub use starter_content::*;
 
-use crate::commands::{execute_command, CommandResult, SceneCommand, TypedComponent};
+use crate::commands::{CommandResult, SceneCommand, TypedComponent, execute_command};
 use crate::scene_edit::{ObjectType, SceneObjectData, Transform};
 use crate::state::LevelEditorState;
 use crate::tool_modes::ToolMode;
@@ -634,6 +634,40 @@ pub fn save_level_now(state: &SharedState, path: &std::path::Path) -> Result<(),
     crate::ui::save::save_now(state, path, None).map(|_| ())
 }
 
+/// What a plugin holds of its [`UnsavedEdits`], for the recovery copy of a
+/// level and the hand-over to the next editor: neither has what a save hook
+/// would write.
+pub struct KeptEdits {
+    pub origin: &'static str,
+    /// Stable id within the plugin (`"foliage.plants"`); it names the file
+    /// the edits are kept in.
+    pub id: &'static str,
+    /// The edits, when there are unsaved ones. Not on the UI thread.
+    pub keep: fn(&engine_backend::scene::SharedScene) -> Option<Vec<u8>>,
+    /// Takes back what [`Self::keep`] gave, once the level is loaded. Edits of
+    /// a file that changed since are left out. Not on the UI thread.
+    pub restore: fn(&engine_backend::scene::SharedScene, &[u8]),
+}
+
+/// What every plugin keeps of its unsaved edits, by registration id.
+pub(crate) fn keep_edits(
+    scene: &engine_backend::scene::SharedScene,
+) -> Vec<(&'static str, Vec<u8>)> {
+    pulsar_plugins::registered::<KeptEdits>()
+        .filter_map(|edits| (edits.keep)(scene).map(|bytes| (edits.id, bytes)))
+        .collect()
+}
+
+/// Hand the edits kept under `id` back to the plugin that kept them.
+pub(crate) fn restore_edits(scene: &engine_backend::scene::SharedScene, id: &str, bytes: &[u8]) {
+    match pulsar_plugins::registered::<KeptEdits>().find(|edits| edits.id == id) {
+        Some(edits) => (edits.restore)(scene, bytes),
+        None => {
+            tracing::warn!("Unsaved edits of '{id}' are not restored: its plugin is not loaded")
+        }
+    }
+}
+
 // ── Editing ─────────────────────────────────────────────────────────────────
 
 /// Work done before the editor records an edit of the level, on the scene it
@@ -947,6 +981,7 @@ extension_point!(
     SaveHook: "editor.save_hook", |r| r.id, r.id;
     PlayHook: "editor.play_hook", |r| r.id, r.id;
     UnsavedEdits: "editor.unsaved_edits", |r| r.id, r.id;
+    KeptEdits: "editor.kept_edits", |r| r.id, r.id;
     EditHook: "editor.edit_hook", |r| r.id, r.id;
     EditRecorder: "editor.edit_recorder", |r| r.id, r.id;
     EditorData: "editor.level_data", |r| r.key, r.key;
@@ -965,10 +1000,10 @@ extension_point!(
 /// The shared editor state the panels hold.
 pub type SharedState = Arc<parking_lot::RwLock<LevelEditorState>>;
 
+pub use crate::ui::SetToolMode;
 /// The shell's pieces a plugin's panels reuse: the frame pump that polls
 /// the shared state, and the action that switches tool modes.
 pub use crate::ui::frame_pump::spawn_frame_pump;
-pub use crate::ui::SetToolMode;
 
 /// The extensions a level file dialog offers: the editor's own and every
 /// registered kind's.
