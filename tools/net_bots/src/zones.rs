@@ -275,7 +275,15 @@ pub fn run_gateway(scenario: &str, folder: &Path, number: u8) -> Result<()> {
     configure(&scenario)?;
     let local = ([127, 0, 0, 1], 0).into();
     let mut gateway = if scenario.servers == 0 {
-        Gateway::open(number, &read_map(folder)?, SECRET, local, None, None, Default::default())?
+        Gateway::open(
+            number,
+            &read_map(folder)?,
+            SECRET,
+            local,
+            None,
+            None,
+            Default::default(),
+        )?
     } else {
         let director = directed::director_of(folder)?;
         let stop = AtomicBool::new(false);
