@@ -78,6 +78,10 @@ pub struct LaunchOptions {
 /// What [`LaunchOptions::play_level`] is called when it has no name of its own.
 const UNNAMED_PLAY_LEVEL: &str = "play.level";
 
+/// Events a game the editor started keeps for its events panel.
+#[cfg(not(target_arch = "wasm32"))]
+const EDITOR_EVENT_TAP_CAPACITY: usize = 256;
+
 /// Headless frames when `--frames` is not given.
 pub const DEFAULT_HEADLESS_FRAMES: u64 = 60;
 
@@ -340,6 +344,8 @@ pub fn start_game(game: &mut TickLoop, content: &ContentRoot) -> Option<String> 
     {
         if let Some(line) = engine_backend::services::game_line::EditorLine::connect() {
             game.attach_editor_line(line);
+            // For the editor's events panel.
+            game.events.set_tap(true, EDITOR_EVENT_TAP_CAPACITY);
         }
     }
     start_game_instance(game, content);

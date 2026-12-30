@@ -17,6 +17,7 @@ pub(crate) mod pie;
 mod playback_host;
 pub(crate) mod split_viewports;
 mod startup_level;
+pub(crate) mod window_game;
 mod workspace_sync;
 
 use gpui::*;

@@ -397,7 +397,7 @@ fn start(
             (Some(Ok(Done { built, warnings })), Some(shipment)) => {
                 watch.show_deploying(&shipment.device.name, run.window_handle, async_app);
                 let log = run.log.get().cloned().unwrap_or_else(tracing::Span::none);
-                match ship_after_build(shipment, built, &run.project_root, log, async_app).await {
+                match ship_after_build(shipment, built, &run.project_root, run.plays, log, async_app).await {
                     Ok(deployed) => (
                         Some(Ok(Done {
                             built: Vec::new(),
@@ -648,6 +648,7 @@ async fn ship_after_build(
     shipment: Shipment,
     built: Vec<Built>,
     project_root: &std::path::Path,
+    plays: bool,
     log: tracing::Span,
     async_app: &mut AsyncApp,
 ) -> Result<Ran, StepError> {
@@ -686,7 +687,13 @@ async fn ship_after_build(
                 );
                 let line = launch.as_mut().and_then(|launch| {
                     let project = project_root.file_name().unwrap_or_default();
-                    let line = game_line::open(&project.to_string_lossy())
+                    // Play's game is also paused and stepped from the editor.
+                    let open = if plays {
+                        game_line::open_for_play
+                    } else {
+                        game_line::open
+                    };
+                    let line = open(&project.to_string_lossy())
                         .inspect_err(|error| {
                             tracing::warn!("Panels cannot look into the game: {error}");
                         })

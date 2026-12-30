@@ -21,7 +21,9 @@
 //! game's recently flushed events (frame, flush point, name, channel,
 //! payload summary, subscribers on that channel) and the events with
 //! global subscribers, from the game's event hub debug tap
-//! (`PieHost::events_snapshot`, polled a few times a second).
+//! (`PieHost::events_snapshot`, polled a few times a second). With no game in
+//! the tab, it lists those of Play's game in a window of its own
+//! (`window_game`).
 
 mod drive;
 mod pump;
@@ -40,6 +42,7 @@ use rust_i18n::t;
 use ui::{notification::Notification, ActiveTheme as _, ContextModal as _};
 
 use crate::state::LevelEditorState;
+use crate::ui::panel::window_game;
 
 pub struct GameViewport {
     shared_state: Arc<parking_lot::RwLock<LevelEditorState>>,
@@ -161,6 +164,7 @@ impl GameViewport {
     /// re-rendered every view above the tab, 60 times a second.
     fn watch_while_idle(&self, cx: &mut Context<Self>) -> Task<()> {
         let shared = self.shared_state.clone();
+        let events_open = self.events_open;
         let signature = move || {
             let state = shared.read();
             let pie = &state.play.pie;
@@ -169,6 +173,8 @@ impl GameViewport {
                 pie.stop_requested,
                 pie.building,
                 pie.active,
+                // New events of a game in a window of its own.
+                events_open.then(window_game::events_version).flatten(),
             )
         };
         let seen = signature();
@@ -745,6 +751,12 @@ impl Render for GameViewport {
         self.rendered(window);
 
         let running = self.game.is_some();
+        // With none here, the events are a windowed game's.
+        if !running && self.events_open {
+            if let Some(events) = window_game::events() {
+                self.events = Some(events);
+            }
+        }
         if running || self.has_play_request() {
             // The pump ticks the game every frame; this view is rendered again
             // only when what it shows changes.
