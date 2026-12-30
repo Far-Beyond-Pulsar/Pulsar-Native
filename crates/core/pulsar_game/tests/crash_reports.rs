@@ -157,3 +157,30 @@ fn a_developer_can_turn_both_off() {
     assert_eq!((left.logs.len(), left.reports.len()), (0, 0));
     assert!(!left.output.status.success());
 }
+
+/// The copy of the game that tells the player why there is nothing to see.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_game_without_a_graphics_card_says_why_and_what_to_do() {
+    let mut program = std::env::current_exe().unwrap();
+    program.pop();
+    program.pop();
+    program.push("examples");
+    program.push(format!("crashing_game{}", std::env::consts::EXE_SUFFIX));
+    let output = Command::new(&program)
+        .args(["--tell-of-no-gpu", "Star Fall", "Old Card lacks a feature"])
+        // Printed only: no window waits for an answer here.
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let said = String::from_utf8_lossy(&output.stderr);
+    for part in [
+        "Star Fall",
+        "Old Card lacks a feature",
+        "Install the newest",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
+}
