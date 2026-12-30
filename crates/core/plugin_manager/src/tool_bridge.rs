@@ -7,9 +7,10 @@
 /// - Execute tools with parameters
 use crate::builtin::BuiltinEditorProvider;
 use plugin_editor_api::*;
-use std::collections::HashMap;
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeSet, HashMap};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Instant;
 use tracing::debug;
 
@@ -32,13 +33,28 @@ pub struct AvailableTool {
     pub execute: Option<ToolExecFn>,
 }
 
+/// Say that `left_out`'s tool `name` cannot be used, because `kept` offers one
+/// of that name. Once for each case: a bridge is built again for every request.
+fn warn_taken(name: &str, kept: &PluginId, left_out: &PluginId) {
+    static SAID: Mutex<BTreeSet<(String, String, String)>> = Mutex::new(BTreeSet::new());
+    let case = (name.to_owned(), kept.to_string(), left_out.to_string());
+    if SAID
+        .lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .insert(case)
+    {
+        tracing::warn!(
+            "Two editor tools are named `{name}`: the one of {kept} is used and the one of \
+             {left_out} is left out. Give one of them another name."
+        );
+    }
+}
+
 /// Bridges between plugin system and AI tool system
 pub struct PluginToolBridge {
-    /// Cached tools from all plugins
+    /// Cached tools from all plugins, by name. A name belongs to the first
+    /// provider that offers it ([`Self::add`]).
     tools: HashMap<String, AvailableTool>,
-
-    /// Tool name -> (plugin_id, tool_name) mapping
-    tool_to_plugin: HashMap<String, (PluginId, String)>,
 
     /// Optional filesystem access context for sandboxing AI tool execution.
     /// When set, every file access through the bridge is checked against this context.
@@ -52,7 +68,6 @@ impl PluginToolBridge {
     pub fn new() -> Self {
         Self {
             tools: HashMap::new(),
-            tool_to_plugin: HashMap::new(),
             fs_context: None,
         }
     }
@@ -67,6 +82,22 @@ impl PluginToolBridge {
         self.fs_context.as_ref()
     }
 
+    /// Offer `tool` under its name. The first provider of a name keeps it: a
+    /// later one is left out, with a warning, so it never takes the place of
+    /// a tool that is in use. `false` when it was left out.
+    fn add(&mut self, tool: AvailableTool) -> bool {
+        match self.tools.entry(tool.definition.name.clone()) {
+            Entry::Vacant(free) => {
+                free.insert(tool);
+                true
+            }
+            Entry::Occupied(taken) => {
+                warn_taken(taken.key(), &taken.get().plugin_id, &tool.plugin_id);
+                false
+            }
+        }
+    }
+
     /// Discover all tools from a specific plugin
     pub fn discover_plugin_tools(
         &mut self,
@@ -77,8 +108,7 @@ impl PluginToolBridge {
         let tool_defs = plugin.ai_tools();
 
         for tool_def in tool_defs {
-            let tool_name = tool_def.name.clone();
-            let tool_name_for_exec = tool_name.clone();
+            let tool_name_for_exec = tool_def.name.clone();
             let exec: ToolExecFn = Arc::new(move |file_path, tool_args| {
                 plugin.execute_ai_tool(file_path, &tool_name_for_exec, tool_args)
             });
@@ -90,9 +120,7 @@ impl PluginToolBridge {
                 execute: Some(exec),
             };
 
-            self.tools.insert(tool_name.clone(), available_tool);
-            self.tool_to_plugin
-                .insert(tool_name.clone(), (plugin_id.clone(), tool_name));
+            self.add(available_tool);
         }
         debug!(plugin_id = %plugin_id, tool_count = self.tools.len(), "discover_plugin_tools end");
     }
@@ -107,8 +135,7 @@ impl PluginToolBridge {
         let tool_defs = provider.ai_tools();
 
         for tool_def in tool_defs {
-            let tool_name = tool_def.name.clone();
-            let tool_name_for_exec = tool_name.clone();
+            let tool_name_for_exec = tool_def.name.clone();
             let provider_for_exec = provider.clone();
             let exec: ToolExecFn = Arc::new(move |file_path, tool_args| {
                 provider_for_exec.execute_ai_tool(file_path, &tool_name_for_exec, tool_args)
@@ -121,9 +148,7 @@ impl PluginToolBridge {
                 execute: Some(exec),
             };
 
-            self.tools.insert(tool_name.clone(), available_tool);
-            self.tool_to_plugin
-                .insert(tool_name.clone(), (plugin_id.clone(), tool_name));
+            self.add(available_tool);
         }
         debug!(plugin_id = %plugin_id, tool_count = self.tools.len(), "discover_builtin_tools end");
     }
@@ -145,24 +170,18 @@ impl PluginToolBridge {
         let tool_defs = provider.ai_tools();
         for tool_def in tool_defs {
             if capabilities.contains(&tool_def.name) {
-                let tool_name = tool_def.name.clone();
-                let tool_name_for_exec = tool_name.clone();
+                let tool_name_for_exec = tool_def.name.clone();
                 let provider_for_exec = provider.clone();
                 let exec: ToolExecFn = Arc::new(move |file_path, tool_args| {
                     provider_for_exec.execute_ai_tool(file_path, &tool_name_for_exec, tool_args)
                 });
 
-                self.tools
-                    .entry(tool_name.clone())
-                    .or_insert_with(|| AvailableTool {
-                        definition: tool_def,
-                        plugin_id: plugin_id.clone(),
-                        file_types: vec![],
-                        execute: Some(exec),
-                    });
-
-                self.tool_to_plugin
-                    .insert(tool_name.clone(), (plugin_id.clone(), tool_name));
+                self.add(AvailableTool {
+                    definition: tool_def,
+                    plugin_id: plugin_id.clone(),
+                    file_types: vec![],
+                    execute: Some(exec),
+                });
             }
         }
         debug!(plugin_id = %plugin_id, file = %file_path.display(), tool_count = self.tools.len(), "discover_builtin_tools_for_file end");
@@ -184,23 +203,17 @@ impl PluginToolBridge {
 
             for tool_def in tool_defs {
                 if capabilities.contains(&tool_def.name) {
-                    let tool_name = tool_def.name.clone();
-                    let tool_name_for_exec = tool_name.clone();
+                    let tool_name_for_exec = tool_def.name.clone();
                     let exec: ToolExecFn = Arc::new(move |file_path, tool_args| {
                         plugin.execute_ai_tool(file_path, &tool_name_for_exec, tool_args)
                     });
 
-                    self.tools
-                        .entry(tool_name.clone())
-                        .or_insert_with(|| AvailableTool {
-                            definition: tool_def,
-                            plugin_id: plugin_id.clone(),
-                            file_types: vec![],
-                            execute: Some(exec),
-                        });
-
-                    self.tool_to_plugin
-                        .insert(tool_name.clone(), (plugin_id.clone(), tool_name));
+                    self.add(AvailableTool {
+                        definition: tool_def,
+                        plugin_id: plugin_id.clone(),
+                        file_types: vec![],
+                        execute: Some(exec),
+                    });
                 }
             }
         }
@@ -247,9 +260,7 @@ impl PluginToolBridge {
 
     /// Get the plugin ID for a specific tool
     pub fn plugin_for_tool(&self, tool_name: &str) -> Option<PluginId> {
-        self.tool_to_plugin
-            .get(tool_name)
-            .map(|(plugin_id, _)| plugin_id.clone())
+        self.tools.get(tool_name).map(|tool| tool.plugin_id.clone())
     }
 
     /// Execute a tool (requires having a reference to the plugin)
@@ -297,14 +308,12 @@ impl PluginToolBridge {
     /// Clear all cached tools
     pub fn clear(&mut self) {
         self.tools.clear();
-        self.tool_to_plugin.clear();
     }
 
     /// Refresh tools from a plugin
     pub fn refresh_plugin(&mut self, plugin_id: &PluginId, plugin: &'static dyn EditorPluginFull) {
         // Remove old tools from this plugin
         self.tools.retain(|_, tool| tool.plugin_id != *plugin_id);
-        self.tool_to_plugin.retain(|_, (pid, _)| pid != plugin_id);
 
         // Rediscover tools
         self.discover_plugin_tools(plugin_id.clone(), plugin);
@@ -321,24 +330,42 @@ impl Default for PluginToolBridge {
 mod tests {
     use super::*;
 
-    #[test]
-    fn test_tool_storage() {
-        let mut bridge = PluginToolBridge::new();
-
-        let tool = AvailableTool {
+    fn tool(name: &str, plugin: &str) -> AvailableTool {
+        AvailableTool {
             definition: AiToolDefinition::new(
-                "test_tool",
+                name,
                 "A test tool",
                 serde_json::json!({"type": "object", "properties": {}}),
             ),
-            plugin_id: PluginId::new("com.example.test"),
+            plugin_id: PluginId::new(plugin),
             file_types: vec![],
             execute: None,
-        };
+        }
+    }
 
-        bridge.tools.insert("test_tool".to_string(), tool.clone());
+    #[test]
+    fn test_tool_storage() {
+        let mut bridge = PluginToolBridge::new();
+        assert!(bridge.add(tool("test_tool", "com.example.test")));
 
         assert_eq!(bridge.tool_names().len(), 1);
         assert!(bridge.tool("test_tool").is_some());
+    }
+
+    #[test]
+    fn the_first_provider_of_a_name_keeps_it() {
+        let mut bridge = PluginToolBridge::new();
+        assert!(bridge.add(tool("paint", "com.example.first")));
+        assert!(!bridge.add(tool("paint", "com.example.second")));
+        assert!(bridge.add(tool("erase", "com.example.second")));
+
+        assert_eq!(bridge.all_tools().len(), 2);
+        // The plugin named for a tool is the one whose tool runs.
+        for (name, plugin) in [
+            ("paint", "com.example.first"),
+            ("erase", "com.example.second"),
+        ] {
+            assert_eq!(bridge.plugin_for_tool(name), Some(PluginId::new(plugin)));
+        }
     }
 }

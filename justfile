@@ -28,6 +28,10 @@ build:
 check:
     cargo check
 
+# Check that a game without its renderer compiles for the browser, as CI does (needs LLVM: clang, llvm-ar)
+check-web:
+    bash scripts/check-web.sh
+
 # Build release
 release:
     cargo build -p {{project}} {{impls}} --release --features "{{impl_features}}"
