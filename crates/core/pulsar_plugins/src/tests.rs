@@ -215,7 +215,8 @@ fn a_list_with_an_error_turns_no_plugin_on_that_it_may_turn_off() {
         let project = ProjectPlugins::of_unreadable(error.clone());
         (resolve(&installed, &project).enabled, error)
     };
-    let text = "[plugins]\n\"p.on\" = true\n\"p.off\" = false # slow\n\"p.typo\" = fasle\n# \"p.noted\"\n";
+    let text =
+        "[plugins]\n\"p.on\" = true\n\"p.off\" = false # slow\n\"p.typo\" = fasle\n# \"p.noted\"\n";
     let (on, error) = enabled(text);
     assert_eq!(error.line, Some(4));
     assert!(on.iter().eq(["p.noted", "p.on", "p.silent"]), "{on:?}");

@@ -176,9 +176,7 @@ fn an_object_under_a_generated_child_is_where_it_was_after_a_reload() {
         ..Default::default()
     };
     objects::add_object(world, moth, Some(part));
-    let at = |world: &World| {
-        world_transform_of(world, world.entity_for("moth").unwrap()).unwrap()
-    };
+    let at = |world: &World| world_transform_of(world, world.entity_for("moth").unwrap()).unwrap();
     let before = at(world);
 
     let level = project.path().join("moth.level");

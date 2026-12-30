@@ -12,7 +12,10 @@ fn an_unreadable_list_is_told_of_until_a_project_with_a_list_is_activated() {
             .map_err(|error| error.in_file(root.join("Pulsar.toml")));
     pulsar_plugins::activate_project(root, list);
     let told = pulsar_plugins::unreadable_list().unwrap();
-    assert_eq!((told.line, told.file), (Some(2), Some(root.join("Pulsar.toml"))));
+    assert_eq!(
+        (told.line, told.file),
+        (Some(2), Some(root.join("Pulsar.toml")))
+    );
 
     pulsar_plugins::activate_project(root, ProjectPlugins::parse("[plugins]\n\"a\" = false\n"));
     assert_eq!(pulsar_plugins::unreadable_list(), None);

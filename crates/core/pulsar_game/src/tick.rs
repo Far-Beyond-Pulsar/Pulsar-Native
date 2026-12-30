@@ -1096,6 +1096,8 @@ impl TickLoop {
         self.close_kept_world();
         self.end_net();
         self.cancel_level_requests();
+        self.levels.loading.end();
+        self.control.set_load_progress(None);
         self.pace_sublevels(false);
         // What the player saved is on disk before the game is gone.
         self.poll_save_jobs(true);

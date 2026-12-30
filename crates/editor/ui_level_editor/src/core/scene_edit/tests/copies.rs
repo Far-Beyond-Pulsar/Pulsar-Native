@@ -83,7 +83,10 @@ fn check(world: &World, copy: &str) {
     assert_eq!(to("Latch"), copy, "the copy of what the parts are in");
     assert_eq!(to("Bolt"), "Wall", "it was not copied");
     let wall = world.entity_for(&to("Hook")).unwrap();
-    assert_eq!(world.get::<engine_backend::scene::Name>(wall).unwrap().0, "Wall");
+    assert_eq!(
+        world.get::<engine_backend::scene::Name>(wall).unwrap().0,
+        "Wall"
+    );
     assert_eq!(to("Free"), "");
 }
 
@@ -106,7 +109,11 @@ fn a_duplicated_door_hangs_on_its_own_frame() {
     check(&world, &copy);
     check(&world, &again);
     let leaf = inside(&world, &doorway, "Leaf");
-    assert_eq!(joined_to(&world, &leaf), "Frame", "the original is as it was");
+    assert_eq!(
+        joined_to(&world, &leaf),
+        "Frame",
+        "the original is as it was"
+    );
 }
 
 #[test]
@@ -127,7 +134,10 @@ fn a_pasted_door_hangs_on_its_own_frame() {
     execute_command(&mut state, SceneCommand::RemoveObject { id: doorway });
     let moved = paste(&mut state);
     check(&state.scene.world(), &moved);
-    assert!(!clipboard::has_content(), "nothing here used the shared one");
+    assert!(
+        !clipboard::has_content(),
+        "nothing here used the shared one"
+    );
 }
 
 #[test]

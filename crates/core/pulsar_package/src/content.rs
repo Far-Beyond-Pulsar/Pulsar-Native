@@ -22,8 +22,8 @@ use crate::asset_ids::{AssetExtensions, IdTable};
 use crate::graph::Role;
 use crate::shipped::{AssetCook, AssetHashes, Content, CookedAgain, FileTime, ShippedFile};
 use crate::{
-    activate_plugins, client_only, compile, cook, default_engine_assets, project_natives, project_settings,
-    saved_settings, translations, PackageError, PackageOptions, PackageReport,
+    activate_plugins, client_only, compile, cook, default_engine_assets, project_natives,
+    project_settings, saved_settings, translations, PackageError, PackageOptions, PackageReport,
 };
 
 /// Scripts and cook (steps 1 and 2 of [`crate::package`]): every file the game's

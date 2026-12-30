@@ -567,6 +567,25 @@ fn run_windowed(
     Err("this program is a server build: it has no window or renderer".to_owned())
 }
 
+/// Start what the plugins do around the whole game, which reads the project's
+/// settings. `None`: the game is started elsewhere.
+#[cfg(feature = "client")]
+fn start_process_hooks(
+    content: &ContentRoot,
+) -> Option<engine_backend::scene::game_process::GameProcessHooks> {
+    if let Err(error) = load_settings(content) {
+        tracing::error!("{error}");
+    }
+    // A plugin may write the saves folder, after which none would be brought over.
+    crate::save::earlier::bring_over(content);
+    let saves = crate::save::SaveStore::of_content(content);
+    let game = engine_backend::scene::game_process::GameProcess {
+        saves: saves.dir(),
+        packaged: content.is_packaged(),
+    };
+    engine_backend::scene::game_process::GameProcessHooks::start(&game)
+}
+
 /// Open the game's window and run it until the window closes.
 #[cfg(feature = "client")]
 fn run_windowed(
@@ -576,6 +595,10 @@ fn run_windowed(
     (net, service): (Option<NetLaunch>, Option<String>),
     play_level: Option<(String, PathBuf)>,
 ) -> Result<Option<HeadlessReport>, String> {
+    // Dropped last: what the plugins started for the whole game outlives it.
+    let Some(_hooks) = start_process_hooks(&content) else {
+        return Ok(None);
+    };
     let mut game = TickLoop::new(TickMode::default(), threads);
     setup(&mut game).map_err(|e| format!("Level setup failed: {e}"))?;
     if let Some(net) = net {
