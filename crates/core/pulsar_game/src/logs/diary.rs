@@ -155,3 +155,14 @@ pub(crate) fn lines(game: &TickLoop, object: &str) -> Vec<u32> {
     let lines = diary.map(Diary::lines).unwrap_or_default();
     lines.into_iter().map(|(.., line)| line).collect()
 }
+
+/// How many lines of each author the diary of `object` has.
+pub(crate) fn pages(game: &TickLoop, object: &str) -> Vec<(u32, u32)> {
+    let store = game.scene_store.read_traced();
+    let world = &store.world;
+    let object = world.entity_for(object);
+    let known = object.map(|o| pulsar_scene_model::attachments::instances(world, o));
+    let mut known = known.into_iter().flatten();
+    let diary = known.find_map(|it| world.get::<Diary>(it));
+    diary.map_or_else(Vec::new, |diary| diary.heads().iter().collect())
+}
