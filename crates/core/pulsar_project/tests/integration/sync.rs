@@ -476,6 +476,12 @@ fn an_exported_sdk_generates_the_same_project_as_its_checkout() {
     let exported_dir = f.project.parent().unwrap().join("install/sdk");
     let checkout = EngineSdk::at(&f.engine.root).unwrap();
     checkout.export(&exported_dir).unwrap();
+    assert!(
+        !exported_dir.join("sdk.json").exists(),
+        "no mirror record ships"
+    );
+    // Exporting over an earlier export is allowed.
+    checkout.export(&exported_dir).unwrap();
     let exported = EngineSdk::at(&exported_dir).unwrap();
     assert_eq!(exported.kind(), SdkKind::Exported);
 
@@ -502,6 +508,16 @@ fn an_exported_sdk_generates_the_same_project_as_its_checkout() {
             .collect::<Vec<_>>(),
         "the mirrors match"
     );
+}
+
+#[test]
+fn an_export_never_clears_a_folder_that_is_not_an_sdk() {
+    let f = fixture();
+    let folder = f.project.parent().unwrap().join("documents");
+    write(&folder.join("notes.txt"), "keep");
+    let checkout = EngineSdk::at(&f.engine.root).unwrap();
+    assert!(checkout.export(&folder).is_err());
+    assert_eq!(read(&folder.join("notes.txt")), "keep");
 }
 
 #[test]
