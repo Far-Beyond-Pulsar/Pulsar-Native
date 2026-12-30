@@ -404,7 +404,7 @@ mod tests {
     /// first step with the layer off.
     fn left_of_a_layer() -> (LevelStreaming, World, Arc<AtomicUsize>, Sender<()>) {
         let (mut cells, reads, let_through) = on_disk(3);
-        cells.kept = (0..3).collect();
+        cells.kept = (0..3).map(|unit| (unit, true)).collect();
         let mut world = World::new();
         let settings = serde_json::json!({"layers_off_at_start": "quest"});
         layers::begin(&world, cells.layers(), &settings, Default::default());
@@ -456,7 +456,7 @@ mod tests {
     #[test]
     fn what_is_left_of_many_cells_does_not_leave_in_one_tick() {
         let (mut cells, _, let_through) = in_cells(2, 1);
-        cells.kept = (0..2).collect();
+        cells.kept = (0..2).map(|unit| (unit, true)).collect();
         let mut world = World::new();
         let settings = serde_json::json!({"layers_off_at_start": "quest"});
         layers::begin(&world, cells.layers(), &settings, Default::default());
@@ -486,7 +486,7 @@ mod tests {
     fn few_cells_are_read_at_once_for_what_is_left() {
         let count = 3 * LATE_AT_ONCE;
         let (mut cells, reads, let_through) = in_cells(count, 1);
-        cells.kept = (0..count).collect();
+        cells.kept = (0..count).map(|unit| (unit, true)).collect();
         let mut world = World::new();
         let settings = serde_json::json!({"layers_off_at_start": "quest"});
         layers::begin(&world, cells.layers(), &settings, Default::default());
@@ -514,7 +514,7 @@ mod tests {
         const FAR: [[f64; 3]; 1] = [[1.0e6, 0.0, 0.0]];
         let count = 3 * LATE_AT_ONCE;
         let (mut cells, reads, let_through) = in_cells(count, 1);
-        cells.kept = (0..count).collect();
+        cells.kept = (0..count).map(|unit| (unit, true)).collect();
         let mut world = World::new();
         let settings = serde_json::json!({"layers_off_at_start": "quest"});
         layers::begin(&world, cells.layers(), &settings, Default::default());
@@ -734,7 +734,7 @@ mod tests {
     #[test]
     fn a_cell_that_cannot_be_read_is_tried_once_for_a_save() {
         let (mut cells, reads, let_through) = on_disk(4);
-        cells.kept = (0..4).collect();
+        cells.kept = (0..4).map(|unit| (unit, true)).collect();
         cells.cells[0].stored.as_mut().unwrap().len += 1;
         for _ in 0..4 {
             let_through.send(()).unwrap();
@@ -751,7 +751,7 @@ mod tests {
     #[test]
     fn a_cell_is_read_once_for_all_that_stays_of_it() {
         let (mut cells, reads, let_through) = on_disk(5);
-        cells.kept = (0..4).collect();
+        cells.kept = (0..4).map(|unit| (unit, true)).collect();
         let mut world = World::new();
         let settings = serde_json::json!({"layers_off_at_start": "quest"});
         layers::begin(&world, cells.layers(), &settings, Default::default());

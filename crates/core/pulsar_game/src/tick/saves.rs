@@ -202,11 +202,6 @@ impl SaveFlow {
         }
     }
 
-    /// Whether a server writes this world down as it is played.
-    pub(super) fn keeps_world(&self) -> bool {
-        self.keep.is_some()
-    }
-
     /// Bring parts of the level in and out of `world` with `step`: what it does
     /// is not a change of play's. `is_out` says of an object's id that its part
     /// is out afterwards, and `is_changed` that play changed it before.
