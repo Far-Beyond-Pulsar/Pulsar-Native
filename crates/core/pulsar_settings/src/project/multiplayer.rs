@@ -1,7 +1,9 @@
 //! Project settings of a networked game (`project.multiplayer`). The server's
 //! values win: clients are told those that matter when they join.
 
-use pulsar_config::{ConfigManager, FieldType, NamespaceSchema, SchemaEntry, Validator};
+use pulsar_config::{
+    ConfigManager, DropdownOption, FieldType, NamespaceSchema, SchemaEntry, Validator,
+};
 
 pub const NS: &str = "project";
 pub const OWNER: &str = "multiplayer";
@@ -26,14 +28,19 @@ pub const PORT: Entry = (
     1,
     65535,
 );
-/// The relay for games between homes: key, label, description, page.
-pub const RELAY: (&str, &str, &str, &str) = (
-    "relay",
-    "Relay Server",
-    "The pulsar-relay server that gives out join codes, so that players in different homes can play \
-     together: a name or address, with a port if it is not 7000. Empty: no join codes",
-    "Multiplayer / Connection",
+/// What brings players together: key, label, description, page.
+pub const SESSION_SERVICE: (&str, &str, &str, &str) = (
+    "session_service",
+    "Session Service",
+    "The service that players find each other with, by its short name. Plugins bring them. Empty: \
+     the one that is set up. none: players join by address only",
+    "Multiplayer / Session",
 );
+/// Who may find and join a game that a service announces.
+pub const VISIBILITY: &str = "visibility";
+pub const VISIBLE_TO_ALL: &str = "public";
+pub const VISIBLE_TO_FRIENDS: &str = "friends";
+pub const INVITED: &str = "invited";
 pub const TIMEOUT_S: Entry = (
     "timeout_s",
     "Timeout (s)",
@@ -49,6 +56,15 @@ pub const MAX_PLAYERS: Entry = (
     "Most players connected to a server",
     "Multiplayer / Session",
     16,
+    1,
+    4096,
+);
+pub const MAX_PER_ADDRESS: Entry = (
+    "max_per_address",
+    "Max Players per Address",
+    "Most players connected from one internet address, so that one person can't take every place. Players on the server's own machine don't count",
+    "Multiplayer / Session",
+    8,
     1,
     4096,
 );
@@ -87,6 +103,17 @@ pub const KEEP_WORLD_S: Entry = (
     5,
     1,
     3600,
+);
+pub const LAG_COMPENSATION_MS: Entry = (
+    "lag_compensation_ms",
+    "Lag Compensation (ms)",
+    "How far back the server looks for where a player saw the others when they fired. With more, players \
+     with a slow connection hit what they aim at, and those they hit may be behind cover already. 0: \
+     where everyone is when the server hears of it",
+    "Multiplayer / Session",
+    400,
+    0,
+    1000,
 );
 pub const BUDGET_KB: Entry = (
     "player_budget_kb",
@@ -158,10 +185,12 @@ pub fn register(cfg: &'static ConfigManager) {
         PORT,
         TIMEOUT_S,
         MAX_PLAYERS,
+        MAX_PER_ADDRESS,
         SEND_RATE_HZ,
         TICK_RATE_HZ,
         LOG_LIMIT_MB,
         KEEP_WORLD_S,
+        LAG_COMPENSATION_MS,
         BUDGET_KB,
         BURST_KB,
         RADIUS_M,
@@ -183,16 +212,33 @@ pub fn register(cfg: &'static ConfigManager) {
                 .validator(Validator::int_range(min, max)),
         );
     }
-    let (key, label, description, page) = RELAY;
+    let (key, label, description, page) = SESSION_SERVICE;
     schema = schema.setting(
         key,
         SchemaEntry::new(description, "")
             .label(label)
             .page(page)
             .field_type(FieldType::TextInput {
-                placeholder: Some("relay.example.com".into()),
+                placeholder: Some("the one that is set up".into()),
                 multiline: false,
             }),
+    );
+    schema = schema.setting(
+        VISIBILITY,
+        SchemaEntry::new(
+            "Who may find and join a hosted game through the session service. Who knows its \
+             address can always join",
+            VISIBLE_TO_FRIENDS,
+        )
+        .label("Who May Join")
+        .page("Multiplayer / Session")
+        .field_type(FieldType::Dropdown {
+            options: vec![
+                DropdownOption::new("Everybody", VISIBLE_TO_ALL),
+                DropdownOption::new("Friends", VISIBLE_TO_FRIENDS),
+                DropdownOption::new("Invited Only", INVITED),
+            ],
+        }),
     );
     let _ = cfg.register(NS, OWNER, schema);
 }

@@ -56,6 +56,12 @@ impl Shown {
         self.moving.evaluate(now_us, |_, _, _| {});
     }
 
+    /// The server's tick that is shown now, between two of them. While nothing
+    /// moves it stands still.
+    pub fn tick(&self) -> f64 {
+        self.moving.render_tick()
+    }
+
     /// Where to show object `net`.
     pub fn place(&self, net: u32) -> Option<Lanes> {
         let moving = self.moving.last_shown(&net);

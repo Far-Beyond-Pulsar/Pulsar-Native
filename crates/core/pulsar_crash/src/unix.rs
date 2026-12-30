@@ -3,6 +3,10 @@
 //! The handler runs on the thread that crashed. Only that thread can walk its
 //! own stack, so it does, into memory set aside for it, then wakes the
 //! watching thread through a pipe and waits.
+//!
+//! Signals arrive on the thread's alternate stack, so that a stack that ran out
+//! can still be told. The one Rust gives a thread is too small to walk a stack
+//! on, so any other crash is sent round again to be handled on the thread's own.
 
 use std::cell::UnsafeCell;
 use std::ffi::{CStr, c_int, c_void};
@@ -142,6 +146,12 @@ pub(crate) fn let_it_end() {
 /// Runs on the thread that crashed: only what a signal handler may do.
 unsafe extern "C" fn on_signal(signal: c_int, info: *mut libc::siginfo_t, context: *mut c_void) {
     if WATCHED.load(Ordering::Acquire) {
+        // SAFETY: the system's pointers, while its handler runs.
+        if !CLAIMED.load(Ordering::Acquire)
+            && unsafe { move_off_alternate_stack(signal, info, context) }
+        {
+            return;
+        }
         if !CLAIMED.swap(true, Ordering::AcqRel) {
             // SAFETY: `CLAIMED` lets one thread in, once, and the system's
             // pointers are valid while its handler runs.
@@ -159,6 +169,65 @@ unsafe extern "C" fn on_signal(signal: c_int, info: *mut libc::siginfo_t, contex
     unsafe { go_on(signal, info) };
 }
 
+fn is_overflow(signal: c_int, address: usize, registers: Option<Registers>) -> bool {
+    signal != libc::SIGABRT && registers.is_some_and(|at| address.abs_diff(at.stack) < NEAR_STACK)
+}
+
+/// Whether this is the alternate stack and the thread's own has room: then the
+/// signal is set to come again on the thread's own, and the handler returns.
+///
+/// # Safety
+/// Called by the handler of `signal` with what it was given.
+unsafe fn move_off_alternate_stack(
+    signal: c_int,
+    info: *mut libc::siginfo_t,
+    context: *mut c_void,
+) -> bool {
+    // SAFETY: a zeroed `stack_t` is filled in by the call, which changes nothing.
+    let on_it = unsafe {
+        let mut stack: libc::stack_t = std::mem::zeroed();
+        libc::sigaltstack(std::ptr::null(), &mut stack) == 0
+            && stack.ss_flags & libc::SS_ONSTACK != 0
+    };
+    // SAFETY: the system's description of this signal and its registers.
+    let (address, registers) = unsafe { ((*info).si_addr() as usize, registers(context)) };
+    if !on_it || is_overflow(signal, address, registers) {
+        return false;
+    }
+    // SAFETY: the action `install` set, changed only in the stack it runs on.
+    unsafe {
+        let mut action: libc::sigaction = std::mem::zeroed();
+        // Once: a signal raised on the alternate stack itself stays there.
+        if libc::sigaction(signal, std::ptr::null(), &mut action) != 0
+            || action.sa_flags & libc::SA_ONSTACK == 0
+        {
+            return false;
+        }
+        action.sa_flags &= !libc::SA_ONSTACK;
+        if libc::sigaction(signal, &action, std::ptr::null_mut()) != 0 {
+            return false;
+        }
+        again(signal, info);
+    }
+    true
+}
+
+/// Have the signal of this handler come once more, after it returns. A
+/// faulting instruction runs again and faults again. A signal somebody sent
+/// (`abort`, `kill`) has to be sent again.
+///
+/// # Safety
+/// Called by the handler of `signal` with what it was given.
+unsafe fn again(signal: c_int, info: *mut libc::siginfo_t) {
+    // SAFETY: the system's description of this signal; `raise` is allowed here.
+    unsafe {
+        let sent = (*info).si_code <= 0 || matches!(signal, libc::SIGABRT | libc::SIGTRAP);
+        if sent {
+            libc::raise(signal);
+        }
+    }
+}
+
 /// # Safety
 /// Called once, by a signal handler with what it was given.
 unsafe fn catch(signal: c_int, info: *mut libc::siginfo_t, context: *mut c_void) {
@@ -170,8 +239,7 @@ unsafe fn catch(signal: c_int, info: *mut libc::siginfo_t, context: *mut c_void)
     caught.address = unsafe { (*info).si_addr() } as usize;
     // SAFETY: the registers of the interrupted code.
     let registers = unsafe { registers(context) };
-    caught.overflow = signal != libc::SIGABRT
-        && registers.is_some_and(|at| caught.address.abs_diff(at.stack) < NEAR_STACK);
+    caught.overflow = is_overflow(signal, caught.address, registers);
     // SAFETY: writes a name that ends in a zero into the buffer.
     unsafe {
         #[cfg(target_os = "linux")]
@@ -268,15 +336,8 @@ unsafe fn go_on(signal: c_int, info: *mut libc::siginfo_t) {
         let before = BEFORE.0.get().cast::<libc::sigaction>().add(index);
         libc::sigaction(signal, before, std::ptr::null_mut());
     }
-    // A faulting instruction runs again once this returns, and faults again. A
-    // signal somebody sent (`abort`, `kill`) has to be sent again.
-    // SAFETY: the system's description of this signal; `raise` is allowed here.
-    unsafe {
-        let sent = (*info).si_code <= 0 || matches!(signal, libc::SIGABRT | libc::SIGTRAP);
-        if sent {
-            libc::raise(signal);
-        }
-    }
+    // SAFETY: the caller's promise.
+    unsafe { again(signal, info) };
 }
 
 /// Where the interrupted code was.
@@ -381,6 +442,62 @@ pub(crate) fn name() -> String {
 /// Neither system has a window to ask in that needs no toolkit.
 pub(crate) fn ask(_title: &str, _question: &str) -> Option<bool> {
     None
+}
+
+/// Through a program of the system's: a library for windows would be in every
+/// game for this one message.
+pub(crate) fn show_message(title: &str, text: &str) -> bool {
+    let has_display = cfg!(target_os = "macos")
+        || ["WAYLAND_DISPLAY", "DISPLAY"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some_and(|display| !display.is_empty()));
+    has_display
+        && dialogs(title, text).into_iter().any(|(program, args)| {
+            std::process::Command::new(program)
+                .args(args)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                // Closed is read, whatever the program answers then.
+                .status()
+                .is_ok()
+        })
+}
+
+/// The programs that can show a message, and what to start each with. The first
+/// one there is shows it.
+fn dialogs(title: &str, text: &str) -> Vec<(&'static str, Vec<String>)> {
+    let args = |args: &[&str]| args.iter().map(|arg| (*arg).to_owned()).collect();
+    if cfg!(target_os = "macos") {
+        // The texts are the script's arguments, so nothing in them is a script.
+        let alert = "display alert (item 1 of argv) message (item 2 of argv) as critical";
+        let script = [
+            "-e",
+            "on run argv",
+            "-e",
+            alert,
+            "-e",
+            "end run",
+            title,
+            text,
+        ];
+        return vec![("/usr/bin/osascript", args(&script))];
+    }
+    let (zenity_title, zenity_text) = (format!("--title={title}"), format!("--text={text}"));
+    let zenity = [
+        "--error",
+        "--no-markup",
+        "--width=480",
+        &zenity_title,
+        &zenity_text,
+    ];
+    vec![
+        ("zenity", args(&zenity)),
+        ("kdialog", args(&["--title", title, "--error", text])),
+        (
+            "xmessage",
+            args(&["-center", &format!("{title}\n\n{text}")]),
+        ),
+    ]
 }
 
 pub(crate) fn capture() -> Stack {

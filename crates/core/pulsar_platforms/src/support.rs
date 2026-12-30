@@ -1,6 +1,7 @@
 //! The registration a platform plugin makes, and the calls the editor makes
 //! across every registered platform.
 
+use std::ffi::OsString;
 use std::future::Future;
 use std::path::{Path, PathBuf};
 use std::pin::Pin;
@@ -22,6 +23,62 @@ pub struct TargetContext<'a> {
 pub struct BuildSettings {
     /// Environment variables for every cargo command of the platform.
     pub env: Vec<(String, String)>,
+}
+
+impl BuildSettings {
+    /// `ours` for every compiler call of a build for `platform`, after the flags the user's environment gives it.
+    pub fn with_rust_flags(platform: TargetPlatform, ours: &[&str]) -> Result<Self, String> {
+        Self::rust_flags_over(platform, ours, |name| std::env::var_os(name))
+    }
+
+    /// [`Self::with_rust_flags`] over the environment `set` gives.
+    fn rust_flags_over(
+        platform: TargetPlatform,
+        ours: &[&str],
+        set: impl Fn(&str) -> Option<OsString>,
+    ) -> Result<Self, String> {
+        /// What separates the flags in `CARGO_ENCODED_RUSTFLAGS`.
+        const SEPARATOR: char = '\x1f';
+        let triple = platform
+            .triple()
+            .ok_or_else(|| format!("{} names no Rust target", platform.label()))?;
+        let text = |name: &str| set(name).map(|value| value.to_string_lossy().into_owned());
+        // Cargo reads the target's own variable only when no general one is set.
+        let general = match (text("CARGO_ENCODED_RUSTFLAGS"), text("RUSTFLAGS")) {
+            (Some(encoded), _) => Some((encoded, SEPARATOR)),
+            (None, Some(plain)) => Some((plain, ' ')),
+            (None, None) => None,
+        };
+        let variable = match general {
+            Some((theirs, separator)) => {
+                let flags: Vec<&str> = theirs
+                    .split(separator)
+                    .filter(|flag| !flag.is_empty())
+                    .chain(ours.iter().copied())
+                    .collect();
+                (
+                    "CARGO_ENCODED_RUSTFLAGS".to_owned(),
+                    flags.join(&SEPARATOR.to_string()),
+                )
+            }
+            // Cargo joins this with what the project's own configuration says.
+            // What the user's environment already holds in it stays.
+            None => {
+                let variable = format!(
+                    "CARGO_TARGET_{}_RUSTFLAGS",
+                    triple.replace('-', "_").to_uppercase()
+                );
+                let mut flags = ours.join(" ");
+                if let Some(theirs) = text(&variable).filter(|theirs| !theirs.trim().is_empty()) {
+                    flags = format!("{} {flags}", theirs.trim());
+                }
+                (variable, flags)
+            }
+        };
+        Ok(Self {
+            env: vec![variable],
+        })
+    }
 }
 
 /// The game package a build compiled: what Cargo says of it, and what goes with
@@ -327,5 +384,31 @@ mod tests {
     fn what_could_not_be_checked_does_not_stop_a_build() {
         let support = support(|_| vec![Requirement::unknown("Rust target", "no rustup")]);
         assert_eq!(checked(&support, &context()).unwrap().env.len(), 1);
+    }
+
+    #[test]
+    fn our_flags_follow_the_ones_the_user_set() {
+        let platform = TargetPlatform::LinuxX86_64Gnu;
+        let flags = |set: &dyn Fn(&str) -> Option<OsString>| {
+            let mut made =
+                BuildSettings::rust_flags_over(platform, &["-Ca=b", "-Cc=d"], set).unwrap();
+            made.env.remove(0)
+        };
+        let target = "CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUSTFLAGS";
+        assert_eq!(
+            flags(&|_| None),
+            (target.to_owned(), "-Ca=b -Cc=d".to_owned())
+        );
+        let theirs = |name: &str| (name == target).then(|| OsString::from("-Ctarget-cpu=native"));
+        assert_eq!(flags(&theirs).1, "-Ctarget-cpu=native -Ca=b -Cc=d");
+        // Cargo would no longer read the target's variable.
+        let general = |name: &str| (name == "RUSTFLAGS").then(|| OsString::from("-Cdebuginfo=0"));
+        assert_eq!(
+            flags(&general),
+            (
+                "CARGO_ENCODED_RUSTFLAGS".to_owned(),
+                "-Cdebuginfo=0\u{1f}-Ca=b\u{1f}-Cc=d".to_owned()
+            )
+        );
     }
 }

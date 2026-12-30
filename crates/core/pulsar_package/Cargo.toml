@@ -60,6 +60,8 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 clap = { workspace = true }
 toml = { workspace = true }
+# The patterns of the project's "always include" list.
+globset = { workspace = true }
 tracing = { workspace = true }
 tracing-subscriber = { workspace = true }
 thiserror = { workspace = true }
@@ -77,6 +79,10 @@ plugin_manager = { workspace = true }
 [dev-dependencies]
 # The packaged-game test (`tests/packaged_physics.rs`) watches the threads and the clock.
 editor_task_queue = { workspace = true }
+# `#[pulsar_game::class]` writes code that names these three.
+engine_class_derive = { workspace = true }
+pulsar_reflection = { workspace = true }
+pulsar_scenedb = { workspace = true }
 # Repositories of packages made for the tests.
 git2 = { workspace = true }
 pulsar_core = { workspace = true }

@@ -9,6 +9,7 @@
 
 #![warn(clippy::undocumented_unsafe_blocks)]
 
+pub mod aboard;
 pub mod angles;
 pub mod attachments;
 mod child_index;
@@ -27,6 +28,7 @@ pub mod level_instances;
 pub mod motion;
 pub mod object_ref;
 pub mod partitions;
+pub mod past;
 pub mod payload_catalog;
 pub mod piloted;
 pub mod pivots;

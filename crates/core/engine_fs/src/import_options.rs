@@ -55,7 +55,7 @@ pub fn set(project_root: &Path, key: &str, value: Value) -> Result<()> {
     map.insert(key.to_string(), value);
     virtual_fs::create_dir_all(&project_root.join(DIR)).context("create .pulsar dir")?;
     let bytes = serde_json::to_vec_pretty(&map).context("serialize import options")?;
-    virtual_fs::write_file(&store_path(project_root), &bytes).context("write import options")
+    virtual_fs::save_file(&store_path(project_root), &bytes).context("write import options")
 }
 
 /// Remove stored options for one asset. No-op if absent.
@@ -63,8 +63,7 @@ pub fn remove(project_root: &Path, key: &str) -> Result<()> {
     let mut map = read_all(project_root);
     if map.remove(key).is_some() {
         let bytes = serde_json::to_vec_pretty(&map).context("serialize import options")?;
-        virtual_fs::write_file(&store_path(project_root), &bytes)
-            .context("write import options")?;
+        virtual_fs::save_file(&store_path(project_root), &bytes).context("write import options")?;
     }
     Ok(())
 }
