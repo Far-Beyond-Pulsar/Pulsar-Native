@@ -1704,6 +1704,7 @@ dependencies = [
  "pulsar_script_vm",
  "scenedb_api",
  "serde_json",
+ "ui_types_common",
 ]
 
 [[package]]
