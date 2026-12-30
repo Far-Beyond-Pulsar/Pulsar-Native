@@ -429,28 +429,32 @@ impl LevelStreaming {
         }
     }
 
-    /// Bring in, with their whole units, the objects of layers that a save
-    /// speaks of: it puts back what it knows of them in the world. Call it until
-    /// it is `true`, before the first [`Self::step`], which takes out what is of
-    /// a layer that is not on. It works until `budget` is spent, on one unit at
+    /// Bring in, with their whole units, the objects that a save speaks of: it
+    /// puts back what it knows of them in the world. Call it until it is `true`,
+    /// before the first [`Self::step`], which takes out what is of a layer that
+    /// is not on. The others leave like what waited for a script, once it is time
+    /// to look at those. It works until `budget` is spent, on one unit at
     /// least, and waits for the disk once for each cell.
     pub fn bring_what_is_kept(&mut self, world: &mut World, budget: Duration) -> bool {
         profiling::profile_scope!("level_streaming::bring_what_is_kept");
         let started = Instant::now();
         self.written.follow(world);
-        while let Some(unit) = self.plan.kept.pop() {
+        while let Some((unit, stays)) = self.plan.kept.pop() {
             let Some(cell) = self.cell_with(unit) else {
                 continue;
             };
             if self.stay(world, cell, unit) {
                 self.leftover.push((cell, unit));
+                if !stays {
+                    self.leave_when_free(world, cell, unit);
+                }
             } else if self.plan.cells[cell].file.is_none() {
                 // It cannot be read: do not try again for each unit of it.
                 let units = self.plan.cells[cell].units.clone();
-                self.plan.kept.retain(|unit| !units.contains(unit));
+                self.plan.kept.retain(|(unit, _)| !units.contains(unit));
             }
             let next = self.plan.kept.last();
-            if next.is_none_or(|next| !self.plan.cells[cell].units.contains(next)) {
+            if next.is_none_or(|(next, _)| !self.plan.cells[cell].units.contains(next)) {
                 self.let_go(cell);
             }
             if started.elapsed() >= budget {
@@ -459,6 +463,19 @@ impl LevelStreaming {
         }
         self.written.skip(world);
         self.plan.kept.is_empty()
+    }
+
+    /// `unit` of `cell`, whose objects are in memory, is in the world and leaves
+    /// once nothing holds it there.
+    fn leave_when_free(&mut self, world: &World, cell: usize, unit: usize) {
+        let Some(file) = &self.plan.cells[cell].file else {
+            return;
+        };
+        let members = file.objects[self.plan.units[unit].objects()].iter();
+        let here = members.filter_map(|object| world.entity_for(&object.id));
+        let here = here.collect();
+        self.units[unit] = Presence::Waits;
+        self.wait(cell, unit, here);
     }
 
     pub(super) fn cell_with(&self, unit: usize) -> Option<usize> {
