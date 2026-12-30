@@ -283,16 +283,22 @@ impl LevelEditorPanel {
                             prepared
                         }
                         (Some(path), None) => {
-                            use crate::state::regions;
+                            use crate::state::{level_cameras, regions};
                             let project = engine_state::get_project_path();
                             let project = project.as_ref().map(std::path::Path::new);
                             let closed = project.and_then(|it| regions::remembered(it, &path));
                             let heads = project.and_then(|it| regions::heads_cache(it, &path));
-                            level_io::prepare_level_in_part(
+                            let mut prepared = level_io::prepare_level_in_part(
                                 &path,
                                 closed.as_ref(),
                                 heads.as_deref(),
-                            )?
+                            )?;
+                            // The files of a split level have no camera.
+                            if prepared.editor.camera.is_none() {
+                                prepared.editor.camera =
+                                    project.and_then(|it| level_cameras::remembered(it, &path));
+                            }
+                            prepared
                         }
                         (None, unsaved) => {
                             // What another window hands over is not new.
