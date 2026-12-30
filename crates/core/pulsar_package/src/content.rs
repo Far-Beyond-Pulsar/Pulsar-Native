@@ -1450,13 +1450,35 @@ fn default_map(project: &Path) -> Option<String> {
     (!map.is_empty() && virtual_fs::is_file(&project.join(&map))).then_some(map)
 }
 
+/// What the game is called when its project settings do not say: the name its
+/// executable has, which also names the folder of the player's saves.
 fn project_name(project: &Path) -> String {
-    project
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
+    pulsar_project::descriptor::ProjectDescriptor::read(project)
+        .ok()
+        .and_then(|descriptor| descriptor.name)
+        .or_else(|| Some(project.file_name()?.to_string_lossy().into_owned()))
         .unwrap_or_else(|| "Pulsar Game".into())
 }
 
+#[cfg(test)]
+mod name_tests {
+    /// Two games made in folders of one name must not share their saves.
+    #[test]
+    fn a_game_has_the_name_its_project_file_gives_it() {
+        let parent = tempfile::tempdir().unwrap();
+        let project = parent.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        assert_eq!(super::project_name(&project), "project");
+        std::fs::write(project.join("Pulsar.toml"), "[plugins]\n").unwrap();
+        assert_eq!(super::project_name(&project), "project");
+        std::fs::write(
+            project.join("Pulsar.toml"),
+            "[project]\nname = \"Star Fall\"\n",
+        )
+        .unwrap();
+        assert_eq!(super::project_name(&project), "Star Fall");
+    }
+}
 #[cfg(test)]
 mod record_tests;
 #[cfg(test)]

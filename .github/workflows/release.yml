@@ -1,13 +1,15 @@
 name: Release
 
-# The version in crates/core/engine/Cargo.toml decides a release. What is built and shipped is in
-# package-engine.yml.
+# A push to staging runs the release checks and builds the packages to try, and publishes nothing. A tag
+# v<version> on prod, pushed by scripts/release-branch.sh, runs the same and publishes the release. The
+# version is the one in crates/core/engine/Cargo.toml. What is built and shipped is in package-engine.yml.
 
-# jactionlint ignore=concurrency-limits
 on:
   push:
     branches:
-      - main
+      - staging
+    tags:
+      - "v*"
   workflow_dispatch:
     inputs:
       validate_only:
@@ -16,10 +18,15 @@ on:
         default: false
         type: boolean
       allow_dangerous_release:
-        description: Skip fmt, clippy, tests, lockfile, and audit checks for this release run
+        description: On a release tag, skip fmt, clippy, tests, lockfile, and audit checks
         required: false
         default: false
         type: boolean
+
+# One run at a time for a branch or tag. The newest staging commit waits for the run before it.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 permissions:
   contents: read
@@ -29,37 +36,52 @@ jobs:
   check-version:
     runs-on: ubuntu-latest
     outputs:
-      should_release: ${{ steps.check.outputs.should_release }}
+      validate: ${{ steps.check.outputs.validate }}
+      package: ${{ steps.check.outputs.package }}
+      publish: ${{ steps.check.outputs.publish }}
       allow_dangerous_release: ${{ steps.check.outputs.allow_dangerous_release }}
       version: ${{ steps.check.outputs.version }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
-          fetch-depth: 2
+          fetch-depth: 0 # to see whether a tag is on prod
 
-      - name: Check whether the version changed
+      - name: Decide what this run does
         id: check
         env:
           DANGEROUS: ${{ inputs.allow_dangerous_release }}
           VALIDATE_ONLY: ${{ inputs.validate_only }}
         run: |
-          manifest=crates/core/engine/Cargo.toml
-          version=$(grep -m1 '^version' "$manifest" | cut -d '"' -f2)
-          previous=$(grep -m1 '^version' <(git show "HEAD^1:$manifest") | cut -d '"' -f2)
-          dangerous=false
-          if [ "$DANGEROUS" = true ] || [[ $(git show -s --format=%B) == *'[FORCE-RELEASE]'* ]]; then dangerous=true; fi
-          release=false
-          if [ "$version" != "$previous" ] || [ "$dangerous" = true ] || [ "$VALIDATE_ONLY" = true ]; then release=true; fi
+          version=$(grep -m1 '^version' crates/core/engine/Cargo.toml | cut -d '"' -f2)
+          dangerous=false validate=false package=false publish=false
+          if [ "$VALIDATE_ONLY" = true ]; then
+            validate=true
+          elif [ "$GITHUB_REF" = refs/heads/staging ]; then
+            validate=true package=true
+          elif [ "$GITHUB_REF_TYPE" = tag ]; then
+            if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+              echo "::error::The tag is $GITHUB_REF_NAME, but the engine's version is $version."
+              exit 1
+            fi
+            if ! git merge-base --is-ancestor HEAD refs/remotes/origin/prod; then
+              echo "::error::$GITHUB_REF_NAME is not on prod. Only prod is released."
+              exit 1
+            fi
+            validate=true package=true publish=true
+            if [ "$DANGEROUS" = true ] || [[ $(git show -s --format=%B) == *'[FORCE-RELEASE]'* ]]; then dangerous=true; fi
+          fi
           {
             echo "version=$version"
             echo "allow_dangerous_release=$dangerous"
-            echo "should_release=$release"
+            echo "validate=$validate"
+            echo "package=$package"
+            echo "publish=$publish"
           } | tee -a "$GITHUB_OUTPUT"
 
   lint:
     name: format, lockfile and clippy
     needs: check-version
-    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
+    if: needs.check-version.outputs.validate == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
@@ -83,7 +105,7 @@ jobs:
 
   unit-tests:
     needs: check-version
-    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
+    if: needs.check-version.outputs.validate == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -111,7 +133,7 @@ jobs:
   # What it finds goes into the release notes and does not block the release.
   cargo-audit:
     needs: check-version
-    if: needs.check-version.outputs.should_release == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
+    if: needs.check-version.outputs.validate == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
     runs-on: ubuntu-latest
     outputs:
       audit_section: ${{ steps.audit.outputs.audit_section }}
@@ -147,7 +169,7 @@ jobs:
 
   validation-gate:
     needs: [check-version, lint, unit-tests, cargo-audit]
-    if: always() && needs.check-version.outputs.should_release == 'true'
+    if: always() && needs.check-version.outputs.validate == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Evaluate release gate
@@ -166,7 +188,7 @@ jobs:
 
   generate-notes:
     needs: check-version
-    if: needs.check-version.outputs.should_release == 'true' && !inputs.validate_only
+    if: needs.check-version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -207,7 +229,7 @@ jobs:
   create-release:
     needs: [check-version, generate-notes, cargo-audit]
     # Run even if the notes jobs failed: the notes fall back to the commit list, then to a placeholder.
-    if: always() && needs.check-version.outputs.should_release == 'true' && !inputs.validate_only
+    if: always() && needs.check-version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write # create the GitHub release
@@ -269,13 +291,13 @@ jobs:
   # scripts/package-release.sh).
   build-release:
     needs: [check-version, create-release, validation-gate]
-    if: always() && needs.check-version.outputs.should_release == 'true' && needs.create-release.result == 'success' && needs.validation-gate.result == 'success'
+    if: always() && needs.check-version.outputs.package == 'true' && needs.validation-gate.result == 'success' && (needs.create-release.result == 'success' || needs.check-version.outputs.publish != 'true')
     uses: ./.github/workflows/package-engine.yml
 
   upload-release:
     needs: [check-version, create-release, build-release]
     # Run even if some build jobs failed — only upload what actually succeeded
-    if: always() && needs.check-version.outputs.should_release == 'true' && needs.create-release.result == 'success'
+    if: always() && needs.check-version.outputs.publish == 'true' && needs.create-release.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write # upload release assets
@@ -327,7 +349,7 @@ jobs:
     # Only depend on check-version so images build even on forced re-releases
     # where create-release might fail (tag already exists).
     needs: [check-version]
-    if: needs.check-version.outputs.should_release == 'true' && !inputs.validate_only
+    if: needs.check-version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -377,7 +399,7 @@ jobs:
   finalize-release:
     needs: [check-version, upload-release, docker-release]
     # Always run so the release is published even if some builds partially failed
-    if: always() && needs.check-version.outputs.should_release == 'true' && !inputs.validate_only
+    if: always() && needs.check-version.outputs.publish == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: write # publish and edit the GitHub release
