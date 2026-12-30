@@ -41,7 +41,8 @@ impl Diary {
         let pages = self.pages.iter();
         let lines = pages.flat_map(|(author, page)| {
             let author = *author;
-            page.iter().map(move |(order, line)| (*order, author, *line))
+            page.iter()
+                .map(move |(order, line)| (*order, author, *line))
         });
         let mut lines: Vec<_> = lines.collect();
         lines.sort_unstable();
@@ -78,8 +79,11 @@ fn since(world: &World, entity: Entity, from: &Heads, say: &mut dyn FnMut(Entrie
     }
 }
 
-fn hear(world: &mut World, entity: Entity, all: &[Entries]) -> Result<(), String> {
+fn hear(world: &mut World, entity: Entity, anew: bool, all: &[Entries]) -> Result<(), String> {
     let mut diary = world.get_mut::<Diary>(entity).ok_or("no diary")?;
+    if anew {
+        diary.pages.clear();
+    }
     for entries in all {
         let known = entries.known_to(&diary.heads()).ok_or("some are missing")?;
         let words = entries.bytes.as_chunks::<4>().0;
@@ -123,7 +127,9 @@ pub(crate) fn write(
     let mut store = game.scene_store.write_traced();
     let object = store.world.entity_for(object).expect("in the level");
     let known = pulsar_scene_model::attachments::instances(&store.world, object);
-    let known = known.into_iter().find(|it| store.world.get::<Diary>(*it).is_some());
+    let known = known
+        .into_iter()
+        .find(|it| store.world.get::<Diary>(*it).is_some());
     let diary = known.unwrap_or_else(|| {
         pulsar_world_registry::attach_value(&mut store.world, object, Diary::default())
             .expect("a component")

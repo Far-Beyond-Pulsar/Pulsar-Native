@@ -488,7 +488,11 @@ impl TickLoop {
         };
         profiling::profile_scope!("TickLoop::advance_zone");
         // What comes needs a level to come to.
-        let Some(level) = self.levels.current_level().filter(|_| zoned.error.is_none()) else {
+        let Some(level) = self
+            .levels
+            .current_level()
+            .filter(|_| zoned.error.is_none())
+        else {
             return;
         };
         let mut parcels = Vec::new();

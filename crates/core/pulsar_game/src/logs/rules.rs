@@ -171,6 +171,15 @@ impl<P: Copy + Ord + std::fmt::Debug> Rules<P> {
                 Some(mut log) => {
                     if !Arc::ptr_eq(&log.heads, &here.heads) && log.heads != here.heads {
                         let told = std::mem::replace(&mut log.heads, here.heads);
+                        if !log.heads.covers(&told) {
+                            log.complained = true;
+                            let Name { object, class, .. } = name;
+                            tracing::error!(
+                                object,
+                                class,
+                                "Entries of a log are gone, which the other servers have"
+                            );
+                        }
                         grown.push((name.clone(), told));
                         (log.is_news, log.refused) = (true, false);
                     }

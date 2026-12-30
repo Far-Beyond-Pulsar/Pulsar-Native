@@ -18,10 +18,10 @@ use super::protocol::{read_asks, MAX_CALL};
 use super::server::Server;
 use super::{NetSession, NetSettings, Side};
 use crate::clock::Instant;
+use crate::logs::rules::Says;
 use crate::tick::TickLoop;
 use crate::zones::links::{decode, encode, End, Event, Links};
 use crate::zones::moves::Word;
-use crate::logs::rules::Says;
 use crate::zones::{self, GatewayHeard, Wire, Zone, ZoneError, ZoneMap};
 
 /// How long the thread waits for the game before it looks at the network.

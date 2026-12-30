@@ -90,3 +90,74 @@ fn who_joins_late_has_all_of_a_log_and_of_this_level_only() {
     assert!(games[1..].iter().all(|g| lines(g, "door") == [1]));
     pulsar_content::set_current(before);
 }
+
+/// Loading an older save takes entries back, for who stayed in the level and
+/// for who comes after.
+#[test]
+fn an_older_save_takes_a_log_back() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = tempfile::tempdir().expect("a folder");
+    let saves = tempfile::tempdir().expect("a folder");
+    write_level(project.path(), "a.level", 10.0);
+    let before = pulsar_content::current();
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+
+    let mut server = game();
+    server.set_save_dir(saves.path());
+    server.request_level("a.level");
+    server.tick_once();
+    write(&server, "door", ME, []);
+    write(&server, "lamp", ME, [7]);
+    let address = server
+        .host(([127, 0, 0, 1], 0).into(), None)
+        .expect("listens")
+        .to_string();
+    let join = |games: &mut Vec<TickLoop>| {
+        let mut client = game();
+        client.connect(&address, None).expect("connects");
+        games.push(client);
+        run_until(games, "a player loads the level", |g| {
+            g.last().unwrap().current_level() == Some("a.level")
+        });
+        let player = games.last().unwrap();
+        write(player, "door", ME, []);
+        write(player, "lamp", ME, []);
+    };
+    let mut games = vec![server];
+    join(&mut games);
+    let all_have = |games: &mut Vec<TickLoop>, wanted: &[u32]| {
+        run_until(games, "all have the same", |g| {
+            g.iter()
+                .all(|game| lines(game, "door") == wanted && lines(game, "lamp") == [7])
+        });
+    };
+    let save = |games: &mut Vec<TickLoop>, slot: &str| {
+        games[0].save_game(slot);
+        run_until(games, "it is saved", |g| {
+            g[0].save_store().unwrap().info(slot).is_ok()
+        });
+    };
+    save(&mut games, "empty");
+    write(&games[0], "door", ME, 0..3);
+    all_have(&mut games, &[0, 1, 2]);
+    save(&mut games, "three");
+    write(&games[0], "door", ME, 3..5);
+    all_have(&mut games, &[0, 1, 2, 3, 4]);
+
+    games[0].load_game("three");
+    all_have(&mut games, &[0, 1, 2]);
+    // Who goes on from there is another author.
+    write(&games[0], "door", ME + 1, [9]);
+    join(&mut games);
+    all_have(&mut games, &[0, 1, 2, 9]);
+
+    // Back to before anything was written, and on at once.
+    games[0].load_game("empty");
+    all_have(&mut games, &[]);
+    write(&games[0], "door", ME + 2, [1]);
+    join(&mut games);
+    all_have(&mut games, &[1]);
+    pulsar_content::set_current(before);
+}

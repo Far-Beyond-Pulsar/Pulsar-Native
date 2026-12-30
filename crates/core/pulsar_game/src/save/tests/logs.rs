@@ -1,7 +1,7 @@
 //! What several servers of one world write into the same log is in all their
 //! worlds and those of the players, in one order.
 
-use super::gateway::{NORTH, SOUTH, WEST, World};
+use super::gateway::{World, NORTH, SOUTH, WEST};
 use super::zones::land_project;
 use super::*;
 use crate::logs::diary::{lines, write};

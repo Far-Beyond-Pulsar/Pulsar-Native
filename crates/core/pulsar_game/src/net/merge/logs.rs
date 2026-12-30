@@ -8,7 +8,7 @@ use std::sync::Arc;
 use pulsar_class::replication::{Entries, Heads};
 
 use crate::logs::rules::{Here, Rules, Says, Shelf};
-use crate::logs::{Name, Piece};
+use crate::logs::{Name, Piece, Said};
 use crate::net::feed::GatewaySays;
 use crate::zones::Zone;
 
@@ -83,8 +83,12 @@ impl Logs {
             let heads = Arc::make_mut(&mut copy.heads);
             for entries in came {
                 heads.take(&entries);
-                let log = name.clone();
-                pieces.push(Piece { log, entries });
+                pieces.push(Piece {
+                    log: name.clone(),
+                    // The zones' do not begin again.
+                    run: 0,
+                    said: Said::Entries(entries),
+                });
             }
             self.rules.took(&name, Some(Arc::clone(&copy.heads)));
         }

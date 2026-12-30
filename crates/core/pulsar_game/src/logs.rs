@@ -34,7 +34,17 @@ pub(crate) struct Name {
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
 pub(crate) struct Piece {
     pub log: Name,
-    pub entries: Entries,
+    /// How often the log began again before this.
+    pub run: u32,
+    pub said: Said,
+}
+
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub(crate) enum Said {
+    /// The log began again: what was told of it is no more. It has so much
+    /// now, which comes after this.
+    Anew(Heads),
+    Entries(Entries),
 }
 
 /// The components of `object` that are of class `class`.
@@ -143,15 +153,16 @@ impl Shelf for InWorld<'_> {
     }
 }
 
-/// Hand a log what others wrote. Returns what it has then; `None`: it did not
+/// Hand a log what others wrote; `anew`: it began again. Returns what it has then; `None`: it did not
 /// take it, which is logged.
 pub(crate) fn hand(
     world: &mut World,
     kind: &ReplicatedLogRegistration,
     instance: Entity,
+    anew: bool,
     entries: &[Entries],
 ) -> Option<Arc<Heads>> {
-    if let Err(error) = (kind.hear)(world, instance, entries) {
+    if let Err(error) = (kind.hear)(world, instance, anew, entries) {
         tracing::error!(
             "What the server said of a {} is not here: {error}",
             kind.class

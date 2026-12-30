@@ -5,8 +5,9 @@
 //! A log has **entries**, and each has an author: one run of one server. An
 //! author's entries are numbered 1, 2, 3 and so on, and a copy of the log has
 //! the first so many of each ([`Heads`]). Comparing two copies' counts says
-//! what each lacks, however long they did not hear of each other. In which
-//! order the entries of several authors take effect is the component's
+//! what each lacks, however long they did not hear of each other. Entries are
+//! not taken back, but for one case: a server alone may load an older save.
+//! Its players then start the log again. In which order the entries of several authors take effect is the component's
 //! business: the same for every copy, whatever came first.
 //!
 //! The component's crate reads and writes the entries; how they travel is
@@ -137,8 +138,10 @@ pub struct ReplicatedLogRegistration {
     pub since: fn(&World, Entity, from: &Heads, say: &mut dyn FnMut(Entries)),
     /// Take in entries that others wrote: all of one call are one change. Of
     /// each author they go on from what is here. Some at the beginning may be
-    /// here already ([`Entries::known_to`]), and are passed over.
-    pub hear: fn(&mut World, Entity, &[Entries]) -> Result<(), String>,
+    /// here already ([`Entries::known_to`]), and are passed over. `anew`: the
+    /// log began again, so everything that [`heads`](Self::heads) counts here
+    /// goes first, in the same change.
+    pub hear: fn(&mut World, Entity, anew: bool, &[Entries]) -> Result<(), String>,
     /// What the log has come to: copies with the same base and heads have the
     /// same. It is an error if they do not.
     pub digest: fn(&World, Entity) -> u64,

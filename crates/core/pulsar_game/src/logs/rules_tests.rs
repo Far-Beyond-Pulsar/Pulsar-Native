@@ -242,7 +242,10 @@ impl World {
 
     fn cut(&mut self, server: usize) {
         // A gateway has no store.
-        if let Some(server) = self.servers[..ZONES].get_mut(server).and_then(Option::as_mut) {
+        if let Some(server) = self.servers[..ZONES]
+            .get_mut(server)
+            .and_then(Option::as_mut)
+        {
             if server.writing.is_none() {
                 server.writing = Some(server.copies.clone());
                 server.rules.cut();
@@ -398,7 +401,7 @@ fn who_does_not_answer_is_not_waited_for() {
         asked
     };
     assert_eq!(asked(1), [1], "it has more");
-    assert_eq!(asked(PATIENCE_US), []);
+    assert!(asked(PATIENCE_US).is_empty());
     assert_eq!(asked(PATIENCE_US + 1), [2]);
     assert_eq!(asked(2 * PATIENCE_US + 1), [1]);
 }
@@ -446,4 +449,19 @@ fn logs_that_began_as_others_do_not_mix() {
     let only_heads = |(_, says): &(usize, Says)| matches!(says, Says::Heads { base: 1, .. });
     assert!(said.iter().all(only_heads), "{said:?}");
     assert!(errors_are_logged(&rules));
+}
+
+#[test]
+fn entries_that_are_gone_are_an_error() {
+    let name = empty().into_keys().next().unwrap();
+    let mut rules: Rules<usize> = Rules::default();
+    let mut look = |entries: u32| {
+        let mut copy = Copy::default();
+        (0..entries).for_each(|n| copy.put(3, (n, n)));
+        let copies = Copies::from([(name.clone(), copy)]);
+        rules.look(&mut Copied(&copies), 0, |_, _| {});
+        errors_are_logged(&rules)
+    };
+    assert!(!look(2) && !look(3));
+    assert!(look(1));
 }
