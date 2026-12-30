@@ -826,8 +826,13 @@ impl Cook<'_> {
             Startup::Level(level) => pulsar_content::normalize_rel(level),
             Startup::Missing => None,
         };
+        settings.earlier_name.clear();
         if settings.name.is_empty() {
             settings.name = project_name(self.project);
+            // The packager did not read `Pulsar.toml` for the name before.
+            if let Some(folder) = folder_name(self.project).filter(|f| *f != settings.name) {
+                settings.earlier_name = folder;
+            }
         }
         self.report.startup_level = settings.startup_level.clone().filter(|l| !l.is_empty());
         self.files.insert(
@@ -1450,13 +1455,39 @@ fn default_map(project: &Path) -> Option<String> {
     (!map.is_empty() && virtual_fs::is_file(&project.join(&map))).then_some(map)
 }
 
+/// What the game is called when its project settings do not say: the name its
+/// executable has, which also names the folder of the player's saves.
 fn project_name(project: &Path) -> String {
-    project
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
+    pulsar_project::descriptor::ProjectDescriptor::read(project)
+        .ok()
+        .and_then(|descriptor| descriptor.name)
+        .or_else(|| folder_name(project))
         .unwrap_or_else(|| "Pulsar Game".into())
 }
 
+fn folder_name(project: &Path) -> Option<String> {
+    Some(project.file_name()?.to_string_lossy().into_owned())
+}
+
+#[cfg(test)]
+mod name_tests {
+    /// Two games made in folders of one name must not share their saves.
+    #[test]
+    fn a_game_has_the_name_its_project_file_gives_it() {
+        let parent = tempfile::tempdir().unwrap();
+        let project = parent.path().join("project");
+        std::fs::create_dir(&project).unwrap();
+        assert_eq!(super::project_name(&project), "project");
+        std::fs::write(project.join("Pulsar.toml"), "[plugins]\n").unwrap();
+        assert_eq!(super::project_name(&project), "project");
+        std::fs::write(
+            project.join("Pulsar.toml"),
+            "[project]\nname = \"Star Fall\"\n",
+        )
+        .unwrap();
+        assert_eq!(super::project_name(&project), "Star Fall");
+    }
+}
 #[cfg(test)]
 mod record_tests;
 #[cfg(test)]
@@ -1524,6 +1555,29 @@ mod asset_dependency_tests {
             Some(&b"plain"[..])
         );
         engine_fs::virtual_fs::unmount_project(project.path());
+    }
+
+    #[test]
+    fn a_package_knows_the_name_that_earlier_ones_had() {
+        let work = tempfile::tempdir().unwrap();
+        let project = work.path().join("project");
+        std::fs::create_dir_all(&project).unwrap();
+        let earlier = |name: &str| {
+            let options = PackageOptions::new(&project, work.path().join("out"));
+            let mut report = PackageReport::default();
+            let mut settings = ProjectSettings {
+                name: name.into(),
+                ..ProjectSettings::default()
+            };
+            test_cook(&project, &options, &mut report)
+                .add_project_settings(&mut settings, &Startup::None);
+            settings.earlier_name
+        };
+        assert_eq!(earlier(""), "", "it still has the folder's name");
+        let toml = "[project]\nname = \"Star Fall\"\n";
+        std::fs::write(project.join("Pulsar.toml"), toml).unwrap();
+        assert_eq!(earlier(""), "project");
+        assert_eq!(earlier("Star Fall 2"), "", "it always had this name");
     }
 
     #[test]

@@ -38,6 +38,7 @@ mod served;
 mod streaming;
 mod sublevels;
 mod zones;
+mod zones_by_height;
 mod zones_that_change;
 
 const HERO: &str = "hero-guid";

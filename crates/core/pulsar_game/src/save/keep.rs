@@ -15,7 +15,8 @@
 //! zone/known/<zone>           how far it is with another zone
 //! zone/parcel/<zone>/<number> what goes there
 //! zone/ended/<id>             an object of the level that was destroyed here
-//! zone/went/<identity>        a player who was here and went on elsewhere
+//! zone/went/<identity>        a player who was here and went on elsewhere: how often other zones
+//!                             had begun anew by then
 //! ```
 //!
 //! The values are JSON, compressed when that is shorter ([`pack`]). A level
@@ -49,7 +50,7 @@ use serde::{Deserialize, Serialize};
 
 use packed::{damaged, hash_of, parse, plain, Encode};
 pub(crate) use packed::{pack, unpack};
-use zone::went_key;
+use zone::{went_key, went_when};
 
 use super::capture::Capture;
 use super::encode::{compare_changed, Encoded};
@@ -60,6 +61,7 @@ use crate::clock::Instant;
 use crate::scripting::driver::Found;
 use crate::tick::levels::{read_level, same_level};
 use crate::zones::moves::{Kept, MovesCut};
+use crate::zones::Zone;
 
 /// The version of the keys and values. 2: a layer that was unloaded is an object,
 /// not a word.
@@ -127,6 +129,11 @@ pub(crate) enum Order {
         level: String,
         identity: String,
     },
+    /// Which players of a search have something in `level`.
+    Has {
+        level: String,
+        ask: HasAsk,
+    },
     /// Some of those who left something in `level`, but for `here`.
     Away {
         level: String,
@@ -134,7 +141,20 @@ pub(crate) enum Order {
     },
 }
 
+/// The players a zone looks for (`zones::search`), in its search `number`.
+pub(crate) struct HasAsk {
+    pub by: Zone,
+    pub number: u64,
+    pub players: Vec<String>,
+}
+
 pub(crate) enum Answer {
+    /// `ask`, with only those the store has.
+    Has {
+        by: Zone,
+        number: u64,
+        has: Result<Vec<String>, KeepError>,
+    },
     Cut(Result<Written, KeepError>),
     Player {
         era: u64,
@@ -170,6 +190,11 @@ pub(crate) fn run(mut keeper: Keeper, orders: &Receiver<Order>, answers: &Sender
                 found: keeper.player(&level, &identity),
                 era,
                 identity,
+            },
+            Order::Has { level, ask } => Answer::Has {
+                by: ask.by,
+                number: ask.number,
+                has: keeper.has_players(&level, ask.players),
             },
             Order::Away { level, here } => Answer::Away(keeper.away(&level, &here)),
         };
@@ -490,8 +515,32 @@ impl Keeper {
         let key = player_key(number, identity);
         let record = self.get(&key)?.map(|value| unpack(&key, &value));
         let record = record.transpose()?;
-        let went_on = record.is_none() && self.get(&went_key(identity))?.is_some();
+        let went_on = match record {
+            Some(_) => None,
+            None => self.get(&went_key(identity))?,
+        };
+        let went_on = went_on.map(|value| went_when(&value));
         Ok(Found { record, went_on })
+    }
+
+    /// Those of `players` who left something in `level`, or play there.
+    fn has_players(
+        &mut self,
+        level: &str,
+        mut players: Vec<String>,
+    ) -> Result<Vec<String>, KeepError> {
+        let Some(number) = self.session.number(level) else {
+            return Ok(Vec::new());
+        };
+        let mut error = None;
+        players.retain(|player| match self.get(&player_key(number, player)) {
+            Ok(value) => value.is_some(),
+            Err(why) => {
+                error = Some(why);
+                false
+            }
+        });
+        error.map_or(Ok(players), |error| Err(error.into()))
     }
 
     /// The value of `key` as it is once the next batch is written.

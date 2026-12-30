@@ -3,6 +3,8 @@
 
 use engine_backend::scene::SceneWorldExt;
 use pulsar_class::replication::{self, PlayerId};
+use pulsar_scene_model::helm::Helm;
+use pulsar_scene_model::past::{self, Past};
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_runtime::{ValueReader, WireEntity};
 use pulsar_script_vm::{FuncId, Module, Remote, RunsOn, Value};
@@ -22,6 +24,8 @@ pub(crate) struct ArrivedCall {
     pub function: u16,
     pub args: Vec<u8>,
     pub from: Caller,
+    /// The moment of [`ScriptDriver::past`] that the player saw.
+    pub seen: Option<f64>,
 }
 
 /// Who made a call.
@@ -41,6 +45,7 @@ pub(super) struct Calls {
     leaving: Vec<RemoteCall>,
     /// With the time each came.
     arrived: Vec<(f64, ArrivedCall)>,
+    past: Past,
 }
 
 /// The arguments in `bytes`, for the function `remote` of `module`.
@@ -71,6 +76,12 @@ impl ScriptDriver {
     pub(crate) fn set_alone(&mut self) {
         self.calls.networked = false;
         self.calls.leaving.clear();
+    }
+
+    /// Where objects were in the last moments: what a player calls for is
+    /// done to what they saw.
+    pub(crate) fn past(&mut self) -> &mut Past {
+        &mut self.calls.past
     }
 
     /// Whether other machines hear of what happens here.
@@ -176,10 +187,36 @@ impl ScriptDriver {
         };
         let args = read_args(&module, remote, &call.args, &mut find)?;
         let function = FuncId(remote.function);
-        let mut run = || self.runtime.call_function(instance, function, &args, world);
-        let result = match call.from {
-            Caller::Zone => run(),
-            Caller::Server | Caller::Player(_) => remote::arrived(run),
+        let own = match call.from {
+            Caller::Player(player) => {
+                let steered = world.query::<&Helm>();
+                // Of one that nothing answers for, they see what is sent.
+                let steered = steered.filter(|(object, helm)| {
+                    !helm.answers().is_empty()
+                        && replication::owner_of(world, *object) == Some(player)
+                });
+                let steered = steered.map(|(object, _)| object);
+                self.character_of(player)
+                    .into_iter()
+                    .chain(steered)
+                    .collect()
+            }
+            Caller::Server | Caller::Zone => Vec::new(),
+        };
+        let mut run = |world: &mut World| {
+            let runtime = &mut self.runtime;
+            runtime.call_function(instance, function, &args, world)
+        };
+        let seen = call.seen.filter(|seen| seen.is_finite());
+        let result = match (call.from, seen) {
+            (Caller::Zone, _) => run(world),
+            (Caller::Player(_), Some(seen)) => {
+                past::look_back(world, std::mem::take(&mut self.calls.past), seen, own);
+                let result = remote::arrived(|| run(world));
+                self.calls.past = past::look_ahead(world);
+                result
+            }
+            (Caller::Server | Caller::Player(_), _) => remote::arrived(|| run(world)),
         };
         report.script_errors.extend(result.err());
         Ok(())
