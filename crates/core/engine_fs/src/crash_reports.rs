@@ -36,6 +36,10 @@ const LOG_TAIL_BYTES: u64 = 512 * 1024;
 /// been like that for this long.
 const EMPTY_MARKER_AGE: Duration = Duration::from_secs(60);
 
+/// Panics one run reports: what panics over and over, each time with another
+/// number in its message, must not push out the reports of other runs.
+const MAX_SURVIVED_PANICS: usize = 8;
+
 /// What a report is about.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ReportKind {
@@ -43,6 +47,8 @@ pub enum ReportKind {
     UncleanExit,
     /// This run hit a failure and went on.
     Incident,
+    /// Something in this run panicked, and the run went on without it.
+    SurvivedPanic,
 }
 
 /// A report written during this run.
@@ -74,6 +80,8 @@ struct Recorder {
     incidents: BTreeSet<String>,
     reports: Vec<Report>,
     unannounced: bool,
+    survived_panics: usize,
+    unannounced_panic: bool,
 }
 
 impl Recorder {
@@ -89,6 +97,8 @@ impl Recorder {
             incidents: BTreeSet::new(),
             reports: Vec::new(),
             unannounced: false,
+            survived_panics: 0,
+            unannounced_panic: false,
         };
         recorder.harvest();
         match recorder.make_marker() {
@@ -210,10 +220,15 @@ impl Recorder {
     }
 
     /// Where the report of the incident `what` goes, the first time only.
-    fn claim_incident(&mut self, what: &str) -> Option<PathBuf> {
-        if !self.incidents.insert(what.to_owned()) {
+    fn claim_incident(&mut self, what: &str, kind: ReportKind) -> Option<PathBuf> {
+        let panicked = kind == ReportKind::SurvivedPanic;
+        if self.incidents.contains(what)
+            || (panicked && self.survived_panics == MAX_SURVIVED_PANICS)
+        {
             return None;
         }
+        self.survived_panics += usize::from(panicked);
+        self.incidents.insert(what.to_owned());
         let number = self.incidents.len();
         Some(
             self.appdata
@@ -334,12 +349,23 @@ pub fn create_dump_file(path: &Path) -> io::Result<File> {
 /// English). The files are written on a thread of their own, so this is safe to
 /// call from the render thread.
 pub fn record_incident(what: &str) {
+    record(what, ReportKind::Incident);
+}
+
+/// [`record_incident`] for a panic this run goes on after: at most
+/// [`MAX_SURVIVED_PANICS`] of a run, and the person is told
+/// ([`take_panic_announcement`]).
+pub fn record_survived_panic(what: &str) {
+    record(what, ReportKind::SurvivedPanic);
+}
+
+fn record(what: &str, kind: ReportKind) {
     let (folder, run) = {
         let mut guard = recorder();
         let Some(recorder) = guard.as_mut() else {
             return;
         };
-        let Some(folder) = recorder.claim_incident(what) else {
+        let Some(folder) = recorder.claim_incident(what, kind) else {
             return;
         };
         (folder, recorder.run.clone())
@@ -351,10 +377,11 @@ pub fn record_incident(what: &str) {
             editor_task_queue::ThreadRole::Io,
         )
         .owner("engine"),
-        move || match write_report(&folder, &run, ReportKind::Incident, &what, None) {
+        move || match write_report(&folder, &run, kind, &what, None) {
             Ok(report) => {
                 if let Some(recorder) = recorder().as_mut() {
                     recorder.reports.push(report);
+                    recorder.unannounced_panic |= kind == ReportKind::SurvivedPanic;
                 }
             }
             Err(error) => tracing::warn!("crash reports: could not write a report: {error}"),
@@ -375,6 +402,13 @@ pub fn take_announcement() -> bool {
     recorder()
         .as_mut()
         .is_some_and(|recorder| std::mem::take(&mut recorder.unannounced))
+}
+
+/// True once after each report of a panic this run went on after.
+pub fn take_panic_announcement() -> bool {
+    recorder()
+        .as_mut()
+        .is_some_and(|recorder| std::mem::take(&mut recorder.unannounced_panic))
 }
 
 #[cfg(test)]
@@ -450,7 +484,23 @@ mod tests {
     fn an_incident_is_claimed_once() {
         let appdata = tempfile::tempdir().expect("a temporary folder");
         let mut recorder = Recorder::start(appdata.path(), run(appdata.path(), "first", ""));
-        assert!(recorder.claim_incident("GPU device lost").is_some());
-        assert!(recorder.claim_incident("GPU device lost").is_none());
+        assert!(recorder
+            .claim_incident("GPU device lost", ReportKind::Incident)
+            .is_some());
+        assert!(recorder
+            .claim_incident("GPU device lost", ReportKind::Incident)
+            .is_none());
+    }
+
+    #[test]
+    fn a_job_that_panics_over_and_over_makes_few_reports() {
+        let appdata = tempfile::tempdir().expect("a temporary folder");
+        let mut recorder = Recorder::start(appdata.path(), run(appdata.path(), "now", ""));
+        let mut claim = |what: &str, kind| recorder.claim_incident(what, kind).is_some();
+        let claimed = (0..100)
+            .filter(|index| claim(&format!("index {index}"), ReportKind::SurvivedPanic))
+            .count();
+        assert_eq!(claimed, MAX_SURVIVED_PANICS);
+        assert!(claim("GPU device lost", ReportKind::Incident));
     }
 }
