@@ -771,8 +771,8 @@ dependencies = [
  "serde",
  "serde_json",
  "smol",
- "solid-fbx 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=440a2f16c6bf03d3b67c0405a45df83224a05987)",
- "solid-rs 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=440a2f16c6bf03d3b67c0405a45df83224a05987)",
+ "solid-fbx",
+ "solid-rs",
  "tempfile",
  "tracing",
  "ui",
@@ -6489,10 +6489,10 @@ dependencies = [
  "log",
  "scenedb_api",
  "serde_json",
- "solid-fbx 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=9807152c4374fb9f9f0ff93e77a268614fead20c)",
+ "solid-fbx",
  "solid-gltf",
  "solid-obj",
- "solid-rs 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=9807152c4374fb9f9f0ff93e77a268614fead20c)",
+ "solid-rs",
  "solid-unreal",
  "solid-usd",
  "thiserror 2.0.27",
@@ -19184,22 +19184,11 @@ dependencies = [
 [[package]]
 name = "solid-fbx"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=440a2f16c6bf03d3b67c0405a45df83224a05987#440a2f16c6bf03d3b67c0405a45df83224a05987"
-dependencies = [
- "flate2",
- "glam 0.33.12",
- "solid-rs 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=440a2f16c6bf03d3b67c0405a45df83224a05987)",
- "thiserror 2.0.27",
-]
-
-[[package]]
-name = "solid-fbx"
-version = "0.1.0"
 source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=9807152c4374fb9f9f0ff93e77a268614fead20c#9807152c4374fb9f9f0ff93e77a268614fead20c"
 dependencies = [
  "flate2",
  "glam 0.33.12",
- "solid-rs 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=9807152c4374fb9f9f0ff93e77a268614fead20c)",
+ "solid-rs",
  "thiserror 2.0.27",
 ]
 
@@ -19213,7 +19202,7 @@ dependencies = [
  "log",
  "serde",
  "serde_json",
- "solid-rs 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=9807152c4374fb9f9f0ff93e77a268614fead20c)",
+ "solid-rs",
 ]
 
 [[package]]
@@ -19222,16 +19211,7 @@ version = "0.1.0"
 source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=9807152c4374fb9f9f0ff93e77a268614fead20c#9807152c4374fb9f9f0ff93e77a268614fead20c"
 dependencies = [
  "glam 0.33.12",
- "solid-rs 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=9807152c4374fb9f9f0ff93e77a268614fead20c)",
-]
-
-[[package]]
-name = "solid-rs"
-version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=440a2f16c6bf03d3b67c0405a45df83224a05987#440a2f16c6bf03d3b67c0405a45df83224a05987"
-dependencies = [
- "glam 0.33.12",
- "thiserror 2.0.27",
+ "solid-rs",
 ]
 
 [[package]]
@@ -19253,7 +19233,7 @@ dependencies = [
  "flate2",
  "glam 0.33.12",
  "lz4_flex",
- "solid-rs 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=9807152c4374fb9f9f0ff93e77a268614fead20c)",
+ "solid-rs",
  "thiserror 2.0.27",
  "uasset",
 ]
@@ -19265,7 +19245,7 @@ source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=9807152c4374fb9f9
 dependencies = [
  "glam 0.33.12",
  "lz4_flex",
- "solid-rs 0.1.0 (git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=9807152c4374fb9f9f0ff93e77a268614fead20c)",
+ "solid-rs",
  "thiserror 2.0.27",
  "zip",
 ]
