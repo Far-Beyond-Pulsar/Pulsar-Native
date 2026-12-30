@@ -54,6 +54,7 @@ pub use class_spec::ClassRows;
 pub use class_spec::{is_one_servers, ClassSpec, ComponentsBuilder, OneServerClassRegistration};
 pub use construct_pump::EditorConstructPump;
 pub mod game_hooks;
+pub mod game_process;
 pub mod pick;
 pub use asset_event_sources::{
     asset_slots, component_events, component_events_with, node_title, AssetEventSource,
