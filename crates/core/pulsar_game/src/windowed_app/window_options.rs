@@ -12,7 +12,7 @@ use winit::window::{Fullscreen, Window};
 
 use super::gpu_work::GpuWork;
 use super::{cap_interval, GameWindow, PulsarApp, BACKGROUND_FRAME};
-use crate::game_control::{Display, WindowMode, WindowRequest};
+use crate::game_control::{Display, WindowMode, WindowRequest, WindowState};
 
 impl PulsarApp {
     /// The game's vsync choice for every window, and the first one's place,
@@ -28,6 +28,7 @@ impl PulsarApp {
             return;
         };
         self.control.set_focus(window.window.has_focus());
+        self.control.set_window_state(window.state());
         if let Some(request) = self.control.take_window_request() {
             place_window(&window.window, &request);
             self.control.set_displays(displays(event_loop));
@@ -64,6 +65,25 @@ impl PulsarApp {
 }
 
 impl GameWindow {
+    /// What the game's options menu shows.
+    fn state(&self) -> WindowState {
+        let mode = match self.window.fullscreen() {
+            None => WindowMode::Windowed,
+            Some(Fullscreen::Borderless(_)) => WindowMode::Borderless,
+            Some(Fullscreen::Exclusive(_)) => WindowMode::Exclusive,
+        };
+        WindowState {
+            mode,
+            size: self.window.inner_size().into(),
+            vsync: matches!(
+                self.surface_config.present_mode,
+                wgpu::PresentMode::Fifo
+                    | wgpu::PresentMode::FifoRelaxed
+                    | wgpu::PresentMode::AutoVsync
+            ),
+        }
+    }
+
     /// Wait for the display's refresh, or show frames with the least delay the
     /// surface offers.
     fn follow_vsync(&mut self, on: bool) {

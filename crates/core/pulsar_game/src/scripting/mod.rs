@@ -35,6 +35,7 @@ pub mod driver;
 pub mod events;
 pub mod export;
 pub mod game_natives;
+pub(crate) mod graphics_natives;
 mod object_natives;
 mod player_natives;
 pub mod remote;
@@ -120,6 +121,7 @@ pub fn new_runtime() -> ScriptRuntime {
     // Reference pulsar_std so its natives are linked into this binary.
     let _ = pulsar_std::get_all_nodes().len();
     game_natives::keep_linked();
+    graphics_natives::keep_linked();
     object_natives::keep_linked();
     player_natives::keep_linked();
     session_natives::keep_linked();

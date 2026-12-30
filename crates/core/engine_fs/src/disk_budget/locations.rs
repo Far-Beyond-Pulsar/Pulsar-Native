@@ -145,6 +145,14 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
              place; a save or a discard deletes a level's copy",
         ),
     ),
+    // The player's graphics options from games played from the project: one
+    // small file, replaced on each save.
+    at(
+        "player_graphics.json",
+        Policy::UserData {
+            warn_bytes: MIB,
+        },
+    ),
     // Games saved while playing in the editor or running from the project.
     at(
         "saves",

@@ -78,6 +78,7 @@ not add plan or status documents to this repository.
 | `.pulsar/layout.json` | Per-user editor layout: dock tree, zoom, drawers, window geometry, pop-outs, one slot per project window (`ui_core::app::layout`, see `docs/public/docs/engine-dev/editor/layout.md`); gitignored |
 | `.pulsar/import_presets.json` | Import presets per format: named ones, the last settings, and those new files get without asking (`asset_import::presets`) |
 | `.pulsar/import_options.json` | Legacy import options; linked entries migrate into `.pulsar/import_db.json`, while convert-in-place entries remain a fallback |
+| `.pulsar/player_graphics.json` | The graphics options a player chose in a game run from the project (`pulsar_game::player_graphics`, see `docs/public/docs/engine-dev/gameplay/gameplay.md`); gitignored |
 | `.pulsar/trash/` | Sources replaced by a convert-in-place import, recoverable |
 | `.pulsar/saves/` | Games saved while playing in the editor, one file per slot (`pulsar_game::save`, see `docs/public/docs/engine-dev/gameplay/save-games.md`); a packaged game keeps its saves in the player's data folder |
 
