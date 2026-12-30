@@ -13702,6 +13702,8 @@ dependencies = [
  "engine_backend",
  "engine_class_derive",
  "engine_state",
+ "glam 0.33.12",
+ "gpui-ce",
  "helio",
  "helio_component",
  "inventory",
@@ -13710,6 +13712,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_plugins",
  "pulsar_reflection",
+ "pulsar_script_vm",
  "pulsar_settings",
  "pulsar_world_registry",
  "rapier2d",
@@ -13718,6 +13721,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "ui",
  "ui_level_editor",
 ]
 
