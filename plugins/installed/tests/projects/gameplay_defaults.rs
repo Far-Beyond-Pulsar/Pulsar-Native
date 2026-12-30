@@ -72,6 +72,7 @@ fn the_shipped_class_is_a_player_character_blueprint() {
             "CharacterControllerComponent",
             "PlayerInputComponent",
             "CameraComponent",
+            "InteractorComponent",
             "WidgetComponent"
         ]
     );
