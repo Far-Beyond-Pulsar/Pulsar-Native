@@ -26,7 +26,8 @@
 //! nothing to drive.
 
 use pulsar_scenedb::{ComponentId, Entity, World};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
+use std::sync::Arc;
 
 /// What a skinned mesh instance is bound to: its skeletal mesh asset and the
 /// skeleton the mesh's header names (stable asset ids).
@@ -36,6 +37,11 @@ pub struct SkinBinding {
     pub skeleton: Option<String>,
 }
 
+/// The named values that come with a pose, as its animations and their graph
+/// have them. A mesh takes those named like its morph targets as the targets'
+/// weights.
+pub type PoseCurves = Arc<BTreeMap<String, f32>>;
+
 /// A pose many skinned meshes show at once: characters too small on the screen
 /// for anyone to see that they move alike. It never changes, so what a mesh
 /// derives from it (its skinned vertices) is made once, however many show it
@@ -44,18 +50,20 @@ pub struct SkinBinding {
 pub struct SharedPose {
     id: u64,
     /// The skeleton's bone ids, in pose order.
-    pub bones: std::sync::Arc<[String]>,
+    pub bones: Arc<[String]>,
     /// One model-space matrix per bone.
     pub pose: Vec<[[f32; 4]; 4]>,
+    pub curves: PoseCurves,
 }
 
 impl SharedPose {
-    pub fn new(bones: std::sync::Arc<[String]>, pose: Vec<[[f32; 4]; 4]>) -> Self {
+    pub fn new(bones: Arc<[String]>, pose: Vec<[[f32; 4]; 4]>, curves: PoseCurves) -> Self {
         static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
         Self {
             id: NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             bones,
             pose,
+            curves,
         }
     }
 
@@ -70,10 +78,11 @@ pub struct OwnPose {
     pub instance: Entity,
     /// Names each matrix of `pose` (skeleton bone ids, in the same order;
     /// shared, so a pose a frame copies no names).
-    pub bones: std::sync::Arc<[String]>,
+    pub bones: Arc<[String]>,
     /// One model-space matrix per bone. Empty returns the mesh to its bind
     /// pose.
     pub pose: Vec<[[f32; 4]; 4]>,
+    pub curves: PoseCurves,
 }
 
 /// How an animator reaches skinned meshes (the meshes submit the one).
@@ -98,7 +107,7 @@ pub struct SkinnedMeshAccess {
     /// Show each pose on its instance until [`Self::show_poses`] shows one of
     /// the instance's own: a frame's whole crowd at once. What is not a
     /// skinned mesh is passed over.
-    pub show_shared: fn(world: &mut World, shown: &[(Entity, std::sync::Arc<SharedPose>)]),
+    pub show_shared: fn(world: &mut World, shown: &[(Entity, Arc<SharedPose>)]),
     /// Show each pose on its instance: a frame's whole cast at once. What is
     /// not a skinned mesh is passed over.
     pub show_poses: fn(world: &mut World, shown: Vec<OwnPose>),

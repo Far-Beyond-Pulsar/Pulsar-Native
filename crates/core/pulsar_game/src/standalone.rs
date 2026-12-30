@@ -254,6 +254,7 @@ pub fn install_content(options: &LaunchOptions) -> Result<ContentRoot, String> {
 /// `assets/...` paths against.
 pub fn prepare_engine(content: &ContentRoot) -> Result<(), String> {
     engine_state::EngineContext::new().set_global();
+    crate::save::earlier::bring_over(content);
     let assets = load_settings(content)?;
     engine_state::set_project_path(assets.display().to_string());
     Ok(())
@@ -557,6 +558,8 @@ fn start_process_hooks(
     if let Err(error) = load_settings(content) {
         tracing::error!("{error}");
     }
+    // A plugin may write the saves folder, after which none would be brought over.
+    crate::save::earlier::bring_over(content);
     let saves = crate::save::SaveStore::of_content(content);
     let game = engine_backend::scene::game_process::GameProcess {
         saves: saves.dir(),

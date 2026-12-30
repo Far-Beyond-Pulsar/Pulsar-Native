@@ -96,6 +96,7 @@ fn write_project(root: &std::path::Path) -> SkeletalMeshAsset {
             index_count: 3,
             material_slot: 0,
         }],
+        morphs: Vec::new(),
     }];
     let path = write("body.skmesh", mesh.encode());
     index
