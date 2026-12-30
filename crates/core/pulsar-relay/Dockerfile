@@ -49,7 +49,7 @@ USER pulsar
 # Expose ports
 # 8080 - HTTP admin API
 # 8443 - QUIC relay
-# 7000/udp - UDP hole punching
+# 7000/udp - join codes and relay for games
 EXPOSE 8080 8443 7000/udp
 
 # Set environment variables
