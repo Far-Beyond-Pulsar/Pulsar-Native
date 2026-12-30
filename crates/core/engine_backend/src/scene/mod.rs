@@ -37,6 +37,7 @@ pub mod level_streaming;
 // the StableId⇄Entity resolver + duplicate-instance store the script-facing
 // handles route through. Impls only; no new storage.
 pub mod script_ref_bridge;
+pub mod solid_cells;
 pub use script_ref_bridge::{entity_with_stable_id, first_entity_named};
 
 pub mod asset_event_sources;
