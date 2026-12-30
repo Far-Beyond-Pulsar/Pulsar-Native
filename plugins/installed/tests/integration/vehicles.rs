@@ -319,6 +319,30 @@ fn a_car_drives_and_stops() {
     assert!(level.vehicle(&car).lateral_g > 0.05);
 }
 
+/// Its trunk is part of a foliage volume, and no object.
+#[test]
+fn a_car_ends_at_a_painted_tree() {
+    let _session = open();
+    let mut level = Level::floored("concrete");
+    super::foliage_solid::paint(project(), &[[0.0, -20.0]]);
+    let forest = level.object("forest", [0.0; 3], 0.0);
+    super::foliage_solid::show(&mut level.world, forest);
+    let car = level.car("car", [0.0, 0.0, 0.0], 0.0, json!({}));
+    let free = level.car("free", [8.0, 0.0, 0.0], 0.0, json!({}));
+    level.ready(&[car, free]);
+    for car in [car, free] {
+        level.set(&car, |car| car.throttle = 1.0);
+    }
+    let mut fastest: f32 = 0.0;
+    level.until(20.0, |level| {
+        fastest = fastest.max(level.vehicle(&car).speed);
+        level.at(free.object).z < -60.0
+    });
+    assert!(fastest > 5.0, "it drove at {fastest} m/s");
+    let ended = level.at(car.object);
+    assert!(ended.z > -20.0 && ended.z < -10.0, "the car is at {ended}");
+}
+
 #[test]
 fn top_speed_is_the_benchs() {
     let _session = open();
