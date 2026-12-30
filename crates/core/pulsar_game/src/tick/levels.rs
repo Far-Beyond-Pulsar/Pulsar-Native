@@ -695,7 +695,7 @@ impl TickLoop {
     /// in it), its objects, and what plugins keep for a level. The game
     /// instance and its components, global scripts, timers they own and
     /// native script actors go on.
-    pub(super) fn end_level(&mut self) {
+    pub(crate) fn end_level(&mut self) {
         profiling::profile_scope!("TickLoop::end_level");
         let streaming = self.levels.streaming.take();
         let mut store = self.scene_store.write_traced();
@@ -759,7 +759,7 @@ impl TickLoop {
 
     /// Drop a level request that is waiting or being loaded (the session is
     /// ending).
-    pub(super) fn cancel_level_requests(&mut self) {
+    pub(crate) fn cancel_level_requests(&mut self) {
         self.levels.requested = None;
         self.levels.stage = Stage::Idle;
         self.frames_to_come = None;
