@@ -21784,6 +21784,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_findings",
+ "pulsar_localization",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_settings",
@@ -23853,6 +23854,7 @@ dependencies = [
  "pulsar_component_lifecycle",
  "pulsar_events",
  "pulsar_findings",
+ "pulsar_localization",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_settings",
@@ -23875,9 +23877,13 @@ name = "widget_text"
 version = "0.1.0"
 dependencies = [
  "cosmic-text",
+ "engine_fs",
  "helio-ui-api",
+ "pulsar_localization",
+ "tempfile",
  "tracing",
  "ttf-parser",
+ "unicode-script",
  "widget_asset",
 ]
 
