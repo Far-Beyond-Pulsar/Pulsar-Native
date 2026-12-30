@@ -53,7 +53,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine_backend::scene::level_streaming::{
-    self as level_streaming, events, layers, missed, sources, LevelStreaming, StreamedCells,
+    self as level_streaming, bodies, events, layers, missed, sources, LevelStreaming, StreamedCells,
     StreamingSettings,
 };
 use engine_backend::scene::{
@@ -710,6 +710,7 @@ impl TickLoop {
         }
         sources::clear(world);
         layers::clear(world);
+        bodies::clear(world);
         frames::forget_kept(world);
         missed::listen(world, false);
         absent::set(world, &[]);
