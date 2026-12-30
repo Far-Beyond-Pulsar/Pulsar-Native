@@ -19,7 +19,7 @@ pulsar_install_layout = { workspace = true }
 git2 = { workspace = true }
 # Git LFS objects, over its batch API.
 reqwest = { workspace = true, features = ["blocking", "rustls-no-provider", "system-proxy"] }
-rustls = { workspace = true, features = ["ring", "std", "tls12"] }
+rustls = { workspace = true, features = ["aws_lc_rs", "std", "tls12"] }
 semver = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }

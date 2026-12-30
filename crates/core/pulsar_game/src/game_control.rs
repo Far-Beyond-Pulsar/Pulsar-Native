@@ -14,6 +14,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use engine_backend::scene::EditorCamera;
 use glam::DVec3;
 
+mod window_options;
+pub use window_options::{Display, WindowMode, WindowRequest};
+
 /// Who the player's devices belong to.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum InputMode {
@@ -114,6 +117,7 @@ struct State {
     landing: Mutex<Option<DVec3>>,
     /// 0: the game has not set a cap; else the cap plus one.
     frame_rate_cap: AtomicU64,
+    window: window_options::WindowOptions,
     levels: Mutex<VecDeque<LevelEvent>>,
 }
 

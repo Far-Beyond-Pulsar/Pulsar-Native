@@ -643,6 +643,9 @@ impl TickLoop {
         self.ensure_static_move_watch();
 
         if let Some(pointer) = &self.pointer {
+            // Not while a frame has its turn: it draws the world as the tick
+            // before left it (`crate::frame_turn`).
+            let _between_frames = self.scene_store.turn();
             pointer.begin_tick();
         }
         self.sample_pointer();
@@ -863,6 +866,9 @@ impl TickLoop {
                     }
                 }
             }
+            // A tick starts between two frames' turns. What it waits for that is
+            // not what it costs, which is what the pacer wants.
+            drop(self.scene_store.turn());
             let start = crate::clock::Instant::now();
             self.tick_once();
             if let Some(pacer) = &self.pacer {

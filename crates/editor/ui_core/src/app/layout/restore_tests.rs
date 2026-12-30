@@ -117,7 +117,7 @@ fn every_saved_level_comes_back_once_and_the_first_panel_takes_the_shown_one(
     cx: &mut TestAppContext,
 ) {
     let _globals = crate::app::engine_globals();
-    let _ = rustls::crypto::ring::default_provider().install_default();
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
     engine_state::EngineContext::new().set_global();
     cx.update(|cx| {
         cx.set_global(window_manager::WindowManager::new());

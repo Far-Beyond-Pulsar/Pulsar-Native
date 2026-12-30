@@ -217,6 +217,11 @@ members = [
     "plugins/vendor/fluids/component",
     "plugins/vendor/fluids/editor",
     "plugins/vendor/fluids/sim",
+    "plugins/vendor/loose_ground",
+    "plugins/vendor/loose_ground/api",
+    "plugins/vendor/loose_ground/component",
+    "plugins/vendor/loose_ground/feature",
+    "plugins/vendor/loose_ground/sim",
     "plugins/vendor/fog",
     "plugins/vendor/fog/api",
     "plugins/vendor/fog/component",
@@ -481,6 +486,8 @@ scenedb_impl = { opt-level = 3 }
 helio-network-fit = { opt-level = 3 }
 # The fluid world runs every frame too, for every column that moves.
 fluids_sim = { opt-level = 3 }
+# And the cells of loose ground under every foot and wheel.
+loose_ground_sim = { opt-level = 3 }
 # And the weather of a planet, for every cell of its air.
 weather_sim = { opt-level = 3 }
 # What it is at each of thousands of places a second, for the fog (`helio_pass_sky::weather`).
@@ -627,6 +634,9 @@ fluids_plugin                      = { path = "plugins/vendor/fluids" }
 fluids_component                   = { path = "plugins/vendor/fluids/component" }
 fluids_editor                      = { path = "plugins/vendor/fluids/editor" }
 fluids_sim                         = { path = "plugins/vendor/fluids/sim" }
+loose_ground_plugin                = { path = "plugins/vendor/loose_ground" }
+loose_ground_component             = { path = "plugins/vendor/loose_ground/component" }
+loose_ground_sim                   = { path = "plugins/vendor/loose_ground/sim" }
 fog_plugin                         = { path = "plugins/vendor/fog" }
 fog_editor                         = { path = "plugins/vendor/fog/editor" }
 neural_fluids_component = { path = "plugins/vendor/neural_fluids/component" }
@@ -705,6 +715,7 @@ pulsar_auth                        = { path = "crates/core/pulsar_auth" }
 pulsar_air                         = { path = "crates/core/pulsar_air" }
 pulsar_gravity                     = { path = "crates/core/pulsar_gravity" }
 pulsar_solids                      = { path = "crates/core/pulsar_solids" }
+pulsar_treads                      = { path = "crates/core/pulsar_treads" }
 pulsar_liquids                     = { path = "crates/core/pulsar_liquids" }
 pulsar_movie                       = { path = "crates/core/pulsar_movie" }
 pulsar_timeline                    = { path = "crates/core/pulsar_timeline" }
@@ -864,6 +875,8 @@ nf_core   = { path = "plugins/vendor/neural_fluids/sim/nf_core", default-feature
 nf_solver = { path = "plugins/vendor/neural_fluids/sim/nf_solver", default-features = false }
 nf_liquid = { path = "plugins/vendor/neural_fluids/sim/nf_liquid", default-features = false }
 helio-pass-post-volumes = { path = "plugins/vendor/post/feature" }
+helio-loose-ground-api = { path = "plugins/vendor/loose_ground/api", default-features = false }
+helio-pass-loose-ground = { path = "plugins/vendor/loose_ground/feature" }
 helio-water-api = { path = "plugins/vendor/water/api" }
 helio-pass-water-sim = { path = "plugins/vendor/water/feature" }
 helio-foliage-api = { path = "plugins/vendor/foliage/api" }
@@ -965,8 +978,8 @@ glam                  = { version = "0.33", features = ["bytemuck"] }
 pulsar-config         = { path = "crates/third-party/pulsar-config" }
 graphy                = { path = "crates/third-party/graphy" }
 graphy-blueprint      = { path = "crates/third-party/graphy/crates/graphy-blueprint" }
-tool_registry         = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "116b9028bad6b9467073de2534be60ef4df9b279" }
-tool_registry_macros  = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "116b9028bad6b9467073de2534be60ef4df9b279" }
+tool_registry         = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "292ac8863c57134620d76697194af3d904c56144" }
+tool_registry_macros  = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "292ac8863c57134620d76697194af3d904c56144" }
 
 # ---------- Installer ----------
 rustup = { git = "https://github.com/tristanpoland/rustup", default-features = false, features = ["reqwest-native-tls"] }
@@ -997,7 +1010,7 @@ indoc = "2.0.7"
 instant = "0.1"
 intel_tex_2 = "0.5"
 js-sys = "0.3"
-jsonwebtoken = { version = "10.0", default-features = false }
+jsonwebtoken = { version = "12.0", default-features = false }
 libc = "0.2"
 markdown = "1.0.0"
 markup5ever_rcdom = "0.39"
@@ -1140,6 +1153,8 @@ sprite_component = { path = "plugins/vendor/sprite_editor/component" }
 pulsar_script_runtime = { path = "crates/core/pulsar_script_runtime" }
 bytemuck = { version = "1", features = ["derive"] }
 similar = "3"
+# Its connections use the TLS provider they are given; Ring is for its own tokens. With `rustls-aws-lc-rs`
+# it calls AWS-LC's C code directly, which the shared libraries do not export, and nothing links.
 quinn = "0.11"
 rusqlite = { version = "0.32", features = ["bundled"] }
 # Compact binary script modules (#852). Already in the tree through gpui-ce;
@@ -1162,7 +1177,7 @@ graphy-gpui = { path = "crates/third-party/graphy/crates/graphy-gpui" }
 half = "2"
 ignore = "0.4"
 indexmap = "2"
-keyring = "3"
+keyring = "4"
 live_edit_link = { path = "crates/core/live_edit_link" }
 mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
 mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
@@ -1190,10 +1205,11 @@ ring = "0.17"
 rust-i18n-macro = "4.2.1"
 rust-i18n-support = "4.2.1"
 rustc-demangle = "0.1"
-rustls = { version = "0.23", default-features = false }
+# Without the feature a post-quantum key exchange is offered last, and not used.
+rustls = { version = "0.23", default-features = false, features = ["prefer-post-quantum"] }
 sqlx = { version = "0.9", default-features = false }
 sysinfo = { version = "0.39", default-features = false }
-tool_registry_builtin = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "116b9028bad6b9467073de2534be60ef4df9b279" }
+tool_registry_builtin = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "292ac8863c57134620d76697194af3d904c56144" }
 tracing-appender = "0.2.4"
 ui_live_edit = { path = "crates/editor/ui_live_edit" }
 winresource = "0.1"

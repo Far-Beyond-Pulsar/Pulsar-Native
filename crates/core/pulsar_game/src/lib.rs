@@ -47,6 +47,8 @@ pub mod frame_pacer;
 #[cfg(feature = "client")]
 pub mod frame_stats;
 #[cfg(feature = "client")]
+pub mod frame_turn;
+#[cfg(feature = "client")]
 pub mod late_look;
 pub mod latency;
 pub mod lifecycle;

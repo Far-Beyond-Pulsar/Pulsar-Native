@@ -50,7 +50,7 @@ fn bind_showing(showing: &mut Showing, view: &AssetView) {
 
 /// An uncompressed 24-bit BMP of `size` x `size` (a row is a multiple of four
 /// bytes when `size` is).
-fn write_bmp(path: &std::path::Path, size: u32) {
+pub(crate) fn write_bmp(path: &std::path::Path, size: u32) {
     assert_eq!(size % 4, 0);
     let pixels = size * size * 3;
     let mut bytes = Vec::with_capacity(54 + pixels as usize);
