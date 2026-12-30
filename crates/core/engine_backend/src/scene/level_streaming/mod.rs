@@ -55,7 +55,36 @@ pub use unload::Unloaded;
 /// reach, so its object stays in the world.
 pub type Reach = fn(&dyn Any) -> Option<f32>;
 
-/// The assets a component's [`Reach`] is read from, such as a mesh and its
+/// How far something goes around its object.
+#[derive(Clone, Copy, Debug, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum HowFar {
+    /// In metres, whatever the object's scale.
+    Metres(f32),
+    /// In the object's own units: it grows with the object.
+    Scaled(f32),
+    /// As far as what the object and those under it show, of which it is made.
+    Shown,
+}
+
+impl HowFar {
+    /// Nothing goes infinitely far, or no one knows how far.
+    fn is_known(&self) -> bool {
+        match self {
+            Self::Metres(reach) | Self::Scaled(reach) => reach.is_finite(),
+            Self::Shown => true,
+        }
+    }
+}
+
+/// How far a solid component goes around its object. `None`: that is not known,
+/// or it is needed from anywhere, so its object stays in the world.
+///
+/// One that is [as large as what it shows](HowFar::Shown) is not solid before
+/// that is loaded ([`super::content::is_arriving`]). Until then bodies wait for
+/// it as for a cell that is still being read.
+pub type SolidReach = fn(&dyn Any) -> Option<HowFar>;
+
+/// The assets a component's reach is read from, such as a mesh and its
 /// skeleton, as paths in the project (`meshes/house.mesh`): a level's files have
 /// them, and are the same on every machine. All of them, or a change of one that
 /// is left out goes unseen. The reach has to be that of the files as they are
@@ -143,8 +172,9 @@ pub struct SolidClassRegistration {
     pub origin: &'static str,
     /// The class, by its registered name.
     pub class_name: &'static str,
-    /// In metres: what is solid does not follow its object's scale.
-    pub reach: Reach,
+    pub reach: SolidReach,
+    /// As [`StreamingClassRegistration::reach_assets`].
+    pub reach_assets: Option<ReachAssets>,
 }
 
 impl pulsar_plugins::Contribution for SolidClassRegistration {
