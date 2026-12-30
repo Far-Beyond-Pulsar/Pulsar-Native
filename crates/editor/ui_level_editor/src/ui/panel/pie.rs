@@ -258,8 +258,12 @@ fn play_in_own_window(
     window: &mut Window,
     cx: &mut App,
 ) {
-    if shared_state.read().scene.refuses_play() || !shared_state.read().scene.is_edit_mode() {
-        return;
+    {
+        // `refuses_play` tells the person why, so it writes.
+        let mut state = shared_state.write();
+        if state.scene.refuses_play() || !state.scene.is_edit_mode() {
+            return;
+        }
     }
     let scene = shared_state.read().scene.shared_scene();
     // Hooks lock the scene, so run them outside the state lock.
