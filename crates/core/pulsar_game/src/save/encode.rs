@@ -115,7 +115,7 @@ impl Baseline<'_> {
                 id.strip_suffix(child.component.slot_id.as_str())
                     .is_some_and(|root| root.ends_with('#'))
             })
-            .map(|child| &child.component)
+            .flat_map(|child| child.components())
             .collect::<Vec<_>>();
         let slots = if generated.is_empty() {
             class.plan.root.iter().collect()
