@@ -20,10 +20,11 @@ use pulsar_world_registry::{instance_engine_class, value_engine_class};
 use std::sync::Arc;
 
 use super::bodies::{bodies_of, set_awaited, Awaits};
-use super::changed::{Changed, Held};
+use super::changed::{Before, Changed, Held, Leaving};
 use super::events::{CellChanges, CellId, CellInfo};
 use super::grid::LevelGrid;
 use super::layers::{self, LayerState};
+use super::measured::Measuring;
 use super::missed::Told;
 use super::plan::{components_of, part_of, StreamedCells};
 use super::sources::{AreaState, SourceId, StreamingSource};
@@ -52,7 +53,7 @@ pub(super) enum Presence {
     Out,
     In,
     /// Its cell is out, and it leaves too once no script holds something of it
-    /// ([`LevelStreaming::look_again`]).
+    /// and it is known how far it goes ([`LevelStreaming::look_again`]).
     Waits,
     /// It does not leave with its cell: play changed it in a way that cannot be
     /// written down ([`super::changed`]), or [`LevelStreaming::keep`] was asked.
@@ -119,6 +120,8 @@ pub struct LevelStreaming {
     pub(super) units: Vec<Presence>,
     /// The units play changed that left, as they were then.
     pub(super) changed: HashMap<usize, Changed>,
+    /// How far units go that wait for that, by unit.
+    measuring: HashMap<usize, Measuring>,
     /// Whether what play changed may leave.
     pub(super) changed_leaves: bool,
     /// `None`: nothing is held.
@@ -189,6 +192,7 @@ impl LevelStreaming {
             grid,
             units: vec![Presence::Out; plan.units.len()],
             changed: HashMap::new(),
+            measuring: HashMap::new(),
             changed_leaves: false,
             held: None,
             held_now: None,
@@ -1475,7 +1479,9 @@ impl LevelStreaming {
         };
         let mut tops = Vec::new();
         let mut all = Vec::with_capacity(trees.len());
-        let mut as_authored = true;
+        // One that left with its layer is asked for more when it is to leave by
+        // distance.
+        let mut as_authored = came.as_ref().is_none_or(|came| !came.is_unasked);
         // Nothing but what the level put there, and whole.
         let mut is_whole = true;
         for tree in trees {
@@ -1528,10 +1534,23 @@ impl LevelStreaming {
             let members = level.objects[range].to_vec();
             let components = components_of(&level.components, &members);
             let as_level_has_it = part_of(&level, members, components);
+            let before = Before {
+                level: &level,
+                unit: as_level_has_it,
+                came_with: authored,
+                written: &self.written,
+                measuring: self.measuring.remove(&unit),
+            };
             let settings = self.plan.settings;
-            match super::changed::record(world, &all, &level, as_level_has_it, settings, is_off) {
-                Some(changed) => self.changed.insert(unit, changed),
-                None => return Presence::Stays,
+            match super::changed::record(world, &all, before, settings, is_off) {
+                Leaving::As(changed) => self.changed.insert(unit, changed),
+                Leaving::Stays => return Presence::Stays,
+                Leaving::Unknown(measuring) => {
+                    let objects = all.iter().flatten().map(|(_, entity)| *entity).collect();
+                    self.measuring.insert(unit, measuring);
+                    self.wait(cell, unit, objects);
+                    return Presence::Waits;
+                }
             };
             if self.plan.cells[cell].scenery {
                 self.changed_scenery.insert(cell);
@@ -1623,8 +1642,18 @@ fn has_authored_components(
                 attachments::is_enabled(world, instance) == record.enabled
                     && attachments::meta(world, instance)
                         .is_some_and(|meta| meta.class_name == record.class_name)
-                    && (!written.contains(instance) || has_authored_value(world, instance, record))
+                    && has_value_of(world, instance, &record, written)
             })
+}
+
+/// Whether `instance` still has the value it came in with, which `record` says.
+pub(super) fn has_value_of(
+    world: &World,
+    instance: Entity,
+    record: &ComponentRecord,
+    written: &Written,
+) -> bool {
+    !written.contains(instance) || has_authored_value(world, instance, record.clone())
 }
 
 /// Whether the value of `instance` is what a load makes of `record`, as far as

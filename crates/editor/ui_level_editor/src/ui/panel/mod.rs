@@ -291,6 +291,14 @@ impl Render for LevelEditorPanel {
             window.push_notification(Notification::warning(notice), cx);
         }
 
+        let ask = self
+            .shared_state
+            .try_write()
+            .and_then(|mut state| state.scene.pending_ask.take());
+        if let Some(ask) = ask {
+            self.on_file_changed(ask, window, cx);
+        }
+
         if let Some(offer) = self.pending_recovery.take() {
             self.ask_to_restore(offer, window, cx);
         }

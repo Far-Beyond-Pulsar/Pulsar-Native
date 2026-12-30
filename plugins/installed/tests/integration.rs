@@ -15,6 +15,7 @@ mod integration {
     mod fluids_planets;
     mod fluids_saved;
     mod foliage_package;
+    mod foliage_solid;
     mod game_instance;
     mod game_loop;
     mod gameplay_framework;
