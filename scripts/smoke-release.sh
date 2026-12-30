@@ -56,6 +56,18 @@ done < <(sed -n 's/^ *"dir": "\(.*\)",\{0,1\}\r\{0,1\}$/\1/p' "$sdk/pulsar-sdk.j
 [ "$packages" -gt 0 ] || { echo "the engine SDK lists no packages" >&2; exit 1; }
 echo "engine SDK: $packages packages"
 
+# A library named by a path of the machine that built it is found here and on no other Mac.
+if [ "$(uname)" = Darwin ]; then
+  programs="$root/$(dirname "$entry")"
+  strangers=$(otool -L "$programs"/pulsar_engine "$programs"/*.dylib | grep '^[[:space:]]' |
+    grep -v '^[[:space:]]*\(@rpath/\|/usr/lib/\|/System/\)' | sort -u || true)
+  if [ -n "$strangers" ]; then
+    echo "the package loads libraries from outside itself:" >&2
+    echo "$strangers" >&2
+    exit 1
+  fi
+fi
+
 # A copy, because the editor writes into the project it has open.
 cp -R "$project" "$dir/project"
 opened="$dir/project"
