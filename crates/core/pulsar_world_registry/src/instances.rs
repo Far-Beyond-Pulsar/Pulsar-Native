@@ -78,10 +78,12 @@ pub fn attach_component(
         ComponentPayload::Default => (registration.default_value)(),
         ComponentPayload::Value(value) => value,
         ComponentPayload::Json(data) => {
-            (registration.decode)(&data).map_err(|error| AttachError::Decode {
-                class: class.clone(),
-                error,
-            })?
+            registration
+                .decode_data(&data)
+                .map_err(|error| AttachError::Decode {
+                    class: class.clone(),
+                    error,
+                })?
         }
     };
     let expected = (registration.register_erased)();
@@ -175,7 +177,7 @@ pub fn attach_cached_default(
         let data =
             serde_json::from_str::<Value>(json).unwrap_or_else(|_| Value::Object(Map::new()));
         match crate::find(class_name) {
-            Some(registration) => (registration.decode)(&data),
+            Some(registration) => registration.decode_data(&data),
             None => Err(format!(
                 "`{class_name}` is not a registered component class"
             )),
@@ -630,6 +632,11 @@ fn split_record(data: &Value) -> SplitRecord {
             SLOT_ID_KEY => slot_id = value.as_str().map(str::to_string),
             TRANSFORM_KEY => local_transform = Some(transform_of(value)),
             PARENT_INDEX_KEY => parent_index = value.as_u64().map(|i| i as usize),
+            // Stays with the data: an unresolved payload must keep the
+            // version it was saved with.
+            crate::VERSION_KEY => {
+                body.insert(key.clone(), value.clone());
+            }
             _ if key.starts_with("__") => {
                 tracing::warn!("dropping unknown component record metadata `{key}`");
             }
@@ -695,7 +702,7 @@ pub fn decode_record(
     record: &ComponentRecord,
 ) -> Result<Option<Box<dyn std::any::Any + Send + Sync>>, String> {
     crate::world_component(&record.class_name)
-        .map(|registration| (registration.decode)(&split_record(&record.data).body))
+        .map(|registration| registration.decode_data(&split_record(&record.data).body))
         .transpose()
 }
 
@@ -781,8 +788,9 @@ pub fn write_record_value(
     let Some(registration) = crate::find(&class) else {
         return Err(AttachError::UnknownClass(class));
     };
-    let value =
-        (registration.decode)(&split.body).map_err(|error| AttachError::Decode { class, error })?;
+    let value = registration
+        .decode_data(&split.body)
+        .map_err(|error| AttachError::Decode { class, error })?;
     set_instance_value(world, instance, InstanceValue::Value(value))
 }
 

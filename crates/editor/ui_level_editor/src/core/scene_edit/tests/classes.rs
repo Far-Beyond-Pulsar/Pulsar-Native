@@ -927,6 +927,9 @@ fn stop_restores_the_pre_play_world_and_removes_runtime_spawns() {
     use engine_backend::scene::{ObjectType, SpawnObject};
 
     let (_project, dir) = project_with_lamp(1.0);
+    // A class of components alone: two languages of this test binary claim the
+    // graph file (this crate's test language and the linked Blueprints).
+    std::fs::remove_file(dir.join("graph_save.json")).unwrap();
     let mut state = LevelEditorState::new();
     let a = place(&mut state.scene.world_mut(), &dir, 0.0);
     let describe = |state: &LevelEditorState| {
@@ -1093,6 +1096,9 @@ fn play_suspends_the_construct_pump_and_stop_resumes_it_with_a_rescan() {
     use crate::state::LevelEditorState;
 
     let (_project, dir) = project_with_lamp(1.0);
+    // A class of components alone: two languages of this test binary claim the
+    // graph file (this crate's test language and the linked Blueprints).
+    std::fs::remove_file(dir.join("graph_save.json")).unwrap();
     let mut state = LevelEditorState::new();
     place(&mut state.scene.world_mut(), &dir, 0.0);
     let pump = state.scene.construct_pump.clone();
@@ -1221,4 +1227,61 @@ fn what_is_under_a_made_object_stays_when_the_folder_around_the_class_goes() {
         std::fs::read_to_string(file_of(&under_made)).unwrap(),
         saved
     );
+}
+
+/// "Apply to class" moves an instance's value into the class, the other
+/// instances follow, and one undo step takes back the file and the level.
+#[test]
+fn applying_an_override_to_the_class_is_one_undo_step() {
+    use super::super::apply_class;
+    use crate::state::LevelEditorState;
+    use pulsar_class::ApplySelection;
+
+    let (_project, dir) = project_with_lamp(1.0);
+    // A class of components alone: two languages of this test binary claim the
+    // graph file (this crate's test language and the linked Blueprints).
+    std::fs::remove_file(dir.join("graph_save.json")).unwrap();
+    let mut state = LevelEditorState::new();
+    let (a, b) = {
+        let mut world = state.scene.world_mut();
+        let a = place(&mut world, &dir, 0.0);
+        let b = place(&mut world, &dir, 1.0);
+        let entity = light_instance(&world, &a);
+        world
+            .get_mut::<LightComponent>(entity)
+            .unwrap()
+            .intensity
+            .intensity = 9.0;
+        (a, b)
+    };
+    let intensity =
+        |state: &LevelEditorState, id: &str| light(&state.scene.world(), id).intensity.intensity;
+
+    let planned = apply_class::plan(&state.scene.world(), &a, &ApplySelection::All, &[]).unwrap();
+    assert_eq!((planned.others, planned.keep_their_own), (1, 0));
+    let class = apply_class::write(&planned.class_dir, &planned.plan.change).unwrap();
+    apply_class::finish(&mut state, planned, class.template().clone());
+    assert_eq!(intensity(&state, &a), 9.0);
+    assert_eq!(intensity(&state, &b), 9.0, "the other instance follows");
+
+    let class_intensity = || {
+        let prefab = pulsar_class::PrefabAsset::load_from_dir(&dir).unwrap();
+        let data = &prefab.components[0].data;
+        serde_json::from_value::<LightComponent>(data.clone())
+            .unwrap()
+            .intensity
+            .intensity
+    };
+    assert_eq!(class_intensity(), 9.0);
+
+    assert!(state.scene.undo());
+    editor_task_queue::writes::wait_for_saves();
+    assert_eq!(class_intensity(), 1.0);
+    assert_eq!(intensity(&state, &a), 9.0, "its own value again");
+    assert_eq!(intensity(&state, &b), 1.0);
+
+    assert!(state.scene.redo());
+    editor_task_queue::writes::wait_for_saves();
+    assert_eq!(class_intensity(), 9.0);
+    assert_eq!(intensity(&state, &b), 9.0);
 }

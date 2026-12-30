@@ -22,6 +22,21 @@ pub fn value_from_json_with(
     ty: &Type,
     entity_for: &dyn Fn(&str) -> Option<Entity>,
 ) -> Result<Value, String> {
+    value_from_json_parts(json, ty, entity_for, &|object, _, _, _| object)
+}
+
+/// What a saved component reference that names one instance of its object
+/// becomes: the object, the component's class, the instance's class slot, and
+/// else how many of the class come before it.
+pub type PartFor<'a> = dyn Fn(Entity, &str, Option<&str>, usize) -> Entity + 'a;
+
+/// [`value_from_json_with`], finding component instances with `part_for`.
+pub(crate) fn value_from_json_parts(
+    json: &serde_json::Value,
+    ty: &Type,
+    entity_for: &dyn Fn(&str) -> Option<Entity>,
+    part_for: &PartFor<'_>,
+) -> Result<Value, String> {
     use serde_json::Value as J;
     let entity = |json: &J| match json {
         J::Null => Ok(Entity::DANGLING),
@@ -45,7 +60,16 @@ pub fn value_from_json_with(
                             return Err(format!("expected a `{name}` reference, got {component}"));
                         }
                     }
-                    entity(fields.get("entity").unwrap_or(&J::Null))?
+                    let object = entity(fields.get("entity").unwrap_or(&J::Null))?;
+                    match fields.get("nth").and_then(J::as_u64) {
+                        Some(nth) => part_for(
+                            object,
+                            name,
+                            fields.get("slot").and_then(J::as_str),
+                            usize::try_from(nth).unwrap_or(usize::MAX),
+                        ),
+                        None => object,
+                    }
                 }
                 other => {
                     return Err(format!(
@@ -81,13 +105,13 @@ pub fn value_from_json_with(
         (Type::Object(name), json) => TypeRegistry::global().decode_value(name, &json.to_string()),
         (Type::List(element), J::Array(items)) => items
             .iter()
-            .map(|item| value_from_json_with(item, element, entity_for))
+            .map(|item| value_from_json_parts(item, element, entity_for, part_for))
             .collect::<Result<_, _>>()
             .map(Value::list),
         (Type::Tuple(types), J::Array(items)) if items.len() == types.len() => items
             .iter()
             .zip(types)
-            .map(|(item, ty)| value_from_json_with(item, ty, entity_for))
+            .map(|(item, ty)| value_from_json_parts(item, ty, entity_for, part_for))
             .collect::<Result<_, _>>()
             .map(Value::tuple),
         (Type::Map(key, value), J::Array(entries)) => {
@@ -96,10 +120,10 @@ pub fn value_from_json_with(
                 let [k, v] = entry.as_array().map(Vec::as_slice).unwrap_or_default() else {
                     return Err(format!("a map entry is `[key, value]`, got {entry}"));
                 };
-                let k = value_from_json_with(k, key, entity_for)?;
+                let k = value_from_json_parts(k, key, entity_for, part_for)?;
                 let k = pulsar_script_vm::MapKey::from_value(&k)
                     .ok_or_else(|| format!("{k:?} cannot be a map key"))?;
-                map.insert(k, value_from_json_with(v, value, entity_for)?);
+                map.insert(k, value_from_json_parts(v, value, entity_for, part_for)?);
             }
             Ok(Value::Map(std::sync::Arc::new(map)))
         }

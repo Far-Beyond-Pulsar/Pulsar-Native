@@ -62,9 +62,17 @@ pub enum Completion {
     },
 }
 
+/// One suspended function of a [`Continuation`], by name, so it can be written
+/// down and found again in the same program ([`Continuation::from_parts`]).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FrameState {
+    pub function: String,
+    pub pc: usize,
+}
+
 /// A suspended call: its frames and registers, for [`Vm::resume`]. Tied to
 /// the module it was running (it survives relinking, not reloading).
-#[derive(Debug)]
+#[derive(Clone, Debug)]
 pub struct Continuation {
     module: Arc<crate::module::Module>,
     /// Frames with bases relative to `regs`.
@@ -88,6 +96,98 @@ impl Continuation {
     /// The registers of all suspended functions.
     pub fn registers(&self) -> &[Value] {
         &self.regs
+    }
+
+    /// The suspended functions, outermost first, as [`from_parts`](Self::from_parts)
+    /// takes them.
+    pub fn frame_states(&self) -> Vec<FrameState> {
+        self.frames
+            .iter()
+            .map(|f| FrameState {
+                function: self.module.functions[f.func as usize].name.clone(),
+                pc: f.pc,
+            })
+            .collect()
+    }
+
+    /// The type of each of [`registers`](Self::registers).
+    pub fn register_types(&self) -> Vec<&crate::types::Type> {
+        self.frames
+            .iter()
+            .flat_map(|f| &self.module.functions[f.func as usize].registers)
+            .collect()
+    }
+
+    /// A call suspended as `frames` and `registers` say, in `program`, for a
+    /// loaded game. `None` for a register means the value it starts with. The
+    /// same rules as [`rebase`](Self::rebase) apply: the functions must be
+    /// there, with the same number of registers, each outer frame parked on the
+    /// call of the next one and the innermost just after a wait.
+    pub fn from_parts(
+        program: &Program,
+        frames: &[FrameState],
+        registers: Vec<Option<Value>>,
+    ) -> Result<Continuation, String> {
+        let module = program.module();
+        if frames.is_empty() {
+            return Err("a suspended call has no functions".into());
+        }
+        let mut built = Vec::with_capacity(frames.len());
+        let mut values = Vec::with_capacity(registers.len());
+        let mut given = registers.into_iter();
+        let mut ret_dst = None;
+        for (depth, state) in frames.iter().enumerate() {
+            let (index, function) = module
+                .function(&state.function)
+                .ok_or_else(|| format!("function `{}` no longer exists", state.function))?;
+            let base = values.len();
+            for default in &program.registers[index as usize] {
+                let value = given
+                    .next()
+                    .ok_or_else(|| format!("function `{}` changed its registers", function.name))?;
+                values.push(value.unwrap_or_else(|| default.clone()));
+            }
+            built.push(Frame {
+                func: index,
+                pc: state.pc,
+                base,
+                ret_dst,
+            });
+            match frames.get(depth + 1) {
+                Some(next) => match function.code.get(state.pc) {
+                    Some(Instr::Call { func, dst, .. })
+                        if module.functions.get(*func as usize).map(|f| &f.name)
+                            == Some(&next.function) =>
+                    {
+                        ret_dst = *dst;
+                    }
+                    _ => {
+                        return Err(format!(
+                            "function `{}` no longer calls the waiting function at {}",
+                            function.name, state.pc
+                        ))
+                    }
+                },
+                None => {
+                    let waited = state.pc.checked_sub(1).and_then(|pc| function.code.get(pc));
+                    if !matches!(waited, Some(Instr::Wait { .. } | Instr::CallNative { .. })) {
+                        return Err(format!(
+                            "function `{}` no longer waits at {}",
+                            function.name,
+                            state.pc.saturating_sub(1)
+                        ));
+                    }
+                }
+            }
+        }
+        if given.next().is_some() {
+            return Err("the waiting functions changed their registers".into());
+        }
+        Ok(Continuation {
+            module: Arc::clone(module),
+            frames: built,
+            regs: values,
+        })
     }
 
     /// Snapshot the suspended registers without resuming execution.

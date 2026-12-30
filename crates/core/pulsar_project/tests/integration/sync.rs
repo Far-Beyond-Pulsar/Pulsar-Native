@@ -165,6 +165,7 @@ fn a_synced_project_is_a_portable_cargo_workspace() {
         "/.pulsar/build/",
         "/.pulsar/saves/",
         "/.pulsar/files/",
+        "/.pulsar/backups/",
         "/.pulsar/player_graphics.json",
         "/.pulsar/player_keys.json",
     ] {
