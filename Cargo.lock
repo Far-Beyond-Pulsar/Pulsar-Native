@@ -23877,6 +23877,7 @@ dependencies = [
 name = "widget_component"
 version = "0.1.0"
 dependencies = [
+ "arboard",
  "engine_backend",
  "engine_class_derive",
  "engine_fs",
@@ -23908,6 +23909,7 @@ dependencies = [
  "ui",
  "ui_common",
  "ui_types_common",
+ "unicode-segmentation",
  "wgpu",
  "widget_asset",
  "widget_text",

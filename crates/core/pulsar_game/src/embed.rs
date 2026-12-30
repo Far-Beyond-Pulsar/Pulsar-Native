@@ -887,8 +887,9 @@ impl EmbeddedGame {
                 }
             }
             input_kind::TEXT => {
-                let typed = char::from_u32(ev.button_or_key)
-                    .and_then(|c| pulsar_events::builtin::TextTyped::of(c.encode_utf8(&mut [0; 4])));
+                let typed = char::from_u32(ev.button_or_key).and_then(|c| {
+                    pulsar_events::builtin::TextTyped::of(c.encode_utf8(&mut [0; 4]))
+                });
                 if let Some(typed) = typed {
                     self.session.tick_loop.publish_input(typed);
                 }

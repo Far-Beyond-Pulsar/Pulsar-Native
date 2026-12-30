@@ -337,7 +337,12 @@ impl GameViewport {
                 });
             }
             // What it types, a held key's repeats included.
-            for c in event.keystroke.key_char.iter().flat_map(|typed| typed.chars()) {
+            for c in event
+                .keystroke
+                .key_char
+                .iter()
+                .flat_map(|typed| typed.chars())
+            {
                 self.forward(InputEvent {
                     kind: input_kind::TEXT,
                     x: 0.0,
@@ -360,8 +365,7 @@ impl GameViewport {
             (modifiers.control, 55u32),
             (modifiers.alt, 50u32),
         ];
-        for (slot, (down, code)) in keys.into_iter().enumerate()
-        {
+        for (slot, (down, code)) in keys.into_iter().enumerate() {
             if self.modifiers_down[slot] != down {
                 self.modifiers_down[slot] = down;
                 self.forward(InputEvent {
