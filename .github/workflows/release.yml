@@ -103,10 +103,9 @@ jobs:
         if: ${{ !cancelled() }}
         run: scripts/clippy.sh --all
 
-  # Skipped below 1.0.0 (docs/public/docs/engine-dev/building/ci.md, "Tests below 1.0.0").
   unit-tests:
     needs: check-version
-    if: needs.check-version.outputs.validate == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true' && !startsWith(needs.check-version.outputs.version, '0.')
+    if: needs.check-version.outputs.validate == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -176,7 +175,6 @@ jobs:
       - name: Evaluate release gate
         env:
           DANGEROUS: ${{ needs.check-version.outputs.allow_dangerous_release }}
-          VERSION: ${{ needs.check-version.outputs.version }}
           LINT: ${{ needs.lint.result }}
           UNIT_TESTS: ${{ needs.unit-tests.result }}
           AUDIT: ${{ needs.cargo-audit.result }}
@@ -184,11 +182,6 @@ jobs:
           if [ "$DANGEROUS" = true ]; then
             echo "Dangerous release enabled: skipping validation gate"
             exit 0
-          fi
-          # Below 1.0.0 the unit tests do not run. From 1.0.0 they must pass.
-          if [ "${VERSION%%.*}" = 0 ] && [ "$UNIT_TESTS" = skipped ]; then
-            echo "::notice::unit tests do not run below 1.0.0: $VERSION is released without them."
-            UNIT_TESTS=success
           fi
           echo "lint: $LINT, unit tests: $UNIT_TESTS, audit: $AUDIT"
           [ "$LINT" = success ] && [ "$UNIT_TESTS" = success ] && [ "$AUDIT" = success ]

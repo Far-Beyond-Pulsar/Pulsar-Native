@@ -43,3 +43,11 @@ runs:
         workspaces: ${{ inputs.directory }}
         save-if: ${{ github.ref == 'refs/heads/main' }}
         cache-on-failure: true
+
+    # ort-sys's build script downloads ONNX Runtime outside the folders cached above, and a restored build
+    # does not run it again: linking then finds no `onnxruntime`. Forget that it ran.
+    - if: inputs.cache == 'true'
+      shell: bash
+      working-directory: ${{ inputs.directory }}
+      run: |
+        if [ -d target ]; then find target -maxdepth 4 -path '*/.fingerprint/ort-sys-*' -exec rm -rf {} +; fi
