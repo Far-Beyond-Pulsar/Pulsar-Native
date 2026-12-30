@@ -24,6 +24,8 @@
 //! (`PieHost::events_snapshot`, polled a few times a second).
 
 mod drive;
+#[cfg(test)]
+mod input_tests;
 mod pump;
 mod running;
 mod screenshot;
@@ -266,6 +268,11 @@ impl GameViewport {
     /// holds down is let go in the game, which hears nothing more of it.
     fn release(&mut self) {
         self.captured = false;
+        self.let_go();
+    }
+
+    /// Let go, in the game, of every key and mouse button it was told is down.
+    fn let_go(&mut self) {
         self.modifiers_down = [false; 3];
         for held in std::mem::take(&mut self.held) {
             self.forward(InputEvent { pressed: 0, ..held });
@@ -437,6 +444,24 @@ impl GameViewport {
         if !self.captured {
             return;
         }
+        self.button_up(event);
+        cx.stop_propagation();
+    }
+
+    /// A button came up outside the panel. When it went down in the game, the
+    /// game hears it; the rest of the editor does in any case.
+    fn on_mouse_up_out(&mut self, event: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
+        let button = Self::button_index(event.button);
+        if self
+            .held
+            .iter()
+            .any(|held| (held.kind, held.button_or_key) == (input_kind::MOUSE_BUTTON, button))
+        {
+            self.button_up(event);
+        }
+    }
+
+    fn button_up(&mut self, event: &MouseUpEvent) {
         self.forward_pointer(event.position);
         let (x, y) = self.pointer_fraction(event.position);
         self.forward(InputEvent {
@@ -447,7 +472,6 @@ impl GameViewport {
             pressed: 0,
             delta: 0.0,
         });
-        cx.stop_propagation();
     }
 
     fn on_mouse_move(
@@ -732,6 +756,11 @@ impl Render for GameViewport {
         if self.captured && !self.focus_handle.is_focused(window) {
             self.release();
         }
+        // Another window is in front, and hears what is held come up. The
+        // window renders again when it stops being the active one.
+        if !self.held.is_empty() && !window.is_window_active() {
+            self.let_go();
+        }
         self.poll_status(window, cx);
         self.ensure_surface(window);
         if self.display_refresh_millihertz.load(Ordering::Relaxed) == 0 {
@@ -771,6 +800,9 @@ impl Render for GameViewport {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up(MouseButton::Right, cx.listener(Self::on_mouse_up))
             .on_mouse_up(MouseButton::Middle, cx.listener(Self::on_mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up_out))
+            .on_mouse_up_out(MouseButton::Right, cx.listener(Self::on_mouse_up_out))
+            .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::on_mouse_up_out))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_scroll_wheel(cx.listener(Self::on_scroll))
             .child(surface_el)

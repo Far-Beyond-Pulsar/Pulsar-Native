@@ -17,7 +17,11 @@ use std::any::Any;
 /// everything under it: something scripts look up from afar.
 pub const ALWAYS_LOADED_PROP: &str = "always_loaded";
 
-mod bodies;
+/// The prop with the range, in metres, from which an object is brought in with
+/// everything under it that has none of its own ([`load_range_of`]).
+pub const LOAD_RANGE_PROP: &str = "load_range";
+
+pub mod bodies;
 mod changed;
 mod cooked;
 pub mod events;
@@ -36,7 +40,8 @@ pub use changed::ChangedPart;
 pub use cooked::{cook, cooked_path, open_cooked};
 pub(super) use plan::part_of;
 pub use plan::{
-    heads, placeless, KeptGroup, KeptReason, StreamedCells, StreamingReport, StreamingSettings,
+    heads, load_range_of, placeless, KeptGroup, KeptReason, StreamedCells, StreamingReport,
+    StreamingSettings,
 };
 pub use run::LevelStreaming;
 pub use sources::{AreaState, SourceId, StreamingSource, StreamingSourceRegistration};
