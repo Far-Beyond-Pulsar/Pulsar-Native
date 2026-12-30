@@ -8,7 +8,7 @@ use ui::{
 };
 use ui_common::in_task::InTask as _;
 
-use super::SettingsScreen;
+use super::{disk_usage::display_size, SettingsScreen};
 
 #[derive(Clone)]
 struct Cleanup {
@@ -290,13 +290,4 @@ fn storage_row(
                 })),
         )
         .into_any_element()
-}
-
-fn display_size(bytes: u64) -> String {
-    for (unit, size) in [("GB", 1 << 30), ("MB", 1 << 20), ("KB", 1 << 10)] {
-        if bytes >= size {
-            return format!("{:.1} {unit}", bytes as f64 / size as f64);
-        }
-    }
-    format!("{bytes} B")
 }
