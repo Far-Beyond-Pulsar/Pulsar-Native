@@ -14876,6 +14876,7 @@ dependencies = [
  "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_script_vm",
+ "pulsar_sessions",
  "pulsar_settings",
  "pulsar_world_registry",
  "rust-i18n",
