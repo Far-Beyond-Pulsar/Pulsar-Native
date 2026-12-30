@@ -662,6 +662,8 @@ impl SceneRenderer {
             || self.project_settings.needs_frame()
             // Tiles on their way from the loader thread.
             || helio_component::texture_tiles::loading()
+            // Textures that arrived coarse and still grow.
+            || crate::scene::textures_settling(&self.scene.read_traced())
     }
 
     /// Whether the scene's content said it is still settling (a world

@@ -238,6 +238,10 @@ pub struct Stand {
     pub grounded: bool,
     /// The capsule's height.
     pub height: f32,
+    /// How deep its feet sink in soft ground, metres: it goes slower for it.
+    /// Two machines may differ in it for a moment, as each works out its own
+    /// ground beside the game; what comes of that shows in `position`.
+    pub sinks: f32,
 }
 
 impl Stand {

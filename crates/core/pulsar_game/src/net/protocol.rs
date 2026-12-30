@@ -76,6 +76,7 @@ pub(super) struct Stood {
     vertical: f32,
     grounded: bool,
     height: f32,
+    sinks: f32,
 }
 
 impl Stood {
@@ -88,6 +89,7 @@ impl Stood {
             vertical,
             grounded,
             height,
+            sinks,
         } = stand;
         Self {
             turn,
@@ -99,6 +101,7 @@ impl Stood {
             vertical,
             grounded,
             height,
+            sinks,
         }
     }
 
@@ -111,6 +114,7 @@ impl Stood {
             vertical: self.vertical,
             grounded: self.grounded,
             height: self.height,
+            sinks: self.sinks,
         }
     }
 }
