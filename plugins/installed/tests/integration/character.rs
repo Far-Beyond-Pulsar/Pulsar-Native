@@ -25,6 +25,7 @@ use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::{
     self, NewInstance, UnresolvedComponent,
 };
+use pulsar_world_registry::pulsar_scene_model::hierarchy_transform::world_transform_of;
 use pulsar_world_registry::pulsar_scene_model::motion::Course;
 use pulsar_world_registry::{ComponentPayload, ComponentRuntimeState, Presentation, RequiredClass};
 
@@ -906,6 +907,46 @@ fn the_body_turns_toward_its_movement_at_the_rotation_rate() {
     }
     tick(&mut world, &hub, &mut state, 5);
     assert!((yaw(&world, owner) + 90.0).abs() < 1e-3);
+}
+
+/// Under an object that is turned and that turns, it walks and faces the way it
+/// is asked to in the world.
+#[test]
+fn a_character_under_a_turned_object_faces_where_it_walks() {
+    let _guard = session();
+    pulsar_plugins::deactivate();
+    let hub = pulsar_events::EventHub::new();
+    let mut world = World::new();
+    let folder = world
+        .spawn_object(SpawnObject::new("Folder").with_id("folder"))
+        .unwrap();
+    let turn = |world: &mut World, by: f32| {
+        let mut folder = world.get_mut::<Transform>(folder).unwrap();
+        folder.get_mut().rotation[1] += by;
+    };
+    turn(&mut world, 120.0);
+    let (owner, instance) = character(&mut world);
+    world.reparent(owner, Some(folder)).unwrap();
+    let mut state = ComponentRuntimeState::default();
+    {
+        let mut c = world.get_mut::<CharacterComponent>(instance).unwrap();
+        c.orient_rotation_to_movement = true;
+        c.rotation_rate = 7200.0;
+        c.move_input = [1.0, 0.0];
+    }
+    let shown = |world: &World| world_transform_of(world, owner).unwrap();
+    tick(&mut world, &hub, &mut state, 30);
+    for _ in 0..60 {
+        turn(&mut world, 1.0);
+        tick(&mut world, &hub, &mut state, 1);
+    }
+    let facing = shown(&world).rotation[1];
+    assert!((facing + 90.0).abs() < 0.1, "to the right: {facing}");
+    let position = shown(&world).position;
+    assert!(
+        position[0] > 0.5 && position[2].abs() < 0.01,
+        "{position:?}"
+    );
 }
 
 #[test]
