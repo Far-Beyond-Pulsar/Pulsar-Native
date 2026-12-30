@@ -534,7 +534,8 @@ fn a_far_place_is_reached_over_ground_that_comes_on_the_way() {
         frames += 1;
         let on = level.on_planet(cart);
         went += on.distance(std::mem::replace(&mut before, on));
-        std::thread::sleep(Duration::from_millis(4));
+        // The ground is built beside this loop, which gets a game frame's time.
+        std::thread::sleep(Duration::from_millis(16));
     }
     println!("{went:.0} for {far:.0} m in {frames} frames");
     assert_eq!(agent::status(&level.world, agent), Status::Arrived);
