@@ -36,9 +36,6 @@ spec:
         - name: quic
           containerPort: 8443
           protocol: TCP
-        - name: udp
-          containerPort: 7000
-          protocol: UDP
         - name: metrics
           containerPort: 9090
           protocol: TCP
@@ -49,8 +46,6 @@ spec:
           value: "0.0.0.0:8080"
         - name: PULSAR_QUIC_BIND
           value: "0.0.0.0:8443"
-        - name: PULSAR_UDP_BIND
-          value: "0.0.0.0:7000"
         - name: PULSAR_DATABASE_URL
           valueFrom:
             secretKeyRef:
