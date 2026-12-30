@@ -733,6 +733,7 @@ pulsar_treads                      = { path = "crates/core/pulsar_treads" }
 pulsar_localization                = { path = "crates/core/pulsar_localization" }
 pulsar_liquids                     = { path = "crates/core/pulsar_liquids" }
 pulsar_movie                       = { path = "crates/core/pulsar_movie" }
+pulsar_keyframes                   = { path = "crates/core/pulsar_keyframes" }
 pulsar_timeline                    = { path = "crates/core/pulsar_timeline" }
 pulsar_settings                    = { path = "crates/core/pulsar_settings" }
 engine_backend                     = { path = "crates/core/engine_backend" }

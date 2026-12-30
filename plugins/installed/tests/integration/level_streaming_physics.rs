@@ -397,3 +397,124 @@ fn a_mesh_whose_slots_the_level_does_not_list_leaves() {
     assert_eq!(paint("painted").as_deref(), Some("materials/limestone.mat"));
     assert_ne!(paint("near").as_deref(), Some("materials/limestone.mat"));
 }
+
+/// The floor is made of meshes: a collider of what its object shows, one of what
+/// is under it, and one that names the file. A body that falls, one that a script
+/// puts far away and one that flies have it under them, or stay where they are
+/// until it is loaded.
+#[test]
+fn a_floor_made_of_meshes_is_solid_when_a_body_gets_there() {
+    let _project = session();
+    let project = tempfile::tempdir().unwrap();
+    let cube = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../vendor/meshes/component/primitives/SM_Cube.mesh"
+    );
+    // Files of their own: a tile's is loaded when that comes in.
+    let far = |n: i32| (n % 10 + 10) % 10;
+    for n in 0..10 {
+        std::fs::copy(cube, project.path().join(format!("cube{n}.mesh"))).unwrap();
+    }
+    let content = ContentRoot::project(project.path());
+    pulsar_game::standalone::prepare_engine(&content).unwrap();
+    pulsar_content::set_current(Some(content));
+    let reach = engine_backend::scene::asset_geometry::asset_geometry("cube0.mesh").unwrap();
+    let half = reach.vertices[0][1].abs();
+    let shown = |n: i32| {
+        let mesh = json!({ "mesh_asset": format!("cube{}.mesh", far(n)) });
+        component("StaticMeshComponent", mesh)
+    };
+    let solid = |mesh: Option<String>| {
+        let shape = json!({ "shape": "TriangleMesh", "mesh": mesh.unwrap_or_default() });
+        component("ColliderComponent", shape)
+    };
+    let scale = json!([
+        10.0 / f64::from(half),
+        0.5 / f64::from(half),
+        10.0 / f64::from(half)
+    ]);
+    let mut objects: Vec<Value> = Vec::new();
+    for n in -150..150_i32 {
+        let id = format!("tile{n}");
+        let place = [f64::from(n) * TILE, -0.5, 0.0];
+        match n.rem_euclid(3) {
+            0 => {
+                let mut tile = at(&id, place, vec![solid(None), shown(n)]);
+                tile["transform"]["scale"] = scale.clone();
+                objects.push(tile);
+            }
+            1 => {
+                objects.push(at(&id, place, vec![solid(None)]));
+                let mut part = at(&format!("{id} part"), [0.0; 3], vec![shown(n)]);
+                part["parent"] = json!(id);
+                part["transform"]["scale"] = scale.clone();
+                objects.push(part);
+            }
+            _ => {
+                let file = format!("cube{}.mesh", far(n));
+                let mut tile = at(&id, place, vec![solid(Some(file))]);
+                tile["transform"]["scale"] = scale.clone();
+                objects.push(tile);
+            }
+        }
+    }
+    let flight = json!({ "linear_velocity": [100.0, 0.0, 0.0], "linear_damping": 0.0 });
+    objects.push(at("flying", [600.0, 0.6, 0.0], vec![ball(), body(flight)]));
+    for (n, id) in ["resting0", "resting1", "resting2"].iter().enumerate() {
+        let x = -2000.0 + n as f64 * TILE;
+        objects.push(at(id, [x, 0.6, 0.0], vec![ball(), body(json!({}))]));
+    }
+    let hits = vec![ball(), body(json!({}))];
+    objects.push(at("traveller", [0.0, 1.0, 5.0], hits));
+    let level = json!({
+        "version": "2.3", "objects": objects, "components": {}, "metadata": {},
+        "world_settings": {
+            "level_streaming": true, "streaming_cell_size": 32.0, "streaming_load_range": 100.0
+        },
+    });
+    std::fs::write(project.path().join("a.level"), level.to_string()).unwrap();
+
+    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 0);
+    game.request_level("a.level");
+    game.process_level_requests().expect("it loads");
+    let (_, cells) = game.level_streaming().expect("it streams").cells();
+    assert!(cells > 50, "the floor streams: {cells}");
+
+    let start = position(&game, "flying")[0];
+    let mut traveller = 0.0;
+    let mut most = 0;
+    for step in 0..400 {
+        if step % 100 == 60 {
+            // One tile further each time, so that it is on each kind.
+            traveller = 1500.0 + f64::from(step);
+            let store = game.scene_store.read();
+            let entity = store.world.entity_for("traveller").unwrap();
+            let mut there = store.world.get::<Transform>(entity).unwrap().load();
+            there.position = [(traveller / TILE).round() * TILE, 1.0, 5.0];
+            traveller = there.position[0];
+            write_transforms(&store.world, &[(entity, there)]);
+        }
+        tick(&mut game);
+        // Real time passes for the files that are read.
+        std::thread::sleep(std::time::Duration::from_millis(2));
+        for id in ["resting0", "resting1", "resting2", "flying", "traveller"] {
+            let [x, y, _] = position(&game, id);
+            assert!(
+                y > 0.4,
+                "{id} fell through the floor at {x}: {y} in tick {step}"
+            );
+        }
+        most = most.max(game.level_streaming().unwrap().cells().0);
+    }
+    for id in ["resting0", "resting1", "resting2", "traveller"] {
+        let y = position(&game, id)[1];
+        assert!((y - 0.5).abs() < 0.05, "{id} lies on the floor: {y}");
+    }
+    assert!((position(&game, "traveller")[0] - traveller).abs() < 1.0);
+    let flown = position(&game, "flying")[0] - start;
+    assert!(flown > 100.0, "it did not wait all the time: {flown}");
+    assert!(
+        most < cells / 2,
+        "most of the level was out: {most} of {cells}"
+    );
+}
