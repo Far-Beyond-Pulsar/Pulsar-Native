@@ -145,7 +145,7 @@ fn cache() -> &'static Mutex<Arc<Cache>> {
 /// move their clock in steps of some milliseconds.
 fn may_change_unseen(modified: u128, now: u128) -> bool {
     const SECOND: u128 = 1_000_000_000;
-    let step = if modified % SECOND == 0 {
+    let step = if modified.is_multiple_of(SECOND) {
         3 * SECOND
     } else {
         SECOND / 20
