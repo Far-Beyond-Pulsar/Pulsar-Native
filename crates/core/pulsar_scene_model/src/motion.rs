@@ -137,6 +137,33 @@ pub struct Mirrored {
     pub carried: [f32; 3],
 }
 
+/// On a character that a player controls over a network
+/// ([`Piloted`](crate::piloted::Piloted)): how far its animation has taken it
+/// (root motion) that no step has walked yet. What animates it does not move
+/// it then, and what makes its steps takes this into them, so that both
+/// machines walk it and a correction plays it again.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Drawn(Vec3);
+
+/// The most that waits to be walked, metres: more is a teleport, and no
+/// animation's.
+const MOST_DRAWN: f32 = 5.0;
+
+impl Drawn {
+    /// The animation takes it `by` further, in the world's axes.
+    pub fn add(&mut self, by: [f32; 3]) {
+        let by = Vec3::from(by);
+        if by.is_finite() {
+            self.0 = (self.0 + by).clamp_length_max(MOST_DRAWN);
+        }
+    }
+
+    /// What waits, which the caller walks now.
+    pub fn take(&mut self) -> Vec3 {
+        std::mem::take(&mut self.0)
+    }
+}
+
 /// How long the velocity takes to get most of the way to a new one, seconds.
 const STEADY: f32 = 0.05;
 /// An object that goes further at once, in metres, was put there.

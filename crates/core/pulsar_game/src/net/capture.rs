@@ -531,7 +531,7 @@ impl Server {
         for instance in changed {
             let owner = attachments::owner_of(world, instance);
             let object = owner.filter(|owner| !new.contains(owner));
-            let Some(object) = object.and_then(|owner| self.objects.get(&owner)) else {
+            let Some(object) = object.and_then(|owner| self.objects.get_mut(&owner)) else {
                 continue;
             };
             let to = object.seen.audience();
