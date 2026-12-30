@@ -6,6 +6,7 @@
 
 mod snapshot;
 
+use crate::tokens;
 use std::time::Duration;
 
 use super::{
@@ -60,7 +61,7 @@ fn section_header(label: &str, fg: Hsla, border: Hsla) -> impl IntoElement {
     v_flex()
         .w_full()
         .gap_0()
-        .pt(px(2.))
+        .pt_0p5()
         .child(
             div()
                 .text_xs()
@@ -68,7 +69,7 @@ fn section_header(label: &str, fg: Hsla, border: Hsla) -> impl IntoElement {
                 .text_color(fg.opacity(0.45))
                 .child(label.to_uppercase()),
         )
-        .child(div().w_full().h(px(1.)).mt(px(4.)).bg(border))
+        .child(div().w_full().h(px(1.)).mt_1().bg(border))
 }
 
 /// Compact key → value row.
@@ -83,7 +84,7 @@ fn kv_row(
         .w_full()
         .justify_between()
         .items_center()
-        .py(px(2.))
+        .py_0p5()
         .child(
             div()
                 .text_xs()
@@ -121,7 +122,7 @@ fn status_row(
         .w_full()
         .justify_between()
         .items_center()
-        .py(px(2.))
+        .py_0p5()
         .child(
             div()
                 .text_xs()
@@ -148,8 +149,8 @@ fn status_row(
 /// Inline pill badge.
 fn pill(label: impl Into<String>, text_c: Hsla, bg_c: Hsla) -> impl IntoElement {
     div()
-        .px(px(6.))
-        .py(px(2.))
+        .px_1p5()
+        .py_0p5()
         .rounded_full()
         .bg(bg_c)
         .text_xs()
@@ -243,7 +244,11 @@ fn render_header(snapshot: &DevSnapshot, p: &Palette) -> impl IntoElement {
             h_flex()
                 .gap_2()
                 .items_center()
-                .child(Icon::new(IconName::Bug).size(px(15.)).text_color(accent))
+                .child(
+                    Icon::new(IconName::Bug)
+                        .size(tokens::ICON_BUTTON)
+                        .text_color(accent),
+                )
                 .child(
                     div()
                         .text_sm()
@@ -517,7 +522,7 @@ fn render_multiuser_section(mu: &MultiuserSnapshot, p: &Palette) -> impl IntoEle
                 .w_full()
                 .justify_between()
                 .items_center()
-                .py(px(2.))
+                .py_0p5()
                 .child(
                     div()
                         .text_xs()
@@ -604,11 +609,11 @@ fn render_row_list(title: &str, rows: Vec<String>, p: &Palette) -> impl IntoElem
         .gap_1()
         .child(section_header(title, fg, border))
         .when(rows.is_empty(), |el| {
-            el.child(div().text_xs().text_color(muted).py(px(2.)).child("None"))
+            el.child(div().text_xs().text_color(muted).py_0p5().child("None"))
         })
         .children(
             rows.into_iter()
                 .take(6)
-                .map(|r| div().text_xs().text_color(fg).py(px(1.)).child(r)),
+                .map(|r| div().text_xs().text_color(fg).py_0p5().child(r)),
         )
 }

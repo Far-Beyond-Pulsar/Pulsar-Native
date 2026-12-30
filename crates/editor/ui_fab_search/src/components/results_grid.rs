@@ -121,28 +121,28 @@ pub fn render_results_grid(
                                             })
                                             .when(is_sp, |el| el.child(
                                                 div().absolute().top(px(6.0)).left(px(6.0))
-                                                    .px_2().py(px(2.0)).rounded_full()
+                                                    .px_2().py_0p5().rounded_full()
                                                     .bg(gpui::rgb(0xFACC15))
-                                                    .text_xs().font_bold().text_color(gpui::rgb(0x000000))
+                                                    .text_xs().font_semibold().text_color(gpui::rgb(0x000000))
                                                     .child("STAFF PICK")
                                             ))
                                             .when(is_dl, |el| el.child(
                                                 div().absolute().bottom(px(6.0)).right(px(6.0))
-                                                    .px_2().py(px(2.0)).rounded_full()
+                                                    .px_2().py_0p5().rounded_full()
                                                     .bg(gpui::rgb(0x22C55E))
-                                                    .text_xs().font_bold().text_color(gpui::rgb(0xFFFFFF))
+                                                    .text_xs().font_semibold().text_color(gpui::rgb(0xFFFFFF))
                                                     .child("DOWNLOADABLE")
                                             ))
                                             .when(is_anim, |el| el.child(
                                                 div().absolute().bottom(px(6.0)).left(px(6.0))
-                                                    .px_2().py(px(2.0)).rounded_full()
+                                                    .px_2().py_0p5().rounded_full()
                                                     .bg(gpui::rgb(0x6366F1))
-                                                    .text_xs().font_bold().text_color(gpui::rgb(0xFFFFFF))
+                                                    .text_xs().font_semibold().text_color(gpui::rgb(0xFFFFFF))
                                                     .child("ANIMATED")
                                             ))
                                     )
                                     .child(div().p_3().child(v_flex().gap_1()
-                                        .child(div().text_sm().font_bold().text_color(fg).line_clamp(2).child(name))
+                                        .child(div().text_sm().font_semibold().text_color(fg).line_clamp(2).child(name))
                                         .child(div().text_xs().text_color(muted_fg).child(subtitle))
                                         .child(h_flex().gap_3().items_center().mt_1()
                                             .child(div().text_xs().text_color(muted_fg).child(format!("{} views", views)))
@@ -166,12 +166,12 @@ pub fn render_results_grid(
                                     .into_any_element()
                             }).collect();
 
-                            h_flex().px_4().py(px(8.0)).gap_4().items_start()
+                            h_flex().px_4().py_2p5().gap_4().items_start()
                                 .children(row_cards)
                                 .into_any_element()
 
                         } else if row_idx < res_rows + s_rows {
-                            h_flex().px_4().py(px(8.0)).gap_4().items_start()
+                            h_flex().px_4().py_2p5().gap_4().items_start()
                                 .children((0..cols).map(|i| {
                                     div()
                                         .id(SharedString::from(format!("skel-{}-{}", row_idx, i)))

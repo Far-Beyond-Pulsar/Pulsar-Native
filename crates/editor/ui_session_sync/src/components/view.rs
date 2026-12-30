@@ -11,6 +11,7 @@ use ui::{
     spinner::Spinner,
     v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Selectable as _, Sizable as _,
 };
+use ui_common::chrome;
 
 use super::{
     kit::{icon_tile, identity_header, path_cell, pill, state_card, tones},
@@ -150,13 +151,13 @@ impl JoinScreen {
                     "join-retry",
                     Button::new("join-retry")
                         .label("Try again")
-                        .icon(IconName::RefreshDouble)
+                        .icon(IconName::Refresh)
                         .primary()
                         .on_click(cx.listener(|this, _, _, cx| this.compare(cx))),
                 )
                 .into_any_element();
                 (
-                    icon_tile(IconName::XmarkCircle, theme.danger, 52.0).into_any_element(),
+                    icon_tile(IconName::CircleX, theme.danger, 52.0).into_any_element(),
                     "The sync didn't finish".to_owned(),
                     "No file is left half written. Trying again compares afresh.".to_owned(),
                     vec![body.into_any_element()],
@@ -255,7 +256,7 @@ impl JoinScreen {
         } else {
             (
                 theme.warning,
-                IconName::WarningTriangle,
+                IconName::TriangleAlert,
                 format!(
                     "{} {} your choice. Newer on your side: {}{}. Newer on the host: {}{}.",
                     format::count(conflicts),
@@ -302,14 +303,7 @@ impl JoinScreen {
                     .on_click(cx.listener(move |this, _, _, cx| this.choose_all(choice, cx))),
             )
         };
-        v_flex()
-            .w_full()
-            .flex_none()
-            .gap_2()
-            .px_4()
-            .py_2()
-            .border_b_1()
-            .border_color(theme.border)
+        chrome::stacked_header(cx)
             .child(
                 h_flex()
                     .w_full()

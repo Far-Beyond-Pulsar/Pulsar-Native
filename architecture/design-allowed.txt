@@ -1,0 +1,42 @@
+# What still breaks the editor's design rules (docs, engine-dev/editor/design-system.md): how often, which
+# rule, and where. `just arch` fails when a count rises. After fixing some, lower the counts with
+# `cargo repo-check design --update`; never raise one by hand.
+1 spacing crates/editor/ui_build/src/configurator/form.rs
+1 spacing crates/editor/ui_build/src/configurator/platforms.rs
+1 icon-size crates/editor/ui_build/src/publisher.rs
+1 spacing crates/editor/ui_common/src/credits.rs
+1 spacing crates/editor/ui_common/src/menu/mod.rs
+1 tooltip crates/editor/ui_common/src/properties_inspector.rs
+2 spacing crates/editor/ui_common/src/reflected_list.rs
+1 spacing crates/editor/ui_core/src/app/agent_chat_panel/render_header.rs
+1 spacing crates/editor/ui_core/src/app/agent_chat_panel/render_items.rs
+6 spacing crates/editor/ui_core/src/app/agent_chat_panel/render_regions.rs
+1 tooltip crates/editor/ui_core/src/app/footer.rs
+1 spacing crates/editor/ui_core/src/app/nav_sidebar/content.rs
+1 icon-size crates/editor/ui_core/src/app/nav_sidebar/render.rs
+2 spacing crates/editor/ui_core/src/app/nav_sidebar/render.rs
+1 spacing crates/editor/ui_documentation/src/components/content.rs
+1 spacing crates/editor/ui_documentation/src/components/sidebar.rs
+1 icon-size crates/editor/ui_file_manager/src/components/file_list/grid.rs
+2 spacing crates/editor/ui_file_manager/src/components/file_list/grid.rs
+1 icon-size crates/editor/ui_file_manager/src/components/file_list/list.rs
+2 spacing crates/editor/ui_file_manager/src/components/file_list/list.rs
+4 spacing crates/editor/ui_flamegraph/src/view/style.rs
+1 spacing crates/editor/ui_flamegraph/src/view/tables.rs
+2 spacing crates/editor/ui_git_manager/src/views/branches.rs
+2 spacing crates/editor/ui_git_manager/src/views/changes.rs
+2 spacing crates/editor/ui_git_manager/src/views/commit_detail.rs
+1 text-size crates/editor/ui_git_manager/src/views/common.rs
+2 spacing crates/editor/ui_level_editor/src/ui/viewport/overlays.rs
+3 spacing crates/editor/ui_loading_screen/src/screen/mod.rs
+1 icon-size crates/editor/ui_plugin_manager/src/components/plugin_card.rs
+2 spacing crates/editor/ui_problems/src/components/list.rs
+3 spacing crates/editor/ui_scene_inspector/src/components/browser.rs
+4 spacing crates/editor/ui_scene_inspector/src/components/byte_view.rs
+1 text-size crates/editor/ui_scene_inspector/src/components/byte_view.rs
+1 spacing crates/editor/ui_scene_inspector/src/components/field_list.rs
+1 icon-size crates/editor/ui_session_sync/src/components/kit.rs
+1 spacing crates/editor/ui_settings/src/components/sidebar.rs
+1 spacing crates/editor/ui_settings/src/components/temp_files.rs
+1 icon-size crates/editor/ui_shell/src/profile_dropdown.rs
+1 spacing crates/editor/ui_shell/src/profile_dropdown.rs

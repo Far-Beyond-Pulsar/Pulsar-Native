@@ -96,6 +96,21 @@ pub(crate) fn gather_hardware_profile(
     }
 }
 
+/// Loads the face of numbers and code (`ui_common::tokens::MONO`), which the
+/// engine brings: without it that text falls back to a proportional face on a
+/// machine that has not installed it.
+fn load_fonts(cx: &mut gpui::App) {
+    let Some(font) = crate::Assets::get(MONO_FONT) else {
+        tracing::warn!("the engine has no {MONO_FONT}");
+        return;
+    };
+    if let Err(error) = cx.text_system().add_fonts(vec![font.data]) {
+        tracing::warn!("{MONO_FONT} did not load: {error}");
+    }
+}
+
+const MONO_FONT: &str = "fonts/JetBrainsMono-Regular.ttf";
+
 /// Install the UI globals and initialize the UI crates, in dependency order.
 pub(crate) fn init_ui_stack(cx: &mut gpui::App) {
     // Installed before any init: window crates self-register into
@@ -108,6 +123,7 @@ pub(crate) fn init_ui_stack(cx: &mut gpui::App) {
 
     let t = std::time::Instant::now();
     ui::init(cx);
+    load_fonts(cx);
     tracing::info!("[GPUI startup] ui::init {}ms", t.elapsed().as_millis());
 
     let t = std::time::Instant::now();

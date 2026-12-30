@@ -6,12 +6,13 @@
 
 use engine_state::build_config::TargetPlatform;
 use gpui::{
-    AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px,
+    AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div,
 };
 use pulsar_platforms::{Install, Requirement, RequirementState, TargetContext, support_for};
 use rust_i18n::t;
 use ui::button::Button;
 use ui::{Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use ui_common::tokens;
 
 use super::installs::{Installs, State};
 use super::{BuildConfiguratorWindow, Palette};
@@ -167,8 +168,8 @@ fn row(
         .items_start()
         .child(
             div()
-                .pt(px(2.))
-                .child(Icon::new(icon).size(px(13.)).text_color(color)),
+                .pt_0p5()
+                .child(Icon::new(icon).size(tokens::ICON_ROW).text_color(color)),
         )
         .child(
             v_flex()

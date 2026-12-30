@@ -222,7 +222,7 @@ impl Render for MissionControlPanel {
                 TitleBar::new().child(
                     h_flex().flex_1().items_center().px_4().child(
                         div()
-                            .text_size(px(14.0))
+                            .text_base()
                             .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(theme.foreground)
                             .child("Mission Control"),

@@ -26,6 +26,7 @@ use ui::button::{Button, ButtonVariants as _};
 use ui::popover::Popover;
 use ui::scroll::{Scrollbar, ScrollbarState};
 use ui::{ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use ui_common::tokens;
 
 use crate::button::shorten;
 use crate::text::platform_label;
@@ -176,7 +177,7 @@ impl DevicePicker {
         let (border, muted) = (theme.border, theme.muted_foreground);
         h_flex()
             .px_3()
-            .py(px(6.))
+            .py_1p5()
             .gap_2()
             .items_center()
             .border_b_1()
@@ -233,13 +234,13 @@ impl DevicePicker {
             .id(SharedString::from(format!("device-{}", device.id)))
             .w_full()
             .px_3()
-            .py(px(6.))
+            .py_1p5()
             .gap_3()
             .items_center()
             .bg(if is_selected { active_bg } else { bg })
             .child(
                 Icon::new(device_icon(device.kind))
-                    .size(px(16.))
+                    .size(tokens::ICON_BAR)
                     .text_color(muted),
             )
             .child(
@@ -266,7 +267,11 @@ impl DevicePicker {
                     ),
             )
             .when(is_selected, |el| {
-                el.child(Icon::new(IconName::Check).size(px(14.)).text_color(fg))
+                el.child(
+                    Icon::new(IconName::Check)
+                        .size(tokens::ICON_BUTTON)
+                        .text_color(fg),
+                )
             });
         if compatible {
             row.cursor_pointer()

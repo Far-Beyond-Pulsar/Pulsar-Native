@@ -66,7 +66,7 @@ where
                     .items_center()
                     .rounded(px(6.0))
                     .bg(theme.muted.opacity(0.1))
-                    .p(px(2.0))
+                    .p_0p5()
                     .gap_1();
 
                 for (opt_label, opt_value) in options {
@@ -121,6 +121,7 @@ where
                             .child(
                                 Button::new(format!("{id}_dec"))
                                     .icon(IconName::Minus)
+                                    .tooltip("Decrease")
                                     .small()
                                     .ghost()
                                     .disabled(value <= min)
@@ -147,6 +148,7 @@ where
                             .child(
                                 Button::new(format!("{id}_inc"))
                                     .icon(IconName::Plus)
+                                    .tooltip("Increase")
                                     .small()
                                     .ghost()
                                     .disabled(value >= max)

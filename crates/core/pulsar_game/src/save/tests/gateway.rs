@@ -115,7 +115,7 @@ impl World {
         }
     }
 
-    fn tick(&mut self) {
+    pub fn tick(&mut self) {
         let games = self.zones.iter_mut().flatten().chain(&mut self.players);
         for game in games {
             game.tick_once();
