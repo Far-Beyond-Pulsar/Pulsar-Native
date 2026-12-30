@@ -442,7 +442,7 @@ mod tests {
             next.graphics_setting_in(config_b, "graphics.bloom_enabled"),
             Some(SettingValue::Toggle(true))
         );
-        assert!(!file.exists());
+        assert!(!engine_fs::virtual_fs::is_file(&file));
     }
 
     #[test]
