@@ -1,0 +1,960 @@
+{
+  "version": "2.2",
+  "objects": [
+    {
+      "id": "world",
+      "name": "World",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "hero",
+      "name": "Hero",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -10,
+          0.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "ground_left",
+      "name": "Ground Left",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -6,
+          -1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "ground_right",
+      "name": "Ground Right",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          11,
+          -1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "wall_left",
+      "name": "Wall Left",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -12.5,
+          3,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "wall_right",
+      "name": "Wall Right",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          16.5,
+          3,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "ledge_low",
+      "name": "Ledge Low",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -5,
+          1.55,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "ledge_high",
+      "name": "Ledge High",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -2,
+          3.15,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "platform",
+      "name": "Moving Platform",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          4.6,
+          -0.25,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "gem_1",
+      "name": "Gem 1",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -8,
+          0.6,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "gem_2",
+      "name": "Gem 2",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -5,
+          2.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "gem_3",
+      "name": "Gem 3",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          -2,
+          4.1,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "gem_4",
+      "name": "Gem 4",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          9,
+          0.6,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "flag",
+      "name": "Flag",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          13.5,
+          1.0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "pit",
+      "name": "Pit",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          3,
+          -3.5,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    },
+    {
+      "id": "rules",
+      "name": "Rules",
+      "object_type": "Empty",
+      "transform": {
+        "position": [
+          0,
+          0,
+          0
+        ],
+        "rotation": [
+          0,
+          0,
+          0
+        ],
+        "scale": [
+          1,
+          1,
+          1
+        ]
+      },
+      "visible": true,
+      "locked": false,
+      "parent": null,
+      "props": {}
+    }
+  ],
+  "components": {
+    "world": [
+      {
+        "class_name": "World2DComponent",
+        "enabled": true,
+        "data": {
+          "background": [
+            0.02,
+            0.03,
+            0.07,
+            1.0
+          ],
+          "show_grid": false
+        }
+      }
+    ],
+    "hero": [
+      {
+        "class_name": "Sprite2DComponent",
+        "enabled": true,
+        "data": {
+          "tint": [
+            0.95,
+            0.55,
+            0.1,
+            1.0
+          ],
+          "width": 0.8,
+          "height": 1.0,
+          "sorting_layer": 0,
+          "order_in_layer": 10
+        }
+      },
+      {
+        "class_name": "RigidBody2DComponent",
+        "enabled": true,
+        "data": {
+          "body_type": "Dynamic",
+          "fixed_rotation": true
+        }
+      },
+      {
+        "class_name": "Collider2DComponent",
+        "enabled": true,
+        "data": {
+          "half_extents": [
+            0.4,
+            0.5
+          ],
+          "friction": 0.0
+        }
+      },
+      {
+        "class_name": "Character2DComponent",
+        "enabled": true,
+        "data": {
+          "walk_speed": 6.0,
+          "jump_speed": 11.0,
+          "camera_bounds_min": [
+            -13.0,
+            -3.0
+          ],
+          "camera_bounds_max": [
+            17.0,
+            11.0
+          ]
+        }
+      },
+      {
+        "class_name": "CameraComponent",
+        "enabled": true,
+        "data": {
+          "projection": "Orthographic",
+          "orthographic_size": 6.0
+        }
+      },
+      {
+        "class_name": "PlayerInputComponent",
+        "enabled": true,
+        "data": {
+          "mapping": "plugins/Gameplay/input/mappings/IMC_Default.inputmap"
+        }
+      },
+      {
+        "class_name": "ScoreComponent",
+        "enabled": true,
+        "data": {}
+      },
+      {
+        "class_name": "ClassInstance",
+        "enabled": true,
+        "data": {
+          "class": "",
+          "class_name": "Hero"
+        }
+      }
+    ],
+    "ground_left": [
+      {
+        "class_name": "Sprite2DComponent",
+        "enabled": true,
+        "data": {
+          "tint": [
+            0.16,
+            0.2,
+            0.28,
+            1.0
+          ],
+          "width": 12,
+          "height": 2,
+          "sorting_layer": 0,
+          "order_in_layer": 0
+        }
+      },
+      {
+        "class_name": "Collider2DComponent",
+        "enabled": true,
+        "data": {
+          "half_extents": [
+            6.0,
+            1.0
+          ],
+          "friction": 0.0
+        }
+      }
+    ],
+    "ground_right": [
+      {
+        "class_name": "Sprite2DComponent",
+        "enabled": true,
+        "data": {
+          "tint": [
+            0.16,
+            0.2,
+            0.28,
+            1.0
+          ],
+          "width": 10,
+          "height": 2,
+          "sorting_layer": 0,
+          "order_in_layer": 0
+        }
+      },
+      {
+        "class_name": "Collider2DComponent",
+        "enabled": true,
+        "data": {
+          "half_extents": [
+            5.0,
+            1.0
+          ],
+          "friction": 0.0
+        }
+      }
+    ],
+    "wall_left": [
+      {
+        "class_name": "Sprite2DComponent",
+        "enabled": true,
+        "data": {
+          "tint": [
+            0.16,
+            0.2,
+            0.28,
+            1.0
+          ],
+          "width": 1,
+          "height": 10,
+          "sorting_layer": 0,
+          "order_in_layer": 0
+        }
+      },
+      {
+        "class_name": "Collider2DComponent",
+        "enabled": true,
+        "data": {
+          "half_extents": [
+            0.5,
+            5.0
+          ],
+          "friction": 0.0
+        }
+      }
+    ],
+    "wall_right": [
+      {
+        "class_name": "Sprite2DComponent",
+        "enabled": true,
+        "data": {
+          "tint": [
+            0.16,
+            0.2,
+            0.28,
+            1.0
+          ],
+          "width": 1,
+          "height": 10,
+          "sorting_layer": 0,
+          "order_in_layer": 0
+        }
+      },
+      {
+        "class_name": "Collider2DComponent",
+        "enabled": true,
+        "data": {
+          "half_extents": [
+            0.5,
+            5.0
+          ],
+          "friction": 0.0
+        }
+      }
+    ],
+    "ledge_low": [
+      {
+        "class_name": "Sprite2DComponent",
+        "enabled": true,
+        "data": {
+          "tint": [
+            0.16,
+            0.2,
+            0.28,
+            1.0
+          ],
+          "width": 3,
+          "height": 0.5,
+          "sorting_layer": 0,
+          "order_in_layer": 0
+        }
+      },
+      {
+        "class_name": "Collider2DComponent",
+        "enabled": true,
+        "data": {
+          "half_extents": [
+            1.5,
+            0.25
+          ],
+          "friction": 0.0
+        }
+      }
+    ],
+    "ledge_high": [
+      {
+        "class_name": "Sprite2DComponent",
+        "enabled": true,
+        "data": {
+          "tint": [
+            0.16,
+            0.2,
+            0.28,
+            1.0
+          ],
+          "width": 2,
+          "height": 0.5,
+          "sorting_layer": 0,
+          "order_in_layer": 0
+        }
+      },
+      {
+        "class_name": "Collider2DComponent",
+        "enabled": true,
+        "data": {
+          "half_extents": [
+            1.0,
+            0.25
+          ],
+          "friction": 0.0
+        }
+      }
+    ],
+    "platform": [
+      {
+        "class_name": "Sprite2DComponent",
+        "enabled": true,
+        "data": {
+          "tint": [
+            0.45,
+            0.3,
+            0.75,
+            1.0
+          ],
+          "width": 2.0,
+          "height": 0.5,
+          "sorting_layer": 0,
+          "order_in_layer": 0
+        }
+      },
+      {
+        "class_name": "RigidBody2DComponent",
+        "enabled": true,
+        "data": {
+          "body_type": "Kinematic"
+        }
+      },
+      {
+        "class_name": "Collider2DComponent",
+        "enabled": true,
+        "data": {
+          "half_extents": [
+            1.0,
+            0.25
+          ]
+        }
+      },
+      {
+        "class_name": "ClassInstance",
+        "enabled": true,
+        "data": {
+          "class": "",
+          "class_name": "Mover"
+        }
+      }
+    ],
+    "gem_1": [
+      {
+        "class_name": "Sprite2DComponent",
+        "enabled": true,
+        "data": {
+          "tint": [
+            0.2,
+            0.85,
+            0.9,
+            1.0
+          ],
+          "width": 0.5,
+          "height": 0.5,
+          "sorting_layer": 0,
+          "order_in_layer": 5
+        }
+      },
+      {
+        "class_name": "Collider2DComponent",
+        "enabled": true,
+        "data": {
+          "half_extents": [
+            0.25,
+            0.25
+          ],
+          "sensor": true
+        }
+      },
+      {
+        "class_name": "ClassInstance",
+        "enabled": true,
+        "data": {
+          "class": "",
+          "class_name": "Gem"
+        }
+      }
+    ],
+    "gem_2": [
+      {
+        "class_name": "Sprite2DComponent",
+        "enabled": true,
+        "data": {
+          "tint": [
+            0.2,
+            0.85,
+            0.9,
+            1.0
+          ],
+          "width": 0.5,
+          "height": 0.5,
+          "sorting_layer": 0,
+          "order_in_layer": 5
+        }
+      },
+      {
+        "class_name": "Collider2DComponent",
+        "enabled": true,
+        "data": {
+          "half_extents": [
+            0.25,
+            0.25
+          ],
+          "sensor": true
+        }
+      },
+      {
+        "class_name": "ClassInstance",
+        "enabled": true,
+        "data": {
+          "class": "",
+          "class_name": "Gem"
+        }
+      }
+    ],
+    "gem_3": [
+      {
+        "class_name": "Sprite2DComponent",
+        "enabled": true,
+        "data": {
+          "tint": [
+            0.2,
+            0.85,
+            0.9,
+            1.0
+          ],
+          "width": 0.5,
+          "height": 0.5,
+          "sorting_layer": 0,
+          "order_in_layer": 5
+        }
+      },
+      {
+        "class_name": "Collider2DComponent",
+        "enabled": true,
+        "data": {
+          "half_extents": [
+            0.25,
+            0.25
+          ],
+          "sensor": true
+        }
+      },
+      {
+        "class_name": "ClassInstance",
+        "enabled": true,
+        "data": {
+          "class": "",
+          "class_name": "Gem"
+        }
+      }
+    ],
+    "gem_4": [
+      {
+        "class_name": "Sprite2DComponent",
+        "enabled": true,
+        "data": {
+          "tint": [
+            0.2,
+            0.85,
+            0.9,
+            1.0
+          ],
+          "width": 0.5,
+          "height": 0.5,
+          "sorting_layer": 0,
+          "order_in_layer": 5
+        }
+      },
+      {
+        "class_name": "Collider2DComponent",
+        "enabled": true,
+        "data": {
+          "half_extents": [
+            0.25,
+            0.25
+          ],
+          "sensor": true
+        }
+      },
+      {
+        "class_name": "ClassInstance",
+        "enabled": true,
+        "data": {
+          "class": "",
+          "class_name": "Gem"
+        }
+      }
+    ],
+    "flag": [
+      {
+        "class_name": "Sprite2DComponent",
+        "enabled": true,
+        "data": {
+          "tint": [
+            0.3,
+            0.9,
+            0.35,
+            1.0
+          ],
+          "width": 0.4,
+          "height": 2.0,
+          "sorting_layer": 0,
+          "order_in_layer": 5
+        }
+      },
+      {
+        "class_name": "Collider2DComponent",
+        "enabled": true,
+        "data": {
+          "half_extents": [
+            0.2,
+            1.0
+          ],
+          "sensor": true
+        }
+      },
+      {
+        "class_name": "ClassInstance",
+        "enabled": true,
+        "data": {
+          "class": "",
+          "class_name": "Flag"
+        }
+      }
+    ],
+    "pit": [
+      {
+        "class_name": "Collider2DComponent",
+        "enabled": true,
+        "data": {
+          "half_extents": [
+            4.0,
+            0.5
+          ],
+          "sensor": true
+        }
+      },
+      {
+        "class_name": "ClassInstance",
+        "enabled": true,
+        "data": {
+          "class": "",
+          "class_name": "Pit"
+        }
+      }
+    ],
+    "rules": [
+      {
+        "class_name": "ClassInstance",
+        "enabled": true,
+        "data": {
+          "class": "",
+          "class_name": "Rules"
+        }
+      }
+    ]
+  },
+  "metadata": {},
+  "world_settings": {
+    "physics_enabled": true,
+    "gravity2d_x": 0.0,
+    "gravity2d_y": -25.0,
+    "render_pipeline": "plugins/Default Pipelines/default/Sprites2D.rendergraph",
+    "pipeline_version": 1
+  }
+}

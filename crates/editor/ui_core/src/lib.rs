@@ -99,7 +99,9 @@ pub fn init(cx: &mut gpui::App) {
     // history. Text fields keep their own, more
     // specific bindings.
     plugin_editor_api::bind_undo_keys(cx);
-    // The keys of the level editor's tool modes, plugins' included.
+    // The level editor's keys, then those of its tool modes, plugins'
+    // included, which win on the same keystroke.
+    ui_level_editor::extend::bind_level_editor_shortcuts(cx);
     ui_level_editor::extend::bind_mode_shortcuts(cx);
     ui_level_editor::extend::bind_clipboard_shortcuts(cx);
 
