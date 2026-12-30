@@ -972,7 +972,7 @@ impl ProjectSettings {
                 engine_fs::virtual_fs::create_dir_all(parent)?;
             }
 
-            engine_fs::virtual_fs::write_file(&path, format!("{header}{body}").as_bytes())?;
+            engine_fs::virtual_fs::save_file(&path, format!("{header}{body}").as_bytes())?;
             written.push(owner_path);
         }
 

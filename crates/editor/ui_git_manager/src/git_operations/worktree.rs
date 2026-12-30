@@ -177,7 +177,7 @@ pub fn append_to_gitignore(repo_path: &Path, line: &str) -> Result<(), git2::Err
             "\n"
         };
         local
-            .write_file(
+            .write_file_atomically(
                 &gitignore,
                 format!("{}{}{}\n", existing, separator, line).as_bytes(),
             )

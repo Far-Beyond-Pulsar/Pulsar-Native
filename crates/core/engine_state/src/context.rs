@@ -136,7 +136,7 @@ impl NewProjectContent {
                     continue;
                 }
             }
-            match engine_fs::virtual_fs::write_file(&dst, bytes) {
+            match engine_fs::virtual_fs::save_file(&dst, bytes) {
                 Ok(()) => tracing::debug!("Starter asset written: {}", dst.display()),
                 Err(error) => tracing::warn!("Could not write {}: {error}", dst.display()),
             }

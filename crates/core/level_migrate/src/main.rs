@@ -305,7 +305,7 @@ fn migrate_file(path: &Path, project: Option<&Path>) -> Result<(), String> {
     if report.migrated > 0 || classes_changed {
         let pretty = serde_json::to_string_pretty(&root)
             .map_err(|e| format!("failed to serialize result: {e}"))?;
-        engine_fs::virtual_fs::write_file(path, pretty.as_bytes())
+        engine_fs::virtual_fs::save_file(path, pretty.as_bytes())
             .map_err(|e| format!("failed to write {}: {e}", path.display()))?;
         println!("  wrote repaired file to {}", path.display());
     } else {
