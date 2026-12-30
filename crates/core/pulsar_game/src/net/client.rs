@@ -693,7 +693,7 @@ impl Client {
     fn look(&mut self, game: &TickLoop) {
         let store = game.scene_store.read_traced();
         let camera =
-            crate::camera_selection::select_world_camera(&store, game.view_targets().local());
+            crate::camera_selection::select_world_camera(&store, game.view_targets().local_view());
         if let Some(camera) = camera {
             self.remote.look_from(camera.position.to_array());
         }
