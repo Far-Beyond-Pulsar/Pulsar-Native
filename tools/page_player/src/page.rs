@@ -1,7 +1,5 @@
 //! The page's module: a game that joins.
 
-use std::io::Write;
-
 use pulsar_game::tick::TickLoop;
 use wasm_bindgen::prelude::*;
 
@@ -10,28 +8,7 @@ use crate::seen::{game, Seen};
 #[wasm_bindgen]
 extern "C" {
     #[wasm_bindgen(js_namespace = console)]
-    fn log(line: &str);
-    #[wasm_bindgen(js_namespace = console)]
     fn error(line: &str);
-}
-
-/// The engine's log, in the browser's console.
-struct Console(Vec<u8>);
-
-impl Write for Console {
-    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
-        self.0.extend_from_slice(bytes);
-        Ok(bytes.len())
-    }
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
-impl Drop for Console {
-    fn drop(&mut self) {
-        log(String::from_utf8_lossy(&self.0).trim_end());
-    }
 }
 
 /// What a game's entry does first in a browser (the web platform plugin).
@@ -43,6 +20,7 @@ fn begin() {
     // registration.
     unsafe { __wasm_call_ctors() };
     std::panic::set_hook(Box::new(|panic| error(&panic.to_string())));
+    let _ends_nothing = pulsar_game::log::start();
     profiling_impl::install_static();
     scenedb_impl::install_static();
 }

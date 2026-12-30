@@ -7,15 +7,15 @@ description = "Load-tests a game's multiplayer server: a headless server and man
 
 [dependencies]
 clap = { workspace = true }
-engine_backend = { workspace = true }
+engine_backend = { path = "../../crates/core/engine_backend", default-features = false }
 engine_fs = { workspace = true }
 engine_state = { workspace = true }
 # What thinks with `--npcs`, as a server has it.
-npcs_plugin = { workspace = true }
+npcs_plugin = { path = "../../plugins/vendor/npcs", default-features = false }
 pulsar_class = { workspace = true }
 pulsar_core = { workspace = true }
-# As a dedicated server has it: no renderer, no window.
-pulsar_game = { workspace = true }
+# As a dedicated server has it: no renderer, no window. Not from the workspace, which would turn the default features on.
+pulsar_game = { path = "../../crates/core/pulsar_game", default-features = false }
 pulsar_net = { workspace = true }
 pulsar_scenedb = { workspace = true }
 pulsar_settings = { workspace = true }
