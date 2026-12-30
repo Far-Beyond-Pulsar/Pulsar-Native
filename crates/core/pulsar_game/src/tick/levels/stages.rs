@@ -294,6 +294,10 @@ impl TickLoop {
         let of_save = saved.as_ref().map(|saved| &saved.save);
         let set = of_save.map_or_else(Default::default, |save| save.layers.clone());
         let zone = self.zone_of_level();
+        if zone.is_some() {
+            let mut store = self.scene_store.write_traced();
+            pulsar_class::replication::share_out(&mut store.world);
+        }
         {
             let world = &self.scene_store.read_traced().world;
             missed::listen(world, cells.is_some());
