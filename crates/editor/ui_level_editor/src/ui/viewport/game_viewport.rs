@@ -758,7 +758,15 @@ impl Render for GameViewport {
 
         div()
             .track_focus(&self.focus_handle)
-            .key_context("GameViewport")
+            // Captured, the game has the keys: the editor's shortcuts stay out.
+            .key_context(
+                if self.captured {
+                    format!("GameViewport {}", crate::extend::GAME_CAPTURE)
+                } else {
+                    "GameViewport".to_string()
+                }
+                .as_str(),
+            )
             .size_full()
             .relative()
             .bg(gpui::rgb(0x000000))
