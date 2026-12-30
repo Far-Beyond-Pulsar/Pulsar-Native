@@ -387,6 +387,12 @@ mod tests {
         PathBuf::from(if cfg!(windows) { "C:/proj" } else { "/proj" })
     }
 
+    /// An absolute path, whatever the platform calls one: `C:/o.png` is
+    /// relative on Linux and macOS, and relative paths need a project.
+    fn abs(name: &str) -> String {
+        std::env::temp_dir().join(name).display().to_string()
+    }
+
     #[test]
     fn defaults_are_2560_by_1440_png_hiding_the_editor() {
         let plan = plan(&json!({}), Some(&project()), 7).unwrap();
@@ -401,29 +407,24 @@ mod tests {
 
     #[test]
     fn the_extension_picks_the_format_and_quality() {
-        let plan = plan(
-            &json!({"path": "C:/out/a.JPG", "jpeg_quality": 70}),
-            None,
-            1,
-        )
-        .unwrap();
+        let plan = plan(&json!({"path": abs("a.JPG"), "jpeg_quality": 70}), None, 1).unwrap();
         assert_eq!(plan.format, ScreenshotFormat::Jpeg(70));
-        let error = super::plan(&json!({"path": "C:/out/a.bmp"}), None, 1).unwrap_err();
+        let error = super::plan(&json!({"path": abs("a.bmp")}), None, 1).unwrap_err();
         assert!(error.contains(".png, .jpg or .jpeg"), "{error}");
     }
 
     #[test]
     fn sizes_are_clamped_and_the_request_is_kept() {
         let plan = plan(
-            &json!({"path": "C:/o.png", "width": 40000, "height": 4}),
+            &json!({"path": abs("o.png"), "width": 40000, "height": 4}),
             None,
             1,
         )
         .unwrap();
         assert_eq!(plan.size, (MAX_SIDE, MIN_SIDE));
         assert_eq!(plan.requested, (40000, 4));
-        assert!(super::plan(&json!({"path": "C:/o.png", "width": 0}), None, 1).is_err());
-        assert!(super::plan(&json!({"path": "C:/o.png", "width": "wide"}), None, 1).is_err());
+        assert!(super::plan(&json!({"path": abs("o.png"), "width": 0}), None, 1).is_err());
+        assert!(super::plan(&json!({"path": abs("o.png"), "width": "wide"}), None, 1).is_err());
     }
 
     #[test]
@@ -436,7 +437,7 @@ mod tests {
     #[test]
     fn a_huge_jpeg_is_refused() {
         let error = plan(
-            &json!({"path": "C:/o.jpg", "width": 16000, "height": 16000}),
+            &json!({"path": abs("o.jpg"), "width": 16000, "height": 16000}),
             None,
             1,
         )
@@ -455,25 +456,25 @@ mod tests {
     #[test]
     fn flags_can_keep_the_editor_in() {
         let plan = plan(
-            &json!({"path": "C:/o.png", "hide_grid": false, "hide_overlays": false}),
+            &json!({"path": abs("o.png"), "hide_grid": false, "hide_overlays": false}),
             None,
             1,
         )
         .unwrap();
         assert!(!plan.hide_grid && plan.hide_gizmos && !plan.hide_overlays);
-        assert!(super::plan(&json!({"path": "C:/o.png", "hide_grid": "no"}), None, 1).is_err());
+        assert!(super::plan(&json!({"path": abs("o.png"), "hide_grid": "no"}), None, 1).is_err());
     }
 
     #[test]
     fn the_play_camera_has_the_games_own_size() {
         let shoot = |arguments: Value| plan(&arguments, None, 1);
-        let editor = shoot(json!({"path": "C:/o.png"})).unwrap();
+        let editor = shoot(json!({"path": abs("o.png")})).unwrap();
         assert_eq!(editor.camera, ScreenshotCamera::Editor);
-        let play = shoot(json!({"path": "C:/o.png", "camera": "play"})).unwrap();
+        let play = shoot(json!({"path": abs("o.png"), "camera": "play"})).unwrap();
         assert_eq!(play.camera, ScreenshotCamera::Play);
-        let sized = shoot(json!({"path": "C:/o.png", "camera": "play", "width": 640}));
+        let sized = shoot(json!({"path": abs("o.png"), "camera": "play", "width": 640}));
         assert!(sized.unwrap_err().contains("do not apply"));
-        assert!(shoot(json!({"path": "C:/o.png", "camera": "game"})).is_err());
+        assert!(shoot(json!({"path": abs("o.png"), "camera": "game"})).is_err());
     }
 
     #[test]

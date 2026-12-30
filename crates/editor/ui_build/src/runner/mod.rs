@@ -1146,6 +1146,8 @@ mod tests {
     /// A game built without a plugin of the project is built, and says so.
     #[test]
     fn what_a_build_leaves_out_of_the_game_is_said() {
+        // A build can be cancelled through the engine context.
+        engine_state::EngineContext::new().set_global();
         let dir = tempfile::tempdir().unwrap();
         let write = |path: &str, text: &str| {
             let path = dir.path().join(path);

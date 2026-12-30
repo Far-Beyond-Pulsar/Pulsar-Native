@@ -9,7 +9,8 @@
 //! The SDK is found by [`EngineSdk::locate`]:
 //!
 //! - `PULSAR_SDK`, when set (CI, tests, a custom install);
-//! - an install's `sdk/` (`pulsar_install_layout::InstallLayout::sdk_dir`):
+//! - an install's `sdk/` (`pulsar_install_layout::InstallLayout::sdk_dir`,
+//!   or `Contents/Resources/sdk` in a signed macOS app):
 //!   an **exported** SDK, normalized sources plus [`INDEX_FILE`], made by
 //!   [`EngineSdk::export`] in the release pipeline;
 //! - the source **checkout** the running engine was built in, found by
@@ -56,8 +57,12 @@ impl EngineSdk {
         }
         for dir in fs::executable_ancestors() {
             let install = pulsar_install_layout::InstallLayout::new(&dir).sdk_dir();
-            if fs::is_file(&install.join(INDEX_FILE)) {
-                return Self::at(&install);
+            // A signed macOS app keeps it in Contents/Resources: what is in
+            // Contents/MacOS is signed as code.
+            for sdk in [install, dir.join("Resources").join("sdk")] {
+                if fs::is_file(&sdk.join(INDEX_FILE)) {
+                    return Self::at(&sdk);
+                }
             }
             if is_checkout(&dir) {
                 return Self::at(&dir);
@@ -129,10 +134,20 @@ impl EngineSdk {
     }
 
     /// Export this SDK to `dest` (an install's `sdk/`): its packages,
-    /// normalized, and [`INDEX_FILE`].
+    /// normalized, and [`INDEX_FILE`]. Everything else in `dest` is removed,
+    /// so `dest` must be empty, absent, or an SDK exported before.
     pub fn export(&self, dest: &Path) -> Result<SdkIndex, SdkError> {
+        if !fs::is_file(&dest.join(INDEX_FILE)) && !fs::all_files(dest)?.is_empty() {
+            return Err(SdkError::Message(format!(
+                "{} is not empty and is not an exported SDK: export to an empty directory",
+                dest.display()
+            )));
+        }
         let (index, _) = self.index(None)?;
         mirror::mirror(&self.root, &index, None, dest, true)?;
+        // The mirror's record is for a project's copy, which is brought up to
+        // date in place; an exported SDK is only read.
+        fs::remove_file_and_empty_parents(&dest.join(mirror::RECORD_FILE), dest)?;
         fs::write(&dest.join(INDEX_FILE), index.to_json().as_bytes())?;
         Ok(index)
     }

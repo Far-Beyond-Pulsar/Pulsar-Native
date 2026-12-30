@@ -5,6 +5,9 @@ use collab::{DecodeError, Reader, Wire, Writer};
 pub const MAX_EDITS: usize = 256;
 pub const MAX_ID_LEN: usize = 128;
 pub const MAX_JSON_LEN: usize = 256 * 1024;
+/// Most bytes one [`Edit::Plugin`] carries. A frame holds 1 MiB, so a change
+/// bigger than this is sent as more than one op.
+pub const MAX_PLUGIN_DATA: usize = 512 * 1024;
 
 /// One edit. JSON payloads travel as text so the wire form needs no knowledge
 /// of any component's shape.
@@ -60,6 +63,15 @@ pub enum Edit {
     MoveSibling {
         id: String,
         after: Option<String>,
+    },
+    /// A change to what a plugin holds for an object and its node does not
+    /// say. `kind` names the plugin's handler and `data` is its own format;
+    /// applying it gives the data that takes it back
+    /// ([`crate::SceneBackend::plugin_apply`]).
+    Plugin {
+        id: String,
+        kind: String,
+        data: Vec<u8>,
     },
 }
 
@@ -147,6 +159,12 @@ impl Wire for Edit {
                 w.str(id);
                 put_opt(w, after);
             }
+            Edit::Plugin { id, kind, data } => {
+                w.u8(9);
+                w.str(id);
+                w.str(kind);
+                w.bytes(data);
+            }
         }
     }
 
@@ -189,6 +207,11 @@ impl Wire for Edit {
             8 => Edit::MoveSibling {
                 id: id(r)?,
                 after: get_opt(r, MAX_ID_LEN, "object id")?,
+            },
+            9 => Edit::Plugin {
+                id: id(r)?,
+                kind: r.string(MAX_ID_LEN, "plugin edit kind")?,
+                data: r.bytes(MAX_PLUGIN_DATA, "plugin edit")?.to_vec(),
             },
             _ => {
                 return Err(DecodeError::BadTag {
@@ -233,7 +256,8 @@ impl SceneOp {
                 | Edit::AddComponent { id, .. }
                 | Edit::RemoveComponent { id, .. }
                 | Edit::MoveComponent { id, .. }
-                | Edit::MoveSibling { id, .. } => id,
+                | Edit::MoveSibling { id, .. }
+                | Edit::Plugin { id, .. } => id,
             };
             if !out.contains(id) {
                 out.push(id.clone());
