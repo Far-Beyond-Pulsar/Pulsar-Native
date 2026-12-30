@@ -242,6 +242,32 @@ impl PreparedLevelFile {
         }
     }
 
+    /// Leave out the components that `drop` selects by their object's id and
+    /// their class.
+    pub fn drop_components(&mut self, drop: &dyn Fn(&str, &str) -> bool) {
+        let persisted = persisted_components(&self.file.components);
+        let mut left: Vec<(String, Value)> = Vec::new();
+        for object in &self.file.objects {
+            let mut records = component_records_of(&persisted, object);
+            let had = records.len();
+            records.retain(|record| !drop(&object.id, &record.class_name));
+            if records.len() != had {
+                let entries = records.into_iter().map(ComponentRecord::into_entry);
+                left.push((object.id.clone(), entries.collect()));
+            }
+        }
+        if left.is_empty() {
+            return;
+        }
+        let file = Arc::make_mut(&mut self.file);
+        if !file.components.is_object() {
+            file.components = Value::Object(Default::default());
+        }
+        for (id, entries) in left {
+            file.components[id.as_str()] = entries;
+        }
+    }
+
     /// This level's file with `prefix` before every object id, as a level that
     /// is shown under an object has them. Its component instances get ids made
     /// from `prefix` and their own ([`derived_instance_id`]): a world holds an

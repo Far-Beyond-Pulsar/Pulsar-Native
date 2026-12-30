@@ -396,6 +396,7 @@ fn prepare(
         prepared.settle_streaming_sizes();
     }
     let part = zone.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
+    let part = part.transpose().map_err(|e| e.to_string())?;
     let part = part.unwrap_or_default();
     let mut gone = HashSet::new();
     if let Some(saved) = &mut saved {

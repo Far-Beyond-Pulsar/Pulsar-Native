@@ -6,6 +6,7 @@ use std::sync::mpsc::{Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
+use engine_backend::scene::frames::frame_time;
 use engine_backend::scene::level_streaming::{layers, missed, StreamingSettings};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{HydrationProgress, LevelHydration};
@@ -270,7 +271,16 @@ impl TickLoop {
         if self.levels.active {
             self.end_level();
         }
-        self.expect_frames(None);
+        let kept = saved.as_ref().and_then(|saved| {
+            let kept = saved.save.frames.clone()?;
+            // In a level that is entered again they go on from where they were
+            // left: the game's time did not stop.
+            Some(match saved.game {
+                Some(_) => kept,
+                None => kept.from(frame_time(&self.scene_store.read_traced().world)),
+            })
+        });
+        self.expect_frames(kept);
         if let Some(driver) = &self.scripts {
             driver
                 .lock()

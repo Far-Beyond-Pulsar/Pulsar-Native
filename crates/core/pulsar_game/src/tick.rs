@@ -695,6 +695,7 @@ impl TickLoop {
             return time;
         }
         self.stats.mark(tick_stats::LEVEL_FLOW);
+        self.steer_frame_time(time.delta);
         self.pass_frame_time(time.delta);
         self.run_before_systems(time);
         self.run_schedule(to_scenedb_time(time));

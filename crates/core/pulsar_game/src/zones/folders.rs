@@ -9,6 +9,9 @@ use pulsar_scenedb::{Entity, World};
 /// their ids. A folder has no component, is no space of its own (a rigid frame or
 /// a content space), and is under nothing but folders.
 ///
+/// The object of a frame with zones of its own ([`super::map`]) counts as one,
+/// whatever it is made of: a planet is in every zone, and what is on it is in one.
+///
 /// Every zone has all of them for as long as the level is played, for what is
 /// in them may come from another zone. A thing goes from zone to zone out of
 /// its folder and into the same one there, and the scenery beside it stays.
