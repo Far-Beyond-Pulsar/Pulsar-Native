@@ -1097,6 +1097,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_solids",
  "pulsar_timeline",
+ "pulsar_treads",
  "pulsar_world_registry",
  "quasar-audio",
  "quasar-dsp",
@@ -5104,6 +5105,7 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
+ "pulsar_treads",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
@@ -6913,6 +6915,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "helio-loose-ground-api"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.12",
+ "helio-core",
+ "parking_lot",
+]
+
+[[package]]
 name = "helio-mats"
 version = "0.1.0"
 dependencies = [
@@ -7500,6 +7512,22 @@ dependencies = [
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
+ "wgpu",
+]
+
+[[package]]
+name = "helio-pass-loose-ground"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "glam 0.33.12",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "helio-loose-ground-api",
+ "naga",
+ "pollster 0.4.0",
+ "profiling_api",
  "wgpu",
 ]
 
@@ -8181,6 +8209,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "glam 0.33.12",
+ "half",
  "helio-components",
  "helio-core",
  "helio-feature-api",
@@ -9304,6 +9333,7 @@ dependencies = [
  "lifecycle_fixture_plugin",
  "light2d_plugin",
  "lights_plugin",
+ "loose_ground_plugin",
  "materials_plugin",
  "meshes_plugin",
  "mocap_plugin",
@@ -9361,6 +9391,7 @@ dependencies = [
  "pulsar_solids",
  "pulsar_std",
  "pulsar_traits",
+ "pulsar_treads",
  "pulsar_world_registry",
  "quasar-voice",
  "render_bps_plugin",
@@ -10327,6 +10358,62 @@ dependencies = [
  "tracing",
  "tracing-subscriber",
 ]
+
+[[package]]
+name = "loose_ground_component"
+version = "0.1.0"
+dependencies = [
+ "base64 0.23.1",
+ "engine_backend",
+ "engine_class_derive",
+ "engine_state",
+ "glam 0.33.12",
+ "helio-loose-ground-api",
+ "loose_ground_sim",
+ "parking_lot",
+ "profiling_api",
+ "pulsar_air",
+ "pulsar_reflection",
+ "pulsar_scene_model",
+ "pulsar_solids",
+ "pulsar_treads",
+ "pulsar_world_registry",
+ "rayon",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
+name = "loose_ground_plugin"
+version = "0.1.0"
+dependencies = [
+ "engine_backend",
+ "glam 0.33.12",
+ "helio",
+ "helio-feature-api",
+ "helio-loose-ground-api",
+ "helio-pass-loose-ground",
+ "inventory",
+ "loose_ground_component",
+ "plugin_editor_api",
+ "pulsar_air",
+ "pulsar_events",
+ "pulsar_plugins",
+ "pulsar_scene_model",
+ "pulsar_settings",
+ "pulsar_solids",
+ "pulsar_treads",
+ "pulsar_world_registry",
+ "rust-i18n",
+ "scenedb_api",
+ "serde_json",
+]
+
+[[package]]
+name = "loose_ground_sim"
+version = "0.1.0"
 
 [[package]]
 name = "loro"
@@ -13893,6 +13980,7 @@ version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
  "pulsar_reflection",
+ "pulsar_treads",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
@@ -13929,8 +14017,10 @@ dependencies = [
  "pulsar_script_vm",
  "pulsar_settings",
  "pulsar_solids",
+ "pulsar_treads",
  "pulsar_world_registry",
  "rapier3d 0.35.3",
+ "rayon",
  "rust-i18n",
  "scenedb_api",
  "serde",
@@ -15910,6 +16000,15 @@ dependencies = [
  "tempfile",
  "tracing",
  "uuid",
+]
+
+[[package]]
+name = "pulsar_treads"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "pulsar_plugins",
+ "scenedb_api",
 ]
 
 [[package]]
@@ -23110,6 +23209,7 @@ dependencies = [
  "pulsar_findings",
  "pulsar_reflection",
  "pulsar_scene_model",
+ "pulsar_treads",
  "pulsar_world_registry",
  "rayon",
  "scenedb_api",
@@ -23258,6 +23358,7 @@ dependencies = [
  "helio-voxel-data",
  "helio-voxel-world",
  "helio_component",
+ "pulsar_air",
  "pulsar_class",
  "pulsar_events",
  "pulsar_gravity",
@@ -23333,6 +23434,7 @@ dependencies = [
  "image",
  "lights_component",
  "lights_plugin",
+ "loose_ground_plugin",
  "materials_plugin",
  "parking_lot",
  "physics_plugin",
@@ -23348,6 +23450,7 @@ dependencies = [
  "pulsar_scene_model",
  "pulsar_settings",
  "pulsar_solids",
+ "pulsar_treads",
  "pulsar_world_registry",
  "scenedb_api",
  "serde_json",
@@ -23546,6 +23649,7 @@ dependencies = [
  "helio-feature-api",
  "helio-pass-water-sim",
  "helio-scene-join",
+ "helio-tasks",
  "helio-water-api",
  "helio_component",
  "profiling_api",
@@ -23555,6 +23659,7 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
+ "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
