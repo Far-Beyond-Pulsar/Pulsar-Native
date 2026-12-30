@@ -25,8 +25,8 @@ pub(crate) struct FrameOrders {
     pub passed: f32,
     /// The game switched levels: follow its render pipeline.
     pub follow_pipeline: bool,
-    /// The camera the local player looks through, when the game names one.
-    pub view_target: Option<pulsar_scenedb::Entity>,
+    /// What the local player looks through.
+    pub view: crate::view_target::PlayerView,
     /// The player flies the free camera instead of the world's.
     pub ejected: bool,
     /// Whether a frame is owed.
@@ -110,13 +110,13 @@ impl GameView {
     /// Draw the latest orders into the offscreen target. The game thread has
     /// stepped the scene.
     pub fn draw(&mut self) {
-        let (passed, follow, view_target, ejected) = {
+        let (passed, follow, view, ejected) = {
             let mut orders = self.orders.lock();
             orders.due = false;
             (
                 std::mem::take(&mut orders.passed),
                 std::mem::take(&mut orders.follow_pipeline),
-                orders.view_target,
+                orders.view.clone(),
                 orders.ejected,
             )
         };
@@ -138,7 +138,7 @@ impl GameView {
         // camera seeded from the editor view remains the fallback, on the
         // ground's local vertical.
         let world_camera = (!ejected)
-            .then(|| camera_for_frame(None, &self.scene.read_traced(), view_target))
+            .then(|| camera_for_frame(None, &self.scene.read_traced(), view))
             .flatten();
         let cam = world_camera.unwrap_or_else(|| {
             let position = self.freecam.lock().position();

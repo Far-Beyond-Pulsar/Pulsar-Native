@@ -157,8 +157,9 @@ struct Movie<'a> {
     readback: TextureReadback,
     /// Where content is wanted for the shot.
     viewer: Option<SourceId>,
-    /// The camera drawn last, to notice a cut the driver does not tell.
-    camera: Option<engine_backend::scene::CameraIdentity>,
+    /// The shots the driver does not tell of, and the one the camera is in.
+    shots: engine_backend::scene::Shots,
+    shot: u64,
     /// The time the game has been ticked to.
     time: f64,
     /// The driver told of a cut since the last one was handled.
@@ -168,9 +169,9 @@ struct Movie<'a> {
     mixed: Vec<[f32; 2]>,
     /// Where the movie is heard from.
     listener: Option<Listener>,
-    /// The moment of the last picture kept, and its camera.
+    /// The moment of the last picture kept, and its shot.
     drawn: f64,
-    shown: Option<engine_backend::scene::CameraIdentity>,
+    shown: u64,
 }
 
 /// What a pose showed.
@@ -234,14 +235,15 @@ impl<'a> Movie<'a> {
             view,
             readback,
             viewer: None,
-            camera: None,
+            shots: Default::default(),
+            shot: 0,
             time: 0.0,
             cut: false,
             sound: None,
             mixed: Vec::new(),
             listener: None,
             drawn: 0.0,
-            shown: None,
+            shown: 0,
         })
     }
 
@@ -279,7 +281,7 @@ impl<'a> Movie<'a> {
             let shot = shot.ok_or_else(|| {
                 format!("frame {frame}: the level has no camera and the driver names none")
             })?;
-            let cut = std::mem::take(&mut self.cut) || self.shown != self.camera;
+            let cut = std::mem::take(&mut self.cut) || self.shown != self.shot;
             let warmup = if !drawing {
                 phase("warming up");
                 self.job.warmup_frames
@@ -319,8 +321,8 @@ impl<'a> Movie<'a> {
         seconds: f64,
     ) -> Result<(), String> {
         let accumulating = times.len() > 1 || self.job.exr;
-        let camera = self.camera;
-        self.shown = camera;
+        let drawn = self.shot;
+        self.shown = drawn;
         self.sample(accumulating.then_some(0));
         self.draw_final(frame, &shot, jumped, seconds)?;
         self.converge(&shot)?;
@@ -337,7 +339,7 @@ impl<'a> Movie<'a> {
         let mut same_shot = true;
         for &time in &times[1..] {
             let shot = self.advance(time)?;
-            same_shot &= !self.cut && self.camera == camera;
+            same_shot &= !self.cut && self.shot == drawn;
             let Some(shot) = shot.filter(|_| same_shot) else {
                 continue;
             };
@@ -435,12 +437,15 @@ impl<'a> Movie<'a> {
             .map_err(|e| format!("the driver failed at {time:.3} s: {e}"))?;
         // A pose may spawn and change things the scene's plugins build from.
         crate::standalone::step_scene(&self.game);
-        let target = camera.or_else(|| self.game.view_targets().local());
-        let Some(camera) = select_world_camera(&self.game.scene_store.read_traced(), target) else {
+        let view = match camera {
+            Some(camera) => Some(camera).into(),
+            None => self.game.view_targets().local_view(),
+        };
+        let Some(camera) = select_world_camera(&self.game.scene_store.read_traced(), view) else {
             return Ok(None);
         };
         self.cut |= cut;
-        self.camera = camera.identity;
+        self.shot = self.shots.follow(camera.identity, !camera.blend.is_empty());
         self.listener = Some(Listener {
             position: camera.position.to_array(),
             forward: camera.forward.to_array(),
