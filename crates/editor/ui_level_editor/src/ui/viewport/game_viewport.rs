@@ -24,6 +24,7 @@
 //! (`PieHost::events_snapshot`, polled a few times a second).
 
 mod drive;
+mod frame_times;
 mod pump;
 mod running;
 mod screenshot;
@@ -93,6 +94,8 @@ pub struct GameViewport {
     /// When the view was last rendered, and the window's size then.
     rendered_at: Instant,
     rendered_window_size: Option<Size<Pixels>>,
+    /// What this Play measured.
+    frame_times: frame_times::FrameTimes,
     /// For screenshots of a game nobody sees.
     unseen: screenshot::UnseenFrames,
     /// Drives the game while nothing paints the tab.
@@ -144,6 +147,7 @@ impl GameViewport {
             seen_published: 0,
             rendered_at: Instant::now(),
             rendered_window_size: None,
+            frame_times: Default::default(),
             unseen: Default::default(),
             _unpainted_driver: cx.spawn(async move |this, cx| loop {
                 cx.background_executor().timer(UNPAINTED_POLL).await;
@@ -615,6 +619,9 @@ impl GameViewport {
                 // A game that started during this call presents its own.
                 if !self.game_draws_itself() {
                     surface.swap_buffers();
+                    if self.game.is_some() {
+                        self.frame_times.game_frame();
+                    }
                     return true;
                 }
             }
@@ -631,10 +638,14 @@ impl GameViewport {
     fn status_text(&self, running: bool) -> SharedString {
         let building = self.shared_state.read().play.pie.building;
         if running {
-            if self.captured {
-                "Playing · Esc releases the mouse · F8 flies, and puts you down again".into()
+            let help = if self.captured {
+                "Playing · Esc releases the mouse · F8 flies, and puts you down again"
             } else {
-                "Click to control · Esc releases".into()
+                "Click to control · Esc releases"
+            };
+            match self.frame_times.recent() {
+                Some(recent) => format!("{help} · {}", recent.label()).into(),
+                None => help.into(),
             }
         } else if building {
             "Building game…".into()

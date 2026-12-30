@@ -44,6 +44,7 @@ impl GameViewport {
         // Not shown: the unpainted driver takes over, and `render` starts the
         // pump again.
         if !self.shown() {
+            self.frame_times.gap();
             self.pumping = None;
             return;
         }
@@ -53,6 +54,9 @@ impl GameViewport {
             cx.notify();
         }
         let was_running = self.game.is_some();
+        if was_running {
+            self.frame_times.editor_frame();
+        }
         // A new surface needs its element.
         let had_surface = self.surface.is_some();
         self.ensure_surface(window);

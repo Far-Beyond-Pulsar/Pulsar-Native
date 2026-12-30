@@ -175,6 +175,7 @@ impl GameViewport {
         if let Some(mut game) = self.game.take() {
             game.stop();
         }
+        self.frame_times.report_and_reset();
         self.loaded = None;
         self.play_hold = None;
         self.waiting_for_memory = None;
@@ -306,11 +307,15 @@ impl GameViewport {
         w: u32,
         h: u32,
     ) -> Result<RunningGame, String> {
-        let output = Arc::new(ui_helio_viewport::SurfaceTarget::new(
-            surface.clone(),
-            self.frames_published.clone(),
-            self.display_refresh_millihertz.clone(),
-        ));
+        let frame_times = self.frame_times.clone();
+        let output = Arc::new(
+            ui_helio_viewport::SurfaceTarget::new(
+                surface.clone(),
+                self.frames_published.clone(),
+                self.display_refresh_millihertz.clone(),
+            )
+            .on_publish(move || frame_times.game_frame()),
+        );
         let start = InEditorStart {
             output,
             device: surface.device().clone(),
@@ -421,10 +426,14 @@ impl GameViewport {
             host.resize(w, h);
         }
         host.set_drawing(draw);
+        if !draw {
+            self.frame_times.gap();
+        }
         let now = Instant::now();
         let dt = now.duration_since(self.last_frame).as_secs_f32().min(0.1);
         self.last_frame = now;
         host.tick(dt);
+        self.frame_times.tick(now.elapsed());
         Self::report_problems(host, &self.shared_state);
         // Quit Game and a game that cannot be drawn end Play, as Stop does;
         // the next frame shuts the game down and restores the editor's world.
