@@ -66,6 +66,16 @@ FileManager.ItemsMovedToTrash: "%{count} éléments déplacés dans la corbeille
 FileManager.UndoDelete: "Annuler"
 FileManager.DeleteFailed: "Impossible de supprimer %{name} : %{error}"
 FileManager.RestoreFailed: "Impossible de restaurer %{name} : %{error}"
+FileManager.References: "Afficher les références"
+FileManager.ReferencesTitle: "Références de %{name}"
+FileManager.UsedBy: "Utilisé par"
+FileManager.Uses: "Utilise"
+FileManager.NoReferences: "Rien"
+FileManager.MoreFiles: "et %{count} de plus"
+FileManager.StillUsedTitle: "Encore utilisé"
+FileManager.StillUsedBody: "Ces fichiers utilisent ce que vous supprimez :"
+FileManager.DeleteAnyway: "Supprimer quand même"
+FileManager.ReferencesFailed: "Impossible de chercher les références : %{error}"
 
 # The import window, and the message about new files
 FileManager.Import.WindowTitle: "Importer des fichiers"
