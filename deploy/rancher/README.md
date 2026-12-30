@@ -170,6 +170,9 @@ The default is **1 replica**. To scale:
 - **Rancher UI**: Deployment details → **⋮ > Scale** → enter the number of replicas.
 - **CLI**: `kubectl scale deployment/pulsar-relay -n pulsar-relay --replicas=3`
 
+Several relays need the same `jwt-secret` in `secret.yaml`: without one, each makes its own and refuses the sign-ins of
+the others. Each also keeps its sessions in memory, so people of one session have to reach the same relay.
+
 > **Note:** QUIC connections are stateful. For multi-replica setups, you may need
 > session affinity (`service.spec.sessionAffinity: ClientIP`) or a Redis-backed
 > session store (coming in a future release).
