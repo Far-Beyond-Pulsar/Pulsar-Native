@@ -387,7 +387,7 @@ mod tests {
     /// more lines, and Remove stays in the window.
     #[test]
     fn a_long_always_include_path_stays_in_its_row() {
-        let mut cx = TestAppContext::with_real_text_system().with_assets(ui::assets::Assets);
+        let cx = TestAppContext::with_real_text_system().with_assets(ui::assets::Assets);
         cx.executor().allow_parking();
         cx.update(|cx| {
             ui::init(cx);
