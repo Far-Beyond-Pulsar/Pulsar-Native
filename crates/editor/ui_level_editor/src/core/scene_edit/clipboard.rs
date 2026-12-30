@@ -58,7 +58,7 @@ impl Clipboard {
             roots: roots.iter().cloned().collect(),
             poses,
             origin,
-            project: engine_state::get_project_path().map(Into::into),
+            project: engine_state::get_project_path(),
         })
     }
 
@@ -81,7 +81,7 @@ pub fn set(clipboard: Clipboard) {
 
 /// What Paste puts in: nothing after another project was opened.
 pub fn get() -> Option<Box<Clipboard>> {
-    let project: Option<String> = engine_state::get_project_path().map(Into::into);
+    let project = engine_state::get_project_path();
     CLIPBOARD
         .lock()
         .as_ref()
@@ -92,7 +92,7 @@ pub fn get() -> Option<Box<Clipboard>> {
 
 /// Whether Paste has something to put in.
 pub fn has_content() -> bool {
-    let project: Option<String> = engine_state::get_project_path().map(Into::into);
+    let project = engine_state::get_project_path();
     CLIPBOARD
         .lock()
         .as_ref()
