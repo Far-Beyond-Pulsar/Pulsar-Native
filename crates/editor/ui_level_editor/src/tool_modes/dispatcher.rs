@@ -5,8 +5,8 @@ use std::sync::Mutex;
 use engine_backend::services::gpu_renderer::GpuRenderer;
 
 use super::{
-    CameraFrame, EditorCommand, ToolMode, ToolModeContext, ToolModeId, ToolPointerEvent,
-    ToolPointerResult, ViewportFrame, level_edit::LevelEditMode,
+    level_edit::LevelEditMode, CameraFrame, EditorCommand, ToolMode, ToolModeContext, ToolModeId,
+    ToolPointerEvent, ToolPointerResult, ViewportFrame,
 };
 use crate::state::LevelEditorState;
 
