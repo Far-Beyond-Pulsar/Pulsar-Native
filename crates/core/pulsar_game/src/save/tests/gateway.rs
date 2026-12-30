@@ -58,7 +58,7 @@ pub(super) fn map_text() -> String {
 
 fn open_gateway(number: u8, map: &ZoneMap) -> Gateway {
     let local = ([127, 0, 0, 1], 0).into();
-    Gateway::open(number, map, "secret", local, None, None).unwrap()
+    Gateway::open(number, map, "secret", local, None, None, Default::default()).unwrap()
 }
 
 impl World {
@@ -434,7 +434,7 @@ fn players_see_all_zones_as_one_world() {
     world.until("nobody sees it", gone);
     world.rest();
     let local = ([127, 0, 0, 1], 0).into();
-    world.gateway = Gateway::open(2, &world.map, "secret", local, None, None).unwrap();
+    world.gateway = Gateway::open(2, &world.map, "secret", local, None, None, Default::default()).unwrap();
     for zone in [NORTH, WEST] {
         world.zones[zone] = None;
         world.start(zone);
@@ -469,7 +469,7 @@ fn who_comes_through_another_gateway_is_not_there_twice() {
     let mut world = World::new();
     let ann = world.join();
     let local = ([127, 0, 0, 1], 0).into();
-    let other = Gateway::open(2, &world.map, "secret", local, None, None).unwrap();
+    let other = Gateway::open(2, &world.map, "secret", local, None, None, Default::default()).unwrap();
     let mut first = std::mem::replace(&mut world.gateway, other);
     // The same machine is the same person.
     let mut again = new_game(world.dir.path());

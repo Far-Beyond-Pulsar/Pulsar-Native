@@ -84,6 +84,14 @@ pub enum HostRequest {
     },
     /// End the session and go on alone in this level.
     LeaveSession(String),
+    /// Have a player leave (`TickLoop::remove_player`).
+    RemovePlayer {
+        player: i64,
+        reason: String,
+        for_good: bool,
+    },
+    /// Let the player with this identity in again.
+    AllowPlayer(String),
     /// Look for games to join (`TickLoop::find_sessions`).
     FindSessions,
     /// Let the player choose whom to invite (`TickLoop::invite_friends`).

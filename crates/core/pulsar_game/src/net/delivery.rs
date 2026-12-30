@@ -26,6 +26,7 @@ use super::protocol::{
     decode, encode, read_asks, Answered, Call, ClientMessage, Loose, Report, ServerMessage,
     Steered, Stood, Voice, MAX_ANSWERED, MAX_CALL, MAX_STEERED, PROTOCOL,
 };
+use super::refused::RefusedPlayers;
 use super::states::Row;
 use super::voices::{Voices, MAX_VOICE};
 use super::{id_of, layout, number_of, NetSettings, ServerStats, StepTimes};
@@ -56,6 +57,8 @@ const STEERS_PER_S: f64 = 240.0;
 /// How long a player may take to say who it is. It is the first thing it says, so
 /// this is for the slowest connection.
 const IDENTIFY_US: u64 = 10_000_000;
+/// How often the list of refused players is read again.
+const FOLLOW_REFUSED_US: u64 = 2_000_000;
 /// What the state of a region needs in one datagram ([`Budget::datagram`]). Where
 /// less goes in one piece, it goes in two.
 const LEAST_DATAGRAM: usize = 1150;
@@ -64,6 +67,9 @@ const LEAST_DATAGRAM: usize = 1150;
 #[derive(Default)]
 pub(super) struct Shown {
     pub players: usize,
+    /// Their numbers, as the game has them, and who they are once they proved
+    /// it.
+    pub who: Vec<(u32, Option<String>)>,
     pub stats: ServerStats,
 }
 
@@ -135,6 +141,11 @@ pub(super) struct Delivery {
     times: StepTimes,
     /// Set for a gateway: what the servers add to the number of a player here.
     numbers: Option<u32>,
+    /// Who is not let in, and when that was last looked at.
+    refused: Arc<RefusedPlayers>,
+    refused_us: u64,
+    /// Somebody came, left or said who they are since [`Shown::who`].
+    is_who_new: bool,
 }
 
 /// The time since `since`, which becomes now.
@@ -186,7 +197,16 @@ impl Delivery {
             flushed_us: 0,
             times: StepTimes::default(),
             numbers: None,
+            refused: Arc::default(),
+            refused_us: 0,
+            is_who_new: false,
         }
+    }
+
+    /// Let nobody of `refused` in.
+    pub fn refusing(mut self, refused: Arc<RefusedPlayers>) -> Self {
+        self.refused = refused;
+        self
     }
 
     /// Serve the players of a world in zones, whose servers add `base` to
@@ -216,6 +236,7 @@ impl Delivery {
                 let mut since = Instant::now();
                 self.flushed_us = self.now();
                 self.let_go_of_strangers();
+                self.let_go_of_refused();
                 self.tell_logs();
                 self.tell_states();
                 self.host.flush(self.flushed_us);
@@ -281,6 +302,14 @@ impl Delivery {
                 let (now, (shown, identity)) = (self.now(), *certificate);
                 shown.show(&identity, &mut self.host, now);
                 self.certificate = Some(shown);
+            }
+            Order::Remove {
+                player,
+                reason,
+                for_good,
+            } => {
+                let id = player.checked_sub(self.numbers.unwrap_or(0));
+                self.remove(id.unwrap_or(0), &reason, for_good);
             }
             Order::Say(packets) => {
                 for packet in packets {
@@ -408,6 +437,13 @@ impl Delivery {
     fn show(&mut self, sent: bool) {
         let mut shown = self.shown.lock();
         shown.players = self.players.len();
+        if std::mem::take(&mut self.is_who_new) {
+            let first = self.numbers.unwrap_or(0);
+            let who = self.players.iter();
+            shown.who = who
+                .map(|(id, player)| (first + id, player.identity.clone()))
+                .collect();
+        }
         shown.stats.traffic = self.host.traffic();
         if sent {
             shown.stats.sends += 1;
@@ -434,6 +470,7 @@ impl Delivery {
         self.world.forget_player(player);
         self.voices.forget(player);
         let known = self.players.remove(&player).is_some();
+        self.is_who_new |= known;
         if known {
             self.say(Heard::Left { player });
         }
@@ -466,6 +503,43 @@ impl Delivery {
         }
     }
 
+    /// Turn away who was refused since they came, also by another server or by
+    /// hand.
+    fn let_go_of_refused(&mut self) {
+        let now = self.now();
+        if now < self.refused_us + FOLLOW_REFUSED_US {
+            return;
+        }
+        self.refused_us = now;
+        self.refused.follow();
+        let refused = |player: &Player| self.refused.reason(player.identity.as_ref()?);
+        let players = self.players.iter();
+        let refused = players.filter_map(|(id, player)| Some((*id, refused(player)?)));
+        for (id, reason) in refused.collect::<Vec<_>>() {
+            self.turn_away(id, &reason);
+        }
+    }
+
+    /// The game, or whoever runs it, has the player `id` leave.
+    fn remove(&mut self, id: u32, reason: &str, for_good: bool) {
+        let Some(player) = self.players.get(&id) else {
+            return;
+        };
+        let identity = player.identity.clone();
+        let mut reason = reason.trim().to_owned();
+        if let (true, Some(identity)) = (for_good, &identity) {
+            if let Err(error) = self.refused.refuse(identity, &reason) {
+                tracing::error!("{error}. The player is refused only while this server runs.");
+            }
+            reason = self.refused.reason(identity).unwrap_or(reason);
+        }
+        if reason.is_empty() {
+            reason = "You were removed from the game".to_owned();
+        }
+        tracing::info!(player = id, identity, reason, for_good, "Player removed");
+        self.turn_away(id, &reason);
+    }
+
     fn turn_away_for_version(&mut self, id: u32) {
         self.turn_away(id, "The server runs another version of the game");
     }
@@ -485,8 +559,14 @@ impl Delivery {
         };
         match proven {
             Some(identity) => {
+                if let Some(reason) = self.refused.reason(&identity) {
+                    tracing::info!(player = id, identity, reason, "A refused player is turned away");
+                    self.turn_away(id, &reason);
+                    return;
+                }
                 tracing::info!(player = id, identity, "Player known");
                 player.identity = Some(identity.clone());
+                self.is_who_new = true;
                 // Whoever plays has what is theirs once. The other one is
                 // gone before this one is let in.
                 let others = self.players.iter().filter(|(other, player)| {
@@ -545,6 +625,7 @@ impl Delivery {
                 states: 0,
             },
         );
+        self.is_who_new = true;
         tracing::info!(player = id, "Player joined");
         let mut messages = vec![encode(&ServerMessage::Welcome {
             protocol: PROTOCOL,
@@ -737,7 +818,8 @@ impl Delivery {
                 continue;
             }
             match message {
-                ServerMessage::Refused { reason } => self.turn_away(player, &reason),
+                ServerMessage::Refused { reason } => self.remove(player, &reason, false),
+                ServerMessage::RefusedForGood { reason } => self.remove(player, &reason, true),
                 message => self.tell(player, &encode(&message)),
             }
         }

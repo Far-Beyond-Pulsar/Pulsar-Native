@@ -252,6 +252,19 @@ impl TickLoop {
         }
     }
 
+    /// Where a server of this game keeps whom it refuses, also one that has no
+    /// slots; `None` before any content is installed.
+    pub(crate) fn refused_players_file(&self) -> Option<std::path::PathBuf> {
+        let folder = match &self.saves.dir {
+            Some(dir) => dir.clone(),
+            None => {
+                let store = SaveStore::of_content(&self.content_for_levels()?);
+                store.dir().to_path_buf()
+            }
+        };
+        Some(folder.join(crate::net::REFUSED_FILE))
+    }
+
     /// Tell the component systems where the player's own files go, once.
     pub(super) fn publish_player_folder(&mut self) {
         use pulsar_component_lifecycle::PlayerFolder;

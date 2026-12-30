@@ -18,7 +18,9 @@ use pulsar_scenedb::cells::{Fanout, Range};
 
 use super::delivery::{Delivery, Shown};
 use super::feed::ZoneSays;
+use super::door::{Command, Door};
 use super::merge::Merge;
+use super::refused::RefusedPlayers;
 use super::orders::{Heard, Order};
 use super::{layout, NetSettings, ServerStats};
 use crate::clock::Instant;
@@ -95,6 +97,7 @@ pub struct Gateway {
     zones: HashMap<Zone, String>,
     /// Of a world whose zones change: who says how.
     desk: Option<Desk>,
+    refused: Arc<RefusedPlayers>,
 }
 
 impl Gateway {
@@ -108,7 +111,9 @@ impl Gateway {
         address: SocketAddr,
         password: Option<&str>,
         max_players: Option<usize>,
+        refused: RefusedPlayers,
     ) -> Result<Self, OpenGatewayError> {
+        let refused = Arc::new(refused);
         let mut settings = NetSettings::load();
         settings.max_players = max_players.unwrap_or(settings.max_players);
         let links = Links::new(End::Gateway(number), secret, None, calls(map))
@@ -135,7 +140,8 @@ impl Gateway {
         let started = Instant::now();
         let ends = (receiver, hear);
         let delivery = Delivery::new(host, settings, world, ends, shown.clone(), started)
-            .as_gateway(merge.base());
+            .as_gateway(merge.base())
+            .refusing(Arc::clone(&refused));
         let description = ServiceDescription::new(
             "Multiplayer gateway",
             "multiplayer",
@@ -161,6 +167,7 @@ impl Gateway {
             passed: Duration::ZERO,
             zones: names(map),
             desk: None,
+            refused,
         })
     }
 
@@ -172,6 +179,7 @@ impl Gateway {
         address: SocketAddr,
         password: Option<&str>,
         max_players: Option<usize>,
+        refused: RefusedPlayers,
         stop: &AtomicBool,
     ) -> Result<Option<Self>, OpenGatewayError> {
         let desk = Desk::open(End::Gateway(number), director, secret, None)
@@ -180,7 +188,9 @@ impl Gateway {
             let Some(map) = desk.wait(FIRST_WORD).as_ref().and_then(map_of) else {
                 continue;
             };
-            let gateway = Self::open(number, &map, secret, address, password, max_players);
+            let gateway = Self::open(
+                number, &map, secret, address, password, max_players, refused,
+            );
             let desk = Some(desk);
             return Ok(Some(Self { desk, ..gateway? }));
         }
@@ -202,6 +212,11 @@ impl Gateway {
             // The thread ends only with this side, or by a panic it reports.
             let _ = orders.send(order);
         }
+    }
+
+    /// Do as whoever runs this gateway says of its players.
+    pub(crate) fn obey(&self, command: Command) -> Result<String, String> {
+        Door::obey(self, command)
     }
 
     /// Where players join.
@@ -286,5 +301,19 @@ impl Gateway {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+    }
+}
+
+impl Door for Gateway {
+    fn who(&self) -> Vec<(u32, Option<String>)> {
+        self.shown.lock().who.clone()
+    }
+
+    fn refused(&self) -> &RefusedPlayers {
+        &self.refused
+    }
+
+    fn tell(&self, order: Order) {
+        Gateway::tell(self, order);
     }
 }
