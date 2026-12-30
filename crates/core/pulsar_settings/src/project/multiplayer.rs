@@ -59,6 +59,15 @@ pub const MAX_PLAYERS: Entry = (
     1,
     4096,
 );
+pub const MAX_PER_ADDRESS: Entry = (
+    "max_per_address",
+    "Max Players per Address",
+    "Most players connected from one internet address, so that one person can't take every place. Players on the server's own machine don't count",
+    "Multiplayer / Session",
+    8,
+    1,
+    4096,
+);
 pub const SEND_RATE_HZ: Entry = (
     "send_rate_hz",
     "Send Rate (Hz)",
@@ -176,6 +185,7 @@ pub fn register(cfg: &'static ConfigManager) {
         PORT,
         TIMEOUT_S,
         MAX_PLAYERS,
+        MAX_PER_ADDRESS,
         SEND_RATE_HZ,
         TICK_RATE_HZ,
         LOG_LIMIT_MB,

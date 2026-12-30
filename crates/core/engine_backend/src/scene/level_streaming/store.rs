@@ -356,6 +356,7 @@ mod tests {
         let cell = |n: usize| Cell {
             frame: 0,
             layer: 1,
+            scenery: false,
             place: (0, [n as i64, 0, 0]),
             bounds: Box3::sphere([0.0; 3], 1.0),
             solid: Box3::EMPTY,

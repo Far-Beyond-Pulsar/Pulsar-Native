@@ -226,6 +226,12 @@ pub fn enforce_discrete_gpu_policy_or_exit(scripted: bool) {
         return;
     }
 
+    if probe.adapters.is_empty() {
+        // Nothing to continue with: `build_gpui_application` says so.
+        tracing::warn!("No graphics card was found at all");
+        return;
+    }
+
     tracing::warn!("No discrete GPU detected; prompting user for continue/exit decision");
     if !prompt_continue_without_discrete_gpu(&probe.adapters) {
         tracing::error!("Startup aborted by user because no discrete GPU is available");

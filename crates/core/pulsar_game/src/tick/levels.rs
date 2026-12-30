@@ -61,6 +61,7 @@ use engine_backend::scene::{
 };
 use pulsar_content::ContentRoot;
 use pulsar_scenedb::{Entity, World};
+use pulsar_settings::project::Watch;
 use pulsar_solids::absent;
 
 use super::TickLoop;
@@ -187,6 +188,8 @@ pub(crate) struct LevelFlow {
     last_error: Option<String>,
     /// The cells of the level in the world, when it streams.
     pub(super) streaming: Option<LevelStreaming>,
+    /// Of the project's settings about it, which may change while it plays.
+    streaming_settings: Option<Watch>,
     /// How fast the places it streams around move.
     paces: pace::Paces,
     /// Do as little as possible of a load in each tick.
@@ -387,6 +390,11 @@ fn prepare(
     prepared.read_classes();
     let layers = prepared.layers();
     let zone = shape.zone.as_ref();
+    if saved.is_some() || zone.is_some() {
+        // Both change the level's objects, and its cells are to stay the size
+        // they have in a new game.
+        prepared.settle_streaming_sizes();
+    }
     let part = zone.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
     let part = part.unwrap_or_default();
     let mut gone = HashSet::new();
@@ -572,7 +580,7 @@ impl TickLoop {
     /// played. `false`, and the world untouched, when nothing in it comes and
     /// goes.
     pub(crate) fn take_out_streaming_level(&mut self) -> bool {
-        let streams = StreamingSettings::of(self.world_roles.settings()).is_some()
+        let streams = StreamingSettings::is_on(self.world_roles.settings())
             || layers::are_named_in(&self.scene_store.read_traced().world);
         if !streams {
             return false;

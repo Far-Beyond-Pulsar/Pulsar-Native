@@ -98,6 +98,25 @@ pub fn write_value(
 /// Reads what [`write_value`] wrote.
 pub struct ValueReader<'a> {
     bytes: &'a [u8],
+    /// A player's machine wrote it: every number has to be a real one.
+    is_a_players: bool,
+}
+
+/// Whether every number in the literal text `json` of an object is one that an
+/// `f32` has. (One that no `f64` has is not read at all.)
+fn has_real_numbers(json: &str) -> bool {
+    fn are_real(value: &serde_json::Value) -> bool {
+        use serde_json::Value::*;
+        match value {
+            Number(number) => number
+                .as_f64()
+                .is_some_and(|number| number.abs() <= f64::from(f32::MAX)),
+            Array(items) => items.iter().all(are_real),
+            Object(fields) => fields.values().all(are_real),
+            Null | Bool(_) | String(_) => true,
+        }
+    }
+    serde_json::from_str(json).is_ok_and(|value| are_real(&value))
 }
 
 fn short() -> String {
@@ -106,7 +125,20 @@ fn short() -> String {
 
 impl<'a> ValueReader<'a> {
     pub fn new(bytes: &'a [u8]) -> Self {
-        Self { bytes }
+        Self {
+            bytes,
+            is_a_players: false,
+        }
+    }
+
+    /// For what a player sent. NaN or an infinity in it is refused: a number
+    /// like that spreads to all that is calculated with it, and most checks a
+    /// game makes on a number let NaN pass.
+    pub fn of_a_player(bytes: &'a [u8]) -> Self {
+        Self {
+            bytes,
+            is_a_players: true,
+        }
     }
 
     /// Whether everything was read.
@@ -181,11 +213,17 @@ impl<'a> ValueReader<'a> {
                 let value = self.varint()?;
                 Value::Int((value >> 1) as i64 ^ -((value & 1) as i64))
             }
-            Type::Float => match self.array()? {
-                [0] => Value::Float(f64::from(f32::from_le_bytes(self.array()?))),
-                [1] => Value::Float(f64::from_le_bytes(self.array()?)),
-                [other] => return Err(format!("{other} is not a kind of number")),
-            },
+            Type::Float => {
+                let number = match self.array()? {
+                    [0] => f64::from(f32::from_le_bytes(self.array()?)),
+                    [1] => f64::from_le_bytes(self.array()?),
+                    [other] => return Err(format!("{other} is not a kind of number")),
+                };
+                if self.is_a_players && !number.is_finite() {
+                    return Err(format!("{number} is no number to send"));
+                }
+                Value::Float(number)
+            }
             Type::Str => Value::Str(self.text()?.into()),
             Type::Entity => {
                 let named = match self.array()? {
@@ -199,7 +237,13 @@ impl<'a> ValueReader<'a> {
                 };
                 Value::Entity(entity(named))
             }
-            Type::Object(name) => TypeRegistry::global().decode_value(name, self.text()?)?,
+            Type::Object(name) => {
+                let text = self.text()?;
+                if self.is_a_players && !has_real_numbers(text) {
+                    return Err(format!("a number in the {name} is too large"));
+                }
+                TypeRegistry::global().decode_value(name, text)?
+            }
             Type::List(element) => {
                 let count = self.count()?;
                 let mut items = Vec::with_capacity(count.min(1024));
@@ -308,5 +352,28 @@ mod tests {
         let mut out = Vec::new();
         assert!(write_value(&Value::Unit, &|_, _| {}, &mut out).is_err());
         assert!(out.is_empty());
+    }
+
+    #[test]
+    fn a_player_sends_only_real_numbers() {
+        let read = |bytes: &[u8], ty: &Type| {
+            ValueReader::of_a_player(bytes).read(ty, &mut |_| Entity::DANGLING)
+        };
+        let bytes = |value: f64| {
+            let mut bytes = Vec::new();
+            write_value(&Value::Float(value), &|_, _| {}, &mut bytes).expect("it can travel");
+            bytes
+        };
+        assert_eq!(read(&bytes(0.1), &Type::Float), Ok(Value::Float(0.1)));
+        let list = Type::List(Box::new(Type::Float));
+        for value in [f64::NAN, f64::INFINITY, f64::NEG_INFINITY] {
+            assert!(read(&bytes(value), &Type::Float).is_err(), "{value}");
+            let nested = [&[1], &bytes(value)[..]].concat();
+            assert!(read(&nested, &list).is_err(), "[{value}]");
+        }
+        assert!(has_real_numbers(r#"{"x": [1, -2.5e3], "y": "NaN"}"#));
+        for text in ["[1e39]", r#"{"x": -1e39}"#, "1e999", "NaN"] {
+            assert!(!has_real_numbers(text), "{text}");
+        }
     }
 }

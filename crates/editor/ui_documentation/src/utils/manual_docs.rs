@@ -269,7 +269,7 @@ impl ManualDocsState {
             cx,
             path,
             move |path| {
-                engine_fs::virtual_fs::write_file(path, written.as_bytes())
+                engine_fs::virtual_fs::save_file(path, written.as_bytes())
                     .map_err(|error| error.to_string())
             },
             move |this, result, window, cx| {
@@ -316,7 +316,7 @@ impl ManualDocsState {
                 if engine_fs::virtual_fs::exists(path).unwrap_or(true) {
                     return Err("File already exists".to_owned());
                 }
-                engine_fs::virtual_fs::write_file(path, text.as_bytes())
+                engine_fs::virtual_fs::save_file(path, text.as_bytes())
                     .map_err(|error| error.to_string())
             },
             move |this, result, window, cx| {
@@ -414,7 +414,7 @@ fn read_tree(docs_folder: &Path, expanded: &HashSet<PathBuf>) -> Vec<FileEntry> 
         let _ = engine_fs::virtual_fs::create_dir_all(docs_folder);
 
         let readme_path = docs_folder.join("README.md");
-        let _ = engine_fs::virtual_fs::write_file(
+        let _ = engine_fs::virtual_fs::save_file(
             &readme_path,
             b"# Project Documentation\n\nWelcome to your project documentation!\n\n## Getting Started\n\nAdd your documentation here.",
         );
