@@ -112,7 +112,7 @@ jobs:
 
   # A job of its own, so that a caller can leave it out.
   package-macos:
-    name: ${{ matrix.platform }}
+    name: macos-arm64
     if: inputs.build_macos
     runs-on: ${{ matrix.os }}
     timeout-minutes: 300
