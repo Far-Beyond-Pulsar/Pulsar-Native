@@ -12,8 +12,8 @@ use pulsar_state_sync::Schema;
 
 use super::fields;
 use super::protocol::{
-    decode, encode, write_asks, Call, ClientMessage, Loose, Report, ServerMessage, Steered, Stood,
-    Voice, PROTOCOL,
+    decode, encode, write_asks, Answered, Call, ClientMessage, Loose, Report, ServerMessage,
+    Steered, Stood, Voice, MAX_ANSWERED, PROTOCOL,
 };
 use super::{id_of, layout, number_of, schema, Lanes};
 
@@ -59,6 +59,8 @@ pub(super) struct Remote {
     inbox: VecDeque<ServerMessage>,
     /// The newest the server said of how the player's character stands.
     stood: Option<Stood>,
+    /// What the server said last of objects the player steers, by number.
+    answers: HashMap<u32, Vec<u8>>,
     /// What other players said since the last look.
     voices: Vec<Voice>,
     /// The newest state of each followed object, by server tick.
@@ -83,6 +85,7 @@ impl Remote {
             gone: None,
             inbox: VecDeque::new(),
             stood: None,
+            answers: HashMap::new(),
             voices: Vec::new(),
             states: HashMap::new(),
             values: HashMap::new(),
@@ -236,6 +239,11 @@ impl Remote {
                             self.stood = Some(stood);
                         }
                     }
+                    Some(Loose::Answers(answers)) => {
+                        let answers = answers.into_iter().take(MAX_ANSWERED);
+                        self.answers
+                            .extend(answers.map(|Answered { net, answer }| (net, answer)));
+                    }
                     Some(Loose::Voice(voice)) => self.voices.push(voice),
                     Some(Loose::Asks { .. } | Loose::Steers { .. } | Loose::Say(_)) | None => {}
                 },
@@ -388,6 +396,12 @@ impl Remote {
         self.stood
             .take_if(|stood| stood.turn <= turn)
             .filter(|stood| stood.turn == turn)
+    }
+
+    /// How objects that the player steers go on the server, as far as it said
+    /// so since the last call.
+    pub fn take_answers(&mut self) -> HashMap<u32, Vec<u8>> {
+        std::mem::take(&mut self.answers)
     }
 
     /// Say what the player asks of the character they got in turn `turn`.
