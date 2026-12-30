@@ -15071,6 +15071,7 @@ dependencies = [
  "reqwest",
  "rfd",
  "rust-embed",
+ "rustix 0.38.44",
  "rustls",
  "scenedb_api",
  "serde",
