@@ -75,19 +75,14 @@ impl SnapState {
 
 /// `roots` and every object inside them.
 pub(crate) fn subtree(world: &World, roots: &[Entity]) -> Vec<Entity> {
-    world
-        .query::<&crate::scene::StableId>()
-        .filter_map(|(entity, _)| {
-            let mut at = Some(entity);
-            while let Some(current) = at {
-                if roots.contains(&current) {
-                    return Some(entity);
-                }
-                at = world.parent_of(current);
-            }
-            None
-        })
-        .collect()
+    let mut all = roots.to_vec();
+    for &root in roots {
+        all.extend(world.descendants_of(Some(root)));
+    }
+    // A root inside another root is listed twice.
+    let mut seen = std::collections::HashSet::new();
+    all.retain(|entity| seen.insert(*entity));
+    all
 }
 
 /// The corners of the content of the objects `wanted` accepts, in the world,
