@@ -15242,6 +15242,7 @@ dependencies = [
  "pulsar_core",
  "pulsar_crash",
  "pulsar_events",
+ "pulsar_gravity",
  "pulsar_hot_reload",
  "pulsar_language",
  "pulsar_localization",
@@ -23968,6 +23969,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "unicode-segmentation",
  "uuid",
 ]
 
