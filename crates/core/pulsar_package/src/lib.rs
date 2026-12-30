@@ -320,12 +320,20 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
             return Err(PackageError::Project(synced.problems.join("\n")));
         }
         report.warnings.extend(synced.problems);
+        let shipping = options.profile == BuildProfile::Shipping;
         report.executable = Some(build_game(
             &build_root,
             &options.out,
             options.target.as_deref(),
             options.server,
+            shipping,
         )?);
+        if shipping {
+            for problem in pulsar_platforms::maker_paths_in(&options.out, &build_root) {
+                tracing::warn!("{problem}");
+                report.warnings.push(problem);
+            }
+        }
     }
     Ok(report)
 }
@@ -578,6 +586,7 @@ fn build_program(
     target: Option<&str>,
     release: bool,
     server: bool,
+    shipping: bool,
 ) -> Result<BuiltProgram, PackageError> {
     // The project holds no program: the platform producing it gives the game
     // its entry point.
@@ -609,7 +618,20 @@ fn build_program(
     .map_err(PackageError::Build)?;
     // What the platform has every Cargo command of it told (Linux: where the
     // program looks for its libraries).
-    let settings = pulsar_platforms::build_settings(&context).map_err(PackageError::Build)?;
+    let mut settings = pulsar_platforms::build_settings(&context).map_err(PackageError::Build)?;
+    // A Shipping game is what players get: its program names no folder of this
+    // machine.
+    let mut paths_args = Vec::new();
+    if shipping {
+        paths_args = pulsar_platforms::keep_paths_out(platform, project, &mut settings.env);
+        // Elsewhere the symbols are in the program and name its object files;
+        // with MSVC they are in a `.pdb` file beside it, which crash reports need.
+        if !target.map_or(cfg!(target_env = "msvc"), |t| t.ends_with("-msvc")) {
+            settings
+                .env
+                .push(("CARGO_PROFILE_RELEASE_STRIP".into(), "symbols".into()));
+        }
+    }
     let manifest = virtual_fs::read_to_string(&preparation.manifest)
         .map_err(|e| PackageError::Build(format!("{}: {e}", preparation.manifest.display())))?;
     let doc: toml::Table = manifest
@@ -628,6 +650,7 @@ fn build_program(
         .arg("build")
         .args(release.then_some("--release"))
         .args(preparation.cargo_args())
+        .args(paths_args)
         .envs(settings.env)
         .current_dir(project);
     if let Some(target) = target {
@@ -706,6 +729,7 @@ fn build_game(
     out: &Path,
     target: Option<&str>,
     server: bool,
+    shipping: bool,
 ) -> Result<PathBuf, PackageError> {
     let BuiltProgram {
         platform,
@@ -714,7 +738,7 @@ fn build_game(
         exe_name,
         dir: built,
         target_dir: _,
-    } = build_program(project, target, true, server)?;
+    } = build_program(project, target, true, server, shipping)?;
     // What the program loads travels with it, and what the project's plugins
     // ship. Only this machine's naming is known here: other targets are packaged
     // by their platform in the editor.
