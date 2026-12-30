@@ -17,7 +17,8 @@ use std::sync::Arc;
 
 use serde_json::{json, Value};
 
-use super::{grid_level, own_reaches, Box3, Tree};
+use super::range::Wanted;
+use super::{own_reaches, Box3, Tree};
 use crate::scene::runtime_level::PreparedLevelFile;
 
 /// How a level streams: its `world_settings`.
@@ -60,6 +61,12 @@ impl StreamingSettings {
         let sizes = Sizes::of(world_settings)?;
         let is_own = sizes.cell_size.is_some() && sizes.load_range.is_some();
         sizes.known().filter(|_| !is_own)
+    }
+
+    /// The sizes a level has, as far as its `world_settings` say. `None` for one
+    /// that does not stream, and while nothing was picked for it yet.
+    pub fn known_for(world_settings: &Value) -> Option<Self> {
+        Sizes::of(world_settings)?.known()
     }
 
     /// Whether a level leaves both of its sizes to the engine.
@@ -190,8 +197,8 @@ struct Spot {
     centre: [f64; 3],
     /// In metres.
     diagonal: f64,
-    /// From how far it is heard, in metres.
-    heard: f64,
+    /// From how far it is wanted, whatever its size.
+    wanted: Wanted,
     /// How many objects with components it has.
     objects: usize,
 }
@@ -207,7 +214,7 @@ fn spots(tree: &Tree) -> Vec<Spot> {
             space: tree.frame_of[top],
             centre: tree.subtree[top].bounds.centre(),
             diagonal: tree.subtree[top].bounds.diagonal(),
-            heard: tree.subtree[top].heard,
+            wanted: tree.subtree[top].wanted,
             objects: tree.with_components(top),
         })
         .collect()
@@ -221,7 +228,7 @@ fn pick(spots: &[Spot], kept: Option<f64>) -> StreamingSettings {
         let ranges: Vec<f64> = spots
             .iter()
             .map(|spot| {
-                let level = grid_level(spot.diagonal, spot.heard, *settings);
+                let level = spot.wanted.grid_level(spot.diagonal, *settings);
                 settings.load_range * level.exp2()
             })
             .collect();
@@ -319,7 +326,7 @@ mod tests {
                 space: 0,
                 centre: [at(n / side), 0.0, at(n % side)],
                 diagonal: 2.0,
-                heard: 0.0,
+                wanted: Wanted::of(0.0, None),
                 objects: 1,
             })
             .collect()
@@ -395,14 +402,16 @@ mod tests {
     }
 
     #[test]
-    fn what_is_seen_or_heard_from_afar_counts_from_afar() {
+    fn what_is_wanted_from_afar_counts_from_afar() {
         let near = field(96, 32.0, 0.0);
         let mut large = near.clone();
         large.iter_mut().for_each(|spot| spot.diagonal = 256.0);
         assert_eq!(sizes(&large), (64.0, 256.0));
-        let mut loud = near;
-        loud.iter_mut().for_each(|spot| spot.heard = 1000.0);
-        assert_eq!(sizes(&loud), (64.0, 256.0));
+        for wanted in [Wanted::of(1000.0, None), Wanted::of(0.0, Some(1000.0))] {
+            let mut from_afar = near.clone();
+            from_afar.iter_mut().for_each(|spot| spot.wanted = wanted);
+            assert_eq!(sizes(&from_afar), (64.0, 256.0));
+        }
     }
 
     #[test]
