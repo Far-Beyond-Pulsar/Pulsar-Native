@@ -12,8 +12,8 @@ use pulsar_state_sync::Schema;
 
 use super::fields;
 use super::protocol::{
-    decode, encode, write_asks, Call, ClientMessage, Loose, Report, ServerMessage, Stood, Voice,
-    PROTOCOL,
+    decode, encode, write_asks, Call, ClientMessage, Loose, Report, ServerMessage, Steered, Stood,
+    Voice, PROTOCOL,
 };
 use super::{id_of, layout, number_of, schema, Lanes};
 
@@ -230,7 +230,7 @@ impl Remote {
                         }
                     }
                     Some(Loose::Voice(voice)) => self.voices.push(voice),
-                    Some(Loose::Asks { .. } | Loose::Say(_)) | None => {}
+                    Some(Loose::Asks { .. } | Loose::Steers { .. } | Loose::Say(_)) | None => {}
                 },
                 Event::Message(..) => {}
             }
@@ -393,6 +393,12 @@ impl Remote {
         if let Some(asks) = write_asks(turn, asks) {
             self.connection.send_loose(&encode(&asks), now);
         }
+    }
+
+    /// Send what the player asks of their other objects.
+    pub fn steer(&mut self, number: u32, steered: Vec<Steered>, now: u64) {
+        let steers = Loose::Steers { number, steered };
+        self.connection.send_loose(&encode(&steers), now);
     }
 
     /// What other players said since the last call.
