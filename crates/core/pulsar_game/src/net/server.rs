@@ -334,8 +334,11 @@ impl Server {
         self.logs = Told::default();
         self.told_states = false;
         self.start_over = true;
-        if let Some(across) = &mut self.across {
-            across.start_over(game.folders_of_zones().cloned().unwrap_or_default());
+        let across = self.across.as_mut();
+        let says = across
+            .map(|across| across.start_over(game.folders_of_zones().cloned().unwrap_or_default()));
+        for (zone, says) in says.unwrap_or_default() {
+            self.order(Order::Near(zone, says));
         }
         // They join again when they have loaded it.
         self.players.clear();
@@ -393,7 +396,7 @@ impl Server {
         let identity = replication::identity_of(world, player)?;
         let driver = game.scripts.as_ref()?;
         let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
-        Some(driver.take_stood(identity)?.go_on())
+        Some(driver.take_stood(world, identity)?.go_on())
     }
 
     /// The borders between the zones of the world are those of `map` now.

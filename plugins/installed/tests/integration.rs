@@ -37,6 +37,7 @@ mod integration {
     mod npcs_watched;
     mod npcs_zones;
     mod overlap_events;
+    mod planets_zones;
     mod plugin_locales;
     mod random_world_blueprint;
     mod raycast_blueprint;
