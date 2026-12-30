@@ -176,3 +176,9 @@ Build.Requirements.InstallTask: "%{name} wird installiert"
 Build.Requirements.Downloading: "%{source} wird heruntergeladen"
 Build.Requirements.InstallFailed: "%{name} konnte nicht installiert werden: %{error}"
 Build.Requirements.InstallStopped: "Die Installation wurde abgebrochen; siehe Aufgabenfenster"
+
+# Platform maturity
+Build.Maturity.Supported: "Unterstützt"
+Build.Maturity.Preview: "Vorschau"
+Build.Maturity.Experimental: "Experimentell"
+Build.Maturity.Legend: "Unterstützt: Auf dieser Plattform werden Spiele gebaut und ausgeführt. Vorschau: umgesetzt, aber noch nicht überprüft. Experimentell: nie ausgeführt oder kann noch kein Spiel bauen."
