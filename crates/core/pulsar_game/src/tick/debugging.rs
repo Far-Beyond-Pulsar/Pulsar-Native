@@ -28,7 +28,8 @@ impl TickLoop {
             return;
         };
         // Resumed by the host while stopped: the stopped calls go on too.
-        if self.debug_paused && !self.paused {
+        if self.debug_stopped && !self.paused {
+            self.debug_stopped = false;
             self.debug_paused = false;
             self.with_scripts(|driver, world| driver.continue_stopped(world));
         }
@@ -42,6 +43,7 @@ impl TickLoop {
         });
         if line.is_gone() {
             self.with_scripts(|driver, world| driver.detach_debugger(world));
+            self.debug_stopped = false;
             self.resume_if_stopped_here();
         } else {
             self.editor_line = Some(line);
@@ -56,7 +58,13 @@ impl TickLoop {
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
                 .take_new_stops()
         });
-        if stopped && !self.paused {
+        if !stopped {
+            return;
+        }
+        // Also while the game is paused already (a stepped frame): resuming it
+        // has to continue the stopped call.
+        self.debug_stopped = true;
+        if !self.paused {
             self.set_paused(true);
             self.debug_paused = true;
         }
@@ -69,6 +77,7 @@ impl TickLoop {
         // A step or a continue may have stopped elsewhere.
         self.pause_on_debug_stop();
         if reply.stop.is_none() {
+            self.debug_stopped = false;
             self.resume_if_stopped_here();
         }
         reply

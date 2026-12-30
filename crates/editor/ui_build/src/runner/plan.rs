@@ -235,6 +235,18 @@ fn common_args(
     args
 }
 
+const STRIP: &str = "CARGO_PROFILE_RELEASE_STRIP";
+
+/// Whether the program's debug symbols are in a file beside it, a `.pdb`, and
+/// never in the program. Stripping would then only mean that nobody has them,
+/// and a player's crash report (`pulsar_game::crash_report`) needs them.
+fn symbols_are_a_file(platform: Option<TargetPlatform>) -> bool {
+    match platform.and_then(TargetPlatform::triple) {
+        Some(triple) => triple.ends_with("-msvc"),
+        None => cfg!(target_env = "msvc"),
+    }
+}
+
 fn cargo(
     subcommand: &'static str,
     config: &BuildConfiguration,
@@ -247,6 +259,7 @@ fn cargo(
         .profile
         .cargo_env()
         .iter()
+        .filter(|(variable, _)| *variable != STRIP || !symbols_are_a_file(platform))
         .map(|(k, v)| (k.to_string(), v.to_string()))
         .collect();
     invocation

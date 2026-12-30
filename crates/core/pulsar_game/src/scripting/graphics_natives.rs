@@ -28,12 +28,12 @@ struct Attached(Mutex<Option<GameControl>>);
 
 /// Let the natives of `world` reach `control`.
 pub(crate) fn attach(world: &World, control: &GameControl) {
-    world
+    // Replaced, not kept: a later Play runs on the same world.
+    *world
         .extension::<Attached>()
         .0
         .lock()
-        .unwrap_or_else(std::sync::PoisonError::into_inner)
-        .get_or_insert_with(|| control.clone());
+        .unwrap_or_else(std::sync::PoisonError::into_inner) = Some(control.clone());
 }
 
 /// The control of the host that runs `host`'s script; a detached one, which

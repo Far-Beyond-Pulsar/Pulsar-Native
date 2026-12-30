@@ -82,6 +82,14 @@ pub(crate) fn cache_folder(content: &ContentRoot) -> Option<PathBuf> {
     Some(dirs.cache_dir().to_path_buf())
 }
 
+/// The player's data folder for the released game `name` that stays on this
+/// computer: its logs and crash reports. `None`: the player has no home folder.
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+pub(crate) fn local_folder(name: &str) -> Option<PathBuf> {
+    let dirs = directories::ProjectDirs::from("", "", &game_folder(name))?;
+    Some(dirs.data_local_dir().to_path_buf())
+}
+
 fn disk(error: anyhow::Error) -> SaveError {
     SaveError::Disk(format!("{error:#}"))
 }

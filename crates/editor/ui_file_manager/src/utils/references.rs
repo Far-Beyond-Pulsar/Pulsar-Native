@@ -80,10 +80,30 @@ pub(crate) fn handle_show_references(
     });
 }
 
+/// Read what the files of the project at `root` name before anyone asks, so
+/// the first delete does not wait for the whole project to be read.
+pub(crate) fn read_ahead(root: PathBuf) {
+    editor_task_queue::global().submit(
+        editor_task_queue::TaskDescription::new(
+            "Read asset references",
+            "fs",
+            editor_task_queue::TaskDuration::Long,
+        ),
+        move |ctx| {
+            ctx.set_phase("Reading the project's files");
+            if let Err(error) = pulsar_content::read_references_ahead(&root) {
+                // The search itself says so when someone asks for one.
+                tracing::warn!("could not read the project's references: {error:#}");
+            }
+            Ok(())
+        },
+    );
+}
+
 impl FileManagerDrawer {
     /// Delete `paths`, first asking if files outside them still use any of
     /// them. What is in the trash already goes without the question.
-    pub(crate) fn delete_asking(
+    pub fn delete_asking(
         &mut self,
         paths: Vec<PathBuf>,
         window: &mut Window,
@@ -108,7 +128,19 @@ impl FileManagerDrawer {
                 d.checking_delete.remove(path);
             }
             let used_by = match found {
-                Ok(found) => found.used_by,
+                Ok(found) => {
+                    if !found.unchecked.is_empty() {
+                        let files: Vec<String> = found
+                            .unchecked
+                            .iter()
+                            .take(5)
+                            .map(|path| path.display().to_string())
+                            .collect();
+                        let message = t!("FileManager.ReferencesFailed", error = files.join(", "));
+                        window.push_notification(Notification::warning(message.to_string()), cx);
+                    }
+                    found.used_by
+                }
                 // The delete goes to the trash and can be undone, so it is
                 // not held back; the person is told it was not checked.
                 Err(error) => {

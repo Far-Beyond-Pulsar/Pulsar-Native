@@ -275,6 +275,20 @@ fn play_in_own_window(
     let scene = shared_state.read().scene.shared_scene();
     // Hooks lock the scene, so run them outside the state lock.
     crate::extend::run_play_hooks(&scene);
+    // The game reads the project's files, and Play writes none of them.
+    let unsaved = crate::extend::unsaved_edits(&scene);
+    if !unsaved.is_empty() {
+        window.push_notification(
+            Notification::warning(t!("Notification.Title.PlayInEditor").to_string()).message(
+                format!(
+                    "The game has the last saved {}. Save the level to include your edits.",
+                    unsaved.join(" and ")
+                ),
+            ),
+            cx,
+        );
+    }
+    let generation = shared_state.read().play.pie.build_generation;
     let (settings, level_name) = {
         let state = shared_state.read();
         (
@@ -309,17 +323,27 @@ fn play_in_own_window(
             editor_task_queue::TaskDuration::Short,
         ),
         move |_| {
+            // A level still being opened is only partly in the world.
+            while shared.read().scene.is_loading() {
+                std::thread::sleep(std::time::Duration::from_millis(16));
+            }
             let world = crate::ui::save::world_for_play(&shared);
             let written = smol::block_on(world).and_then(|()| {
+                // Held until written, so that no region opens or closes in
+                // between.
+                let _saving = Arc::clone(&shared.read().scene.saving);
                 let registry = crate::scene_edit::classes::project_registry();
                 let snapshot = {
                     let scene = scene.read_traced();
-                    crate::scene_edit::level_io::snapshot_level(
+                    let mut snapshot = crate::scene_edit::level_io::snapshot_level(
                         &scene.world,
                         &registry,
                         view,
                         settings,
-                    )
+                    );
+                    // A split level's closed regions come from its files.
+                    snapshot.copy_of = crate::scene_edit::split_files::files_of(&scene.world);
+                    snapshot
                 };
                 crate::scene_edit::level_io::write_level(snapshot, &level)
             });
@@ -327,12 +351,15 @@ fn play_in_own_window(
             written
         },
     );
+    let stopped = shared_state.clone();
     window
         .spawn(cx, async move |cx| {
             let Ok(written) = written_rx.recv().await else {
                 return;
             };
             let _ = cx.update(|window, cx| match written {
+                // Stopped while the level was written.
+                _ if stopped.read().play.pie.build_generation != generation => {}
                 Ok(()) => ui_build::run_for_play(args, window, cx),
                 Err(error) => window.push_notification(
                     Notification::error(t!("Notification.Title.PlayInEditor").to_string()).message(
@@ -404,6 +431,8 @@ fn snapshot_streams(path: &Path) -> bool {
 /// ticks after), then restores the pre-Play snapshot, which also removes
 /// what scripts spawned. Without a running game it restores now.
 pub(crate) fn end_pie(shared_state: Arc<parking_lot::RwLock<LevelEditorState>>) {
+    // A Play in a window of its own that is still building.
+    ui_build::cancel_play_build();
     let mut st = shared_state.write();
     st.play.pie.pending_start = None;
     st.play.pie.building = false;
