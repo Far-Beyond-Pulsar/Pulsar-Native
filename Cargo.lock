@@ -4757,6 +4757,7 @@ version = "0.1.0"
 dependencies = [
  "base64 0.23.1",
  "editor_task_queue",
+ "engine_backend",
  "engine_class_derive",
  "engine_fs",
  "engine_state",
@@ -9255,6 +9256,7 @@ dependencies = [
  "pulsar_game",
  "pulsar_gravity",
  "pulsar_language",
+ "pulsar_liquids",
  "pulsar_lsp",
  "pulsar_net",
  "pulsar_package",
