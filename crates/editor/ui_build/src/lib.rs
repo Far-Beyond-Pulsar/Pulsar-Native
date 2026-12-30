@@ -34,7 +34,10 @@ pub use configurator::BuildConfiguratorWindow;
 pub use device::{DevicePicker, device_button};
 pub use picker::BuildPicker;
 pub use publisher::{PublisherPicker, publish_button};
-pub use runner::{cancel_build, publish_configuration, run_configuration, run_for_play, stop_game};
+pub use runner::{
+    cancel_build, cancel_play_build, play_build_running, publish_configuration, run_configuration,
+    run_for_play, stop_game,
+};
 
 /// Load the project's build configurations. Call before showing the Build
 /// button; safe to repeat.

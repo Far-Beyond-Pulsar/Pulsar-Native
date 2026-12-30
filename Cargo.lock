@@ -5529,6 +5529,7 @@ name = "geometry_editor"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "editor_task_queue",
  "engine_backend",
  "engine_fs",
  "engine_state",
@@ -22829,6 +22830,7 @@ dependencies = [
 name = "vehicles_component"
 version = "0.1.0"
 dependencies = [
+ "audio_api",
  "engine_class_derive",
  "engine_fs",
  "engine_state",

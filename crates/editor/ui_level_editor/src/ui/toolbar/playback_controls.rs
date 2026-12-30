@@ -76,7 +76,7 @@ impl PlaybackControls {
                             send(PlaybackCommand::Stop);
                         }
                     });
-                if stopped && !game_running {
+                if stopped && !game_running && !ui_build::play_build_running() {
                     btn.opacity(0.5).into_any_element()
                 } else {
                     btn.into_any_element()
