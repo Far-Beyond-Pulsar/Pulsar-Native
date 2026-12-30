@@ -49,6 +49,8 @@ const ASSET_KEYS: &[&str] = &[
     "material_path",
     "asset",
     "asset_path",
+    // A post-process colour table (`.cube`, `.3dl`) is no content asset kind.
+    "color_lut",
     // `.physmat` is not a content asset kind, so its key names it.
     "physics_material",
 ];
