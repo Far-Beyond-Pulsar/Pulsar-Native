@@ -23,6 +23,7 @@
 //! | [`BeginPlay`] / [`EndPlay`] | the instance's entity | the script driver, after an instance's `begin_play` / `end_play` |
 //! | [`EntitySpawned`] / [`EntityDestroyed`] | global | the script driver (`world::spawn` / `world::destroy`, objects removed from the world) |
 //! | [`KeyDown`] / [`KeyUp`], [`MouseButtonDown`] / [`MouseButtonUp`] | global | the game window / Play-in-Editor input forwarding |
+//! | [`TextTyped`] | global | the same, for the characters the keys typed |
 //! | [`PointerClaimedDown`] / [`PointerClaimedUp`] | global | the same, for a press something on screen claimed |
 //! | [`GamepadChanged`] | global | a game in a headset, for its controllers |
 //! | [`ControllerChanged`] | global | the input runtime, for controllers a pad library reads |
@@ -36,6 +37,7 @@
 //! | [`GameSaved`] / [`GameLoaded`] | global | the tick loop, when a save is on disk or failed / the script driver, when a saved game is back (the tick loop when it failed) |
 //! | [`LanguageChanged`] | global | the tick loop, when a script chose another language |
 //! | [`SessionStarted`] / [`SessionEnded`] | global | the tick loop, when a multiplayer session this game asked for began or failed / is over |
+//! | [`JoinCodeChanged`] | global | the tick loop, when players in other homes can join the game hosted here by a code, or no longer |
 //! | [`PlayerJoined`] / [`PlayerLeft`] | global | the script driver, when a player starts to play the level, before their character is there / when they are gone, before it goes |
 //! | [`PossessionChanged`] | global | the script driver, when the local player's controller takes or releases its pawn |
 //!
@@ -120,6 +122,25 @@ pub struct KeyDown {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct KeyUp {
     pub key: i64,
+}
+
+/// The player typed `text`: what the keyboard layout makes of the keys, with
+/// Shift and dead keys applied and once more for each repeat of a held key.
+/// Published after the [`KeyDown`] that typed it. A key that types nothing
+/// (Enter, an arrow) has none.
+#[pulsar_event(dynamic, name = "TextTyped", crate = gamma)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct TextTyped {
+    pub text: String,
+}
+
+impl TextTyped {
+    /// The event of a key that produced `text`; `None` when no character of it
+    /// is one to read (Backspace and Escape produce control characters).
+    pub fn of(text: &str) -> Option<Self> {
+        let text: String = text.chars().filter(|c| !c.is_control()).collect();
+        (!text.is_empty()).then_some(Self { text })
+    }
 }
 
 /// A mouse button went down (0 = left, 1 = right, 2 = middle).
@@ -323,6 +344,15 @@ pub struct SessionStarted {
     pub error: String,
 }
 
+/// Players in other homes can join the game hosted here with `code`. When it is
+/// empty they cannot, and `error` says why; the session goes on for others.
+#[pulsar_event(dynamic, name = "JoinCodeChanged", crate = gamma)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct JoinCodeChanged {
+    pub code: String,
+    pub error: String,
+}
+
 /// The session is over: `reason` says why, and is empty when this game left
 /// it.
 #[pulsar_event(dynamic, name = "SessionEnded", crate = gamma)]
@@ -378,6 +408,7 @@ pub fn builtin_events() -> Vec<(EventDescriptor, EventCategory)> {
         d::<EntityDestroyed>(C::World),
         d::<KeyDown>(C::Input),
         d::<KeyUp>(C::Input),
+        d::<TextTyped>(C::Input),
         d::<MouseButtonDown>(C::Input),
         d::<MouseButtonUp>(C::Input),
         d::<MouseMoved>(C::Input),
@@ -404,6 +435,7 @@ pub fn builtin_events() -> Vec<(EventDescriptor, EventCategory)> {
         d::<LanguageChanged>(C::Gameplay),
         d::<SessionStarted>(C::Lifecycle),
         d::<SessionEnded>(C::Lifecycle),
+        d::<JoinCodeChanged>(C::Lifecycle),
     ]
 }
 
@@ -419,9 +451,9 @@ mod tests {
         // RoleSpawned, PossessionChanged) and the two of saved games
         // (GameSaved, GameLoaded), MatchEnded, GamepadChanged,
         // ControllerChanged, the two of players who come and go (PlayerJoined,
-        // PlayerLeft), TraitReplied, SessionStarted and SessionEnded, and
-        // LanguageChanged.
-        assert_eq!(events.len(), 33);
+        // PlayerLeft), TraitReplied, SessionStarted, SessionEnded and
+        // JoinCodeChanged, and LanguageChanged and TextTyped.
+        assert_eq!(events.len(), 35);
         let hit = &events.iter().find(|(d, _)| d.name == "Hit").unwrap().0;
         assert_eq!(hit.id, Hit::stable_type_id());
         assert_eq!(
@@ -443,5 +475,15 @@ mod tests {
         );
         let names: std::collections::HashSet<_> = events.iter().map(|(d, _)| &d.name).collect();
         assert_eq!(names.len(), events.len(), "names are unique");
+    }
+
+    #[test]
+    fn only_characters_to_read_are_typed() {
+        let typed = |text: &str| TextTyped::of(text).map(|e| e.text);
+        assert_eq!(typed("é").as_deref(), Some("é"));
+        assert_eq!(typed(" ").as_deref(), Some(" "));
+        assert_eq!(typed("\u{8}"), None);
+        assert_eq!(typed("\r"), None);
+        assert_eq!(typed(""), None);
     }
 }
