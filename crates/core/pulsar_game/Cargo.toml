@@ -75,6 +75,9 @@ pulsar_class    = { workspace = true }
 pulsar_events   = { workspace = true }
 engine_state    = { workspace = true }
 pulsar_settings = { workspace = true }
+# The kinds of the renderer's settings a game's options menu chooses
+# (src/player_graphics.rs); no renderer comes with it.
+helio-settings = { workspace = true }
 # The game's texts in several languages (src/localization), and which one the
 # player's system is set to.
 pulsar_localization = { workspace = true }
@@ -90,6 +93,9 @@ engine_fs       = { workspace = true }
 anyhow      = { workspace = true }
 thiserror   = { workspace = true }
 directories = { workspace = true }
+# A released game's log and crash reports (src/run_log.rs, src/crash_report).
+chrono      = { workspace = true }
+pulsar_crash = { workspace = true }
 twox-hash   = { workspace = true }
 zstd = { workspace = true }
 # Traits and roles: the trait index, the role registry.

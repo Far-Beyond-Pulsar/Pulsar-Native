@@ -27,11 +27,17 @@ pub fn on_flush(hook: impl Fn() + Send + Sync + 'static) {
     hooks.push(Arc::new(hook));
 }
 
+/// Give the printed lines that still wait to be written a second at most to
+/// get out.
+pub fn flush() {
+    #[cfg(not(target_family = "wasm"))]
+    threaded::flush();
+}
+
 /// Give what still waits to be written a bounded time to get out. For the
 /// nodes that end the process, which drops nothing.
 pub fn flush_before_end() {
-    #[cfg(not(target_family = "wasm"))]
-    threaded::flush();
+    flush();
     let hooks = HOOKS.lock().unwrap_or_else(PoisonError::into_inner).clone();
     for hook in hooks {
         hook();
@@ -61,7 +67,7 @@ pub fn start() -> Printing {
 }
 
 #[cfg(not(target_family = "wasm"))]
-pub use threaded::{start, Printing};
+pub use threaded::{start, start_to, Printing};
 
 #[cfg(not(target_family = "wasm"))]
 mod threaded {
@@ -195,10 +201,11 @@ mod threaded {
     /// game and is not unloaded calls this, and keeps what it returns until the
     /// game has ended. While one is kept, another call changes nothing.
     pub fn start() -> Printing {
-        start_on(io::stdout())
+        start_to(io::stdout())
     }
 
-    pub(super) fn start_on(out: impl Write + Send + 'static) -> Printing {
+    /// [`start`], with the lines going to `out` in place of standard output.
+    pub fn start_to(out: impl Write + Send + 'static) -> Printing {
         let mut current = CURRENT.write().unwrap_or_else(PoisonError::into_inner);
         if current.is_some() {
             return Printing(None);
@@ -296,7 +303,7 @@ mod threaded {
             let (out, open, read) = stuck();
             let (done, printed) = channel();
             std::thread::spawn(move || {
-                let printing = start_on(out);
+                let printing = start_to(out);
                 crate::print_string("a");
                 crate::print_number(4.5);
                 crate::print_bool(true);

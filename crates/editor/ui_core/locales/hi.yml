@@ -22,3 +22,5 @@ Notification.Message.BuildingProject: "प्रोजेक्ट बिल्�
 Notification.Message.RunningProject: "प्रोजेक्ट चल रहा है..."
 Notification.Message.CodeIntelligenceAvailable: "कोड इंटेलिजेंस अब उपलब्ध है"
 Notification.Message.WelcomeToProject: "%{project} में आपका स्वागत है"
+Notification.Title.CrashReport: "एडिटर क्रैश रिपोर्ट"
+Notification.Message.CrashReport: "पिछली बार एडिटर सामान्य रूप से बंद नहीं हुआ। एक रिपोर्ट इस कंप्यूटर पर सहेजी गई है: Problems पैनल देखें।"

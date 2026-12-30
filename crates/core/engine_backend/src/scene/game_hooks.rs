@@ -18,6 +18,7 @@ use std::ops::ControlFlow;
 use pulsar_events::EventHub;
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_script_vm::Value as ScriptValue;
+use rayon::prelude::*;
 
 /// Maps a script instance's entity variable: the entity `owner`'s script
 /// holds in its variable `variable`, if any.
@@ -330,6 +331,60 @@ pub fn relink_assets(world: &mut World) -> usize {
     pulsar_plugins::registered::<AssetLinksChangedRegistration>()
         .map(|registration| (registration.relink)(world))
         .sum()
+}
+
+/// What a plugin's components ask about their assets while a level comes in,
+/// asked first on the thread that loads it, so that the thread that writes the
+/// world does not wait for the disk.
+pub struct AssetReadAheadRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`).
+    pub origin: &'static str,
+    /// Its stable id in the plugin catalog (`<kind>.<what>`).
+    pub name: &'static str,
+    /// Given a component record of any class, ask what attaching it would
+    /// about its assets, with the functions that attaching it calls: they
+    /// keep what they find ([`engine_fs::read_ahead`],
+    /// [`engine_fs::asset_path_for_id`]). Runs on workers, several at once,
+    /// with no world. A record it does not know, or an asset it cannot find,
+    /// is left for the attach.
+    pub read: fn(class_name: &str, data: &serde_json::Value),
+}
+
+impl pulsar_plugins::Contribution for AssetReadAheadRegistration {
+    const CATEGORY: &'static str = "game.asset_read_ahead";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(AssetReadAheadRegistration);
+
+/// Run every enabled [`AssetReadAheadRegistration`] over `records` (each a
+/// class name and its data), keeping the answers in `ahead`. It asks the
+/// disk: call it off the UI thread, holding no lock on a world.
+pub fn read_assets_ahead<'a>(
+    ahead: &engine_fs::read_ahead::ReadAhead,
+    records: impl IntoIterator<Item = (&'a str, &'a serde_json::Value)>,
+) {
+    profiling::profile_scope!("scene::read_assets_ahead");
+    let readers: Vec<&AssetReadAheadRegistration> =
+        pulsar_plugins::registered::<AssetReadAheadRegistration>().collect();
+    if readers.is_empty() {
+        return;
+    }
+    let records: Vec<_> = records.into_iter().collect();
+    records.into_par_iter().for_each(|(class_name, data)| {
+        ahead.during(|| {
+            for reader in &readers {
+                (reader.read)(class_name, data);
+            }
+        });
+    });
 }
 
 /// What a game session needs to know about a possession: the project it

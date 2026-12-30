@@ -10,10 +10,11 @@ use std::path::{Path, PathBuf};
 
 use plugin_editor_api::{
     CompanionOutput, ImportCompanion, ImportCompanionContext, ImportOffer, ImportProbe,
-    SourceImage, SourceImageRole, SourceSurface,
+    SourceImage, SourceImageRole, SourceLamp, SourceSurface,
 };
 
 use crate::db::{relative_key, ImportOutput};
+use crate::model_class::Made;
 
 /// A plugin's import companion, added in its root's build (linked or in a
 /// plugin library alike).
@@ -267,6 +268,24 @@ pub fn run_companions(
         }
     }
     (outputs, assignments)
+}
+
+/// What each registered companion named in `ids` makes of the source's lamps.
+/// One that fails is logged and left out, as if it had not run.
+pub fn components_of(ids: &[String], lamps: &[SourceLamp]) -> Vec<Made> {
+    companions()
+        .filter(|companion| ids.iter().any(|id| id == companion.id()))
+        .filter_map(|companion| match companion.components(lamps) {
+            Ok(components) => Some(Made {
+                maker: companion.id().to_owned(),
+                components,
+            }),
+            Err(error) => {
+                tracing::warn!("import companion '{}' failed: {error}", companion.id());
+                None
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

@@ -167,6 +167,8 @@ pub struct TickLoop {
     /// Paused by the script debugger, at a stop (`debugging`).
     #[cfg(not(target_arch = "wasm32"))]
     debug_paused: bool,
+    /// A script call is stopped in the debugger, whoever paused the game.
+    debug_stopped: bool,
     /// The network session, when this game hosts or has joined one
     /// (`crate::net`).
     pub(crate) net: Option<Box<crate::net::NetSession>>,
@@ -338,6 +340,7 @@ impl TickLoop {
             editor_line: None,
             #[cfg(not(target_arch = "wasm32"))]
             debug_paused: false,
+            debug_stopped: false,
             net: None,
             net_launch: None,
             player: None,
@@ -430,6 +433,7 @@ impl TickLoop {
             editor_line: None,
             #[cfg(not(target_arch = "wasm32"))]
             debug_paused: false,
+            debug_stopped: false,
             net: None,
             net_launch: None,
             player: None,
@@ -761,6 +765,11 @@ impl TickLoop {
                 HostRequest::SetFrameRateCap(fps) => {
                     tracing::info!(fps, "Frame rate cap set");
                     self.control.set_frame_rate_cap(fps);
+                }
+                HostRequest::SaveGraphicsOptions => {
+                    if let Err(error) = self.control.save_graphics() {
+                        tracing::warn!("graphics::save: {error}");
+                    }
                 }
                 HostRequest::SaveGame(slot) => self.save_game(slot),
                 HostRequest::LoadGame(slot) => self.load_game(slot),

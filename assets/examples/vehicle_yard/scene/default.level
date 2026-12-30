@@ -4112,11 +4112,6 @@
       "locked": false,
       "parent": null,
       "children": [
-        "car_hull",
-        "car_cabin",
-        "car_roof",
-        "car_lamp_l",
-        "car_lamp_r",
         "car_wheel_fl",
         "car_wheel_fr",
         "car_wheel_rl",
@@ -4144,7 +4139,7 @@
           "class_name": "StaticMeshComponent",
           "enabled": true,
           "data": {
-            "mesh_asset": "",
+            "mesh_asset": "assets/vehicles/hatchback.mesh",
             "movability": "Movable"
           }
         },
@@ -4182,286 +4177,6 @@
       ]
     },
     {
-      "id": "car_hull",
-      "name": "Hull",
-      "object_type": "Empty",
-      "transform": {
-        "position": [
-          0.0,
-          0.62,
-          0.0
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "scale": [
-          0.0078000000000000005,
-          0.0025,
-          0.019
-        ]
-      },
-      "visible": true,
-      "locked": false,
-      "parent": "car",
-      "children": [],
-      "scene_path": "Car/Hull",
-      "props": {},
-      "component_instances": [
-        {
-          "index": 0,
-          "class_name": "StaticMeshComponent",
-          "enabled": true,
-          "data": {
-            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
-            "movability": "Movable",
-            "legacy_material_override": {
-              "base_color": [
-                0.62,
-                0.05,
-                0.05,
-                1.0
-              ],
-              "metallic": 0.1,
-              "roughness": 0.35,
-              "emissive_color": [
-                0.62,
-                0.05,
-                0.05
-              ],
-              "emissive_intensity": 0.0,
-              "alpha": 1.0
-            }
-          }
-        }
-      ]
-    },
-    {
-      "id": "car_cabin",
-      "name": "Cabin",
-      "object_type": "Empty",
-      "transform": {
-        "position": [
-          0.0,
-          1.08,
-          0.2
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "scale": [
-          0.006999999999999999,
-          0.0022500000000000003,
-          0.0095
-        ]
-      },
-      "visible": true,
-      "locked": false,
-      "parent": "car",
-      "children": [],
-      "scene_path": "Car/Cabin",
-      "props": {},
-      "component_instances": [
-        {
-          "index": 0,
-          "class_name": "StaticMeshComponent",
-          "enabled": true,
-          "data": {
-            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
-            "movability": "Movable",
-            "legacy_material_override": {
-              "base_color": [
-                0.05,
-                0.07,
-                0.09,
-                1.0
-              ],
-              "metallic": 0.3,
-              "roughness": 0.1,
-              "emissive_color": [
-                0.05,
-                0.07,
-                0.09
-              ],
-              "emissive_intensity": 0.0,
-              "alpha": 1.0
-            }
-          }
-        }
-      ]
-    },
-    {
-      "id": "car_roof",
-      "name": "Roof",
-      "object_type": "Empty",
-      "transform": {
-        "position": [
-          0.0,
-          1.32,
-          0.25
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "scale": [
-          0.0068000000000000005,
-          0.00025,
-          0.008
-        ]
-      },
-      "visible": true,
-      "locked": false,
-      "parent": "car",
-      "children": [],
-      "scene_path": "Car/Roof",
-      "props": {},
-      "component_instances": [
-        {
-          "index": 0,
-          "class_name": "StaticMeshComponent",
-          "enabled": true,
-          "data": {
-            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
-            "movability": "Movable",
-            "legacy_material_override": {
-              "base_color": [
-                0.62,
-                0.05,
-                0.05,
-                1.0
-              ],
-              "metallic": 0.1,
-              "roughness": 0.35,
-              "emissive_color": [
-                0.62,
-                0.05,
-                0.05
-              ],
-              "emissive_intensity": 0.0,
-              "alpha": 1.0
-            }
-          }
-        }
-      ]
-    },
-    {
-      "id": "car_lamp_l",
-      "name": "Headlamp Left",
-      "object_type": "Empty",
-      "transform": {
-        "position": [
-          -0.55,
-          0.7,
-          -1.91
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "scale": [
-          0.0015,
-          0.0007000000000000001,
-          0.0002
-        ]
-      },
-      "visible": true,
-      "locked": false,
-      "parent": "car",
-      "children": [],
-      "scene_path": "Car/Headlamp Left",
-      "props": {},
-      "component_instances": [
-        {
-          "index": 0,
-          "class_name": "StaticMeshComponent",
-          "enabled": true,
-          "data": {
-            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
-            "movability": "Movable",
-            "legacy_material_override": {
-              "base_color": [
-                0.95,
-                0.95,
-                0.85,
-                1.0
-              ],
-              "metallic": 0.0,
-              "roughness": 0.2,
-              "emissive_color": [
-                0.95,
-                0.95,
-                0.85
-              ],
-              "emissive_intensity": 0.0,
-              "alpha": 1.0
-            }
-          }
-        }
-      ]
-    },
-    {
-      "id": "car_lamp_r",
-      "name": "Headlamp Right",
-      "object_type": "Empty",
-      "transform": {
-        "position": [
-          0.55,
-          0.7,
-          -1.91
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "scale": [
-          0.0015,
-          0.0007000000000000001,
-          0.0002
-        ]
-      },
-      "visible": true,
-      "locked": false,
-      "parent": "car",
-      "children": [],
-      "scene_path": "Car/Headlamp Right",
-      "props": {},
-      "component_instances": [
-        {
-          "index": 0,
-          "class_name": "StaticMeshComponent",
-          "enabled": true,
-          "data": {
-            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
-            "movability": "Movable",
-            "legacy_material_override": {
-              "base_color": [
-                0.95,
-                0.95,
-                0.85,
-                1.0
-              ],
-              "metallic": 0.0,
-              "roughness": 0.2,
-              "emissive_color": [
-                0.95,
-                0.95,
-                0.85
-              ],
-              "emissive_intensity": 0.0,
-              "alpha": 1.0
-            }
-          }
-        }
-      ]
-    },
-    {
       "id": "car_wheel_fl",
       "name": "Wheel_FL",
       "object_type": "Empty",
@@ -4474,20 +4189,18 @@
         "rotation": [
           0.0,
           0.0,
-          90.0
+          0.0
         ],
         "scale": [
-          0.0031,
-          0.0010249999999999999,
-          0.0031
+          1.0,
+          1.0,
+          1.0
         ]
       },
       "visible": true,
       "locked": false,
       "parent": "car",
-      "children": [
-        "car_wheel_fl_rim"
-      ],
+      "children": [],
       "scene_path": "Car/Wheel_FL",
       "props": {},
       "component_instances": [
@@ -4496,81 +4209,8 @@
           "class_name": "StaticMeshComponent",
           "enabled": true,
           "data": {
-            "mesh_asset": "meshes/primitives/SM_Cylinder.fbx",
-            "movability": "Movable",
-            "legacy_material_override": {
-              "base_color": [
-                0.04,
-                0.04,
-                0.045,
-                1.0
-              ],
-              "metallic": 0.0,
-              "roughness": 0.9,
-              "emissive_color": [
-                0.04,
-                0.04,
-                0.045
-              ],
-              "emissive_intensity": 0.0,
-              "alpha": 1.0
-            }
-          }
-        }
-      ]
-    },
-    {
-      "id": "car_wheel_fl_rim",
-      "name": "Wheel_FL Rim",
-      "object_type": "Empty",
-      "transform": {
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "scale": [
-          0.8,
-          1.06,
-          0.18
-        ]
-      },
-      "visible": true,
-      "locked": false,
-      "parent": "car_wheel_fl",
-      "children": [],
-      "scene_path": "Car/Wheel_FL/Wheel_FL Rim",
-      "props": {},
-      "component_instances": [
-        {
-          "index": 0,
-          "class_name": "StaticMeshComponent",
-          "enabled": true,
-          "data": {
-            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
-            "movability": "Movable",
-            "legacy_material_override": {
-              "base_color": [
-                0.7,
-                0.7,
-                0.72,
-                1.0
-              ],
-              "metallic": 0.8,
-              "roughness": 0.3,
-              "emissive_color": [
-                0.7,
-                0.7,
-                0.72
-              ],
-              "emissive_intensity": 0.0,
-              "alpha": 1.0
-            }
+            "mesh_asset": "assets/vehicles/road_wheel.mesh",
+            "movability": "Movable"
           }
         }
       ]
@@ -4588,20 +4228,18 @@
         "rotation": [
           0.0,
           0.0,
-          90.0
+          0.0
         ],
         "scale": [
-          0.0031,
-          0.0010249999999999999,
-          0.0031
+          1.0,
+          1.0,
+          1.0
         ]
       },
       "visible": true,
       "locked": false,
       "parent": "car",
-      "children": [
-        "car_wheel_fr_rim"
-      ],
+      "children": [],
       "scene_path": "Car/Wheel_FR",
       "props": {},
       "component_instances": [
@@ -4610,81 +4248,8 @@
           "class_name": "StaticMeshComponent",
           "enabled": true,
           "data": {
-            "mesh_asset": "meshes/primitives/SM_Cylinder.fbx",
-            "movability": "Movable",
-            "legacy_material_override": {
-              "base_color": [
-                0.04,
-                0.04,
-                0.045,
-                1.0
-              ],
-              "metallic": 0.0,
-              "roughness": 0.9,
-              "emissive_color": [
-                0.04,
-                0.04,
-                0.045
-              ],
-              "emissive_intensity": 0.0,
-              "alpha": 1.0
-            }
-          }
-        }
-      ]
-    },
-    {
-      "id": "car_wheel_fr_rim",
-      "name": "Wheel_FR Rim",
-      "object_type": "Empty",
-      "transform": {
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "scale": [
-          0.8,
-          1.06,
-          0.18
-        ]
-      },
-      "visible": true,
-      "locked": false,
-      "parent": "car_wheel_fr",
-      "children": [],
-      "scene_path": "Car/Wheel_FR/Wheel_FR Rim",
-      "props": {},
-      "component_instances": [
-        {
-          "index": 0,
-          "class_name": "StaticMeshComponent",
-          "enabled": true,
-          "data": {
-            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
-            "movability": "Movable",
-            "legacy_material_override": {
-              "base_color": [
-                0.7,
-                0.7,
-                0.72,
-                1.0
-              ],
-              "metallic": 0.8,
-              "roughness": 0.3,
-              "emissive_color": [
-                0.7,
-                0.7,
-                0.72
-              ],
-              "emissive_intensity": 0.0,
-              "alpha": 1.0
-            }
+            "mesh_asset": "assets/vehicles/road_wheel.mesh",
+            "movability": "Movable"
           }
         }
       ]
@@ -4702,20 +4267,18 @@
         "rotation": [
           0.0,
           0.0,
-          90.0
+          0.0
         ],
         "scale": [
-          0.0031,
-          0.0010249999999999999,
-          0.0031
+          1.0,
+          1.0,
+          1.0
         ]
       },
       "visible": true,
       "locked": false,
       "parent": "car",
-      "children": [
-        "car_wheel_rl_rim"
-      ],
+      "children": [],
       "scene_path": "Car/Wheel_RL",
       "props": {},
       "component_instances": [
@@ -4724,81 +4287,8 @@
           "class_name": "StaticMeshComponent",
           "enabled": true,
           "data": {
-            "mesh_asset": "meshes/primitives/SM_Cylinder.fbx",
-            "movability": "Movable",
-            "legacy_material_override": {
-              "base_color": [
-                0.04,
-                0.04,
-                0.045,
-                1.0
-              ],
-              "metallic": 0.0,
-              "roughness": 0.9,
-              "emissive_color": [
-                0.04,
-                0.04,
-                0.045
-              ],
-              "emissive_intensity": 0.0,
-              "alpha": 1.0
-            }
-          }
-        }
-      ]
-    },
-    {
-      "id": "car_wheel_rl_rim",
-      "name": "Wheel_RL Rim",
-      "object_type": "Empty",
-      "transform": {
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "scale": [
-          0.8,
-          1.06,
-          0.18
-        ]
-      },
-      "visible": true,
-      "locked": false,
-      "parent": "car_wheel_rl",
-      "children": [],
-      "scene_path": "Car/Wheel_RL/Wheel_RL Rim",
-      "props": {},
-      "component_instances": [
-        {
-          "index": 0,
-          "class_name": "StaticMeshComponent",
-          "enabled": true,
-          "data": {
-            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
-            "movability": "Movable",
-            "legacy_material_override": {
-              "base_color": [
-                0.7,
-                0.7,
-                0.72,
-                1.0
-              ],
-              "metallic": 0.8,
-              "roughness": 0.3,
-              "emissive_color": [
-                0.7,
-                0.7,
-                0.72
-              ],
-              "emissive_intensity": 0.0,
-              "alpha": 1.0
-            }
+            "mesh_asset": "assets/vehicles/road_wheel.mesh",
+            "movability": "Movable"
           }
         }
       ]
@@ -4816,20 +4306,18 @@
         "rotation": [
           0.0,
           0.0,
-          90.0
+          0.0
         ],
         "scale": [
-          0.0031,
-          0.0010249999999999999,
-          0.0031
+          1.0,
+          1.0,
+          1.0
         ]
       },
       "visible": true,
       "locked": false,
       "parent": "car",
-      "children": [
-        "car_wheel_rr_rim"
-      ],
+      "children": [],
       "scene_path": "Car/Wheel_RR",
       "props": {},
       "component_instances": [
@@ -4838,81 +4326,8 @@
           "class_name": "StaticMeshComponent",
           "enabled": true,
           "data": {
-            "mesh_asset": "meshes/primitives/SM_Cylinder.fbx",
-            "movability": "Movable",
-            "legacy_material_override": {
-              "base_color": [
-                0.04,
-                0.04,
-                0.045,
-                1.0
-              ],
-              "metallic": 0.0,
-              "roughness": 0.9,
-              "emissive_color": [
-                0.04,
-                0.04,
-                0.045
-              ],
-              "emissive_intensity": 0.0,
-              "alpha": 1.0
-            }
-          }
-        }
-      ]
-    },
-    {
-      "id": "car_wheel_rr_rim",
-      "name": "Wheel_RR Rim",
-      "object_type": "Empty",
-      "transform": {
-        "position": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "rotation": [
-          0.0,
-          0.0,
-          0.0
-        ],
-        "scale": [
-          0.8,
-          1.06,
-          0.18
-        ]
-      },
-      "visible": true,
-      "locked": false,
-      "parent": "car_wheel_rr",
-      "children": [],
-      "scene_path": "Car/Wheel_RR/Wheel_RR Rim",
-      "props": {},
-      "component_instances": [
-        {
-          "index": 0,
-          "class_name": "StaticMeshComponent",
-          "enabled": true,
-          "data": {
-            "mesh_asset": "meshes/primitives/SM_Cube.fbx",
-            "movability": "Movable",
-            "legacy_material_override": {
-              "base_color": [
-                0.7,
-                0.7,
-                0.72,
-                1.0
-              ],
-              "metallic": 0.8,
-              "roughness": 0.3,
-              "emissive_color": [
-                0.7,
-                0.7,
-                0.72
-              ],
-              "emissive_intensity": 0.0,
-              "alpha": 1.0
-            }
+            "mesh_asset": "assets/vehicles/road_wheel.mesh",
+            "movability": "Movable"
           }
         }
       ]
