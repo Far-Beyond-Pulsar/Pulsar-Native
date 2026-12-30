@@ -7,10 +7,7 @@ use crate::{
 use chrono::{DateTime, Utc};
 use gpui::*;
 use std::sync::Arc;
-use ui::{
-    ActiveTheme as _, Icon, IconName, h_flex, menu::popup_menu::PopupMenu, scroll::Scrollbar,
-    v_flex,
-};
+use ui::{ActiveTheme as _, IconName, h_flex, menu::popup_menu::PopupMenu, scroll::Scrollbar};
 use ui_common::chrome;
 
 /// A windowed list with its scrollbar, filling the space it is given. Rows

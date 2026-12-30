@@ -6,7 +6,7 @@
 
 use engine_state::build_config::TargetPlatform;
 use gpui::{
-    AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div, px,
+    AnyElement, Context, IntoElement as _, ParentElement as _, SharedString, Styled as _, div,
 };
 use pulsar_platforms::{Install, Requirement, RequirementState, TargetContext, support_for};
 use rust_i18n::t;

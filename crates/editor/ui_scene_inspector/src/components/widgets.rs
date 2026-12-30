@@ -1,7 +1,7 @@
 //! Small pieces the panes share.
 
 use gpui::{prelude::*, *};
-use ui::{scroll::Scrollbar, v_flex, ActiveTheme, Icon, IconName};
+use ui::{scroll::Scrollbar, ActiveTheme, IconName};
 use ui_common::chrome;
 
 use crate::screen::{ListScroll, SceneInspectorView};

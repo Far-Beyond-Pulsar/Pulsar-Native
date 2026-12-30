@@ -1,5 +1,5 @@
 use gpui::*;
-use ui::{v_flex, ActiveTheme as _, Icon, IconName};
+use ui::IconName;
 use ui_common::chrome;
 
 pub fn render_empty_state(
