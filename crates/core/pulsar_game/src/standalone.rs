@@ -63,7 +63,17 @@ pub struct LaunchOptions {
     /// Render the movie this job file describes, with a renderer and no
     /// window, and exit (`--render-movie`).
     pub render_movie: Option<PathBuf>,
+    /// Start with the level in this file instead of the startup level
+    /// (`--play-level`): the editor's Play, with the open level's unsaved
+    /// edits.
+    pub play_level: Option<PathBuf>,
+    /// The name of the level [`play_level`](Self::play_level) holds, so that
+    /// loading it again reads that file too (`--play-level-name`).
+    pub play_level_name: Option<String>,
 }
+
+/// What [`LaunchOptions::play_level`] is called when it has no name of its own.
+const UNNAMED_PLAY_LEVEL: &str = "play.level";
 
 /// Headless frames when `--frames` is not given.
 pub const DEFAULT_HEADLESS_FRAMES: u64 = 60;
@@ -86,7 +96,9 @@ pub const USAGE: &str =
     \n  --net-latency MS, --net-loss PERCENT  with --connect: play over a worse network\
     \n  --password TEXT  with either: who may join (also PULSAR_NET_PASSWORD)\
     \n  --export-natives FILE  list what scripts can call in this program, then exit\
-    \n  --render-movie FILE    render the movie job in FILE without a window, then exit";
+    \n  --render-movie FILE    render the movie job in FILE without a window, then exit\
+    \n  --play-level FILE      start with the level in FILE (the editor's Play)\
+    \n  --play-level-name NAME with --play-level: the project's name for that level";
 
 impl LaunchOptions {
     /// Parse arguments (without the program name).
@@ -97,7 +109,7 @@ impl LaunchOptions {
     {
         let mut options = Self::default();
         let mut args = args.into_iter().map(Into::into).peekable();
-        let (mut latency_ms, mut loss_pct) = (0, 0);
+        let (mut latency_ms, mut loss_pct) = (0_u16, 0_u8);
         let mut password = std::env::var("PULSAR_NET_PASSWORD")
             .ok()
             .filter(|p| !p.is_empty());
@@ -130,6 +142,12 @@ impl LaunchOptions {
                 "--render-movie" => {
                     options.render_movie = Some(PathBuf::from(value("--render-movie")?));
                 }
+                "--play-level" => {
+                    options.play_level = Some(PathBuf::from(value("--play-level")?));
+                }
+                "--play-level-name" => {
+                    options.play_level_name = Some(value("--play-level-name")?);
+                }
                 "--listen" | "--serve" => {
                     let raw = inline
                         .clone()
@@ -159,9 +177,9 @@ impl LaunchOptions {
                 }
                 "--net-loss" => {
                     let raw = value("--net-loss")?;
-                    loss_pct = raw.parse().map_err(|_| {
-                        format!("--net-loss: `{raw}` is not a percentage\n{USAGE}")
-                    })?;
+                    loss_pct = raw
+                        .parse()
+                        .map_err(|_| format!("--net-loss: `{raw}` is not a percentage\n{USAGE}"))?;
                 }
                 "--connect" => {
                     let server = value("--connect")?;
@@ -303,7 +321,9 @@ pub fn start_game(game: &mut TickLoop, content: &ContentRoot) -> Option<String> 
     if let Some(requested) = game.requested_level() {
         return Some(requested);
     }
-    let level = startup_level(content).and_then(|path| content.relative(&path));
+    let level = game
+        .take_start_level()
+        .or_else(|| startup_level(content).and_then(|path| content.relative(&path)));
     match &level {
         Some(level) => {
             tracing::info!(level = %level, "Startup level");
@@ -404,16 +424,25 @@ pub fn run_with(
     if let Some(job) = &options.render_movie {
         return render_movie(setup, &content, threads, job).map(|()| None);
     }
+    let play_level = options.play_level.map(|file| {
+        let name = options
+            .play_level_name
+            .unwrap_or_else(|| UNNAMED_PLAY_LEVEL.to_owned());
+        (name, file)
+    });
     if options.headless {
         let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, threads);
         setup(&mut game).map_err(|e| format!("Level setup failed: {e}"))?;
         if let Some(net) = options.net.clone() {
             game.set_net_launch(net);
         }
+        if let Some((name, file)) = play_level {
+            game.start_from_level(name, file);
+        }
         let frames = options.frames.unwrap_or(DEFAULT_HEADLESS_FRAMES);
         return run_headless(&mut game, &content, frames).map(Some);
     }
-    run_windowed(setup, content, threads, options.net)
+    run_windowed(setup, content, threads, options.net, play_level)
 }
 
 #[cfg(feature = "client")]
@@ -460,6 +489,7 @@ fn run_windowed(
     _content: ContentRoot,
     _threads: usize,
     _net: Option<NetLaunch>,
+    _play_level: Option<(String, PathBuf)>,
 ) -> Result<Option<HeadlessReport>, String> {
     Err("this program is a server build: it has no window or renderer".to_owned())
 }
@@ -471,11 +501,15 @@ fn run_windowed(
     content: ContentRoot,
     threads: usize,
     net: Option<NetLaunch>,
+    play_level: Option<(String, PathBuf)>,
 ) -> Result<Option<HeadlessReport>, String> {
     let mut game = TickLoop::new(TickMode::default(), threads);
     setup(&mut game).map_err(|e| format!("Level setup failed: {e}"))?;
     if let Some(net) = net {
         game.set_net_launch(net);
+    }
+    if let Some((name, file)) = play_level {
+        game.start_from_level(name, file);
     }
     let settings = content.settings();
     let window = crate::window::WindowDescriptor {
@@ -709,6 +743,21 @@ pub(crate) fn finish_run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_level_of_a_play_is_named_on_the_command_line() {
+        let options = LaunchOptions::from_args([
+            "--play-level",
+            "/p/target/pie/play.level",
+            "--play-level-name=scenes/a.level",
+        ])
+        .unwrap();
+        assert_eq!(
+            options.play_level.as_deref(),
+            Some(std::path::Path::new("/p/target/pie/play.level"))
+        );
+        assert_eq!(options.play_level_name.as_deref(), Some("scenes/a.level"));
+    }
 
     #[test]
     fn launch_options_parse() {

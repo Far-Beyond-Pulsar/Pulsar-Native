@@ -71,7 +71,10 @@ pub enum HostRequest {
         level: String,
     },
     /// Join the server at `address` (`TickLoop::join_session`).
-    JoinSession { address: String, password: String },
+    JoinSession {
+        address: String,
+        password: String,
+    },
     /// End the session and go on alone in this level.
     LeaveSession(String),
     /// End the game.

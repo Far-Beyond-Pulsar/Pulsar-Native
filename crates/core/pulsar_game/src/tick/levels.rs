@@ -180,6 +180,9 @@ pub(crate) struct LevelFlow {
     /// Levels read from another file than their own (Play-in-Editor: the
     /// open level is read from the snapshot of the unsaved editor world).
     sources: Vec<(String, PathBuf)>,
+    /// The level the game starts with instead of the startup level
+    /// (`TickLoop::start_from_level`).
+    start: Option<String>,
     blocking: bool,
     last_error: Option<String>,
     /// The cells of the level in the world, when it streams.
@@ -525,6 +528,20 @@ impl TickLoop {
             .sources
             .retain(|(name, _)| !same_level(name, &level));
         self.levels.sources.push((level, file.into()));
+    }
+
+    /// Start with the level `level`, read from `file`, instead of the startup
+    /// level (the editor's Play in a game of its own). Loading `level` again
+    /// reads `file` too.
+    pub fn start_from_level(&mut self, level: impl Into<String>, file: impl Into<PathBuf>) {
+        let level = level.into();
+        self.set_level_source(level.clone(), file);
+        self.levels.start = Some(level);
+    }
+
+    /// The level [`Self::start_from_level`] named, once.
+    pub(crate) fn take_start_level(&mut self) -> Option<String> {
+        self.levels.start.take()
     }
 
     /// The host put `level` into the world itself (Play-in-Editor adopts the

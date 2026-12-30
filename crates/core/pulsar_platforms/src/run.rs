@@ -105,6 +105,9 @@ impl std::fmt::Debug for GameMetrics {
 pub struct LaunchRequest {
     /// Arguments for the game.
     pub args: Vec<String>,
+    /// What each copy is given on top, by its index: the role of each in a
+    /// multiplayer run. A copy past the end gets nothing more.
+    pub instance_args: Vec<Vec<String>>,
     /// Variables it is run with.
     pub env: Vec<(String, String)>,
     /// Variables only the first copy is run with.
@@ -128,6 +131,7 @@ impl LaunchRequest {
     pub fn new(output: GameOutput) -> Self {
         Self {
             args: Vec::new(),
+            instance_args: Vec::new(),
             env: Vec::new(),
             first_env: Vec::new(),
             instances: 1,
