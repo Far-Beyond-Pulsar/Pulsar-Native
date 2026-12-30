@@ -22612,6 +22612,7 @@ name = "ui_about"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "engine_fs",
  "engine_state",
  "gpui-ce",
  "image",
