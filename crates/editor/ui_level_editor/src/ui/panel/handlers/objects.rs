@@ -78,9 +78,12 @@ impl LevelEditorPanel {
     pub(in crate::ui::panel) fn on_delete_object(
         &mut self,
         _: &DeleteObject,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.shortcut_taken(window, cx) {
+            return;
+        }
         if self.mode_takes_command(crate::tool_modes::EditorCommand::Delete, cx) {
             return;
         }
@@ -94,9 +97,12 @@ impl LevelEditorPanel {
     pub(in crate::ui::panel) fn on_duplicate_object(
         &mut self,
         _: &DuplicateObject,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.shortcut_taken(window, cx) {
+            return;
+        }
         if self.mode_takes_command(crate::tool_modes::EditorCommand::Duplicate, cx) {
             return;
         }

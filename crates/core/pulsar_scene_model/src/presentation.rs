@@ -16,7 +16,8 @@
 //! * the newest [`SubtitleLine`] is the one shown;
 //! * the newest [`LoadingScreenShown`] is the one shown, over the world and
 //!   over the screen widgets it does not name;
-//! * game time runs at the product of every [`TimeDilation`].
+//! * game time runs at the product of every [`TimeDilation`], and stands still
+//!   while the game is [paused](Presentation::set_game_paused).
 //!
 //! Game time is what the tick hands to systems, components, scripts and the
 //! renderer's animation clock. A director that must not slow with it reads
@@ -104,6 +105,7 @@ struct State {
     dilations: Vec<(u64, f32)>,
     unscaled_delta: f32,
     unscaled_elapsed: f64,
+    game_paused: bool,
 }
 
 impl State {
@@ -336,6 +338,19 @@ impl Presentation {
         factor_of(state.dilations.iter().map(|(_, f)| f).product())
     }
 
+    /// Whether the game has paused itself (`game::set_paused`). Ticks go on,
+    /// with game time standing still: menus and saving work, and nothing that
+    /// goes by game time moves.
+    pub fn game_paused(&self) -> bool {
+        lock(&self.0).game_paused
+    }
+
+    /// Pause or resume the game. Not a guard: it holds until it is called
+    /// again, a level ends or the session does.
+    pub fn set_game_paused(&self, paused: bool) {
+        lock(&self.0).game_paused = paused;
+    }
+
     /// What the last tick took, before dilation.
     pub fn unscaled_delta_seconds(&self) -> f32 {
         lock(&self.0).unscaled_delta
@@ -359,6 +374,7 @@ impl Presentation {
         state.input.clear();
         state.hud.clear();
         state.dilations.clear();
+        state.game_paused = false;
         state.subtitles.clear();
         state.subtitle_revision += 1;
         state.loading.clear();
