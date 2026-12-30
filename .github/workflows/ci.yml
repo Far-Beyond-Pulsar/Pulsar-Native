@@ -456,7 +456,7 @@ jobs:
       - name: Packaging smoke test
         run: |
           cargo build $PROFILE -p pulsar_package $IMPL --all-targets
-          cargo test $PROFILE -p pulsar_package $IMPL --test smoke -- --nocapture
+          cargo test $PROFILE -p pulsar_package $IMPL --test smoke --test required_component -- --nocapture
 
       # A released game that crashes leaves a report. How a crash is caught differs on every system,
       # so this is the one lane that runs it on all three. The tests run these examples.
