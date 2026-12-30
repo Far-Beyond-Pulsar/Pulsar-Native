@@ -10,7 +10,7 @@ use std::sync::{Arc, PoisonError, RwLock};
 
 use pulsar_scenedb::World;
 
-use crate::{Files, Language, code};
+use crate::{Files, Font, Language, code};
 
 #[derive(Clone, Debug, Default)]
 struct State {
@@ -108,6 +108,13 @@ impl Localization {
     /// [`Language::revision`] of the language being shown.
     pub fn revision(&self) -> u64 {
         self.read(|state| state.language.revision())
+    }
+
+    /// The fonts for the game's languages ([`Files::fonts`]). Lists a folder:
+    /// ask when the language changes.
+    pub fn fonts(&self) -> Vec<Font> {
+        let (files, source) = self.read(|state| (state.files.clone(), state.source.clone()));
+        files.fonts(&source)
     }
 
     /// The codes of the languages the game has, the source language included.

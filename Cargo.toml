@@ -539,6 +539,8 @@ lyon = { opt-level = 3 }
 [workspace.dependencies]
 cosmic-text = "0.18.2"
 ttf-parser = "0.25.1"
+# The script of a letter: cosmic-text asks its font fallback by it.
+unicode-script = "0.5"
 owo-colors = "4"
 
 # ---------- GPUI (vendored) ----------

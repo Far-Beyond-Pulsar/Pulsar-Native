@@ -9,6 +9,8 @@ description = "A game's texts in several languages: the project's translation fi
 # The files are read through the filesystem library, so a packaged game reads
 # them from its pak.
 engine_fs = { workspace = true }
+# The fonts plugins bring for scripts.
+pulsar_plugins = { workspace = true }
 pulsar_scenedb = { workspace = true }
 serde_json = { workspace = true }
 # Which plural form a number takes, by the Unicode rules (CLDR).

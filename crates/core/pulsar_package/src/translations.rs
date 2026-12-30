@@ -1,5 +1,6 @@
-//! The game's translation files (`localization/<code>.json`), which ship
-//! whole: no level or script names them.
+//! The game's translation files (`localization/<code>.json`) and the fonts of
+//! its languages (`localization/fonts/`), which ship whole: no level or script
+//! names them.
 
 use std::path::Path;
 
@@ -26,6 +27,25 @@ pub fn files(project: &Path) -> Result<Vec<(String, Vec<u8>)>, PackageError> {
         .collect()
 }
 
+/// The fonts of the languages `project` has, content-relative. `source` is the
+/// language its texts are written in.
+pub fn fonts(project: &Path, source: &str) -> Result<Vec<(String, Vec<u8>)>, PackageError> {
+    let (folder, fonts) = (
+        pulsar_localization::FOLDER,
+        pulsar_localization::FONT_FOLDER,
+    );
+    Files::of(project)
+        .fonts(source)
+        .iter()
+        .map(|font| {
+            let bytes = font.read().map_err(PackageError::Cook)?;
+            let rel = format!("{folder}/{fonts}/{}", font.name());
+            tracing::info!(target: "pack", "{rel}: {} bytes", bytes.len());
+            Ok((rel, bytes.into_owned()))
+        })
+        .collect()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -41,6 +61,11 @@ mod tests {
         let shipped = files(project.path()).unwrap();
         assert_eq!(shipped.len(), 1);
         assert_eq!(shipped[0].0, "localization/de.json");
+        std::fs::write(folder.join("fonts/de.ttf"), "a font").unwrap();
+        std::fs::write(folder.join("fonts/licence.txt"), "free").unwrap();
+        let fonts = fonts(project.path(), "en").unwrap();
+        assert_eq!(fonts.len(), 1);
+        assert_eq!(fonts[0].0, "localization/fonts/de.ttf");
         std::fs::write(folder.join("fr.json"), "{ nope").unwrap();
         let error = files(project.path()).unwrap_err().to_string();
         assert!(error.contains("localization/fr.json"), "{error}");

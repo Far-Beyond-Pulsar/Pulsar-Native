@@ -10,6 +10,7 @@
 //! | [`code`] | language codes: which of the languages there are fits a wanted one |
 //! | [`table`] | a translation file, and the plural forms |
 //! | [`files`] | the translation files of a project |
+//! | [`fonts`] | the fonts of the scripts its languages are written in |
 //! | [`language`] | the language being shown, with those it falls back to |
 //! | [`world`] | the language a world is shown in ([`of`]) |
 //!
@@ -19,11 +20,13 @@
 
 pub mod code;
 pub mod files;
+pub mod fonts;
 pub mod language;
 pub mod table;
 pub mod world;
 
 pub use files::{FOLDER, Files};
+pub use fonts::{FONT_FOLDER, Font, LanguageFont};
 pub use language::{Language, fill};
 pub use table::Table;
 pub use world::{Localization, of};

@@ -135,6 +135,10 @@ pub(crate) fn cook_content(
     // Cooked content names the game instance by its class id.
     settings.game_instance = game_instance;
     cook.add_project_settings(&mut settings, &startup);
+    if !options.server {
+        let source = saved_settings::source_language(&saved_settings);
+        cook.files.extend(translations::fonts(project, &source)?);
+    }
     cook.files.extend(saved_settings);
     cook.files.extend(translations::files(project)?);
     cook.warn_unshipped_assets();

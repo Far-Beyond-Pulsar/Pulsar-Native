@@ -15280,6 +15280,7 @@ version = "0.1.0"
 dependencies = [
  "engine_fs",
  "intl_pluralrules",
+ "pulsar_plugins",
  "scenedb_api",
  "serde_json",
  "tempfile",

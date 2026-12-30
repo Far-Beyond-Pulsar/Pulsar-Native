@@ -47,6 +47,10 @@ impl Files {
         self.codes.is_empty()
     }
 
+    pub(crate) fn folder(&self) -> &Path {
+        &self.folder
+    }
+
     /// The file of the language `code`.
     pub fn path(&self, code: &str) -> PathBuf {
         self.folder.join(format!("{code}.json"))
