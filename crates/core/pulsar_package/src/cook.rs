@@ -559,7 +559,7 @@ fn rewrite_one(
             assets.refer(id.clone(), file, field, Role::Hard);
             *text = id;
         }
-        None if naming == Naming::IfFound => {}
+        None if naming == Naming::IfFound || is_choice(text) => {}
         None => {
             assets.unresolved.push((field.to_string(), text.clone()));
             if is_absolute_path(text) {
@@ -573,6 +573,13 @@ fn rewrite_one(
             }
         }
     }
+}
+
+/// Whether `text` may be a variant's name (a light disk's `texture` is `None`
+/// or one of the engine's pictures), which names no file.
+fn is_choice(text: &str) -> bool {
+    text.starts_with(|c: char| c.is_ascii_uppercase())
+        && text.chars().all(|c| c.is_ascii_alphanumeric())
 }
 
 /// Rewrite every remaining string that is an absolute path inside the
@@ -1198,6 +1205,8 @@ mod tests {
             "mapping": "input/Car.inputmap",
             "other": "root.thing",
             "gone": "effects/gone.thing",
+            "texture": "None",
+            "material": "gone",
             // None of these is an asset that the cook ships.
             "kept": {
                 "class": "classes/Mode.class/graph_save.json",
@@ -1227,8 +1236,10 @@ mod tests {
         assert_eq!(level["mapping"], "input/Car.inputmap", "where it ships");
         assert_eq!(assets.input_refs, ["input/Car.inputmap"]);
         assert_eq!(level["kept"], kept);
-        let gone = ("a.level.gone".to_owned(), "effects/gone.thing".to_owned());
-        assert_eq!(assets.unresolved, [gone]);
+        assert_eq!(level["texture"], "None");
+        let missing = [("gone", "effects/gone.thing"), ("material", "gone")];
+        let missing = missing.map(|(key, value)| (format!("a.level.{key}"), value.to_owned()));
+        assert_eq!(assets.unresolved, missing);
         let [lamp] = &assets.references.used_by(ids[1])[..] else {
             panic!("one level names it");
         };
