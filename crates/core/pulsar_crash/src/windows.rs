@@ -27,7 +27,7 @@ use windows::Win32::System::Threading::{
     GetThreadDescription, OpenThread, THREAD_QUERY_LIMITED_INFORMATION,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    IDYES, MB_ICONERROR, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW,
+    IDYES, MB_ICONERROR, MB_OK, MB_SETFOREGROUND, MB_TOPMOST, MB_YESNO, MessageBoxW,
 };
 use windows::core::{BOOL, HSTRING, PCWSTR};
 
@@ -304,6 +304,14 @@ pub(crate) fn ask(title: &str, question: &str) -> Option<bool> {
     // SAFETY: both texts outlive the call, which owns no window of ours.
     let answer = unsafe { MessageBoxW(None, &question, &title, style) };
     Some(answer == IDYES)
+}
+
+pub(crate) fn show_message(title: &str, text: &str) -> bool {
+    let (title, text) = (HSTRING::from(title), HSTRING::from(text));
+    let style = MB_OK | MB_ICONERROR | MB_SETFOREGROUND | MB_TOPMOST;
+    // SAFETY: both texts outlive the call, which owns no window of ours.
+    let answer = unsafe { MessageBoxW(None, &text, &title, style) };
+    answer.0 != 0
 }
 
 pub(crate) fn capture() -> Stack {

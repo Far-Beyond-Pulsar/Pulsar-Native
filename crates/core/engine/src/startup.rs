@@ -4,13 +4,22 @@
 
 /// The GPUI application configured from the renderer settings, with the
 /// wgpu backends it was asked to use (the loading screen reports them).
-pub(crate) fn build_gpui_application() -> (gpui::Application, wgpu::Backends) {
+///
+/// Ends the editor, with a message that says why, when there is no GPU to draw
+/// with: no window would open.
+pub(crate) fn build_gpui_application(
+    context: &engine_state::EngineContext,
+) -> (gpui::Application, wgpu::Backends) {
     // This machine's editor: its device is made now, before any project is
     // open, so it reads the editor's own device settings; a built game's comes
     // from its project (`DevicePolicy::project`).
     use engine_state::settings::DevicePolicy;
     let policy = DevicePolicy::editor();
-    let renderer_backends = policy.backends();
+    let choice = policy.choose_backends();
+    let renderer_backends = choice.backends;
+    // The Problems panel says so (`ui_core`'s device findings).
+    (context.store.get_or_init::<engine_state::LaunchContext>())
+        .update(|launch| launch.missing_backend = choice.missing);
 
     let gpui_app = gpui::Application::with_wgpu_options(gpui::WgpuOptions {
         additional_features: wgpu::Features::VERTEX_WRITABLE_STORAGE,
@@ -38,7 +47,39 @@ pub(crate) fn build_gpui_application() -> (gpui::Application, wgpu::Backends) {
     })
     .with_assets(crate::Assets);
 
+    if let Some(reason) = gpui_app.gpu_error() {
+        tracing::error!("The editor cannot start: {reason}");
+        let request = no_gpu_message(&reason);
+        if pulsar_dialog_protocol::client::is_unavailable(&pulsar_dialog_protocol::client::show(
+            &request,
+        )) {
+            eprintln!("{}\n\n{}\n\n{reason}", request.title, request.message);
+        }
+        // Refusing to start is not a crash.
+        engine_fs::crash_reports::finish();
+        std::process::exit(1);
+    }
+
     (gpui_app, renderer_backends)
+}
+
+fn no_gpu_message(reason: &str) -> pulsar_dialog_protocol::DialogRequest {
+    use pulsar_dialog_protocol::{ButtonKind, DialogButton, DialogRequest, Severity};
+    DialogRequest::new(
+        "Pulsar Cannot Start",
+        format!(
+            "Pulsar cannot draw with this computer's graphics card. {}",
+            engine_backend::services::render_runtimes::no_gpu_advice()
+        ),
+    )
+    .severity(Severity::Error)
+    .button(
+        DialogButton::new("quit", "Quit")
+            .kind(ButtonKind::Primary)
+            .default()
+            .cancel(),
+    )
+    .detail(format!("Reason: {reason}"))
 }
 
 /// The other graphics backends this machine offers, as (label, preference)
@@ -237,4 +278,18 @@ fn open_via_loading_screen(
         skip_notice,
         cx,
     );
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn the_message_without_a_gpu_names_the_reason_and_what_to_do() {
+        let request = super::no_gpu_message("Old Card lacks PRIMITIVE_INDEX");
+        assert!((request.detail.as_deref()).is_some_and(|detail| detail.contains("Old Card")));
+        assert!(request.message.contains("Install the newest"));
+        assert_eq!(
+            request.default_button().map(|b| b.id).as_deref(),
+            Some("quit")
+        );
+    }
 }

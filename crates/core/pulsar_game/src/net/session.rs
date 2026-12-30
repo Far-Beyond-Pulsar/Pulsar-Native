@@ -8,10 +8,9 @@
 //! how it went.
 
 use engine_backend::scene::lock::SceneLockExt as _;
-use pulsar_events::builtin::{JoinCodeChanged, SessionEnded, SessionStarted};
+use pulsar_events::builtin::{SessionEnded, SessionStarted};
 use pulsar_events::gamma::Channel;
 use pulsar_net::link_sim::LinkQuality;
-use pulsar_net::relay::{Code, State};
 use pulsar_scenedb::World;
 
 use super::{NetSession, NetSettings, Side};
@@ -22,13 +21,13 @@ const BUSY: &str = "A session is already running: leave it first";
 
 /// What a session is doing, for scripts to ask: a component of an entity of
 /// its own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Standing {
     pub state: SessionState,
     /// Players of other machines that have joined (server).
     pub remote_players: usize,
-    /// What players in other homes join with (server).
-    pub code: Option<Code>,
+    /// What players join with who don't know the address (server).
+    pub code: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -76,7 +75,7 @@ pub fn standing(world: &World) -> Standing {
             remote_players: 0,
             code: None,
         },
-        |(_, standing)| *standing,
+        |(_, standing)| standing.clone(),
     )
 }
 
@@ -93,7 +92,11 @@ impl TickLoop {
             port
         };
         let password = (!password.is_empty()).then_some(password);
-        match self.host(([0, 0, 0, 0], port).into(), password) {
+        let starting = match level {
+            "" => self.current_level().unwrap_or_default().to_owned(),
+            level => level.to_owned(),
+        };
+        match self.host_in(([0, 0, 0, 0], port).into(), password, &starting) {
             Ok(_) => {
                 if let Some(net) = &mut self.net {
                     net.told = Told::Started;
@@ -109,9 +112,8 @@ impl TickLoop {
         self.note_session();
     }
 
-    /// Ask the server at `address` (`host:port` or a join code) to take this
-    /// player, over
-    /// `link` when the network is to be worse than it is. The game goes on as
+    /// Ask the server at `address` (`host:port`, or a session service's, such as
+    /// a join code) to take this player, over `link` when the network is to be worse than it is. The game goes on as
     /// it is until the server answers.
     pub fn join_session(&mut self, address: &str, password: &str, link: Option<LinkQuality>) {
         if self.net.is_some() {
@@ -122,7 +124,7 @@ impl TickLoop {
             Ok((client, online)) => {
                 self.net = Some(Box::new(NetSession {
                     side: Side::Joining(Box::new(client)),
-                    started: crate::clock::Instant::now(),
+                    started: pulsar_net::clock::now(),
                     told: Told::Nothing,
                     was_playing: None,
                     online,
@@ -148,7 +150,7 @@ impl TickLoop {
             }
             return;
         };
-        let now = net.started.elapsed().as_micros() as u64;
+        let now = pulsar_net::clock::micros_since(net.started);
         let told = net.told;
         match net.side {
             Side::Joining(mut client) => {
@@ -215,7 +217,7 @@ impl TickLoop {
         now: u64,
         loading: bool,
     ) -> Option<Box<NetSession>> {
-        self.follow_relay(&mut net);
+        self.follow_service(&mut net);
         match &mut net.side {
             Side::Server { .. } => Some(net),
             Side::Joining(client) => {
@@ -247,35 +249,6 @@ impl TickLoop {
                     self.session_started(false, String::new());
                 }
                 Some(net)
-            }
-        }
-    }
-
-    /// Say what the relay has done since the last tick, or could not.
-    fn follow_relay(&mut self, net: &mut NetSession) {
-        let Some(news) = net.online.as_mut().and_then(|online| online.news()) else {
-            return;
-        };
-        match &mut net.side {
-            Side::Server { .. } => {
-                let (code, error) = match news {
-                    State::Asking => return,
-                    State::Ready(code) => {
-                        tracing::info!(%code, "Players in other homes join with this code");
-                        (code.to_string(), String::new())
-                    }
-                    State::Failed(error) => {
-                        tracing::warn!("There is no join code: {error}");
-                        (String::new(), error.clone())
-                    }
-                };
-                self.events
-                    .publish(Channel::Global, JoinCodeChanged { code, error });
-            }
-            Side::Joining(client) | Side::Client(client) => {
-                if let State::Failed(error) = news {
-                    client.give_up(error);
-                }
             }
         }
     }
@@ -327,7 +300,7 @@ impl TickLoop {
                 Side::Server { server, .. } => Standing {
                     state: SessionState::Hosting,
                     remote_players: server.counts().0,
-                    code: net.hosting_code(),
+                    code: net.hosting_code().map(str::to_owned),
                 },
                 Side::Joining(_) => Standing {
                     state: SessionState::Joining,

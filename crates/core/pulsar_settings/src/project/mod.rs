@@ -9,10 +9,12 @@ pub mod multiplayer;
 pub mod renderer_device;
 pub mod rendering;
 pub mod residency;
+pub mod scenery;
 pub mod simulation;
 pub mod streaming;
 mod watch;
 
+pub use scenery::SceneryDistance;
 pub use streaming::StreamingPolicy;
 pub use watch::Watch;
 
@@ -108,6 +110,11 @@ pub const ENABLED_WHEN_PREFIX: &str = "enabled_when:";
 /// A tag on a setting few people need: a settings window keeps it apart from
 /// the page's other settings.
 pub const TAG_ADVANCED: &str = "advanced";
+
+/// A tag on a setting that is the developer's and no part of the game, such as
+/// a folder of their machine or the account they upload with: the packager
+/// leaves it out of the settings it ships.
+pub const TAG_NOT_SHIPPED: &str = "not_shipped";
 
 /// A tag on a setting whose change shows only after some seconds (the renderer
 /// is rebuilt while the old one keeps drawing).

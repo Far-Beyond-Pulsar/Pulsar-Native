@@ -25,7 +25,8 @@ pub struct RenderCamera {
     /// (`Cx::cut_camera`, `game::camera_cut`). Choosing the frame's camera
     /// sets it; leave it 0 in a camera you make.
     pub cuts: u64,
-    /// The authored coordinate-space slot, when the view is restricted to it.
+    /// The coordinate space whose content alone the view shows, after a passage
+    /// into it. `None` and 0 (the world) show everything.
     pub coordinate_space: Option<u32>,
     /// The view direction in world space.
     pub forward: glam::Vec3,

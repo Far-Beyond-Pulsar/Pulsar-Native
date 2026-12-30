@@ -11,6 +11,7 @@ use engine_backend::scene::level_streaming::{
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{resolve_level_assets, sublevel_display};
 use pulsar_scenedb::{Entity, World};
+use pulsar_settings::project::{SceneryDistance, Watch};
 
 use super::pace::Who;
 use super::{Incoming, STREAMING_BUDGET};
@@ -33,6 +34,12 @@ fn viewers(world: &World, targets: &ViewTargets) -> impl Iterator<Item = (Who, [
 fn place_of(world: &World, object: Entity) -> Option<(Who, [f64; 3])> {
     let transform = world_transform_of(world, object)?;
     Some((Who::Object(object), transform.position))
+}
+
+/// Scenery comes in from as far as the project says now.
+fn follow_scenery_distance(streaming: &mut LevelStreaming) {
+    let settings = engine_state::settings::global_config();
+    streaming.set_scenery_distance(SceneryDistance::from_config(settings).part());
 }
 
 impl TickLoop {
@@ -63,7 +70,8 @@ impl TickLoop {
     /// Bring the level's cells near the viewer and the player's view target in
     /// and take the others out. Physics never steps a body over ground that is
     /// out: what one may reach before the next tick's cells are solid comes in
-    /// here, over the budget if it has to.
+    /// here, over the budget if it has to. A body whose ground is still being
+    /// read stays where it is until that is there, and nothing else waits.
     pub(in crate::tick) fn stream_level(&mut self, step: Duration) {
         profiling::profile_scope!("TickLoop::stream_level");
         let characters = self.scripts.as_ref().map(|driver| {
@@ -91,6 +99,14 @@ impl TickLoop {
             }
             self.saves
                 .follow_unloads(&store.world, streaming, &mut self.zoned);
+            // It may change while the level plays.
+            let config = engine_state::settings::global_config();
+            let settings = self.levels.streaming_settings.get_or_insert_with(|| {
+                Watch::new(config, pulsar_settings::project::streaming::OWNER)
+            });
+            if settings.take() {
+                follow_scenery_distance(streaming);
+            }
             streaming.follow_layers(&store.world);
             streaming.follow_frames(&store.world, step);
             streaming.follow_bodies(&store.world);
@@ -99,6 +115,7 @@ impl TickLoop {
             if settled || !self.levels.blocking && streaming.is_reading() {
                 self.saves.follow(&store.world);
                 streaming.follow(&store.world);
+                streaming.hold_bodies(&store.world);
                 sources::tell_areas(&store.world, |id| streaming.area(id));
                 // What came in while the level started.
                 let changes = streaming.changes();
@@ -128,6 +145,7 @@ impl TickLoop {
             |streaming, id| streaming.has_come_back_changed(id),
         );
         self.saves.follow_unloads(world, streaming, &mut self.zoned);
+        streaming.hold_bodies(world);
         sources::tell_areas(world, |id| streaming.area(id));
         let changes = streaming.changes();
         events::tell(world, self.component_runtime.scope_mut(), &changes);
@@ -196,11 +214,11 @@ impl TickLoop {
     /// The streaming of a level that is about to begin.
     pub(super) fn streaming_of(&self, cells: StreamedCells) -> LevelStreaming {
         let mut streaming = LevelStreaming::new(cells);
-        // Who shares a world, or keeps it on disk as it is played, knows its
-        // changed objects by the ones that are in it.
-        if self.net.is_none() && !self.saves.keeps_world() {
-            streaming.let_changed_leave();
-        }
+        // Before the surroundings come in, which are not to bring in more.
+        follow_scenery_distance(&mut streaming);
+        // What players share is kept in the world one by one
+        // (`Self::keep_from_streaming`), and a kept world asks for what is out.
+        streaming.let_changed_leave();
         let scripts = self.scripts.clone();
         streaming.ask_what_is_held(move |world| {
             let driver = scripts.as_ref().map(|driver| driver.lock());

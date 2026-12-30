@@ -70,7 +70,6 @@ const NOT_WITH_THE_PIPELINE: &[(&str, &str)] = &[
     (SCENE, "sprites/feature/batch/src/rows_sprites.wgsl"),
     (SCENE, "sprites/feature/batch/src/rows_sprites2d.wgsl"),
     (SCENE, "water/feature/shaders/rows_volumes.wgsl"),
-    (SCENE, "water/feature/shaders/rows_wind.wgsl"),
     (
         "drawn only while the pipeline builds or fails",
         "helio-pass-status-screen/shaders/status_screen.wgsl",

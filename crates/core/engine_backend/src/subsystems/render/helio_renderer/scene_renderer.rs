@@ -88,6 +88,19 @@ pub enum PipelineBuildMode {
 }
 
 impl SceneRendererOptions {
+    /// While the pipeline builds, a player sees a bar like the loading screen's
+    /// and no names of assets; whoever makes the game (`packaged` is off) sees
+    /// what is built.
+    pub fn for_players(self, packaged: bool) -> Self {
+        use helio_core::shader::BuildPresentation;
+        self.build_monitor.set_presentation(if packaged {
+            BuildPresentation::Bar
+        } else {
+            BuildPresentation::Details
+        });
+        self
+    }
+
     /// A game's renderer: no overlays unless `editor_mode`, nobody saving.
     pub fn game(device: DeviceOwner, editor_mode: bool) -> Self {
         Self {
@@ -267,6 +280,7 @@ pub struct SceneRenderer {
     /// bloom ([`Self::show_bloom`]).
     post_baseline: Option<crate::scene::PostBaseline>,
     bloom_shown: bool,
+    display_headroom: f32,
     /// The editor's construct pump ([`SceneRendererOptions::construct_pump`]).
     construct_pump: Option<crate::scene::EditorConstructPump>,
     /// The last GPU timings read, and the (renderer, GPU frame) already
@@ -447,6 +461,7 @@ impl SceneRenderer {
             view_payloads: Vec::new(),
             post_baseline: None,
             bloom_shown: true,
+            display_headroom: 1.0,
             construct_pump: options.construct_pump.clone(),
             gpu_profile: super::core::GpuProfilerData::default(),
             gpu_reported: None,
@@ -604,13 +619,22 @@ impl SceneRenderer {
         self.bloom_shown = shown;
     }
 
+    /// How far above white the display this view is shown on goes, for a host
+    /// whose target holds that light (`helio::HDR_TARGET`); 1 otherwise.
+    pub fn set_display_headroom(&mut self, headroom: f32) {
+        self.display_headroom = headroom;
+    }
+
     /// Keep the post-process baseline in step with the project's graphics
     /// settings ([`crate::scene::PostBaseline`]), published as the frame's
     /// `helio_pass_postprocess::POST_BASELINE`; nothing is written into the
     /// scene. Every frame does it; returns whether it changed, for a host
     /// that asks before deciding whether to draw one.
     pub fn sync_post_baseline(&mut self) -> bool {
-        let desired = crate::scene::PostBaseline::from_project_settings(self.bloom_shown);
+        let desired = crate::scene::PostBaseline {
+            display_headroom: self.display_headroom,
+            ..crate::scene::PostBaseline::from_project_settings(self.bloom_shown)
+        };
         if self.post_baseline == Some(desired) {
             return false;
         }
@@ -622,6 +646,7 @@ impl SceneRenderer {
         tracing::info!(
             bloom = desired.bloom_enabled,
             intensity = desired.bloom_intensity,
+            display_headroom = desired.display_headroom,
             "Post-process baseline updated"
         );
         true
@@ -672,6 +697,20 @@ impl SceneRenderer {
             || helio_component::texture_tiles::loading()
             // Textures that arrived coarse and still grow.
             || crate::scene::textures_settling(&self.scene.read_traced())
+    }
+
+    /// What keeps the last drawn frame from showing the scene whole: whether the
+    /// pipeline is still building (a pipeline that is missing or does not
+    /// build is not), and whether the renderer, its shaders or the scene's
+    /// content still finish what they show.
+    pub fn picture_pending(&self) -> (bool, bool) {
+        let is_building = self.renderer.pipeline_change_pending()
+            || matches!(
+                self.renderer.pipeline_status(),
+                helio::PipelineStatus::Building { .. }
+            );
+        let is_settling = helio_core::compile::in_flight() > 0 || self.needs_frame();
+        (is_building, is_settling)
     }
 
     /// Whether the scene's content said it is still settling (a world
@@ -945,7 +984,8 @@ impl SceneRenderer {
                 far,
             ),
         };
-        camera.coordinate_space = view.coordinate_space;
+        // The world is not separate content: the ships in it are seen too.
+        camera.coordinate_space = view.coordinate_space.filter(|space| *space != 0);
         // To the renderer's history a camera is its shot: a blend that arrives
         // at another camera is no cut.
         let shot = self

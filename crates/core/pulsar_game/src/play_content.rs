@@ -28,6 +28,9 @@ pub struct PlayContent {
     // Taken by the session, which a server build does not start this way.
     #[cfg_attr(not(feature = "client"), allow(dead_code))]
     pub(crate) game_instance: Option<Option<String>>,
+    /// Whether the settings ask for a loading screen. `None`: not read.
+    #[cfg_attr(not(feature = "client"), allow(dead_code))]
+    pub(crate) loading_screen: Option<bool>,
 }
 
 #[derive(Clone)]
@@ -70,6 +73,7 @@ impl PlayContent {
         }
         let settings = content.settings();
         let game_instance = Some(settings.game_instance_class().map(str::to_owned));
+        let loading_screen = Some(settings.shows_loading_screen());
         let scripts = PlayScripts {
             settings,
             modules: crate::scripting::read_class_modules(content.root(), &registry),
@@ -95,6 +99,7 @@ impl PlayContent {
             scripts: Some(scripts),
             level,
             game_instance,
+            loading_screen,
         }
     }
 
@@ -106,6 +111,13 @@ impl PlayContent {
             Some(read) => read,
             None => content.settings().game_instance_class().map(str::to_owned),
         }
+    }
+
+    /// Whether levels load behind a loading screen, found the same way.
+    #[cfg_attr(not(feature = "client"), allow(dead_code))]
+    pub(crate) fn shows_loading_screen(&self, content: &ContentRoot) -> bool {
+        self.loading_screen
+            .unwrap_or_else(|| content.settings().shows_loading_screen())
     }
 }
 

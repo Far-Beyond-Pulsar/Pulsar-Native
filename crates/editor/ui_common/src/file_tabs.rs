@@ -7,8 +7,9 @@
 //!
 //! The editor window installs the one [`FileTabs`]; without it no tab is open.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
+use std::sync::OnceLock;
 
 use gpui::{AnyWindowHandle, App, Global};
 use ui::notification::Notification;
@@ -17,6 +18,9 @@ use ui::ContextModal as _;
 pub trait FileTabs {
     /// Why `path`, a file or a folder, must keep its name for now.
     fn rename_refused(&self, path: &Path, cx: &App) -> Option<String>;
+    /// Why `users`, files that name something that is to be renamed or moved, cannot be
+    /// given its new path for now.
+    fn update_refused(&self, users: &[PathBuf], cx: &App) -> Option<String>;
     /// `from`, a file or a folder, is now `to` on disk.
     fn renamed(&self, from: &Path, to: &Path, cx: &mut App);
 }
@@ -45,6 +49,39 @@ pub fn install(tabs: impl FileTabs + 'static, window: AnyWindowHandle, cx: &mut 
 pub fn rename_refused(path: &Path, cx: &App) -> Option<String> {
     let installed = cx.try_global::<Installed>()?;
     installed.tabs.rename_refused(path, cx)
+}
+
+/// Why `users`, files that name something that is to be renamed or moved, cannot be given its
+/// new path for now: an editor has one open, and would write the old path back.
+pub fn update_refused(users: &[PathBuf], cx: &App) -> Option<String> {
+    let installed = cx.try_global::<Installed>()?;
+    installed.tabs.update_refused(users, cx)
+}
+
+/// The names of the open documents with unsaved changes whose contents `names` is true for.
+pub type UnsavedNaming = fn(names: &dyn Fn(&str) -> bool) -> Vec<String>;
+
+static UNSAVED_LEVELS: OnceLock<UnsavedNaming> = OnceLock::new();
+
+/// Called by the level editor: an open level can use an asset that its file does not name yet.
+pub fn install_unsaved_levels(naming: UnsavedNaming) {
+    // Every level editor calls it with the same function.
+    let _ = UNSAVED_LEVELS.set(naming);
+}
+
+/// The open levels with unsaved changes whose contents `names` is true for. Not on the UI
+/// thread: it reads them whole.
+pub fn unsaved_levels_naming(names: &dyn Fn(&str) -> bool) -> Vec<String> {
+    let naming = UNSAVED_LEVELS.get();
+    naming.map_or_else(Vec::new, |naming| naming(names))
+}
+
+/// Why an asset has to stay while `document` has unsaved changes and uses it.
+pub fn save_first(document: &str) -> String {
+    format!(
+        "{document} uses this and has unsaved changes: save it before you rename or move what \
+         it uses"
+    )
 }
 
 /// Show `reason` for a rename or move that did not happen: in the editor window

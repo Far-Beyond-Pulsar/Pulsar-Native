@@ -87,6 +87,9 @@ pub struct Refused {
     pub id: String,
     pub dir: String,
     pub why: String,
+    /// The package whose native code to review, when allowing the crates it
+    /// would compile is what it takes.
+    pub review: Option<String>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -96,18 +99,21 @@ pub struct Plan {
 }
 
 impl Plan {
-    /// Whether building has anything to do: a plugin of [`Self::build`] that
-    /// waits for it, going by `statuses`. One that was refused earlier and can
-    /// be built now counts; one that cannot be built does not.
-    pub fn offers_build(&self, statuses: &[Status]) -> bool {
-        let building = statuses.iter().any(|s| s.state == LoadState::Building);
-        !building
-            && self.build.iter().any(|plugin| {
-                statuses.iter().any(|status| {
-                    status.id == plugin.id
-                        && matches!(status.state, LoadState::NeedsBuild | LoadState::Failed(_))
-                })
+    /// What building has to do: the plugins of [`Self::build`] that wait for
+    /// it, going by `statuses`; none while one is being built. One that was
+    /// refused earlier and can be built now counts; one that cannot be built
+    /// does not.
+    pub fn to_build(&self, statuses: &[Status]) -> Vec<&Buildable> {
+        if statuses.iter().any(|s| s.state == LoadState::Building) {
+            return Vec::new();
+        }
+        let waits = |plugin: &&Buildable| {
+            statuses.iter().any(|status| {
+                status.id == plugin.id
+                    && matches!(status.state, LoadState::NeedsBuild | LoadState::Failed(_))
             })
+        };
+        self.build.iter().filter(waits).collect()
     }
 }
 
@@ -174,6 +180,16 @@ pub fn plan(
         let Some(crates) = trust.permitted(&found.sha256) else {
             continue;
         };
+        let refusal = package_plugins::refused_for_editor(&found.sha256, &crates);
+        if let (None, Some(why)) = (&why, refusal) {
+            plan.refused.push(Refused {
+                id: descriptor.id.clone(),
+                dir: found.plugin.dir.clone(),
+                why,
+                review: Some(found.package),
+            });
+            continue;
+        }
         let build = PackageBuild {
             folder: paths::join(project_root, &found.folder),
             sha256: found.sha256,
@@ -225,6 +241,7 @@ fn add(
             id: descriptor.id.clone(),
             dir: plugin.dir.clone(),
             why,
+            review: None,
         }),
         None => plan.build.push(Buildable {
             id: descriptor.id.clone(),
@@ -612,17 +629,7 @@ fn allowed_lockfile(
     virtual_fs::delete_path(&metadata).map_err(|error| format!("{error:#}"))?;
     let crates = package_plugins::crates_of(&resolved, &read(&lock)?, &engine_lock, STAGE_DIR)?
         .ok_or("cargo resolved no crate of the package")?;
-    let more: Vec<&str> = crates
-        .difference(&package.crates)
-        .map(String::as_str)
-        .collect();
-    if !more.is_empty() {
-        return Err(format!(
-            "building it for the editor would compile crates that were not allowed ({}), so \
-             nothing was built",
-            more.join(", ")
-        ));
-    }
+    package_plugins::check_editor_build(&package.sha256, &package.crates, crates)?;
     Ok(lock)
 }
 

@@ -1,43 +1,54 @@
-#[cfg(target_os = "macos")]
-use std::thread;
-#[cfg(target_os = "macos")]
-use std::time::{Duration, Instant};
+//! The Accessibility permission of macOS, which the viewport needs to read the held keys and to lock the pointer.
+
 #[cfg(target_os = "macos")]
 use std::{fs, path::PathBuf};
 
 #[cfg(target_os = "macos")]
 #[link(name = "ApplicationServices", kind = "framework")]
-// SAFETY: the declaration matches `AXUIElementCreateApplication(pid_t)` returning
-// an `AXUIElementRef`, which the framework exports.
+// SAFETY: the declarations match `AXIsProcessTrusted` and `AXIsProcessTrustedWithOptions`, which the framework
+// exports; the latter takes a `CFDictionaryRef` or null and returns a `Boolean` that is 0 or 1.
 unsafe extern "C" {
-    fn AXUIElementCreateApplication(pid: i32) -> *mut core::ffi::c_void;
+    fn AXIsProcessTrusted() -> bool;
+    fn AXIsProcessTrustedWithOptions(options: *const core::ffi::c_void) -> bool;
 }
 
+/// Has macOS show its question for the permission. It opens beside the editor and does not wait for the answer.
 #[cfg(target_os = "macos")]
-fn ax_is_process_trusted(_prompt: bool) -> bool {
-    use std::process;
+fn show_system_prompt() {
+    use core_foundation_sys::base::{kCFAllocatorDefault, CFRelease};
+    use core_foundation_sys::dictionary::{
+        kCFTypeDictionaryKeyCallBacks, kCFTypeDictionaryValueCallBacks, CFDictionaryCreate,
+    };
+    use core_foundation_sys::number::kCFBooleanTrue;
+    use core_foundation_sys::string::{kCFStringEncodingUTF8, CFStringCreateWithCString};
 
-    // SAFETY: `AXUIElementCreateApplication` is a plain ApplicationServices call
-    // taking this process's own pid. A non-null result is an owned (+1) Core
-    // Foundation reference, released exactly once with `CFRelease`; a null
-    // result is never dereferenced or released. (macOS only; not compiled on
-    // this machine.)
+    // SAFETY: the name is a NUL-terminated literal, and `keys` and `values` are live arrays of the length passed (1).
+    // The boolean and the callbacks are statics of CoreFoundation. `key` and `options` follow the Create rule: each
+    // is checked for null, used only before its release and released once.
     unsafe {
-        let pid = process::id() as i32;
-        let app_ref = AXUIElementCreateApplication(pid);
-
-        if app_ref.is_null() {
-            tracing::error!(
-                "[PERMISSIONS] AXUIElementCreateApplication returned null - trust not granted"
-            );
-            false
-        } else {
-            tracing::error!(
-                "[PERMISSIONS] AXUIElementCreateApplication succeeded - trust confirmed"
-            );
-            core_foundation_sys::base::CFRelease(app_ref.cast());
-            true
+        let key = CFStringCreateWithCString(
+            kCFAllocatorDefault,
+            c"AXTrustedCheckOptionPrompt".as_ptr(),
+            kCFStringEncodingUTF8,
+        );
+        if key.is_null() {
+            return;
         }
+        let keys = [key.cast()];
+        let values = [kCFBooleanTrue.cast()];
+        let options = CFDictionaryCreate(
+            kCFAllocatorDefault,
+            keys.as_ptr(),
+            values.as_ptr(),
+            1,
+            &kCFTypeDictionaryKeyCallBacks,
+            &kCFTypeDictionaryValueCallBacks,
+        );
+        if !options.is_null() {
+            AXIsProcessTrustedWithOptions(options.cast());
+            CFRelease(options.cast());
+        }
+        CFRelease(key.cast());
     }
 }
 
@@ -96,65 +107,31 @@ fn mark_prompted_now() {
     let _ = fs::write(path, now_s.to_string());
 }
 
-/// Prompt for macOS Accessibility permission and block until it is granted.
+/// Asks for the Accessibility permission when it is missing, at most every 12 hours.
 ///
-/// This is intentionally called at startup so later relative-mouse APIs used by
-/// the viewport do not run before accessibility trust is available.
+/// The start does not wait for the answer: the viewport looks for the permission each time the camera takes the
+/// pointer, so one given later works at once. A scripted run with quiet windows asks nobody.
 #[cfg(target_os = "macos")]
-pub fn ensure_accessibility_permission_blocking() {
+pub fn ask_for_accessibility() {
     const PROMPT_COOLDOWN_SECS: u64 = 60 * 60 * 12;
 
-    if ax_is_process_trusted(false) {
+    // SAFETY: `AXIsProcessTrusted` takes nothing and only reads this process's permission.
+    if unsafe { AXIsProcessTrusted() } {
         return;
     }
-
-    if let Ok(exe) = std::env::current_exe() {
-        tracing::error!("[PERMISSIONS] Executable: {}", exe.display());
-    }
-
-    // Trigger the system prompt once at startup, but throttle it across launches
-    // to avoid repeated system dialogs when TCC state is delayed or identity differs.
-    if prompt_cooldown_active(PROMPT_COOLDOWN_SECS) {
-        tracing::error!(
-            "[PERMISSIONS] Prompt throttled (cooldown active). Skipping system prompt this launch."
-        );
-    } else {
-        let _ = ax_is_process_trusted(true);
-        mark_prompted_now();
-    }
-
-    tracing::error!(
-        "[PERMISSIONS] Waiting for macOS Accessibility permission so viewport input can start safely..."
+    tracing::warn!(
+        "[PERMISSIONS] The Accessibility permission is missing, so the viewport's camera takes no mouse and keyboard \
+         input. Allow it under System Settings > Privacy & Security > Accessibility, for this program or for the \
+         terminal that started it."
     );
-
-    let start = Instant::now();
-    let timeout = Duration::from_secs(180);
-    let mut attempt: u64 = 0;
-
-    loop {
-        attempt += 1;
-        let elapsed = start.elapsed();
-        let trusted = ax_is_process_trusted(false);
-        tracing::error!(
-            "[PERMISSIONS] Check #{attempt}: trusted={trusted} elapsed={}ms",
-            elapsed.as_millis()
-        );
-
-        if trusted {
-            tracing::error!("[PERMISSIONS] Accessibility permission granted");
-            break;
-        }
-
-        if elapsed >= timeout {
-            tracing::error!(
-                "[PERMISSIONS] Accessibility permission was not detected within 180s; continuing startup and relying on runtime guards"
-            );
-            break;
-        }
-
-        thread::sleep(Duration::from_millis(300));
+    let quiet = ["PULSAR_BACKGROUND_WINDOWS", "PULSAR_OFFSCREEN_WINDOWS"]
+        .iter()
+        .any(|name| std::env::var(name).is_ok_and(|value| value == "1"));
+    if !quiet && !prompt_cooldown_active(PROMPT_COOLDOWN_SECS) {
+        show_system_prompt();
+        mark_prompted_now();
     }
 }
 
 #[cfg(not(target_os = "macos"))]
-pub fn ensure_accessibility_permission_blocking() {}
+pub fn ask_for_accessibility() {}
