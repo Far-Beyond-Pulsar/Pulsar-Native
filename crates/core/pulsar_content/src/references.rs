@@ -760,4 +760,97 @@ mod tests {
         let (_, uses) = found(root, &["maps/town.level"]);
         assert_eq!(uses, ["assets/paints/stone.paint"]);
     }
+
+    /// A project of `assets` small assets and one level per 50 of them, each
+    /// level with 500 objects naming assets by id or by path.
+    fn large_project(assets: usize) -> tempfile::TempDir {
+        let dir = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        let id = |i: usize| format!("{i:08x}-1111-4111-8111-111111111111");
+        for i in 0..assets {
+            let text = format!(
+                r#"{{"id":"{}","paint":"paints/{}.paint","weight":1.5,"tags":["a","b"]}}"#,
+                id(i),
+                i % 100
+            );
+            write(root, &format!("assets/things/{}/{i}.thing", i / 500), &text);
+        }
+        for i in 0..100 {
+            write(root, &format!("assets/paints/{i}.paint"), "{}");
+        }
+        for level in 0..assets / 50 {
+            let objects: Vec<String> = (0..500)
+                .map(|n| {
+                    let i = (level * 37 + n * 13) % assets;
+                    let thing = match n % 2 {
+                        0 => id(i),
+                        _ => format!("things/{}/{i}.thing", i / 500),
+                    };
+                    format!(r#"{{"id":"object-{n}","position":[{n}.0,0.0,0.0],"thing":"{thing}"}}"#)
+                })
+                .collect();
+            let text = format!(r#"{{"objects":[{}]}}"#, objects.join(","));
+            write(root, &format!("maps/{level}.level"), &text);
+        }
+        dir
+    }
+
+    /// What Show References and the check before a delete take: both are one
+    /// call of [`references`]. The files are in the system's cache after the
+    /// first run, so the first is printed on its own.
+    ///
+    /// cargo test --release -p pulsar_content what_a_search_costs -- --ignored --nocapture
+    #[test]
+    #[ignore = "benchmark"]
+    fn what_a_search_costs() {
+        for assets in [1_000, 10_000, 50_000] {
+            let project = large_project(assets);
+            let root = project.path();
+            // A search may not keep what was written only just now.
+            std::thread::sleep(std::time::Duration::from_millis(100));
+            for (what, target) in [
+                ("one asset", "assets/things/0/0.thing"),
+                ("a folder", "assets/things/0"),
+            ] {
+                let targets = [root.join(target)];
+                let mut times: Vec<f64> = (0..6)
+                    .map(|_| {
+                        let start = std::time::Instant::now();
+                        let found = references(root, &targets, &|_| false).unwrap();
+                        assert!(!found.used_by.is_empty());
+                        start.elapsed().as_secs_f64() * 1e3
+                    })
+                    .collect();
+                let first = times.remove(0);
+                times.sort_by(f64::total_cmp);
+                println!(
+                    "REFERENCES {what}, {assets} assets and {} levels: {:.1} ms (first {first:.1} ms)",
+                    assets / 50,
+                    times[2]
+                );
+            }
+
+            // And with 1% of the assets rewritten since the last search.
+            let changed = assets / 100;
+            let mut times: Vec<f64> = (0..5)
+                .map(|_| {
+                    for i in (0..changed).map(|i| i * 100) {
+                        let file = root.join(format!("assets/things/{}/{i}.thing", i / 500));
+                        let text = std::fs::read_to_string(&file).unwrap();
+                        std::fs::write(&file, text + "\n").unwrap();
+                    }
+                    std::thread::sleep(std::time::Duration::from_millis(100));
+                    let start = std::time::Instant::now();
+                    let targets = [root.join("assets/things/0/0.thing")];
+                    references(root, &targets, &|_| false).unwrap();
+                    start.elapsed().as_secs_f64() * 1e3
+                })
+                .collect();
+            times.sort_by(f64::total_cmp);
+            println!(
+                "REFERENCES after {changed} of {assets} assets changed: {:.1} ms",
+                times[2]
+            );
+        }
+    }
 }
