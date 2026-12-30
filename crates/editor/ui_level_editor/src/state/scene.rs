@@ -688,6 +688,9 @@ impl SceneDomain {
             post,
             Some(scene_edit::history::UndoLabel::Key("LevelEditor.Undo.Move")),
         );
+        // The renderer moved the objects itself, so no command has said that
+        // the level changed.
+        self.bump_revision(true);
         if let (Some(session), Some((before, after))) = (&self.collab, shared_pair) {
             if let Err(error) = session.lock().record(&before, &after) {
                 tracing::warn!("a shared move was not accepted: {error:?}");
