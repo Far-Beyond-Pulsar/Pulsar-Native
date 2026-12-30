@@ -10,6 +10,11 @@ impl Players {
         self.seated.remove(&player);
     }
 
+    /// Those who play elsewhere may not any more.
+    pub(in crate::scripting::driver) fn look_again(&mut self) {
+        self.seated.append(&mut self.elsewhere);
+    }
+
     /// `player` came from another zone, if they were in one.
     pub(in crate::scripting::driver) fn plays_here(&mut self, player: PlayerId) {
         if self.elsewhere.remove(&player) {
@@ -81,6 +86,9 @@ impl ScriptDriver {
             if self.plays_elsewhere(world, player) {
                 self.players.plays_elsewhere(player);
                 self.forget_answer(world, player);
+                continue;
+            }
+            if self.awaits_search(world, player) {
                 continue;
             }
             self.players.remote.push(player);

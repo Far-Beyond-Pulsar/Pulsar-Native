@@ -10,8 +10,8 @@ use serde_json::{Map, Value};
 
 use crate::object::{file_of, is_unique_id, object_files};
 use crate::{
-    is_split, is_split_now, journal, lock, objects_beside, objects_folder, Heads, Problem,
-    SplitLevel,
+    is_split, is_split_now, is_split_text, journal, lock, objects_beside, objects_folder, one_file,
+    FileVersion, Heads, Problem, SplitLevel,
 };
 
 /// What [`split_into_regions`] did.
@@ -32,7 +32,7 @@ pub fn new_id() -> String {
 /// What the object `id` of a level is called from now on. The same wherever it
 /// is worked out, so that two branches that split the same level have the same
 /// objects.
-fn unique_id(level: &str, id: &str) -> String {
+pub(crate) fn unique_id(level: &str, id: &str) -> String {
     let hash = crate::hash_of(format!("{level}\n{id}").as_bytes());
     let mut bytes = [0; 16];
     bytes.copy_from_slice(&hash[..16]);
@@ -60,6 +60,9 @@ pub fn split_into_regions(
     let mut level: Value = serde_json::from_slice(&before)?;
     anyhow::ensure!(!is_split(&level), "the level is split already");
     ensure_no_objects(path)?;
+    for problem in one_file::put_right(&before, &mut level) {
+        tracing::warn!(level = %path.display(), "{problem}");
+    }
     let bindings = level.get("blueprint_bindings").and_then(Value::as_object);
     anyhow::ensure!(
         bindings.is_none_or(Map::is_empty),
@@ -226,26 +229,50 @@ fn delete_objects(folder: &Path) -> Result<()> {
 ///
 /// It waits while others write that level. Once the file is written the level
 /// is in it, so objects that cannot be deleted are left and logged.
-pub fn write_one_file(path: &Path, text: &[u8]) -> Result<()> {
+pub fn write_one_file(path: &Path, text: &[u8]) -> Result<FileVersion> {
     let _held = lock::hold(&objects_folder(path))?;
     match objects_beside(path) {
-        Some(folder) => write_and_delete(path, &folder, text),
-        None => virtual_fs::write_file_atomically(path, text),
+        Some(folder) => write_and_delete(path, &folder, text)?,
+        None => virtual_fs::write_file_atomically(path, text)?,
     }
+    Ok(FileVersion::of(text))
+}
+
+/// What [`save_one_file`] did.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SavedOneFile {
+    /// The file is this now.
+    Saved(FileVersion),
+    /// Nothing was written: the level is split by now, and its files may have newer
+    /// edits.
+    Split,
+    /// Nothing was written: another program changed the file, which is this now.
+    Changed(FileVersion),
 }
 
 /// Write `text` to `path`, the level in one file that it is a newer version of.
-/// `false`, and nothing is written, when that level is split by now: its files may
-/// have newer edits. It waits while others write the level.
-pub fn save_one_file(path: &Path, text: &[u8]) -> Result<bool> {
+/// `known` is what the file held then; with `None` it is not compared. It waits while
+/// others write the level.
+pub fn save_one_file(
+    path: &Path,
+    text: &[u8],
+    known: Option<&FileVersion>,
+) -> Result<SavedOneFile> {
     // This finishes a split that another window left when it ended.
     let _held = journal::begin(path, &objects_folder(path))?;
     // Somebody may have deleted the file: it is written again.
-    if virtual_fs::exists(path)? && is_split_now(path)? {
-        return Ok(false);
+    if virtual_fs::exists(path)? {
+        let there = virtual_fs::read_file(path)?;
+        if std::str::from_utf8(&there).is_ok_and(is_split_text) {
+            return Ok(SavedOneFile::Split);
+        }
+        let there = FileVersion::of(&there);
+        if known.is_some_and(|known| *known != there) {
+            return Ok(SavedOneFile::Changed(there));
+        }
     }
     virtual_fs::write_file_atomically(path, text)?;
-    Ok(true)
+    Ok(SavedOneFile::Saved(FileVersion::of(text)))
 }
 
 /// [`write_one_file`] over a split level, for who holds its lock.

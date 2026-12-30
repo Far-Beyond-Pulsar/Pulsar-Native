@@ -69,6 +69,10 @@ members = [
     "plugins/vendor/mocap/format",
     "plugins/vendor/mocap/capture",
     "plugins/vendor/mocap/editor",
+    # Join codes for games (`pulsar.join_codes`): in-tree plugin, its crates named one by one.
+    "plugins/vendor/join_codes",
+    "plugins/vendor/join_codes/net",
+    "plugins/vendor/join_codes/server",
     # Sprite assets (`pulsar.sprite_editor`): in-tree plugin, its crates named one by one.
     "plugins/vendor/sprite_editor",
     "plugins/vendor/sprite_editor/format",
@@ -721,6 +725,7 @@ pulsar_air                         = { path = "crates/core/pulsar_air" }
 pulsar_gravity                     = { path = "crates/core/pulsar_gravity" }
 pulsar_crash                       = { path = "crates/core/pulsar_crash" }
 pulsar_solids                      = { path = "crates/core/pulsar_solids" }
+pulsar_sessions                    = { path = "crates/core/pulsar_sessions" }
 pulsar_treads                      = { path = "crates/core/pulsar_treads" }
 pulsar_localization                = { path = "crates/core/pulsar_localization" }
 pulsar_liquids                     = { path = "crates/core/pulsar_liquids" }
@@ -810,6 +815,7 @@ ui_multiplayer        = { path = "crates/editor/ui_multiplayer" }
 ui_session_sync       = { path = "crates/editor/ui_session_sync" }
 project_session       = { path = "crates/editor/project_session" }
 pulsar_install_layout = { path = "crates/core/pulsar_install_layout" }
+pulsar_project_trust  = { path = "crates/core/pulsar_project_trust" }
 pulsar_library_image  = { path = "crates/core/pulsar_library_image" }
 pulsar_dialog_embed    = { path = "crates/core/pulsar_dialog_embed" }
 pulsar_studio_client  = { path = "crates/core/pulsar_studio_client" }
@@ -1098,6 +1104,7 @@ crossbeam-channel = "0.5"
 # ("there is no TLS stream available"), so fetch and push in the Git panel fail.
 git2 = { version = "0.21", features = ["https"] }
 walkdir = "2.4"
+globset = "0.4"
 rfd = "0.17"
 # Pulsar's dialogs: the request/response types and the client of the pulsar-dialog
 # helper (Pulsar-Dialog). `native-fallback` shows the platform's own box when the
@@ -1159,6 +1166,8 @@ plugin_typescript = { path = "plugins/vendor/typescript" }
 rust_plugin = { path = "plugins/vendor/rust" }
 trait_editor_plugin = { path = "plugins/vendor/trait_editor" }
 mocap_plugin = { path = "plugins/vendor/mocap" }
+join_codes_plugin = { path = "plugins/vendor/join_codes" }
+join_codes = { path = "plugins/vendor/join_codes/net" }
 sprite_editor_plugin = { path = "plugins/vendor/sprite_editor" }
 sprite_format = { path = "plugins/vendor/sprite_editor/format" }
 sprite_editor = { path = "plugins/vendor/sprite_editor/editor" }

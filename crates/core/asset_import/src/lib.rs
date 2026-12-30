@@ -43,6 +43,6 @@ pub use scan::{affects_scan, scan_project, still_unlinked, OfferedOnce, ScanRepo
 pub use service::{
     ignore_sources, submit, submit_import, submit_import_with_companions, submit_reimport,
     submit_scan, unignore_sources, unlink_source, ImportError, ImportMode, ImportOutcome,
-    ImportRequest, STAGE_WAITING, TRASH_DIR,
+    ImportRequest, Written, STAGE_WAITING, TRASH_DIR,
 };
 pub use state::{db_revision, import_states, is_importable, FileImportState};

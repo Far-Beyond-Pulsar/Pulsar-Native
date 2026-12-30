@@ -1,0 +1,349 @@
+//! Where objects were a moment ago, for what a player did to what they saw.
+//!
+//! A player over a network sees the others a little in the past. When they
+//! fire, the server hears of it later still, and by then a target that moves
+//! is elsewhere. So the server keeps where objects were ([`Past`]), and while
+//! it runs a call of that player ([`look_back`]), what asks where things are
+//! can find them where the player saw them ([`moved`]).
+//!
+//! The objects themselves stay where they are: a question is asked of the
+//! past, and what comes of it happens now. Who knows the network and who has
+//! the colliders meet here, and neither knows the other.
+
+use std::collections::{HashMap, VecDeque};
+use std::sync::OnceLock;
+
+use glam::{DQuat, DVec3};
+use pulsar_scenedb::{Entity, World};
+
+use crate::frames::world_pose_of;
+use crate::world_ext::SceneWorldExt;
+
+/// Two poses this near are one, in metres.
+const SAME_PLACE: f64 = 1e-4;
+/// Two rotations are one when their product is more than this.
+const SAME_TURN: f64 = 1.0 - 1e-9;
+
+/// Where an object is in the world, and how it is turned.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Pose {
+    pub position: DVec3,
+    pub rotation: DQuat,
+}
+
+impl Pose {
+    /// Of `object` now; `None` when it is nowhere.
+    pub fn of(world: &World, object: Entity) -> Option<Self> {
+        let pose = world_pose_of(world, object)?.pose;
+        Some(Self {
+            position: pose.position,
+            rotation: pose.rotation,
+        })
+    }
+
+    fn between(&self, next: &Self, part: f64) -> Self {
+        Self {
+            position: self.position.lerp(next.position, part),
+            rotation: self.rotation.slerp(next.rotation, part),
+        }
+    }
+
+    fn is_as(&self, other: &Self) -> bool {
+        self.position.distance_squared(other.position) < SAME_PLACE * SAME_PLACE
+            && self.rotation.dot(other.rotation).abs() > SAME_TURN
+    }
+}
+
+/// How an object lay `then`, against how it lies `now`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Shift {
+    pub now: Pose,
+    pub then: Pose,
+}
+
+impl Shift {
+    /// Where the point of the object that is at `point` now was then.
+    pub fn point_then(&self, point: DVec3) -> DVec3 {
+        self.then.position + self.turn() * (point - self.now.position)
+    }
+
+    /// Where the point of the object that was at `point` then is now.
+    pub fn point_now(&self, point: DVec3) -> DVec3 {
+        self.now.position + self.turn().inverse() * (point - self.then.position)
+    }
+
+    /// How it turned from now to then.
+    pub fn turn(&self) -> DQuat {
+        self.then.rotation * self.now.rotation.inverse()
+    }
+}
+
+/// The objects that a question about the past finds elsewhere than they are.
+pub type Moved = HashMap<Entity, Shift>;
+
+/// Where objects were in the last moments. A moment is a number that grows,
+/// such as the server's ticks. Only what moved in them costs anything.
+#[derive(Clone, Debug, Default)]
+pub struct Past {
+    /// In each, the moments the object changed, and the last before the first
+    /// of them. Between two it went evenly.
+    tracks: HashMap<Entity, VecDeque<(u64, Pose)>>,
+    newest: u64,
+    /// The moment before the newest.
+    before: u64,
+    /// How many moments back it goes.
+    span: f64,
+}
+
+impl Past {
+    /// It is `moment` now. What was more than `span` moments ago is forgotten.
+    pub fn begin(&mut self, moment: u64, span: f64) {
+        if moment < self.newest {
+            // Another count.
+            self.tracks.clear();
+        }
+        self.before = self.newest.min(moment);
+        (self.newest, self.span) = (moment, span);
+        let oldest = moment as f64 - span;
+        self.tracks.retain(|_, track| {
+            // The last one that old says where it was at the oldest moment.
+            while track.get(1).is_some_and(|(next, _)| *next as f64 <= oldest) {
+                track.pop_front();
+            }
+            let last = track.back();
+            last.is_some_and(|(last, _)| *last as f64 > oldest)
+        });
+    }
+
+    /// `object` is `now` at this moment, and was `last` at the one before. What
+    /// is known of it is `late` moments old.
+    pub fn note(&mut self, object: Entity, last: Pose, now: Pose, late: u64) {
+        let [before, newest] = [self.before, self.newest].map(|at| at.saturating_sub(late));
+        let track = self.tracks.entry(object).or_default();
+        if track.back().is_none_or(|(at, _)| *at < before) {
+            track.push_back((before, last));
+        }
+        track.push_back((newest, now));
+    }
+
+    /// The moment `at`, or the nearest it knows.
+    fn known(&self, at: f64) -> f64 {
+        let newest = self.newest as f64;
+        at.clamp(newest - self.span, newest)
+    }
+
+    fn pose_at(track: &VecDeque<(u64, Pose)>, at: f64) -> Option<Pose> {
+        let next = track.partition_point(|(moment, _)| *moment as f64 <= at);
+        let Some((from, before)) = next.checked_sub(1).and_then(|last| track.get(last)) else {
+            // It was not there yet.
+            return track.front().map(|(_, pose)| *pose);
+        };
+        let Some((to, after)) = track.get(next) else {
+            return Some(*before);
+        };
+        let part = (at - *from as f64) / (to - from) as f64;
+        Some(before.between(after, part))
+    }
+
+    /// What was elsewhere at the moment `at`, with all that is under it, but
+    /// for `except` and what is under those.
+    fn moved(&self, world: &World, at: f64, except: &[Entity]) -> Moved {
+        let at = self.known(at);
+        let mut moved = Moved::new();
+        let is_left_out = |object: Entity| {
+            let mut above = std::iter::successors(Some(object), |object| world.parent_of(*object));
+            above.any(|object| except.contains(&object))
+        };
+        for (object, track) in &self.tracks {
+            let poses = Pose::of(world, *object).zip(Self::pose_at(track, at));
+            let Some((now, then)) = poses.filter(|(now, then)| !now.is_as(then)) else {
+                continue;
+            };
+            if is_left_out(*object) {
+                continue;
+            }
+            let shift = Shift { now, then };
+            let mut under = vec![*object];
+            while let Some(object) = under.pop() {
+                moved.insert(object, shift);
+                let children = world.children_of(Some(object)).into_iter();
+                // One with a track of its own has a shift of its own.
+                under.extend(
+                    children.filter(|child| {
+                        !except.contains(child) && !self.tracks.contains_key(child)
+                    }),
+                );
+            }
+        }
+        moved
+    }
+}
+
+/// On an entity of its own, while the server runs what a player did.
+struct LookingBack {
+    past: Past,
+    at: f64,
+    except: Vec<Entity>,
+    /// Made when somebody asks: most calls do not.
+    moved: OnceLock<Moved>,
+}
+
+/// From here to [`look_ahead`], [`moved`] says what a player saw elsewhere at
+/// the moment `at`. What is `except`, their own character and what they steer,
+/// they see where it is.
+pub fn look_back(world: &mut World, past: Past, at: f64, except: Vec<Entity>) {
+    look_ahead(world);
+    let looking = LookingBack {
+        past,
+        at,
+        except,
+        moved: OnceLock::new(),
+    };
+    let entity = world.spawn();
+    world.insert(entity, looking);
+}
+
+/// Everything is where it is again. Returns what [`look_back`] took.
+pub fn look_ahead(world: &mut World) -> Past {
+    let looking = world.query::<&LookingBack>().next();
+    let Some(entity) = looking.map(|(entity, _)| entity) else {
+        return Past::default();
+    };
+    let looking = world.remove::<LookingBack>(entity);
+    world.despawn(entity);
+    looking.map(|looking| looking.past).unwrap_or_default()
+}
+
+/// The objects that who acts now saw elsewhere than they are. `None`: they see
+/// them where they are, as everyone does who plays on this machine.
+pub fn moved(world: &World) -> Option<&Moved> {
+    let (_, looking) = world.query::<&LookingBack>().next()?;
+    let LookingBack {
+        past, at, except, ..
+    } = looking;
+    let moved = looking.moved.get_or_init(|| past.moved(world, *at, except));
+    (!moved.is_empty()).then_some(moved)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::components::{Transform, TransformValue};
+    use crate::world_ext::SpawnObject;
+
+    fn at(x: f64, yaw: f32) -> TransformValue {
+        TransformValue {
+            position: [x, 0.0, 0.0],
+            rotation: [0.0, yaw, 0.0],
+            scale: [1.0; 3],
+        }
+    }
+
+    fn object(world: &mut World, name: &str, place: TransformValue) -> Entity {
+        let object = SpawnObject::new(name).with_id(name).with_transform(place);
+        world.spawn_object(object).expect("a new object")
+    }
+
+    fn put(world: &mut World, object: Entity, place: TransformValue) {
+        let mut transform = world.get_mut::<Transform>(object).expect("it is");
+        *transform.get_mut() = place;
+    }
+
+    /// Moments 1 to 20: `runner` stands until 10 and then goes 1 m in each.
+    fn run(world: &mut World, runner: Entity, span: f64) -> Past {
+        let mut past = Past::default();
+        let mut last = Pose::of(world, runner).expect("it is");
+        for moment in 1..=20 {
+            put(world, runner, at((moment.max(10) - 10) as f64, 0.0));
+            past.begin(moment, span);
+            let now = Pose::of(world, runner).expect("it is");
+            if now != last {
+                past.note(runner, last, now, 0);
+            }
+            last = now;
+        }
+        past
+    }
+
+    /// Where `object` was seen at moment `at`.
+    fn seen(world: &mut World, past: &Past, object: Entity, at: f64) -> Option<f64> {
+        look_back(world, past.clone(), at, Vec::new());
+        let shift = moved(world).and_then(|moved| moved.get(&object).copied());
+        look_ahead(world);
+        shift.map(|shift| shift.then.position.x)
+    }
+
+    #[test]
+    fn an_object_is_found_where_it_was() {
+        let mut world = World::new();
+        let runner = object(&mut world, "runner", at(0.0, 0.0));
+        let past = run(&mut world, runner, 15.0);
+        assert_eq!(seen(&mut world, &past, runner, 15.0), Some(5.0));
+        assert_eq!(seen(&mut world, &past, runner, 17.25), Some(7.25));
+        assert_eq!(seen(&mut world, &past, runner, 10.5), Some(0.5));
+        assert_eq!(seen(&mut world, &past, runner, 7.0), Some(0.0), "it stood");
+        assert_eq!(seen(&mut world, &past, runner, 20.0), None, "it is there");
+        assert_eq!(seen(&mut world, &past, runner, 99.0), None, "nobody knows");
+        assert!(moved(&world).is_none(), "nobody looks back any more");
+    }
+
+    #[test]
+    fn nobody_looks_back_further_than_the_span() {
+        let mut world = World::new();
+        let runner = object(&mut world, "runner", at(0.0, 0.0));
+        let past = run(&mut world, runner, 4.5);
+        for asked in [15.5, 12.0, 0.0, -1e300] {
+            assert_eq!(seen(&mut world, &past, runner, asked), Some(5.5), "{asked}");
+        }
+        assert!(past.tracks[&runner].len() <= 6, "{:?}", past.tracks);
+    }
+
+    #[test]
+    fn what_stands_is_forgotten() {
+        let mut world = World::new();
+        let runner = object(&mut world, "runner", at(0.0, 0.0));
+        let mut past = run(&mut world, runner, 4.0);
+        past.begin(23, 4.0);
+        assert_eq!(past.tracks.len(), 1);
+        past.begin(24, 4.0);
+        assert!(past.tracks.is_empty(), "it has stood for all it knows");
+        // Another server's count.
+        let mut past = run(&mut world, runner, 4.0);
+        past.begin(3, 4.0);
+        assert!(past.tracks.is_empty());
+    }
+
+    #[test]
+    fn what_is_under_an_object_goes_with_it_but_not_who_looks() {
+        let mut world = World::new();
+        let cart = object(&mut world, "cart", at(0.0, 0.0));
+        let [crate_, rider, hat] = ["crate", "rider", "hat"].map(|name| {
+            let place = at(1.0, 0.0);
+            object(&mut world, name, place)
+        });
+        for (child, parent) in [(crate_, cart), (rider, cart), (hat, rider)] {
+            world.reparent(child, Some(parent)).expect("no cycle");
+        }
+        let past = run(&mut world, cart, 15.0);
+        look_back(&mut world, past, 15.0, vec![rider]);
+        let found = moved(&world).expect("the cart moved");
+        assert_eq!(found.len(), 2, "{found:?}");
+        assert_eq!(found[&cart], found[&crate_]);
+        look_ahead(&mut world);
+    }
+
+    #[test]
+    fn a_shift_goes_there_and_back() {
+        let mut world = World::new();
+        let door = object(&mut world, "door", at(10.0, 0.0));
+        let now = Pose::of(&world, door).expect("it is");
+        put(&mut world, door, at(2.0, 90.0));
+        let then = Pose::of(&world, door).expect("it is");
+        let shift = Shift { now, then };
+        // Its handle, 1 m along x, was turned to -z.
+        let handle = DVec3::new(11.0, 0.5, 0.0);
+        let was = shift.point_then(handle);
+        assert!((was - DVec3::new(2.0, 0.5, -1.0)).length() < 1e-6, "{was}");
+        assert!((shift.point_now(was) - handle).length() < 1e-9);
+    }
+}

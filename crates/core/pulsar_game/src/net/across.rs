@@ -263,7 +263,8 @@ impl Across {
         Some((self.whose(object)?, Near::Call(call)))
     }
 
-    fn whose(&self, object: Entity) -> Option<Zone> {
+    /// The zone that has what `object` is a copy of.
+    pub fn whose(&self, object: Entity) -> Option<Zone> {
         let has = |neighbour: &Neighbour| {
             let mut trees = neighbour.theirs.values();
             trees.any(|tree| tree.objects.values().any(|copy| *copy == object))
@@ -324,6 +325,7 @@ impl Across {
                     function: call.function,
                     args: call.args,
                     from: Caller::Zone,
+                    seen: None,
                 }),
                 Some(copy) if call.hops < MOST_HOPS => {
                     call.hops += 1;

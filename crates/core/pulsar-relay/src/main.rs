@@ -3,9 +3,8 @@
 //! This binary starts the complete Pulsar Relay service including:
 //! - HTTP admin server (health, metrics, session management)
 //! - QUIC relay server
-//! - Join codes for games, and the relay between their players
 //! - WebSocket rendezvous signaling
-//! - Session garbage collection
+//! - Removing expired sessions (with the HTTP server)
 //! - Telemetry and metrics collection
 
 use anyhow::{Context, Result};
@@ -66,7 +65,6 @@ async fn main() -> Result<()> {
     // 8. Create shutdown channels
     let (_shutdown_tx, mut shutdown_rx) = mpsc::channel::<()>(1);
     let (http_shutdown_tx, http_shutdown_rx) = mpsc::channel::<()>(1);
-    let (games_shutdown_tx, games_shutdown_rx) = mpsc::channel::<()>(1);
     let (quic_shutdown_tx, quic_shutdown_rx) = mpsc::channel::<()>(1);
 
     // 9. Start HTTP admin server
@@ -97,28 +95,6 @@ async fn main() -> Result<()> {
     });
     logging::log_status("⚡", "QUIC Relay", "LISTENING", true);
 
-    // Join codes for games
-    let config_games = config.clone();
-    let games_handle = tokio::spawn(async move {
-        let served = match Games::new(&config_games) {
-            Ok(games) => games.run(&METRICS, games_shutdown_rx).await,
-            Err(error) => Err(error),
-        };
-        if let Err(error) = served {
-            tracing::error!("❌ Join codes for games failed: {error:#}");
-        }
-    });
-
-    // 11. Start session garbage collector
-    info!("🧹 Starting session garbage collector...");
-    let config_gc = config.clone();
-    let sessions = Arc::new(SessionStore::new(config_gc.clone()));
-    let sessions_gc = sessions.clone();
-    let gc_handle = tokio::spawn(async move {
-        session::garbage_collector_loop(sessions_gc, Duration::from_secs(60)).await;
-    });
-    logging::log_status("🧹", "Garbage Collector", "RUNNING", true);
-
     tracing::debug!(
         "\n{}",
         "✅ All services started successfully!"
@@ -127,7 +103,7 @@ async fn main() -> Result<()> {
     );
     tracing::debug!("{}\n", "━".repeat(60).bright_black());
 
-    // 12. Wait for shutdown signal
+    // 11. Wait for shutdown signal
     tokio::select! {
         _ = signal::ctrl_c() => {
             tracing::debug!("\n{}", "⚠️  Received Ctrl+C, initiating graceful shutdown...".bright_yellow());
@@ -137,14 +113,13 @@ async fn main() -> Result<()> {
         }
     }
 
-    // 13. Initiate graceful shutdown
+    // 12. Initiate graceful shutdown
     tracing::debug!("{}", "🛑 Shutting down services...".bright_yellow().bold());
     tracing::debug!("{}", "━".repeat(60).bright_black());
 
     // Signal all services to stop
     let _ = http_shutdown_tx.send(()).await;
     let _ = quic_shutdown_tx.send(()).await;
-    let _ = games_shutdown_tx.send(()).await;
 
     // Wait for services with timeout
     let shutdown_timeout = Duration::from_secs(10);
@@ -163,18 +138,7 @@ async fn main() -> Result<()> {
         }
     }
 
-    if tokio::time::timeout(shutdown_timeout, games_handle)
-        .await
-        .is_err()
-    {
-        tracing::warn!("⚠️  Games shutdown timeout");
-    }
-
-    // Stop GC task (it runs indefinitely)
-    gc_handle.abort();
-    logging::log_status("🧹", "Garbage Collector", "STOPPED", true);
-
-    // 14. Shutdown telemetry
+    // 13. Shutdown telemetry
     if config.otlp_endpoint.is_some() {
         telemetry::shutdown().await;
         logging::log_status("📡", "Telemetry", "STOPPED", true);

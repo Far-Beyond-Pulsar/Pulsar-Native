@@ -144,7 +144,7 @@ pub fn write_json<T: Serialize>(path: &Path, value: &T) -> Result<()> {
         engine_fs::virtual_fs::create_dir_all(parent)?;
     }
     let json = serde_json::to_string_pretty(value)?;
-    engine_fs::virtual_fs::write_file(path, json.as_bytes())?;
+    engine_fs::virtual_fs::save_file(path, json.as_bytes())?;
     Ok(())
 }
 

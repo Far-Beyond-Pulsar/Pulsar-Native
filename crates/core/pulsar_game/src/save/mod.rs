@@ -8,6 +8,7 @@
 //! |---|---|
 //! | [`format`] | the save as data ([`SaveData`](format::SaveData)) |
 //! | [`store`] | the slots on disk ([`SaveStore`](store::SaveStore)) |
+//! | [`earlier`] | what the player has from when the game went by its folder's name |
 //! | [`track`] | which objects and components changed since the level loaded |
 //! | [`capture`] | the changed objects, cloned on the tick |
 //! | [`encode`] | the clones against the level file, on a worker |
@@ -23,6 +24,7 @@
 //! kept is `pulsar_class::save_rule`, and only there.
 
 pub(crate) mod capture;
+pub(crate) mod earlier;
 pub(crate) mod encode;
 pub mod format;
 pub(crate) mod keep;
