@@ -176,3 +176,9 @@ Build.Requirements.InstallTask: "Installazione di %{name}"
 Build.Requirements.Downloading: "Download di %{source}"
 Build.Requirements.InstallFailed: "Impossibile installare %{name}: %{error}"
 Build.Requirements.InstallStopped: "L'installazione si è interrotta; vedi la finestra delle attività"
+
+# Platform maturity
+Build.Maturity.Supported: "Supportata"
+Build.Maturity.Preview: "Anteprima"
+Build.Maturity.Experimental: "Sperimentale"
+Build.Maturity.Legend: "Supportata: la piattaforma su cui i giochi vengono compilati ed eseguiti. Anteprima: realizzata ma non ancora verificata. Sperimentale: mai eseguita, o non ancora in grado di compilare un gioco."
