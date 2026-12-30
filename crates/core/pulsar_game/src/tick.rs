@@ -173,8 +173,11 @@ pub struct TickLoop {
     /// (`crate::net`).
     pub(crate) net: Option<Box<crate::net::NetSession>>,
     pub(crate) net_launch: Option<crate::net::NetLaunch>,
-    /// The relay to use instead of the project's (`TickLoop::set_relay`).
-    pub(crate) relay: Option<String>,
+    /// The session service to use instead of the project's
+    /// (`TickLoop::set_session_service`).
+    pub(crate) session_service: Option<String>,
+    /// A search for games that was not answered yet.
+    pub(crate) searching: Option<crate::net::Searching>,
     /// Who plays here, once a network asked.
     pub(crate) player: Option<crate::net::HeldKey>,
     /// What scripts ask of the host, and level events for it.
@@ -345,7 +348,8 @@ impl TickLoop {
             debug_stopped: false,
             net: None,
             net_launch: None,
-            relay: None,
+            session_service: None,
+            searching: None,
             player: None,
             control: Default::default(),
             _asset_reloads: Some(asset_reloads),
@@ -439,7 +443,8 @@ impl TickLoop {
             debug_stopped: false,
             net: None,
             net_launch: None,
-            relay: None,
+            session_service: None,
+            searching: None,
             player: None,
             control: Default::default(),
             _asset_reloads: None,
@@ -793,6 +798,8 @@ impl TickLoop {
                     self.join_session(&address, &password, None);
                 }
                 HostRequest::LeaveSession(level) => self.leave_session(&level),
+                HostRequest::FindSessions => self.find_sessions(),
+                HostRequest::InviteFriends => self.invite_friends(),
                 HostRequest::Quit => {
                     tracing::info!("The game asked to quit");
                     self.control.request_quit();

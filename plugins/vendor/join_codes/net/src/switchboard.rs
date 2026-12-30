@@ -10,10 +10,10 @@ use std::collections::HashMap;
 use std::net::SocketAddr;
 
 use super::{random, Code, Message, Refusal, Secret};
-use crate::game::door::{customer, Admission, Allowance, Cookies};
-use crate::game::drain;
-use crate::secure::SecureError;
-use crate::udp::{Datagrams, HEADERS, MAX_DATAGRAM};
+use pulsar_net::guard::{customer, Admission, Allowance, Cookies};
+use pulsar_net::guard::drain;
+use pulsar_net::secure::SecureError;
+use pulsar_net::udp::{Datagrams, HEADERS, MAX_DATAGRAM};
 
 /// An end that has said nothing for this long is gone.
 const QUIET_US: u64 = 30_000_000;

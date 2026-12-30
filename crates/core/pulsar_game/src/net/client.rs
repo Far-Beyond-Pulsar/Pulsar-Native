@@ -119,7 +119,8 @@ impl Client {
         self.remote.gone()
     }
 
-    /// The relay cannot help this player to the server, which has not answered.
+    /// The session's service cannot help this player to the server, which has
+    /// not answered.
     pub fn give_up(&mut self, why: &str) {
         self.remote.give_up(why);
     }

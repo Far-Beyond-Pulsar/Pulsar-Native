@@ -11,8 +11,8 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 
 use super::*;
-use crate::game::{self, Channel, Event};
-use crate::udp::Datagrams;
+use pulsar_net::game::{self, Channel, Event};
+use pulsar_net::udp::Datagrams;
 
 const RELAY: &str = "9.9.9.9:7000";
 
@@ -531,5 +531,5 @@ fn messages_are_read_as_written_and_nothing_panics() {
     }
     let around = Message::PassOf(9, &[]).write().len();
     // What passes still goes in one piece on every IPv6 link.
-    assert!(crate::udp::MAX_DATAGRAM + around + 48 <= 1280);
+    assert!(pulsar_net::udp::MAX_DATAGRAM + around + 48 <= 1280);
 }

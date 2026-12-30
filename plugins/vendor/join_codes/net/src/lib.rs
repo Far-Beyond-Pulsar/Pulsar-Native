@@ -14,8 +14,8 @@
 //! is out of the way; when it does not, or stops working, the relay goes on
 //! carrying the session.
 //!
-//! Each end's part is a [`Line`]: a [`Datagrams`](crate::udp::Datagrams) around
-//! its socket. A [`Host`](crate::game::Host) or [`Client`](crate::game::Client)
+//! Each end's part is a [`Line`]: a [`Datagrams`](pulsar_net::udp::Datagrams) around
+//! its socket. A [`Host`](pulsar_net::game::Host) or [`Client`](pulsar_net::game::Client)
 //! is not aware of it. To a host, a player has the address that the relay sees
 //! them at, however their datagrams travel; a player calls the host
 //! [`HOST`]. So a connection does not notice when its way changes. Players who
@@ -23,7 +23,7 @@
 //!
 //! What passes is sealed by the two ends. A relay sees who plays with whom and
 //! how much they send. Only a session with a password that nobody guesses is
-//! also safe from a relay that lies ([`secure`](crate::secure)): without one,
+//! also safe from a relay that lies ([`secure`](pulsar_net::secure)): without one,
 //! it may take the host's part.
 //!
 //! Every message is `PRL1 | kind (1) | body`; [`Message`] lists them.
@@ -41,7 +41,7 @@ use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr, ToSocketAddrs, UdpSocket}
 use ring::digest;
 use ring::rand::{SecureRandom, SystemRandom};
 
-use crate::secure::SecureError;
+use pulsar_net::secure::SecureError;
 
 pub use line::{Line, Look, State};
 pub use switchboard::{Limits, Load, Switchboard};

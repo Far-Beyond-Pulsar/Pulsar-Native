@@ -8,10 +8,10 @@ use std::time::Duration;
 
 use super::way::{send, Door, Outward, Routes, Shared, Way};
 use super::{random, Code, LocateError, Message, Refusal, Secret, Whereabouts, HOST, MAGIC};
-use crate::clock::Instant;
-use crate::game::MAX_READ;
-use crate::secure::SecureError;
-use crate::udp::Datagrams;
+use std::time::Instant;
+use pulsar_net::guard::MAX_READ;
+use pulsar_net::secure::SecureError;
+use pulsar_net::udp::Datagrams;
 
 /// How often the clock is looked at for what is due.
 const STEP: Duration = Duration::from_millis(20);
@@ -104,12 +104,16 @@ pub struct Line<D: Datagrams> {
 impl<D: Datagrams> Line<D> {
     /// The host's end, at the socket that players use who know its address.
     /// `relay` says where the relay is ([`locate`](super::locate)), as soon as
-    /// that is known. The code is in [`Look::state`].
+    /// that is known. The code is in [`Look::state`]. An error gives the
+    /// socket back.
     pub fn host(
         io: D,
         relay: Receiver<Result<Whereabouts, LocateError>>,
-    ) -> Result<(Self, Look), SecureError> {
-        Ok(Self::new(io, relay, End::Host { key: random()? }))
+    ) -> Result<(Self, Look), (D, SecureError)> {
+        match random() {
+            Ok(key) => Ok(Self::new(io, relay, End::Host { key })),
+            Err(error) => Err((io, error)),
+        }
     }
 
     /// The end of a player who joins the host with `code`, whom they call

@@ -10,8 +10,8 @@ use parking_lot::{Mutex, RwLock};
 
 use super::line::State;
 use super::{random, Message, Secret, HOST};
-use crate::clock::Instant;
-use crate::udp::Datagrams;
+use std::time::Instant;
+use pulsar_net::udp::Datagrams;
 
 /// How often another end is knocked at: at first, once it answers, and when it
 /// did not for a while.

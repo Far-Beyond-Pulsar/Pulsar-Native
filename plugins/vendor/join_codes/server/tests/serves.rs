@@ -4,10 +4,9 @@ use std::sync::mpsc::{channel, Receiver};
 use std::time::{Duration, Instant};
 
 use pulsar_net::game::{bind, Channel, Client, Event, Host, HOST as THE_HOST};
-use pulsar_net::relay::{locate, Line, LocateError, State, Whereabouts, HOST};
-use pulsar_relay::metrics::Metrics;
-use pulsar_relay::{Config, Games};
-use tokio::sync::mpsc;
+use join_codes::{HOST, Limits, Line, LocateError, State, Whereabouts, locate};
+use join_relay::Relay;
+use tokio::sync::oneshot;
 
 const TIMEOUT_US: u64 = 10_000_000;
 
@@ -19,17 +18,12 @@ fn located(relay: &str, bound: std::net::SocketAddr) -> Receiver<Result<Whereabo
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn a_player_joins_by_the_code_the_host_was_given() {
-    let config = Config {
-        udp_bind: "127.0.0.1:0".parse().unwrap(),
-        ..Config::default()
-    };
-    let games = Games::new(&config).unwrap();
-    let relay = games.address().unwrap().to_string();
-    let metrics = std::sync::Arc::new(Metrics::new().unwrap());
-    let (stop, stopped) = mpsc::channel(1);
-    let serving = tokio::spawn({
-        let metrics = metrics.clone();
-        async move { games.run(&metrics, stopped).await }
+    let mut serving = Relay::new("127.0.0.1:0".parse().unwrap(), Limits::default()).unwrap();
+    let relay = serving.address().unwrap().to_string();
+    let (stop, stopped) = oneshot::channel::<()>();
+    let served = tokio::spawn(async move {
+        let stopped = async { stopped.await.unwrap_or(()) };
+        serving.run(stopped).await.map(|()| serving.load())
     });
 
     tokio::task::spawn_blocking(move || {
@@ -38,7 +32,7 @@ async fn a_player_joins_by_the_code_the_host_was_given() {
         let socket = || bind("127.0.0.1:0".parse().unwrap()).unwrap();
         let socket_of_host = socket();
         let sought = located(&relay, socket_of_host.local_addr().unwrap());
-        let (line, hosting) = Line::host(socket_of_host, sought).unwrap();
+        let (line, hosting) = Line::host(socket_of_host, sought).ok().unwrap();
         let mut host = Host::new(Box::new(line), Some("pw"), TIMEOUT_US).unwrap();
         let mut player: Option<Client> = None;
         let mut heard = (Vec::new(), Vec::new());
@@ -70,15 +64,13 @@ async fn a_player_joins_by_the_code_the_host_was_given() {
             }
             std::thread::sleep(Duration::from_millis(1));
         }
-        // The numbers are told once a second.
-        std::thread::sleep(Duration::from_millis(1200));
+        // Both leave at the end: the relay is asked while they are here.
+        stop.send(()).unwrap();
+        std::thread::sleep(Duration::from_millis(200));
     })
     .await
     .unwrap();
 
-    let told = metrics.encode().unwrap();
-    assert!(told.contains("pulsar_games_active 1"), "{told}");
-    assert!(told.contains("pulsar_game_players_active 1"), "{told}");
-    stop.send(()).await.unwrap();
-    serving.await.unwrap().unwrap();
+    let load = served.await.unwrap().unwrap();
+    assert_eq!((load.games, load.players), (1, 1));
 }

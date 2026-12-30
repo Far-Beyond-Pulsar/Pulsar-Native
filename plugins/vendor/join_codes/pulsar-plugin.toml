@@ -1,0 +1,13 @@
+# The `pulsar.join_codes` plugin's descriptor. A project enables or disables it
+# in its Pulsar.toml (`[plugins]`). Without a relay in the project's settings it
+# does nothing and calls nobody. Its root crate carries this file
+# (`pulsar_plugins::installed!`).
+id = "pulsar.join_codes"
+name = "Join Codes"
+description = "A session service for games: a host gets a code, and players in other homes join with it. Uses a relay server that you run"
+enabled_by_default = true
+requires = []
+
+# The plugin's root crate (the package in this directory): the one place it
+# registers everything it contributes. A game and its dedicated server link it.
+root = "join_codes_plugin"

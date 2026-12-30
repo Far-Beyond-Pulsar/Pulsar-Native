@@ -9567,6 +9567,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "join_codes"
+version = "0.1.0"
+dependencies = [
+ "parking_lot",
+ "pulsar_net",
+ "ring",
+]
+
+[[package]]
+name = "join_codes_plugin"
+version = "0.1.0"
+dependencies = [
+ "editor_task_queue",
+ "engine_state",
+ "join_codes",
+ "plugin_editor_api",
+ "pulsar_net",
+ "pulsar_plugins",
+ "pulsar_sessions",
+ "pulsar_settings",
+ "rust-i18n",
+]
+
+[[package]]
+name = "join_relay"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "clap",
+ "join_codes",
+ "pulsar_net",
+ "tokio",
+ "tracing",
+ "tracing-subscriber",
+]
+
+[[package]]
 name = "js-sys"
 version = "0.3.108"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15209,6 +15246,7 @@ dependencies = [
  "pulsar_script_object_model",
  "pulsar_script_runtime",
  "pulsar_script_vm",
+ "pulsar_sessions",
  "pulsar_settings",
  "pulsar_solids",
  "pulsar_state_sync",
@@ -15718,6 +15756,16 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "keyring",
+]
+
+[[package]]
+name = "pulsar_sessions"
+version = "0.1.0"
+dependencies = [
+ "inventory",
+ "pulsar_net",
+ "pulsar_plugins",
+ "tracing",
 ]
 
 [[package]]
