@@ -27,6 +27,7 @@
 
 #![cfg_attr(test, expect(clippy::disallowed_methods))]
 
+pub mod crash_reports;
 pub mod disk_budget;
 pub mod edit_journal;
 pub mod events;
