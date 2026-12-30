@@ -747,6 +747,11 @@ impl TickLoop {
                     tracing::info!(fps, "Frame rate cap set");
                     self.control.set_frame_rate_cap(fps);
                 }
+                HostRequest::SaveGraphicsOptions => {
+                    if let Err(error) = self.control.save_graphics() {
+                        tracing::warn!("graphics::save: {error}");
+                    }
+                }
                 HostRequest::SaveGame(slot) => self.save_game(slot),
                 HostRequest::LoadGame(slot) => self.load_game(slot),
                 HostRequest::DeleteSave(slot) => self.delete_save(slot),

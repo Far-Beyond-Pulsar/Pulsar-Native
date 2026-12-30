@@ -55,6 +55,10 @@ pub enum HostRequest {
     SetCursorHeld(bool),
     /// Draw at most this many frames a second; 0 for no cap.
     SetFrameRateCap(u32),
+    /// Keep the player's graphics options ([`GameControl::save_graphics`]),
+    /// after the requests made before it: a frame rate cap set just before is
+    /// part of what is kept.
+    SaveGraphicsOptions,
     /// Save the game to this slot.
     SaveGame(String),
     /// Load the game saved in this slot.

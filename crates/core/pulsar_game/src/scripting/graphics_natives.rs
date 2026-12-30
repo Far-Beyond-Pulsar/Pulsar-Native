@@ -3,7 +3,9 @@
 //! settings), and keeping those choices.
 //!
 //! Choices go straight to the host's shared [`GameControl`], so a script
-//! reads back what it just set. The window follows on its next turn. See
+//! reads back what it just set. The window follows on its next turn. Saving
+//! is a request to the host, so that it keeps what was asked before it (the
+//! frame rate cap, `game::set_frame_rate_cap`, is such a request). See
 //! [`crate::player_graphics`] for what is kept and where nothing applies.
 
 use std::sync::Mutex;
@@ -12,7 +14,8 @@ use engine_state::settings::ConfigValue;
 use pulsar_scenedb::World;
 use pulsar_script_vm::{Host, NativeFn, NativeRegistration};
 
-use crate::game_control::{GameControl, WindowMode, WindowRequest};
+use super::game_natives::request;
+use crate::game_control::{GameControl, HostRequest, WindowMode, WindowRequest};
 use crate::player_graphics::{self, SettingValue};
 
 /// Called by [`new_runtime`](super::new_runtime) so the linker keeps this
@@ -495,11 +498,7 @@ inventory::submit! {
                 )
                 .attr("category", "Graphics")
                 .attr("display_name", "Save Graphics Options")
-                .build(|host: &mut Host<'_>| {
-                    if let Err(error) = control(host).save_graphics() {
-                        tracing::warn!("graphics::save: {error}");
-                    }
-                })
+                .build(|| request("graphics::save", HostRequest::SaveGraphicsOptions))
         },
     }
 }
