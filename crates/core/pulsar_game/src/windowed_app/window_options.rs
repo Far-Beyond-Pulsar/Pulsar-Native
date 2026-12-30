@@ -10,6 +10,7 @@ use winit::event_loop::ActiveEventLoop;
 use winit::monitor::{MonitorHandle, VideoModeHandle};
 use winit::window::{Fullscreen, Window};
 
+use super::gpu_work::GpuWork;
 use super::{cap_interval, GameWindow, PulsarApp, BACKGROUND_FRAME};
 use crate::game_control::{Display, WindowMode, WindowRequest};
 
@@ -18,8 +19,9 @@ impl PulsarApp {
     /// size and display.
     pub(super) fn follow_window_options(&mut self, event_loop: &ActiveEventLoop) {
         if let Some(on) = self.control.vsync() {
+            let work = GpuWork::new(self.gpu.loss(), &self.scene_store);
             for window in self.windows.values_mut() {
-                window.follow_vsync(on);
+                work.run(|| window.follow_vsync(on));
             }
         }
         let Some(window) = self.primary() else {
