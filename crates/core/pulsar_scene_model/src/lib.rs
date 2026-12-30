@@ -11,6 +11,7 @@
 
 pub mod angles;
 pub mod attachments;
+pub mod camera_cuts;
 mod child_index;
 pub mod components;
 pub mod drawn_view;

@@ -148,6 +148,7 @@ impl HelioRenderer {
                     coordinate_space: None,
                     identity: None,
                     blend: Default::default(),
+                    cuts: 0,
                     forward: view.forward,
                     up: view.up,
                     aspect: width as f32 / height.max(1) as f32,
@@ -175,6 +176,7 @@ impl HelioRenderer {
                     .then_some(self.camera_space),
                 identity: None,
                 blend: Default::default(),
+                cuts: 0,
                 forward,
                 up: frame_up,
                 aspect: crop.map_or(width as f32 / height.max(1) as f32, |crop| {
