@@ -92,8 +92,7 @@ impl Touches {
         game_input: bool,
     ) -> Option<TouchInput> {
         if phase == TouchPhase::Started {
-            let number =
-                (0..MOST).find(|n| self.0.iter().all(|finger| finger.number != *n))?;
+            let number = (0..MOST).find(|n| self.0.iter().all(|finger| finger.number != *n))?;
             // The pointer is the finger that went down with no other on the
             // screen: a second one does not take over when it lifts.
             let primary = self.0.is_empty();
@@ -203,7 +202,10 @@ mod tests {
                 look: true
             })
         );
-        assert!(touch.cancel().is_empty(), "nothing is held after the release");
+        assert!(
+            touch.cancel().is_empty(),
+            "nothing is held after the release"
+        );
     }
 
     #[test]
