@@ -14,6 +14,8 @@ mod integration {
     mod fluids_own;
     mod fluids_planets;
     mod fluids_saved;
+    mod foliage_package;
+    mod foliage_solid;
     mod game_instance;
     mod game_loop;
     mod gameplay_framework;
@@ -35,12 +37,15 @@ mod integration {
     mod npcs_watched;
     mod npcs_zones;
     mod overlap_events;
+    mod planets_zones;
     mod plugin_locales;
     mod random_world_blueprint;
     mod raycast_blueprint;
+    mod sample_games;
     mod save_game;
     mod scripting_plugins;
     mod server_build;
+    mod ships_zones;
     mod sounds;
     mod vehicles;
     mod vehicles_bones;
@@ -53,6 +58,7 @@ mod integration {
     mod voxel_sea;
     mod voxel_worlds;
     mod voxel_zones;
+    mod waves;
     mod weather;
     mod widget_calls;
     mod widget_typescript;

@@ -145,6 +145,10 @@ impl Changing {
                 let mut woken = None;
                 self.change(|it| {
                     woken = it.wake();
+                    // One without an address has no server, and nothing.
+                    if let Some(zone) = woken {
+                        it.set_address(zone, &format!("{}:1", zone.0));
+                    }
                     true
                 });
                 self.waits = woken;

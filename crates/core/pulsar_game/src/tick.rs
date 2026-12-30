@@ -645,7 +645,13 @@ impl TickLoop {
         let presentation =
             found.unwrap_or_else(|| presentation::of(&mut self.scene_store.write_traced().world));
         presentation.advance_unscaled(time.delta.as_secs_f32());
-        let scale = presentation.time_scale();
+        // A paused game still ticks, so that its menus work, and no game time
+        // passes.
+        let scale = if presentation.game_paused() {
+            0.0
+        } else {
+            presentation.time_scale()
+        };
         self.control.set_time_scale(scale);
         let delta = if scale == 1.0 {
             time.delta
@@ -656,6 +662,21 @@ impl TickLoop {
         GameTime {
             delta,
             elapsed: self.dilated_elapsed(time.elapsed),
+            tick: time.tick,
+        }
+    }
+
+    /// The time of a tick on a server that keeps the time of others
+    /// ([`Self::steered`]).
+    fn steer(&mut self, time: GameTime) -> GameTime {
+        let delta = self.steered(time.delta);
+        if delta == time.delta {
+            return time;
+        }
+        self.dilation_lag += time.delta.as_secs_f64() - delta.as_secs_f64();
+        GameTime {
+            delta,
+            elapsed: self.dilated_elapsed(self.last_time.elapsed),
             tick: time.tick,
         }
     }
@@ -695,10 +716,13 @@ impl TickLoop {
             return time;
         }
         self.stats.mark(tick_stats::LEVEL_FLOW);
+        self.begin_frames();
+        let time = self.steer(time);
         self.pass_frame_time(time.delta);
         self.run_before_systems(time);
         self.run_schedule(to_scenedb_time(time));
         self.run_component_phase(time);
+        self.take_loose_along();
         self.flush_component_events();
         crate::latency::tick_systems_done(latency_stamp);
 
@@ -1094,6 +1118,8 @@ impl TickLoop {
         self.close_kept_world();
         self.end_net();
         self.cancel_level_requests();
+        self.levels.loading.end();
+        self.control.set_load_progress(None);
         self.pace_sublevels(false);
         // What the player saved is on disk before the game is gone.
         self.poll_save_jobs(true);

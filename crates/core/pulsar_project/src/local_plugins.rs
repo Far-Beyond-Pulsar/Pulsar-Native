@@ -24,13 +24,15 @@
 
 pub mod editor;
 
+pub use pulsar_project_trust::TRUST_FILE;
+
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 
 use engine_fs::providers::{FsProvider, LocalFsProvider};
 use engine_fs::virtual_fs;
 use pulsar_plugins::{PluginDescriptor, ProjectPlugins, DESCRIPTOR_FILE};
-use serde::{Deserialize, Serialize};
+use pulsar_project_trust::{ProjectTrust, TrustList};
 
 use crate::external::{ExternalStore, HOST};
 use crate::{package_plugins, paths};
@@ -281,21 +283,8 @@ pub fn awaiting_consent(project_root: &Path, trust: &TrustStore) -> usize {
     }
 }
 
-/// The trust file, in the user's app data.
-pub const TRUST_FILE: &str = "project_plugin_trust.json";
-
-/// Projects remembered; the oldest is forgotten past it.
-const TRUST_LIMIT: usize = 512;
-
-#[derive(Default, Serialize, Deserialize)]
-struct TrustList {
-    /// Project folders, canonical, oldest first.
-    #[serde(default)]
-    allowed: Vec<String>,
-}
-
-/// Which projects' plugins the user allowed on this machine. Kept outside
-/// every project, so opening or cloning one never allows anything.
+/// Which projects' plugins and native libraries the user allowed on this
+/// machine ([`ProjectTrust`]).
 #[derive(Clone, Debug)]
 pub struct TrustStore {
     pub(crate) file: PathBuf,
@@ -352,46 +341,30 @@ impl TrustStore {
         Ok(descriptors)
     }
 
-    /// Whether the user allowed the plugins of the project at `project_root`.
+    /// Whether the user allowed the native code of the project at
+    /// `project_root`.
     pub fn allows(&self, project_root: &Path) -> bool {
-        key(project_root).is_some_and(|key| self.read().allowed.contains(&key))
+        self.list().allows(project_root)
     }
 
     pub fn allow(&self, project_root: &Path) -> Result<(), String> {
-        let key = key(project_root)
-            .ok_or_else(|| format!("{} is not a local folder", project_root.display()))?;
-        let mut list = self.read();
-        list.allowed.retain(|allowed| *allowed != key);
-        list.allowed.push(key);
-        let excess = list.allowed.len().saturating_sub(TRUST_LIMIT);
-        list.allowed.drain(..excess);
-        self.write(&list)
+        self.list().allow(project_root)
     }
 
     pub fn revoke(&self, project_root: &Path) -> Result<(), String> {
-        let Some(key) = key(project_root) else {
-            return Ok(());
-        };
-        let mut list = self.read();
-        list.allowed.retain(|allowed| *allowed != key);
-        self.write(&list)
+        self.list().revoke(project_root)
     }
 
-    /// An unreadable or damaged file allows nothing.
-    fn read(&self) -> TrustList {
-        LocalFsProvider::new()
-            .read_file(&self.file)
-            .ok()
-            .and_then(|bytes| serde_json::from_slice(&bytes).ok())
-            .unwrap_or_default()
+    fn list(&self) -> ProjectTrust {
+        ProjectTrust::at(self.file.clone())
     }
+}
 
-    fn write(&self, list: &TrustList) -> Result<(), String> {
-        let bytes = serde_json::to_vec_pretty(list).map_err(|error| error.to_string())?;
-        LocalFsProvider::new()
-            .write_file_atomically(&self.file, &bytes)
-            .map_err(|error| format!("{}: {error:#}", self.file.display()))
-    }
+/// Whether the project has crates in `native/`, whose libraries a game loads
+/// once the project is allowed.
+pub fn has_native_crates(project_root: &Path) -> bool {
+    let crates = virtual_fs::list_dir(&project_root.join("native")).unwrap_or_default();
+    crates.iter().any(|entry| entry.is_dir)
 }
 
 /// What was read, `None` where there is nothing to read.
@@ -410,14 +383,4 @@ where
         }
         Err(error) => Err(format!("{}: {}", path.display(), &*error)),
     }
-}
-
-/// A local project's identity: its canonical folder. `None` for one that is
-/// not on this disk.
-fn key(project_root: &Path) -> Option<String> {
-    if virtual_fs::is_cloud_path(project_root) {
-        return None;
-    }
-    let canonical = LocalFsProvider::new().canonicalize(project_root).ok()?;
-    Some(canonical.to_string_lossy().into_owned())
 }

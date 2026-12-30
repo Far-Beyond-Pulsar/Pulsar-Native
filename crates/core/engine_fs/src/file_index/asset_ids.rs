@@ -99,6 +99,9 @@ pub(super) fn any_below(connection: &rusqlite::Connection, path: &str) -> rusqli
         .exists([path])
 }
 
+/// The manifest format this engine reads and writes.
+const MANIFEST_VERSION: u64 = 1;
+
 #[derive(Debug, Default, serde::Serialize, serde::Deserialize)]
 #[serde(default)]
 struct DurableAssetIdManifest {
@@ -662,6 +665,7 @@ fn read_durable_asset_id_manifest(path: &Path) -> Result<DurableAssetIdManifest>
     }
     let bytes = crate::virtual_fs::read_file(path)
         .with_context(|| format!("read durable asset IDs from {}", path.display()))?;
+    crate::format_version::check_json(path, &bytes, "version", MANIFEST_VERSION)?;
     serde_json::from_slice(&bytes)
         .with_context(|| format!("parse durable asset IDs from {}", path.display()))
 }
@@ -670,7 +674,6 @@ fn write_durable_asset_id_manifest(path: &Path, manifest: &DurableAssetIdManifes
     // The caller holds the tables' lock, and the write's file event reaches the
     // index on this thread: see `holds_id_tables`.
     let bytes = serde_json::to_vec_pretty(manifest)?;
-    crate::virtual_fs::write_file_atomically(path, &bytes)
-        .or_else(|_| crate::virtual_fs::write_file(path, &bytes))
+    crate::virtual_fs::save_file(path, &bytes)
         .with_context(|| format!("write durable asset IDs to {}", path.display()))
 }

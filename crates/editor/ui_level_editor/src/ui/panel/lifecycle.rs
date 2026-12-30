@@ -2,6 +2,7 @@ use super::autosave;
 use super::startup_level;
 use super::*;
 use crate::hand_over;
+use crate::ui::viewport::components::camera_selector::CameraSpeedControl;
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::subsystems::render::ViewportEdit;
 
@@ -129,12 +130,20 @@ impl LevelEditorPanel {
                 .spawn(async move {
                     // `<project>/scene/default.level`, two levels below the root.
                     let prepare_path = match fallback.parent().and_then(|p| p.parent()) {
-                        Some(root) => startup_level::choose(
-                            root,
-                            saved_level(),
-                            default_map.as_deref(),
-                            |path| engine_fs::virtual_fs::is_file(path),
-                        ),
+                        Some(root) => {
+                            let kinds: Vec<&str> = crate::extend::level_kinds()
+                                .into_iter()
+                                .map(|kind| kind.extension)
+                                .collect();
+                            startup_level::choose(
+                                root,
+                                saved_level(),
+                                startup_level::of_project(root).as_deref(),
+                                default_map.as_deref(),
+                                &kinds,
+                                |path| engine_fs::virtual_fs::is_file(path),
+                            )
+                        }
                         None => fallback.clone(),
                     };
                     if let Some(parent) = prepare_path.parent() {
@@ -150,7 +159,7 @@ impl LevelEditorPanel {
                             starter.install_assets(root);
                         }
                         if let Some(bytes) = starter.level.as_deref() {
-                            engine_fs::virtual_fs::write_file(&prepare_path, bytes).map_err(
+                            engine_fs::virtual_fs::save_file(&prepare_path, bytes).map_err(
                                 |e| format!("Failed to write embedded default level: {e}"),
                             )?;
                         } else {
@@ -270,12 +279,16 @@ impl LevelEditorPanel {
                         Some(level) => level.known()?,
                         None => None,
                     };
+                    let known_file = continued.as_ref().and_then(|level| level.file.clone());
                     let mut prepared = match (load_path, unsaved) {
                         (Some(path), Some(contents)) => {
                             let mut prepared =
                                 level_io::prepare_level_contents_for_hydration(contents, &path)?;
                             if let Some(known) = known {
                                 prepared.compare_with(known);
+                            }
+                            if let Some(known) = known_file {
+                                prepared.compare_with_file(known);
                             }
                             if let Some(level) = &continued {
                                 prepared.deleted.clone_from(&level.deleted);
@@ -561,6 +574,8 @@ impl LevelEditorPanel {
         crate::core::collab::carets::SessionCarets::install(&shared_state, cx);
         let poll_gpu = gpu_engine.clone();
         let poll_mailbox = helio_mailbox.clone();
+        let viewport_input_state = Arc::new(InputState::new());
+        let poll_input = viewport_input_state.clone();
         let extra_viewports = split_viewports::ExtraViewports::default();
         let poll_extras = extra_viewports.clone();
         // A shared editing session runs on its own net thread; this only takes
@@ -707,6 +722,16 @@ impl LevelEditorPanel {
                         pitch: camera.pitch,
                     });
                 }
+                // The fly speed belongs to the viewport's controls: apply one
+                // asked for without them, and mirror theirs back.
+                let asked_speed = poll_state.read().editor.camera_speed_request;
+                let speed = poll_input.get_move_speed();
+                if let Some(asked) = asked_speed {
+                    poll_state.write().editor.camera_speed_request = None;
+                    poll_input.adjust_move_speed(asked - speed);
+                } else if poll_state.read().editor.camera_move_speed != speed {
+                    poll_state.write().editor.camera_move_speed = speed;
+                }
                 // What a streaming level keeps loaded, and a finding's
                 // "Select these objects".
                 if let Some(ids) = streaming.follow(&poll_state) {
@@ -798,7 +823,12 @@ impl LevelEditorPanel {
                     });
                 }
                 // A refused command's notice needs a window too, whichever panel ran it.
-                if poll_state.read().scene.pending_notice.is_some() {
+                let has_notice = {
+                    let scene = &poll_state.read().scene;
+                    let failed = scene.write_failure.lock().is_some();
+                    failed || scene.pending_notice.is_some() || scene.pending_ask.is_some()
+                };
+                if has_notice {
                     cx.update(|cx| {
                         let _ = this.update(cx, |_, cx| cx.notify());
                     });
@@ -873,7 +903,6 @@ impl LevelEditorPanel {
 
         let playback_host = Self::bind_playback_host(playback_host_id, window, cx);
 
-        let viewport_input_state = Arc::new(InputState::new());
         let toolbar = cx.new(|cx| {
             ToolbarView::new(
                 window,
@@ -889,8 +918,12 @@ impl LevelEditorPanel {
         let asset_reloads =
             crate::core::asset_updates::subscribe_asset_reloads(shared_state.clone());
 
+        let key_watch = Self::watch_keys(cx);
+
         Self {
             focus_handle: cx.focus_handle(),
+            pressed_key: None,
+            _key_watch: key_watch,
             confirm: ui::confirm::ConfirmHost::new(cx),
             toolbar,
             viewport_input_state,

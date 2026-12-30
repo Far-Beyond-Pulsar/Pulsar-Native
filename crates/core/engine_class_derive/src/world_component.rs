@@ -449,6 +449,7 @@ fn registration_impls(
                 carry_over: #carry_over_ref,
                 requires: &[],
                 presentation: pulsar_world_registry::Presentation::Component,
+                schema: &<#self_ty as pulsar_world_registry::Versioned>::SCHEMA,
             };
         }
 

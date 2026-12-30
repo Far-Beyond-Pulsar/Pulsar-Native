@@ -118,6 +118,10 @@ fn run_game(host: Host, app: AndroidApp, key: ContentKey, setup: Setup) -> Resul
         .ok_or("the app has no storage of its own")?;
     set_environment(&data)?;
     crate::standalone::install_content_key(key);
+    if host == Host::Headset {
+        crate::standalone::set_standalone_headset();
+    }
+    crate::standalone::own_compute_pool();
     use_activity_context(&app);
 
     let event_loop: EventLoop<WindowCommand> = EventLoop::with_user_event()

@@ -265,8 +265,8 @@ impl Graph {
 // ── A project and its package ───────────────────────────────────────────────
 
 pub fn write(path: &Path, text: &str) {
-    std::fs::create_dir_all(path.parent().unwrap()).unwrap();
-    std::fs::write(path, text).unwrap();
+    engine_fs::virtual_fs::create_dir_all(path.parent().unwrap()).unwrap();
+    engine_fs::virtual_fs::write_file(&path, text.as_bytes()).unwrap();
 }
 
 pub fn write_class(root: &Path, name: &str, id: &str, graph: &Value, components: Value) {

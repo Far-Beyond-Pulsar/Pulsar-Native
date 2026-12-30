@@ -591,7 +591,8 @@ fn the_waves_are_those_that_the_wind_raises_on_each_water() {
     let store = game.scene_store.read_traced();
     let waves = publish_waves(&store.world, &mut Vec::new()).expect("waves");
     let waves = waves.downcast::<WaterWaves>().expect("them");
-    let height = f64::from(waves.wind.height.hypot(waves.swell.height));
+    let [wind, swell] = waves.trains.expect("those of the weather");
+    let height = f64::from(wind.height.hypot(swell.height));
     assert!((height / sea.height() - 1.0).abs() < 1.0e-3, "{waves:?}");
 }
 

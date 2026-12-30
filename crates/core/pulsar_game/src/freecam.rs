@@ -315,6 +315,7 @@ impl FreeCam {
         RenderCamera {
             identity: None,
             blend: Default::default(),
+            cuts: 0,
             position: self.pose.position,
             coordinate_space: self.coordinate_space,
             forward: self.pose.forward(),

@@ -10,6 +10,9 @@ use serde::{Deserialize, Deserializer, Serialize};
 
 use super::{Area, MapError, Zone, DEEPEST};
 
+/// What a cut is across, as a map names it.
+pub(super) const AXES: [char; 3] = ['x', 'y', 'z'];
+
 /// Who has what, as it is written in a map and in a directory.
 #[derive(Clone, Debug, PartialEq, Serialize)]
 #[serde(untagged)]
@@ -77,7 +80,7 @@ impl Tree {
 #[derive(Clone, Debug, PartialEq)]
 pub(super) struct Divided {
     pub tree: Tree,
-    cuts: Vec<Division>,
+    pub cuts: Vec<Division>,
     /// The whole.
     root: Side,
     /// By the zones' numbers; [`Area::NOWHERE`] of one that is not in the tree.
@@ -85,9 +88,9 @@ pub(super) struct Divided {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-struct Division {
-    axis: usize,
-    at: f64,
+pub(super) struct Division {
+    pub axis: usize,
+    pub at: f64,
     below: Side,
     above: Side,
 }

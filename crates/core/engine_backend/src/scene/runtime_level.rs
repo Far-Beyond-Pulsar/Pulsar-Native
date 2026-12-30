@@ -34,6 +34,7 @@ use parking_lot::RwLock;
 use pulsar_scene::component_instances_from_props;
 use pulsar_scene::format::{ObjectType as FileObjectType, SceneFile, SceneObject};
 use pulsar_world_registry::instances::INSTANCE_ID_KEY;
+use serde::Deserialize;
 use serde_json::Value;
 
 use pulsar_scenedb::{Entity, World};
@@ -41,6 +42,7 @@ use pulsar_scenedb::{Entity, World};
 use crate::scene::frames::{FrameError, FramesRead};
 use crate::scene::game_hooks;
 use crate::scene::hierarchy_transform;
+use crate::scene::level_streaming::{HowFar, REACH_KEY};
 use crate::scene::{
     ObjectType, RenderProps, SceneWorldExt, SharedScene, SpawnObject, TransformValue, Visibility,
 };
@@ -52,7 +54,7 @@ pub enum RuntimeLevelError {
     Io { path: String, message: String },
     #[error("failed to parse '{path}': {message}")]
     Parse { path: String, message: String },
-    #[error("unsupported scene version '{0}' (expected 1.x or 2.x)")]
+    #[error("unsupported scene version '{0}': one above 2.3 was saved by a newer Pulsar")]
     UnsupportedVersion(String),
     #[error("failed to hydrate component {class_name} on object {object_id}: {message}")]
     ComponentHydration {
@@ -238,6 +240,32 @@ impl PreparedLevelFile {
             }
             file.components[obj.id.as_str()] = records;
             file.objects.push(obj);
+        }
+    }
+
+    /// Leave out the components that `drop` selects by their object's id and
+    /// their class.
+    pub fn drop_components(&mut self, drop: &dyn Fn(&str, &str) -> bool) {
+        let persisted = persisted_components(&self.file.components);
+        let mut left: Vec<(String, Value)> = Vec::new();
+        for object in &self.file.objects {
+            let mut records = component_records_of(&persisted, object);
+            let had = records.len();
+            records.retain(|record| !drop(&object.id, &record.class_name));
+            if records.len() != had {
+                let entries = records.into_iter().map(ComponentRecord::into_entry);
+                left.push((object.id.clone(), entries.collect()));
+            }
+        }
+        if left.is_empty() {
+            return;
+        }
+        let file = Arc::make_mut(&mut self.file);
+        if !file.components.is_object() {
+            file.components = Value::Object(Default::default());
+        }
+        for (id, entries) in left {
+            file.components[id.as_str()] = entries;
         }
     }
 
@@ -871,11 +899,13 @@ impl RuntimeLevel {
 /// (where presence means enabled).
 #[derive(Clone, Debug)]
 pub(super) struct ComponentRecord {
-    #[expect(dead_code)]
     index: usize,
     pub(super) class_name: String,
     pub(super) data: Value,
     pub(super) enabled: bool,
+    /// How far it was measured to go, in what the streaming made of a level
+    /// ([`super::level_streaming`]).
+    pub(super) reach: Option<HowFar>,
 }
 
 impl ComponentRecord {
@@ -885,6 +915,16 @@ impl ComponentRecord {
             enabled: self.enabled,
             data: self.data,
         }
+    }
+
+    /// Its entry in a level's `components`, as [`records_in`] reads it.
+    pub(super) fn into_entry(self) -> Value {
+        serde_json::json!({
+            "index": self.index,
+            "class_name": self.class_name,
+            "enabled": self.enabled,
+            "data": self.data,
+        })
     }
 }
 
@@ -956,6 +996,7 @@ fn migrate_scene_file(file: &mut SceneFile, registry: &pulsar_class::ClassRegist
             nested = records.nested.len(),
             stripped_props = records.stripped_props.len(),
             retired_fields = records.retired_fields.len(),
+            upgraded = records.upgraded.len(),
             "Migrated legacy component records"
         );
     }
@@ -977,12 +1018,11 @@ fn migrate_scene_file(file: &mut SceneFile, registry: &pulsar_class::ClassRegist
         .unwrap_or_default();
 }
 
-/// The accepted level versions, as the editor's own loader: 1.x and 2.x.
+/// The accepted level versions, as the editor's own loader
+/// (`pulsar_scene_model::level_version`).
 fn check_version(version: &str) -> Result<(), RuntimeLevelError> {
-    if !version.starts_with("1.") && !version.starts_with("2.") && version != "1" {
-        return Err(RuntimeLevelError::UnsupportedVersion(version.to_owned()));
-    }
-    Ok(())
+    pulsar_scene_model::level_version::check_level_version(version)
+        .map_err(|_| RuntimeLevelError::UnsupportedVersion(version.to_owned()))
 }
 
 /// One object's component records: a persisted entry is authoritative,
@@ -1001,6 +1041,7 @@ pub(super) fn component_records_of(
                 class_name,
                 data,
                 enabled: true,
+                reach: None,
             })
             .collect(),
     }
@@ -1116,6 +1157,9 @@ pub(super) fn records_in(entries: &[Value]) -> Vec<ComponentRecord> {
                 .get("enabled")
                 .and_then(Value::as_bool)
                 .unwrap_or(true),
+            reach: entry
+                .get(REACH_KEY)
+                .and_then(|reach| HowFar::deserialize(reach).ok()),
         })
     };
     entries.iter().enumerate().filter_map(record).collect()

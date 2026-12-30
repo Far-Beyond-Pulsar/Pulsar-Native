@@ -48,7 +48,8 @@
 //! anyone keeps blocks.
 //!
 //! Where one place leads to another that is not beside it (a portal), what
-//! spreads through open space goes on there ([`passages`]).
+//! spreads through open space goes on there ([`passages`]), and what moves
+//! into one comes out of the other ([`entered`], [`CrossingRegistration`]).
 //!
 //! A source is shared with the reader's thread and answers there. It never
 //! needs the scene, a renderer or the frame's thread.
@@ -65,7 +66,10 @@ use pulsar_scenedb::{Entity, World};
 pub mod absent;
 pub mod loose;
 pub mod map;
+mod passage;
 pub mod round;
+
+pub use passage::{Crossing, CrossingRegistration, crossed, entered};
 
 /// The surface of what does not say what it is made of.
 pub const UNNAMED: &str = "";

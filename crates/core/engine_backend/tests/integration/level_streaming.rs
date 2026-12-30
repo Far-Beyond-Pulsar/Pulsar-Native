@@ -1,11 +1,12 @@
 //! A level that streams: what stays, what comes and goes, and that nothing is
 //! lost on the way.
 
+use engine_backend::scene::content::{is_arriving, Content, ContentRegistration};
 use engine_backend::scene::level_streaming::{
     cook, cooked_path, heads, layers, layers::LayerState, missed, open_cooked, placeless, sources,
-    AreaState, KeptGroup, KeptReason, LevelStreaming, SolidClassRegistration, StreamedCells,
-    StreamingBodiesRegistration, StreamingBody, StreamingClassRegistration, StreamingRole,
-    StreamingRoleRegistration, StreamingSource,
+    AreaState, HowFar, KeptGroup, KeptReason, LevelStreaming, SolidClassRegistration,
+    StreamedCells, StreamingBodiesRegistration, StreamingBody, StreamingClassRegistration,
+    StreamingRole, StreamingRoleRegistration, StreamingSource,
 };
 use engine_backend::scene::{
     PreparedLevelFile, RuntimeLevel, SceneWorldExt, Transform, Visibility,
@@ -18,7 +19,9 @@ use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+mod files;
 mod on_the_way;
+mod scenery;
 
 mod unload;
 
@@ -72,6 +75,7 @@ pulsar_plugins::inventory::submit! {
         },
         in_metres: false,
         reach_assets: None,
+        scenery: false,
         as_loaded: Some(|now, authored| {
             let now = now.downcast_ref::<StreamingBlock>().unwrap();
             let authored = authored.downcast_mut::<StreamingBlock>().unwrap();
@@ -98,6 +102,10 @@ pub struct StreamingMesh {
     #[property]
     #[serde(default)]
     pub skeleton: String,
+    /// Changes nothing of how far it goes.
+    #[property]
+    #[serde(default)]
+    pub shade: f32,
 }
 
 #[register_world_component]
@@ -106,8 +114,9 @@ impl StreamingMesh {}
 pulsar_plugins::inventory::submit! {
     StreamingClassRegistration {
         origin: "engine:level_streaming_test",
+        scenery: false,
         class_name: "StreamingMesh",
-        reach: |value| value.is::<StreamingMesh>().then_some(0.1),
+        reach: |value| files::read(&value.downcast_ref::<StreamingMesh>()?.asset),
         in_metres: false,
         reach_assets: Some(|value| {
             let mesh = value.downcast_ref::<StreamingMesh>().unwrap();
@@ -174,7 +183,63 @@ pulsar_plugins::inventory::submit! {
     SolidClassRegistration {
         origin: "engine:level_streaming_test",
         class_name: "StreamingFloor",
-        reach: |value| Some(value.downcast_ref::<StreamingFloor>()?.metres),
+        reach: |value| Some(HowFar::Metres(value.downcast_ref::<StreamingFloor>()?.metres)),
+        reach_assets: None,
+    }
+}
+
+/// Solid as far as what its object shows, or with a `reach` in its units.
+#[engine_class(
+    category = "Test",
+    default,
+    clone,
+    debug,
+    serialize,
+    deserialize,
+    no_register
+)]
+pub struct StreamingHull {
+    #[property]
+    pub reach: f32,
+}
+
+#[register_world_component]
+impl StreamingHull {}
+
+pulsar_plugins::inventory::submit! {
+    SolidClassRegistration {
+        origin: "engine:level_streaming_test",
+        class_name: "StreamingHull",
+        reach: |value| {
+            let reach = value.downcast_ref::<StreamingHull>()?.reach;
+            Some(if reach > 0.0 { HowFar::Scaled(reach) } else { HowFar::Shown })
+        },
+        reach_assets: None,
+    }
+}
+
+/// A block is loading while it says -1.
+const LOADING: f32 = -1.0;
+
+fn blocks_of(world: &World, object: pulsar_scenedb::Entity) -> Vec<pulsar_scenedb::Entity> {
+    let mut all = pulsar_scene_model::attachments::instances(world, object);
+    all.retain(|it| world.get::<StreamingBlock>(*it).is_some());
+    all
+}
+
+pulsar_plugins::inventory::submit! {
+    ContentRegistration {
+        origin: "engine:level_streaming_test",
+        name: "test.blocks",
+        of: |world, object| {
+            let mut blocks = blocks_of(world, object).into_iter();
+            let is_loading = |it| world.get::<StreamingBlock>(it).unwrap().from_file == LOADING;
+            if blocks.any(is_loading) {
+                Content::Arriving
+            } else {
+                Content::There(Vec::new())
+            }
+        },
     }
 }
 
@@ -203,6 +268,7 @@ pulsar_plugins::inventory::submit! {
         reach: |value| Some(value.downcast_ref::<StreamingBell>()?.metres),
         in_metres: true,
         reach_assets: None,
+        scenery: false,
         as_loaded: None,
     }
 }
@@ -1789,6 +1855,105 @@ fn a_scaled_object_is_as_solid_as_it_was() {
     world.insert(edge, body(962.0, 0.0));
     tick(&mut streaming, &mut world, Duration::MAX);
     assert!(has(&world, "small"));
+}
+
+fn hull(reach: f32) -> Value {
+    json!([{"class_name": "StreamingHull", "data": {"reach": reach}}])
+}
+
+#[test]
+fn what_is_solid_in_its_own_units_grows_with_its_object() {
+    let mut large = object("large", 5000.0, None, hull(4.0));
+    large["transform"]["scale"] = json!([1.0, 10.0, 1.0]);
+    for load in WAYS {
+        let (mut world, cells) = load(vec![large.clone()]);
+        let mut streaming = LevelStreaming::new(cells.unwrap());
+        let edge = world.spawn();
+        world.insert(edge, body(4962.0, 0.0));
+        while !has(&world, "large") {
+            tick(&mut streaming, &mut world, Duration::MAX);
+        }
+        world.insert(edge, body(1000.0, 0.0));
+        tick(&mut streaming, &mut world, Duration::MAX);
+        assert!(!has(&world, "large"));
+    }
+}
+
+/// What is made of what its object shows is as large as that, and bodies wait
+/// for it until it is loaded, as nobody else does.
+#[test]
+fn bodies_wait_for_what_a_solid_is_made_of() {
+    let shows = |from_file: f32| {
+        let data = json!({"radius": 20.0, "from_file": from_file});
+        json!([{"class_name": "StreamingBlock", "data": data}])
+    };
+    let house = |id: &str, x: f64, from_file: f32| {
+        let wall = object(&format!("{id} wall"), 30.0, Some(id), shows(from_file));
+        [object(id, x, None, hull(0.0)), wall]
+    };
+    let objects = [
+        house("house", 1000.0, LOADING),
+        house("ready", 2000.0, 0.0),
+        // It only shows: nobody waits for it.
+        [
+            object("picture", 1000.0, None, shows(LOADING)),
+            object("empty", 0.0, None, hull(0.0)),
+        ],
+    ]
+    .concat();
+    for load in WAYS {
+        let (mut world, cells) = load(objects.clone());
+        assert!(has(&world, "empty"), "nothing says how far it goes");
+        let mut streaming = LevelStreaming::new(cells.unwrap());
+        let visitor = world.spawn();
+        // In what the wall shows, further than the hull's own object.
+        world.insert(visitor, body(1045.0, 0.0));
+        while !has(&world, "house wall") {
+            tick(&mut streaming, &mut world, Duration::ZERO);
+            streaming.hold_bodies(&world);
+            assert!(waits_at(&world, 1045.0), "until all of it is there");
+        }
+        for _ in 0..3 {
+            tick(&mut streaming, &mut world, Duration::MAX);
+            streaming.hold_bodies(&world);
+            assert!(waits_at(&world, 1045.0) && !waits_at(&world, 1100.0));
+        }
+        let wall = world.entity_for("house wall").unwrap();
+        let block = blocks_of(&world, wall)[0];
+        world.get_mut::<StreamingBlock>(block).unwrap().from_file = 1.0;
+        streaming.hold_bodies(&world);
+        assert!(!waits_at(&world, 1045.0), "it is there");
+
+        world.insert(visitor, body(2000.0, 0.0));
+        while !has(&world, "ready") {
+            tick(&mut streaming, &mut world, Duration::MAX);
+        }
+        streaming.hold_bodies(&world);
+        assert!(!waits_at(&world, 2000.0), "it came with all it needs");
+    }
+}
+
+/// While a cell comes in a little at a time, what is in the world of a hull is
+/// not all that it is made of.
+#[test]
+fn half_an_object_is_still_arriving() {
+    let parts = (0..30).map(|n| object(&format!("part{n}"), 0.0, Some("house"), block(1.0)));
+    let house = [object("house", 0.0, None, hull(0.0))];
+    let (mut world, cells) = load(house.into_iter().chain(parts).collect());
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let mut was_partly_there = false;
+    while !streaming.step(&mut world, &[[0.0; 3]], Duration::ZERO) {
+        let Some(house) = world.entity_for("house") else {
+            continue;
+        };
+        let all = world.descendants_of(Some(house));
+        let is_whole =
+            all.len() == 30 && all.iter().all(|part| !blocks_of(&world, *part).is_empty());
+        was_partly_there |= !is_whole;
+        assert!(is_whole || is_arriving(&world, house));
+    }
+    assert!(was_partly_there, "it came in one step");
+    assert!(!is_arriving(&world, world.entity_for("house").unwrap()));
 }
 
 #[test]

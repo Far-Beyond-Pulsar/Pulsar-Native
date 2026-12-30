@@ -55,7 +55,7 @@ platform_web_plugin = { workspace = true, optional = true }
 platform_windows_plugin = { workspace = true, optional = true }
 portals_plugin = { workspace = true }
 post_plugin = { workspace = true }
-publisher_steam_plugin = { workspace = true, optional = true }
+publisher_steam_plugin = { workspace = true }
 render_bps_plugin = { workspace = true, optional = true }
 rust_plugin = { workspace = true, optional = true }
 sequencer_plugin = { workspace = true }
@@ -123,7 +123,7 @@ editor = [
     "dep:platform_windows_plugin",
     "portals_plugin/editor",
     "post_plugin/editor",
-    "dep:publisher_steam_plugin",
+    "publisher_steam_plugin/editor",
     "dep:render_bps_plugin",
     "dep:rust_plugin",
     "sequencer_plugin/editor",
@@ -252,6 +252,7 @@ lifecycle_fixture_plugin = { path = "tests/fixtures/lifecycle_plugin" }
 # ticks, the plugin pass lists, the random world Blueprint and the render
 # parity tests.
 pulsar_game = { workspace = true }
+winit = { workspace = true }
 # A planet that pulls (tests/integration/character.rs).
 pulsar_gravity = { workspace = true }
 # The bad network of the multiplayer test (tests/integration/multiplayer.rs).

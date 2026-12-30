@@ -11,6 +11,7 @@ use engine_backend::scene::level_streaming::{
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{resolve_level_assets, sublevel_display};
 use pulsar_scenedb::{Entity, World};
+use pulsar_settings::project::{SceneryDistance, Watch};
 
 use super::pace::Who;
 use super::{Incoming, STREAMING_BUDGET};
@@ -33,6 +34,12 @@ fn viewers(world: &World, targets: &ViewTargets) -> impl Iterator<Item = (Who, [
 fn place_of(world: &World, object: Entity) -> Option<(Who, [f64; 3])> {
     let transform = world_transform_of(world, object)?;
     Some((Who::Object(object), transform.position))
+}
+
+/// Scenery comes in from as far as the project says now.
+fn follow_scenery_distance(streaming: &mut LevelStreaming) {
+    let settings = engine_state::settings::global_config();
+    streaming.set_scenery_distance(SceneryDistance::from_config(settings).part());
 }
 
 impl TickLoop {
@@ -92,6 +99,14 @@ impl TickLoop {
             }
             self.saves
                 .follow_unloads(&store.world, streaming, &mut self.zoned);
+            // It may change while the level plays.
+            let config = engine_state::settings::global_config();
+            let settings = self.levels.streaming_settings.get_or_insert_with(|| {
+                Watch::new(config, pulsar_settings::project::streaming::OWNER)
+            });
+            if settings.take() {
+                follow_scenery_distance(streaming);
+            }
             streaming.follow_layers(&store.world);
             streaming.follow_frames(&store.world, step);
             streaming.follow_bodies(&store.world);
@@ -199,6 +214,8 @@ impl TickLoop {
     /// The streaming of a level that is about to begin.
     pub(super) fn streaming_of(&self, cells: StreamedCells) -> LevelStreaming {
         let mut streaming = LevelStreaming::new(cells);
+        // Before the surroundings come in, which are not to bring in more.
+        follow_scenery_distance(&mut streaming);
         // Who shares a world, or keeps it on disk as it is played, knows its
         // changed objects by the ones that are in it.
         if self.net.is_none() && !self.saves.keeps_world() {

@@ -21,8 +21,8 @@ impl FileManagerDrawer {
             cx.notify();
             return;
         }
-        match self.rename_path(&old, &name, cx) {
-            Ok(_) => self.renaming_item = None,
+        match self.rename_updating(&old, &name, cx, |_, _| {}) {
+            Ok(()) => self.renaming_item = None,
             Err(error) => {
                 tracing::error!("Rename failed: {}", error);
                 self.renaming_item = Some(old);

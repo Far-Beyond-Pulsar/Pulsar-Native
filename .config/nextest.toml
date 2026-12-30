@@ -102,6 +102,15 @@ package(installed_plugins) & binary(integration) & (
 """
 threads-required = "num-test-threads"
 
+# These run a server and its players in one process in real time, over a link
+# with a set delay and loss: with other tests on the machine the games miss
+# their ticks and the players see each other stall, so each runs alone.
+[[profile.ci.overrides]]
+filter = """
+package(installed_plugins) & binary(integration) & test(/multiplayer::/)
+"""
+threads-required = "num-test-threads"
+
 # These render on the CPU on a hosted runner and take minutes each: beside one
 # another they pass the ten-minute limit, so each runs alone too.
 [[profile.ci.overrides]]

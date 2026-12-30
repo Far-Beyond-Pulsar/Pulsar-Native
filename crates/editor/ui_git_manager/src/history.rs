@@ -563,7 +563,7 @@ mod repository_tests {
 
     fn state(dir: &Path) -> RepositoryState {
         match probe_repository(dir).expect("probe") {
-            RepositoryProbe::Repository(state) => state,
+            RepositoryProbe::Repository(state) => *state,
             RepositoryProbe::NotARepository => panic!("expected a repository"),
         }
     }
