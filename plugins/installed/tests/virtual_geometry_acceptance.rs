@@ -617,7 +617,14 @@ fn painted_scene(tinted: bool, vg: bool) -> LevelEditorState {
         let red = (vertex.position[0] / RADIUS * 4.0).clamp(-1.0, 1.0) * 0.5 + 0.5;
         vertex.set_linear_color([red, 0.0, 1.0 - red, 1.0]);
     }
-    let content: u128 = 0x5eed_c0de_0000_0000_0000_0000_d3a5_e0c0;
+    // The dense sphere's triangles face inwards, which a glow does not show and a
+    // light does.
+    let mut indices = mesh.indices.to_vec();
+    for triangle in indices.chunks_exact_mut(3) {
+        triangle.swap(1, 2);
+    }
+    mesh.indices = indices.into();
+    let content: u128 = 0x5eed_c0de_0000_0000_0000_0000_d3a5_e0c1;
     mesh.vertices = vertices.into();
     mesh.mesh_asset = MeshAssetPath::generated(content);
     mesh.geometry_key = MeshGeometryKey(content);
@@ -640,7 +647,10 @@ fn painted_scene(tinted: bool, vg: bool) -> LevelEditorState {
         .expect("a light");
     *value
         .pointer_mut("/intensity/intensity")
-        .expect("the class shape") = json!(2.0e7);
+        .expect("the class shape") = json!(2.0e6);
+    *value
+        .pointer_mut("/general/light_type")
+        .expect("the class shape") = json!("Point");
     components::add_component(
         &mut state.scene.world_mut(),
         &light,
@@ -650,15 +660,15 @@ fn painted_scene(tinted: bool, vg: bool) -> LevelEditorState {
     state
 }
 
-/// The mean colour of the sphere's left and right, away from its middle and edge.
+/// The mean colour of the sphere's left and right, away from its centre and edge.
 fn halves(frame: &Frame) -> [[f32; 3]; 2] {
     let size = SIZE as usize;
-    [size * 7 / 16, size * 9 / 16].map(|middle| {
+    [size * 5 / 16, size * 11 / 16].map(|centre| {
         let mut sum = [0.0f32; 3];
         for y in size * 7 / 16..size * 9 / 16 {
-            for x in middle - 4..middle + 4 {
+            for x in centre - 4..centre + 4 {
                 for (sum, value) in sum.iter_mut().zip(&frame.color[4 * (y * size + x)..]) {
-                    *sum += f32::from(*value) / (8 * size / 8) as f32;
+                    *sum += f32::from(*value) / (8 * (size / 8)) as f32;
                 }
             }
         }
