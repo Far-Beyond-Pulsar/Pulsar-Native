@@ -5543,6 +5543,7 @@ dependencies = [
  "scenedb_api",
  "serde",
  "serde_json",
+ "splines_api",
  "tool_registry",
  "tool_registry_macros",
  "tracing",
