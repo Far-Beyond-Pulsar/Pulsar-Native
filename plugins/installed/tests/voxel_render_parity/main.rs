@@ -397,6 +397,19 @@ fn editor_frame(target: &Target, pose: EditorCameraState) -> EditorShot {
         frames += 1;
         if frames == SETTLE_LIMIT {
             save(&output_folder(), "editor_not_settled", &target.read());
+            // What changes from one frame to the next.
+            for _ in 0..8 {
+                println!("not settled: {:#?}", renderer.diagnostics());
+                let _ = renderer.render_frame(
+                    &target.device,
+                    &target.queue,
+                    &target.view,
+                    WIDTH,
+                    HEIGHT,
+                    FORMAT,
+                );
+                target.wait();
+            }
             panic!("the editor never settled: {:#?}", renderer.diagnostics());
         }
     }
