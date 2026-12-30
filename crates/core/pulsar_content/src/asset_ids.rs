@@ -60,6 +60,8 @@ pulsar_plugins::registration!(AssetIdReader);
 /// What the files of one extension name, for the References view and the delete
 /// warning: a plugin whose binary files name assets registers one. Unlike an
 /// [`AssetIdReader`] it says nothing about ids and does not change a cook.
+/// What it lists must come from that file alone: it is kept until the file
+/// changes.
 pub struct AssetReferenceReader {
     /// The package that submitted it (`pulsar_plugins::origin!()`).
     pub origin: &'static str,
