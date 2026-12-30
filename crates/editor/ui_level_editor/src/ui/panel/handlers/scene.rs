@@ -99,10 +99,11 @@ impl LevelEditorPanel {
         let this = cx.entity().downgrade();
         let state = self.shared_state.clone();
         let converted = path.clone();
+        let camera = self.current_editor_camera_state();
         crate::ui::save::save_in_background(
             self.shared_state.clone(),
             path,
-            self.current_editor_camera_state(),
+            camera.clone(),
             crate::ui::save::SaveKind::Level,
             window,
             cx,
@@ -137,7 +138,7 @@ impl LevelEditorPanel {
                 let (held, files) = (converting.held, converting.files);
                 let level = converted.clone();
                 let work = cx.background_executor().spawn(async move {
-                    let result = convert_files(&level, split);
+                    let result = convert_files(&level, split, camera);
                     if result.is_ok() {
                         state.write().scene.have_converted();
                     }
@@ -314,7 +315,11 @@ fn focus_camera(
 }
 
 /// Runs on a worker. What to tell the user.
-fn convert_files(path: &std::path::Path, split: bool) -> Result<String, String> {
+fn convert_files(
+    path: &std::path::Path,
+    split: bool,
+    camera: Option<crate::scene_edit::LevelEditorCameraState>,
+) -> Result<String, String> {
     // It opens whole: what was closed in it before was of its old files.
     if let Some(project) = engine_state::get_project_path() {
         if let Err(error) = crate::state::regions::remember(project.as_ref(), path, None) {
@@ -330,6 +335,10 @@ fn convert_files(path: &std::path::Path, split: bool) -> Result<String, String> 
             level_files::split_into_regions(path, &name, heads).map_err(|e| format!("{e:#}"))?;
         for (old, new) in &done.ids {
             tracing::debug!("The object {old} is {new} now");
+        }
+        // It was in the one file, and is in none now.
+        if let Some(camera) = camera {
+            crate::state::level_cameras::remember(path, camera);
         }
         return Ok(t!("LevelEditor.Regions.Split", count => done.objects).to_string());
     }
