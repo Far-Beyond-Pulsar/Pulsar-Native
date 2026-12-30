@@ -133,6 +133,8 @@ impl GitManager {
         self.menu_rows = Rc::new(Vec::new());
         self.menu_list = ListState::default();
         self.op_error = None;
+        self.notice = None;
+        self.pending_summary = None;
         self.pending_auth = None;
         self.remote_busy = None;
         self.commit_busy = false;
@@ -944,12 +946,12 @@ impl GitManager {
         let (title, message, ok) = match loss {
             DiscardLoss::File => (
                 t!("Discard.File.Title"),
-                t!("Discard.File.Message", path = path),
+                t!("Discard.File.Message", path = &path),
                 t!("Discard.File.Ok"),
             ),
             DiscardLoss::Edits => (
                 t!("Discard.Edits.Title"),
-                t!("Discard.Edits.Message", path = path),
+                t!("Discard.Edits.Message", path = &path),
                 t!("Discard.Edits.Ok"),
             ),
         };
@@ -1106,6 +1108,208 @@ impl GitManager {
         );
     }
 
+    // ── Merging ──────────────────────────────────────────────────────────
+
+    pub(crate) fn request_merge(
+        &mut self,
+        branch: String,
+        remote: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_branch_menu(cx);
+        let into = self.repo_state.current_branch.clone();
+        let what =
+            Confirmation::new(t!("Merge.Ask.Title", branch = &branch, into = &into).to_string())
+                .message(t!("Merge.Ask.Message").to_string())
+                .ok_text(t!("Merge.Ask.Ok").to_string());
+        self.confirm.ask(what, window, cx, move |this, _, cx| {
+            this.merge(branch, remote, cx)
+        });
+        cx.notify();
+    }
+
+    fn merge(&mut self, branch: String, remote: bool, cx: &mut Context<Self>) {
+        self.op_error = None;
+        self.notice = None;
+        let into = self.repo_state.current_branch.clone();
+        let kind = if remote {
+            git2::BranchType::Remote
+        } else {
+            git2::BranchType::Local
+        };
+        let path = self.project_path.clone();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let name = branch.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { merge_branch(&path, &name, kind) })
+                .await;
+            cx.update(|cx| {
+                let _ = this.update(cx, |gm, cx| {
+                    match result {
+                        Ok(MergeOutcome::UpToDate) => {
+                            gm.notice = Some(
+                                t!("Merge.UpToDate", branch = &branch, into = &into).to_string(),
+                            );
+                        }
+                        Ok(MergeOutcome::FastForwarded | MergeOutcome::Merged) => {
+                            gm.notice =
+                                Some(t!("Merge.Done", branch = &branch, into = &into).to_string());
+                        }
+                        Ok(MergeOutcome::Conflicts(_)) => {
+                            gm.notice = Some(t!("Merge.Conflicts").to_string());
+                            gm.pending_summary = Some(merge_message(&branch, &into));
+                        }
+                        Err(error) => {
+                            gm.op_error = Some(format!("Merge failed: {}", error.message()));
+                        }
+                    }
+                    gm.refresh(true, cx);
+                });
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn request_abort_merge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let what = Confirmation::new(t!("Abort.Title").to_string())
+            .message(t!("Abort.Message").to_string())
+            .ok_text(t!("Abort.Ok").to_string())
+            .danger();
+        self.confirm.ask(what, window, cx, |this, _, cx| {
+            this.notice = None;
+            this.clear_commit_inputs = true;
+            this.run_blocking("Abort merge", abort_merge, cx);
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn request_take_side(
+        &mut self,
+        conflict: &Conflict,
+        side: ConflictSide,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (title, kept) = match side {
+            ConflictSide::Ours => (t!("Take.Ours.Title"), conflict.in_ours),
+            ConflictSide::Theirs => (t!("Take.Theirs.Title"), conflict.in_theirs),
+        };
+        let path = conflict.path.clone();
+        let message = if kept {
+            t!("Take.Message", path = &path)
+        } else {
+            t!("Take.Delete.Message", path = &path)
+        };
+        let what = Confirmation::new(title.to_string())
+            .message(message.to_string())
+            .ok_text(t!("Take.Ok").to_string())
+            .danger();
+        self.confirm.ask(what, window, cx, move |this, _, cx| {
+            this.run_blocking(
+                "Resolve",
+                move |repo| resolve_conflict(repo, &path, side),
+                cx,
+            );
+        });
+        cx.notify();
+    }
+
+    /// Stage a file the user settled by hand, asking when markers are left.
+    pub(crate) fn request_mark_resolved(
+        &mut self,
+        conflict: &Conflict,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let path = conflict.path.clone();
+        if conflict.binary || !has_conflict_markers(&self.project_path, &path) {
+            self.stage_file(path, cx);
+            return;
+        }
+        let what = Confirmation::new(t!("Markers.Title").to_string())
+            .message(t!("Markers.Message", path = &path).to_string())
+            .ok_text(t!("Markers.Ok").to_string())
+            .danger();
+        self.confirm.ask(what, window, cx, move |this, _, cx| {
+            this.stage_file(path, cx)
+        });
+        cx.notify();
+    }
+
+    // ── Stashes ──────────────────────────────────────────────────────────
+
+    /// Stash every change, named after the commit summary if one is typed.
+    pub(crate) fn stash(&mut self, cx: &mut Context<Self>) {
+        let message = self.commit_message_input.read(cx).text().to_string();
+        self.op_error = None;
+        self.run_blocking("Stash", move |repo| stash_changes(repo, &message), cx);
+    }
+
+    pub(crate) fn restore_stash(&mut self, id: String, cx: &mut Context<Self>) {
+        self.op_error = None;
+        self.run_blocking("Restore", move |repo| restore_stash(repo, &id), cx);
+    }
+
+    pub(crate) fn request_drop_stash(
+        &mut self,
+        stash: &Stash,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let what = Confirmation::new(t!("DeleteStash.Title").to_string())
+            .message(t!("DeleteStash.Message", message = &stash.message).to_string())
+            .ok_text(t!("DeleteStash.Ok").to_string())
+            .danger();
+        let id = stash.id.clone();
+        self.confirm.ask(what, window, cx, move |this, _, cx| {
+            this.run_blocking("Delete stash", move |repo| drop_stash(repo, &id), cx);
+        });
+        cx.notify();
+    }
+
+    // ── Deleting branches ────────────────────────────────────────────────
+
+    pub(crate) fn request_delete_branch(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_branch_menu(cx);
+        let loss = match branch_loss(&self.project_path, &name) {
+            Ok(loss) => loss,
+            Err(error) => {
+                self.op_error = Some(format!("Delete branch failed: {}", error.message()));
+                cx.notify();
+                return;
+            }
+        };
+        let message = if loss.unique_commits == 0 {
+            t!("DeleteBranch.Kept")
+        } else {
+            t!(
+                "DeleteBranch.Lost",
+                count = loss.unique_commits,
+                tip = format!("{:.7}", loss.tip)
+            )
+        };
+        let what = Confirmation::new(t!("DeleteBranch.Title", branch = &name).to_string())
+            .message(message.to_string())
+            .ok_text(t!("DeleteBranch.Ok").to_string())
+            .danger();
+        self.confirm.ask(what, window, cx, move |this, _, cx| {
+            this.run_blocking(
+                "Delete branch",
+                move |repo| delete_branch(repo, &name, loss.tip),
+                cx,
+            );
+        });
+        cx.notify();
+    }
+
     // ── Remote operations ────────────────────────────────────────────────
 
     pub(crate) fn fetch(&mut self, cx: &mut Context<Self>) {
@@ -1190,6 +1394,11 @@ impl GitManager {
             });
         })
         .detach();
+    }
+
+    pub(crate) fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
+        self.notice = None;
+        cx.notify();
     }
 
     pub(crate) fn dismiss_error(&mut self, cx: &mut Context<Self>) {
