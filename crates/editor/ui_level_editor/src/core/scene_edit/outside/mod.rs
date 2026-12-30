@@ -20,6 +20,7 @@ use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::{Arc, PoisonError};
 
+use engine_backend::scene::level_streaming::layers;
 use engine_fs::watchers::Touched;
 use level_files::{Changed, Outside, Region, RegionSize, SplitLevel};
 use pulsar_class::ClassRegistry;
@@ -400,6 +401,7 @@ impl<'a> Next<'a> {
                 parent: None,
                 region,
                 place: place.unwrap_or_else(|| pulsar_scene_model::next_sibling_place().0),
+                layer: layers::named_in_head(&head.more).map(str::to_owned),
             };
             closed_objects.insert((*id).to_owned(), object);
         }
