@@ -45,6 +45,10 @@ pub(crate) struct Level {
     /// lack an object whose file could not be read, which has to stay.
     #[serde(default)]
     pub deleted: Vec<ObjectId>,
+    /// What plugins keep of the edits a save would write beside the level
+    /// ([`crate::extend::KeptEdits`]): `(registration id, file)`.
+    #[serde(default)]
+    edits: Vec<(String, PathBuf)>,
 }
 
 impl Level {
@@ -59,6 +63,21 @@ impl Level {
         for file in [&mut self.contents, &mut self.known] {
             if let Some(name) = file.as_deref().and_then(Path::file_name) {
                 *file = Some(folder.join(name));
+            }
+        }
+        for (_, file) in &mut self.edits {
+            if let Some(name) = file.file_name() {
+                *file = folder.join(name);
+            }
+        }
+    }
+
+    /// Hand the kept edits back to their plugins, once the level is loaded.
+    pub(crate) fn restore_edits(&self, scene: &engine_backend::scene::SharedScene) {
+        for (id, file) in &self.edits {
+            match virtual_fs::read_file(file) {
+                Ok(bytes) => crate::extend::restore_edits(scene, id, &bytes),
+                Err(error) => tracing::warn!("Unsaved edits of '{id}' are not restored: {error}"),
             }
         }
     }
@@ -121,7 +140,17 @@ pub(crate) fn write_level(
     }
     let mut known = None;
     let mut deleted = Vec::new();
+    let mut edits = Vec::new();
     if unsaved {
+        let scene = state.read().scene.shared_scene();
+        for (id, bytes) in crate::extend::keep_edits(&scene) {
+            if let Some(folder) = file.parent() {
+                virtual_fs::create_dir_all(folder).map_err(|error| error.to_string())?;
+            }
+            let beside = file.with_extension(format!("{id}.edits"));
+            virtual_fs::write_file(&beside, &bytes).map_err(|error| error.to_string())?;
+            edits.push((id.to_string(), beside));
+        }
         // A save keeps what it does not know of the file it replaces.
         let saved = path
             .as_deref()
@@ -154,6 +183,7 @@ pub(crate) fn write_level(
         camera,
         selection,
         deleted,
+        edits,
     }))
 }
 
@@ -171,6 +201,12 @@ fn pass_on(levels: &[Level], folder: &Path) -> Result<Vec<Level>, String> {
                 let known = virtual_fs::read_file(known).map_err(|error| error.to_string())?;
                 virtual_fs::write_file(&beside, &known).map_err(|error| error.to_string())?;
                 level.known = Some(beside);
+            }
+            for (id, kept) in &mut level.edits {
+                let bytes = virtual_fs::read_file(kept).map_err(|error| error.to_string())?;
+                let beside = file.with_extension(format!("{id}.edits"));
+                virtual_fs::write_file(&beside, &bytes).map_err(|error| error.to_string())?;
+                *kept = beside;
             }
             level.contents = Some(file);
         }
@@ -396,6 +432,7 @@ mod tests {
             camera: None,
             selection: vec![],
             deleted: vec![],
+            edits: vec![],
         };
         let left = [level(Some(first.join("0.level"))), level(None)];
 

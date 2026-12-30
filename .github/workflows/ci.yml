@@ -447,6 +447,14 @@ jobs:
           cargo build $PROFILE -p pulsar_package $IMPL --all-targets
           cargo test $PROFILE -p pulsar_package $IMPL --test smoke -- --nocapture
 
+      # A released game that crashes leaves a report. How a crash is caught differs on every system,
+      # so this is the one lane that runs it on all three. The tests run these examples.
+      - name: Crash reports
+        run: |
+          CRASH="-p pulsar_game -p pulsar_crash"
+          cargo build $PROFILE $CRASH $IMPL --lib --example crashing_game --example crash
+          cargo test $PROFILE $CRASH $IMPL --test crash_reports --test caught
+
       # The `pulsar` CLI on the same project (content only; a release build
       # of a generated game is the drift check's job). It runs the binary the
       # step above built: `cargo run` takes one package, so it would rebuild

@@ -9,7 +9,8 @@
 //!
 //! A copy is what [`crate::hand_over`] hands to the editor that starts next, so
 //! restoring it is loading a level with that. What a plugin's save hook writes
-//! beside a level (new voxel edits) is not in it.
+//! beside a level is in it only where the plugin keeps it
+//! ([`crate::extend::KeptEdits`]: painted plants; new voxel edits are not).
 //!
 //! Each level has a folder of two generations, `a` and `b`: one is written
 //! while the manifest names the other, so a crash leaves a whole copy.
