@@ -15,11 +15,12 @@ use anyhow::{Context, Result};
 use axum::{
     extract::{
         ws::{Message, WebSocket},
-        State, WebSocketUpgrade,
+        WebSocketUpgrade,
     },
     response::Response,
 };
 use futures_util::{SinkExt, StreamExt};
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
@@ -28,8 +29,16 @@ use uuid::Uuid;
 
 use pulsar_multiplayer_core::session::Role;
 
+use crate::limits::SessionLimits;
 use crate::metrics::METRICS;
 use peer_discovery::PeerSession;
+
+/// What a connection needs to create a session: who asks, if that is known, and
+/// how often one may.
+pub struct Creation {
+    pub limits: Arc<SessionLimits>,
+    pub client: Option<IpAddr>,
+}
 
 impl RendezvousCoordinator {
     /// How long a broadcast waits on one peer's outbound channel. The
@@ -55,13 +64,14 @@ impl RendezvousCoordinator {
 
     /// Handle WebSocket upgrade
     pub async fn handle_websocket(
-        State(coordinator): State<Arc<Self>>,
+        coordinator: Arc<Self>,
         ws: WebSocketUpgrade,
+        creation: Creation,
     ) -> Response {
-        ws.on_upgrade(move |socket| coordinator.handle_socket(socket))
+        ws.on_upgrade(move |socket| coordinator.handle_socket(socket, creation))
     }
 
-    async fn handle_socket(self: Arc<Self>, socket: WebSocket) {
+    async fn handle_socket(self: Arc<Self>, socket: WebSocket, creation: Creation) {
         let (mut sender, mut receiver) = socket.split();
 
         // Create channel for outgoing messages
@@ -111,6 +121,7 @@ impl RendezvousCoordinator {
                                 .handle_client_message(
                                     client_msg,
                                     tx.clone(),
+                                    &creation,
                                     &mut peer_id,
                                     &mut session_id,
                                 )
@@ -244,6 +255,7 @@ impl RendezvousCoordinator {
         &self,
         msg: ClientMessage,
         tx: mpsc::Sender<ServerMessage>,
+        creation: &Creation,
         peer_id: &mut Option<String>,
         session_id: &mut Option<String>,
     ) -> Result<()> {
@@ -280,6 +292,7 @@ impl RendezvousCoordinator {
                     avatar_url,
                     github_login,
                     tx,
+                    creation,
                     peer_id,
                     session_id,
                 )
@@ -315,6 +328,7 @@ impl RendezvousCoordinator {
         avatar_url: Option<String>,
         github_login: Option<String>,
         tx: mpsc::Sender<ServerMessage>,
+        creation: &Creation,
         peer_id: &mut Option<String>,
         session_id: &mut Option<String>,
     ) -> Result<()> {
@@ -344,6 +358,9 @@ impl RendezvousCoordinator {
                 })
                 .await?;
                 anyhow::bail!("refused to join existing session {sid} without a join token");
+            }
+            if !creation.limits.admits(creation.client) {
+                anyhow::bail!("Too many new sessions; try again in a minute");
             }
             self.create_session(sid.clone(), pid.clone())?;
             created_join_token = Some(self.auth.create_join_token(
@@ -1060,6 +1077,50 @@ mod collab_frame_tests {
         for _ in 0..20 {
             assert_eq!(session.list_peers_host_first()[0].peer_id, "m-host");
         }
+    }
+
+    #[tokio::test]
+    async fn sessions_are_created_only_so_often() {
+        let config = Config {
+            max_sessions: 11,
+            ..Config::default()
+        };
+        let coordinator =
+            RendezvousCoordinator::new(Arc::new(AuthService::new(&config).unwrap()), config);
+        let limits = Arc::new(SessionLimits::default());
+        // One connection each, as whoever wants many sessions would.
+        let create = |from: &str| {
+            let creation = Creation {
+                limits: limits.clone(),
+                client: Some(from.parse().unwrap()),
+            };
+            let coordinator = &coordinator;
+            async move {
+                let join = ClientMessage::Join {
+                    session_id: String::new(),
+                    peer_id: "host".into(),
+                    join_token: String::new(),
+                    display_name: None,
+                    avatar_url: None,
+                    github_login: None,
+                };
+                let (tx, _rx) = mpsc::channel(16);
+                coordinator
+                    .handle_client_message(join, tx, &creation, &mut None, &mut None)
+                    .await
+                    .is_ok()
+            }
+        };
+        for _ in 0..10 {
+            assert!(create("198.51.100.7").await);
+        }
+        assert!(!create("198.51.100.7").await, "ten at once is enough");
+        assert!(create("198.51.100.8").await, "another one still may");
+        assert!(
+            !create("198.51.100.9").await,
+            "the relay has as many as it can keep"
+        );
+        assert_eq!(coordinator.sessions.len(), 11);
     }
 
     #[tokio::test]
