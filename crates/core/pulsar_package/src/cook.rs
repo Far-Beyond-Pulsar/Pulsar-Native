@@ -19,6 +19,7 @@
 //! - **Assets linked by id** ([`crate::asset_ids`]): the file carrying the
 //!   id is found and shipped, what it names too, and the game gets an id
 //!   table (`.pulsar/asset_ids.json`) for the files it ships.
+//! - **Translation files** (`localization/*.json`) ship as they are.
 //! - **The trait index** (`.pulsar/trait_index.json`): the packaged game
 //!   checks its classes' traits against the index the editor writes.
 //!
@@ -499,7 +500,7 @@ fn place_record(record: &Value, registry: &ClassRegistry, placed: &mut Vec<Place
     };
     pulsar_class::migrate_slot_keys(&definition, &mut instance);
     let plan = pulsar_class::plan_instance(&definition, &instance);
-    let children = plan.children.iter().map(|child| &child.component);
+    let children = plan.children.iter().flat_map(|child| child.components());
     for planned in plan.root.iter().chain(children) {
         let mut data =
             pulsar_class::plan::slot_default(&definition, &planned.slot_id).unwrap_or_default();

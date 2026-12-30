@@ -29,6 +29,8 @@ use pulsar_scenedb::Entity;
 
 pub mod commands;
 mod construction;
+#[cfg(not(target_arch = "wasm32"))]
+mod debug;
 pub mod driver;
 pub mod events;
 pub mod export;
@@ -124,6 +126,7 @@ pub fn new_runtime() -> ScriptRuntime {
     streaming_natives::keep_linked();
     view_natives::keep_linked();
     crate::save::natives::keep_linked();
+    crate::localization::natives::keep_linked();
     ScriptRuntime::new(std::env::temp_dir().join("pulsar_script_libraries"))
 }
 
@@ -202,6 +205,7 @@ pub(crate) fn new_read_content_driver(
         read.config,
         read.traits,
         read.modules,
+        read.read_ahead,
     )
 }
 

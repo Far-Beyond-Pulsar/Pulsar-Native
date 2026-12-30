@@ -66,6 +66,16 @@ FileManager.ItemsMovedToTrash: "%{count} आइटम ट्रैश में 
 FileManager.UndoDelete: "पूर्ववत करें"
 FileManager.DeleteFailed: "%{name} को हटाया नहीं जा सका: %{error}"
 FileManager.RestoreFailed: "%{name} को पुनर्स्थापित नहीं किया जा सका: %{error}"
+FileManager.References: "संदर्भ दिखाएँ"
+FileManager.ReferencesTitle: "%{name} के संदर्भ"
+FileManager.UsedBy: "इनमें उपयोग"
+FileManager.Uses: "ये उपयोग करता है"
+FileManager.NoReferences: "कुछ नहीं"
+FileManager.MoreFiles: "और %{count} अन्य"
+FileManager.StillUsedTitle: "अभी भी उपयोग में"
+FileManager.StillUsedBody: "ये फ़ाइलें उसका उपयोग करती हैं जिसे आप हटा रहे हैं:"
+FileManager.DeleteAnyway: "फिर भी हटाएँ"
+FileManager.ReferencesFailed: "संदर्भ खोजे नहीं जा सके: %{error}"
 
 # The import window, and the message about new files
 FileManager.Import.WindowTitle: "फ़ाइलें आयात करें"

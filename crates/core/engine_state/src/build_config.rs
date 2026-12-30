@@ -82,6 +82,21 @@ impl PlatformFamily {
     }
 }
 
+/// How far building for a platform has been taken, from most to least proven.
+///
+/// The build configuration editor shows this beside each platform, and the
+/// README and the docs state the same levels. Raise a platform only once a
+/// game built from the editor has run on it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub enum PlatformMaturity {
+    /// The beta target: games are built and run on it.
+    Supported,
+    /// Written, but not yet verified from end to end.
+    Preview,
+    /// Never run, or unable to build a game yet.
+    Experimental,
+}
+
 macro_rules! platforms {
     ($($variant:ident => ($triple:expr, $family:ident, $label:literal)),* $(,)?) => {
         /// A platform a build can target. The table below is the single source
@@ -176,6 +191,17 @@ platforms! {
 impl TargetPlatform {
     pub fn from_id(id: &str) -> Option<Self> {
         Self::ALL.iter().copied().find(|p| p.id() == id)
+    }
+
+    /// How far this platform has been taken.
+    pub fn maturity(self) -> PlatformMaturity {
+        match self {
+            Self::WindowsX86_64Msvc => PlatformMaturity::Supported,
+            Self::LinuxX86_64Gnu | Self::MacOsAarch64 | Self::AndroidAarch64 => {
+                PlatformMaturity::Preview
+            }
+            _ => PlatformMaturity::Experimental,
+        }
     }
 
     /// Whether cargo can build for this platform.

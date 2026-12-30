@@ -66,6 +66,16 @@ FileManager.ItemsMovedToTrash: "تم نقل %{count} عناصر إلى سلة ا
 FileManager.UndoDelete: "تراجع"
 FileManager.DeleteFailed: "تعذر حذف %{name}: %{error}"
 FileManager.RestoreFailed: "تعذرت استعادة %{name}: %{error}"
+FileManager.References: "إظهار المراجع"
+FileManager.ReferencesTitle: "مراجع %{name}"
+FileManager.UsedBy: "مستخدم بواسطة"
+FileManager.Uses: "يستخدم"
+FileManager.NoReferences: "لا شيء"
+FileManager.MoreFiles: "و%{count} أخرى"
+FileManager.StillUsedTitle: "لا يزال قيد الاستخدام"
+FileManager.StillUsedBody: "تستخدم هذه الملفات ما تقوم بحذفه:"
+FileManager.DeleteAnyway: "احذف على أي حال"
+FileManager.ReferencesFailed: "تعذر البحث عن المراجع: %{error}"
 
 # The import window, and the message about new files
 FileManager.Import.WindowTitle: "استيراد الملفات"

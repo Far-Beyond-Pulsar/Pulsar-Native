@@ -4,8 +4,9 @@ use std::path::Path;
 use std::sync::Arc;
 
 use pulsar_scenedb::World;
-use pulsar_script_vm::{Module, Type, Value};
+use pulsar_script_vm::{Debugger, Module, Type, Value};
 
+use super::debugging::arm;
 use super::ScriptRuntime;
 use crate::class::Class;
 use crate::reload::{carry_state, Carried, DroppedCall, ReloadReport};
@@ -210,6 +211,16 @@ impl ScriptRuntime {
             migrated += 1;
         }
         tracing::info!(class = %name, instances = migrated, kept_waiting = report.kept, "reloaded script class");
+        // The new code has other instruction addresses, and a call stopped in
+        // the old code cannot continue in it.
+        for (object_id, instance) in &mut self.instances {
+            if instance.class != name {
+                continue;
+            }
+            instance.paused.clear();
+            instance.debugger = Debugger::new();
+            arm(&self.class_breakpoints, object_id, &new, instance);
+        }
         self.classes.insert(name.clone(), new);
         self.carry_latent_across_reload(&name, &mut report);
         Ok(report)
