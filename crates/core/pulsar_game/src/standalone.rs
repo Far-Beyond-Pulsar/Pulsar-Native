@@ -57,9 +57,9 @@ pub struct LaunchOptions {
     pub profile: bool,
     /// Host or join a multiplayer session (`--listen`, `--connect`).
     pub net: Option<crate::net::NetLaunch>,
-    /// The relay for games between homes, instead of the project's
-    /// (`--relay`).
-    pub relay: Option<String>,
+    /// The session service that players find each other with, instead of the
+    /// project's (`--session-service`).
+    pub session_service: Option<String>,
     /// Write what the program offers to scripts to this file and exit
     /// (`--export-natives`), for the packager.
     pub export_natives: Option<PathBuf>,
@@ -88,7 +88,7 @@ pub const HEADLESS_REPORT_PREFIX: &str = "PULSAR_HEADLESS_REPORT ";
 pub const USAGE: &str =
     "usage: <game> [--headless] [--frames N] [--content DIR] [--pulsar-profile]\n\
     \n              [--listen [PORT] | --serve [PORT] | --connect HOST:PORT] [--password TEXT]\n\
-    \n              [--relay HOST[:PORT]] [--net-latency MS] [--net-loss PERCENT]\n\
+    \n              [--session-service NAME] [--net-latency MS] [--net-loss PERCENT]\n\
     \n  --headless       run the game loop without a window or renderer\
     \n  --frames N       with --headless: run N ticks, then exit (default 60)\
     \n  --content DIR    read content from DIR instead of <exe dir>/Content or the project\
@@ -96,7 +96,8 @@ pub const USAGE: &str =
     \n  --listen [PORT]  host a multiplayer session (the project's port without one)\
     \n  --serve [PORT]   host a session with no player here\
     \n  --connect HOST:PORT  join a multiplayer session; also --connect CODE\
-    \n  --relay HOST[:PORT]  the relay that gives out join codes, instead of the project's\
+    \n  --session-service NAME  what players find each other with, instead of the project's;\
+    \n                       `none`: by address only\
     \n  --net-latency MS, --net-loss PERCENT  with --connect: play over a worse network\
     \n  --password TEXT  with either: who may join (also PULSAR_NET_PASSWORD)\
     \n  --export-natives FILE  list what scripts can call in this program, then exit\
@@ -194,10 +195,17 @@ impl LaunchOptions {
                         loss_pct: 0,
                     });
                 }
-                "--relay" => options.relay = Some(value("--relay")?),
+                "--session-service" => {
+                    options.session_service = Some(value("--session-service")?);
+                }
                 "--password" => password = Some(value("--password")?),
                 profiling::remote::ARG_FLAG => options.profile = true,
                 "--help" | "-h" => return Err(USAGE.to_owned()),
+                // How a store starts a game for a player who accepted an
+                // invitation. The store's plugin reads it.
+                other if other.starts_with('+') => {
+                    while args.next_if(|next| !next.starts_with(['+', '-'])).is_some() {}
+                }
                 other => return Err(format!("unknown argument `{other}`\n{USAGE}")),
             }
         }
@@ -246,6 +254,7 @@ pub fn install_content(options: &LaunchOptions) -> Result<ContentRoot, String> {
 /// `assets/...` paths against.
 pub fn prepare_engine(content: &ContentRoot) -> Result<(), String> {
     engine_state::EngineContext::new().set_global();
+    crate::save::earlier::bring_over(content);
     let assets = load_settings(content)?;
     engine_state::set_project_path(assets.display().to_string());
     Ok(())
@@ -473,8 +482,8 @@ pub fn run_with(
         if let Some(net) = options.net.clone() {
             game.set_net_launch(net);
         }
-        if let Some(relay) = options.relay.clone() {
-            game.set_relay(relay);
+        if let Some(service) = options.session_service.clone() {
+            game.set_session_service(service);
         }
         if let Some((name, file)) = play_level {
             game.start_from_level(name, file);
@@ -486,7 +495,7 @@ pub fn run_with(
         setup,
         content,
         threads,
-        (options.net, options.relay),
+        (options.net, options.session_service),
         play_level,
     )
 }
@@ -546,7 +555,7 @@ fn run_windowed(
     setup: impl FnOnce(&mut TickLoop) -> Result<(), String>,
     content: ContentRoot,
     threads: usize,
-    (net, relay): (Option<NetLaunch>, Option<String>),
+    (net, service): (Option<NetLaunch>, Option<String>),
     play_level: Option<(String, PathBuf)>,
 ) -> Result<Option<HeadlessReport>, String> {
     let mut game = TickLoop::new(TickMode::default(), threads);
@@ -554,8 +563,8 @@ fn run_windowed(
     if let Some(net) = net {
         game.set_net_launch(net);
     }
-    if let Some(relay) = relay {
-        game.set_relay(relay);
+    if let Some(service) = service {
+        game.set_session_service(service);
     }
     if let Some((name, file)) = play_level {
         game.start_from_level(name, file);
@@ -832,9 +841,9 @@ mod tests {
                 .render_movie,
             Some(PathBuf::from("job.json"))
         );
-        let options = ["--connect=7KQ2-M9XD", "--relay", "relay.example:7001"];
+        let options = ["--connect=7KQ2-M9XD", "--session-service", "relay"];
         let options = LaunchOptions::from_args(options).unwrap();
-        assert_eq!(options.relay.as_deref(), Some("relay.example:7001"));
+        assert_eq!(options.session_service.as_deref(), Some("relay"));
         assert!(LaunchOptions::from_args(["--frames"]).is_err());
         assert!(LaunchOptions::from_args(["--frames", "many"]).is_err());
         assert!(LaunchOptions::from_args(["--bogus"]).is_err());

@@ -8,7 +8,8 @@ use pulsar_scenedb::stream::{
     self, Area, Body, Channel, ChannelConfig, Chunk, ChunkId, ChunkState, FrameKey, Keep, Pose,
     Source, SourceKey, StreamGrid, Tag,
 };
-use pulsar_scenedb::World;
+use pulsar_scenedb::{Entity, World};
+use pulsar_solids::Placement;
 
 use super::layers::LayerState;
 use super::plan::{rigid, Cell, StreamedCells};
@@ -34,6 +35,8 @@ const STEPS_AHEAD: f64 = 2.0;
 /// A space of the level that moves as a whole ([`super::plan::Frame`]).
 struct Moving {
     id: String,
+    /// While it is in the scene.
+    object: Option<Entity>,
     key: FrameKey,
     /// As [`super::plan::Frame::within`].
     within: usize,
@@ -77,6 +80,7 @@ impl LevelGrid {
         for frame in &plan.frames {
             frames.push(Moving {
                 id: frame.id.clone(),
+                object: None,
                 key: frame_key(&frame.id),
                 within: frame.within,
                 at: frame.at,
@@ -130,6 +134,7 @@ impl LevelGrid {
             // One that is gone stays where it was last.
             let now = entity.and_then(|entity| world_matrix_of(world, entity));
             let frame = &mut self.frames[number];
+            frame.object = entity;
             frame.before = frame.at;
             if let Some(now) = now {
                 frame.at = rigid(now);
@@ -175,6 +180,45 @@ impl LevelGrid {
             velocity: body.velocity,
             radius: body.radius,
         }
+    }
+
+    /// The object of the space with this number ([`Cell::frame`]), while it is there.
+    pub(super) fn space(&self, number: usize) -> Option<Entity> {
+        self.frames[number.checked_sub(1)?].object
+    }
+
+    /// The objects that have a space of their own with ground in it, and where
+    /// that is.
+    pub(super) fn spaces(&self) -> Vec<(Entity, Placement)> {
+        if !self.has_ground {
+            return Vec::new();
+        }
+        let placed = |frame: &Moving| {
+            let (_, rotation, position) = frame.at.to_scale_rotation_translation();
+            let at = Placement { position, rotation };
+            frame.object.map(|object| (object, at))
+        };
+        self.frames.iter().filter_map(placed).collect()
+    }
+
+    /// Around where `solid` of a cell in the space with this number
+    /// ([`Cell::frame`]) is in the world until the next step.
+    pub(super) fn in_world(&self, number: usize, solid: Box3) -> Box3 {
+        let Some(frame) = number.checked_sub(1).map(|at| &self.frames[at]) else {
+            return solid;
+        };
+        // It goes on as it did in the last step.
+        let next = frame.at * frame.before.inverse() * frame.at;
+        let mut around = Box3::EMPTY;
+        for corner in 0..8 {
+            let side = |axis: usize| [solid.min[axis], solid.max[axis]][corner >> axis & 1];
+            let corner = DVec3::new(side(0), side(1), side(2));
+            for at in [frame.at, next] {
+                let place = at.transform_point3(corner).to_array();
+                around = around.with(Box3::sphere(place, 0.0));
+            }
+        }
+        around
     }
 
     /// How fast something goes over the ground of `frame`, in the world's axes. It

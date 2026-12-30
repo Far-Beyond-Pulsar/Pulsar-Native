@@ -44,6 +44,7 @@ pub use gameplay_plugin;
 pub use geometry_plugin;
 pub use gi_plugin;
 pub use input_plugin;
+pub use join_codes_plugin;
 pub use lens_plugin;
 pub use light2d_plugin;
 pub use lights_plugin;

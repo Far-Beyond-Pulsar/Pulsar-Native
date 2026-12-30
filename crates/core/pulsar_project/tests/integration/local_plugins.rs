@@ -371,9 +371,10 @@ fn a_blocked_plugin_does_not_hold_the_others_from_building_for_the_editor() {
     assert_eq!(ids(&blocked), ["game.ready"]);
     assert_eq!(blocked.refused[0].id, "game.vendor");
     assert!(blocked.refused[0].why.contains("accepted its license"));
-    assert!(!blocked.offers_build(std::slice::from_ref(&refused)));
+    assert!(blocked.to_build(std::slice::from_ref(&refused)).is_empty());
     let waiting = status("game.ready", editor::LoadState::NeedsBuild);
-    assert!(blocked.offers_build(&[refused.clone(), waiting]));
+    let offered = blocked.to_build(&[refused.clone(), waiting]);
+    assert_eq!(offered, [&blocked.build[0]], "only the one it can build");
 
     let parsed = pulsar_plugins::PluginDescriptor::parse(&read(&descriptor)).unwrap();
     let (store, external) = (f.trust.external(), &parsed.external[0]);
@@ -383,7 +384,7 @@ fn a_blocked_plugin_does_not_hold_the_others_from_building_for_the_editor() {
     write(&dir.join("x.h"), "header");
     let ready = plan();
     assert_eq!(ids(&ready), ["game.ready", "game.vendor"]);
-    assert!(ready.offers_build(std::slice::from_ref(&refused)));
+    assert_eq!(ready.to_build(std::slice::from_ref(&refused)).len(), 1);
 
     editor::set_status(
         &f.project,

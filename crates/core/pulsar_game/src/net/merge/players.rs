@@ -1,6 +1,7 @@
 //! The players of a gateway, between them and the zones.
 
 use super::*;
+use crate::net::protocol::Answered;
 
 impl Player {
     /// They control object `pawn` from now on, 0 for nothing. Returns what
@@ -56,6 +57,7 @@ impl Merge {
                 };
                 let zone = object.zone;
                 call.net = object.there;
+                call.seen = call.seen.and_then(|seen| self.slot_of(seen));
                 let player = self.base + player;
                 self.say_to(zone, GatewaySays::Call { player, call });
             }
@@ -78,6 +80,31 @@ impl Merge {
                     asks,
                 };
                 self.say_to(zone, says);
+            }
+            Heard::Steers {
+                player,
+                number,
+                steered,
+            } => {
+                // Each goes to the zone that has the object.
+                let mut by_zone: BTreeMap<Zone, Vec<Steered>> = BTreeMap::new();
+                for one in steered {
+                    if let Some(object) = self.objects.get(&one.net) {
+                        by_zone.entry(object.zone).or_default().push(Steered {
+                            net: object.there,
+                            ..one
+                        });
+                    }
+                }
+                let player = self.base + player;
+                for (zone, steered) in by_zone {
+                    let says = GatewaySays::Steers {
+                        player,
+                        number,
+                        steered,
+                    };
+                    self.say_to(zone, says);
+                }
             }
             // What zones say to each other.
             Heard::Met(_) | Heard::Lost(_) | Heard::Near(..) => {}
@@ -152,6 +179,23 @@ impl Merge {
                 stood.turn = player.turn;
                 self.next.stood.retain(|(other, _)| *other != here);
                 self.next.stood.push((here, stood));
+            }
+        }
+    }
+
+    /// How what the players here steer goes, which the zone that has it says.
+    pub(super) fn take_answers(&mut self, zone: Zone, answers: Vec<(u32, Answered)>) {
+        for (player, answered) in answers {
+            let here = self.here(player).zip(self.number(zone, answered.net));
+            let Some((here, net)) = here else {
+                continue;
+            };
+            // It went on in another zone.
+            let is_there = self.objects.get(&net).is_some_and(|it| it.zone == zone);
+            if is_there {
+                let told = &mut self.next.answers;
+                told.retain(|(player, other)| (*player, other.net) != (here, net));
+                told.push((here, Answered { net, ..answered }));
             }
         }
     }

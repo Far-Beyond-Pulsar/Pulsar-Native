@@ -3,7 +3,6 @@
 //! This binary starts the complete Pulsar Relay service including:
 //! - HTTP admin server (health, metrics, session management)
 //! - QUIC relay server
-//! - Join codes for games, and the relay between their players
 //! - WebSocket rendezvous signaling
 //! - Session garbage collection
 //! - Telemetry and metrics collection
@@ -66,7 +65,6 @@ async fn main() -> Result<()> {
     // 8. Create shutdown channels
     let (_shutdown_tx, mut shutdown_rx) = mpsc::channel::<()>(1);
     let (http_shutdown_tx, http_shutdown_rx) = mpsc::channel::<()>(1);
-    let (games_shutdown_tx, games_shutdown_rx) = mpsc::channel::<()>(1);
     let (quic_shutdown_tx, quic_shutdown_rx) = mpsc::channel::<()>(1);
 
     // 9. Start HTTP admin server
@@ -96,18 +94,6 @@ async fn main() -> Result<()> {
         }
     });
     logging::log_status("⚡", "QUIC Relay", "LISTENING", true);
-
-    // Join codes for games
-    let config_games = config.clone();
-    let games_handle = tokio::spawn(async move {
-        let served = match Games::new(&config_games) {
-            Ok(games) => games.run(&METRICS, games_shutdown_rx).await,
-            Err(error) => Err(error),
-        };
-        if let Err(error) = served {
-            tracing::error!("❌ Join codes for games failed: {error:#}");
-        }
-    });
 
     // 11. Start session garbage collector
     info!("🧹 Starting session garbage collector...");
@@ -144,7 +130,6 @@ async fn main() -> Result<()> {
     // Signal all services to stop
     let _ = http_shutdown_tx.send(()).await;
     let _ = quic_shutdown_tx.send(()).await;
-    let _ = games_shutdown_tx.send(()).await;
 
     // Wait for services with timeout
     let shutdown_timeout = Duration::from_secs(10);
@@ -161,13 +146,6 @@ async fn main() -> Result<()> {
         _ = tokio::time::sleep(shutdown_timeout) => {
             tracing::warn!("⚠️  QUIC server shutdown timeout");
         }
-    }
-
-    if tokio::time::timeout(shutdown_timeout, games_handle)
-        .await
-        .is_err()
-    {
-        tracing::warn!("⚠️  Games shutdown timeout");
     }
 
     // Stop GC task (it runs indefinitely)

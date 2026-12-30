@@ -56,9 +56,6 @@ tokio = { workspace = true, features = ["sync", "macros"] }
 # GPU detection
 wgpu.workspace = true
 
-# File watching
-notify = { workspace = true, features = ["macos_kqueue"] }
-
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_Graphics_Dxgi", "Win32_System_Memory"] }
 winreg = { workspace = true }
