@@ -32,6 +32,7 @@
 
 #![cfg_attr(test, expect(clippy::disallowed_methods))]
 
+pub mod capture;
 pub mod code;
 pub mod component;
 pub mod construction;
@@ -51,6 +52,7 @@ pub mod save_rule;
 pub mod template;
 pub mod world;
 
+pub use capture::{capture_prefab, CaptureError, Captured};
 pub use component::ClassInstance;
 pub use id::{ClassId, ClassMeta, CLASS_META_FILE};
 pub use language::{check_owned, class_problems, is_owned_by, language_of, ClassProblem};
@@ -90,6 +92,15 @@ pub const TRANSFORM_KEY: &str = "__transform";
 /// Metadata key of the prefab's component hierarchy (index of the parent
 /// component in `prefab.json`).
 pub const PARENT_INDEX_KEY: &str = "__parent_index";
+
+/// Metadata key of a prefab component that goes on the same child object as
+/// another one: the slot id of that component, which comes before it. Without
+/// it every component that has its own transform gets its own child.
+pub const SAME_OBJECT_KEY: &str = "__same_object";
+
+/// Metadata key of the name of the child object a prefab component is placed
+/// on. The component's class name when absent.
+pub const NAME_KEY: &str = "__name";
 
 /// Override marker for a class slot the instance removed.
 pub const REMOVED_KEY: &str = "__removed";
