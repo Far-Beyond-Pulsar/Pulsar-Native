@@ -19513,8 +19513,10 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "engine_class_derive",
+ "engine_fs",
  "engine_state",
  "glam 0.33.12",
+ "gpui-ce",
  "helio-feature-api",
  "helio-frame-api",
  "helio-pass-sprite-batch",
@@ -19530,6 +19532,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "ui_common",
  "wgpu",
 ]
 
@@ -19538,15 +19541,21 @@ name = "sprites_editor"
 version = "0.1.0"
 dependencies = [
  "engine_backend",
+ "engine_fs",
+ "engine_state",
  "gpui-ce",
  "helio_component",
+ "image",
  "parking_lot",
+ "plugin_editor_api",
+ "plugin_manager",
  "pulsar_scene_model",
  "rust-i18n",
  "scenedb_api",
  "serde_json",
  "sprites_component",
  "ui",
+ "ui_common",
  "ui_level_editor",
 ]
 
@@ -19556,6 +19565,7 @@ version = "0.1.1"
 dependencies = [
  "bytemuck",
  "engine_backend",
+ "engine_fs",
  "engine_state",
  "glam 0.33.12",
  "helio",
@@ -19570,7 +19580,9 @@ dependencies = [
  "image",
  "meshes_component",
  "plugin_editor_api",
+ "plugin_manager",
  "pollster 0.4.0",
+ "pulsar_content",
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
@@ -19581,6 +19593,7 @@ dependencies = [
  "sprites_editor",
  "tempfile",
  "ui_level_editor",
+ "ui_types_common",
  "wgpu",
 ]
 
