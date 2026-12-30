@@ -77,6 +77,8 @@ pub struct StreamingClassRegistration {
     pub in_metres: bool,
     /// `None` for a class whose reach follows from its own values alone.
     pub reach_assets: Option<ReachAssets>,
+    /// It is only there to be seen ([`super::ClassSpec::scenery`]).
+    pub scenery: bool,
     /// `None` for a class whose loading changes nothing a level saves.
     pub as_loaded: Option<AsLoaded>,
 }
