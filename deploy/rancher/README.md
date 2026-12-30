@@ -123,7 +123,7 @@ Set these via `configmap.yaml` or `secret.yaml`:
 |---|---|---|
 | `PULSAR_HTTP_BIND` | `0.0.0.0:8080` | HTTP admin API bind address |
 | `PULSAR_QUIC_BIND` | `0.0.0.0:8443` | QUIC relay bind address |
-| `PULSAR_UDP_BIND` | `0.0.0.0:7000` | UDP hole-punching bind address |
+| `PULSAR_UDP_BIND` | `0.0.0.0:7000` | Bind address for games (join codes) |
 | `PULSAR_LOG_LEVEL` | `info` | Log level (trace/debug/info/warn/error) |
 | `PULSAR_JWT_SECRET` | `change-this-secret-in-production` | ⚠️ JWT signing key |
 | `PULSAR_SERVER_ED25519_KEY` | ephemeral (auto-generated) | Persistent Ed25519 key (hex, 64 chars) |
@@ -138,7 +138,7 @@ Set these via `configmap.yaml` or `secret.yaml`:
 |---|---|---|
 | `8080` | TCP | HTTP API + WebSocket notifications + health checks |
 | `8443` | UDP | QUIC relay for P2P connections |
-| `7000` | UDP | UDP hole-punching (NAT traversal) |
+| `7000` | UDP | Join codes for games, and the relay between their players |
 
 ### Health Checks
 

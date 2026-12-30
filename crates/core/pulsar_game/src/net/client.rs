@@ -119,6 +119,11 @@ impl Client {
         self.remote.gone()
     }
 
+    /// The relay cannot help this player to the server, which has not answered.
+    pub fn give_up(&mut self, why: &str) {
+        self.remote.give_up(why);
+    }
+
     /// Keep the connection while nothing is applied.
     pub fn wait(&mut self, now: u64) {
         self.remote.receive(now);
@@ -693,7 +698,7 @@ impl Client {
     fn look(&mut self, game: &TickLoop) {
         let store = game.scene_store.read_traced();
         let camera =
-            crate::camera_selection::select_world_camera(&store, game.view_targets().local());
+            crate::camera_selection::select_world_camera(&store, game.view_targets().local_view());
         if let Some(camera) = camera {
             self.remote.look_from(camera.position.to_array());
         }
