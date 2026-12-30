@@ -26,6 +26,14 @@ pub const PORT: Entry = (
     1,
     65535,
 );
+/// The relay for games between homes: key, label, description, page.
+pub const RELAY: (&str, &str, &str, &str) = (
+    "relay",
+    "Relay Server",
+    "The pulsar-relay server that gives out join codes, so that players in different homes can play \
+     together: a name or address, with a port if it is not 7000. Empty: no join codes",
+    "Multiplayer / Connection",
+);
 pub const TIMEOUT_S: Entry = (
     "timeout_s",
     "Timeout (s)",
@@ -175,5 +183,16 @@ pub fn register(cfg: &'static ConfigManager) {
                 .validator(Validator::int_range(min, max)),
         );
     }
+    let (key, label, description, page) = RELAY;
+    schema = schema.setting(
+        key,
+        SchemaEntry::new(description, "")
+            .label(label)
+            .page(page)
+            .field_type(FieldType::TextInput {
+                placeholder: Some("relay.example.com".into()),
+                multiline: false,
+            }),
+    );
     let _ = cfg.register(NS, OWNER, schema);
 }
