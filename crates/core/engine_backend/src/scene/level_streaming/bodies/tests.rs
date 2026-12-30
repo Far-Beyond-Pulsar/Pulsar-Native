@@ -72,6 +72,8 @@ fn floors_in(frames: Vec<Frame>, is_broken: bool) -> (LevelStreaming, Sender<()>
         cells: Vec::new(),
         units: Vec::new(),
         unit_of: Default::default(),
+        names: Default::default(),
+        gone: Default::default(),
         store: None,
     };
     for n in 0..5 {
@@ -249,26 +251,25 @@ fn a_body_stays_where_its_ground_cannot_be_read() {
 fn awaited_ground_is_always_told_of_by_the_same_source() {
     let (mut streaming, let_read) = floors(false);
     let mut world = World::new();
+    tick(&mut streaming, &mut world);
+    // A first source would say that the level's solid things are known.
+    assert!(pulsar_solids::sources(&world).is_empty());
+
+    falls_at(&mut world, 3);
+    tick(&mut streaming, &mut world);
     let source = awaited(&world);
     let cursor = source.changes(0, &mut Vec::new());
+    let at = |n: i32| Region::around(DVec3::new(place(n), 5.0, 5.0), DVec3::ONE);
+    let is_told = |changed: &[Region], n: i32| changed.iter().any(|region| region.meets(&at(n)));
+    let is_both =
+        |changed: &[Region]| changed.len() == 2 && is_told(changed, 3) && is_told(changed, 4);
+    falls_at(&mut world, 4);
+    tick(&mut streaming, &mut world);
     let mut changed = Vec::new();
-    tick(&mut streaming, &mut world);
-    assert_eq!(source.changes(cursor, &mut changed), cursor);
-    assert!(changed.is_empty() && source.coming().is_none());
-
-    for n in [3, 4] {
-        falls_at(&mut world, n);
-    }
-    tick(&mut streaming, &mut world);
-    let is_both = |changed: &[Region]| {
-        let at = |n: i32| Region::around(DVec3::new(place(n), 5.0, 5.0), DVec3::ONE);
-        let is_told = |n: i32| changed.iter().any(|region| region.meets(&at(n)));
-        changed.len() == 2 && is_told(3) && is_told(4)
-    };
     let cursor = source.changes(cursor, &mut changed);
-    assert!(is_both(&changed), "they began: {changed:?}");
+    assert!(changed.len() == 1 && is_told(&changed, 4), "{changed:?}");
     let around = source.coming().unwrap();
-    assert!(changed.iter().all(|place| around.holds(place)));
+    assert!([3, 4].iter().all(|n| around.meets(&at(*n))));
 
     changed.clear();
     tick(&mut streaming, &mut world);
@@ -293,7 +294,7 @@ fn nobody_waits_after_the_level() {
     tick(&mut streaming, &mut world);
     assert!(waits_at(&world, 3));
     clear(&world);
-    assert!(!waits_at(&world, 3));
+    assert!(pulsar_solids::sources(&world).is_empty());
 }
 
 /// Who holds bodies compares the ground with where they are in the world, on
@@ -313,6 +314,8 @@ fn ground_in_a_space_of_its_own_is_awaited_where_that_is() {
         cells: Vec::new(),
         units: Vec::new(),
         unit_of: Default::default(),
+        names: Default::default(),
+        gone: Default::default(),
         store: None,
     };
     let grid = LevelGrid::new(&plan);
@@ -359,10 +362,12 @@ fn a_body_waits_on_ground_that_moves_where_that_goes() {
         let now = at(tick);
         let (_, turn, to) = now.to_scale_rotation_translation();
         let (y, x, z) = turn.to_euler(glam::EulerRot::YXZ);
-        let mut placed = world.get_mut::<Transform>(planet).unwrap();
-        let placed = placed.get_mut();
-        placed.position = to.to_array();
-        placed.rotation = [x, y, z].map(|angle| angle.to_degrees() as f32);
+        {
+            let mut placed = world.get_mut::<Transform>(planet).unwrap();
+            let placed = placed.get_mut();
+            placed.position = to.to_array();
+            placed.rotation = [x, y, z].map(|angle| angle.to_degrees() as f32);
+        }
         // Whoever moves it takes it along with the planet.
         let here = now.transform_point3(on_planet);
         let before = at(tick.saturating_sub(1)).transform_point3(on_planet);
@@ -381,6 +386,20 @@ fn a_body_waits_on_ground_that_moves_where_that_goes() {
     };
     let first = go(&mut world, 1);
     assert!(waits_around(&world, first));
+    // Who holds the body takes it along with the planet, so it has to know.
+    let source = awaited(&world);
+    let mut coming = Vec::new();
+    source.all_coming(&mut coming);
+    assert!(!coming.is_empty());
+    let with = |place| source.comes_with(place) == Some(planet);
+    assert!(coming.iter().all(with), "it goes with the planet");
+    let mut spaces = Vec::new();
+    source.spaces(&mut spaces);
+    let [(object, to)] = spaces[..] else {
+        panic!("one planet: {spaces:?}");
+    };
+    assert_eq!(object, planet);
+    assert!(to.position.distance(at(1).w_axis.truncate()) < 1.0e-3);
     for tick in 2..60 {
         let here = go(&mut world, tick);
         assert!(waits_around(&world, here), "left behind in tick {tick}");

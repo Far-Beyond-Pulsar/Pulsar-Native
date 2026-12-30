@@ -19,7 +19,7 @@ use pulsar_world_registry::instances::decode_record;
 use pulsar_world_registry::{instance_engine_class, value_engine_class};
 use std::sync::Arc;
 
-use super::bodies::{bodies_of, set_awaited};
+use super::bodies::{bodies_of, set_awaited, Awaits};
 use super::changed::{Changed, Held};
 use super::events::{CellChanges, CellId, CellInfo};
 use super::grid::LevelGrid;
@@ -158,7 +158,7 @@ pub struct LevelStreaming {
     /// ([`Self::follow_bodies`]).
     lacking: Vec<ChunkId>,
     /// The ground bodies wait for, as [`Self::hold_bodies`] said last.
-    awaited: Vec<(usize, Region)>,
+    awaited: Vec<Awaits>,
     /// The cells asked of the store for the units that outlasted them. The grid
     /// may have asked for one too: it is read once.
     pub(super) late: HashSet<usize>,
@@ -901,9 +901,10 @@ impl LevelStreaming {
                 min: DVec3::from_array(place.min),
                 max: DVec3::from_array(place.max),
             };
-            self.awaited.push((cell, place));
+            let with = self.grid.space(of.frame);
+            self.awaited.push(Awaits { cell, place, with });
         }
-        set_awaited(world, &self.awaited);
+        set_awaited(world, &self.awaited, &self.grid.spaces());
     }
 
     /// Bring in what bodies need now. The grid sees what a layer that was just
