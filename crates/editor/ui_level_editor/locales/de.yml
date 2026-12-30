@@ -208,6 +208,7 @@ Notification.Message.NoProjectOpenForPlay: "Es ist kein Projekt geöffnet, daher
 Notification.Message.FailedToWriteScene: "Szene konnte nicht geschrieben werden: %{error}"
 Notification.Message.BuildingGame: "Spiel wird erstellt..."
 Notification.Message.PlayingInOwnWindow: "Dieses Projekt enthält Rust-Code, daher wird das Spiel gebaut und läuft in einem eigenen Fenster. „Stopp“ schließt es."
+Notification.Message.PlayingSession: "Mehrspieler ist aktiv, daher wird das Spiel gebaut und jeder Spieler läuft in einem eigenen Fenster. „Stopp“ schließt sie."
 Notification.Message.GameStillRunning: "Das Spiel läuft noch in seinem eigenen Fenster. Stoppe es zuerst."
 Notification.Message.GameRunning: "Spiel läuft – Klicken zum Steuern, Esc zum Freigeben"
 Notification.Message.CannotDetermineWorkspaceRoot: "Arbeitsbereichsstamm kann nicht ermittelt werden – handelt es sich um einen Quell-Build?"
