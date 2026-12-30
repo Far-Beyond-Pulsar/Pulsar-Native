@@ -147,6 +147,7 @@ impl HelioRenderer {
                     eye: view.eye,
                     coordinate_space: None,
                     identity: None,
+                    blend: Default::default(),
                     forward: view.forward,
                     up: view.up,
                     aspect: width as f32 / height.max(1) as f32,
@@ -173,6 +174,7 @@ impl HelioRenderer {
                     && self.active_space_traversal)
                     .then_some(self.camera_space),
                 identity: None,
+                blend: Default::default(),
                 forward,
                 up: frame_up,
                 aspect: crop.map_or(width as f32 / height.max(1) as f32, |crop| {
