@@ -854,6 +854,7 @@ pub(crate) fn prepare_new_level_for_hydration(
             from: Default::default(),
             order: Vec::new(),
             deleted: Vec::new(),
+            ahead: Default::default(),
         }),
     }
 }
