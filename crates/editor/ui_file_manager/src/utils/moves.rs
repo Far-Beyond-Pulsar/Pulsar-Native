@@ -164,7 +164,7 @@ impl FileManagerDrawer {
                 .chain(&by_hand)
                 .map(|path| path.strip_prefix(&root).unwrap_or(path).display().to_string())
                 .collect();
-            let _ = cx.update(|cx| {
+            cx.update(|cx| {
                 if !updated.changed.is_empty() {
                     let count = updated.changed.len();
                     let message = t!("FileManager.PathsUpdated", count = count);
