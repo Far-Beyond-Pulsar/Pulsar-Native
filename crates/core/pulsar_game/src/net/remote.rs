@@ -54,6 +54,8 @@ pub(super) struct Remote {
     /// Who plays here.
     key: Arc<PlayerKey>,
     joined: Option<Joined>,
+    /// Why the server is gone, the first thing that said so.
+    gone: Option<String>,
     inbox: VecDeque<ServerMessage>,
     /// The newest the server said of how the player's character stands.
     stood: Option<Stood>,
@@ -78,6 +80,7 @@ impl Remote {
             connection,
             key,
             joined: None,
+            gone: None,
             inbox: VecDeque::new(),
             stood: None,
             voices: Vec::new(),
@@ -93,6 +96,10 @@ impl Remote {
 
     pub fn joined(&self) -> bool {
         self.joined.is_some()
+    }
+
+    pub fn gone(&self) -> Option<&str> {
+        self.gone.as_deref()
     }
 
     pub fn rules(&self) -> Option<&Rules> {
@@ -198,6 +205,11 @@ impl Remote {
                 }
                 Event::Disconnected(_) => {
                     tracing::warn!("Lost the server");
+                    let why = match self.joined {
+                        Some(_) => "Lost the server",
+                        None => "The server did not answer (check the address and password)",
+                    };
+                    self.gone.get_or_insert_with(|| why.to_owned());
                     self.joined = None;
                 }
                 Event::Message(HOST, bytes) => {
@@ -244,6 +256,8 @@ impl Remote {
                 let layout = layout.filter(|layout| layout.fingerprint() == *fingerprint);
                 let Some(layout) = layout.filter(|_| *protocol == PROTOCOL) else {
                     tracing::error!(protocol, "The server runs another version");
+                    self.gone
+                        .get_or_insert_with(|| "The server runs another version".to_owned());
                     self.close(now);
                     return;
                 };
@@ -256,6 +270,13 @@ impl Remote {
                         by_name: *by_name,
                     },
                 });
+            }
+            ServerMessage::Refused { reason } => {
+                self.gone.get_or_insert_with(|| reason.clone());
+            }
+            ServerMessage::Bye => {
+                self.gone
+                    .get_or_insert_with(|| "The server closed the session".to_owned());
             }
             ServerMessage::Level { tick, .. } => {
                 if let Some(joined) = &mut self.joined {

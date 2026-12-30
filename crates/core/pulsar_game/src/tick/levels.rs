@@ -180,6 +180,9 @@ pub(crate) struct LevelFlow {
     /// Levels read from another file than their own (Play-in-Editor: the
     /// open level is read from the snapshot of the unsaved editor world).
     sources: Vec<(String, PathBuf)>,
+    /// The level the game starts with instead of the startup level
+    /// (`TickLoop::start_from_level`).
+    start: Option<String>,
     blocking: bool,
     last_error: Option<String>,
     /// The cells of the level in the world, when it streams.
@@ -527,6 +530,20 @@ impl TickLoop {
         self.levels.sources.push((level, file.into()));
     }
 
+    /// Start with the level `level`, read from `file`, instead of the startup
+    /// level (the editor's Play in a game of its own). Loading `level` again
+    /// reads `file` too.
+    pub fn start_from_level(&mut self, level: impl Into<String>, file: impl Into<PathBuf>) {
+        let level = level.into();
+        self.set_level_source(level.clone(), file);
+        self.levels.start = Some(level);
+    }
+
+    /// The level [`Self::start_from_level`] named, once.
+    pub(crate) fn take_start_level(&mut self) -> Option<String> {
+        self.levels.start.take()
+    }
+
     /// The host put `level` into the world itself (Play-in-Editor adopts the
     /// editor's world): its roles are set already ([`Self::load_world_roles`]),
     /// and a later switch ends it like any level.
@@ -678,7 +695,7 @@ impl TickLoop {
     /// in it), its objects, and what plugins keep for a level. The game
     /// instance and its components, global scripts, timers they own and
     /// native script actors go on.
-    pub(super) fn end_level(&mut self) {
+    pub(crate) fn end_level(&mut self) {
         profiling::profile_scope!("TickLoop::end_level");
         let streaming = self.levels.streaming.take();
         let mut store = self.scene_store.write_traced();
@@ -742,7 +759,7 @@ impl TickLoop {
 
     /// Drop a level request that is waiting or being loaded (the session is
     /// ending).
-    pub(super) fn cancel_level_requests(&mut self) {
+    pub(crate) fn cancel_level_requests(&mut self) {
         self.levels.requested = None;
         self.levels.stage = Stage::Idle;
         self.frames_to_come = None;

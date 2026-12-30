@@ -73,15 +73,18 @@ pub(crate) struct HotRun {
     pub config: BuildConfiguration,
     /// Whether a game that ran is started again.
     pub goes_on: bool,
+    /// What the game is given each time it starts.
+    pub game_args: Vec<String>,
     /// The save it goes on from, when it could save.
     restore: Option<PathBuf>,
 }
 
 impl HotRun {
-    pub fn first(config: &BuildConfiguration) -> Self {
+    pub fn first(config: &BuildConfiguration, game_args: Vec<String>) -> Self {
         Self {
             config: config.clone(),
             goes_on: false,
+            game_args,
             restore: None,
         }
     }

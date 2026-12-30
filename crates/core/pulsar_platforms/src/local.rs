@@ -159,6 +159,13 @@ impl Game {
         let mut command = tool::command(&self.program, &[]);
         command
             .args(&request.args)
+            .args(
+                request
+                    .instance_args
+                    .get(usize::from(index))
+                    .into_iter()
+                    .flatten(),
+            )
             .current_dir(&self.folder)
             .env(LIBRARY_PATH, &self.libraries)
             // Its lines go to a log, not a terminal.
