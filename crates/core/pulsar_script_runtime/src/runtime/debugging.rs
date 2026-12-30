@@ -6,10 +6,82 @@ use pulsar_script_vm::{
 };
 
 use super::ScriptRuntime;
+use crate::class::{Class, ScriptInstance};
 use crate::latent;
 use crate::RuntimeError;
 
+/// Where a debugger wants one class to stop.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct ClassBreakpoints {
+    /// The class name, with or without its `.class` extension.
+    pub class: String,
+    /// Graph node ids.
+    pub nodes: Vec<String>,
+    /// The one object to stop in; `None` for every object of the class.
+    pub object: Option<String>,
+}
+
+fn bare(class: &str) -> &str {
+    class.strip_suffix(".class").unwrap_or(class)
+}
+
+/// Give `instance` the breakpoints `config` asks for. A step in progress is
+/// kept.
+pub(crate) fn arm(
+    config: &[ClassBreakpoints],
+    object_id: &str,
+    class: &Class,
+    instance: &mut ScriptInstance,
+) {
+    instance.debugger.clear_breakpoints();
+    let module = class.program.module();
+    for wanted in config {
+        if bare(&wanted.class) != bare(&instance.class)
+            || wanted.object.as_deref().is_some_and(|o| o != object_id)
+        {
+            continue;
+        }
+        for node in &wanted.nodes {
+            instance.debugger.set_node_breakpoints(module, node);
+        }
+    }
+}
+
 impl ScriptRuntime {
+    /// Replace the graph breakpoints of every instance, also of those spawned
+    /// or reloaded later.
+    pub fn set_class_breakpoints(&mut self, config: Vec<ClassBreakpoints>) {
+        if config == self.class_breakpoints {
+            return;
+        }
+        self.class_breakpoints = config;
+        for (object_id, instance) in &mut self.instances {
+            if let Some(class) = self.classes.get(&instance.class) {
+                arm(&self.class_breakpoints, object_id, class, instance);
+            }
+        }
+    }
+
+    /// Drop one instance's breakpoints and its step in progress.
+    pub fn reset_debugger(&mut self, object_id: &str) {
+        if let Some(instance) = self.instances.get_mut(object_id) {
+            instance.debugger = Debugger::new();
+        }
+    }
+
+    /// Detach the debugger: no breakpoints or steps remain, and stopped calls
+    /// are returned by id so the host can resume them.
+    pub fn clear_debugging(&mut self) -> Vec<String> {
+        self.class_breakpoints.clear();
+        self.debug_events.clear();
+        let mut stopped = Vec::new();
+        for (object_id, instance) in &mut self.instances {
+            instance.debugger = Debugger::new();
+            stopped.extend(instance.paused.iter().map(|_| object_id.clone()));
+        }
+        stopped
+    }
+
     /// Stop snapshots for `object_id`, in the order the calls paused.
     pub fn paused_calls(&self, object_id: &str) -> Vec<DebugSnapshot> {
         self.instances
@@ -163,7 +235,9 @@ impl ScriptRuntime {
             }) => {
                 self.debug_events
                     .push((object_id.to_owned(), snapshot.clone()));
-                instance.paused.push((snapshot.clone(), continuation));
+                // Before the object's other stopped calls: a step stays with
+                // the call being stepped.
+                instance.paused.insert(index, (snapshot, continuation));
                 Ok(())
             }
             Err(source) => Err(RuntimeError::Script {

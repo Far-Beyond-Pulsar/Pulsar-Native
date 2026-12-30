@@ -92,6 +92,9 @@ pub struct EditorDomain {
     /// Where the viewport camera is, for a tool view that depends on it.
     /// Updated while a viewport draws.
     pub view_eye: Option<[f64; 3]>,
+    /// Half the world height the viewport under the pointer shows, when its
+    /// view is orthographic. Set for each pointer event a tool mode gets.
+    pub view_ortho_half_height: Option<f32>,
 }
 
 impl Default for EditorDomain {
@@ -148,6 +151,7 @@ impl Default for EditorDomain {
             plugins: Default::default(),
             camera_request: None,
             view_eye: None,
+            view_ortho_half_height: None,
         }
     }
 }
@@ -179,6 +183,7 @@ impl EditorDomain {
             plugins: self.plugins.clone_for_tool_query(),
             camera_request: None,
             view_eye: self.view_eye,
+            view_ortho_half_height: self.view_ortho_half_height,
         }
     }
 

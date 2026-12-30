@@ -26,21 +26,22 @@ use pulsar_scenedb::gpu::{
 use pulsar_world_registry::{GpuMirrored, GpuRepr, NoGpuMirror};
 use std::sync::Arc;
 
-fn test_context() -> EngineGpuContext {
+/// `None` on a machine with no adapter: the test returns ([`gpu_test`]).
+fn test_context() -> Option<EngineGpuContext> {
     let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor());
-    let adapter = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
+    let found = pollster::block_on(instance.request_adapter(&wgpu::RequestAdapterOptions {
         power_preference: wgpu::PowerPreference::HighPerformance,
         compatible_surface: None,
         force_fallback_adapter: false,
         apply_limit_buckets: false,
-    }))
-    .expect("no adapter — GPU tests need a local GPU");
+    }));
+    let adapter = gpu_test::adapter_or_skip(found)?;
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         label: Some("engine-class-gpu-mirror-derive-test"),
         ..Default::default()
     }))
     .expect("device");
-    EngineGpuContext::new(Arc::new(device), Arc::new(queue))
+    Some(EngineGpuContext::new(Arc::new(device), Arc::new(queue)))
 }
 
 fn readback(ctx: &EngineGpuContext, buf: &wgpu::Buffer, src_offset: u64, bytes: u64) -> Vec<u8> {
@@ -272,7 +273,9 @@ fn reflection_properties_are_unaffected_by_gpu_mirroring() {
 
 #[test]
 fn gpu_mirror_row_follows_a_plain_insert_and_removal() {
-    let ctx = test_context();
+    let Some(ctx) = test_context() else {
+        return;
+    };
     let store = Arc::new(SceneGpuStore::new(&ctx, scene_cfg()));
 
     let mut world = World::new();
@@ -405,7 +408,9 @@ fn single_f32_row(
 
 #[test]
 fn erased_factory_decode_and_property_writes_reach_the_gpu_row() {
-    let ctx = test_context();
+    let Some(ctx) = test_context() else {
+        return;
+    };
     let store = Arc::new(SceneGpuStore::new(&ctx, scene_cfg()));
 
     let mut world = World::new();
@@ -537,7 +542,9 @@ impl ThrowawayNormalizedComponent {}
 
 #[test]
 fn property_written_runs_under_the_same_write_and_reaches_the_gpu_row() {
-    let ctx = test_context();
+    let Some(ctx) = test_context() else {
+        return;
+    };
     let store = Arc::new(SceneGpuStore::new(&ctx, scene_cfg()));
 
     let mut world = World::new();
@@ -597,7 +604,9 @@ pub struct ThrowawayCpuOnlyComponent {
 
 #[test]
 fn without_gpu_rows_the_companion_uploads_nothing() {
-    let ctx = test_context();
+    let Some(ctx) = test_context() else {
+        return;
+    };
     let store = Arc::new(SceneGpuStore::new(&ctx, scene_cfg()));
     let mut world = World::new();
     world.attach_gpu_mirror(GpuMirrorHandle::new(
@@ -673,7 +682,9 @@ impl ThrowawayEquivalenceComponent {
 /// with no refresh call.
 #[test]
 fn nested_collection_and_method_writes_match_a_typed_insert() {
-    let ctx = test_context();
+    let Some(ctx) = test_context() else {
+        return;
+    };
     let store = Arc::new(SceneGpuStore::new(&ctx, scene_cfg()));
     let mut world = World::new();
     world.attach_gpu_mirror(GpuMirrorHandle::new(

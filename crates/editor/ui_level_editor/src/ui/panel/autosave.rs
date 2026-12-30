@@ -50,8 +50,19 @@ pub(super) fn discard_unsaved(state: &parking_lot::RwLock<LevelEditorState>) {
 impl LevelEditorPanel {
     /// Write a recovery copy when the level has changes and the last copy is
     /// older than the setting says. It ends with the panel.
-    pub(super) fn spawn_autosave(cx: &mut Context<Self>) {
+    pub(super) fn spawn_autosave(window: &mut Window, cx: &mut Context<Self>) {
         recovery::session_start();
+        // Changes thrown away with the window are not offered again.
+        let panel = cx.weak_entity();
+        ui_common::close_hooks::on_discard(
+            window,
+            move |cx| {
+                panel
+                    .update(cx, |panel, _| discard_unsaved(&panel.shared_state))
+                    .is_ok()
+            },
+            cx,
+        );
         cx.spawn(async move |this, cx| {
             let mut last = Instant::now();
             // The level and its revision as last copied.

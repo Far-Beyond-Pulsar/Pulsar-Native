@@ -5,7 +5,9 @@
 //! `command_palette_setup.rs` for the palette).
 
 use gpui::{Context, Window};
+use rust_i18n::t;
 use std::path::PathBuf;
+use ui::{notification::Notification, ContextModal as _};
 
 use super::command_palette_setup::register_command_palette;
 use super::construction::{
@@ -75,6 +77,7 @@ impl PulsarApp {
         super::script_problems::watch(drawers.problems_drawer.clone(), cx);
         // Performance, project and editor findings, and the plugins' checks.
         super::findings::watch(cx);
+        announce_crash_report(window, cx);
 
         subscribe_drawer_events(
             &drawers.file_manager_drawer,
@@ -225,4 +228,20 @@ impl PulsarApp {
     pub fn workspace_root(&self) -> Option<&PathBuf> {
         self.state.project_path.as_ref()
     }
+}
+
+/// Say once that an earlier run left a crash report; the Problems panel has
+/// it. Deferred: the window's root, which holds notifications, is made after
+/// this view.
+fn announce_crash_report(window: &mut Window, cx: &mut Context<PulsarApp>) {
+    if !engine_fs::crash_reports::take_announcement() {
+        return;
+    }
+    window.defer(cx, |window, cx| {
+        window.push_notification(
+            Notification::warning(t!("Notification.Message.CrashReport").to_string())
+                .title(t!("Notification.Title.CrashReport").to_string()),
+            cx,
+        );
+    });
 }

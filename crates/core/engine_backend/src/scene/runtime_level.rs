@@ -151,6 +151,12 @@ impl PreparedLevelFile {
         &self.file.world_settings
     }
 
+    /// Read the definitions of the classes now, so that hydrating this level,
+    /// or a part of it, reads none. Reads the disk.
+    pub fn read_classes(&mut self) {
+        self.registry.read_definitions();
+    }
+
     /// The classes this level was prepared with.
     pub fn registry(&self) -> &pulsar_class::ClassRegistry {
         &self.registry

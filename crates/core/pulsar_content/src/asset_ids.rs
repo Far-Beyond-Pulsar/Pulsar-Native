@@ -57,6 +57,33 @@ impl pulsar_plugins::Contribution for AssetIdReader {
 
 pulsar_plugins::registration!(AssetIdReader);
 
+/// What the files of one extension name, for the References view and the delete
+/// warning: a plugin whose binary files name assets registers one. Unlike an
+/// [`AssetIdReader`] it says nothing about ids and does not change a cook.
+pub struct AssetReferenceReader {
+    /// The package that submitted it (`pulsar_plugins::origin!()`).
+    pub origin: &'static str,
+    /// The file extension, without the dot.
+    pub extension: &'static str,
+    /// The assets the file at a path names, each by id or project-relative
+    /// path; `None` when it cannot be read.
+    pub read: fn(&Path) -> Option<Vec<String>>,
+}
+
+impl pulsar_plugins::Contribution for AssetReferenceReader {
+    const CATEGORY: &'static str = "asset.reference_reader";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.extension.into()
+    }
+}
+
+pulsar_plugins::registration!(AssetReferenceReader);
+
 /// Record in `project`'s file index the id of every file that carries one and
 /// that the index has none for, so what links it finds it. It reads those
 /// files: call it off the UI thread. Returns how many it recorded.

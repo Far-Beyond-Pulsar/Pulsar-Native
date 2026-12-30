@@ -5,25 +5,68 @@
 use engine_backend::scene::SceneWorldExt;
 use std::sync::Arc;
 
-use pulsar_class::{ClassEntry, ClassId, ClassInstance, ClassRegistry};
+use pulsar_class::{ClassDefinition, ClassEntry, ClassId, ClassInstance, ClassRegistry};
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_runtime::RuntimeError;
 
 use super::reconcile::{depth, sort_roots};
-use super::{DriverReport, ReloadRequests, ScriptDriver};
+use super::{DriverReport, ReloadRequests, ScannedClasses, ScriptDriver};
 use crate::scripting::bind_class_slots;
 
 impl ScriptDriver {
     pub(super) fn refresh_registry(&mut self) {
         if self.rescan_registry {
-            self.registry = ClassRegistry::scan(&self.project_root);
-            self.templates.clear();
-            if let Some(events) = &self.events {
-                for entry in self.registry.entries() {
-                    events.bridge().add_class(&entry.name, entry.id.as_str());
-                }
-                self.predeclare_project_events();
+            // Read again from disk, so what was read ahead is stale too.
+            self.definitions.clear();
+            self.install_registry(ClassRegistry::scan(&self.project_root));
+        }
+    }
+
+    fn install_registry(&mut self, registry: ClassRegistry) {
+        self.registry = registry;
+        self.templates.clear();
+        if let Some(events) = &self.events {
+            for entry in self.registry.entries() {
+                events.bridge().add_class(&entry.name, entry.id.as_str());
             }
+            self.predeclare_project_events();
+        }
+    }
+
+    /// Bring the registry up to date for the class updates `events`, before
+    /// they are applied: from what their announcing thread read, else from
+    /// the disk now.
+    pub(super) fn refresh_for_updates(&mut self, events: &[pulsar_events::AssetUpdated]) {
+        // A class changed: what it declares and provides may have too.
+        self.traits.clear();
+        // What changed is not what was read ahead.
+        for event in events {
+            match event.id.as_deref() {
+                Some(id) => {
+                    self.definitions.remove(&ClassId::from(id));
+                }
+                None => self.definitions.clear(),
+            }
+        }
+        let scanned = self
+            .scanned
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .take();
+        match scanned {
+            Some(read) => {
+                self.definitions.extend(read.definitions);
+                self.install_registry(read.registry);
+            }
+            None => self.refresh_registry(),
+        }
+    }
+
+    /// The definition of `entry`: as read ahead, else read now.
+    pub(super) fn definition(&self, entry: &ClassEntry) -> Result<ClassDefinition, String> {
+        match self.definitions.get(&entry.id) {
+            Some(definition) => Ok(definition.clone()),
+            None => entry.load_definition(),
         }
     }
 
@@ -127,12 +170,18 @@ impl ScriptDriver {
         let requests = self.reload_requests();
         let modules = self.modules.clone();
         let project_root = self.project_root.clone();
+        let scanned = self.rescan_registry.then(|| Arc::clone(&self.scanned));
         pulsar_events::subscribe_asset_updates(
             Some(pulsar_events::AssetKind::Blueprint),
             move |event| {
+                // A level's classes were read ahead: not this one any more.
+                pulsar_class::note_class_changed();
                 // Read here, on the announcing thread, not in the frame.
                 let id = event.id.as_deref().map(ClassId::from);
                 modules.refresh(&project_root, id.as_ref());
+                if let Some(scanned) = &scanned {
+                    read_classes(&project_root, id.as_ref(), scanned);
+                }
                 requests
                     .lock()
                     .unwrap_or_else(|p| p.into_inner())
@@ -156,6 +205,9 @@ impl ScriptDriver {
         // A direct call: nothing has read the new module yet.
         let id = event.id.as_deref().map(ClassId::from);
         self.modules.forget(id.as_ref());
+        if event.kind == pulsar_events::AssetKind::Blueprint {
+            self.refresh_registry();
+        }
         self.reload_class_for_asset_into(world, event, &mut report)
     }
 
@@ -170,7 +222,6 @@ impl ScriptDriver {
         }
         // A class changed: what it declares and provides may have too.
         self.traits.clear();
-        self.refresh_registry();
         let by_id = event
             .id
             .as_deref()
@@ -237,4 +288,27 @@ impl ScriptDriver {
         }
         Some(entry.name)
     }
+}
+
+/// Read the classes again after an update of class `id`, for the next frame.
+fn read_classes(
+    project_root: &std::path::Path,
+    id: Option<&ClassId>,
+    scanned: &std::sync::Mutex<Option<ScannedClasses>>,
+) {
+    let registry = ClassRegistry::scan(project_root);
+    let updated = id
+        .and_then(|id| registry.by_id(id))
+        .and_then(|entry| Some((entry.id.clone(), entry.load_definition().ok()?)));
+    let mut scanned = scanned.lock().unwrap_or_else(|p| p.into_inner());
+    // Several updates can arrive between two frames.
+    let mut definitions = scanned
+        .take()
+        .map(|earlier| earlier.definitions)
+        .unwrap_or_default();
+    definitions.extend(updated);
+    *scanned = Some(ScannedClasses {
+        registry,
+        definitions,
+    });
 }

@@ -179,3 +179,9 @@ Build.Requirements.InstallTask: "%{name} 설치 중"
 Build.Requirements.Downloading: "%{source} 다운로드 중"
 Build.Requirements.InstallFailed: "%{name}을(를) 설치할 수 없습니다: %{error}"
 Build.Requirements.InstallStopped: "설치가 중단되었습니다. 작업 창을 확인하세요"
+
+# Platform maturity
+Build.Maturity.Supported: "지원"
+Build.Maturity.Preview: "미리 보기"
+Build.Maturity.Experimental: "실험적"
+Build.Maturity.Legend: "지원: 게임을 빌드하고 실행하는 플랫폼입니다. 미리 보기: 구현되었지만 아직 검증되지 않았습니다. 실험적: 실행한 적이 없거나 아직 게임을 빌드할 수 없습니다."

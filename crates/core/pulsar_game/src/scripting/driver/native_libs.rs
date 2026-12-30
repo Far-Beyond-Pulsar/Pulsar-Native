@@ -5,8 +5,77 @@
 
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::{self, RecvTimeoutError};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, SystemTime};
 
 use super::ScriptDriver;
+
+/// The built native libraries of a project, and when each was written.
+pub(crate) type NativeArtifacts = Vec<(PathBuf, SystemTime)>;
+
+/// How often a running game looks for rebuilt native libraries.
+const WATCH_EVERY: Duration = Duration::from_secs(1);
+
+/// What [`project_native_library_artifacts`] finds under `native_root`.
+/// Walks the disk: not for a frame.
+// Real machine: finds Cargo's built native cdylibs and compares their mtimes at full precision; the OS loader needs real paths.
+#[expect(clippy::disallowed_methods)]
+pub(crate) fn scan_native_libraries(native_root: &Path) -> NativeArtifacts {
+    project_native_library_artifacts(native_root)
+        .into_iter()
+        .filter_map(
+            |path| match std::fs::metadata(&path).and_then(|meta| meta.modified()) {
+                Ok(modified) => Some((path, modified)),
+                Err(error) => {
+                    tracing::debug!(path = %path.display(), "cannot inspect native library: {error}");
+                    None
+                }
+            },
+        )
+        .collect()
+}
+
+/// A thread that scans for native libraries, so that a frame (on the editor's
+/// UI thread when playing in it) never walks the disk. It ends when this is
+/// dropped.
+pub(super) struct NativeWatch {
+    latest: Arc<Mutex<Option<NativeArtifacts>>>,
+    _stop: mpsc::Sender<()>,
+}
+
+impl NativeWatch {
+    fn start(native_root: PathBuf) -> Self {
+        let latest = Arc::new(Mutex::new(None));
+        let (stop, stopped) = mpsc::channel::<()>();
+        let found = Arc::clone(&latest);
+        let spawned = editor_task_queue::spawn_thread(
+            editor_task_queue::ThreadSpec::new(
+                "native-libs",
+                editor_task_queue::ThreadRole::Service,
+            )
+            .owner("scripting"),
+            move || {
+                while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(WATCH_EVERY) {
+                    let scan = scan_native_libraries(&native_root);
+                    *found.lock().unwrap_or_else(|p| p.into_inner()) = Some(scan);
+                }
+            },
+        );
+        if let Err(error) = spawned {
+            tracing::warn!("rebuilt native libraries are not picked up: {error}");
+        }
+        Self {
+            latest,
+            _stop: stop,
+        }
+    }
+
+    /// The newest scan not yet taken.
+    fn take(&self) -> Option<NativeArtifacts> {
+        self.latest.lock().unwrap_or_else(|p| p.into_inner()).take()
+    }
+}
 
 /// Dynamic libraries in each native crate's direct Cargo profile directory.
 /// `deps/` is deliberately excluded: Cargo places transitive dependencies and
@@ -134,14 +203,10 @@ impl ScriptDriver {
     /// Load the project's built cdylibs from `native/<crate>/target/{debug,release}`.
     /// This layout keeps native extension artifacts separate from the engine's
     /// own Cargo target directory and works for a single native crate or many.
-    // Real machine: finds Cargo's built native cdylibs and compares their mtimes at full precision; the OS loader needs real paths.
-    #[expect(clippy::disallowed_methods)]
-    pub(super) fn load_project_native_libraries(&mut self) {
+    pub(super) fn load_project_native_libraries(&mut self, read: Option<NativeArtifacts>) {
         let native_root = self.project_root.join("native");
-        for path in project_native_library_artifacts(&native_root) {
-            let modified = std::fs::metadata(&path)
-                .and_then(|meta| meta.modified())
-                .unwrap_or(std::time::UNIX_EPOCH);
+        let artifacts = read.unwrap_or_else(|| scan_native_libraries(&native_root));
+        for (path, modified) in artifacts {
             let key = native_library_key(&native_root, &path);
             match self.runtime.load_library(&path) {
                 Ok((id, report)) => {
@@ -158,20 +223,16 @@ impl ScriptDriver {
     /// Pick up completed Cargo builds while the game or PIE session is running.
     /// A failed reload leaves the old library registered and is retried after
     /// the artifact changes again.
-    // Real machine: finds Cargo's built native cdylibs and compares their mtimes at full precision; the OS loader needs real paths.
-    #[expect(clippy::disallowed_methods)]
     pub(super) fn reload_changed_native_libraries(&mut self) {
         let native_root = self.project_root.join("native");
-        let artifacts = project_native_library_artifacts(&native_root);
+        let watch = self
+            .native_watch
+            .get_or_insert_with(|| NativeWatch::start(native_root.clone()));
+        let Some(artifacts) = watch.take() else {
+            return;
+        };
         let mut seen = HashSet::new();
-        for path in artifacts {
-            let modified = match std::fs::metadata(&path).and_then(|meta| meta.modified()) {
-                Ok(modified) => modified,
-                Err(error) => {
-                    tracing::debug!(path = %path.display(), "cannot inspect native library: {error}");
-                    continue;
-                }
-            };
+        for (path, modified) in artifacts {
             let key = native_library_key(&native_root, &path);
             seen.insert(key.clone());
             let Some((id, previous_path, previous)) = self.native_libraries.get(&key).cloned()
@@ -257,5 +318,26 @@ mod tests {
             native_library_key(root, &debug),
             native_library_key(root, &root.join("crate_b/target/debug/crate_b.dll"))
         );
+    }
+
+    #[test]
+    fn the_watcher_finds_a_library_built_while_it_runs() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().join("native");
+        let watch = NativeWatch::start(root.clone());
+        let release = root.join("crate_a/target/release");
+        std::fs::create_dir_all(&release).unwrap();
+        let library = release.join(format!("crate_a.{}", std::env::consts::DLL_EXTENSION));
+        std::fs::write(&library, b"not really one").unwrap();
+
+        let started = std::time::Instant::now();
+        loop {
+            let found = watch.take().unwrap_or_default();
+            if found.iter().any(|(path, _)| path == &library) {
+                break;
+            }
+            assert!(started.elapsed() < Duration::from_secs(30), "never found");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 }

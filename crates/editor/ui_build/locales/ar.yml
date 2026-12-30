@@ -176,3 +176,9 @@ Build.Requirements.InstallTask: "تثبيت %{name}"
 Build.Requirements.Downloading: "جارٍ تنزيل %{source}"
 Build.Requirements.InstallFailed: "تعذّر تثبيت %{name}: %{error}"
 Build.Requirements.InstallStopped: "توقّف التثبيت؛ راجع نافذة المهام"
+
+# Platform maturity
+Build.Maturity.Supported: "مدعومة"
+Build.Maturity.Preview: "معاينة"
+Build.Maturity.Experimental: "تجريبية"
+Build.Maturity.Legend: "مدعومة: المنصة التي تُبنى عليها الألعاب وتُشغَّل. معاينة: مكتوبة لكن لم يُتحقق منها بعد. تجريبية: لم تُشغَّل قط، أو لا يمكنها بناء لعبة بعد."

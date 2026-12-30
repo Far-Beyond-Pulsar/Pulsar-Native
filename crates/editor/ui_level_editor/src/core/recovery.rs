@@ -47,6 +47,11 @@ pub(crate) struct Offer {
 /// while its level was saved would be offered later.
 static WRITING: Mutex<()> = Mutex::new(());
 
+/// How often copies were deleted, and held while one is deleted or named in its
+/// manifest. A save is not kept waiting by a copy that is being written: that
+/// copy sees the count changed and is not kept.
+static DISCARDS: Mutex<u64> = Mutex::new(0);
+
 /// When this run began to edit: what it wrote itself is never offered to it.
 pub(crate) fn session_start() -> u64 {
     static START: LazyLock<u64> = LazyLock::new(now);
@@ -95,6 +100,9 @@ pub(crate) fn write(
     camera: Option<LevelEditorCameraState>,
 ) -> Result<bool, String> {
     let _writing = WRITING.lock();
+    let discards = *DISCARDS.lock();
+    // Taken before the level is read: a save made from here on is newer.
+    let saved_at = now();
     let (path, epoch, saving) = {
         let state = state.read();
         if !state.scene.is_unsaved() {
@@ -132,11 +140,15 @@ pub(crate) fn write(
         return Ok(false);
     }
     let manifest = Manifest {
-        saved_at: now(),
+        saved_at,
         generation: generation.into(),
         level,
     };
     let bytes = serde_json::to_vec_pretty(&manifest).map_err(|error| error.to_string())?;
+    let discarded = DISCARDS.lock();
+    if *discarded != discards {
+        return Ok(false);
+    }
     virtual_fs::write_file_atomically(&slot.join(MANIFEST), &bytes)
         .map_err(|error| error.to_string())?;
     Ok(true)
@@ -145,6 +157,8 @@ pub(crate) fn write(
 /// Delete the copy of the level at `path`: its changes are saved, or thrown
 /// away.
 pub(crate) fn discard(root: &Path, path: Option<&Path>) {
+    let mut discarded = DISCARDS.lock();
+    *discarded += 1;
     let slot = slot(root, path);
     if virtual_fs::is_dir(&slot) {
         if let Err(error) = virtual_fs::delete_path(&slot) {

@@ -181,6 +181,7 @@ impl TickLoop {
             },
             started: Instant::now(),
             told: super::session::Told::Nothing,
+            was_playing: None,
         }));
         Ok(())
     }
