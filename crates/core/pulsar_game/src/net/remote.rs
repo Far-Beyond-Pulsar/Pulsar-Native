@@ -102,6 +102,13 @@ impl Remote {
         self.gone.as_deref()
     }
 
+    /// It cannot be reached, and why, unless it answered already.
+    pub fn give_up(&mut self, why: &str) {
+        if self.joined.is_none() {
+            self.gone.get_or_insert_with(|| why.to_owned());
+        }
+    }
+
     pub fn rules(&self) -> Option<&Rules> {
         self.joined.as_ref().map(|joined| &joined.rules)
     }

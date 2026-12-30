@@ -31,7 +31,7 @@ const MAX_PENDING: usize = 4096;
 const PENDING_US: u64 = 5_000_000;
 /// A cookie holds in the span it was made in and in the next.
 const COOKIE_US: u64 = 10_000_000;
-pub(super) const COOKIE: usize = 16;
+pub(crate) const COOKIE: usize = 16;
 /// Handshakes one address may begin each second, and at once.
 const FROM_ONE_PER_S: f64 = 5.0;
 const FROM_ONE: f64 = 20.0;
@@ -41,19 +41,31 @@ const FROM_ALL_PER_S: f64 = 2000.0;
 const MAX_ADDRESSES: usize = 16_384;
 
 /// So many a second, and some at once.
-struct Allowance {
+pub(crate) struct Allowance {
     left: f64,
     as_of_us: u64,
 }
 
 impl Allowance {
+    pub fn new(most: f64, now_us: u64) -> Self {
+        Self {
+            left: most,
+            as_of_us: now_us,
+        }
+    }
+
     fn take(&mut self, per_s: f64, most: f64, now_us: u64) -> bool {
+        self.take_many(1.0, per_s, most, now_us)
+    }
+
+    /// Whether `many` may go now, of `per_s` a second and `most` at once.
+    pub fn take_many(&mut self, many: f64, per_s: f64, most: f64, now_us: u64) -> bool {
         let since = now_us.saturating_sub(self.as_of_us) as f64 / 1e6;
         self.as_of_us = now_us;
         self.left = (self.left + since * per_s).min(most);
-        let may = self.left >= 1.0;
+        let may = self.left >= many;
         if may {
-            self.left -= 1.0;
+            self.left -= many;
         }
         may
     }
@@ -73,21 +85,61 @@ pub(super) struct Entrant {
     pub proof: Vec<u8>,
 }
 
+/// Shows that who is asking is at the address they ask from, without keeping
+/// anything: a MAC of the address and the message, which only this end can
+/// make.
+pub(crate) struct Cookies(hmac::Key);
+
+impl Cookies {
+    pub fn new() -> Result<Self, SecureError> {
+        hmac::Key::generate(hmac::HMAC_SHA256, &SystemRandom::new())
+            .map(Self)
+            .map_err(|_| SecureError::Entropy)
+    }
+
+    /// The cookie for `message` from there.
+    pub fn make(&self, message: &[u8], from: SocketAddr, now_us: u64) -> [u8; COOKIE] {
+        self.of(message, from, now_us / COOKIE_US)
+    }
+
+    fn of(&self, message: &[u8], from: SocketAddr, span: u64) -> [u8; COOKIE] {
+        let mut mac = hmac::Context::with_key(&self.0);
+        mac.update(&span.to_be_bytes());
+        match from.ip() {
+            IpAddr::V4(ip) => mac.update(&ip.octets()),
+            IpAddr::V6(ip) => mac.update(&ip.octets()),
+        }
+        mac.update(&from.port().to_be_bytes());
+        mac.update(message);
+        let mut cookie = [0; COOKIE];
+        cookie.copy_from_slice(&mac.sign().as_ref()[..COOKIE]);
+        cookie
+    }
+
+    /// Whether `cookie` is one of ours, for this message from there. A guess
+    /// is one in 2^128, so how long the comparison takes says nothing of use.
+    pub fn holds(&self, cookie: &[u8], message: &[u8], from: SocketAddr, now_us: u64) -> bool {
+        let span = now_us / COOKIE_US;
+        let is_of = |span| self.of(message, from, span) == *cookie;
+        is_of(span) || is_of(span.wrapping_sub(1))
+    }
+}
+
 pub(super) struct Door {
     roster: Roster,
-    cookies: hmac::Key,
+    cookies: Cookies,
     pending: HashMap<SocketAddr, Pending>,
     admission: Admission,
 }
 
 /// How many handshakes may begin, from one address and in all.
-pub(super) struct Admission {
+pub(crate) struct Admission {
     everyone: Allowance,
     addresses: HashMap<IpAddr, Allowance>,
 }
 
 /// What one customer of a provider has: an IPv4 address, or an IPv6 /64.
-fn customer(address: SocketAddr) -> IpAddr {
+pub(crate) fn customer(address: SocketAddr) -> IpAddr {
     match address.ip().to_canonical() {
         IpAddr::V6(ip) => {
             let network = ip.to_bits() >> 64 << 64;
@@ -141,11 +193,9 @@ impl Admission {
 
 impl Door {
     pub fn new(roster: Roster) -> Result<Self, SecureError> {
-        let cookies = hmac::Key::generate(hmac::HMAC_SHA256, &SystemRandom::new())
-            .map_err(|_| SecureError::Entropy)?;
         Ok(Self {
             roster,
-            cookies,
+            cookies: Cookies::new()?,
             pending: HashMap::new(),
             admission: Admission::default(),
         })
@@ -154,26 +204,6 @@ impl Door {
     /// Forget who began and did not go on.
     pub fn sweep(&mut self, now_us: u64) {
         self.pending.retain(|_, p| now_us < p.since_us + PENDING_US);
-    }
-
-    fn cookie(&self, hello: &[u8], from: SocketAddr, span: u64) -> hmac::Tag {
-        let mut mac = hmac::Context::with_key(&self.cookies);
-        mac.update(&span.to_be_bytes());
-        match from.ip() {
-            IpAddr::V4(ip) => mac.update(&ip.octets()),
-            IpAddr::V6(ip) => mac.update(&ip.octets()),
-        }
-        mac.update(&from.port().to_be_bytes());
-        mac.update(hello);
-        mac.sign()
-    }
-
-    /// Whether `cookie` is one of ours, for this hello from there. A guess is
-    /// one in 2^128, so how long the comparison takes says nothing of use.
-    fn holds(&self, cookie: &[u8], hello: &[u8], from: SocketAddr, now_us: u64) -> bool {
-        let span = now_us / COOKIE_US;
-        let is_of = |span| self.cookie(hello, from, span).as_ref()[..COOKIE] == *cookie;
-        is_of(span) || is_of(span.wrapping_sub(1))
     }
 
     /// Have room for one more handshake. Who has waited longest had two
@@ -199,11 +229,12 @@ impl Door {
             return;
         }
         if cookie.is_empty() {
-            let cookie = self.cookie(hello, from, now_us / COOKIE_US);
-            let _ = io.send_to(&handshake_datagram(5, &cookie.as_ref()[..COOKIE]), from);
+            let cookie = self.cookies.make(hello, from, now_us);
+            let _ = io.send_to(&handshake_datagram(5, &cookie), from);
             return;
         }
-        if !self.holds(cookie, hello, from, now_us) || !self.admission.admits(from, now_us) {
+        if !self.cookies.holds(cookie, hello, from, now_us) || !self.admission.admits(from, now_us)
+        {
             return;
         }
         if let Ok((state, challenge)) = ServerHandshake::on_client_hello(hello, &self.roster) {
@@ -301,8 +332,8 @@ mod tests {
         let mut begin = |ip: &str, port: u16, now| {
             let from = SocketAddr::new(ip.parse().expect("an address"), port);
             let message = hello();
-            let cookie = door.cookie(&message, from, now / COOKIE_US);
-            let message = [&message, &cookie.as_ref()[..COOKIE]].concat();
+            let cookie = door.cookies.make(&message, from, now);
+            let message = [&message[..], &cookie].concat();
             door.hello(&mut near, &message, from, now);
             door.expects(from)
         };
