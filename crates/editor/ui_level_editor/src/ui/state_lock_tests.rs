@@ -90,21 +90,27 @@ fn assert_reads_once(state: LevelEditorState, cx: &mut TestAppContext, draw: Dra
 fn the_camera_selector_reads_the_state_once(cx: &mut TestAppContext) {
     let mut state = LevelEditorState::new();
     state.overlays.set_camera_mode_selector_collapsed(false);
+    // Made in the first draw only: a new one asks for another draw, so one in each
+    // draw would never end.
+    let made = std::cell::OnceCell::new();
     assert_reads_once(
         state,
         cx,
-        Box::new(|state, state_arc, window, cx| {
-            let picker = ViewModeDropdown::new_state(window, cx, &[], ViewModeSelection::Lit);
-            let canvas: Entity<ui::panel_canvas::PanelCanvasState> =
-                cx.new(|_| ui::panel_canvas::PanelCanvasState::new());
+        Box::new(move |state, state_arc, window, cx| {
+            let (picker, canvas) = made.get_or_init(|| {
+                let picker = ViewModeDropdown::new_state(window, cx, &[], ViewModeSelection::Lit);
+                let canvas: Entity<ui::panel_canvas::PanelCanvasState> =
+                    cx.new(|_| ui::panel_canvas::PanelCanvasState::new());
+                (picker, canvas)
+            });
             render_camera_selector(
                 state,
                 state_arc,
                 CameraMode::Perspective,
                 Arc::new(InputState::new()),
-                &picker,
+                picker,
                 "Lit".into(),
-                ui::panel_canvas::PanelRef::new(&canvas, "camera-selector"),
+                ui::panel_canvas::PanelRef::new(canvas, "camera-selector"),
                 cx,
             )
             .into_any_element()

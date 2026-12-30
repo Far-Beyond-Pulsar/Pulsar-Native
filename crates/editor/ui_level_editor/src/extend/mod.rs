@@ -948,6 +948,19 @@ pub enum WorldSettingKind {
     /// is set to is lit, and nothing says which was pressed: a level whose
     /// fields were changed since is none of them.
     Presets { options: &'static [SettingPreset] },
+    /// [`Self::Number`], or for the engine to pick: the field is empty then and
+    /// the level has the text `auto` under the key. A level without the key has
+    /// `default`.
+    NumberOrAuto {
+        default: f64,
+        unit: &'static str,
+        min: Option<f64>,
+        auto: &'static str,
+        /// The number that is picked, as far as the level's settings say.
+        picked: fn(&serde_json::Value) -> Option<f64>,
+        /// How the engine picks, for the tooltip.
+        help: fn() -> String,
+    },
     /// Three numbers (a direction, a gravity), with their unit.
     Vector3 {
         default: [f64; 3],
@@ -955,6 +968,12 @@ pub enum WorldSettingKind {
     },
     /// One line of text; empty clears it.
     Text { placeholder: fn() -> String },
+    /// [`Self::Text`] with names in it, commas between them, and a menu of
+    /// those there are. The menu asks for them when it opens.
+    Names {
+        placeholder: fn() -> String,
+        known: fn(&pulsar_scenedb::World) -> std::collections::BTreeSet<String>,
+    },
     /// A project file of one of these extensions (without the dot), stored as
     /// its project-relative path; `None` clears it.
     AssetPath {

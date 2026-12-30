@@ -3,6 +3,7 @@
 
 use engine_backend::scene::SceneWorldExt;
 use pulsar_class::replication::{self, PlayerId};
+use pulsar_scene_model::helm::Helm;
 use pulsar_scene_model::past::{self, Past};
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_runtime::{ValueReader, WireEntity};
@@ -47,16 +48,15 @@ pub(super) struct Calls {
     past: Past,
 }
 
-/// The arguments in `bytes`, for the function `remote` of `module`.
+/// The arguments in `reader`, for the function `remote` of `module`.
 fn read_args(
     module: &Module,
     remote: &Remote,
-    bytes: &[u8],
+    mut reader: ValueReader<'_>,
     entity: &mut dyn FnMut(WireEntity<'_>) -> Entity,
 ) -> Result<Vec<Value>, String> {
     let function = module.functions.get(remote.function as usize);
     let function = function.ok_or("no such function")?;
-    let mut reader = ValueReader::new(bytes);
     let params = function.params.iter();
     let args: Result<Vec<Value>, String> = params.map(|ty| reader.read(ty, entity)).collect();
     if !reader.is_done() {
@@ -184,11 +184,27 @@ impl ScriptDriver {
             WireEntity::Numbered(net) => names.get(&net).copied().unwrap_or(Entity::DANGLING),
             WireEntity::Named(id) => world.entity_for(id).unwrap_or(Entity::DANGLING),
         };
-        let args = read_args(&module, remote, &call.args, &mut find)?;
+        let reader = match call.from {
+            Caller::Player(_) => ValueReader::of_a_player(&call.args),
+            Caller::Server | Caller::Zone => ValueReader::new(&call.args),
+        };
+        let args = read_args(&module, remote, reader, &mut find)?;
         let function = FuncId(remote.function);
-        let character = match call.from {
-            Caller::Player(player) => self.character_of(player),
-            Caller::Server | Caller::Zone => None,
+        let own = match call.from {
+            Caller::Player(player) => {
+                let steered = world.query::<&Helm>();
+                // Of one that nothing answers for, they see what is sent.
+                let steered = steered.filter(|(object, helm)| {
+                    !helm.answers().is_empty()
+                        && replication::owner_of(world, *object) == Some(player)
+                });
+                let steered = steered.map(|(object, _)| object);
+                self.character_of(player)
+                    .into_iter()
+                    .chain(steered)
+                    .collect()
+            }
+            Caller::Server | Caller::Zone => Vec::new(),
         };
         let mut run = |world: &mut World| {
             let runtime = &mut self.runtime;
@@ -198,7 +214,7 @@ impl ScriptDriver {
         let result = match (call.from, seen) {
             (Caller::Zone, _) => run(world),
             (Caller::Player(_), Some(seen)) => {
-                past::look_back(world, std::mem::take(&mut self.calls.past), seen, character);
+                past::look_back(world, std::mem::take(&mut self.calls.past), seen, own);
                 let result = remote::arrived(|| run(world));
                 self.calls.past = past::look_ahead(world);
                 result
