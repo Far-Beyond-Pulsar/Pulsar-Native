@@ -16,6 +16,7 @@ use engine_backend::scene::StableId;
 use parking_lot::Mutex;
 use pulsar_class::replication::{self, PlayerId};
 use pulsar_net::game::Host;
+use pulsar_scene_model::helm::Helm;
 use pulsar_scene_model::piloted::{Ask, Piloted};
 use pulsar_scene_model::talk;
 use pulsar_scenedb::cells::{Fanout, Place, Range};
@@ -27,6 +28,7 @@ use super::fields::{Fields, PropertyWatch};
 use super::grid::{Complaints, Grid};
 use super::logs::Told;
 use super::orders::{Heard, Order, Speaks, To, Unloaded};
+use super::protocol::Steered;
 use super::{layout, schema, NetSettings, ServerStats};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
 use crate::tick::TickLoop;
@@ -86,6 +88,17 @@ pub(super) struct Seat {
 /// What a player asks of the character they got in a turn: the turn, the
 /// number of the first ask, and the asks.
 type Asks = (u32, u32, u32, Vec<Ask>);
+
+/// `player` asks something of `object`: heard where it is theirs, and its
+/// plugin has them steer it.
+fn steer(world: &mut World, player: PlayerId, number: u32, object: Entity, asks: Vec<u8>) {
+    if replication::owner_of(world, object) != Some(player) {
+        return;
+    }
+    if let Some(mut helm) = world.get_mut::<Helm>(object) {
+        helm.hear(player, number, asks);
+    }
+}
 
 /// The number of a player on another machine, on the network.
 pub(super) fn away(player: PlayerId) -> Option<u32> {
@@ -414,7 +427,7 @@ impl Server {
         };
         let (mut asked, mut known) = (Vec::new(), Vec::new());
         let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
-        let (mut near, mut voices) = (Vec::new(), Vec::new());
+        let (mut near, mut voices, mut steers) = (Vec::new(), Vec::new(), Vec::new());
         for heard in self.heard.try_iter() {
             match heard {
                 Heard::Near(zone, says) => near.push((zone, says)),
@@ -459,6 +472,16 @@ impl Server {
                     first,
                     asks,
                 } => asked.push((player, turn, first, asks)),
+                Heard::Steers {
+                    player,
+                    number,
+                    steered,
+                } => {
+                    let there = |one: Steered| Some((driver.numbered(one.net)?, one.asks));
+                    let player = PlayerId::from(player);
+                    let known = steered.into_iter().filter_map(there);
+                    steers.extend(known.map(|(object, asks)| (player, number, object, asks)));
+                }
                 Heard::Voice(voice) => voices.push(voice),
                 // Of a gateway's network thread, not a game's.
                 Heard::Speech(_) => {}
@@ -488,6 +511,9 @@ impl Server {
                 replication::set_identity(&mut store.world, PlayerId::from(player), Some(identity));
             }
             self.pilot(game, &mut store.world, asked);
+            for (player, number, object, asks) in steers {
+                steer(&mut store.world, player, number, object, asks);
+            }
         }
         if self.someone_plays {
             let heard = voices.into_iter().map(|voice| talk::Heard {

@@ -382,6 +382,15 @@ impl Worker {
                     asks,
                 }
             }
+            GatewaySays::Steers {
+                player,
+                number,
+                steered,
+            } => Heard::Steers {
+                player,
+                number,
+                steered,
+            },
         };
         let _ = self.heard.send(heard);
     }
