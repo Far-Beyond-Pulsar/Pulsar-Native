@@ -536,7 +536,7 @@ impl LevelEditorPanel {
             .ok()
             .and_then(|engine| engine.editor_mailbox());
 
-        Self::spawn_autosave(cx);
+        Self::spawn_autosave(window, cx);
 
         let playback_host_id = engine_state::playback::new_playback_host_id();
         let poll_state = Arc::clone(&shared_state);
