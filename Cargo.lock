@@ -9321,6 +9321,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "intl_pluralrules"
+version = "7.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "078ea7b7c29a2b4df841a7f6ac8775ff6074020c6776d48491ce2268e068f972"
+dependencies = [
+ "unic-langid",
+]
+
+[[package]]
 name = "intrusive-collections"
 version = "0.9.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -15141,6 +15150,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_hot_reload",
  "pulsar_language",
+ "pulsar_localization",
  "pulsar_macros",
  "pulsar_movie",
  "pulsar_net",
@@ -15169,6 +15179,7 @@ dependencies = [
  "serde",
  "serde_json",
  "signal-hook",
+ "sys-locale",
  "tempfile",
  "thiserror 2.0.27",
  "tracing",
@@ -15279,6 +15290,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulsar_localization"
+version = "0.1.0"
+dependencies = [
+ "engine_fs",
+ "intl_pluralrules",
+ "pulsar_plugins",
+ "scenedb_api",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "unic-langid",
+]
+
+[[package]]
 name = "pulsar_lsp"
 version = "0.1.0"
 dependencies = [
@@ -15382,6 +15407,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_game",
  "pulsar_language",
+ "pulsar_localization",
  "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_project",
@@ -22394,6 +22420,24 @@ dependencies = [
  "ui",
  "ui_common",
  "window_manager",
+]
+
+[[package]]
+name = "unic-langid"
+version = "0.9.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a28ba52c9b05311f4f6e62d5d9d46f094bd6e84cb8df7b3ef952748d752a7d05"
+dependencies = [
+ "unic-langid-impl",
+]
+
+[[package]]
+name = "unic-langid-impl"
+version = "0.9.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dce1bf08044d4b7a94028c93786f8566047edc11110595914de93362559bc658"
+dependencies = [
+ "tinystr",
 ]
 
 [[package]]
