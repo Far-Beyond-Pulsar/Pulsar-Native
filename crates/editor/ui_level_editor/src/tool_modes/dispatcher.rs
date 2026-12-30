@@ -5,8 +5,8 @@ use std::sync::Mutex;
 use engine_backend::services::gpu_renderer::GpuRenderer;
 
 use super::{
-    level_edit::LevelEditMode, CameraFrame, EditorCommand, ToolMode, ToolModeContext, ToolModeId,
-    ToolPointerEvent, ToolPointerResult, ViewportFrame,
+    CameraFrame, EditorCommand, ToolMode, ToolModeContext, ToolModeId, ToolPointerEvent,
+    ToolPointerResult, ViewportFrame, level_edit::LevelEditMode,
 };
 use crate::state::LevelEditorState;
 
@@ -152,9 +152,20 @@ impl ToolModeDispatcher {
         result
     }
 
-    /// Route a mode's toolbar controls into its persistent authoring
-    /// settings. No mode has toolbar settings today.
-    pub fn dispatch_widget_edit(_state: &mut LevelEditorState, _edit: &ToolWidgetEdit) {}
+    /// Hand a use of one of the mode's toolbar controls to it.
+    pub fn dispatch_widget_edit(
+        state: &mut LevelEditorState,
+        gpu_engine: &Mutex<GpuRenderer>,
+        edit: &ToolWidgetEdit,
+    ) {
+        Self::with_selected(
+            state,
+            gpu_engine,
+            CameraFrame::default(),
+            ViewportFrame::default(),
+            |mode, ctx| mode.on_widget(edit, ctx),
+        )
+    }
 
     pub fn select_tool_mode(
         state: &mut LevelEditorState,

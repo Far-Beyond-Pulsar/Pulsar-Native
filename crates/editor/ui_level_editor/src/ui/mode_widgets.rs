@@ -5,8 +5,9 @@
 use gpui::*;
 use std::sync::Arc;
 use ui::{
+    ActiveTheme, Disableable, IconName, Sizable,
     button::{Button, ButtonVariants as _},
-    h_flex, ActiveTheme, Disableable, IconName, Sizable,
+    h_flex,
 };
 
 use crate::state::LevelEditorState;
@@ -41,7 +42,7 @@ pub fn active_mode_widgets(
 pub fn render_mode_widgets<V>(
     controls: Vec<ToolWidget>,
     state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
-    _gpu_engine: Arc<std::sync::Mutex<engine_backend::services::gpu_renderer::GpuRenderer>>,
+    gpu_engine: Arc<std::sync::Mutex<engine_backend::services::gpu_renderer::GpuRenderer>>,
     cx: &mut Context<V>,
 ) -> AnyElement
 where
@@ -72,19 +73,22 @@ where
                 for (opt_label, opt_value) in options {
                     let is_sel = opt_value == selected;
                     let state_clone = state_arc.clone();
+                    let engine = gpu_engine.clone();
                     let opt_val_static = opt_value;
                     let btn = Button::new(format!("{id}_{opt_value}"))
                         .label(opt_label.clone())
                         .small()
-                        .on_click(move |_, _, _| {
+                        .on_click(move |_, window, _| {
                             let mut st = state_clone.write();
                             ToolModeDispatcher::dispatch_widget_edit(
                                 &mut st,
+                                &engine,
                                 &ToolWidgetEdit::SetSegmented {
                                     id,
                                     value: opt_val_static,
                                 },
                             );
+                            window.refresh();
                         });
 
                     let btn = if is_sel { btn.primary() } else { btn.ghost() };
@@ -101,7 +105,9 @@ where
                 step,
             } => {
                 let state_clone_dec = state_arc.clone();
+                let dec_engine = gpu_engine.clone();
                 let state_clone_inc = state_arc.clone();
+                let inc_engine = gpu_engine.clone();
                 let dec_val = (value - step).clamp(min, max);
                 let inc_val = (value + step).clamp(min, max);
 
@@ -125,12 +131,14 @@ where
                                     .small()
                                     .ghost()
                                     .disabled(value <= min)
-                                    .on_click(move |_, _, _| {
+                                    .on_click(move |_, window, _| {
                                         let mut st = state_clone_dec.write();
                                         ToolModeDispatcher::dispatch_widget_edit(
                                             &mut st,
+                                            &dec_engine,
                                             &ToolWidgetEdit::SetSlider { id, value: dec_val },
                                         );
+                                        window.refresh();
                                     }),
                             )
                             .child(
@@ -152,12 +160,14 @@ where
                                     .small()
                                     .ghost()
                                     .disabled(value >= max)
-                                    .on_click(move |_, _, _| {
+                                    .on_click(move |_, window, _| {
                                         let mut st = state_clone_inc.write();
                                         ToolModeDispatcher::dispatch_widget_edit(
                                             &mut st,
+                                            &inc_engine,
                                             &ToolWidgetEdit::SetSlider { id, value: inc_val },
                                         );
+                                        window.refresh();
                                     }),
                             ),
                     );
@@ -166,33 +176,40 @@ where
             }
             ToolWidget::Toggle { id, label, on } => {
                 let state_clone = state_arc.clone();
-                let btn = Button::new(id)
-                    .label(label.clone())
-                    .small()
-                    .on_click(move |_, _, _| {
-                        let mut st = state_clone.write();
-                        ToolModeDispatcher::dispatch_widget_edit(
-                            &mut st,
-                            &ToolWidgetEdit::SetToggle { id, on: !on },
-                        );
-                    });
+                let engine = gpu_engine.clone();
+                let btn =
+                    Button::new(id)
+                        .label(label.clone())
+                        .small()
+                        .on_click(move |_, window, _| {
+                            let mut st = state_clone.write();
+                            ToolModeDispatcher::dispatch_widget_edit(
+                                &mut st,
+                                &engine,
+                                &ToolWidgetEdit::SetToggle { id, on: !on },
+                            );
+                            window.refresh();
+                        });
 
                 let btn = if on { btn.primary() } else { btn.ghost() };
                 container = container.child(btn);
             }
             ToolWidget::Action { id, label } => {
                 let state_clone = state_arc.clone();
+                let engine = gpu_engine.clone();
                 let btn = Button::new(id)
                     .icon(IconName::Plus)
                     .label(label.clone())
                     .small()
                     .ghost()
-                    .on_click(move |_, _, _| {
+                    .on_click(move |_, window, _| {
                         let mut st = state_clone.write();
                         ToolModeDispatcher::dispatch_widget_edit(
                             &mut st,
+                            &engine,
                             &ToolWidgetEdit::Invoke { id },
                         );
+                        window.refresh();
                     });
                 container = container.child(btn);
             }
