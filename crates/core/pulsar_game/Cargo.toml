@@ -24,8 +24,6 @@ pulsar_macros = { workspace = true }
 # Profiling + logging
 profiling   = { workspace = true }
 tracing     = { workspace = true }
-# A game's log (`src/log.rs`) and a dedicated server's (`src/server`).
-tracing-appender = { workspace = true }
 tracing-subscriber = { workspace = true, features = ["fmt", "env-filter"] }
 
 # The engine script VM runtime (scripting.rs) and pulsar_std, whose
@@ -44,6 +42,8 @@ pulsar_world_registry = { workspace = true }
 
 # Multiplayer (src/net).
 pulsar_net = { path = "../pulsar_net" }
+# Services that bring players together, which plugins bring (src/net/online.rs).
+pulsar_sessions = { workspace = true }
 pulsar_state_sync = { path = "../pulsar_state_sync" }
 # Where a dedicated server keeps its world (src/save/keep.rs).
 pulsar_world_store = { path = "../pulsar_world_store" }
@@ -129,6 +129,8 @@ ndk-context = { workspace = true }
 winit = { workspace = true, optional = true, features = ["android-native-activity"] }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# A game's log (`src/log.rs`) and a dedicated server's (`src/server`).
+tracing-appender = { workspace = true }
 # Ending a dedicated server cleanly when its process is told to stop.
 signal-hook = { workspace = true }
 
