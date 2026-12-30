@@ -29,6 +29,8 @@ use crate::game_control::{GameControl, InputMode, LevelEvent};
 use crate::touch::{PrimaryTouch, TouchInput};
 use crate::window::{RenderCamera, WindowBridge, WindowCommand, WindowDescriptor, WindowHandle};
 
+mod window_options;
+
 // ── Per-window GPU state ──────────────────────────────────────────────────────
 
 struct GameWindow {
@@ -64,6 +66,9 @@ struct GameWindow {
     /// cannot present (occluded, minimised) and, with several game copies
     /// running, the ones nobody is looking at.
     next_redraw: Instant,
+    /// The game's vsync choice its surface is configured for; `None` while that
+    /// is the project's present mode.
+    vsync: Option<bool>,
     /// Built with the editor's overlays (kept to rebuild it on a new device).
     editor_mode: bool,
     /// The frame-time breakdown `PULSAR_FRAME_STATS` logs (`crate::frame_stats`).
@@ -258,6 +263,7 @@ impl GameWindow {
             focused: true,
             cap: Default::default(),
             next_redraw: Instant::now(),
+            vsync: None,
             editor_mode,
             stats: crate::frame_stats::FrameStats::new(),
         }
@@ -842,6 +848,7 @@ impl PulsarApp {
             }
         }
         self.follow_cursor_requests();
+        self.follow_window_options(event_loop);
         if self.control.quit_requested() {
             self.release_cursor();
             tracing::info!("The game quit: closing");
@@ -1286,6 +1293,8 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
             tick_loop.set_tick_rate_hz(rate);
         }
         tracing::info!(tick_rate_hz = rate, "Simulation tick rate");
+        self.control
+            .set_displays(window_options::displays(event_loop));
         self.late_look = self.content.settings().simulation.late_look;
         tracing::info!(late_look = self.late_look, "Late look");
         self.project_frame_rate_cap = project_frame_rate_cap();
@@ -1397,6 +1406,8 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     event_loop.exit();
                 }
             }
+
+            WindowEvent::Moved(_) => self.note_display(),
 
             WindowEvent::Resized(size) => {
                 if let Some(gw) = self.windows.get_mut(&handle) {
@@ -1590,7 +1601,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 // bridge camera wins, then the SHARED world's (the view
                 // target's camera, the best CameraComponent, a Camera-typed
                 // entity), then the freecam. See `camera_selection`.
-                let background = self.throttle_background;
+                let unfocused_interval = self.unfocused_interval();
                 let frame_interval = self.frame_interval();
                 let scene_store = &self.scene_store;
                 let bridge = &self.bridge;
@@ -1650,8 +1661,10 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     gw.finish_stats(sampled);
                     // Asked of the window: one that never had focus gets no
                     // event saying so.
-                    if background && !gw.window.has_focus() {
-                        gw.next_redraw = gw.next_redraw.max(Instant::now() + BACKGROUND_FRAME);
+                    if let Some(interval) = unfocused_interval {
+                        if !gw.window.has_focus() {
+                            gw.next_redraw = gw.next_redraw.max(now + interval);
+                        }
                     }
                 }
             }
