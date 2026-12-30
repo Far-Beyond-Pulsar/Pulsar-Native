@@ -104,7 +104,7 @@ sha2 = { workspace = true }
 # The direct connection's transport (core/collab/tcp.rs adapts it to the session's wires).
 project_session = { workspace = true }
 pulsar_net = { workspace = true }
-ureq = "2.12"
+ureq = { workspace = true, features = ["default"] }
 chrono = { workspace = true, features = ["serde"] }
 schemars = { workspace = true }
 device_query = { workspace = true }

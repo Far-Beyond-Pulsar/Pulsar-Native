@@ -1025,7 +1025,7 @@ pollster = "1.0"
 prometheus = "0.14"
 quinn-proto = { version = "0.11", default-features = false }
 rcgen = { version = "0.14", default-features = false }
-rodio = { version = "0.21.1", default-features = false }
+rodio = { version = "0.23", default-features = false }
 rustls-pemfile = "2.1"
 signal-hook = { version = "0.3", default-features = false }
 time = { version = "0.3", default-features = false }
