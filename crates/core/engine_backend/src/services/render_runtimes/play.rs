@@ -19,6 +19,45 @@ use std::sync::Arc;
 
 use super::{global, PacingPolicy, RuntimeState, UpdateMode};
 
+static EXTERNAL: AtomicUsize = AtomicUsize::new(0);
+
+/// A game the editor's Play started runs in a process of its own, for as long
+/// as this is held. It holds its own copy of the scene, so viewports of
+/// windows that are not focused free theirs too, shown or not, and build again
+/// when their window is focused.
+#[must_use]
+pub struct ExternalPlayHold(());
+
+/// Say that a played game runs in its own process, until the returned hold
+/// drops.
+pub fn hold_for_external_game() -> ExternalPlayHold {
+    EXTERNAL.fetch_add(1, Ordering::AcqRel);
+    PLAYING.fetch_add(1, Ordering::AcqRel);
+    global().wake();
+    ExternalPlayHold(())
+}
+
+impl Drop for ExternalPlayHold {
+    fn drop(&mut self) {
+        EXTERNAL.fetch_sub(1, Ordering::AcqRel);
+        PLAYING.fetch_sub(1, Ordering::AcqRel);
+        global().wake();
+    }
+}
+
+/// Whether a viewport counts as shown: `visible`, except that while a game
+/// runs in its own process a window that is not `focused` shows nothing the
+/// video memory is worth keeping for.
+pub(super) fn shown(visible: bool, focused: bool) -> bool {
+    let external =
+        EXTERNAL.load(Ordering::Acquire) > 0 && super::pacing::current().free_hidden_while_playing;
+    counts_as_shown(visible, focused, external)
+}
+
+fn counts_as_shown(visible: bool, focused: bool, external: bool) -> bool {
+    visible && (focused || !external)
+}
+
 /// How long a viewport stays hidden during Play before it is freed: long
 /// enough that flicking between tabs does not rebuild it.
 const HIDDEN_DURING_PLAY_SECS: f32 = 1.0;
@@ -169,6 +208,17 @@ mod tests {
             0.5,
             "the user's sooner release stays"
         );
+    }
+
+    #[test]
+    fn a_game_in_its_own_process_frees_unfocused_viewports() {
+        assert!(
+            counts_as_shown(true, true, true),
+            "the one being used stays"
+        );
+        assert!(!counts_as_shown(true, false, true));
+        assert!(counts_as_shown(true, false, false), "no such game");
+        assert!(!counts_as_shown(false, true, false));
     }
 
     #[test]

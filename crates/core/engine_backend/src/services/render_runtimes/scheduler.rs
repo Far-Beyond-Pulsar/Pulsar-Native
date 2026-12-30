@@ -377,7 +377,10 @@ impl RenderRuntimes {
         if !runtime.is_windowed() {
             return None;
         }
-        let visible = runtime.visible.load(Ordering::Acquire);
+        let visible = super::play::shown(
+            runtime.visible.load(Ordering::Acquire),
+            runtime.presence().focused,
+        );
         // Another runtime that is shown may draw the same renderer.
         let shared_with_shown = !visible
             && self
