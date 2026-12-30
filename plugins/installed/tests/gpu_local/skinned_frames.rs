@@ -388,6 +388,17 @@ fn mean_difference(a: &[u8], b: &[u8]) -> f64 {
     sum as f64 / (a.len() / 4) as f64
 }
 
+/// The part of a frame around the tube, bent or straight: wrong motion shows
+/// at its edges, too little to count in the whole frame.
+fn around_the_tube(rgba: &[u8]) -> Vec<u8> {
+    let (left, right) = (170 * 4, 280 * 4);
+    rgba.chunks_exact(WIDTH as usize * 4)
+        .skip(60)
+        .take(145)
+        .flat_map(|line| line[left..right].iter().copied())
+        .collect()
+}
+
 /// What `a` has more of than `b`, by channel.
 fn difference(a: &[u8], b: &[u8]) -> Vec<f64> {
     let channels = a.iter().zip(b).enumerate().filter(|(i, _)| i % 4 != 3);
@@ -706,5 +717,9 @@ fn morph_target_frames() {
             (share - 1.0).abs() < 0.1 && apart < 1.5,
             "{what}: the target gives {share:.3} of what bones give, {apart:.3} apart"
         );
+        // 0.15 with the right motion vectors, 1.15 with those of an unmoved target.
+        let tube = mean_difference(&around_the_tube(&bones[k]), &around_the_tube(&by_target[k]));
+        println!("{what}: the tubes are {tube:.3} apart");
+        assert!(tube < 0.5, "{what}: the tubes are {tube:.3} apart");
     }
 }
