@@ -5,6 +5,7 @@
 
 use crate::clock::Instant;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::net::IpAddr;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
@@ -52,6 +53,9 @@ const ASKS_PER_S: f64 = 120.0;
 /// [`STEERS_PER_S`](super::client::STEERS_PER_S) times a second, in as many
 /// datagrams as it takes.
 const STEERS_PER_S: f64 = 240.0;
+/// How long a player may take to say who it is. It is the first thing it says, so
+/// this is for the slowest connection.
+const IDENTIFY_US: u64 = 10_000_000;
 /// What the state of a region needs in one datagram ([`Budget::datagram`]). Where
 /// less goes in one piece, it goes in two.
 const LEAST_DATAGRAM: usize = 1150;
@@ -66,6 +70,9 @@ pub(super) struct Shown {
 struct Player {
     /// Who it is, once it proved that.
     identity: Option<String>,
+    joined_us: u64,
+    /// Where it is, if it is not on this machine ([`Host::customer`]).
+    customer: Option<IpAddr>,
     viewer: Viewer,
     /// Whether it said where it looks from; nothing is in range before.
     looks: bool,
@@ -208,6 +215,7 @@ impl Delivery {
             if self.now() >= self.flushed_us + FLUSH_US {
                 let mut since = Instant::now();
                 self.flushed_us = self.now();
+                self.let_go_of_strangers();
                 self.tell_logs();
                 self.tell_states();
                 self.host.flush(self.flushed_us);
@@ -447,8 +455,27 @@ impl Delivery {
         self.forget(id);
     }
 
+    /// Keep no place for those who do not say who they are.
+    fn let_go_of_strangers(&mut self) {
+        let now = self.now();
+        let strangers = self.players.iter().filter(|(_, player)| {
+            player.identity.is_none() && now >= player.joined_us + IDENTIFY_US
+        });
+        for id in strangers.map(|(id, _)| *id).collect::<Vec<_>>() {
+            self.turn_away(id, "You did not say who you are in time");
+        }
+    }
+
+    fn turn_away_for_version(&mut self, id: u32) {
+        self.turn_away(id, "The server runs another version of the game");
+    }
+
     /// The player says who it is.
-    fn meet(&mut self, id: u32, proof: &[u8]) {
+    fn meet(&mut self, id: u32, protocol: u32, proof: &[u8]) {
+        if protocol != PROTOCOL {
+            self.turn_away_for_version(id);
+            return;
+        }
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
@@ -493,11 +520,20 @@ impl Delivery {
             self.turn_away(id, "The server is full");
             return;
         }
+        let customer = self.host.customer(id);
+        let others = self.players.values();
+        let others = others.filter(|player| customer.is_some() && player.customer == customer);
+        if others.count() >= self.settings.max_per_address {
+            self.turn_away(id, "Too many players from your address");
+            return;
+        }
         let now = self.now();
         self.players.insert(
             id,
             Player {
                 identity: None,
+                joined_us: now,
+                customer,
                 viewer: Viewer::new([0.0; 3], id),
                 looks: false,
                 placed: false,
@@ -557,9 +593,16 @@ impl Delivery {
                         self.forget(id);
                         tracing::info!(player = id, "Player left");
                     }
-                    Some(ClientMessage::Player { proof }) => self.meet(id, &proof),
+                    Some(ClientMessage::Player { protocol, proof }) => {
+                        self.meet(id, protocol, &proof);
+                    }
                     Some(ClientMessage::Ready { since }) => self.admit(id, since),
                     Some(ClientMessage::Call(call)) => self.pass_on(id, call),
+                    // What comes before they said who they are is that, as
+                    // another version says it.
+                    None if self.players.get(&id).is_some_and(|p| p.identity.is_none()) => {
+                        self.turn_away_for_version(id);
+                    }
                     None => tracing::warn!(player = id, "Unreadable message"),
                 },
                 Event::Loose(id, bytes) => self.hear_loose(id, &bytes),
@@ -570,7 +613,8 @@ impl Delivery {
                         continue;
                     };
                     player.viewer.acknowledge(report.ack, self.tick);
-                    if !player.placed {
+                    let is_somewhere = report.view.iter().all(|at| at.is_finite());
+                    if !player.placed && is_somewhere {
                         player.viewer.look_from(report.view);
                         player.looks = true;
                         self.voices.listen(id, Some(report.view));
@@ -921,3 +965,6 @@ fn together<'a>(messages: impl Iterator<Item = &'a [u8]>) -> impl Iterator<Item 
     }
     joined.into_iter()
 }
+
+#[cfg(test)]
+mod tests;

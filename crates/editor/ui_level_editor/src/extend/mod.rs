@@ -968,6 +968,12 @@ pub enum WorldSettingKind {
     },
     /// One line of text; empty clears it.
     Text { placeholder: fn() -> String },
+    /// [`Self::Text`] with names in it, commas between them, and a menu of
+    /// those there are. The menu asks for them when it opens.
+    Names {
+        placeholder: fn() -> String,
+        known: fn(&pulsar_scenedb::World) -> std::collections::BTreeSet<String>,
+    },
     /// A project file of one of these extensions (without the dot), stored as
     /// its project-relative path; `None` clears it.
     AssetPath {
