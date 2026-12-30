@@ -10,14 +10,6 @@
         "widget_asset": "ui/HUD.widget",
         "enabled": true
       }
-    },
-    {
-      "slot_id": "f1a57000-0000-4000-8000-0000000000a2",
-      "class_name": "PlayerInputComponent",
-      "enabled": true,
-      "data": {
-        "mapping": "input/Interact.inputmap"
-      }
     }
   ]
 }

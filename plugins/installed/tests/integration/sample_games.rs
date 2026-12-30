@@ -8,6 +8,7 @@ use std::sync::{Arc, Mutex};
 use installed_plugins as _;
 
 use engine_backend::scene::{attachments, hierarchy_transform, SceneWorldExt, Transform};
+use installed_plugins::gameplay_plugin::interaction::InteractorComponent;
 use installed_plugins::input_plugin::keys;
 use installed_plugins::ui_editor_plugin::model::ValueClass;
 use installed_plugins::ui_editor_plugin::widget_component::WidgetComponent;
@@ -29,7 +30,8 @@ struct Seen {
     position: Option<[f64; 3]>,
     won: Option<bool>,
     counter: String,
-    prompt: String,
+    /// The character has something in front of it to use.
+    can_use: bool,
 }
 
 fn see(game: &TickLoop) -> Seen {
@@ -55,8 +57,14 @@ fn see(game: &TickLoop) -> Seen {
             value.as_str().unwrap_or_default().to_owned()
         };
         seen.counter = text("Counter");
-        seen.prompt = text("Prompt");
     }
+    seen.can_use = player.is_some_and(|player| {
+        attachments::instances(world, player).into_iter().any(|c| {
+            world
+                .get::<InteractorComponent>(c)
+                .is_some_and(|interactor| interactor.focused.is_some())
+        })
+    });
     seen
 }
 
@@ -235,7 +243,7 @@ fn first_person_sample_is_played_to_the_end() {
             "the switch can be used",
             Do::StandAt(at),
             20,
-            |now, _| now.prompt == "E: Throw switch",
+            |now, _| now.can_use,
         ));
         steps.push(step(
             "the switch is thrown",

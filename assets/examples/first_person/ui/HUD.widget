@@ -5,7 +5,7 @@
     1920,
     1080
   ],
-  "description": "First Person's HUD: the switch count, a message and the prompt of what can be used.",
+  "description": "First Person's HUD: the switch count and a message.",
   "parameters": [
     {
       "id": 1,
@@ -30,22 +30,10 @@
           "prop": "text"
         }
       ]
-    },
-    {
-      "id": 3,
-      "name": "Prompt",
-      "type": "text",
-      "default": "",
-      "targets": [
-        {
-          "node": 4,
-          "prop": "text"
-        }
-      ]
     }
   ],
-  "next_node_id": 5,
-  "next_param_id": 4,
+  "next_node_id": 4,
+  "next_param_id": 3,
   "root": {
     "id": 1,
     "name": "Root",
@@ -102,38 +90,6 @@
           "anchor_max": [
             0.5,
             0.22
-          ],
-          "offsets": [
-            0,
-            0,
-            1200,
-            60
-          ],
-          "alignment": [
-            0.5,
-            0.5
-          ]
-        }
-      },
-      {
-        "id": 4,
-        "name": "PromptText",
-        "kind": "text",
-        "props": {
-          "text": "",
-          "font_size": 30,
-          "weight": "semibold",
-          "justify": "center",
-          "color": "#f2f4f8"
-        },
-        "slot": {
-          "anchor_min": [
-            0.5,
-            0.62
-          ],
-          "anchor_max": [
-            0.5,
-            0.62
           ],
           "offsets": [
             0,

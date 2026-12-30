@@ -1193,6 +1193,6 @@
       1.0,
       6.0
     ],
-    "player_character_blueprint": "classes/Player.class/graph_save.json"
+    "player_character_blueprint": "plugins/Gameplay/classes/PlayerCharacter.class/graph_save.json"
   }
 }
