@@ -154,6 +154,22 @@ fn debug_has_no_profile_flag_and_shipping_sets_the_release_overrides() {
     );
 }
 
+/// A Windows program's symbols are a file of their own, which reading a crash
+/// report needs; elsewhere they are in the program, and go.
+#[test]
+fn shipping_strips_only_symbols_that_are_in_the_program() {
+    let strips = |platform| {
+        let mut c = config(BuildSteps::just_build());
+        c.profile = BuildProfile::Shipping;
+        c.platforms = vec![platform];
+        let p = plan(&c, WIN).unwrap();
+        let envs = &build_of(&p).envs;
+        envs.iter().any(|(k, _)| k == "CARGO_PROFILE_RELEASE_STRIP")
+    };
+    assert!(!strips(TargetPlatform::WindowsX86_64Msvc));
+    assert!(strips(TargetPlatform::LinuxX86_64Gnu));
+}
+
 #[test]
 fn each_platform_is_built_in_turn_and_clean_happens_once() {
     let mut c = config(BuildSteps {

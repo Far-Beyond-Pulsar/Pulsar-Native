@@ -28,7 +28,7 @@ system packages (written for Ubuntu 24.04).
 | `just build` | build `pulsar_engine` |
 | `just test` | this repository's tests, as CI runs them; `just test-all` adds the submodules' |
 | `just clippy` | lint this repository's crates, as CI does; `just clippy-all` adds the submodules' |
-| `just arch` | layer gate: core and editor depend on no plugin or tool and name no kind beyond `architecture/kind-names.txt`; file access; plugins use each other only through contracts they require, and never by name in a frame (`docs/public/docs/engine-dev/foundations/plugin-system.md`, "Using another plugin"); a game has every file its crates embed (`Cargo.toml`, `sdk-files`) |
+| `just arch` | layer gate: core and editor depend on no plugin or tool and name no kind beyond `architecture/kind-names.txt`; file access; plugins use each other only through contracts they require, and never by name in a frame (`docs/public/docs/engine-dev/foundations/plugin-system.md`, "Using another plugin"); a game has every file its crates embed (`Cargo.toml`, `sdk-files`); editor panels follow the design system (`.claude/commands/design-system.md`) |
 | `just check-submodule-pins` | every submodule is pinned to a commit on its upstream main |
 | `just fmt-check` | check formatting in Pulsar-Native's own crates, excluding submodules |
 | `just fmt` | apply the same formatting changes |
@@ -50,6 +50,21 @@ Beyond that, `just fmt-check`, `just fmt` and `just arch` need only Git and the
 pinned Rust toolchain. They run `tools/repo_check` (`cargo repo-check`), which builds
 in seconds and needs no engine dependency. `just style` needs Python 3.
 
+## Branches
+
+Branch from `main` and merge into `main`. It is the development branch, and the
+nightly is built from it.
+
+- `staging` is the version being tested. It is cut from `main` about once a week
+  and takes only fixes.
+- `prod` is the released version. It moves to a tested `staging`, and the tag
+  `v<version>` on it publishes the release.
+
+A fix made on `staging` or `prod` is merged back into `main` with a merge
+commit, not a squash: the next cut is refused until it is there.
+`just release-branch` moves the branches. Details: "Release branches" in
+`docs/public/docs/engine-dev/building/ci.md`.
+
 ## Submodule merge order
 
 Merge dependency-first. A Pulsar-Native PR must never pin a dependency
@@ -58,6 +73,9 @@ commit that is not on that dependency's main:
 1. merge the dependency PR into its repository's main;
 2. re-pin the submodule here to that main commit;
 3. merge the Pulsar-Native PR.
+
+A fix for `staging` or `prod` may instead pin a `release/<version>` branch of the
+dependency that holds only the fix, made after the fix is in its main.
 
 Details: "Submodule pins" in `docs/public/docs/engine-dev/foundations/crates.md`.
 

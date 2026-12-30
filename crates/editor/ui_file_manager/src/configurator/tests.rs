@@ -19,7 +19,7 @@ use super::{
 use crate::utils::import_scan::{announce_new_files, open_new_files};
 
 /// An importer of `.demo` and `.demo2` files, which writes what the file
-/// holds. A file that says `broken` fails.
+/// holds. A file that says `broken` fails, and one that says `bare` lacks a texture.
 struct DemoFormats;
 
 fn demo_fields() -> Vec<ImportField> {
@@ -114,12 +114,19 @@ impl asset_import::Importer for DemoFormats {
         if content == "broken" {
             return Err("the file ends too early".into());
         }
+        let missing = match content.as_str() {
+            "bare" => vec!["texture wood.png".to_owned()],
+            _ => Vec::new(),
+        };
         std::fs::write(asset, content).unwrap();
         Ok(asset_import::Imported {
             asset: asset.to_path_buf(),
             outputs: Vec::new(),
             surfaces: Vec::new(),
             parts: Vec::new(),
+            model: Vec::new(),
+            lamps: Vec::new(),
+            missing,
         })
     }
 }
@@ -360,6 +367,31 @@ fn enter_imports_the_checked_files_of_every_format(cx: &mut TestAppContext) {
         view.run(vec![request], cx)
     });
     assert!(results(&view, cx).iter().all(|(_, imported)| *imported));
+    drop(view);
+    press(window, "escape", cx);
+    setup.finish(cx);
+}
+
+/// An import that did without something says what, before those that are whole.
+#[gpui::test]
+fn an_incomplete_import_says_what_is_missing(cx: &mut TestAppContext) {
+    let setup = Setup::new(cx, &[("a.demo", "a"), ("b.demo", "bare")]);
+    setup.offer(&["a.demo", "b.demo"], cx);
+    let (view, window) = setup.window(2, cx);
+    press(window, "enter", cx);
+    assert_eq!(results(&view, cx).len(), 2);
+    view.read_with(cx, |view, _| {
+        let states: BTreeMap<_, _> = view.result_states().into_iter().collect();
+        let missing = |name: &str| match states[name] {
+            State::Imported(written) => written.missing.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(missing("a.demo"), Vec::<String>::new());
+        assert_eq!(missing("b.demo"), ["texture wood.png"]);
+        assert!(states["b.demo"].rank() < states["a.demo"].rank());
+    });
+    let mut visual = VisualTestContext::from_window(window, cx);
+    visual.update(|window, cx| window.draw(cx).clear());
     drop(view);
     press(window, "escape", cx);
     setup.finish(cx);

@@ -31,6 +31,9 @@ impl RendezvousCoordinator {
 
     /// Create a new rendezvous session
     pub fn create_session(&self, session_id: String, host_id: String) -> Result<()> {
+        if self.sessions.len() >= self.config.max_sessions {
+            anyhow::bail!("The relay has as many sessions as it can keep");
+        }
         let session = Arc::new(RendezvousSession::new(host_id));
         self.sessions.insert(session_id.clone(), session);
 

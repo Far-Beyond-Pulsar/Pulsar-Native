@@ -14,6 +14,8 @@ use ui::{
     popup_menu::PopupMenuExt as _,
     ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _,
 };
+use ui_common::chrome;
+use ui_common::tokens;
 
 use crate::utils::{actions::*, types::*};
 
@@ -35,15 +37,7 @@ pub(super) fn render_combined_toolbar(
     let create_menu_focus = d.focus_handle.clone();
     let more_menu_focus = d.focus_handle.clone();
     let show_hidden_files = d.show_hidden_files;
-    h_flex()
-        .w_full()
-        .h(px(56.))
-        .px_4()
-        .items_center()
-        .gap_3()
-        .border_b_1()
-        .border_color(cx.theme().border)
-        .bg(cx.theme().background)
+    chrome::toolbar(cx)
         .child(if picking {
             d.picker_navigation(cx).into_any_element()
         } else {
@@ -65,7 +59,7 @@ pub(super) fn render_combined_toolbar(
                         .appearance(false)
                         .prefix(
                             Icon::new(IconName::Search)
-                                .size_3()
+                                .size(tokens::ICON_ROW)
                                 .text_color(cx.theme().muted_foreground),
                         ),
                 ),
@@ -98,7 +92,7 @@ pub(super) fn render_combined_toolbar(
                     .child(format!("☁ {}", engine_fs::virtual_fs::current_label())),
             )
         })
-        .child(ui::divider::Divider::vertical().h(px(24.)))
+        .child(chrome::divider(cx))
         .child(
             ButtonGroup::new("view-mode-group")
                 .child(
@@ -211,7 +205,7 @@ pub(super) fn render_combined_toolbar(
                 )
         })
         .when_some(d.project_path.as_ref(), |el, _| {
-            el.child(ui::divider::Divider::vertical().h(px(24.)))
+            el.child(chrome::divider(cx))
                 .child(
                     Button::new("toggle-deleted")
                         .icon(IconName::GitPullRequest)
@@ -282,13 +276,13 @@ pub(super) fn render_clickable_breadcrumb(
         .bg(cx.theme().muted.opacity(0.3))
         .border_1()
         .border_color(cx.theme().border)
-        .child(Icon::new(IconName::Folder).size_4())
+        .child(Icon::new(IconName::Folder).size(tokens::ICON_BUTTON))
         .children(parts.into_iter().enumerate().flat_map(|(i, (name, path))| {
             let mut els: Vec<AnyElement> = Vec::new();
             if i > 0 {
                 els.push(
                     Icon::new(IconName::ChevronRight)
-                        .size_3()
+                        .size(tokens::ICON_ROW)
                         .text_color(cx.theme().muted_foreground)
                         .into_any_element(),
                 );

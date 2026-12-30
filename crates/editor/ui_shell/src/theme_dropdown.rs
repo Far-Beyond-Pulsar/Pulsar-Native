@@ -111,8 +111,8 @@ fn render_swatch(config: &Rc<ThemeConfig>) -> impl IntoElement {
         .flex()
         .flex_col()
         .justify_center()
-        .gap(px(3.))
-        .px(px(4.))
+        .gap_1()
+        .px_1()
         .flex_shrink_0()
         .child(div().h(px(2.)).rounded_full().bg(fg).w(px(22.)))
         .child(
@@ -168,12 +168,12 @@ impl Render for ThemePicker {
             .child(
                 h_flex()
                     .px_2()
-                    .py(px(6.))
+                    .py_1p5()
                     .gap_2()
                     .items_center()
                     .border_b_1()
                     .border_color(border)
-                    .child(Icon::new(IconName::Search).size(px(14.)).text_color(muted))
+                    .child(Icon::new(IconName::Search).size_4().text_color(muted))
                     .child(
                         div()
                             .flex_1()
@@ -226,7 +226,7 @@ impl Render for ThemePicker {
                                     .id(SharedString::from(format!("theme-{}", name)))
                                     .w_full()
                                     .px_3()
-                                    .py(px(6.))
+                                    .py_1p5()
                                     .gap_2()
                                     .items_center()
                                     .cursor_pointer()
@@ -253,8 +253,8 @@ impl Render for ThemePicker {
                                     // Dark / Light badge
                                     .child(
                                         div()
-                                            .px(px(5.))
-                                            .py(px(2.))
+                                            .px_1p5()
+                                            .py_0p5()
                                             .rounded_full()
                                             .bg(mode_badge_bg)
                                             .text_xs()
@@ -263,9 +263,7 @@ impl Render for ThemePicker {
                                     )
                                     // Active indicator
                                     .when(is_active, |el| {
-                                        el.child(
-                                            Icon::new(IconName::Check).size(px(14.)).text_color(fg),
-                                        )
+                                        el.child(Icon::new(IconName::Check).size_4().text_color(fg))
                                     })
                             })),
                     )

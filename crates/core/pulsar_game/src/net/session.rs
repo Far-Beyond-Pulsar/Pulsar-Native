@@ -21,11 +21,13 @@ const BUSY: &str = "A session is already running: leave it first";
 
 /// What a session is doing, for scripts to ask: a component of an entity of
 /// its own.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Standing {
     pub state: SessionState,
     /// Players of other machines that have joined (server).
     pub remote_players: usize,
+    /// What players join with who don't know the address (server).
+    pub code: Option<String>,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -71,8 +73,9 @@ pub fn standing(world: &World) -> Standing {
         Standing {
             state: SessionState::Offline,
             remote_players: 0,
+            code: None,
         },
-        |(_, standing)| *standing,
+        |(_, standing)| standing.clone(),
     )
 }
 
@@ -89,7 +92,11 @@ impl TickLoop {
             port
         };
         let password = (!password.is_empty()).then_some(password);
-        match self.host(([0, 0, 0, 0], port).into(), password) {
+        let starting = match level {
+            "" => self.current_level().unwrap_or_default().to_owned(),
+            level => level.to_owned(),
+        };
+        match self.host_in(([0, 0, 0, 0], port).into(), password, &starting) {
             Ok(_) => {
                 if let Some(net) = &mut self.net {
                     net.told = Told::Started;
@@ -105,8 +112,8 @@ impl TickLoop {
         self.note_session();
     }
 
-    /// Ask the server at `address` (`host:port`) to take this player, over
-    /// `link` when the network is to be worse than it is. The game goes on as
+    /// Ask the server at `address` (`host:port`, or a session service's, such as
+    /// a join code) to take this player, over `link` when the network is to be worse than it is. The game goes on as
     /// it is until the server answers.
     pub fn join_session(&mut self, address: &str, password: &str, link: Option<LinkQuality>) {
         if self.net.is_some() {
@@ -114,11 +121,13 @@ impl TickLoop {
         }
         let password = (!password.is_empty()).then_some(password);
         match self.open_client(address, password, link) {
-            Ok(client) => {
+            Ok((client, online)) => {
                 self.net = Some(Box::new(NetSession {
                     side: Side::Joining(Box::new(client)),
                     started: crate::clock::Instant::now(),
                     told: Told::Nothing,
+                    was_playing: None,
+                    online,
                 }));
                 tracing::info!(server = address, "Joining");
             }
@@ -163,7 +172,7 @@ impl TickLoop {
             Side::Client(mut client) => {
                 client.close(now);
                 let level = match level {
-                    "" => self.current_level().map(str::to_owned),
+                    "" => self.current_level().map(str::to_owned).or(net.was_playing),
                     level => Some(level.to_owned()),
                 };
                 // The server's world goes at once: nothing of it is to be
@@ -208,6 +217,7 @@ impl TickLoop {
         now: u64,
         loading: bool,
     ) -> Option<Box<NetSession>> {
+        self.follow_service(&mut net);
         match &mut net.side {
             Side::Server { .. } => Some(net),
             Side::Joining(client) => {
@@ -245,8 +255,10 @@ impl TickLoop {
 
     /// The server took this player: the connection is the session now.
     fn join_answered(&mut self, net: NetSession) -> Box<NetSession> {
+        let mut was_playing = net.was_playing;
         let side = match net.side {
             Side::Joining(client) => {
+                was_playing = self.current_level().map(str::to_owned);
                 self.enter_server();
                 self.session_started(false, String::new());
                 Side::Client(client)
@@ -257,6 +269,8 @@ impl TickLoop {
             side,
             started: net.started,
             told: Told::Started,
+            was_playing,
+            online: net.online,
         })
     }
 
@@ -280,15 +294,18 @@ impl TickLoop {
             None => Standing {
                 state: SessionState::Offline,
                 remote_players: 0,
+                code: None,
             },
             Some(net) => match &net.side {
                 Side::Server { server, .. } => Standing {
                     state: SessionState::Hosting,
                     remote_players: server.counts().0,
+                    code: net.hosting_code().map(str::to_owned),
                 },
                 Side::Joining(_) => Standing {
                     state: SessionState::Joining,
                     remote_players: 0,
+                    code: None,
                 },
                 Side::Client(client) => Standing {
                     state: match client.gone() {
@@ -296,6 +313,7 @@ impl TickLoop {
                         None => SessionState::Joined,
                     },
                     remote_players: 0,
+                    code: None,
                 },
             },
         };

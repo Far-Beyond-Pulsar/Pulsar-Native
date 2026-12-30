@@ -69,6 +69,10 @@ members = [
     "plugins/vendor/mocap/format",
     "plugins/vendor/mocap/capture",
     "plugins/vendor/mocap/editor",
+    # Join codes for games (`pulsar.join_codes`): in-tree plugin, its crates named one by one.
+    "plugins/vendor/join_codes",
+    "plugins/vendor/join_codes/net",
+    "plugins/vendor/join_codes/server",
     # Sprite assets (`pulsar.sprite_editor`): in-tree plugin, its crates named one by one.
     "plugins/vendor/sprite_editor",
     "plugins/vendor/sprite_editor/format",
@@ -482,6 +486,9 @@ helio-voxel-world = { opt-level = 3 }
 # lists from the shared libraries, whose allocator is not the test program's, so its test that a warm streaming
 # grid allocates nothing (`stream_alloc`) counts nothing.
 scenedb_impl = { opt-level = 3 }
+# For the same reason: unoptimised, the Memory Explorer's end-to-end test (`large_alloc_tracking`) takes its
+# buffer from the shared standard library, whose allocator is not the test program's, and lists nothing.
+ui_log_viewer = { opt-level = 3 }
 # Training a small network takes seconds optimized and many minutes unoptimized.
 helio-network-fit = { opt-level = 3 }
 # The fluid world runs every frame too, for every column that moves.
@@ -494,6 +501,9 @@ weather_sim = { opt-level = 3 }
 helio-pass-sky = { opt-level = 3 }
 # And every wheel of every vehicle, many times a physics step.
 vehicles_sim = { opt-level = 3 }
+# And the placing of the cameras of a motion capture. Its tests take ten minutes unoptimized.
+mocap_capture = { opt-level = 3 }
+nalgebra = { opt-level = 3 }
 # The lens pass's bundled prescriptions are traced at renderer start-up
 # (about 2 s unoptimized, under 1 s optimized; see helio-pass-lens `bundled`).
 helio-lens-optics = { opt-level = 3 }
@@ -539,6 +549,8 @@ lyon = { opt-level = 3 }
 [workspace.dependencies]
 cosmic-text = "0.18.2"
 ttf-parser = "0.25.1"
+# The script of a letter: cosmic-text asks its font fallback by it.
+unicode-script = "0.5"
 owo-colors = "4"
 
 # ---------- GPUI (vendored) ----------
@@ -714,10 +726,14 @@ engine_state                       = { path = "crates/core/engine_state" }
 pulsar_auth                        = { path = "crates/core/pulsar_auth" }
 pulsar_air                         = { path = "crates/core/pulsar_air" }
 pulsar_gravity                     = { path = "crates/core/pulsar_gravity" }
+pulsar_crash                       = { path = "crates/core/pulsar_crash" }
 pulsar_solids                      = { path = "crates/core/pulsar_solids" }
+pulsar_sessions                    = { path = "crates/core/pulsar_sessions" }
 pulsar_treads                      = { path = "crates/core/pulsar_treads" }
+pulsar_localization                = { path = "crates/core/pulsar_localization" }
 pulsar_liquids                     = { path = "crates/core/pulsar_liquids" }
 pulsar_movie                       = { path = "crates/core/pulsar_movie" }
+pulsar_keyframes                   = { path = "crates/core/pulsar_keyframes" }
 pulsar_timeline                    = { path = "crates/core/pulsar_timeline" }
 pulsar_settings                    = { path = "crates/core/pulsar_settings" }
 engine_backend                     = { path = "crates/core/engine_backend" }
@@ -731,6 +747,8 @@ pulsar_pie_abi                     = { path = "crates/core/pulsar_pie_abi" }
 scenedb_impl = { path = "crates/external/scenedb/crates/scenedb_impl" }
 pulsar_scenedb = { package = "scenedb_api", path = "crates/external/scenedb/crates/scenedb_api" }
 pulsar_scenedb_derive = { path = "crates/external/scenedb/crates/pulsar_scenedb_derive" }
+# For tests that need a GPU: skipped where there is no adapter.
+gpu_test = { path = "crates/external/scenedb/crates/gpu_test" }
 pulsar_reflection = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection" }
 pulsar_reflection_codegen = { path = "crates/external/pulsar-reflection/crates/pulsar_reflection_codegen" }
 pulsar_events                      = { path = "crates/core/pulsar_events" }
@@ -801,6 +819,7 @@ ui_multiplayer        = { path = "crates/editor/ui_multiplayer" }
 ui_session_sync       = { path = "crates/editor/ui_session_sync" }
 project_session       = { path = "crates/editor/project_session" }
 pulsar_install_layout = { path = "crates/core/pulsar_install_layout" }
+pulsar_project_trust  = { path = "crates/core/pulsar_project_trust" }
 pulsar_library_image  = { path = "crates/core/pulsar_library_image" }
 pulsar_dialog_embed    = { path = "crates/core/pulsar_dialog_embed" }
 pulsar_studio_client  = { path = "crates/core/pulsar_studio_client" }
@@ -1057,6 +1076,10 @@ bevy_mikktspace = "1.0"
 png = "0.18.1"
 exr = "1.74"
 rust-i18n = "4.2.1"
+# Plural forms by the Unicode rules (pulsar_localization).
+intl_pluralrules = "7.0.2"
+unic-langid = "0.9"
+sys-locale = "0.3.2"
 raw-window-handle = "0.6.2"
 winit = "0.30.12"
 smol = "2.0.0"
@@ -1085,6 +1108,7 @@ crossbeam-channel = "0.5"
 # ("there is no TLS stream available"), so fetch and push in the Git panel fail.
 git2 = { version = "0.21", features = ["https"] }
 walkdir = "2.4"
+globset = "0.4"
 rfd = "0.17"
 # Pulsar's dialogs: the request/response types and the client of the pulsar-dialog
 # helper (Pulsar-Dialog). `native-fallback` shows the platform's own box when the
@@ -1146,6 +1170,8 @@ plugin_typescript = { path = "plugins/vendor/typescript" }
 rust_plugin = { path = "plugins/vendor/rust" }
 trait_editor_plugin = { path = "plugins/vendor/trait_editor" }
 mocap_plugin = { path = "plugins/vendor/mocap" }
+join_codes_plugin = { path = "plugins/vendor/join_codes" }
+join_codes = { path = "plugins/vendor/join_codes/net" }
 sprite_editor_plugin = { path = "plugins/vendor/sprite_editor" }
 sprite_format = { path = "plugins/vendor/sprite_editor/format" }
 sprite_editor = { path = "plugins/vendor/sprite_editor/editor" }

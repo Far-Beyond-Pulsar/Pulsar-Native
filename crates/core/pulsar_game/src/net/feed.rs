@@ -12,7 +12,8 @@ use engine_backend::scene::level_streaming::layers::LayerSetting;
 
 use super::delivery::MAX_DESTROYED;
 use super::orders::{Made, News, Order, Placed, Said, Speaks, Speech, Unloaded};
-use super::protocol::{Call, ServerMessage};
+use super::protocol::{Call, ServerMessage, Steered};
+use crate::logs::rules::Says;
 
 /// What the server of a zone says to a gateway.
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
@@ -43,6 +44,8 @@ pub(super) enum ZoneSays {
     Others(bool),
     /// What players at another gateway say.
     Speech(Vec<(u16, Speech)>),
+    /// Of the logs of components.
+    Log(Says),
 }
 
 /// What a gateway says to the server of a zone.
@@ -67,10 +70,18 @@ pub(super) enum GatewaySays {
         /// `protocol::write_asks`' bytes.
         asks: Vec<u8>,
     },
+    /// What the player asks of other objects of theirs.
+    Steers {
+        player: u32,
+        number: u32,
+        steered: Vec<Steered>,
+    },
     /// What its players say, for the other gateways: each with the zone that
     /// numbers their character. Gateways do not know each other, and a zone
     /// knows them all.
     Speech(Vec<(u16, Speech)>),
+    /// Of the logs of components, which a gateway has for its players.
+    Log(Says),
 }
 
 /// What is so of one object.

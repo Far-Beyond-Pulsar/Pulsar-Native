@@ -5,6 +5,7 @@
 
 use crate::clock::Instant;
 use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::net::IpAddr;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
@@ -13,14 +14,17 @@ use engine_backend::scene::level_streaming::layers::LayerState;
 use parking_lot::Mutex;
 use pulsar_net::game::{Channel, Event, Host, Outlet, Socket};
 use pulsar_net::reliable::MAX_MESSAGE;
+use pulsar_scene_model::helm::MAX_ASK;
 use pulsar_scenedb::cells::{Budget, EncodePart, Fanout, Frame, Parcel, Value, Viewer};
 use rayon::prelude::*;
+
+use crate::logs::{Name, Piece, Said};
 
 use super::allowance::Allowance;
 use super::orders::{Heard, Made, Order, Passed, Publication, Speech};
 use super::protocol::{
-    decode, encode, read_asks, Call, ClientMessage, Loose, Report, ServerMessage, Stood, Voice,
-    MAX_CALL, PROTOCOL,
+    decode, encode, read_asks, Answered, Call, ClientMessage, Loose, Report, ServerMessage,
+    Steered, Stood, Voice, MAX_ANSWERED, MAX_CALL, MAX_STEERED, PROTOCOL,
 };
 use super::states::Row;
 use super::voices::{Voices, MAX_VOICE};
@@ -45,6 +49,13 @@ const CALLS_PER_S: f64 = 60.0;
 /// The same for datagrams with what they ask of their character. They send
 /// one for each step at most, 60 a second.
 const ASKS_PER_S: f64 = 120.0;
+/// The same for what they ask of their other objects. They send all of it
+/// [`STEERS_PER_S`](super::client::STEERS_PER_S) times a second, in as many
+/// datagrams as it takes.
+const STEERS_PER_S: f64 = 240.0;
+/// How long a player may take to say who it is. It is the first thing it says, so
+/// this is for the slowest connection.
+const IDENTIFY_US: u64 = 10_000_000;
 /// What the state of a region needs in one datagram ([`Budget::datagram`]). Where
 /// less goes in one piece, it goes in two.
 const LEAST_DATAGRAM: usize = 1150;
@@ -59,6 +70,9 @@ pub(super) struct Shown {
 struct Player {
     /// Who it is, once it proved that.
     identity: Option<String>,
+    joined_us: u64,
+    /// Where it is, if it is not on this machine ([`Host::customer`]).
+    customer: Option<IpAddr>,
     viewer: Viewer,
     /// Whether it said where it looks from; nothing is in range before.
     looks: bool,
@@ -68,6 +82,7 @@ struct Player {
     lost: bool,
     calls: Allowance,
     asks: Allowance,
+    steers: Allowance,
     /// How many of [`Delivery::logs`] it was sent.
     logs: usize,
     /// The place in [`Delivery::states`] up to which it was told.
@@ -94,8 +109,9 @@ pub(super) struct Delivery {
     /// The same for those every player has.
     everywhere: BTreeMap<u32, Vec<u8>>,
     /// All that was said of components' logs in this level, for those who
-    /// come late.
-    logs: Vec<Vec<u8>>,
+    /// come late: of which log, by its number, and the message.
+    logs: Vec<(usize, Vec<u8>)>,
+    log_numbers: HashMap<Name, usize>,
     /// What plugins simulate, as it is now.
     states: Row,
     destroyed: VecDeque<String>,
@@ -112,6 +128,8 @@ pub(super) struct Delivery {
     mail: Vec<(u32, ServerMessage)>,
     calls: Vec<Passed>,
     stood: Vec<(u32, Stood)>,
+    /// The same of what they steer.
+    answers: Vec<(u32, Answered)>,
     tick: u32,
     flushed_us: u64,
     times: StepTimes,
@@ -150,6 +168,7 @@ impl Delivery {
             spawns: HashMap::new(),
             everywhere: BTreeMap::new(),
             logs: Vec::new(),
+            log_numbers: HashMap::new(),
             states: Row::default(),
             destroyed: VecDeque::new(),
             layers: BTreeMap::new(),
@@ -162,6 +181,7 @@ impl Delivery {
             mail: Vec::new(),
             calls: Vec::new(),
             stood: Vec::new(),
+            answers: Vec::new(),
             tick: 0,
             flushed_us: 0,
             times: StepTimes::default(),
@@ -195,6 +215,7 @@ impl Delivery {
             if self.now() >= self.flushed_us + FLUSH_US {
                 let mut since = Instant::now();
                 self.flushed_us = self.now();
+                self.let_go_of_strangers();
                 self.tell_logs();
                 self.tell_states();
                 self.host.flush(self.flushed_us);
@@ -233,11 +254,13 @@ impl Delivery {
                 self.mail.clear();
                 self.calls.clear();
                 self.stood.clear();
+                self.answers.clear();
                 self.destroyed.clear();
                 self.layers.clear();
                 self.spawns.clear();
                 self.everywhere.clear();
                 self.logs.clear();
+                self.log_numbers.clear();
                 self.states.clear();
                 self.values.clear();
                 self.gone.clear();
@@ -325,16 +348,14 @@ impl Delivery {
         self.gone.extend(news.gone);
         self.mail.extend(news.mail);
         self.calls.extend(news.calls);
-        let since = self.since;
-        let logs = news.logs.into_iter();
-        self.logs
-            .extend(logs.map(|piece| encode(&ServerMessage::Log { since, piece })));
+        self.keep_logs(news.logs);
         if news.states.anew {
             self.states.clear();
             self.players
                 .values_mut()
                 .for_each(|player| player.states = 0);
         }
+        let since = self.since;
         for piece in news.states.pieces {
             let message = encode(&ServerMessage::State {
                 since,
@@ -344,6 +365,7 @@ impl Delivery {
         }
         // A newer one is all they need.
         self.stood = news.stood;
+        self.answers = news.answers;
         for player in self.players.values_mut() {
             player.placed = false;
         }
@@ -433,8 +455,27 @@ impl Delivery {
         self.forget(id);
     }
 
+    /// Keep no place for those who do not say who they are.
+    fn let_go_of_strangers(&mut self) {
+        let now = self.now();
+        let strangers = self.players.iter().filter(|(_, player)| {
+            player.identity.is_none() && now >= player.joined_us + IDENTIFY_US
+        });
+        for id in strangers.map(|(id, _)| *id).collect::<Vec<_>>() {
+            self.turn_away(id, "You did not say who you are in time");
+        }
+    }
+
+    fn turn_away_for_version(&mut self, id: u32) {
+        self.turn_away(id, "The server runs another version of the game");
+    }
+
     /// The player says who it is.
-    fn meet(&mut self, id: u32, proof: &[u8]) {
+    fn meet(&mut self, id: u32, protocol: u32, proof: &[u8]) {
+        if protocol != PROTOCOL {
+            self.turn_away_for_version(id);
+            return;
+        }
         let Some(player) = self.players.get_mut(&id) else {
             return;
         };
@@ -479,17 +520,27 @@ impl Delivery {
             self.turn_away(id, "The server is full");
             return;
         }
+        let customer = self.host.customer(id);
+        let others = self.players.values();
+        let others = others.filter(|player| customer.is_some() && player.customer == customer);
+        if others.count() >= self.settings.max_per_address {
+            self.turn_away(id, "Too many players from your address");
+            return;
+        }
         let now = self.now();
         self.players.insert(
             id,
             Player {
                 identity: None,
+                joined_us: now,
+                customer,
                 viewer: Viewer::new([0.0; 3], id),
                 looks: false,
                 placed: false,
                 lost: false,
                 calls: Allowance::new(CALLS_PER_S, now),
                 asks: Allowance::new(ASKS_PER_S, now),
+                steers: Allowance::new(STEERS_PER_S, now),
                 logs: 0,
                 states: 0,
             },
@@ -542,9 +593,16 @@ impl Delivery {
                         self.forget(id);
                         tracing::info!(player = id, "Player left");
                     }
-                    Some(ClientMessage::Player { proof }) => self.meet(id, &proof),
+                    Some(ClientMessage::Player { protocol, proof }) => {
+                        self.meet(id, protocol, &proof);
+                    }
                     Some(ClientMessage::Ready { since }) => self.admit(id, since),
                     Some(ClientMessage::Call(call)) => self.pass_on(id, call),
+                    // What comes before they said who they are is that, as
+                    // another version says it.
+                    None if self.players.get(&id).is_some_and(|p| p.identity.is_none()) => {
+                        self.turn_away_for_version(id);
+                    }
                     None => tracing::warn!(player = id, "Unreadable message"),
                 },
                 Event::Loose(id, bytes) => self.hear_loose(id, &bytes),
@@ -555,7 +613,8 @@ impl Delivery {
                         continue;
                     };
                     player.viewer.acknowledge(report.ack, self.tick);
-                    if !player.placed {
+                    let is_somewhere = report.view.iter().all(|at| at.is_finite());
+                    if !player.placed && is_somewhere {
                         player.viewer.look_from(report.view);
                         player.looks = true;
                         self.voices.listen(id, Some(report.view));
@@ -581,8 +640,20 @@ impl Delivery {
                     });
                 }
             }
+            Some(Loose::Steers { number, steered }) => {
+                let player = self.players.get_mut(&id);
+                let may = player.is_some_and(|player| player.steers.take(now));
+                let fits = |one: &Steered| one.asks.len() <= MAX_ASK;
+                if may && steered.len() <= MAX_STEERED && steered.iter().all(fits) {
+                    self.say(Heard::Steers {
+                        player: id,
+                        number,
+                        steered,
+                    });
+                }
+            }
             Some(Loose::Say(packet)) => self.spread(id, packet),
-            Some(Loose::Stood(_) | Loose::Voice(_)) | None => {
+            Some(Loose::Stood(_) | Loose::Answers(_) | Loose::Voice(_)) | None => {
                 tracing::debug!(player = id, "Unreadable datagram")
             }
         }
@@ -675,6 +746,16 @@ impl Delivery {
             let bytes = encode(&Loose::Stood(stood));
             self.host.send_loose(player, &bytes, now);
         }
+        let mut answers: BTreeMap<u32, Vec<Answered>> = BTreeMap::new();
+        for (player, answered) in std::mem::take(&mut self.answers) {
+            answers.entry(player).or_default().push(answered);
+        }
+        for (player, answers) in answers {
+            for some in answers.chunks(MAX_ANSWERED) {
+                let bytes = encode(&Loose::Answers(some.to_vec()));
+                self.host.send_loose(player, &bytes, now);
+            }
+        }
         for passed in std::mem::take(&mut self.calls) {
             let everywhere = self.everywhere.contains_key(&passed.net);
             let players = self.players.iter().filter(|(id, player)| match passed.to {
@@ -723,11 +804,30 @@ impl Delivery {
         self.times.state += lap(&mut since);
     }
 
+    /// Keep what is new in the logs for all players. Of a log that began again
+    /// nobody needs what was before.
+    fn keep_logs(&mut self, pieces: Vec<Piece>) {
+        let since = self.since;
+        for piece in pieces {
+            let next = self.log_numbers.len();
+            let number = *self.log_numbers.entry(piece.log.clone()).or_insert(next);
+            if matches!(piece.said, Said::Anew(_)) {
+                for player in self.players.values_mut() {
+                    let heard = self.logs[..player.logs].iter();
+                    player.logs = heard.filter(|(of, _)| *of != number).count();
+                }
+                self.logs.retain(|(of, _)| *of != number);
+            }
+            let message = encode(&ServerMessage::Log { since, piece });
+            self.logs.push((number, message));
+        }
+    }
+
     /// Tell the players what they have not heard of the logs, no faster than
     /// it gets there.
     fn tell_logs(&mut self) {
         for (id, player) in &mut self.players {
-            while let Some(piece) = self.logs.get(player.logs) {
+            while let Some((_, piece)) = self.logs.get(player.logs) {
                 if self.host.queued(*id, Channel::Bulk) > MAX_LOGS_QUEUED {
                     break;
                 }
@@ -865,3 +965,6 @@ fn together<'a>(messages: impl Iterator<Item = &'a [u8]>) -> impl Iterator<Item 
     }
     joined.into_iter()
 }
+
+#[cfg(test)]
+mod tests;

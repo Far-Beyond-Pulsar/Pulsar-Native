@@ -6,10 +6,9 @@
 
 use std::path::{Path, PathBuf};
 use std::time::Duration;
+use ui_common::tokens;
 
-use gpui::{
-    App, Context, IntoElement, Render, Task, UpdateGlobal as _, Window, div, prelude::*, px,
-};
+use gpui::{App, Context, IntoElement, Render, Task, UpdateGlobal as _, Window, div, prelude::*};
 use ui::{ActiveTheme as _, Icon, IconName, h_flex};
 use ui_shell::editor_tools::{
     AccountMenuItemRegistration, EditorToolRegistration, ProjectOpenedRegistration,
@@ -207,7 +206,7 @@ impl Render for GitSyncIndicator {
                     .py_1()
                     .bg(danger.opacity(0.18))
                     .text_color(danger)
-                    .child(Icon::new(IconName::ArrowDown).size(px(14.)))
+                    .child(Icon::new(IconName::ArrowDown).size(tokens::ICON_BUTTON))
                     .child(behind.to_string())
                     .on_click(cx.listener(|this, _, _, cx| this.open_manager(cx))),
             )
@@ -222,7 +221,7 @@ impl Render for GitSyncIndicator {
                     .py_1()
                     .bg(success.opacity(0.18))
                     .text_color(success)
-                    .child(Icon::new(IconName::ArrowUp).size(px(14.)))
+                    .child(Icon::new(IconName::ArrowUp).size(tokens::ICON_BUTTON))
                     .child(ahead.to_string())
                     .on_click(cx.listener(|this, _, _, cx| this.open_manager(cx))),
             )

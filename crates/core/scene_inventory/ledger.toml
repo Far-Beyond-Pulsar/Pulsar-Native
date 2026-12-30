@@ -70,11 +70,11 @@ category = "Scripting"
 world_registered = true
 own_gpu_columns = false
 owner = "pulsar_class::native_script"
-disposition = "non-render: native script attachment; typed VM adapters. Declared with declare_unfinished_component! (tracked in #1079): the properties card shows the reason and issue, and the first attach logs them once"
+disposition = "non-render: native script attachment; typed VM adapters. Its lifecycle table (pulsar_game::placed_actors) runs the actor of a script crate it names"
 target_contract = "Phase 3; 02-typed-reflection-and-writes.md"
-test = "crates/core/pulsar_class/src/native_script.rs (native_script_component_is_declared_unfinished); crates/core/scene_inventory/tests/ledger.rs (unfinished_rows_match_unfinished_declarations); tracked in #1079"
-status = "unfinished"
-notes = "Attach, edit, save and undo are typed; nothing at runtime spawns the native actor it names."
+test = "crates/core/pulsar_game/src/placed_actors.rs (a_placed_actor_plays_and_ends_with_its_component)"
+status = "verified"
+notes = "Attach, edit, save and undo are typed; a crate offers its actor types with TickLoop::offer_native_actor."
 
 
 
@@ -566,7 +566,7 @@ status = "unverified"
 [[buffer]]
 key = "object_frame"
 producers = ["ObjectFrame"]
-consumers = ["engine_backend"]
+consumers = ["helio-scene-join"]
 owner = "ObjectFrame"
 disposition = "keep: the kind's own, moved with it into its plugin (plugin-migration.md Phases B and C)"
 target_contract = "Phase C; plugin-migration.md"
@@ -576,7 +576,7 @@ status = "unverified"
 [[buffer]]
 key = "object_parent"
 producers = ["ObjectParent"]
-consumers = ["engine_backend"]
+consumers = ["helio-scene-join"]
 owner = "ObjectParent"
 disposition = "keep: the kind's own, moved with it into its plugin (plugin-migration.md Phases B and C)"
 target_contract = "Phase C; plugin-migration.md"
@@ -1037,7 +1037,7 @@ status = "unverified"
 [[site]]
 pattern = "change-cursor"
 file = "crates/editor/ui_level_editor/src/core/scene_edit/objects.rs"
-count = 12
+count = 14
 owner = "ui_level_editor::scene_edit::objects (HierarchyWatch)"
 disposition = "keep: the hierarchy panel's independent cursors over the components its rows are built from, with one for Selected; a poll with no change rebuilds nothing, a transform write is not followed, and an overflowed journal or replaced world counts as a change"
 target_contract = "Phase 5; 04-state-notifications.md"
@@ -1342,3 +1342,12 @@ target_contract = "Phase 6; 03-gpu-reflection-and-rendering.md"
 test = "crates/renderer/helio/crates/passes/3d/helio-pass-wind/tests/wind.rs"
 status = "verified"
 
+[[site]]
+pattern = "change-cursor"
+file = "crates/editor/ui_level_editor/src/ui/world_settings/watch.rs"
+count = 7
+owner = "ui_level_editor::ui::world_settings::watch (WorldSettingsWatch)"
+disposition = "keep: the World Settings panel's cursors over which objects there are, their names and attachments, and the classes it shows; it draws again only when one of those changes, and an overflowed journal counts as a change"
+target_contract = "Phase 5; 04-state-notifications.md"
+test = "crates/editor/ui_level_editor/src/ui/world_settings/watch_tests.rs (only_what_world_settings_shows_draws_it_again)"
+status = "verified"

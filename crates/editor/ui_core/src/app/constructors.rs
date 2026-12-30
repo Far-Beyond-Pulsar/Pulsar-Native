@@ -5,7 +5,9 @@
 //! `command_palette_setup.rs` for the palette).
 
 use gpui::{Context, Window};
+use rust_i18n::t;
 use std::path::PathBuf;
+use ui::{notification::Notification, ContextModal as _};
 
 use super::command_palette_setup::register_command_palette;
 use super::construction::{
@@ -75,6 +77,8 @@ impl PulsarApp {
         super::script_problems::watch(drawers.problems_drawer.clone(), cx);
         // Performance, project and editor findings, and the plugins' checks.
         super::findings::watch(cx);
+        announce_crash_report(window, cx);
+        announce_survived_panics(window, cx);
 
         subscribe_drawer_events(
             &drawers.file_manager_drawer,
@@ -225,4 +229,46 @@ impl PulsarApp {
     pub fn workspace_root(&self) -> Option<&PathBuf> {
         self.state.project_path.as_ref()
     }
+}
+
+/// Say once that an earlier run left a crash report; the Problems panel has
+/// it. Deferred: the window's root, which holds notifications, is made after
+/// this view.
+fn announce_crash_report(window: &mut Window, cx: &mut Context<PulsarApp>) {
+    if !engine_fs::crash_reports::take_announcement() {
+        return;
+    }
+    window.defer(cx, |window, cx| {
+        window.push_notification(
+            Notification::warning(t!("Notification.Message.CrashReport").to_string())
+                .title(t!("Notification.Title.CrashReport").to_string()),
+            cx,
+        );
+    });
+}
+
+/// Say that something panicked and the editor went on, whenever it happens;
+/// the Problems panel has the report.
+fn announce_survived_panics(window: &mut Window, cx: &mut Context<PulsarApp>) {
+    struct SurvivedPanic;
+    const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(1);
+    cx.spawn_in(window, async move |this, cx| loop {
+        cx.background_executor().timer(LOOK_EVERY).await;
+        let told = this.update_in(cx, |_, window, cx| {
+            if !engine_fs::crash_reports::take_panic_announcement() {
+                return;
+            }
+            window.push_notification(
+                Notification::error(t!("Notification.Message.SurvivedPanic").to_string())
+                    .id::<SurvivedPanic>()
+                    .title(t!("Notification.Title.SurvivedPanic").to_string())
+                    .autohide(false),
+                cx,
+            );
+        });
+        if told.is_err() {
+            return;
+        }
+    })
+    .detach();
 }

@@ -145,6 +145,22 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
              place; a save or a discard deletes a level's copy",
         ),
     ),
+    // The player's graphics options from games played from the project: one
+    // small file, replaced on each save.
+    at(
+        "player_graphics.json",
+        Policy::UserData {
+            warn_bytes: MIB,
+        },
+    ),
+    // The keys the player chose in games played from the project: one small
+    // file, replaced on each change.
+    at(
+        "player_keys.json",
+        Policy::UserData {
+            warn_bytes: MIB,
+        },
+    ),
     // Games saved while playing in the editor or running from the project.
     at(
         "saves",
@@ -214,6 +230,11 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
 pub const USER_LOCATIONS: &[Location] = &[
     // One folder per run; each run's log is a `CappedLog`.
     at("logs", capped(256 * MIB, 30, 5, HOUR)),
+    // Reports of runs that crashed, one folder each (`crash_reports`).
+    at("crash-reports", capped(256 * MIB, 20, 3, HOUR)),
+    // One marker per running editor, and the dump of one that crashed; the
+    // next start turns those into a report.
+    at("sessions", capped(256 * MIB, 64, 16, DAY)),
     // The MCP servers' endpoint files, one per editor process with MCP on,
     // removed when its server stops; a killed process leaves its file.
     at("mcp", capped(MIB, 32, 8, DAY)),

@@ -821,6 +821,9 @@ impl ObjectTypeFieldsSection {
                     .trigger(
                         ui::button::Button::new("add-component-btn")
                             .icon(IconName::Plus)
+                            .tooltip(
+                                rust_i18n::t!("LevelEditor.Properties.AddComponent").into_owned(),
+                            )
                             .xsmall()
                             .ghost(),
                     )

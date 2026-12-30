@@ -24,6 +24,8 @@
 //! (`PieHost::events_snapshot`, polled a few times a second).
 
 mod drive;
+#[cfg(test)]
+mod input_tests;
 mod pump;
 mod running;
 mod screenshot;
@@ -65,7 +67,7 @@ pub struct GameViewport {
     captured: bool,
     /// Shift and Ctrl as last forwarded to the game: GPUI reports them only
     /// as modifier changes, never as keys.
-    modifiers_down: [bool; 2],
+    modifiers_down: [bool; 3],
     /// The keys and mouse buttons the game was told are down.
     held: Vec<InputEvent>,
     /// Where the panel was last painted, in window coordinates: pointer
@@ -129,7 +131,7 @@ impl GameViewport {
             display_refresh_millihertz: Default::default(),
             last_frame: Instant::now(),
             captured: false,
-            modifiers_down: [false; 2],
+            modifiers_down: [false; 3],
             held: Vec::new(),
             bounds: Default::default(),
             was_active: false,
@@ -203,7 +205,7 @@ impl GameViewport {
                 .overflow_hidden()
                 .child(text)
         };
-        let mut list = div().flex().flex_col().gap(px(2.0));
+        let mut list = div().flex().flex_col().gap_0p5();
         match &self.events {
             None => {
                 list = list.child(row(
@@ -266,7 +268,12 @@ impl GameViewport {
     /// holds down is let go in the game, which hears nothing more of it.
     fn release(&mut self) {
         self.captured = false;
-        self.modifiers_down = [false; 2];
+        self.let_go();
+    }
+
+    /// Let go, in the game, of every key and mouse button it was told is down.
+    fn let_go(&mut self) {
+        self.modifiers_down = [false; 3];
         for held in std::mem::take(&mut self.held) {
             self.forward(InputEvent { pressed: 0, ..held });
         }
@@ -336,17 +343,36 @@ impl GameViewport {
                     delta: 0.0,
                 });
             }
+            // What it types, a held key's repeats included.
+            for c in event
+                .keystroke
+                .key_char
+                .iter()
+                .flat_map(|typed| typed.chars())
+            {
+                self.forward(InputEvent {
+                    kind: input_kind::TEXT,
+                    x: 0.0,
+                    y: 0.0,
+                    button_or_key: u32::from(c),
+                    pressed: 0,
+                    delta: 0.0,
+                });
+            }
             cx.stop_propagation();
         }
     }
 
-    /// Shift and Ctrl reach the game as the keys `ShiftLeft` (60) and
-    /// `ControlLeft` (55), down and up, while the tab is captured.
+    /// Shift, Ctrl and Alt reach the game as the keys `ShiftLeft` (60),
+    /// `ControlLeft` (55) and `AltLeft` (50), down and up, while the tab is
+    /// captured. AltGr is Ctrl with Alt, and types.
     fn forward_modifiers(&mut self, modifiers: Modifiers) {
-        for (slot, (down, code)) in [(modifiers.shift, 60u32), (modifiers.control, 55u32)]
-            .into_iter()
-            .enumerate()
-        {
+        let keys = [
+            (modifiers.shift, 60u32),
+            (modifiers.control, 55u32),
+            (modifiers.alt, 50u32),
+        ];
+        for (slot, (down, code)) in keys.into_iter().enumerate() {
             if self.modifiers_down[slot] != down {
                 self.modifiers_down[slot] = down;
                 self.forward(InputEvent {
@@ -418,6 +444,24 @@ impl GameViewport {
         if !self.captured {
             return;
         }
+        self.button_up(event);
+        cx.stop_propagation();
+    }
+
+    /// A button came up outside the panel. When it went down in the game, the
+    /// game hears it; the rest of the editor does in any case.
+    fn on_mouse_up_out(&mut self, event: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
+        let button = Self::button_index(event.button);
+        if self
+            .held
+            .iter()
+            .any(|held| (held.kind, held.button_or_key) == (input_kind::MOUSE_BUTTON, button))
+        {
+            self.button_up(event);
+        }
+    }
+
+    fn button_up(&mut self, event: &MouseUpEvent) {
         self.forward_pointer(event.position);
         let (x, y) = self.pointer_fraction(event.position);
         self.forward(InputEvent {
@@ -428,7 +472,6 @@ impl GameViewport {
             pressed: 0,
             delta: 0.0,
         });
-        cx.stop_propagation();
     }
 
     fn on_mouse_move(
@@ -713,6 +756,11 @@ impl Render for GameViewport {
         if self.captured && !self.focus_handle.is_focused(window) {
             self.release();
         }
+        // Another window is in front, and hears what is held come up. The
+        // window renders again when it stops being the active one.
+        if !self.held.is_empty() && !window.is_window_active() {
+            self.let_go();
+        }
         self.poll_status(window, cx);
         self.ensure_surface(window);
         if self.display_refresh_millihertz.load(Ordering::Relaxed) == 0 {
@@ -752,6 +800,9 @@ impl Render for GameViewport {
             .on_mouse_up(MouseButton::Left, cx.listener(Self::on_mouse_up))
             .on_mouse_up(MouseButton::Right, cx.listener(Self::on_mouse_up))
             .on_mouse_up(MouseButton::Middle, cx.listener(Self::on_mouse_up))
+            .on_mouse_up_out(MouseButton::Left, cx.listener(Self::on_mouse_up_out))
+            .on_mouse_up_out(MouseButton::Right, cx.listener(Self::on_mouse_up_out))
+            .on_mouse_up_out(MouseButton::Middle, cx.listener(Self::on_mouse_up_out))
             .on_mouse_move(cx.listener(Self::on_mouse_move))
             .on_scroll_wheel(cx.listener(Self::on_scroll))
             .child(surface_el)

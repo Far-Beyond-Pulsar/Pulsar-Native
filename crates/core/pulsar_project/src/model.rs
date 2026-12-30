@@ -53,6 +53,9 @@ pub struct ProjectModel {
     pub code: Option<GameCode>,
     /// Classes compiled to Rust, sorted by module name.
     pub classes: Vec<RustClass>,
+    /// Whether the project has a toolchain file of its own, which the
+    /// generator then leaves in charge.
+    pub own_toolchain: bool,
     /// What is wrong but does not stop the game building (an unresolved
     /// plugin requirement, a class set to Rust that has no compiled module).
     pub problems: Vec<String>,
@@ -281,6 +284,7 @@ impl ProjectModel {
         let classes = rust_classes(project_root, &mut problems);
 
         Ok(Self {
+            own_toolchain: crate::toolchain::project_has_own(project_root),
             bin: package.clone(),
             package,
             lib,

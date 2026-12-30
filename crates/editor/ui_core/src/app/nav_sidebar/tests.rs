@@ -774,6 +774,12 @@ fn content_tree(ed: &mut Editor, root: &Path, shots: &Screenshots, cx: &mut Test
     ed.nav
         .update(&mut ed.cx, |nav, cx| nav.finish_path_rename(cx));
     let duel = maps.join("Duel.level");
+    // What names the level is looked up on another thread first.
+    let started = std::time::Instant::now();
+    while !duel.exists() && started.elapsed() < std::time::Duration::from_secs(20) {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        ed.cx.run_until_parked();
+    }
     assert!(duel.exists() && !arena.exists());
     assert_eq!(
         ed.nav
@@ -823,6 +829,12 @@ fn content_tree(ed: &mut Editor, root: &Path, shots: &Screenshots, cx: &mut Test
     ed.nav.update_in(&mut ed.cx, |nav, window, cx| {
         nav.delete_path(materials.join("Duel.level"), window, cx)
     });
+    // It looks for what refers to the file on a background thread first.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    while materials.join("Duel.level").exists() && std::time::Instant::now() < deadline {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+        ed.cx.run_until_parked();
+    }
     assert!(!materials.join("Duel.level").exists());
     // Its notification, which offers to undo the delete, hides itself.
     ed.cx

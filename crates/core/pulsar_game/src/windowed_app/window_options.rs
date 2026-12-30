@@ -12,22 +12,28 @@ use winit::window::{Fullscreen, Window};
 
 use super::gpu_work::GpuWork;
 use super::{cap_interval, GameWindow, PulsarApp, BACKGROUND_FRAME};
-use crate::game_control::{Display, WindowMode, WindowRequest};
+use crate::game_control::{Display, WindowMode, WindowRequest, WindowState};
 
 impl PulsarApp {
-    /// The game's vsync choice for every window, and the first one's place,
-    /// size and display.
+    /// The game's vsync and HDR choices for every window, and the first one's
+    /// place, size and display.
     pub(super) fn follow_window_options(&mut self, event_loop: &ActiveEventLoop) {
-        if let Some(on) = self.control.vsync() {
-            let work = GpuWork::new(self.gpu.loss(), &self.scene_store);
-            for window in self.windows.values_mut() {
-                work.run(|| window.follow_vsync(on));
-            }
+        let vsync = self.control.vsync();
+        let hdr = self.control.hdr().unwrap_or(self.project_hdr);
+        let work = GpuWork::new(self.gpu.loss(), &self.scene_store);
+        for window in self.windows.values_mut() {
+            work.run(|| {
+                if let Some(on) = vsync {
+                    window.follow_vsync(on);
+                }
+                window.follow_display(self.gpu.adapter(), hdr);
+            });
         }
         let Some(window) = self.primary() else {
             return;
         };
         self.control.set_focus(window.window.has_focus());
+        self.control.set_window_state(window.state());
         if let Some(request) = self.control.take_window_request() {
             place_window(&window.window, &request);
             self.control.set_displays(displays(event_loop));
@@ -64,6 +70,27 @@ impl PulsarApp {
 }
 
 impl GameWindow {
+    /// What the game's options menu shows.
+    fn state(&self) -> WindowState {
+        let mode = match self.window.fullscreen() {
+            None => WindowMode::Windowed,
+            Some(Fullscreen::Borderless(_)) => WindowMode::Borderless,
+            Some(Fullscreen::Exclusive(_)) => WindowMode::Exclusive,
+        };
+        WindowState {
+            mode,
+            size: self.window.inner_size().into(),
+            vsync: matches!(
+                self.surface_config.present_mode,
+                wgpu::PresentMode::Fifo
+                    | wgpu::PresentMode::FifoRelaxed
+                    | wgpu::PresentMode::AutoVsync
+            ),
+            hdr: self.output.is_hdr(),
+            hdr_available: self.output.is_available(),
+        }
+    }
+
     /// Wait for the display's refresh, or show frames with the least delay the
     /// surface offers.
     fn follow_vsync(&mut self, on: bool) {
@@ -135,8 +162,8 @@ fn stand_in_the_middle(window: &Window, monitor: &MonitorHandle, size: [u32; 2])
     let size = size.map(|side| side.max(1));
     let (inner, outer) = (window.inner_size(), window.outer_size());
     let framed = [
-        size[0] + outer.width.saturating_sub(inner.width),
-        size[1] + outer.height.saturating_sub(inner.height),
+        size[0].saturating_add(outer.width.saturating_sub(inner.width)),
+        size[1].saturating_add(outer.height.saturating_sub(inner.height)),
     ];
     // The size it got at once, if it did, is told by a resize event too.
     let _ = window.request_inner_size(PhysicalSize::<u32>::from(size));
@@ -171,7 +198,9 @@ fn mode_rank(
     refresh_millihertz: u32,
     bits: u16,
 ) -> (u32, Reverse<(u32, u16)>) {
-    let off = size[0].abs_diff(wanted[0]) + size[1].abs_diff(wanted[1]);
+    let off = size[0]
+        .abs_diff(wanted[0])
+        .saturating_add(size[1].abs_diff(wanted[1]));
     (off, Reverse((refresh_millihertz, bits)))
 }
 

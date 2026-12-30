@@ -105,7 +105,7 @@ impl SettingsScreen {
             .gap_1()
             .child(
                 div()
-                    .text_xl()
+                    .text_lg()
                     .font_weight(gpui::FontWeight::SEMIBOLD)
                     .child(page.title.clone()),
             )

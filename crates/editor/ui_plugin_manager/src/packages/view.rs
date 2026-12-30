@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::path::PathBuf;
+use ui_common::tokens;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -875,9 +876,9 @@ impl PluginManagerWindow {
         banners
     }
 
-    fn review_code_button(
+    pub(crate) fn review_code_button(
         &self,
-        element: &'static str,
+        element: impl Into<ElementId>,
         package: &str,
         cx: &mut Context<Self>,
     ) -> Button {
@@ -1216,12 +1217,13 @@ impl PluginManagerWindow {
             text_line(text.into_owned(), cx)
         }));
         body.push(heading(t!("Packages.Code.Crates").into_owned(), cx));
-        if review.crates.is_empty() {
+        let crates = review.all_crates();
+        if crates.is_empty() {
             body.push(text_line(t!("Packages.Code.NoCrates").into_owned(), cx));
         }
-        body.extend(review.crates.iter().map(|line| {
+        body.extend(crates.iter().map(|line| {
             div()
-                .font_family("monospace")
+                .font_family(tokens::MONO)
                 .child(text_line(line.clone(), cx))
                 .into_any_element()
         }));
@@ -1723,7 +1725,7 @@ fn render_incoming(n: usize, incoming: &Incoming, cx: &App) -> AnyElement {
                 .w_full()
                 .gap_3()
                 .justify_between()
-                .font_family("monospace")
+                .font_family(tokens::MONO)
                 .child(text_line(path.clone(), cx))
                 .child(text_line(size(*bytes), cx))
         });

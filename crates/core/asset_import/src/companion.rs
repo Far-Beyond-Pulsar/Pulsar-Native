@@ -10,10 +10,11 @@ use std::path::{Path, PathBuf};
 
 use plugin_editor_api::{
     CompanionOutput, ImportCompanion, ImportCompanionContext, ImportOffer, ImportProbe,
-    SourceImage, SourceImageRole, SourceSurface,
+    SourceImage, SourceImageRole, SourceLamp, SourceSurface,
 };
 
 use crate::db::{relative_key, ImportOutput};
+use crate::model_class::Made;
 
 /// A plugin's import companion, added in its root's build (linked or in a
 /// plugin library alike).
@@ -215,7 +216,7 @@ pub fn complete_from_siblings(
 
 /// Whether an image for `has` already gives what one for `role` would: a
 /// packed roughness and metalness map is both of the separate ones.
-fn covers(has: SourceImageRole, role: SourceImageRole) -> bool {
+pub fn covers(has: SourceImageRole, role: SourceImageRole) -> bool {
     use SourceImageRole::{Metallic, MetallicRoughness, Roughness};
     has == role
         || matches!(
@@ -225,7 +226,7 @@ fn covers(has: SourceImageRole, role: SourceImageRole) -> bool {
 }
 
 /// Run the registered companions named in `ids`. A companion that fails is
-/// logged and skipped: the import itself has already succeeded.
+/// skipped and told in `missing`: the import itself has already succeeded.
 ///
 /// Returns what they wrote, project-relative, and the surface slot each
 /// output is the suggested default for.
@@ -235,6 +236,7 @@ pub fn run_companions(
     source: &Path,
     native_asset: &Path,
     surfaces: &[SourceSurface],
+    missing: &mut Vec<String>,
 ) -> (Vec<ImportOutput>, Vec<(u32, String)>) {
     let context = ImportCompanionContext {
         project_root,
@@ -248,7 +250,7 @@ pub fn run_companions(
         let written: Vec<CompanionOutput> = match companion.run(&context) {
             Ok(written) => written,
             Err(error) => {
-                tracing::warn!("import companion '{}' failed: {error}", companion.id());
+                missing.push(format!("{}: {error}", companion.id()));
                 continue;
             }
         };
@@ -267,6 +269,24 @@ pub fn run_companions(
         }
     }
     (outputs, assignments)
+}
+
+/// What each registered companion named in `ids` makes of the source's lamps.
+/// One that fails is logged and left out, as if it had not run.
+pub fn components_of(ids: &[String], lamps: &[SourceLamp]) -> Vec<Made> {
+    companions()
+        .filter(|companion| ids.iter().any(|id| id == companion.id()))
+        .filter_map(|companion| match companion.components(lamps) {
+            Ok(components) => Some(Made {
+                maker: companion.id().to_owned(),
+                components,
+            }),
+            Err(error) => {
+                tracing::warn!("import companion '{}' failed: {error}", companion.id());
+                None
+            }
+        })
+        .collect()
 }
 
 #[cfg(test)]

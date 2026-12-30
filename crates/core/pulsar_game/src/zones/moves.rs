@@ -33,7 +33,9 @@ use engine_backend::scene::level_streaming::layers::{Done, Here};
 use serde::{Deserialize, Serialize};
 
 use super::map::{Zone, ZoneMap};
+use super::search::Ask;
 use super::Heard;
+use crate::logs::rules::Says;
 
 /// What the servers of two zones say to each other about what moves.
 #[derive(Clone, Debug, PartialEq, Eq, Encode, Decode)]
@@ -49,6 +51,8 @@ pub(crate) enum Word {
         /// last parcel from there this side's store has.
         yours: u64,
         kept: u64,
+        /// It knew the other side with an earlier store.
+        again: bool,
     },
     Parcel {
         number: u64,
@@ -69,6 +73,10 @@ pub(crate) enum Word {
     Layers(Here),
     /// From the first zone: what all have done.
     LayersDone(Done),
+    /// Of the logs of components (`tick::zones::logs`).
+    Log(Says),
+    /// Of the search for players (`tick::zones::search`).
+    Search(Ask),
 }
 
 /// How a level is divided among zones (`tick::zones::part`). Raise it when that
@@ -85,6 +93,16 @@ pub(crate) struct Own {
     pub life: u64,
     /// The [`DIVISION`] of the game that began the store.
     pub division: u32,
+    /// Counts how often another zone was met with a store that this one did not
+    /// know. It begins at 1: a player who went on is remembered with the count
+    /// of that time, and older games did not write one.
+    pub others_began: u64,
+    /// The store began while others may have known this zone with an earlier one,
+    /// and not all have said yet.
+    pub may_be_anew: bool,
+    /// Another zone knew this one with an earlier store: what that had is
+    /// forgotten here.
+    pub is_anew: bool,
 }
 
 /// What the store knows of another zone.
@@ -96,6 +114,8 @@ pub(crate) struct Known {
     pub last: u64,
     /// The number of the last parcel from it that is in this world.
     pub came: u64,
+    /// It had another store before that one.
+    pub again: bool,
 }
 
 /// What a store has of its zone and the others.
@@ -198,6 +218,9 @@ impl Moves {
             ground: map.identity(),
             life,
             division: DIVISION,
+            others_began: 1,
+            may_be_anew: map.zones().any(|zone| zone != me),
+            is_anew: false,
         };
         let mut kept = kept.unwrap_or_else(|| Kept {
             own: own.clone(),
@@ -217,6 +240,7 @@ impl Moves {
         if kept.own.division != own.division {
             return Err(ZoneError::OtherDivision);
         }
+        kept.own.others_began = kept.own.others_began.max(1);
         let others = map.zones().filter(|zone| *zone != me).map(|zone| {
             let known = kept.known.remove(map.name(zone)).unwrap_or_default();
             let other = Other {
@@ -346,6 +370,7 @@ impl Moves {
             life: self.own.life,
             yours: other.known.life,
             kept: other.kept,
+            again: other.known.again,
         })
     }
 
@@ -371,18 +396,24 @@ impl Moves {
                 life,
                 yours,
                 kept,
+                again,
             } => {
                 if ground != self.own.ground {
                     return Err(ZoneError::OtherGround);
                 }
+                if again || (yours != 0 && yours != self.own.life) {
+                    self.own.is_anew = true;
+                }
                 if other.known.life != life {
                     if other.known.life != 0 {
+                        other.known.again = true;
                         tracing::warn!(
                             zone = other.name,
                             "This zone began anew, with another store"
                         );
                     }
                     other.known.life = life;
+                    self.own.others_began += 1;
                     // Its numbers begin again, also for the cut on its way.
                     (other.known.came, other.kept) = (0, 0);
                     // That cut still has what goes there.
@@ -416,7 +447,11 @@ impl Moves {
                 other.known.came = number;
                 Ok(Some(bytes))
             }
-            Word::Shared { .. } | Word::Layers(_) | Word::LayersDone(_) => Ok(None),
+            Word::Shared { .. }
+            | Word::Layers(_)
+            | Word::LayersDone(_)
+            | Word::Log(_)
+            | Word::Search(_) => Ok(None),
         }
     }
 
@@ -471,6 +506,29 @@ impl Moves {
         };
         let waits = self.others.iter().filter(waits);
         waits.map(|(zone, _)| *zone).collect()
+    }
+
+    /// How often another zone was met with a store that was new to this one: who
+    /// went on from here before the last time may be in none.
+    pub fn others_began(&self) -> u64 {
+        self.own.others_began
+    }
+
+    /// Whether this store may have begun after an earlier one was lost, so that
+    /// somebody it does not know may be in another zone. One that is new cannot
+    /// know that until every zone has said whether it knew an earlier one.
+    pub fn may_have_forgotten(&mut self, map: &ZoneMap) -> bool {
+        let mut others = self.others.iter();
+        if others.all(|(zone, other)| other.known.life != 0 || map.rests(*zone)) {
+            self.own.may_be_anew = false;
+        }
+        self.own.may_be_anew || self.own.is_anew
+    }
+
+    /// What is on its way from here, or waits to be.
+    pub fn parcels(&self) -> impl Iterator<Item = &[u8]> {
+        let parcels = self.others.values().flat_map(|other| &other.parcels);
+        parcels.map(|parcel| &*parcel.bytes)
     }
 
     /// How many parcels this store may have: those on their way, those that wait

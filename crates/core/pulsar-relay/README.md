@@ -4,13 +4,13 @@ The server through which people who can't reach each other directly edit one pro
 carries the session's messages between them (`CollabFrame`, project files), helps two machines connect directly, and delivers
 notifications. What a session is: [`docs/public/docs/engine-dev/multiplayer/project-sessions.md`](../../../docs/public/docs/engine-dev/multiplayer/project-sessions.md).
 
-It is a program of its own and knows nothing of the editor. Games don't use it yet.
+It is a program of its own and knows nothing of the editor. Games don't use it: what helps their players find each other is a plugin's, such as
+[`plugins/vendor/relay`](../../../plugins/vendor/relay).
 
 | Port | What |
 |---|---|
 | 8080 (HTTP) | sessions, health, metrics, notifications, and the WebSocket at `/ws` or `/v1/signaling` that carries a session |
 | 8443 (UDP) | QUIC relay for two machines that can't connect directly |
-| 7000 (UDP) | hole punching |
 
 ## Run it
 
@@ -23,8 +23,8 @@ Each option is a flag, an environment variable or a key of the JSON or TOML file
 
 | Variable | What | Default |
 |---|---|---|
-| `PULSAR_HTTP_BIND`, `PULSAR_QUIC_BIND`, `PULSAR_UDP_BIND` | addresses | ports above, every interface |
-| `PULSAR_JWT_SECRET` | signs session tokens. **Set your own on a server** | a public placeholder |
+| `PULSAR_HTTP_BIND`, `PULSAR_QUIC_BIND` | addresses | ports above, every interface |
+| `PULSAR_JWT_SECRET` | signs the sign-in for notifications, for an hour. Set your own (`openssl rand -base64 32`) so that people stay signed in when the relay restarts; several relays behind one address need the same | made at start |
 | `PULSAR_TLS_CERT`, `PULSAR_TLS_KEY` | certificate; without one it makes its own, for development only | none |
 | `PULSAR_SERVER_ED25519_KEY` | the server's identity, 32 bytes in hex | made at start |
 | `PULSAR_DATABASE_URL` | PostgreSQL, to keep sessions (`schema.sql`) | none: sessions are in memory |
@@ -44,10 +44,13 @@ Each option is a flag, an environment variable or a key of the JSON or TOML file
 
 ## Security
 
+Anybody may create a session, so one address may create ten at once and then ten a minute, and the relay keeps at most
+`max_sessions` (10,000). Beyond that it answers 429 or 503. Behind a proxy, it takes the address from the last entry of
+`X-Forwarded-For`, and only from a proxy in a private network.
+
 The editors encrypt a session from one person to the other with a key made from its password (`crates/editor/project_session/src/link.rs`),
 so the relay carries what it can't read. It does see who is in which session, when, and how much they send.
 
 ## Deploy
 
-`Dockerfile` and `kubernetes/` (set the secrets in `deployment.yaml`). Open UDP 8443 and 7000 as well as the HTTP port. If hole
-punching fails between two people, the session still works through the relay.
+`Dockerfile` and `kubernetes/` (set the secrets in `deployment.yaml`). Open UDP 8443 as well as the HTTP port.

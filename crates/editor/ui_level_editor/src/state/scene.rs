@@ -134,6 +134,9 @@ pub struct SceneDomain {
     pub shared_level: crate::core::collab::session::SharedLevel,
     /// Why a command did nothing, for the panel to show as a notification.
     pub pending_notice: Option<String>,
+    /// What the panel has to do because another program changed the level's
+    /// file.
+    pub(crate) pending_ask: Option<super::outside::Ask>,
     /// Shared with every snapshot that is still to be written.
     pub(crate) saving: Arc<()>,
     /// Shared with whoever needs the level to stay as it is
@@ -281,6 +284,7 @@ impl Default for SceneDomain {
             collab: None,
             shared_level: Default::default(),
             pending_notice: None,
+            pending_ask: None,
             unfollowed: Before::default(),
             saving: Arc::default(),
             held: Arc::default(),
@@ -321,6 +325,7 @@ impl SceneDomain {
             collab: self.collab.clone(),
             shared_level: Default::default(),
             pending_notice: None,
+            pending_ask: None,
             unfollowed: Before::default(),
             saving: Arc::default(),
             held: Arc::default(),
@@ -698,8 +703,8 @@ impl SceneDomain {
 
     /// A finished drag of a selection proxy: the kind that holds the sub-objects applies the
     /// move, and the edit that undoes it is one undo step. Whatever happens the proxy is put
-    /// back where its sub-object is. A shared session does not share these edits, so it
-    /// refuses them.
+    /// back where its sub-object is. A shared session refuses it unless a plugin shares
+    /// the object's sub-object edits (`crate::extend::SharedEdits`).
     fn record_instance_move(
         &mut self,
         proxy: Entity,
@@ -725,8 +730,8 @@ impl SceneDomain {
             };
             let id = world.stable_id_of(layer).map(str::to_string);
             let applied = match id {
-                Some(_) if shared => {
-                    tracing::warn!("sub-objects cannot be moved in a shared session yet");
+                Some(_) if shared && !crate::extend::shared_sub_objects(&world, layer) => {
+                    tracing::warn!("these sub-objects cannot be moved in a shared session yet");
                     None
                 }
                 Some(id) => match commit_instance_edit(&mut world, layer, &edit) {
@@ -809,7 +814,7 @@ impl SceneDomain {
                 .clone();
             let id = world.stable_id_of(object).map(str::to_string);
             let applied = match id {
-                Some(id) if !shared => {
+                Some(id) if !shared || crate::extend::shared_sub_objects(&world, object) => {
                     commit_instance_edit(&mut world, object, &InstanceEdit::Delete { set })
                         .ok()
                         .map(|inverse| (id, sub_object_numbering(&world, object), inverse))
@@ -889,9 +894,21 @@ impl SceneDomain {
     /// Commit a plugin's own undo step (a sculpt stroke's appended edits,
     /// without capturing the terrain component).
     pub fn commit_extension_edit(&mut self, edit: Box<dyn crate::extend::ExtensionUndo>) {
-        let mut history = lock(&self.history);
-        history.push(SceneEdit::Extension(edit));
-        history.seal();
+        {
+            let mut history = lock(&self.history);
+            history.push(SceneEdit::Extension(edit));
+            history.seal();
+        }
+        self.share_plugin_edits();
+    }
+
+    /// Send what plugins changed that no node says to the others of a shared
+    /// session. Outside one, the changes are only forgotten as sent.
+    fn share_plugin_edits(&mut self) {
+        let changes = crate::extend::take_shared(&mut self.world_mut());
+        if let Some(session) = &self.collab {
+            session.lock().record_plugin(changes);
+        }
     }
 
     pub fn can_undo(&self) -> bool {
@@ -1133,9 +1150,15 @@ impl SceneDomain {
         session.set_wake(Arc::new(|| {
             let _ = crate::core::collab::wake_channel().0.try_send(());
         }));
-        session
-            .spawn()
-            .map_err(|e| format!("could not start the shared editing thread: {e}"))?;
+        // Changes made before the session are in what a joiner is told, not ops.
+        drop(crate::extend::take_shared(&mut self.world_mut()));
+        // Said before the thread starts: it applies what the others did as it joins.
+        let sharing = |on| crate::extend::shared_edits().for_each(|edits| (edits.sharing)(on));
+        sharing(true);
+        session.spawn().map_err(|e| {
+            sharing(false);
+            format!("could not start the shared editing thread: {e}")
+        })?;
         self.collab = Some(Arc::new(parking_lot::Mutex::new(session)));
         Ok(())
     }
@@ -1144,6 +1167,9 @@ impl SceneDomain {
     pub fn stop_collab(&mut self) {
         if let Some(session) = self.collab.take() {
             session.lock().close();
+            for edits in crate::extend::shared_edits() {
+                (edits.sharing)(false);
+            }
         }
         self.history = new_history();
         self.unfollowed = Before::default();

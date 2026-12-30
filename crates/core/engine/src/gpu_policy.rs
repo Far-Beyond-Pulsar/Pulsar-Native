@@ -177,7 +177,9 @@ fn prompt_continue_without_discrete_gpu(adapters: &[String]) -> bool {
 ///    (the preference itself reaches the renderer through `WgpuOptions`)
 /// 3. If not found, prompts user whether to continue
 /// 4. Exits the application if user declines
-pub fn enforce_discrete_gpu_policy_or_exit() {
+///
+/// With `scripted` it does not ask and continues: nobody is there to answer.
+pub fn enforce_discrete_gpu_policy_or_exit(scripted: bool) {
     // Apple Silicon (M-series) has an integrated GPU that's plenty capable,
     // and the WGPU driver handles power management natively — skip the check.
     if cfg!(all(target_os = "macos", target_arch = "aarch64")) {
@@ -219,9 +221,22 @@ pub fn enforce_discrete_gpu_policy_or_exit() {
         return;
     }
 
+    if scripted {
+        tracing::warn!("No discrete GPU detected; a scripted run continues without asking");
+        return;
+    }
+
+    if probe.adapters.is_empty() {
+        // Nothing to continue with: `build_gpui_application` says so.
+        tracing::warn!("No graphics card was found at all");
+        return;
+    }
+
     tracing::warn!("No discrete GPU detected; prompting user for continue/exit decision");
     if !prompt_continue_without_discrete_gpu(&probe.adapters) {
         tracing::error!("Startup aborted by user because no discrete GPU is available");
+        // Refusing to start is not a crash.
+        engine_fs::crash_reports::finish();
         std::process::exit(1);
     }
 

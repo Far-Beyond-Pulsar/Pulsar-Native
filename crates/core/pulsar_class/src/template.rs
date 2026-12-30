@@ -224,13 +224,17 @@ pub fn apply_diff(class: &str, value: &mut (dyn Any + Send + Sync), patch: &Valu
 /// Where each reflected property of a class sits in the class's serialized
 /// (`to_json`) shape: at the top level, or inside a `#[sub_props]` group.
 pub struct PropertyLayout {
+    class: String,
     paths: Vec<(&'static str, Vec<String>)>,
 }
 
 impl PropertyLayout {
     fn compute(class: &str) -> Self {
         let Some(instance) = REGISTRY.create_instance(class) else {
-            return Self { paths: Vec::new() };
+            return Self {
+                class: class.to_owned(),
+                paths: Vec::new(),
+            };
         };
         let shape = instance.to_json().unwrap_or(Value::Null);
         let shape = shape.as_object().cloned().unwrap_or_default();
@@ -241,10 +245,30 @@ impl PropertyLayout {
                 let value = RUNTIME_TYPE_REGISTRY
                     .serialize_json_for_any((prop.getter)(instance.as_ref()).as_ref())
                     .ok();
-                (prop.name, locate(&shape, prop.name, value.as_ref()))
+                // A class may serialize a value in another form than the type
+                // registry does: an enum by name, not by number.
+                let as_registered = |found: &Value| {
+                    let typed = RUNTIME_TYPE_REGISTRY
+                        .deserialize_json_for_type(prop.type_info, found.clone())
+                        .ok()?;
+                    RUNTIME_TYPE_REGISTRY
+                        .serialize_json_for_any(typed.as_ref())
+                        .ok()
+                };
+                let matches = |found: &Value| match &value {
+                    Some(value) => {
+                        values_equal(found, value)
+                            || as_registered(found).is_some_and(|found| values_equal(&found, value))
+                    }
+                    None => !found.is_object(),
+                };
+                (prop.name, locate(&shape, prop.name, matches))
             })
             .collect();
-        Self { paths }
+        Self {
+            class: class.to_owned(),
+            paths,
+        }
     }
 
     /// The property at JSON path `path`.
@@ -269,22 +293,74 @@ impl PropertyLayout {
             .find(|(n, _)| *n == name)
             .map(|(_, path)| path.as_slice())
     }
+
+    /// The value `data` gives property `name`, in either form component data
+    /// has: grouped, as the class serializes, or flat, one key per property.
+    /// Grouped wins, as in [`normalize_component_data`]. `None` where `data`
+    /// leaves the property at its default.
+    pub fn value_in<'a>(&self, data: &'a Value, name: &str) -> Option<&'a Value> {
+        let grouped = match self.path_of(name) {
+            Some([group, field]) => data.get(group).and_then(|group| group.get(field)),
+            _ => None,
+        };
+        grouped.or_else(|| {
+            data.get(name)
+                .filter(|value| !(value.is_object() && self.is_group(name)))
+        })
+    }
+
+    /// Give property `name` a `value` in `data`: inside its group where `data`
+    /// has that, else flat. The rest of the group stays.
+    pub fn set_value_in(&self, data: &mut Value, name: &str, value: Value) {
+        if !data.is_object() {
+            *data = Value::Object(Map::new());
+        }
+        let Some(data) = data.as_object_mut() else {
+            return;
+        };
+        if let Some([group, field]) = self.path_of(name) {
+            if let Some(Value::Object(fields)) = data.get_mut(group) {
+                let value = self.as_serialized(name, &value).unwrap_or(value);
+                fields.insert(field.clone(), value);
+                if group != name && !self.is_group(name) {
+                    data.remove(name);
+                }
+                return;
+            }
+        }
+        data.insert(name.to_owned(), value);
+    }
+
+    /// `value` of property `name` in the form the class serializes it.
+    fn as_serialized(&self, name: &str, value: &Value) -> Option<Value> {
+        let mut instance = REGISTRY.create_instance(&self.class)?;
+        let property = instance
+            .get_properties()
+            .into_iter()
+            .find(|property| property.name == name)?;
+        let typed = RUNTIME_TYPE_REGISTRY
+            .deserialize_json_for_type(property.type_info, value.clone())
+            .ok()?;
+        (property.setter)(instance.as_mut(), typed);
+        let path = self.path_of(name)?;
+        let mut found = &instance.to_json().ok()?;
+        for part in path {
+            found = found.get(part)?;
+        }
+        Some(found.clone())
+    }
 }
 
-/// The path of property `name` (whose default serializes to `value`) in
-/// `shape`: top level when the field there holds that value, otherwise the
-/// group holding it, otherwise top level.
-fn locate(shape: &Map<String, Value>, name: &str, value: Option<&Value>) -> Vec<String> {
-    let matches = |found: &Value| match value {
-        Some(value) => values_equal(found, value),
-        None => !found.is_object(),
-    };
-    if shape.get(name).is_some_and(matches) {
+/// The path of property `name` in `shape`: top level when the field there
+/// `matches` the property's default, otherwise the group whose field does,
+/// otherwise top level.
+fn locate(shape: &Map<String, Value>, name: &str, matches: impl Fn(&Value) -> bool) -> Vec<String> {
+    if shape.get(name).is_some_and(&matches) {
         return vec![name.to_string()];
     }
     shape
         .iter()
-        .find(|(_, group)| group.get(name).is_some_and(matches))
+        .find(|(_, group)| group.get(name).is_some_and(&matches))
         .map(|(group, _)| vec![group.clone(), name.to_string()])
         .unwrap_or_else(|| vec![name.to_string()])
 }
@@ -395,5 +471,57 @@ mod tests {
         let edited = template(&def(vec![component(2)]));
         assert!(!Arc::ptr_eq(&first, &edited));
         assert_eq!(edited.slot("a").unwrap().default_data, json!({"v": 2}));
+    }
+
+    /// A lamp whose colour group is named like the property in it.
+    fn lamp_layout() -> PropertyLayout {
+        let path = |path: &[&str]| path.iter().map(|part| part.to_string()).collect();
+        PropertyLayout {
+            class: String::new(),
+            paths: vec![
+                ("kind", path(&["kind"])),
+                ("color", path(&["color", "color"])),
+                ("intensity", path(&["color", "intensity"])),
+            ],
+        }
+    }
+
+    #[test]
+    fn a_property_is_read_and_set_in_its_group() {
+        let layout = lamp_layout();
+        let mut data = json!({
+            "__slot_id": "A",
+            "kind": "Spot",
+            "color": { "color": [1.0, 0.5, 0.0], "intensity": 800.0 }
+        });
+        assert_eq!(layout.value_in(&data, "kind"), Some(&json!("Spot")));
+        assert_eq!(layout.value_in(&data, "intensity"), Some(&json!(800.0)));
+        layout.set_value_in(&mut data, "color", json!([0.0, 0.0, 1.0]));
+        layout.set_value_in(&mut data, "kind", json!("Point"));
+        assert_eq!(
+            data,
+            json!({
+                "__slot_id": "A",
+                "kind": "Point",
+                "color": { "color": [0.0, 0.0, 1.0], "intensity": 800.0 }
+            })
+        );
+        // A group without the property leaves it at its default.
+        let sparse = json!({ "color": { "intensity": 2.0 } });
+        assert_eq!(layout.value_in(&sparse, "color"), None);
+    }
+
+    #[test]
+    fn flat_data_stays_flat() {
+        let layout = lamp_layout();
+        let mut data = json!({ "color": [1.0, 1.0, 1.0] });
+        layout.set_value_in(&mut data, "intensity", json!(5.0));
+        layout.set_value_in(&mut data, "color", json!([0.0, 0.0, 1.0]));
+        assert_eq!(data, json!({ "color": [0.0, 0.0, 1.0], "intensity": 5.0 }));
+        assert_eq!(
+            layout.value_in(&data, "color"),
+            Some(&json!([0.0, 0.0, 1.0]))
+        );
+        assert_eq!(layout.value_in(&data, "intensity"), Some(&json!(5.0)));
     }
 }

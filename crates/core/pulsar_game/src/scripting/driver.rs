@@ -114,6 +114,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use pulsar_class::{ClassDefinition, ClassId, ClassInbox, ClassRegistry};
+use pulsar_project_trust::ProjectTrust;
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_runtime::{InstanceRuntimeStats, ScriptRuntime};
 use pulsar_script_vm::{DebugCommand, DebugSnapshot, LibraryId};
@@ -122,7 +123,7 @@ use super::events::ScriptEvents;
 use super::traits::RuntimeTraits;
 use crate::save::format::SaveData;
 use calls::Calls;
-pub(crate) use native_libs::{scan_native_libraries, NativeArtifacts};
+pub(crate) use native_libs::{allowed_native_libraries, NativeArtifacts};
 use possession::Players;
 use pulsar_script_runtime::RuntimeError;
 use roles::{RoleHook, SessionRole};
@@ -148,6 +149,11 @@ pub type ReloadRequests = Arc<Mutex<Vec<pulsar_events::AssetUpdated>>>;
 /// Keeps the script runtime in step with the world. See the module doc.
 pub struct ScriptDriver {
     runtime: ScriptRuntime,
+    /// Which debugger stop is shown (`super::debug`).
+    #[cfg(not(target_arch = "wasm32"))]
+    pub(super) debug_cursor: super::debug::DebugCursor,
+    /// The classes the editor's debugger looked at last.
+    pub(super) debug_classes: Vec<String>,
     project_root: PathBuf,
     registry: ClassRegistry,
     /// Rescan `project_root` when a class is not in the registry (a class
@@ -284,7 +290,10 @@ impl ReadAhead {
             .collect();
         Self {
             definitions,
-            native_libraries: Some(scan_native_libraries(&project_root.join("native"))),
+            native_libraries: Some(allowed_native_libraries(
+                project_root,
+                &ProjectTrust::user(),
+            )),
         }
     }
 }
@@ -336,6 +345,9 @@ impl ScriptDriver {
             modules: ClassModules::default(),
             config,
             inbox: ClassInbox::default(),
+            #[cfg(not(target_arch = "wasm32"))]
+            debug_cursor: Default::default(),
+            debug_classes: Vec::new(),
             own_lifecycle: Some(reconcile::OwnLifecycle::new()),
             tracked: HashMap::new(),
             by_instance: HashMap::new(),

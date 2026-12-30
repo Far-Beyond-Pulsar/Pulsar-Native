@@ -157,7 +157,7 @@ impl ProfileDropdown {
                 .child(
                     div()
                         .text_xs()
-                        .font_weight(gpui::FontWeight::BOLD)
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(accent)
                         .child(initial),
                 )
@@ -168,7 +168,7 @@ impl ProfileDropdown {
             .id("profile-dropdown-trigger")
             .cursor_pointer()
             .rounded_full()
-            .p(px(1.))
+            .p_0p5()
             .hover(|s| s.bg(cx.theme().accent.opacity(0.1)))
             .on_click(cx.listener(|this, _: &ClickEvent, _, cx| {
                 this.is_open = !this.is_open;
@@ -245,8 +245,8 @@ impl ProfileDropdown {
                 .flex_shrink_0()
                 .child(
                     div()
-                        .text_xl()
-                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_lg()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(accent)
                         .child(init),
                 )
@@ -270,7 +270,7 @@ impl ProfileDropdown {
                             .absolute()
                             .bottom(px(-16.))
                             .left(px(16.))
-                            .p(px(3.))
+                            .p_1()
                             .rounded_full()
                             .bg(theme.popover)
                             .child(large_avatar),
@@ -522,7 +522,7 @@ fn tool_sections(
 fn section_label(text: &str, color: gpui::Hsla) -> impl IntoElement {
     div()
         .px_2()
-        .py(px(4.))
+        .py_1()
         .text_xs()
         .font_weight(gpui::FontWeight::SEMIBOLD)
         .text_color(color)
@@ -542,12 +542,12 @@ fn menu_row(
         .gap_2()
         .items_center()
         .px_2()
-        .py(px(6.))
+        .py_1p5()
         .rounded_md()
         .cursor_pointer()
         .hover(|s| s.bg(gpui::Hsla::default().opacity(0.06)))
         .on_click(handler)
-        .child(Icon::new(icon).size(px(14.)).map(|i| {
+        .child(Icon::new(icon).size_4().map(|i| {
             if destructive {
                 i.text_color(gpui::red())
             } else {
@@ -573,7 +573,7 @@ fn benefit_row(text: &str) -> impl IntoElement {
     h_flex()
         .gap_2()
         .items_center()
-        .child(Icon::new(IconName::Check).size(px(12.)))
+        .child(Icon::new(IconName::Check).size_3p5())
         .child(div().text_xs().child(text))
 }
 

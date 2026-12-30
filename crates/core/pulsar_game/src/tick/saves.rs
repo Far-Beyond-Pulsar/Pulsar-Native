@@ -243,6 +243,28 @@ impl TickLoop {
         }
     }
 
+    /// Tell the component systems where the player's own files go, once.
+    pub(super) fn publish_player_folder(&mut self) {
+        use pulsar_component_lifecycle::PlayerFolder;
+        if self
+            .component_runtime
+            .scope()
+            .resource::<PlayerFolder>()
+            .is_some()
+        {
+            return;
+        }
+        // Beside the folder of the saves.
+        let folder = self
+            .save_store()
+            .and_then(|saves| Some(saves.dir().parent()?.to_path_buf()));
+        if let Some(folder) = folder {
+            self.component_runtime
+                .scope_mut()
+                .insert_resource(PlayerFolder(folder));
+        }
+    }
+
     /// Save the game to `slot` at the end of the next tick's script phase
     /// (scripts: at the end of this one's). `GameSaved` says how it went. A
     /// server that keeps its world writes it then, and `slot` only tells the
@@ -350,6 +372,7 @@ impl TickLoop {
         self.saves.played += elapsed;
         let played = self.saves.played.as_secs_f64();
         let store = self.scene_store.read_traced();
+        crate::scripting::graphics_natives::attach(&store.world, &self.control);
         let known = with_session(&store.world, |session| {
             session.play_seconds = played;
             session.store.is_some()
@@ -639,5 +662,24 @@ impl TickLoop {
             (Done::Left { .. }, Ok(())) => {}
             (Done::Left { level }, Err(error)) => self.saves.left.failed(&level, &error),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pulsar_component_lifecycle::PlayerFolder;
+
+    use crate::prelude::{TickLoop, TickMode};
+
+    #[test]
+    fn component_systems_know_where_the_players_files_go() {
+        let home = tempfile::tempdir().unwrap();
+        let mut game = TickLoop::new(TickMode::default(), 0);
+        game.set_save_dir(home.path().join("saves"));
+        game.tick_once();
+        assert_eq!(
+            game.session().scope().resource::<PlayerFolder>(),
+            Some(&PlayerFolder(home.path().to_path_buf()))
+        );
     }
 }

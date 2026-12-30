@@ -11,6 +11,7 @@
 //! | [`objects`] | object queries, creation/removal, hierarchy, name/visibility/transform edits |
 //! | [`components`] | attach/remove/enable/reorder component instances, live property edits |
 //! | [`level_io`] | `.level` file save/load |
+//! | `one_file` | what the file of a level in one file held, for its next save |
 //! | `outside` | following what another program changed in a level's files |
 //! | [`history`] | undo/redo snapshots (editor-owned; SceneDB has no undo) |
 //! | [`classes`] | placed class instances: placement, rebuild, overrides, revert |
@@ -37,6 +38,7 @@ mod left_out;
 pub mod level_io;
 pub mod new_class;
 pub mod objects;
+pub(crate) mod one_file;
 pub mod origin;
 pub(crate) mod outside;
 pub mod split_files;
@@ -109,20 +111,37 @@ pub struct SceneObjectData {
     /// Parent object ID (`None` = root level).
     pub parent: Option<ObjectId>,
     /// Direct children (filled in on read, ignored on write).
+    #[serde(default)]
     pub children: Vec<ObjectId>,
+    #[serde(default)]
     pub scene_path: String,
     /// Type-specific properties that round-trip through the level file.
     /// Lights: `"color_r"`, `"color_g"`, `"color_b"`, `"intensity"`, `"range"`.
     ///
     /// This does **not** contain `__component_instances`. Component data flows
     /// exclusively through the [`components`] functions.
-    #[serde(default)]
+    #[serde(default, serialize_with = "in_order")]
     pub props: HashMap<String, Value>,
     /// Inline component instances of an object being added (older v2
     /// level files and add-object callers). Read models leave it `None`:
     /// the attached instances are read through [`components`].
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub component_instances: Option<Value>,
+}
+
+/// A map with its keys in order, those in its values too: what did not change is
+/// the same text in every save, and version control shows only what did.
+fn in_order<T: Serialize, S: serde::Serializer>(
+    map: &HashMap<String, T>,
+    to: S,
+) -> Result<S::Ok, S::Error> {
+    let entries: Result<BTreeMap<_, _>, _> = map
+        .iter()
+        .map(|(key, value)| Ok((key, level_files::sorted(&serde_json::to_value(value)?))))
+        .collect();
+    let entries: BTreeMap<_, _> =
+        entries.map_err(|error: serde_json::Error| serde::ser::Error::custom(error))?;
+    entries.serialize(to)
 }
 
 // ── Level File Format ──────────────────────────────────────────────────────
@@ -133,7 +152,7 @@ pub struct LevelFile {
     pub version: String,
     pub objects: Vec<SceneObjectData>,
     /// Reflection component instances keyed by object id.
-    #[serde(default)]
+    #[serde(default, serialize_with = "in_order")]
     pub components: HashMap<ObjectId, Vec<ComponentInstance>>,
     /// Legacy per-object Blueprint class bindings keyed by StableId.
     ///

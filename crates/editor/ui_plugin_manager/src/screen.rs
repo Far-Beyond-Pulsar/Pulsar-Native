@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use ui_common::tokens;
 
 use editor_task_queue::{TaskDescription, TaskDuration};
 
@@ -15,6 +16,7 @@ use ui::{
     input::{InputEvent, InputState, TextInput},
     v_flex, ActiveTheme as _, Icon, IconName, Selectable as _, StyledExt, TitleBar,
 };
+use ui_common::chrome;
 use ui_common::in_task::InTask as _;
 use ui_common::PulsarWindowExt as _;
 
@@ -97,10 +99,12 @@ pub(crate) struct ProjectExtensions {
     pub(crate) root: PathBuf,
     /// How many can be built.
     pub(crate) buildable: usize,
+    /// It has crates in `native/`, whose libraries its game loads.
+    pub(crate) has_native_crates: bool,
     pub(crate) allowed: bool,
-    /// Whether the Build button has anything to do
-    /// (`editor::Plan::offers_build`).
-    pub(crate) needs_build: bool,
+    /// The names of those the Build button would build
+    /// (`editor::Plan::to_build`).
+    pub(crate) to_build: Vec<String>,
     /// Those that cannot be built, and why.
     pub(crate) blocked: Vec<Blocked>,
     /// Why the last attempt to change that failed.
@@ -113,19 +117,26 @@ pub(crate) struct Blocked {
     message: String,
     /// What it takes, when that is a vendor's license or files.
     license: Option<LicenseRequest>,
+    /// The package whose native code to review, when that is what it takes.
+    review: Option<String>,
 }
 
 impl Blocked {
     fn of(refused: editor::Refused, model: &Extensions) -> Self {
-        let entry = model.entry(&refused.id);
-        let name = entry.map_or(refused.id.as_str(), |entry| entry.name.as_str());
+        let name = name_of(&refused.id, model);
         Self {
             message: format!("{name} cannot be built for the editor: {}", refused.why),
+            review: refused.review,
             license: model
                 .waits_for(&refused.id)
                 .map(|files| files.request.clone()),
         }
     }
+}
+
+/// What the window calls the plugin `id`.
+fn name_of<'a>(id: &'a str, model: &'a Extensions) -> &'a str {
+    model.entry(id).map_or(id, |entry| entry.name.as_str())
 }
 
 /// The catalog now, with the plugin libraries the manager loaded, and the
@@ -169,14 +180,20 @@ fn load() -> (Extensions, Option<ProjectExtensions>) {
     )
     .unwrap_or_default();
     // Nothing of its own, and no allowed package plugin still to load.
-    if local.is_empty() && plan == editor::Plan::default() {
+    let has_native_crates = local_plugins::has_native_crates(&root);
+    if local.is_empty() && !has_native_crates && plan == editor::Plan::default() {
         return (model, None);
     }
     let project = ProjectExtensions {
         root,
         buildable: local.plugins.len(),
+        has_native_crates,
         allowed,
-        needs_build: plan.offers_build(&statuses),
+        to_build: plan
+            .to_build(&statuses)
+            .into_iter()
+            .map(|plugin| name_of(&plugin.id, &model).to_owned())
+            .collect(),
         blocked: plan
             .refused
             .into_iter()
@@ -515,13 +532,13 @@ impl Render for PluginManagerWindow {
                         .gap_2()
                         .child(
                             Icon::new(IconName::Puzzle)
-                                .size(px(15.))
+                                .size(tokens::ICON_BUTTON)
                                 .text_color(cx.theme().primary),
                         )
                         .child(
                             div()
                                 .text_base()
-                                .font_weight(FontWeight::BOLD)
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(cx.theme().foreground)
                                 .child("Extensions"),
                         )
@@ -560,11 +577,11 @@ impl Render for PluginManagerWindow {
                             .filter(|project| {
                                 // Package plugins alone have something to
                                 // say only while one needs building or cannot.
-                                project.buildable > 0
-                                    || project.needs_build
+                                project.own_code().is_some()
+                                    || !project.to_build.is_empty()
                                     || !project.blocked.is_empty()
                             })
-                            .map(|project| render_project_banner(project, cx)),
+                            .map(|project| self.render_project_banner(project, cx)),
                     )
                     .children(package_banners)
                     .when(package_pane.is_none(), |this| {
@@ -658,21 +675,14 @@ fn render_extension_toolbar(
         .on_click(cx.listener(|this, _, _, cx| this.toggle_sort(cx)));
     let search = TextInput::new(search_input).small().cleanable().prefix(
         Icon::new(IconName::Search)
-            .size(px(14.))
+            .size(tokens::ICON_BUTTON)
             .text_color(cx.theme().muted_foreground),
     );
 
     if narrow {
         // Search on its own row, filters wrapping below it: the drawer is too
         // narrow for one toolbar row.
-        return v_flex()
-            .w_full()
-            .flex_shrink_0()
-            .px_3()
-            .py_2()
-            .gap_2()
-            .border_b_1()
-            .border_color(cx.theme().border.opacity(0.8))
+        return chrome::stacked_header(cx)
             .child(div().w_full().child(search))
             .child(
                 h_flex()
@@ -686,15 +696,7 @@ fn render_extension_toolbar(
             .into_any_element();
     }
 
-    h_flex()
-        .w_full()
-        .flex_shrink_0()
-        .px_4()
-        .py_2()
-        .gap_2()
-        .items_center()
-        .border_b_1()
-        .border_color(cx.theme().border.opacity(0.8))
+    chrome::toolbar(cx)
         .child(div().w(px(300.)).child(search))
         .children(buttons)
         .child(div().flex_1())
@@ -702,78 +704,57 @@ fn render_extension_toolbar(
         .into_any_element()
 }
 
-/// Where the user allows (or stops allowing) the project's own plugins: they
-/// are native code, so nothing builds them until then.
-fn render_project_banner(
-    project: &ProjectExtensions,
-    cx: &mut Context<PluginManagerWindow>,
-) -> impl IntoElement {
-    let count = project.buildable;
-    let text = if project.allowed {
-        format!(
-            "{count} plugin(s) in this project's extensions/ folder are allowed on this \
-             machine and built into its game."
-        )
-    } else {
-        format!(
-            "This project has {count} plugin(s) in its extensions/ folder. They are native code \
-             that runs with your rights when the game is built or played. Allow them only if you \
-             trust this project."
-        )
-    };
-    // With none of its own, the banner is about its packages' plugins alone:
-    // there is nothing to allow here.
-    let own = count > 0;
-    let button = if project.allowed {
-        Button::new("revoke-project-plugins")
-            .small()
-            .ghost()
-            .label("Stop allowing")
-            .on_click(cx.listener(handlers::on_revoke_project_plugins))
-    } else {
-        Button::new("allow-project-plugins")
-            .small()
-            .primary()
-            .label("Allow this project's plugins")
-            .on_click(cx.listener(handlers::on_allow_project_plugins))
-    };
-    let build = project.needs_build.then(|| {
-        h_flex()
-            .w_full()
-            .gap_3()
-            .items_center()
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .text_xs()
-                    .text_color(cx.theme().foreground)
-                    .child(
-                        "Some are not built for the editor. Building edits the engine \
-                         checkout's Cargo.toml and Cargo.lock for the duration and puts them \
-                         back; do not build the checkout with Cargo meanwhile.",
-                    ),
-            )
-            .child(
-                Button::new("build-project-plugins")
-                    .small()
-                    .primary()
-                    .label("Build for the editor")
-                    .on_click(cx.listener(handlers::on_build_project_plugins)),
-            )
-    });
-    v_flex()
-        .w_full()
-        .flex_shrink_0()
-        .px_4()
-        .py_2()
-        .gap_1()
-        .when(own && !project.allowed, |this| {
-            this.bg(cx.theme().warning.opacity(0.1))
-        })
-        .border_b_1()
-        .border_color(cx.theme().border)
-        .children(own.then(|| {
+impl ProjectExtensions {
+    /// The native code that the user allows, or not. `None`: it has none.
+    pub(crate) fn own_code(&self) -> Option<String> {
+        let count = self.buildable;
+        let plugins = format!("{count} plugin(s) in its extensions/ folder");
+        match (count > 0, self.has_native_crates) {
+            (true, true) => Some(format!("{plugins} and libraries in its native/ folder")),
+            (true, false) => Some(plugins),
+            (false, true) => Some("libraries in its native/ folder".to_owned()),
+            (false, false) => None,
+        }
+    }
+}
+
+impl PluginManagerWindow {
+    /// Where the user allows (or stops allowing) the project's own code: it is
+    /// native, so nothing builds or loads it until then.
+    fn render_project_banner(
+        &self,
+        project: &ProjectExtensions,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        // With none of its own, the banner is about its packages' plugins alone:
+        // there is nothing to allow here.
+        let text = project.own_code().map(|code| {
+            if project.allowed {
+                format!(
+                    "This project has {code}. You allowed them on this machine, so its game runs \
+                     with them."
+                )
+            } else {
+                format!(
+                    "This project has {code}. They are native code that runs with your rights when \
+                     the game is built or played. Allow them only if you trust this project."
+                )
+            }
+        });
+        let button = if project.allowed {
+            Button::new("revoke-project-plugins")
+                .small()
+                .ghost()
+                .label("Stop allowing")
+                .on_click(cx.listener(handlers::on_revoke_project_plugins))
+        } else {
+            Button::new("allow-project-plugins")
+                .small()
+                .primary()
+                .label("Allow this project's code")
+                .on_click(cx.listener(handlers::on_allow_project_plugins))
+        };
+        let build = (!project.to_build.is_empty()).then(|| {
             h_flex()
                 .w_full()
                 .gap_3()
@@ -784,40 +765,84 @@ fn render_project_banner(
                         .min_w_0()
                         .text_xs()
                         .text_color(cx.theme().foreground)
-                        .child(text),
+                        .child(format!(
+                            "Not built for the editor yet: {}. Building edits the engine \
+                         checkout's Cargo.toml and Cargo.lock for the duration and puts them \
+                         back; do not build the checkout with Cargo meanwhile.",
+                            project.to_build.join(", ")
+                        )),
                 )
-                .child(button)
-        }))
-        .children(project.blocked.iter().enumerate().map(|(n, blocked)| {
-            h_flex()
-                .w_full()
-                .gap_3()
-                .items_center()
                 .child(
-                    div()
-                        .flex_1()
-                        .min_w_0()
-                        .text_xs()
-                        .text_color(cx.theme().warning)
-                        .child(blocked.message.clone()),
-                )
-                .children(blocked.license.clone().map(|request| {
-                    Button::new(("blocked-license", n))
+                    Button::new("build-project-plugins")
                         .small()
                         .primary()
-                        .label(format!("Read the license of {}", request.external.name))
-                        .on_click(move |_, _, cx| {
-                            LicenseWindow::open(request.clone(), cx);
-                        })
-                }))
-        }))
-        .children(build)
-        .children(project.error.as_ref().map(|error| {
-            div()
-                .text_xs()
-                .text_color(cx.theme().warning)
-                .child(error.clone())
-        }))
+                        .label("Build for the editor")
+                        .on_click(cx.listener(handlers::on_build_project_plugins)),
+                )
+        });
+        v_flex()
+            .w_full()
+            .flex_shrink_0()
+            .px_4()
+            .py_2()
+            .gap_1()
+            .when(text.is_some() && !project.allowed, |this| {
+                this.bg(cx.theme().warning.opacity(0.1))
+            })
+            .border_b_1()
+            .border_color(cx.theme().border)
+            .children(text.map(|text| {
+                h_flex()
+                    .w_full()
+                    .gap_3()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(cx.theme().foreground)
+                            .child(text),
+                    )
+                    .child(button)
+            }))
+            .children(project.blocked.iter().enumerate().map(|(n, blocked)| {
+                h_flex()
+                    .w_full()
+                    .gap_3()
+                    .items_center()
+                    .child(
+                        div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_color(cx.theme().warning)
+                            .child(blocked.message.clone()),
+                    )
+                    .children(blocked.license.clone().map(|request| {
+                        Button::new(("blocked-license", n))
+                            .small()
+                            .primary()
+                            .label(format!("Read the license of {}", request.external.name))
+                            .on_click(move |_, _, cx| {
+                                LicenseWindow::open(request.clone(), cx);
+                            })
+                    }))
+                    .children(
+                        blocked.review.as_ref().map(|package| {
+                            self.review_code_button(("blocked-review", n), package, cx)
+                        }),
+                    )
+            }))
+            .children(build)
+            .children(project.error.as_ref().map(|error| {
+                div()
+                    .text_xs()
+                    .text_color(cx.theme().warning)
+                    .child(error.clone())
+            }))
+            .into_any_element()
+    }
 }
 
 /// Problems that name no entry (a registration from an unknown origin).
@@ -840,7 +865,7 @@ fn render_problem_banner(
                 .items_center()
                 .child(
                     Icon::new(IconName::TriangleAlert)
-                        .size_3()
+                        .size(tokens::ICON_ROW)
                         .text_color(cx.theme().warning),
                 )
                 .child(
@@ -926,7 +951,7 @@ fn render_narrow_workspace(
                     .on_click(cx.listener(handlers::on_close_detail))
                     .child(
                         Icon::new(IconName::ChevronLeft)
-                            .size(px(16.))
+                            .size(tokens::ICON_BAR)
                             .text_color(cx.theme().muted_foreground),
                     )
                     .child(
@@ -965,15 +990,8 @@ fn render_list_pane(
         .min_h_0()
         .overflow_hidden()
         .child(
-            h_flex()
-                .w_full()
-                .h(px(36.))
-                .flex_shrink_0()
-                .px_3()
-                .items_center()
+            chrome::header(cx)
                 .justify_between()
-                .border_b_1()
-                .border_color(cx.theme().border.opacity(0.7))
                 .child(
                     div()
                         .text_xs()
@@ -984,22 +1002,19 @@ fn render_list_pane(
                 .child(
                     div()
                         .text_xs()
-                        .font_family("monospace")
+                        .font_family(tokens::MONO)
                         .text_color(cx.theme().muted_foreground)
                         .child(format!("{visible_count} / {total_count}")),
                 ),
         )
         .child(if visible_count == 0 {
-            v_flex()
-                .flex_1()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(Icon::new(IconName::Search).size_5())
-                .child("No extensions match this search")
-                .into_any_element()
+            chrome::empty_state(
+                IconName::Search,
+                "No extensions match",
+                "Try another word or filter.",
+                cx,
+            )
+            .into_any_element()
         } else {
             div()
                 .relative()
@@ -1042,15 +1057,8 @@ fn render_footer(
     narrow: bool,
     cx: &mut Context<PluginManagerWindow>,
 ) -> impl IntoElement {
-    let mut footer = h_flex()
-        .w_full()
-        .h(px(26.))
-        .flex_shrink_0()
-        .px_3()
-        .items_center()
+    let mut footer = chrome::status_bar(cx)
         .justify_between()
-        .border_t_1()
-        .border_color(cx.theme().border.opacity(0.75))
         .text_xs()
         .text_color(cx.theme().muted_foreground)
         .child(format!(

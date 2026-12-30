@@ -9,6 +9,7 @@
 //!   source, its path, content hash and the native asset it produced.
 //! - [`importer`] is the per-format conversion, selected by extension: each
 //!   format's importer is a plugin's registration (the meshes' models).
+//! - [`model_class`] is the class written for a model whose source has lamps.
 //! - [`options`] are the import options an importer offers a configurator.
 //! - [`presets`] are import settings kept for the next time.
 //! - [`service`] runs conversions as tasks in the editor task queue, in one of
@@ -23,6 +24,7 @@
 pub mod companion;
 pub mod db;
 pub mod importer;
+pub mod model_class;
 pub mod options;
 pub mod presets;
 pub mod scan;
@@ -41,6 +43,6 @@ pub use scan::{affects_scan, scan_project, still_unlinked, OfferedOnce, ScanRepo
 pub use service::{
     ignore_sources, submit, submit_import, submit_import_with_companions, submit_reimport,
     submit_scan, unignore_sources, unlink_source, ImportError, ImportMode, ImportOutcome,
-    ImportRequest, STAGE_WAITING, TRASH_DIR,
+    ImportRequest, Written, STAGE_WAITING, TRASH_DIR,
 };
 pub use state::{db_revision, import_states, is_importable, FileImportState};

@@ -34,12 +34,15 @@ use parking_lot::RwLock;
 use pulsar_scene::component_instances_from_props;
 use pulsar_scene::format::{ObjectType as FileObjectType, SceneFile, SceneObject};
 use pulsar_world_registry::instances::INSTANCE_ID_KEY;
+use serde::Deserialize;
 use serde_json::Value;
 
 use pulsar_scenedb::{Entity, World};
 
 use crate::scene::frames::{FrameError, FramesRead};
+use crate::scene::game_hooks;
 use crate::scene::hierarchy_transform;
+use crate::scene::level_streaming::{HowFar, REACH_KEY};
 use crate::scene::{
     ObjectType, RenderProps, SceneWorldExt, SharedScene, SpawnObject, TransformValue, Visibility,
 };
@@ -94,6 +97,9 @@ pub struct PreparedLevelFile {
     /// The objects under others in a file from before parent-relative
     /// transforms: theirs are world-space values.
     world_space: HashSet<String>,
+    /// What hydrating it asks about assets, answered ahead
+    /// ([`Self::read_classes`]).
+    ahead: engine_fs::read_ahead::ReadAhead,
 }
 
 impl PreparedLevelFile {
@@ -109,6 +115,7 @@ impl PreparedLevelFile {
                 .collect(),
             file: Arc::new(file),
             registry: registry.clone(),
+            ahead: Default::default(),
         }
     }
 
@@ -129,6 +136,7 @@ impl PreparedLevelFile {
     /// `world` has already is an error, and then nothing is added.
     pub fn add_to(self, world: &mut World) -> Result<(), RuntimeLevelError> {
         let mut hydration = LevelHydration::new(self.file, self.registry)?;
+        hydration.ahead = self.ahead;
         hydration.part = true;
         while let HydrationProgress::More = hydration.step(world, std::time::Duration::MAX)? {}
         crate::scene::frames::sync_spaces(world);
@@ -149,6 +157,29 @@ impl PreparedLevelFile {
     /// The level's own settings, as its file has them.
     pub fn world_settings(&self) -> &Value {
         &self.file.world_settings
+    }
+
+    /// Read the definitions of the classes now, so that hydrating this level,
+    /// or a part of it, reads none, and ask what its components will about
+    /// their assets ([`game_hooks::read_assets_ahead`]). Reads the disk.
+    pub fn read_classes(&mut self) {
+        self.registry.read_definitions();
+        let records = self.component_records(&|_| true);
+        let records: Vec<_> = records.values().flatten().collect();
+        let classes: Vec<_> = records
+            .iter()
+            .filter(|record| record.class_name == pulsar_class::CLASS_INSTANCE)
+            .filter_map(|record| pulsar_class::ClassInstance::from_json(&record.data))
+            .filter_map(|instance| self.registry.definition_for(&instance))
+            .collect();
+        let of_classes = classes
+            .iter()
+            .flat_map(|class| class.prefab.components.iter())
+            .map(|component| (component.class_name.as_str(), &component.data));
+        let own = records
+            .iter()
+            .map(|record| (record.class_name.as_str(), &record.data));
+        game_hooks::read_assets_ahead(&self.ahead, own.chain(of_classes));
     }
 
     /// The classes this level was prepared with.
@@ -302,7 +333,9 @@ impl PreparedLevelFile {
     /// Start hydrating this level a little at a time ([`LevelHydration`]), for
     /// a frame thread that can spend only a few milliseconds per frame.
     pub fn begin_hydration(self) -> Result<LevelHydration, RuntimeLevelError> {
-        LevelHydration::new(self.file, self.registry)
+        let mut hydration = LevelHydration::new(self.file, self.registry)?;
+        hydration.ahead = self.ahead;
+        Ok(hydration)
     }
 }
 
@@ -360,6 +393,7 @@ pub struct LevelHydration {
     /// Objects added to a level that is in the world already (a streaming
     /// cell): the rules a whole level is repaired by do not run.
     part: bool,
+    ahead: engine_fs::read_ahead::ReadAhead,
 }
 
 impl LevelHydration {
@@ -399,6 +433,7 @@ impl LevelHydration {
             roots: Vec::new(),
             extras,
             part: false,
+            ahead: Default::default(),
         })
     }
 
@@ -425,7 +460,8 @@ impl LevelHydration {
         budget: std::time::Duration,
     ) -> Result<HydrationProgress, RuntimeLevelError> {
         profiling::profile_scope!("level_hydration::step");
-        let progress = self.work_until(world, budget);
+        let ahead = self.ahead.clone();
+        let progress = ahead.during(|| self.work_until(world, budget));
         pulsar_scene_model::follow_indexes(world);
         progress
     }
@@ -690,7 +726,13 @@ impl RuntimeLevel {
     ) -> Result<LevelExtras, RuntimeLevelError> {
         profiling::profile_scope!("runtime_level::apply_prepared");
         let editor_camera = prepared.editor_camera();
-        Self::hydrate_migrated(prepared.file, world, &prepared.registry)?;
+        let PreparedLevelFile {
+            file,
+            registry,
+            ahead,
+            ..
+        } = prepared;
+        ahead.during(|| Self::hydrate_migrated(file, world, &registry))?;
         crate::scene::sublevel_display::sync_level_instances_deferred(world);
         Ok(LevelExtras { editor_camera })
     }
@@ -831,11 +873,13 @@ impl RuntimeLevel {
 /// (where presence means enabled).
 #[derive(Clone, Debug)]
 pub(super) struct ComponentRecord {
-    #[expect(dead_code)]
     index: usize,
     pub(super) class_name: String,
     pub(super) data: Value,
     pub(super) enabled: bool,
+    /// How far it was measured to go, in what the streaming made of a level
+    /// ([`super::level_streaming`]).
+    pub(super) reach: Option<HowFar>,
 }
 
 impl ComponentRecord {
@@ -845,6 +889,16 @@ impl ComponentRecord {
             enabled: self.enabled,
             data: self.data,
         }
+    }
+
+    /// Its entry in a level's `components`, as [`records_in`] reads it.
+    pub(super) fn into_entry(self) -> Value {
+        serde_json::json!({
+            "index": self.index,
+            "class_name": self.class_name,
+            "enabled": self.enabled,
+            "data": self.data,
+        })
     }
 }
 
@@ -961,6 +1015,7 @@ pub(super) fn component_records_of(
                 class_name,
                 data,
                 enabled: true,
+                reach: None,
             })
             .collect(),
     }
@@ -1076,6 +1131,9 @@ pub(super) fn records_in(entries: &[Value]) -> Vec<ComponentRecord> {
                 .get("enabled")
                 .and_then(Value::as_bool)
                 .unwrap_or(true),
+            reach: entry
+                .get(REACH_KEY)
+                .and_then(|reach| HowFar::deserialize(reach).ok()),
         })
     };
     entries.iter().enumerate().filter_map(record).collect()

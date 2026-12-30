@@ -335,7 +335,7 @@ new_debug_unreachable = { version = "=1.0.6", default-features = false, features
 nohash-hasher = { version = "=0.2.0", default-features = false, features = ["default", "std"] }
 nonmax = { version = "=0.5.5", default-features = false, features = ["default", "std"] }
 normpath = { version = "=1.5.2", default-features = false, features = [] }
-notify = { version = "=8.2.2", default-features = false, features = ["default", "fsevent-sys", "kqueue", "macos_fsevent", "macos_kqueue", "mio", "objc2-core-foundation", "objc2-core-services"] }
+notify = { version = "=8.2.2", default-features = false, features = ["default", "fsevent-sys", "macos_fsevent", "objc2-core-foundation", "objc2-core-services"] }
 notify-types = { version = "=2.3.1", default-features = false, features = [] }
 num = { version = "=0.4.3", default-features = false, features = ["default", "num-bigint", "std"] }
 num-bigint = { version = "=0.4.8", default-features = false, features = ["default", "serde", "std"] }
@@ -540,7 +540,7 @@ time-core = { version = "=0.1.9", default-features = false, features = ["large-d
 time-macros = { version = "=0.2.32", default-features = false, features = ["formatting", "large-dates", "parsing"] }
 tiny-skia-0_12_0 = { package = "tiny-skia", version = "=0.12.0", default-features = false, features = ["default", "png-format", "simd", "std"] }
 tiny-skia-path-0_12_0 = { package = "tiny-skia-path", version = "=0.12.0", default-features = false, features = ["default", "std"] }
-tinystr = { version = "=0.8.4", default-features = false, features = ["alloc", "zerovec"] }
+tinystr = { version = "=0.8.4", default-features = false, features = ["alloc", "default", "zerovec"] }
 tinyvec = { version = "=1.13.3", default-features = false, features = ["alloc", "default"] }
 tokio-macros = { version = "=2.7.2", default-features = false, features = [] }
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
@@ -699,8 +699,6 @@ gimli = { version = "=0.32.3", default-features = false, features = ["read", "re
 gpu-allocator = { version = "=0.28.0", default-features = false, features = ["hashbrown", "vulkan"] }
 iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
 io-surface = { version = "=0.16.1", default-features = false, features = [] }
-kqueue = { version = "=1.2.1", default-features = false, features = [] }
-kqueue-sys = { version = "=1.1.2", default-features = false, features = [] }
 leak = { version = "=0.1.2", default-features = false, features = [] }
 leaky-cow = { version = "=0.1.1", default-features = false, features = [] }
 libc = { version = "=0.2.192", default-features = false, features = ["default", "extra_traits", "std"] }
@@ -1352,7 +1350,7 @@ new_debug_unreachable = { version = "=1.0.6", default-features = false, features
 nohash-hasher = { version = "=0.2.0", default-features = false, features = ["default", "std"] }
 nonmax = { version = "=0.5.5", default-features = false, features = ["default", "std"] }
 normpath = { version = "=1.5.2", default-features = false, features = [] }
-notify = { version = "=8.2.2", default-features = false, features = ["default", "fsevent-sys", "kqueue", "macos_fsevent", "macos_kqueue", "mio", "objc2-core-foundation", "objc2-core-services"] }
+notify = { version = "=8.2.2", default-features = false, features = ["default", "fsevent-sys", "macos_fsevent", "objc2-core-foundation", "objc2-core-services"] }
 notify-types = { version = "=2.3.1", default-features = false, features = [] }
 num = { version = "=0.4.3", default-features = false, features = ["default", "num-bigint", "std"] }
 num-bigint = { version = "=0.4.8", default-features = false, features = ["default", "serde", "std"] }
@@ -1557,7 +1555,7 @@ time-core = { version = "=0.1.9", default-features = false, features = ["large-d
 time-macros = { version = "=0.2.32", default-features = false, features = ["formatting", "large-dates", "parsing"] }
 tiny-skia-0_12_0 = { package = "tiny-skia", version = "=0.12.0", default-features = false, features = ["default", "png-format", "simd", "std"] }
 tiny-skia-path-0_12_0 = { package = "tiny-skia-path", version = "=0.12.0", default-features = false, features = ["default", "std"] }
-tinystr = { version = "=0.8.4", default-features = false, features = ["alloc", "zerovec"] }
+tinystr = { version = "=0.8.4", default-features = false, features = ["alloc", "default", "zerovec"] }
 tinyvec = { version = "=1.13.3", default-features = false, features = ["alloc", "default"] }
 tokio-macros = { version = "=2.7.2", default-features = false, features = [] }
 tokio-rustls = { version = "=0.26.6", default-features = false, features = ["ring", "tls12"] }
@@ -1716,8 +1714,6 @@ gimli = { version = "=0.32.3", default-features = false, features = ["read", "re
 gpu-allocator = { version = "=0.28.0", default-features = false, features = ["hashbrown", "vulkan"] }
 iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
 io-surface = { version = "=0.16.1", default-features = false, features = [] }
-kqueue = { version = "=1.2.1", default-features = false, features = [] }
-kqueue-sys = { version = "=1.1.2", default-features = false, features = [] }
 leak = { version = "=0.1.2", default-features = false, features = [] }
 leaky-cow = { version = "=0.1.1", default-features = false, features = [] }
 libc = { version = "=0.2.192", default-features = false, features = ["default", "extra_traits", "std"] }

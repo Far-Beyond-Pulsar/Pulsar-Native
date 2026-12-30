@@ -224,6 +224,7 @@ where
         .child(
             Button::new("collapse_viewport_options")
                 .icon(IconName::Close)
+                .tooltip("Hide viewport options")
                 .small()
                 .ghost()
                 .on_click(move |_, _, _| {

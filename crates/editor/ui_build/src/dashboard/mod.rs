@@ -23,6 +23,7 @@ mod sampler;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use std::time::Duration;
+use ui_common::chrome;
 
 use gpui::prelude::FluentBuilder as _;
 use gpui::*;
@@ -412,7 +413,13 @@ fn chart_card(
                         .text_color(theme.muted_foreground)
                         .child(label),
                 )
-                .child(div().text_sm().font_bold().text_color(color).child(value)),
+                .child(
+                    div()
+                        .text_sm()
+                        .font_semibold()
+                        .text_color(color)
+                        .child(value),
+                ),
         )
         .when_some(note, |this, note| {
             this.child(
@@ -531,33 +538,14 @@ fn process_row(row: &ProcessRow, cx: &App) -> impl IntoElement {
 }
 
 fn empty_state(cx: &App) -> impl IntoElement {
-    let theme = cx.theme();
-    v_flex()
-        .size_full()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .text_color(theme.muted_foreground)
-        .child(
-            div()
-                .text_sm()
-                .child(t!("Build.Dashboard.NoBuild").to_string()),
-        )
+    let title = t!("Build.Dashboard.NoBuild").to_string();
+    chrome::empty_state(IconName::Hammer, title, "", cx)
 }
 
 /// The output pane when no tool registers a task log view.
 fn no_log_view(cx: &App) -> impl IntoElement {
-    let theme = cx.theme();
-    v_flex()
-        .size_full()
-        .items_center()
-        .justify_center()
-        .text_color(theme.muted_foreground)
-        .child(
-            div()
-                .text_sm()
-                .child(t!("Build.Dashboard.NoLogView").to_string()),
-        )
+    let title = t!("Build.Dashboard.NoLogView").to_string();
+    chrome::empty_state(IconName::Terminal, title, "", cx)
 }
 
 fn mib(bytes: u64) -> f64 {

@@ -150,7 +150,7 @@ impl LevelEditorPanel {
                             starter.install_assets(root);
                         }
                         if let Some(bytes) = starter.level.as_deref() {
-                            engine_fs::virtual_fs::write_file(&prepare_path, bytes).map_err(
+                            engine_fs::virtual_fs::save_file(&prepare_path, bytes).map_err(
                                 |e| format!("Failed to write embedded default level: {e}"),
                             )?;
                         } else {
@@ -270,6 +270,7 @@ impl LevelEditorPanel {
                         Some(level) => level.known()?,
                         None => None,
                     };
+                    let known_file = continued.as_ref().and_then(|level| level.file.clone());
                     let mut prepared = match (load_path, unsaved) {
                         (Some(path), Some(contents)) => {
                             let mut prepared =
@@ -277,22 +278,31 @@ impl LevelEditorPanel {
                             if let Some(known) = known {
                                 prepared.compare_with(known);
                             }
+                            if let Some(known) = known_file {
+                                prepared.compare_with_file(known);
+                            }
                             if let Some(level) = &continued {
                                 prepared.deleted.clone_from(&level.deleted);
                             }
                             prepared
                         }
                         (Some(path), None) => {
-                            use crate::state::regions;
+                            use crate::state::{level_cameras, regions};
                             let project = engine_state::get_project_path();
                             let project = project.as_ref().map(std::path::Path::new);
                             let closed = project.and_then(|it| regions::remembered(it, &path));
                             let heads = project.and_then(|it| regions::heads_cache(it, &path));
-                            level_io::prepare_level_in_part(
+                            let mut prepared = level_io::prepare_level_in_part(
                                 &path,
                                 closed.as_ref(),
                                 heads.as_deref(),
-                            )?
+                            )?;
+                            // The files of a split level have no camera.
+                            if prepared.editor.camera.is_none() {
+                                prepared.editor.camera =
+                                    project.and_then(|it| level_cameras::remembered(it, &path));
+                            }
+                            prepared
                         }
                         (None, unsaved) => {
                             // What another window hands over is not new.
@@ -300,6 +310,9 @@ impl LevelEditorPanel {
                             level_io::prepare_new_level_for_hydration(embedded.or(unsaved), split)?
                         }
                     };
+                    // Here, on the worker and before the scene is locked.
+                    prepared.read_classes();
+                    let ahead = prepared.ahead.clone();
                     let total = prepared.total_work() as f32;
                     let mut completed = 0usize;
                     let set_progress = |value: f32| loading.set_progress(value);
@@ -319,7 +332,9 @@ impl LevelEditorPanel {
                         let slice = std::time::Instant::now();
                         while slice.elapsed() < HYDRATION_SLICE {
                             let Some(object) = objects.next() else { break };
-                            level_io::add_hydrated_object(&mut scene.world, object);
+                            ahead.during(|| {
+                                level_io::add_hydrated_object(&mut scene.world, object)
+                            });
                             completed += 1;
                         }
                         engine_backend::scene::lock::SceneWriteGuard::unlock_fair(scene);
@@ -339,11 +354,13 @@ impl LevelEditorPanel {
                             let Some((object_id, components)) = records.next() else {
                                 break;
                             };
-                            level_io::add_hydrated_components(
-                                &mut scene.world,
-                                &object_id,
-                                &components,
-                            );
+                            ahead.during(|| {
+                                level_io::add_hydrated_components(
+                                    &mut scene.world,
+                                    &object_id,
+                                    &components,
+                                )
+                            });
                             completed += components.len();
                         }
                         engine_backend::scene::lock::SceneWriteGuard::unlock_fair(scene);
@@ -379,6 +396,10 @@ impl LevelEditorPanel {
                             break;
                         }
                         executor.timer(std::time::Duration::from_millis(16)).await;
+                    }
+                    // After the files: what they hold is what the edits go over.
+                    if let Some(level) = &continued {
+                        level.restore_edits(&scene_db);
                     }
                     set_progress(0.98);
                     tracing::info!(
@@ -536,7 +557,7 @@ impl LevelEditorPanel {
             .ok()
             .and_then(|engine| engine.editor_mailbox());
 
-        Self::spawn_autosave(cx);
+        Self::spawn_autosave(window, cx);
 
         let playback_host_id = engine_state::playback::new_playback_host_id();
         let poll_state = Arc::clone(&shared_state);
@@ -781,7 +802,11 @@ impl LevelEditorPanel {
                     });
                 }
                 // A refused command's notice needs a window too, whichever panel ran it.
-                if poll_state.read().scene.pending_notice.is_some() {
+                let asked = {
+                    let state = poll_state.read();
+                    state.scene.pending_notice.is_some() || state.scene.pending_ask.is_some()
+                };
+                if asked {
                     cx.update(|cx| {
                         let _ = this.update(cx, |_, cx| cx.notify());
                     });

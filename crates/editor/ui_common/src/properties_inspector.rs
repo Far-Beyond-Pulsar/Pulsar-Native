@@ -2,7 +2,8 @@ use gpui::{
     prelude::FluentBuilder as _, px, Context, FontWeight, IntoElement, ParentElement, Styled,
 };
 
-use ui::{button::Button, h_flex, v_flex, ActiveTheme, Icon, IconName, Sizable};
+use crate::chrome;
+use ui::{button::Button, h_flex, ActiveTheme, IconName, Sizable};
 
 pub fn render_header<V>(
     title: impl Into<String>,
@@ -15,15 +16,8 @@ pub fn render_header<V>(
     let selected_badge_label = selected_badge_label.into();
     let menu_button_id = menu_button_id.into();
 
-    h_flex()
-        .w_full()
-        .px_4()
-        .py_3()
+    chrome::header(cx)
         .justify_between()
-        .items_center()
-        .bg(cx.theme().sidebar)
-        .border_b_1()
-        .border_color(cx.theme().border)
         .child(
             h_flex()
                 .gap_3()
@@ -39,7 +33,7 @@ pub fn render_header<V>(
                     this.child(
                         gpui::div()
                             .px_2()
-                            .py(px(2.0))
+                            .py_0p5()
                             .rounded(px(4.0))
                             .bg(cx.theme().accent.opacity(0.15))
                             .text_xs()
@@ -64,37 +58,5 @@ pub fn render_empty_state<V>(
     description: impl Into<String>,
     cx: &Context<V>,
 ) -> impl IntoElement {
-    let title = title.into();
-    let description = description.into();
-
-    gpui::div()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .p_8()
-        .child(
-            v_flex()
-                .gap_3()
-                .items_center()
-                .child(
-                    Icon::new(icon)
-                        .size(px(48.0))
-                        .text_color(cx.theme().muted_foreground.opacity(0.5)),
-                )
-                .child(
-                    gpui::div()
-                        .text_base()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(cx.theme().muted_foreground)
-                        .child(title),
-                )
-                .child(
-                    gpui::div()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground.opacity(0.7))
-                        .text_center()
-                        .child(description),
-                ),
-        )
+    chrome::empty_state(icon, title.into(), description.into(), cx)
 }

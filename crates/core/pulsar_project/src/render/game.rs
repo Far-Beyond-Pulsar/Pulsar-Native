@@ -329,6 +329,7 @@ fn main_rs(model: &ProjectModel) -> String {
 
 fn main() {{
     let log = pulsar_game::log::start();
+    pulsar_game::standalone::set_game_version(env!("CARGO_PKG_VERSION"));
     let code = pulsar_game::standalone::run({game}::setup);
     drop(log);
     std::process::exit(code);

@@ -33,13 +33,13 @@ impl SystemInfoPanel {
             .gap_2()
             .child(
                 div()
-                    .text_size(px(11.0))
+                    .text_xs()
                     .text_color(theme.muted_foreground)
                     .child(label.into()),
             )
             .child(
                 div()
-                    .text_size(px(11.0))
+                    .text_xs()
                     .font_weight(gpui::FontWeight::MEDIUM)
                     .text_color(theme.foreground)
                     .child(value.into()),
@@ -50,7 +50,7 @@ impl SystemInfoPanel {
         let theme = cx.theme();
         div()
             .w_full()
-            .text_size(px(12.0))
+            .text_xs()
             .font_weight(gpui::FontWeight::SEMIBOLD)
             .text_color(theme.foreground)
             .pb_2()
@@ -77,7 +77,7 @@ impl Render for SystemInfoPanel {
             .child(
                 h_flex().items_center().gap_2().child(
                     div()
-                        .text_size(px(14.0))
+                        .text_base()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.foreground)
                         .child("System Information"),

@@ -192,7 +192,7 @@ pub fn handle_create_asset(
         } else {
             action.default_content.to_string().into_bytes()
         };
-        engine_fs::virtual_fs::write_file(&path, &content).map_err(|error| error.to_string())
+        engine_fs::virtual_fs::save_file(&path, &content).map_err(|error| error.to_string())
     });
     cx.spawn(async move |drawer, cx| {
         match created.await {
@@ -279,7 +279,7 @@ pub fn handle_delete_item(
     cx: &mut Context<FileManagerDrawer>,
 ) {
     let items: Vec<PathBuf> = d.selected_items.iter().cloned().collect();
-    d.delete_paths(&items, w, cx);
+    d.delete_asking(items, w, cx);
 }
 
 pub fn handle_rename_item(
@@ -360,7 +360,7 @@ pub fn handle_paste(d: &mut FileManagerDrawer, cx: &mut Context<FileManagerDrawe
     let Some(target) = d.selected_folder.clone() else {
         return;
     };
-    d.paste_into(&target, cx);
+    d.paste_updating(&target, cx);
 }
 
 pub fn handle_open_in_file_manager(
@@ -526,7 +526,7 @@ pub fn handle_toggle_gitignore(
             Err(_) => String::new(),
         };
         let toggled = toggled_gitignore(&content, &entry);
-        engine_fs::virtual_fs::write_file(&gitignore, toggled.as_bytes())
+        engine_fs::virtual_fs::save_file(&gitignore, toggled.as_bytes())
     });
     cx.spawn(async move |drawer, cx| {
         let Ok(result) = done.await else {
@@ -660,7 +660,7 @@ pub fn handle_restore_file(
                 engine_fs::virtual_fs::create_dir_all(parent)
                     .map_err(|error| format!("{error:#}"))?;
             }
-            engine_fs::virtual_fs::write_file(&full_path, &content)
+            engine_fs::virtual_fs::save_file(&full_path, &content)
                 .map_err(|error| format!("{error:#}"))
         });
     cx.spawn(async move |drawer, cx| {
@@ -690,6 +690,7 @@ impl FileManagerDrawer {
         self.refresh_folder_tree(cx);
         self.selected_folder = Some(path.clone());
         load_folder_colors(&mut self.fs_metadata, &path, cx);
+        crate::utils::references::read_ahead(path);
         self.mark_directory_cache_dirty();
         cx.notify();
     }

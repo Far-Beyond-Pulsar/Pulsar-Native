@@ -6,7 +6,9 @@ metadata:
     app: pulsar-relay
     version: v1
 spec:
-  replicas: 3
+  # Each relay keeps its sessions in memory, so people of one session have to
+  # reach the same one. With more than one, also set the same jwt-secret for all.
+  replicas: 1
   selector:
     matchLabels:
       app: pulsar-relay
@@ -36,9 +38,6 @@ spec:
         - name: quic
           containerPort: 8443
           protocol: TCP
-        - name: udp
-          containerPort: 7000
-          protocol: UDP
         - name: metrics
           containerPort: 9090
           protocol: TCP
@@ -49,8 +48,6 @@ spec:
           value: "0.0.0.0:8080"
         - name: PULSAR_QUIC_BIND
           value: "0.0.0.0:8443"
-        - name: PULSAR_UDP_BIND
-          value: "0.0.0.0:7000"
         - name: PULSAR_DATABASE_URL
           valueFrom:
             secretKeyRef:
@@ -145,7 +142,9 @@ metadata:
   name: pulsar-secrets
 type: Opaque
 stringData:
-  jwt-secret: "CHANGE-THIS-SECRET-IN-PRODUCTION"
+  # Paste the output of `openssl rand -base64 32`. While it is empty, the
+  # relay makes its own at each start. Several relays need the same one.
+  jwt-secret: ""
   # database-url: "postgresql://user:pass@postgres:5432/pulsar"
 ---
 apiVersion: policy/v1
@@ -153,7 +152,7 @@ kind: PodDisruptionBudget
 metadata:
   name: pulsar-relay-pdb
 spec:
-  minAvailable: 1
+  maxUnavailable: 1
   selector:
     matchLabels:
       app: pulsar-relay

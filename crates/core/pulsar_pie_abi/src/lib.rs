@@ -299,6 +299,8 @@ pub mod input_kind {
     pub const MOUSE_BUTTON: u32 = 1;
     pub const MOUSE_WHEEL: u32 = 2;
     pub const KEY: u32 = 3;
+    /// A character the player typed. A game built before this kind ignores it.
+    pub const TEXT: u32 = 4;
 }
 
 /// A single input event forwarded from the editor's input abstraction. Kept flat
@@ -312,9 +314,10 @@ pub struct InputEvent {
     /// `MOUSE_MOVE` / `MOUSE_BUTTON`.
     pub x: f32,
     pub y: f32,
-    /// Mouse button index (`MOUSE_BUTTON`) or virtual key code (`KEY`).
+    /// Mouse button index (`MOUSE_BUTTON`), virtual key code (`KEY`) or Unicode
+    /// scalar value (`TEXT`).
     pub button_or_key: u32,
-    /// `1` = pressed/down, `0` = released/up. Unused for move/wheel.
+    /// `1` = pressed/down, `0` = released/up. Unused for move, wheel and text.
     pub pressed: u32,
     /// Scroll delta for `MOUSE_WHEEL`.
     pub delta: f32,

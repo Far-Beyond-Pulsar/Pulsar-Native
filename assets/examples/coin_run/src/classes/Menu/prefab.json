@@ -1,0 +1,15 @@
+{
+  "prefab_version": 1,
+  "name": "Menu",
+  "components": [
+    {
+      "slot_id": "c0111a00-0000-4000-8000-0000000000a5",
+      "class_name": "WidgetComponent",
+      "enabled": true,
+      "data": {
+        "widget_asset": "ui/Menu.widget",
+        "enabled": true
+      }
+    }
+  ]
+}

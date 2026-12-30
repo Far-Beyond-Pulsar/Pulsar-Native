@@ -9,10 +9,11 @@ use engine_fs::virtual_fs;
 use parking_lot::Mutex;
 use plugin_editor_api::SourceSurface;
 
-use crate::db::{hash_file, relative_key, ImportDb, ImportRecord};
+use crate::db::{hash_file, relative_key, ImportDb, ImportOutput, ImportRecord};
 use crate::importer::{
     importer_by_id, importer_for, Imported, ImportedPart, Importer, OptionValues, Previous,
 };
+use crate::model_class::Made;
 
 const TASK_CATEGORY: &str = "Import";
 
@@ -103,8 +104,16 @@ pub struct ImportRequest {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ImportOutcome {
     pub source: PathBuf,
+    pub result: Result<Written, ImportError>,
+}
+
+/// What an import made.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct Written {
     /// The files written, project-relative, the main asset first.
-    pub result: Result<Vec<String>, ImportError>,
+    pub files: Vec<String>,
+    /// What it did without ([`Imported::missing`]).
+    pub missing: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -133,7 +142,7 @@ struct Report {
 }
 
 impl Report {
-    fn send(&mut self, result: Result<Vec<String>, ImportError>) {
+    fn send(&mut self, result: Result<Written, ImportError>) {
         if let Some(done) = self.done.take() {
             done(ImportOutcome {
                 source: self.source.clone(),
@@ -197,13 +206,12 @@ pub fn submit(
         .collect()
 }
 
-/// Import one source. Returns the files written, project-relative, the main
-/// asset first.
+/// Import one source.
 fn convert(
     request: &ImportRequest,
     source: &Path,
     task: &TaskContext,
-) -> Result<Vec<String>, ImportError> {
+) -> Result<Written, ImportError> {
     let ImportRequest {
         project_root,
         mode,
@@ -251,9 +259,11 @@ fn convert(
         &mut imported,
         task,
     );
+    write_model_class(project_root, source, companions, &earlier, &mut imported);
 
     task.report_progress(0.9, "Recording");
-    let written = files_written(project_root, &imported);
+    let files = files_written(project_root, &imported);
+    let missing = std::mem::take(&mut imported.missing);
     match mode {
         ImportMode::Link => with_db(project_root, |db| {
             db.upsert(ImportRecord {
@@ -290,7 +300,19 @@ fn convert(
             with_db(project_root, |db| db.remove_source(&key))?
         }
     }
-    Ok(written)
+    say_missing(source, &missing, task);
+    Ok(Written { files, missing })
+}
+
+/// Leave in the log and in the Tasks window what the import of `source` did
+/// without.
+fn say_missing(source: &Path, missing: &[String], task: &TaskContext) {
+    if missing.is_empty() {
+        return;
+    }
+    let list = missing.join("; ");
+    tracing::warn!("{} is imported without: {list}", source.display());
+    task.report_progress(1.0, format!("Imported without: {list}"));
 }
 
 /// The files of an import, project-relative, the main asset first.
@@ -332,6 +354,7 @@ fn run_companions(
         source,
         &imported.asset,
         &used_surfaces(imported),
+        &mut imported.missing,
     );
     let assigned: Vec<(&Path, Vec<(u32, String)>)> = if imported.parts.is_empty() {
         vec![(&imported.asset, assignments)]
@@ -364,6 +387,35 @@ fn run_companions(
             tracing::warn!(
                 "could not assign companion outputs to {}: {error}",
                 asset.display()
+            );
+        }
+    }
+}
+
+/// Write the class that places the model with what the companions made of its
+/// lamps ([`crate::model_class`]). Failing never fails the import.
+fn write_model_class(
+    project_root: &Path,
+    source: &Path,
+    companions: &[String],
+    previous: &[ImportOutput],
+    imported: &mut Imported,
+) {
+    let mut made = vec![Made {
+        maker: String::new(),
+        components: std::mem::take(&mut imported.model),
+    }];
+    made.extend(crate::companion::components_of(companions, &imported.lamps));
+    match crate::model_class::write(project_root, source, &imported.asset, previous, made) {
+        Ok(class) => imported.outputs.extend(class),
+        Err(error) => {
+            tracing::warn!("the class of {} is not written: {error}", source.display());
+            // Still this source's: the next import looks for it.
+            imported.outputs.extend(
+                previous
+                    .iter()
+                    .filter(|output| output.kind == crate::model_class::OUTPUT_KIND)
+                    .cloned(),
             );
         }
     }
@@ -489,6 +541,13 @@ pub fn submit_reimport(project_root: PathBuf, source: &str) -> Option<TaskId> {
                 &mut imported,
                 &task,
             );
+            write_model_class(
+                &project_root,
+                &source,
+                &record.companions,
+                &record.outputs,
+                &mut imported,
+            );
             task.report_progress(0.9, "Recording");
             with_db(&project_root, |db| {
                 db.upsert(ImportRecord {
@@ -499,7 +558,9 @@ pub fn submit_reimport(project_root: PathBuf, source: &str) -> Option<TaskId> {
                     outputs: imported.outputs,
                     ..record
                 })
-            })
+            })?;
+            say_missing(&source, &imported.missing, &task);
+            Ok(())
         }),
     )
 }
@@ -564,8 +625,14 @@ mod tests {
             .map(|_| rx.recv_timeout(Duration::from_secs(30)).unwrap())
             .collect();
         outcomes.sort_by(|a, b| a.source.cmp(&b.source));
-        assert_eq!(outcomes[0].result, Ok(vec!["a.mesh".to_owned()]));
-        assert_eq!(outcomes[1].result, Ok(vec!["c.mesh".to_owned()]));
+        let whole = |file: &str| {
+            Ok(Written {
+                files: vec![file.to_owned()],
+                missing: Vec::new(),
+            })
+        };
+        assert_eq!(outcomes[0].result, whole("a.mesh"));
+        assert_eq!(outcomes[1].result, whole("c.mesh"));
         assert!(matches!(outcomes[2].result, Err(ImportError::Failed(_))));
         assert_eq!(ImportDb::load(root).records.len(), 2);
     }

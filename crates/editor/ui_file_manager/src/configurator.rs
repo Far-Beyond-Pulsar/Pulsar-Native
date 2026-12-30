@@ -28,8 +28,8 @@ mod settings;
 use files::SourceFile;
 pub(crate) use presets::save_presets;
 use presets::NewPreset;
-pub(crate) use results::tell_host;
 use results::Results;
+pub(crate) use results::{tell_host, Ended};
 use settings::{FieldInput, Format};
 
 /// The key context of the window, for its shortcuts.

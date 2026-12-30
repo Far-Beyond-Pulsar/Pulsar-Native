@@ -88,6 +88,8 @@ pub mod args; // Command-line argument parsing
 pub mod assets; // Asset embedding and management
 mod compositor;
 pub mod consts; // Engine constants (name, version, authors, etc.)
+#[cfg(windows)]
+mod crash_dump; // Minidumps of native crashes
 mod dev_bootstrap;
 pub mod discord; // Discord Rich Presence integration
 #[cfg(all(windows, target_arch = "aarch64"))]
@@ -228,9 +230,11 @@ fn main() {
     // Create initialization context
     let mut init_ctx = InitContext::new(parsed.clone());
     run_init_graph(&mut init_ctx);
+    // After the graph has started the log, which says where to allow it.
+    macos_permissions::ask_for_accessibility();
 
     // GPU policy check — runs after logging is initialized so warnings/errors are visible.
-    gpu_policy::enforce_discrete_gpu_policy_or_exit();
+    gpu_policy::enforce_discrete_gpu_policy_or_exit(skip_notice);
 
     // Extract initialized components
     let engine_context = init_ctx.engine_context.unwrap_or_else(|| {
@@ -243,7 +247,7 @@ fn main() {
 
     // create and run GPUI application
     compositor::configure();
-    let (gpui_app, renderer_backends) = startup::build_gpui_application();
+    let (gpui_app, renderer_backends) = startup::build_gpui_application(&engine_context);
     let hardware_profile = startup::gather_hardware_profile(renderer_backends);
 
     gpui_app.run(move |cx: &mut gpui::App| {
@@ -267,6 +271,13 @@ fn main() {
         startup::init_ui_stack(cx);
         // A save still being written when the editor quits is finished first.
         ui_common::close_hooks::wait_for_writes_on_quit(cx);
+        // Quitting ends the process here without returning from `run`.
+        #[cfg(target_os = "macos")]
+        cx.on_app_quit(|_| {
+            engine_fs::crash_reports::finish();
+            async {}
+        })
+        .detach();
 
         let uri_path = engine_context
             .store
@@ -295,6 +306,8 @@ fn main() {
     editor_task_queue::writes::wait();
     // Returning unloads the graphics driver: nothing may still be drawing.
     engine_backend::services::render_runtimes::global().shutdown();
+    // Closed as it should: no crash report for this run.
+    engine_fs::crash_reports::finish();
 }
 
 /// Process-wide setup that must happen before anything else in `main`: TLS
@@ -313,8 +326,6 @@ fn prepare_process() {
     // Before any wgpu instance: never run on FXC.
     #[cfg(all(windows, target_arch = "aarch64"))]
     dxc::require_or_exit();
-
-    macos_permissions::ensure_accessibility_permission_blocking();
 
     println!(
         "If Pulsar Engine exits immediately, launch it from Pulsar Hub (https://github.com/Far-Beyond-Pulsar/Pulsar-Hub) or pass a project path manually with `--project-path <PROJECT_PATH>`."

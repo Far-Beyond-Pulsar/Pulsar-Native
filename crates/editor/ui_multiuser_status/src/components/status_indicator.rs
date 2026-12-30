@@ -141,7 +141,7 @@ pub fn render_status_bar_indicator(cx: &App) -> AnyElement {
         .bg(color.opacity(0.08))
         .border_1()
         .border_color(color.opacity(0.18))
-        .child(Icon::new(icon).size(px(14.0)).text_color(color))
+        .child(Icon::new(icon).size_4().text_color(color))
         .child(
             div()
                 .text_xs()

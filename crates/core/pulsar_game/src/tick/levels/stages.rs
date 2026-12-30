@@ -286,7 +286,7 @@ impl TickLoop {
         }
         self.pace_sublevels(true);
         // A level that only has layers is all there, but for those that are off.
-        if cells.is_some() && StreamingSettings::of(&world_settings).is_some() {
+        if cells.is_some() && StreamingSettings::is_on(&world_settings) {
             // What is far has gone by the time it could be asked for.
             let world = &self.scene_store.read_traced().world;
             absent::set(world, &[absent::Area::EVERYWHERE]);
@@ -294,6 +294,10 @@ impl TickLoop {
         let of_save = saved.as_ref().map(|saved| &saved.save);
         let set = of_save.map_or_else(Default::default, |save| save.layers.clone());
         let zone = self.zone_of_level();
+        if zone.is_some() {
+            let mut store = self.scene_store.write_traced();
+            pulsar_class::replication::share_out(&mut store.world);
+        }
         {
             let world = &self.scene_store.read_traced().world;
             missed::listen(world, cells.is_some());

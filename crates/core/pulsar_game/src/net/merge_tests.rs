@@ -61,6 +61,7 @@ impl Test {
             let level = Some("a.level".to_owned());
             merge.hear_zone(zone, ZoneSays::Begin { level, start }, 0);
         }
+        assert_eq!(merge.take_says().len(), 2, "it asks each for its logs");
         let orders = merge.publish(0);
         let [Order::Level { tick, .. }] = &orders[..] else {
             panic!("the level begins");
@@ -169,6 +170,7 @@ fn an_object_keeps_its_number_from_zone_to_zone() {
         net,
         function: 0,
         args: Vec::new(),
+        seen: None,
     };
     test.merge.hear_player(asks(1));
     test.merge.hear_player(asks(2));
@@ -177,6 +179,24 @@ fn an_object_keeps_its_number_from_zone_to_zone() {
         player,
         call: call_here,
     });
+    // Of what she steers, one is there and one is in the other zone.
+    let steered = |nets: &[u32]| {
+        let one = |net: &u32| Steered {
+            net: *net,
+            asks: vec![5],
+        };
+        nets.iter().map(one).collect::<Vec<_>>()
+    };
+    test.merge.hear_player(Heard::Steers {
+        player: ANN,
+        number: 3,
+        steered: steered(&[1, 2, 99]),
+    });
+    let steers = |net| GatewaySays::Steers {
+        player: HER,
+        number: 3,
+        steered: steered(&[net]),
+    };
     let said = test.merge.take_says();
     let to_b = GatewaySays::Asks {
         player: HER,
@@ -190,7 +210,7 @@ fn an_object_keeps_its_number_from_zone_to_zone() {
     };
     assert_eq!(
         said,
-        [(B, to_b), (B, called)],
+        [(B, to_b), (B, called), (A, steers(2)), (B, steers(7))],
         "and nothing of another turn"
     );
 
@@ -273,7 +293,8 @@ fn a_zone_that_begins_again_has_what_it_had() {
         player: HER,
         identity: "ann".into(),
     };
-    assert_eq!(test.merge.take_says(), [(B, joined)]);
+    let logs = GatewaySays::Log(crate::logs::rules::Says::Hello);
+    assert_eq!(test.merge.take_says(), [(B, joined), (B, logs)]);
     let mut after = whole();
     after.made.pop();
     let news = test.send(News::default(), after);
@@ -686,4 +707,23 @@ fn a_gateway_that_was_cut_off_hears_that_a_thing_left() {
     test.hear(B, News::default());
     let frame = test.publication().frame.expect("a gateway has segments");
     assert_eq!(frame.closed.len(), 1, "no player has it any more");
+}
+
+/// Her machine counts the ticks of this gateway, and the zones their slots.
+#[test]
+fn a_zone_hears_which_of_its_moments_a_player_saw() {
+    let mut test = Test::new();
+    // One slot was left out before the last tick.
+    for slot in [100, 101, 103] {
+        test.slot = slot - 1;
+        test.send(News::default(), News::default());
+    }
+    let newest = f64::from(test.merge.tick);
+    let slot = |seen: f64| test.merge.slot_of(seen);
+    assert_eq!(slot(newest), Some(103.0));
+    assert_eq!(slot(newest - 0.5), Some(102.0));
+    assert_eq!(slot(newest - 1.75), Some(100.25));
+    assert_eq!(slot(newest + 9.0), Some(103.0));
+    assert_eq!(slot(-1e300), Some(100.0));
+    assert_eq!(slot(f64::NAN), None);
 }

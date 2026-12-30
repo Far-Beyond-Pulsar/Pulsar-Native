@@ -3,9 +3,6 @@ name = "ui_fab_search"
 version = "0.1.0"
 edition = "2024"
 
-[package.metadata.cargo-shear]
-ignored = ["ui_common"]
-
 [dependencies]
 editor_task_queue = { workspace = true }
 engine_state = { workspace = true }

@@ -8,6 +8,7 @@ pub const OWNER: &str = "streaming";
 pub const SPLIT_NEW_LEVELS: &str = "split_new_levels";
 
 pub fn register(cfg: &'static ConfigManager) {
+    let (scenery_distance, scenery_entry) = super::scenery::entry();
     let schema = NamespaceSchema::new("Streaming", "Asset and level streaming configuration")
         // `texture_stream_pool_mb` was removed: it fed SceneDB's tier engine, which
         // accounts pool ranges and column rows the engine never promotes, and no
@@ -182,7 +183,8 @@ pub fn register(cfg: &'static ConfigManager) {
             .label("Split New Levels into Regions")
             .page("Levels")
             .field_type(FieldType::Checkbox),
-        );
+        )
+        .setting(scenery_distance, scenery_entry);
     let schema = texture_policy_settings(schema);
 
     let _ = cfg.register(NS, OWNER, schema);
@@ -1059,13 +1061,17 @@ mod tests {
 
     /// Keys of the owner a reader outside the policy applies: the texture quality
     /// groups' legacy values (`helio_component::texture_groups::Quality`) and the
-    /// two caches (SceneDB's residency cache, the derived-data cache).
-    const READ_ELSEWHERE: [&str; 5] = [
+    /// two caches (SceneDB's residency cache, the derived-data cache), what a new
+    /// level starts as, and the scenery distance.
+    const READ_ELSEWHERE: [&str; 7] = [
+        // Read where a new level is made (`ui_level_editor`, `new_levels_are_split`).
+        SPLIT_NEW_LEVELS,
         "coarse_texture_size",
         "max_texture_size",
         "cpu_cache_mb",
         "load_budget_mb",
         "derived_cache_mb",
+        super::super::scenery::KEY,
     ];
 
     #[test]

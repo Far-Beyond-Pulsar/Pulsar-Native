@@ -52,6 +52,10 @@ impl ProjectFileIndex {
         match self.never {}
     }
 
+    pub(crate) fn follow_move(&self, _from: &Path, _to: &Path) -> Result<()> {
+        match self.never {}
+    }
+
     pub fn refresh_path(&self, _path: &Path) -> Result<()> {
         match self.never {}
     }
@@ -105,6 +109,10 @@ impl ProjectFileIndex {
     }
 
     pub fn assets_of_kind(&self, _kind: &str) -> Result<Vec<(String, PathBuf)>> {
+        match self.never {}
+    }
+
+    pub fn all_asset_ids(&self) -> Result<Vec<(String, String, PathBuf)>> {
         match self.never {}
     }
 

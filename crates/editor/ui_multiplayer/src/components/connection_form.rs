@@ -115,8 +115,8 @@ pub fn render_connection_form(
                 .gap_4()
                 .child(
                     div()
-                        .text_2xl()
-                        .font_weight(FontWeight::BOLD)
+                        .text_lg()
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(cx.theme().foreground)
                         .child("Work together"),
                 )

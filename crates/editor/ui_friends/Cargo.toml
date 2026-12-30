@@ -11,6 +11,7 @@ ignored = ["pulsar_auth"]
 editor_task_queue = { workspace = true }
 gpui-ce.workspace = true
 ui.workspace = true
+ui_common.workspace = true
 friends_engine.workspace = true
 pulsar_auth.workspace = true
 tracing.workspace = true

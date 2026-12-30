@@ -53,14 +53,15 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use engine_backend::scene::level_streaming::{
-    self as level_streaming, events, layers, missed, sources, LevelStreaming, StreamedCells,
-    StreamingSettings,
+    self as level_streaming, bodies, events, layers, missed, sources, LevelStreaming,
+    StreamedCells, StreamingSettings,
 };
 use engine_backend::scene::{
     EditorCamera, LevelHydration, PreparedLevelFile, RuntimeLevel, SceneWorldExt,
 };
 use pulsar_content::ContentRoot;
 use pulsar_scenedb::{Entity, World};
+use pulsar_settings::project::Watch;
 use pulsar_solids::absent;
 
 use super::TickLoop;
@@ -187,6 +188,8 @@ pub(crate) struct LevelFlow {
     last_error: Option<String>,
     /// The cells of the level in the world, when it streams.
     pub(super) streaming: Option<LevelStreaming>,
+    /// Of the project's settings about it, which may change while it plays.
+    streaming_settings: Option<Watch>,
     /// How fast the places it streams around move.
     paces: pace::Paces,
     /// Do as little as possible of a load in each tick.
@@ -364,7 +367,8 @@ fn prepare(
         .find(|(name, _)| same_level(name, &level))
         .map(|(_, file)| file.clone());
     if let (None, None, None) = (&source, &saved, &shape.zone) {
-        if let Some((prepared, cells)) = open_cooked(content, &level) {
+        if let Some((mut prepared, cells)) = open_cooked(content, &level) {
+            prepared.read_classes();
             let settings = serde_json::json!({ "world_settings": prepared.world_settings() });
             let settings = settings.to_string();
             return Ok(Prepared {
@@ -381,8 +385,16 @@ fn prepare(
         }
     }
     let (path, mut prepared) = read_level(content, &level, source)?;
+    // Here, not as the tick builds the instances. Before the sublevels take
+    // a copy of the registry.
+    prepared.read_classes();
     let layers = prepared.layers();
     let zone = shape.zone.as_ref();
+    if saved.is_some() || zone.is_some() {
+        // Both change the level's objects, and its cells are to stay the size
+        // they have in a new game.
+        prepared.settle_streaming_sizes();
+    }
     let part = zone.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
     let part = part.unwrap_or_default();
     let mut gone = HashSet::new();
@@ -568,7 +580,7 @@ impl TickLoop {
     /// played. `false`, and the world untouched, when nothing in it comes and
     /// goes.
     pub(crate) fn take_out_streaming_level(&mut self) -> bool {
-        let streams = StreamingSettings::of(self.world_roles.settings()).is_some()
+        let streams = StreamingSettings::is_on(self.world_roles.settings())
             || layers::are_named_in(&self.scene_store.read_traced().world);
         if !streams {
             return false;
@@ -632,7 +644,7 @@ impl TickLoop {
         result
     }
 
-    pub(super) fn content_for_levels(&self) -> Option<ContentRoot> {
+    pub(crate) fn content_for_levels(&self) -> Option<ContentRoot> {
         pulsar_content::current().or_else(|| {
             let driver = self.scripts.as_ref()?;
             let root = driver
@@ -706,6 +718,7 @@ impl TickLoop {
         }
         sources::clear(world);
         layers::clear(world);
+        bodies::clear(world);
         frames::forget_kept(world);
         missed::listen(world, false);
         absent::set(world, &[]);

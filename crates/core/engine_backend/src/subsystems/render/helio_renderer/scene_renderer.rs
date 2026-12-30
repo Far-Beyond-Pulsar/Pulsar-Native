@@ -112,8 +112,10 @@ pub struct FrameView {
     /// The authored space of a camera traversing space boundaries.
     pub coordinate_space: Option<u32>,
     /// Which scene camera this is; `None` for the host's own. A change of it
-    /// is a camera cut.
+    /// is a camera cut, unless the view blends.
     pub identity: Option<crate::scene::CameraIdentity>,
+    /// The cameras the view is mixed from while it blends between some.
+    pub blend: crate::scene::CameraShares,
     pub forward: Vec3,
     pub up: Vec3,
     /// Width over height.
@@ -239,6 +241,8 @@ pub struct SceneRenderer {
     pub(super) view_transitions: bool,
     /// The object of the scene camera it looked through, if one.
     view_object: Option<pulsar_scenedb::Entity>,
+    /// The cuts between the cameras of its frames.
+    shots: crate::scene::Shots,
     /// Where that camera was and what it saw, for ranking loads and texture
     /// uploads ([`crate::scene::set_asset_view`]).
     asset_view: Option<pulsar_scenedb::AssetViewer>,
@@ -260,6 +264,7 @@ pub struct SceneRenderer {
     /// bloom ([`Self::show_bloom`]).
     post_baseline: Option<crate::scene::PostBaseline>,
     bloom_shown: bool,
+    display_headroom: f32,
     /// The editor's construct pump ([`SceneRendererOptions::construct_pump`]).
     construct_pump: Option<crate::scene::EditorConstructPump>,
     /// The last GPU timings read, and the (renderer, GPU frame) already
@@ -429,6 +434,7 @@ impl SceneRenderer {
             outgoing: Default::default(),
             view_transitions: true,
             view_object: None,
+            shots: Default::default(),
             asset_view: None,
             ground: GroundQueries::default(),
             host_parts,
@@ -439,6 +445,7 @@ impl SceneRenderer {
             view_payloads: Vec::new(),
             post_baseline: None,
             bloom_shown: true,
+            display_headroom: 1.0,
             construct_pump: options.construct_pump.clone(),
             gpu_profile: super::core::GpuProfilerData::default(),
             gpu_reported: None,
@@ -596,13 +603,22 @@ impl SceneRenderer {
         self.bloom_shown = shown;
     }
 
+    /// How far above white the display this view is shown on goes, for a host
+    /// whose target holds that light (`helio::HDR_TARGET`); 1 otherwise.
+    pub fn set_display_headroom(&mut self, headroom: f32) {
+        self.display_headroom = headroom;
+    }
+
     /// Keep the post-process baseline in step with the project's graphics
     /// settings ([`crate::scene::PostBaseline`]), published as the frame's
     /// `helio_pass_postprocess::POST_BASELINE`; nothing is written into the
     /// scene. Every frame does it; returns whether it changed, for a host
     /// that asks before deciding whether to draw one.
     pub fn sync_post_baseline(&mut self) -> bool {
-        let desired = crate::scene::PostBaseline::from_project_settings(self.bloom_shown);
+        let desired = crate::scene::PostBaseline {
+            display_headroom: self.display_headroom,
+            ..crate::scene::PostBaseline::from_project_settings(self.bloom_shown)
+        };
         if self.post_baseline == Some(desired) {
             return false;
         }
@@ -614,6 +630,7 @@ impl SceneRenderer {
         tracing::info!(
             bloom = desired.bloom_enabled,
             intensity = desired.bloom_intensity,
+            display_headroom = desired.display_headroom,
             "Post-process baseline updated"
         );
         true
@@ -938,7 +955,10 @@ impl SceneRenderer {
             ),
         };
         camera.coordinate_space = view.coordinate_space;
-        camera.identity = view.identity.map(crate::scene::CameraIdentity::bits);
+        // To the renderer's history a camera is its shot: a blend that arrives
+        // at another camera is no cut.
+        let shot = self.shots.follow(view.identity, !view.blend.is_empty());
+        camera.identity = Some([shot, 0]);
         // What the plugins match to this view: the camera's own object first.
         let view_camera = super::render_features::ViewCamera {
             view_id: camera.view_id,
@@ -958,10 +978,27 @@ impl SceneRenderer {
             FrameProjection::Perspective { fov_y, .. } => {
                 let optics = {
                     profiling::profile_scope!("helio_view_field_of_view");
-                    super::render_features::view_optics_field_of_view(
-                        &self.scene.read_traced().world,
-                        &view_camera,
-                    )
+                    let scene = self.scene.read_traced();
+                    let optics_of = |object| {
+                        let camera = super::render_features::ViewCamera {
+                            object,
+                            ..view_camera
+                        };
+                        super::render_features::view_optics_field_of_view(&scene.world, &camera)
+                    };
+                    let nearest = optics_of(view_camera.object);
+                    if view.blend.is_empty() {
+                        nearest
+                    } else {
+                        // Between cameras, also between their optics.
+                        let radians = view.blend.with_optics(fov_y, |object| {
+                            optics_of(object).map(|optics| optics.radians)
+                        });
+                        (radians != fov_y).then_some(super::DrawnFieldOfView {
+                            radians,
+                            set_by: nearest.and_then(|optics| optics.set_by),
+                        })
+                    }
                 };
                 if let Some(optics) = optics {
                     camera.proj =

@@ -3,6 +3,7 @@ use rust_i18n::t;
 use std::collections::HashMap;
 use std::path::PathBuf;
 use ui::Icon;
+use ui_common::tokens;
 
 use crate::utils::actions::*;
 use crate::utils::types::FileItem;
@@ -108,7 +109,7 @@ pub fn folder_context_menu(
 
                     for file_type in top_level_items {
                         let icon = Icon::new(file_type.icon.clone())
-                            .size_4()
+                            .size(tokens::ICON_BUTTON)
                             .text_color(file_type.color);
                         submenu = submenu.menu_with_icon(
                             pulsar_plugins::translated(&file_type.display_name),
@@ -230,6 +231,11 @@ pub fn folder_context_menu(
 
         menu = menu
             .separator()
+            .menu_with_icon(
+                t!("FileManager.References").to_string(),
+                ui::Icon::new(ui::IconName::Link),
+                Box::new(ShowReferences::default()),
+            )
             .menu_with_icon(
                 t!("FileManager.Rename").to_string(),
                 ui::Icon::new(ui::IconName::EditPencil),
@@ -377,6 +383,11 @@ pub fn item_context_menu(
 
         menu = menu
             .separator()
+            .menu_with_icon(
+                t!("FileManager.References").to_string(),
+                ui::Icon::new(ui::IconName::Link),
+                Box::new(ShowReferences::default()),
+            )
             .menu_with_icon(
                 t!("FileManager.Rename").to_string(),
                 ui::Icon::new(ui::IconName::EditPencil),

@@ -59,7 +59,8 @@ impl Arriving {
         self.done += 1;
         if let Some((object, place)) = self.objects.next() {
             let id = object.id.clone();
-            add_hydrated_object(world, object);
+            let ahead = &self.prepared.ahead;
+            ahead.during(|| add_hydrated_object(world, object));
             if let Some(entity) = world.entity_for(&id) {
                 // Where it was among its siblings, not after them.
                 world.insert(entity, place);
@@ -68,7 +69,8 @@ impl Arriving {
             return true;
         }
         if let Some((id, instances)) = self.components.next() {
-            components::replace_components(world, &id, &instances);
+            let ahead = &self.prepared.ahead;
+            ahead.during(|| components::replace_components(world, &id, &instances));
             return true;
         }
         if !self.is_synced {

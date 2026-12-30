@@ -30,7 +30,7 @@ impl RenderOnce for DescriptionSection {
             .child(
                 div()
                     .text_xs()
-                    .font_bold()
+                    .font_semibold()
                     .text_color(muted)
                     .child("Description"),
             )
