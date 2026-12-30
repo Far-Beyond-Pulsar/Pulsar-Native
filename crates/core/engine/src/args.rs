@@ -19,7 +19,8 @@ pub struct ParsedArgs {
     /// The level to open instead of the project's default one, absolute or
     /// relative to the project.
     pub level: Option<PathBuf>,
-    /// Log the startup compatibility notice instead of showing it (scripted runs).
+    /// A scripted run: log the startup compatibility notice instead of showing it, and do not ask
+    /// whether to continue without a discrete GPU.
     pub skip_compatibility_notice: bool,
     pub uri_command: Option<uri::UriCommand>,
 }

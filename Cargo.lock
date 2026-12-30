@@ -5108,6 +5108,7 @@ dependencies = [
  "pollster 0.4.0",
  "pulsar_air",
  "pulsar_class",
+ "pulsar_content",
  "pulsar_events",
  "pulsar_plugins",
  "pulsar_settings",
@@ -6074,7 +6075,6 @@ dependencies = [
  "serde",
  "serde_json",
  "url",
- "zed-reqwest",
 ]
 
 [[package]]
@@ -15489,6 +15489,7 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "git2",
+ "globset",
  "helio_component",
  "installed_plugins",
  "level_files",
@@ -19516,6 +19517,7 @@ dependencies = [
  "rust-i18n",
  "serde_json",
  "sprite_format",
+ "tempfile",
  "tracing",
  "ui",
  "ui_common",

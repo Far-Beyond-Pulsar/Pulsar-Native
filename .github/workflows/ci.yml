@@ -486,6 +486,32 @@ jobs:
           cargo build $PROFILE -p pulsar_game $IMPL --all-targets
           cargo test $PROFILE -p pulsar_game $IMPL --test integration generated_project_compiles:: -- --ignored
 
+  # A plugin's repository tests its crates, but some have no workflow that does. They are tested here every
+  # night, and before each release (release.yml). Not on pull requests: it compiles most of the engine again.
+  untested-plugins:
+    name: plugins whose repository runs no tests
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      PULSAR_SKIP_DIALOG_HELPER: "1"
+      AUTO_GENERATE_DOCS: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+          persist-credentials: false
+
+      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-rust
+
+      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        with:
+          tool: nextest
+
+      - name: Run tests
+        run: scripts/run-tests.sh --untested-plugins
+
   # What one plugin pays to use another (Pulsar-Native#2750), and what a project's
   # dedicated server is built from: nothing else sees an api get slow, or a plugin
   # bring the renderer into every server or stop compiling without it.

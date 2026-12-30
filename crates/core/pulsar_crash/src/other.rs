@@ -22,6 +22,10 @@ pub(crate) fn ask(_title: &str, _question: &str) -> Option<bool> {
     None
 }
 
+pub(crate) fn show_message(_title: &str, _text: &str) -> bool {
+    false
+}
+
 pub(crate) fn capture() -> Stack {
     Stack::default()
 }
