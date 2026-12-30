@@ -38,6 +38,7 @@ mod integration {
     mod overlap_events;
     mod plugin_locales;
     mod random_world_blueprint;
+    mod raycast_blueprint;
     mod save_game;
     mod scripting_plugins;
     mod server_build;

@@ -630,22 +630,35 @@ fn a_packaged_game_has_its_languages_and_their_fonts() {
     pulsar_content::install_content_key(key);
     std::fs::remove_dir_all(&project).unwrap();
 
-    let mut scene = None;
-    let options = LaunchOptions {
-        headless: true,
-        frames: Some(3),
-        content: Some(work.path().join("game/Content")),
-        ..LaunchOptions::default()
+    // The player picks a language, and the next run starts in it.
+    let saves = work.path().join("saves");
+    let run = |pick: Option<&str>| {
+        let mut scene = None;
+        let options = LaunchOptions {
+            headless: true,
+            frames: Some(3),
+            content: Some(work.path().join("game/Content")),
+            ..LaunchOptions::default()
+        };
+        run_with(options, |game| {
+            game.set_save_dir(&saves);
+            scene = Some(game.scene_store.clone());
+            generated_setup(game)?;
+            game.tick_once();
+            if let Some(pick) = pick {
+                pulsar_localization::of(&game.scene_store.read().world).set(pick)?;
+            }
+            Ok(())
+        })
+        .expect("headless run");
+        let scene = scene.expect("the game's world");
+        let texts = pulsar_localization::of(&scene.read().world);
+        texts
     };
-    run_with(options, |game| {
-        scene = Some(game.scene_store.clone());
-        generated_setup(game)
-    })
-    .expect("headless run");
-    let scene = scene.expect("the game's world");
-    let texts = pulsar_localization::of(&scene.read().world);
+    run(Some("ja-JP"));
+    let texts = run(None);
     assert_eq!(texts.available(), ["en", "ja"]);
-    assert_eq!(texts.set("ja-JP"), Ok("ja".to_owned()));
+    assert_eq!(texts.language().code(), "ja", "the choice was kept");
     assert_eq!(texts.language().translate("Play"), "遊ぶ");
     let fonts = texts.fonts();
     assert_eq!(fonts.len(), 1);

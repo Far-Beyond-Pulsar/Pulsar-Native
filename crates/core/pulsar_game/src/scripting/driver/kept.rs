@@ -28,14 +28,21 @@ pub(super) struct KeptRecords {
     fresh: HashSet<String>,
     /// Those of `answered` who went on in another zone from here.
     went_on: HashSet<String>,
+    /// Those of `answered` who did too, but another zone lost its store since:
+    /// they may be in none.
+    doubted: HashSet<String>,
+    /// Those of `doubted` who want to play here, and wait until all zones were
+    /// asked (`zones::search`).
+    sought: HashSet<String>,
 }
 
 /// What the store has of a player.
 #[derive(Default)]
 pub(crate) struct Found {
     pub record: Option<Box<SaveData>>,
-    /// They were here and went on in another zone.
-    pub went_on: bool,
+    /// They were here and went on in another zone, when so many others had
+    /// begun anew.
+    pub went_on: Option<u64>,
 }
 
 impl KeptRecords {
@@ -82,7 +89,14 @@ impl ScriptDriver {
     }
 
     /// The store's answer about `identity`; an error is asked again.
-    pub(crate) fn take_record(&mut self, era: u64, identity: String, found: Result<Found, ()>) {
+    /// `others_began`: how often other zones began anew until now.
+    pub(crate) fn take_record(
+        &mut self,
+        era: u64,
+        identity: String,
+        found: Result<Found, ()>,
+        others_began: u64,
+    ) {
         let Some(kept) = self.kept.as_mut().filter(|kept| kept.era == era) else {
             return;
         };
@@ -90,8 +104,15 @@ impl ScriptDriver {
         let Ok(Found { record, went_on }) = found else {
             return;
         };
-        if went_on {
-            kept.went_on.insert(identity.clone());
+        kept.went_on.remove(&identity);
+        kept.doubted.remove(&identity);
+        if let Some(when) = went_on {
+            let went = if when < others_began {
+                &mut kept.doubted
+            } else {
+                &mut kept.went_on
+            };
+            went.insert(identity.clone());
         }
         if let Some(record) = record {
             // One who left since the question knows better.
@@ -109,10 +130,7 @@ impl ScriptDriver {
         let mut here: HashSet<String> = kept
             .flat_map(|kept| kept.asked.iter().chain(&kept.answered).cloned())
             .collect();
-        here.extend(self.records.keys().cloned());
-        let seated = self.players_here().iter();
-        let who = seated.filter_map(|player| replication::identity_of(world, *player));
-        here.extend(who.map(str::to_owned));
+        here.extend(self.has_here(world));
         here
     }
 
@@ -131,6 +149,67 @@ impl ScriptDriver {
         kept.is_some_and(|kept| kept.went_on.contains(identity))
     }
 
+    /// Whether `player` has to wait until all zones were asked for them.
+    pub(super) fn awaits_search(&mut self, world: &World, player: PlayerId) -> bool {
+        let (Some(kept), Some(identity)) =
+            (&mut self.kept, replication::identity_of(world, player))
+        else {
+            return false;
+        };
+        if self.records.contains_key(identity) || !kept.doubted.contains(identity) {
+            return false;
+        }
+        kept.sought.insert(identity.to_owned());
+        true
+    }
+
+    /// The players to ask all zones for.
+    pub(crate) fn sought(&self) -> impl Iterator<Item = String> + '_ {
+        let kept = self.kept.iter();
+        kept.flat_map(|kept| kept.sought.iter().cloned())
+    }
+
+    /// All zones were asked for `identity`, who is in one of them or in none.
+    pub(crate) fn searched(&mut self, identity: String, is_somewhere: bool) {
+        let Some(kept) = &mut self.kept else {
+            return;
+        };
+        if !kept.sought.remove(&identity) || !kept.doubted.remove(&identity) {
+            return;
+        }
+        if is_somewhere {
+            kept.went_on.insert(identity.clone());
+        }
+        // Also when a cut is made before they are let in.
+        kept.fresh.insert(identity.clone());
+        kept.answered.insert(identity);
+    }
+
+    /// Another zone began anew, with another store: who went on from here may be
+    /// in none, and the store is asked about them again.
+    pub(crate) fn other_zone_began(&mut self) {
+        if !self.has_start() {
+            return;
+        }
+        self.players.look_again();
+        let Some(kept) = &mut self.kept else {
+            return;
+        };
+        for identity in std::mem::take(&mut kept.went_on) {
+            kept.answered.remove(&identity);
+            kept.fresh.remove(&identity);
+        }
+    }
+
+    /// Who is in this world, or left it since the last cut.
+    pub(crate) fn has_here(&self, world: &World) -> HashSet<String> {
+        let mut here: HashSet<String> = self.records.keys().cloned().collect();
+        let seated = self.players_here().iter();
+        let who = seated.filter_map(|player| replication::identity_of(world, *player));
+        here.extend(who.map(str::to_owned));
+        here
+    }
+
     /// `player` plays elsewhere: when they join again, the store is asked
     /// again.
     pub(super) fn forget_answer(&mut self, world: &World, player: PlayerId) {
@@ -143,6 +222,8 @@ impl ScriptDriver {
     pub(super) fn used_record(&mut self, identity: &str) {
         if let Some(kept) = &mut self.kept {
             kept.went_on.remove(identity);
+            kept.doubted.remove(identity);
+            kept.sought.remove(identity);
             kept.answered.remove(identity);
             kept.fresh.remove(identity);
         }
@@ -152,6 +233,8 @@ impl ScriptDriver {
     pub(crate) fn hand_over_records(&mut self) {
         if let Some(kept) = &mut self.kept {
             kept.answered = std::mem::take(&mut kept.fresh);
+            // They still wait for the other zones.
+            kept.answered.extend(kept.sought.iter().cloned());
             let answered = &kept.answered;
             self.records.retain(|who, _| answered.contains(who));
         }

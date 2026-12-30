@@ -196,6 +196,7 @@ fn box_collider(half: [f32; 3], material: &str, layer: &str) -> ColliderComponen
         height: 1.0,
         axis: ColliderAxis::Y,
         mesh: Default::default(),
+        scale_with_object: false,
         is_trigger: false,
         affects_fluids: false,
         affects_particles: true,

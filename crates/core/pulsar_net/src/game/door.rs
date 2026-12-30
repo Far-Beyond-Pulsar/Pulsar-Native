@@ -31,7 +31,8 @@ const MAX_PENDING: usize = 4096;
 const PENDING_US: u64 = 5_000_000;
 /// A cookie holds in the span it was made in and in the next.
 const COOKIE_US: u64 = 10_000_000;
-pub(crate) const COOKIE: usize = 16;
+/// Bytes of a cookie.
+pub const COOKIE: usize = 16;
 /// Handshakes one address may begin each second, and at once.
 const FROM_ONE_PER_S: f64 = 5.0;
 const FROM_ONE: f64 = 20.0;
@@ -41,12 +42,13 @@ const FROM_ALL_PER_S: f64 = 2000.0;
 const MAX_ADDRESSES: usize = 16_384;
 
 /// So many a second, and some at once.
-pub(crate) struct Allowance {
+pub struct Allowance {
     left: f64,
     as_of_us: u64,
 }
 
 impl Allowance {
+    /// All of `most` is there at first.
     pub fn new(most: f64, now_us: u64) -> Self {
         Self {
             left: most,
@@ -88,9 +90,10 @@ pub(super) struct Entrant {
 /// Shows that who is asking is at the address they ask from, without keeping
 /// anything: a MAC of the address and the message, which only this end can
 /// make.
-pub(crate) struct Cookies(hmac::Key);
+pub struct Cookies(hmac::Key);
 
 impl Cookies {
+    /// Cookies under a secret of their own.
     pub fn new() -> Result<Self, SecureError> {
         hmac::Key::generate(hmac::HMAC_SHA256, &SystemRandom::new())
             .map(Self)
@@ -133,13 +136,13 @@ pub(super) struct Door {
 }
 
 /// How many handshakes may begin, from one address and in all.
-pub(crate) struct Admission {
+pub struct Admission {
     everyone: Allowance,
     addresses: HashMap<IpAddr, Allowance>,
 }
 
 /// What one customer of a provider has: an IPv4 address, or an IPv6 /64.
-pub(crate) fn customer(address: SocketAddr) -> IpAddr {
+pub fn customer(address: SocketAddr) -> IpAddr {
     match address.ip().to_canonical() {
         IpAddr::V6(ip) => {
             let network = ip.to_bits() >> 64 << 64;
