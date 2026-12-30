@@ -53,6 +53,7 @@ pub mod late_look;
 pub mod latency;
 pub mod lifecycle;
 pub mod log;
+mod logs;
 pub mod pointer;
 mod stage_times;
 mod tick_stats;

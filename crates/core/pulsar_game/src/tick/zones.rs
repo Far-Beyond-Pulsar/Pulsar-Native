@@ -15,6 +15,7 @@
 //! It goes with a cut of the world (`tick::saves::keep`), and what came is put
 //! in after one, so no cut has a thing in part.
 
+mod logs;
 mod look;
 mod part;
 mod report;
@@ -28,6 +29,7 @@ use engine_backend::scene::level_streaming::{layers, Unloaded};
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SceneWorldExt;
 
+use logs::Logs;
 use look::Look;
 pub(super) use part::{take_part, Part};
 use shared::Shared;
@@ -39,7 +41,7 @@ use crate::save::keep::{pack, unpack};
 use crate::scripting::driver::{Bundle, DriverReport, Going};
 use crate::zones::folders::Folders;
 use crate::zones::map::FIRST;
-use crate::zones::moves::{Moves, MovesCut};
+use crate::zones::moves::{Moves, MovesCut, Word};
 use crate::zones::{Heard, Wire, Zone, ZoneError, ZoneMap};
 
 /// How far outside its zone a thing is when it goes to the next, in metres.
@@ -84,6 +86,7 @@ pub(super) struct Zoned {
     /// Those of `ended` that another zone told of, for the players.
     told_of_ended: Vec<String>,
     shared: Shared,
+    logs: Logs,
     /// Why this server must stop.
     error: Option<ZoneError>,
 }
@@ -102,6 +105,7 @@ impl Zoned {
     /// The store has the last cut.
     pub(super) fn moves_are_kept(&mut self) {
         self.moves.kept();
+        self.logs.kept();
     }
 
     /// Whether it is to give up all it has.
@@ -206,6 +210,7 @@ impl TickLoop {
             left_something: None,
             told_of_ended: Vec::new(),
             shared: Shared::default(),
+            logs: Logs::default(),
             error: None,
         });
         Ok(())
@@ -467,6 +472,7 @@ impl TickLoop {
     /// `went` are the players who go with it.
     pub(super) fn cut_moves(&mut self, went: &[String]) -> Option<MovesCut> {
         let zoned = self.zoned.as_mut()?;
+        zoned.logs.cut();
         Some(MovesCut {
             went: went.to_vec(),
             ended: std::mem::take(&mut zoned.just_ended),
@@ -482,9 +488,9 @@ impl TickLoop {
         };
         profiling::profile_scope!("TickLoop::advance_zone");
         // What comes needs a level to come to.
-        if self.levels.current_level().is_none() || zoned.error.is_some() {
+        let Some(level) = self.levels.current_level().filter(|_| zoned.error.is_none()) else {
             return;
-        }
+        };
         let mut parcels = Vec::new();
         let early = std::mem::take(&mut zoned.early);
         let heard = zoned.wire.listen();
@@ -493,11 +499,18 @@ impl TickLoop {
             me, shared, wire, ..
         } = &mut *zoned;
         shared.tell(*me, &store.world, |zone, word| wire.say(zone, word));
+        let mut hears = zoned.logs.look(&store.world, level, &mut *zoned.wire);
         for (zone, heard) in early.into_iter().chain(heard) {
             match &heard {
                 Heard::Met => {}
-                Heard::Lost => zoned.shared.lost(zone, &store.world),
+                Heard::Lost => {
+                    zoned.shared.lost(zone, &store.world);
+                    hears.lost(zone);
+                }
                 Heard::Word(word) => {
+                    if matches!(word, Word::Hello { .. }) {
+                        hears.met(zone, &mut *zoned.wire);
+                    }
                     let say = |zone, word| zoned.wire.say(zone, word);
                     zoned.shared.hear(zone, word, &store.world, say);
                 }
@@ -509,13 +522,16 @@ impl TickLoop {
                     }
                 }
                 Heard::Lost => zoned.moves.lost(zone),
+                Heard::Word(Word::Log(says)) => hears.hear(zone, says, &mut *zoned.wire),
                 Heard::Word(word) => match zoned.moves.hear(zone, word) {
                     Ok(parcel) => parcels.extend(parcel.map(|parcel| (zone, parcel))),
                     Err(error) => zoned.error = Some(error),
                 },
             }
         }
+        hears.hear_gateways(&mut *zoned.wire);
         drop(store);
+        zoned.logs.take_in(&self.scene_store);
         let Zoned { moves, wire, .. } = zoned;
         moves.say(|zone, word| wire.say(zone, word));
         let Some(driver) = &self.scripts else {

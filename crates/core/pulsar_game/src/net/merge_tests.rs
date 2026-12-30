@@ -61,6 +61,7 @@ impl Test {
             let level = Some("a.level".to_owned());
             merge.hear_zone(zone, ZoneSays::Begin { level, start }, 0);
         }
+        assert_eq!(merge.take_says().len(), 2, "it asks each for its logs");
         let orders = merge.publish(0);
         let [Order::Level { tick, .. }] = &orders[..] else {
             panic!("the level begins");
