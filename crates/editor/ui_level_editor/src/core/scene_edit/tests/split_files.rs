@@ -255,6 +255,23 @@ fn a_level_is_not_split_into_a_folder_with_other_objects() {
     assert_eq!(object_files(&other).len(), 4);
 }
 
+/// The engine picks the sizes of its cells; only a split one streams at once.
+#[test]
+fn a_new_level_has_automatic_sizes_and_streams_only_when_split() {
+    use engine_backend::scene::level_streaming::StreamingSettings;
+    for split in [false, true] {
+        let level = level_io::prepare_new_level_for_hydration(None, split).unwrap();
+        let settings = serde_json::to_value(&level.world_settings).unwrap();
+        for key in [
+            StreamingSettings::CELL_SIZE_KEY,
+            StreamingSettings::LOAD_RANGE_KEY,
+        ] {
+            assert_eq!(settings[key], StreamingSettings::AUTO);
+        }
+        assert_eq!(StreamingSettings::is_on(&settings), split);
+    }
+}
+
 /// Two new levels from the same content are split from their first save on, and
 /// share no object; without the setting a new level is one file.
 #[test]
