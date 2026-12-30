@@ -16,6 +16,8 @@ ui_types_common.workspace = true
 
 # Engine
 engine_fs = { workspace = true }
+# Which files name which (`utils/references.rs`).
+pulsar_content = { workspace = true }
 # A level whose objects are files of their own goes with them.
 level_files = { workspace = true }
 # Class marker files of the enabled languages (folders shown as one file).
