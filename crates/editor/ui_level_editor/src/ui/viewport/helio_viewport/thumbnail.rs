@@ -435,8 +435,7 @@ fn write_thumbnail(path: &Path, thumbnail: Thumbnail) {
         .write_to(&mut png, image::ImageFormat::Png)
         .map_err(|e| e.to_string())
         .and_then(|()| {
-            engine_fs::virtual_fs::save_file(path, png.get_ref())
-            .map_err(|e| e.to_string())
+            engine_fs::virtual_fs::save_file(path, png.get_ref()).map_err(|e| e.to_string())
         });
     match saved {
         Ok(()) => tracing::info!("[THUMBNAIL] Saved viewport thumbnail to {}", path.display()),

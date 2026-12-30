@@ -63,8 +63,7 @@ pub fn remove(project_root: &Path, key: &str) -> Result<()> {
     let mut map = read_all(project_root);
     if map.remove(key).is_some() {
         let bytes = serde_json::to_vec_pretty(&map).context("serialize import options")?;
-        virtual_fs::save_file(&store_path(project_root), &bytes)
-            .context("write import options")?;
+        virtual_fs::save_file(&store_path(project_root), &bytes).context("write import options")?;
     }
     Ok(())
 }
