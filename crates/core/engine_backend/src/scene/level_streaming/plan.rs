@@ -91,6 +91,9 @@ pub(super) struct Cell {
     pub(super) frame: usize,
     /// Its layer, counted from 1; 0 is the level itself.
     pub(super) layer: usize,
+    /// Whether all of it is only there to be seen. The same on every machine:
+    /// no setting changes it.
+    pub(super) scenery: bool,
     pub(super) place: Place,
     pub(super) bounds: Box3,
     /// Around what of it is solid to bodies; [`Box3::EMPTY`] when nothing is.
@@ -251,6 +254,8 @@ fn layer_names(objects: &[SceneObject]) -> Vec<String> {
 pub(super) enum Declared {
     /// In its object's own units.
     Scaled(Reach),
+    /// The same, and it is only there to be seen.
+    Scenery(Reach),
     /// In metres.
     Metres(Reach),
     /// In metres, and solid to bodies.
@@ -266,6 +271,8 @@ pub(super) fn own_reaches() -> Reaches<'static> {
     let reach = pulsar_plugins::registered::<StreamingClassRegistration>().map(|class| {
         let declared = if class.in_metres {
             Declared::Metres
+        } else if class.scenery {
+            Declared::Scenery
         } else {
             Declared::Scaled
         };
@@ -314,6 +321,8 @@ pub(super) struct Subtree {
     has_components: bool,
     /// Something in it says how far it matters.
     has_extent: bool,
+    /// All its components are only there to be seen.
+    scenery: bool,
     /// Not all of it is in one layer.
     mixed: bool,
     /// In the space it is in; without meaning when part of it is in another,
@@ -330,6 +339,8 @@ struct Own {
     streams: bool,
     has_components: bool,
     has_extent: bool,
+    /// All its components are only there to be seen.
+    scenery: bool,
     reach: f32,
     /// How far it matters without being seen, in metres.
     metres: f32,
@@ -369,7 +380,10 @@ fn decoded(record: &ComponentRecord) -> Option<Box<dyn Any + Send + Sync>> {
 
 /// How far `value`, of a class that `declared` this, matters.
 fn reach_of(value: &dyn Any, declared: Declared) -> Option<f32> {
-    let (Declared::Scaled(reach) | Declared::Metres(reach) | Declared::Solid(reach)) = declared
+    let (Declared::Scaled(reach)
+    | Declared::Scenery(reach)
+    | Declared::Metres(reach)
+    | Declared::Solid(reach)) = declared
     else {
         return None;
     };
@@ -389,6 +403,7 @@ fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> 
         streams: reason.is_none(),
         has_components: !records.is_empty(),
         has_extent: false,
+        scenery: true,
         reach: 0.0,
         metres: 0.0,
         solid: None,
@@ -402,6 +417,7 @@ fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> 
         if let Some(Declared::Role(role)) = declared {
             let class = record.class_name.clone();
             own.reason = match role {
+                // Data goes with what it is on, scenery or not.
                 StreamingRole::Passive => continue,
                 StreamingRole::Behaviour => Some(KeptReason::BehaviourClass(class)),
                 StreamingRole::Resident => Some(KeptReason::ResidentClass(class)),
@@ -409,9 +425,10 @@ fn own(object: &SceneObject, records: &[ComponentRecord], reaches: &Reaches) -> 
             own.streams = false;
             break;
         }
+        own.scenery &= matches!(declared, Some(Declared::Scenery(_)));
         let reach = declared.and_then(|declared| reach_of(decoded(record)?.as_ref(), declared));
         match (reach, declared) {
-            (Some(reach), Some(Declared::Scaled(_))) => {
+            (Some(reach), Some(Declared::Scaled(_) | Declared::Scenery(_))) => {
                 own.has_extent = true;
                 own.reach = own.reach.max(reach);
             }
@@ -475,6 +492,9 @@ impl Tree {
         let mut kept_by = BTreeMap::new();
         let mut reasons = Vec::with_capacity(objects.len());
         let mut always: Vec<bool> = Vec::with_capacity(objects.len());
+        // Whether each object or one above it has something solid, which may be
+        // made of what is under it.
+        let mut in_solid: Vec<bool> = Vec::with_capacity(objects.len());
         // The range set for each object, or for the nearest one above it.
         let mut ranges: Vec<Option<f64>> = Vec::with_capacity(objects.len());
         for (index, object) in objects.iter().enumerate() {
@@ -525,6 +545,13 @@ impl Tree {
                 named.read(Some(index), value);
             }
             let mut own = own(object, &records, reaches);
+            let is_solid = |record: &ComponentRecord| {
+                let declared = reaches.get(record.class_name.as_str());
+                matches!(declared, Some(Declared::Solid(_)))
+            };
+            let is_in_solid = records.iter().any(is_solid)
+                || parent[index].is_some_and(|parent| in_solid[parent]);
+            in_solid.push(is_in_solid);
             let is_always = object.props.get(ALWAYS_LOADED_PROP) == Some(&Value::Bool(true))
                 || parent[index].is_some_and(|parent| always[parent]);
             always.push(is_always);
@@ -540,6 +567,8 @@ impl Tree {
             let above_it = || parent[index].and_then(|parent| ranges[parent]);
             let range = load_range_of(&object.props).or_else(above_it);
             ranges.push(range);
+            // A range that a designer set holds whatever a project chose.
+            own.scenery &= !is_in_solid && (range.is_none() || !own.has_components);
             let wanted = if own.has_components {
                 Wanted::of(own.metres, range)
             } else {
@@ -551,6 +580,7 @@ impl Tree {
                 streams: own.streams,
                 has_components: own.has_components,
                 has_extent: own.has_extent,
+                scenery: own.scenery,
                 mixed: false,
                 bounds,
                 solid,
@@ -579,6 +609,7 @@ impl Tree {
                 above.streams &= below.streams;
                 above.has_components |= below.has_components;
                 above.has_extent |= below.has_extent;
+                above.scenery &= below.scenery;
                 above.mixed |= below.mixed || other;
                 above.bounds = above.bounds.with(below.bounds);
                 above.wanted = above.wanted.with(below.wanted);
@@ -703,14 +734,14 @@ fn take_units(
     groups: Vec<Vec<usize>>,
     settings: StreamingSettings,
 ) -> StreamedCells {
-    let mut by_place: BTreeMap<(usize, usize, Place), Vec<Vec<usize>>> = BTreeMap::new();
+    let mut by_place: BTreeMap<(usize, usize, bool, Place), Vec<Vec<usize>>> = BTreeMap::new();
     for tops in groups {
         let (frame, layer) = (tree.frame_of[tops[0]], tree.layer_of[tops[0]]);
         if tops.iter().any(|top| tree.leaves_with_layer(*top)) {
             // Wanted wherever the viewer is.
             let place = (i32::from(ChunkId::FIXED), [0; 3]);
             by_place
-                .entry((frame, layer, place))
+                .entry((frame, layer, false, place))
                 .or_default()
                 .push(tops);
             continue;
@@ -721,7 +752,8 @@ fn take_units(
         let level = wanted.grid_level(bounds.diagonal(), settings);
         let side = settings.cell_size * level.exp2();
         let place = bounds.centre().map(|c| (c / side).floor() as i64);
-        let key = (frame, layer, (level as i32, place));
+        let scenery = tops.iter().all(|top| tree.subtree[*top].scenery);
+        let key = (frame, layer, scenery, (level as i32, place));
         by_place.entry(key).or_default().push(tops);
     }
 
@@ -737,7 +769,7 @@ fn take_units(
     let mut units = Vec::new();
     let mut unit_of = HashMap::new();
     let mut names = Vec::new();
-    for ((frame, layer, place), mut groups) in by_place {
+    for ((frame, layer, scenery, place), mut groups) in by_place {
         groups.sort_unstable();
         let first = units.len();
         let mut bounds = Box3::EMPTY;
@@ -769,6 +801,7 @@ fn take_units(
         cells.push(Cell {
             frame,
             layer,
+            scenery,
             place,
             bounds,
             solid,

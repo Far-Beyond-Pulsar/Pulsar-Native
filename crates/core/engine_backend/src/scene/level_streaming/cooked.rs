@@ -63,6 +63,8 @@ struct CellPlan {
     frame: usize,
     #[serde(default, skip_serializing_if = "is_level")]
     layer: usize,
+    #[serde(default, skip_serializing_if = "is_no_scenery")]
+    scenery: bool,
     place: Place,
     bounds: Sides,
     solid: Sides,
@@ -75,6 +77,10 @@ struct CellPlan {
 
 fn is_level(layer: &usize) -> bool {
     *layer == 0
+}
+
+fn is_no_scenery(scenery: &bool) -> bool {
+    !scenery
 }
 
 /// `None` for an empty box: JSON has no infinity.
@@ -122,6 +128,7 @@ fn write(resident: &SceneFile, plan: &StreamedCells, level_size: u64) -> Result<
         cells.push(CellPlan {
             frame: cell.frame,
             layer: cell.layer,
+            scenery: cell.scenery,
             place: cell.place,
             bounds: sides(cell.bounds),
             solid: sides(cell.solid),
@@ -262,6 +269,7 @@ fn of_plan(
         cells.push(Cell {
             frame: cell.frame,
             layer: cell.layer,
+            scenery: cell.scenery,
             place: cell.place,
             bounds: from_sides(cell.bounds),
             solid: from_sides(cell.solid),
