@@ -509,6 +509,14 @@ pub trait SolidSource: Send + Sync {
         out.extend(self.coming());
     }
 
+    /// The box around its ground while that is still on its way to the screen:
+    /// from before there is any ([`Self::coming`]) until it was drawn once. What
+    /// lies on it (a planet's sea) is not shown without it. None after that, and,
+    /// as unless a source says otherwise, when it cannot tell or draws nothing.
+    fn undrawn(&self) -> Option<Region> {
+        None
+    }
+
     /// [`Self::changes`] of its blocks, in its own frame: moving it changes
     /// none.
     fn block_changes(&self, _cursor: u64, _out: &mut Vec<Region>) -> u64 {
