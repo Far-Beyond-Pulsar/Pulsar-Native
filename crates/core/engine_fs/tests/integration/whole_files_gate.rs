@@ -10,9 +10,6 @@ use super::disk_budget_gate::{allow_list, sources};
 
 const ALLOW_LIST: &str = "architecture/plain-writes-allowed.txt";
 
-/// The other plugins have their own repositories, and are not checked yet.
-const CHECKED: &[&str] = &["crates/", "plugins/vendor/blueprint_editor/"];
-
 /// Whether `code` calls the plain write, of `virtual_fs` or of a provider.
 fn writes_plainly(code: &str) -> bool {
     code.match_indices("write_file(").any(|(at, _)| {
@@ -26,7 +23,6 @@ fn plain_writes_only_shrink() {
     let allowed = allow_list(ALLOW_LIST);
     let found: BTreeSet<String> = sources()
         .into_iter()
-        .filter(|(file, _)| CHECKED.iter().any(|root| file.starts_with(root)))
         .filter(|(_, code)| writes_plainly(code))
         .map(|(file, _)| file)
         .collect();

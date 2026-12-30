@@ -15,6 +15,7 @@ use pulsar_scenedb::stream::{
 use pulsar_scenedb::ChangeRead;
 use pulsar_scenedb::{Entity, World};
 use pulsar_solids::Region;
+use pulsar_world_registry::component_id_for_class;
 use pulsar_world_registry::instances::decode_record;
 use pulsar_world_registry::{instance_engine_class, value_engine_class};
 use std::sync::Arc;
@@ -30,7 +31,10 @@ use super::plan::{components_of, part_of, StreamedCells};
 use super::sources::{AreaState, SourceId, StreamingSource};
 use super::unload::Unloads;
 use super::written::Written;
-use super::{AsLoaded, Box3, StreamingClassRegistration, StreamingSettings};
+use super::{
+    AsLoaded, Box3, HowFar, SolidClassRegistration, StreamingClassRegistration, StreamingSettings,
+};
+use crate::scene::content::{is_arriving, set_incomplete};
 use crate::scene::runtime_level::{
     component_records_of, persisted_components, ComponentRecord, HydrationProgress, LevelHydration,
 };
@@ -165,6 +169,9 @@ pub struct LevelStreaming {
     lacking: Vec<ChunkId>,
     /// The ground bodies wait for, as [`Self::hold_bodies`] said last.
     awaited: Vec<Awaits>,
+    /// The solid objects of cells that are in, by cell, which are made of what
+    /// they show, while that is still loading.
+    unshown: Vec<(usize, Entity)>,
     /// The cells asked of the store for the units that outlasted them. The grid
     /// may have asked for one too: it is read once.
     pub(super) late: HashSet<usize>,
@@ -211,6 +218,7 @@ impl LevelStreaming {
             unreadable: HashSet::new(),
             lacking: Vec::new(),
             awaited: Vec::new(),
+            unshown: Vec::new(),
             late: HashSet::new(),
             late_next: BTreeSet::new(),
             arrived: Vec::new(),
@@ -919,6 +927,30 @@ impl LevelStreaming {
         self.lacking.retain(is_out);
     }
 
+    /// Of the `objects` that `cell` just brought, those that are made of what
+    /// they show are not solid before that is loaded.
+    fn watch_shown(&mut self, world: &World, cell: usize, objects: &[Entity]) {
+        if self.plan.cells[cell].solid == Box3::EMPTY {
+            return;
+        }
+        let classes = pulsar_plugins::registered::<SolidClassRegistration>();
+        let classes: Vec<_> = classes
+            .filter_map(|class| Some((component_id_for_class(class.class_name)?, class.reach)))
+            .collect();
+        let is_shown = |object: Entity| {
+            attachments::instances(world, object)
+                .into_iter()
+                .any(|instance| {
+                    classes.iter().any(|(component, reach)| {
+                        let value = world.get_dyn(instance, *component);
+                        value.is_some_and(|value| reach(value) == Some(HowFar::Shown))
+                    })
+                })
+        };
+        let shown = objects.iter().copied().filter(|&object| is_shown(object));
+        self.unshown.extend(shown.map(|object| (cell, object)));
+    }
+
     /// Say in `world` which ground is still to come, so that the bodies that
     /// would touch it, and no others, stay where they are until it is there
     /// ([`super::bodies`]). It is read before anything else. Over ground that
@@ -928,8 +960,15 @@ impl LevelStreaming {
     pub fn hold_bodies(&mut self, world: &World) {
         self.pass_over_what_came();
         self.awaited.clear();
-        for chunk in &self.lacking {
-            let cell = self.grid.cell(*chunk);
+        self.unshown
+            .retain(|(_, object)| world.is_alive(*object) && is_arriving(world, *object));
+        let lacking: Vec<usize> = self.lacking.iter().map(|it| self.grid.cell(*it)).collect();
+        // Whether or not a body is there: it costs nothing, and lasts only as
+        // long as they load.
+        let mut unshown: Vec<usize> = self.unshown.iter().map(|(cell, _)| *cell).collect();
+        unshown.retain(|cell| !lacking.contains(cell));
+        unshown.dedup();
+        for cell in lacking.into_iter().chain(unshown) {
             if let (true, Some(store)) = (self.reading.contains_key(&cell), &self.plan.store) {
                 store.hurry(cell);
             }
@@ -1149,6 +1188,11 @@ impl LevelStreaming {
             }
         };
         let cell = self.grid.cell(chunk);
+        let objects = match &did {
+            Did::More(Work::Load(loading)) => Some(loading.hydration.spawned()),
+            _ => None,
+        };
+        set_incomplete(world, cell, objects);
         let outcome = match did {
             Did::More(work) => {
                 self.work.insert(cell, work);
@@ -1354,6 +1398,7 @@ impl LevelStreaming {
             Ok(HydrationProgress::More) => Did::More(Work::Load(loading)),
             Ok(HydrationProgress::Done(_)) => {
                 self.take_out_destroyed(world, &loading);
+                self.watch_shown(world, cell, loading.hydration.spawned());
                 for unit in self.plan.cells[cell].units.clone() {
                     if self.units[unit] != Presence::Stays {
                         self.units[unit] = Presence::In;

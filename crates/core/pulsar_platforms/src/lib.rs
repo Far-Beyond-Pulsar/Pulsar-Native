@@ -38,6 +38,7 @@ mod publish;
 mod registry;
 mod requirement;
 mod run;
+mod shipped;
 mod support;
 pub mod tool;
 
@@ -57,6 +58,7 @@ pub use run::{
     GameFailure, GameMetrics, GameOutput, GameSample, LaunchRequest, LineLevel, RunningGame,
     SAMPLE_EVERY, Tail, follow,
 };
+pub use shipped::{ShippedFilesRegistration, shipped_files};
 pub use support::{
     BuildSettings, GameLibrary, GamePackage, PackageRequest, Packaging, PlatformSupport,
     Preparation, Scan, ShipOutcome, Shipment, Shipping, TargetContext, build_settings, preflight,
