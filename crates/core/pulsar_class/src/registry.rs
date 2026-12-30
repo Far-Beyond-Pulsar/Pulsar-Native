@@ -4,6 +4,8 @@
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::Arc;
 
 use engine_fs::virtual_fs::{self, is_plugin_examples_path};
 use serde_json::Value;
@@ -209,6 +211,24 @@ pub struct ClassRegistry {
     /// Classes that do not have exactly one language, found by the scan
     /// ([`ClassProblem`]); empty for a registry built from known entries.
     problems: Vec<crate::language::ClassProblem>,
+    /// Definitions read ahead ([`ClassRegistry::read_definitions`]).
+    read: Option<Arc<ReadDefinitions>>,
+}
+
+/// Definitions read ahead, good until a class changes.
+#[derive(Debug)]
+struct ReadDefinitions {
+    changes: u64,
+    by_id: HashMap<ClassId, ClassDefinition>,
+}
+
+/// How many class changes [`note_class_changed`] has been told of.
+static CLASS_CHANGES: AtomicU64 = AtomicU64::new(0);
+
+/// A class changed on disk: definitions read ahead are read again when next
+/// asked for.
+pub fn note_class_changed() {
+    CLASS_CHANGES.fetch_add(1, Ordering::Relaxed);
 }
 
 /// `<project>/src/classes`.
@@ -541,6 +561,7 @@ impl ClassRegistry {
         Self {
             entries,
             problems: Vec::new(),
+            read: None,
         }
     }
 
@@ -632,9 +653,31 @@ impl ClassRegistry {
         self.by_name(name)
     }
 
+    /// Read every class's definition now, for
+    /// [`definition_for`](Self::definition_for) on a thread that may not read
+    /// the disk. Reads it itself: call it from one that may.
+    pub fn read_definitions(&mut self) {
+        // Before reading: a change during it leaves the result unused.
+        let changes = CLASS_CHANGES.load(Ordering::Relaxed);
+        let by_id = self
+            .entries
+            .iter()
+            // One that does not read is reported when it is asked for.
+            .filter_map(|entry| Some((entry.id.clone(), entry.load_definition().ok()?)))
+            .collect();
+        self.read = Some(Arc::new(ReadDefinitions { changes, by_id }));
+    }
+
     /// Load the definition of the class `instance` refers to.
     pub fn definition_for(&self, instance: &ClassInstance) -> Option<ClassDefinition> {
         let entry = self.resolve(instance)?;
+        let read = self
+            .read
+            .as_deref()
+            .filter(|read| read.changes == CLASS_CHANGES.load(Ordering::Relaxed));
+        if let Some(def) = read.and_then(|read| read.by_id.get(&entry.id)) {
+            return Some(def.clone());
+        }
         match entry.load_definition() {
             Ok(def) => Some(def),
             Err(error) => {

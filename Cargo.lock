@@ -5529,6 +5529,7 @@ name = "geometry_editor"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "editor_task_queue",
  "engine_backend",
  "engine_fs",
  "engine_state",
