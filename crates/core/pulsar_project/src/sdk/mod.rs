@@ -9,7 +9,8 @@
 //! The SDK is found by [`EngineSdk::locate`]:
 //!
 //! - `PULSAR_SDK`, when set (CI, tests, a custom install);
-//! - an install's `sdk/` (`pulsar_install_layout::InstallLayout::sdk_dir`):
+//! - an install's `sdk/` (`pulsar_install_layout::InstallLayout::sdk_dir`,
+//!   or `Contents/Resources/sdk` in a signed macOS app):
 //!   an **exported** SDK, normalized sources plus [`INDEX_FILE`], made by
 //!   [`EngineSdk::export`] in the release pipeline;
 //! - the source **checkout** the running engine was built in, found by
@@ -56,8 +57,12 @@ impl EngineSdk {
         }
         for dir in fs::executable_ancestors() {
             let install = pulsar_install_layout::InstallLayout::new(&dir).sdk_dir();
-            if fs::is_file(&install.join(INDEX_FILE)) {
-                return Self::at(&install);
+            // A signed macOS app keeps it in Contents/Resources: what is in
+            // Contents/MacOS is signed as code.
+            for sdk in [install, dir.join("Resources").join("sdk")] {
+                if fs::is_file(&sdk.join(INDEX_FILE)) {
+                    return Self::at(&sdk);
+                }
             }
             if is_checkout(&dir) {
                 return Self::at(&dir);
