@@ -426,7 +426,7 @@ impl Running {
         let Some(blit) = &mut self.blit else {
             return;
         };
-        target.draw(&mut |view, _, _| Some(blit.blit(&device, &queue, &texture, view)));
+        target.draw(&mut |view, _, _| blit.blit(&device, &queue, &texture, view));
     }
 
     /// Tell the tab how the game is doing.

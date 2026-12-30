@@ -134,7 +134,7 @@ impl PieBlit {
         queue: &wgpu::Queue,
         source: &wgpu::Texture,
         target_view: &wgpu::TextureView,
-    ) -> wgpu::SubmissionIndex {
+    ) -> Option<wgpu::SubmissionIndex> {
         let (layout, sampler) = (&self.bind_group_layout, &self.sampler);
         let bind_group = self.source.get_or_build(source.clone(), |source| {
             let view = source.create_view(&wgpu::TextureViewDescriptor::default());
