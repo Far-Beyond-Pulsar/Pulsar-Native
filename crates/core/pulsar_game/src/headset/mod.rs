@@ -116,6 +116,7 @@ impl HeadsetGame {
                 SceneRendererOptions {
                     pipeline_build: PipelineBuildMode::Background,
                     ..SceneRendererOptions::game(DeviceOwner::Renderer, false)
+                        .for_players(content.is_packaged())
                 },
             );
             renderer.set_profiler_stream(STREAM);

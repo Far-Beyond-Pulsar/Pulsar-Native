@@ -88,6 +88,19 @@ pub enum PipelineBuildMode {
 }
 
 impl SceneRendererOptions {
+    /// While the pipeline builds, a player sees a bar like the loading screen's
+    /// and no names of assets; whoever makes the game (`packaged` is off) sees
+    /// what is built.
+    pub fn for_players(self, packaged: bool) -> Self {
+        use helio_core::shader::BuildPresentation;
+        self.build_monitor.set_presentation(if packaged {
+            BuildPresentation::Bar
+        } else {
+            BuildPresentation::Details
+        });
+        self
+    }
+
     /// A game's renderer: no overlays unless `editor_mode`, nobody saving.
     pub fn game(device: DeviceOwner, editor_mode: bool) -> Self {
         Self {
