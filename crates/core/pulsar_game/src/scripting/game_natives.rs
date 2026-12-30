@@ -17,6 +17,7 @@ use pulsar_script_vm::{Host, NativeFn, NativeRegistration};
 
 use super::commands::{queue, WorldCommand};
 use super::driver::GameInstanceEntity;
+use super::graphics_natives::control;
 use crate::game_control::{HostRequest, InputMode};
 use pulsar_traits::builtin::{GAME_MODE_ROLE, GAME_STATE_ROLE};
 
@@ -156,6 +157,39 @@ inventory::submit! {
                 .attr("category", "Game")
                 .attr("display_name", "Quit Game")
                 .build(|| request("game::quit", HostRequest::Quit))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::load_progress")
+                .doc(
+                    "How much of the level that was asked for is loaded, from 0 to 1. It is 1 \
+                     while no level is on its way. A game instance hears of every change in On \
+                     Loading Progress, also while nothing else runs.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Get Load Progress")
+                .build(|host: &mut Host<'_>| f64::from(control(host).load_progress()))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::is_loading")
+                .doc(
+                    "Whether a level that was asked for is on its way, also while the level \
+                     before it is still played.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Is Loading Level")
+                .build(|host: &mut Host<'_>| control(host).is_loading())
         },
     }
 }

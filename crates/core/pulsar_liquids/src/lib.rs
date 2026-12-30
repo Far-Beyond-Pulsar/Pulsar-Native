@@ -11,6 +11,11 @@
 //! ([`LiveLiquid::make_room`]), and it can take over one that lies still
 //! ([`LiveLiquid::has`]).
 //!
+//! The surface of a liquid may have waves on it that its level does not tell of
+//! ([`Swell`]): those of the wind on a sea. What is moved by the water asks for them
+//! too ([`Liquids::with_waves`]). What wants to know where the water is, and not where
+//! it is right now, does not ([`Liquids::of`]).
+//!
 //! A liquid that lies still fills everything under its surface, a cave too: it does
 //! not know what is solid. A simulated one does, so while a game plays and one has
 //! taken a sea over, a cave with no way to that sea is dry.
@@ -174,11 +179,44 @@ pub trait LiveLiquid: Send + Sync {
     fn make_room(&self, solids: Vec<Solid>);
 }
 
+/// What waves do to the liquid at a place.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Lift {
+    /// How much farther under the surface the place is than without them, m.
+    pub height: f64,
+    /// How the liquid goes there because of them, m/s.
+    pub flow: DVec3,
+}
+
+/// The waves on a pool.
+pub trait Waves: Send + Sync {
+    /// The highest that they get over the level of the pool, m.
+    fn highest(&self) -> f64;
+
+    /// What they do at each place, which is given with how far under the level it is
+    /// (negative over it), in their order.
+    fn read(&self, places: &[(DVec3, f64)], lifts: &mut [Lift]);
+}
+
+/// A pool with waves on it.
+#[derive(Clone)]
+pub struct Swell {
+    pub on: Pool,
+    pub waves: Arc<dyn Waves>,
+}
+
+/// Where a simulated liquid is this far from the level of the pool it took over, m,
+/// the pool's waves begin to end, and where it is one more they have ended: it is in
+/// a canal or a cave.
+const OWN_LEVEL: f64 = 1.0;
+
 /// A scene's liquids.
 #[derive(Clone, Default)]
 pub struct Liquids {
     pub still: Vec<Pool>,
     pub live: Vec<Arc<dyn LiveLiquid>>,
+    /// The waves on them. None unless they were asked for.
+    pub waves: Vec<Swell>,
 }
 
 impl Liquids {
@@ -189,6 +227,16 @@ impl Liquids {
         liquids
             .still
             .retain(|pool| !live.iter().any(|live| live.has(pool)));
+        liquids
+    }
+
+    /// The liquids in `world` as they are now, with the waves on them: for what floats
+    /// or swims.
+    pub fn with_waves(world: &World) -> Self {
+        let mut liquids = Self::of(world);
+        for registration in pulsar_plugins::registered::<WavesRegistration>() {
+            (registration.waves)(world, &mut liquids.waves);
+        }
         liquids
     }
 
@@ -217,11 +265,27 @@ impl Liquids {
 
     /// [`Liquids::at`] of each of `points`, in their order.
     pub fn read(&self, points: &[DVec3], wet: &mut [Option<Wet>]) {
+        self.read_at_rest(points, wet);
+        self.each_lift(points, wet, |_, wet, lift| {
+            wet.depth += lift.height;
+            wet.flow += lift.flow;
+        });
+    }
+
+    /// [`Liquids::read`] without the waves, and what they do at each of `points`.
+    pub fn read_apart(&self, points: &[DVec3], wet: &mut [Option<Wet>]) -> Vec<Lift> {
+        self.read_at_rest(points, wet);
+        let mut lifts = vec![Lift::default(); points.len()];
+        self.each_lift(points, wet, |at, _, lift| lifts[at] = lift);
+        lifts
+    }
+
+    fn read_at_rest(&self, points: &[DVec3], wet: &mut [Option<Wet>]) {
         wet.fill(None);
         for live in &self.live {
             live.read(points, wet);
         }
-        for (&p, wet) in points.iter().zip(wet) {
+        for (&p, wet) in points.iter().zip(&mut *wet) {
             if wet.is_some_and(|wet| wet.depth > 0.0) {
                 continue;
             }
@@ -230,12 +294,124 @@ impl Liquids {
         }
     }
 
+    /// Hands `take` what the waves do to each of `wet`, which is without them.
+    fn each_lift(
+        &self,
+        points: &[DVec3],
+        wet: &mut [Option<Wet>],
+        mut take: impl FnMut(usize, &mut Wet, Lift),
+    ) {
+        if self.waves.is_empty() {
+            return;
+        }
+        // Which waves each is in, and how much of them it has.
+        let of = |p: DVec3, wet: &Wet| {
+            let swells = self.waves.iter().enumerate();
+            let off = swells.filter_map(|(index, swell)| {
+                let own = swell.on.at(p).filter(|own| own.liquid == wet.liquid)?;
+                Some((index, (own.depth - wet.depth).abs()))
+            });
+            let (index, off) = off.min_by(|(_, a), (_, b)| a.total_cmp(b))?;
+            let share = (1.0 + OWN_LEVEL - off).clamp(0.0, 1.0);
+            (share > 0.0).then_some((index, share))
+        };
+        let found: Vec<_> = { points.iter().zip(&*wet) }
+            .map(|(&p, wet)| wet.as_ref().and_then(|wet| of(p, wet)))
+            .collect();
+        let (mut places, mut lifts) = (Vec::new(), Vec::new());
+        for (index, swell) in self.waves.iter().enumerate() {
+            let is_in = |found: &Option<(usize, f64)>| found.is_some_and(|(its, _)| its == index);
+            places.clear();
+            for ((&p, wet), found) in points.iter().zip(&*wet).zip(&found) {
+                if let Some(wet) = wet.as_ref().filter(|_| is_in(found)) {
+                    places.push((p, wet.depth));
+                }
+            }
+            if places.is_empty() {
+                continue;
+            }
+            lifts.clear();
+            lifts.resize(places.len(), Lift::default());
+            swell.waves.read(&places, &mut lifts);
+            let mut lifts = lifts.iter();
+            for (at, (wet, found)) in wet.iter_mut().zip(&found).enumerate() {
+                let (Some((its, share)), Some(wet)) = (found, wet) else {
+                    continue;
+                };
+                if *its == index
+                    && let Some(lift) = lifts.next()
+                {
+                    take(
+                        at,
+                        wet,
+                        Lift {
+                            height: lift.height * share,
+                            flow: lift.flow * *share,
+                        },
+                    );
+                }
+            }
+        }
+    }
+
+    /// Tells `live`, one of these, what stands in it ([`LiveLiquid::make_room`]). It
+    /// knows of no waves, so a boat on a crest is as deep in it as in the crest.
+    pub fn make_room(&self, live: &dyn LiveLiquid, mut solids: Vec<Solid>) {
+        if !self.waves.is_empty() {
+            // A solid as a whole: it keeps its shape.
+            let middle = |solid: &Solid| {
+                let sum: DVec3 = solid.iter().map(|part| part.centre).sum();
+                sum / solid.len().max(1) as f64
+            };
+            let points: Vec<DVec3> = solids.iter().map(middle).collect();
+            let mut wet = vec![None; points.len()];
+            live.read(&points, &mut wet);
+            let mut lowered = vec![DVec3::ZERO; points.len()];
+            self.each_lift(&points, &mut wet, |at, wet, lift| {
+                lowered[at] = wet.up * lift.height;
+            });
+            for (solid, lowered) in solids.iter_mut().zip(lowered) {
+                for part in solid {
+                    part.centre -= lowered;
+                }
+            }
+        }
+        live.make_room(solids);
+    }
+
     /// Whether any may be within `reach` of `p`.
     pub fn is_near(&self, p: DVec3, reach: f64) -> bool {
+        let highest = self.waves.iter().map(|swell| swell.waves.highest());
+        let reach = reach + highest.fold(0.0, f64::max);
         self.still.iter().any(|pool| pool.is_near(p, reach))
             || self.live.iter().any(|pool| pool.is_near(p, reach))
     }
 }
+
+/// The waves that a plugin has on its liquids.
+pub struct WavesRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`): skipped
+    /// while that package's plugin is disabled.
+    pub origin: &'static str,
+    /// Stable id within the plugin.
+    pub name: &'static str,
+    /// Adds the waves as they are now. Asked every tick.
+    pub waves: fn(&World, &mut Vec<Swell>),
+}
+
+impl pulsar_plugins::Contribution for WavesRegistration {
+    const CATEGORY: &'static str = "scene.liquid_waves";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(WavesRegistration);
 
 /// A plugin's liquids.
 pub struct LiquidsRegistration {
@@ -360,7 +536,7 @@ mod tests {
         let high = pool(DVec3::Y * 10.0, DQuat::IDENTITY, Surface::Flat(11.0));
         let liquids = Liquids {
             still: vec![OCEAN, high],
-            live: Vec::new(),
+            ..Liquids::default()
         };
         let depth = |x: f64, y: f64| liquids.at(DVec3::new(x, y, 0.0)).unwrap().depth;
         assert_eq!(depth(0.0, 10.0), 1.0, "in the pool, over the ocean");
@@ -394,6 +570,7 @@ mod tests {
         let liquids = Liquids {
             still: vec![OCEAN],
             live: vec![Arc::new(Wave)],
+            ..Liquids::default()
         };
         let trough = 1.5 * std::f64::consts::PI;
         let points = [
@@ -412,6 +589,100 @@ mod tests {
         assert_eq!(depths[2], 0.5, "over the trough, in the still one");
         assert_eq!(liquids.at(points[0]), wet[0]);
         assert!(liquids.is_near(points[0], 0.1));
+    }
+
+    /// Half a metre up and one to the side, everywhere.
+    struct Rise;
+
+    impl Waves for Rise {
+        fn highest(&self) -> f64 {
+            0.5
+        }
+
+        fn read(&self, places: &[(DVec3, f64)], lifts: &mut [Lift]) {
+            assert_eq!(places.len(), lifts.len());
+            lifts.fill(Lift {
+                height: 0.5,
+                flow: DVec3::X,
+            });
+        }
+    }
+
+    #[test]
+    fn waves_lift_the_water_they_are_on_and_no_other() {
+        let pond = pool(DVec3::Y * 20.0, DQuat::IDENTITY, Surface::Flat(21.0));
+        let mut liquids = Liquids {
+            still: vec![OCEAN, pond],
+            waves: vec![Swell {
+                on: OCEAN,
+                waves: Arc::new(Rise),
+            }],
+            ..Liquids::default()
+        };
+        let at = |liquids: &Liquids, y: f64| liquids.at(DVec3::Y * y).unwrap();
+        assert_eq!(at(&liquids, 0.0).depth, 2.5);
+        assert_eq!(at(&liquids, 0.0).flow, DVec3::X);
+        let mut wet = [None; 2];
+        let lifts = liquids.read_apart(&[DVec3::ZERO, DVec3::Y * 20.0], &mut wet);
+        assert_eq!((wet[0].unwrap().depth, lifts[0].height), (2.0, 0.5));
+        assert_eq!(lifts[1], Lift::default());
+        assert_eq!(at(&liquids, 2.3).depth, 0.5 - (2.3 - 2.0), "in the crest");
+        assert_eq!(at(&liquids, 20.0).depth, 1.0, "the pond has none");
+        assert!(liquids.is_near(DVec3::Y * 2.9, 0.5) && !liquids.is_near(DVec3::Y * 3.1, 0.5));
+
+        // A simulated sea has those of the pool that it took over, where it is about
+        // as high.
+        liquids.still.clear();
+        for (height, lift) in [(2.0, 0.5), (3.5, 0.25), (-7.0, 0.0)] {
+            liquids.live = vec![Arc::new(Taken::at(height))];
+            let depth = at(&liquids, -8.0).depth - (height + 8.0);
+            assert!((depth - lift).abs() < 1e-9, "{height}: {depth}");
+        }
+    }
+
+    /// A pool that is simulated, and what stood in it last.
+    struct Taken(Pool, std::sync::Mutex<Vec<Solid>>);
+
+    impl Taken {
+        fn at(height: f64) -> Self {
+            let surface = Surface::Flat(height);
+            Self(Pool { surface, ..OCEAN }, Default::default())
+        }
+    }
+
+    impl LiveLiquid for Taken {
+        fn is_near(&self, p: DVec3, reach: f64) -> bool {
+            self.0.is_near(p, reach)
+        }
+
+        fn read(&self, points: &[DVec3], wet: &mut [Option<Wet>]) {
+            for (p, wet) in points.iter().zip(wet) {
+                *wet = self.0.at(*p);
+            }
+        }
+
+        fn make_room(&self, solids: Vec<Solid>) {
+            *self.1.lock().unwrap() = solids;
+        }
+    }
+
+    #[test]
+    fn a_boat_on_a_crest_stands_no_deeper_in_the_simulation() {
+        let part = SolidPart {
+            centre: DVec3::Y * 2.5,
+            half: DVec3::ONE,
+            volume: 4.0,
+        };
+        let taken = Taken::at(2.0);
+        let mut liquids = Liquids::default();
+        liquids.make_room(&taken, vec![vec![part]]);
+        assert_eq!(taken.1.lock().unwrap()[0][0], part);
+        liquids.waves.push(Swell {
+            on: OCEAN,
+            waves: Arc::new(Rise),
+        });
+        liquids.make_room(&taken, vec![vec![part], Vec::new()]);
+        assert_eq!(taken.1.lock().unwrap()[0][0].centre, DVec3::Y * 2.0);
     }
 
     #[test]

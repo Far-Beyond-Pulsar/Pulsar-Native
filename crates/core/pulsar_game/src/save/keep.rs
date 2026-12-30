@@ -471,6 +471,7 @@ impl Keeper {
             layers: save.layers.clone(),
             layers_shared: save.layers_shared.clone(),
             spawn_serial: save.spawn_serial,
+            frames: save.frames.clone(),
             rules: save.rules,
             ..SaveData::default()
         };
@@ -569,6 +570,7 @@ fn read_value(save: &mut SaveData, key: &str, value: &[u8]) -> Result<u128, Keep
             save.layers = about.layers;
             save.layers_shared = about.layers_shared;
             save.spawn_serial = about.spawn_serial;
+            save.frames = about.frames;
             save.rules = about.rules;
         }
         "object" => {

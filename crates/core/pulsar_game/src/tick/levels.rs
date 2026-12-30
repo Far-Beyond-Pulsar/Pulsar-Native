@@ -21,6 +21,10 @@
 //!    world settings become the session's, and the next script phase starts
 //!    its scripts and roles and tells the game instance (`on_level_loaded`).
 //!
+//! A host that draws can cover all of this with a loading screen
+//! ([`TickLoop::set_loading_screen`], `loading`): then gameplay also waits for
+//! the assets of the new level.
+//!
 //! A saved game ([`TickLoop::load_game`]) is such a request too: its level is
 //! patched with the save on the worker, and between hydration and the start
 //! of gameplay the saved values are written onto it, on the same budget
@@ -72,6 +76,7 @@ use crate::save::sublevels::{self, Sublevel};
 use crate::save::{SaveStore, SlotInfo};
 use crate::zones::{Zone, ZoneMap};
 
+mod loading;
 mod pace;
 mod stages;
 mod streaming;
@@ -156,6 +161,11 @@ enum Stage {
     },
     /// What always stays is in the world; the cells around the start follow.
     Surroundings { incoming: Incoming },
+    /// The level is whole, behind the loading screen; its assets follow.
+    Assets {
+        incoming: Incoming,
+        wait: loading::AssetWait,
+    },
 }
 
 /// The level on its way into the world.
@@ -188,6 +198,8 @@ pub(crate) struct LevelFlow {
     last_error: Option<String>,
     /// The cells of the level in the world, when it streams.
     pub(super) streaming: Option<LevelStreaming>,
+    /// What is shown and told of the level on its way.
+    pub(super) loading: loading::Loading,
     /// Of the project's settings about it, which may change while it plays.
     streaming_settings: Option<Watch>,
     /// How fast the places it streams around move.
@@ -210,9 +222,10 @@ impl LevelFlow {
         match self.stage {
             Stage::Idle => self.active && is_asked_for,
             Stage::Preparing { .. } => self.active,
-            Stage::Hydrating { .. } | Stage::Restoring { .. } | Stage::Surroundings { .. } => {
-                is_asked_for
-            }
+            Stage::Hydrating { .. }
+            | Stage::Restoring { .. }
+            | Stage::Surroundings { .. }
+            | Stage::Assets { .. } => is_asked_for,
         }
     }
 
@@ -396,6 +409,7 @@ fn prepare(
         prepared.settle_streaming_sizes();
     }
     let part = zone.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
+    let part = part.transpose().map_err(|e| e.to_string())?;
     let part = part.unwrap_or_default();
     let mut gone = HashSet::new();
     if let Some(saved) = &mut saved {
@@ -407,20 +421,22 @@ fn prepare(
     let json = level_files::read_text(&path).map_err(|e| format!("{e:#}"))?;
     let roles = pulsar_traits::WorldRoles::for_level(&json, &root);
     let pipeline = crate::level_pipeline::level_pipeline_for(&root, Some(&json));
-    // What the save knows about is there from the start and stays. So does what
-    // only this zone has: no other server could say where it is. Its folders
-    // stay too, in every zone, for it to come to. The scenery of a level is on
+    // What the save knows about is there from the start, and leaves later like
+    // anything play changed. What only this zone has stays: no other server
+    // could say where it is. Its folders stay too, in every zone, for it to
+    // come to. The scenery of a level is on
     // every server, and each has what is around its players.
     //
     // Limit: what is in a layer leaves with it, also under an object that one
     // zone has and that is no folder. What is out when that object goes to
     // another zone does not go with it and is lost there.
-    let mut kept = saved
+    let known = saved
         .as_ref()
         .map_or_else(HashSet::new, |saved| saved.save.strings());
-    kept.extend(part.shared_out.iter().chain(part.folders.ids()).cloned());
+    let kept = part.shared_out.iter().chain(part.folders.ids());
+    let kept = kept.cloned().collect();
     let cells = prepared
-        .split_for_streaming(&kept)
+        .split_for_save(&kept, &known)
         .map(|cells| keep_cells_on_disk(cells.without(&gone), content));
     if !gone.is_empty() {
         // Those that are in no cell never come back.

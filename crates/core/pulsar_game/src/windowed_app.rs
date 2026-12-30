@@ -29,12 +29,14 @@ use crate::game_control::{GameControl, InputMode, LevelEvent};
 use crate::touch::{PrimaryTouch, TouchInput};
 use crate::window::{RenderCamera, WindowBridge, WindowCommand, WindowDescriptor, WindowHandle};
 
+mod display_output;
 mod gpu;
 mod gpu_work;
 mod held_input;
 mod recovery;
 mod window_options;
 
+use display_output::{SurfaceMode, WindowOutput};
 use gpu::GpuContext;
 use gpu_work::GpuWork;
 use held_input::HeldInput;
@@ -59,8 +61,11 @@ struct GameWindow {
     drawn_at: Option<Instant>,
     /// Where the scene is drawn: the swapchain image is acquired only after the
     /// frame is recorded and submitted (see [`GameWindow::render`]), so the
-    /// scene goes to a texture of its own and is copied to the image.
+    /// scene goes to a texture of its own and is copied to the image, or on an
+    /// HDR display encoded into it.
     scene_target: SceneTarget,
+    /// What the display is sent: SDR or HDR.
+    output: WindowOutput,
     /// The renderer as an engine runtime the window's event loop drives: listed
     /// with its frame time, and a paused one draws nothing.
     runtime: Arc<engine_backend::services::render_runtimes::DrivenRuntime>,
@@ -85,15 +90,19 @@ struct GameWindow {
     stats: crate::frame_stats::FrameStats,
 }
 
-/// The texture a frame is drawn into before the swapchain image is acquired,
-/// the size and format of the surface.
+/// The texture a frame is drawn into before the swapchain image is acquired:
+/// the size of the surface, and the format the renderer draws in.
 struct SceneTarget {
     texture: wgpu::Texture,
     view: wgpu::TextureView,
 }
 
 impl SceneTarget {
-    fn new(device: &wgpu::Device, config: &wgpu::SurfaceConfiguration) -> Self {
+    fn new(
+        device: &wgpu::Device,
+        config: &wgpu::SurfaceConfiguration,
+        format: wgpu::TextureFormat,
+    ) -> Self {
         // The window's own video memory (`engine_backend::services::vram`).
         let _vram_owner = helio_core::vram::root_scope("Game window");
         let texture = device.create_texture(&wgpu::TextureDescriptor {
@@ -106,8 +115,10 @@ impl SceneTarget {
             mip_level_count: 1,
             sample_count: 1,
             dimension: wgpu::TextureDimension::D2,
-            format: config.format,
-            usage: wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
+            format,
+            usage: wgpu::TextureUsages::RENDER_ATTACHMENT
+                | wgpu::TextureUsages::COPY_SRC
+                | wgpu::TextureUsages::TEXTURE_BINDING,
             view_formats: &[],
             texture_binding_view_dimension: None,
         });
@@ -194,12 +205,10 @@ impl GameWindow {
             .expect("Failed to create wgpu surface");
 
         let caps = surface.get_capabilities(adapter);
-        let surface_format = caps
-            .formats
-            .iter()
-            .find(|f| f.has_srgb_suffix())
-            .copied()
-            .unwrap_or(caps.formats[0]);
+        // SDR first. The window's first turn sees whether HDR is wanted and
+        // the display has it (`GameWindow::follow_display`).
+        let mode = SurfaceMode::sdr(&caps);
+        let surface_format = mode.format;
 
         let size = window.inner_size();
         let surface_config = wgpu::SurfaceConfiguration {
@@ -212,10 +221,10 @@ impl GameWindow {
             alpha_mode: caps.alpha_modes[0],
             view_formats: vec![],
             desired_maximum_frame_latency: gpu.policy.max_frame_latency,
-            color_space: wgpu::SurfaceColorSpace::Auto,
+            color_space: mode.color_space,
         };
         surface.configure(&device, &surface_config);
-        let scene_target = SceneTarget::new(&device, &surface_config);
+        let scene_target = SceneTarget::new(&device, &surface_config, surface_format);
         tracing::info!(
             present_mode = ?surface_config.present_mode,
             offered = ?caps.present_modes,
@@ -226,6 +235,7 @@ impl GameWindow {
         // The scene's renderer, built as the editor viewport's with the
         // project's settings. `pulsar_game` owns its device (unlike the
         // editor's wgpui-hosted viewport, which shares GPUI's device).
+        let is_packaged = pulsar_content::current().is_some_and(|content| content.is_packaged());
         let mut renderer = SceneRenderer::new(
             device.clone(),
             queue.clone(),
@@ -238,6 +248,7 @@ impl GameWindow {
                 // must not present one frame of hundreds of milliseconds.
                 pipeline_build: PipelineBuildMode::Background,
                 ..SceneRendererOptions::game(DeviceOwner::Renderer, editor_mode)
+                    .for_players(is_packaged)
             },
         );
         // Its GPU work belongs to the "Game" frames marked below.
@@ -268,6 +279,7 @@ impl GameWindow {
             renderer,
             drawn_at: None,
             scene_target,
+            output: WindowOutput::new(Instant::now()),
             runtime: Arc::new(runtime),
             freecam: FreeCam::default(),
             focused: true,
@@ -301,7 +313,8 @@ impl GameWindow {
     /// Size what the scene is drawn into to the surface's configuration.
     fn fit_targets(&mut self, device: &wgpu::Device) {
         let (width, height) = (self.surface_config.width, self.surface_config.height);
-        self.scene_target = SceneTarget::new(device, &self.surface_config);
+        let format = self.scene_target.texture.format();
+        self.scene_target = SceneTarget::new(device, &self.surface_config, format);
         self.renderer.renderer.set_render_size(width, height);
         self.runtime.set_size(width, height);
     }
@@ -478,6 +491,8 @@ impl GameWindow {
                 .then(|| since.map_or(0.0, |since| since.as_secs_f32().min(0.1) * time_scale)),
         );
 
+        self.follow_target_format();
+
         // The world as late as possible: right before the camera goes into the
         // frame's uniforms. The input chain's frame starts here: this is the
         // moment it reads what the tick wrote.
@@ -563,25 +578,12 @@ impl GameWindow {
                 .create_command_encoder(&wgpu::CommandEncoderDescriptor {
                     label: Some("Game present copy"),
                 });
-            // The image can be a frame behind a resize that has not been
-            // applied yet: copy what both have.
-            let extent = wgpu::Extent3d {
-                width: self
-                    .scene_target
-                    .texture
-                    .width()
-                    .min(output.texture.width()),
-                height: self
-                    .scene_target
-                    .texture
-                    .height()
-                    .min(output.texture.height()),
-                depth_or_array_layers: 1,
-            };
-            encoder.copy_texture_to_texture(
-                self.scene_target.texture.as_image_copy(),
-                output.texture.as_image_copy(),
-                extent,
+            self.output.present(
+                &self.device,
+                &self.queue,
+                &mut encoder,
+                &self.scene_target,
+                &output.texture,
             );
             self.queue.submit([encoder.finish()]);
         }
@@ -666,6 +668,8 @@ pub struct PulsarApp {
     /// The frame turns the view by the mouse motion no tick has applied yet
     /// (project setting `simulation.late_look`, [`crate::late_look`]).
     late_look: bool,
+    /// The project's `window.hdr_output`, unless the game chooses.
+    project_hdr: bool,
     /// Told when each frame reads the world, so the tick can end just
     /// before the next one ([`crate::frame_pacer`]).
     pacer: Arc<crate::frame_pacer::FramePacer>,
@@ -739,6 +743,7 @@ impl PulsarApp {
             view_targets,
             pointer,
             late_look: pulsar_content::SimulationSettings::default().late_look,
+            project_hdr: false,
             pacer,
             focused_window: None,
             cursor_captured: false,
@@ -1269,6 +1274,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
         self.control
             .set_displays(window_options::displays(event_loop));
         self.late_look = self.content.settings().simulation.late_look;
+        self.project_hdr = self.content.settings().window.hdr_output;
         tracing::info!(late_look = self.late_look, "Late look");
         self.project_frame_rate_cap = project_frame_rate_cap();
         tracing::info!(
@@ -1381,7 +1387,12 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 }
             }
 
-            WindowEvent::Moved(_) => self.note_display(),
+            WindowEvent::Moved(_) => {
+                if let Some(gw) = self.windows.get_mut(&handle) {
+                    gw.output.ask_soon(Instant::now());
+                }
+                self.note_display();
+            }
 
             WindowEvent::Resized(size) => {
                 if let Some(gw) = self.windows.get_mut(&handle) {
@@ -1396,6 +1407,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 if let Some(gw) = self.windows.get_mut(&handle) {
                     gw.focused = focused;
                     gw.next_redraw = Instant::now();
+                    gw.output.ask_soon(Instant::now());
                 }
                 if focused {
                     self.focused_window = Some(handle);
@@ -1570,6 +1582,10 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     && self.control.input_mode() == InputMode::Game
                     && !self.control.input_locked();
                 let time_scale = self.control.time_scale();
+                // The first window, or any once that is closed.
+                let tells_picture = self
+                    .primary_window
+                    .is_none_or(|first| first == handle || !self.windows.contains_key(&first));
                 if let Some(gw) = self.windows.get_mut(&handle) {
                     // Lock wait, scene step and camera, for `frame_stats`.
                     let mut sampled = [std::time::Duration::ZERO; 3];
@@ -1623,6 +1639,10 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                         return;
                     }
                     gw.finish_stats(sampled);
+                    if tells_picture && self.control.is_loading() {
+                        let (is_building, is_settling) = gw.renderer.picture_pending();
+                        self.control.tell_picture(is_building, is_settling);
+                    }
                     // Asked of the window: one that never had focus gets no
                     // event saying so.
                     if let Some(interval) = unfocused_interval {

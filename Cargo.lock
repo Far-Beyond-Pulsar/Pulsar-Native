@@ -8395,6 +8395,7 @@ name = "helio-water-api"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam 0.33.12",
  "helio-core",
  "scenedb_api",
  "wgpu",
@@ -9307,6 +9308,7 @@ dependencies = [
  "water_plugin",
  "wgpu",
  "widget_component",
+ "winit",
 ]
 
 [[package]]
@@ -14861,17 +14863,27 @@ dependencies = [
 
 [[package]]
 name = "publisher_steam_plugin"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "engine_backend",
  "engine_fs",
  "engine_state",
+ "inventory",
+ "libloading 0.9.1",
  "plugin_editor_api",
+ "pulsar_events",
  "pulsar_platforms",
  "pulsar_plugins",
+ "pulsar_script_vm",
  "pulsar_settings",
+ "pulsar_world_registry",
  "rust-i18n",
+ "serde",
+ "serde_json",
  "smol",
  "tempfile",
+ "tracing",
+ "twox-hash",
 ]
 
 [[package]]
@@ -15228,6 +15240,7 @@ dependencies = [
  "pulsar_core",
  "pulsar_crash",
  "pulsar_events",
+ "pulsar_gravity",
  "pulsar_hot_reload",
  "pulsar_language",
  "pulsar_localization",
@@ -15338,6 +15351,14 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+]
+
+[[package]]
+name = "pulsar_keyframes"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -18408,6 +18429,7 @@ dependencies = [
 name = "sequencer_format"
 version = "0.1.0"
 dependencies = [
+ "pulsar_keyframes",
  "serde",
  "serde_json",
 ]
@@ -21623,6 +21645,7 @@ dependencies = [
  "markup5ever_rcdom",
  "mathjax-svg-rs",
  "mermaid-rs-renderer",
+ "naga",
  "notify",
  "num-traits",
  "once_cell",
@@ -21893,6 +21916,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_findings",
+ "pulsar_keyframes",
  "pulsar_localization",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -23378,8 +23402,10 @@ dependencies = [
  "helio-tasks",
  "helio-water-api",
  "helio_component",
+ "parking_lot",
  "profiling_api",
  "pulsar_air",
+ "pulsar_class",
  "pulsar_gravity",
  "pulsar_liquids",
  "pulsar_reflection",
@@ -23937,10 +23963,12 @@ version = "0.1.1"
 dependencies = [
  "engine_fs",
  "pulsar_findings",
+ "pulsar_keyframes",
  "pulsar_reflection",
  "serde",
  "serde_json",
  "tracing",
+ "unicode-segmentation",
  "uuid",
 ]
 
@@ -23967,6 +23995,7 @@ dependencies = [
  "pulsar_component_lifecycle",
  "pulsar_events",
  "pulsar_findings",
+ "pulsar_keyframes",
  "pulsar_localization",
  "pulsar_plugins",
  "pulsar_reflection",

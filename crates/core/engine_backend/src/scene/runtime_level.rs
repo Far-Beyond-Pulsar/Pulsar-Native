@@ -34,6 +34,7 @@ use parking_lot::RwLock;
 use pulsar_scene::component_instances_from_props;
 use pulsar_scene::format::{ObjectType as FileObjectType, SceneFile, SceneObject};
 use pulsar_world_registry::instances::INSTANCE_ID_KEY;
+use serde::Deserialize;
 use serde_json::Value;
 
 use pulsar_scenedb::{Entity, World};
@@ -41,7 +42,7 @@ use pulsar_scenedb::{Entity, World};
 use crate::scene::frames::{FrameError, FramesRead};
 use crate::scene::game_hooks;
 use crate::scene::hierarchy_transform;
-use crate::scene::level_streaming::REACH_KEY;
+use crate::scene::level_streaming::{HowFar, REACH_KEY};
 use crate::scene::{
     ObjectType, RenderProps, SceneWorldExt, SharedScene, SpawnObject, TransformValue, Visibility,
 };
@@ -239,6 +240,32 @@ impl PreparedLevelFile {
             }
             file.components[obj.id.as_str()] = records;
             file.objects.push(obj);
+        }
+    }
+
+    /// Leave out the components that `drop` selects by their object's id and
+    /// their class.
+    pub fn drop_components(&mut self, drop: &dyn Fn(&str, &str) -> bool) {
+        let persisted = persisted_components(&self.file.components);
+        let mut left: Vec<(String, Value)> = Vec::new();
+        for object in &self.file.objects {
+            let mut records = component_records_of(&persisted, object);
+            let had = records.len();
+            records.retain(|record| !drop(&object.id, &record.class_name));
+            if records.len() != had {
+                let entries = records.into_iter().map(ComponentRecord::into_entry);
+                left.push((object.id.clone(), entries.collect()));
+            }
+        }
+        if left.is_empty() {
+            return;
+        }
+        let file = Arc::make_mut(&mut self.file);
+        if !file.components.is_object() {
+            file.components = Value::Object(Default::default());
+        }
+        for (id, entries) in left {
+            file.components[id.as_str()] = entries;
         }
     }
 
@@ -878,7 +905,7 @@ pub(super) struct ComponentRecord {
     pub(super) enabled: bool,
     /// How far it was measured to go, in what the streaming made of a level
     /// ([`super::level_streaming`]).
-    pub(super) reach: Option<f32>,
+    pub(super) reach: Option<HowFar>,
 }
 
 impl ComponentRecord {
@@ -1132,8 +1159,7 @@ pub(super) fn records_in(entries: &[Value]) -> Vec<ComponentRecord> {
                 .unwrap_or(true),
             reach: entry
                 .get(REACH_KEY)
-                .and_then(Value::as_f64)
-                .map(|reach| reach as f32),
+                .and_then(|reach| HowFar::deserialize(reach).ok()),
         })
     };
     entries.iter().enumerate().filter_map(record).collect()

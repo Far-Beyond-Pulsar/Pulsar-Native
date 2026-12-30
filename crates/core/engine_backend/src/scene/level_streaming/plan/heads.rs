@@ -16,7 +16,8 @@ use super::{decoded, own_reaches, reach_of, Declared, Reaches};
 use super::{ALWAYS_LOADED_PROP, CONTENT_SPACE_PROP, FRAME_PROP};
 use crate::clock::UNIX_EPOCH;
 use crate::scene::level_streaming::layers::LAYER_PROP;
-use crate::scene::level_streaming::{ReachAssets, StreamingClassRegistration, LOAD_RANGE_PROP};
+use crate::scene::level_streaming::measured::reach_assets;
+use crate::scene::level_streaming::{HowFar, ReachAssets, LOAD_RANGE_PROP};
 use crate::scene::runtime_level::records_in;
 
 /// The props the plan reads.
@@ -47,12 +48,10 @@ pub fn heads(level: &Value) -> Heads<'_> {
     profiling::profile_scope!("level_streaming::heads");
     let reaches = own_reaches();
     let placeless = placeless_with(level, &reaches);
-    let assets = pulsar_plugins::registered::<StreamingClassRegistration>();
-    let assets = assets.filter_map(|class| Some((class.class_name, class.reach_assets?)));
     let of = Of {
         level,
         reaches,
-        assets: assets.collect(),
+        assets: reach_assets(),
         stamps: Mutex::default(),
     };
     Heads {
@@ -91,7 +90,11 @@ impl Of<'_> {
                 // Before the reach: of an asset that changes in between, the
                 // head then has the version before, and looks old.
                 let stamps = self.stamps_for(&record.class_name, value.as_ref())?;
-                let own = reach_of(value.as_ref(), declared)?;
+                let own = match (reach_of(value.as_ref(), declared)?, declared) {
+                    // One number says it only for what is in one unit.
+                    (HowFar::Shown, _) | (HowFar::Scaled(_), Declared::Solid(_)) => return None,
+                    (HowFar::Metres(own) | HowFar::Scaled(own), _) => own,
+                };
                 if !stamps.is_empty() {
                     let of_class = assets.entry(record.class_name.clone()).or_default();
                     of_class.extend(stamps);
