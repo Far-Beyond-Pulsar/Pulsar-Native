@@ -293,8 +293,7 @@ impl QuicServer {
         cert_chain: Vec<CertificateDer<'static>>,
         private_key: PrivateKeyDer<'static>,
     ) -> Result<ServerConfig> {
-        // Use ring crypto provider (post-quantum disabled for Windows compatibility)
-        let provider = rustls::crypto::ring::default_provider();
+        let provider = rustls::crypto::aws_lc_rs::default_provider();
 
         let mut crypto = rustls::ServerConfig::builder_with_provider(Arc::new(provider))
             .with_safe_default_protocol_versions()
@@ -389,8 +388,7 @@ impl QuicServer {
         let mut endpoint =
             Endpoint::client(bind_addr).context("Failed to create client endpoint")?;
 
-        // Use ring crypto provider (post-quantum disabled for Windows compatibility)
-        let provider = rustls::crypto::ring::default_provider();
+        let provider = rustls::crypto::aws_lc_rs::default_provider();
 
         let crypto = if allow_insecure {
             warn!("⚠️  P2P certificate verification is DISABLED — connections are vulnerable to MITM attacks");

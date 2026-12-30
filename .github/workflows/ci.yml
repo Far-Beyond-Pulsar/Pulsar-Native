@@ -151,7 +151,7 @@ jobs:
 
           # jsonwebtoken panics on first use when neither backend is
           # selected. Relay JWTs use the pure-Rust provider so the provider is
-          # deterministic without reintroducing AWS-LC.
+          # deterministic.
           $jsonwebtoken = Get-ResolvedPackage "jsonwebtoken"
           if ($jsonwebtoken["features"] -notcontains "rust_crypto") {
             throw "jsonwebtoken has no RustCrypto provider"

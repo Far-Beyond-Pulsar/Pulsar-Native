@@ -1140,7 +1140,7 @@ sprite_component = { path = "plugins/vendor/sprite_editor/component" }
 pulsar_script_runtime = { path = "crates/core/pulsar_script_runtime" }
 bytemuck = { version = "1", features = ["derive"] }
 similar = "3"
-quinn = "0.11"
+quinn = { version = "0.11", default-features = false, features = ["bloom", "log", "platform-verifier", "runtime-tokio", "rustls-aws-lc-rs"] }
 rusqlite = { version = "0.32", features = ["bundled"] }
 # Compact binary script modules (#852). Already in the tree through gpui-ce;
 # the VM uses its native derive (not serde), see pulsar_script_module::module.

@@ -223,7 +223,7 @@ mod tests {
         files: &[PathBuf],
     ) -> (gpui::AnyWindowHandle, Entity<TabPanel>) {
         // As the engine binary does at startup, for the window's HTTP clients.
-        let _ = rustls::crypto::ring::default_provider().install_default();
+        let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
         engine_state::EngineContext::new().set_global();
         cx.update(|cx| {
             cx.set_global(window_manager::WindowManager::new());

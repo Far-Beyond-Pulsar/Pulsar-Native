@@ -1,8 +1,6 @@
 # cargo-deny policy for Pulsar-Native.
 # `skip` records the duplicate versions already in the lock; new duplicates fail review.
 [bans]
-# Rustls uses Ring, which Pulsar installs itself.
-deny = [{ crate = "aws-lc-rs" }, { crate = "aws-lc-sys" }]
 multiple-versions = "deny"
 multiple-versions-include-dev = true
 wildcards = "allow"
@@ -171,11 +169,7 @@ skip = [
     "winreg@0.52.0",
 ]
 
-# Each of these turns AWS-LC on.
-[[bans.features]]
-crate = "reqwest:^0.13"
-deny = ["default", "default-tls", "rustls", "__rustls-aws-lc-rs"]
-
+# With two providers on, it panics on the first token.
 [[bans.features]]
 crate = "jsonwebtoken"
 deny = ["aws_lc_rs"]
