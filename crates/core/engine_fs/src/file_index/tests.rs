@@ -521,7 +521,12 @@ fn an_id_is_made_in_a_package_of_an_open_project_without_deadlock() {
     let (root, real, index) = open_writable_package(temp.path());
     let shown = root.join("plugins").join("me.kit");
     let (done, waited) = std::sync::mpsc::channel();
-    std::thread::spawn(move || {
+    let spec = editor_task_queue::ThreadSpec::new(
+        "package asset id test",
+        editor_task_queue::ThreadRole::Io,
+    )
+    .owner("engine_fs");
+    editor_task_queue::spawn_named(spec, move || {
         crate::virtual_fs::write_file(&shown.join("b.png"), b"b").unwrap();
         let id = index.ensure_typed_asset_id("texture", &shown.join("b.png"));
         done.send(id.unwrap()).unwrap();

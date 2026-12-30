@@ -8,4 +8,3 @@ data:
   PULSAR_HTTP_BIND: "0.0.0.0:8080"
   PULSAR_QUIC_BIND: "0.0.0.0:8443"
   PULSAR_LOG_LEVEL: "info"
-  PULSAR_JWT_SECRET: "change-this-secret-in-production"

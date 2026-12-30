@@ -11,6 +11,7 @@
 //! *current* scene path.
 
 use crate::LevelEditorState;
+use engine_backend::scene::lock::SceneLockExt as _;
 use std::path::Path;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, RwLock, Weak};
@@ -33,6 +34,7 @@ static OPEN_EDITORS: LazyLock<RwLock<Vec<OpenEditor>>> = LazyLock::new(|| RwLock
 
 /// Make an open editor reachable by the AI tools. Idempotent.
 pub fn register_editor(state: &EditorState) {
+    ui_common::file_tabs::install_unsaved_levels(unsaved_naming);
     let mut editors = OPEN_EDITORS.write().unwrap_or_else(|p| p.into_inner());
     editors.retain(|editor| editor.state.strong_count() > 0);
     if !editors.iter().any(|editor| editor.is(state)) {
@@ -53,6 +55,32 @@ pub(crate) fn mark_shown(state: &EditorState) {
         let now = NEXT.fetch_add(1, Ordering::Relaxed);
         editor.shown.store(now, Ordering::Relaxed);
     }
+}
+
+/// The names of the open levels with unsaved changes whose objects, as a save would write
+/// them, `names` is true for.
+fn unsaved_naming(names: &dyn Fn(&str) -> bool) -> Vec<String> {
+    let registry = crate::scene_edit::classes::project_registry();
+    let mut found = Vec::new();
+    for editor in open_editors() {
+        let (scene, name) = {
+            let state = editor.read();
+            if !state.scene.is_unsaved() {
+                continue;
+            }
+            let file = state.scene.tab_file().and_then(Path::file_name);
+            let name = file.map(|name| name.to_string_lossy().into_owned());
+            (state.scene.shared_scene(), name)
+        };
+        let contents = {
+            let scene = scene.read_traced();
+            crate::scene_edit::level_io::level_contents(&scene.world, &registry)
+        };
+        if serde_json::to_string(&contents).is_ok_and(|text| names(&text)) {
+            found.push(name.unwrap_or_else(|| "The level that has no file yet".into()));
+        }
+    }
+    found
 }
 
 /// Forget an editor (its panel is closing).
@@ -159,4 +187,32 @@ pub fn find_editor(requested: Option<&Path>) -> Result<EditorState, String> {
             open.join(", ")
         ),
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scene_edit::Transform;
+
+    #[test]
+    fn an_unsaved_level_says_that_it_uses_a_file() {
+        use crate::commands::{execute_command, SceneCommand};
+        let state = Arc::new(parking_lot::RwLock::new(LevelEditorState::new()));
+        register_editor(&state);
+        let data = serde_json::json!({
+            "id": "", "name": "Rock", "object_type": "Empty", "transform": Transform::default(),
+            "visible": true, "locked": false, "parent": null, "children": [], "scene_path": "",
+            "props": { "file": "only/in_this_test.mesh" },
+        });
+        let data = serde_json::from_value(data).unwrap();
+        let naming = || unsaved_naming(&|text| text.contains("only/in_this_test.mesh"));
+        assert!(naming().is_empty());
+        let parent_id = None;
+        execute_command(
+            &mut state.write(),
+            SceneCommand::AddObject { data, parent_id },
+        );
+        assert_eq!(naming(), ["The level that has no file yet"]);
+        unregister_editor(&state);
+    }
 }

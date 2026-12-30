@@ -37,7 +37,9 @@ impl Keeper {
             self.pending.values.insert(key, Some(bytes.to_vec()));
         }
         for who in moves.went {
-            self.pending.values.insert(went_key(&who), Some(Vec::new()));
+            // Not `put`: it is not one of the values that are compared.
+            let began = moves.own.others_began.to_string().into_bytes();
+            self.pending.values.insert(went_key(&who), Some(began));
         }
         for id in moves.ended {
             let key = format!("{ZONE}ended/{id}");
@@ -52,6 +54,13 @@ impl Keeper {
         }
         Ok(())
     }
+}
+
+/// What `others_began` was when a player went on, from the value of their
+/// [`went_key`]; 0: an older game wrote it, which did not say.
+pub(super) fn went_when(value: &[u8]) -> u64 {
+    let text = std::str::from_utf8(value).ok();
+    text.and_then(|text| text.parse().ok()).unwrap_or(0)
 }
 
 pub(super) fn went_key(identity: &str) -> String {

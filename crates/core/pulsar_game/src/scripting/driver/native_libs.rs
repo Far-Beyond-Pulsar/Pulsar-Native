@@ -1,6 +1,8 @@
 //! Native extension libraries of a project (`native/<crate>/target/...`):
 //! finding the built cdylibs, loading them at startup and relinking script
-//! classes when Cargo replaces one. Entry points: the driver methods
+//! classes when Cargo replaces one. They run with the user's rights, so none is
+//! loaded before the user allowed the project's native code on this machine
+//! ([`ProjectTrust`]). Entry points: the driver methods
 //! `load_project_native_libraries` and `reload_changed_native_libraries`.
 
 use std::collections::{HashMap, HashSet};
@@ -8,6 +10,8 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::{self, RecvTimeoutError};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, SystemTime};
+
+use pulsar_project_trust::ProjectTrust;
 
 use super::ScriptDriver;
 
@@ -17,11 +21,36 @@ pub(crate) type NativeArtifacts = Vec<(PathBuf, SystemTime)>;
 /// How often a running game looks for rebuilt native libraries.
 const WATCH_EVERY: Duration = Duration::from_secs(1);
 
+/// The native libraries of the project at `project_root`, if the user allowed
+/// them: none otherwise, and the log says so once.
+/// Walks the disk: not for a frame.
+pub(crate) fn allowed_native_libraries(
+    project_root: &Path,
+    trust: &ProjectTrust,
+) -> NativeArtifacts {
+    static REPORTED: Mutex<Option<PathBuf>> = Mutex::new(None);
+    let found = scan_native_libraries(&project_root.join("native"));
+    if found.is_empty() || trust.allows(project_root) {
+        return found;
+    }
+    let mut reported = REPORTED.lock().unwrap_or_else(|p| p.into_inner());
+    if reported.as_deref() != Some(project_root) {
+        *reported = Some(project_root.to_owned());
+        tracing::warn!(
+            "{} native libraries in {} are not loaded: this project's code is not allowed on \
+             this machine. Allow it in the editor's Extensions window if you trust it",
+            found.len(),
+            project_root.join("native").display()
+        );
+    }
+    Vec::new()
+}
+
 /// What [`project_native_library_artifacts`] finds under `native_root`.
 /// Walks the disk: not for a frame.
 // Real machine: finds Cargo's built native cdylibs and compares their mtimes at full precision; the OS loader needs real paths.
 #[expect(clippy::disallowed_methods)]
-pub(crate) fn scan_native_libraries(native_root: &Path) -> NativeArtifacts {
+fn scan_native_libraries(native_root: &Path) -> NativeArtifacts {
     project_native_library_artifacts(native_root)
         .into_iter()
         .filter_map(
@@ -45,7 +74,7 @@ pub(super) struct NativeWatch {
 }
 
 impl NativeWatch {
-    fn start(native_root: PathBuf) -> Self {
+    fn start(project_root: PathBuf, trust: ProjectTrust) -> Self {
         let latest = Arc::new(Mutex::new(None));
         let (stop, stopped) = mpsc::channel::<()>();
         let found = Arc::clone(&latest);
@@ -57,7 +86,7 @@ impl NativeWatch {
             .owner("scripting"),
             move || {
                 while let Err(RecvTimeoutError::Timeout) = stopped.recv_timeout(WATCH_EVERY) {
-                    let scan = scan_native_libraries(&native_root);
+                    let scan = allowed_native_libraries(&project_root, &trust);
                     *found.lock().unwrap_or_else(|p| p.into_inner()) = Some(scan);
                 }
             },
@@ -205,7 +234,8 @@ impl ScriptDriver {
     /// own Cargo target directory and works for a single native crate or many.
     pub(super) fn load_project_native_libraries(&mut self, read: Option<NativeArtifacts>) {
         let native_root = self.project_root.join("native");
-        let artifacts = read.unwrap_or_else(|| scan_native_libraries(&native_root));
+        let artifacts = read
+            .unwrap_or_else(|| allowed_native_libraries(&self.project_root, &ProjectTrust::user()));
         for (path, modified) in artifacts {
             let key = native_library_key(&native_root, &path);
             match self.runtime.load_library(&path) {
@@ -225,9 +255,9 @@ impl ScriptDriver {
     /// the artifact changes again.
     pub(super) fn reload_changed_native_libraries(&mut self) {
         let native_root = self.project_root.join("native");
-        let watch = self
-            .native_watch
-            .get_or_insert_with(|| NativeWatch::start(native_root.clone()));
+        let watch = self.native_watch.get_or_insert_with(|| {
+            NativeWatch::start(self.project_root.clone(), ProjectTrust::user())
+        });
         let Some(artifacts) = watch.take() else {
             return;
         };
@@ -320,15 +350,36 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_watcher_finds_a_library_built_while_it_runs() {
-        let project = tempfile::tempdir().unwrap();
-        let root = project.path().join("native");
-        let watch = NativeWatch::start(root.clone());
-        let release = root.join("crate_a/target/release");
+    fn build(project: &Path) -> PathBuf {
+        let release = project.join("native/crate_a/target/release");
         std::fs::create_dir_all(&release).unwrap();
         let library = release.join(format!("crate_a.{}", std::env::consts::DLL_EXTENSION));
         std::fs::write(&library, b"not really one").unwrap();
+        library
+    }
+
+    #[test]
+    fn libraries_are_loaded_once_the_user_allowed_the_project() {
+        let dir = tempfile::tempdir().unwrap();
+        let project = dir.path().join("project");
+        let library = build(&project);
+        let trust = ProjectTrust::at(dir.path().join("trust.json"));
+        assert_eq!(allowed_native_libraries(&project, &trust), []);
+        trust.allow(&project).unwrap();
+        let found = allowed_native_libraries(&project, &trust);
+        assert_eq!(found.first().map(|(path, _)| path), Some(&library));
+        // Those that were loaded go when nothing is found any more.
+        trust.revoke(&project).unwrap();
+        assert_eq!(allowed_native_libraries(&project, &trust), []);
+    }
+
+    #[test]
+    fn the_watcher_finds_a_library_built_while_it_runs() {
+        let project = tempfile::tempdir().unwrap();
+        let trust = ProjectTrust::at(project.path().join("trust.json"));
+        trust.allow(project.path()).unwrap();
+        let watch = NativeWatch::start(project.path().to_owned(), trust);
+        let library = build(project.path());
 
         let started = std::time::Instant::now();
         loop {

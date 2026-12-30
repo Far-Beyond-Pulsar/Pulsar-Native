@@ -122,6 +122,31 @@ impl Project {
         done
     }
 
+    /// Wait for what a move does in tasks, until `done`.
+    #[track_caller]
+    fn until(&self, cx: &mut VisualTestContext, done: impl Fn(&Self) -> bool) {
+        for _ in 0..500 {
+            editor_task_queue::writes::wait();
+            cx.run_until_parked();
+            if done(self) {
+                self.act(cx, |_, _, _| {});
+                return;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(20));
+        }
+        panic!("it was not done");
+    }
+
+    fn write(&self, file: &str, text: &str) {
+        let path = self.path(file);
+        std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+        std::fs::write(path, text).unwrap();
+    }
+
+    fn holds(&self, file: &str, text: &str) -> bool {
+        std::fs::read_to_string(self.path(file)).is_ok_and(|held| held == text)
+    }
+
     #[track_caller]
     fn assert_tabs(&self, files: &[&str]) {
         let files: Vec<PathBuf> = files.iter().map(|file| self.path(file)).collect();
@@ -179,6 +204,7 @@ fn tabs_follow_a_drop(cx: &mut TestAppContext) {
     project.act(cx, |drawer, window, cx| {
         drawer.handle_drop_on_folder_new(&project.path("Maps"), &dropped, window, cx);
     });
+    project.until(cx, |project| project.path("Maps/a.txt").exists());
     project.assert_tabs(&["Maps/a.txt", "b.txt", "Maps/b.txt"]);
 }
 
@@ -399,6 +425,9 @@ impl file_tabs::FileTabs for NoTabs {
         None
     }
 
+    fn update_refused(&self, _: &[PathBuf], _: &App) -> Option<String> {
+        None
+    }
     fn renamed(&self, _: &Path, _: &Path, _: &mut App) {}
 }
 
@@ -454,4 +483,40 @@ fn a_name_an_open_tab_still_has_is_not_given_away(cx: &mut TestAppContext) {
         drawer.paste_into(&maps, cx);
     });
     project.assert_tabs(&["Maps/a copy.txt", "b.txt", "Maps/a.txt"]);
+}
+
+/// A level that uses `mesh`.
+fn level(mesh: &str) -> String {
+    format!(r#"{{"objects":[{{"mesh_asset": "{mesh}"}}], "id": 1.50}}"#)
+}
+
+#[gpui::test]
+fn a_level_uses_a_mesh_that_is_renamed_or_moved(cx: &mut TestAppContext) {
+    let (project, cx) = Project::open(&[], cx);
+    project.write("assets/rocks/a.mesh", "mesh");
+    project.write("assets/old/none.txt", "");
+    project.write("maps/one.level", &level("rocks/a.mesh"));
+
+    project.act(cx, |drawer, window, cx| {
+        crate::utils::start_rename(drawer, project.path("assets/rocks/a.mesh"), window, cx);
+        drawer
+            .rename_input_state
+            .update(cx, |input, cx| input.set_value("b.mesh", window, cx));
+        drawer.commit_rename(cx);
+    });
+    project.until(cx, |it| it.holds("maps/one.level", &level("rocks/b.mesh")));
+
+    let old = project.path("assets/old");
+    let mesh = [project.path("assets/rocks/b.mesh")];
+    project.act(cx, |drawer, window, cx| {
+        drawer.handle_drop_on_folder_new(&old, &mesh, window, cx);
+    });
+    project.until(cx, |it| it.holds("maps/one.level", &level("old/b.mesh")));
+
+    project.act(cx, |drawer, _, cx| {
+        drawer.set_clipboard(vec![project.path("assets/old/b.mesh")], true);
+        drawer.selected_folder = Some(project.path("assets/rocks"));
+        crate::handlers::handle_paste(drawer, cx);
+    });
+    project.until(cx, |it| it.holds("maps/one.level", &level("rocks/b.mesh")));
 }

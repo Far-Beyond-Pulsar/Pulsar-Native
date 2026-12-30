@@ -12,7 +12,7 @@ use engine_fs::watchers::{watch_folder, FileWatch, Touched};
 use pulsar_findings::{Action, Callback, Category, Finding, Severity};
 
 use crate::scene_edit::outside::{Choice, Conflict, Report};
-use crate::scene_edit::split_files;
+use crate::scene_edit::{one_file, split_files};
 use crate::state::outside::look;
 use crate::LevelEditorState;
 
@@ -120,8 +120,14 @@ impl OutsideChanges {
         }
         self.refused = refused;
         self.last = Some(Instant::now());
-        if split_files::files_of(&state.read().scene.world()).is_none() {
-            // A level in one file, or one that is not in the world yet.
+        let is_there = {
+            let state = state.read();
+            let world = state.scene.world();
+            split_files::files_of(&world).is_some()
+                || one_file::known(&one_file::of(&world), path).is_some()
+        };
+        if !is_there {
+            // It is not in the world yet, or was never saved.
             self.vain.fetch_add(1, Ordering::Relaxed);
             hear(&self.heard, touched);
             return;
@@ -293,6 +299,22 @@ fn of_level(level: &Path, report: &Report) -> Vec<Finding> {
              to have the settings of the file.",
         );
         findings.push(kept.action("Keep the editor's", choose(level, Choice::KeepHeader)));
+    }
+    if report.file_changed {
+        let changed = finding(
+            "file",
+            Severity::Error,
+            "The level's file changed outside the editor".into(),
+            "Another program or window wrote it, a git pull for example. A save does not write \
+             over it until you choose. Keep the editor's to have the next save replace the file, \
+             or open the file's and lose what is not saved here. Save As under another name \
+             keeps both.",
+        );
+        findings.push(
+            changed
+                .action("Keep the editor's", choose(level, Choice::KeepFile))
+                .action("Open the file's", choose(level, Choice::TakeFile)),
+        );
     }
     if report.waiting > 0 {
         findings.push(finding(

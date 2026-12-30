@@ -47,6 +47,9 @@ pub struct Imported {
     pub model: Vec<ModelComponent>,
     /// The source's lamps, for import companions.
     pub lamps: Vec<SourceLamp>,
+    /// What the source has or names that the import did without, for the user to
+    /// read: a texture that is not there, a layer the engine does not have.
+    pub missing: Vec<String>,
 }
 
 /// One mesh file of a source that held several meshes.
@@ -213,6 +216,7 @@ mod test_importer {
                 parts: Vec::new(),
                 model: Vec::new(),
                 lamps: Vec::new(),
+                missing: Vec::new(),
             })
         }
     }

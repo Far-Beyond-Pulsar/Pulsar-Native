@@ -230,9 +230,11 @@ fn main() {
     // Create initialization context
     let mut init_ctx = InitContext::new(parsed.clone());
     run_init_graph(&mut init_ctx);
+    // After the graph has started the log, which says where to allow it.
+    macos_permissions::ask_for_accessibility();
 
     // GPU policy check — runs after logging is initialized so warnings/errors are visible.
-    gpu_policy::enforce_discrete_gpu_policy_or_exit();
+    gpu_policy::enforce_discrete_gpu_policy_or_exit(skip_notice);
 
     // Extract initialized components
     let engine_context = init_ctx.engine_context.unwrap_or_else(|| {
@@ -245,7 +247,7 @@ fn main() {
 
     // create and run GPUI application
     compositor::configure();
-    let (gpui_app, renderer_backends) = startup::build_gpui_application();
+    let (gpui_app, renderer_backends) = startup::build_gpui_application(&engine_context);
     let hardware_profile = startup::gather_hardware_profile(renderer_backends);
 
     gpui_app.run(move |cx: &mut gpui::App| {
@@ -324,8 +326,6 @@ fn prepare_process() {
     // Before any wgpu instance: never run on FXC.
     #[cfg(all(windows, target_arch = "aarch64"))]
     dxc::require_or_exit();
-
-    macos_permissions::ensure_accessibility_permission_blocking();
 
     println!(
         "If Pulsar Engine exits immediately, launch it from Pulsar Hub (https://github.com/Far-Beyond-Pulsar/Pulsar-Hub) or pass a project path manually with `--project-path <PROJECT_PATH>`."

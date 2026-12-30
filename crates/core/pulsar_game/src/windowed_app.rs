@@ -31,11 +31,13 @@ use crate::window::{RenderCamera, WindowBridge, WindowCommand, WindowDescriptor,
 
 mod gpu;
 mod gpu_work;
+mod held_input;
 mod recovery;
 mod window_options;
 
 use gpu::GpuContext;
 use gpu_work::GpuWork;
+use held_input::HeldInput;
 
 // ── Per-window GPU state ──────────────────────────────────────────────────────
 
@@ -681,8 +683,8 @@ pub struct PulsarApp {
     last_cursor: Option<(f64, f64)>,
     /// The finger that is the pointer on a touch screen.
     touch: PrimaryTouch,
-    /// Buttons whose press the screen claimed (an on-screen button's).
-    claimed_buttons: engine_backend::scene::game_hooks::ClaimedButtons,
+    /// The keys and mouse buttons that are down.
+    held_input: HeldInput,
     /// Time of last `about_to_wait` — used to compute per-frame dt for freecam.
     last_frame: Instant,
     /// When the last frame was drawn, for the profiler's frame markers.
@@ -744,7 +746,7 @@ impl PulsarApp {
             held: None,
             last_cursor: None,
             touch: PrimaryTouch::default(),
-            claimed_buttons: Default::default(),
+            held_input: HeldInput::default(),
             last_frame: Instant::now(),
             last_redraw: None,
             throttle_background: running_beside_copies(),
@@ -1091,12 +1093,12 @@ impl PulsarApp {
         }
         if !self.gpu.has_device() {
             profiling::profile_scope!("Game::init_gpu_device");
-            let temp_surface = self
-                .gpu
-                .instance
-                .create_surface(window.clone())
-                .expect("Failed to create surface for GPU init");
-            if let Err(error) = self.gpu.ensure_device(&temp_surface) {
+            // Without a driver this fails before a card is looked for.
+            let made = (self.gpu.instance.create_surface(window.clone()))
+                .map_err(gpu::GpuError::from)
+                .and_then(|surface| self.gpu.ensure_device(&surface));
+            if let Err(error) = made {
+                crate::crash_report::cannot_draw(&error.to_string());
                 panic!("The game cannot draw: {error}");
             }
         }
@@ -1404,6 +1406,11 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                 } else {
                     // Always release on blur — other apps need the cursor.
                     self.release_cursor();
+                    // What is held may come up where this window cannot hear it.
+                    self.held_input.release_all(&self.events);
+                    if let Some(gw) = self.windows.get_mut(&handle) {
+                        gw.freecam.forget_keys();
+                    }
                 }
             }
 
@@ -1420,13 +1427,10 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     }
                     if let winit::keyboard::PhysicalKey::Code(code) = key_event.physical_key {
                         let key = code as i64;
-                        let channel = pulsar_events::gamma::Channel::Global;
                         if pressed {
-                            self.events
-                                .publish(channel, pulsar_events::builtin::KeyDown { key });
+                            self.held_input.key_down(&self.events, key);
                         } else {
-                            self.events
-                                .publish(channel, pulsar_events::builtin::KeyUp { key });
+                            self.held_input.key_up(&self.events, key);
                         }
                     }
                 }
@@ -1496,57 +1500,31 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     winit::event::MouseButton::Forward => 4,
                     winit::event::MouseButton::Other(n) => i64::from(n),
                 };
-                let channel = pulsar_events::gamma::Channel::Global;
                 // With a free cursor, something on screen may take the press
                 // (an on-screen button): gameplay does not see it then, and
                 // the cursor stays free.
-                let (x, y) = self.last_cursor.unwrap_or_default();
+                let at = self.last_cursor.unwrap_or_default();
                 if state == ElementState::Pressed {
                     let claimed = !self.cursor_captured
                         && self.last_cursor.is_some()
                         && engine_backend::scene::game_hooks::pointer_claimed(
                             &self.scene_store.read_traced().world,
-                            x,
-                            y,
+                            at.0,
+                            at.1,
                         );
-                    self.claimed_buttons.pressed(index, claimed);
-                    if claimed {
-                        self.events.publish(
-                            channel,
-                            pulsar_events::builtin::PointerClaimedDown {
-                                button: index,
-                                x,
-                                y,
-                            },
-                        );
-                    } else {
-                        self.events.publish(
-                            channel,
-                            pulsar_events::builtin::MouseButtonDown { button: index },
-                        );
-                        // A menu (`InputMode::Ui`) keeps the cursor free.
-                        // So does a game whose player points with it.
-                        if button == winit::event::MouseButton::Left
-                            && !self.cursor_captured
-                            && click_captures(&self.control)
-                        {
-                            self.capture_cursor(handle);
-                        }
+                    self.held_input
+                        .button_down(&self.events, index, claimed, at);
+                    // A menu (`InputMode::Ui`) keeps the cursor free.
+                    // So does a game whose player points with it.
+                    if !claimed
+                        && button == winit::event::MouseButton::Left
+                        && !self.cursor_captured
+                        && click_captures(&self.control)
+                    {
+                        self.capture_cursor(handle);
                     }
-                } else if self.claimed_buttons.released(index) {
-                    self.events.publish(
-                        channel,
-                        pulsar_events::builtin::PointerClaimedUp {
-                            button: index,
-                            x,
-                            y,
-                        },
-                    );
                 } else {
-                    self.events.publish(
-                        channel,
-                        pulsar_events::builtin::MouseButtonUp { button: index },
-                    );
+                    self.held_input.button_up(&self.events, index, at);
                 }
             }
 
