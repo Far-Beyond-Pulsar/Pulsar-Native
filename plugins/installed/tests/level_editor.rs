@@ -230,6 +230,7 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
             "RayFogComponent",
             "PostProcessVolumeComponent",
             "ReflectionCaptureComponent",
+            "TimeOfDayComponent",
             "RayFogVolumeComponent",
             "FluidVolumeComponent",
             "WaterVolumeComponent",
