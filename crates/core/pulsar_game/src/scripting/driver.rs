@@ -114,6 +114,7 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
 use pulsar_class::{ClassDefinition, ClassId, ClassInbox, ClassRegistry};
+use pulsar_project_trust::ProjectTrust;
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_runtime::{InstanceRuntimeStats, ScriptRuntime};
 use pulsar_script_vm::{DebugCommand, DebugSnapshot, LibraryId};
@@ -122,7 +123,7 @@ use super::events::ScriptEvents;
 use super::traits::RuntimeTraits;
 use crate::save::format::SaveData;
 use calls::Calls;
-pub(crate) use native_libs::{scan_native_libraries, NativeArtifacts};
+pub(crate) use native_libs::{allowed_native_libraries, NativeArtifacts};
 use possession::Players;
 use pulsar_script_runtime::RuntimeError;
 use roles::{RoleHook, SessionRole};
@@ -289,7 +290,10 @@ impl ReadAhead {
             .collect();
         Self {
             definitions,
-            native_libraries: Some(scan_native_libraries(&project_root.join("native"))),
+            native_libraries: Some(allowed_native_libraries(
+                project_root,
+                &ProjectTrust::user(),
+            )),
         }
     }
 }

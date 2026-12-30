@@ -11,7 +11,7 @@ use super::states;
 use crate::logs::Piece;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 19;
+pub(super) const PROTOCOL: u32 = 20;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
@@ -312,8 +312,10 @@ pub(super) enum ServerMessage {
 #[derive(Debug, PartialEq, Encode, Decode)]
 pub(super) enum ClientMessage {
     /// Who plays, signed for this connection (`pulsar_net::player`). The
-    /// first thing it says, and only once.
+    /// first thing it says, and only once. `protocol` comes first in every
+    /// version, for the server to say that it has another one.
     Player {
+        protocol: u32,
         proof: Vec<u8>,
     },
     /// It has loaded the level that began at tick `since`: its player joins
