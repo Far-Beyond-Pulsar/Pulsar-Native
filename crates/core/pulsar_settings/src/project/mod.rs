@@ -9,10 +9,12 @@ pub mod multiplayer;
 pub mod renderer_device;
 pub mod rendering;
 pub mod residency;
+pub mod scenery;
 pub mod simulation;
 pub mod streaming;
 mod watch;
 
+pub use scenery::SceneryDistance;
 pub use streaming::StreamingPolicy;
 pub use watch::Watch;
 

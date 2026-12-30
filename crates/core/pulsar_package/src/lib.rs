@@ -33,11 +33,13 @@
 
 #![cfg_attr(test, expect(clippy::disallowed_methods))]
 
+mod always;
 mod asset_ids;
 mod client_only;
 pub mod compile;
 mod content;
 pub mod cook;
+pub mod graph;
 mod project_natives;
 mod saved_settings;
 mod shipped;

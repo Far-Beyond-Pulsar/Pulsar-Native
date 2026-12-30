@@ -86,6 +86,10 @@ impl Read {
             if id != mention {
                 mentions.push(hash(&id));
             }
+            // `car.gltf#0`, a part of a file.
+            if let Some((file, _)) = mention.rsplit_once('#') {
+                mentions.push(hash(file));
+            }
         }
         Names {
             ids: sorted(self.ids.iter().map(|id| hash(id)).collect()),
@@ -240,12 +244,7 @@ pub fn references(
 ) -> Result<References> {
     let names = project_names(project)?;
     let levels = level_of_objects(names.keys());
-    let owner = |file: &str| -> String {
-        file.match_indices(".objects/")
-            .find_map(|(at, found)| levels.get(&file[..at + found.len()]))
-            .cloned()
-            .unwrap_or_else(|| file.to_owned())
-    };
+    let owner = |file: &str| owner(&levels, file);
     let target_rels: Vec<String> = targets
         .iter()
         .filter_map(|target| relative(project, target))
@@ -419,6 +418,72 @@ fn searched(rel: &str) -> bool {
             .any(|part| part == ".pulsar" || engine_fs::is_unindexed_dir(part))
 }
 
+/// The files of a project, and which of them name a file or folder by its path.
+pub(crate) struct PathUsers {
+    names: BTreeMap<String, Arc<Names>>,
+    levels: HashMap<String, String>,
+}
+
+impl PathUsers {
+    pub(crate) fn of(project: &Path) -> Result<Self> {
+        let names = project_names(project)?;
+        let levels = level_of_objects(names.keys());
+        Ok(Self { names, levels })
+    }
+
+    pub(crate) fn files(&self) -> impl Iterator<Item = &str> {
+        self.names.keys().map(String::as_str)
+    }
+
+    pub(crate) fn is_file(&self, rel: &str) -> bool {
+        self.names.contains_key(rel)
+    }
+
+    /// The files that name one of `paths`, project-relative, as [`references`] finds
+    /// them, and those that could not be read.
+    pub(crate) fn naming<'a>(
+        &self,
+        paths: impl Iterator<Item = &'a str>,
+    ) -> (Vec<String>, Vec<String>) {
+        let named: HashSet<u64> = paths
+            .flat_map(path_keys)
+            .filter(|key| key.contains(['/', '.']))
+            .map(|key| hash(&key))
+            .collect();
+        let naming = |names: &Names| shares(&names.mentions, &named, |_| true);
+        let having = |found: &dyn Fn(&Names) -> bool| -> Vec<String> {
+            let files = self.names.iter().filter(|(_, names)| found(names));
+            files.map(|(file, _)| file.clone()).collect()
+        };
+        (having(&naming), having(&|names| names.unread))
+    }
+
+    /// The files with a placed class that is known by one of the names `classes` only,
+    /// and not by an id.
+    pub(crate) fn placing_by_name(&self, classes: &HashSet<&str>) -> Vec<String> {
+        let nameless = hash("");
+        let places = |names: &&Arc<Names>| {
+            let mut placed = names.placed.iter();
+            placed.any(|(id, name)| *id == nameless && classes.contains(name.as_str()))
+        };
+        let files = self.names.iter().filter(|(_, names)| places(names));
+        files.map(|(file, _)| file.clone()).collect()
+    }
+
+    /// The level that `file` is an object of, or `file`.
+    pub(crate) fn owner(&self, file: &str) -> String {
+        owner(&self.levels, file)
+    }
+}
+
+/// The level, of those [`level_of_objects`] found, that `file` is an object of, or `file`.
+fn owner(levels: &HashMap<String, String>, file: &str) -> String {
+    file.match_indices(".objects/")
+        .find_map(|(at, found)| levels.get(&file[..at + found.len()]))
+        .cloned()
+        .unwrap_or_else(|| file.to_owned())
+}
+
 /// Objects folder, with its slash, to level file, of each split level.
 fn level_of_objects<'a>(
     files: impl Iterator<Item = &'a String> + Clone,
@@ -446,7 +511,7 @@ fn level_of_objects<'a>(
         .collect()
 }
 
-fn relative(project: &Path, path: &Path) -> Option<String> {
+pub(crate) fn relative(project: &Path, path: &Path) -> Option<String> {
     let rel = path.strip_prefix(project).ok()?;
     let rel = rel.to_string_lossy().replace('\\', "/");
     (!rel.is_empty()).then_some(rel)
@@ -473,7 +538,7 @@ fn normalize_mention(text: &str) -> Option<String> {
 }
 
 /// The name of the class whose `class.json` the file at `rel` is.
-fn class_name_of(rel: &str) -> Option<&str> {
+pub(crate) fn class_name_of(rel: &str) -> Option<&str> {
     let folder = rel.strip_suffix("/class.json")?;
     let name = folder.rsplit('/').next()?;
     Some(name.strip_suffix(".class").unwrap_or(name))
@@ -684,6 +749,15 @@ mod tests {
             ["maps/by_id.level", "maps/by_path.level", "scripts/spawn.ts"]
         );
         assert_eq!(uses, ["assets/paints/stone.paint"]);
+    }
+
+    #[test]
+    fn a_part_of_a_file_is_a_use_of_the_file() {
+        let dir = project();
+        let level = r#"{"mesh":"things/rock.thing#0"}"#;
+        write(dir.path(), "maps/part.level", level);
+        let (used_by, _) = found(dir.path(), &["assets/things/rock.thing"]);
+        assert!(used_by.contains(&"maps/part.level".to_owned()));
     }
 
     #[test]

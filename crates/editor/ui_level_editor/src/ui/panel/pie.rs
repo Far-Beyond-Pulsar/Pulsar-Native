@@ -418,7 +418,7 @@ fn snapshot_streams(path: &Path) -> bool {
         .and_then(|json| serde_json::from_str::<Level>(&json).ok())
         .is_some_and(|level| {
             let mut objects = level.objects.iter();
-            StreamingSettings::of(&level.world_settings).is_some()
+            StreamingSettings::is_on(&level.world_settings)
                 || objects.any(|it| layers::named_in(&it.props).is_some())
         })
 }
@@ -1042,8 +1042,11 @@ mod tests {
     fn only_a_project_with_code_in_a_shared_library_editor_plays_in_its_own_window() {
         let root = tempfile::tempdir().unwrap();
         assert!(!plays_in_own_window(root.path(), true), "scripts only");
-        std::fs::create_dir_all(root.path().join("src")).unwrap();
-        std::fs::write(root.path().join("src/door.rs"), "pub struct Door;").unwrap();
+        // Not a file in `src/`: that counts only with its language's plugin, which
+        // this crate's tests do not always link.
+        let code = root.path().join("scripts/door");
+        std::fs::create_dir_all(&code).unwrap();
+        std::fs::write(code.join("Cargo.toml"), "[package]").unwrap();
         assert!(plays_in_own_window(root.path(), true));
         assert!(
             !plays_in_own_window(root.path(), false),

@@ -210,7 +210,10 @@ impl Remote {
                 Event::Connected(_) => {
                     if let Some(binding) = self.connection.binding() {
                         let proof = self.key.prove(&binding).to_vec();
-                        self.say(&ClientMessage::Player { proof });
+                        self.say(&ClientMessage::Player {
+                            protocol: PROTOCOL,
+                            proof,
+                        });
                     }
                 }
                 Event::Disconnected(_) => {

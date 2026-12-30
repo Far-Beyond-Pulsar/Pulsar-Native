@@ -48,6 +48,7 @@ pulsar_plugins::inventory::submit! {
         reach: |value| Some(value.downcast_ref::<LevelFlowStreamed>()?.radius),
         in_metres: false,
         reach_assets: None,
+        scenery: false,
         as_loaded: None,
     }
 }

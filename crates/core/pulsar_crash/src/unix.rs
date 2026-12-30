@@ -444,6 +444,62 @@ pub(crate) fn ask(_title: &str, _question: &str) -> Option<bool> {
     None
 }
 
+/// Through a program of the system's: a library for windows would be in every
+/// game for this one message.
+pub(crate) fn show_message(title: &str, text: &str) -> bool {
+    let has_display = cfg!(target_os = "macos")
+        || ["WAYLAND_DISPLAY", "DISPLAY"]
+            .iter()
+            .any(|name| std::env::var_os(name).is_some_and(|display| !display.is_empty()));
+    has_display
+        && dialogs(title, text).into_iter().any(|(program, args)| {
+            std::process::Command::new(program)
+                .args(args)
+                .stdout(std::process::Stdio::null())
+                .stderr(std::process::Stdio::null())
+                // Closed is read, whatever the program answers then.
+                .status()
+                .is_ok()
+        })
+}
+
+/// The programs that can show a message, and what to start each with. The first
+/// one there is shows it.
+fn dialogs(title: &str, text: &str) -> Vec<(&'static str, Vec<String>)> {
+    let args = |args: &[&str]| args.iter().map(|arg| (*arg).to_owned()).collect();
+    if cfg!(target_os = "macos") {
+        // The texts are the script's arguments, so nothing in them is a script.
+        let alert = "display alert (item 1 of argv) message (item 2 of argv) as critical";
+        let script = [
+            "-e",
+            "on run argv",
+            "-e",
+            alert,
+            "-e",
+            "end run",
+            title,
+            text,
+        ];
+        return vec![("/usr/bin/osascript", args(&script))];
+    }
+    let (zenity_title, zenity_text) = (format!("--title={title}"), format!("--text={text}"));
+    let zenity = [
+        "--error",
+        "--no-markup",
+        "--width=480",
+        &zenity_title,
+        &zenity_text,
+    ];
+    vec![
+        ("zenity", args(&zenity)),
+        ("kdialog", args(&["--title", title, "--error", text])),
+        (
+            "xmessage",
+            args(&["-center", &format!("{title}\n\n{text}")]),
+        ),
+    ]
+}
+
 pub(crate) fn capture() -> Stack {
     let mut stack = Stack::default();
     backtrace::trace(|frame| stack.push((frame.ip() as usize).saturating_sub(1)));

@@ -113,6 +113,12 @@ pub struct ProjectSettings {
     /// file of every package ships, so a script can name any of them.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub only_used_package_files: bool,
+    /// Files that a packaged game ships although nothing the packager can read
+    /// names them: those a script finds by a name it puts together as the game
+    /// runs, or that Rust code names. Each is the project path of a file or a
+    /// folder, or a pattern (`assets/doors/door_*.png`, `assets/ui/**`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub always_include: Vec<String>,
     pub profile: BuildProfile,
     pub window: WindowSettings,
     pub simulation: SimulationSettings,
@@ -253,6 +259,9 @@ pub struct WindowSettings {
     pub resizable: bool,
     /// How the window's frames reach the display.
     pub present_mode: PresentModeSetting,
+    /// Send an HDR display HDR. A display without it gets the SDR picture, and
+    /// a player can choose otherwise (`graphics::set_hdr`).
+    pub hdr_output: bool,
 }
 
 impl Default for WindowSettings {
@@ -264,6 +273,7 @@ impl Default for WindowSettings {
             fullscreen: false,
             resizable: true,
             present_mode: PresentModeSetting::default(),
+            hdr_output: false,
         }
     }
 }
@@ -417,6 +427,7 @@ mod tests {
     {
         let defaults = ProjectSettings::from_json(b"{}").unwrap();
         assert_eq!(defaults.window.present_mode, PresentModeSetting::Fifo);
+        assert!(!defaults.window.hdr_output);
         assert!(defaults.simulation.late_look);
         let set = ProjectSettings::from_json(
             br#"{ "window": { "present_mode": "mailbox" }, "simulation": { "late_look": false } }"#,

@@ -28,6 +28,7 @@ bytemuck = { workspace = true }
 rust-i18n = { workspace = true }
 
 [dev-dependencies]
+tempfile = { workspace = true }
 naga = { workspace = true, features = ["wgsl-in"] }
 gpui-ce = { workspace = true, features = ["test-support"] }
 

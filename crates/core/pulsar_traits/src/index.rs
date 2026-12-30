@@ -557,26 +557,8 @@ impl TraitIndex {
         }
         virtual_fs::create_dir_all(parent)
             .with_context(|| format!("Failed to create '{}'", parent.display()))?;
-        replace_file(&path, &bytes)
+        virtual_fs::save_file(&path, &bytes)
             .with_context(|| format!("Failed to write derived index '{}'", path.display()))
-    }
-}
-
-/// Replace `path` with `bytes` atomically, so an interrupted write cannot
-/// leave it truncated. Remote and P2P providers have no atomic publish
-/// operation yet and write directly.
-fn replace_file(path: &Path, bytes: &[u8]) -> Result<()> {
-    match virtual_fs::write_file_atomically(path, bytes) {
-        Ok(()) => Ok(()),
-        Err(error) if virtual_fs::is_remote() => {
-            tracing::warn!(
-                path = %path.display(),
-                %error,
-                "Provider has no atomic write; writing directly"
-            );
-            virtual_fs::write_file(path, bytes)
-        }
-        Err(error) => Err(error),
     }
 }
 
@@ -832,7 +814,7 @@ fn write_trait(project_root: &Path, relative: &str, value: &Value) -> Result<()>
     let mut bytes = serde_json::to_vec_pretty(value).context("Failed to serialize trait")?;
     bytes.push(b'\n');
     // The trait asset is the user's data, rewritten during an index rebuild.
-    replace_file(&path, &bytes)
+    virtual_fs::save_file(&path, &bytes)
         .with_context(|| format!("Failed to write trait asset '{}'", path.display()))?;
     mirror_to_file_index(project_root, relative, value);
     Ok(())
