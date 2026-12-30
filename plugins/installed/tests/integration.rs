@@ -42,6 +42,7 @@ mod integration {
     mod save_game;
     mod scripting_plugins;
     mod server_build;
+    mod ships_zones;
     mod sounds;
     mod vehicles;
     mod vehicles_bones;

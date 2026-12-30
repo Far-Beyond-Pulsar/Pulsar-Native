@@ -15635,6 +15635,7 @@ dependencies = [
  "glam 0.33.12",
  "hashbrown 0.16.1",
  "inventory",
+ "pulsar_plugins",
  "pulsar_reflection",
  "scenedb_api",
  "serde",

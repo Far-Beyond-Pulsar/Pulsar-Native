@@ -89,7 +89,7 @@ use pulsar_scenedb::{Entity, World};
 
 use crate::scripting::ScriptDriver;
 use crate::tick::TickLoop;
-use crate::zones::ZoneMap;
+use crate::zones::{Zone, ZoneMap};
 
 pub use pulsar_class::replication::Replicated;
 
@@ -347,6 +347,14 @@ impl NetSession {
             Side::Client(_) | Side::Joining(_) => None,
         };
         server.into_iter().flat_map(|it| it.objects.keys().copied())
+    }
+
+    /// The zone that has what `copy` is a copy of.
+    pub(crate) fn zone_of_copy(&self, copy: Entity) -> Option<Zone> {
+        match &self.side {
+            Side::Server { server, .. } => server.across.as_ref()?.whose(copy),
+            Side::Client(_) | Side::Joining(_) => None,
+        }
     }
 
     /// The borders between the zones of the world are those of `map` now.
