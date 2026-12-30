@@ -64,6 +64,16 @@ pub enum HostRequest {
     ForgetLevels,
     /// Load the level being played again, from its file.
     RestartLevel,
+    /// Host a multiplayer session (`TickLoop::host_session`).
+    HostSession {
+        port: u16,
+        password: String,
+        level: String,
+    },
+    /// Join the server at `address` (`TickLoop::join_session`).
+    JoinSession { address: String, password: String },
+    /// End the session and go on alone in this level.
+    LeaveSession(String),
     /// End the game.
     Quit,
 }

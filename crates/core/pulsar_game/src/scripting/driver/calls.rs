@@ -67,6 +67,12 @@ impl ScriptDriver {
         self.calls.networked = true;
     }
 
+    /// No other machine hears of what happens here any more.
+    pub(crate) fn set_alone(&mut self) {
+        self.calls.networked = false;
+        self.calls.leaving.clear();
+    }
+
     /// Whether other machines hear of what happens here.
     pub(super) fn is_networked(&self) -> bool {
         self.calls.networked
