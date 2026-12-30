@@ -13,14 +13,14 @@ on:
         description: The Pulsar-Native commit to build (default, the one that started the run)
         type: string
         default: ""
-      build_relay: &build_relay
-        description: Build the relay too
-        type: boolean
-        default: true
       optional_platforms:
         description: Platforms (space separated, e.g. macos-arm64) whose engine build may fail or find no machine without failing the run
         type: string
         default: ""
+      build_relay: &build_relay
+        description: Build the relay too
+        type: boolean
+        default: true
   workflow_dispatch:
     inputs:
       build_relay: *build_relay
