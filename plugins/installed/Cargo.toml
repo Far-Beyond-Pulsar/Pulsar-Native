@@ -169,6 +169,8 @@ pulsar_scenedb = { workspace = true }
 pulsar_air = { workspace = true }
 # What is solid, as water reads it (tests/integration/voxel_physics.rs).
 pulsar_solids = { workspace = true }
+# Where there is water, as whoever swims asks (tests/integration/fluids.rs).
+pulsar_liquids = { workspace = true }
 # Who treads on loose ground (tests/loose_ground.rs).
 pulsar_treads = { workspace = true }
 helio = { workspace = true }

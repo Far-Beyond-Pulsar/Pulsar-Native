@@ -111,7 +111,14 @@ pub fn sync_trusting(
     // written.
     let mut model = ProjectModel::resolve(project_root, &descriptor, &index, trust)?;
     let mut files = render::render(&model, &index)?;
-    let previous = GenerationRecord::read(project_root)?;
+    let mut previous = GenerationRecord::read(project_root)?;
+    // A toolchain file the user put in place of the generated one is theirs:
+    // forgotten here, so that it is neither replaced nor deleted.
+    if crate::toolchain::is_users_file(project_root) {
+        if let Some(previous) = &mut previous {
+            previous.files.remove(paths::TOOLCHAIN);
+        }
+    }
     apply::plan(project_root, &files, previous.as_ref())?;
 
     let sdk_report = mirror::mirror(sdk.root(), &index, index_key, &mirror_dir, options.force)

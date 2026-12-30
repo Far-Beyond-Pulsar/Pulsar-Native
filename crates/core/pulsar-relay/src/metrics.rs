@@ -1,7 +1,8 @@
 use anyhow::Result;
 use once_cell::sync::Lazy;
 use prometheus::{
-    CounterVec, Encoder, Gauge, GaugeVec, HistogramOpts, HistogramVec, Opts, Registry, TextEncoder,
+    Counter, CounterVec, Encoder, Gauge, GaugeVec, HistogramOpts, HistogramVec, Opts, Registry,
+    TextEncoder,
 };
 use std::sync::Arc;
 
@@ -29,6 +30,13 @@ pub struct Metrics {
     pub relay_bytes_total: CounterVec,
     pub relay_connections_active: Gauge,
     pub relay_bandwidth_usage: GaugeVec,
+
+    // Games with a join code
+    pub games_active: Gauge,
+    pub game_players_active: Gauge,
+    pub game_bytes: Counter,
+    pub game_datagrams_lost: Counter,
+    pub game_wrong_codes: Counter,
 
     // Hole punching metrics
     pub hole_punch_attempts: CounterVec,
@@ -117,6 +125,33 @@ impl Metrics {
             &["session_id"],
         )?;
         registry.register(Box::new(relay_bandwidth_usage.clone()))?;
+
+        let games_active = Gauge::new("pulsar_games_active", "Games that have a join code")?;
+        registry.register(Box::new(games_active.clone()))?;
+
+        let game_players_active = Gauge::new(
+            "pulsar_game_players_active",
+            "Players who joined a game by a code",
+        )?;
+        registry.register(Box::new(game_players_active.clone()))?;
+
+        let game_bytes = Counter::new(
+            "pulsar_game_bytes_total",
+            "Bytes passed on between players of a game",
+        )?;
+        registry.register(Box::new(game_bytes.clone()))?;
+
+        let game_datagrams_lost = Counter::new(
+            "pulsar_game_datagrams_lost_total",
+            "Datagrams not passed on because their game sent more than it may",
+        )?;
+        registry.register(Box::new(game_datagrams_lost.clone()))?;
+
+        let game_wrong_codes = Counter::new(
+            "pulsar_game_wrong_codes_total",
+            "Joins with a code that no game has",
+        )?;
+        registry.register(Box::new(game_wrong_codes.clone()))?;
 
         let hole_punch_attempts = CounterVec::new(
             Opts::new(
@@ -210,6 +245,11 @@ impl Metrics {
             relay_bytes_total,
             relay_connections_active,
             relay_bandwidth_usage,
+            games_active,
+            game_players_active,
+            game_bytes,
+            game_datagrams_lost,
+            game_wrong_codes,
             hole_punch_attempts,
             hole_punch_success,
             hole_punch_duration,

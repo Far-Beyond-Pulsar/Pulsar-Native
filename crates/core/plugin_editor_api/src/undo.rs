@@ -190,12 +190,7 @@ impl<E: UndoEntry> History<E> {
     /// Record a change that was just applied. Clears the redo stack.
     pub fn push(&mut self, entry: E) {
         self.revision += 1;
-        if !self.redo.is_empty() {
-            self.redo.clear();
-            if self.saved_at.is_some_and(|saved| saved > self.undo.len()) {
-                self.saved_at = None;
-            }
-        }
+        self.forget_redo();
         if self.merging && self.saved_at != Some(self.undo.len()) {
             if let Some(last) = self.undo.back_mut() {
                 if last.merge(&entry) {
@@ -237,6 +232,19 @@ impl<E: UndoEntry> History<E> {
         self.undo.drain(..count);
         self.saved_at = self.saved_at.and_then(|saved| saved.checked_sub(count));
         self.revision += 1;
+    }
+
+    /// Forget what was undone: a new change was made, here or in another
+    /// history that the user steps through together with this one.
+    pub fn forget_redo(&mut self) {
+        if self.redo.is_empty() {
+            return;
+        }
+        self.redo.clear();
+        self.revision += 1;
+        if self.saved_at.is_some_and(|saved| saved > self.undo.len()) {
+            self.saved_at = None;
+        }
     }
 
     /// End the run of entries that may merge: the next push starts a new
@@ -581,6 +589,20 @@ mod tests {
 
     fn apply_undo(doc: &mut Vec<String>) -> impl FnOnce(&mut Edit) -> bool + '_ {
         move |_| doc.pop().is_some()
+    }
+
+    #[test]
+    fn forgetting_what_was_undone_keeps_the_rest() {
+        let mut history = History::default();
+        history.push(Edit::Push("a".into()));
+        history.push(Edit::Push("b".into()));
+        history.mark_saved();
+        history.undo(|_| true);
+        history.forget_redo();
+        assert!(history.can_undo() && !history.can_redo());
+        assert!(history.is_dirty());
+        history.undo(|_| true);
+        assert!(history.is_dirty(), "the saved state cannot be reached");
     }
 
     #[test]

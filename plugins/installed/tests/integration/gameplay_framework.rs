@@ -46,6 +46,28 @@ fn run(
     ticks: u64,
     watch: &[(&'static str, &str)],
 ) -> Variables {
+    let nothing_more = |_: &TickLoop| {};
+    run_seeing(
+        classes,
+        objects,
+        object_components,
+        settings,
+        ticks,
+        watch,
+        nothing_more,
+    )
+}
+
+/// [`run`], showing the game to `see` after every tick.
+fn run_seeing(
+    classes: Vec<Class>,
+    objects: Vec<Value>,
+    object_components: Value,
+    settings: Value,
+    ticks: u64,
+    watch: &[(&'static str, &str)],
+    mut see: impl FnMut(&TickLoop) + 'static,
+) -> Variables {
     let _one = session();
     let source = tempfile::tempdir().unwrap();
     let root = source.path();
@@ -92,6 +114,7 @@ fn run(
         HeadlessHooks {
             after_load: None,
             after_tick: Some(Box::new(move |game: &mut TickLoop, _| {
+                see(game);
                 let driver = game.scripts.as_ref().expect("scripting").lock().unwrap();
                 let mut seen = sink.lock().unwrap();
                 seen.clear();
@@ -930,4 +953,74 @@ fn a_trait_call_hears_what_the_object_replied() {
         Some(Script::Str("on_player_added".into())),
         "{seen:?}"
     );
+}
+
+/// The node Set View Target with Blend moves the view from the level's camera to
+/// another in the seconds and along the curve its pins say.
+#[test]
+fn a_blueprint_blends_the_view_to_another_camera() {
+    use pulsar_game::camera_selection::select_world_camera;
+
+    let mut mode = mode_graph();
+    mode.when_equals("third", "ticks", 3);
+    mode.then("counted", "exec_out", "third");
+    value_node(
+        &mut mode,
+        "tower",
+        "world::find_by_name",
+        &[("name", "String")],
+        "entity",
+    );
+    mode.property("tower", "name", json!("tower"));
+    let seconds = 10.0 * HEADLESS_STEP.as_secs_f64();
+    mode.native(
+        "look",
+        "world::blend_view_target",
+        json!({ "seconds": seconds, "curve": "Linear" }),
+        &[
+            ("entity", "entity"),
+            ("seconds", "f64"),
+            ("curve", "String"),
+        ],
+    );
+    mode.wire("tower", "result", "look", "entity");
+    mode.then("third", "True", "look");
+
+    let camera = |id: &str, x: f64| {
+        let mut camera = object(id, 0.0);
+        camera["transform"]["position"] = json!([x, 0.0, 0.0]);
+        camera
+    };
+    let lens = |priority: i32| {
+        json!([component(
+            "CameraComponent",
+            json!({ "priority": priority })
+        )])
+    };
+    let eyes: Arc<Mutex<Vec<f64>>> = Arc::default();
+    let sink = Arc::clone(&eyes);
+    run_seeing(
+        vec![Class {
+            name: "Rules",
+            graph: mode.blueprint(&[("ticks", "i64", "0")], &["pulsar.GameMode"]),
+            components: json!([]),
+        }],
+        vec![camera("gate", 0.0), camera("tower", 100.0)],
+        json!({ "gate": lens(1), "tower": lens(0) }),
+        json!({ "game_mode_blueprint": SETTINGS_MODE }),
+        20,
+        &[],
+        move |game| {
+            let view = game.view_targets().local_view();
+            let camera = select_world_camera(&game.scene_store.read(), view);
+            sink.lock()
+                .unwrap()
+                .push(camera.map_or(f64::NAN, |camera| camera.position.x.round()));
+        },
+    );
+    let eyes = eyes.lock().unwrap();
+    let start = eyes.iter().position(|x| *x > 0.0).expect("it moves");
+    let expected: Vec<f64> = (1..=10).map(|n| f64::from(n) * 10.0).collect();
+    assert_eq!(eyes[start..start + 10], expected, "{eyes:?}");
+    assert_eq!(eyes.last(), Some(&100.0));
 }

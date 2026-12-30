@@ -176,6 +176,7 @@ fn look_at(eye: glam::Vec3, target: glam::Vec3, far: f32) -> FrameView {
     FrameView {
         coordinate_space: None,
         identity: None,
+        blend: Default::default(),
         eye: eye.as_dvec3(),
         forward: (target - eye).normalize(),
         up: glam::Vec3::Y,

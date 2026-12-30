@@ -1431,6 +1431,13 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     }
                 }
 
+                // What the keys type, a held key's repeats included.
+                let typed = key_event.text.as_deref().filter(|_| pressed);
+                if let Some(typed) = typed.and_then(pulsar_events::builtin::TextTyped::of) {
+                    self.events
+                        .publish(pulsar_events::gamma::Channel::Global, typed);
+                }
+
                 // Escape releases the cursor.
                 if pressed {
                     if let winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape) =
@@ -1611,7 +1618,8 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                         profiling::profile_scope!("Game::camera_for_frame");
                         let motion = crate::late_look::pending_motion(pointer, turn);
                         let store = scene_store.read_traced();
-                        let look = match (motion.filter(|_| late_look), view_targets.local()) {
+                        let view = view_targets.local_view();
+                        let look = match (motion.filter(|_| late_look), view.target()) {
                             (Some(motion), Some(pawn)) if motion != [0.0; 2] => {
                                 engine_backend::scene::game_hooks::pending_view_turn(
                                     &store.world,
@@ -1624,7 +1632,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                         let camera = camera_for_frame_turned(
                             bridge.camera(handle),
                             &store,
-                            view_targets.local(),
+                            view,
                             look.as_ref(),
                         );
                         if look.is_some() {
