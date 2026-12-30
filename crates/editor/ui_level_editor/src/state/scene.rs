@@ -100,6 +100,10 @@ pub struct SceneDomain {
     /// Monotonic revision counter — bumped on every mutation so pollers
     /// (and the observer system) can detect external changes.
     pub revision: u64,
+    /// How many times the user has changed the level (commands, undo, redo).
+    /// Panels held still while a game plays show their own edits by it; what
+    /// the game writes does not count.
+    pub edit_count: u64,
     /// Set by callers without a renderer handle (the AI tools) after undo/redo,
     /// which may change the selection; the panel poller takes it and points
     /// the gizmo at the restored selection.
@@ -273,6 +277,7 @@ impl Default for SceneDomain {
             loading: false,
             has_unsaved_changes: false,
             revision: 0,
+            edit_count: 0,
             pending_selection_sync: false,
             history: new_history(),
             undo_service: None,
@@ -313,6 +318,7 @@ impl SceneDomain {
             loading: self.loading,
             has_unsaved_changes: self.has_unsaved_changes,
             revision: self.revision,
+            edit_count: self.edit_count,
             pending_selection_sync: self.pending_selection_sync,
             history: new_history(),
             undo_service: self.undo_service.clone(),
@@ -930,6 +936,7 @@ impl SceneDomain {
         if self.history_waits() {
             return false;
         }
+        self.edit_count += 1;
         crate::extend::run_edit_hooks(&self.scene, None);
         if let Some(session) = self.collab.clone() {
             // Someone else changed what our edit changed: ask once, and take
@@ -987,6 +994,7 @@ impl SceneDomain {
         if self.history_waits() {
             return false;
         }
+        self.edit_count += 1;
         crate::extend::run_edit_hooks(&self.scene, None);
         if let Some(session) = self.collab.clone() {
             let stepped = session.lock().redo();
