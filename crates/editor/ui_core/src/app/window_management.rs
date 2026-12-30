@@ -122,7 +122,7 @@ impl PulsarApp {
                             let path = project_path.clone();
                             let callback = on_complete.clone();
                             move |cx| {
-                                ui_loading_screen::LoadingScreen::open((path, callback), cx);
+                                ui_loading_screen::open_checked(path, callback, false, cx);
                             }
                         });
                     }

@@ -20,7 +20,14 @@
 
 #![warn(missing_docs)]
 
-pub mod clock;
+/// The clock: `std::time`, except in a browser, where reading it panics.
+pub(crate) mod clock {
+    #[cfg(not(target_arch = "wasm32"))]
+    pub use std::time::Instant;
+    #[cfg(target_arch = "wasm32")]
+    pub use web_time::Instant;
+}
+
 pub mod game;
 pub mod guard;
 pub mod link_sim;

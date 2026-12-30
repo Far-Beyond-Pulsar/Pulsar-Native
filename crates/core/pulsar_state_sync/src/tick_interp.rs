@@ -5,8 +5,7 @@
 //! (see `StateSender::set_tick`). Network jitter, resends and datagram
 //! reordering change when a sample arrives but never where it sits on the
 //! timeline. The viewer renders at a fractional *render tick* that runs at
-//! the server's pace on the local clock (the tick rate, or less from a server
-//! that cannot keep up) and is steered (slewed, never jumped
+//! the tick rate on the local clock and is steered (slewed, never jumped
 //! unless far off) to stay `delay_ticks` behind the newest tick heard, so the
 //! buffer keeps about `delay_ticks` of samples through jitter and speed
 //! differences between the two clocks.
@@ -54,10 +53,6 @@ impl Default for TickInterpConfig {
 /// Samples kept per entity.
 pub const MAX_TICK_SAMPLES: usize = 32;
 
-/// After this long without a newer tick there is no more to wait for: a server
-/// sends nothing while nothing moves.
-const QUIET_US: u64 = 500_000;
-
 struct Track {
     samples: VecDeque<(u32, Box<[f64]>)>,
     shown: Option<Box<[f64]>>,
@@ -71,11 +66,6 @@ pub struct TickInterp<K: Clone + Eq + Hash> {
     render_tick: f64,
     started: bool,
     last_now: u64,
-    /// How fast the server goes, as a fraction of the tick rate: 1, or less
-    /// when it has too much to do.
-    pace: f64,
-    /// The newest tick there was at the last look, and since when.
-    heard: (u32, u64),
     scratch: Vec<f64>,
     pub dropped_old: u64,
 }
@@ -90,8 +80,6 @@ impl<K: Clone + Eq + Hash> TickInterp<K> {
             render_tick: 0.0,
             started: false,
             last_now: 0,
-            pace: 1.0,
-            heard: (0, 0),
             scratch: Vec::new(),
             dropped_old: 0,
         }
@@ -152,7 +140,6 @@ impl<K: Clone + Eq + Hash> TickInterp<K> {
             self.started = true;
             self.render_tick = target;
             self.last_now = now_us;
-            self.heard = (self.newest_tick, now_us);
         } else {
             let dt = now_us.saturating_sub(self.last_now) as f64 / 1e6;
             self.last_now = now_us;
@@ -160,26 +147,11 @@ impl<K: Clone + Eq + Hash> TickInterp<K> {
             if err.abs() > self.cfg.snap_ticks {
                 self.render_tick = target;
             } else {
-                let since = now_us.saturating_sub(self.heard.1);
-                if since > QUIET_US {
-                    // Nothing moves any more: what is left comes to rest.
-                    self.render_tick += dt * self.cfg.tick_hz;
-                } else {
-                    // Run at the server's pace, nudged toward the target; never backwards.
-                    let nudge = (err * self.cfg.slew / self.cfg.tick_hz).clamp(-0.5, 0.5);
-                    self.render_tick += dt * self.cfg.tick_hz * (self.pace + nudge).max(0.0);
-                    if self.newest_tick != self.heard.0 {
-                        // An error that stays is one of the pace. This much of
-                        // it a second is the most that does not overshoot.
-                        let learn = self.cfg.slew * self.cfg.slew / (4.0 * self.cfg.tick_hz);
-                        let learnt = err * learn * since as f64 / 1e6;
-                        self.pace = (self.pace + learnt).clamp(0.0, 1.0);
-                    }
-                }
+                // Run at the tick rate, nudged toward the target; never backwards.
+                let rate =
+                    (1.0 + (err * self.cfg.slew / self.cfg.tick_hz).clamp(-0.5, 0.5)).max(0.0);
+                self.render_tick += dt * self.cfg.tick_hz * rate;
             }
-        }
-        if self.newest_tick != self.heard.0 {
-            self.heard = (self.newest_tick, now_us);
         }
         let n = self.schema.len();
         let render = self.render_tick;

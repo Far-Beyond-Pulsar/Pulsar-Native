@@ -20,6 +20,9 @@
 //! 5. Fields a class retired (its plugin's migration's
 //!    [`RecordMigrationRegistration::retired_fields`]) are removed from its
 //!    data, so a saved value no longer carries data nothing reads.
+//! 6. Data of an older version of its class is upgraded through the changes
+//!    marked on the class (`pulsar_world_registry::schema`). Data of a newer
+//!    version is left as it is, and does not decode.
 //!
 //! Data that still does not decode after this is invalid for its class; the
 //! loaders report it (the editor keeps it as an unresolved payload, the
@@ -129,6 +132,9 @@ pub struct RecordMigrations {
     pub stripped_props: Vec<(String, Vec<String>)>,
     /// `(object id, class, fields)` of retired fields removed from data.
     pub retired_fields: Vec<(String, String, Vec<String>)>,
+    /// `(object id, class, version)` of data upgraded from that version of
+    /// its class.
+    pub upgraded: Vec<(String, String, u32)>,
 }
 
 impl RecordMigrations {
@@ -137,16 +143,43 @@ impl RecordMigrations {
             || !self.nested.is_empty()
             || !self.stripped_props.is_empty()
             || !self.retired_fields.is_empty()
+            || !self.upgraded.is_empty()
     }
 }
 
 /// Run every plugin's entry migration on one component list (a level
 /// object's or a class prefab's): what each that changed it did.
 pub fn migrate_entries(entries: &mut Vec<Value>) -> Vec<&'static str> {
-    pulsar_plugins::registered::<RecordMigrationRegistration>()
-        .filter(|migration| migration.entries.is_some_and(|migrate| migrate(entries)))
-        .map(|migration| migration.description)
-        .collect()
+    let mut changed: Vec<&'static str> =
+        pulsar_plugins::registered::<RecordMigrationRegistration>()
+            .filter(|migration| migration.entries.is_some_and(|migrate| migrate(entries)))
+            .map(|migration| migration.description)
+            .collect();
+    let upgraded = entries.iter_mut().filter_map(upgrade_entry).count();
+    if upgraded > 0 {
+        changed.push("upgraded component data to its class's current version");
+    }
+    changed
+}
+
+/// Mark data saved from a value of `class_name` with that class's version.
+/// Data that already names one, and data of a class not registered here, is
+/// left as it is.
+pub fn stamp_version(class_name: &str, data: &mut Value) {
+    if let Some(class) = pulsar_world_registry::world_component(class_name) {
+        class.schema.stamp(data);
+    }
+}
+
+/// Bring one entry's data up to its class's version. Returns the class and
+/// the version it was, if it was an older one. An unregistered class (its
+/// plugin is disabled) is left for a load that has it.
+fn upgrade_entry(entry: &mut Value) -> Option<(String, u32)> {
+    let class = entry.get("class_name")?.as_str()?.to_string();
+    let schema = pulsar_world_registry::world_component(&class)?.schema;
+    // Newer data stays as it is: decoding it says why it is refused.
+    let found = schema.upgrade(entry.get_mut("data")?).ok()??;
+    Some((class, found))
 }
 
 /// Run every record migration on `root`, a level's JSON.
@@ -180,6 +213,9 @@ pub fn migrate_component_records(root: &mut Value) -> RecordMigrations {
                 }
                 if let Some((class, fields)) = strip_retired_fields(entry) {
                     report.retired_fields.push((id.clone(), class, fields));
+                }
+                if let Some((class, version)) = upgrade_entry(entry) {
+                    report.upgraded.push((id.clone(), class, version));
                 }
             }
         }

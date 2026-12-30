@@ -10,6 +10,7 @@
 //!   their owner changes them).
 //! - [`providers`]: the provider trait and its implementations.
 //! - [`events`]: change notifications for what the editor wrote.
+//! - [`format_version`]: refusing files a newer engine wrote.
 //! - [`file_index`]: the persistent, disposable SQLite index of a local
 //!   project's files and stable asset ids, and [`watchers`], which keeps it
 //!   current and publishes the asset updates plugins ask for.
@@ -36,6 +37,7 @@ pub mod edit_journal;
 pub mod events;
 #[cfg_attr(target_arch = "wasm32", path = "file_index_web.rs")]
 pub mod file_index;
+pub mod format_version;
 pub mod import_options;
 pub mod picker;
 pub mod private_paths;

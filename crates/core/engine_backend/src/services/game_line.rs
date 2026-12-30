@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use crate::scene::SharedScene;
-use crate::services::script_debug;
+use crate::services::{game_play, script_debug};
 
 /// The variable a game is started with that is to answer: what [`open`] says.
 pub const LINE: &str = "PULSAR_GAME_LINE";
@@ -32,6 +32,10 @@ const LOOK: Duration = Duration::from_millis(500);
 /// Longest wait for an answer. A game answers between two ticks, so one that
 /// takes longer loads a level, or is stopped in a debugger.
 const PATIENCE: Duration = Duration::from_secs(10);
+/// Longest wait for the answer to [`game_play::QUESTION`]. The editor asks it
+/// all along, also while a starting game builds its renderer, and the line of
+/// a game that was given up on cannot be had again.
+const PLAY_PATIENCE: Duration = Duration::from_secs(120);
 /// Longest a starting game waits for the editor's greeting.
 const GREETING: Duration = Duration::from_secs(2);
 
@@ -82,6 +86,8 @@ struct Connected {
     name: String,
     /// The editor's own process runs it, so [`games`] leaves it out.
     in_editor: bool,
+    /// The editor's Play started it.
+    played: bool,
     asks: Sender<(Question, Then)>,
 }
 
@@ -115,6 +121,19 @@ pub struct Game {
 /// first: those whose world the editor cannot look into itself.
 pub fn games() -> Vec<Game> {
     listed(false)
+}
+
+/// The games the editor's Play runs in a process of their own, the oldest
+/// first: those the toolbar pauses and steps.
+pub fn play_games() -> Vec<Game> {
+    let games = Games::shared();
+    let games = games.read();
+    let played = games.connected.iter().filter(|game| game.played);
+    let played = played.map(|game| Game {
+        id: game.id,
+        name: game.name.clone(),
+    });
+    played.collect()
 }
 
 /// Every game that answers, the one playing in the editor included.
@@ -182,15 +201,20 @@ impl Drop for OpenLine {
 
 /// Listen for the game `name`, and for any copies started with it.
 pub fn open(name: &str) -> std::io::Result<OpenLine> {
-    listen(name, false)
+    listen(name, false, false)
+}
+
+/// [`open`] for the game the editor's Play runs: [`play_games`] lists it too.
+pub fn open_for_play(name: &str) -> std::io::Result<OpenLine> {
+    listen(name, false, true)
 }
 
 /// [`open`] for a game in the editor's own process: only [`all_games`] lists it.
 pub fn open_in_editor(name: &str) -> std::io::Result<OpenLine> {
-    listen(name, true)
+    listen(name, true, false)
 }
 
-fn listen(name: &str, in_editor: bool) -> std::io::Result<OpenLine> {
+fn listen(name: &str, in_editor: bool, played: bool) -> std::io::Result<OpenLine> {
     let listener = Listener::new()?;
     let line = OpenLine {
         address: listener.address()?,
@@ -211,7 +235,7 @@ fn listen(name: &str, in_editor: bool) -> std::io::Result<OpenLine> {
                 };
                 let started = spawn_thread(
                     ThreadSpec::new("game answers", ThreadRole::Io).owner("engine_backend"),
-                    move || follow(link, name, in_editor),
+                    move || follow(link, name, in_editor, played),
                 );
                 if let Err(error) = started {
                     tracing::warn!("A running game cannot be asked: {error}");
@@ -223,7 +247,7 @@ fn listen(name: &str, in_editor: bool) -> std::io::Result<OpenLine> {
 }
 
 /// Pass questions to a game, and its answers back, until it ends.
-fn follow(mut link: Link, name: String, in_editor: bool) {
+fn follow(mut link: Link, name: String, in_editor: bool, played: bool) {
     let (asks, asked) = std::sync::mpsc::channel::<(Question, Then)>();
     let id = Games::shared().update(|games| {
         games.last += 1;
@@ -232,6 +256,7 @@ fn follow(mut link: Link, name: String, in_editor: bool) {
             id,
             name,
             in_editor,
+            played,
             asks,
         });
         id
@@ -250,6 +275,11 @@ fn follow(mut link: Link, name: String, in_editor: bool) {
     loop {
         match asked.recv_timeout(LOOK) {
             Ok((question, then)) => {
+                let patience = match question.name.as_str() {
+                    game_play::QUESTION => PLAY_PATIENCE,
+                    _ => PATIENCE,
+                };
+                let _ = link.set_patience(Some(patience));
                 let answer = link.say(&question).and_then(|()| link.hear::<Answer>());
                 match answer {
                     Ok(Some(answer)) => then(answer),
