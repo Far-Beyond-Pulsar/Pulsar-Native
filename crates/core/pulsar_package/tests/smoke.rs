@@ -626,6 +626,8 @@ fn a_packaged_game_has_its_languages_and_their_fonts() {
         ["localization/fonts/ja.ttf", "localization/ja.json"]
     );
     assert_eq!(shipped(&package(true)), ["localization/ja.json"]);
+    let key = pulsar_content::ContentKey::load_or_create(&project).unwrap();
+    pulsar_content::install_content_key(key);
     std::fs::remove_dir_all(&project).unwrap();
 
     let mut scene = None;

@@ -115,7 +115,9 @@ impl Files {
         registered: impl Iterator<Item = &'static LanguageFont>,
     ) -> Vec<Font> {
         let folder = self.folder().join(FONT_FOLDER);
-        let mut fonts: Vec<Font> = if virtual_fs::is_dir(&folder) {
+        // `Files::default()` is of no project.
+        let in_project = !self.folder().as_os_str().is_empty();
+        let mut fonts: Vec<Font> = if in_project && virtual_fs::is_dir(&folder) {
             virtual_fs::list_dir(&folder)
                 .inspect_err(|error| {
                     tracing::error!(
