@@ -51,6 +51,12 @@ const NOT_COPIED: &[&str] = &[
     "trash",
 ];
 
+/// The note left in every backup.
+const RESTORE: &str =
+    "A copy of the project made by Pulsar before another engine version opened it.\n\
+To go back, close Pulsar and replace the project's files with these, but not this note.\n\
+Files the newer version added stay unless you delete them.\n";
+
 /// A project, or one from before `Pulsar.toml`. Any other folder is left alone.
 fn is_project(root: &Path) -> bool {
     virtual_fs::is_file(&paths::join(root, paths::DESCRIPTOR))
@@ -126,6 +132,9 @@ pub fn back_up(
     let partial = PathBuf::from(partial);
 
     let copied = copy_tree(root, "", &partial).and_then(|()| {
+        // Also dates the backup: a copied file can keep its source's time,
+        // and the disk budget goes by the newest file.
+        apply::write(&partial.join("BACKUP.txt"), RESTORE.as_bytes())?;
         virtual_fs::rename(&partial, &destination).map_err(|e| SyncError::io(&destination, e))
     });
     if let Err(error) = copied {
@@ -163,17 +172,26 @@ fn copy_tree(root: &Path, relative: &str, to: &Path) -> Result<(), SyncError> {
         } else {
             format!("{relative}/{}", entry.name)
         };
-        if entry.is_dir {
-            if !left_out(root, relative, &entry.name) {
-                copy_tree(root, &child, to)?;
-            }
+        let file = from.join(&entry.name);
+        // A link lists as a file, so ask where it leads as well.
+        let is_dir = entry.is_dir || virtual_fs::is_dir(&file);
+        if is_dir && left_out(root, relative, &entry.name) {
             continue;
         }
-        let file = from.join(&entry.name);
-        // A link to a folder or to nothing: following it could leave the
-        // project or go round in a circle.
-        if virtual_fs::is_dir(&file) || !virtual_fs::exists(&file).unwrap_or(false) {
-            tracing::warn!(path = %file.display(), "a link is not in the backup");
+        if entry.is_dir {
+            copy_tree(root, &child, to)?;
+            continue;
+        }
+        // Following a link to a folder could go round in a circle, and leaving
+        // it out would pass off part of the project as all of it.
+        if is_dir {
+            return Err(SyncError::io(
+                &file,
+                "this is a link to a folder, which a backup cannot copy",
+            ));
+        }
+        if !virtual_fs::exists(&file).unwrap_or(false) {
+            tracing::warn!(path = %file.display(), "a broken link is not in the backup");
             continue;
         }
         virtual_fs::copy(&file, &destination.join(&entry.name))
@@ -216,6 +234,24 @@ mod tests {
 
         put(root, paths::ENGINE_RECORD, "<<<<<<< HEAD\n");
         assert_eq!(compare(root, &running), Compared::Unrecorded);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_linked_folder_fails_the_backup_instead_of_being_left_out() {
+        let dir = tempfile::tempdir().unwrap();
+        let elsewhere = tempfile::tempdir().unwrap();
+        let root = dir.path();
+        put(root, "Pulsar.toml", "[project]\n");
+        std::os::unix::fs::symlink(elsewhere.path(), root.join("assets")).unwrap();
+
+        assert!(back_up(root, None, &version("0.4.0")).is_err());
+        let backups = paths::join(root, paths::BACKUPS_DIR);
+        let left = virtual_fs::list_dir(&backups).unwrap();
+        assert!(
+            left.iter().all(|entry| !entry.is_dir),
+            "a partial copy stayed"
+        );
     }
 
     #[test]
