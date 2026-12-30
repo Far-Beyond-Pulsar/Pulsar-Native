@@ -111,10 +111,16 @@ impl HelioRenderer {
             .is_some_and(|inner| inner.device != *device)
         {
             tracing::warn!("Viewport device changed; rebuilding the Helio renderer on it");
-            self.lost_last_device |= self
+            let lost = self
                 .device_loss
                 .as_ref()
                 .is_some_and(crate::services::device_loss::DeviceLoss::is_lost);
+            if lost {
+                // The loss the frame below may never have seen. A no-op
+                // outside the editor, and once reported.
+                engine_fs::crash_reports::record_incident("The GPU device was lost");
+            }
+            self.lost_last_device |= lost;
             self.inner = None;
             self.cut_next_frame = true;
             self.reported_device_loss = false;
@@ -130,6 +136,8 @@ impl HelioRenderer {
                     pipeline = ?self.applied_pipeline,
                     "GPU device lost; the viewport stops drawing until it has a new one"
                 );
+                // A no-op outside the editor.
+                engine_fs::crash_reports::record_incident("The GPU device was lost");
             }
             return false;
         }

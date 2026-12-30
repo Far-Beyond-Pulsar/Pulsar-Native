@@ -93,6 +93,23 @@ pub fn groups() -> Vec<&'static helio_settings::Group> {
         )
         .collect()
 }
+/// Every setting a game's options menu may choose, as `group.key`: the groups'
+/// but their colours, and the bloom settings of [`super::graphics`].
+pub fn player_setting_names() -> Vec<String> {
+    let bloom = super::graphics::PLAYER_KEYS.map(|key| format!("{}.{key}", super::graphics::OWNER));
+    groups()
+        .into_iter()
+        .flat_map(|group| {
+            group
+                .settings
+                .iter()
+                .filter(|setting| !matches!(setting.kind, Kind::Color))
+                .map(move |setting| format!("{}.{}", group.key, setting.key))
+        })
+        .chain(bloom)
+        .collect()
+}
+
 /// The renderer's owner (`helio_settings::RENDERER`).
 pub const OWNER: &str = "rendering";
 

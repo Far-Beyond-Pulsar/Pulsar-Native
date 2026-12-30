@@ -34,6 +34,7 @@
 //! | [`GameBegan`] / [`GameEnded`] | global | the script driver, when play starts (after the roles spawned) and when it ends (before the roles go) |
 //! | [`RoleSpawned`] | global | the script driver, for each role entity it spawns (any registered role, the engine's or a plugin's) |
 //! | [`GameSaved`] / [`GameLoaded`] | global | the tick loop, when a save is on disk or failed / the script driver, when a saved game is back (the tick loop when it failed) |
+//! | [`LanguageChanged`] | global | the tick loop, when a script chose another language |
 //! | [`SessionStarted`] / [`SessionEnded`] | global | the tick loop, when a multiplayer session this game asked for began or failed / is over |
 //! | [`PlayerJoined`] / [`PlayerLeft`] | global | the script driver, when a player starts to play the level, before their character is there / when they are gone, before it goes |
 //! | [`PossessionChanged`] | global | the script driver, when the local player's controller takes or releases its pawn |
@@ -352,6 +353,14 @@ pub struct PointerClaimedUp {
     pub y: f64,
 }
 
+/// The game is shown in another language from now on; `language` is its code
+/// (`de`). A text put together from translated parts is put together again here.
+#[pulsar_event(dynamic, name = "LanguageChanged", crate = gamma)]
+#[derive(Clone, Debug, PartialEq)]
+pub struct LanguageChanged {
+    pub language: String,
+}
+
 /// Every built-in event with its palette category, in a stable order.
 pub fn builtin_events() -> Vec<(EventDescriptor, EventCategory)> {
     fn d<T: Event>(category: EventCategory) -> (EventDescriptor, EventCategory) {
@@ -392,6 +401,7 @@ pub fn builtin_events() -> Vec<(EventDescriptor, EventCategory)> {
         d::<PossessionChanged>(C::Gameplay),
         d::<GameSaved>(C::Lifecycle),
         d::<GameLoaded>(C::Lifecycle),
+        d::<LanguageChanged>(C::Gameplay),
         d::<SessionStarted>(C::Lifecycle),
         d::<SessionEnded>(C::Lifecycle),
     ]
@@ -409,8 +419,9 @@ mod tests {
         // RoleSpawned, PossessionChanged) and the two of saved games
         // (GameSaved, GameLoaded), MatchEnded, GamepadChanged,
         // ControllerChanged, the two of players who come and go (PlayerJoined,
-        // PlayerLeft), TraitReplied, and SessionStarted and SessionEnded.
-        assert_eq!(events.len(), 32);
+        // PlayerLeft), TraitReplied, SessionStarted and SessionEnded, and
+        // LanguageChanged.
+        assert_eq!(events.len(), 33);
         let hit = &events.iter().find(|(d, _)| d.name == "Hit").unwrap().0;
         assert_eq!(hit.id, Hit::stable_type_id());
         assert_eq!(

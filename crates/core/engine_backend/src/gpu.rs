@@ -457,11 +457,13 @@ impl Uploads {
 mod tests {
     use super::*;
 
-    fn gpu() -> (wgpu::Device, wgpu::Queue) {
+    /// `None` on a machine with no adapter: the test returns ([`gpu_test`]).
+    fn gpu() -> Option<(wgpu::Device, wgpu::Queue)> {
         let instance = wgpu::Instance::new(wgpu::InstanceDescriptor::new_without_display_handle());
-        let adapter = pollster::block_on(instance.request_adapter(&Default::default()))
-            .expect("GPU object tests require a local adapter");
-        pollster::block_on(adapter.request_device(&Default::default())).expect("a GPU device")
+        let adapter = gpu_test::adapter_or_skip(pollster::block_on(
+            instance.request_adapter(&Default::default()),
+        ))?;
+        Some(pollster::block_on(adapter.request_device(&Default::default())).expect("a GPU device"))
     }
 
     fn storage(device: &wgpu::Device, bytes: u64) -> wgpu::Buffer {
@@ -481,7 +483,9 @@ mod tests {
     /// not caught up with may find every slot in flight and copy nothing.
     #[test]
     fn readbacks_and_uploads_reuse_their_buffers() {
-        let (device, queue) = gpu();
+        let Some((device, queue)) = gpu() else {
+            return;
+        };
         let source = storage(&device, 16);
         let uploads = Uploads::new(&device);
         let mut ring = ReadbackRing::new("gpu objects test readback", 3);
@@ -534,7 +538,9 @@ mod tests {
     /// overwriting one or making another buffer.
     #[test]
     fn a_full_ring_refuses_further_copies() {
-        let (device, queue) = gpu();
+        let Some((device, queue)) = gpu() else {
+            return;
+        };
         let source = storage(&device, 16);
         let mut ring = ReadbackRing::new("gpu objects test readback", 3);
         let mut encoder = device.create_command_encoder(&Default::default());
@@ -555,7 +561,9 @@ mod tests {
     /// back in tightly packed rows, and one readback serves many pictures.
     #[test]
     fn a_textures_pixels_come_back_in_packed_rows() {
-        let (device, queue) = gpu();
+        let Some((device, queue)) = gpu() else {
+            return;
+        };
         let size = (3, 2);
         let extent = wgpu::Extent3d {
             width: size.0,

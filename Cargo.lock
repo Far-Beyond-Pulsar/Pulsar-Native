@@ -709,10 +709,14 @@ dependencies = [
  "anyhow",
  "editor_task_queue",
  "engine_fs",
+ "glam 0.33.12",
  "inventory",
  "parking_lot",
  "plugin_editor_api",
+ "pulsar_class",
+ "pulsar_events",
  "pulsar_plugins",
+ "pulsar_scene_model",
  "serde",
  "serde_json",
  "tempfile",
@@ -4135,6 +4139,7 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "glam 0.33.12",
+ "gpu_test",
  "gpui-ce",
  "helio",
  "helio-core",
@@ -4192,6 +4197,7 @@ dependencies = [
 name = "engine_class_derive"
 version = "0.1.0"
 dependencies = [
+ "gpu_test",
  "helio-core",
  "pollster 1.0.3",
  "proc-macro2",
@@ -5058,10 +5064,12 @@ dependencies = [
  "foliage_component",
  "gpui-ce",
  "parking_lot",
+ "pulsar_scene_model",
  "rust-i18n",
  "scenedb_api",
  "serde",
  "serde_json",
+ "splines_api",
  "tracing",
  "ui",
  "ui_common",
@@ -5543,6 +5551,7 @@ dependencies = [
  "scenedb_api",
  "serde",
  "serde_json",
+ "splines_api",
  "tool_registry",
  "tool_registry_macros",
  "tracing",
@@ -5941,6 +5950,10 @@ dependencies = [
  "thiserror 2.0.27",
  "windows 0.62.2",
 ]
+
+[[package]]
+name = "gpu_test"
+version = "0.1.0"
 
 [[package]]
 name = "gpui-ce"
@@ -9314,6 +9327,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "intl_pluralrules"
+version = "7.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "078ea7b7c29a2b4df841a7f6ac8775ff6074020c6776d48491ce2268e068f972"
+dependencies = [
+ "unic-langid",
+]
+
+[[package]]
 name = "intrusive-collections"
 version = "0.9.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10026,8 +10048,10 @@ dependencies = [
  "gpui-ce",
  "helio",
  "lights_component",
+ "plugin_editor_api",
  "rust-i18n",
  "scenedb_api",
+ "serde_json",
  "ui",
  "ui_level_editor",
 ]
@@ -10040,7 +10064,9 @@ version = "0.1.0"
 name = "lights_plugin"
 version = "0.1.1"
 dependencies = [
+ "asset_import",
  "bytemuck",
+ "editor_task_queue",
  "engine_backend",
  "glam 0.33.12",
  "helio",
@@ -10891,6 +10917,7 @@ dependencies = [
  "helio-frame-api",
  "helio-impostor-bake",
  "helio-impostor-format",
+ "helio-light-api",
  "helio-mats",
  "helio-mesh-api",
  "helio-pass-forward-lit",
@@ -10947,7 +10974,10 @@ dependencies = [
 name = "meshes_editor"
 version = "0.1.0"
 dependencies = [
+ "engine_backend",
  "engine_fs",
+ "engine_state",
+ "glam 0.33.12",
  "gpui-ce",
  "helio-clade-build",
  "helio-mats",
@@ -10956,9 +10986,13 @@ dependencies = [
  "helio_component",
  "image",
  "meshes_component",
+ "plugin_editor_api",
+ "pulsar_events",
  "pulsar_scene_model",
+ "pulsar_world_registry",
  "rust-i18n",
  "scenedb_api",
+ "splines_api",
  "tempfile",
  "tracing",
  "ui",
@@ -11009,6 +11043,7 @@ dependencies = [
  "plugin_manager",
  "pollster 0.4.0",
  "pulsar_class",
+ "pulsar_content",
  "pulsar_game",
  "pulsar_mcp",
  "pulsar_plugins",
@@ -13696,6 +13731,8 @@ dependencies = [
  "engine_backend",
  "engine_class_derive",
  "engine_state",
+ "glam 0.33.12",
+ "gpui-ce",
  "helio",
  "helio_component",
  "inventory",
@@ -13704,6 +13741,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_plugins",
  "pulsar_reflection",
+ "pulsar_script_vm",
  "pulsar_settings",
  "pulsar_world_registry",
  "rapier2d",
@@ -13712,6 +13750,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "ui",
  "ui_level_editor",
 ]
 
@@ -14924,6 +14963,7 @@ dependencies = [
  "chacha20",
  "engine_fs",
  "getrandom 0.3.4",
+ "level_files",
  "parking_lot",
  "pulsar_plugins",
  "rayon",
@@ -15109,6 +15149,7 @@ dependencies = [
  "glam 0.33.12",
  "helio",
  "helio-core",
+ "helio-settings",
  "helio-xr",
  "helio_component",
  "inventory",
@@ -15128,6 +15169,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_hot_reload",
  "pulsar_language",
+ "pulsar_localization",
  "pulsar_macros",
  "pulsar_movie",
  "pulsar_net",
@@ -15156,6 +15198,7 @@ dependencies = [
  "serde",
  "serde_json",
  "signal-hook",
+ "sys-locale",
  "tempfile",
  "thiserror 2.0.27",
  "tracing",
@@ -15266,6 +15309,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulsar_localization"
+version = "0.1.0"
+dependencies = [
+ "engine_fs",
+ "intl_pluralrules",
+ "pulsar_plugins",
+ "scenedb_api",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "unic-langid",
+]
+
+[[package]]
 name = "pulsar_lsp"
 version = "0.1.0"
 dependencies = [
@@ -15369,6 +15426,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_game",
  "pulsar_language",
+ "pulsar_localization",
  "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_project",
@@ -17966,6 +18024,7 @@ name = "scenedb_impl"
 version = "0.1.0"
 dependencies = [
  "ahash",
+ "gpu_test",
  "inventory",
  "naga",
  "pollster 1.0.3",
@@ -19253,7 +19312,9 @@ dependencies = [
  "engine_class_derive",
  "glam 0.33.12",
  "pulsar_reflection",
+ "pulsar_scene_model",
  "pulsar_world_registry",
+ "scenedb_api",
  "serde",
  "serde_json",
  "tracing",
@@ -19267,6 +19328,7 @@ dependencies = [
  "engine_class_derive",
  "glam 0.33.12",
  "helio",
+ "pulsar_events",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_world_registry",
@@ -19304,8 +19366,10 @@ name = "splines_plugin"
 version = "0.1.1"
 dependencies = [
  "engine_backend",
+ "glam 0.33.12",
  "helio",
  "plugin_editor_api",
+ "pulsar_events",
  "pulsar_plugins",
  "pulsar_scene_model",
  "pulsar_world_registry",
@@ -21740,6 +21804,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_findings",
+ "pulsar_localization",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_settings",
@@ -21801,6 +21866,7 @@ dependencies = [
  "parking_lot",
  "plugin_editor_api",
  "pulsar_class",
+ "pulsar_content",
  "pulsar_language",
  "pulsar_lsp",
  "pulsar_mcp",
@@ -22374,6 +22440,24 @@ dependencies = [
  "ui",
  "ui_common",
  "window_manager",
+]
+
+[[package]]
+name = "unic-langid"
+version = "0.9.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a28ba52c9b05311f4f6e62d5d9d46f094bd6e84cb8df7b3ef952748d752a7d05"
+dependencies = [
+ "unic-langid-impl",
+]
+
+[[package]]
+name = "unic-langid-impl"
+version = "0.9.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "dce1bf08044d4b7a94028c93786f8566047edc11110595914de93362559bc658"
+dependencies = [
+ "tinystr",
 ]
 
 [[package]]
@@ -23790,6 +23874,7 @@ dependencies = [
  "pulsar_component_lifecycle",
  "pulsar_events",
  "pulsar_findings",
+ "pulsar_localization",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_settings",
@@ -23812,9 +23897,13 @@ name = "widget_text"
 version = "0.1.0"
 dependencies = [
  "cosmic-text",
+ "engine_fs",
  "helio-ui-api",
+ "pulsar_localization",
+ "tempfile",
  "tracing",
  "ttf-parser",
+ "unicode-script",
  "widget_asset",
 ]
 

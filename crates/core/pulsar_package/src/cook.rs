@@ -19,6 +19,7 @@
 //! - **Assets linked by id** ([`crate::asset_ids`]): the file carrying the
 //!   id is found and shipped, what it names too, and the game gets an id
 //!   table (`.pulsar/asset_ids.json`) for the files it ships.
+//! - **Translation files** (`localization/*.json`) ship as they are.
 //! - **The trait index** (`.pulsar/trait_index.json`): the packaged game
 //!   checks its classes' traits against the index the editor writes.
 //!
