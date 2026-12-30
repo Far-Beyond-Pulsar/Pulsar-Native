@@ -17,12 +17,17 @@ use std::any::Any;
 /// everything under it: something scripts look up from afar.
 pub const ALWAYS_LOADED_PROP: &str = "always_loaded";
 
-mod bodies;
+/// The prop with the range, in metres, from which an object is brought in with
+/// everything under it that has none of its own ([`load_range_of`]).
+pub const LOAD_RANGE_PROP: &str = "load_range";
+
+pub mod bodies;
 mod changed;
 mod cooked;
 pub mod events;
 mod grid;
 pub mod layers;
+mod measured;
 pub mod missed;
 mod plan;
 mod run;
@@ -34,9 +39,11 @@ mod written;
 pub use bodies::{StreamingBodiesRegistration, StreamingBody};
 pub use changed::ChangedPart;
 pub use cooked::{cook, cooked_path, open_cooked};
+pub(super) use measured::REACH_KEY;
 pub(super) use plan::part_of;
 pub use plan::{
-    heads, placeless, KeptGroup, KeptReason, StreamedCells, StreamingReport, StreamingSettings,
+    heads, load_range_of, placeless, KeptGroup, KeptReason, StreamedCells, StreamingReport,
+    StreamingSettings,
 };
 pub use run::LevelStreaming;
 pub use sources::{AreaState, SourceId, StreamingSource, StreamingSourceRegistration};
@@ -72,6 +79,8 @@ pub struct StreamingClassRegistration {
     pub in_metres: bool,
     /// `None` for a class whose reach follows from its own values alone.
     pub reach_assets: Option<ReachAssets>,
+    /// It is only there to be seen ([`super::ClassSpec::scenery`]).
+    pub scenery: bool,
     /// `None` for a class whose loading changes nothing a level saves.
     pub as_loaded: Option<AsLoaded>,
 }

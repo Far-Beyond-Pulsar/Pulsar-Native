@@ -14,6 +14,7 @@ mod integration {
     mod fluids_own;
     mod fluids_planets;
     mod fluids_saved;
+    mod foliage_solid;
     mod game_instance;
     mod game_loop;
     mod gameplay_framework;
@@ -41,6 +42,7 @@ mod integration {
     mod save_game;
     mod scripting_plugins;
     mod server_build;
+    mod ships_zones;
     mod sounds;
     mod vehicles;
     mod vehicles_bones;
