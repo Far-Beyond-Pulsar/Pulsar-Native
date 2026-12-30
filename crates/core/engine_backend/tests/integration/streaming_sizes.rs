@@ -77,3 +77,16 @@ fn a_saved_game_has_the_sizes_of_a_new_one() {
         assert_eq!(cells.settings(), PICKED);
     }
 }
+
+/// The editor writes down what was picked. A game goes by that, so that all
+/// machines and all saved games of a level agree, and the editor looks again
+/// each time the level is saved.
+#[test]
+fn a_game_has_the_size_that_was_picked_and_a_save_looks_again() {
+    let mut level: Value = serde_json::from_str(&automatic()).unwrap();
+    level["world_settings"][StreamingSettings::PICKED_KEY] = json!(64.0);
+    let mut level = prepare(&level.to_string());
+    assert_eq!(level.streaming_report().unwrap().sizes, PICKED);
+    let cells = level.split_for_streaming(&HashSet::new()).unwrap();
+    assert_eq!(cells.settings(), StreamingSettings::DEFAULT);
+}

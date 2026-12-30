@@ -4,6 +4,7 @@
 //! input plugin's player input mapping and the physics plugin's gravity are
 //! such fields; the shell names neither.
 
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
@@ -15,10 +16,11 @@ use ui::{
     h_flex,
     input::{InputEvent, InputState, NumberInput, TextInput},
     popover::Popover,
+    tooltip::Tooltip,
     v_flex, ActiveTheme, Sizable,
 };
 
-use super::number_field::{number_input, shown};
+use super::number_field::{automatic, number_input, shown};
 use super::{mark_world_settings_dirty, BlueprintCatalogState, WorldSettingsPanelImpl};
 use crate::extend::{SettingPreset, SettingValue, WorldSettingField, WorldSettingKind};
 use crate::state::LevelEditorState;
@@ -42,6 +44,9 @@ pub(super) enum FieldWidget {
 pub(super) struct FieldState {
     pub field: &'static WorldSettingField,
     pub widget: FieldWidget,
+    /// What the empty input says ([`automatic`]), as it was set last: the input
+    /// draws itself again each time.
+    hint: RefCell<Option<String>>,
 }
 
 /// The card key of a section's fields.
@@ -79,7 +84,10 @@ fn toggle(settings: &WorldSettingsData, field: &WorldSettingField, default: bool
 fn value_of(settings: &WorldSettingsData, field: &WorldSettingField) -> Option<SettingValue> {
     Some(match field.default_value()? {
         SettingValue::Bool(default) => SettingValue::Bool(toggle(settings, field, default)),
-        SettingValue::Number(default) => SettingValue::Number(number(settings, field, default)),
+        SettingValue::Number(default) => {
+            let stored = settings.value(field.key).and_then(Value::as_f64);
+            SettingValue::Number(stored.unwrap_or(default))
+        }
     })
 }
 
@@ -257,7 +265,11 @@ impl WorldSettingsPanelImpl {
                         }
                     }
                 };
-                FieldState { field, widget }
+                FieldState {
+                    field,
+                    widget,
+                    hint: RefCell::default(),
+                }
             })
             .collect()
     }
@@ -377,6 +389,12 @@ impl WorldSettingsPanelImpl {
                 (FieldWidget::Number(input), _) => {
                     let text = shown(settings, state.field, None);
                     super::sync_numeric_input(input, text, window, cx);
+                    let hint = automatic(settings, state.field);
+                    if *state.hint.borrow() != hint {
+                        let said = hint.clone().unwrap_or_default();
+                        input.update(cx, |input, cx| input.set_placeholder(said, window, cx));
+                        state.hint.replace(hint);
+                    }
                 }
                 (FieldWidget::Vector3(inputs), _) => {
                     for (axis, input) in inputs.iter().enumerate() {
@@ -417,6 +435,13 @@ impl WorldSettingsPanelImpl {
             .text_sm()
             .text_color(cx.theme().muted_foreground)
             .child((field.label)());
+        let label = match field.kind {
+            WorldSettingKind::NumberOrAuto { help, .. } => label
+                .id(field.id)
+                .tooltip(move |window, cx| Tooltip::new(help()).build(window, cx))
+                .into_any_element(),
+            _ => label.into_any_element(),
+        };
         match (&state.widget, field.kind) {
             (FieldWidget::Buttons, WorldSettingKind::Choice { options, .. }) => {
                 let now = value_of(settings, field);

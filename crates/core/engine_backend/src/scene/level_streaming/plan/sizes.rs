@@ -4,6 +4,11 @@
 //! `auto`. The engine then looks at the level's objects and nothing else, so
 //! the same file gives the same sizes on every machine.
 //!
+//! What was picked is kept in the level ([`StreamingSettings::PICKED_KEY`]), by
+//! the editor. A level near the limit would else get other cells, all of them
+//! made again, for one lamp more. The kept size changes only once the count is
+//! clearly past the limit ([`limit`]).
+//!
 //! Most of the land decides, so a very dense town in a wide country may load
 //! nearly whole: such a level is given numbers.
 
@@ -33,6 +38,9 @@ impl StreamingSettings {
     /// What [`Self::CELL_SIZE_KEY`] and [`Self::LOAD_RANGE_KEY`] hold in place
     /// of a number when the engine picks it from the level's content.
     pub const AUTO: &'static str = "auto";
+    /// The cell size the engine picked for a level that leaves both to it, in
+    /// metres. No one sets it by hand.
+    pub const PICKED_KEY: &'static str = "streaming_picked_cell_size";
     /// What a level that streams and has no value for a size gets. It is not
     /// automatic, so that a level saved without sizes keeps how it plays.
     pub const DEFAULT: Self = Self::of_cell(64.0);
@@ -43,6 +51,20 @@ impl StreamingSettings {
             cell_size,
             load_range: cell_size * RANGE_IN_CELLS,
         }
+    }
+
+    /// The sizes a level has that leaves one or both to the engine, as far as
+    /// its `world_settings` say. `None` while nothing was picked for it yet, for
+    /// one that does not stream, and for one with numbers of its own.
+    pub fn picked_for(world_settings: &Value) -> Option<Self> {
+        let sizes = Sizes::of(world_settings)?;
+        let is_own = sizes.cell_size.is_some() && sizes.load_range.is_some();
+        sizes.known().filter(|_| !is_own)
+    }
+
+    /// Whether a level leaves both of its sizes to the engine.
+    pub fn picks_both(world_settings: &Value) -> bool {
+        Sizes::of(world_settings).is_some_and(Sizes::picks_both)
     }
 
     /// Whether a level with these `world_settings` streams.
@@ -67,6 +89,17 @@ const LARGER_CELLS: [f64; 2] = [256.0, 128.0];
 /// in range in generated cities (1,500 to 3,300).
 const MOST_IN_RANGE: usize = 2_000;
 
+/// How many objects may be in range with cells of `size` in a level that has
+/// cells of `kept`: a quarter more before it leaves its size for smaller ones,
+/// and a quarter fewer before it gets larger ones. The quarter is a guess.
+fn limit(size: f64, kept: Option<f64>) -> usize {
+    match kept {
+        Some(kept) if size == kept => MOST_IN_RANGE + MOST_IN_RANGE / 4,
+        Some(kept) if size > kept => MOST_IN_RANGE - MOST_IN_RANGE / 4,
+        _ => MOST_IN_RANGE,
+    }
+}
+
 /// The side of the tiles a level is looked at in, in metres: the same for every
 /// size that is tried, so that they are compared at the same places. A guess:
 /// the range of the default sizes.
@@ -81,6 +114,8 @@ const PLACES: usize = 32;
 pub(super) struct Sizes {
     cell_size: Option<f64>,
     load_range: Option<f64>,
+    /// What the engine picked before, one of the sizes it picks from.
+    kept: Option<f64>,
 }
 
 impl Sizes {
@@ -100,13 +135,35 @@ impl Sizes {
         StreamingSettings::is_on(world_settings).then(|| Self {
             cell_size: metres(StreamingSettings::CELL_SIZE_KEY, default.cell_size),
             load_range: metres(StreamingSettings::LOAD_RANGE_KEY, default.load_range),
+            kept: world_settings
+                .get(StreamingSettings::PICKED_KEY)
+                .and_then(Value::as_f64)
+                .filter(|size| LARGER_CELLS.contains(size) || *size == default.cell_size),
         })
+    }
+
+    fn picks_both(self) -> bool {
+        self.cell_size.is_none() && self.load_range.is_none()
     }
 
     /// The sizes in metres. `tree` is the level as its file has it, before
     /// anything in it is kept for a save.
     pub(super) fn settle(self, tree: &Tree) -> StreamingSettings {
-        match (self.cell_size, self.load_range) {
+        self.known().unwrap_or_else(|| pick(&spots(tree), None))
+    }
+
+    /// The sizes in metres that the level is to have from now on: what the
+    /// engine picked before may not fit it any more.
+    pub(super) fn review(self, tree: &Tree) -> StreamingSettings {
+        if self.picks_both() {
+            return pick(&spots(tree), self.kept);
+        }
+        self.settle(tree)
+    }
+
+    /// The sizes in metres, unless the engine has to look at the level first.
+    fn known(self) -> Option<StreamingSettings> {
+        Some(match (self.cell_size, self.load_range) {
             (Some(cell_size), Some(load_range)) => StreamingSettings {
                 cell_size,
                 load_range,
@@ -120,8 +177,8 @@ impl Sizes {
                 cell_size: (load_range / RANGE_IN_CELLS).max(1.0),
                 load_range,
             },
-            (None, None) => pick(&spots(tree)),
-        }
+            (None, None) => StreamingSettings::of_cell(self.kept?),
+        })
     }
 }
 
@@ -156,9 +213,9 @@ fn spots(tree: &Tree) -> Vec<Spot> {
         .collect()
 }
 
-/// The largest cells with at most [`MOST_IN_RANGE`] objects in range of the
-/// median place, or the default.
-fn pick(spots: &[Spot]) -> StreamingSettings {
+/// The largest cells with few enough objects in range of the median place
+/// ([`limit`]), or the default. `kept` is the size of its cells until now.
+fn pick(spots: &[Spot], kept: Option<f64>) -> StreamingSettings {
     let places = places(spots);
     let fits = |settings: &StreamingSettings| {
         let ranges: Vec<f64> = spots
@@ -180,7 +237,7 @@ fn pick(spots: &[Spot]) -> StreamingSettings {
             .collect();
         counts.sort_unstable();
         // The median: one dense town does not set the size for a wide country.
-        counts.get(counts.len() / 2).copied().unwrap_or(0) <= MOST_IN_RANGE
+        counts.get(counts.len() / 2).copied().unwrap_or(0) <= limit(settings.cell_size, kept)
     };
     let mut larger = LARGER_CELLS.into_iter().map(StreamingSettings::of_cell);
     larger.find(fits).unwrap_or(StreamingSettings::DEFAULT)
@@ -217,12 +274,17 @@ impl PreparedLevelFile {
     /// Put the numbers the engine picks in place of automatic sizes. Call it
     /// before a save or a zone changes the level's objects, so that the sizes
     /// are those of a new game. It does nothing when no size is automatic, and
-    /// otherwise decodes every component: for a worker.
+    /// decodes every component when the level does not say what was picked: for
+    /// a worker.
     pub fn settle_streaming_sizes(&mut self) {
         let Some(sizes) = Sizes::of(&self.file.world_settings) else {
             return;
         };
         if sizes.cell_size.is_some() && sizes.load_range.is_some() {
+            return;
+        }
+        if let Some(settings) = sizes.known() {
+            self.set_streaming_sizes(settings);
             return;
         }
         // The tree relies on parents that come before their children. Whether
@@ -235,7 +297,10 @@ impl PreparedLevelFile {
         if !in_order {
             return;
         }
-        let settings = sizes.settle(&Tree::of(&self.file, &own_reaches()));
+        self.set_streaming_sizes(sizes.settle(&Tree::of(&self.file, &own_reaches())));
+    }
+
+    fn set_streaming_sizes(&mut self, settings: StreamingSettings) {
         let world_settings = &mut Arc::make_mut(&mut self.file).world_settings;
         world_settings[StreamingSettings::CELL_SIZE_KEY] = json!(settings.cell_size);
         world_settings[StreamingSettings::LOAD_RANGE_KEY] = json!(settings.load_range);
@@ -261,7 +326,7 @@ mod tests {
     }
 
     fn sizes(spots: &[Spot]) -> (f64, f64) {
-        let settings = pick(spots);
+        let settings = pick(spots, None);
         (settings.cell_size, settings.load_range)
     }
 
@@ -272,6 +337,61 @@ mod tests {
         assert_eq!(sizes(&field(64, 48.0, 0.0)), (256.0, 1024.0));
         assert_eq!(sizes(&field(96, 32.0, 0.0)), (128.0, 512.0));
         assert_eq!(sizes(&field(100, 8.0, 0.0)), (64.0, 256.0));
+    }
+
+    #[test]
+    fn a_level_keeps_its_size_until_the_count_is_clearly_past_the_limit() {
+        // Everything at one place: the count is that of the objects.
+        let level = |objects| {
+            vec![Spot {
+                objects,
+                ..field(1, 1.0, 0.0)[0]
+            }]
+        };
+        let with = |objects, kept| pick(&level(objects), kept).cell_size;
+        assert_eq!(with(2_000, None), 256.0);
+        assert_eq!(with(2_001, None), 64.0);
+        for kept in [256.0, 128.0] {
+            assert_eq!(with(2_001, Some(kept)), kept, "one lamp more");
+            assert_eq!(with(2_500, Some(kept)), kept);
+            assert_eq!(with(2_501, Some(kept)), 64.0);
+        }
+        assert_eq!(with(1_999, Some(64.0)), 64.0, "a few fewer");
+        assert_eq!(with(1_501, Some(128.0)), 128.0);
+        assert_eq!(with(1_500, Some(128.0)), 256.0);
+    }
+
+    #[test]
+    fn a_level_says_what_was_picked_for_it() {
+        let level = |cell: Value, range: Value, picked: Value| {
+            json!({
+                "level_streaming": true,
+                "streaming_cell_size": cell,
+                "streaming_load_range": range,
+                "streaming_picked_cell_size": picked,
+            })
+        };
+        let of = |level: &Value| {
+            let sizes = StreamingSettings::picked_for(level)?;
+            Some((sizes.cell_size, sizes.load_range))
+        };
+        let auto = || json!("auto");
+        assert_eq!(
+            of(&level(auto(), auto(), json!(128.0))),
+            Some((128.0, 512.0))
+        );
+        assert_eq!(of(&level(auto(), auto(), json!(null))), None);
+        assert_eq!(
+            of(&level(auto(), auto(), json!(100.0))),
+            None,
+            "none it picks"
+        );
+        // Half automatic, it follows the number and not what was picked.
+        let half = level(json!(100.0), auto(), json!(128.0));
+        assert_eq!(of(&half), Some((100.0, 400.0)));
+        assert!(!StreamingSettings::picks_both(&half));
+        assert_eq!(of(&level(json!(32.0), json!(90.0), json!(128.0))), None);
+        assert_eq!(of(&json!({})), None);
     }
 
     #[test]
@@ -308,6 +428,7 @@ mod tests {
             let sizes = Sizes {
                 cell_size,
                 load_range,
+                kept: Some(128.0),
             };
             let settings = sizes.settle(&tree);
             (settings.cell_size, settings.load_range)

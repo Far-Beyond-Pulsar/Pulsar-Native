@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use super::groups::Grouped;
-use super::{own_reaches, Sizes, Tree};
+use super::{own_reaches, Sizes, StreamingSettings, Tree};
 use crate::scene::hierarchy_transform::file_has_world_space_transforms;
 use crate::scene::runtime_level::{version_string, PreparedLevelFile};
 
@@ -57,8 +57,11 @@ pub struct KeptGroup {
 
 /// What streams and what stays. Counts objects that have components: the
 /// others cost next to nothing.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct StreamingReport {
+    /// The sizes the level is to have: those the engine picks as the level is
+    /// now, where it leaves them to the engine.
+    pub sizes: StreamingSettings,
     /// How many objects with components stream.
     pub streaming: usize,
     /// In the order of their reasons.
@@ -91,7 +94,7 @@ impl PreparedLevelFile {
             return None;
         }
         let mut tree = Tree::of(&self.file, &own_reaches());
-        let settings = sizes.settle(&tree);
+        let settings = sizes.review(&tree);
         let Grouped { units, held } = tree.group(&self.file, settings);
         let with_components = |top: usize| tree.with_components(top);
         let streaming = units.into_iter().flatten().map(with_components).sum();
@@ -119,6 +122,10 @@ impl PreparedLevelFile {
                 }
             })
             .collect();
-        Some(StreamingReport { streaming, kept })
+        Some(StreamingReport {
+            sizes: settings,
+            streaming,
+            kept,
+        })
     }
 }

@@ -950,13 +950,16 @@ pub enum WorldSettingKind {
     Presets { options: &'static [SettingPreset] },
     /// [`Self::Number`], or for the engine to pick: the field is empty then and
     /// the level has the text `auto` under the key. A level without the key has
-    /// `default`. The field does not show the number that is picked: only the
-    /// log of what uses it can say it.
+    /// `default`.
     NumberOrAuto {
         default: f64,
         unit: &'static str,
         min: Option<f64>,
         auto: &'static str,
+        /// The number that is picked, as far as the level's settings say.
+        picked: fn(&serde_json::Value) -> Option<f64>,
+        /// How the engine picks, for the tooltip.
+        help: fn() -> String,
     },
     /// Three numbers (a direction, a gravity), with their unit.
     Vector3 {
