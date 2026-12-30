@@ -355,6 +355,9 @@ fn constant_value(constant: &Constant) -> Result<Value, LinkError> {
                     message: message.to_string(),
                 })?
         }
+        Constant::Tuple(items) => {
+            Value::tuple(items.iter().map(constant_value).collect::<Result<_, _>>()?)
+        }
     })
 }
 

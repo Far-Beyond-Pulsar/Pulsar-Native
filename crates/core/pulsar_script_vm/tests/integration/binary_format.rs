@@ -351,3 +351,24 @@ fn nested_types_round_trip() {
     }];
     assert_eq!(Module::from_binary(&module.to_binary()).unwrap(), module);
 }
+
+#[test]
+fn a_tuple_constant_round_trips_and_is_bounded() {
+    let mut module = Module::new("Tuples");
+    module.constants.push(Constant::Tuple(vec![
+        Constant::Int(3),
+        Constant::Tuple(vec![Constant::Str("a".into()), Constant::Bool(true)]),
+    ]));
+    let binary = module.to_binary();
+    assert_eq!(Module::from_binary(&binary).unwrap(), module);
+    let json = module.to_json().unwrap();
+    assert_eq!(Module::decode(json.as_bytes()).unwrap(), module);
+
+    let mut deep = Constant::Int(0);
+    for _ in 0..64 {
+        deep = Constant::Tuple(vec![deep]);
+    }
+    let mut module = Module::new("Deep");
+    module.constants.push(deep);
+    assert!(Module::from_binary(&module.to_binary()).is_err());
+}

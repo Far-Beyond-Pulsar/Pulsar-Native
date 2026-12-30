@@ -40,7 +40,7 @@
 use bincode::{Decode, Encode};
 use serde::{Deserialize, Serialize};
 
-use crate::types::Type;
+use crate::types::{Type, MAX_TYPE_DEPTH};
 
 /// Bumped on any incompatible change to the format. Version 7 added
 /// [`Module::remote`]; version 6 added
@@ -474,7 +474,11 @@ pub struct Subscription {
     pub scope: SubscriptionScope,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Encode, Decode)]
+/// A value in the constant pool or a variable's default.
+///
+/// The binary decoding is written by hand (below): it bounds the nesting
+/// depth, which the derived one cannot.
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, Encode)]
 pub enum Constant {
     Bool(bool),
     Int(i64),
@@ -488,6 +492,68 @@ pub enum Constant {
         ty: String,
         json: String,
     },
+    /// A tuple of constants, e.g. the default of a variable that holds a
+    /// struct. A module without one is written exactly as before this
+    /// variant existed, so [`FORMAT_VERSION`] did not change for it.
+    Tuple(Vec<Constant>),
+}
+
+/// Decode a [`Constant`] from the bytes the derived [`bincode::Encode`]
+/// writes, refusing tuples nested past [`MAX_TYPE_DEPTH`].
+fn decode_constant<D: bincode::de::Decoder>(
+    decoder: &mut D,
+    depth: usize,
+) -> Result<Constant, bincode::error::DecodeError> {
+    use bincode::error::{AllowedEnumVariants, DecodeError};
+
+    if depth > MAX_TYPE_DEPTH {
+        return Err(DecodeError::Other("a constant is nested too deeply"));
+    }
+    let variant = <u32 as Decode<D::Context>>::decode(decoder)?;
+    Ok(match variant {
+        0 => Constant::Bool(<bool as Decode<D::Context>>::decode(decoder)?),
+        1 => Constant::Int(<i64 as Decode<D::Context>>::decode(decoder)?),
+        2 => Constant::Float(<f64 as Decode<D::Context>>::decode(decoder)?),
+        3 => Constant::Str(<String as Decode<D::Context>>::decode(decoder)?),
+        4 => Constant::Value {
+            ty: <String as Decode<D::Context>>::decode(decoder)?,
+            json: <String as Decode<D::Context>>::decode(decoder)?,
+        },
+        5 => {
+            let len = <u64 as Decode<D::Context>>::decode(decoder)?;
+            let len = usize::try_from(len).map_err(|_| DecodeError::OutsideUsizeRange(len))?;
+            decoder.claim_container_read::<Constant>(len)?;
+            let mut items = Vec::with_capacity(len);
+            for _ in 0..len {
+                decoder.unclaim_bytes_read(std::mem::size_of::<Constant>());
+                items.push(decode_constant(decoder, depth + 1)?);
+            }
+            Constant::Tuple(items)
+        }
+        found => {
+            return Err(DecodeError::UnexpectedVariant {
+                found,
+                type_name: "Constant",
+                allowed: &AllowedEnumVariants::Range { min: 0, max: 5 },
+            })
+        }
+    })
+}
+
+impl<Context> Decode<Context> for Constant {
+    fn decode<D: bincode::de::Decoder<Context = Context>>(
+        decoder: &mut D,
+    ) -> Result<Self, bincode::error::DecodeError> {
+        decode_constant(decoder, 0)
+    }
+}
+
+impl<'de, Context> bincode::BorrowDecode<'de, Context> for Constant {
+    fn borrow_decode<D: bincode::de::BorrowDecoder<'de, Context = Context>>(
+        decoder: &mut D,
+    ) -> Result<Self, bincode::error::DecodeError> {
+        decode_constant(decoder, 0)
+    }
 }
 
 impl Constant {
@@ -498,6 +564,7 @@ impl Constant {
             Self::Float(_) => Type::Float,
             Self::Str(_) => Type::Str,
             Self::Value { ty, .. } => Type::Object(ty.clone()),
+            Self::Tuple(items) => Type::Tuple(items.iter().map(Constant::ty).collect()),
         }
     }
 }
