@@ -17,6 +17,7 @@ use ui::{
     switch::Switch,
     v_flex, ActiveTheme as _, Icon, IconName,
 };
+use ui_common::tokens;
 
 const TICK_RATES: [u16; 4] = [20, 30, 60, 120];
 
@@ -369,7 +370,11 @@ impl Render for MultiplayerPanel {
                     .border_1()
                     .border_color(p.border)
                     .bg(p.hover)
-                    .child(Icon::new(mode_icon(m.mode)).size(px(14.)).text_color(p.fg)),
+                    .child(
+                        Icon::new(mode_icon(m.mode))
+                            .size(tokens::ICON_BUTTON)
+                            .text_color(p.fg),
+                    ),
             )
             .child(
                 v_flex()
@@ -411,7 +416,11 @@ impl Render for MultiplayerPanel {
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(Icon::new(mode_icon(mode)).size(px(14.)).text_color(p.muted))
+                    .child(
+                        Icon::new(mode_icon(mode))
+                            .size(tokens::ICON_BUTTON)
+                            .text_color(p.muted),
+                    )
                     .child(
                         div()
                             .text_sm()

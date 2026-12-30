@@ -29,6 +29,7 @@ use ui::{
     TitleBar,
 };
 use ui_common::chrome;
+use ui_common::tokens;
 
 const ROW_HEIGHT: f32 = 72.0;
 const THREAD_ROW_HEIGHT: f32 = 28.0;
@@ -534,7 +535,7 @@ fn render_row(task: TaskSnapshot, open: bool, cx: &mut Context<TaskQueuePanel>) 
                 .xsmall()
                 .icon(
                     Icon::new(IconName::Star)
-                        .size(px(14.0))
+                        .size(tokens::ICON_BUTTON)
                         .text_color(if starred {
                             cx.theme().warning
                         } else {

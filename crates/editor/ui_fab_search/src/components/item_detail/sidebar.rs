@@ -100,7 +100,7 @@ fn render_sidebar_author(author: &AuthorInfo, colors: &DetailColors) -> impl Int
                 .child(
                     div()
                         .text_sm()
-                        .font_bold()
+                        .font_semibold()
                         .text_color(fg)
                         .truncate()
                         .child(author.name.clone()),
@@ -186,7 +186,7 @@ fn render_license_block(
         .child(
             div()
                 .text_xs()
-                .font_bold()
+                .font_semibold()
                 .text_color(muted)
                 .child("LICENSE"),
         )
@@ -206,7 +206,7 @@ fn render_license_block(
                             .rounded_full()
                             .bg(gpui::rgb(0x14532D))
                             .text_xs()
-                            .font_bold()
+                            .font_semibold()
                             .text_color(success)
                             .child("\u{2713} Free"),
                     )
@@ -257,7 +257,7 @@ fn render_download_cta(
                     .child(
                         div()
                             .text_xs()
-                            .font_bold()
+                            .font_semibold()
                             .text_color(muted)
                             .child("DOWNLOADING"),
                     )
@@ -270,7 +270,7 @@ fn render_download_cta(
                         .child(
                             div()
                                 .text_sm()
-                                .font_bold()
+                                .font_semibold()
                                 .text_color(success)
                                 .child("Downloaded \u{2713}"),
                         )
@@ -335,7 +335,7 @@ fn render_formats_block(formats: Vec<String>, colors: &DetailColors) -> impl Int
         .child(
             div()
                 .text_xs()
-                .font_bold()
+                .font_semibold()
                 .text_color(colors.muted)
                 .child("AVAILABLE FORMATS"),
         )

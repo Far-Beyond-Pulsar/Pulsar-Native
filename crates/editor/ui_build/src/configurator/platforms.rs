@@ -15,6 +15,7 @@ use ui::checkbox::Checkbox;
 use ui::input::TextInput;
 use ui::scroll::Scrollbar;
 use ui::{Icon, IconName, Sizable as _, h_flex, v_flex};
+use ui_common::tokens;
 
 use super::form::section;
 use super::{BuildConfiguratorWindow, Palette};
@@ -132,10 +133,10 @@ impl BuildConfiguratorWindow {
                     } else {
                         IconName::ChevronRight
                     })
-                    .size(px(14.))
+                    .size(tokens::ICON_BUTTON)
                     .text_color(p.muted),
                 )
-                .child(Icon::new(family_icon(family)).size(px(14.)))
+                .child(Icon::new(family_icon(family)).size(tokens::ICON_BUTTON))
                 .child(
                     div()
                         .flex_1()
@@ -183,7 +184,7 @@ impl BuildConfiguratorWindow {
                         .items_center()
                         .child(
                             Icon::new(IconName::Search)
-                                .size(px(14.))
+                                .size(tokens::ICON_BUTTON)
                                 .text_color(p.muted),
                         )
                         .child(
@@ -251,7 +252,7 @@ fn chip(
                 .rounded_full()
                 .hover(|s| s.bg(p.hover))
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_platform(platform, cx)))
-                .child(Icon::new(IconName::Close).size(px(12.)))
+                .child(Icon::new(IconName::Close).size(tokens::ICON_ROW))
         }))
         .into_any_element()
 }

@@ -580,7 +580,7 @@ impl SceneInspectorView {
                                         .pl(px(15.0))
                                         .truncate()
                                         .font_family(MONO)
-                                        .text_size(px(10.5))
+                                        .text_xs()
                                         .text_color(theme.muted_foreground)
                                         .child(format!(
                                             "+{offset:#04x} · {len} B · {}",

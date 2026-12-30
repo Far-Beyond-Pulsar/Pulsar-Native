@@ -6,6 +6,7 @@
 
 mod snapshot;
 
+use crate::tokens;
 use std::time::Duration;
 
 use super::{
@@ -243,7 +244,11 @@ fn render_header(snapshot: &DevSnapshot, p: &Palette) -> impl IntoElement {
             h_flex()
                 .gap_2()
                 .items_center()
-                .child(Icon::new(IconName::Bug).size(px(15.)).text_color(accent))
+                .child(
+                    Icon::new(IconName::Bug)
+                        .size(tokens::ICON_BUTTON)
+                        .text_color(accent),
+                )
                 .child(
                     div()
                         .text_sm()

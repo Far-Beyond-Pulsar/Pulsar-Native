@@ -94,14 +94,14 @@ impl Render for MemoryBreakdownPanel {
                 .rounded(px(6.0))
                 .child(
                     div()
-                        .text_size(px(10.0))
+                        .text_xs()
                         .text_color(theme.muted_foreground)
                         .child(label.to_string()),
                 )
                 .child(
                     div()
-                        .text_size(px(12.0))
-                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_xs()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(color)
                         .child(value),
                 )
@@ -140,9 +140,9 @@ impl Render for MemoryBreakdownPanel {
                     // Title + total
                     .child(
                         h_flex().w_full().justify_between().items_center()
-                            .child(div().text_size(px(13.0)).font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(div().text_sm().font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(theme.foreground).child("System Memory"))
-                            .child(div().text_size(px(18.0)).font_weight(gpui::FontWeight::BOLD)
+                            .child(div().text_lg().font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(use_color)
                                 .child(format!("{} / {} MiB  ({:.0}%)", snap.in_use_mb, snap.total_mb, in_use_pct)))
                     )
@@ -178,7 +178,7 @@ impl Render for MemoryBreakdownPanel {
                             .child(
                                 v_flex().p_2().gap_1().bg(theme.sidebar)
                                     .border_1().border_color(theme.border).rounded(px(6.0))
-                                    .child(div().text_size(px(10.0)).text_color(theme.muted_foreground).child("Committed (MiB)"))
+                                    .child(div().text_xs().text_color(theme.muted_foreground).child("Committed (MiB)"))
                                     .when(!committed_pts.is_empty(), |this| {
                                         this.child(div().h(px(48.0)).w_full().child(
                                             AreaChart::<_, SharedString, f64>::new(committed_pts)
@@ -192,7 +192,7 @@ impl Render for MemoryBreakdownPanel {
                             .child(
                                 v_flex().p_2().gap_1().bg(theme.sidebar)
                                     .border_1().border_color(theme.border).rounded(px(6.0))
-                                    .child(div().text_size(px(10.0)).text_color(theme.muted_foreground).child("Cached (MiB)"))
+                                    .child(div().text_xs().text_color(theme.muted_foreground).child("Cached (MiB)"))
                                     .when(!cached_pts.is_empty(), |this| {
                                         this.child(div().h(px(48.0)).w_full().child(
                                             AreaChart::<_, SharedString, f64>::new(cached_pts)
@@ -206,7 +206,7 @@ impl Render for MemoryBreakdownPanel {
                     )
                     // Physical sticks note
                     .child(
-                        div().text_size(px(10.0)).text_color(theme.muted_foreground)
+                        div().text_xs().text_color(theme.muted_foreground)
                             .child("Physical slot layout requires WMI and is not available in this version.")
                     )
             )
@@ -215,9 +215,9 @@ impl Render for MemoryBreakdownPanel {
                 v_flex().w_full().p_2().gap_1()
                     .child(
                         h_flex().w_full().justify_between().px_2()
-                            .child(div().text_size(px(11.0)).font_weight(gpui::FontWeight::SEMIBOLD)
+                            .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD)
                                 .text_color(theme.foreground).child("Engine Allocations"))
-                            .child(div().text_size(px(11.0)).text_color(theme.foreground)
+                            .child(div().text_xs().text_color(theme.foreground)
                                 .child(format!("{:.2} MB", cached_alloc as f64 / 1024.0 / 1024.0)))
                     )
             )
@@ -242,12 +242,12 @@ impl Render for MemoryBreakdownPanel {
                                 v_flex().w_full().p_3().gap_1()
                                     .child(
                                         h_flex().w_full().justify_between().items_center()
-                                            .child(div().text_size(px(12.0)).font_weight(gpui::FontWeight::MEDIUM)
+                                            .child(div().text_xs().font_weight(gpui::FontWeight::MEDIUM)
                                                 .text_color(theme.foreground).child(entry.name.clone()))
                                             .child(h_flex().gap_2().items_center()
-                                                .child(div().text_size(px(11.0)).text_color(theme.muted_foreground)
+                                                .child(div().text_xs().text_color(theme.muted_foreground)
                                                     .child(format!("{:.2} MB", size_mb)))
-                                                .child(div().text_size(px(11.0)).font_weight(gpui::FontWeight::SEMIBOLD)
+                                                .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD)
                                                     .text_color(color).child(format!("{:.1}%", pct)))
                                             )
                                     )

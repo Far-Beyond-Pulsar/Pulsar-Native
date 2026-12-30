@@ -12,6 +12,7 @@ use ui::{
     v_flex,
 };
 use ui_common::chrome;
+use ui_common::tokens;
 
 use crate::DocumentationWindow;
 use crate::handlers;
@@ -103,7 +104,7 @@ impl DocumentationWindow {
                     .items_center()
                     .child(
                         Icon::new(category.icon())
-                            .size_4()
+                            .size(tokens::ICON_BUTTON)
                             .text_color(theme.muted_foreground),
                     )
                     .child(crumbs.into_iter().enumerate().fold(
@@ -204,30 +205,24 @@ impl DocumentationWindow {
             return ui_common::document_io::loading_view(cx);
         }
         if self.manual_docs.selected_file.is_none() {
-            return v_flex()
-                .size_full()
-                .items_center()
-                .justify_center()
-                .gap_3()
-                .text_color(theme.muted_foreground)
-                .child(Icon::new(IconName::BookOpen).size_8())
-                .child(
-                    div()
-                        .text_sm()
-                        .child("Pick a guide from the list, or write a new one."),
-                )
-                .child(
-                    Button::new("empty-new-guide")
-                        .label("New guide")
-                        .icon(IconName::Plus)
-                        .small()
-                        .primary()
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            handlers::open_new_file_dialog(this);
-                            cx.notify();
-                        })),
-                )
-                .into_any_element();
+            return chrome::empty_state(
+                IconName::BookOpen,
+                "No guide open",
+                "Pick a guide from the list, or write a new one.",
+                cx,
+            )
+            .child(
+                Button::new("empty-new-guide")
+                    .label("New guide")
+                    .icon(IconName::Plus)
+                    .small()
+                    .primary()
+                    .on_click(cx.listener(|this, _, _, cx| {
+                        handlers::open_new_file_dialog(this);
+                        cx.notify();
+                    })),
+            )
+            .into_any_element();
         }
 
         let markdown = self.manual_docs.markdown_preview.clone();

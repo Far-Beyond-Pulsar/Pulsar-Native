@@ -173,7 +173,7 @@ impl Render for ThemePicker {
                     .items_center()
                     .border_b_1()
                     .border_color(border)
-                    .child(Icon::new(IconName::Search).size(px(14.)).text_color(muted))
+                    .child(Icon::new(IconName::Search).size_4().text_color(muted))
                     .child(
                         div()
                             .flex_1()
@@ -263,9 +263,7 @@ impl Render for ThemePicker {
                                     )
                                     // Active indicator
                                     .when(is_active, |el| {
-                                        el.child(
-                                            Icon::new(IconName::Check).size(px(14.)).text_color(fg),
-                                        )
+                                        el.child(Icon::new(IconName::Check).size_4().text_color(fg))
                                     })
                             })),
                     )

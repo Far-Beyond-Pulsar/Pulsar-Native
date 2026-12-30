@@ -15,6 +15,7 @@ use ui::{
     ActiveTheme as _, Icon, IconName, Selectable as _, Sizable as _,
 };
 use ui_common::chrome;
+use ui_common::tokens;
 
 use crate::utils::{actions::*, types::*};
 
@@ -58,7 +59,7 @@ pub(super) fn render_combined_toolbar(
                         .appearance(false)
                         .prefix(
                             Icon::new(IconName::Search)
-                                .size_3()
+                                .size(tokens::ICON_ROW)
                                 .text_color(cx.theme().muted_foreground),
                         ),
                 ),
@@ -275,13 +276,13 @@ pub(super) fn render_clickable_breadcrumb(
         .bg(cx.theme().muted.opacity(0.3))
         .border_1()
         .border_color(cx.theme().border)
-        .child(Icon::new(IconName::Folder).size_4())
+        .child(Icon::new(IconName::Folder).size(tokens::ICON_BUTTON))
         .children(parts.into_iter().enumerate().flat_map(|(i, (name, path))| {
             let mut els: Vec<AnyElement> = Vec::new();
             if i > 0 {
                 els.push(
                     Icon::new(IconName::ChevronRight)
-                        .size_3()
+                        .size(tokens::ICON_ROW)
                         .text_color(cx.theme().muted_foreground)
                         .into_any_element(),
                 );

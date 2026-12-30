@@ -254,8 +254,8 @@ impl Render for LoadingScreen {
                                             .gap(px(4.0))
                                             .child(
                                                 div()
-                                                    .text_2xl()
-                                                    .font_weight(FontWeight::EXTRA_BOLD)
+                                                    .text_lg()
+                                                    .font_weight(FontWeight::SEMIBOLD)
                                                     .text_color(gpui::white())
                                                     .child("PULSAR ENGINE"),
                                             )

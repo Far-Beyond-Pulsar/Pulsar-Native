@@ -16,6 +16,7 @@ use ui_common::menu::{
     DevReloadAssets, DevSaveAsDefaultLevel, DevShowBuildInfo, Preferences, Settings,
     ShowDocumentation,
 };
+use ui_common::tokens;
 
 use window_manager::{
     register_window_wrapper, PulsarWindow, WindowConfig, WindowContentWrapper, WindowRegistry,
@@ -260,13 +261,13 @@ impl Render for PulsarRoot {
                                         .items_center()
                                         .child(
                                             Icon::new(IconName::TriangleAlert)
-                                                .size(px(24.))
+                                                .size(tokens::ICON_LARGE)
                                                 .text_color(cx.theme().danger),
                                         )
                                         .child(
                                             div()
                                                 .text_lg()
-                                                .font_bold()
+                                                .font_semibold()
                                                 .text_color(cx.theme().foreground)
                                                 .child("Disconnected"),
                                         ),

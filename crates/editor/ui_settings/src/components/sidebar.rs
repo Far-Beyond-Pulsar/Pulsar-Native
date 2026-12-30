@@ -21,6 +21,7 @@ use ui::{
     scroll::Scrollbar,
     v_flex, ActiveTheme as _, Icon, IconName, Sizable as _,
 };
+use ui_common::tokens;
 
 use super::{empty_note, SettingsScreen};
 use crate::utils::model::{Target, TreeRow};
@@ -48,7 +49,7 @@ impl SettingsScreen {
                             .small()
                             .prefix(
                                 Icon::new(IconName::Search)
-                                    .size_4()
+                                    .size(tokens::ICON_BUTTON)
                                     .text_color(theme.muted_foreground),
                             )
                             .cleanable(),
@@ -182,7 +183,7 @@ impl SettingsScreen {
                             } else {
                                 IconName::ChevronRight
                             })
-                            .size_3p5()
+                            .size(tokens::ICON_ROW)
                             .text_color(theme.muted_foreground),
                         )
                         .on_click(cx.listener(move |this, _, _, cx| {
@@ -193,7 +194,7 @@ impl SettingsScreen {
                     }),
             )
             .when_some(icon, |this, icon| {
-                this.child(Icon::new(icon).size_4().flex_shrink_0())
+                this.child(Icon::new(icon).size(tokens::ICON_BUTTON).flex_shrink_0())
             })
             .child(div().flex_1().min_w_0().truncate().child(row.label))
             .on_click(cx.listener(move |this, _, _, cx| {

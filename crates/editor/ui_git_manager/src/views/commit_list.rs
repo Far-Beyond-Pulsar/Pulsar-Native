@@ -1,13 +1,12 @@
 //! Virtualized commit list: a graph variant (Tree layout) and a compact
 //! avatar variant (Desktop layout).
 
-use super::common::{
-    FONT_MONO, avatar, lane_color, pill, placeholder, relative_time, virtual_panel,
-};
+use super::common::{avatar, lane_color, pill, placeholder, relative_time, virtual_panel};
 use crate::models::*;
 use crate::{GitManager, manager::GRAPH_ROW_HEIGHT};
 use gpui::{prelude::FluentBuilder as _, *};
 use ui::{ActiveTheme as _, IconName, h_flex, input::TextInput, v_flex};
+use ui_common::tokens;
 
 const LANE_WIDTH: f32 = 14.0;
 const MAX_LANES: usize = 12;
@@ -44,7 +43,7 @@ pub(crate) fn render_commit_list(
         .border_color(border)
         .child(TextInput::new(&gm.commit_filter_input))
         .when(matches.is_some(), |this| {
-            this.child(div().text_size(px(10.)).text_color(muted).child(format!(
+            this.child(div().text_xs().text_color(muted).child(format!(
                 "{} matching commit{}{}",
                 shown,
                 if shown == 1 { "" } else { "s" },
@@ -115,7 +114,7 @@ pub(crate) fn render_commit_list(
                     .h(px(22.))
                     .flex_shrink_0()
                     .px_3()
-                    .text_size(px(10.))
+                    .text_xs()
                     .text_color(muted)
                     .child("Loading more commits…"),
             )
@@ -211,8 +210,8 @@ fn graph_row(gm: &mut GitManager, commit: GraphCommit, cx: &mut Context<GitManag
             div()
                 .w(px(56.))
                 .flex_shrink_0()
-                .font_family(FONT_MONO)
-                .text_size(px(11.))
+                .font_family(tokens::MONO)
+                .text_xs()
                 .text_color(muted_fg)
                 .child(commit.short_hash.clone()),
         )
@@ -290,7 +289,7 @@ fn compact_row(
                     div()
                         .overflow_hidden()
                         .whitespace_nowrap()
-                        .text_size(px(10.))
+                        .text_xs()
                         .text_color(muted_fg)
                         .child(format!(
                             "{} · {}",
@@ -306,8 +305,8 @@ fn compact_row(
                 .rounded(px(4.))
                 .bg(primary.opacity(0.12))
                 .flex_shrink_0()
-                .font_family(FONT_MONO)
-                .text_size(px(10.))
+                .font_family(tokens::MONO)
+                .text_xs()
                 .text_color(primary)
                 .child(commit.short_hash.clone()),
         )

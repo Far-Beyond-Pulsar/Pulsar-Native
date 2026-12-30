@@ -147,7 +147,7 @@ impl ReadOnlyBanner {
                     h_flex()
                         .gap_2()
                         .items_center()
-                        .child(Icon::new(IconName::WarningTriangle).text_color(danger))
+                        .child(Icon::new(IconName::TriangleAlert).text_color(danger))
                         .child("Edit without the host?"),
                 )
                 .child(

@@ -20,7 +20,7 @@ fn action_icon(action: Action) -> IconName {
         Action::DeleteLocal | Action::DeleteRemote => IconName::Trash,
         Action::Merge => IconName::GitMerge,
         Action::KeepLocal => IconName::Computer,
-        Action::Conflict(_) => IconName::WarningTriangle,
+        Action::Conflict(_) => IconName::TriangleAlert,
     }
 }
 

@@ -46,15 +46,15 @@ impl ResourceMonitorPanel {
                     .justify_between()
                     .child(
                         div()
-                            .text_size(px(12.0))
+                            .text_xs()
                             .font_weight(gpui::FontWeight::MEDIUM)
                             .text_color(theme.muted_foreground)
                             .child(label),
                     )
                     .child(
                         div()
-                            .text_size(px(14.0))
-                            .font_weight(gpui::FontWeight::BOLD)
+                            .text_base()
+                            .font_weight(gpui::FontWeight::SEMIBOLD)
                             .text_color(color)
                             .child(value_str),
                     ),
@@ -117,7 +117,7 @@ impl Render for ResourceMonitorPanel {
             .child(
                 h_flex().items_center().gap_2().child(
                     div()
-                        .text_size(px(14.0))
+                        .text_base()
                         .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(theme.foreground)
                         .child("System Resources"),
@@ -139,15 +139,15 @@ impl Render for ResourceMonitorPanel {
                             .justify_between()
                             .child(
                                 div()
-                                    .text_size(px(12.0))
+                                    .text_xs()
                                     .font_weight(gpui::FontWeight::MEDIUM)
                                     .text_color(theme.muted_foreground)
                                     .child("CPU Usage"),
                             )
                             .child(
                                 div()
-                                    .text_size(px(18.0))
-                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_lg()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme.info)
                                     .child(format!("{:.1}%", current_cpu)),
                             ),
@@ -186,15 +186,15 @@ impl Render for ResourceMonitorPanel {
                             .justify_between()
                             .child(
                                 div()
-                                    .text_size(px(12.0))
+                                    .text_xs()
                                     .font_weight(gpui::FontWeight::MEDIUM)
                                     .text_color(theme.muted_foreground)
                                     .child("Memory Usage"),
                             )
                             .child(
                                 div()
-                                    .text_size(px(18.0))
-                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_lg()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme.warning)
                                     .child(format!("{:.0} MB", current_memory_mb)),
                             ),
@@ -232,15 +232,15 @@ impl Render for ResourceMonitorPanel {
                             .justify_between()
                             .child(
                                 div()
-                                    .text_size(px(12.0))
+                                    .text_xs()
                                     .font_weight(gpui::FontWeight::MEDIUM)
                                     .text_color(theme.muted_foreground)
                                     .child("GPU VRAM Used"),
                             )
                             .child(
                                 div()
-                                    .text_size(px(18.0))
-                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_lg()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme.success)
                                     .child(if current_vram_used_mb > 0.0 {
                                         format!("{:.0} MB", current_vram_used_mb)
@@ -282,15 +282,15 @@ impl Render for ResourceMonitorPanel {
                             .justify_between()
                             .child(
                                 div()
-                                    .text_size(px(12.0))
+                                    .text_xs()
                                     .font_weight(gpui::FontWeight::MEDIUM)
                                     .text_color(theme.muted_foreground)
                                     .child("Frame Rate"),
                             )
                             .child(
                                 div()
-                                    .text_size(px(18.0))
-                                    .font_weight(gpui::FontWeight::BOLD)
+                                    .text_lg()
+                                    .font_weight(gpui::FontWeight::SEMIBOLD)
                                     .text_color(theme.foreground)
                                     .child(if current_fps > 0.0 {
                                         format!("{:.0} FPS", current_fps)

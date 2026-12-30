@@ -9,6 +9,7 @@ use gpui::*;
 use std::collections::HashSet;
 use std::path::PathBuf;
 use ui::{input::InputState, resizable::ResizableState, scroll::ScrollbarState, ActiveTheme as _};
+use ui_common::tokens;
 
 mod content;
 mod grid;
@@ -558,7 +559,7 @@ impl FileManagerDrawer {
                         .child(
                             ui::Icon::new(ui::IconName::Lock)
                                 .text_color(warning)
-                                .size_3p5(),
+                                .size(tokens::ICON_ROW),
                         )
                         .child("Editing is disabled until your files are synced with the session."),
                 )

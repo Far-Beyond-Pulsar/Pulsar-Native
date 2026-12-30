@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::Duration;
+use ui_common::tokens;
 
 use engine_state::build_config::{BuildConfiguration, BuildConfigurations, build_configurations};
 use engine_state::playback::{PlayPhase, PlaybackState};
@@ -357,7 +358,11 @@ impl PublisherPicker {
                     ),
             )
             .when(is_selected, |el| {
-                el.child(Icon::new(IconName::Check).size(px(14.)).text_color(fg))
+                el.child(
+                    Icon::new(IconName::Check)
+                        .size(tokens::ICON_BUTTON)
+                        .text_color(fg),
+                )
             });
         let choice = if ready {
             choice.cursor_pointer().on_mouse_down(

@@ -4,6 +4,7 @@
 use gpui::{prelude::*, *};
 use ui::{h_flex, input::TextInput, v_flex, ActiveTheme, Icon, IconName, Sizable as _};
 use ui_common::chrome;
+use ui_common::tokens;
 
 use crate::components::widgets::{chip, empty_state, virtual_list, MONO};
 use crate::screen::SceneInspectorView;
@@ -80,7 +81,7 @@ impl SceneInspectorView {
                         TextInput::new(&self.search)
                             .small()
                             .cleanable()
-                            .prefix(Icon::new(IconName::Search).size_3p5()),
+                            .prefix(Icon::new(IconName::Search).size(tokens::ICON_ROW)),
                     ),
             )
             .child(
@@ -135,7 +136,7 @@ impl SceneInspectorView {
                         } else {
                             IconName::ChevronRight
                         })
-                        .size_3()
+                        .size(tokens::ICON_ROW)
                         .text_color(cx.theme().muted_foreground),
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -186,7 +187,7 @@ impl SceneInspectorView {
                         theme.muted_foreground
                     })
                     .child(chevron(open, cx))
-                    .child(Icon::new(icon).size_3p5().text_color(color))
+                    .child(Icon::new(icon).size(tokens::ICON_ROW).text_color(color))
                     .child(name(entity.label.to_string().into()))
                     .child(aside(format::entity(entity.entity)))
                     .into_any_element()
@@ -196,13 +197,15 @@ impl SceneInspectorView {
                 base.pl(px(4.0))
                     .text_color(theme.foreground)
                     .child(chevron(Some(open), cx))
-                    .child(Icon::new(IconName::Component).size_3p5().text_color(
-                        if ty.class.is_some() {
-                            theme.info
-                        } else {
-                            theme.muted_foreground
-                        },
-                    ))
+                    .child(
+                        Icon::new(IconName::Component)
+                            .size(tokens::ICON_ROW)
+                            .text_color(if ty.class.is_some() {
+                                theme.info
+                            } else {
+                                theme.muted_foreground
+                            }),
+                    )
                     .child(name(ty.name.to_string().into()))
                     .child(aside(format!(
                         "{} × {}",

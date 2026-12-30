@@ -12,6 +12,7 @@ use pulsar_platforms::{Install, Requirement, RequirementState, TargetContext, su
 use rust_i18n::t;
 use ui::button::Button;
 use ui::{Disableable as _, Icon, IconName, Sizable as _, h_flex, v_flex};
+use ui_common::tokens;
 
 use super::installs::{Installs, State};
 use super::{BuildConfiguratorWindow, Palette};
@@ -168,7 +169,7 @@ fn row(
         .child(
             div()
                 .pt(px(2.))
-                .child(Icon::new(icon).size(px(13.)).text_color(color)),
+                .child(Icon::new(icon).size(tokens::ICON_ROW).text_color(color)),
         )
         .child(
             v_flex()

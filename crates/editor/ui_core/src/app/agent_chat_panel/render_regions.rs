@@ -9,6 +9,7 @@
 use super::{afk::ChatMode, *};
 use ui::menu::popup_menu::PopupMenuExt;
 use ui::scroll::ScrollHandleOffsetable;
+use ui_common::tokens;
 
 impl AgentChatPanel {
     /// Header row (provider/model pickers, actions) plus the provider config overlay.
@@ -49,10 +50,10 @@ impl AgentChatPanel {
                 .items_center()
                 .gap_2()
                 .p_6()
-                .child(Icon::new(IconName::Bot).size(px(28.)))
+                .child(Icon::new(IconName::Bot).size(tokens::ICON_LARGE))
                 .child(
                     div()
-                        .text_size(px(22.))
+                        .text_lg()
                         .font_semibold()
                         .child("Start a conversation"),
                 )
@@ -403,7 +404,7 @@ impl AgentChatPanel {
                                 .bg(theme.warning.opacity(0.08))
                                 .text_xs()
                                 .text_color(theme.warning)
-                                .child(Icon::new(IconName::TriangleAlert).size(px(12.)))
+                                .child(Icon::new(IconName::TriangleAlert).size(tokens::ICON_ROW))
                                 .child("Waiting for approval"),
                         )
                     })

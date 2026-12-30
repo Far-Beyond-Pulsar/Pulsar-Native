@@ -1,6 +1,7 @@
 use std::collections::{HashMap, HashSet, VecDeque};
 use std::path::PathBuf;
 use std::sync::Arc;
+use ui_common::tokens;
 
 use gpui::{prelude::*, *};
 use ui::{
@@ -525,7 +526,7 @@ impl Render for FabSearchWindow {
                                     div().flex_1().min_w(px(200.0)).child(
                                         TextInput::new(&self.search_input).w_full().prefix(
                                             ui::Icon::new(IconName::Search)
-                                                .size_4()
+                                                .size(tokens::ICON_BUTTON)
                                                 .text_color(muted_fg),
                                         ),
                                     ),

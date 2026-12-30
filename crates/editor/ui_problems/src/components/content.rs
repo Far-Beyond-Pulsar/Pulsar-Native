@@ -2,6 +2,7 @@
 //! diffs and a few lines of its file around the problem.
 
 use std::path::{Path, PathBuf};
+use ui_common::tokens;
 
 use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::{prelude::*, *};
@@ -115,7 +116,7 @@ pub fn render_hint_diff(
                             .justify_end()
                             .pr_2()
                             .text_xs()
-                            .font_family("JetBrains Mono")
+                            .font_family(tokens::MONO)
                             .text_color(line_num_color)
                             .child(if *line_type == DiffLineType::Spacer {
                                 String::new()
@@ -131,7 +132,7 @@ pub fn render_hint_diff(
                             .items_center()
                             .pl_2()
                             .text_xs()
-                            .font_family("JetBrains Mono")
+                            .font_family(tokens::MONO)
                             .text_color(text_color)
                             .overflow_x_hidden()
                             .child(content.clone()),
@@ -189,7 +190,7 @@ pub fn render_hint_diff(
                     h_flex()
                         .gap_2()
                         .items_center()
-                        .child(ui::Icon::new(IconName::Info).size_4())
+                        .child(ui::Icon::new(IconName::Info).size(tokens::ICON_BUTTON))
                         .child(
                             div()
                                 .flex_1()
@@ -222,16 +223,20 @@ pub fn render_hint_diff(
                             h_flex()
                                 .gap_1p5()
                                 .items_center()
-                                .child(ui::Icon::new(IconName::Close).size_3().text_color(Hsla {
-                                    h: 0.0,
-                                    s: 0.8,
-                                    l: 0.6,
-                                    a: 1.0,
-                                }))
+                                .child(
+                                    ui::Icon::new(IconName::Close)
+                                        .size(tokens::ICON_ROW)
+                                        .text_color(Hsla {
+                                            h: 0.0,
+                                            s: 0.8,
+                                            l: 0.6,
+                                            a: 1.0,
+                                        }),
+                                )
                                 .child(
                                     div()
                                         .text_xs()
-                                        .font_weight(gpui::FontWeight::BOLD)
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_color(Hsla {
                                             h: 0.0,
                                             s: 0.7,
@@ -260,16 +265,20 @@ pub fn render_hint_diff(
                             h_flex()
                                 .gap_1p5()
                                 .items_center()
-                                .child(ui::Icon::new(IconName::Check).size_3().text_color(Hsla {
-                                    h: 120.0,
-                                    s: 0.8,
-                                    l: 0.5,
-                                    a: 1.0,
-                                }))
+                                .child(
+                                    ui::Icon::new(IconName::Check)
+                                        .size(tokens::ICON_ROW)
+                                        .text_color(Hsla {
+                                            h: 120.0,
+                                            s: 0.8,
+                                            l: 0.5,
+                                            a: 1.0,
+                                        }),
+                                )
                                 .child(
                                     div()
                                         .text_xs()
-                                        .font_weight(gpui::FontWeight::BOLD)
+                                        .font_weight(gpui::FontWeight::SEMIBOLD)
                                         .text_color(Hsla {
                                             h: 120.0,
                                             s: 0.7,
@@ -408,8 +417,8 @@ pub fn render_file_preview(
             TextInput::new(&state)
                 .w_full()
                 .h(px(rows as f32 * 20.0 + 16.0))
-                .font_family("JetBrains Mono")
-                .text_size(px(12.0))
+                .font_family(tokens::MONO)
+                .text_xs()
                 .border_0(),
         )
 }

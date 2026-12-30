@@ -157,7 +157,7 @@ impl ProfileDropdown {
                 .child(
                     div()
                         .text_xs()
-                        .font_weight(gpui::FontWeight::BOLD)
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(accent)
                         .child(initial),
                 )
@@ -245,8 +245,8 @@ impl ProfileDropdown {
                 .flex_shrink_0()
                 .child(
                     div()
-                        .text_xl()
-                        .font_weight(gpui::FontWeight::BOLD)
+                        .text_lg()
+                        .font_weight(gpui::FontWeight::SEMIBOLD)
                         .text_color(accent)
                         .child(init),
                 )
@@ -547,7 +547,7 @@ fn menu_row(
         .cursor_pointer()
         .hover(|s| s.bg(gpui::Hsla::default().opacity(0.06)))
         .on_click(handler)
-        .child(Icon::new(icon).size(px(14.)).map(|i| {
+        .child(Icon::new(icon).size_4().map(|i| {
             if destructive {
                 i.text_color(gpui::red())
             } else {
@@ -573,7 +573,7 @@ fn benefit_row(text: &str) -> impl IntoElement {
     h_flex()
         .gap_2()
         .items_center()
-        .child(Icon::new(IconName::Check).size(px(12.)))
+        .child(Icon::new(IconName::Check).size_3p5())
         .child(div().text_xs().child(text))
 }
 

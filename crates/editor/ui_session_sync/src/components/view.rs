@@ -151,13 +151,13 @@ impl JoinScreen {
                     "join-retry",
                     Button::new("join-retry")
                         .label("Try again")
-                        .icon(IconName::RefreshDouble)
+                        .icon(IconName::Refresh)
                         .primary()
                         .on_click(cx.listener(|this, _, _, cx| this.compare(cx))),
                 )
                 .into_any_element();
                 (
-                    icon_tile(IconName::XmarkCircle, theme.danger, 52.0).into_any_element(),
+                    icon_tile(IconName::CircleX, theme.danger, 52.0).into_any_element(),
                     "The sync didn't finish".to_owned(),
                     "No file is left half written. Trying again compares afresh.".to_owned(),
                     vec![body.into_any_element()],
@@ -256,7 +256,7 @@ impl JoinScreen {
         } else {
             (
                 theme.warning,
-                IconName::WarningTriangle,
+                IconName::TriangleAlert,
                 format!(
                     "{} {} your choice. Newer on your side: {}{}. Newer on the host: {}{}.",
                     format::count(conflicts),

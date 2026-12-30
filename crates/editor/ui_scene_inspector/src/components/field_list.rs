@@ -9,6 +9,7 @@ use ui::{
     v_flex, ActiveTheme, Icon, IconName, Sizable as _,
 };
 use ui_common::chrome;
+use ui_common::tokens;
 
 use crate::components::widgets::{empty_state, virtual_list, MONO};
 use crate::screen::SceneInspectorView;
@@ -58,7 +59,7 @@ impl SceneInspectorView {
                             TextInput::new(&self.field_search)
                                 .small()
                                 .cleanable()
-                                .prefix(Icon::new(IconName::Search).size_3p5()),
+                                .prefix(Icon::new(IconName::Search).size(tokens::ICON_ROW)),
                         ),
                     )
                     .when(self.field_search_truncated, |bar| {

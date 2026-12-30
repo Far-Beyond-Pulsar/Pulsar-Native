@@ -1,6 +1,7 @@
 use super::*;
 use agent_chat_core::ChatRequest;
 use editor_task_queue::{TaskDescription, TaskDuration, TaskId};
+use ui_common::tokens;
 
 const STACK_LIMIT: usize = 12;
 
@@ -261,7 +262,7 @@ impl AgentChatPanel {
                 .hover(|style| style.bg(theme.list_hover))
                 .child(
                     Icon::new(icon)
-                        .size(px(14.))
+                        .size(tokens::ICON_BUTTON)
                         .text_color(theme.muted_foreground),
                 )
         };

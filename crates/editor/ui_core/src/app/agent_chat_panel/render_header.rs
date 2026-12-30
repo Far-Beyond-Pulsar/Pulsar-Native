@@ -45,11 +45,11 @@ impl AgentChatPanel {
             .h_full()
             .min_w_0()
             .gap(px(7.))
-            .text_size(px(11.))
+            .text_xs()
             .child(
                 div()
                     .flex_none()
-                    .text_size(px(9.))
+                    .text_xs()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(cx.theme().muted_foreground)
                     .child("AGENT CHAT"),
@@ -64,7 +64,7 @@ impl AgentChatPanel {
                         .overflow_hidden()
                         .text_ellipsis()
                         .whitespace_nowrap()
-                        .text_size(px(10.))
+                        .text_xs()
                         .text_color(cx.theme().muted_foreground)
                         .child(model),
                 )

@@ -101,7 +101,7 @@ impl RenderOnce for ModelStatsSection {
             .child(
                 div()
                     .text_xs()
-                    .font_bold()
+                    .font_semibold()
                     .text_color(muted)
                     .child("Model Stats"),
             )

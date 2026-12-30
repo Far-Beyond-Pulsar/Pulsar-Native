@@ -2,6 +2,7 @@
 
 use gpui::{prelude::*, *};
 use ui::{scroll::Scrollbar, v_flex, ActiveTheme, Icon, IconName};
+use ui_common::chrome;
 
 use crate::screen::{ListScroll, SceneInspectorView};
 
@@ -94,33 +95,7 @@ pub fn empty_state(
     detail: impl Into<SharedString>,
     cx: &App,
 ) -> AnyElement {
-    let theme = cx.theme();
-    v_flex()
-        .size_full()
-        .items_center()
-        .justify_center()
-        .gap_2()
-        .px_4()
-        .text_center()
-        .child(
-            Icon::new(icon)
-                .size_8()
-                .text_color(theme.muted_foreground.opacity(0.7)),
-        )
-        .child(
-            div()
-                .text_sm()
-                .text_color(theme.foreground)
-                .child(title.into()),
-        )
-        .child(
-            div()
-                .max_w(px(420.0))
-                .text_xs()
-                .text_color(theme.muted_foreground)
-                .child(detail.into()),
-        )
-        .into_any_element()
+    chrome::empty_state(icon, title, detail, cx).into_any_element()
 }
 
 /// The `index`th field colour: hues a golden ratio apart, so neighbours

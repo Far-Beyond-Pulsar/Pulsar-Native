@@ -426,7 +426,7 @@ impl SessionView {
                     .w_full()
                     .h(px(ROW_HEIGHT))
                     .items_center()
-                    .text_size(px(style::TEXT))
+                    .text_xs()
                     .line_height(px(16.0))
                     .border_b_1()
                     .border_color(line)
@@ -476,13 +476,17 @@ impl SessionView {
                 ))
             }))
             .child(div().flex_1())
-            .child(div().px_3().text_size(px(11.0)).text_color(muted).child(
-                if built.note.is_empty() {
-                    format!("{} rows", count(built.rows.len() as u64))
-                } else {
-                    built.note.clone()
-                },
-            ))
+            .child(
+                div()
+                    .px_3()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(if built.note.is_empty() {
+                        format!("{} rows", count(built.rows.len() as u64))
+                    } else {
+                        built.note.clone()
+                    }),
+            )
             .child(
                 div()
                     .w(px(180.0))
@@ -499,7 +503,7 @@ impl SessionView {
             .bg(p.head)
             .border_b_1()
             .border_color(border)
-            .text_size(px(style::TEXT))
+            .text_xs()
             .font_weight(FontWeight::MEDIUM)
             .text_color(muted)
             .children(built.columns.iter().enumerate().map(|(i, c)| {
@@ -534,7 +538,7 @@ impl SessionView {
             div()
                 .flex_1()
                 .p_3()
-                .text_size(px(style::TEXT))
+                .text_xs()
                 .text_color(muted)
                 .child(built.empty.clone())
                 .into_any_element()

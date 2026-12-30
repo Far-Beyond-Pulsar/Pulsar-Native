@@ -100,7 +100,7 @@ pub(crate) fn task_list_widget(
                 .child(
                     div()
                         .text_sm()
-                        .font_weight(FontWeight::BOLD)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(color)
                         .w(px(16.0))
                         .text_center()

@@ -1,7 +1,7 @@
 //! Selected-commit detail: message header, changed files and the diff.
 
 use super::common::{
-    FONT_MONO, avatar, commit_file_menu, placeholder, relative_time, status_color, virtual_panel,
+    avatar, commit_file_menu, placeholder, relative_time, status_color, virtual_panel,
 };
 use super::diff::render_diff_panel;
 use crate::history::DiffTarget;
@@ -12,6 +12,7 @@ use ui::{
     ActiveTheme as _, Icon, IconName, h_flex, menu::context_menu::ContextMenuExt as _, v_flex,
 };
 use ui_common::chrome;
+use ui_common::tokens;
 
 const ROW_HEIGHT: f32 = 26.0;
 const INDENT: f32 = 12.0;
@@ -136,7 +137,7 @@ fn render_header(gm: &mut GitManager, cx: &mut Context<GitManager>) -> AnyElemen
                 .when(!parents.is_empty(), |this| {
                     this.child(
                         div()
-                            .text_size(px(10.))
+                            .text_xs()
                             .text_color(muted_fg)
                             .child(format!("parent {}", parents)),
                     )
@@ -149,8 +150,8 @@ fn render_header(gm: &mut GitManager, cx: &mut Context<GitManager>) -> AnyElemen
                         .py(px(1.))
                         .rounded(px(4.))
                         .bg(primary.opacity(0.12))
-                        .font_family(FONT_MONO)
-                        .text_size(px(10.))
+                        .font_family(tokens::MONO)
+                        .text_xs()
                         .text_color(primary)
                         .on_click(move |_, _, cx| {
                             cx.write_to_clipboard(ClipboardItem::new_string(hash.clone()));
@@ -193,13 +194,13 @@ fn render_files(gm: &mut GitManager, cx: &mut Context<GitManager>) -> AnyElement
         )
         .child(
             div()
-                .text_size(px(10.))
+                .text_xs()
                 .text_color(success)
                 .child(format!("+{}", added)),
         )
         .child(
             div()
-                .text_size(px(10.))
+                .text_xs()
                 .text_color(danger)
                 .child(format!("-{}", removed)),
         );
@@ -277,7 +278,7 @@ fn render_file_row(
                     } else {
                         IconName::ChevronDown
                     })
-                    .size(px(12.))
+                    .size(tokens::ICON_ROW)
                     .text_color(muted_fg),
                 )
                 .child(
@@ -286,7 +287,7 @@ fn render_file_row(
                     } else {
                         IconName::FolderOpen
                     })
-                    .size(px(13.))
+                    .size(tokens::ICON_ROW)
                     .text_color(muted_fg),
                 )
                 .child(div().text_xs().text_color(foreground).child(name))
@@ -332,7 +333,7 @@ fn render_file_row(
                     div()
                         .w(px(14.))
                         .text_xs()
-                        .font_weight(FontWeight::BOLD)
+                        .font_weight(FontWeight::SEMIBOLD)
                         .text_color(status_fg)
                         .child(change.status.short_str()),
                 )
@@ -356,7 +357,7 @@ fn render_file_row(
                                     .min_w_0()
                                     .overflow_hidden()
                                     .whitespace_nowrap()
-                                    .text_size(px(10.))
+                                    .text_xs()
                                     .text_color(muted_fg)
                                     .child(directory),
                             )
@@ -366,14 +367,14 @@ fn render_file_row(
                     this.child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(10.))
+                            .text_xs()
                             .text_color(success)
                             .child(format!("+{}", change.additions)),
                     )
                     .child(
                         div()
                             .flex_shrink_0()
-                            .text_size(px(10.))
+                            .text_xs()
                             .text_color(danger)
                             .child(format!("-{}", change.deletions)),
                     )

@@ -1107,7 +1107,7 @@ impl SessionView {
         let this = cx.entity();
         let label = |s: &str| {
             div()
-                .text_size(px(style::TEXT))
+                .text_xs()
                 .text_color(muted)
                 .child(s.to_owned())
                 .into_any_element()
@@ -1464,7 +1464,7 @@ impl SessionView {
         let p = Palette::new(theme);
         chrome::status_bar(cx)
             .gap_4()
-            .text_size(px(style::SMALL))
+            .text_xs()
             .text_color(p.muted)
             .overflow_hidden()
             .whitespace_nowrap()
@@ -1507,10 +1507,10 @@ impl SessionView {
                         .border_1()
                         .border_color(p.strong_border)
                         .shadow_lg()
-                        .text_size(px(style::TEXT))
+                        .text_xs()
                         .line_height(px(16.0))
                         .text_color(p.foreground)
-                        .child(div().font_weight(FontWeight::BOLD).child(hover.title))
+                        .child(div().font_weight(FontWeight::SEMIBOLD).child(hover.title))
                         .children(hover.lines.into_iter().enumerate().map(|(i, l)| {
                             // The first line reads as the value; the rest are quiet.
                             div()

@@ -14,8 +14,8 @@ use ui::{
     h_flex, v_flex, ActiveTheme as _, Icon, IconName,
 };
 use ui_common::chrome;
+use ui_common::tokens;
 
-const FONT_FAMILY: &str = "JetBrains Mono";
 const FONT_SIZE: f32 = 13.0;
 const LINE_HEIGHT: f32 = 20.0;
 
@@ -306,7 +306,7 @@ fn new_view(cx: &mut Context<DiffViewer>) -> Entity<WgpuiEditorView> {
             Language::Plain,
         );
         let mut view = WgpuiEditorView::new_read_only(surface, cx);
-        view.set_font(FONT_FAMILY, FONT_SIZE, LINE_HEIGHT);
+        view.set_font(tokens::MONO, FONT_SIZE, LINE_HEIGHT);
         view.set_show_minimap(false, cx);
         view.set_theme(theme, cx);
         view
@@ -554,7 +554,7 @@ impl DiffViewer {
                                 )
                                 .child(
                                     div()
-                                        .text_size(px(10.))
+                                        .text_xs()
                                         .text_color(cx.theme().muted_foreground)
                                         .child(path),
                                 ),
@@ -590,7 +590,7 @@ impl DiffViewer {
         let header = chrome::header(cx)
             .child(
                 Icon::new(IconName::Code)
-                    .size(px(14.))
+                    .size(tokens::ICON_BUTTON)
                     .text_color(cx.theme().muted_foreground),
             )
             .child(
@@ -647,7 +647,7 @@ impl DiffViewer {
                             div()
                                 .h(px(22.))
                                 .px_3()
-                                .text_size(px(10.))
+                                .text_xs()
                                 .text_color(cx.theme().muted_foreground)
                                 .border_b_1()
                                 .border_color(cx.theme().border)
@@ -665,7 +665,7 @@ impl DiffViewer {
                             div()
                                 .h(px(22.))
                                 .px_3()
-                                .text_size(px(10.))
+                                .text_xs()
                                 .text_color(cx.theme().muted_foreground)
                                 .border_b_1()
                                 .border_color(cx.theme().border)

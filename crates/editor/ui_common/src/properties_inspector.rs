@@ -3,7 +3,7 @@ use gpui::{
 };
 
 use crate::chrome;
-use ui::{button::Button, h_flex, v_flex, ActiveTheme, Icon, IconName, Sizable};
+use ui::{button::Button, h_flex, ActiveTheme, IconName, Sizable};
 
 pub fn render_header<V>(
     title: impl Into<String>,
@@ -58,37 +58,5 @@ pub fn render_empty_state<V>(
     description: impl Into<String>,
     cx: &Context<V>,
 ) -> impl IntoElement {
-    let title = title.into();
-    let description = description.into();
-
-    gpui::div()
-        .size_full()
-        .flex()
-        .items_center()
-        .justify_center()
-        .p_8()
-        .child(
-            v_flex()
-                .gap_3()
-                .items_center()
-                .child(
-                    Icon::new(icon)
-                        .size(px(48.0))
-                        .text_color(cx.theme().muted_foreground.opacity(0.5)),
-                )
-                .child(
-                    gpui::div()
-                        .text_base()
-                        .font_weight(FontWeight::MEDIUM)
-                        .text_color(cx.theme().muted_foreground)
-                        .child(title),
-                )
-                .child(
-                    gpui::div()
-                        .text_sm()
-                        .text_color(cx.theme().muted_foreground.opacity(0.7))
-                        .text_center()
-                        .child(description),
-                ),
-        )
+    chrome::empty_state(icon, title.into(), description.into(), cx)
 }

@@ -16,6 +16,7 @@ use ui::{
     Sizable, StyledExt,
 };
 use ui_common::chrome;
+use ui_common::tokens;
 
 /// Recent sessions listed in the sidebar.
 const MAX_RECENT: usize = 8;
@@ -244,7 +245,7 @@ impl FlamegraphWindow {
                 div().w(px(300.0)).child(
                     TextInput::new(&self.search).small().cleanable().prefix(
                         Icon::new(IconName::Search)
-                            .size(px(14.0))
+                            .size(tokens::ICON_BUTTON)
                             .text_color(theme.muted_foreground),
                     ),
                 ),
@@ -449,7 +450,7 @@ impl FlamegraphWindow {
                     .size(px(34.0))
                     .rounded(px(8.0))
                     .bg(accent.opacity(0.12))
-                    .child(Icon::new(icon).size(px(18.0)).text_color(accent)),
+                    .child(Icon::new(icon).size(tokens::ICON_BAR).text_color(accent)),
             )
             .child(
                 v_flex()
@@ -555,7 +556,7 @@ impl FlamegraphWindow {
                 h_flex()
                     .gap_2()
                     .items_center()
-                    .child(Icon::new(IconName::Info).size(px(14.0)).text_color(theme.muted_foreground))
+                    .child(Icon::new(IconName::Info).size(tokens::ICON_BUTTON).text_color(theme.muted_foreground))
                     .child(div().text_sm().text_color(theme.foreground).child(if filtered {
                         t!("Flamegraph.NoMatchingTargets").to_string()
                     } else {
@@ -881,7 +882,7 @@ impl FlamegraphWindow {
                     )
                     .child(
                         Icon::new(IconName::Database)
-                            .size(px(14.0))
+                            .size(tokens::ICON_BUTTON)
                             .text_color(theme.muted_foreground),
                     )
                     .child(

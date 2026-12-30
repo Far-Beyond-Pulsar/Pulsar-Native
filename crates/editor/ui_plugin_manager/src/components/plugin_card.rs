@@ -1,6 +1,7 @@
 use gpui::prelude::FluentBuilder;
 use gpui::*;
 use ui::{h_flex, v_flex, ActiveTheme as _, Icon, IconName, StyledExt};
+use ui_common::tokens;
 
 use crate::model::{Entry, EntryKind};
 
@@ -85,7 +86,7 @@ pub fn render_plugin_item(
                         .when(attention, |this| {
                             this.child(
                                 Icon::new(IconName::TriangleAlert)
-                                    .size_3()
+                                    .size(tokens::ICON_ROW)
                                     .text_color(cx.theme().warning),
                             )
                         }),

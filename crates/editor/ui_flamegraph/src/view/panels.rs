@@ -2,6 +2,7 @@
 //! video memory.
 
 use std::sync::Arc;
+use ui_common::tokens;
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
@@ -574,7 +575,7 @@ impl SessionView {
                     Part::Headline(big, sub) => {
                         rows.push(
                             div()
-                                .text_size(px(19.0))
+                                .text_lg()
                                 .line_height(px(26.0))
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(foreground)
@@ -585,7 +586,7 @@ impl SessionView {
                             rows.push(
                                 h_flex()
                                     .gap_1()
-                                    .text_size(px(style::TEXT))
+                                    .text_xs()
                                     .line_height(px(16.0))
                                     .child(div().text_color(color).child(mark))
                                     .child(div().text_color(muted).child(text))
@@ -596,7 +597,7 @@ impl SessionView {
                     Part::Name(text) => rows.push(
                         div()
                             .mb_1()
-                            .text_size(px(13.0))
+                            .text_sm()
                             .font_weight(FontWeight::SEMIBOLD)
                             .text_color(foreground)
                             .child(text)
@@ -604,15 +605,15 @@ impl SessionView {
                     ),
                     Part::Note(text) => rows.push(
                         div()
-                            .text_size(px(style::TEXT))
+                            .text_xs()
                             .text_color(muted)
                             .child(text)
                             .into_any_element(),
                     ),
                     Part::Mono(text) => rows.push(
                         div()
-                            .text_size(px(style::TEXT))
-                            .font_family("monospace")
+                            .text_xs()
+                            .font_family(tokens::MONO)
                             .text_color(foreground)
                             .child(text)
                             .into_any_element(),
@@ -633,7 +634,7 @@ impl SessionView {
                             .justify_between()
                             .items_center()
                             .gap_2()
-                            .text_size(px(style::TEXT))
+                            .text_xs()
                             .line_height(px(16.0))
                             .child(
                                 div()
@@ -701,18 +702,13 @@ impl SessionView {
                         .line_height(px(15.0))
                         .child(
                             div()
-                                .text_size(px(11.0))
+                                .text_xs()
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(muted)
                                 .child(section.title.to_uppercase()),
                         )
                         .when(!section.note.is_empty(), |h| {
-                            h.child(
-                                div()
-                                    .text_size(px(11.0))
-                                    .text_color(muted)
-                                    .child(section.note),
-                            )
+                            h.child(div().text_xs().text_color(muted).child(section.note))
                         }),
                 )
                 .children(rows)

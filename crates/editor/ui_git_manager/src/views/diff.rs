@@ -48,19 +48,19 @@ pub(crate) fn render_diff_panel(
                 .min_w_0()
                 .overflow_hidden()
                 .whitespace_nowrap()
-                .text_size(px(10.))
+                .text_xs()
                 .text_color(muted_fg)
                 .child(directory),
         )
         .child(
             div()
-                .text_size(px(10.))
+                .text_xs()
                 .text_color(success)
                 .child(format!("+{}", gm.diff.additions)),
         )
         .child(
             div()
-                .text_size(px(10.))
+                .text_xs()
                 .text_color(danger)
                 .child(format!("-{}", gm.diff.deletions)),
         )
@@ -91,7 +91,7 @@ pub(crate) fn render_diff_panel(
                 .h(px(20.))
                 .px_3()
                 .flex_shrink_0()
-                .text_size(px(10.))
+                .text_xs()
                 .text_color(muted_fg)
                 .border_b_1()
                 .border_color(border)

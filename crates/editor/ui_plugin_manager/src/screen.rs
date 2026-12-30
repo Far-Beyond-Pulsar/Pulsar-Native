@@ -1,4 +1,5 @@
 use std::path::PathBuf;
+use ui_common::tokens;
 
 use editor_task_queue::{TaskDescription, TaskDuration};
 
@@ -516,13 +517,13 @@ impl Render for PluginManagerWindow {
                         .gap_2()
                         .child(
                             Icon::new(IconName::Puzzle)
-                                .size(px(15.))
+                                .size(tokens::ICON_BUTTON)
                                 .text_color(cx.theme().primary),
                         )
                         .child(
                             div()
                                 .text_base()
-                                .font_weight(FontWeight::BOLD)
+                                .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(cx.theme().foreground)
                                 .child("Extensions"),
                         )
@@ -659,7 +660,7 @@ fn render_extension_toolbar(
         .on_click(cx.listener(|this, _, _, cx| this.toggle_sort(cx)));
     let search = TextInput::new(search_input).small().cleanable().prefix(
         Icon::new(IconName::Search)
-            .size(px(14.))
+            .size(tokens::ICON_BUTTON)
             .text_color(cx.theme().muted_foreground),
     );
 
@@ -826,7 +827,7 @@ fn render_problem_banner(
                 .items_center()
                 .child(
                     Icon::new(IconName::TriangleAlert)
-                        .size_3()
+                        .size(tokens::ICON_ROW)
                         .text_color(cx.theme().warning),
                 )
                 .child(
@@ -912,7 +913,7 @@ fn render_narrow_workspace(
                     .on_click(cx.listener(handlers::on_close_detail))
                     .child(
                         Icon::new(IconName::ChevronLeft)
-                            .size(px(16.))
+                            .size(tokens::ICON_BAR)
                             .text_color(cx.theme().muted_foreground),
                     )
                     .child(
@@ -963,22 +964,19 @@ fn render_list_pane(
                 .child(
                     div()
                         .text_xs()
-                        .font_family("monospace")
+                        .font_family(tokens::MONO)
                         .text_color(cx.theme().muted_foreground)
                         .child(format!("{visible_count} / {total_count}")),
                 ),
         )
         .child(if visible_count == 0 {
-            v_flex()
-                .flex_1()
-                .items_center()
-                .justify_center()
-                .gap_2()
-                .text_sm()
-                .text_color(cx.theme().muted_foreground)
-                .child(Icon::new(IconName::Search).size_5())
-                .child("No extensions match this search")
-                .into_any_element()
+            chrome::empty_state(
+                IconName::Search,
+                "No extensions match",
+                "Try another word or filter.",
+                cx,
+            )
+            .into_any_element()
         } else {
             div()
                 .relative()

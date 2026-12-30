@@ -8,6 +8,7 @@ use ui::{
     v_flex,
 };
 use ui_common::chrome;
+use ui_common::tokens;
 
 use crate::handlers;
 use crate::screen::{KeybindingsWindow, Notice};
@@ -27,7 +28,7 @@ impl KeybindingsWindow {
                         .w_full()
                         .prefix(
                             Icon::new(IconName::Search)
-                                .size_4()
+                                .size(tokens::ICON_BUTTON)
                                 .text_color(theme.muted_foreground),
                         )
                         .appearance(true)
@@ -131,7 +132,7 @@ impl KeybindingsWindow {
                         .text_color(theme.foreground)
                         .child(
                             Icon::new(IconName::TriangleAlert)
-                                .size_4()
+                                .size(tokens::ICON_BUTTON)
                                 .text_color(color),
                         )
                         .child(div().flex_1().min_w_0().child(text))

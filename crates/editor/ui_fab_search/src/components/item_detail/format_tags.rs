@@ -59,7 +59,7 @@ impl RenderOnce for FormatTagsSection {
                         .child(
                             div()
                                 .text_xs()
-                                .font_bold()
+                                .font_semibold()
                                 .text_color(muted)
                                 .child("Compatible Formats"),
                         )
@@ -83,7 +83,13 @@ impl RenderOnce for FormatTagsSection {
                 el.child(
                     v_flex()
                         .gap_2()
-                        .child(div().text_xs().font_bold().text_color(muted).child("Tags"))
+                        .child(
+                            div()
+                                .text_xs()
+                                .font_semibold()
+                                .text_color(muted)
+                                .child("Tags"),
+                        )
                         .child(
                             div().flex().flex_row().flex_wrap().gap_2().children(
                                 self.tags.iter().map(|t| {

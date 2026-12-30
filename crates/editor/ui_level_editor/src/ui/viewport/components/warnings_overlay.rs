@@ -10,6 +10,7 @@ use std::{
     sync::{Arc, Mutex},
     time::Duration,
 };
+use ui_common::tokens;
 
 use gpui::{prelude::FluentBuilder as _, *};
 use ui::{
@@ -213,7 +214,7 @@ fn badge(severity: Severity, count: usize, cx: &App) -> impl IntoElement {
         .child(
             div()
                 .text_xs()
-                .font_family("monospace")
+                .font_family(tokens::MONO)
                 .text_color(color)
                 .child(count.to_string()),
         )
@@ -245,7 +246,7 @@ fn row(index: usize, entry: &Entry, cx: &App) -> impl IntoElement {
                 .pt(px(5.0))
                 .flex_shrink_0()
                 .text_xs()
-                .font_family("monospace")
+                .font_family(tokens::MONO)
                 .text_color(theme.muted_foreground.opacity(0.7))
                 .text_right()
                 .child((index + 1).to_string()),

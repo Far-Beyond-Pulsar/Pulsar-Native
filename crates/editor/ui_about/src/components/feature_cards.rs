@@ -1,5 +1,6 @@
 use gpui::*;
 use ui::{Icon, IconName, h_flex, v_flex};
+use ui_common::tokens;
 
 pub fn render_feature_cards(theme: &ui::Theme) -> impl IntoElement {
     h_flex()
@@ -15,7 +16,7 @@ pub fn render_feature_cards(theme: &ui::Theme) -> impl IntoElement {
                 .border_1()
                 .border_color(theme.border.opacity(0.5))
                 .items_center()
-                .child(Icon::new(IconName::Activity).size_5())
+                .child(Icon::new(IconName::Activity).size(tokens::ICON_BAR))
                 .child(
                     div()
                         .text_xs()
@@ -34,7 +35,7 @@ pub fn render_feature_cards(theme: &ui::Theme) -> impl IntoElement {
                 .border_1()
                 .border_color(theme.border.opacity(0.5))
                 .items_center()
-                .child(Icon::new(IconName::Code).size_5())
+                .child(Icon::new(IconName::Code).size(tokens::ICON_BAR))
                 .child(
                     div()
                         .text_xs()
@@ -53,7 +54,7 @@ pub fn render_feature_cards(theme: &ui::Theme) -> impl IntoElement {
                 .border_1()
                 .border_color(theme.border.opacity(0.5))
                 .items_center()
-                .child(Icon::new(IconName::Globe).size_5())
+                .child(Icon::new(IconName::Globe).size(tokens::ICON_BAR))
                 .child(
                     div()
                         .text_xs()

@@ -17,6 +17,8 @@ mod steps;
 
 use std::collections::{HashMap, HashSet};
 use std::time::Duration;
+use ui_common::chrome;
+use ui_common::tokens;
 
 use engine_state::build_config::{
     BuildConfiguration, ConfigId, PlatformFamily, TargetPlatform, build_configurations,
@@ -489,7 +491,7 @@ impl BuildConfiguratorWindow {
                     .items_center()
                     .child(
                         Icon::new(IconName::Search)
-                            .size(px(14.))
+                            .size(tokens::ICON_BUTTON)
                             .text_color(p.muted),
                     )
                     .child(
@@ -555,7 +557,7 @@ impl BuildConfiguratorWindow {
                                     )
                                     .child(
                                         Icon::new(config_icon(config))
-                                            .size(px(16.))
+                                            .size(tokens::ICON_BAR)
                                             .text_color(p.muted),
                                     )
                                     .child(
@@ -612,39 +614,21 @@ impl BuildConfiguratorWindow {
             .into_any_element()
     }
 
-    fn render_empty(&mut self, p: Palette, cx: &mut Context<Self>) -> gpui::AnyElement {
-        v_flex()
-            .flex_1()
-            .items_center()
-            .justify_center()
-            .gap_3()
-            .child(
-                Icon::new(IconName::Hammer)
-                    .size(px(40.))
-                    .text_color(p.muted),
-            )
-            .child(
-                div()
-                    .text_lg()
-                    .font_weight(gpui::FontWeight::SEMIBOLD)
-                    .child(t!("Build.Configurator.NoneTitle").to_string()),
-            )
-            .child(
-                div()
-                    .text_sm()
-                    .text_color(p.muted)
-                    .child(t!("Build.Configurator.NoneDescription").to_string()),
-            )
-            .child(
-                Button::new("bc-empty-new")
-                    .primary()
-                    .icon(IconName::Plus)
-                    .label(t!("Build.Configurator.Create").to_string())
-                    .on_click(
-                        cx.listener(|this, _, window, cx| this.new_configuration(window, cx)),
-                    ),
-            )
-            .into_any_element()
+    fn render_empty(&mut self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        chrome::empty_state(
+            IconName::Hammer,
+            t!("Build.Configurator.NoneTitle").to_string(),
+            t!("Build.Configurator.NoneDescription").to_string(),
+            cx,
+        )
+        .child(
+            Button::new("bc-empty-new")
+                .primary()
+                .icon(IconName::Plus)
+                .label(t!("Build.Configurator.Create").to_string())
+                .on_click(cx.listener(|this, _, window, cx| this.new_configuration(window, cx))),
+        )
+        .into_any_element()
     }
 
     fn render_editor(
@@ -663,7 +647,7 @@ impl BuildConfiguratorWindow {
             .border_color(p.border)
             .child(
                 Icon::new(config_icon(&config))
-                    .size(px(20.))
+                    .size(tokens::ICON_BAR)
                     .text_color(p.muted),
             )
             .child(
@@ -771,7 +755,7 @@ impl Render for BuildConfiguratorWindow {
         let sidebar = self.render_sidebar(p, cx);
         let main = match config {
             Some(config) => self.render_editor(config, p, cx),
-            None => self.render_empty(p, cx),
+            None => self.render_empty(cx),
         };
 
         // Below the title bar, which stays usable while a question is open.

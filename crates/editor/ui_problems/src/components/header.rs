@@ -12,6 +12,7 @@ use ui::{
     ActiveTheme as _, Icon, IconName, Sizable as _,
 };
 use ui_common::chrome;
+use ui_common::tokens;
 
 use crate::screen::ProblemsDrawer;
 use crate::utils::items::{self, TabCount};
@@ -60,7 +61,7 @@ pub fn render_header(
                     .cleanable()
                     .prefix(
                         Icon::new(IconName::Search)
-                            .size_3p5()
+                            .size(tokens::ICON_ROW)
                             .text_color(theme.muted_foreground),
                     ),
             ),

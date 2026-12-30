@@ -27,7 +27,7 @@ pub fn render_filter_bar(
         .child(
             div()
                 .text_xs()
-                .font_bold()
+                .font_semibold()
                 .text_color(muted_fg)
                 .child("Sort:"),
         )

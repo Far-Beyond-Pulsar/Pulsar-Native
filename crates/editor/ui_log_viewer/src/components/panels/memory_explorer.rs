@@ -40,6 +40,7 @@ use ui::{
 };
 use ui_common::chrome;
 use ui_common::in_task::InTask as _;
+use ui_common::tokens;
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum View {
@@ -950,7 +951,7 @@ impl MemoryExplorerPanel {
                             .children(group.stack.iter().enumerate().map(|(i, frame)| {
                                 div()
                                     .text_xs()
-                                    .font_family("monospace")
+                                    .font_family(tokens::MONO)
                                     .text_color(if frame == &group.label {
                                         theme.accent
                                     } else {
@@ -1603,7 +1604,7 @@ impl MemoryExplorerPanel {
                         div()
                             .flex_1()
                             .text_xs()
-                            .font_family("monospace")
+                            .font_family(tokens::MONO)
                             .text_color(theme.muted_foreground)
                             .child(format!(
                                 "{:#018x}  {}  {}",

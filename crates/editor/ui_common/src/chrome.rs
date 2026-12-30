@@ -1,15 +1,17 @@
-//! The frame every panel is built in: toolbars, headers, status bars and
-//! banners. A panel fills these in and never sets their height, padding,
+//! The frame every panel is built in: toolbars, headers, status bars, banners
+//! and what an empty panel says. A panel fills these in and never sets their height, padding,
 //! border or background itself, so all of them line up side by side.
 //!
 //! Three heights, one inset, one gap. A bar grows when its content wraps, and
-//! the last thing in it still has room below it. The pieces set no font: the
-//! text in them is the caller's.
+//! the last thing in it still has room below it. The bars and banners set no
+//! font: the text in them is the caller's.
 //!
 //! Every piece is a plain [`Div`], so ids, children and handlers go on as usual.
 
-use gpui::{div, px, App, Div, Hsla, Pixels, Styled};
-use ui::{h_flex, v_flex, ActiveTheme as _};
+use gpui::{div, px, App, Div, FontWeight, Hsla, ParentElement as _, Pixels, SharedString, Styled};
+use ui::{h_flex, v_flex, ActiveTheme as _, Icon, IconName};
+
+use crate::tokens;
 
 /// A panel's main toolbar: a medium control with a margin above and below.
 pub const TOOLBAR_HEIGHT: Pixels = px(40.);
@@ -82,6 +84,46 @@ pub fn banner(tone: Hsla) -> Div {
         .bg(tone.opacity(0.12))
         .border_b_1()
         .border_color(tone.opacity(0.35))
+}
+
+/// What a panel with nothing to show says: an icon, what is missing, and one
+/// line on what to do about it. A button that does it goes in as a child. Pass
+/// an empty `next` only when there is nothing to do but wait.
+pub fn empty_state(
+    icon: IconName,
+    title: impl Into<SharedString>,
+    next: impl Into<SharedString>,
+    cx: &App,
+) -> Div {
+    let theme = cx.theme();
+    let next: SharedString = next.into();
+    v_flex()
+        .flex_1()
+        .size_full()
+        .items_center()
+        .justify_center()
+        .gap_2()
+        .p_4()
+        .text_center()
+        .child(
+            Icon::new(icon)
+                .size(tokens::ICON_LARGE)
+                .text_color(theme.muted_foreground),
+        )
+        .child(
+            div()
+                .text_sm()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(theme.foreground)
+                .child(title.into()),
+        )
+        .children((!next.is_empty()).then(|| {
+            div()
+                .max_w(px(420.))
+                .text_xs()
+                .text_color(theme.muted_foreground)
+                .child(next)
+        }))
 }
 
 #[cfg(test)]
