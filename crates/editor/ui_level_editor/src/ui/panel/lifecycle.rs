@@ -365,9 +365,10 @@ impl LevelEditorPanel {
                         // the UI keeps answering while a big level binds. This
                         // also copies staged textures to the GPU: they count as
                         // pending work, and an idle renderer draws no frame
-                        // that would copy them.
+                        // that would copy them. So do textures that arrived
+                        // coarse behind a full upload queue and still grow.
                         engine_backend::scene::pump_assets(&scene_db);
-                        if !scene_db.read_traced().world.asset_work_pending() {
+                        if !engine_backend::scene::assets_settling(&scene_db) {
                             break;
                         }
                         if std::time::Instant::now() >= deadline {

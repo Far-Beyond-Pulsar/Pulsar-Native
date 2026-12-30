@@ -234,6 +234,27 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
     report
 }
 
+/// Whether [`pump_assets`] has more to do before the scene shows everything as
+/// it should: asset work, or a texture that arrived coarse and still grows. A
+/// loop that waits for a level ends on this.
+pub fn assets_settling(shared: &SharedScene) -> bool {
+    let scene = shared.read_traced();
+    #[cfg(feature = "render")]
+    if textures_settling(&scene) {
+        return true;
+    }
+    scene.world.asset_work_pending()
+}
+
+/// Whether textures `scene` shows still wait to change their detail.
+#[cfg(feature = "render")]
+pub fn textures_settling(scene: &pulsar_scenedb::SceneDb) -> bool {
+    scene
+        .world
+        .gpu_mirror()
+        .is_some_and(helio_component::texture_assets::detail_pending)
+}
+
 /// Assets settled: logs the most the loads in flight took, once per new height.
 fn note_load_peak() {
     static TOLD: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
