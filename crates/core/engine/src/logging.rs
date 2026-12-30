@@ -388,3 +388,39 @@ where
         writeln!(writer)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine_fs::crash_reports::{self, ReportKind};
+    use std::time::{Duration, Instant};
+    use tracing_subscriber::prelude::*;
+
+    #[test]
+    fn a_background_job_that_panics_makes_a_report_and_is_announced() {
+        let appdata = tempfile::tempdir().expect("a temporary folder");
+        let run = crash_reports::Run {
+            stamp: "now".into(),
+            version: "test".into(),
+            log: appdata.path().join("engine.log"),
+        };
+        crash_reports::start(appdata.path(), run);
+        // The job runs on another thread, so for all of them.
+        tracing_subscriber::registry()
+            .with(SurvivedPanicLayer)
+            .init();
+        editor_task_queue::pools::spawn_background(|| panic!("a job of the test"));
+
+        let start = Instant::now();
+        while !crash_reports::take_panic_announcement() {
+            assert!(start.elapsed() < Duration::from_secs(20), "it is told");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let reports = crash_reports::reports();
+        let report = reports.iter().find(|r| r.kind == ReportKind::SurvivedPanic);
+        let summary = &report.expect("there is a report").summary;
+        assert!(summary.contains("a job of the test"), "{summary}");
+        assert!(summary.contains("logging.rs"), "{summary}");
+        assert!(!crash_reports::take_panic_announcement(), "told once");
+    }
+}
