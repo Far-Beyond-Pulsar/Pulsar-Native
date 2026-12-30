@@ -10,6 +10,9 @@ RUN dnf -y -q --enablerepo=powertools install \
         clang-devel \
         fontconfig-devel \
         libX11-devel \
+        libXcursor \
+        libXi \
+        libXrandr \
         libxkbcommon-x11-devel \
         lld \
         mesa-vulkan-drivers \

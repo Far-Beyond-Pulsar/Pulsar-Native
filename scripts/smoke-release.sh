@@ -75,7 +75,8 @@ editor=$!
 
 fail() {
   # The lines that say what happened, then the end of the log.
-  grep -aE "ERROR|panicked at" "$log" | grep -av "Slow UI work\|UI thread" | head -40 | cut -c1-400 >&2 || true
+  # A panic's message is on the line after its place.
+  grep -aE -A1 "ERROR|panicked at" "$log" | grep -av "Slow UI work\|UI thread" | head -40 | cut -c1-400 >&2 || true
   echo "..." >&2
   tail -40 "$log" | cut -c1-400 >&2
   echo "$1" >&2
