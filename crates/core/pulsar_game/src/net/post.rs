@@ -180,6 +180,7 @@ impl TickLoop {
                 dedicated: true,
             },
             started: Instant::now(),
+            told: super::session::Told::Nothing,
         }));
         Ok(())
     }

@@ -563,6 +563,15 @@ impl Server {
         game.note_ended(destroyed);
     }
 
+    /// The session ends: every player leaves the level.
+    pub fn part_all(&mut self, driver: &mut ScriptDriver) {
+        let players: Vec<_> = self.players.keys().copied().collect();
+        self.players.clear();
+        for player in players {
+            driver.part_with(PlayerId::from(player));
+        }
+    }
+
     /// Tell the players, and wait until that is sent.
     pub fn close(&mut self) {
         self.orders = None;

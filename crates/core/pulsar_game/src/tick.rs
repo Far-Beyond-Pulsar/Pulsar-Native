@@ -756,6 +756,15 @@ impl TickLoop {
                     Some(level) => self.request_level(level),
                     None => tracing::warn!("game::restart_level: no level is loaded"),
                 },
+                HostRequest::HostSession {
+                    port,
+                    password,
+                    level,
+                } => self.host_session(port, &password, &level),
+                HostRequest::JoinSession { address, password } => {
+                    self.join_session(&address, &password, None);
+                }
+                HostRequest::LeaveSession(level) => self.leave_session(&level),
                 HostRequest::Quit => {
                     tracing::info!("The game asked to quit");
                     self.control.request_quit();

@@ -3,7 +3,7 @@
 use std::io::Cursor;
 use std::sync::OnceLock;
 
-use rodio::{Decoder, OutputStreamBuilder, Sink, mixer::Mixer};
+use rodio::{Decoder, DeviceSinkBuilder, Player, mixer::Mixer};
 
 const BUILD_SUCCESS_SOUND: &[u8] = include_bytes!(concat!(
     env!("CARGO_MANIFEST_DIR"),
@@ -18,7 +18,7 @@ const BUILD_ERROR_SOUND: &[u8] = include_bytes!(concat!(
 /// Pulsar-Native#2659): played at -10 dB, both cues are as loud at one volume.
 const SUCCESS_GAIN: f32 = 0.316;
 
-/// The default output's mixer. The `OutputStream` itself cannot live in a
+/// The default output's mixer. The device's sink itself cannot live in a
 /// static: on macOS its CoreAudio stream is not `Send`. It is opened once and
 /// leaked, as a static would keep it, so the mixer keeps playing.
 static OUTPUT_MIXER: OnceLock<Option<Mixer>> = OnceLock::new();
@@ -70,7 +70,7 @@ fn play(sound: &'static [u8], gain: f32) {
         move || {
             let Some(mixer) = OUTPUT_MIXER
                 .get_or_init(|| {
-                    let stream = OutputStreamBuilder::open_default_stream().ok()?;
+                    let stream = DeviceSinkBuilder::open_default_sink().ok()?;
                     let mixer = stream.mixer().clone();
                     std::mem::forget(stream);
                     Some(mixer)
@@ -89,10 +89,10 @@ fn play(sound: &'static [u8], gain: f32) {
                 }
             };
 
-            let sink = Sink::connect_new(mixer);
-            sink.set_volume(volume() * gain);
-            sink.append(decoder);
-            sink.detach();
+            let player = Player::connect_new(mixer);
+            player.set_volume(volume() * gain);
+            player.append(decoder);
+            player.detach();
         },
     );
 }
