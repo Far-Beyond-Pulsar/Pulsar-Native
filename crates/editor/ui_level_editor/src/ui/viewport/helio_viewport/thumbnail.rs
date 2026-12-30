@@ -435,12 +435,7 @@ fn write_thumbnail(path: &Path, thumbnail: Thumbnail) {
         .write_to(&mut png, image::ImageFormat::Png)
         .map_err(|e| e.to_string())
         .and_then(|()| {
-            // A remote project's provider has no atomic replace.
-            if engine_fs::virtual_fs::is_remote() || engine_fs::is_cloud_path(path) {
-                engine_fs::virtual_fs::write_file(path, png.get_ref())
-            } else {
-                engine_fs::virtual_fs::write_file_atomically(path, png.get_ref())
-            }
+            engine_fs::virtual_fs::save_file(path, png.get_ref())
             .map_err(|e| e.to_string())
         });
     match saved {

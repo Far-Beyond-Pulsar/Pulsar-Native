@@ -58,7 +58,7 @@ fn save_layout(layout: GitLayout) {
         GitLayout::Tree => "tree",
         GitLayout::Desktop => "desktop",
     };
-    let _ = LocalFsProvider::new().write_file(
+    let _ = LocalFsProvider::new().write_file_atomically(
         &path,
         serde_json::json!({ "layout": name }).to_string().as_bytes(),
     );

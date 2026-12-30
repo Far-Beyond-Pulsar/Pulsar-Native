@@ -1,3 +1,4 @@
+use engine_fs::{FsProvider as _, LocalFsProvider};
 use serde::{Deserialize, Serialize};
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -112,18 +113,12 @@ impl EngineSettings {
         }
     }
 
-    // std::fs allowed: the engine's own per-user config file, outside any project
-    #[expect(clippy::disallowed_methods)]
     /// Save settings to the given path, creating parent directories if needed.
     pub fn save(&self, path: &Path) {
-        if let Some(parent) = path.parent() {
-            if let Err(e) = fs::create_dir_all(parent) {
-                tracing::error!("Failed to create config directory: {e}");
-                return;
-            }
-        }
         let toml = toml::to_string_pretty(self).expect("Failed to serialize settings");
-        if let Err(e) = fs::write(path, toml) {
+        // Not through `virtual_fs`, which can be a remote project's.
+        let disk = LocalFsProvider::new();
+        if let Err(e) = disk.write_file_atomically(path, toml.as_bytes()) {
             tracing::error!("Failed to write settings: {e}");
         }
     }
