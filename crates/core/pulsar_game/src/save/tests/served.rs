@@ -82,8 +82,10 @@ fn a_server_program_goes_on_with_its_world() {
         .spawn()
         .unwrap();
     let give_up = Instant::now() + Duration::from_secs(60);
-    let is_taken = || pulsar_world_store::open(&world.display().to_string()).is_err();
-    while !is_taken() {
+    // Its log says that it has the file. To try to open the file would be to
+    // compete for it: two that open it at once can keep each other out.
+    let log = dir.path().join("world.db-wal");
+    while !log.exists() {
         assert!(Instant::now() < give_up, "it did not start");
         std::thread::sleep(Duration::from_millis(50));
     }

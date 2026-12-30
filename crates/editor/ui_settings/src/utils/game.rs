@@ -34,13 +34,17 @@ pub const LEVELS: &str = "levels";
 pub const ONLY_USED_PACKAGE_FILES: &str = "only_used_package_files";
 /// Whether levels load behind a loading screen; absent means they do.
 pub const LOADING_SCREEN: &str = "loading_screen";
+/// The files a packaged game ships although nothing names them (a JSON array
+/// of project paths and patterns).
+pub const ALWAYS_INCLUDE: &str = "always_include";
 /// The keys of the page.
-const KEYS: [&str; 5] = [
+const KEYS: [&str; 6] = [
     STARTUP_LEVEL,
     GAME_INSTANCE,
     LOADING_SCREEN,
     LEVELS,
     ONLY_USED_PACKAGE_FILES,
+    ALWAYS_INCLUDE,
 ];
 
 /// What the default level row shows.
@@ -133,8 +137,36 @@ impl GameSettings {
 
     /// The levels the game ships besides the default level, as edited.
     pub fn levels(&self) -> Vec<String> {
+        self.list(LEVELS)
+    }
+
+    /// The files and patterns the game always ships, as edited.
+    pub fn always_include(&self) -> Vec<String> {
+        self.list(ALWAYS_INCLUDE)
+    }
+
+    /// Always ship what `entry` names; `false` when it is empty or there.
+    pub fn add_always_include(&mut self, entry: &str) -> bool {
+        let entry = entry.trim().replace('\\', "/");
+        let mut entries = self.always_include();
+        if entry.is_empty() || entries.contains(&entry) {
+            return false;
+        }
+        entries.push(entry);
+        self.set_list(ALWAYS_INCLUDE, entries);
+        true
+    }
+
+    /// Take `entry` off the files that always ship.
+    pub fn remove_always_include(&mut self, entry: &str) {
+        let mut entries = self.always_include();
+        entries.retain(|held| held != entry);
+        self.set_list(ALWAYS_INCLUDE, entries);
+    }
+
+    fn list(&self, key: &str) -> Vec<String> {
         self.edited
-            .get(LEVELS)
+            .get(key)
             .and_then(Value::as_array)
             .map(|list| {
                 list.iter()
@@ -151,7 +183,7 @@ impl GameSettings {
         let mut levels = self.levels();
         if !levels.contains(&level) {
             levels.push(level);
-            self.set_levels(levels);
+            self.set_list(LEVELS, levels);
         }
     }
 
@@ -159,16 +191,16 @@ impl GameSettings {
     pub fn remove_level(&mut self, level: &str) {
         let mut levels = self.levels();
         levels.retain(|held| held != level);
-        self.set_levels(levels);
+        self.set_list(LEVELS, levels);
     }
 
-    fn set_levels(&mut self, levels: Vec<String>) {
-        if levels.is_empty() {
-            self.edited.shift_remove(LEVELS);
+    fn set_list(&mut self, key: &str, entries: Vec<String>) {
+        if entries.is_empty() {
+            self.edited.shift_remove(key);
         } else {
             self.edited.insert(
-                LEVELS.into(),
-                Value::Array(levels.into_iter().map(Value::String).collect()),
+                key.into(),
+                Value::Array(entries.into_iter().map(Value::String).collect()),
             );
         }
     }
@@ -391,6 +423,15 @@ pub fn rows() -> Vec<SettingInfo> {
              is then missing from it. Off: every file of every package ships.",
             4,
         ),
+        row(
+            ALWAYS_INCLUDE,
+            "Always Include",
+            "Files the game ships even if no level, class or asset names them: add those that a \
+             script finds by a name it puts together, and those that Rust code names. An entry is \
+             the project path of a file or folder, or a pattern such as assets/doors/door_*.png \
+             or assets/ui/**.",
+            5,
+        ),
     ]
 }
 
@@ -421,6 +462,25 @@ mod tests {
         assert!(!pulsar_content::read_project_file(dir.path())
             .unwrap()
             .contains_key("levels"));
+    }
+
+    #[test]
+    fn the_always_include_list_is_what_the_packager_reads() {
+        let dir = project("{}");
+        let mut game = GameSettings::load(dir.path());
+        assert!(game.add_always_include(" assets\\ui/** "));
+        assert!(!game.add_always_include("assets/ui/**") && !game.add_always_include(" "));
+        assert!(game.add_always_include("data/items.csv"));
+        game.save().unwrap();
+        let read = || {
+            let bytes = std::fs::read(dir.path().join("Pulsar/project.json")).unwrap();
+            pulsar_content::ProjectSettings::from_json(&bytes).unwrap()
+        };
+        assert_eq!(read().always_include, ["assets/ui/**", "data/items.csv"]);
+        game.remove_always_include("assets/ui/**");
+        game.remove_always_include("data/items.csv");
+        game.save().unwrap();
+        assert!(file(&dir).get(ALWAYS_INCLUDE).is_none());
     }
 
     fn project(json: &str) -> tempfile::TempDir {

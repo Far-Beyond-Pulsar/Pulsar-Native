@@ -205,7 +205,7 @@ impl LegacyMigration {
         if self.remaining.is_empty() {
             let _ = virtual_fs::delete_path(&path);
         } else if let Ok(bytes) = serde_json::to_vec_pretty(&self.remaining) {
-            let _ = virtual_fs::write_file(&path, &bytes);
+            let _ = virtual_fs::save_file(&path, &bytes);
         }
     }
 }
