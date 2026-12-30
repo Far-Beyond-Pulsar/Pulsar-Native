@@ -168,6 +168,14 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
             warn_bytes: 512 * MIB,
         },
     ),
+    // What games played from the project write with the File I/O nodes
+    // (`pulsar_std`'s `file_io`).
+    at(
+        "files",
+        Policy::UserData {
+            warn_bytes: 512 * MIB,
+        },
+    ),
     // Project prompt templates are authored data, like the saved chats.
     at(
         "commands",

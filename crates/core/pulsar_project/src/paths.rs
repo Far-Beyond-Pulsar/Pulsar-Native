@@ -42,7 +42,7 @@ pub const LEGACY_TOOLCHAIN: &str = "rust-toolchain";
 pub const LOCAL_PLUGINS_DIR: &str = "extensions";
 
 /// The `.gitignore` lines a project needs: build output, the per-machine
-/// generated trees, the fetched packages and the saves of games played in the editor. Added when
+/// generated trees, the fetched packages, and the saves and files of games played in the editor. Added when
 /// missing; the file is otherwise the user's.
 pub const IGNORED: &[&str] = &[
     "/target/",
@@ -50,6 +50,7 @@ pub const IGNORED: &[&str] = &[
     "/.pulsar/build/",
     "/.pulsar/packages/",
     "/.pulsar/saves/",
+    "/.pulsar/files/",
     "/.pulsar/player_graphics.json",
     "/.pulsar/player_keys.json",
 ];
