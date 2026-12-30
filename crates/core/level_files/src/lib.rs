@@ -19,6 +19,7 @@ mod index;
 mod journal;
 mod lock;
 mod object;
+mod one_file;
 mod order;
 mod outside;
 mod regions;
@@ -33,11 +34,12 @@ use serde_json::Value;
 
 pub use convert::{
     convert_to_one_file, ensure_no_objects, make_new_split, new_id, save_one_file,
-    split_into_regions, write_one_file, Converted,
+    split_into_regions, write_one_file, Converted, SavedOneFile,
 };
 pub use heads::{stamp_of, Heads};
 pub use index::Index;
 pub use object::{is_unique_id, Descriptor};
+pub use one_file::FileVersion;
 pub use outside::{Changed, Outside, Stamps, Unsaved};
 pub use regions::{
     read_in_part, regions_of, ClosedRegions, ReadFiles, ReadInPart, ReadSome, Region, RegionSize,
@@ -63,6 +65,13 @@ pub enum Problem {
     NoParent { id: String, parent: String },
     /// It is under itself. As [`Self::NoParent`].
     UnderItself { id: String, parent: String },
+    /// In a level in one file: an object before it has the same id, so it is
+    /// `own` now.
+    SharedId {
+        id: String,
+        name: String,
+        own: String,
+    },
 }
 
 impl fmt::Display for Problem {
@@ -85,6 +94,10 @@ impl fmt::Display for Problem {
             Self::UnderItself { id, parent } => {
                 write!(out, "The object {id} is under itself, through {parent}")
             }
+            Self::SharedId { id, name, own } => write!(
+                out,
+                "Two objects have the id {id}: the later one, {name}, is {own} now"
+            ),
         }
     }
 }
@@ -95,6 +108,8 @@ pub struct Read {
     pub level: Value,
     /// What a save compares with; `None` for a level in one file.
     pub split: Option<SplitLevel>,
+    /// What a save of a level in one file compares with; `None` for a split one.
+    pub file: Option<FileVersion>,
     pub problems: Vec<Problem>,
 }
 
@@ -201,12 +216,15 @@ pub(crate) fn header_was_read() {
 
 /// [`read`] for who holds the level's lock or has waited for a save already.
 fn read_files(path: &Path) -> Result<Read> {
-    let level: Value = serde_json::from_slice(&virtual_fs::read_file(path)?)?;
+    let text = virtual_fs::read_file(path)?;
+    let mut level: Value = serde_json::from_slice(&text)?;
     if !is_split(&level) {
+        let problems = one_file::put_right(&text, &mut level);
         return Ok(Read {
             level,
             split: None,
-            problems: Vec::new(),
+            file: Some(FileVersion::of(&text)),
+            problems,
         });
     }
     #[cfg(test)]
@@ -221,16 +239,28 @@ fn read_files(path: &Path) -> Result<Read> {
     Ok(Read {
         level,
         split: Some(split),
+        file: None,
         problems,
     })
 }
 
-/// [`read`] for who needs the file's text: of a level in one file exactly what
-/// it holds. It writes and waits like that one: not for the UI thread.
+/// What the file of the level `path`, which is in one file, holds now. `None` when
+/// there is none, or the level is split.
+pub fn file_version(path: &Path) -> Result<Option<FileVersion>> {
+    if !virtual_fs::is_file(path) {
+        return Ok(None);
+    }
+    let text = virtual_fs::read_file(path)?;
+    let is_split = std::str::from_utf8(&text).is_ok_and(is_split_text);
+    Ok((!is_split).then(|| FileVersion::of(&text)))
+}
+
+/// [`read`] for who needs the file's text: of a level in one file that is in order
+/// exactly what it holds. It writes and waits like that one: not for the UI thread.
 pub fn read_text(path: &Path) -> Result<String> {
     journal::recover(path)?;
     let text = virtual_fs::read_to_string(path)?;
-    if !is_split_text(&text) {
+    if !is_split_text(&text) && one_file::is_right(&text) {
         return Ok(text);
     }
     let read = read(path)?;
@@ -248,7 +278,8 @@ pub(crate) fn text(value: &Value) -> Result<Vec<u8>> {
     Ok(text)
 }
 
-pub(crate) fn sorted(value: &Value) -> Value {
+/// `value` with the keys of all its objects in order.
+pub fn sorted(value: &Value) -> Value {
     match value {
         Value::Object(map) => {
             let mut entries: Vec<_> = map.iter().collect();

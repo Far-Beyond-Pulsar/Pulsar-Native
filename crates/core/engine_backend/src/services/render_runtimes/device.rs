@@ -173,6 +173,19 @@ fn memory_hints(
     }
 }
 
+/// What a person can do when no graphics card here can draw, for the message
+/// that a host shows instead of its window.
+pub fn no_gpu_advice() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "It needs a graphics card with Metal.\n\nInstall the newest version of macOS and try again. \
+         If that does not help, this computer's graphics card may be too old."
+    } else {
+        "It needs a graphics card with Vulkan or, on Windows, Direct3D 12.\n\nInstall the newest \
+         graphics driver from the maker of the card (NVIDIA, AMD or Intel), restart the computer \
+         and try again. If that does not help, the graphics card may be too old."
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

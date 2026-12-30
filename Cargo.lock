@@ -3978,6 +3978,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_shell",
  "rust-i18n",
+ "rustix 0.38.44",
  "serde_json",
  "smol",
  "tracing",
@@ -4176,6 +4177,7 @@ dependencies = [
  "pulsar_scene_model",
  "pulsar_script_object_model",
  "pulsar_settings",
+ "pulsar_solids",
  "pulsar_traits",
  "pulsar_world_registry",
  "rayon",
@@ -5041,6 +5043,7 @@ dependencies = [
  "helio-pass-foliage-gbuffer",
  "helio-pass-foliage-place",
  "helio-scene-join",
+ "helio-tasks",
  "helio_component",
  "pulsar_air",
  "pulsar_component_lifecycle",
@@ -5049,6 +5052,7 @@ dependencies = [
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
+ "pulsar_solids",
  "pulsar_treads",
  "pulsar_world_registry",
  "scenedb_api",
@@ -5104,9 +5108,11 @@ dependencies = [
  "pollster 0.4.0",
  "pulsar_air",
  "pulsar_class",
+ "pulsar_content",
  "pulsar_events",
  "pulsar_plugins",
  "pulsar_settings",
+ "pulsar_solids",
  "pulsar_world_registry",
  "rust-i18n",
  "scenedb_api",
@@ -6069,7 +6075,6 @@ dependencies = [
  "serde",
  "serde_json",
  "url",
- "zed-reqwest",
 ]
 
 [[package]]
@@ -10319,6 +10324,7 @@ dependencies = [
  "pulsar_solids",
  "pulsar_treads",
  "pulsar_world_registry",
+ "rayon",
  "rust-i18n",
  "scenedb_api",
  "serde_json",
@@ -15136,7 +15142,6 @@ dependencies = [
  "reqwest",
  "rfd",
  "rust-embed",
- "rustix 0.38.44",
  "rustls",
  "scenedb_api",
  "serde",
@@ -15246,6 +15251,7 @@ dependencies = [
  "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_project",
+ "pulsar_project_trust",
  "pulsar_reflection",
  "pulsar_scene",
  "pulsar_scene_model",
@@ -15345,6 +15351,14 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
+]
+
+[[package]]
+name = "pulsar_keyframes"
+version = "0.1.0"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -15485,6 +15499,7 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "git2",
+ "globset",
  "helio_component",
  "installed_plugins",
  "level_files",
@@ -15560,6 +15575,7 @@ dependencies = [
  "pulsar_install_layout",
  "pulsar_language",
  "pulsar_plugins",
+ "pulsar_project_trust",
  "pulsar_script_codegen",
  "pulsar_script_vm",
  "serde",
@@ -15570,6 +15586,17 @@ dependencies = [
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "urlencoding",
+]
+
+[[package]]
+name = "pulsar_project_trust"
+version = "0.1.0"
+dependencies = [
+ "engine_fs",
+ "pulsar_install_layout",
+ "serde",
+ "serde_json",
+ "tempfile",
 ]
 
 [[package]]
@@ -15627,6 +15654,7 @@ dependencies = [
  "glam 0.33.12",
  "hashbrown 0.16.1",
  "inventory",
+ "pulsar_plugins",
  "pulsar_reflection",
  "scenedb_api",
  "serde",
@@ -18402,6 +18430,7 @@ dependencies = [
 name = "sequencer_format"
 version = "0.1.0"
 dependencies = [
+ "pulsar_keyframes",
  "serde",
  "serde_json",
 ]
@@ -19180,7 +19209,7 @@ dependencies = [
 [[package]]
 name = "solid-fbx"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=440a2f16c6bf03d3b67c0405a45df83224a05987#440a2f16c6bf03d3b67c0405a45df83224a05987"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=385e931edb142a522781dddae0713e5c922c3be3#385e931edb142a522781dddae0713e5c922c3be3"
 dependencies = [
  "flate2",
  "glam 0.33.12",
@@ -19191,7 +19220,7 @@ dependencies = [
 [[package]]
 name = "solid-gltf"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=440a2f16c6bf03d3b67c0405a45df83224a05987#440a2f16c6bf03d3b67c0405a45df83224a05987"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=385e931edb142a522781dddae0713e5c922c3be3#385e931edb142a522781dddae0713e5c922c3be3"
 dependencies = [
  "base64 0.22.1",
  "glam 0.33.12",
@@ -19204,7 +19233,7 @@ dependencies = [
 [[package]]
 name = "solid-obj"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=440a2f16c6bf03d3b67c0405a45df83224a05987#440a2f16c6bf03d3b67c0405a45df83224a05987"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=385e931edb142a522781dddae0713e5c922c3be3#385e931edb142a522781dddae0713e5c922c3be3"
 dependencies = [
  "glam 0.33.12",
  "solid-rs",
@@ -19213,7 +19242,7 @@ dependencies = [
 [[package]]
 name = "solid-rs"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=440a2f16c6bf03d3b67c0405a45df83224a05987#440a2f16c6bf03d3b67c0405a45df83224a05987"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=385e931edb142a522781dddae0713e5c922c3be3#385e931edb142a522781dddae0713e5c922c3be3"
 dependencies = [
  "glam 0.33.12",
  "serde",
@@ -19223,7 +19252,7 @@ dependencies = [
 [[package]]
 name = "solid-unreal"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=440a2f16c6bf03d3b67c0405a45df83224a05987#440a2f16c6bf03d3b67c0405a45df83224a05987"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=385e931edb142a522781dddae0713e5c922c3be3#385e931edb142a522781dddae0713e5c922c3be3"
 dependencies = [
  "bitflags 2.13.3",
  "flate2",
@@ -19237,7 +19266,7 @@ dependencies = [
 [[package]]
 name = "solid-usd"
 version = "0.1.0"
-source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=440a2f16c6bf03d3b67c0405a45df83224a05987#440a2f16c6bf03d3b67c0405a45df83224a05987"
+source = "git+https://github.com/Far-Beyond-Pulsar/Solid3D?rev=385e931edb142a522781dddae0713e5c922c3be3#385e931edb142a522781dddae0713e5c922c3be3"
 dependencies = [
  "glam 0.33.12",
  "lz4_flex",
@@ -19498,6 +19527,7 @@ dependencies = [
  "rust-i18n",
  "serde_json",
  "sprite_format",
+ "tempfile",
  "tracing",
  "ui",
  "ui_common",
@@ -21616,6 +21646,7 @@ dependencies = [
  "markup5ever_rcdom",
  "mathjax-svg-rs",
  "mermaid-rs-renderer",
+ "naga",
  "notify",
  "num-traits",
  "once_cell",
@@ -21886,6 +21917,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_findings",
+ "pulsar_keyframes",
  "pulsar_localization",
  "pulsar_plugins",
  "pulsar_reflection",
@@ -23930,6 +23962,7 @@ version = "0.1.1"
 dependencies = [
  "engine_fs",
  "pulsar_findings",
+ "pulsar_keyframes",
  "pulsar_reflection",
  "serde",
  "serde_json",
@@ -23960,6 +23993,7 @@ dependencies = [
  "pulsar_component_lifecycle",
  "pulsar_events",
  "pulsar_findings",
+ "pulsar_keyframes",
  "pulsar_localization",
  "pulsar_plugins",
  "pulsar_reflection",

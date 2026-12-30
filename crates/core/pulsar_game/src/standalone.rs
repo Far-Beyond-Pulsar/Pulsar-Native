@@ -236,9 +236,27 @@ impl LaunchOptions {
     }
 }
 
+/// Make rayon's pool of this program the engine's, before anything uses it: a
+/// job that panics is then given up and logged, where rayon's own pool ends
+/// the program. A game library has a pool besides the editor's.
+pub(crate) fn own_compute_pool() {
+    // A browser has no threads to start.
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            if let Err(error) = editor_task_queue::pools::install_rayon_global(None) {
+                // In the editor's own process, and in tests.
+                tracing::debug!("{error}");
+            }
+        });
+    }
+}
+
 /// Find and install the game's content: `options.content` when given,
 /// else [`ContentRoot::discover`].
 pub fn install_content(options: &LaunchOptions) -> Result<ContentRoot, String> {
+    own_compute_pool();
     let content = match &options.content {
         Some(dir) => {
             ContentRoot::open(dir).map_err(|e| format!("--content {}: {e}", dir.display()))?

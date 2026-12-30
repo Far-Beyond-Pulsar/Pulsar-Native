@@ -21,7 +21,7 @@ disallowed-methods = [
     # Files and folders.
     { path = "std::fs::read", reason = "use engine_fs::virtual_fs::read_file" },
     { path = "std::fs::read_to_string", reason = "use engine_fs::virtual_fs::read_to_string" },
-    { path = "std::fs::write", reason = "use engine_fs::virtual_fs::write_file (or write_file_atomically)" },
+    { path = "std::fs::write", reason = "use engine_fs::virtual_fs::save_file (or write_file for what can be made again)" },
     { path = "std::fs::copy", reason = "use engine_fs::virtual_fs::copy" },
     { path = "std::fs::rename", reason = "use engine_fs::virtual_fs::rename" },
     { path = "std::fs::remove_file", reason = "use engine_fs::virtual_fs::delete_path" },
@@ -57,7 +57,7 @@ disallowed-methods = [
     # The same through tokio. `engine_fs` is synchronous: call it on a blocking task.
     { path = "tokio::fs::read", reason = "use engine_fs::virtual_fs::read_file on a blocking task" },
     { path = "tokio::fs::read_to_string", reason = "use engine_fs::virtual_fs::read_to_string on a blocking task" },
-    { path = "tokio::fs::write", reason = "use engine_fs::virtual_fs::write_file (or write_file_atomically) on a blocking task" },
+    { path = "tokio::fs::write", reason = "use engine_fs::virtual_fs::save_file (or write_file for what can be made again) on a blocking task" },
     { path = "tokio::fs::copy", reason = "use engine_fs::virtual_fs::copy on a blocking task" },
     { path = "tokio::fs::rename", reason = "use engine_fs::virtual_fs::rename on a blocking task" },
     { path = "tokio::fs::remove_file", reason = "use engine_fs::virtual_fs::delete_path on a blocking task" },

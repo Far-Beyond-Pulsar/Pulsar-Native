@@ -150,7 +150,7 @@ impl LevelEditorPanel {
                             starter.install_assets(root);
                         }
                         if let Some(bytes) = starter.level.as_deref() {
-                            engine_fs::virtual_fs::write_file(&prepare_path, bytes).map_err(
+                            engine_fs::virtual_fs::save_file(&prepare_path, bytes).map_err(
                                 |e| format!("Failed to write embedded default level: {e}"),
                             )?;
                         } else {
@@ -270,12 +270,16 @@ impl LevelEditorPanel {
                         Some(level) => level.known()?,
                         None => None,
                     };
+                    let known_file = continued.as_ref().and_then(|level| level.file.clone());
                     let mut prepared = match (load_path, unsaved) {
                         (Some(path), Some(contents)) => {
                             let mut prepared =
                                 level_io::prepare_level_contents_for_hydration(contents, &path)?;
                             if let Some(known) = known {
                                 prepared.compare_with(known);
+                            }
+                            if let Some(known) = known_file {
+                                prepared.compare_with_file(known);
                             }
                             if let Some(level) = &continued {
                                 prepared.deleted.clone_from(&level.deleted);
@@ -798,7 +802,11 @@ impl LevelEditorPanel {
                     });
                 }
                 // A refused command's notice needs a window too, whichever panel ran it.
-                if poll_state.read().scene.pending_notice.is_some() {
+                let asked = {
+                    let state = poll_state.read();
+                    state.scene.pending_notice.is_some() || state.scene.pending_ask.is_some()
+                };
+                if asked {
                     cx.update(|cx| {
                         let _ = this.update(cx, |_, cx| cx.notify());
                     });
