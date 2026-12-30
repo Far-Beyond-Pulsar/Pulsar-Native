@@ -11,9 +11,9 @@ use plugin_editor_api::{EditorMenu, EditorMenuStrip};
 use rust_i18n::t;
 
 use crate::ui::actions::{
-    AddObjectOfType, ConvertToOneFile, DeleteObject, DuplicateObject, FocusSelected, NewScene,
-    OpenEnvironmentConfig, OpenHighResScreenshot, OpenScene, SaveScene, SaveSceneAs,
-    SplitIntoRegions, ToggleCameraModeSelector, ToggleGrid, ToggleViewportOptions,
+    AddObjectOfType, ConvertToOneFile, Copy, Cut, DeleteObject, DuplicateObject, FocusSelected,
+    NewScene, OpenEnvironmentConfig, OpenHighResScreenshot, OpenScene, Paste, SaveScene,
+    SaveSceneAs, SplitIntoRegions, ToggleCameraModeSelector, ToggleGrid, ToggleViewportOptions,
 };
 use crate::LevelEditorState;
 
@@ -33,6 +33,13 @@ impl LevelEditorMenus {
                         Some(state.scene.history().clone() as _),
                     )
                     .separator()
+                    .action_if(t!("LevelEditor.Menu.Cut"), Cut, selected)
+                    .action_if(t!("LevelEditor.Menu.Copy"), Copy, selected)
+                    .action_if(
+                        t!("LevelEditor.Menu.Paste"),
+                        Paste,
+                        crate::scene_edit::clipboard::has_content(),
+                    )
                     .action_if(t!("LevelEditor.Menu.Duplicate"), DuplicateObject, selected)
                     .action_if(t!("LevelEditor.Menu.Delete"), DeleteObject, selected),
             )

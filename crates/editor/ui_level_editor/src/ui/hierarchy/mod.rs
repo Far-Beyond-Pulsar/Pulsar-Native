@@ -268,6 +268,64 @@ pub(crate) fn delete_selection(state: &mut LevelEditorState) -> usize {
     removed
 }
 
+/// Put the selected objects, with everything inside them, on the editor's
+/// clipboard. Whether anything was copied; the clipboard is kept if not.
+pub(crate) fn copy_selection(state: &mut LevelEditorState) -> bool {
+    use crate::scene_edit::clipboard;
+
+    if state.scene.refuse_copy_of_sub_objects() {
+        return false;
+    }
+    let roots = selection_roots(state);
+    let origin = state.scene.clipboard_origin();
+    let Some(copied) = clipboard::Clipboard::copy(&state.scene.world(), &roots, origin) else {
+        return false;
+    };
+    clipboard::set(copied);
+    true
+}
+
+/// [`copy_selection`], then delete what was copied. Returns how many objects
+/// were removed.
+pub(crate) fn cut_selection(state: &mut LevelEditorState) -> usize {
+    if state.scene.refuses_edits() || !copy_selection(state) {
+        return 0;
+    }
+    delete_selection(state)
+}
+
+/// Paste the clipboard into the open level and select the copies. Returns the
+/// copies.
+pub(crate) fn paste_clipboard(state: &mut LevelEditorState) -> Vec<String> {
+    use crate::commands::{execute_command, SceneCommand};
+
+    let Some(clipboard) = crate::scene_edit::clipboard::get() else {
+        return Vec::new();
+    };
+    let result = execute_command(state, SceneCommand::PasteObjects { clipboard });
+    if !result.changed {
+        return Vec::new();
+    }
+    // What the paste put inside another copy is selected with it already.
+    let copies: Vec<String> = {
+        let world = state.scene.world();
+        use engine_backend::scene::SceneWorldExt;
+        result
+            .affected_ids
+            .iter()
+            .filter(|id| {
+                let parent = world.entity_for(id).and_then(|e| world.parent_of(e));
+                parent
+                    .and_then(|parent| world.stable_id_of(parent))
+                    .is_none_or(|parent| !result.affected_ids.iter().any(|it| it == parent))
+            })
+            .cloned()
+            .collect()
+    };
+    state.scene.select_objects(&copies);
+    copies
+}
+
 /// Duplicate every selected object and select the copies (the last one the
 /// primary). Returns the copies.
 pub(crate) fn duplicate_selection(state: &mut LevelEditorState) -> Vec<String> {
