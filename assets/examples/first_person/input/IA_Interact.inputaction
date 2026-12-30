@@ -1,0 +1,15 @@
+{
+  "id": "f1a57000-0000-4000-8000-0000000000c1",
+  "identifier": "IA_Interact",
+  "description": "Use what is in front of you: fires once, the frame the key goes down.",
+  "value_type": "bool",
+  "consume_input": true,
+  "trigger_when_paused": false,
+  "actuation_threshold": 0.5,
+  "triggers": [
+    {
+      "type": "pressed"
+    }
+  ],
+  "modifiers": []
+}

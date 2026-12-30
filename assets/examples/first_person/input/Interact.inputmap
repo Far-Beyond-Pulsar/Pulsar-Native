@@ -1,0 +1,37 @@
+{
+  "id": "f1a57000-0000-4000-8000-0000000000c2",
+  "description": "E or the left face button uses a switch. Walking and looking are the Gameplay plugin's mapping.",
+  "priority": 0,
+  "categories": [
+    {
+      "id": 1,
+      "name": "Interaction",
+      "entries": [
+        {
+          "id": 1,
+          "key": "Keyboard.KeyE",
+          "action": {
+            "id": "f1a57000-0000-4000-8000-0000000000c1",
+            "hint": "input/IA_Interact.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [],
+          "note": ""
+        },
+        {
+          "id": 2,
+          "key": "Gamepad.FaceLeft",
+          "action": {
+            "id": "f1a57000-0000-4000-8000-0000000000c1",
+            "hint": "input/IA_Interact.inputaction"
+          },
+          "enabled": true,
+          "triggers": [],
+          "modifiers": [],
+          "note": ""
+        }
+      ]
+    }
+  ]
+}
