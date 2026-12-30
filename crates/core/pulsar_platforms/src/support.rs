@@ -253,10 +253,10 @@ pub fn support_for(platform: TargetPlatform) -> Option<&'static PlatformSupport>
     pulsar_plugins::registered::<PlatformSupport>().find(|s| (s.handles)(platform))
 }
 
-/// Check what `context`'s target needs and give the settings to build it
-/// with, so a build with something missing stops before Cargo, saying what.
-/// A target no plugin handles is built with plain Cargo.
-pub fn preflight(context: &TargetContext<'_>) -> Result<BuildSettings, String> {
+/// The settings Cargo needs for `context`'s target. Its requirements are
+/// checked first. A target no plugin handles
+/// needs none.
+pub fn build_settings(context: &TargetContext<'_>) -> Result<BuildSettings, String> {
     match support_for(context.platform) {
         Some(support) => checked(support, context),
         None => Ok(BuildSettings::default()),
@@ -284,16 +284,6 @@ fn checked(
         ));
     }
     (support.build_settings)(context)
-}
-
-/// The settings Cargo needs for `context`'s target, without checking its
-/// requirements: for a build for this machine, where Cargo itself says what
-/// is missing. A target no plugin handles needs none.
-pub fn build_settings(context: &TargetContext<'_>) -> Result<BuildSettings, String> {
-    match support_for(context.platform) {
-        Some(support) => (support.build_settings)(context),
-        None => Ok(BuildSettings::default()),
-    }
 }
 
 /// What one platform's look found.

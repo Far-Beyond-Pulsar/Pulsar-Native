@@ -310,6 +310,11 @@ pub fn write_level(snapshot: LevelSnapshot, path: &Path) -> Result<(), String> {
     let preserved_bindings = existing_file
         .map(|file| unmigrated_bindings(&class_names, file.blueprint_bindings))
         .unwrap_or_default();
+    // Each component's data says which version of its class wrote it.
+    let mut components = components;
+    for component in components.values_mut().flatten() {
+        pulsar_class::records::stamp_version(&component.class_name, &mut component.data);
+    }
     let level_file = LevelFile {
         version: engine_backend::scene::hierarchy_transform::PARENT_RELATIVE_FILE_VERSION.into(),
         objects,
@@ -947,12 +952,8 @@ pub(super) fn prepare_level_value_for_hydration<P: AsRef<Path>>(
     let size = RegionSize::of(&value);
     let level_file: LevelFile =
         serde_json::from_value(value).map_err(|e| format!("Failed to parse JSON: {e}"))?;
-    if !level_file.version.starts_with("2.") && !level_file.version.starts_with("1.") {
-        return Err(format!(
-            "Unsupported scene version: {}. Expected 1.x or 2.x",
-            level_file.version
-        ));
-    }
+    engine_backend::scene::level_version::check_level_version(&level_file.version)
+        .map_err(|why| format!("Unsupported scene version: {why}"))?;
     let mut frames = engine_backend::scene::frames::FramesRead::default();
     let no_world = World::new();
     for object in &level_file.objects {

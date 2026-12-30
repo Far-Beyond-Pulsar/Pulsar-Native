@@ -92,6 +92,20 @@ impl Latent {
         &self.timers
     }
 
+    /// The handle of the newest timer made, for a saved game.
+    pub fn last_handle(&self) -> i64 {
+        self.next_handle
+    }
+
+    /// Put a saved game's timers in place of the ones there are. `last_handle`
+    /// keeps a new timer from getting a handle that the script still holds.
+    pub fn restore(&mut self, mut timers: Vec<Timer>, last_handle: i64) {
+        timers.truncate(MAX_TIMERS);
+        let newest = timers.iter().map(|t| t.handle).max().unwrap_or(0);
+        self.next_handle = self.next_handle.max(last_handle).max(newest);
+        self.timers = timers;
+    }
+
     fn allocate(&mut self) -> Result<i64, ScriptError> {
         if self.timers.len() >= MAX_TIMERS {
             return Err(ScriptError::native(format!(

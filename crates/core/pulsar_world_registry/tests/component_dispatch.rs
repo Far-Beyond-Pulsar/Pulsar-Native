@@ -187,6 +187,7 @@ pulsar_world_registry::inventory::submit! {
         carry_over: None,
         requires: &[],
         presentation: pulsar_world_registry::Presentation::Component,
+        schema: &pulsar_world_registry::Schema::NONE,
     }
 }
 

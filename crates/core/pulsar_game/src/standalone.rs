@@ -78,6 +78,10 @@ pub struct LaunchOptions {
 /// What [`LaunchOptions::play_level`] is called when it has no name of its own.
 const UNNAMED_PLAY_LEVEL: &str = "play.level";
 
+/// Events a game the editor started keeps for its events panel.
+#[cfg(not(target_arch = "wasm32"))]
+const EDITOR_EVENT_TAP_CAPACITY: usize = 256;
+
 /// Headless frames when `--frames` is not given.
 pub const DEFAULT_HEADLESS_FRAMES: u64 = 60;
 
@@ -340,11 +344,45 @@ pub fn startup_level(content: &ContentRoot) -> Option<PathBuf> {
 /// standalone game calls it after [`prepare_engine`] and before the game
 /// starts ([`crate::player_graphics`]).
 pub fn load_player_graphics(game: &mut TickLoop, content: &ContentRoot) {
+    // The platform's preset first: the player's choices go on top of it.
+    pulsar_settings::project::platform_quality::apply(
+        engine_state::settings::global_config(),
+        running_platform(),
+    );
     let saves = crate::save::SaveStore::of_content(content);
     // Beside the folder of the saves.
     if let Some(folder) = saves.dir().parent() {
         game.control()
             .load_graphics(folder.join(crate::player_graphics::FILE));
+    }
+}
+
+/// Set by a host that draws into a standalone headset.
+static STANDALONE_HEADSET: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Say that the game runs in a standalone headset, before it starts.
+#[cfg(target_os = "android")]
+pub(crate) fn set_standalone_headset() {
+    STANDALONE_HEADSET.store(true, std::sync::atomic::Ordering::Release);
+}
+
+/// This platform's key in [`pulsar_settings::project::platform_quality`].
+fn running_platform() -> &'static str {
+    if STANDALONE_HEADSET.load(std::sync::atomic::Ordering::Acquire) {
+        "quest"
+    } else if cfg!(target_arch = "wasm32") {
+        "web"
+    } else if cfg!(target_os = "android") {
+        "android"
+    } else if cfg!(target_os = "ios") {
+        "ios"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "linux"
     }
 }
 
@@ -367,6 +405,8 @@ pub fn start_game(game: &mut TickLoop, content: &ContentRoot) -> Option<String> 
     {
         if let Some(line) = engine_backend::services::game_line::EditorLine::connect() {
             game.attach_editor_line(line);
+            // For the editor's events panel.
+            game.events.set_tap(true, EDITOR_EVENT_TAP_CAPACITY);
         }
     }
     start_game_instance(game, content);
