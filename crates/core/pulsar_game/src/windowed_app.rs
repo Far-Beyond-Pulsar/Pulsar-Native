@@ -1441,6 +1441,13 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     }
                 }
 
+                // What the keys type, a held key's repeats included.
+                let typed = key_event.text.as_deref().filter(|_| pressed);
+                if let Some(typed) = typed.and_then(pulsar_events::builtin::TextTyped::of) {
+                    self.events
+                        .publish(pulsar_events::gamma::Channel::Global, typed);
+                }
+
                 // Escape releases the cursor.
                 if pressed {
                     if let winit::keyboard::Key::Named(winit::keyboard::NamedKey::Escape) =
