@@ -1,8 +1,8 @@
 //! Writes the default player character's Blueprint
 //! (`plugins/vendor/gameplay/assets/classes/PlayerCharacter.class/graph_save.json`).
 //!
-//! The graph is laid out in six commented sections (trait, move, jump, sprint,
-//! look, crouch); this keeps every node, pin and wire consistent and the layout on a grid.
+//! The graph is laid out in seven commented sections (trait, move, jump, sprint,
+//! look, crouch, interact); this keeps every node, pin and wire consistent and the layout on a grid.
 //! Regenerate with:
 //!
 //! ```text
@@ -500,10 +500,30 @@ fn build() -> Value {
         g.exec("cr", phase, "cr_up");
     }
 
+    // ── 7. Interact: IA_Interact ───────────────────────────────────────────────────────
+    on_action(
+        &mut g,
+        "in",
+        "IA_Interact",
+        "6c0d3e4a-1b52-4a8f-9d21-0e7f5a3c6b06",
+        ("Pressed", "bool", "bool:value"),
+        (0.0, 5560.0),
+    );
+    character_call(
+        &mut g,
+        "in_do",
+        "InteractorComponent",
+        "interact",
+        (640.0, 5560.0),
+        vec![],
+        json!({}),
+    );
+    g.exec("in", "Triggered", "in_do");
+
     // ── Comments: the title, then one box per section ─────────────────────────────────
     g.comment(
         "title",
-        "DEFAULT PLAYER CHARACTER\nShipped with the Gameplay plugin (read-only: copy the .class folder into your project to edit it).\nThe Player Input component below uses the IMC_Default mapping, whose actions IA_Move, IA_Look, IA_Jump, IA_Sprint\nand IA_Crouch raise the events these sections handle, on this object only. Every action node offers all of its phases as exec\noutputs; only the ones wired here are listened to. The sections run top to bottom: the trait, Move, Jump, Sprint, Look,\nCrouch.",
+        "DEFAULT PLAYER CHARACTER\nShipped with the Gameplay plugin (read-only: copy the .class folder into your project to edit it).\nThe Player Input component below uses the IMC_Default mapping, whose actions IA_Move, IA_Look, IA_Jump, IA_Sprint,\nIA_Crouch and IA_Interact raise the events these sections handle, on this object only. Every action node offers all of its phases as exec\noutputs; only the ones wired here are listened to. The sections run top to bottom: the trait, Move, Jump, Sprint, Look,\nCrouch, Interact.",
         (-40.0, -330.0),
         (2900.0, 200.0),
         yellow,
@@ -561,6 +581,14 @@ fn build() -> Value {
         (1380.0, 760.0),
         green,
         &["cr", "cr_down", "cr_up"],
+    );
+    g.comment(
+        "sec_interact",
+        "7. INTERACT  (IA_Interact: pressed once)\nUses what the Interactor component is aimed at: that object hears On Interacted. Nothing happens when nothing is in\nreach. The component finds the object and shows its prompt; what using it does is up to the object.",
+        (-40.0, 5380.0),
+        (1380.0, 460.0),
+        orange,
+        &["in", "in_do"],
     );
 
     json!({

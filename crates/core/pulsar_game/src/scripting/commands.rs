@@ -13,11 +13,12 @@
 //!   `ClassInstance`, every prefab component); its script's `begin_play`
 //!   runs at the next reconcile, in spawn order. Until then the entity has
 //!   no components, so component access on it resolves to nothing.
-//! - **destroy** runs the `end_play` of every script instance on the object
-//!   and its descendants (while their components still exist), then
-//!   despawns the object tree.
+//! - **destroy** (also under its older name, `entity::despawn`) runs the
+//!   `end_play` of every script instance on the object and its descendants
+//!   (while their components still exist), then despawns the object tree.
 //! - **set_view_target** points the local player's view at an object
-//!   (`view_target`); it takes effect at the end of the phase too.
+//!   (`view_target`), and **blend_view_target** moves it there over a time;
+//!   both take effect at the end of the phase too.
 //!
 //! # Naming a class
 //!
@@ -39,6 +40,8 @@ use pulsar_class::ClassInstance;
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_vm::{Host, NativeFn, NativeRegistration};
 
+use crate::view_target::{BlendCurve, ViewBlend};
+
 /// One deferred world change.
 #[derive(Clone, Debug, PartialEq)]
 pub enum WorldCommand {
@@ -57,8 +60,8 @@ pub enum WorldCommand {
     /// End the scripts on `entity` and its descendants, then despawn them.
     Destroy { entity: Entity },
     /// The local player's view follows `entity` (`Entity::DANGLING` clears
-    /// it). See `ScriptDriver::set_view_target`.
-    SetViewTarget { entity: Entity },
+    /// it), which it gets to by `blend`. See `ScriptDriver::set_view_target`.
+    SetViewTarget { entity: Entity, blend: ViewBlend },
     /// Replace the character of `player` (the one at this machine when
     /// `None`) with a new one, possessed again (`game::respawn_player`).
     RespawnPlayer { player: Option<i64> },
@@ -218,6 +221,12 @@ fn has_queue() -> bool {
     QUEUE.with(|q| q.borrow().is_some())
 }
 
+fn set_view_target(native: &str, entity: Entity, blend: ViewBlend) {
+    if !queue(WorldCommand::SetViewTarget { entity, blend }) {
+        tracing::warn!("{native} called outside a script driver frame; the view is unchanged");
+    }
+}
+
 fn spawn(host: &mut Host<'_>, parent: Option<Entity>, class: String, position: [f64; 3]) -> Entity {
     if !has_queue() {
         tracing::warn!(class = %class, "world::spawn called outside a script driver frame; nothing spawned");
@@ -243,6 +252,16 @@ fn spawn(host: &mut Host<'_>, parent: Option<Entity>, class: String, position: [
         by,
     });
     entity
+}
+
+/// Queue the destruction of `entity` for the native `name`.
+fn destroy(name: &str, entity: Entity) {
+    if entity == Entity::DANGLING {
+        return;
+    }
+    if !queue(WorldCommand::Destroy { entity }) {
+        tracing::warn!("{name} called outside a script driver frame; nothing destroyed");
+    }
 }
 
 inventory::submit! {
@@ -291,14 +310,24 @@ inventory::submit! {
                 )
                 .attr("category", "World")
                 .params(["entity"])
-                .build(|entity: Entity| {
-                    if entity == Entity::DANGLING {
-                        return;
-                    }
-                    if !queue(WorldCommand::Destroy { entity }) {
-                        tracing::warn!("world::destroy called outside a script driver frame; nothing destroyed");
-                    }
-                })
+                .build(|entity: Entity| destroy("world::destroy", entity))
+        },
+    }
+}
+
+// The older name of `world::destroy`, which saved graphs use: one behaviour,
+// so an object never goes while its script still runs.
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("entity::despawn")
+                .doc(
+                    "The same as world::destroy: destroy an object and its children at the end of \
+                     the script phase. Their scripts get end_play first.",
+                )
+                .attr("category", "Entity")
+                .params(["entity"])
+                .build(|entity: Entity| destroy("entity::despawn", entity))
         },
     }
 }
@@ -310,16 +339,47 @@ inventory::submit! {
                 .doc(
                     "Make the local player's view follow an object: the best enabled \
                      CameraComponent on it, or beneath it, is the game's camera. A dangling \
-                     entity clears the target. Possession sets it to the possessed character \
-                     and clears it when the possession ends; applied at the end of the script \
-                     phase.",
+                     entity clears the target. This is a cut: Set View Target with Blend moves \
+                     there. Possession sets it to the possessed character and clears it when \
+                     the possession ends; applied at the end of the script phase.",
                 )
                 .attr("category", "World")
                 .params(["entity"])
                 .build(|entity: Entity| {
-                    if !queue(WorldCommand::SetViewTarget { entity }) {
-                        tracing::warn!("world::set_view_target called outside a script driver frame; the view is unchanged");
-                    }
+                    set_view_target("world::set_view_target", entity, ViewBlend::CUT);
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("world::blend_view_target")
+                .doc(
+                    "Move the local player's view to an object over some seconds of game time, \
+                     from the camera shown now: the best enabled CameraComponent on it, or \
+                     beneath it, is then the game's camera. Both cameras may move meanwhile. \
+                     The curve is `Ease In Out`, `Linear`, `Ease In` or `Ease Out`. A dangling \
+                     entity goes back to the level's own camera; 0 seconds is a cut. Called \
+                     again for the same object it goes on as it was, and for another it turns \
+                     there from where the view is.",
+                )
+                .attr("category", "World")
+                .attr("display_name", "Set View Target with Blend")
+                .attr("pin_type.curve", "BlendCurveName")
+                .params(["entity", "seconds", "curve"])
+                .build(|entity: Entity, seconds: f64, curve: String| {
+                    let curve = BlendCurve::parse(&curve).unwrap_or_else(|| {
+                        tracing::warn!(
+                            curve = %curve,
+                            "world::blend_view_target: the curve is `Ease In Out`, `Linear`, \
+                             `Ease In` or `Ease Out`; using `Ease In Out`"
+                        );
+                        BlendCurve::default()
+                    });
+                    let blend = ViewBlend::over(seconds as f32).with_curve(curve);
+                    set_view_target("world::blend_view_target", entity, blend);
                 })
         },
     }
