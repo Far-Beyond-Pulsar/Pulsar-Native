@@ -9309,6 +9309,7 @@ dependencies = [
  "water_plugin",
  "wgpu",
  "widget_component",
+ "winit",
 ]
 
 [[package]]
