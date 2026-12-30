@@ -240,6 +240,7 @@ fn meshes_absent() {
         "SkeletalMeshComponent",
         "LODComponent",
         "VirtualGeometryComponent",
+        "SplineMeshComponent",
     ] {
         assert!(!registered(class), "{class} is registered");
     }

@@ -10956,7 +10956,10 @@ dependencies = [
 name = "meshes_editor"
 version = "0.1.0"
 dependencies = [
+ "engine_backend",
  "engine_fs",
+ "engine_state",
+ "glam 0.33.12",
  "gpui-ce",
  "helio-clade-build",
  "helio-mats",
@@ -10965,9 +10968,13 @@ dependencies = [
  "helio_component",
  "image",
  "meshes_component",
+ "plugin_editor_api",
+ "pulsar_events",
  "pulsar_scene_model",
+ "pulsar_world_registry",
  "rust-i18n",
  "scenedb_api",
+ "splines_api",
  "tempfile",
  "tracing",
  "ui",
