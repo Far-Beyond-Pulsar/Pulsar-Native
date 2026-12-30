@@ -709,10 +709,14 @@ dependencies = [
  "anyhow",
  "editor_task_queue",
  "engine_fs",
+ "glam 0.33.12",
  "inventory",
  "parking_lot",
  "plugin_editor_api",
+ "pulsar_class",
+ "pulsar_events",
  "pulsar_plugins",
+ "pulsar_scene_model",
  "serde",
  "serde_json",
  "tempfile",
@@ -10044,8 +10048,10 @@ dependencies = [
  "gpui-ce",
  "helio",
  "lights_component",
+ "plugin_editor_api",
  "rust-i18n",
  "scenedb_api",
+ "serde_json",
  "ui",
  "ui_level_editor",
 ]
@@ -10058,7 +10064,9 @@ version = "0.1.0"
 name = "lights_plugin"
 version = "0.1.1"
 dependencies = [
+ "asset_import",
  "bytemuck",
+ "editor_task_queue",
  "engine_backend",
  "glam 0.33.12",
  "helio",
@@ -10909,6 +10917,7 @@ dependencies = [
  "helio-frame-api",
  "helio-impostor-bake",
  "helio-impostor-format",
+ "helio-light-api",
  "helio-mats",
  "helio-mesh-api",
  "helio-pass-forward-lit",
@@ -11034,6 +11043,7 @@ dependencies = [
  "plugin_manager",
  "pollster 0.4.0",
  "pulsar_class",
+ "pulsar_content",
  "pulsar_game",
  "pulsar_mcp",
  "pulsar_plugins",
@@ -22832,6 +22842,7 @@ dependencies = [
 name = "vehicles_component"
 version = "0.1.0"
 dependencies = [
+ "audio_api",
  "engine_class_derive",
  "engine_fs",
  "engine_state",

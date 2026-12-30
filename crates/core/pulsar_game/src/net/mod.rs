@@ -315,6 +315,9 @@ pub struct NetSession {
     started: Instant,
     /// What scripts were told of it.
     told: session::Told,
+    /// The level played here when the server took this player: what leaving
+    /// goes back to while the server's level is still on its way.
+    was_playing: Option<String>,
 }
 
 impl NetSession {
@@ -431,6 +434,7 @@ impl TickLoop {
             },
             started,
             told: session::Told::Nothing,
+            was_playing: None,
         }));
         tracing::info!(%bound, "Listening for players");
         Ok(bound)
@@ -472,6 +476,7 @@ impl TickLoop {
             side: Side::Client(Box::new(client)),
             started: Instant::now(),
             told: session::Told::Nothing,
+            was_playing: None,
         }));
         tracing::info!(server = address, "Joining");
         Ok(())

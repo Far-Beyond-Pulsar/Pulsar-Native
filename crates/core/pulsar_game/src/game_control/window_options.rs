@@ -88,13 +88,18 @@ pub(super) struct WindowOptions {
     display: Mutex<String>,
 }
 
+/// The longest side a window is given, as large as a surface can be.
+const LARGEST_SIDE: u32 = 16384;
+
 impl GameControl {
     fn window_options(&self) -> &WindowOptions {
         &self.0.window
     }
 
-    /// Change how the first window stands on its display.
-    pub fn set_window(&self, request: WindowRequest) {
+    /// Change how the first window stands on its display. A size no display
+    /// has is taken to the nearest a window can be.
+    pub fn set_window(&self, mut request: WindowRequest) {
+        request.size = request.size.map(|side| side.clamp(1, LARGEST_SIDE));
         *lock(&self.window_options().chosen) = Some(request.clone());
         *lock(&self.window_options().request) = Some(request);
     }
@@ -103,6 +108,15 @@ impl GameControl {
     /// window applies.
     pub fn chosen_window(&self) -> Option<WindowRequest> {
         lock(&self.window_options().chosen).clone()
+    }
+
+    /// Leave the window and vsync to the project from the next start: nothing
+    /// chosen so far is saved. The window stays as it is until then.
+    pub(crate) fn forget_window_choices(&self) {
+        *lock(&self.window_options().chosen) = None;
+        self.window_options()
+            .vsync
+            .store(VSYNC_UNSET, Ordering::SeqCst);
     }
 
     /// How the first window stands. `None` without a window.

@@ -155,8 +155,8 @@ fn stand_in_the_middle(window: &Window, monitor: &MonitorHandle, size: [u32; 2])
     let size = size.map(|side| side.max(1));
     let (inner, outer) = (window.inner_size(), window.outer_size());
     let framed = [
-        size[0] + outer.width.saturating_sub(inner.width),
-        size[1] + outer.height.saturating_sub(inner.height),
+        size[0].saturating_add(outer.width.saturating_sub(inner.width)),
+        size[1].saturating_add(outer.height.saturating_sub(inner.height)),
     ];
     // The size it got at once, if it did, is told by a resize event too.
     let _ = window.request_inner_size(PhysicalSize::<u32>::from(size));
@@ -191,7 +191,9 @@ fn mode_rank(
     refresh_millihertz: u32,
     bits: u16,
 ) -> (u32, Reverse<(u32, u16)>) {
-    let off = size[0].abs_diff(wanted[0]) + size[1].abs_diff(wanted[1]);
+    let off = size[0]
+        .abs_diff(wanted[0])
+        .saturating_add(size[1].abs_diff(wanted[1]));
     (off, Reverse((refresh_millihertz, bits)))
 }
 

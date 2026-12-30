@@ -119,6 +119,7 @@ impl TickLoop {
                     side: Side::Joining(Box::new(client)),
                     started: crate::clock::Instant::now(),
                     told: Told::Nothing,
+                    was_playing: None,
                 }));
                 tracing::info!(server = address, "Joining");
             }
@@ -163,7 +164,7 @@ impl TickLoop {
             Side::Client(mut client) => {
                 client.close(now);
                 let level = match level {
-                    "" => self.current_level().map(str::to_owned),
+                    "" => self.current_level().map(str::to_owned).or(net.was_playing),
                     level => Some(level.to_owned()),
                 };
                 // The server's world goes at once: nothing of it is to be
@@ -245,8 +246,10 @@ impl TickLoop {
 
     /// The server took this player: the connection is the session now.
     fn join_answered(&mut self, net: NetSession) -> Box<NetSession> {
+        let mut was_playing = net.was_playing;
         let side = match net.side {
             Side::Joining(client) => {
+                was_playing = self.current_level().map(str::to_owned);
                 self.enter_server();
                 self.session_started(false, String::new());
                 Side::Client(client)
@@ -257,6 +260,7 @@ impl TickLoop {
             side,
             started: net.started,
             told: Told::Started,
+            was_playing,
         })
     }
 
