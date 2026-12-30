@@ -18,7 +18,7 @@ pub fn render_header<V>(
             .items_center()
             .child(
                 gpui::div()
-                    .text_base()
+                    .text_sm()
                     .font_weight(FontWeight::SEMIBOLD)
                     .text_color(cx.theme().foreground)
                     .child(title),
