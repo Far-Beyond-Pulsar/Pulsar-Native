@@ -753,6 +753,21 @@
               "ratio": 0.035,
               "ratio2": 0.0,
               "ratio3": 0.0
+            },
+            {
+              "kind": "Dunes",
+              "enabled": true,
+              "mask": "Land",
+              "height_m": 12.0,
+              "base_m": 0.0,
+              "scale_km": 0.1,
+              "octaves": 2,
+              "persistence": 0.04,
+              "coverage": 0.7,
+              "region_km": 60.0,
+              "ratio": 0.6,
+              "ratio2": 0.05,
+              "ratio3": 0.17
             }
           ],
           "volumes": {
@@ -2593,6 +2608,21 @@
               "ratio": 0.035,
               "ratio2": 0.0,
               "ratio3": 0.0
+            },
+            {
+              "kind": "Dunes",
+              "enabled": true,
+              "mask": "Everywhere",
+              "height_m": 12.0,
+              "base_m": 0.0,
+              "scale_km": 0.1,
+              "octaves": 2,
+              "persistence": 0.04,
+              "coverage": 0.6,
+              "region_km": 30.0,
+              "ratio": 0.6,
+              "ratio2": 0.05,
+              "ratio3": 1.0
             }
           ],
           "volumes": {
@@ -2656,6 +2686,28 @@
           "soil": "Dirt",
           "rock": "Sandstone",
           "rules": [
+            {
+              "material": "Sand",
+              "min_height_m": -1000000.0,
+              "max_height_m": 1000000.0,
+              "min_slope": 0.0,
+              "max_slope": 1000.0,
+              "min_depth_m": 0.0,
+              "max_depth_m": 4.0,
+              "min_moisture": 0.0,
+              "max_moisture": 1.0,
+              "min_temperature_c": -1000.0,
+              "max_temperature_c": 1000.0,
+              "river_bed": "Any",
+              "dunes": "Only",
+              "min_erosion": -1.0,
+              "max_erosion": 1.0,
+              "patch_km": 0.0,
+              "patch_share": 0.5,
+              "band_m": 0.0,
+              "odd_bands": false,
+              "speck_share": 1.0
+            },
             {
               "material": "Gravel",
               "min_height_m": -1000000.0,
