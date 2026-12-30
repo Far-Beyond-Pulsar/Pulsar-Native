@@ -6075,7 +6075,6 @@ dependencies = [
  "serde",
  "serde_json",
  "url",
- "zed-reqwest",
 ]
 
 [[package]]

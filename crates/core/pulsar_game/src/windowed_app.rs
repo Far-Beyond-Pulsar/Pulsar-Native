@@ -1093,12 +1093,12 @@ impl PulsarApp {
         }
         if !self.gpu.has_device() {
             profiling::profile_scope!("Game::init_gpu_device");
-            let temp_surface = self
-                .gpu
-                .instance
-                .create_surface(window.clone())
-                .expect("Failed to create surface for GPU init");
-            if let Err(error) = self.gpu.ensure_device(&temp_surface) {
+            // Without a driver this fails before a card is looked for.
+            let made = (self.gpu.instance.create_surface(window.clone()))
+                .map_err(gpu::GpuError::from)
+                .and_then(|surface| self.gpu.ensure_device(&surface));
+            if let Err(error) = made {
+                crate::crash_report::cannot_draw(&error.to_string());
                 panic!("The game cannot draw: {error}");
             }
         }
