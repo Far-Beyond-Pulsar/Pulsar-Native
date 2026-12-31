@@ -60,6 +60,13 @@ mod uses;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 
+/// The download cache's declared size limit, part of `disk_locations`' table.
+pub const CACHE_BUDGET: engine_fs::disk_budget::Budget = engine_fs::disk_budget::Budget {
+    max_bytes: 8 * 1024 * 1024 * 1024,
+    max_entries: 512,
+    keep_newest: 0,
+    min_idle: std::time::Duration::from_secs(24 * 60 * 60),
+};
 pub use apply::{add, add_with_code, apply, record_crates, remove, restore, update};
 pub use check::{check_package, new_package, CheckReport};
 pub use code::{other_host, CrateListing, ExternalListing, GitCrate, PluginListing, RegistryCrate};

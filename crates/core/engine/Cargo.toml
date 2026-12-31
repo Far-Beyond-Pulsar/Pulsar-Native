@@ -38,6 +38,8 @@ engine_backend.workspace = true
 pulsar_vr_runtime.workspace = true
 engine_state.workspace = true
 engine_fs = { workspace = true }
+# The folders the engine writes to and their limits, registered at start.
+disk_locations = { workspace = true }
 pulsar_auth.workspace = true
 # Profiling - instrumentation-based
 profiling = { workspace = true }
