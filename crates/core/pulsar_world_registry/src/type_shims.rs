@@ -1,20 +1,8 @@
-//! Registry shims for wrapper types upstream computes lazily but never
-//! inventory-registers (`Vec<T>`, `Option<T>` at pinned rev `745ee78`).
+//! Registrations of the containers script properties use most.
 //!
-//! Without these, the registry-level JSON legs
-//! (`serialize_json_for_any`/`deserialize_json_for_type`) refuse every vec-
-//! or option-typed property, so reflected values of those shapes could not
-//! marshal through the conversion layer at all. The shims reuse the
-//! upstream trait impls (`<T as Reflectable>::serialize/deserialize` via
-//! [`pulsar_reflection::JsonSerializer`]/[`pulsar_reflection::JsonDeserializer`])
-//! -- no new serialization logic, just the missing registry entries.
-//!
-//! UPSTREAM ASK (same protocol as the object-model crate's Entity/u32
-//! shims): register common wrapper instantiations in pulsar_reflection's
-//! prims (or add a generic lazy fallback keyed off `Reflectable::type_info`
-//! presence) so this file can shrink to nothing. Instantiations here are
-//! the corpus scripting properties actually use; add more as components
-//! demand them.
+//! The reflection registry reads and writes any container of registered
+//! types once its type information was asked for. These are registered from
+//! the start, so they are also found by name, and by a `TypeId` alone.
 
 use pulsar_reflection::{
     JsonDeserializer, JsonSerializer, ReflectResult, Reflectable, RuntimeTypeRegistration,
