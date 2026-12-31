@@ -3,7 +3,7 @@
 //! Datagram, once open: `head (1) | ack (14)? | body`. The head says what the
 //! body is, and whether an [`Ack`] is before it.
 
-use crate::clock::Instant;
+use crate::clock;
 use std::net::SocketAddr;
 
 use super::congestion::Congestion;
@@ -111,7 +111,7 @@ impl Link {
         peer: u32,
         events: &mut Vec<Event>,
     ) {
-        let Ok((number, plain)) = self.lane.unseal(datagram, from, Instant::now()) else {
+        let Ok((number, plain)) = self.lane.unseal(datagram, from, clock::now()) else {
             return;
         };
         self.addr = self.lane.peer.unwrap_or(from);

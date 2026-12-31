@@ -388,8 +388,7 @@ fn a_streamed_game_goes_on_where_it_was_saved() {
     // what was destroyed there does not come back.
     go_to(&mut game, 0.0);
     assert!(present(&game, "n0") && !present(&game, "n1"));
-    assert!(!present(&game, "n94"));
-    assert_eq!(coins(&game, "n90"), 50);
+    assert!(!present(&game, "n94") && !present(&game, "n90"));
     {
         let store = game.scene_store.read();
         let world = &store.world;
@@ -408,6 +407,52 @@ fn a_streamed_game_goes_on_where_it_was_saved() {
     go_to(&mut game, 900.0);
     assert!(present(&game, "n94") && !present(&game, "n95"));
     assert_eq!(coins(&game, "n90"), 50);
+}
+
+/// What play changed far from where the game goes on is in the world only for
+/// the save to be put back. It leaves then, and is as it was for who goes there
+/// and for the next save.
+#[test]
+fn what_a_loaded_game_had_changed_leaves_too() {
+    let project = streaming_project();
+    let mut game = play(project.path());
+    put_coins(&game, "n1", 50);
+    {
+        let store = game.scene_store.read();
+        move_to(&store.world, "n2", [20.0, 1.0, 0.0]);
+    }
+    go_to(&mut game, 900.0);
+    let saved = save(&mut game, "far");
+    assert_eq!(ids(saved.objects.keys()), ["n1", "n2"]);
+    drop(game);
+
+    // Twice: from a save of a game that never went there itself, too.
+    for slot in ["far", "again"] {
+        let mut game = load_with_seconds(project.path(), slot);
+        for _ in 0..7 {
+            go_to(&mut game, 900.0);
+        }
+        assert!(!present(&game, "n1") && !present(&game, "n2"));
+        assert_eq!(save(&mut game, "again").objects, saved.objects);
+        go_to(&mut game, 0.0);
+        assert_eq!(coins(&game, "n1"), 50);
+        let store = game.scene_store.read();
+        let moved = entity(&store.world, "n2");
+        let position = store.world.get::<Transform>(moved).unwrap().load().position;
+        assert_eq!(position, [20.0, 1.0, 0.0]);
+    }
+}
+
+/// [`load`], and each tick is a second.
+fn load_with_seconds(root: &Path, slot: &str) -> TickLoop {
+    let dt = std::time::Duration::from_secs(1);
+    let mut game = TickLoop::new(TickMode::Fixed { dt }, 0);
+    game.set_blocking_level_loads(true);
+    game.enable_scripting(root);
+    game.load_game(slot);
+    game.process_level_requests().unwrap();
+    game.tick_once();
+    game
 }
 
 /// A save is of the level, not of how it was loaded: one made with streaming
