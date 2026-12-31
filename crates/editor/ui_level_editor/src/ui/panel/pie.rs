@@ -573,7 +573,7 @@ fn build_pie_dylib(
             Default::default()
         } else {
             task.report_progress(0.95, "Reading the project for Play");
-            pulsar_game::play_content::PlayContent::read(root, scene_path)
+            crate::play_game::read_content(root, scene_path)
         };
         return Ok(PieStartRequest {
             content,
@@ -755,10 +755,7 @@ pub(crate) fn restart_play(
                 ..loaded
             };
             if req.library.is_none() {
-                req.content = pulsar_game::play_content::PlayContent::read(
-                    &req.project_root,
-                    &req.scene_path,
-                );
+                req.content = crate::play_game::read_content(&req.project_root, &req.scene_path);
             }
             let read = read_for_start(req);
             let mut st = shared.write();
@@ -821,15 +818,7 @@ fn announce_reload(
 fn compile_for_play(root: &Path, task: &editor_task_queue::TaskContext) -> Result<(), String> {
     task.report_progress(0.1, "Compiling scripts");
     task.set_phase("Compiling scripts");
-    let Some(plugins) = plugin_manager::global() else {
-        return Err("No scripting languages are loaded".into());
-    };
-    // The natives the game runs with, which is the editor's copy of them.
-    let runtime = pulsar_game::scripting::new_runtime();
-    plugins
-        .read()
-        .compile_scripts(root, runtime.natives())
-        .map_err(|errors| format!("Scripts failed to compile:\n{errors}"))?;
+    crate::play_game::compile_scripts(root)?;
     if task.is_cancelled() {
         return Err("Build cancelled".into());
     }
