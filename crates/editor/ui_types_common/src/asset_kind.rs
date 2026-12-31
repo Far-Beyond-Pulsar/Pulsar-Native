@@ -109,3 +109,10 @@ impl AssetKind {
         }
     }
 }
+
+/// How a file watcher below the event bus reports a changed asset without
+/// depending on the bus: `pulsar_events` submits one, so every program that
+/// can hear asset updates has it.
+pub struct AssetPublisher(pub fn(AssetKind, &std::path::Path));
+
+inventory::collect!(AssetPublisher);

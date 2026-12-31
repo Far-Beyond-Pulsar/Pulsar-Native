@@ -23,9 +23,14 @@ use std::path::PathBuf;
 
 use gamma::{Channel, DynEvent, DynValue, EventDescriptor, FieldType, SubscribeOptions};
 use serde::{Deserialize, Serialize};
-use ui_types_common::AssetKind;
+use ui_types_common::{inventory, AssetKind, AssetPublisher};
 
 use crate::host::{HostBus, HostSubscription, host_bus};
+
+// What `engine_fs`'s watcher calls for a file changed on disk.
+inventory::submit!(AssetPublisher(|kind, path| {
+    publish_asset_updated(AssetUpdated::new(kind).with_path(path));
+}));
 
 /// An asset was rewritten on disk.
 ///
