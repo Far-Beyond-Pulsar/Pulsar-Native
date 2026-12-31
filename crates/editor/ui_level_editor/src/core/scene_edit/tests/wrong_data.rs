@@ -217,13 +217,13 @@ fn wrong_data_neither_half_happens_nor_stays() {
 
 #[test]
 fn a_snapshot_that_cannot_be_written_leaves_the_world() {
-    let (mut adapter, root, _) = level();
-    let before = all(&adapter);
     for (path, value) in [
         ("/name", json!(5)),
         ("/transform", json!("there")),
         ("/components/0/data", json!("junk")),
     ] {
+        let (mut adapter, root, _) = level();
+        let before = all(&adapter);
         let mut writer = Writer::new();
         writer.u32(1);
         writer.str(&root);
@@ -232,15 +232,12 @@ fn a_snapshot_that_cannot_be_written_leaves_the_world() {
         writer.bytes(node.to_string().as_bytes());
         writer.u32(0);
         let bytes = writer.finish();
+        // A snapshot that is taken is another matter.
         if adapter
             .restore_from(&mut Reader::new(&bytes, Limits::default()))
             .is_err()
         {
             assert_eq!(all(&adapter), before, "after {path}");
-        } else {
-            // It was taken: put the level back for the next one.
-            (adapter, _, _) = level();
-            return;
         }
     }
 }
