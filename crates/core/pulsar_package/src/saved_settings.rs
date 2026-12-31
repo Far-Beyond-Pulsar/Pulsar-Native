@@ -5,6 +5,7 @@ use std::path::Path;
 
 use engine_fs::virtual_fs;
 use engine_state::settings::{FieldType, NS_PROJECT};
+use engine_state::unreadable_settings;
 use pulsar_content::ENGINE_SETTINGS_DIR;
 use pulsar_settings::project::{localization, TAG_NOT_SHIPPED};
 
@@ -13,7 +14,8 @@ use crate::PackageError;
 /// The settings saved from the editor's Project Settings
 /// ([`ENGINE_SETTINGS_DIR`]: the renderer's, its features'), content-relative,
 /// as the game loads them. What a setting tagged [`TAG_NOT_SHIPPED`] holds is
-/// left out.
+/// left out. A file that cannot be read stops the build: the game would run on
+/// the defaults without a word.
 pub fn files(project: &Path) -> Result<Vec<(String, Vec<u8>)>, PackageError> {
     let failed = |rel: &str, e: &dyn std::fmt::Display| {
         PackageError::Cook(format!("project settings {rel}: {e}"))
@@ -32,7 +34,7 @@ pub fn files(project: &Path) -> Result<Vec<(String, Vec<u8>)>, PackageError> {
             } else if entry.name.ends_with(".toml") {
                 let bytes =
                     virtual_fs::read_file(&project.join(&rel)).map_err(|e| failed(&rel, &e))?;
-                let shipped = without_developers_own(&rel, bytes);
+                let shipped = without_developers_own(&rel, bytes)?;
                 files.push((rel, shipped));
             }
         }
@@ -49,7 +51,9 @@ fn owner_of(rel: &str) -> Option<&str> {
 }
 
 /// The settings file `rel` as the game gets it.
-fn without_developers_own(rel: &str, bytes: Vec<u8>) -> Vec<u8> {
+fn without_developers_own(rel: &str, bytes: Vec<u8>) -> Result<Vec<u8>, PackageError> {
+    let mut saved = unreadable_settings::parse(Path::new(rel), &bytes)
+        .map_err(|error| PackageError::Project(error.to_string()))?;
     let config = engine_state::settings::global_config();
     pulsar_settings::register_all_settings(config);
     let own: Vec<String> = owner_of(rel)
@@ -59,17 +63,12 @@ fn without_developers_own(rel: &str, bytes: Vec<u8>) -> Vec<u8> {
         .filter(|setting| setting.tags.iter().any(|tag| tag == TAG_NOT_SHIPPED))
         .map(|setting| setting.key)
         .collect();
-    let text = std::str::from_utf8(&bytes).unwrap_or_default();
-    // A file the game cannot read either, which then runs on the defaults.
-    let Ok(mut saved) = text.parse::<toml::Table>() else {
-        return bytes;
-    };
     let before = saved.len();
     saved.retain(|key, _| !own.iter().any(|own| own == key));
-    match saved.len() == before {
+    Ok(match saved.len() == before {
         true => bytes,
         false => saved.to_string().into_bytes(),
-    }
+    })
 }
 
 /// The language the game's texts are written in, by the saved settings in
@@ -94,7 +93,6 @@ pub fn named_files(files: &[(String, Vec<u8>)]) -> Vec<(String, String)> {
     let mut named = Vec::new();
     for (rel, bytes) in files {
         let text = std::str::from_utf8(bytes).unwrap_or_default();
-        // A file the game cannot read either, which then runs on the defaults.
         let (Some(owner), Ok(saved)) = (owner_of(rel), text.parse::<toml::Table>()) else {
             continue;
         };
@@ -133,10 +131,22 @@ mod tests {
             )
             .unwrap();
         let rel = format!("{ENGINE_SETTINGS_DIR}/saved_settings_test.toml");
-        let ship = |text: &str| without_developers_own(&rel, text.as_bytes().to_vec());
+        let ship = |text: &str| without_developers_own(&rel, text.as_bytes().to_vec()).unwrap();
         assert_eq!(ship("app = \"1\"\nsdk = \"C:/x\""), b"app = \"1\"\n");
         let kept = "# a note\napp = \"1\"";
         assert_eq!(ship(kept), kept.as_bytes());
+    }
+
+    #[test]
+    fn a_settings_file_that_cannot_be_read_stops_the_build() {
+        let project = tempfile::tempdir().unwrap();
+        let dir = project.path().join(ENGINE_SETTINGS_DIR);
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("fine.toml"), "a = 1\n").unwrap();
+        assert_eq!(files(project.path()).unwrap().len(), 1);
+        std::fs::write(dir.join("rendering.toml"), "a = 1\nb = \n").unwrap();
+        let error = files(project.path()).unwrap_err().to_string();
+        assert!(error.contains("rendering.toml, line 2: "), "{error}");
     }
 
     #[test]

@@ -2,10 +2,13 @@
 //! plugin problems (a requirement nothing provides, a provider that is off,
 //! two providers of one contract), its own plugins' (`extensions/`: one that
 //! cannot be built, or not yet allowed) and the plugin catalog's (a
-//! registration no plugin owns, a duplicate id, an undeclared read).
+//! registration no plugin owns, a duplicate id, an undeclared read). Also its
+//! settings files that cannot be read.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use engine_state::unreadable_settings::{self, UnreadableFile};
+use pulsar_content::{ProjectSettings, PROJECT_SETTINGS_FILE};
 use pulsar_project::local_plugins::editor::{self, LoadState, Status};
 use pulsar_project::local_plugins::{self, LocalPlugins, TrustStore};
 
@@ -14,6 +17,7 @@ use pulsar_plugins::UnreadableList;
 
 pub(super) const SOURCE: &str = "Plugins";
 pub(super) const PACKAGES: &str = "Packages";
+pub(super) const SETTINGS: &str = "Project settings";
 
 fn extensions() -> Action {
     Action::OpenWindow {
@@ -113,6 +117,65 @@ fn unreadable_list(list: UnreadableList) -> Finding {
         ),
         None => finding,
     }
+}
+
+/// The settings files of the open project that cannot be read.
+pub(super) fn settings() -> Vec<Finding> {
+    let Some(root) = engine_state::get_project_path().map(PathBuf::from) else {
+        return Vec::new();
+    };
+    unreadable_project_file(&root)
+        .into_iter()
+        .chain(unreadable_settings::of_project(&root))
+        .map(|file| unreadable_file(&root, file))
+        .collect()
+}
+
+/// `Pulsar/project.json`, when the project has one that cannot be read.
+fn unreadable_project_file(root: &Path) -> Option<UnreadableFile> {
+    let path = root.join(PROJECT_SETTINGS_FILE);
+    if !engine_fs::virtual_fs::is_file(&path) {
+        return None;
+    }
+    let (line, message) = match engine_fs::virtual_fs::read_file(&path) {
+        Ok(bytes) => {
+            let error = ProjectSettings::from_json(&bytes).err()?;
+            let cause = std::error::Error::source(&error).map(ToString::to_string);
+            (Some(error.line()), cause.unwrap_or_default())
+        }
+        Err(error) => (None, format!("{error:#}")),
+    };
+    Some(UnreadableFile {
+        path,
+        line,
+        message,
+    })
+}
+
+fn unreadable_file(root: &Path, file: UnreadableFile) -> Finding {
+    let shown = file.path.strip_prefix(root).unwrap_or(&file.path);
+    let shown = shown.to_string_lossy().replace('\\', "/");
+    let line = file.line.map(|line| format!(", line {line}"));
+    Finding::new(
+        format!("settings:unreadable:{shown}"),
+        Category::Project,
+        Severity::Error,
+        format!("{shown}{}: {}", line.unwrap_or_default(), file.message),
+    )
+    .detail(
+        "This file cannot be read, so what it sets is at its default, and the project cannot be \
+         packaged. Correct the file and open the project again. The editor does not change the \
+         file.",
+    )
+    .subject("Project settings")
+    .action(
+        "Open the file",
+        Action::OpenFile {
+            path: file.path,
+            line: file.line.unwrap_or(1),
+            column: 1,
+        },
+    )
 }
 
 /// Packages that wait to be restored or allowed, or whose two files disagree.
@@ -223,6 +286,31 @@ fn project_plugin_findings(local: &LocalPlugins, allowed: bool) -> Vec<Finding> 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_damaged_project_file_is_shown_with_its_line() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        assert!(unreadable_project_file(root).is_none(), "it has none");
+        std::fs::create_dir_all(root.join("Pulsar")).unwrap();
+        let path = root.join(PROJECT_SETTINGS_FILE);
+        std::fs::write(&path, "{\"name\": \"Game\"}").unwrap();
+        assert!(unreadable_project_file(root).is_none());
+        // Cut short, and JSON that is not settings.
+        for text in ["{\n\"name\": \"Ga", "{\n\"name\": 4 }"] {
+            std::fs::write(&path, text).unwrap();
+            let finding = unreadable_file(root, unreadable_project_file(root).unwrap());
+            assert!(
+                finding.title.starts_with("Pulsar/project.json, line 2: "),
+                "{}",
+                finding.title
+            );
+            assert!(matches!(
+                &finding.actions[0].action,
+                Action::OpenFile { line: 2, .. }
+            ));
+        }
+    }
 
     #[test]
     fn an_error_in_the_plugin_list_is_shown_with_its_line() {
