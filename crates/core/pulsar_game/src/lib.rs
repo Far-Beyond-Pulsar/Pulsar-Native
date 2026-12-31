@@ -21,6 +21,8 @@
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 pub use pulsar_core::{EventBuffer, EventReader, EventWriter, GameTime, TaskPool, TickMode};
+/// The engine's events and key codes, for [`class::Cx::listen`].
+pub use pulsar_events as events;
 
 // Generated actors address the live world through `pulsar_world_registry`'s
 // dispatcher.
@@ -177,6 +179,10 @@ pub mod script_refs;
 /// visible on the next frame exactly like editor edits.
 pub mod scene {
     pub use engine_backend::scene::{Name, Transform, TransformValue, Visibility};
+    /// Objects are made with `world.spawn_object(SpawnObject::new("name"))`:
+    /// one a level holds, a save keeps and a script can find, unlike a bare
+    /// `world.spawn()`.
+    pub use engine_backend::scene::{SceneWorldExt, SpawnObject};
     /// Components attach to objects as instance entities:
     /// `attach_value` adds one, `attachments` finds and edits them.
     pub use pulsar_world_registry::pulsar_scene_model::attachments;
@@ -271,13 +277,13 @@ pub(crate) static CONTENT_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::ne
 
 // What game code writes as `pulsar::..` (the generated crate names this one
 // `pulsar`): `#[pulsar::class]`, `#[pulsar::methods]`.
-pub use class::{Class, Cx};
+pub use class::{Class, Cx, Heard};
 pub use pulsar_macros::class;
 pub use pulsar_scenedb::component_methods as methods;
 
 /// Convenience prelude — glob-import this to get the whole public API.
 pub mod prelude {
-    pub use crate::class::{Class, Cx};
+    pub use crate::class::{Class, Cx, Heard};
     pub use crate::lifecycle::Actor;
     #[cfg(feature = "client")]
     pub use crate::{
