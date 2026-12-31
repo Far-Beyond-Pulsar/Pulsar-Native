@@ -396,7 +396,7 @@ impl Client {
         if let Some(before) = self.piloted.take() {
             store.world.remove::<Piloted>(before);
             if store.world.is_alive(before) {
-                store.world.insert(before, Mirrored::default());
+                store.world.insert(before, Mirrored::along());
             }
         }
         let (Some(object), Some(driver)) = (self.objects.get(&self.pawn), &game.scripts) else {
@@ -743,7 +743,7 @@ impl Client {
             let Some(object) = Self::spawn(game, world, &self.copies, object, &lanes) else {
                 continue;
             };
-            world.insert(object.entity, Mirrored::default());
+            world.insert(object.entity, Mirrored::along());
             self.objects.insert(net, object);
             if let Some(driver) = &game.scripts {
                 let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
