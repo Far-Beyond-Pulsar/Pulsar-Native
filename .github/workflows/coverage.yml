@@ -1,13 +1,11 @@
 name: Coverage
 
-# Which code no test runs. Weekly and by hand: it builds everything once more, instrumented.
+# Which code no test runs. By hand only (`gh workflow run Coverage`): it builds everything once more, instrumented.
 # There is no required percentage, which would reward tests that check nothing.
 #
 # cargo-llvm-cov instruments through a compiler wrapper, so the flags of .cargo/config.toml stay and
 # the libraries loaded at run time (scenedb_impl, profiling_impl) are counted like any other crate.
 on:
-  schedule:
-    - cron: "23 2 * * 6"
   workflow_dispatch:
 
 permissions:
