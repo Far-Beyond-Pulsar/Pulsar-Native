@@ -1212,6 +1212,7 @@ mockaco-core = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c3
 mockaco-gpui = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
 mockaco-language = { git = "https://github.com/Far-Beyond-Pulsar/Mockaco", rev = "c33ebb656cbb355878107f7daf01c227266eeae4" }
 naga = "31"
+percent-encoding = "2.3"
 object = { version = "0.39", default-features = false }
 openxr = "0.21"
 parking_lot_core = "0.9"

@@ -2,11 +2,23 @@
 
 use std::path::Path;
 
+use percent_encoding::{utf8_percent_encode, AsciiSet, NON_ALPHANUMERIC};
+
+/// What a URI's path may hold unescaped, and the `:` of a drive letter.
+const ESCAPED: &AsciiSet = &NON_ALPHANUMERIC
+    .remove(b'/')
+    .remove(b':')
+    .remove(b'-')
+    .remove(b'.')
+    .remove(b'_')
+    .remove(b'~');
+
 /// Convert a file path to an LSP-compatible `file://` URI.
 ///
 /// Handles Windows drive letters (C:\…) and Unix paths (/home/…) correctly.
 pub fn path_to_uri(path: &Path) -> String {
     let path_str = path.to_string_lossy().replace('\\', "/");
+    let path_str = utf8_percent_encode(&path_str, ESCAPED).to_string();
     // Windows drive-letter detection (C:/, D:/, …)
     if path_str.len() >= 2 && path_str.chars().nth(1) == Some(':') {
         format!("file:///{}", path_str)
@@ -51,6 +63,17 @@ mod tests {
     fn test_unix_path() {
         let path = PathBuf::from("/home/user/file.rs");
         assert_eq!(path_to_uri(&path), "file:///home/user/file.rs");
+    }
+
+    #[test]
+    fn special_characters_survive_a_round_trip() {
+        let path = Path::new("/home/me/My Game #2/100%25?/é.rs");
+        let uri = path_to_uri(path);
+        assert_eq!(
+            uri,
+            "file:///home/me/My%20Game%20%232/100%2525%3F/%C3%A9.rs"
+        );
+        assert_eq!(uri_to_path(&uri), path);
     }
 
     #[test]

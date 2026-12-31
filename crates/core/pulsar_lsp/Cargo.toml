@@ -19,6 +19,7 @@ anyhow.workspace = true
 tracing.workspace = true
 flume = { workspace = true }
 futures = { workspace = true }
+percent-encoding = { workspace = true }
 pulsar_plugins = { workspace = true }
 pulsar_settings = { workspace = true }
 
