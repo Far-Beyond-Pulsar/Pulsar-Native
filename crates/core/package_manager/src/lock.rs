@@ -13,7 +13,7 @@ use crate::snapshot::join;
 use crate::store;
 use crate::{refused, Result};
 
-pub const LOCK_FILE: &str = "Pulsar.lock";
+pub use package_interface::LOCK_FILE;
 const FORMAT: u32 = 1;
 
 const HEADER: &str = "# What the packages of Pulsar.toml bring in. Written by Pulsar; commit it.\n# If a merge conflicts here, take either side and run `pulsar restore`.\n";

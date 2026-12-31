@@ -13,7 +13,7 @@ use engine_fs::virtual_fs;
 use crate::project::disk_error;
 use crate::{refused, Result};
 
-pub const STORE_DIR: &str = ".pulsar/packages";
+pub use package_interface::STORE_DIR;
 const LEASES: &str = ".leases";
 const LOCK: &str = ".lock";
 pub(crate) const STAGING: &str = ".staging";
