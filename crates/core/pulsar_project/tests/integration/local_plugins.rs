@@ -107,6 +107,8 @@ fn a_project_plugin_is_built_only_once_the_project_is_allowed() {
         report.problems
     );
     assert_eq!(local_plugins::awaiting_consent(&f.project, &f.trust), 1);
+    // Left out is not missing: the game builds without it.
+    report.ready_to_build().unwrap();
 
     f.trust.allow(&f.project).unwrap();
     assert_eq!(local_plugins::awaiting_consent(&f.project, &f.trust), 0);

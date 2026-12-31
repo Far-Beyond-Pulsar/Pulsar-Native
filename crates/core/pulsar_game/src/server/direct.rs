@@ -37,7 +37,7 @@ pub(super) fn run_director(options: &ServerOptions, file: &WorldFile) -> Result<
     let store = pulsar_world_store::open(&place).map_err(|error| format!("--world: {error}"))?;
     let mut office = Office::open(links, store, file.border, file.rules)
         .map_err(|error| format!("--world: {error}"))?;
-    let numbers = Arc::new(Mutex::new(numbers_of(office.director())));
+    let numbers = Arc::new(Mutex::new(numbers_of(office.director(), office.refused())));
     if let Some(address) = &options.metrics {
         tell_numbers(address, Arc::clone(&numbers))
             .map_err(|error| format!("--metrics {address}: {error}"))?;
@@ -48,7 +48,7 @@ pub(super) fn run_director(options: &ServerOptions, file: &WorldFile) -> Result<
         office.step().map_err(|error| error.to_string())?;
         let now = Instant::now();
         if now >= count {
-            *numbers.lock() = numbers_of(office.director());
+            *numbers.lock() = numbers_of(office.director(), office.refused());
             count = now + COUNT_EVERY;
         }
         if now >= status {
@@ -76,7 +76,7 @@ fn log_status(director: &Director) {
 }
 
 /// How the zones do, as Prometheus reads it.
-fn numbers_of(director: &Director) -> String {
+fn numbers_of(director: &Director, refused: u64) -> String {
     let (spares, zones) = director.status();
     let mut text = String::new();
     let mut family = |name: &str, kind: &str, help: &str, values: &[(String, f64)]| {
@@ -98,6 +98,9 @@ fn numbers_of(director: &Director) -> String {
     let help = "Zones that gave their ground to others.";
     let merges = one(director.merges as f64);
     family("zone_merges_total", "counter", help, &merges);
+    let help = "Connections refused: another version, or no server of this world.";
+    let refused = one(refused as f64);
+    family("refused_connections_total", "counter", help, &refused);
     let each = |value: &dyn Fn(&crate::zones::director::ZoneStatus) -> f64| {
         let values = zones.iter();
         let values = values.map(|it| (format!("{{zone=\"{}\"}}", it.zone), value(it)));
@@ -118,13 +121,32 @@ fn numbers_of(director: &Director) -> String {
     let objects = each(&|zone| f64::from(zone.objects));
     let help = "Objects in it that players see.";
     family("zone_objects", "gauge", help, &objects);
+    let parcels = each(&|zone| f64::from(zone.parcels));
+    let help = "Parcels on their way to other zones, or waiting for them.";
+    family("zone_waiting_parcels", "gauge", help, &parcels);
+    let bytes = each(&|zone| zone.parcel_bytes as f64);
+    let help = "How much is in those parcels.";
+    family("zone_waiting_bytes", "gauge", help, &bytes);
+    let full = each(&|zone| f64::from(zone.full));
+    let help = "Zones that so much waits for that nothing more goes there.";
+    family("zone_full_neighbours", "gauge", help, &full);
+    let unread = each(&|zone| f64::from(zone.unread));
+    let help = "Zones from which something came that it cannot read.";
+    family("zone_unread_neighbours", "gauge", help, &unread);
     text
 }
 
 /// Answer whoever asks for `numbers` at `address`, over HTTP.
 fn tell_numbers(address: &str, numbers: Arc<Mutex<String>>) -> std::io::Result<()> {
     let listener = TcpListener::bind(address)?;
-    tracing::info!(address = %listener.local_addr()?, "Numbers");
+    let address = listener.local_addr()?;
+    tracing::info!(%address, "Numbers");
+    if !address.ip().is_loopback() {
+        tracing::warn!(
+            %address,
+            "Whoever reaches this address reads the numbers, which name the servers: let only your own network reach it, or use 127.0.0.1"
+        );
+    }
     editor_task_queue::spawn_thread(
         ThreadSpec::new("metrics", ThreadRole::Io).owner("pulsar_game"),
         move || {
@@ -180,16 +202,25 @@ mod tests {
         let report = Report {
             load: 0.25,
             players: 7,
+            parcels: 3,
+            parcel_bytes: 2048,
+            full: 1,
+            unread: 2,
             ..Report::default()
         };
         director.hear(1, ServerSays::Report(report), 0);
-        let text = numbers_of(&director);
+        let text = numbers_of(&director, 4);
         for line in [
             "pulsar_zones 1",
             "pulsar_zone_up{zone=\"0\",server=\"a:1\"} 1",
             "pulsar_zone_load{zone=\"0\"} 0.25",
             "pulsar_zone_players{zone=\"0\"} 7",
             "# TYPE pulsar_zone_splits_total counter",
+            "pulsar_refused_connections_total 4",
+            "pulsar_zone_waiting_parcels{zone=\"0\"} 3",
+            "pulsar_zone_waiting_bytes{zone=\"0\"} 2048",
+            "pulsar_zone_full_neighbours{zone=\"0\"} 1",
+            "pulsar_zone_unread_neighbours{zone=\"0\"} 2",
         ] {
             assert!(text.lines().any(|it| it == line), "{line}\n{text}");
         }

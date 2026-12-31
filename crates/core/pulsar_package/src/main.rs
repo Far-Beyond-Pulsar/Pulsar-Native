@@ -256,6 +256,13 @@ fn main() {
             let root = engine_fs::virtual_fs::canonicalize(&options.project)
                 .unwrap_or_else(|_| options.project.clone());
             engine_state::set_project_path(root.display().to_string());
+            // The project's settings say how large its textures are, and its
+            // cache holds those the editor already made.
+            pulsar_settings::register_all_settings(engine_state::settings::global_config());
+            if let Some(settings) = engine_state::settings::ProjectSettings::new(&root) {
+                settings.load_all();
+            }
+            engine_backend::scene::install_derived_cache();
             let _packages = packages_for_game(&options.project);
             // After the restore, which brings the files this is about.
             if allow_packages {

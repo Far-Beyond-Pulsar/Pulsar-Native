@@ -12,6 +12,8 @@
 //! - [`configurator`]: the window for creating and editing configurations.
 //! - [`dashboard`]: the window that opens with each build: its output, its
 //!   compiler processes, and CPU and memory use.
+//! - [`movie`]: movies rendered by a process of their own, for the editors that
+//!   make them.
 //! - [`tools`]: the window Build and Play open when something they need is
 //!   missing, with what installs it.
 
@@ -26,6 +28,7 @@ pub mod device;
 pub mod devices;
 mod findings;
 mod mcp;
+pub mod movie;
 pub mod picker;
 pub mod publisher;
 pub mod runner;

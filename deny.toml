@@ -4,6 +4,9 @@
 multiple-versions = "deny"
 multiple-versions-include-dev = true
 wildcards = "allow"
+deny = [
+    { crate = "ui_core", wrappers = ["load_tester", "pulsar_engine"], reason = "it is the whole editor: whatever uses it rebuilds with every editor change" },
+]
 skip = [
     "accesskit@0.24.1",
     "base64@0.22.1",

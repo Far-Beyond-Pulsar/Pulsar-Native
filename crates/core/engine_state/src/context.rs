@@ -158,6 +158,9 @@ pub struct LaunchContext {
     /// The graphics backend the editor's settings ask for, when no graphics
     /// card here offers it and the editor runs on another.
     pub missing_backend: Option<crate::settings::BackendPreference>,
+    /// The editor runs on a graphics API that is dangerous on this computer,
+    /// because the person insisted.
+    pub against_advice: Option<crate::known_issues::Advice>,
 }
 
 impl LaunchContext {
@@ -167,6 +170,7 @@ impl LaunchContext {
             level: None,
             verbose: false,
             missing_backend: None,
+            against_advice: None,
         }
     }
 

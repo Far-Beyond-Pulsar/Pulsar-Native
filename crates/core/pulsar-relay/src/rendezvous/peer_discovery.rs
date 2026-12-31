@@ -1,7 +1,8 @@
 //! Per-peer state and session registry.
 
 use dashmap::DashMap;
-use std::time::SystemTime;
+use std::sync::{Mutex, PoisonError};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
 
 use super::sync_protocol::ServerMessage;
@@ -37,22 +38,43 @@ impl PeerSession {
 pub(super) struct RendezvousSession {
     pub(super) host_id: String,
     peers: DashMap<String, PeerSession>,
-    pub(super) created_at: SystemTime,
+    /// When the session began, in seconds since 1970. A join token issued
+    /// before that is for an earlier session with the same id.
+    pub(super) since: u64,
+    /// When somebody was last in it.
+    used: Mutex<Instant>,
 }
 
 impl RendezvousSession {
     pub(super) fn new(host_id: String) -> Self {
+        let now = SystemTime::now().duration_since(UNIX_EPOCH);
+        Self::began(host_id, now.map_or(0, |now| now.as_secs()))
+    }
+    pub(super) fn began(host_id: String, since: u64) -> Self {
         Self {
             host_id,
             peers: DashMap::new(),
-            created_at: SystemTime::now(),
+            since,
+            used: Mutex::new(Instant::now()),
         }
+    }
+    /// How long nobody has been in the session.
+    pub(super) fn unused_for(&self) -> Duration {
+        if self.peer_count() > 0 {
+            return Duration::ZERO;
+        }
+        let used = self.used.lock().unwrap_or_else(PoisonError::into_inner);
+        used.elapsed()
     }
     pub(super) fn add_peer(&self, peer: PeerSession) {
         self.peers.insert(peer.peer_id.clone(), peer);
     }
     pub(super) fn remove_peer(&self, peer_id: &str) -> Option<PeerSession> {
-        self.peers.remove(peer_id).map(|(_, p)| p)
+        let removed = self.peers.remove(peer_id).map(|(_, p)| p);
+        if removed.is_some() {
+            *self.used.lock().unwrap_or_else(PoisonError::into_inner) = Instant::now();
+        }
+        removed
     }
     pub(super) fn get_peer(&self, peer_id: &str) -> Option<PeerSession> {
         self.peers.get(peer_id).map(|p| p.clone())

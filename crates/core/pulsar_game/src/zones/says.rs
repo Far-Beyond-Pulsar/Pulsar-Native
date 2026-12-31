@@ -41,6 +41,13 @@ pub(crate) struct Report {
     pub objects: u32,
     /// The zones that have not said they have all that goes there.
     pub waits_for: Vec<u16>,
+    /// What is on its way to other zones or waits for them, and how much that is.
+    pub parcels: u32,
+    pub parcel_bytes: u64,
+    /// Zones that so much waits for that nothing more goes there.
+    pub full: u32,
+    /// Zones from which something came that it cannot read.
+    pub unread: u32,
     /// It has nothing that belongs to a zone, neither in the world nor kept.
     pub empty: bool,
     /// Where it could be split: across x, where, and whether what is above goes.

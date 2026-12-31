@@ -109,8 +109,12 @@ mod tests {
         }
 
         let read = || [0, 1].map(|at: usize| written[at].load(Ordering::Acquire));
-        let (mut whole, mut torn) = (0, 0);
-        for _ in 0..FRAMES {
+        let (mut frames, mut whole, mut torn) = (0, 0, 0);
+        // A loaded machine gives the loop fewer turns: take frames until it
+        // has had enough of them, or gets none for so long that it has stopped.
+        let patience = std::time::Instant::now() + Duration::from_secs(30);
+        while frames < FRAMES || (read()[1] <= 50 && std::time::Instant::now() < patience) {
+            frames += 1;
             let turn = FrameTurn::take(&ticks, || scene.turn());
             if turn.is_between_ticks() {
                 let camera = read();
@@ -122,7 +126,7 @@ mod tests {
         running.store(false, Ordering::SeqCst);
         looping.join().expect("the loop ends");
         assert!(written[1].load(Ordering::Acquire) > 50, "the loop ran");
-        assert!(whole > FRAMES / 2, "{whole} frames fell between two ticks");
+        assert!(whole > frames / 2, "{whole} frames fell between two ticks");
         assert_eq!(torn, 0, "of {whole} frames, those that saw two ticks");
     }
 

@@ -26,6 +26,21 @@ fn interval() -> Option<Duration> {
     enabled.then(|| Duration::from_secs(seconds.clamp(30, 3600) as u64))
 }
 
+/// Write a recovery copy for a Play that has just started: a game that crashes
+/// takes the editor with it. Not on the UI thread, and before the world is
+/// changed for the game.
+pub(super) fn keep_before_play(
+    state: &Arc<parking_lot::RwLock<LevelEditorState>>,
+    camera: Option<LevelEditorCameraState>,
+) {
+    let Some(root) = recovery::folder().filter(|_| interval().is_some()) else {
+        return;
+    };
+    if let Err(reason) = recovery::write_before_play(&root, state, camera) {
+        tracing::warn!("No recovery copy before Play: {reason}");
+    }
+}
+
 /// The copy to ask about now that the level at `path` is loaded: its own, or
 /// else that of a level that was never saved.
 pub(super) fn offer_for(path: Option<&Path>) -> Option<recovery::Offer> {
