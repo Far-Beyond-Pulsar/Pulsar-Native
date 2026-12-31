@@ -416,7 +416,7 @@ fn a_floor_made_of_meshes_is_solid_when_a_body_gets_there() {
         "/../vendor/meshes/component/primitives/SM_Cube.mesh"
     );
     // Files of their own: a tile's is loaded when that comes in.
-    let far = |n: i32| (n % 10 + 10) % 10;
+    let far = |n: i32| n.rem_euclid(10);
     for n in 0..10 {
         std::fs::copy(cube, project.path().join(format!("cube{n}.mesh"))).unwrap();
     }

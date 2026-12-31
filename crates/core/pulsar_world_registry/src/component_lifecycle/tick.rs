@@ -453,3 +453,30 @@ pub fn end_session(world: &mut World, events: &EventHub, state: &mut ComponentRu
 }
 
 // ── The construct pump (D4) ─────────────────────────────────────────────────
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// With the registered classes and systems unchanged, a frame reuses the
+    /// order computed before instead of sorting them again.
+    #[test]
+    fn the_order_is_computed_once() {
+        // Tests beside this one register classes, which rightly sorts anew, so
+        // one quiet pair of calls is enough. Without the cache no pair is one list.
+        assert!((0..1000).any(|_| Arc::ptr_eq(&lifecycles(), &lifecycles())));
+
+        let mut state = ComponentRuntimeState::default();
+        let first = steps(&mut state);
+        assert!(!first.is_empty());
+        // Emptied under the same key: a frame that recomputed would fill it.
+        let (key, order) = state.order.as_mut().expect("kept");
+        let key = *key;
+        order.clear();
+        assert!(steps(&mut state).is_empty(), "the kept order is used");
+
+        // Another key stands for classes that changed.
+        state.order = Some(((key.0, key.1 + 1), Vec::new()));
+        assert_eq!(steps(&mut state).len(), first.len());
+    }
+}
