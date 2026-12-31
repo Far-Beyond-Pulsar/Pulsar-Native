@@ -1,5 +1,4 @@
 use crate::commands::{WindowCommand, WindowCommandResult};
-use crate::validation::errors::WindowError;
 use ui_types_common::window_types::{WindowId, WindowRequest};
 
 pub struct TelemetrySender {}
@@ -24,13 +23,6 @@ impl TelemetrySender {
         );
     }
 
-    pub fn record_window_focused(&self, window_id: WindowId) {
-        tracing::debug!(
-            window_id = %window_id,
-            "Window focused"
-        );
-    }
-
     pub fn record_command_executed(&self, command: &WindowCommand) {
         tracing::debug!(
             command = ?command,
@@ -42,30 +34,6 @@ impl TelemetrySender {
         tracing::debug!(
             result_window_id = %result.window_id(),
             "Window command result"
-        );
-    }
-
-    pub fn record_command_failed(&self, command: &WindowCommand, error: &WindowError) {
-        tracing::error!(
-            command = ?command,
-            error = %error,
-            "Window command failed"
-        );
-    }
-
-    pub fn record_validation_failed(&self, command: &WindowCommand, error: &WindowError) {
-        tracing::warn!(
-            command = ?command,
-            error = %error,
-            "Window command validation failed"
-        );
-    }
-
-    pub fn record_hook_failed(&self, hook_name: &str, error: &str) {
-        tracing::warn!(
-            hook_name = %hook_name,
-            error = %error,
-            "Window hook failed"
         );
     }
 

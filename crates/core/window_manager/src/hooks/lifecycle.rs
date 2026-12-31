@@ -137,16 +137,6 @@ impl HookContext {
         self.window_id = Some(window_id);
         self
     }
-
-    pub fn with_window_type(mut self, window_type: WindowRequest) -> Self {
-        self.window_type = Some(window_type);
-        self
-    }
-
-    pub fn with_metadata(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
-        self.metadata.insert(key.into(), value.into());
-        self
-    }
 }
 
 pub trait WindowHook: Send + Sync {

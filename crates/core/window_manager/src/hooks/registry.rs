@@ -91,21 +91,6 @@ impl HookRegistry {
 
         Ok(())
     }
-
-    pub fn clear_hooks(&self, hook_type: HookType) {
-        let mut hooks = self.hooks.write();
-        hooks.remove(&hook_type);
-    }
-
-    pub fn clear_all_hooks(&self) {
-        let mut hooks = self.hooks.write();
-        hooks.clear();
-    }
-
-    pub fn hook_count(&self, hook_type: HookType) -> usize {
-        let hooks = self.hooks.read();
-        hooks.get(&hook_type).map(|list| list.len()).unwrap_or(0)
-    }
 }
 
 impl Default for HookRegistry {

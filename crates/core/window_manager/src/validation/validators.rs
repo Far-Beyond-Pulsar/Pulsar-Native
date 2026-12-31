@@ -80,15 +80,6 @@ impl WindowValidator {
 
         Ok(())
     }
-
-    pub fn clear_rules(&self) {
-        let mut rules = self.rules.write();
-        rules.clear();
-    }
-
-    pub fn rule_count(&self) -> usize {
-        self.rules.read().len()
-    }
 }
 
 impl Default for WindowValidator {
