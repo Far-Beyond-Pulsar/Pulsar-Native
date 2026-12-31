@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
-use helio_component::cooked_texture::TextureUse;
-use helio_component::texture_assets::{
+use helio_textures::cooked_texture::TextureUse;
+use helio_textures::texture_assets::{
     TEXTURE_ASSET_KIND, needed_texture, texture_source_for_file,
 };
 use pulsar_scenedb::{

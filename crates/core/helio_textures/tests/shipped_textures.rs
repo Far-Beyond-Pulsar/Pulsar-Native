@@ -9,9 +9,9 @@
 use std::path::Path;
 
 use engine_state::settings::{ConfigValue, NS_PROJECT};
-use helio_component::cooked_texture::{CookFormat, TextureUse};
-use helio_component::shipped_textures::{SHIPPED_TEXTURES_DIR, ShippedImage, plan};
-use helio_component::texture_assets::{
+use helio_textures::cooked_texture::{CookFormat, TextureUse};
+use helio_textures::shipped_textures::{SHIPPED_TEXTURES_DIR, ShippedImage, plan};
+use helio_textures::texture_assets::{
     LoadedTexture, decode_image_file_for, set_preferred_cook_format,
 };
 use pulsar_scenedb::{derived_stats, set_derived_cache_dir};

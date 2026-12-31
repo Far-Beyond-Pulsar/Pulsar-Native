@@ -7,7 +7,7 @@
 //!
 //! The project settings a plugin registers with [`register_settings`] are the
 //! values a **new** component starts with (see
-//! [`crate::asset_component::NewComponentRegistration`]). Changing them
+//! `helio_component::asset_component::NewComponentRegistration`). Changing them
 //! changes no existing component, and a saved component without the
 //! properties gets [`TextureOptions::default`], whatever the project says.
 //! The video memory budget is not a default: it applies to every texture at
