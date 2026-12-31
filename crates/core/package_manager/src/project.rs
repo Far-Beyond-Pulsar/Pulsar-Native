@@ -467,4 +467,15 @@ mod tests {
             );
         }
     }
+
+    #[test]
+    fn removing_a_package_takes_its_entry_and_no_other() {
+        let descriptor = "# Mine.\n[project]\nname = \"game\"\n\n[packages]\n\
+            \"acme.one\" = { github = \"acme/one\", version = \"1.0.0\" }\n\
+            \"acme.two\" = { github = \"acme/two\", version = \"2.0.0\" }\n";
+        let after = remove_entry(descriptor, "acme.one").unwrap();
+        assert!(!after.contains("acme/one"), "{after}");
+        assert!(after.contains("acme/two"), "{after}");
+        assert!(after.starts_with("# Mine.\n[project]"), "{after}");
+    }
 }

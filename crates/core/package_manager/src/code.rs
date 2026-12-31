@@ -623,4 +623,14 @@ mod tests {
             assert_eq!(other_host(other), Some(host), "{other}");
         }
     }
+
+    #[test]
+    fn a_crate_name_is_letters_digits_dashes_and_underscores() {
+        for name in ["a", "serde_json", "tokio-util", "sha2"] {
+            assert!(is_crate_name(name), "{name}");
+        }
+        for name in ["", "2sha", "-a", "_a", "a b", "a/b", "../a", "a.b", "é"] {
+            assert!(!is_crate_name(name), "{name}");
+        }
+    }
 }
