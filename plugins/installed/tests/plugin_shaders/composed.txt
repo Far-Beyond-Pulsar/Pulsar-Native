@@ -18,6 +18,7 @@ lights/feature/direct/shaders/direct_infinite.wgsl
 materials/api/shaders/material_bins.wgsl
 meshes/component/src/authored_lod.wgsl
 meshes/component/src/authored_lod_apply.wgsl
+meshes/component/src/owned_geometry_join.wgsl
 meshes/component/src/virtual_geometry_instances.wgsl
 meshes/feature/forward/shaders/forward_lit.wgsl
 meshes/feature/gbuffer/shaders/gbuffer.wgsl
