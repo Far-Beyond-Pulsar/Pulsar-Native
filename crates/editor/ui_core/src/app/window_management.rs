@@ -86,6 +86,41 @@ impl PulsarApp {
         WindowRegistry::update_global(cx, |reg, cx| reg.open("PluginManagerWindow", cx));
     }
 
+    /// Open the project at `project`: here if this editor has none yet, else in
+    /// an editor of its own.
+    pub(super) fn open_other_project(
+        &mut self,
+        project: std::path::PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        use crate::project_switcher::{open_in_new_process, switch_to, Switch};
+
+        match switch_to(self.state.project_path.as_deref(), &project) {
+            Switch::Nothing => {}
+            Switch::NewProcess => {
+                if let Err(error) = open_in_new_process(&project) {
+                    tracing::error!("Could not start another editor: {error}");
+                    let message = t!("Notification.Message.SecondEditorFailed", error = error);
+                    window.push_notification(Notification::error(message.to_string()), cx);
+                }
+            }
+            Switch::Here => {
+                let this_window = window.window_handle();
+                let on_complete: std::sync::Arc<
+                    dyn Fn(std::path::PathBuf, &mut gpui::App) + Send + Sync,
+                > = std::sync::Arc::new(move |path, cx| {
+                    crate::PulsarRoot::open(path, cx);
+                    // Closed only after the editor of the project has opened.
+                    let _ = cx.update_window(this_window, |_, window, _| window.remove_window());
+                });
+                cx.defer(move |cx| {
+                    ui_loading_screen::open_checked(project, on_complete, false, cx)
+                });
+            }
+        }
+    }
+
     pub(super) fn toggle_project_switcher(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.state.project_switcher_open {
             use ui_common::command_palette::GenericPalette;
@@ -99,7 +134,6 @@ impl PulsarApp {
             );
 
             let view_for_dismiss = view.clone();
-            let window_handle = window.window_handle();
             cx.subscribe_in(
                 &view,
                 window,
@@ -109,48 +143,7 @@ impl PulsarApp {
                     });
 
                     if let Some(selected) = selected {
-                        use crate::project_switcher::{open_in_new_process, switch_to, Switch};
-
-                        let project_path = std::path::PathBuf::from(&selected.path);
-                        match switch_to(this.state.project_path.as_deref(), &project_path) {
-                            Switch::Nothing => {}
-                            Switch::NewProcess => {
-                                if let Err(error) = open_in_new_process(&project_path) {
-                                    tracing::error!("Could not start another editor: {error}");
-                                    window.push_notification(
-                                        Notification::error(
-                                            t!(
-                                                "Notification.Message.SecondEditorFailed",
-                                                error = error
-                                            )
-                                            .to_string(),
-                                        ),
-                                        cx,
-                                    );
-                                }
-                            }
-                            Switch::Here => {
-                                let originating_window_handle = window_handle;
-                                let on_complete: std::sync::Arc<
-                                    dyn Fn(std::path::PathBuf, &mut gpui::App) + Send + Sync,
-                                > = std::sync::Arc::new(move |path, cx| {
-                                    crate::PulsarRoot::open(path, cx);
-                                    // Close the originating window only after the target editor opens.
-                                    let _ = cx
-                                        .update_window(originating_window_handle, |_, win, _| {
-                                            win.remove_window()
-                                        });
-                                });
-
-                                cx.defer({
-                                    let path = project_path.clone();
-                                    let callback = on_complete.clone();
-                                    move |cx| {
-                                        ui_loading_screen::open_checked(path, callback, false, cx);
-                                    }
-                                });
-                            }
-                        }
+                        this.open_other_project(selected.path.into(), window, cx);
                     }
 
                     this.state.project_switcher_open = false;

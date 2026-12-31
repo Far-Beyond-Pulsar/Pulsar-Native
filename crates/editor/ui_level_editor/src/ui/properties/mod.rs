@@ -1,6 +1,7 @@
 //! The properties panel (`PropertiesPanel`): object header, transform and the component
 //! hierarchy.
 
+pub(crate) mod batch_preview;
 pub mod bindings;
 pub mod component_hierarchy;
 pub mod object_header_section;
@@ -32,7 +33,7 @@ impl PropertiesPanel {
     pub fn render(
         &self,
         state: &LevelEditorState,
-        _state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
+        state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
         _editing_property: &Option<String>,
         _property_input: &Entity<InputState>,
         _object_header_section: &Option<Entity<super::ObjectHeaderSection>>,
@@ -49,12 +50,15 @@ impl PropertiesPanel {
             .as_deref()
             .map(|primary| crate::ui::selection::mass_edit(state, primary));
         drop(_header_scope);
+        let preview = matches!(mass_edit, Some(crate::ui::selection::MassEdit::All(_)))
+            .then(|| batch_preview::render(state, state_arc, cx));
         v_flex()
             .size_full()
             .bg(cx.theme().background)
             // Professional header
             .child(self.render_header(has_selection, cx))
             .children(mass_edit.and_then(|mode| Self::render_mass_edit_banner(&mode, cx)))
+            .children(preview)
             // Main content area
             .child(
                 div().flex_1().overflow_hidden().w_full().child(

@@ -133,6 +133,18 @@ pub fn handle_item_double_click(
     cx.notify();
 }
 
+pub fn handle_open_item(
+    d: &mut FileManagerDrawer,
+    action: &OpenItem,
+    cx: &mut Context<FileManagerDrawer>,
+) {
+    let path = Path::new(&action.item_path);
+    let items = d.get_filtered_items();
+    if let Some(item) = items.iter().find(|item| item.path == path) {
+        handle_item_double_click(d, item, cx);
+    }
+}
+
 pub fn handle_create_asset(
     d: &mut FileManagerDrawer,
     action: &CreateAsset,

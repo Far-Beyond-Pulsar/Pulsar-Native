@@ -17,6 +17,7 @@ Notification.Message.LanguageServerSeeFooter: "Open LSP Servers in the status ba
 Notification.Title.ProjectLoaded: "Project Loaded"
 Notification.Message.UseSaveAsDefault: "Use \"Save as Default\" in the level editor toolbar."
 Notification.Message.SecondEditorFailed: "Could not start another editor: %{error}"
+Notification.Message.NotAProject: "This folder holds no Pulsar project: it has no Pulsar.toml."
 Notification.Message.Opening: "Opening %{path}"
 Notification.Message.AssetReloadNotImplemented: "Asset reload not yet implemented."
 Notification.Message.EngineInspectorNotImplemented: "Engine state inspector not yet implemented."
