@@ -8,6 +8,7 @@ mod projects {
     mod catalog;
     mod contracts;
     mod disabled_plugin_events;
+    mod example_plugin;
     mod foliage_settings;
     mod gameplay_defaults;
     mod languages;

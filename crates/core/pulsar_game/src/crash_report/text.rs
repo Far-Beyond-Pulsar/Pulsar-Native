@@ -4,7 +4,7 @@ use std::fmt::Write as _;
 use std::time::Duration;
 
 use engine_fs::crash_reports::Gpu;
-use pulsar_crash::Stack;
+use pulsar_crash::{Module, Stack};
 
 use super::panics::Panicked;
 
@@ -53,6 +53,9 @@ impl From<&pulsar_crash::Crash> for Ending {
 pub(super) struct About<'a> {
     pub name: &'a str,
     pub version: Option<&'a str>,
+    /// The engine the game was built with.
+    pub engine: Option<&'a str>,
+    pub program: Option<&'a Module>,
     /// When it ended, in the player's time.
     pub when: &'a str,
     pub ran_for: Duration,
@@ -92,6 +95,12 @@ fn head(text: &mut String, about: &About<'_>, ending: &Ending) -> std::fmt::Resu
         writeln!(text, "Thread: {thread}")?;
     }
     writeln!(text, "Game version: {}", about.version.unwrap_or("unknown"))?;
+    writeln!(
+        text,
+        "Game build: {}",
+        about.program.map_or("unknown", build_of)
+    )?;
+    writeln!(text, "Engine: {}", about.engine.unwrap_or("unknown"))?;
     writeln!(text, "When: {}", about.when)?;
     writeln!(text, "After: {} s", about.ran_for.as_secs())?;
     writeln!(
@@ -107,8 +116,17 @@ fn head(text: &mut String, about: &About<'_>, ending: &Ending) -> std::fmt::Resu
     }
     if !ending.stack.is_empty() {
         write!(text, "\nWhere in the code\n\n{}", ending.stack)?;
+        writeln!(text, "\nThe builds these are from\n")?;
+        for module in ending.stack.modules() {
+            writeln!(text, "{}: {}", module.name, build_of(&module))?;
+        }
     }
     Ok(())
+}
+
+/// The id that the module's debug symbols have too.
+pub(super) fn build_of(module: &Module) -> &str {
+    module.build.as_deref().unwrap_or("unknown")
 }
 
 #[cfg(test)]
@@ -121,6 +139,8 @@ mod tests {
         let mut about = About {
             name: "Game",
             version: None,
+            engine: None,
+            program: None,
             when: "now",
             ran_for: Duration::from_secs(3),
             send_to: "",

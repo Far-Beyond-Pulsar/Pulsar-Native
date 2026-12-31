@@ -481,14 +481,18 @@ fn a_class_set_to_rust_but_never_compiled_is_a_problem_not_a_failure() {
 fn an_exported_sdk_generates_the_same_project_as_its_checkout() {
     let f = fixture();
     let exported_dir = f.project.parent().unwrap().join("install/sdk");
+    write(
+        &f.engine.root.join("crates/core/engine/Cargo.toml"),
+        "[package]\nname = \"pulsar_engine\"\nversion = \"1.2.3\"\n",
+    );
     let checkout = EngineSdk::at(&f.engine.root).unwrap();
-    checkout.export(&exported_dir).unwrap();
+    checkout.export(&exported_dir, None).unwrap();
     assert!(
         !exported_dir.join("sdk.json").exists(),
         "no mirror record ships"
     );
     // Exporting over an earlier export is allowed.
-    checkout.export(&exported_dir).unwrap();
+    checkout.export(&exported_dir, Some("abcdef")).unwrap();
     let exported = EngineSdk::at(&exported_dir).unwrap();
     assert_eq!(exported.kind(), SdkKind::Exported);
 
@@ -515,6 +519,18 @@ fn an_exported_sdk_generates_the_same_project_as_its_checkout() {
             .collect::<Vec<_>>(),
         "the mirrors match"
     );
+    // A game says which engine it was built with, down to the commit.
+    let engine = |project: &Path| {
+        let main = read(&project.join(".pulsar/build/game/src/main.rs"));
+        let line = main
+            .lines()
+            .find(|line| line.contains("set_engine_version"));
+        line.expect("the game names its engine").trim().to_owned()
+    };
+    let named =
+        |engine: &str| format!("pulsar_game::standalone::set_engine_version(\"{engine}\");");
+    assert_eq!(engine(&f.project), named("1.2.3"));
+    assert_eq!(engine(&other), named("1.2.3 (abcdef)"));
 }
 
 #[test]
@@ -523,7 +539,7 @@ fn an_export_never_clears_a_folder_that_is_not_an_sdk() {
     let folder = f.project.parent().unwrap().join("documents");
     write(&folder.join("notes.txt"), "keep");
     let checkout = EngineSdk::at(&f.engine.root).unwrap();
-    assert!(checkout.export(&folder).is_err());
+    assert!(checkout.export(&folder, None).is_err());
     assert_eq!(read(&folder.join("notes.txt")), "keep");
 }
 

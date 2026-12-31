@@ -49,6 +49,8 @@ const RESUME: &[u32] = &[1, 28, 29, 31];
 const SAVE: &[u32] = &[1, 28, 29, 33];
 const LOAD: &[u32] = &[1, 28, 29, 35];
 const SLOT_1: &[u32] = &[1, 42, 43, 45];
+const REPLACE: &[u32] = &[1, 55, 56, 59];
+const KEEP: &[u32] = &[1, 55, 56, 61];
 /// The `P` key (`pulsar_events::keycodes`).
 const PAUSE_KEY: i64 = 34;
 
@@ -68,6 +70,11 @@ struct Seen {
     menu_input: bool,
     pause_menu: bool,
     slots_menu: bool,
+    replace_menu: bool,
+    slot_1: String,
+    replace_detail: String,
+    /// When the save in slot 1 was made.
+    saved: Option<std::time::SystemTime>,
     pause_status: String,
     paused: bool,
     vsync: Option<bool>,
@@ -93,9 +100,19 @@ fn see(game: &TickLoop) -> Seen {
         seen.options_menu = shows("Options");
         seen.pause_menu = shows("Pause");
         seen.slots_menu = shows("Slots");
-        let status = menu.parameter_value("PauseStatus", ValueClass::Text);
-        seen.pause_status = status.as_str().unwrap_or_default().to_owned();
+        seen.replace_menu = shows("Confirm");
+        let text = |name: &str| {
+            let value = menu.parameter_value(name, ValueClass::Text);
+            value.as_str().unwrap_or_default().to_owned()
+        };
+        seen.pause_status = text("PauseStatus");
+        seen.slot_1 = text("Slot1");
+        seen.replace_detail = text("ConfirmDetail");
     }
+    seen.saved = game.save_store().and_then(|saves| {
+        let file = std::fs::metadata(saves.dir().join("slot1.save"));
+        file.and_then(|file| file.modified()).ok()
+    });
     seen.paused = presentation::get(world).is_some_and(|p| p.game_paused());
     if let Some(pawn) = driver.role_entity(PLAYER_CHARACTER_ROLE) {
         if driver.possessed_pawn() == Some(pawn) {
@@ -289,9 +306,27 @@ fn playthrough() -> Vec<Step> {
                 tap("pause to save", PAUSE_KEY, |now, _| {
                     now.paused && now.pause_menu
                 }),
-                press("the slots open", SAVE, |now, _| now.slots_menu),
+                press("the slots open", SAVE, |now, _| {
+                    now.slots_menu && now.slot_1 == "Slot 1: empty"
+                }),
                 press("the game is saved", SLOT_1, |now, _| {
                     now.pause_menu && now.pause_status == "Game saved."
+                }),
+                press("the slots open again", SAVE, |now, _| {
+                    now.slots_menu && now.slot_1.ends_with(" 0 min played")
+                }),
+                press("replacing a save asks first", SLOT_1, |now, before| {
+                    now.replace_menu
+                        && !now.slots_menu
+                        && now.saved == before.saved
+                        && before.slot_1 == now.replace_detail.replace("It holds", "Slot 1:")
+                }),
+                press("the save is kept", KEEP, |now, before| {
+                    now.slots_menu && !now.replace_menu && now.saved == before.saved
+                }),
+                press("it asks again", SLOT_1, |now, _| now.replace_menu),
+                press("the save is replaced", REPLACE, |now, before| {
+                    now.pause_menu && now.pause_status == "Game saved." && now.saved > before.saved
                 }),
                 press("resume after saving", RESUME, |now, _| !now.paused),
             ]);

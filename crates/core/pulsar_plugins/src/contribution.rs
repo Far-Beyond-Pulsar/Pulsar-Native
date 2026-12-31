@@ -179,3 +179,14 @@ pub fn active_contributions() -> Vec<Summary> {
     active.sort_by(|a, b| (a.category, a.origin, &a.id).cmp(&(b.category, b.origin, &b.id)));
     active
 }
+
+/// The registrations of `summaries` that share a category and an id with an
+/// earlier one of the same origin: a registry keeps only one of them, and
+/// which one depends on the link order.
+pub fn duplicates(summaries: &[Summary]) -> Vec<&Summary> {
+    let mut seen = std::collections::BTreeSet::new();
+    summaries
+        .iter()
+        .filter(|s| !seen.insert((s.origin, s.category, s.id.as_str())))
+        .collect()
+}

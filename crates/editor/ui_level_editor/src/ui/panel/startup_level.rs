@@ -92,7 +92,7 @@ pub(super) fn seed(
 
 #[cfg(test)]
 // The test makes and reads a throwaway project on disk.
-#[allow(clippy::disallowed_methods)]
+#[expect(clippy::disallowed_methods)]
 mod tests {
     use super::*;
 
@@ -143,38 +143,37 @@ mod tests {
         assert_eq!(chosen, root.join("scene/default.other"));
     }
 
-    /// The content the editor binary embeds, read from the repository.
-    fn embedded_starter() -> engine_state::NewProjectContent {
+    /// The starter level of the repository, with the files it names.
+    fn starter_of_the_repository() -> engine_state::NewProjectContent {
         let assets = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../assets");
-        let read = |path: &Path| std::sync::Arc::<[u8]>::from(std::fs::read(path).unwrap());
-        let meshes = std::fs::read_dir(assets.join("meshes/cathedral")).unwrap();
+        let read = |path: &Path| std::fs::read(path).unwrap();
+        let level = read(&assets.join("default.level"));
+        let mut names = Vec::new();
+        named_files(&serde_json::from_slice(&level).unwrap(), &mut names);
         engine_state::NewProjectContent {
-            level: Some(read(&assets.join("default.level"))),
-            assets: meshes
-                .map(|entry| {
-                    let path = entry.unwrap().path();
-                    let name = path.file_name().unwrap().to_string_lossy();
-                    (format!("meshes/cathedral/{name}"), read(&path))
-                })
+            level: Some(level.into()),
+            assets: names
+                .iter()
+                .filter_map(|name| name.strip_prefix("assets/"))
+                .map(|name| (name.to_owned(), read(&assets.join(name)).into()))
                 .collect(),
         }
     }
 
-    /// Every value of a `mesh_asset` field in `value`.
-    fn named_meshes(value: &serde_json::Value, into: &mut Vec<String>) {
+    /// Every text in `value` that is the path of a file in a folder.
+    fn named_files(value: &serde_json::Value, into: &mut Vec<String>) {
         match value {
-            serde_json::Value::Object(fields) => {
-                for (key, value) in fields {
-                    match value.as_str() {
-                        Some(name) if key == "mesh_asset" && !name.is_empty() => {
-                            into.push(name.to_owned())
-                        }
-                        _ => named_meshes(value, into),
-                    }
+            serde_json::Value::String(text) => {
+                let path = Path::new(text);
+                if text.contains('/') && !text.contains(' ') && path.extension().is_some() {
+                    into.push(text.clone());
                 }
             }
+            serde_json::Value::Object(fields) => {
+                fields.values().for_each(|field| named_files(field, into))
+            }
             serde_json::Value::Array(items) => {
-                items.iter().for_each(|item| named_meshes(item, into))
+                items.iter().for_each(|item| named_files(item, into))
             }
             _ => {}
         }
@@ -184,7 +183,7 @@ mod tests {
     fn a_new_project_gets_a_level_it_can_load_and_reopening_keeps_it() {
         let project = tempfile::tempdir().unwrap();
         let root = project.path();
-        let starter = embedded_starter();
+        let starter = starter_of_the_repository();
         let open = |saved: Option<PathBuf>| {
             let level = choose(root, saved, None, None, &[], |path| {
                 engine_fs::virtual_fs::is_file(path)
@@ -199,11 +198,11 @@ mod tests {
         crate::scene_edit::level_io::load_from_file(&mut world, &level).unwrap();
         // Everything it names is in the project, not in the editor's checkout.
         let file = serde_json::from_slice(&std::fs::read(&level).unwrap()).unwrap();
-        let mut meshes = Vec::new();
-        named_meshes(&file, &mut meshes);
-        assert!(!meshes.is_empty());
-        for mesh in meshes {
-            assert!(root.join(&mesh).is_file(), "{mesh} is missing");
+        let mut names = Vec::new();
+        named_files(&file, &mut names);
+        assert!(!names.is_empty());
+        for name in names {
+            assert!(root.join(&name).is_file(), "{name} is missing");
         }
 
         // The user saves their work; a restart opens it as it is.

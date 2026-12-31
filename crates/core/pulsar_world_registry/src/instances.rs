@@ -723,6 +723,12 @@ fn spec_of(record: &ComponentRecord, split: &SplitRecord, index: Option<usize>) 
     }
 }
 
+/// The instance id that a record's data names; `None` when it gets a new one
+/// as it is attached.
+pub fn record_id(data: &Value) -> Option<ComponentInstanceId> {
+    data.get(INSTANCE_ID_KEY)?.as_str()?.parse().ok()
+}
+
 /// Whether a record's data decodes, without a world: `Err` for a registered
 /// class whose data this build cannot read (what would fail a level load). An
 /// unregistered class is fine here (it loads as an unresolved payload). A
