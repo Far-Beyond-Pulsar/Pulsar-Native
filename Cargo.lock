@@ -6610,7 +6610,7 @@ dependencies = [
  "lights_ltc_gen",
  "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "rustc-hash 2.1.5",
@@ -6636,7 +6636,7 @@ dependencies = [
  "helio-pass-shadow-matrix",
  "helio-pass-tsr",
  "helio-presets",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb_api",
  "wgpu",
 ]
@@ -6865,7 +6865,7 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-light-api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -7185,8 +7185,7 @@ dependencies = [
  "helio-light-api",
  "helio-scene-join",
  "log",
- "pollster 0.4.0",
- "scenedb_api",
+ "pollster 1.0.3",
  "view-icons-api",
  "wgpu",
 ]
@@ -7208,7 +7207,7 @@ dependencies = [
  "helio-mesh-host",
  "helio-presets",
  "log",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb_api",
  "wgpu",
 ]
@@ -7225,7 +7224,7 @@ dependencies = [
  "helio-light-api",
  "helio-pass-light-tree",
  "helio-pass-reference",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb_api",
  "wgpu",
 ]
@@ -7580,8 +7579,7 @@ dependencies = [
  "helio-light-api",
  "log",
  "naga",
- "pollster 0.4.0",
- "scenedb_api",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -8940,7 +8938,6 @@ dependencies = [
  "serde_json",
  "tracing",
  "ui",
- "ui_asset_editor",
  "ui_common",
  "uuid",
  "windows 0.62.2",
@@ -9862,12 +9859,10 @@ dependencies = [
  "helio-mats",
  "helio-mesh-api",
  "helio-mesh-host",
- "helio-pass-deferred-light",
- "helio-pass-forward-lit",
  "helio-pass-reference",
  "image",
  "log",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb-inspector-agent",
  "scenedb_api",
  "wgpu",
@@ -9943,11 +9938,9 @@ dependencies = [
  "glam 0.33.12",
  "helio",
  "helio-core",
- "helio-frame-api",
  "helio-graph-asset",
  "helio-light-api",
  "helio-mesh-api",
- "helio-pass-billboard",
  "helio-pass-object-batch",
  "helio-presets",
  "helio_component",
@@ -9958,7 +9951,7 @@ dependencies = [
  "meshes_plugin",
  "parking_lot",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_air",
  "pulsar_class",
  "pulsar_events",
@@ -13676,7 +13669,6 @@ dependencies = [
  "skeletal_assets",
  "tracing",
  "ui",
- "ui_asset_editor",
  "ui_common",
  "ui_level_editor",
 ]
@@ -13992,6 +13984,7 @@ dependencies = [
  "schemars",
  "serde",
  "serde_json",
+ "tool_registry",
  "tracing",
  "ui",
  "ui_dylib",
@@ -18109,7 +18102,6 @@ version = "0.1.5"
 dependencies = [
  "anyhow",
  "editor_task_queue",
- "engine_backend",
  "engine_fs",
  "engine_state",
  "futures",
@@ -18120,7 +18112,6 @@ dependencies = [
  "mockaco-gpui",
  "mockaco-language",
  "mockaco-renderer",
- "parking_lot",
  "plugin_editor_api",
  "plugin_manager",
  "project_session",
@@ -18128,12 +18119,9 @@ dependencies = [
  "pulsar_lsp",
  "pulsar_plugins",
  "rust-i18n",
- "rust-i18n-macro",
- "rust-i18n-support",
  "schemars",
  "serde",
  "serde_json",
- "similar",
  "syn 2.0.119",
  "toml 1.2.3+spec-1.1.0",
  "tool_registry",
@@ -18141,9 +18129,7 @@ dependencies = [
  "tracing-subscriber",
  "ui",
  "ui_common",
- "ui_types_common",
  "uuid",
- "wgpui-base",
 ]
 
 [[package]]
@@ -21647,14 +21633,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ui_asset_editor"
-version = "0.1.0"
-dependencies = [
- "gpui-ce",
- "ui",
-]
-
-[[package]]
 name = "ui_auth"
 version = "0.1.0"
 dependencies = [
@@ -21858,7 +21836,6 @@ dependencies = [
  "tempfile",
  "tracing",
  "ui",
- "ui_asset_editor",
  "ui_build",
  "ui_common",
  "ui_types_common",
@@ -22261,6 +22238,7 @@ dependencies = [
  "engine_state",
  "gpui-ce",
  "parking_lot",
+ "plugin_editor_api",
  "plugin_manager",
  "pulsar_findings",
  "pulsar_install_layout",

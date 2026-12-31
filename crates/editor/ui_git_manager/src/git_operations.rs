@@ -16,6 +16,7 @@ mod repository;
 mod stash;
 #[cfg(test)]
 pub(crate) mod test_support;
+mod watch;
 mod worktree;
 
 pub use branch::*;
@@ -26,6 +27,7 @@ pub(crate) use remote_context::*;
 pub use remote_ops::*;
 pub use repository::*;
 pub use stash::*;
+pub use watch::*;
 pub use worktree::*;
 
 #[cfg(test)]
@@ -37,7 +39,7 @@ mod tests {
 
     fn init_repository(path: &Path) -> Repository {
         let mut options = RepositoryInitOptions::new();
-        options.initial_head("main");
+        options.initial_head("main").unwrap();
         let repo = Repository::init_opts(path, &options).expect("initialize repository");
         std::fs::write(path.join("tracked.txt"), "initial\n").expect("write tracked file");
         let mut index = repo.index().expect("open index");

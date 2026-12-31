@@ -138,26 +138,18 @@ pub(crate) struct TypedNumber {
 impl NumberField {
     /// The text changed. A number is typed digit by digit, and most of what
     /// stands there on the way is not meant: it is written after a pause.
-    fn typed(
-        &self,
-        screen: &mut SettingsScreen,
-        window: &mut Window,
-        cx: &mut Context<SettingsScreen>,
-    ) {
+    fn typed(&self, screen: &mut SettingsScreen, cx: &mut Context<SettingsScreen>) {
         if self.shows_the_setting(cx) {
             screen.typed_numbers.remove(&self.id);
             return;
         }
         let field = self.clone();
-        let pause = cx.spawn_in(window, async move |screen, cx| {
-            cx.background_executor().timer(TYPING_PAUSE).await;
-            let _ = screen.update(cx, |screen, cx| {
-                // One out of range may be the start of one in range: that
-                // waits for Enter or until the field is left.
-                if let Some(value) = field.number(cx).filter(|value| field.holds(*value)) {
-                    field.write(value, screen, cx);
-                }
-            });
+        let pause = ui_common::after_pause(TYPING_PAUSE, cx, move |screen, cx| {
+            // One out of range may be the start of one in range: that waits
+            // for Enter or until the field is left.
+            if let Some(value) = field.number(cx).filter(|value| field.holds(*value)) {
+                field.write(value, screen, cx);
+            }
         });
         let typed = TypedNumber {
             field: self.clone(),
@@ -243,9 +235,8 @@ pub(super) fn write_later(
         }
     }
     let setting = id.clone();
-    let pause = cx.spawn(async move |screen, cx| {
-        cx.background_executor().timer(WRITE_PAUSE).await;
-        let _ = screen.update(cx, |screen, cx| screen.write_waiting(&setting, cx));
+    let pause = ui_common::after_pause(WRITE_PAUSE, cx, move |screen, cx| {
+        screen.write_waiting(&setting, cx)
     });
     let waiting = Waiting {
         value,
@@ -732,7 +723,7 @@ impl SettingsScreen {
             &input,
             window,
             move |this, _, event: &InputEvent, window, cx| match event {
-                InputEvent::Change => field.typed(this, window, cx),
+                InputEvent::Change => field.typed(this, cx),
                 InputEvent::PressEnter { .. } | InputEvent::Blur => {
                     if let Some(typed) = this.typed_numbers.remove(&field.id) {
                         typed.field.finish(this, window, cx);
