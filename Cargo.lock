@@ -181,16 +181,20 @@ dependencies = [
  "agent_chat_core",
  "anyhow",
  "base64 0.23.1",
+ "editor_task_queue",
  "engine_fs",
  "engine_state",
+ "futures",
  "git2",
  "image",
  "package_manager",
  "parking_lot",
+ "plugin_editor_api",
  "plugin_manager",
  "pulsar_mcp",
  "serde",
  "serde_json",
+ "tempfile",
  "tool_registry",
  "tool_registry_builtin",
  "tool_registry_macros",
@@ -8965,6 +8969,7 @@ dependencies = [
  "serde_json",
  "tracing",
  "ui",
+ "ui_asset_editor",
  "ui_common",
  "uuid",
  "windows 0.62.2",
@@ -13663,6 +13668,7 @@ dependencies = [
  "skeletal_assets",
  "tracing",
  "ui",
+ "ui_asset_editor",
  "ui_common",
  "ui_level_editor",
 ]
@@ -14734,7 +14740,6 @@ dependencies = [
  "ed25519-dalek",
  "futures-util",
  "jsonwebtoken",
- "libc",
  "once_cell",
  "opentelemetry",
  "opentelemetry-otlp",
@@ -14756,6 +14761,7 @@ dependencies = [
  "toml 1.2.3+spec-1.1.0",
  "tower-http 0.7.0",
  "tracing",
+ "tracing-opentelemetry",
  "tracing-subscriber",
  "uuid",
  "webpki-roots",
@@ -14984,14 +14990,6 @@ dependencies = [
  "winreg 0.56.0",
  "winresource",
  "zip",
-]
-
-[[package]]
-name = "pulsar_error"
-version = "0.1.0"
-dependencies = [
- "thiserror 2.0.27",
- "tracing",
 ]
 
 [[package]]
@@ -17288,6 +17286,7 @@ dependencies = [
  "image",
  "plugin_builder",
  "serde",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
 ]
 
@@ -20971,6 +20970,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "tracing-opentelemetry"
+version = "0.34.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0a904802a1b902f43638b677ff2a650847e3b4404101b6c586d648e8c1e3e8fe"
+dependencies = [
+ "js-sys",
+ "opentelemetry",
+ "tracing",
+ "tracing-core",
+ "tracing-subscriber",
+ "web-time",
+]
+
+[[package]]
 name = "tracing-serde"
 version = "0.2.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -21609,6 +21622,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "ui_asset_editor"
+version = "0.1.0"
+dependencies = [
+ "gpui-ce",
+ "ui",
+]
+
+[[package]]
 name = "ui_auth"
 version = "0.1.0"
 dependencies = [
@@ -21812,6 +21833,7 @@ dependencies = [
  "tempfile",
  "tracing",
  "ui",
+ "ui_asset_editor",
  "ui_build",
  "ui_common",
  "ui_types_common",

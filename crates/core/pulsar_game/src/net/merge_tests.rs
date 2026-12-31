@@ -1,7 +1,10 @@
 use pulsar_scenedb::cells::{Budget, Fanout, Frame, Mirror, Parcel, Range, Viewer};
 
+use super::super::frames::{NAME, POSE, TIME};
 use super::super::grid::tests::errors_of;
 use super::super::grid::Grid;
+use super::super::on::On;
+use super::super::orders::Steps;
 use super::super::protocol::Call;
 use super::super::states;
 use super::super::{id_of, Lanes};
@@ -41,13 +44,21 @@ fn at(net: u32, x: i64) -> Placed {
         position: [x, 0, 0],
         ..Steps::default()
     });
-    Placed { net, lanes }
+    Placed { net, on: 0, lanes }
+}
+
+/// At `x` on what has the key `on`.
+fn stands(on: u64, x: f64) -> Spot {
+    let at = [x, 0.0, 0.0];
+    Spot { on, at }
 }
 
 struct Test {
     merge: Merge,
     now: u64,
     slot: u64,
+    /// The next zone to be heard says this with its news.
+    frames: Moves,
 }
 
 impl Test {
@@ -73,14 +84,19 @@ impl Test {
             identity: "ann".into(),
         });
         assert_eq!(merge.take_says().len(), 2, "every zone knows her");
-        let (now, slot) = (0, 0);
-        Self { merge, now, slot }
+        Self {
+            merge,
+            now: 0,
+            slot: 0,
+            frames: Moves::default(),
+        }
     }
 
     fn hear(&mut self, zone: Zone, news: News) {
         let slot = self.slot;
         let says = ZoneSays::News {
             slot,
+            frames: std::mem::take(&mut self.frames),
             news: Box::new(news),
         };
         self.merge.hear_zone(zone, says, self.now);
@@ -150,10 +166,10 @@ fn an_object_keeps_its_number_from_zone_to_zone() {
         made: vec![made(7, "ann")],
         placed: vec![at(7, 8)],
         mail: vec![hers(7), controls(7, 1)],
-        views: vec![(HER, [1.0, 2.0, 3.0])],
+        views: vec![(HER, stands(0, 1.0))],
         ..News::default()
     };
-    let views = vec![(ANN, [1.0, 2.0, 3.0])];
+    let views = vec![(ANN, stands(0, 1.0))];
     let expected = News {
         views,
         ..News::default()
@@ -248,7 +264,7 @@ fn who_hears_a_player_is_said_by_the_zone_they_are_in() {
     let a = News {
         made: vec![made(1, "cart"), made(2, "ann")],
         mail: vec![hers(2), controls(2, 1)],
-        views: vec![(HER, [1.0, 2.0, 3.0])],
+        views: vec![(HER, stands(0, 1.0))],
         speaks: vec![says(2, 20.0)],
         ..News::default()
     };
@@ -313,7 +329,7 @@ fn a_player_whose_zone_comes_back_without_their_character_has_none() {
         made: vec![made(net, "ann")],
         placed: vec![at(net, 5)],
         mail: vec![controls(net, 1)],
-        views: vec![(HER, [1.0, 2.0, 3.0])],
+        views: vec![(HER, stands(0, 1.0))],
         ..News::default()
     };
     test.send(with_her(1), News::default());
@@ -589,6 +605,7 @@ impl Test {
         self.now += 50_000;
         let says = ZoneSays::News {
             slot: self.slot,
+            frames: Moves::default(),
             news: Box::new(news),
         };
         let says = decode(&encode(&says)).expect("a gateway reads it");
@@ -701,6 +718,7 @@ fn a_gateway_that_was_cut_off_hears_that_a_thing_left() {
         .hear_zone(A, ZoneSays::Begin { level, start }, test.now);
     let nowhere = Placed {
         net: 1,
+        on: 0,
         lanes: None,
     };
     test.slot += 1;
@@ -757,6 +775,151 @@ fn a_zone_hears_which_of_its_moments_a_player_saw() {
     assert_eq!(slot(newest + 9.0), Some(103.0));
     assert_eq!(slot(-1e300), Some(100.0));
     assert_eq!(slot(f64::NAN), None);
+}
+
+/// What a zone says of the planet that it calls `number`, `x` metres from the
+/// middle of the level at `time`: its name if it is `new`, its pose, the time,
+/// and where it is.
+fn planet(number: u32, x: f64, time: u8, new: bool) -> (Vec<Said>, Moves) {
+    let said = |net, field, bytes: Vec<u8>| Said {
+        net,
+        field,
+        to: To::Everyone,
+        bytes,
+    };
+    let mut values = vec![said(99, TIME, vec![time])];
+    if new {
+        values.push(said(number, NAME, b"earth".into()));
+        values.push(said(number, POSE, vec![7, time]));
+    }
+    let on = On::Ground(number).key().0;
+    let axes = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
+    let anchor = [[x, 0.0, 0.0], axes[0], axes[1], axes[2]];
+    let moved = vec![(on, Some(anchor))];
+    let ended = Vec::new();
+    (values, Moves { moved, ended })
+}
+
+/// Two servers have a planet, by numbers of their own and at times of their own.
+/// Players get one, and who walks on it goes from one to the other there.
+#[test]
+fn a_planet_of_many_zones_is_one_for_the_players() {
+    let mut test = Test::new();
+    let on = |number: u32| On::Ground(number).key().0;
+    let walks = |net: u32, number: u32, x: i64| Placed {
+        on: on(number),
+        ..at(net, x)
+    };
+    let send = |test: &mut Test, a: (News, Moves), b: (News, Moves)| {
+        test.slot += 1;
+        test.now += 50_000;
+        for (zone, (news, frames)) in [(A, a), (B, b)] {
+            test.frames = frames;
+            test.hear(zone, news);
+        }
+        test.publication()
+    };
+    let (values, frames) = planet(30, 1000.0, 1, true);
+    let her = News {
+        made: vec![made(1, "ann")],
+        placed: vec![walks(1, 30, 5)],
+        mail: vec![hers(1), controls(1, 1)],
+        views: vec![(HER, stands(on(30), 5.0))],
+        values,
+        ..News::default()
+    };
+    let (values, theirs) = planet(40, 1500.0, 2, true);
+    let there = News {
+        values,
+        ..News::default()
+    };
+    let first = send(&mut test, (her, frames), (there, theirs));
+    let fields = |news: &News| {
+        let said = news.values.iter().map(|said| (said.net, said.field));
+        said.collect::<Vec<_>>()
+    };
+    let [(earth, NAME), (posed, POSE), (clock, TIME)] = fields(&first.news)[..] else {
+        panic!("one name, one pose and one time: {:?}", first.news.values);
+    };
+    assert_eq!(earth, posed);
+    assert_eq!(first.news.values[1].bytes, [7, 1], "by the first zone");
+    assert_eq!(first.news.values[2].bytes, [1], "by the same");
+    let here = On::Ground(earth).key();
+    let places = |publication: &Publication| {
+        let moved = publication.frames.moved.iter();
+        let moved = moved.map(|(key, at)| (*key, at.map(|at| at.origin[0])));
+        moved.collect::<Vec<_>>()
+    };
+    assert_eq!(places(&first), [(here, Some(1000.0))]);
+    assert_eq!(first.news.views, [(ANN, stands(here.0, 5.0))]);
+    let segments = first.frame.expect("a gateway has segments");
+    assert!(segments.parts.iter().all(|part| part.frame == here));
+    assert_eq!(segments.parts.len(), 1);
+
+    // She walks on in the other zone, which has the planet further on.
+    let (values, frames) = planet(30, 2000.0, 3, false);
+    let left = News {
+        went: vec![1],
+        values,
+        ..News::default()
+    };
+    let (values, theirs) = planet(40, 2500.0, 4, false);
+    let came = News {
+        made: vec![made(7, "ann")],
+        placed: vec![walks(7, 40, 6)],
+        mail: vec![hers(7), controls(7, 1)],
+        views: vec![(HER, stands(on(40), 6.0))],
+        values,
+        ..News::default()
+    };
+    let second = send(&mut test, (left, frames), (came, theirs));
+    assert_eq!(fields(&second.news), [(clock, TIME)]);
+    assert_eq!(places(&second), [(here, Some(2000.0))]);
+    assert_eq!(second.news.views, [(ANN, stands(here.0, 6.0))]);
+    assert!(second.news.made.is_empty() && second.news.gone.is_empty());
+    // A voice comes from where she is by now.
+    let spot = test.merge.objects[&test.merge.ids["ann"]]
+        .spot
+        .expect("she is somewhere");
+    let heard = test.merge.grounds.in_world(spot).expect("on the planet");
+    let step = test.merge.schema.dequantise(0, 6);
+    assert_eq!(heard, [2000.0 + step, 0.0, 0.0]);
+
+    // The first zone is gone. The other says where the planet is.
+    test.merge.lost(A);
+    test.slot += 1;
+    test.now += 50_000;
+    let (values, frames) = planet(40, 3500.0, 5, false);
+    test.frames = frames;
+    test.hear(
+        B,
+        News {
+            values,
+            ..News::default()
+        },
+    );
+    let third = test.publication();
+    assert_eq!(fields(&third.news), [(earth, POSE), (clock, TIME)]);
+    assert_eq!(places(&third), [(here, Some(3500.0))]);
+
+    // No zone has it any more: it stays for a while, as objects do.
+    test.merge.set_zones(&HashSet::from([B]), test.now);
+    let ended = Moves {
+        moved: vec![(on(40), None)],
+        ended: vec![40],
+    };
+    let empty = |test: &mut Test, frames: Moves| {
+        test.slot += 1;
+        test.now += 50_000;
+        test.frames = frames;
+        test.hear(B, News::default());
+        test.publication()
+    };
+    assert_eq!(places(&empty(&mut test, ended)), []);
+    test.now += GRACE_US;
+    let last = empty(&mut test, Moves::default());
+    assert_eq!(places(&last), [(here, None)]);
+    assert_eq!(last.frames.ended, [earth]);
 }
 
 /// The zones' servers count slots by their own clocks. A player's shot is

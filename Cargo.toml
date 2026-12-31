@@ -833,6 +833,7 @@ ui_gpu_canvas         = { path = "crates/editor/ui_gpu_canvas" }
 ui_vram_map           = { path = "crates/editor/ui_vram_map" }
 ui_scene_inspector    = { path = "crates/editor/ui_scene_inspector" }
 ui_file_manager       = { path = "crates/editor/ui_file_manager" }
+ui_asset_editor       = { path = "crates/editor/ui_asset_editor" }
 ui_common             = { path = "crates/editor/ui_common" }
 ui_loading_screen     = { path = "crates/editor/ui_loading_screen" }
 ui_about              = { path = "crates/editor/ui_about" }
@@ -1044,6 +1045,7 @@ objc2-foundation = "0.3"
 opentelemetry = "0.33"
 opentelemetry-otlp = "0.33"
 opentelemetry_sdk = "0.33"
+tracing-opentelemetry = { version = "0.34", default-features = false }
 pollster = "1.0"
 prometheus = "0.14"
 quinn-proto = { version = "0.11", default-features = false }
@@ -1224,7 +1226,6 @@ plugin_builder = { path = "tools/plugin_builder" }
 plugin_loader_fixture = { path = "crates/core/plugin_manager/tests/fixtures/plugin_loader_fixture" }
 prettyplease = "0.2"
 pulsar_docs = { path = "crates/core/pulsar_docs" }
-pulsar_error = { path = "crates/core/pulsar_error" }
 pulsar_net = { path = "crates/core/pulsar_net" }
 pulsar_script_vm_test_library = { path = "crates/core/pulsar_script_vm/tests/fixtures/test_library" }
 pulsar_secrets = { path = "crates/core/pulsar_secrets" }

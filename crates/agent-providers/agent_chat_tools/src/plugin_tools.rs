@@ -8,6 +8,7 @@ use std::time::Instant;
 use tool_registry_macros::tool;
 use tracing::debug;
 
+use crate::file_types;
 use crate::tool_context::{runtime_current_file, runtime_extras, runtime_workspace_root};
 use crate::workspace_paths::{resolve_workspace_path, resolve_workspace_path_soft};
 
@@ -59,28 +60,7 @@ pub fn activate_open_editor(index: i64) -> anyhow::Result<Value> {
 /// List all file types registered by installed plugins/editors.
 #[tool(category = "pulsar")]
 pub fn query_available_file_types() -> anyhow::Result<Value> {
-    let manager_lock =
-        plugin_manager::global().ok_or_else(|| anyhow!("Global plugin manager not available"))?;
-    let manager = manager_lock.read();
-
-    let file_types = manager
-        .file_type_registry()
-        .get_all_file_types()
-        .into_iter()
-        .map(|ft| {
-            json!({
-                "id": ft.id.to_string(),
-                "extension": ft.extension,
-                "display_name": ft.display_name,
-                "structure": format!("{:?}", ft.structure),
-            })
-        })
-        .collect::<Vec<_>>();
-
-    Ok(json!({
-        "count": file_types.len(),
-        "file_types": file_types,
-    }))
+    file_types::available()
 }
 
 /// Create a new file (or folder-based asset) of a registered file type, the way the file manager's New menu does: default content, template structure, a free `New<Type>` name. Get `file_type_id` from query_available_file_types. `folder` is workspace-relative (default: the workspace root; ignored when the type has its own creation directory); `name` optionally replaces the default file name (no extension, no path). Open the result with open_file_in_default_editor to edit it.
@@ -90,50 +70,12 @@ pub fn create_file_of_type(
     folder: Option<String>,
     name: Option<String>,
 ) -> anyhow::Result<Value> {
-    let root = runtime_workspace_root()?;
-
-    if let Some(name) = name.as_deref() {
-        if name.is_empty() || name.contains(['/', '\\']) || name == "." || name == ".." {
-            return Err(anyhow!(
-                "create_file_of_type.name must be a plain file name without a path or extension"
-            ));
-        }
-    }
-
-    let manager_lock =
-        plugin_manager::global().ok_or_else(|| anyhow!("Global plugin manager not available"))?;
-    let manager = manager_lock.read();
-    let definition = manager
-        .file_type_registry()
-        .get_all_file_types()
-        .into_iter()
-        .find(|ft| ft.id.to_string() == file_type_id)
-        .ok_or_else(|| {
-            anyhow!("Unknown file type '{file_type_id}'. Use query_available_file_types for the registered ids.")
-        })?;
-
-    let selected = match folder.as_deref() {
-        Some(folder) => resolve_workspace_path_soft(&root, folder)?,
-        None => root.clone(),
-    };
-    let target_folder = definition
-        .creation_folder(Some(&root), Some(&selected))
-        .map_err(|err| anyhow!(err))?;
-    // The type's own directory is project-relative, but keep the same fence
-    // every other tool has around the workspace.
-    resolve_workspace_path_soft(&root, &target_folder.display().to_string())?;
-
-    let created = definition
-        .create_asset(&target_folder, name.as_deref(), |_| false)
-        .map_err(|err| anyhow!(err))?;
-
-    Ok(json!({
-        "ok": true,
-        "file_type_id": file_type_id,
-        "file_path": created.display().to_string(),
-        "folder": target_folder.display().to_string(),
-        "created": true,
-    }))
+    file_types::create(
+        &runtime_workspace_root()?,
+        &file_type_id,
+        folder.as_deref(),
+        name.as_deref(),
+    )
 }
 
 /// Query which plugins/editors can handle a given file path.
