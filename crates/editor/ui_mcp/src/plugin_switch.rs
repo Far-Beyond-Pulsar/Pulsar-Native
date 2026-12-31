@@ -195,7 +195,7 @@ fn tell(args: &Args, switch: &Switch, written: bool, running: Option<&Resolution
         "written": written,
         "also_turned_on": switch.also_on,
         "also_turned_off": also_off,
-        "on_in_the_running_editor": running.is_some_and(|it| it.is_enabled(&args.plugin)),
+        "on_in_the_running_editor": running.is_none_or(|it| it.is_enabled(&args.plugin)),
         "reopen_project": reopen,
     });
     if !switch.conflicts.is_empty() {
@@ -354,7 +354,7 @@ mod tests {
         let back = project.call("p.lights", true, false);
         assert_eq!(back["written"], true);
         assert_eq!(back["reopen_project"], false);
-        assert!(!project.0.join(".pulsar/packages").exists());
+        assert!(!project.0.join(".pulsar").exists());
     }
 
     #[test]

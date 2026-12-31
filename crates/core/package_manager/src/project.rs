@@ -308,12 +308,13 @@ pub fn switch_plugins(descriptor: &str, plugins: &[String], enabled: bool) -> Re
         }
     }
     let text = document.to_string();
-    // toml_edit ends every line with a line feed alone.
+    // toml_edit ends every line with a line feed alone, except in a string of
+    // several lines.
     let is_crlf = descriptor
         .split_once('\n')
         .is_some_and(|(first, _)| first.ends_with('\r'));
     Ok(if is_crlf {
-        text.replace('\n', "\r\n")
+        text.replace("\r\n", "\n").replace('\n', "\r\n")
     } else {
         text
     })
@@ -372,7 +373,7 @@ mod tests {
 
     #[test]
     fn a_switch_changes_one_value_and_nothing_else() {
-        let text = "# mine\n[project]\nname = \"A\"\n\n[plugins]\n\n# off until the bug is fixed\n\
+        let text = "# mine\n[project]\nname = \"A\"\nabout = \"\"\"one\ntwo\"\"\"\n\n[plugins]\n\n# off until the bug is fixed\n\
                     'a.b' = false # today\n\n# last\n\"c.d\" = true\n";
         let on = |text: &str| switch_plugins(text, &["a.b".to_owned()], true).unwrap();
         assert_eq!(on(text), text.replace("= false", "= true"));
