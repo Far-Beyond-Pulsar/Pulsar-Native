@@ -55,6 +55,7 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::Duration;
+use std::time::Instant;
 
 use engine_backend::scene::level_streaming::{
     self as level_streaming, bodies, events, layers, missed, sources, LevelStreaming,
@@ -282,7 +283,7 @@ pub(crate) fn read_level(
     content: &ContentRoot,
     name: &str,
     source: Option<PathBuf>,
-) -> Result<(PathBuf, PreparedLevelFile), String> {
+) -> Result<PreparedLevelFile, String> {
     let path = match source {
         Some(path) => path,
         None => {
@@ -294,8 +295,7 @@ pub(crate) fn read_level(
     };
     open_file_index();
     let registry = pulsar_class::ClassRegistry::scan(content.root());
-    let prepared = RuntimeLevel::prepare(&path, &registry).map_err(|e| e.to_string())?;
-    Ok((path, prepared))
+    RuntimeLevel::prepare(&path, &registry).map_err(|e| e.to_string())
 }
 
 /// The level as its package has it split, if it does: read without reading all
@@ -389,8 +389,7 @@ fn prepare(
         if let Some((mut prepared, cells)) = cooked {
             prepared.read_classes();
             prepared.validate().map_err(|e| e.to_string())?;
-            let settings = serde_json::json!({ "world_settings": prepared.world_settings() });
-            let settings = settings.to_string();
+            let settings = settings_alone(&prepared);
             return Ok(Prepared {
                 roles: pulsar_traits::WorldRoles::for_level(&settings, &root),
                 pipeline: crate::level_pipeline::level_pipeline_for(&root, Some(&settings)),
@@ -404,10 +403,13 @@ fn prepare(
             });
         }
     }
-    let (path, mut prepared) = read_level(content, &level, source)?;
+    let started = Instant::now();
+    let mut prepared = read_level(content, &level, source)?;
+    let read_ms = started.elapsed().as_millis() as u64;
     // Here, not as the tick builds the instances. Before the sublevels take
     // a copy of the registry.
     prepared.read_classes();
+    let assets_ms = started.elapsed().as_millis() as u64 - read_ms;
     if shape.classes_stay {
         prepared.keep_classes_loaded();
     }
@@ -428,9 +430,9 @@ fn prepare(
         gone = patch_all_but(&mut prepared, &saved.save, &layered);
     }
     prepared.validate().map_err(|e| e.to_string())?;
-    let json = level_files::read_text(&path).map_err(|e| format!("{e:#}"))?;
-    let roles = pulsar_traits::WorldRoles::for_level(&json, &root);
-    let pipeline = crate::level_pipeline::level_pipeline_for(&root, Some(&json));
+    let settings = settings_alone(&prepared);
+    let roles = pulsar_traits::WorldRoles::for_level(&settings, &root);
+    let pipeline = crate::level_pipeline::level_pipeline_for(&root, Some(&settings));
     // What the save knows about is there from the start, and leaves later like
     // anything play changed. What only this zone has stays: no other server
     // could say where it is. Its folders stay too, in every zone, for it to
@@ -452,6 +454,8 @@ fn prepare(
         // Those that are in no cell never come back.
         prepared.patch_objects(&|object| gone.contains(&object.id), Vec::new());
     }
+    let ms = started.elapsed().as_millis() as u64;
+    tracing::info!(level, read_ms, assets_ms, ms, "Level prepared");
     Ok(Prepared {
         level,
         saved,
@@ -463,6 +467,12 @@ fn prepare(
         roles,
         pipeline,
     })
+}
+
+/// The text of a level that has the settings of `prepared` and nothing else: for
+/// who reads settings from a level's file, which need not be read again.
+fn settings_alone(prepared: &PreparedLevelFile) -> String {
+    serde_json::json!({ "world_settings": prepared.world_settings() }).to_string()
 }
 
 /// The cells of a level wait on disk while they are out. Where they cannot, the
@@ -648,7 +658,7 @@ impl TickLoop {
                 }
                 None => {
                     let level = level.ok_or("no level is loaded")?;
-                    read_level(&content, &level, source).map(|(_, level)| level)
+                    read_level(&content, &level, source)
                 }
             }
         };
