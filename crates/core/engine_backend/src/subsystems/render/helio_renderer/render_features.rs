@@ -281,6 +281,9 @@ pub struct ViewCamera {
     pub eye: glam::DVec3,
     /// Where it looks, in the world.
     pub forward: glam::Vec3,
+    /// The cameras it stands between while it blends; empty while it looks
+    /// through one.
+    pub shares: crate::scene::CameraShares,
 }
 
 /// A kind whose pass matches its rows to a view tells that pass which row

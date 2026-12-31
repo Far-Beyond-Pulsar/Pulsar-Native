@@ -158,6 +158,8 @@ static-bundle = ["link-plugins"]
 
 [target.'cfg(windows)'.dependencies]
 windows = { workspace = true, features = ["Win32_System_Diagnostics_Debug", "Win32_System_LibraryLoader"] }
+# Reads the registered pulsar:// handler (uri/registration.rs).
+winreg = { workspace = true }
 
 # Windows on ARM has no static DXC, so the engine installs and loads Microsoft's (dxc.rs).
 [target.'cfg(all(windows, target_arch = "aarch64"))'.dependencies]

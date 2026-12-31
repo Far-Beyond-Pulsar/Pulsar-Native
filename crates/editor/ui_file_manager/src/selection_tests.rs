@@ -42,7 +42,7 @@ fn drawer<'a>(
     drawer.update(cx, |drawer, _| {
         drawer.selected_folder = Some(root.to_path_buf());
         let items = drawer.folder_reader().read_items_for_folder(root);
-        drawer.directory_cache = Some((root.to_path_buf(), items));
+        drawer.directory_cache = Some((root.to_path_buf(), items.into()));
     });
     (drawer, cx)
 }
@@ -58,7 +58,7 @@ fn project() -> tempfile::TempDir {
 
 /// The names shown, without the project's own data folder.
 fn shown(drawer: &mut FileManagerDrawer) -> Vec<FileItem> {
-    let mut items = drawer.get_filtered_items();
+    let mut items = drawer.get_filtered_items().to_vec();
     items.retain(|item| item.name != ".pulsar");
     items
 }
@@ -101,6 +101,54 @@ fn folders_come_first_and_the_name_filter_and_sort_hold(cx: &mut TestAppContext)
         );
         drawer.file_filter_query = ".TXT".into();
         assert_eq!(names(&shown(drawer)), ["b.txt", "a.txt"]);
+    });
+}
+
+/// The list is drawn many times a second, and only a change filters and sorts
+/// it again.
+#[gpui::test]
+fn the_shown_items_are_made_again_only_when_something_changed(cx: &mut TestAppContext) {
+    use crate::utils::git_integration::DeletedFileEntry;
+    use std::rc::Rc;
+
+    let dir = project();
+    let (drawer, cx) = drawer(dir.path(), false, cx);
+    drawer.update(cx, |drawer, cx| {
+        let mut last = drawer.get_filtered_items();
+        let mut made_again = |drawer: &mut FileManagerDrawer| {
+            let now = drawer.get_filtered_items();
+            assert!(Rc::ptr_eq(&now, &drawer.get_filtered_items()));
+            !Rc::ptr_eq(&now, &std::mem::replace(&mut last, now.clone()))
+        };
+        assert!(!made_again(drawer));
+        handlers::handle_select_all(drawer, cx);
+        drawer.hovered_drop_folder = Some(dir.path().join("z folder"));
+        assert!(!made_again(drawer));
+
+        let changes: [fn(&mut FileManagerDrawer); 8] = [
+            |d| d.sort_by = SortBy::Size,
+            |d| d.sort_order = SortOrder::Descending,
+            |d| d.show_hidden_files = !d.show_hidden_files,
+            |d| d.file_filter_query = "t".into(),
+            |d| d.type_filter = Some("Nothing".into()),
+            |d| d.show_deleted_files = true,
+            |d| {
+                d.deleted_files = Rc::new([DeletedFileEntry {
+                    path: "gone.txt".into(),
+                    commit_hash: "1".into(),
+                }]);
+            },
+            |d| {
+                let (folder, items) = d.directory_cache.take().unwrap();
+                d.directory_cache = Some((folder, items[1..].into()));
+            },
+        ];
+        for (at, change) in changes.into_iter().enumerate() {
+            change(drawer);
+            assert!(made_again(drawer), "change {at}");
+        }
+        let items = drawer.get_filtered_items();
+        assert!(items.last().is_some_and(|item| item.is_ghost));
     });
 }
 

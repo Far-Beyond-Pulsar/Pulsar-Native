@@ -47,6 +47,8 @@ mod masked_motion;
 mod overlay_stage;
 #[path = "render_acceptance/portal_views.rs"]
 mod portal_views;
+#[path = "render_acceptance/see_through_blur.rs"]
+mod see_through_blur;
 
 const SIZE: u32 = 256;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;

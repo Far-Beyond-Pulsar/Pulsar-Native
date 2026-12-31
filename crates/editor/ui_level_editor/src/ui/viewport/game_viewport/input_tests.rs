@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use gpui::{
-    div, px, AppContext as _, Context, Entity, IntoElement, KeyDownEvent, Keystroke, Modifiers,
-    MouseButton, ParentElement as _, Pixels, Point, Render, Styled as _, TestAppContext,
-    VisualTestContext, Window,
+    div, px, AppContext as _, Capslock, Context, Entity, IntoElement, KeyDownEvent, Keystroke,
+    ModifierSides, Modifiers, ModifiersChangedEvent, MouseButton, ParentElement as _, Pixels,
+    Point, Render, Styled as _, TestAppContext, VisualTestContext, Window,
 };
 use pulsar_pie_abi::input_kind;
 
@@ -88,4 +88,41 @@ fn another_program_in_front_lets_go_of_what_is_held(cx: &mut TestAppContext) {
     cx.update(|window, _| window.activate_window());
     cx.run_until_parked();
     assert!(game.read_with(cx, |game, _| game.captured));
+}
+
+#[gpui::test]
+fn a_right_hand_modifier_reaches_the_game_as_the_right_key(cx: &mut TestAppContext) {
+    let (game, cx) = open(cx);
+    cx.simulate_mouse_down(IN_THE_GAME, MouseButton::Left, Modifiers::default());
+    cx.simulate_mouse_up(IN_THE_GAME, MouseButton::Left, Modifiers::default());
+    let changed = |modifiers, sides| ModifiersChangedEvent {
+        modifiers,
+        capslock: Capslock::default(),
+        sides: Some(sides),
+    };
+    // Shift is reported down before its side is known: nothing is guessed.
+    cx.simulate_event(changed(Modifiers::shift(), ModifierSides::default()));
+    assert_eq!(held(&game, cx), []);
+    let right = ModifierSides {
+        left: Modifiers::default(),
+        right: Modifiers::shift(),
+    };
+    cx.simulate_event(changed(Modifiers::shift(), right));
+    assert_eq!(held(&game, cx), [(input_kind::KEY, 61)]);
+    // The left one as well, and then only the right one comes up.
+    let both = ModifierSides {
+        left: Modifiers::shift(),
+        right: Modifiers::shift(),
+    };
+    cx.simulate_event(changed(Modifiers::shift(), both));
+    assert_eq!(
+        held(&game, cx),
+        [(input_kind::KEY, 61), (input_kind::KEY, 60)]
+    );
+    let left = ModifierSides {
+        left: Modifiers::shift(),
+        right: Modifiers::default(),
+    };
+    cx.simulate_event(changed(Modifiers::shift(), left));
+    assert_eq!(held(&game, cx), [(input_kind::KEY, 60)]);
 }

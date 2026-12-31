@@ -252,6 +252,14 @@
       "control_yaw_deg: f32"
     ]
   },
+  "CameraArmComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "probe_radius: f32",
+      "layers: String"
+    ]
+  },
   "CameraCraneComponent": {
     "version": 1,
     "fields": [
@@ -494,7 +502,7 @@
     ]
   },
   "ClimateComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "enabled: bool",
       "kind: ClimateKind",
@@ -503,6 +511,7 @@
       "gravity_m_s2: f32",
       "one_face: bool",
       "sun_side: [f32;3]",
+      "star: String",
       "sun_latitude_deg: f32",
       "day_and_night_c: f32",
       "air_km: f32",
