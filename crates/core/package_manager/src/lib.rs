@@ -93,7 +93,6 @@ pub use project::switch_plugins;
 pub use registry::{registry, registry_of, Listing, Registry, REGISTRY};
 pub use resolve::{resolve, Catalog, Chosen, Loaded, Requirement, Source, Want};
 pub use samples::{copy_sample, sample_destination};
-pub use semver::Version;
 pub use store::{while_packages_rest, Lease, STORE_DIR};
 
 /// The download cache below the per-user app data: a bare repository for each
