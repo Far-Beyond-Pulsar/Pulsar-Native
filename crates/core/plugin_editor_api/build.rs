@@ -1,8 +1,9 @@
 use std::process::Command;
 
 fn main() {
-    // Get the rustc version
-    let output = Command::new("rustc")
+    // The compiler of this build, which need not be the one on the `PATH`.
+    let rustc = std::env::var_os("RUSTC").expect("Cargo sets RUSTC for build scripts");
+    let output = Command::new(rustc)
         .arg("--version")
         .output()
         .expect("Failed to get rustc version");

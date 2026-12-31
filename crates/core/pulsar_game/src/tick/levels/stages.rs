@@ -392,8 +392,9 @@ impl TickLoop {
         }
         // The watch for moved static objects starts over: the load placed them.
         self.static_moves = None;
-        // The head was somewhere in the level before.
+        // They were somewhere in the level before.
         self.head_view.clear();
+        self.free_view.clear();
         for message in roles.diagnostics() {
             tracing::warn!("{message}");
         }
