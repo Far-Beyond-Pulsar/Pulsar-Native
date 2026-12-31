@@ -1,9 +1,9 @@
 name: CI
 
-# Pull requests run the Linux jobs only, and drafts none. main, staging, the nightly and
+# Pull requests run the Linux jobs only, and drafts none. staging, the nightly on main and
 #   gh workflow run CI --ref <branch> -f full=true
 # also compile-check Windows and macOS and run the packaging smoke test there.
-# Branch pushes run nothing, and release.yml handles releases.
+# Other branch pushes run nothing, main's included, and release.yml handles releases.
 
 on:
   pull_request:
@@ -16,7 +16,6 @@ on:
       - "LICENSE*"
   push:
     branches:
-      - main
       - staging
     paths-ignore: *documents
   schedule:
@@ -357,9 +356,9 @@ jobs:
         timeout-minutes: 80
         run: scripts/run-tests.sh
 
-  # Windows and macOS: compile only, no tests. Runs on main, nightly and by
+  # Windows and macOS: compile only, no tests. Runs on staging, nightly and by
   # hand, never per pull request: a Windows or macOS minute costs 2x or 10x a
-  # Linux minute, and a break caught on main or overnight is cheap to fix.
+  # Linux minute, and a break caught overnight is cheap to fix.
   # Windows builds the release profile, here and in the smoke test, as
   # release.yml does: a debug `wgpui_dylib` passes the linker's 65535 export
   # limit (LNK1189), and even a check links it, for the build scripts that do.
@@ -399,7 +398,7 @@ jobs:
   # the source tree, run it headless for a few frames and check that
   # begin_play, a runtime spawn and an event handler ran, from game.pak and
   # from loose files. Linux on every pull request; every supported platform on
-  # main, nightly and by hand.
+  # staging, nightly and by hand.
   package-smoke:
     name: packaging smoke test (${{ matrix.run_on }})
     needs: linux

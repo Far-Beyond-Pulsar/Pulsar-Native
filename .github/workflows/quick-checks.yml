@@ -3,9 +3,6 @@ name: Quick checks
 # Checks that take seconds and build nothing share one runner.
 on:
   pull_request:
-  push:
-    branches:
-      - main
   schedule:
     - cron: "17 4 * * *"
   workflow_dispatch:
