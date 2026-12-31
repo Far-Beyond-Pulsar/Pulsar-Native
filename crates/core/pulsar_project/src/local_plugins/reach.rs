@@ -84,9 +84,27 @@ struct Active {
     dependencies: BTreeSet<(String, String)>,
 }
 
-/// Which of `crates` a game build compiles. `root` is the crate a game links.
-pub(super) fn crates_in_game(root: &str, crates: &BTreeMap<String, Manifest>) -> BTreeSet<String> {
-    in_game(root, crates).crates
+/// Which of `crates` compile when all of the game's workspace does: those the
+/// game has, unless their own default features, which `root` may leave off,
+/// use an engine crate that the game does not.
+pub(super) fn built_with_the_workspace(
+    root: &str,
+    crates: &BTreeMap<String, Manifest>,
+) -> BTreeSet<String> {
+    let engine = |active: &Active| -> BTreeSet<String> {
+        crates
+            .iter()
+            .filter(|(name, _)| active.crates.contains(*name))
+            .flat_map(|(name, manifest)| of_crate(name, manifest, active))
+            .filter(|dependency| dependency.in_game)
+            .map(|dependency| dependency.name)
+            .collect()
+    };
+    let game = in_game(root, crates);
+    let of_game = engine(&game);
+    let mut built = game.crates;
+    built.retain(|name| engine(&in_game(name, crates)).is_subset(&of_game));
+    built
 }
 
 /// The engine crates that each of `crates` names, by package name. `root` is
