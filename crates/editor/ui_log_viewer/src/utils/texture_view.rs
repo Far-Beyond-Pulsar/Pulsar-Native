@@ -6,7 +6,7 @@
 //! the view can run them in an editor task off the UI thread and the tests
 //! need no window or GPU.
 
-use crate::utils::memory_report::fmt_bytes;
+use ui_common::format::bytes as fmt_bytes;
 use helio_component::texture_groups::Override;
 use helio_component::texture_report::{ReportUse, TextureRow, TextureSnapshot};
 use helio_component::texture_tiles::TileStats;

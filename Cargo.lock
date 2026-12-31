@@ -21600,6 +21600,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "ui_avatar"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "gpui-ce",
+ "image",
+ "parking_lot",
+ "reqwest",
+ "smallvec",
+]
+
+[[package]]
 name = "ui_build"
 version = "0.1.0"
 dependencies = [
@@ -21907,13 +21919,11 @@ dependencies = [
  "editor_task_queue",
  "friends_engine",
  "gpui-ce",
- "image",
  "pulsar_auth",
- "reqwest",
- "smallvec",
  "smol",
  "tracing",
  "ui",
+ "ui_avatar",
  "ui_common",
 ]
 
@@ -21938,7 +21948,6 @@ dependencies = [
  "engine_state",
  "git2",
  "gpui-ce",
- "image",
  "inventory",
  "keyring",
  "mockaco-gpui",
@@ -21950,11 +21959,11 @@ dependencies = [
  "serde",
  "serde_json",
  "similar",
- "smallvec",
  "smol",
  "tempfile",
  "tracing",
  "ui",
+ "ui_avatar",
  "ui_common",
  "ui_shell",
  "window_manager",
@@ -22236,10 +22245,10 @@ dependencies = [
  "engine_state",
  "gpui-ce",
  "image",
- "reqwest",
  "smallvec",
  "tracing",
  "ui",
+ "ui_avatar",
 ]
 
 [[package]]
@@ -22354,13 +22363,11 @@ dependencies = [
  "editor_task_queue",
  "engine_state",
  "gpui-ce",
- "image",
  "pulsar_auth",
  "pulsar_plugins",
- "reqwest",
- "smallvec",
  "smol",
  "ui",
+ "ui_avatar",
  "window_manager",
 ]
 

@@ -45,6 +45,7 @@ pub mod document_io;
 pub mod file_picker;
 pub mod file_tabs;
 pub mod file_utils;
+pub mod format;
 pub mod frame_pump;
 pub mod generic_window;
 pub mod in_task;

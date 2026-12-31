@@ -7,6 +7,7 @@
 //! compared with another, or quoted. Plain Markdown on purpose: it diffs, and
 //! reads in any editor.
 
+use ui_common::format::bytes;
 use crate::utils::gpu_alloc_report::GpuReport;
 use crate::utils::large_allocs::LargeSnapshot;
 use crate::utils::process_memory::{describe_protection, ProcessMemory};
@@ -32,20 +33,6 @@ pub struct ReportInput<'a> {
     pub label: &'a str,
     /// Seconds since the Unix epoch, for the heading.
     pub unix_time: u64,
-}
-
-pub fn fmt_bytes(bytes: u64) -> String {
-    const KIB: f64 = 1024.0;
-    let b = bytes as f64;
-    if b >= KIB * KIB * KIB {
-        format!("{:.2} GiB", b / (KIB * KIB * KIB))
-    } else if b >= KIB * KIB {
-        format!("{:.1} MiB", b / (KIB * KIB))
-    } else if b >= KIB {
-        format!("{:.1} KiB", b / KIB)
-    } else {
-        format!("{bytes} B")
-    }
 }
 
 /// Escape a cell so a `|` or newline in a symbol cannot break a table.
@@ -77,12 +64,12 @@ pub fn render(input: &ReportInput) -> String {
     let _ = writeln!(out, "## Process address space");
     let _ = writeln!(out);
     let _ = writeln!(out, "| | |\n|---|---|");
-    let _ = writeln!(out, "| committed | {} |", fmt_bytes(process.committed));
-    let _ = writeln!(out, "| private | {} |", fmt_bytes(process.private));
+    let _ = writeln!(out, "| committed | {} |", bytes(process.committed));
+    let _ = writeln!(out, "| private | {} |", bytes(process.private));
     let _ = writeln!(
         out,
         "| write-combined (GPU-visible) | {} |",
-        fmt_bytes(process.write_combined)
+        bytes(process.write_combined)
     );
     let _ = writeln!(out);
     let _ = writeln!(
@@ -96,7 +83,7 @@ pub fn render(input: &ReportInput) -> String {
             total.kind.label(),
             cell(&total.protection),
             total.regions,
-            fmt_bytes(total.bytes)
+            bytes(total.bytes)
         );
     }
     if !process.largest.is_empty() {
@@ -114,7 +101,7 @@ pub fn render(input: &ReportInput) -> String {
                 region.base,
                 region.kind.label(),
                 cell(&describe_protection(region.protect)),
-                fmt_bytes(region.bytes)
+                bytes(region.bytes)
             );
         }
     }
@@ -127,7 +114,7 @@ pub fn render(input: &ReportInput) -> String {
         let _ = writeln!(out, "| item | {} |", table.columns.join(" | "));
         let _ = writeln!(out, "|---|{}", "---:|".repeat(table.columns.len()));
         for row in &table.rows {
-            let bytes: Vec<String> = row.bytes.iter().map(|b| fmt_bytes(*b)).collect();
+            let bytes: Vec<String> = row.bytes.iter().map(|b| bytes(*b)).collect();
             let _ = writeln!(out, "| {} | {} |", row.label, bytes.join(" | "));
         }
         let _ = writeln!(out);
@@ -152,8 +139,8 @@ pub fn render(input: &ReportInput) -> String {
             out,
             "### Device #{} — allocated {}, reserved {}, {} blocks",
             device.index,
-            fmt_bytes(device.allocated),
-            fmt_bytes(device.reserved),
+            bytes(device.allocated),
+            bytes(device.reserved),
             device.blocks.len()
         );
         let _ = writeln!(out);
@@ -167,8 +154,8 @@ pub fn render(input: &ReportInput) -> String {
                 "| {} | {} | {} | {} |",
                 cell(&group.name),
                 group.count,
-                fmt_bytes(group.largest),
-                fmt_bytes(group.bytes)
+                bytes(group.largest),
+                bytes(group.bytes)
             );
         }
         let _ = writeln!(out);
@@ -179,15 +166,15 @@ pub fn render(input: &ReportInput) -> String {
     let _ = writeln!(
         out,
         "## Heap: live allocations of {} or more",
-        fmt_bytes(heap.threshold as u64)
+        bytes(heap.threshold as u64)
     );
     let _ = writeln!(out);
     let _ = writeln!(
         out,
         "{} blocks live, {} total (peak {}); {} allocated, {} freed since tracking began.",
         heap.live_count,
-        fmt_bytes(heap.live_bytes),
-        fmt_bytes(heap.peak_bytes),
+        bytes(heap.live_bytes),
+        bytes(heap.peak_bytes),
         heap.total_allocs,
         heap.total_frees
     );
@@ -202,8 +189,8 @@ pub fn render(input: &ReportInput) -> String {
             "| {} | {} | {} | {} |",
             cell(&group.label),
             group.count,
-            fmt_bytes(group.largest),
-            fmt_bytes(group.live_bytes)
+            bytes(group.largest),
+            bytes(group.live_bytes)
         );
     }
     for group in heap.groups.iter().take(5) {
@@ -213,7 +200,7 @@ pub fn render(input: &ReportInput) -> String {
             "<details><summary>{} — {} × up to {}</summary>\n",
             cell(&group.label),
             group.count,
-            fmt_bytes(group.largest)
+            bytes(group.largest)
         );
         let _ = writeln!(out, "```");
         for (index, frame) in group.stack.iter().enumerate() {
@@ -228,11 +215,11 @@ pub fn render(input: &ReportInput) -> String {
     let _ = writeln!(out, "## Rebuildable-data cache (SceneDB residency)");
     let _ = writeln!(out);
     let _ = writeln!(out, "| | |\n|---|---|");
-    let _ = writeln!(out, "| budget | {} |", fmt_bytes(cache.budget as u64));
+    let _ = writeln!(out, "| budget | {} |", bytes(cache.budget as u64));
     let _ = writeln!(
         out,
         "| resident | {} in {} values |",
-        fmt_bytes(cache.resident_bytes as u64),
+        bytes(cache.resident_bytes as u64),
         cache.resident_values
     );
     let _ = writeln!(out, "| evictions | {} |", cache.evictions);
@@ -246,10 +233,10 @@ pub fn render(input: &ReportInput) -> String {
     let _ = writeln!(out, "## Load budget (large assets while they load)");
     let _ = writeln!(out);
     let _ = writeln!(out, "| | |\n|---|---|");
-    let _ = writeln!(out, "| budget | {} |", fmt_bytes(loads.limit));
-    let _ = writeln!(out, "| in flight | {} |", fmt_bytes(loads.in_flight));
-    let _ = writeln!(out, "| peak | {} |", fmt_bytes(loads.peak));
-    let _ = writeln!(out, "| largest load | {} |", fmt_bytes(loads.largest));
+    let _ = writeln!(out, "| budget | {} |", bytes(loads.limit));
+    let _ = writeln!(out, "| in flight | {} |", bytes(loads.in_flight));
+    let _ = writeln!(out, "| peak | {} |", bytes(loads.peak));
+    let _ = writeln!(out, "| largest load | {} |", bytes(loads.largest));
     let _ = writeln!(out, "| waiting | {} |", loads.waiting);
     let _ = writeln!(out);
 
@@ -260,8 +247,8 @@ pub fn render(input: &ReportInput) -> String {
     let _ = writeln!(out, "| | |\n|---|---|");
     let _ = writeln!(out, "| hits (read from a file) | {} |", derived.hits);
     let _ = writeln!(out, "| misses (cooked) | {} |", derived.misses);
-    let _ = writeln!(out, "| read | {} |", fmt_bytes(derived.bytes_read));
-    let _ = writeln!(out, "| written | {} |", fmt_bytes(derived.bytes_written));
+    let _ = writeln!(out, "| read | {} |", bytes(derived.bytes_read));
+    let _ = writeln!(out, "| written | {} |", bytes(derived.bytes_written));
     let _ = writeln!(out, "| file errors | {} |", derived.errors);
     out
 }
