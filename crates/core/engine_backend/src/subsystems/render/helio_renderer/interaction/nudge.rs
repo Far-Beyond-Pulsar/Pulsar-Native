@@ -34,8 +34,14 @@ fn snapped_travel(pivot: DVec3, travel: DVec3, step: f64) -> DVec3 {
     snapped
 }
 
-fn movable(world: &World, entity: Entity) -> bool {
-    world.is_shown(entity) && world.get::<Visibility>(entity).is_some_and(|v| !v.locked)
+/// Whether the editor may move `entity`: shown, not locked, and not part of a
+/// sublevel's content, which belongs to the sublevel's own file.
+pub(super) fn movable(world: &World, entity: Entity) -> bool {
+    world.is_shown(entity)
+        && world.get::<Visibility>(entity).is_some_and(|v| !v.locked)
+        && world
+            .get::<crate::scene::level_instances::LevelInstanceMember>(entity)
+            .is_none()
 }
 
 impl SceneInteraction {

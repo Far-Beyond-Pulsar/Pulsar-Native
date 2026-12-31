@@ -24,6 +24,7 @@ use super::format::{
     ComponentChange, ComponentKey, ComponentState, ObjectState, ParentState, SaveData,
     TransformState,
 };
+use super::report::note;
 
 /// What the level gives an object for one component.
 struct BaseComponent {
@@ -160,11 +161,12 @@ fn stable_key(base: &ComponentKey) -> ComponentKey {
     key
 }
 
-fn value_json(class: &str, value: &(dyn std::any::Any + Send + Sync)) -> Option<Value> {
-    pulsar_world_registry::value_engine_class(class, value)?
-        .to_json()
-        .map_err(|error| tracing::warn!(class, "Component not saved: {error}"))
-        .ok()
+fn value_json(
+    class: &str,
+    value: &(dyn std::any::Any + Send + Sync),
+) -> Option<Result<Value, String>> {
+    let value = pulsar_world_registry::value_engine_class(class, value)?;
+    Some(value.to_json().map_err(|error| error.to_string()))
 }
 
 fn base_json(base: &BaseComponent, class: Option<&ObjectClass>) -> Option<Value> {
@@ -173,14 +175,14 @@ fn base_json(base: &BaseComponent, class: Option<&ObjectClass>) -> Option<Value>
         BaseValue::Record(data) => {
             let body = pulsar_class::overrides::split_meta(data).1;
             let value = pulsar_world_registry::decode_world_component_value(name, &body)?.ok()?;
-            value_json(name, value.as_ref())
+            value_json(name, value.as_ref())?.ok()
         }
         BaseValue::Slot => {
             let class = class?;
             let slot = base.key.slot.as_deref()?;
             let overrides = class.instance.component_overrides.get(slot);
             match class.template.slot_value(slot, overrides)? {
-                InstanceValue::Value(value) => value_json(name, value.as_ref()),
+                InstanceValue::Value(value) => value_json(name, value.as_ref())?.ok(),
                 InstanceValue::Unresolved(_) => None,
             }
         }
@@ -227,12 +229,18 @@ fn encode_component(
     captured: &CapturedComponent,
     base: Option<&BaseComponent>,
     class: Option<&ObjectClass>,
+    not_saved: &mut dyn FnMut(String),
 ) -> Option<ComponentState> {
     let name = captured.key.class.as_str();
-    let now = captured
-        .value
-        .as_deref()
-        .and_then(|value| value_json(name, value));
+    let now = captured.value.as_deref();
+    let now = match now.and_then(|value| value_json(name, value)) {
+        Some(Err(error)) => {
+            tracing::warn!(class = name, "Component not saved: {error}");
+            not_saved(format!("its {name}: {error}"));
+            None
+        }
+        now => now.and_then(Result::ok),
+    };
     let Some(base) = base else {
         // A slot the class no longer has is the class's business.
         if captured.key.slot.is_some() {
@@ -341,6 +349,7 @@ fn encode(
     let mut destroyed: BTreeSet<String> = gone.iter().map(|id| (*id).to_owned()).collect();
     let mut objects = BTreeMap::new();
     let mut same = Vec::new();
+    let mut not_saved = Vec::new();
     for object in changed.into_values() {
         let class = object
             .class
@@ -349,13 +358,14 @@ fn encode(
         if object.spawned.is_some() {
             destroyed.extend(missing_children(capture, object, class.as_ref()));
         }
-        let state = encode_object(object, &baseline, class.as_ref(), &file);
+        let state = encode_object(object, &baseline, class.as_ref(), &file, &mut not_saved);
         if state.is_empty() {
             same.push(object.id.clone());
         } else {
             objects.insert(object.id.clone(), state);
         }
     }
+    not_saved.sort_unstable();
     // What its level or its class brings back, wherever that one is now.
     let mut still_gone = destroyed.clone();
     still_gone.retain(|id| {
@@ -409,6 +419,7 @@ fn encode(
         spawn_serial: capture.spawn_serial,
         frames: capture.frames.clone(),
         rules: capture.rules.clone(),
+        not_saved,
         ..SaveData::default()
     };
     save.sublevels = capture.sublevels.named_by(&save, &ids);
@@ -580,7 +591,12 @@ fn encode_object(
     baseline: &Baseline,
     class: Option<&ObjectClass>,
     file: &HashMap<&str, &SceneObject>,
+    not_saved: &mut Vec<String>,
 ) -> ObjectState {
+    let mut not_saved = |what: String| note(not_saved, format!("object {}, {what}", object.id));
+    if object.misplaced {
+        not_saved("its transform: it is not a number".into());
+    }
     let base = baseline.components(&object.id, class);
     let mut components: Vec<ComponentState> = Vec::new();
     if let Some(present) = &object.present {
@@ -601,7 +617,7 @@ fn encode_object(
     }
     components.extend(object.components.iter().filter_map(|captured| {
         let base = matching(&base, &captured.key).map(|index| &base[index]);
-        encode_component(captured, base, class)
+        encode_component(captured, base, class, &mut not_saved)
     }));
 
     let in_file = file.get(object.id.as_str());

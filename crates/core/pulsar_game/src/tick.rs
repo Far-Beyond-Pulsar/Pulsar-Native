@@ -582,6 +582,12 @@ impl TickLoop {
 
     /// The problems collected since the last call.
     pub fn take_script_problems(&mut self) -> Vec<pulsar_events::ScriptProblem> {
+        // A Rust class that panicked is told of whether or not scripts'
+        // problems are collected.
+        let session = self.component_runtime.scope_mut();
+        if let Some(faults) = session.resource_mut::<crate::class::ClassFaults>() {
+            self.script_problems.extend(faults.take_problems());
+        }
         std::mem::take(&mut self.script_problems)
     }
 
@@ -815,6 +821,10 @@ impl TickLoop {
                     }
                 }
                 HostRequest::SaveGame(slot) => self.save_game(slot),
+                HostRequest::Autosave { slot, seconds } => {
+                    let every = std::time::Duration::from_secs(seconds.into());
+                    self.autosave(slot, every);
+                }
                 HostRequest::LoadGame(slot) => self.load_game(slot),
                 HostRequest::DeleteSave(slot) => self.delete_save(slot),
                 HostRequest::ForgetLevel(level) => self.forget_level(&level),

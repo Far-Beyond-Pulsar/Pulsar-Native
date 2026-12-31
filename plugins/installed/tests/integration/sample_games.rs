@@ -1,4 +1,4 @@
-//! The `first_person` and `platformer_2d` samples in `assets/examples`, each
+//! The `first_person`, `platformer_2d` and `portal_walk` samples in `assets/examples`, each
 //! packaged and played headless: the switches open the door and the way out
 //! wins, and the 2D hero walks, takes a gem and jumps.
 
@@ -307,4 +307,29 @@ fn platformer_2d_sample_hero_walks_takes_a_gem_and_jumps() {
     ];
     let report = play("platformer_2d", steps);
     assert_eq!(report.levels_loaded, ["scene/default.level2d"]);
+}
+
+#[test]
+fn portal_walk_sample_is_walked_through_to_the_end() {
+    let steps = vec![
+        step("the character stands", Do::Nothing, 60, |now, _| {
+            now.position.is_some_and(|p| p[0].abs() < 1.0)
+        }),
+        step(
+            "through the portal, into the second room",
+            Do::Press("Keyboard.KeyW"),
+            5,
+            |now, _| now.position.is_some_and(|p| p[0] > 90.0),
+        ),
+        step("onto the pad", Do::Nothing, 1, |now, _| {
+            now.won == Some(true)
+        }),
+        step(
+            "the key is let go",
+            Do::Release("Keyboard.KeyW"),
+            1,
+            |_, _| true,
+        ),
+    ];
+    play("portal_walk", steps);
 }
