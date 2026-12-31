@@ -86,6 +86,20 @@ pub fn on_end_play() {
     exec_output!("Body");
 }
 
+/// Return event - runs when an object that left the world is back.
+///
+/// Level streaming can take a far object out of the world and keep its
+/// variables. When the object is back, this runs in place of Begin Play.
+/// `away_seconds` is how much game time it was away, to catch up with.
+///
+/// # On Return
+/// Entry point called when the object is back after being away. `away_seconds`
+/// is how long it was away.
+#[blueprint(type: NodeTypes::event, category: "Events")]
+pub fn on_return(_away_seconds: f64) {
+    exec_output!("Body");
+}
+
 // =============================================================================
 // Time Utilities
 // =============================================================================

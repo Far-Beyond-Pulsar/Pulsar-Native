@@ -95,6 +95,7 @@ mod report;
 mod restore;
 mod returning;
 mod roles;
+mod streamed;
 mod world_commands;
 
 pub use away::AwayScript;
@@ -114,12 +115,13 @@ pub(crate) use possession::PossessionAttachment;
 pub use report::{DriverReport, LockTimes};
 #[cfg(test)]
 pub(crate) use restore::KEPT_CLOCK_STEP;
+pub(crate) use streamed::StreamedScripts;
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
-use pulsar_class::{ClassDefinition, ClassId, ClassInbox, ClassRegistry};
+use pulsar_class::{ClassDefinition, ClassEvent, ClassId, ClassInbox, ClassRegistry};
 use pulsar_project_trust::ProjectTrust;
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_runtime::{InstanceRuntimeStats, ScriptRuntime};
@@ -181,6 +183,12 @@ pub struct ScriptDriver {
     /// without a compiled module), by object entity.
     tracked: HashMap<Entity, Tracked>,
     by_instance: HashMap<String, Entity>,
+    /// The scripts of the level's objects that are out, by stable id
+    /// (`streamed`).
+    away: HashMap<String, AwayScript>,
+    /// What the lifecycle said of objects that do not have all their components
+    /// yet.
+    arriving: Vec<ClassEvent>,
     /// Objects that are back and whose scripts have not started (`away`).
     coming_back: HashMap<Entity, AwayScript>,
     /// Instances that came back and are due their `on_return`, with the
@@ -362,6 +370,8 @@ impl ScriptDriver {
             own_lifecycle: Some(reconcile::OwnLifecycle::new()),
             tracked: HashMap::new(),
             by_instance: HashMap::new(),
+            away: HashMap::new(),
+            arriving: Vec::new(),
             coming_back: HashMap::new(),
             returns_due: Vec::new(),
             loaded: HashMap::new(),
