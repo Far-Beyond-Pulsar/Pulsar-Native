@@ -554,7 +554,8 @@ fn selected_plugin_render_pipeline_is_cooked_as_a_referenced_asset() {
     let pipeline = "plugins/Default Pipelines/default/Deferred.rendergraph";
     assert!(report.files.contains_key(pipeline));
     assert_eq!(
-        report.assets, 3,
+        report.assets,
+        3,
         "the mesh, the selected pipeline and the plugin class's widget are counted: {:#?}",
         report.files.keys()
     );
