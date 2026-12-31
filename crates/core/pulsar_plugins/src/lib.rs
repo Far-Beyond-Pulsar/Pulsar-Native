@@ -574,6 +574,51 @@ impl Resolution {
             .collect()
     }
 
+    /// `problem` with everything behind it: when the provider it names is off
+    /// for a missing requirement of its own, that is followed down to what the
+    /// project, or whoever installed the plugins, can change.
+    pub fn explain(&self, problem: &Problem) -> String {
+        let chain = self.chain(problem);
+        let (Some(consumer), [first, rest @ ..]) = (problem.consumer(), chain.as_slice()) else {
+            return problem.to_string();
+        };
+        let mut text = format!("plugin {consumer} {}", first.need());
+        for link in rest {
+            text.push_str(", which ");
+            text.push_str(&link.need());
+        }
+        text.push_str(&format!("; {consumer} is disabled"));
+        text
+    }
+
+    /// The problem at the bottom of `problem`'s chain ([`Self::explain`]).
+    pub fn cause<'a>(&'a self, problem: &'a Problem) -> &'a Problem {
+        self.chain(problem).last().copied().unwrap_or(problem)
+    }
+
+    /// `problem`, then why the provider it names is off, and so on.
+    fn chain<'a>(&'a self, problem: &'a Problem) -> Vec<&'a Problem> {
+        let mut chain = vec![problem];
+        while let Some(Problem::ProviderDisabled {
+            provider,
+            by_project: false,
+            ..
+        }) = chain.last()
+        {
+            let next = self
+                .problems
+                .iter()
+                .find(|next| next.consumer() == Some(provider));
+            match next {
+                // Each plugin is dropped once, so this ends; the check keeps
+                // it so for a resolution put together by hand.
+                Some(next) if !chain.contains(&next) => chain.push(next),
+                _ => break,
+            }
+        }
+        chain
+    }
+
     /// The problems that name plugin `id` (as consumer or provider).
     pub fn problems_of<'a>(&'a self, id: &'a str) -> impl Iterator<Item = &'a Problem> + 'a {
         self.problems
@@ -882,7 +927,7 @@ pub fn activate_project(
     let project = without_other_projects_plugins(project_root, project);
     let resolution = resolve(installed(), &project);
     for problem in &resolution.problems {
-        tracing::warn!("{problem}");
+        tracing::warn!("{}", resolution.explain(problem));
     }
     tracing::info!(
         enabled = ?resolution.enabled,

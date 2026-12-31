@@ -323,8 +323,9 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
         // Cargo cannot read a verbatim (`\\?\`) path in a manifest, which
         // is what canonicalizing gives on Windows.
         let build_root = without_verbatim_prefix(&project);
-        let synced =
-            pulsar_project::sync(&build_root).map_err(|e| PackageError::Build(e.to_string()))?;
+        let synced = pulsar_project::sync(&build_root)
+            .and_then(pulsar_project::SyncReport::ready_to_build)
+            .map_err(|e| PackageError::Build(e.to_string()))?;
         if !synced.packages_not_allowed.is_empty() {
             return Err(PackageError::Project(synced.problems.join("\n")));
         }

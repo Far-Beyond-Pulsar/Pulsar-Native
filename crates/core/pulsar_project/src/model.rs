@@ -59,6 +59,9 @@ pub struct ProjectModel {
     /// What is wrong but does not stop the game building (an unresolved
     /// plugin requirement, a class set to Rust that has no compiled module).
     pub problems: Vec<String>,
+    /// The problems among those that a game must not be built with: a plugin
+    /// it needs is not there or does not fit ([`missing_plugins`]).
+    pub missing_plugins: Vec<String>,
 }
 
 /// The package name of the crate that compiles `src/`.
@@ -168,7 +171,7 @@ impl ProjectModel {
 
         let mut installed = index.plugin_descriptors().map_err(SyncError::Sdk)?;
         let scripts = scripts_crates(project_root, index, &mut problems)?;
-        let (mut local, mut left_out) = usable_local_plugins(
+        let (mut local, mut left_out, local_unread) = usable_local_plugins(
             project_root,
             index,
             &installed,
@@ -177,7 +180,7 @@ impl ProjectModel {
             trust,
             &mut problems,
         );
-        let packages_used = add_package_plugins(
+        let (packages_used, packages_unread) = add_package_plugins(
             project_root,
             index,
             &installed,
@@ -190,6 +193,7 @@ impl ProjectModel {
             &mut left_out,
             &mut problems,
         );
+        let unread = local_unread || packages_unread;
         installed.extend(local.iter().map(|plugin| plugin.descriptor.clone()));
         installed.sort_by(|a, b| a.id.cmp(&b.id));
         let resolution = pulsar_plugins::resolve(&installed, &descriptor.plugins);
@@ -201,9 +205,16 @@ impl ProjectModel {
                 .iter()
                 .filter(|problem| {
                     !matches!(problem, pulsar_plugins::Problem::NotInstalled { plugin }
-                        if left_out.contains(plugin))
+                        if left_out.contains_key(plugin))
                 })
-                .map(|p| p.to_string()),
+                .map(|problem| resolution.explain(problem)),
+        );
+        let missing_plugins = missing_plugins(
+            &resolution,
+            &installed,
+            &descriptor.plugins,
+            &left_out,
+            unread,
         );
         let mut plugin_roots = Vec::new();
         let mut local_dependencies = Vec::new();
@@ -299,13 +310,64 @@ impl ProjectModel {
             code,
             classes,
             problems,
+            missing_plugins,
         })
     }
 }
 
-/// The project's own plugins that can go into its game, and the ids of those
-/// left out. A plugin that cannot is a problem, never an error: the game still
-/// builds without it.
+/// What a game must not be built without: a plugin the project turns on that
+/// is not installed or cannot have what it needs, and any plugin whose
+/// requirement is absent or of another version. Each names the whole chain.
+///
+/// These are no reason to stop:
+///
+/// - A plugin that is on by default and off because the project turns off what
+///   it needs: the project chose that.
+/// - An editor tool, which no game has.
+/// - What a project or package plugin that is left out (`left_out`, and
+///   `unread` when one could not be read at all) would have been: the game
+///   builds without those, and they have a problem of their own.
+fn missing_plugins(
+    resolution: &pulsar_plugins::Resolution,
+    installed: &[PluginDescriptor],
+    listed: &ProjectPlugins,
+    left_out: &BTreeMap<String, PluginDescriptor>,
+    unread: bool,
+) -> Vec<String> {
+    use pulsar_plugins::Problem;
+    let stops = |problem: &&Problem| match problem {
+        Problem::NotInstalled { plugin } => !unread && !left_out.contains_key(plugin),
+        Problem::Conflict { .. } => false,
+        Problem::Unprovided { consumer, .. }
+        | Problem::ProviderDisabled { consumer, .. }
+        | Problem::Incompatible { consumer, .. } => {
+            let in_games = installed
+                .iter()
+                .any(|plugin| &plugin.id == consumer && plugin.runtime());
+            in_games
+                && match resolution.cause(problem) {
+                    Problem::ProviderDisabled { .. } => listed.says(consumer) == Some(true),
+                    Problem::Unprovided { contract, .. } => {
+                        !unread
+                            && !left_out
+                                .values()
+                                .any(|plugin| plugin.provided(contract).is_some())
+                    }
+                    _ => true,
+                }
+        }
+    };
+    resolution
+        .problems
+        .iter()
+        .filter(stops)
+        .map(|problem| resolution.explain(problem))
+        .collect()
+}
+
+/// The project's own plugins that can go into its game, those left out by id,
+/// and whether there was one that could not be read. A plugin that cannot is a
+/// problem, never an error: the game still builds without it.
 fn usable_local_plugins(
     project_root: &Path,
     index: &SdkIndex,
@@ -314,7 +376,7 @@ fn usable_local_plugins(
     listed: &ProjectPlugins,
     trust: &TrustStore,
     problems: &mut Vec<String>,
-) -> (Vec<LocalPlugin>, BTreeSet<String>) {
+) -> (Vec<LocalPlugin>, BTreeMap<String, PluginDescriptor>, bool) {
     let found = local_plugins::discover(project_root);
     problems.extend(
         found
@@ -323,9 +385,10 @@ fn usable_local_plugins(
             .map(|broken| format!("{}: {}", broken.dir, broken.message)),
     );
     let mut usable = Vec::new();
-    let mut left_out = BTreeSet::new();
+    let mut left_out = BTreeMap::new();
+    let unread = !found.broken.is_empty();
     if found.plugins.is_empty() {
-        return (usable, left_out);
+        return (usable, left_out, unread);
     }
     if !trust.allows(project_root) {
         problems.push(format!(
@@ -339,8 +402,13 @@ fn usable_local_plugins(
                 .collect::<Vec<_>>()
                 .join(", ")
         ));
-        left_out.extend(found.plugins.into_iter().map(|plugin| plugin.descriptor.id));
-        return (usable, left_out);
+        left_out.extend(
+            found
+                .plugins
+                .into_iter()
+                .map(|plugin| (plugin.descriptor.id.clone(), plugin.descriptor)),
+        );
+        return (usable, left_out, unread);
     }
     let external = trust.external();
     for plugin in found.plugins {
@@ -354,17 +422,17 @@ fn usable_local_plugins(
         match why {
             Some(why) => {
                 problems.push(format!("{}: {why}", plugin.dir));
-                left_out.insert(plugin.descriptor.id);
+                left_out.insert(plugin.descriptor.id.clone(), plugin.descriptor);
             }
             None => usable.push(plugin),
         }
     }
-    (usable, left_out)
+    (usable, left_out, unread)
 }
 
 /// Add to `local` the plugins of the project's downloaded packages that are on
-/// and allowed, and return which packages those are. One that cannot go in is
-/// a problem and is listed in `left_out`.
+/// and allowed, and return which packages those are and whether one could not be
+/// read. One that cannot go in is a problem and is listed in `left_out`.
 #[expect(clippy::too_many_arguments)]
 fn add_package_plugins(
     project_root: &Path,
@@ -376,15 +444,16 @@ fn add_package_plugins(
     without: &BTreeSet<String>,
     reviewing: Option<&str>,
     local: &mut Vec<LocalPlugin>,
-    left_out: &mut BTreeSet<String>,
+    left_out: &mut BTreeMap<String, PluginDescriptor>,
     problems: &mut Vec<String>,
-) -> BTreeMap<String, PackageUse> {
+) -> (BTreeMap<String, PackageUse>, bool) {
     let (found, broken) = package_plugins::discover(project_root, trust);
     problems.extend(
         broken
             .iter()
             .map(|broken| format!("{}: {}", broken.dir, broken.message)),
     );
+    let unread = !broken.is_empty();
     let external = trust.external();
     let mut used = BTreeMap::new();
     for package in found {
@@ -392,7 +461,7 @@ fn add_package_plugins(
         let id = plugin.descriptor.id.clone();
         let reviewed = reviewing == Some(package.package.as_str());
         if !reviewed && !package_plugins::is_on(listed, &plugin) {
-            left_out.insert(id);
+            left_out.insert(id, plugin.descriptor);
             continue;
         }
         let clashes = local.iter().any(|other| {
@@ -404,7 +473,7 @@ fn add_package_plugins(
         });
         let why = if without.contains(&package.package) {
             // The caller says why.
-            left_out.insert(id);
+            left_out.insert(id, plugin.descriptor);
             continue;
         } else if !reviewed && !trust.allows_package(&package.sha256) {
             Some(format!(
@@ -430,7 +499,7 @@ fn add_package_plugins(
         match why {
             Some(why) => {
                 problems.push(format!("{}: {why}", plugin.dir));
-                left_out.insert(id);
+                left_out.insert(id, plugin.descriptor);
             }
             None => {
                 let used_as = PackageUse {
@@ -443,7 +512,7 @@ fn add_package_plugins(
             }
         }
     }
-    used
+    (used, unread)
 }
 
 /// Why `plugin` cannot be part of a game built from this engine.

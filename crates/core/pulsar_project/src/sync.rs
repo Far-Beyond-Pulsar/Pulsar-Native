@@ -51,6 +51,9 @@ pub struct SyncReport {
     pub gitignore_updated: bool,
     /// What is wrong but does not stop the game building.
     pub problems: Vec<String>,
+    /// The ones among `problems` that a game must not be built with
+    /// ([`Self::ready_to_build`]).
+    pub missing_plugins: Vec<String>,
     /// Packages whose plugins were left out because what they resolve to is
     /// not what was allowed.
     pub packages_not_allowed: Vec<String>,
@@ -59,6 +62,19 @@ pub struct SyncReport {
 }
 
 impl SyncReport {
+    /// This report, or an error when the game needs a plugin that is absent or
+    /// does not fit. Everything that builds a game asks this: without the
+    /// plugin, its components would be missing from the levels that use them.
+    /// Generating the files succeeds either way, so that the project can still
+    /// be opened and repaired.
+    pub fn ready_to_build(self) -> Result<Self, SyncError> {
+        if self.missing_plugins.is_empty() {
+            Ok(self)
+        } else {
+            Err(SyncError::MissingPlugins(self.missing_plugins))
+        }
+    }
+
     /// Whether the sync changed anything a build reads.
     pub fn changed(&self) -> bool {
         !self.files.written.is_empty()
@@ -228,6 +244,7 @@ pub fn sync_trusting(
         lock_seeded,
         gitignore_updated,
         problems: model.problems,
+        missing_plugins: model.missing_plugins,
         packages_not_allowed,
         migrated,
     })
