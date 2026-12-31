@@ -1,9 +1,11 @@
 //! The `assets/examples/long_road` sample, packaged and played headless to the
 //! end: three levels that stream follow each other through their tunnels, the
 //! player keeps their place in them, and after the win the road starts again.
+//! At the gates the levels load across ticks and in real time, as in a window.
 
 use std::path::Path;
 use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use installed_plugins as _;
 
@@ -49,6 +51,10 @@ struct Walk {
     ticks: u64,
     /// Where the player was in the tick before.
     last: [f64; 3],
+    /// Since when nobody plays, while a level's objects are made.
+    still: Option<Instant>,
+    /// The longest time that the game stood still at a gate.
+    stood_still: Duration,
 }
 
 fn at(game: &TickLoop) -> Option<[f64; 3]> {
@@ -104,7 +110,18 @@ impl Walk {
         self.ticks += 1;
         let place = PLACES[self.place];
         assert!(self.ticks < BUDGET, "stuck in {place}: {:?}", self);
-        let Some(here) = at(game) else { return };
+        if matches!(self.step, Step::Arrives | Step::WalksOn) {
+            std::thread::sleep(HEADLESS_STEP);
+        }
+        let Some(here) = at(game) else {
+            self.still.get_or_insert_with(Instant::now);
+            return;
+        };
+        if let Some(since) = self.still.take() {
+            self.stood_still = self.stood_still.max(since.elapsed());
+        }
+        // As the renderer does with each frame.
+        game.scene_store.write().world.set_asset_focus(here);
         assert!(here[1] > 0.5, "the player fell in {place}: {here:?}");
         match self.step {
             // The key is still held from the level before.
@@ -117,7 +134,7 @@ impl Walk {
                     game.publish_input(KeyUp { key: forward() });
                 }
                 if self.ticks == 40 {
-                    assert!(has(game, "ground_0_2") && !has(game, "ground_14_2"));
+                    assert!(has(game, "thing_0_0") && !has(game, "thing_14_0"));
                     self.next_stride(game, 0);
                 }
             }
@@ -133,9 +150,11 @@ impl Walk {
                     self.next_stride(game, stride + 1);
                     return;
                 }
-                assert!(!has(game, "ground_0_2"), "what is behind has left");
+                assert!(has(game, "thing_14_0"), "what is ahead has come");
+                assert!(!has(game, "thing_0_0"), "what is behind has left");
                 let last = self.place + 1 == PLACES.len();
                 stand(game, if last { PAD + 5.0 } else { GATE + 2.0 });
+                game.set_blocking_level_loads(false);
                 game.publish_input(KeyDown { key: forward() });
                 self.to(Step::WalksOn);
             }
@@ -210,6 +229,8 @@ fn the_long_road_is_walked_through_three_levels() {
         step: Step::Arrives,
         ticks: 0,
         last: [0.0; 3],
+        still: None,
+        stood_still: Duration::ZERO,
     }));
     let playing = Arc::clone(&walk);
     let report = standalone::run_headless_with(
@@ -228,6 +249,7 @@ fn the_long_road_is_walked_through_three_levels() {
     assert!(report.problems.is_empty(), "{:?}", report.problems);
     let walk = walk.lock().unwrap();
     assert_eq!(walk.step, Step::Done, "{walk:?}");
+    println!("stood still for {:?} at a gate", walk.stood_still);
     assert_eq!(
         report.levels_loaded,
         [PLACES[0], PLACES[1], PLACES[2], PLACES[0]],

@@ -14,7 +14,7 @@ just run-linked --project-path assets/examples/long_road
 
 | File | What it does |
 |---|---|
-| `scene/valley.level`, `scene/canyon.level`, `scene/ice.level` | The three levels. Each one streams: only the 32 m cells within 96 m of the player are in the world |
+| `scene/valley.level`, `scene/canyon.level`, `scene/ice.level` | The three levels. Each one streams: only what is near the player is in the world, a tree or a rock from about 96 m, and the larger ground from further away |
 | `src/classes/Gate/class.ts` | Loads the level in its `next` variable when the player reaches it |
 | `src/classes/Rules/class.ts` | Shows the name of the place and starts again after a win |
 | `src/classes/Exit/class.ts` | Wins the match when the player reaches the pad |
