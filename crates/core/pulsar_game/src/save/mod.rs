@@ -13,6 +13,7 @@
 //! | [`capture`] | the changed objects, cloned on the tick |
 //! | [`encode`] | the clones against the level file, on a worker |
 //! | [`news`] | what changed since the last cut of a kept world |
+//! | [`report`] | what a save consists of ([`SaveReport`](report::SaveReport)) |
 //! | [`restore`] | the patch applied to a level file and its world |
 //! | [`sublevels`] | the levels shown inside the one that is saved |
 //! | [`keep`] | a server's world, kept in a store as it is played |
@@ -30,6 +31,7 @@ pub mod format;
 pub(crate) mod keep;
 pub(crate) mod natives;
 pub(crate) mod news;
+pub(crate) mod report;
 pub(crate) mod restore;
 pub(crate) mod session;
 pub mod store;
@@ -39,4 +41,5 @@ pub(crate) mod track;
 #[cfg(test)]
 mod tests;
 
+pub use report::{SaveReport, Share};
 pub use store::{SaveStore, SlotInfo};

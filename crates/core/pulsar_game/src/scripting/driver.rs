@@ -211,6 +211,9 @@ pub struct ScriptDriver {
     level_loaded_pending: bool,
     /// The level that begins was played before, up to this save (`restore`).
     saved_level: Option<restore::SavedLevel>,
+    /// What of a save the scripts could not take back, until the tick loop
+    /// asks.
+    pub(crate) not_restored: Vec<String>,
     /// The players who left this level, by who they are, each as they left.
     records: BTreeMap<String, Arc<SaveData>>,
     /// The records are in a store, and only some of them here (`kept`).
@@ -383,6 +386,7 @@ impl ScriptDriver {
             roles_held: false,
             level_loaded_pending: false,
             saved_level: None,
+            not_restored: Vec::new(),
             records: BTreeMap::new(),
             kept: None,
             zone: None,
