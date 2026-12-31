@@ -17,7 +17,7 @@ use parking_lot::Mutex;
 use pulsar_class::replication::{self, PlayerId};
 use pulsar_net::game::Host;
 use pulsar_scene_model::helm::Helm;
-use pulsar_scene_model::past::Pose;
+use pulsar_scene_model::past::Lies;
 use pulsar_scene_model::piloted::{Ask, Piloted};
 use pulsar_scene_model::talk;
 use pulsar_scenedb::cells::{Fanout, Place, Range};
@@ -31,7 +31,7 @@ use super::frames::Frames;
 use super::grid::{Complaints, Grid};
 use super::logs::Told;
 use super::on::{Base, On};
-use super::orders::{Heard, Order, Speaks, To, Unloaded};
+use super::orders::{Heard, Order, Speaks, Spot, To, Unloaded};
 use super::protocol::{ServerMessage, Steered};
 use super::refused::RefusedPlayers;
 use super::{layout, schema, Lanes, NetSettings, ServerStats};
@@ -69,6 +69,8 @@ pub(super) struct Object {
     pub stood: Option<Stood>,
     /// What its plugin last had to say to the player who steers it.
     pub answered: Vec<u8>,
+    /// Where it is, as players are told.
+    pub spot: Option<Spot>,
     /// Its transform as last said, if it is not in the grid.
     pub said_place: Vec<u8>,
     /// What that was relative to.
@@ -87,10 +89,9 @@ pub(super) struct Object {
 /// Where an object is, as [`Server::remember`] last saw it.
 #[derive(Clone, Copy)]
 pub(super) struct Stood {
-    /// Its own transform, and whether that is where it is in the world.
-    pub lanes: Lanes,
-    pub is_free: bool,
-    pub pose: Pose,
+    /// Its own transform, if that is where it is in the world.
+    pub free: Option<Lanes>,
+    pub lies: Lies,
 }
 
 /// A player who is in the level.

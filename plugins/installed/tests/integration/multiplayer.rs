@@ -286,6 +286,13 @@ impl Session {
         }
     }
 
+    /// Of `games` that were started otherwise: a server, the players' machines,
+    /// and what else goes on.
+    pub(super) fn of(games: Vec<TickLoop>) -> Self {
+        let due = Instant::now();
+        Self { games, due }
+    }
+
     /// One tick of every machine, in real time: the network is.
     pub(super) fn tick(&mut self) {
         for game in &mut self.games {

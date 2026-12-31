@@ -39,6 +39,7 @@ mod integration {
     mod npcs_zones;
     mod overlap_events;
     mod planets_players;
+    mod planets_walk_zones;
     mod planets_zones;
     mod plugin_locales;
     mod random_world_blueprint;

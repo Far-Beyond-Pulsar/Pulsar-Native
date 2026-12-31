@@ -25,6 +25,7 @@ use crate::common::shared_world::Shared;
 
 const WEST: usize = 0;
 const EAST: usize = 1;
+const PLAYER: usize = 2;
 /// Rows of crates on the deck: more than a cut takes otherwise.
 const ROWS: [usize; 2] = [25, 14];
 /// Half the hold, and half a crate.
@@ -264,7 +265,9 @@ fn a_player_aboard_goes_with_the_ship_and_stands_where_they_stood() {
             "player_character_blueprint": "classes/Crew.class/graph_save.json",
             "player_start": [from + 4.0, DECK + 1.5, 0.0],
         });
-        Level::with_ship(from, SPEED).write(root, settings);
+        let mut level = Level::with_ship(from, SPEED);
+        level.put_crate("cargo", [from - 3.0, DECK + CRATE, 0.0]);
+        level.write(root, settings);
         let project = r#"{ "startup_level": "scene/a.level", "levels": [] }"#;
         write(&root.join("Pulsar/project.json"), project);
         // Compiles the class.
@@ -286,8 +289,22 @@ fn a_player_aboard_goes_with_the_ship_and_stands_where_they_stood() {
     };
     let ship = ["ship".to_owned()];
     let mut before = None;
+    // Where the player's machine has the cargo in the ship, once the ship
+    // took it along.
+    let cargo = ["cargo".to_owned()];
+    let (mut shown, mut farthest, mut looks) = (None, 0.0_f64, 0);
+    let mut look = |games: &[TickLoop]| {
+        let seen = owned(&games[PLAYER], &cargo).into_values().next();
+        let flies = owned(&games[PLAYER], &ship).len() == 1;
+        looks += usize::from(flies);
+        if let Some(seen) = seen.filter(|_| looks > 60) {
+            let first: DVec3 = *shown.get_or_insert(seen);
+            farthest = farthest.max(first.distance(seen));
+        }
+    };
     until(&mut games, "the player is in the east", |games| {
         assert!(gateway.step());
+        look(games);
         if let Some(at) = crew(&games[WEST]) {
             before = Some(at);
         }
@@ -299,9 +316,12 @@ fn a_player_aboard_goes_with_the_ship_and_stands_where_they_stood() {
     let since = Instant::now();
     until(&mut games, "a second later", |games| {
         assert!(gateway.step());
+        look(games);
         let at = crew(&games[EAST]).expect("they stay");
         assert!(at.distance(before) < 4.0 * STEADY, "{before} {at}");
         since.elapsed() > Duration::from_secs(1)
     });
     assert!(crew(&games[WEST]).is_none());
+    assert!(shown.is_some_and(|at| at.y < DECK + 1.0), "{shown:?}");
+    assert!(farthest < STEADY, "it moves {farthest} m in the ship");
 }

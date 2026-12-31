@@ -296,6 +296,13 @@ impl TickLoop {
         Some(&self.zoned.as_ref()?.folders)
     }
 
+    /// Whether `stable_id` is a frame of the map, which every zone has in its
+    /// level.
+    pub(crate) fn is_frame_of_zones(&self, stable_id: &str) -> bool {
+        let map = self.zoned.as_ref().map(|zoned| &zoned.map);
+        map.is_some_and(|map| map.frames().iter().any(|frame| frame.id() == stable_id))
+    }
+
     /// Objects of the level that players may have to be told are gone, or
     /// `None` when the world is not in zones.
     pub(crate) fn objects_of_zones(&self) -> Option<&HashSet<String>> {

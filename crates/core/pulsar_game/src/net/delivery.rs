@@ -426,7 +426,11 @@ impl Delivery {
             player.placed = false;
         }
         let mut here = None;
-        for (id, place) in news.views {
+        for (id, spot) in news.views {
+            let from = (FrameKey(spot.on), spot.at);
+            let Some(place) = from_world(&self.anchors, from) else {
+                continue;
+            };
             if id == 0 {
                 here = Some(place);
             } else if let Some(player) = self.players.get_mut(&id) {
