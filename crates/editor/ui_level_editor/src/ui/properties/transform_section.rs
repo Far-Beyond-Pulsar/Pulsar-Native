@@ -279,6 +279,13 @@ impl TransformSection {
         }
     }
 
+    /// The text inputs of the position's three fields.
+    #[cfg(test)]
+    pub(crate) fn position_inputs(&self, cx: &App) -> [Entity<ui::input::InputState>; 3] {
+        [&self.position_x, &self.position_y, &self.position_z]
+            .map(|field| field.read(cx).input.clone())
+    }
+
     /// Show a transform delivered by the object's subscription (a gizmo
     /// drag, a script, an undo), without reading the scene.
     pub fn show_transform(

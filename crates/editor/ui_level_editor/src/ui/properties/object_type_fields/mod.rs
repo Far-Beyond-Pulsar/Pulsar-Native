@@ -307,6 +307,18 @@ impl ObjectTypeFieldsSection {
         }
     }
 
+    /// The text the card of `class_name` shows for its string property `name`.
+    #[cfg(test)]
+    pub(crate) fn shown_text(&self, class_name: &str, name: &str) -> Option<String> {
+        let entry = self.property_metadata_cache.get(class_name)?;
+        let index = entry.properties.iter().position(|p| p.name == name)?;
+        let (_, values) = self
+            .world_value_cache
+            .iter()
+            .find(|((class, _), _)| class == class_name)?;
+        values.get(index)?.downcast_ref::<String>().cloned()
+    }
+
     /// Invalidate ALL per-card state -- next render rebinds and re-pulls
     /// everything. For undo/redo's wholesale `World` rebuild and structural
     /// card-set changes.
