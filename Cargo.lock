@@ -7127,9 +7127,11 @@ name = "helio-pass-indirect-dispatch"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam 0.33.12",
  "helio-core",
  "helio-mesh-api",
  "naga",
+ "pollster 0.4.0",
  "wgpu",
 ]
 
