@@ -284,8 +284,8 @@ fn entry(id: &str, value: &toml::Value) -> Result<Entry> {
 }
 
 /// `descriptor`, the text of a `Pulsar.toml`, with each of `plugins` turned on
-/// or off under `[plugins]`. Everything else, and what stands beside a changed
-/// value, stays as the person wrote it.
+/// or off under `[plugins]`. Everything else stays as the person wrote it: what
+/// stands above and beside a changed value, and how the lines end.
 pub fn switch_plugins(descriptor: &str, plugins: &[String], enabled: bool) -> Result<String> {
     if plugins.is_empty() {
         return Ok(descriptor.to_owned());
@@ -298,13 +298,25 @@ pub fn switch_plugins(descriptor: &str, plugins: &[String], enabled: bool) -> Re
         return refused(format!("write `[plugins]` in {DESCRIPTOR} as a table"));
     };
     for plugin in plugins {
-        let mut value = Value::from(enabled);
-        if let Some(old) = table.get(plugin).and_then(Item::as_value) {
+        // In place: inserting would drop the comments above the entry.
+        if let Some(old) = table.get_mut(plugin).and_then(Item::as_value_mut) {
+            let mut value = Value::from(enabled);
             *value.decor_mut() = old.decor().clone();
+            *old = value;
+        } else {
+            table.insert(plugin, toml_edit::value(enabled));
         }
-        table.insert(plugin, Item::Value(value));
     }
-    Ok(document.to_string())
+    let text = document.to_string();
+    // toml_edit ends every line with a line feed alone.
+    let is_crlf = descriptor
+        .split_once('\n')
+        .is_some_and(|(first, _)| first.ends_with('\r'));
+    Ok(if is_crlf {
+        text.replace('\n', "\r\n")
+    } else {
+        text
+    })
 }
 
 /// `descriptor` with its `[packages]` saying `entries`. Everything else, and
@@ -357,6 +369,18 @@ fn insert_entry(value: &mut InlineTable, entry: &Entry) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_switch_changes_one_value_and_nothing_else() {
+        let text = "# mine\n[project]\nname = \"A\"\n\n[plugins]\n\n# off until the bug is fixed\n\
+                    'a.b' = false # today\n\n# last\n\"c.d\" = true\n";
+        let on = |text: &str| switch_plugins(text, &["a.b".to_owned()], true).unwrap();
+        assert_eq!(on(text), text.replace("= false", "= true"));
+        let windows = text.replace('\n', "\r\n");
+        assert_eq!(on(&windows), windows.replace("= false", "= true"));
+        let added = switch_plugins(&windows, &["e.f".to_owned()], false).unwrap();
+        assert_eq!(added, format!("{windows}\"e.f\" = false\r\n"));
+    }
 
     #[test]
     fn what_the_person_wrote_stays() {

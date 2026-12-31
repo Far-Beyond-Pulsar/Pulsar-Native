@@ -66,6 +66,16 @@ pub(crate) fn lock(project: &Path) -> Result<File> {
     }
 }
 
+/// Do `change`, which writes the project's `Pulsar.toml`, while no change to its
+/// packages runs: that one writes the file too.
+pub fn while_packages_rest<T>(project: &Path, change: impl FnOnce() -> T) -> Result<T> {
+    let held = lock(project)?;
+    let done = change();
+    drop(held);
+    remove_if_unused(project);
+    Ok(done)
+}
+
 /// Remove a store this change made and left nothing in.
 pub(crate) fn remove_if_unused(project: &Path) {
     let dir = root(project);
