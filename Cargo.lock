@@ -23037,6 +23037,7 @@ dependencies = [
 name = "voxel_editor"
 version = "0.1.0"
 dependencies = [
+ "anyhow",
  "engine_backend",
  "engine_fs",
  "engine_state",
@@ -23055,6 +23056,8 @@ dependencies = [
  "rust-i18n",
  "scenedb_api",
  "serde_json",
+ "tool_registry",
+ "tool_registry_macros",
  "tracing",
  "ui",
  "ui_common",
