@@ -90,6 +90,23 @@ impl FsMetadata {
     }
 }
 
+/// What this program may do with a file or folder ([`FsProvider::access`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct FsAccess {
+    pub readable: bool,
+    pub writable: bool,
+    /// Whether the system would start the file as a program. Never of a folder.
+    pub executable: bool,
+}
+
+impl FsAccess {
+    pub const READ_ONLY: Self = Self {
+        readable: true,
+        writable: false,
+        executable: false,
+    };
+}
+
 /// Flat file manifest entry (for whole-project tree scans).
 #[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
 pub struct ManifestEntry {
@@ -346,6 +363,18 @@ pub trait FsProvider: Send + Sync + 'static {
 
     /// Return basic metadata about `path`.
     fn metadata(&self, path: &Path) -> Result<FsMetadata>;
+
+    /// What this program may do with `path`, which is there.
+    ///
+    /// The fallback is for providers that keep no permissions: everything is
+    /// read and written, and nothing is a program.
+    fn access(&self, path: &Path) -> Result<FsAccess> {
+        self.metadata(path)?;
+        Ok(FsAccess {
+            writable: true,
+            ..FsAccess::READ_ONLY
+        })
+    }
 
     /// Resolve `path` to its canonical absolute form.
     fn canonicalize(&self, path: &Path) -> Result<PathBuf> {

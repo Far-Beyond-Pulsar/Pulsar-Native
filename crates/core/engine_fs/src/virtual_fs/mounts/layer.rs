@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use anyhow::Result;
 
-use crate::providers::{FsEntry, FsMetadata, FsProvider, ManifestEntry};
+use crate::providers::{FsAccess, FsEntry, FsMetadata, FsProvider, ManifestEntry};
 use crate::sync::gate;
 
 use super::projects::comparable;
@@ -411,6 +411,19 @@ impl FsProvider for MountedFs {
                 .metadata(&project, &inner)
                 .ok_or_else(|| not_found(path)),
             _ => Err(not_found(path)),
+        }
+    }
+
+    fn access(&self, path: &Path) -> Result<FsAccess> {
+        match locate(path) {
+            Located::Outside | Located::ProjectRoot(_) => self.base.access(path),
+            _ => {
+                self.metadata(path)?;
+                Ok(FsAccess {
+                    writable: matches!(self.package_write_target(path), Ok(Some(_))),
+                    ..FsAccess::READ_ONLY
+                })
+            }
         }
     }
 

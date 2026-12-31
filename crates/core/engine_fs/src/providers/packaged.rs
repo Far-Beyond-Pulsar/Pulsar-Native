@@ -15,7 +15,7 @@ use std::sync::Arc;
 
 use anyhow::{bail, Result};
 
-use super::{FsEntry, FsMetadata, FsProvider, ReadSeek};
+use super::{FsAccess, FsEntry, FsMetadata, FsProvider, ReadSeek};
 
 /// The list of a packaged content folder's files.
 pub const PACKAGED_INDEX_FILE: &str = "content.index";
@@ -235,6 +235,10 @@ impl FsProvider for PackagedFsProvider {
         })
     }
 
+    fn access(&self, path: &Path) -> Result<FsAccess> {
+        self.metadata(path).map(|_| FsAccess::READ_ONLY)
+    }
+
     fn canonicalize(&self, path: &Path) -> Result<PathBuf> {
         if self.exists(path)? {
             Ok(path.to_path_buf())
@@ -298,6 +302,8 @@ mod tests {
         assert_eq!(streamed, b"ab");
         assert!(fs.metadata(&root.join("assets")).unwrap().is_dir);
         assert_eq!(fs.metadata(&root.join("game.toc")).unwrap().size, 3);
+        let access = fs.access(&root.join("game.toc")).unwrap();
+        assert_eq!(access, FsAccess::READ_ONLY);
         assert!(!fs.exists(&root.join("asset")).unwrap());
         assert!(fs.read_file(Path::new("elsewhere/game.toc")).is_err());
         let names: Vec<(String, bool)> = fs
