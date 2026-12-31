@@ -118,6 +118,7 @@ Sprite.Field.Height: 高さ
 Sprite.Placeholder.GridW: グリッド幅
 Sprite.Placeholder.GridH: グリッド高さ
 Sprite.Status.CouldNotWrite: "%{path}に書き込めませんでした：%{error}"
+Sprite.Status.SavedWithoutSheet: "スプライトは保存しましたが、シートは保存できませんでした：%{error}"
 Sprite.Status.Exported: .png、.gif、.atlas.jsonをスプライトの隣に書き出しました
 Sprite.Status.PutImage: "%{name}という名前の画像をスプライトの隣に置いてください"
 Sprite.Menu.Edit: 編集

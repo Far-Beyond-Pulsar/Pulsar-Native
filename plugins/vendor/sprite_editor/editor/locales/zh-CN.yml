@@ -118,6 +118,7 @@ Sprite.Field.Height: 高度
 Sprite.Placeholder.GridW: 网格宽
 Sprite.Placeholder.GridH: 网格高
 Sprite.Status.CouldNotWrite: 无法写入 %{path}：%{error}
+Sprite.Status.SavedWithoutSheet: "已保存精灵，但未能保存其图集：%{error}"
 Sprite.Status.Exported: 已将 .png、.gif 和 .atlas.json 导出到精灵旁边
 Sprite.Status.PutImage: 请在精灵旁放置名为 %{name} 的图片
 Sprite.Menu.Edit: 编辑

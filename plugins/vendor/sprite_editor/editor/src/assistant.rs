@@ -459,35 +459,103 @@ mod tests {
         assert!(check(&file, &empty_frames(MAX_DIM, 2)).unwrap().works());
     }
 
-    /// One saved by an earlier version still opens, and a save says why not.
-    #[gpui::test]
-    fn a_sprite_with_too_large_a_sheet_is_not_saved(cx: &mut TestAppContext) {
+    /// `text` in a file at `path`, open in an editor.
+    fn opened<'a>(
+        path: &std::path::Path,
+        text: &str,
+        cx: &'a mut TestAppContext,
+    ) -> (gpui::Entity<SpriteEditor>, &'a mut VisualTestContext) {
         cx.executor().allow_parking();
         cx.update(ui::init);
+        std::fs::write(path, text).unwrap();
+        let path = path.to_owned();
+        let (editor, cx) = cx.add_window_view(move |window, cx| {
+            SpriteEditor::open(path, UndoService::new(), window, cx)
+        });
+        cx.run_until_parked();
+        (editor, cx)
+    }
+
+    /// Nobody loses what they drew, and the status says what is missing.
+    #[gpui::test]
+    fn a_sprite_with_too_large_a_sheet_is_saved_without_it(cx: &mut TestAppContext) {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("hero.sprite");
         // 12 x 11 frames of 1024 x 1024.
-        let text = empty_frames(1024, 129);
-        std::fs::write(&path, &text).unwrap();
-        let opened = path.clone();
-        let (editor, cx) = cx.add_window_view(move |window, cx| {
-            SpriteEditor::open(opened, UndoService::new(), window, cx)
-        });
-        cx.run_until_parked();
+        let (editor, cx) = opened(&path, &empty_frames(1024, 129), cx);
 
-        editor.update(cx, |editor, cx| editor.save(cx));
+        editor.update(cx, |editor, cx| {
+            editor.act(cx, |doc| {
+                doc.structural("Slower", |sprite| {
+                    sprite.frames[0].duration_ms = 1234;
+                    Ok(())
+                });
+            });
+            editor.save(cx);
+        });
         ui_common::document_io::wait_for_writes();
         cx.run_until_parked();
+
         let look = format("test").editor.unwrap().look;
-        match cx.update(|_, cx| look(&path, cx)) {
+        let state = cx.update(|_, cx| look(&path, cx));
+        let on_disk = std::fs::read_to_string(&path).unwrap();
+        assert_eq!(
+            state,
             Some(OpenAssetState::Ready {
-                save_failed: Some(why),
-                ..
-            }) => assert!(why.contains(&MAX_SHEET_PIXELS.to_string()), "{why}"),
-            other => panic!("{other:?}"),
-        }
-        assert_eq!(std::fs::read_to_string(&path).unwrap(), text);
+                text: on_disk.clone(),
+                saved: true,
+                save_failed: None,
+            })
+        );
+        assert_eq!(sprite_of(&on_disk).unwrap().frames[0].duration_ms, 1234);
         assert!(!Document::sheet_path(&path).exists());
+        let status = editor.read_with(cx, |editor, _| editor.doc.status.clone());
+        assert!(status.contains(&MAX_SHEET_PIXELS.to_string()), "{status}");
+    }
+
+    /// The UI thread neither encodes nor decodes it.
+    #[gpui::test]
+    fn a_large_sprite_is_read_and_replaced_in_the_background(cx: &mut TestAppContext) {
+        let drawn = |colour: u8| {
+            let mut sprite = Sprite::new(1024, 1024).unwrap();
+            let cel = &mut sprite.cel_mut(0, 0).pixels;
+            sprite_format::raster::put(cel, 1024, 1024, 5, 5, [colour, 0, 0, 255]);
+            text_of(&sprite).unwrap()
+        };
+        let (first, next) = (drawn(1), drawn(2));
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("hero.sprite");
+        let (editor, cx) = opened(&path, &first, cx);
+        let tools = format("test").editor.unwrap();
+        let look = |cx: &mut VisualTestContext| cx.update(|_, cx| (tools.look)(&path, cx));
+        let ready = |text: &String, saved| {
+            Some(OpenAssetState::Ready {
+                text: text.clone(),
+                saved,
+                save_failed: None,
+            })
+        };
+
+        assert_eq!(look(cx), Some(OpenAssetState::Reading));
+        cx.run_until_parked();
+        assert_eq!(look(cx), ready(&first, true));
+
+        cx.update(|_, cx| (tools.replace)(&path, &next, cx))
+            .unwrap();
+        assert_eq!(look(cx), ready(&first, false), "it is still being read");
+        assert!(cx
+            .update(|_, cx| (tools.replace)(&path, &next, cx))
+            .is_err());
+        cx.run_until_parked();
+        ui_common::document_io::wait_for_writes();
+        cx.run_until_parked();
+        assert_eq!(look(cx), ready(&next, true));
+        assert_eq!(std::fs::read_to_string(&path).unwrap(), next);
+
+        editor.update_in(cx, |editor, window, cx| editor.undo(window, cx));
+        look(cx);
+        cx.run_until_parked();
+        assert_eq!(look(cx), ready(&first, false));
     }
 
     #[test]

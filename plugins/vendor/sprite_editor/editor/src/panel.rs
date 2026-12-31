@@ -159,9 +159,9 @@ pub struct SpriteEditor {
     /// The sprite was replaced from outside the panel: the text fields show
     /// the one before.
     fields_behind: bool,
-    /// The file's text as last asked for, and the sprite it is of: making it
-    /// encodes every cel.
-    text: RefCell<Option<(Sprite, String)>>,
+    /// What the asset tools gave is being read, to be held then.
+    replacing: bool,
+    texts: Arc<parking_lot::Mutex<Texts>>,
     /// The images beside the sprite being read for an import.
     importing: Option<Task<()>>,
     share: Option<ModelShare>,
@@ -320,7 +320,8 @@ impl SpriteEditor {
             open_error: None,
             save_error: None,
             fields_behind: false,
-            text: RefCell::default(),
+            replacing: false,
+            texts: Arc::default(),
             importing: None,
             share: Some(share_model(SHARED_FIELDS, window, cx)),
             shared_cache: Default::default(),
@@ -422,16 +423,8 @@ impl SpriteEditor {
         self.act_w(window, cx, |d| d.redo());
     }
 
-    /// The file's text, when it was made of the sprite as it is now. Cels are
-    /// compared by their buffers first, so this is quick.
-    fn text_at_hand(&self) -> Option<String> {
-        let held = self.text.borrow();
-        let (sprite, text) = held.as_ref()?;
-        (*sprite == self.doc.sprite).then(|| text.clone())
-    }
-
-    /// Encode and write the sheet and the sprite, off the UI thread. It stays
-    /// unsaved until the files have it.
+    /// Encode and write the sprite and its sheet, off the UI thread. It stays
+    /// unsaved until its file has it.
     pub fn save(&mut self, cx: &mut Cx) {
         if !self.ready() {
             return;
@@ -447,11 +440,17 @@ impl SpriteEditor {
         // Both share their pixels with the sprite that is drawn on.
         let written = self.doc.sprite.clone();
         let sprite = written.clone();
-        let text = self.text_at_hand();
+        let text = self.texts.lock().of(&sprite).and_then(Result::ok);
+        // Why there is no new sheet, from the thread that writes.
+        let no_sheet = Arc::new(parking_lot::Mutex::new(None));
+        let told = no_sheet.clone();
         document_io::write(
             cx,
             path,
-            move |path| write_files(Document::save_files(path, &sprite, text)?),
+            move |path| {
+                *told.lock() = write_sprite(path, &sprite, text)?;
+                Ok(())
+            },
             move |this, result, cx| {
                 match result {
                     // What was drawn meanwhile is not in the file.
@@ -461,6 +460,10 @@ impl SpriteEditor {
                         this.save_error = Some(e.clone());
                         this.doc.status = e;
                     }
+                }
+                if let Some(error) = no_sheet.lock().take() {
+                    this.doc.status =
+                        t!("Sprite.Status.SavedWithoutSheet", error = error).to_string();
                 }
                 this.after(cx);
             },
@@ -935,6 +938,26 @@ fn read_sprite(path: &Path) -> Result<(Document, bool), String> {
     Document::from_file(Some(path), bytes.as_deref()).map(|doc| (doc, bytes.is_some()))
 }
 
+/// Write `sprite` to `path`, with its `text` if that is at hand, and then its
+/// sheet. It encodes every cel and frame. Blocks: not for the UI thread.
+///
+/// The sprite is written whatever becomes of the sheet, so that nobody loses
+/// what they drew. `Ok` says why the sheet was not written, if it was not.
+fn write_sprite(
+    path: &Path,
+    sprite: &Sprite,
+    text: Option<String>,
+) -> Result<Option<String>, String> {
+    let text = match text {
+        Some(text) => text,
+        None => crate::assistant::text_of(sprite)?,
+    };
+    write_files(vec![(path.to_path_buf(), text.into_bytes())])?;
+    let sheet = sprite_format::io::export_sheet(sprite).map_err(|error| error.to_string());
+    let written = sheet.and_then(|(png, _)| write_files(vec![(Document::sheet_path(path), png)]));
+    Ok(written.err())
+}
+
 /// Write every file, stopping at the first that fails. Blocks: not for the UI
 /// thread.
 fn write_files(files: Vec<(PathBuf, Vec<u8>)>) -> Result<(), String> {
@@ -951,34 +974,50 @@ fn write_files(files: Vec<(PathBuf, Vec<u8>)>) -> Result<(), String> {
     Ok(())
 }
 
-/// How the asset tools read and replace an open sprite.
+/// The most pixels of cels that are encoded while the UI thread waits.
+const QUICK_PIXELS: usize = 512 * 512;
+
+/// The file's text of a sprite, for the asset tools: making it encodes every
+/// cel.
+#[derive(Default)]
+struct Texts {
+    /// The last one made, and the sprite it is of.
+    made: Option<(Sprite, Result<String, String>)>,
+    /// The sprite whose text is being made in the background.
+    making: Option<Sprite>,
+}
+
+impl Texts {
+    /// The text of `sprite`, if it is the one made last. Cels are compared by
+    /// their buffers first, so this is quick.
+    fn of(&self, sprite: &Sprite) -> Option<Result<String, String>> {
+        let (of, text) = self.made.as_ref()?;
+        (of == sprite).then(|| text.clone())
+    }
+}
+
+/// How the asset tools read and replace an open sprite. The pixels of a large
+/// one are encoded and decoded off the UI thread.
 impl EditsAsset for SpriteEditor {
     fn asset_path(&self) -> Option<&Path> {
         self.doc.path.as_deref()
     }
 
-    fn asset_state(&self, _cx: &App) -> OpenAssetState {
+    fn asset_state(&self, cx: &App) -> OpenAssetState {
         if self.loading.is_some() {
             return OpenAssetState::Reading;
         }
         if let Some(why) = &self.open_error {
             return OpenAssetState::Unreadable(why.clone());
         }
-        let text = match self.text_at_hand() {
-            Some(text) => text,
-            None => match crate::assistant::text_of(&self.doc.sprite) {
-                Ok(text) => {
-                    self.text
-                        .replace(Some((self.doc.sprite.clone(), text.clone())));
-                    text
-                }
-                Err(why) => return OpenAssetState::Unreadable(why),
+        match self.text_or_make(cx) {
+            None => OpenAssetState::Reading,
+            Some(Err(why)) => OpenAssetState::Unreadable(why),
+            Some(Ok(text)) => OpenAssetState::Ready {
+                text,
+                saved: !self.doc.is_dirty() && !self.doc.is_stroking() && !self.replacing,
+                save_failed: self.save_error.clone(),
             },
-        };
-        OpenAssetState::Ready {
-            text,
-            saved: !self.doc.is_dirty() && !self.doc.is_stroking(),
-            save_failed: self.save_error.clone(),
         }
     }
 
@@ -986,7 +1025,83 @@ impl EditsAsset for SpriteEditor {
         if !self.ready() {
             return Err("its editor has not read it".to_owned());
         }
-        let sprite = crate::assistant::sprite_of(text)?;
+        if self.replacing {
+            return Err("its editor is still taking other contents".to_owned());
+        }
+        self.replacing = true;
+        self.save_error = None;
+        let text = text.to_owned();
+        let read = cx
+            .background_executor()
+            .spawn(async move { crate::assistant::sprite_of(&text).map(|sprite| (sprite, text)) });
+        // Held until then: closing the tab does not lose it.
+        let view = cx.entity();
+        cx.spawn(async move |_, cx| {
+            let read = read.await;
+            view.update(cx, |view, cx| view.replaced(read, cx));
+        })
+        .detach();
+        Ok(())
+    }
+}
+
+impl SpriteEditor {
+    /// The file's text of the sprite as it is now. `None` while that of a large
+    /// one is being made, which this starts.
+    fn text_or_make(&self, cx: &App) -> Option<Result<String, String>> {
+        let sprite = &self.doc.sprite;
+        let mut texts = self.texts.lock();
+        if let Some(text) = texts.of(sprite) {
+            return Some(text);
+        }
+        let cels = sprite.layers.iter().flat_map(|layer| &layer.cels);
+        let pixels = cels
+            .flatten()
+            .map(|cel| cel.pixels.len() / 4)
+            .sum::<usize>();
+        if pixels <= QUICK_PIXELS {
+            let text = crate::assistant::text_of(sprite);
+            texts.made = Some((sprite.clone(), text.clone()));
+            return Some(text);
+        }
+        if texts.making.as_ref() == Some(sprite) {
+            return None;
+        }
+        texts.making = Some(sprite.clone());
+        let (texts, sprite) = (self.texts.clone(), sprite.clone());
+        cx.background_executor()
+            .spawn(async move {
+                let text = crate::assistant::text_of(&sprite);
+                let mut texts = texts.lock();
+                // Unless it was drawn on and asked for again meanwhile.
+                if texts.making.as_ref() == Some(&sprite) {
+                    texts.making = None;
+                    texts.made = Some((sprite, text));
+                }
+            })
+            .detach();
+        None
+    }
+
+    /// Hold the sprite that was read of the asset tools' text, as one undo step,
+    /// and save it. What was drawn while it was read is still there to undo to.
+    fn replaced(&mut self, read: Result<(Sprite, String), String>, cx: &mut Cx) {
+        self.replacing = false;
+        let (sprite, text) = match read {
+            Ok(read) => read,
+            // It was read when it was checked. Were it not, the tools have to
+            // hear that their text is not in the file.
+            Err(why) => {
+                self.save_error = Some(why.clone());
+                self.doc.mark_unsaved();
+                self.doc.status = why;
+                return self.after(cx);
+            }
+        };
+        // A stroke still held ends before the sprite is replaced.
+        if self.doc.is_stroking() {
+            self.doc.end();
+        }
         let size = (self.doc.sprite.width, self.doc.sprite.height);
         if (sprite.width, sprite.height) != size {
             self.refit();
@@ -1000,10 +1115,8 @@ impl EditsAsset for SpriteEditor {
         });
         // It is the text of the sprite held now: neither the save nor the next
         // look has to make it again.
-        self.text
-            .replace(Some((self.doc.sprite.clone(), text.to_owned())));
+        self.texts.lock().made = Some((self.doc.sprite.clone(), Ok(text)));
         self.save(cx);
-        Ok(())
     }
 }
 

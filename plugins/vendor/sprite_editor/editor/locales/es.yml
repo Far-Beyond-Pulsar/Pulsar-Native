@@ -118,6 +118,7 @@ Sprite.Field.Height: Alto
 Sprite.Placeholder.GridW: Cuadrícula An.
 Sprite.Placeholder.GridH: Cuadrícula Al.
 Sprite.Status.CouldNotWrite: "No se pudo escribir %{path}: %{error}"
+Sprite.Status.SavedWithoutSheet: "Se guardó el sprite, pero no su hoja: %{error}"
 Sprite.Status.Exported: .png, .gif y .atlas.json exportados junto al sprite
 Sprite.Status.PutImage: Coloca junto al sprite una imagen llamada %{name}
 Sprite.Menu.Edit: Editar

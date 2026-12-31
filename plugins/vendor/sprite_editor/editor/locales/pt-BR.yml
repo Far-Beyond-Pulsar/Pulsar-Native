@@ -118,6 +118,7 @@ Sprite.Field.Height: Altura
 Sprite.Placeholder.GridW: Grade L
 Sprite.Placeholder.GridH: Grade A
 Sprite.Status.CouldNotWrite: "Não foi possível gravar %{path}: %{error}"
+Sprite.Status.SavedWithoutSheet: "O sprite foi salvo, mas a folha não: %{error}"
 Sprite.Status.Exported: .png, .gif e .atlas.json exportados ao lado do sprite
 Sprite.Status.PutImage: Coloque ao lado do sprite uma imagem chamada %{name}
 Sprite.Menu.Edit: Editar

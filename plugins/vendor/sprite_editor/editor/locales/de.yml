@@ -118,6 +118,7 @@ Sprite.Field.Height: Höhe
 Sprite.Placeholder.GridW: Raster B
 Sprite.Placeholder.GridH: Raster H
 Sprite.Status.CouldNotWrite: "%{path} konnte nicht geschrieben werden: %{error}"
+Sprite.Status.SavedWithoutSheet: "Sprite gespeichert, aber nicht sein Sheet: %{error}"
 Sprite.Status.Exported: .png, .gif und .atlas.json neben das Sprite exportiert
 Sprite.Status.PutImage: Ein Bild mit dem Namen %{name} neben das Sprite legen
 Sprite.Menu.Edit: Bearbeiten
