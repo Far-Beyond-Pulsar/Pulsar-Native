@@ -218,5 +218,5 @@ fn background_processor(receiver: Receiver<AllocRecord>) {
 }
 
 /// Global type tracker instance
-pub static TYPE_TRACKER: once_cell::sync::Lazy<TypeTracker> =
-    once_cell::sync::Lazy::new(TypeTracker::new);
+pub static TYPE_TRACKER: std::sync::LazyLock<TypeTracker> =
+    std::sync::LazyLock::new(TypeTracker::new);

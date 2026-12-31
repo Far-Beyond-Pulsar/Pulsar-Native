@@ -3,8 +3,8 @@ use parking_lot::Mutex;
 use std::collections::VecDeque;
 use std::time::Duration;
 
-static LISTENER: once_cell::sync::Lazy<Mutex<Option<ListenerHandle>>> =
-    once_cell::sync::Lazy::new(|| Mutex::new(None));
+static LISTENER: std::sync::LazyLock<Mutex<Option<ListenerHandle>>> =
+    std::sync::LazyLock::new(|| Mutex::new(None));
 
 struct ListenerHandle {
     shutdown: tokio::sync::oneshot::Sender<()>,
@@ -88,8 +88,8 @@ pub fn take_notifications() -> Vec<serde_json::Value> {
     NOTIFICATIONS.lock().drain(..).collect()
 }
 
-static NOTIFICATIONS: once_cell::sync::Lazy<Mutex<VecDeque<serde_json::Value>>> =
-    once_cell::sync::Lazy::new(|| Mutex::new(VecDeque::new()));
+static NOTIFICATIONS: std::sync::LazyLock<Mutex<VecDeque<serde_json::Value>>> =
+    std::sync::LazyLock::new(|| Mutex::new(VecDeque::new()));
 
 fn push_notification(note: serde_json::Value) {
     NOTIFICATIONS.lock().push_back(note);

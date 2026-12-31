@@ -247,6 +247,11 @@ test-crate-release name *args:
     cargo build --release -p {{name}} {{impls}} --features "{{impl_features}}" --lib
     cargo test --release -p {{name}} {{impls}} --features "{{impl_features}}" {{args}}
 
+# What should pass before a release, as far as one machine can check it.
+pre-release: fmt-check clippy arch test
+    cargo metadata --locked --format-version 1 {{ if os_family() == "windows" { "> $null" } else { "> /dev/null" } }}
+    cargo audit
+
 # ── Lint ──────────────────────────────────────────────────────────────────────
 
 # Lint this repository's crates, as CI does. Submodules are linted in their own repos.
