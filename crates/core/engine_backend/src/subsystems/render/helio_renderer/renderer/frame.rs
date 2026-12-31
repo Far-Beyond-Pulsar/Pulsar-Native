@@ -513,6 +513,12 @@ impl HelioRenderer {
         // activity too, but not the user's or the scene's: the frame policy
         // (`render_runtimes::PacingPolicy`) draws it at its own, lower rate.
         let temporal_activity = driven || animated;
+        if std::env::var_os("PROBE").is_some() {
+            eprintln!("PROBE {:?} {} rev {} anim {} pend {} ed {} need {} ({}) gizmo {} vc {} pp {} dv {} vp {} vk {} cam {} cs {} cut {} up {} remaining {} budget {}",
+                now_probe(), scene_revision, scene_revision != inner.last_scene_revision, animated, has_pending_scene, has_pending_editor, inner.scene.needs_frame(),
+                inner.scene.why(), self.gizmo_dirty, self.view_changed, changes.postprocess, changes.debug_view, changes.view_payloads, changes.view_kind,
+                !camera_stopped, changes.camera_synced, self.cut_next_frame, self.reset_upscaler_next_frame, self.temporal_settling.remaining, inner.scene.renderer.settling_frames());
+        }
         if self.activity_log {
             // Why the viewport keeps rendering (PULSAR_VOXEL_ACTIVITY=1): how
             // many of the last second's frames each cause was true in.
@@ -607,4 +613,9 @@ impl HelioRenderer {
             driven,
         }
     }
+}
+
+fn now_probe() -> std::time::Duration {
+    static START: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+    START.get_or_init(Instant::now).elapsed()
 }

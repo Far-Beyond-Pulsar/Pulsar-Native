@@ -2725,7 +2725,9 @@ fn a_realtime_viewport_keeps_rendering_animated_content() {
     // and then stays idle.
     let goes_idle = |renderer: &mut HelioRenderer| {
         let budget = renderer.capture_settling_frames() + 16;
+        eprintln!("PROBE idle? budget {budget}");
         let settled = (0..budget).any(|_| !encode(renderer));
+        eprintln!("PROBE settled {settled}");
         settled && (0..20).all(|_| !encode(renderer))
     };
     // Past the settling budget, so only content that animates keeps it going.

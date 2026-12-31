@@ -699,6 +699,11 @@ impl SceneRenderer {
             || crate::scene::textures_settling(&self.scene.read_traced())
     }
 
+    pub fn why(&self) -> String {
+        format!("content {} renderer [{}] settings {} tiles {} tex {} inflight {}", self.content_settling(), self.renderer.why(), self.project_settings.needs_frame(),
+            helio_component::texture_tiles::loading(), crate::scene::textures_settling(&self.scene.read_traced()), helio_core::compile::in_flight())
+    }
+
     /// What keeps the last drawn frame from showing the scene whole: whether the
     /// pipeline is still building (a pipeline that is missing or does not
     /// build is not), and whether the renderer, its shaders or the scene's
