@@ -637,3 +637,90 @@ fn a_project_of_the_previous_builder_is_migrated() {
         .contains("pulsar_game = { workspace = true }"));
     assert!(report.problems.is_empty(), "{:?}", report.problems);
 }
+
+/// Change the engine's sparkle plugin to need `requires`.
+fn sparkle_needs(f: &Fixture, requires: &str) {
+    write(
+        &f.engine.root.join("plugins/sparkle/pulsar-plugin.toml"),
+        &format!(
+            "id = \"pulsar.sparkle\"\nname = \"Sparkle\"\nroot = \"sparkle_plugin\"\n\
+             client_only = true\nrequires = [{requires}]\n"
+        ),
+    );
+}
+
+fn list_plugins(f: &Fixture, plugins: &str) {
+    write(
+        &f.project.join("Pulsar.toml"),
+        &format!("[project]\nname = \"Star Fall\"\nversion = \"1.2.0\"\n\n[plugins]\n{plugins}"),
+    );
+}
+
+/// Why the game cannot be built, which must also be among the problems.
+fn refused(report: SyncReport) -> String {
+    assert_eq!(report.missing_plugins.len(), 1, "{report:?}");
+    assert!(report.problems.contains(&report.missing_plugins[0]));
+    report.ready_to_build().unwrap_err().to_string()
+}
+
+#[test]
+fn a_game_is_not_built_without_a_plugin_the_project_turns_on() {
+    let f = fixture();
+    list_plugins(&f, "\"acme.gone\" = true\n");
+    let error = refused(sync(&f.project, &f.engine));
+    assert!(
+        error.contains("acme.gone is enabled by the project but not installed"),
+        "{error}"
+    );
+    // The files are generated all the same, so the project opens.
+    assert!(f.project.join(".pulsar/build/game/Cargo.toml").is_file());
+}
+
+#[test]
+fn a_game_is_not_built_when_a_requirement_is_absent_or_another_version() {
+    let f = fixture();
+    sparkle_needs(&f, "{ id = \"acme.gone.api\" }");
+    let error = refused(sync(&f.project, &f.engine));
+    assert!(
+        error.contains("pulsar.sparkle needs contract acme.gone.api, which no installed plugin"),
+        "{error}"
+    );
+
+    sparkle_needs(&f, "{ id = \"pulsar.weight.classes\", version = 2 }");
+    let error = refused(sync(&f.project, &f.engine));
+    assert!(
+        error.contains("version 2, but pulsar.weight provides version 1"),
+        "{error}"
+    );
+}
+
+#[test]
+fn turning_off_what_a_default_plugin_needs_still_builds() {
+    let f = fixture();
+    sparkle_needs(&f, "{ id = \"pulsar.weight.classes\" }");
+    list_plugins(&f, "\"pulsar.weight\" = false\n");
+    let report = sync(&f.project, &f.engine);
+    assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
+    report.ready_to_build().unwrap();
+
+    // Asking for the one and refusing the other cannot be honoured.
+    list_plugins(&f, "\"pulsar.weight\" = false\n\"pulsar.sparkle\" = true\n");
+    let error = refused(sync(&f.project, &f.engine));
+    assert!(
+        error.contains("provided by pulsar.weight, which the project disables"),
+        "{error}"
+    );
+}
+
+#[test]
+fn an_editor_tool_that_lacks_something_stops_no_game() {
+    let f = fixture();
+    write(
+        &f.engine.root.join("plugins/tool/pulsar-plugin.toml"),
+        "id = \"pulsar.tool\"\nname = \"Tool\"\nroot = \"tool_plugin\"\neditor_only = true\n\
+         requires = [{ id = \"acme.gone.api\" }]\n",
+    );
+    let report = sync(&f.project, &f.engine);
+    assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
+    report.ready_to_build().unwrap();
+}
