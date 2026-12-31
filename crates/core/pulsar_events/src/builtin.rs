@@ -357,6 +357,9 @@ pub struct GameLoaded {
 pub struct SessionStarted {
     pub hosting: bool,
     pub error: String,
+    /// What kind of thing went wrong (`pulsar_game::net::FailureKind::word`),
+    /// empty when nothing did.
+    pub kind: String,
 }
 
 /// Players who don't know its address can join the game hosted here by giving
@@ -392,6 +395,9 @@ pub struct InvitationAccepted {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionEnded {
     pub reason: String,
+    /// What kind of thing ended it (`pulsar_game::net::FailureKind::word`),
+    /// empty when this game left.
+    pub kind: String,
 }
 
 /// A mouse button went down on something that takes the pointer for itself

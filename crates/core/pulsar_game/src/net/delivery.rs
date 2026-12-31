@@ -24,6 +24,7 @@ use crate::logs::{Name, Piece, Said};
 use super::allowance::Allowance;
 use super::complaints::Complaints;
 use super::ended::Ended;
+use super::failure;
 use super::frames::in_world;
 use super::orders::{Heard, Made, Order, Passed, Publication, Speech};
 use super::protocol::{
@@ -546,7 +547,7 @@ impl Delivery {
             player.identity.is_none() && now >= player.joined_us + IDENTIFY_US
         });
         for id in strangers.map(|(id, _)| *id).collect::<Vec<_>>() {
-            self.turn_away(id, "You did not say who you are in time");
+            self.turn_away(id, failure::NOT_INTRODUCED);
         }
     }
 
@@ -588,7 +589,7 @@ impl Delivery {
     }
 
     fn turn_away_for_version(&mut self, id: u32) {
-        self.turn_away(id, "The server runs another version of the game");
+        self.turn_away(id, failure::OTHER_VERSION);
     }
 
     /// The player says who it is.
@@ -628,7 +629,7 @@ impl Delivery {
                     self.turn_away(other, "You joined again from somewhere else");
                 }
             }
-            None => self.turn_away(id, "The proof of who you are does not hold"),
+            None => self.turn_away(id, failure::NO_PROOF),
         }
     }
 
@@ -643,13 +644,13 @@ impl Delivery {
                 since: Some(since),
                 identity,
             }),
-            None => self.turn_away(id, "The server has to know who you are"),
+            None => self.turn_away(id, failure::UNKNOWN),
         }
     }
 
     fn join(&mut self, id: u32) {
         if self.players.len() >= self.settings.max_players {
-            self.turn_away(id, "The server is full");
+            self.turn_away(id, failure::FULL);
             return;
         }
         let customer = self.host.customer(id);

@@ -37,6 +37,9 @@ mod copies;
 mod delivery;
 pub(crate) mod door;
 mod ended;
+mod failure;
+#[cfg(test)]
+mod failure_tests;
 mod feed;
 mod fields;
 mod frames;
@@ -77,6 +80,7 @@ mod voices;
 pub use bot::{Bot, Seen};
 #[cfg(not(target_arch = "wasm32"))]
 pub use browsers::{AdmitBrowsersError, Certificate};
+pub use failure::FailureKind;
 pub use gateway::{Gateway, GatewayStatus, OpenGatewayError};
 pub(crate) use identity::HeldKey;
 pub(crate) use online::{found, FoundGames, Searching};
@@ -567,7 +571,9 @@ impl TickLoop {
         password: Option<&str>,
         link: Option<LinkQuality>,
     ) -> Result<(), String> {
-        let (client, online) = self.open_client(address, password, link)?;
+        let (client, online) = self
+            .open_client(address, password, link)
+            .map_err(|(_, why)| why)?;
         if let Some(driver) = &self.scripts {
             let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
             driver.set_authority(false);
@@ -591,22 +597,23 @@ impl TickLoop {
         address: &str,
         password: Option<&str>,
         link: Option<LinkQuality>,
-    ) -> Result<(client::Client, Option<online::Online>), String> {
+    ) -> Result<(client::Client, Option<online::Online>), (FailureKind, String)> {
+        use FailureKind::{Address, Identity, Service, Setup};
         let settings = NetSettings::load();
         let (socket, server, online) = match self.way_through_service(address) {
             Some(found) => {
-                let (way, host, online) = found?;
+                let (way, host, online) = found.map_err(|why| (Service, why))?;
                 (online::over(way, link), host, Some(online))
             }
             None => {
-                let (socket, server) = way_to(address)?;
+                let (socket, server) = way_to(address).map_err(|why| (Address, why))?;
                 (online::over(socket, link), server, None)
             }
         };
         let connection =
             pulsar_net::game::Client::new(socket, server, password, settings.timeout_us)
-                .map_err(|e| e.to_string())?;
-        let key = self.player_key()?;
+                .map_err(|e| (Setup, e.to_string()))?;
+        let key = self.player_key().map_err(|why| (Identity, why))?;
         Ok((client::Client::new(connection, key), online))
     }
 
