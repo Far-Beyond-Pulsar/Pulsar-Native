@@ -21,12 +21,16 @@
 
 use std::path::PathBuf;
 
-pub use pulsar_script_runtime::{InstanceRuntimeStats, RuntimeError, ScriptRuntime};
+pub use pulsar_script_runtime::{
+    AwayState, InstanceRuntimeStats, RuntimeError, ScriptRuntime, StaysLoaded,
+};
 pub use pulsar_script_vm::{DebugCommand, DebugSnapshot};
 
 use engine_backend::scene::level_streaming::missed;
 use pulsar_scenedb::Entity;
 
+#[cfg(test)]
+mod away_tests;
 pub mod commands;
 mod construction;
 #[cfg(not(target_arch = "wasm32"))]
@@ -50,6 +54,7 @@ mod view_natives;
 
 pub use commands::WorldCommand;
 pub(crate) use driver::read_class_modules;
+pub use driver::AwayScript;
 pub use driver::GameInstanceEntity;
 pub use driver::{
     global_instance_id, instance_id_for, module_file, scripting_config_path, DriverReport,
