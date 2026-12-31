@@ -211,7 +211,7 @@ pub fn bind_mode_shortcuts(cx: &mut gpui::App) {
 /// hold in the level editor only, and a text field inside it keeps its own.
 pub fn bind_clipboard_shortcuts(cx: &mut gpui::App) {
     use crate::ui::actions::{Copy, Cut, Paste};
-    let context = outside_game("LevelEditor");
+    let context = outside_game("LevelEditor && !Input");
     let context = Some(context.as_str());
     cx.bind_keys([
         gpui::KeyBinding::new("secondary-c", Copy, context),

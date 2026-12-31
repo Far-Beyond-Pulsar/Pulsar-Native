@@ -30,5 +30,3 @@ Notification.Title.SurvivedPanic: "에디터의 일부 작업이 실패했습니
 Notification.Message.SurvivedPanic: "에디터가 해당 작업 없이 계속 실행 중이며 보고서를 저장했습니다. 문제 패널을 확인하세요. 지금 작업을 저장하세요. 이상한 점이 있으면 에디터를 다시 시작하세요."
 Notification.Title.ProjectOpenElsewhere: "이 프로젝트가 다른 에디터에서 열려 있습니다"
 Notification.Message.ProjectOpenElsewhere: "한 에디터에서 저장하면 다른 에디터에서 저장한 내용이 바뀔 수 있습니다. 둘 중 하나를 닫으세요."
-FailedPanel.Title: "%{name}을(를) 열 수 없습니다"
-FailedPanel.Next: "편집기의 나머지 부분은 작동합니다. 오류는 로그에 있습니다. 다시 시도하려면 편집기를 다시 시작하세요."

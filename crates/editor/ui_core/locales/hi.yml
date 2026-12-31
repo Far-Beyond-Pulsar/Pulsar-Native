@@ -28,5 +28,3 @@ Notification.Title.CrashReport: "एडिटर क्रैश रिपोर
 Notification.Message.CrashReport: "पिछली बार एडिटर सामान्य रूप से बंद नहीं हुआ। एक रिपोर्ट इस कंप्यूटर पर सहेजी गई है: Problems पैनल देखें।"
 Notification.Title.ProjectOpenElsewhere: "यह प्रोजेक्ट किसी दूसरे एडिटर में खुला है"
 Notification.Message.ProjectOpenElsewhere: "एक एडिटर में सहेजी गई चीज़ें दूसरे में सहेजी गई चीज़ों को बदल सकती हैं। इनमें से एक को बंद करें।"
-FailedPanel.Title: "%{name} नहीं खुल सका"
-FailedPanel.Next: "संपादक का बाकी हिस्सा काम करता है। त्रुटि लॉग में है; दोबारा कोशिश करने के लिए संपादक को फिर से शुरू करें।"
