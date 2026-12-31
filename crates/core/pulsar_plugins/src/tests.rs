@@ -202,6 +202,40 @@ fn the_project_list_is_its_plugins_table() {
     assert!(ProjectPlugins::parse("plugins = 3").is_err());
 }
 
+/// A typing error on one line loses neither what the other lines say nor that
+/// the line itself may have turned a plugin off.
+#[test]
+fn a_list_with_an_error_turns_no_plugin_on_that_it_may_turn_off() {
+    let installed: Vec<_> = ["p.on", "p.off", "p.typo", "p.noted", "p.silent"]
+        .iter()
+        .map(|id| plugin(id, &[], true))
+        .collect();
+    let enabled = |text: &str| {
+        let error = ProjectPlugins::parse(text).unwrap_err();
+        let project = ProjectPlugins::of_unreadable(error.clone());
+        (resolve(&installed, &project).enabled, error)
+    };
+    let text =
+        "[plugins]\n\"p.on\" = true\n\"p.off\" = false # slow\n\"p.typo\" = fasle\n# \"p.noted\"\n";
+    let (on, error) = enabled(text);
+    assert_eq!(error.line, Some(4));
+    assert!(on.iter().eq(["p.noted", "p.on", "p.silent"]), "{on:?}");
+    // One that is no typing error but no list either.
+    let (on, error) = enabled("[plugins]\n\"p.off\" = false\n\"p.typo\" = 0\n");
+    assert_eq!(error.line, Some(3));
+    assert!(!on.contains("p.off") && !on.contains("p.typo"), "{on:?}");
+    // The error can be anywhere in the file.
+    let (on, error) = enabled("[plugins\n\"p.off\" = false\n[project]\nname = \"x\"\n");
+    assert_eq!(error.line, Some(1));
+    assert!(!on.contains("p.off") && on.contains("p.silent"), "{on:?}");
+
+    // Nothing is known of a file that cannot be opened.
+    let unopened = UnreadableList::no_text("denied").in_file("a/Pulsar.toml");
+    assert!(unopened.to_string().ends_with("Pulsar.toml: denied"));
+    let project = ProjectPlugins::of_unreadable(unopened);
+    assert!(resolve(&installed, &project).enabled.is_empty());
+}
+
 #[test]
 fn defaults_apply_where_the_list_is_silent() {
     let installed = [plugin("p.a", &[], true), plugin("p.b", &[], false)];

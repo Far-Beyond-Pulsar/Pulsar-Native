@@ -105,6 +105,8 @@ inventory::submit! {
 /// ([`pulsar_script_vm::NativeManifest`]), for a packager that does not link
 /// the project's code (the game's `--export-natives`).
 pub fn write_native_manifest(path: &std::path::Path) -> Result<(), String> {
+    // A build runs this: it stops where the game would.
+    crate::class::check()?;
     let manifest = pulsar_script_vm::NativeManifest::collect(new_runtime().natives());
     let bytes = serde_json::to_vec(&manifest).map_err(|error| error.to_string())?;
     if let Some(parent) = path.parent() {
