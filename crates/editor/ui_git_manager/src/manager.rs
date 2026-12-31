@@ -17,14 +17,11 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Duration;
 use ui::confirm::Confirmation;
 
 /// Height of a commit row in the graph layout / the compact layout.
 pub(crate) const GRAPH_ROW_HEIGHT: f32 = 28.0;
 pub(crate) const COMPACT_ROW_HEIGHT: f32 = 54.0;
-/// How often the working tree is re-read while the window is open.
-const POLL_INTERVAL: Duration = Duration::from_secs(4);
 
 // ── Persisted layout choice ──────────────────────────────────────────────────
 
@@ -232,21 +229,35 @@ impl GitManager {
         }
     }
 
-    /// Re-read the working tree on a timer so edits made elsewhere show up.
+    /// Re-read the repository when something in it changed, so that edits made
+    /// elsewhere show up.
     pub(crate) fn start_polling(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
+            let mut watch: Option<(PathBuf, RepositoryWatch)> = None;
             loop {
-                cx.background_executor().timer(POLL_INTERVAL).await;
-                let alive = cx.update(|cx| {
-                    this.update(cx, |gm, cx| {
-                        let idle = !gm.refreshing && gm.remote_busy.is_none() && !gm.commit_busy;
-                        if idle && !matches!(gm.phase, RepoPhase::Loading) {
-                            gm.refresh(false, cx);
-                        }
+                cx.background_executor().timer(LOOK).await;
+                // Busy is not looked at, so a change then is read afterwards.
+                let Ok(path) = this.update(cx, |gm, _| {
+                    let idle = !gm.refreshing && gm.remote_busy.is_none() && !gm.commit_busy;
+                    (idle && !matches!(gm.phase, RepoPhase::Loading))
+                        .then(|| gm.project_path.clone())
+                }) else {
+                    break;
+                };
+                let Some(path) = path else { continue };
+                let mut next = match watch.take() {
+                    Some((of, next)) if of == path => next,
+                    _ => RepositoryWatch::new(path.clone()),
+                };
+                let (next, changed) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let changed = next.changed();
+                        (next, changed)
                     })
-                    .is_ok()
-                });
-                if !alive {
+                    .await;
+                watch = Some((path, next));
+                if changed && this.update(cx, |gm, cx| gm.refresh(false, cx)).is_err() {
                     break;
                 }
             }

@@ -14,11 +14,7 @@ const GAME: &str = "save::tests::disk_full::the_game_on_a_full_disk";
 
 #[test]
 fn a_full_disk_costs_no_saved_game() {
-    // In blocks of 512 or 1024 bytes, by the shell. The signal of the limit
-    // would end the program where a full disk only fails the write.
-    let output = std::process::Command::new("sh")
-        .args(["-c", "trap '' XFSZ; ulimit -f 64; exec \"$0\" \"$@\""])
-        .arg(std::env::current_exe().unwrap())
+    let output = this_program_without_room()
         .args([GAME, "--exact", "--ignored", "--nocapture"])
         .output()
         .unwrap();
@@ -26,6 +22,26 @@ fn a_full_disk_costs_no_saved_game() {
     let errors = String::from_utf8_lossy(&output.stderr);
     assert!(output.status.success(), "{said}\n{errors}");
     assert!(said.contains("1 passed"), "{said}");
+}
+
+/// This program again, where no file may grow past the limit; the caller says
+/// which test it runs. The limit is in blocks of 512 or 1024 bytes, by the
+/// shell. Its signal would end the program where a full disk only fails the
+/// write.
+fn this_program_without_room() -> std::process::Command {
+    // macOS takes this variable away from its own programs, the shell among
+    // them, and without it the program does not find the libraries it needs.
+    const LIBRARIES: &str = "DYLD_FALLBACK_LIBRARY_PATH";
+    let mut shell = std::process::Command::new("sh");
+    let script = format!(
+        "[ -z \"$LIBRARIES\" ] || export {LIBRARIES}=\"$LIBRARIES\"; \
+         trap '' XFSZ; ulimit -f 64; exec \"$0\" \"$@\""
+    );
+    shell
+        .args(["-c", &script])
+        .arg(std::env::current_exe().unwrap())
+        .env("LIBRARIES", std::env::var_os(LIBRARIES).unwrap_or_default());
+    shell
 }
 
 /// Text that no compression makes much smaller.

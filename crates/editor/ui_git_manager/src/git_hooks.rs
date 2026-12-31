@@ -482,7 +482,7 @@ mod tests {
 
     fn initialize_repository(root: &Path) -> Repository {
         let mut options = RepositoryInitOptions::new();
-        options.external_template(false).initial_head("main");
+        options.external_template(false).initial_head("main").unwrap();
         Repository::init_opts(root, &options).unwrap()
     }
 

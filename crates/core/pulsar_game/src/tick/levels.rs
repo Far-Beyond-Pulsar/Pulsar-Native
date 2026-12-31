@@ -465,7 +465,13 @@ fn prepare(
         // No zone has all that a square shows.
         if zone.is_none() {
             let packaged = packaged_squares(&content.path(&level));
-            cells.show_far(packaged.or_else(|| find_level(&prepared, &cells, &root)));
+            let found = || find_level(&prepared, &cells, &root);
+            let (squares, missing) = match packaged {
+                Some(squares) => (Some(squares), None),
+                None => found().map_or((None, None), |(squares, missing)| (Some(squares), missing)),
+            };
+            cells.show_far(squares);
+            cells.make_far(missing);
         }
         keep_cells_on_disk(cells, content)
     });

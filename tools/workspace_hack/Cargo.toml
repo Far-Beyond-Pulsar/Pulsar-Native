@@ -180,11 +180,11 @@ half = { version = "=2.7.1", default-features = false, features = ["alloc", "byt
 harfrust = { version = "=0.5.2", default-features = false, features = ["std"] }
 hash32-0_2_1 = { package = "hash32", version = "=0.2.1", default-features = false, features = [] }
 hash32-0_3_1 = { package = "hash32", version = "=0.3.1", default-features = false, features = [] }
-hashbrown-0_14_5 = { package = "hashbrown", version = "=0.14.5", default-features = false, features = ["ahash", "inline-more", "raw"] }
+hashbrown-0_14_5 = { package = "hashbrown", version = "=0.14.5", default-features = false, features = ["raw"] }
 hashbrown-0_15_5 = { package = "hashbrown", version = "=0.15.5", default-features = false, features = ["allocator-api2", "default", "default-hasher", "equivalent", "inline-more", "raw-entry"] }
 hashbrown-0_16_1 = { package = "hashbrown", version = "=0.16.1", default-features = false, features = ["allocator-api2", "default", "default-hasher", "equivalent", "inline-more", "raw-entry", "rayon"] }
 hashbrown-0_17_1 = { package = "hashbrown", version = "=0.17.1", default-features = false, features = ["allocator-api2", "default-hasher", "inline-more"] }
-hashlink = { version = "=0.9.1", default-features = false, features = [] }
+hashlink = { version = "=0.12.3", default-features = false, features = [] }
 heapless-0_7_17 = { package = "heapless", version = "=0.7.17", default-features = false, features = ["atomic-polyfill", "cas", "serde"] }
 heapless-0_9_4 = { package = "heapless", version = "=0.9.4", default-features = false, features = [] }
 heck-0_4_1 = { package = "heck", version = "=0.4.1", default-features = false, features = ["default"] }
@@ -259,7 +259,7 @@ lebe = { version = "=0.5.3", default-features = false, features = [] }
 libloading-0_8_9 = { package = "libloading", version = "=0.8.9", default-features = false, features = [] }
 libloading-0_9_1 = { package = "libloading", version = "=0.9.1", default-features = false, features = ["default", "std"] }
 libm = { version = "=0.2.16", default-features = false, features = ["arch", "default"] }
-libsqlite3-sys = { version = "=0.30.1", default-features = false, features = ["bundled", "bundled_bindings", "cc", "default", "min_sqlite_version_3_14_0", "pkg-config", "vcpkg"] }
+libsqlite3-sys = { version = "=0.40.0", default-features = false, features = ["bundled", "bundled_bindings", "cc", "default", "min_sqlite_version_3_45_3", "pkg-config", "vcpkg"] }
 libz-sys = { version = "=1.1.33", default-features = false, features = ["libc"] }
 linebender_resource_handle = { version = "=0.1.1", default-features = false, features = ["std"] }
 linkme = { version = "=0.3.40", default-features = false, features = [] }
@@ -406,7 +406,7 @@ rfd = { version = "=0.18.0", default-features = false, features = ["default", "p
 rgb = { version = "=0.8.53", default-features = false, features = ["argb", "as-bytes", "bytemuck", "default", "grb"] }
 ropey = { version = "=2.0.0-beta.1", default-features = false, features = ["default", "metric_lines_lf", "metric_lines_lf_cr", "metric_utf16", "simd"] }
 roxmltree = { version = "=0.21.1", default-features = false, features = ["default", "positions", "std"] }
-rusqlite = { version = "=0.32.1", default-features = false, features = ["bundled", "modern_sqlite", "vtab"] }
+rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled", "cache", "default", "ffi-sqlite-wasm-rs", "hashlink", "modern_sqlite", "vtab"] }
 rust-embed = { version = "=8.14.0", default-features = false, features = ["include-exclude", "interpolate-folder-path"] }
 rust-embed-impl = { version = "=8.14.0", default-features = false, features = ["include-exclude", "interpolate-folder-path", "shellexpand"] }
 rust-embed-utils = { version = "=8.14.0", default-features = false, features = ["globset", "include-exclude"] }
@@ -1102,11 +1102,11 @@ half = { version = "=2.7.1", default-features = false, features = ["alloc", "byt
 harfrust = { version = "=0.5.2", default-features = false, features = ["std"] }
 hash32-0_2_1 = { package = "hash32", version = "=0.2.1", default-features = false, features = [] }
 hash32-0_3_1 = { package = "hash32", version = "=0.3.1", default-features = false, features = [] }
-hashbrown-0_14_5 = { package = "hashbrown", version = "=0.14.5", default-features = false, features = ["ahash", "inline-more", "raw"] }
+hashbrown-0_14_5 = { package = "hashbrown", version = "=0.14.5", default-features = false, features = ["raw"] }
 hashbrown-0_15_5 = { package = "hashbrown", version = "=0.15.5", default-features = false, features = ["allocator-api2", "default", "default-hasher", "equivalent", "inline-more", "raw-entry"] }
 hashbrown-0_16_1 = { package = "hashbrown", version = "=0.16.1", default-features = false, features = ["allocator-api2", "default", "default-hasher", "equivalent", "inline-more", "raw-entry", "rayon"] }
 hashbrown-0_17_1 = { package = "hashbrown", version = "=0.17.1", default-features = false, features = ["allocator-api2", "default-hasher", "inline-more"] }
-hashlink = { version = "=0.9.1", default-features = false, features = [] }
+hashlink = { version = "=0.12.3", default-features = false, features = [] }
 heapless-0_7_17 = { package = "heapless", version = "=0.7.17", default-features = false, features = ["atomic-polyfill", "cas", "serde"] }
 heapless-0_9_4 = { package = "heapless", version = "=0.9.4", default-features = false, features = [] }
 heck-0_4_1 = { package = "heck", version = "=0.4.1", default-features = false, features = ["default"] }
@@ -1181,7 +1181,7 @@ lebe = { version = "=0.5.3", default-features = false, features = [] }
 libloading-0_8_9 = { package = "libloading", version = "=0.8.9", default-features = false, features = [] }
 libloading-0_9_1 = { package = "libloading", version = "=0.9.1", default-features = false, features = ["default", "std"] }
 libm = { version = "=0.2.16", default-features = false, features = ["arch", "default"] }
-libsqlite3-sys = { version = "=0.30.1", default-features = false, features = ["bundled", "bundled_bindings", "cc", "default", "min_sqlite_version_3_14_0", "pkg-config", "vcpkg"] }
+libsqlite3-sys = { version = "=0.40.0", default-features = false, features = ["bundled", "bundled_bindings", "cc", "default", "min_sqlite_version_3_45_3", "pkg-config", "vcpkg"] }
 libz-sys = { version = "=1.1.33", default-features = false, features = ["libc"] }
 linebender_resource_handle = { version = "=0.1.1", default-features = false, features = ["std"] }
 linkme = { version = "=0.3.40", default-features = false, features = [] }
@@ -1328,7 +1328,7 @@ rfd = { version = "=0.18.0", default-features = false, features = ["default", "p
 rgb = { version = "=0.8.53", default-features = false, features = ["argb", "as-bytes", "bytemuck", "default", "grb"] }
 ropey = { version = "=2.0.0-beta.1", default-features = false, features = ["default", "metric_lines_lf", "metric_lines_lf_cr", "metric_utf16", "simd"] }
 roxmltree = { version = "=0.21.1", default-features = false, features = ["default", "positions", "std"] }
-rusqlite = { version = "=0.32.1", default-features = false, features = ["bundled", "modern_sqlite", "vtab"] }
+rusqlite = { version = "=0.43.0", default-features = false, features = ["bundled", "cache", "default", "ffi-sqlite-wasm-rs", "hashlink", "modern_sqlite", "vtab"] }
 rust-embed = { version = "=8.14.0", default-features = false, features = ["include-exclude", "interpolate-folder-path"] }
 rust-embed-impl = { version = "=8.14.0", default-features = false, features = ["include-exclude", "interpolate-folder-path", "shellexpand"] }
 rust-embed-utils = { version = "=8.14.0", default-features = false, features = ["globset", "include-exclude"] }

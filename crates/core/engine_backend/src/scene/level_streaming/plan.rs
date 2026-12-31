@@ -16,6 +16,7 @@ use serde_json::Value;
 use super::layers::named_in;
 use super::measured::{read_from_files, REACH_KEY};
 use super::missed::{hash_of, Named};
+use super::squares::bake::MissingSquares;
 use super::squares::FarSquares;
 use super::store::{CellStore, Extent};
 use super::ALWAYS_LOADED_PROP;
@@ -68,6 +69,8 @@ pub struct StreamedCells {
     pub(super) cells: Vec<Cell>,
     /// What stands for its far places ([`super::squares`]).
     pub(super) far: Option<FarSquares>,
+    /// Makes those of `far` that are missing.
+    pub(super) missing: Option<MissingSquares>,
     pub(super) units: Vec<Unit>,
     /// Each streaming object's unit.
     pub(super) unit_of: HashMap<String, usize>,
@@ -187,6 +190,12 @@ impl StreamedCells {
     /// Show the far places of the level with `squares`, which were made of it.
     pub fn show_far(&mut self, squares: Option<FarSquares>) {
         self.far = squares;
+    }
+
+    /// Have what is [missing](super::squares::FarSquare::is_missing) of the squares
+    /// made while the level plays.
+    pub fn make_far(&mut self, missing: Option<MissingSquares>) {
+        self.missing = missing;
     }
 
     /// The sizes of its cells, those the engine picked too.
@@ -1013,6 +1022,7 @@ fn take_units(
         gone: HashSet::new(),
         cells,
         far: None,
+        missing: None,
         units,
         unit_of,
         classes: HashMap::new(),
