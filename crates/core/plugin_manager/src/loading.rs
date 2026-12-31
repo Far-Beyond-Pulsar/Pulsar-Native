@@ -426,7 +426,6 @@ impl PluginManager {
         let plugin: &'static dyn EditorPluginFull = plugin;
 
         self.register_file_types_and_editors(plugin, &plugin_id);
-        self.register_statusbar_buttons(plugin, &plugin_id);
         self.collect_component_factories(plugin, &plugin_id);
         let editor_factories = Self::collect_editor_factories(plugin, &plugin_id);
 
@@ -707,45 +706,6 @@ impl PluginManager {
         for editor in editors {
             tracing::debug!("  📝 Registering editor: {}", editor.display_name);
             self.editor_registry.register(editor, plugin_id.clone());
-        }
-    }
-
-    /// Step 4b of install: add the plugin's statusbar buttons, keeping the
-    /// list ordered left-then-right and by priority within each side.
-    fn register_statusbar_buttons(
-        &mut self,
-        plugin: &'static dyn EditorPluginFull,
-        plugin_id: &PluginId,
-    ) {
-        // Register statusbar buttons
-        let statusbar_buttons = plugin.statusbar_buttons();
-        if !statusbar_buttons.is_empty() {
-            tracing::debug!(
-                "  🔘 Registering {} statusbar buttons",
-                statusbar_buttons.len()
-            );
-            for button in statusbar_buttons {
-                tracing::debug!("    - Button: {} at {:?}", button.id, button.position);
-
-                // Store with plugin ID for tracking
-                // SAFETY: Function pointers in buttons remain valid because
-                // the plugin library is never unloaded
-                self.statusbar_buttons.push((plugin_id.clone(), button));
-            }
-
-            // Sort buttons by priority within their position groups
-            self.statusbar_buttons.sort_by(|(_, a), (_, b)| {
-                match (&a.position, &b.position) {
-                    (StatusbarPosition::Left, StatusbarPosition::Left)
-                    | (StatusbarPosition::Right, StatusbarPosition::Right) => {
-                        b.priority.cmp(&a.priority) // Higher priority comes first
-                    }
-                    (StatusbarPosition::Left, StatusbarPosition::Right) => std::cmp::Ordering::Less,
-                    (StatusbarPosition::Right, StatusbarPosition::Left) => {
-                        std::cmp::Ordering::Greater
-                    }
-                }
-            });
         }
     }
 
