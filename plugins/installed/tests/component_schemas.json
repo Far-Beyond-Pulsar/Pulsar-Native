@@ -587,13 +587,14 @@
     ]
   },
   "DecalComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "enabled: bool",
       "size: [f32;3]",
       "color: [f32;3]",
       "opacity: f32",
       "depth_fade: f32",
+      "max_angle: f32",
       "sort_order: i32",
       "fade_screen_size: f32",
       "albedo_texture: helio_component::asset_paths::TexturePath",
@@ -1811,13 +1812,14 @@
     ]
   },
   "WaterVolumeComponent": {
-    "version": 2,
+    "version": 3,
     "fields": [
       "enabled: bool",
       "size: [f32;3]",
       "surface_height_offset: f32",
       "bounded: bool",
       "surface_file: String",
+      "liquid_density: f32",
       "follows_weather: bool",
       "wave_amplitude: f32",
       "wave_frequency: f32",
