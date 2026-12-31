@@ -4,8 +4,6 @@
 //! 1. Create a session via REST API
 //! 2. Join a session with a token
 //! 3. Connect via WebSocket for signaling
-//! 4. Perform UDP hole punching
-//! 5. Establish QUIC P2P connection
 
 use anyhow::Result;
 use serde_json::json;

@@ -470,9 +470,8 @@ fn read_entries(data: &mut SaveData, mut parts: &[u8]) -> Result<(), String> {
         parts = rest;
     }
     let filled = logs.iter_mut().zip(entries);
-    filled
-        .map(|(log, entries)| log.fill(entries))
-        .collect::<Result<(), String>>()
+    let mut filled = filled;
+    filled.try_for_each(|(log, entries)| log.fill(entries))
 }
 
 struct Header {

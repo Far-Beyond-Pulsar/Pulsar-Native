@@ -5,8 +5,8 @@ use std::sync::{Arc, Condvar, Mutex, RwLock};
 use std::thread::ThreadId;
 use std::time::{Duration, Instant};
 
-use helio_component::cooked_texture::{CookFormat, TextureUse, cook_as};
-use helio_component::texture_tiles::{LevelReader, MemorySource, TileDevice, TileSource, TiledKey};
+use helio_textures::cooked_texture::{CookFormat, TextureUse, cook_as};
+use helio_textures::texture_tiles::{LevelReader, MemorySource, TileDevice, TileSource, TiledKey};
 use pulsar_scenedb::AssetId;
 use pulsar_scenedb::gpu::{TextureStore, UploadBudget};
 use pulsar_settings::project::StreamingPolicy;
@@ -83,7 +83,7 @@ fn tiles_are_read_off_the_advancing_thread_and_the_read_ahead_is_bounded() {
         );
         return;
     };
-    let format = helio_component::texture_tiles::pool_format(device.features());
+    let format = helio_textures::texture_tiles::pool_format(device.features());
     let size = 2048u32;
     let rgba: Vec<u8> = (0..size * size)
         .flat_map(|i| [(i % 251) as u8, (i / 2048) as u8, 7, 255])
@@ -163,7 +163,7 @@ fn a_tail_is_waited_for_and_resident_words_are_told() {
         );
         return;
     };
-    let format = helio_component::texture_tiles::pool_format(device.features());
+    let format = helio_textures::texture_tiles::pool_format(device.features());
     let size = 1024u32;
     let rgba = vec![90u8; (size * size * 4) as usize];
     let cooked = Arc::new(cook_as(&rgba, size, size, format, TextureUse::Data).unwrap());

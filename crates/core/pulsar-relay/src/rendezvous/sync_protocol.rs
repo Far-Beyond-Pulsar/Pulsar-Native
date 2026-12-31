@@ -1,6 +1,5 @@
 //! Wire protocol types: ClientMessage, ServerMessage, CandidateDto
 
-use crate::nat::ConnectionCandidate;
 use pulsar_multiplayer_core::session::PeerProfile;
 use serde::{Deserialize, Serialize};
 
@@ -118,6 +117,33 @@ pub enum ClientMessage {
     },
     /// Heartbeat / keepalive
     Ping,
+}
+
+impl ClientMessage {
+    /// What the message asks for, as the latency metric names it.
+    pub(crate) fn kind(&self) -> &'static str {
+        match self {
+            Self::Join { .. } => "join",
+            Self::Leave { .. } => "leave",
+            Self::KickUser { .. } => "kick_user",
+            Self::ChatMessage { .. } => "chat_message",
+            Self::RequestFileManifest { .. } => "request_file_manifest",
+            Self::FileManifest { .. } => "file_manifest",
+            Self::RequestFiles { .. } => "request_files",
+            Self::FilesChunk { .. } => "files_chunk",
+            Self::FileChanged { .. } => "file_changed",
+            Self::CollabFrame { .. } => "collab_frame",
+            Self::P2PConnectionRequest { .. } => "p2p_connection_request",
+            Self::P2PConnectionResponse { .. } => "p2p_connection_response",
+            Self::RequestBinaryProxy { .. } => "request_binary_proxy",
+            Self::BinaryProxyData { .. } => "binary_proxy_data",
+            Self::RequestProjectTree { .. } => "request_project_tree",
+            Self::ProjectTreeResponse { .. } => "project_tree_response",
+            Self::RequestFile { .. } => "request_file",
+            Self::FileChunk { .. } => "file_chunk",
+            Self::Ping { .. } => "ping",
+        }
+    }
 }
 
 /// Messages sent FROM server TO client
@@ -253,16 +279,4 @@ pub struct CandidateDto {
     pub proto: String,
     pub priority: u32,
     pub candidate_type: String,
-}
-
-impl From<ConnectionCandidate> for CandidateDto {
-    fn from(c: ConnectionCandidate) -> Self {
-        Self {
-            ip: c.addr.ip().to_string(),
-            port: c.addr.port(),
-            proto: c.proto,
-            priority: c.priority,
-            candidate_type: c.candidate_type.to_string(),
-        }
-    }
 }
