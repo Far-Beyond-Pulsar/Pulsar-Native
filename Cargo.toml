@@ -1454,6 +1454,5 @@ ignored-paths = [
     "crates/core/pulsar_std/src/engine/helpers/mod.rs",
     "crates/editor/ui_about/src/utils/mod.rs",
     "crates/editor/ui_common/src/menu/dev_popover.rs",
-    "crates/core/window_manager/src/window_manager_tests.rs",
     "crates/ui/wgpui-base/src/**",
 ]

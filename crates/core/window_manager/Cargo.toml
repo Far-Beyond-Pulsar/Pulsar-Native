@@ -12,11 +12,9 @@ gpui-ce.workspace = true
 ui_types_common = { workspace = true }
 
 # Error handling
-thiserror = { workspace = true }
 anyhow = { workspace = true }
 
 # Thread-safe data structures
-parking_lot = { workspace = true }
 dashmap = { workspace = true }
 inventory = { workspace = true }
 ui_gen_macros = { workspace = true }
