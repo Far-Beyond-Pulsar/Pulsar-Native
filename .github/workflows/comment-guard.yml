@@ -20,7 +20,7 @@ on:
     types: [created, edited]
   # Finds reviews of pull requests from forks, whose events can't hide anything.
   schedule:
-    - cron: "7,22,37,52 * * * *"
+    - cron: "7 * * * *"
   workflow_dispatch:
     inputs:
       discord-test:
