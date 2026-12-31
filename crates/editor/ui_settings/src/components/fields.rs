@@ -6,10 +6,12 @@
 //! and key), so a search or a scroll never hands one setting's text box to
 //! another.
 
+use std::time::Duration;
+
 use gpui::{
-    div, prelude::FluentBuilder as _, px, AnyElement, AppContext as _, Context, Corner, Entity,
-    Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseUpEvent, ParentElement as _,
-    SharedString, Styled, Subscription, Window,
+    div, prelude::FluentBuilder as _, px, AnyElement, App, AppContext as _, Context, Corner,
+    Entity, Hsla, InteractiveElement as _, IntoElement, MouseButton, MouseUpEvent,
+    ParentElement as _, SharedString, Styled, Subscription, Task, Window,
 };
 use ui::{
     button::Button,
@@ -113,6 +115,104 @@ impl SliderRelease {
     }
 }
 
+/// How long the typing has to pause before a number is written.
+const TYPING_PAUSE: Duration = Duration::from_millis(500);
+
+/// A number field and the setting it writes.
+#[derive(Clone)]
+struct NumberField {
+    id: SettingId,
+    input: Entity<InputState>,
+    /// A value of the setting's own kind.
+    like: ConfigValue,
+    range: (f64, f64),
+    restart: bool,
+}
+
+/// What stands in a number field and is not written yet.
+pub(crate) struct TypedNumber {
+    field: NumberField,
+    _pause: Task<()>,
+}
+
+impl NumberField {
+    /// The text changed. A number is typed digit by digit, and most of what
+    /// stands there on the way is not meant: it is written after a pause.
+    fn typed(
+        &self,
+        screen: &mut SettingsScreen,
+        window: &mut Window,
+        cx: &mut Context<SettingsScreen>,
+    ) {
+        if self.shows_the_setting(cx) {
+            screen.typed_numbers.remove(&self.id);
+            return;
+        }
+        let field = self.clone();
+        let pause = cx.spawn_in(window, async move |screen, cx| {
+            cx.background_executor().timer(TYPING_PAUSE).await;
+            let _ = screen.update(cx, |screen, cx| {
+                // One out of range may be the start of one in range: that
+                // waits for Enter or until the field is left.
+                if let Some(value) = field.number(cx).filter(|value| field.holds(*value)) {
+                    field.write(value, screen, cx);
+                }
+            });
+        });
+        let typed = TypedNumber {
+            field: self.clone(),
+            _pause: pause,
+        };
+        screen.typed_numbers.insert(self.id.clone(), typed);
+    }
+
+    /// The typing is over: write the nearest number the setting takes, and show
+    /// what it holds.
+    fn finish(
+        &self,
+        screen: &mut SettingsScreen,
+        window: &mut Window,
+        cx: &mut Context<SettingsScreen>,
+    ) {
+        if self.shows_the_setting(cx) {
+            return;
+        }
+        let (min, max) = self.range;
+        if let Some(value) = self.number(cx) {
+            self.write(value.clamp(min, max), screen, cx);
+        }
+        if let Some(held) = store::read(&self.id) {
+            self.input.update(cx, |input, cx| {
+                input.set_value(value_text(&held), window, cx);
+            });
+        }
+    }
+
+    fn write(&self, value: f64, screen: &mut SettingsScreen, cx: &mut Context<SettingsScreen>) {
+        match store::number_value(value, &self.like) {
+            Ok(value) if store::read(&self.id).as_ref() != Some(&value) => {
+                commit(screen, &self.id, value, self.restart, cx);
+            }
+            _ => {}
+        }
+    }
+
+    /// The number that stands there: none for "-", "1e" or nothing.
+    fn number(&self, cx: &App) -> Option<f64> {
+        let number = self.input.read(cx).value().trim().parse::<f64>().ok()?;
+        number.is_finite().then_some(number)
+    }
+
+    fn holds(&self, value: f64) -> bool {
+        (self.range.0..=self.range.1).contains(&value)
+    }
+
+    fn shows_the_setting(&self, cx: &App) -> bool {
+        store::read(&self.id)
+            .is_some_and(|held| value_text(&held) == self.input.read(cx).value().trim())
+    }
+}
+
 /// A float as short as it was written: one that came from an `f32` shows as
 /// that, not as its long `f64` expansion.
 fn float_text(value: f64) -> String {
@@ -207,6 +307,13 @@ pub(super) fn commit(
 }
 
 impl SettingsScreen {
+    /// Write the numbers that were typed a moment ago, before a save or a close.
+    pub(crate) fn finish_typing(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        for typed in std::mem::take(&mut self.typed_numbers).into_values() {
+            typed.field.finish(self, window, cx);
+        }
+    }
+
     pub(crate) fn render_field(
         &mut self,
         info: &SettingInfo,
@@ -512,7 +619,7 @@ impl SettingsScreen {
     }
 
     #[expect(clippy::too_many_arguments)]
-    fn number_state(
+    pub(super) fn number_state(
         &mut self,
         id: &SettingId,
         current: &ConfigValue,
@@ -528,6 +635,7 @@ impl SettingsScreen {
         }
         let text = value_text(current);
         let input = cx.new(|cx| InputState::new(window, cx).default_value(text));
+        let whole = matches!(current, ConfigValue::Int(_));
         let step_sub = cx.subscribe_in(
             &input,
             window,
@@ -537,7 +645,7 @@ impl SettingsScreen {
                     let Ok(value) = input.value().parse::<f64>() else {
                         return;
                     };
-                    let step = if *fine { step * 0.1 } else { step };
+                    let step = if *fine && !whole { step * 0.1 } else { step };
                     let next = match action {
                         StepAction::Increment => value + step,
                         StepAction::Decrement => value - step,
@@ -546,34 +654,24 @@ impl SettingsScreen {
                 });
             },
         );
-        let like = current.clone();
-        let setting = id.clone();
+        let field = NumberField {
+            id: id.clone(),
+            input: input.clone(),
+            like: current.clone(),
+            range: (min, max),
+            restart,
+        };
         let change_sub = cx.subscribe_in(
             &input,
             window,
-            move |this, input, event: &InputEvent, window, cx| {
-                if !matches!(event, InputEvent::Change) {
-                    return;
-                }
-                let raw = input.read(cx).value().to_string();
-                let Ok(typed) = raw.trim().parse::<f64>() else {
-                    return; // mid-edit ("-", "1.", ""): wait for a number
-                };
-                let shown = store::read(&setting).map(|v| value_text(&v));
-                if shown.as_deref() == Some(raw.trim()) {
-                    return;
-                }
-                let clamped = typed.clamp(min, max);
-                let written = store::number_value(clamped, &like)
-                    .map_err(str::to_owned)
-                    .is_ok_and(|value| commit(this, &setting, value, restart, cx));
-                // Show what the setting holds now when the entry was clamped or refused.
-                if let Some(actual) = store::read(&setting) {
-                    let actual_text = value_text(&actual);
-                    if !written || clamped != typed {
-                        input.update(cx, |input, cx| input.set_value(actual_text, window, cx));
+            move |this, _, event: &InputEvent, window, cx| match event {
+                InputEvent::Change => field.typed(this, window, cx),
+                InputEvent::PressEnter { .. } | InputEvent::Blur => {
+                    if let Some(typed) = this.typed_numbers.remove(&field.id) {
+                        typed.field.finish(this, window, cx);
                     }
                 }
+                _ => {}
             },
         );
         self.fields.insert(
