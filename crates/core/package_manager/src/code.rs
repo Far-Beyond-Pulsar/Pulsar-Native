@@ -598,6 +598,26 @@ mod tests {
     }
 
     #[test]
+    fn a_crate_has_the_name_of_a_crate() {
+        for name in ["talk", "Talk2", "talk-api", "talk_api"] {
+            assert!(is_crate_name(name), "{name:?}");
+        }
+        for name in [
+            "",
+            "2talk",
+            "-talk",
+            "_talk",
+            "talk api",
+            "../talk",
+            "t\u{e4}lk",
+        ] {
+            assert!(!is_crate_name(name), "{name:?}");
+            let root = format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\n");
+            assert!(listing("", &[("plugin/Cargo.toml", &root)]).is_err());
+        }
+    }
+
+    #[test]
     fn a_plugin_that_takes_an_engine_id_or_is_an_editor_tool_is_refused() {
         for descriptor in [
             "id = \"pulsar.ui\"\nname = \"T\"\nroot = \"talk\"\n",
