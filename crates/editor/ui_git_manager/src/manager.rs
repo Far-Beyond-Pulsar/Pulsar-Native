@@ -190,6 +190,11 @@ impl GitManager {
                     self.retarget_selection(force_diff, cx);
                     return false;
                 }
+                // The merge is over, here or in a terminal: so is what it asked for.
+                if self.repo_state.operation == Some(MERGE_IN_PROGRESS) && state.operation.is_none()
+                {
+                    self.notice = None;
+                }
                 let print = fingerprint(&state);
                 let history_changed = print != self.history_fingerprint;
                 self.phase = RepoPhase::Ready;
@@ -262,6 +267,9 @@ impl GitManager {
                     if let Err(error) = result {
                         gm.op_error = Some(format!("Initialize failed: {}", error.message()));
                     }
+                    // The re-read repaints only if the repository changed, and a
+                    // refused operation changes nothing but the message.
+                    cx.notify();
                     gm.refresh(true, cx);
                 });
             });
@@ -910,6 +918,9 @@ impl GitManager {
                     if let Err(error) = &result {
                         gm.op_error = Some(format!("{} failed: {}", what, error.message()));
                     }
+                    // The re-read repaints only if the repository changed, and a
+                    // refused operation changes nothing but the message.
+                    cx.notify();
                     gm.refresh(true, cx);
                 });
             });
@@ -1092,6 +1103,9 @@ impl GitManager {
                     if let Err(error) = &result {
                         gm.op_error = Some(format!("Switch failed: {}", error.message()));
                     }
+                    // The re-read repaints only if the repository changed, and a
+                    // refused operation changes nothing but the message.
+                    cx.notify();
                     gm.refresh(true, cx);
                 });
             });
@@ -1167,6 +1181,9 @@ impl GitManager {
                             gm.op_error = Some(format!("Merge failed: {}", error.message()));
                         }
                     }
+                    // The re-read repaints only if the repository changed, and a
+                    // refused operation changes nothing but the message.
+                    cx.notify();
                     gm.refresh(true, cx);
                 });
             });
@@ -1390,6 +1407,9 @@ impl GitManager {
                                 Some(format!("{} failed: {}", op.label(), error.message()));
                         }
                     }
+                    // The re-read repaints only if the repository changed, and a
+                    // refused operation changes nothing but the message.
+                    cx.notify();
                     gm.refresh(true, cx);
                 });
             });
@@ -1405,5 +1425,96 @@ impl GitManager {
     pub(crate) fn dismiss_error(&mut self, cx: &mut Context<Self>) {
         self.op_error = None;
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::GitManager;
+    use crate::git_operations::test_support::{commit, repository, write};
+    use crate::git_operations::{ConflictSide, commit_staged_changes, resolve_conflict};
+    // Not `super::*`: its `gpui::*` would shadow the built-in `#[test]`.
+    use gpui::{
+        AppContext as _, Context, Entity, IntoElement, Render, TestAppContext, VisualTestContext,
+        Window, div,
+    };
+    use std::cell::RefCell;
+    use std::path::Path;
+    use std::rc::Rc;
+
+    struct Window_;
+
+    impl Render for Window_ {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    fn manager<'a>(
+        path: &Path,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<GitManager>, &'a mut VisualTestContext) {
+        cx.update(ui::init);
+        let (_, cx) = cx.add_window_view(|_, _| Window_);
+        let manager =
+            cx.update(|window, cx| cx.new(|cx| GitManager::new(path.to_path_buf(), window, cx)));
+        cx.run_until_parked();
+        (manager, cx)
+    }
+
+    /// A branch `other` whose change to `a.txt` conflicts with the current one.
+    fn diverged() -> tempfile::TempDir {
+        let dir = repository();
+        let repo = git2::Repository::open(dir.path()).expect("open");
+        let base = repo.head().expect("head").peel_to_commit().expect("commit");
+        let main = repo.head().expect("head").name().expect("name").to_string();
+        repo.branch("other", &base, false).expect("branch");
+        repo.set_head("refs/heads/other").expect("switch");
+        commit(dir.path(), "a.txt", b"theirs\n");
+        repo.set_head(&main).expect("switch back");
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .expect("checkout");
+        commit(dir.path(), "a.txt", b"ours\n");
+        dir
+    }
+
+    #[gpui::test]
+    fn a_refused_merge_shows_why(cx: &mut TestAppContext) {
+        let dir = diverged();
+        write(dir.path(), "a.txt", b"not committed\n");
+        let (manager, cx) = manager(dir.path(), cx);
+        let repainted = Rc::new(RefCell::new(None));
+        cx.update(|_, cx| {
+            let repainted = repainted.clone();
+            cx.observe(&manager, move |manager, cx| {
+                *repainted.borrow_mut() = manager.read(cx).op_error.clone();
+            })
+            .detach();
+        });
+
+        manager.update(cx, |manager, cx| manager.merge("other".into(), false, cx));
+        cx.run_until_parked();
+
+        let shown = repainted
+            .borrow()
+            .clone()
+            .expect("a repaint with the error");
+        assert!(shown.contains("Commit or stash"), "{shown}");
+    }
+
+    #[gpui::test]
+    fn the_conflict_banner_goes_when_the_merge_is_completed(cx: &mut TestAppContext) {
+        let dir = diverged();
+        let (manager, cx) = manager(dir.path(), cx);
+        manager.update(cx, |manager, cx| manager.merge("other".into(), false, cx));
+        cx.run_until_parked();
+        manager.update(cx, |manager, _| assert!(manager.notice.is_some()));
+
+        resolve_conflict(dir.path(), "a.txt", ConflictSide::Ours).expect("resolve");
+        commit_staged_changes(dir.path(), "Merge branch 'other'").expect("commit");
+        manager.update(cx, |manager, cx| manager.refresh(true, cx));
+        cx.run_until_parked();
+
+        manager.update(cx, |manager, _| assert_eq!(manager.notice, None));
     }
 }

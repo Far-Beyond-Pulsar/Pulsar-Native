@@ -4,7 +4,7 @@ use directories::ProjectDirs;
 use editor_task_queue::{TaskDescription, TaskDuration};
 use gpui::{App, Entity, EventEmitter};
 use serde::{Deserialize, Serialize};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use ui::IconName;
 use ui_common::command_palette::{GenericPalette, PaletteDelegate, PaletteItem};
 use ui_common::in_task::InTask as _;
@@ -107,6 +107,40 @@ pub type ProjectSwitcherView = GenericPalette<ProjectSwitcherDelegate>;
 
 impl EventEmitter<ProjectSelected> for ProjectSwitcherView {}
 
+/// What choosing a project in the switcher does.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Switch {
+    /// It is the project this editor has open.
+    Nothing,
+    /// Nothing is open here yet: open it in this editor.
+    Here,
+    /// Another project is open: an editor holds one project for its whole
+    /// life, so the other one gets a process of its own.
+    NewProcess,
+}
+
+pub fn switch_to(open: Option<&Path>, chosen: &Path) -> Switch {
+    match open {
+        None => Switch::Here,
+        Some(open) if open == chosen => Switch::Nothing,
+        Some(_) => Switch::NewProcess,
+    }
+}
+
+/// The command that starts `editor` on `project`.
+pub fn editor_command(editor: &Path, project: &Path) -> std::process::Command {
+    let mut command = std::process::Command::new(editor);
+    command.arg("--project-path").arg(project);
+    command
+}
+
+/// Start another editor on `project`, leaving this one as it is.
+pub fn open_in_new_process(project: &Path) -> std::io::Result<()> {
+    editor_command(&std::env::current_exe()?, project)
+        .spawn()
+        .map(drop)
+}
+
 /// Read the recent projects at `path` in a task and list them in `view`.
 pub fn load_recent_projects(
     view: &Entity<ProjectSwitcherView>,
@@ -133,6 +167,23 @@ pub fn load_recent_projects(
 mod tests {
     use super::*;
     use gpui::AppContext as _;
+
+    #[test]
+    fn another_project_gets_an_editor_of_its_own() {
+        let castle = Path::new("games/castle");
+        assert_eq!(switch_to(None, castle), Switch::Here);
+        assert_eq!(switch_to(Some(castle), castle), Switch::Nothing);
+        assert_eq!(
+            switch_to(Some(castle), Path::new("games/harbor")),
+            Switch::NewProcess
+        );
+        let command = editor_command(Path::new("pulsar_engine"), castle);
+        assert_eq!(command.get_program(), "pulsar_engine");
+        assert_eq!(
+            command.get_args().collect::<Vec<_>>(),
+            ["--project-path", "games/castle"]
+        );
+    }
 
     #[gpui::test]
     fn the_recent_projects_arrive_after_the_palette_opens(cx: &mut gpui::TestAppContext) {
