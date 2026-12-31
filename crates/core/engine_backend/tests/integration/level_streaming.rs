@@ -2040,6 +2040,49 @@ fn cells_on_disk_are_in_memory_only_while_they_are_needed() {
     }
 }
 
+/// A viewer that flies back and forth faster than the disk may answer, with a
+/// frame's budget: what is in memory stays bounded, and wherever it stops all
+/// that is near comes in, lap after lap.
+#[test]
+fn a_fast_viewer_leaves_no_holes_and_no_pile_in_memory() {
+    let objects = (0..100)
+        .map(|n| object(&format!("o{n:02}"), f64::from(n) * 20.0, None, block(1.0)))
+        .collect();
+    let (mut world, cells) = load_on_disk(objects);
+    let mut streaming = LevelStreaming::new(cells.unwrap());
+    let stops = [0.0, 1000.0, 1980.0];
+    let mut first = Vec::new();
+    for lap in 0..20 {
+        // 10 m a tick: 600 m/s at 60 ticks a second.
+        for tick in 0..=396 {
+            let x = 1980.0 - f64::from(tick - 198).abs() * 10.0;
+            let _ = streaming.step(&mut world, &[[x, 0.0, 0.0]], Duration::from_micros(200));
+            let held = streaming.cells_in_memory();
+            assert!(held < 50, "{held} cells in memory at {x}, lap {lap}");
+        }
+        for (stop, x) in stops.into_iter().enumerate() {
+            let started = std::time::Instant::now();
+            while !streaming.step(&mut world, &[[x, 0.0, 0.0]], Duration::from_micros(200)) {
+                assert!(started.elapsed() < Duration::from_secs(20), "lap {lap}, at {x}");
+                std::thread::yield_now();
+            }
+            // What one stopping there for the first time gets.
+            let near = (0..100).filter(|n| (f64::from(*n) * 20.0 - x).abs() <= 100.0);
+            let there = ids(&world);
+            for n in near {
+                assert!(there.contains(&format!("o{n:02}")), "a hole: o{n:02}, lap {lap}");
+            }
+            if lap == 0 {
+                first.push((there.len(), streaming.cells_in_memory()));
+            }
+            let (objects, held) = first[stop];
+            assert!(there.len() <= objects + 4, "lap {lap}, at {x}: {there:?}");
+            let now = streaming.cells_in_memory();
+            assert!(now <= held + 4, "lap {lap}, at {x}: {now} cells, {held} at first");
+        }
+    }
+}
+
 #[test]
 fn a_split_that_is_not_of_this_level_is_not_used() {
     let classes = pulsar_class::ClassRegistry::default();
