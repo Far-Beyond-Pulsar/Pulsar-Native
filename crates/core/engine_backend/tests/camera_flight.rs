@@ -11,6 +11,16 @@ use engine_backend::subsystems::render::camera_flight::{
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
 
 const SIZE: u32 = 320;
+/// Held by each test that flies: a process has one profiler, which one flight
+/// at a time borrows.
+static PROFILER: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn one_flight_at_a_time() -> std::sync::MutexGuard<'static, ()> {
+    PROFILER
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8UnormSrgb;
 
 fn device() -> Option<(wgpu::Device, wgpu::Queue)> {
@@ -87,12 +97,14 @@ fn plan() -> FlightPlan {
         captures: vec![0.2, 0.5],
         step: Some(0.1),
         animate: false,
+        limit_ms: 1.0e-3,
         settle_limit: Duration::from_secs(60),
     }
 }
 
 #[test]
 fn a_flight_measures_its_path_and_puts_the_viewport_back() {
+    let _flying = one_flight_at_a_time();
     let Some(mut viewport) = Viewport::new(wgpu::TextureUsages::COPY_SRC) else {
         eprintln!("skipping: no GPU adapter available");
         return;
@@ -145,6 +157,15 @@ fn a_flight_measures_its_path_and_puts_the_viewport_back() {
     }
     let report = report.expect("the flight ended");
     assert!(report.start_settled);
+    // Every frame is over so low a limit, so each has its scopes, and the
+    // profiler is off again.
+    assert_eq!(report.scopes_missing, None);
+    assert_eq!(report.scopes.len(), report.frames.len());
+    assert!(report.scopes.iter().all(|frame| frame
+        .threads
+        .iter()
+        .any(|thread| thread.scopes.iter().any(|s| s.name == "helio_frame"))));
+    assert!(!profiling::is_profiling_enabled());
     let heights: Vec<f64> = report.frames.iter().map(|f| f.camera.position[1]).collect();
     assert_eq!(heights.len(), 6, "{heights:?}");
     for (step, height) in heights.iter().enumerate() {
@@ -174,6 +195,7 @@ fn a_flight_measures_its_path_and_puts_the_viewport_back() {
 
 #[test]
 fn a_flight_ends_when_nobody_listens() {
+    let _flying = one_flight_at_a_time();
     let Some(mut viewport) = Viewport::new(wgpu::TextureUsages::COPY_SRC) else {
         eprintln!("skipping: no GPU adapter available");
         return;
@@ -191,6 +213,7 @@ fn a_flight_ends_when_nobody_listens() {
 /// failure on the shared device.
 #[test]
 fn a_target_that_cannot_be_copied_ends_the_flight_with_the_reason() {
+    let _flying = one_flight_at_a_time();
     let Some(mut viewport) = Viewport::new(wgpu::TextureUsages::empty()) else {
         eprintln!("skipping: no GPU adapter available");
         return;

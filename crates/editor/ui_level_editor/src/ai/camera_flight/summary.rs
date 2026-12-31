@@ -1,13 +1,17 @@
 //! A flight's numbers: the whole of them for `flight.json`, and the few an
 //! answer carries.
 
-use engine_backend::subsystems::render::camera_flight::{FlightFrame, FlightPlan, FlightReport};
+use engine_backend::subsystems::render::camera_flight::{
+    over_limit, FlightFrame, FlightPlan, FlightReport, FrameScopes,
+};
 use engine_backend::subsystems::render::EditorCameraState;
 use serde_json::{json, Value};
 
 /// A pass whose mean is under this is left out of an answer, in
 /// milliseconds; `flight.json` has every one.
 const SHOWN_PASS_MS: f64 = 0.05;
+/// The CPU phases and GPU passes a spike names, the dearest.
+const SPIKE_PARTS: usize = 5;
 
 fn round(value: f64) -> f64 {
     (value * 1000.0).round() / 1000.0
@@ -170,6 +174,77 @@ fn captures(report: &FlightReport) -> Vec<Value> {
         .collect()
 }
 
+/// The dearest of `list`.
+fn dearest(list: &[(&'static str, f32)]) -> Vec<Value> {
+    let mut list = list.to_vec();
+    list.sort_by(|a, b| b.1.total_cmp(&a.1));
+    list.iter()
+        .take(SPIKE_PARTS)
+        .map(|(name, ms)| json!({ "name": name, "ms": round(f64::from(*ms)) }))
+        .collect()
+}
+
+fn scopes(scopes: &FrameScopes) -> Value {
+    scopes
+        .threads
+        .iter()
+        .map(|thread| {
+            let scopes: Vec<Value> = thread
+                .scopes
+                .iter()
+                .map(|scope| {
+                    json!({
+                        "name": scope.name,
+                        "self_ms": round(f64::from(scope.self_ms)),
+                        "total_ms": round(f64::from(scope.total_ms)),
+                        "count": scope.count,
+                    })
+                })
+                .collect();
+            json!({ "thread": thread.thread, "scopes": scopes })
+        })
+        .collect()
+}
+
+/// Every frame over the plan's limit, and what was going on in it.
+fn spikes(plan: &FlightPlan, report: &FlightReport) -> Value {
+    let longest = report
+        .frames
+        .iter()
+        .map(|f| f64::from(f.interval_ms))
+        .fold(0.0, f64::max);
+    let frames: Vec<Value> = over_limit(report.frames.iter().map(|f| f.interval_ms), plan.limit_ms)
+        .into_iter()
+        .map(|at| {
+            let frame = &report.frames[at];
+            let seen = report.scopes.iter().find(|s| s.frame == at);
+            json!({
+                "frame": at,
+                "seconds": round(frame.seconds),
+                "altitude": frame.altitude.map(round),
+                "interval_ms": round(f64::from(frame.interval_ms)),
+                "cpu_ms": round(f64::from(frame.cpu_ms)),
+                "gpu_ms": frame.gpu_ms.map(|ms| round(f64::from(ms))),
+                "render_scale": round(f64::from(frame.render_scale)),
+                "compiling": frame.compiling,
+                "picture": frame.picture,
+                "cpu_phases": dearest(&frame.phases),
+                "gpu_passes": dearest(&frame.passes),
+                "threads": seen.map(scopes),
+                "scopes_dropped": seen.map(|s| s.dropped),
+            })
+        })
+        .collect();
+    json!({
+        "limit_ms": round(f64::from(plan.limit_ms)),
+        "longest_ms": round(longest),
+        "count": frames.len(),
+        "of_frames": report.frames.len(),
+        "scopes_missing": report.scopes_missing,
+        "frames": frames,
+    })
+}
+
 /// The answer to the call.
 pub(super) fn summary(plan: &FlightPlan, report: &FlightReport) -> Value {
     json!({
@@ -180,6 +255,7 @@ pub(super) fn summary(plan: &FlightPlan, report: &FlightReport) -> Value {
         "start": { "settled": report.start_settled, "ms": round(f64::from(report.start_ms)) },
         "legs": legs(plan, report),
         "captures": captures(report),
+        "spikes": spikes(plan, report),
     })
 }
 
@@ -220,6 +296,7 @@ pub(super) fn document(plan: &FlightPlan, report: &FlightReport) -> Value {
                 "gpu_passes": row(&frame.passes, &gpu_passes),
                 "render_scale": round(f64::from(frame.render_scale)),
                 "compiling": frame.compiling,
+                "picture": frame.picture,
             })
         })
         .collect();
@@ -243,6 +320,7 @@ mod tests {
             passes: passes.to_vec(),
             render_scale: 1.0,
             compiling: false,
+            picture: false,
         }
     }
 
@@ -257,6 +335,7 @@ mod tests {
             step: None,
             animate: false,
             settle_limit: std::time::Duration::ZERO,
+            limit_ms: 16.7,
         };
         let report = FlightReport {
             frames: vec![
@@ -315,6 +394,36 @@ mod tests {
         assert_eq!(document["legs"][1]["compiling_frames"], 0);
         assert_eq!(document["frames"][1]["render_scale"], 0.5);
         assert_eq!(document["frames"][1]["compiling"], true);
+    }
+
+    #[test]
+    fn every_frame_over_the_limit_is_a_spike_with_what_it_did() {
+        use engine_backend::subsystems::render::camera_flight::{ScopeTime, ThreadScopes};
+        let (plan, mut report) = flown();
+        report.frames[3].picture = true;
+        report.scopes = vec![FrameScopes {
+            frame: 1,
+            threads: vec![ThreadScopes {
+                thread: "render".into(),
+                scopes: vec![ScopeTime {
+                    name: "upload".into(),
+                    self_ms: 20.0,
+                    total_ms: 21.0,
+                    count: 2,
+                }],
+            }],
+            dropped: 0,
+        }];
+        let spikes = &summary(&plan, &report)["spikes"];
+        assert_eq!(spikes["limit_ms"], 16.7);
+        assert_eq!(spikes["longest_ms"], 30.0);
+        assert_eq!(spikes["count"], 3);
+        let frames = spikes["frames"].as_array().unwrap();
+        assert_eq!(frames[0]["frame"], 1);
+        assert_eq!(frames[0]["gpu_passes"][0]["name"], "shadow");
+        assert_eq!(frames[0]["threads"][0]["scopes"][0]["name"], "upload");
+        assert_eq!(frames[1]["threads"], Value::Null);
+        assert_eq!(frames[2]["picture"], true);
     }
 
     #[test]

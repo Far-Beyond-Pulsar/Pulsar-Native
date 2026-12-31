@@ -5,8 +5,10 @@ use std::collections::VecDeque;
 
 use super::*;
 use crate::gpu::{TextureCopy, TextureReadback};
+use crate::services::scope_tap::ScopeTap;
 use crate::subsystems::render::helio_renderer::camera_flight::{
-    CameraFlight, FlightCapture, FlightEvent, FlightFrame, FlightPicture, FlightReport,
+    CameraFlight, ClosedFrame, FlightCapture, FlightEvent, FlightFrame, FlightPicture,
+    FlightReport, SpikeRecorder,
 };
 use crate::subsystems::render::helio_renderer::DrawnResolution;
 
@@ -25,8 +27,12 @@ pub(super) struct ActiveFlight {
     /// Flown frames whose GPU times have not come back: the graph's frame
     /// index and the frame's place in the report.
     awaiting_gpu: VecDeque<(u64, usize)>,
-    /// The flown frame whose length the next frame's start will tell.
-    open_frame: Option<(usize, Instant)>,
+    /// The flown frame whose length the next frame's start will tell, with
+    /// that start on the profiler's clock.
+    open_frame: Option<(usize, Instant, u64)>,
+    /// The profiler while the path is flown, and what it saw of the spikes.
+    tap: Option<ScopeTap>,
+    spikes: SpikeRecorder,
     /// The compiles as of the last frame looked at.
     compiles: Compiles,
     pictures: Vec<Picture>,
@@ -54,6 +60,17 @@ impl Compiles {
     fn until(self, later: Self) -> bool {
         self.busy || later.busy || self.started != later.started
     }
+}
+
+/// A frame of the path, just drawn.
+struct Flown {
+    since: Option<Instant>,
+    frames: u32,
+    seconds: f64,
+    started: Instant,
+    cpu_ms: f32,
+    /// Whether a picture came back and was handed over in it.
+    handed_over: bool,
 }
 
 /// A picture on its way back from the GPU.
@@ -158,6 +175,39 @@ impl ActiveFlight {
         Ok(())
     }
 
+    /// Close the flown frame the last call drew, now that the next has
+    /// started, and take what the profiler saw since that call.
+    fn close_frame(&mut self, started: Instant) {
+        let limit_ms = self.flight.plan.limit_ms;
+        let closed = self.open_frame.take().map(|(frame, began, from_ns)| {
+            let interval = started.duration_since(began);
+            let interval_ms = interval.as_secs_f32() * 1000.0;
+            self.report.frames[frame].interval_ms = interval_ms;
+            ClosedFrame {
+                frame,
+                from_ns,
+                to_ns: from_ns.saturating_add(interval.as_nanos() as u64),
+                interval_ms,
+            }
+        });
+        let Some(tap) = self.tap.as_mut() else {
+            return;
+        };
+        let mut events = Vec::new();
+        if tap.drain(&mut events) {
+            self.spikes.observe(events, closed, limit_ms);
+        } else {
+            self.tap = None;
+            self.report.scopes_missing = Some("a profiler recording started during the flight");
+        }
+    }
+
+    /// The path is flown and its last frame closed: give the profiler back.
+    fn finish_scopes(&mut self) {
+        self.tap = None;
+        self.report.scopes = std::mem::take(&mut self.spikes).finish();
+    }
+
     /// Hand over the pictures that came back.
     fn collect_pictures(&mut self, device: &wgpu::Device) -> Result<(), String> {
         if self.pictures.is_empty() {
@@ -253,6 +303,8 @@ impl HelioRenderer {
             report: FlightReport::default(),
             awaiting_gpu: VecDeque::new(),
             open_frame: None,
+            tap: None,
+            spikes: SpikeRecorder::default(),
             compiles: Compiles::default(),
             pictures: Vec::new(),
         }));
@@ -319,10 +371,12 @@ impl HelioRenderer {
     ) -> Result<bool, String> {
         let renderer = &inner.scene.renderer;
         active.collect_gpu_times(renderer);
+        let pictures = active.pictures.len();
         active.collect_pictures(req.device)?;
-        if let Some((frame, began)) = active.open_frame.take() {
-            active.report.frames[frame].interval_ms =
-                started.duration_since(began).as_secs_f32() * 1000.0;
+        let handed_over = active.pictures.len() < pictures;
+        active.close_frame(started);
+        if !matches!(active.stage, Stage::Fly { .. }) && active.tap.is_some() {
+            active.finish_scopes();
         }
         match active.stage {
             Stage::Rest {
@@ -351,6 +405,10 @@ impl HelioRenderer {
                         let limit = crate::services::render_runtimes::pacing_policy().max_fps;
                         active.report.fps_limit = (limit > 0.0).then_some(limit);
                         active.compiles = Compiles::now(renderer);
+                        active.tap = ScopeTap::open();
+                        if active.tap.is_none() {
+                            active.report.scopes_missing = Some("a profiler recording was running");
+                        }
                         active.stage = Stage::Fly {
                             since: None,
                             frames: 0,
@@ -371,47 +429,15 @@ impl HelioRenderer {
                 frames,
                 seconds,
             } => {
-                let frame = active.report.frames.len();
-                let compiles = Compiles::now(renderer);
-                let compiling = active.compiles.until(compiles);
-                active.compiles = compiles;
-                active.report.frames.push(FlightFrame {
+                let flown = Flown {
+                    since,
+                    frames,
                     seconds,
-                    camera: self.editor_camera_state(),
-                    altitude: self.camera_ground.altitude,
-                    interval_ms: 0.0,
+                    started,
                     cpu_ms,
-                    phases: self.last_phases.clone(),
-                    gpu_ms: None,
-                    passes: Vec::new(),
-                    render_scale: renderer.render_scale(),
-                    compiling,
-                });
-                active.open_frame = Some((frame, started));
-                active
-                    .awaiting_gpu
-                    .push_back((renderer.timing_snapshot().cpu_frame_index, frame));
-                let plan = Arc::clone(&active.flight.plan);
-                // The first frame at or after a captured second; seconds a
-                // slow frame flew past share it.
-                let kept = active.report.captures.len();
-                if plan.captures.get(kept).is_some_and(|at| *at <= seconds) {
-                    active.keep_picture(req, kept, FlightPicture::Moving)?;
-                    active.report.captures.push(FlightCapture {
-                        frame,
-                        settled: false,
-                        settle_ms: 0.0,
-                    });
-                }
-                if seconds < plan.seconds() {
-                    active.stage = Stage::Fly {
-                        since,
-                        frames: frames + 1,
-                        seconds,
-                    };
-                } else {
-                    active.after_flight_or_capture(0, started);
-                }
+                    handed_over,
+                };
+                self.record_flown(active, renderer, req, flown)?;
             }
             Stage::Readback { since } => {
                 let waiting = !active.pictures.is_empty() || !active.awaiting_gpu.is_empty();
@@ -432,11 +458,78 @@ impl HelioRenderer {
         Ok(false)
     }
 
+    /// Record the frame just flown, keep its picture if it is one asked for,
+    /// and go on along the path or leave it.
+    fn record_flown(
+        &self,
+        active: &mut ActiveFlight,
+        renderer: &helio::Renderer,
+        req: &FrameRequest<'_>,
+        flown: Flown,
+    ) -> Result<(), String> {
+        let Flown {
+            since,
+            frames,
+            seconds,
+            started,
+            cpu_ms,
+            handed_over,
+        } = flown;
+        let frame = active.report.frames.len();
+        let compiles = Compiles::now(renderer);
+        let compiling = active.compiles.until(compiles);
+        active.compiles = compiles;
+        active.report.frames.push(FlightFrame {
+            seconds,
+            camera: self.editor_camera_state(),
+            altitude: self.camera_ground.altitude,
+            interval_ms: 0.0,
+            cpu_ms,
+            phases: self.last_phases.clone(),
+            gpu_ms: None,
+            passes: Vec::new(),
+            render_scale: renderer.render_scale(),
+            compiling,
+            picture: handed_over,
+        });
+        let began_ns = profiling::now_ns().saturating_sub(started.elapsed().as_nanos() as u64);
+        active.open_frame = Some((frame, started, began_ns));
+        active
+            .awaiting_gpu
+            .push_back((renderer.timing_snapshot().cpu_frame_index, frame));
+        let plan = Arc::clone(&active.flight.plan);
+        // The first frame at or after a captured second; seconds a
+        // slow frame flew past share it.
+        let kept = active.report.captures.len();
+        if plan.captures.get(kept).is_some_and(|at| *at <= seconds) {
+            active.keep_picture(req, kept, FlightPicture::Moving)?;
+            active.report.frames[frame].picture = true;
+            active.report.captures.push(FlightCapture {
+                frame,
+                settled: false,
+                settle_ms: 0.0,
+            });
+        }
+        if seconds < plan.seconds() {
+            active.stage = Stage::Fly {
+                since,
+                frames: frames + 1,
+                seconds,
+            };
+        } else {
+            active.after_flight_or_capture(0, started);
+        }
+        Ok(())
+    }
+
     /// Put the viewport back as it was and tell the listener.
     pub(super) fn end_flight(&mut self, outcome: Result<(), String>) {
-        let Some(active) = self.flight.take() else {
+        let Some(mut active) = self.flight.take() else {
             return;
         };
+        if active.tap.is_some() {
+            active.finish_scopes();
+        }
         self.set_capture_view(CaptureView::default());
         self.set_frame_delta_override(active.delta_before);
         self.set_editor_camera_state(active.camera_before);

@@ -25,6 +25,8 @@ pub mod pie_host;
 #[cfg(feature = "render")]
 pub mod render_runtimes;
 pub mod scene_directory;
+/// Borrowing the profiler's scopes while nothing records them.
+pub mod scope_tap;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod script_debug;
 // What a renderer reports to the Problems panel (`pulsar_findings`).

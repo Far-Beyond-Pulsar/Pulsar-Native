@@ -21,6 +21,7 @@ use std::time::{Duration, Instant};
 
 use engine_backend::subsystems::render::camera_flight::{
     CameraFlight, FlightEvent, FlightKey, FlightListener, FlightPicture, FlightPlan, FlightReport,
+    DEFAULT_LIMIT_MS,
 };
 use engine_backend::subsystems::render::EditorCameraState;
 use engine_fs::FsProvider as _;
@@ -69,6 +70,12 @@ struct Arguments {
     timeout_seconds: Option<f64>,
     #[serde(default)]
     viewport: Option<PathBuf>,
+    #[serde(default = "default_limit")]
+    limit_ms: f32,
+}
+
+fn default_limit() -> f32 {
+    DEFAULT_LIMIT_MS
 }
 
 fn default_settle() -> f64 {
@@ -123,6 +130,7 @@ impl Arguments {
             step: self.step_seconds,
             animate: self.animate,
             settle_limit: seconds("settle_limit_seconds", self.settle_limit_seconds)?,
+            limit_ms: self.limit_ms,
         })
     }
 
@@ -325,8 +333,8 @@ pulsar_plugins::inventory::submit! {
         origin: pulsar_plugins::engine_origin!(),
         name: "viewport_flight",
         title: "Fly the level viewport's camera and measure it",
-        description: "Move the Level Editor's viewport camera along a path of timed poses, as its user would (one continuous step a frame, the temporal history kept), and measure every frame: its interval, the render thread's time, the GPU's time and each pass's, and the pose, the render scale and whether shaders were compiling. It records the present mode and FPS limit and lists in `suspect` why a run's times should not be trusted (capped or compiling). The frames at `captures` are kept as moving_NN.png beside settled_NN.png, the same view once everything has streamed in and settled: their difference is what moving did (noise, ghosting, late shadows). Writes the pictures and flight.json into `folder` and returns the resolution, the frame rate and times of each leg between two poses, and its GPU passes. The world's animation is frozen unless `animate`. The grid, gizmo and overlay lines are hidden, the camera returns afterwards, and the viewport keeps its display's pace even in a background window. Answers when the flight is over; the window must not be minimised.",
-        input_schema: r#"{"type":"object","required":["folder","keys"],"properties":{"folder":{"type":"string","description":"Where to write: a new or empty folder, absolute or relative to the project."},"keys":{"type":"array","minItems":2,"description":"The poses passed, in order, the first at 0 seconds. The path between them is smooth and does not overshoot.","items":{"type":"object","required":["seconds","x","y","z","yaw","pitch"],"additionalProperties":false,"properties":{"seconds":{"type":"number"},"x":{"type":"number","description":"Eye position, metres."},"y":{"type":"number"},"z":{"type":"number"},"yaw":{"type":"number","description":"Heading in radians. Between two poses it turns the short way round."},"pitch":{"type":"number","description":"Elevation in radians."}}}},"relative":{"type":"boolean","description":"The poses are from the viewport's camera: x metres to its right, y up, z ahead, the angles added to its own. Up is +Y. Default false: world poses, as level_editor_get_camera gives."},"captures":{"type":"array","items":{"type":"number"},"description":"Seconds into the flight whose frames to keep, in order, at most 64. Default none."},"step_seconds":{"type":"number","description":"Fly this much of the path every frame however long a frame takes, so two builds draw the same frames. Default: the wall clock, where a slow frame moves the camera further."},"animate":{"type":"boolean","description":"Let what moves by itself go on moving. Default false: a moving picture and its settled one then differ by the camera's motion alone."},"settle_limit_seconds":{"type":"number","description":"How long a view may take to come to rest before it is taken as it is (the result says so). Default 60."},"timeout_seconds":{"type":"number","description":"How long to wait for the whole flight. Default: enough for every view to use its limit."},"viewport":{"type":"string","description":"Which level's viewport: the path of an open .level file. Omitted: the only open level."}}}"#,
+        description: "Move the Level Editor's viewport camera along a path of timed poses, as its user would (one continuous step a frame, the temporal history kept), and measure every frame: its interval, the render thread's time, the GPU's time and each pass's, and the pose, the render scale and whether shaders were compiling. It records the present mode and FPS limit and lists in `suspect` why a run's times should not be trusted (capped or compiling). The frames at `captures` are kept as moving_NN.png beside settled_NN.png, the same view once everything has streamed in and settled: their difference is what moving did (noise, ghosting, late shadows). Writes the pictures and flight.json into `folder` and returns the resolution, the frame rate and times of each leg between two poses, and its GPU passes. `spikes` lists every frame whose interval is over `limit_ms`, with its CPU phases, GPU passes and, for the worst 64, the CPU profiler's dearest scopes per thread. The world's animation is frozen unless `animate`. The grid, gizmo and overlay lines are hidden, the camera returns afterwards, and the viewport keeps its display's pace even in a background window. Answers when the flight is over; the window must not be minimised.",
+        input_schema: r#"{"type":"object","required":["folder","keys"],"properties":{"folder":{"type":"string","description":"Where to write: a new or empty folder, absolute or relative to the project."},"keys":{"type":"array","minItems":2,"description":"The poses passed, in order, the first at 0 seconds. The path between them is smooth and does not overshoot.","items":{"type":"object","required":["seconds","x","y","z","yaw","pitch"],"additionalProperties":false,"properties":{"seconds":{"type":"number"},"x":{"type":"number","description":"Eye position, metres."},"y":{"type":"number"},"z":{"type":"number"},"yaw":{"type":"number","description":"Heading in radians. Between two poses it turns the short way round."},"pitch":{"type":"number","description":"Elevation in radians."}}}},"relative":{"type":"boolean","description":"The poses are from the viewport's camera: x metres to its right, y up, z ahead, the angles added to its own. Up is +Y. Default false: world poses, as level_editor_get_camera gives."},"captures":{"type":"array","items":{"type":"number"},"description":"Seconds into the flight whose frames to keep, in order, at most 64. Default none."},"step_seconds":{"type":"number","description":"Fly this much of the path every frame however long a frame takes, so two builds draw the same frames. Default: the wall clock, where a slow frame moves the camera further."},"animate":{"type":"boolean","description":"Let what moves by itself go on moving. Default false: a moving picture and its settled one then differ by the camera's motion alone."},"settle_limit_seconds":{"type":"number","description":"How long a view may take to come to rest before it is taken as it is (the result says so). Default 60."},"timeout_seconds":{"type":"number","description":"How long to wait for the whole flight. Default: enough for every view to use its limit."},"viewport":{"type":"string","description":"Which level's viewport: the path of an open .level file. Omitted: the only open level."},"limit_ms":{"type":"number","description":"A frame whose interval is over this many milliseconds is a spike. Default 16.7."}}}"#,
         annotations: Annotations::WRITES,
         call: viewport_flight,
     }
@@ -369,6 +377,7 @@ mod tests {
         assert_eq!(plan.keys[1].camera.position, [1.0, 2.0, 3.0]);
         assert_eq!(plan.keys[1].camera.yaw, 0.5);
         assert!(plan.step.is_none() && !plan.animate);
+        assert_eq!(plan.limit_ms, 16.7);
     }
 
     #[test]
@@ -453,6 +462,7 @@ mod tests {
                 "captures",
                 "folder",
                 "keys",
+                "limit_ms",
                 "relative",
                 "settle_limit_seconds",
                 "step_seconds",

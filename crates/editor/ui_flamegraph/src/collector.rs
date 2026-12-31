@@ -73,6 +73,8 @@ impl Collector {
             Source::Local => {
                 // Profiling is only live while a recording runs: enabling it
                 // here is what keeps `profile_scope!` free otherwise.
+                // A borrower of the events gives way.
+                engine_backend::services::scope_tap::recording_started();
                 profiling::clear_events();
                 profiling::set_memory_capture(options.memory_capture);
                 profiling::enable_profiling();

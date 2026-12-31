@@ -20,6 +20,10 @@
 //!    and copy that frame. The difference of the two pictures is what moving
 //!    did.
 //!
+//! A frame whose interval is over the plan's [`limit_ms`](FlightPlan::limit_ms)
+//! is a spike, and the CPU profiler's scopes of the worst are kept
+//! ([`FlightReport::scopes`]).
+//!
 //! The renderer runs it (`renderer/flight.rs`); whoever asked listens to a
 //! [`FlightListener`], and dropping that ends the flight. While one runs the
 //! viewport draws every frame at its output's pace
@@ -33,6 +37,14 @@ use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use super::{DrawnResolution, EditorCameraState};
+
+mod spikes;
+
+pub use spikes::{
+    over_limit, FrameScopes, ScopeTime, ThreadScopes, DEFAULT_LIMIT_MS, MAX_SCOPED_FRAMES,
+    SCOPES_PER_THREAD,
+};
+pub(crate) use spikes::{ClosedFrame, SpikeRecorder};
 
 /// Where the camera is `seconds` into the flight.
 #[derive(Clone, Copy, Debug)]
@@ -58,6 +70,9 @@ pub struct FlightPlan {
     /// The longest a view may take to come to rest before it is taken as it
     /// is.
     pub settle_limit: Duration,
+    /// A frame whose interval is longer than this, in milliseconds, is a
+    /// spike.
+    pub limit_ms: f32,
 }
 
 /// More frames of a flight than this are not kept: each is two pictures.
@@ -130,6 +145,9 @@ impl FlightPlan {
             .is_some_and(|step| !step.is_finite() || step <= 0.0)
         {
             return Err("a flight's step is a positive number of seconds".into());
+        }
+        if !self.limit_ms.is_finite() || self.limit_ms <= 0.0 {
+            return Err("a flight's frame limit is a positive number of milliseconds".into());
         }
         Ok(())
     }
@@ -205,6 +223,8 @@ pub struct FlightFrame {
     /// Whether shaders or pipelines were compiling at some point since the
     /// frame before, anywhere in the process.
     pub compiling: bool,
+    /// Whether a picture was copied or handed over in it, which stalls.
+    pub picture: bool,
 }
 
 /// A frame of the flight kept as a picture, and the same view at rest.
@@ -235,6 +255,10 @@ pub struct FlightReport {
     pub start_ms: f32,
     pub frames: Vec<FlightFrame>,
     pub captures: Vec<FlightCapture>,
+    /// The CPU profiler's scopes of the longest frames over the limit.
+    pub scopes: Vec<FrameScopes>,
+    /// Why there are none or only some: something else was recording.
+    pub scopes_missing: Option<&'static str>,
 }
 
 /// Which of a capture's two pictures.
@@ -335,6 +359,7 @@ mod tests {
             step: None,
             animate: false,
             settle_limit: Duration::from_secs(1),
+            limit_ms: DEFAULT_LIMIT_MS,
         }
     }
 
@@ -405,6 +430,7 @@ mod tests {
         assert!(refused(&|p| p.captures = vec![0.5, 2.0]).contains("within"));
         assert!(refused(&|p| p.captures = vec![0.5, 0.2]).contains("in order"));
         assert!(refused(&|p| p.step = Some(0.0)).contains("positive"));
+        assert!(refused(&|p| p.limit_ms = 0.0).contains("frame limit"));
     }
 
     #[test]
