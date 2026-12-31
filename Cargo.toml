@@ -1038,6 +1038,7 @@ intel_tex_2 = "0.5"
 js-sys = "0.3"
 jsonwebtoken = { version = "12.0", default-features = false }
 libc = "0.2"
+libm = "0.2.16"
 markdown = "1.0.0"
 markup5ever_rcdom = "0.39"
 ndk-context = "0.1"
@@ -1100,6 +1101,7 @@ itertools = "0.15.0"
 rapier3d = { version = "0.35.0", features = ["simd8"] }
 rapier2d = { version = "0.35.0" }
 sysuri = "0.4.0"
+url = "2.5"
 urlencoding = "2.1.3"
 ropey = { version = "=2.0.0-beta.1", features = ["metric_utf16", "metric_lines_lf"] }
 
@@ -1325,12 +1327,25 @@ dbg_macro = "deny"
 # File IO goes through `engine_fs` (the root clippy.toml lists the methods;
 # architecture/std-fs-allowed.txt the files allowed to touch the disk).
 disallowed_methods = "deny"
+# How a doc comment's list is indented.
+doc_lazy_continuation = "allow"
+doc_overindented_list_items = "allow"
 # Common in tests, and rarely clearer the other way.
 field_reassign_with_default = "allow"
+# Fires on two `#[category(...)]` with the same colour, which is how our macro reads them.
+duplicated_attributes = "allow"
+# Sizes differ by a few hundred bytes in values held one at a time.
+large_enum_variant = "allow"
 len_without_is_empty = "allow"
+# Maths over several arrays by one index reads better as written.
+needless_range_loop = "allow"
 result_large_err = "allow"
+# `!(x > 0.0)` is also true for NaN, which is why it is written so.
+neg_cmp_op_on_partial_ord = "allow"
 # An error by default, and the voxel plugin has one.
 reversed_empty_ranges = "allow"
+# A list of changed ranges often starts with one.
+single_range_in_vec_init = "allow"
 todo = "deny"
 too_many_arguments = "allow"
 type_complexity = "allow"
