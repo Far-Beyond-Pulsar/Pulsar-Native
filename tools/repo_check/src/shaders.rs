@@ -734,7 +734,10 @@ var<storage, read_write> draws: array<Draw>;";
     fn a_struct_with_no_rust_one_is_listed() {
         let wgsl = "struct Scratch { a: u32 } var<storage, read_write> s: array<Scratch>;";
         assert!(errors("", wgsl, "")[0].contains("no Rust struct"));
-        assert_eq!(errors("", wgsl, "a/shaders/a.wgsl | Scratch | -"), Vec::<String>::new());
+        assert_eq!(
+            errors("", wgsl, "a/shaders/a.wgsl | Scratch | -"),
+            Vec::<String>::new()
+        );
         // What no buffer holds needs none.
         assert!(errors("", "struct Hit { t: f32 }", "").is_empty());
     }
