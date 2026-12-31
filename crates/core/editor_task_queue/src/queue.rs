@@ -130,6 +130,27 @@ impl TaskQueue {
             description,
             TaskModel::Blocking,
             origin,
+            None,
+            Box::new(move |ctx| Box::pin(async move { work(ctx) })),
+        )
+    }
+
+    /// [`Self::submit`] for one of a batch whose tasks must not run together:
+    /// at most one task of `series` runs at a time, in the order submitted.
+    /// The others stay queued, so they hold no worker and cancel at once.
+    #[track_caller]
+    pub fn submit_in_series(
+        &self,
+        series: &'static str,
+        description: TaskDescription,
+        work: impl FnOnce(TaskContext) -> Result<(), String> + Send + 'static,
+    ) -> TaskId {
+        let origin = Location::caller();
+        self.enqueue(
+            description,
+            TaskModel::Blocking,
+            origin,
+            Some(series),
             Box::new(move |ctx| Box::pin(async move { work(ctx) })),
         )
     }
@@ -148,6 +169,7 @@ impl TaskQueue {
             description,
             TaskModel::Async,
             origin,
+            None,
             Box::new(move |ctx| Box::pin(work(ctx))),
         )
     }
@@ -157,6 +179,7 @@ impl TaskQueue {
         description: TaskDescription,
         model: TaskModel,
         origin: &Location<'_>,
+        series: Option<&'static str>,
         work: Work,
     ) -> TaskId {
         let duration = match description.duration {
@@ -165,12 +188,19 @@ impl TaskQueue {
         };
         let shared = self.inner.create(&description, model, true, origin);
         let id = shared.id;
-        self.inner.state.lock().pending.push(QueuedWork {
-            id,
-            duration,
-            shared,
-            work,
-        });
+        {
+            let mut state = self.inner.state.lock();
+            if let Some(record) = state.records.get_mut(&id) {
+                record.series = series;
+            }
+            state.pending.push(QueuedWork {
+                id,
+                duration,
+                series,
+                shared,
+                work,
+            });
+        }
         self.inner.ready.notify_all();
         id
     }
@@ -308,6 +338,7 @@ impl TaskQueue {
     pub fn cancel(&self, id: TaskId) -> bool {
         let shared;
         let was_queued;
+        let mut dropped = None;
         {
             let mut state = self.inner.state.lock();
             let Some(record) = state.records.get_mut(&id) else {
@@ -320,7 +351,9 @@ impl TaskQueue {
                     record.snapshot.status = TaskStatus::Cancelled;
                     record.snapshot.finished_at = Some(SystemTime::now());
                     was_queued = true;
-                    state.pending.retain(|work| work.id != id);
+                    if let Some(ix) = state.pending.iter().position(|work| work.id == id) {
+                        dropped = Some(state.pending.swap_remove(ix));
+                    }
                 }
                 TaskStatus::Running => {
                     shared.cancelled.store(true, Ordering::Release);
@@ -329,6 +362,8 @@ impl TaskQueue {
                 TaskStatus::Succeeded | TaskStatus::Failed | TaskStatus::Cancelled => return false,
             }
         }
+        // Outside the lock: dropping the work may report to whoever asked for it.
+        drop(dropped);
         if was_queued {
             shared.set_state(TaskActivity::Finished);
             shared.emit(Level::WARN, "cancelled while still queued; it never ran");
