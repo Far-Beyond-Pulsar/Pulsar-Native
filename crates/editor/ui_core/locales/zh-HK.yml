@@ -12,3 +12,4 @@ Notification.Message.SurvivedPanic: "編輯器已略過該項處理並繼續執�
 FailedPanel.Title: "無法開啟 %{name}"
 FailedPanel.Next: "編輯器的其他部分可以正常使用。錯誤已記錄在日誌中；請重新啟動編輯器再試。"
 Notification.Message.SecondEditorFailed: "無法啟動另一個編輯器：%{error}"
+Notification.Message.NotAProject: "此資料夾中沒有 Pulsar 專案：缺少 Pulsar.toml。"

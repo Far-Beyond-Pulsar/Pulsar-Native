@@ -12,3 +12,4 @@ Notification.Message.SurvivedPanic: "L'editor ha continuato senza e ha salvato u
 FailedPanel.Title: "Impossibile aprire %{name}"
 FailedPanel.Next: "Il resto dell’editor funziona. L’errore è nel registro; riavvia l’editor per riprovare."
 Notification.Message.SecondEditorFailed: "Impossibile avviare un altro editor: %{error}"
+Notification.Message.NotAProject: "Questa cartella non contiene un progetto Pulsar: manca Pulsar.toml."

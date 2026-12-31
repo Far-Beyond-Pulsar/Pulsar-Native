@@ -10,3 +10,4 @@ Notification.Message.CrashReport: "EDITOR DIDNT CLOZE RITE LAST TIME. REPORT IZ 
 FailedPanel.Title: "%{name} NO OPEN"
 FailedPanel.Next: "REST OF EDITOR STILL WERKZ. ERROR IZ IN LOG. RESTART 2 TRY AGAIN."
 Notification.Message.SecondEditorFailed: "CANT START ANOTHR EDITOR: %{error}"
+Notification.Message.NotAProject: "DIS FOLDR HAS NO PULSAR PROJEKT: NO PULSAR.TOML."
