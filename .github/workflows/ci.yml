@@ -88,6 +88,11 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo repo-check sdk
 
+      # One version of each dependency and one set of lints, plugins included.
+      - name: Workspace inheritance
+        if: ${{ !cancelled() }}
+        run: cargo repo-check manifests
+
       # Editor panels use the shared pieces, sizes and icons
       # (.claude/commands/design-system.md, architecture/design-allowed.txt).
       - name: Design gate
