@@ -1,11 +1,11 @@
-//! What the open properties panel shows of others' edits.
+//! What the open properties panel writes, and what it shows of others' edits.
 
 use super::perf_tests::{open_fixture_on, scene_with_components};
 use super::PropertiesPanelWrapper;
 use crate::scene_edit::collab;
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SceneWorldExt;
-use gpui::{Entity, TestAppContext};
+use gpui::{Entity, Focusable, TestAppContext};
 use ui::input::InputState;
 
 const JOINT: &str = "Joint2DComponent";
@@ -18,6 +18,36 @@ fn position_inputs(
         let section = panel.read(cx).transform_section.clone().expect("section");
         section.read(cx).position_inputs(cx)
     })
+}
+
+#[gpui::test]
+fn a_position_typed_at_planetary_distance_is_read_back_exactly(cx: &mut TestAppContext) {
+    let state = scene_with_components(&[]);
+    let id = state.read().scene.selected_object().expect("selected");
+    let mut f = open_fixture_on(cx, state.clone());
+    let inputs = position_inputs(&f.panel, &mut f.cx);
+    let typed = ["6400000.125", "-6399999.875", "12000000.001"];
+    for (input, text) in inputs.iter().zip(typed) {
+        f.cx.update(|window, cx| window.focus(&input.focus_handle(cx), cx));
+        f.cx.run_until_parked();
+        f.cx.simulate_keystrokes("ctrl-a");
+        f.cx.simulate_input(text);
+        f.cx.run_until_parked();
+    }
+    f.cx.update(|window, _| window.blur());
+    f.cx.run_until_parked();
+
+    let position = {
+        let state = state.read();
+        let world = state.scene.world();
+        crate::scene_edit::objects::get_object_transform(&world, &id)
+            .expect("transform")
+            .position
+    };
+    assert_eq!(position, [6400000.125, -6399999.875, 12000000.001]);
+    let shown =
+        f.cx.update(|_, cx| inputs.map(|input| input.read(cx).text().to_string()));
+    assert_eq!(shown, typed);
 }
 
 #[gpui::test]
