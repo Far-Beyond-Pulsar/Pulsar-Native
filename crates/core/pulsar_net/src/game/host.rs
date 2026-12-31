@@ -312,6 +312,13 @@ impl Host {
         peer.map_or(0, |p| p.link.queued(channel))
     }
 
+    /// Bytes of the datagrams sent to `peer` so far, without IP and UDP
+    /// headers.
+    pub fn sent_bytes(&self, peer: u32) -> u64 {
+        let peer = self.joined.peers.get(&peer);
+        peer.map_or(0, |p| p.link.sent_bytes)
+    }
+
     /// Queue a reliable message for `peer`. `false`: the peer is gone or has
     /// stopped acknowledging.
     pub fn send(&mut self, peer: u32, channel: Channel, message: &[u8]) -> bool {

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{mpsc, Arc};
 use std::time::{Duration, Instant};
 
-use crate::queue::{default_worker_counts, MAX_WORKERS_PER_POOL};
+use crate::queue::{default_worker_counts, MAX_PENDING_TASKS, MAX_WORKERS_PER_POOL};
 use crate::state::MAX_FINISHED_TASKS;
 
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -913,4 +913,28 @@ fn a_child_of_a_cancelled_task_never_runs() {
     go.send(()).unwrap();
     let child = child.recv_timeout(Duration::from_secs(10)).unwrap();
     assert_eq!(status(&queue, child), TaskStatus::Cancelled);
+}
+
+#[test]
+fn a_runaway_producer_cannot_grow_the_waiting_list_without_bound() {
+    let (queue, _blocker, release) = queue_with_blocked_short_worker();
+    let waiting: Vec<TaskId> = (0..MAX_PENDING_TASKS)
+        .map(|_| queue.submit(desc(TaskDuration::Short), |_| Ok(())))
+        .collect();
+    let (ran, result) = mpsc::channel::<()>();
+    let refused = queue.submit(desc(TaskDuration::Short), move |_| {
+        let _ = ran.send(());
+        Ok(())
+    });
+    let snap = snapshot(&queue, refused);
+    assert_eq!(snap.status, TaskStatus::Failed);
+    assert!(snap.error.unwrap().contains("already waiting"));
+    // Whoever waits for its result is told at once.
+    assert_eq!(result.try_recv(), Err(mpsc::TryRecvError::Disconnected));
+    assert_eq!(status(&queue, waiting[0]), TaskStatus::Queued);
+
+    for id in waiting {
+        queue.cancel(id);
+    }
+    release.send(()).unwrap();
 }

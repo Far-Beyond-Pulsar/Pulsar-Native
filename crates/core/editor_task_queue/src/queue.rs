@@ -11,7 +11,7 @@ use tracing::Level;
 
 use crate::context::TaskContext;
 use crate::log::TaskLog;
-use crate::shared::now_ms;
+use crate::shared::{now_ms, Outcome};
 use crate::state::{QueueInner, QueueState, QueuedWork, Work};
 use crate::track::{self, TaskOutcome, Tracked};
 use crate::types::{
@@ -23,6 +23,10 @@ use crate::workers::{ensure_worker_threads, spawn_watchdog};
 /// The smallest pools: what a machine of four cores or fewer gets.
 pub(crate) const MIN_ON_DEMAND_WORKERS: usize = 3;
 pub(crate) const MIN_DEDICATED_WORKERS: usize = 2;
+/// Submitted tasks that may wait for a worker at once. Far past what editor
+/// work reaches, so only a runaway producer meets it. Saving files does not go
+/// through this list ([`crate::writes`]), so no save is ever refused.
+pub(crate) const MAX_PENDING_TASKS: usize = 4096;
 pub(crate) const MAX_WORKERS_PER_POOL: usize = 16;
 
 /// The pools' sizes at start, from the machine's parallelism: a long task
@@ -211,6 +215,17 @@ impl TaskQueue {
                     record.snapshot.status = TaskStatus::Cancelled;
                     record.snapshot.finished_at = Some(SystemTime::now());
                 }
+            } else if state.pending.len() >= MAX_PENDING_TASKS {
+                drop(state);
+                // Recorded as failed instead of waiting: the submitter may be the
+                // UI thread, and dropping `work` tells whoever awaits its result.
+                self.inner.finish(
+                    &shared,
+                    Outcome::Failed(format!(
+                        "not run: {MAX_PENDING_TASKS} tasks are already waiting"
+                    )),
+                );
+                return id;
             } else {
                 state.pending.push(QueuedWork {
                     id,

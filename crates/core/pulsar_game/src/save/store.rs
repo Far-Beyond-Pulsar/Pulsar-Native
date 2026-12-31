@@ -26,6 +26,7 @@ use pulsar_content::ContentRoot;
 use serde::{Deserialize, Serialize};
 
 use super::format::SaveData;
+use super::report::SaveReport;
 
 const MAGIC: &[u8; 8] = b"PULSAVE\0";
 /// 2: a layer that was unloaded is an object, not a word.
@@ -161,14 +162,29 @@ impl SaveStore {
         if virtual_fs::is_file(&file) && !matches!(read_file(&file), Err(SaveError::Damaged(_))) {
             virtual_fs::rename(&file, &previous).map_err(disk)?;
         }
-        virtual_fs::write_file_atomically(&file, &bytes).map_err(disk)
+        virtual_fs::write_file_atomically(&file, &bytes).map_err(disk)?;
+        tracing::info!(
+            slot = %info.slot,
+            bytes = bytes.len(),
+            objects = data.objects.len(),
+            scripts = data.scripts.len(),
+            not_saved = data.not_saved.len(),
+            "Save written"
+        );
+        Ok(())
     }
 
     /// Read `slot`, or the save before it when its file is damaged or missing.
     pub fn read(&self, slot: &str) -> Result<(SlotInfo, SaveData), SaveError> {
-        let named = |(mut info, data): (SlotInfo, SaveData)| {
+        let (info, data, _) = self.read_sized(slot)?;
+        Ok((info, data))
+    }
+
+    /// [`read`](Self::read), and the size of the file it was in.
+    fn read_sized(&self, slot: &str) -> Result<(SlotInfo, SaveData, u64), SaveError> {
+        let named = |(mut info, data, length): (SlotInfo, SaveData, u64)| {
             info.slot = slot.to_owned();
-            (info, data)
+            (info, data, length)
         };
         let error = match self.read_one(slot, EXTENSION) {
             Ok(save) => return Ok(named(save)),
@@ -184,6 +200,13 @@ impl SaveStore {
             }
             Err(_) => Err(error),
         }
+    }
+
+    /// What the save that [`read`](Self::read) finds in `slot` consists of.
+    /// Reads the whole file.
+    pub fn report(&self, slot: &str) -> Result<SaveReport, SaveError> {
+        let (info, data, length) = self.read_sized(slot)?;
+        Ok(SaveReport::of(info, &data, length))
     }
 
     /// What `slot` says of itself, or the save before it. Reads only the head
@@ -206,12 +229,18 @@ impl SaveStore {
         Ok(info)
     }
 
-    fn read_one(&self, slot: &str, extension: &str) -> Result<(SlotInfo, SaveData), SaveError> {
+    fn read_one(
+        &self,
+        slot: &str,
+        extension: &str,
+    ) -> Result<(SlotInfo, SaveData, u64), SaveError> {
         let file = self.file(slot, extension)?;
         if !virtual_fs::is_file(&file) {
             return Err(SaveError::Missing(slot.to_owned()));
         }
-        read_file(&file)
+        let bytes = virtual_fs::read_file(&file).map_err(disk)?;
+        let (info, data) = decode(&bytes)?;
+        Ok((info, data, bytes.len() as u64))
     }
 
     /// Delete `slot` and the save before it. Nothing to delete is no error.
