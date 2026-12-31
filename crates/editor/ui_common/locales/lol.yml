@@ -49,7 +49,6 @@ Window.Title.Documentation: "Instrukshuns Manual"
 
 # Menus
 Menu.App.AboutApp: Bout Pulsarcat Engin
-Menu.App.CheckUpdates: Chek 4 Updaetz
 Menu.App.Preferences: Preferensiz
 Menu.App.Settings: Settingz
 Menu.App.Hide: Hied Pulsarcat
@@ -58,13 +57,8 @@ Menu.App.ShowAll: Show All
 Menu.App.QuitApp: Qwit Pulsarcat (Bai Bai!)
 
 Menu.File: Filez
-Menu.File.NewProject: Nyu Projek
 Menu.File.OpenFolder: Opun Foldr
-Menu.File.OpenRecent: Opun Reesunt
 Menu.File.RecentProjects: Reesunt Projekz
-Menu.File.ClearRecent: Cleer Reesunt
-Menu.File.SaveAll: Savs All Teh Thingz
-Menu.File.CloseFolder: Cloz Foldr
 
 Menu.View: Lookz
 Menu.View.FileExplorer: File Explorr
@@ -95,7 +89,6 @@ Menu.Tools.TypeDebugger: Type Bug Findr
 Menu.Tools.Multiplayer: Multiplayah
 
 Menu.Window: Windoh
-Menu.Window.NewWindow: Nyu Windoh
 Menu.Window.CloseWindow: Cloz Windoh
 Menu.Window.Minimize: Minimyz
 Menu.Window.Zoom: Zum

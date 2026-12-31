@@ -14,3 +14,4 @@ Notification.Message.ProjectOpenElsewhere: "一个编辑器的保存内容可能
 FailedPanel.Title: "无法打开 %{name}"
 FailedPanel.Next: "编辑器的其余部分可以正常使用。错误已记录在日志中；请重启编辑器后重试。"
 Notification.Message.SecondEditorFailed: "无法启动另一个编辑器：%{error}"
+Notification.Message.NotAProject: "此文件夹中没有 Pulsar 项目：缺少 Pulsar.toml。"

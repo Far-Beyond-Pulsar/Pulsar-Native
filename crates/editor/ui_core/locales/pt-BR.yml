@@ -14,3 +14,4 @@ Notification.Message.ProjectOpenElsewhere: "O que um editor salvar pode substitu
 FailedPanel.Title: "Não foi possível abrir %{name}"
 FailedPanel.Next: "O restante do editor funciona. O erro está no log; reinicie o editor para tentar novamente."
 Notification.Message.SecondEditorFailed: "Não foi possível iniciar outro editor: %{error}"
+Notification.Message.NotAProject: "Esta pasta não contém um projeto Pulsar: falta o Pulsar.toml."
