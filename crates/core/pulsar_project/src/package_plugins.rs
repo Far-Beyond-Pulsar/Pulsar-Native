@@ -28,7 +28,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use engine_fs::providers::{FsProvider, LocalFsProvider};
 use engine_fs::virtual_fs;
-use package_manager::{ExternalListing, Version};
+use package_interface::{ExternalListing, Version};
 use pulsar_plugins::{PluginDescriptor, ProjectPlugins};
 use serde::{Deserialize, Serialize};
 use serde_json::Value as Json;
@@ -106,7 +106,7 @@ fn minor(version: &Version) -> String {
 /// Why a package that names `declared` is not built by this engine until the
 /// person tries anyway.
 pub(crate) fn other_engine(package: &str, declared: Option<&Version>) -> String {
-    let here = package_manager::engine_version();
+    let here = package_interface::engine_version();
     let wrote = match declared {
         Some(version) => format!("was written for engine {}", minor(version)),
         None => "names no engine and was allowed on another one".to_owned(),
@@ -220,7 +220,7 @@ impl Review {
             let (name, version, source) = (words.next()?, words.next()?, words.next()?);
             Some((
                 format!("{name} {version}"),
-                package_manager::other_host(source)?,
+                package_interface::other_host(source)?,
             ))
         };
         self.crates
@@ -319,7 +319,7 @@ fn editor_refusal(permitted: &BTreeSet<String>, crates: &BTreeSet<String>) -> Op
 
 impl TrustStore {
     /// The download cache of the packages, beside the trust file as the app
-    /// data holds both ([`package_manager::user_cache_dir`]).
+    /// data holds both (`package_manager::user_cache_dir`).
     fn package_cache(&self) -> PathBuf {
         self.file.with_file_name("packages")
     }
@@ -387,7 +387,7 @@ impl TrustStore {
     /// `declared`: the same minor version, or one they were allowed on. A
     /// package that names none is held to the engines it was allowed on.
     pub fn runs_on_this_engine(&self, sha256: &str, declared: Option<&Version>) -> bool {
-        let here = minor(&package_manager::engine_version());
+        let here = minor(&package_interface::engine_version());
         if declared.is_some_and(|version| minor(version) == here) {
             return true;
         }
@@ -408,13 +408,12 @@ impl TrustStore {
     /// unasked, may grant it.
     pub fn allow_package(&self, project_root: &Path, review: &Review) -> Result<(), String> {
         // First, since the record alone allows nothing.
-        package_manager::record_crates(
+        package_interface::record_crates(
             project_root,
             &review.package,
             &review.sha256,
             &review.crates,
-        )
-        .map_err(|error| error.to_string())?;
+        )?;
         self.remember(review)
     }
 
@@ -426,7 +425,7 @@ impl TrustStore {
             .filter(|p| p.sha256 == review.sha256)
             .flat_map(|p| p.engines.iter().cloned())
             .collect();
-        engines.insert(minor(&package_manager::engine_version()));
+        engines.insert(minor(&package_interface::engine_version()));
         list.allowed.retain(|p| p.sha256 != review.sha256);
         list.allowed.push(Permission {
             sha256: review.sha256.clone(),
@@ -492,12 +491,12 @@ pub fn discover(
 ) -> (Vec<PackagePlugin>, Vec<BrokenPlugin>) {
     let mut found = Vec::new();
     let mut broken = Vec::new();
-    let packages = match package_manager::code_packages(&trust.package_cache(), project_root) {
+    let packages = match package_interface::code_packages(&trust.package_cache(), project_root) {
         Ok(packages) => packages,
         Err(error) => {
             broken.push(BrokenPlugin {
-                dir: package_manager::STORE_DIR.to_owned(),
-                message: error.to_string(),
+                dir: package_interface::STORE_DIR.to_owned(),
+                message: error,
             });
             return (found, broken);
         }
@@ -1362,7 +1361,7 @@ mod tests {
     fn native_code_is_held_to_the_engine_minor_version() {
         let dir = tempfile::tempdir().unwrap();
         let trust = TrustStore::at(dir.path().join("trust.json"));
-        let here = package_manager::engine_version();
+        let here = package_interface::engine_version();
         let same = Version::new(here.major, here.minor, here.patch + 7);
         let other = if here.minor == 0 { 1 } else { here.minor - 1 };
         let older = Version::new(here.major, other, 0);

@@ -13123,12 +13123,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "package_interface"
+version = "0.1.0"
+dependencies = [
+ "engine_fs",
+ "inventory",
+ "pulsar_plugins",
+ "semver",
+ "tempfile",
+ "toml 1.2.3+spec-1.1.0",
+]
+
+[[package]]
 name = "package_manager"
 version = "0.1.0"
 dependencies = [
  "editor_task_queue",
  "engine_fs",
  "git2",
+ "inventory",
+ "package_interface",
  "pulsar_install_layout",
  "pulsar_language",
  "pulsar_plugins",
@@ -15381,6 +15395,7 @@ version = "0.1.0"
 dependencies = [
  "engine_fs",
  "git2",
+ "package_interface",
  "package_manager",
  "pulsar_class",
  "pulsar_install_layout",
