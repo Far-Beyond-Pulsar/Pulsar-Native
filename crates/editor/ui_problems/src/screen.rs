@@ -349,21 +349,6 @@ impl ProblemsDrawer {
             .count()
     }
 
-    pub fn get_diagnostic_info(
-        &self,
-        index: usize,
-    ) -> Option<(String, usize, usize, usize, usize)> {
-        lock_diagnostics(&self.diagnostics).get(index).map(|d| {
-            (
-                d.file_path.clone(),
-                d.line,
-                d.column,
-                d.end_line.unwrap_or(d.line),
-                d.end_column.unwrap_or(d.column),
-            )
-        })
-    }
-
     /// The project the drawer is for: its paths are shown relative to it and
     /// its dismissed findings are loaded.
     pub fn set_project_root(&mut self, project_root: Option<PathBuf>, cx: &mut Context<Self>) {
