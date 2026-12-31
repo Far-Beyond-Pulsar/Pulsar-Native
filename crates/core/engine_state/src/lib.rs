@@ -84,6 +84,7 @@ pub mod context;
 // Generic, type-safe arbitrary state system
 pub mod build_config;
 pub mod keyed_store;
+pub mod known_issues;
 pub mod playback;
 pub mod resource;
 pub mod store;

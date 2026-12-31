@@ -1114,6 +1114,12 @@ impl SceneDomain {
         self.editor_mode = EditorMode::Play;
     }
 
+    /// Whether a Play has started and nothing has changed the world for it yet
+    /// ([`super::regions::bring_closed_regions`] is the first to).
+    pub(crate) fn play_has_not_the_world(&self) -> bool {
+        self.is_play_mode() && self.lacks_closed_regions
+    }
+
     /// Whether a pre-Play snapshot is waiting to be restored.
     pub fn has_play_snapshot(&self) -> bool {
         self.snapshot.is_some()
