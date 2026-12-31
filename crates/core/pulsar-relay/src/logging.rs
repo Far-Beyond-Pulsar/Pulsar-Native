@@ -92,15 +92,6 @@ pub fn log_config(config: &Config) {
     );
     log_config_item("Log Level", &config.log_level.to_uppercase(), "📝");
 
-    if let Some(db_url) = &config.database_url {
-        let sanitized = sanitize_connection_string(db_url);
-        log_config_item("Database", &sanitized, "💾");
-    }
-
-    if let Some(storage_dir) = &config.storage_dir {
-        log_config_item("Local Storage", storage_dir, "📁");
-    }
-
     if config.tls_cert_path.is_some() {
         log_config_item("TLS", "Enabled (custom cert)", "🔒");
     } else {
@@ -141,18 +132,6 @@ fn format_bytes(bytes: u64) -> String {
     }
 }
 
-/// Sanitize database connection strings to hide passwords
-fn sanitize_connection_string(conn_str: &str) -> String {
-    if let Some(at_pos) = conn_str.find('@') {
-        if let Some(protocol_end) = conn_str.find("://") {
-            let protocol = &conn_str[..protocol_end + 3];
-            let rest = &conn_str[at_pos..];
-            return format!("{}***:***{}", protocol, rest);
-        }
-    }
-    "***".to_string()
-}
-
 /// Log a status message with an icon
 pub fn log_status(icon: &str, message: &str, status: &str, is_success: bool) {
     let colored_status = if is_success {
@@ -184,13 +163,5 @@ mod tests {
         assert_eq!(format_bytes(1024), "1.00 KB");
         assert_eq!(format_bytes(1024 * 1024), "1.00 MB");
         assert_eq!(format_bytes(1024 * 1024 * 1024), "1.00 GB");
-    }
-
-    #[test]
-    fn test_sanitize_connection_string() {
-        let conn = "postgresql://user:password@localhost:5432/db";
-        let sanitized = sanitize_connection_string(conn);
-        assert!(!sanitized.contains("password"));
-        assert!(sanitized.contains("@localhost"));
     }
 }
