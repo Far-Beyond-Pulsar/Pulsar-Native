@@ -183,6 +183,8 @@ pub struct TickLoop {
     pub(crate) searching: Option<crate::net::Searching>,
     /// Who plays here, once a network asked.
     pub(crate) player: Option<crate::net::HeldKey>,
+    /// Whom a server does not let in, if not in the file beside the saves.
+    pub(crate) refused: Option<std::path::PathBuf>,
     /// What scripts ask of the host, and level events for it.
     control: crate::game_control::GameControl,
     /// Reloads updated assets in a world this loop built (SceneDB#84). A
@@ -355,6 +357,7 @@ impl TickLoop {
             session_service: None,
             searching: None,
             player: None,
+            refused: None,
             control: Default::default(),
             _asset_reloads: Some(asset_reloads),
         }
@@ -451,6 +454,7 @@ impl TickLoop {
             session_service: None,
             searching: None,
             player: None,
+            refused: None,
             control: Default::default(),
             _asset_reloads: None,
         }
@@ -827,6 +831,22 @@ impl TickLoop {
                     self.join_session(&address, &password, None);
                 }
                 HostRequest::LeaveSession(level) => self.leave_session(&level),
+                HostRequest::RemovePlayer {
+                    player,
+                    reason,
+                    for_good,
+                } => {
+                    if let Err(error) = self.remove_player(player, &reason, for_good) {
+                        tracing::warn!("The player stays: {error}");
+                    }
+                }
+                HostRequest::AllowPlayer(identity) => {
+                    let allow = crate::net::door::Command::Allow { identity };
+                    match self.obey_host(allow) {
+                        Ok(said) => tracing::info!("{said}"),
+                        Err(error) => tracing::warn!("session::allow_player: {error}"),
+                    }
+                }
                 HostRequest::FindSessions => self.find_sessions(),
                 HostRequest::InviteFriends => self.invite_friends(),
                 HostRequest::Quit => {

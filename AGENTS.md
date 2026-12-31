@@ -84,6 +84,7 @@ not add plan or status documents to this repository.
 | `.pulsar/player_keys.json` | The keys a player chose in a game run from the project (`input_plugin::runtime::bindings`, see `docs/public/docs/engine-dev/gameplay/gameplay.md`); gitignored |
 | `.pulsar/trash/` | Sources replaced by a convert-in-place import, recoverable |
 | `.pulsar/saves/` | Games saved while playing in the editor, one file per slot (`pulsar_game::save`, see `docs/public/docs/engine-dev/gameplay/save-games.md`); a packaged game keeps its saves in the player's data folder |
+| `.pulsar/files/` | What a game run from the project wrote with the File I/O nodes (`pulsar_std`'s `file_io`, see `docs/public/docs/engine-dev/gameplay/save-games.md`); gitignored. A packaged game keeps its files in the player's data folder |
 
 ## Workspace
 
