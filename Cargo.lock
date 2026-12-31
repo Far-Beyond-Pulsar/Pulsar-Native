@@ -21762,10 +21762,12 @@ dependencies = [
  "pulsar_content",
  "pulsar_events",
  "pulsar_findings",
+ "pulsar_game",
  "pulsar_install_layout",
  "pulsar_language",
  "pulsar_lsp",
  "pulsar_mcp",
+ "pulsar_pie_abi",
  "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_project",
@@ -21803,6 +21805,7 @@ dependencies = [
  "ui_type_debugger",
  "ui_types_common",
  "ui_vr",
+ "wgpu",
  "window_manager",
 ]
 
@@ -22118,7 +22121,6 @@ dependencies = [
  "pulsar_content",
  "pulsar_events",
  "pulsar_findings",
- "pulsar_game",
  "pulsar_install_layout",
  "pulsar_language",
  "pulsar_mcp",

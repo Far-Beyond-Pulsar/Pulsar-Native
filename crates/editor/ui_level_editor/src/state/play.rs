@@ -169,7 +169,7 @@ pub struct PieStartRequest {
     pub scripts_only: bool,
     /// What an in-editor game would read while it is built, read ahead by the
     /// build task. Empty for a game library, which reads its own.
-    pub content: pulsar_game::play_content::PlayContent,
+    pub content: crate::play_game::PlayContent,
     /// `library` made ready to load by the build task. `None` when loading
     /// the same build again, which copies it where it is.
     pub library_copy: Option<std::sync::Arc<engine_backend::services::PieLibraryCopy>>,
