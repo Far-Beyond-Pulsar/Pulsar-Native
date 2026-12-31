@@ -147,7 +147,7 @@ pub(super) struct Land {
 }
 
 impl Land {
-    fn new(dir: Project) -> Self {
+    pub(super) fn new(dir: Project) -> Self {
         let mut land = Self::of(dir, ZoneMap::read(MAP).unwrap());
         (0..3).for_each(|zone| land.start(zone));
         land
@@ -235,7 +235,7 @@ impl Land {
         self.rest();
     }
 
-    fn rest(&mut self) {
+    pub(super) fn rest(&mut self) {
         for _ in 0..40 {
             self.tick();
             std::thread::sleep(Duration::from_millis(2));
@@ -252,13 +252,13 @@ impl Land {
         zones.filter(has).collect()
     }
 
-    fn has(&mut self, zone: usize, id: &str) -> bool {
+    pub(super) fn has(&mut self, zone: usize, id: &str) -> bool {
         let game = self.game(zone);
         let store = game.scene_store.read();
         store.world.entity_for(id).is_some()
     }
 
-    fn put(&mut self, zone: usize, id: &str, place: [f64; 3]) {
+    pub(super) fn put(&mut self, zone: usize, id: &str, place: [f64; 3]) {
         move_to(&self.game(zone).scene_store.read().world, id, place);
     }
 }
@@ -566,13 +566,13 @@ fn camp_project(props: serde_json::Value) -> Project {
 }
 
 /// The zones that have `id`.
-fn have(land: &mut Land, id: &str) -> [bool; 3] {
+pub(super) fn have(land: &mut Land, id: &str) -> [bool; 3] {
     [0, 1, 2].map(|zone| land.has(zone, id))
 }
 
 /// Assert that `id` stands at `at` in the world of `zone`, in metres.
 #[track_caller]
-fn assert_stands(land: &mut Land, zone: usize, id: &str, at: [f64; 3]) {
+pub(super) fn assert_stands(land: &mut Land, zone: usize, id: &str, at: [f64; 3]) {
     let store = land.game(zone).scene_store.read();
     let object = entity(&store.world, id);
     let place = hierarchy_transform::world_transform_of(&store.world, object).unwrap();
