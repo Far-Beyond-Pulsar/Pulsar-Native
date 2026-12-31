@@ -23,10 +23,11 @@ use tracing::{error, info};
 use crate::auth::AuthService;
 use crate::config::Config;
 use crate::health::HealthChecker;
-use crate::limits::{client_of, SessionLimits};
+use crate::limits::{client_of, Limits};
 use crate::metrics::METRICS;
 use crate::notifications::{
-    GitHubAuthRequest, GitHubAuthResponse, Notification, NotificationStore, PushNotificationRequest,
+    GitHubAuthRequest, GitHubAuthResponse, Notification, NotificationStore, NotificationWaits,
+    PushNotificationRequest,
 };
 use crate::rendezvous::{Creation, RendezvousCoordinator};
 use crate::session::{self, SessionStore};
@@ -40,7 +41,8 @@ pub struct AppState {
     pub health: Arc<HealthChecker>,
     pub rendezvous: Arc<RendezvousCoordinator>,
     pub notifications: Arc<NotificationStore>,
-    pub limits: Arc<SessionLimits>,
+    pub session_limits: Arc<Limits>,
+    pub notification_limits: Arc<Limits>,
 }
 
 impl AppState {
@@ -51,7 +53,8 @@ impl AppState {
             health: Arc::new(HealthChecker::new(config.clone())),
             rendezvous: Arc::new(RendezvousCoordinator::new(auth.clone(), (*config).clone())),
             notifications: Arc::new(NotificationStore::new()),
-            limits: Arc::default(),
+            session_limits: Arc::new(Limits::for_sessions()),
+            notification_limits: Arc::new(Limits::for_notifications()),
             auth,
             config,
         })
@@ -124,6 +127,17 @@ impl ApiError {
                 message: message.into(),
             },
         }
+    }
+}
+
+/// Too many notifications come from where this request does.
+fn too_many_notifications() -> ApiError {
+    ApiError {
+        status: StatusCode::TOO_MANY_REQUESTS,
+        body: ErrorResponse {
+            error: "too_many_notifications".to_string(),
+            message: "Too many notifications; try again in a minute".to_string(),
+        },
     }
 }
 
@@ -218,8 +232,9 @@ fn create_router(state: AppState) -> Router {
         .route("/api/v1/auth/github", post(github_auth_handler))
         .route(
             "/api/v1/notifications",
-            get(get_notifications).post(push_notification_handler),
+            get(get_notifications).post(notification_waits_handler),
         )
+        .route("/api/v1/notifications/sent/{id}", get(sent_notification))
         .route(
             "/api/v1/notifications/relay",
             post(relay_notification_handler),
@@ -279,7 +294,7 @@ async fn create_session(
     headers: HeaderMap,
     Json(req): Json<CreateSessionRequest>,
 ) -> Result<Json<CreateSessionResponse>, ApiError> {
-    if !state.limits.admits(client_of(peer, &headers)) {
+    if !state.session_limits.admits(client_of(peer, &headers)) {
         return Err(no_more_sessions(
             StatusCode::TOO_MANY_REQUESTS,
             "Too many new sessions; try again in a minute",
@@ -471,7 +486,7 @@ async fn websocket_handler(
     headers: HeaderMap,
 ) -> impl IntoResponse {
     let creation = Creation {
-        limits: state.limits.clone(),
+        limits: state.session_limits.clone(),
         client: client_of(peer, &headers),
     };
     // Delegate to the rendezvous coordinator
@@ -562,28 +577,42 @@ async fn get_notifications(
     Ok(Json(notes))
 }
 
-async fn push_notification_handler(
+/// Another relay says that a notification waits at the sender's home server.
+/// Anybody may say so: only what that server then answers is delivered.
+async fn notification_waits_handler(
     State(state): State<AppState>,
-    Json(notification): Json<Notification>,
-) -> Result<impl IntoResponse, ErrorResponse> {
-    info!(
-        "📨 push_notification_handler: id={} type={:?} from={} to={} msg={}",
-        notification.id,
-        notification.notification_type,
-        notification.from_username,
-        notification.to_username,
-        notification.message
-    );
-    state.notifications.push_notification(notification);
-    info!("📨 push_notification_handler: done");
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(waits): Json<NotificationWaits>,
+) -> Result<StatusCode, ApiError> {
+    if !state.notification_limits.admits(client_of(peer, &headers)) {
+        return Err(too_many_notifications());
+    }
+    if let Err(error) = state.notifications.fetch_notification(&waits).await {
+        // Why stays in the log: it would tell which hosts answer.
+        info!("A notification was not fetched: {error:#}");
+        return Err(ApiError::forbidden(
+            "the sender's home server does not have this notification",
+        ));
+    }
     Ok(StatusCode::ACCEPTED)
+}
+
+/// A notification on its way to the relay that asks: only that was told the id.
+async fn sent_notification(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Notification>, StatusCode> {
+    let sent = state.notifications.sent(&id);
+    sent.map(Json).ok_or(StatusCode::NOT_FOUND)
 }
 
 async fn relay_notification_handler(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(req): Json<PushNotificationRequest>,
-) -> Result<impl IntoResponse, ApiError> {
+) -> Result<StatusCode, ApiError> {
     // The relay posts to another server on behalf of its own authenticated
     // users, and only as them. Without this anyone could make it send a
     // request anywhere, as anyone.
@@ -598,6 +627,9 @@ async fn relay_notification_handler(
         return Err(ApiError::forbidden(
             "from_username does not match the token",
         ));
+    }
+    if !state.notification_limits.admits(client_of(peer, &headers)) {
+        return Err(too_many_notifications());
     }
 
     info!(
@@ -677,5 +709,94 @@ mod tests {
         let refused = create(&state, [198, 51, 100, 3]).await;
         assert_eq!(refused, StatusCode::SERVICE_UNAVAILABLE);
         assert_eq!(state.sessions.session_count(), 2);
+    }
+
+    /// A relay on this machine that takes others on this machine for public ones.
+    async fn relay() -> (AppState, String) {
+        crate::init_test_crypto();
+        let mut state = AppState::new(Arc::new(Config::default())).unwrap();
+        let mut store = NotificationStore::new();
+        store.home_server = |url| Ok(reqwest::Url::parse(url)?);
+        state.notifications = Arc::new(store);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let app = create_router(state.clone());
+        let app = app.into_make_service_with_connect_info::<SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        (state, address)
+    }
+
+    async fn post(url: String, token: Option<&str>, body: serde_json::Value) -> StatusCode {
+        let request = reqwest::Client::new().post(url).json(&body);
+        let request = match token {
+            Some(token) => request.bearer_auth(token),
+            None => request,
+        };
+        request.send().await.unwrap().status()
+    }
+
+    fn token_of(state: &AppState, person: &str) -> String {
+        let hour = Duration::from_secs(3600);
+        let token = state
+            .auth
+            .create_token(person.into(), "auth".into(), Role::Editor, hour);
+        token.unwrap()
+    }
+
+    fn invite(from: &str, home: &str, target_home: &str) -> serde_json::Value {
+        serde_json::json!({
+            "notification_type": "SessionInvite",
+            "from_username": from,
+            "from_home_server": home,
+            "target_username": "bob",
+            "target_home_server": target_home,
+        })
+    }
+
+    #[tokio::test]
+    async fn a_notification_reaches_the_home_server_of_a_friend() {
+        let (ann, ann_home) = relay().await;
+        let (bob, bob_home) = relay().await;
+        let relay = format!("{ann_home}/api/v1/notifications/relay");
+        let token = token_of(&ann, "ann");
+        let body = invite("ann", &ann_home, &bob_home);
+
+        assert_eq!(post(relay.clone(), Some(&token), body).await, 202);
+        let got = bob.notifications.take_notifications("bob");
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].from_username, "ann");
+        assert_eq!(got[0].from_home_server.as_ref(), Some(&ann_home));
+        assert_eq!(got[0].message, "ann wants to start a session with you");
+        assert!(ann.notifications.sent(&got[0].id).is_none(), "it arrived");
+
+        // To somebody at the same server.
+        let body = invite("ann", &ann_home, &format!("{ann_home}/"));
+        assert_eq!(post(relay, Some(&token), body).await, 202);
+        assert_eq!(ann.notifications.take_notifications("bob").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn only_what_the_home_server_has_is_delivered() {
+        let (ann, ann_home) = relay().await;
+        let (bob, bob_home) = relay().await;
+        let to_bob = format!("{bob_home}/api/v1/notifications");
+
+        // The whole notification, or an id its home server never gave.
+        let whole = serde_json::json!({
+            "id": "1", "notification_type": "FriendRequest", "from_username": "ann",
+            "to_username": "bob", "from_home_server": ann_home, "message": "", "created_at": 0,
+        });
+        assert_eq!(post(to_bob.clone(), None, whole).await, 403);
+        let id = uuid::Uuid::new_v4().to_string();
+        let waits = serde_json::json!({ "id": id, "from_home_server": ann_home });
+        assert_eq!(post(to_bob, None, waits).await, 403);
+
+        // Somebody else's name, or none, at the home server.
+        let relay = format!("{ann_home}/api/v1/notifications/relay");
+        let body = invite("ann", &ann_home, &bob_home);
+        let token = token_of(&ann, "carol");
+        assert_eq!(post(relay.clone(), Some(&token), body.clone()).await, 403);
+        assert_eq!(post(relay, None, body).await, 401);
+        assert!(bob.notifications.take_notifications("bob").is_empty());
     }
 }
