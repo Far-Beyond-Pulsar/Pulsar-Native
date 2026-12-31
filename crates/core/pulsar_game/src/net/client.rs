@@ -351,7 +351,7 @@ impl Client {
                 ServerMessage::Call(call) => self.call(game, call),
                 ServerMessage::Log { since, piece } => self.logs.add(since, piece),
                 ServerMessage::State { since, piece } => self.states.add(since, piece),
-                ServerMessage::Values { .. } => {}
+                ServerMessage::Values { .. } | ServerMessage::RefusedForGood { .. } => {}
             }
         }
     }

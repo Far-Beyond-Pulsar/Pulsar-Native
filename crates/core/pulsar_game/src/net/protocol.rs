@@ -307,6 +307,11 @@ pub(super) enum ServerMessage {
         piece: states::Piece,
     },
     Bye,
+    /// From the game to whoever talks to the player, and never sent on: they
+    /// are [`Refused`](Self::Refused), and not let in again.
+    RefusedForGood {
+        reason: String,
+    },
 }
 
 /// A reliable message of a client.

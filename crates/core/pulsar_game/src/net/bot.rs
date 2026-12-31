@@ -128,6 +128,7 @@ impl Bot {
             | ServerMessage::Call(_)
             | ServerMessage::Log { .. }
             | ServerMessage::State { .. }
+            | ServerMessage::RefusedForGood { .. }
             | ServerMessage::Bye => {}
         }
     }

@@ -47,9 +47,8 @@ impl Server {
         let store = game.scene_store.read_traced();
         let world = &store.world;
         let mut news = News::default();
-        for player in self.turned_away.drain(..) {
-            let reason = "You joined again from somewhere else".to_owned();
-            news.tell(player, ServerMessage::Refused { reason });
+        for (player, refused) in self.turned_away.drain(..) {
+            news.tell(player, refused);
         }
         for entity in self.candidates(world, driver.as_deref_mut()) {
             self.judge(world, driver.as_deref(), entity, &mut news);

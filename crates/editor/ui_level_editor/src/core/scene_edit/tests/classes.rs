@@ -38,6 +38,10 @@ impl Drop for FallbackProjectRoot {
     }
 }
 
+/// Held by tests that publish or follow class updates: a class is known by its
+/// path in the project, so the Lamp of another test's project is the same one.
+static CLASS_UPDATES: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 fn project_with_lamp(intensity: f32) -> (tempfile::TempDir, PathBuf) {
     let project = tempfile::tempdir().unwrap();
     let dir = project.path().join("src").join("classes").join("Lamp");
@@ -141,6 +145,58 @@ fn placing_a_class_twice_gives_two_full_instances() {
             .position,
         [9.0, 0.0, 0.0]
     );
+}
+
+/// What is under a part that the class makes is saved under the class's root:
+/// it comes back at the same place.
+#[test]
+fn an_object_under_a_generated_child_is_where_it_was_after_a_reload() {
+    use engine_backend::scene::hierarchy_transform::world_transform_of;
+
+    let (project, dir) = project_with_lamp(1.0);
+    let _root = FallbackProjectRoot::set(project.path());
+    let registry = ClassRegistry::scan(project.path());
+    let mut scene = new_scene();
+    let world = &mut scene.world;
+    let lamp = place(world, &dir, 4.0);
+    objects::set_transform(world, &lamp, None, Some([0.0, 90.0, 0.0]), Some([2.0; 3]));
+    // The class's part, moved, turned and made larger.
+    let part = children(world, &lamp)[0].clone();
+    objects::set_transform(
+        world,
+        &part,
+        Some([0.0, 3.0, 1.0]),
+        Some([0.0, 0.0, 90.0]),
+        Some([2.0; 3]),
+    );
+    let mut moth = objects::get_object(world, &lamp).unwrap();
+    moth.id = "moth".into();
+    moth.name = "Moth".into();
+    moth.children.clear();
+    moth.component_instances = None;
+    moth.props.clear();
+    moth.transform = Transform {
+        position: [1.0, 0.0, 0.0],
+        ..Default::default()
+    };
+    objects::add_object(world, moth, Some(part));
+    let at = |world: &World| world_transform_of(world, world.entity_for("moth").unwrap()).unwrap();
+    let before = at(world);
+
+    let level = project.path().join("moth.level");
+    level_io::save_with_classes(world, &level, None, &registry).unwrap();
+    let mut loaded = new_scene();
+    level_io::load_from_file(&mut loaded.world, &level).unwrap();
+    let after = at(&loaded.world);
+    for axis in 0..3 {
+        assert!(
+            (before.position[axis] - after.position[axis]).abs() < 1.0e-4
+                && (before.scale[axis] - after.scale[axis]).abs() < 1.0e-4,
+            "{before:?} {after:?}"
+        );
+    }
+    let moth = objects::get_object(&loaded.world, "moth").unwrap();
+    assert_eq!(moth.parent.as_ref(), Some(&lamp));
 }
 
 #[test]
@@ -407,6 +463,7 @@ fn class_asset_updates_rebuild_placed_instances() {
     use crate::state::LevelEditorState;
     use plugin_editor_api::{publish_asset_updated, AssetKind, AssetUpdated};
 
+    let _alone = CLASS_UPDATES.lock();
     let (_project, dir) = project_with_lamp(1.0);
     let state = std::sync::Arc::new(parking_lot::RwLock::new(LevelEditorState::new()));
     let (a, b) = {
@@ -1185,6 +1242,7 @@ fn applying_an_override_to_the_class_is_one_undo_step() {
     use crate::state::LevelEditorState;
     use pulsar_class::ApplySelection;
 
+    let _alone = CLASS_UPDATES.lock();
     let (_project, dir) = project_with_lamp(1.0);
     // A class of components alone: two languages of this test binary claim the
     // graph file (this crate's test language and the linked Blueprints).
