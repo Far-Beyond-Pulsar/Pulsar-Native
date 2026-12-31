@@ -13,6 +13,9 @@ FileManager.EmptyFolderDesc: "右クリックでファイルまたはフォル�
 FileManager.ViewMode: "表示モード"
 FileManager.SortBy: "並べ替え"
 FileManager.Refresh: "更新"
+FileManager.FilterByType: "種類で絞り込む"
+FileManager.AllTypes: "すべての種類"
+FileManager.ShowingType: "%{kind} のみ表示"
 
 # コンテキストメニュー項目
 FileManager.NewFile: "新規ファイル"
