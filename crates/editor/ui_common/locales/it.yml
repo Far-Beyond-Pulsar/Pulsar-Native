@@ -50,7 +50,6 @@ Input.Show Code Actions: Mostra Azioni Codice
 
 # Menus
 Menu.App.AboutApp: Info su Pulsar Engine
-Menu.App.CheckUpdates: Verifica Aggiornamenti
 Menu.App.Preferences: Preferenze
 Menu.App.Settings: Impostazioni
 Menu.App.Hide: Nascondi Pulsar
@@ -59,13 +58,8 @@ Menu.App.ShowAll: Mostra Tutto
 Menu.App.QuitApp: Esci da Pulsar
 
 Menu.File: File
-Menu.File.NewProject: Nuovo Progetto
 Menu.File.OpenFolder: Apri Cartella
-Menu.File.OpenRecent: Apri Recenti
 Menu.File.RecentProjects: Progetti Recenti
-Menu.File.ClearRecent: Cancella Recenti
-Menu.File.SaveAll: Salva Tutto
-Menu.File.CloseFolder: Chiudi Cartella
 
 Menu.View: Visualizza
 Menu.View.FileExplorer: Esplora File
@@ -96,7 +90,6 @@ Menu.Tools.TypeDebugger: Type Debugger
 Menu.Tools.Multiplayer: Multigiocatore
 
 Menu.Window: Finestra
-Menu.Window.NewWindow: Nuova Finestra
 Menu.Window.CloseWindow: Chiudi Finestra
 Menu.Window.Minimize: Riduci a Icona
 Menu.Window.Zoom: Zoom

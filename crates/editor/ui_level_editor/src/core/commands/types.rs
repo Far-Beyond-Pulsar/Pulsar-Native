@@ -46,6 +46,14 @@ pub enum ComponentData {
     Unresolved(serde_json::Value),
 }
 
+/// One property written to several objects.
+pub struct PropertyOnMany {
+    pub targets: Vec<(String, usize)>,
+    pub class_name: String,
+    pub prop_name: String,
+    pub value: Box<dyn Any + Send>,
+}
+
 pub enum SceneCommand {
     /// Add a new object.  The `id` field in `data` is ignored — SceneDb assigns it.
     AddObject {
@@ -192,6 +200,11 @@ pub enum SceneCommand {
         class_name: String,
         prop_name: String,
         value: Box<dyn Any + Send>,
+    },
+    /// Several [`Self::SetComponentPropertyOnMany`] as one undo step: the
+    /// edits a user previewed and then applied.
+    SetComponentPropertiesOnMany {
+        edits: Vec<PropertyOnMany>,
     },
     /// Attach a new component instance of `class_name` holding `value` (a
     /// value of that class), or the class default when `None`.
@@ -424,6 +437,10 @@ impl std::fmt::Debug for SceneCommand {
                 .field("class_name", class_name)
                 .field("prop_name", prop_name)
                 .field("value_type", &(**value).type_id())
+                .finish(),
+            Self::SetComponentPropertiesOnMany { edits } => f
+                .debug_struct("SetComponentPropertiesOnMany")
+                .field("edits", &edits.len())
                 .finish(),
             Self::AddComponent { id, class_name, .. } => f
                 .debug_struct("AddComponent")

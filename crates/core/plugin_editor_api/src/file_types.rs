@@ -316,23 +316,18 @@ impl FileTypeDefinition {
             path = self.asset_path(folder, name, counter);
         }
 
-        let content = |value: &serde_json::Value| -> Vec<u8> {
-            if value.is_null() {
-                Vec::new()
-            } else {
-                serde_json::to_string_pretty(value)
-                    .unwrap_or_default()
-                    .into_bytes()
-            }
-        };
+        let content = |value: &serde_json::Value| new_file_content(value);
         let fs_error = |error: &dyn std::fmt::Display| error.to_string();
         match &self.structure {
             FileStructure::Standalone => {
                 if let Some(parent) = path.parent() {
                     engine_fs::virtual_fs::create_dir_all(parent).map_err(|e| fs_error(&e))?;
                 }
-                engine_fs::virtual_fs::save_file(&path, &content(&default_content))
-                    .map_err(|e| fs_error(&e))?;
+                let bytes = match self.starter_for(&path) {
+                    Some(text) => text.into_bytes(),
+                    None => content(&default_content),
+                };
+                engine_fs::virtual_fs::save_file(&path, &bytes).map_err(|e| fs_error(&e))?;
             }
             FileStructure::FolderBased {
                 marker_file,
@@ -368,6 +363,32 @@ impl FileTypeDefinition {
             }
         }
         Ok(path)
+    }
+}
+
+/// The bytes of a new file whose type starts it with `value`: a line of text
+/// is written as it is, data as JSON, and `null` leaves the file empty.
+pub fn new_file_content(value: &serde_json::Value) -> Vec<u8> {
+    match value {
+        serde_json::Value::Null => Vec::new(),
+        serde_json::Value::String(text) => text.clone().into_bytes(),
+        data => serde_json::to_string_pretty(data)
+            .unwrap_or_default()
+            .into_bytes(),
+    }
+}
+
+impl FileTypeDefinition {
+    /// The code a new file at `path` starts with, when its language has some
+    /// ([`pulsar_language::StarterSource`]) and it is in a `src/` folder.
+    fn starter_for(&self, path: &Path) -> Option<String> {
+        if !self.is_written_text() || !path.ancestors().skip(1).any(|dir| dir.ends_with("src")) {
+            return None;
+        }
+        let stem = path.file_stem()?.to_str()?;
+        pulsar_plugins::registered::<pulsar_language::StarterSource>()
+            .find(|starter| starter.extension == self.extension)
+            .map(|starter| starter.for_file(stem))
     }
 }
 
@@ -411,6 +432,19 @@ mod tests {
         );
         assert!(with_content(serde_json::json!("# notes\n")).is_creatable());
         assert!(with_content(serde_json::json!({ "nodes": [] })).is_creatable());
+    }
+
+    #[test]
+    fn a_new_text_file_holds_its_text_and_not_json_of_it() {
+        let folder = std::env::temp_dir().join(format!("new-text-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&folder);
+        let path = with_content(serde_json::json!("# notes\n"))
+            .create_asset(&folder, None, |_| false)
+            .unwrap();
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "# notes\n");
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(new_file_content(&serde_json::json!({})), b"{}");
+        assert!(new_file_content(&serde_json::Value::Null).is_empty());
     }
 
     #[test]

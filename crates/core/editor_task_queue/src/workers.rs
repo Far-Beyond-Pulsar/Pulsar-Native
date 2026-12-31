@@ -90,7 +90,12 @@ fn worker_loop(inner: Arc<QueueInner>, duration: TaskDuration, worker_index: usi
                     .pending
                     .iter()
                     .enumerate()
-                    .filter(|(_, work)| work.duration == duration)
+                    .filter(|(_, work)| {
+                        work.duration == duration
+                            && work
+                                .series
+                                .is_none_or(|series| !state.busy_series.contains(series))
+                    })
                     .max_by_key(|(_, work)| {
                         let record = state.records.get(&work.id).expect("queued task record");
                         (
@@ -101,6 +106,9 @@ fn worker_loop(inner: Arc<QueueInner>, duration: TaskDuration, worker_index: usi
                     .map(|(ix, _)| ix);
                 if let Some(ix) = next {
                     let work = state.pending.swap_remove(ix);
+                    if let Some(series) = work.series {
+                        state.busy_series.insert(series);
+                    }
                     // Running before the lock is released, so a cancel cannot
                     // slip between taking the work and starting it.
                     if let Some(record) = state.records.get_mut(&work.id) {
@@ -129,5 +137,9 @@ fn worker_loop(inner: Arc<QueueInner>, duration: TaskDuration, worker_index: usi
             let tracked = Tracked::new(ctx, future);
             futures::executor::block_on(tracked)
         }));
+        if let Some(series) = work.series {
+            inner.state.lock().busy_series.remove(series);
+            inner.ready.notify_all();
+        }
     }
 }

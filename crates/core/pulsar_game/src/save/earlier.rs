@@ -163,6 +163,7 @@ mod tests {
             level: level.into(),
             saved_at: 1,
             play_seconds: 2.0,
+            newer: false,
         };
         let data = SaveData {
             level: level.into(),

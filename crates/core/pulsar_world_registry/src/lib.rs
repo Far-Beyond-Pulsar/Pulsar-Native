@@ -70,14 +70,14 @@ pub use pulsar_scenedb;
 /// VM declarations/codecs referenced by generated component event metadata.
 pub use pulsar_script_vm;
 pub use unfinished::{
-    UnfinishedComponentRegistration, unfinished_component, unfinished_components,
+    unfinished_component, unfinished_components, UnfinishedComponentRegistration,
 };
 
 mod component_lifecycle;
 pub use component_lifecycle::{
-    ComponentInstanceKey, ComponentRuntimeState, ConstructStats, Session, end_live_components,
-    end_session, process_component_removals, process_component_removals_mut, pump_construct,
-    step_while_editing, tick_live_components, waits_while_editing,
+    end_live_components, end_session, process_component_removals, process_component_removals_mut,
+    pump_construct, step_while_editing, tick_live_components, waits_while_editing,
+    ComponentInstanceKey, ComponentRuntimeState, ConstructStats, Session,
 };
 pub use pulsar_component_lifecycle::{
     ConstructInfo, ConstructReason, GameplayInputSuppressed, GameplayKeyboardTaken, PlayerFolder,
@@ -90,12 +90,12 @@ pub mod class_access;
 mod classes;
 mod component_events;
 mod component_status;
-pub use component_status::{ComponentStatus, ComponentStatusRegistration, component_status_watch};
+pub use component_status::{component_status_watch, ComponentStatus, ComponentStatusRegistration};
 mod component_warnings;
-pub use component_warnings::{ComponentWarningRegistration, component_warning_check};
+pub use component_warnings::{component_warning_check, ComponentWarningRegistration};
 mod object_references;
 pub use object_references::{
-    ObjectReferenceRegistration, object_references, rename_object_references,
+    object_references, rename_object_references, ObjectReferenceRegistration,
 };
 mod gpu_mirror;
 /// The reflected type of the input mode pin.
@@ -144,48 +144,49 @@ pub use engine_class_mut::EngineClassMut;
 pub use errors::ScriptRefError;
 // Marshalling: JSON ⇄ Box<dyn Any>.
 pub use instances::{
-    AttachError, CarriedValue, ComponentPayload, InstanceSnapshot, InstanceValue, attach_component,
-    attach_record, attach_record_or_unresolved, attach_records, attach_unresolved, attach_value,
-    component_metadata_records, component_records, duplicate_instance, duplicate_instances,
-    instance_engine_class, instance_metadata_record, instance_record, place_component,
-    replace_records, restore_instances, set_instance_value, snapshot_instance, snapshot_instances,
-    write_record_value,
+    attach_component, attach_record, attach_record_or_unresolved, attach_records,
+    attach_unresolved, attach_value, component_metadata_records, component_records,
+    duplicate_instance, duplicate_instances, instance_engine_class, instance_metadata_record,
+    instance_record, place_component, replace_records, restore_instances, set_instance_value,
+    snapshot_instance, snapshot_instances, write_record_value, AttachError, CarriedValue,
+    ComponentPayload, InstanceSnapshot, InstanceValue,
 };
 pub use marshal::{any_to_json, json_to_any};
 pub use values::{
-    ComponentValueError, clone_value, clone_world_component_value, decode_json,
-    decode_world_component_value, insert_world_component_value, new_world_component_value,
-    set_value_property, set_world_component_property, value_engine_class,
+    clone_value, clone_world_component_value, decode_json, decode_world_component_value,
+    insert_world_component_value, new_world_component_value, set_value_property,
+    set_world_component_property, value_engine_class, ComponentValueError,
 };
 // Metadata audit: overload sweep + the deterministic registry
 // snapshot CI golden tests diff against.
 pub use audit::{
-    LifecycleAuditError, MetadataAuditError, find_lifecycle_problems, find_overloaded_methods,
-    lifecycle_leaks, metadata_snapshot_json,
+    find_lifecycle_problems, find_overloaded_methods, lifecycle_leaks, metadata_snapshot_json,
+    LifecycleAuditError, MetadataAuditError,
 };
 pub use change_watch::ComponentWatch;
 pub use object_feed::{ObjectDelta, ObjectFeed, ObjectUpdate};
-pub use scene_payloads::{ScenePayloadRegistration, ScenePayloads, scene_payloads, scene_settling};
-pub use scene_subsystems::{SceneSubsystemRegistration, install_scene_subsystems};
+pub use scene_payloads::{scene_payloads, scene_settling, ScenePayloadRegistration, ScenePayloads};
+pub use scene_subsystems::{install_scene_subsystems, SceneSubsystemRegistration};
 pub use script_functions::ScriptFunctionsRegistration;
 pub use systems::{System, SystemContext, SystemRegistration};
 
 pub use class_access::{Class, Property, PropertyAccess, PropertyFields};
 pub use classes::{
-    RequiredClass, class_problems, component_id_for_class, components_with_method,
+    class_problems, component_id_for_class, components_with_method,
     get_world_component_as_engine_class, get_world_component_as_engine_class_mut,
     hydrate_world_component_for_class, registered_world_component_classes,
     remove_world_component_for_class, required_class, unmet_requirements, world_component,
+    RequiredClass,
 };
 pub(crate) use classes::{find, find_by_component_id};
 pub use component_events::{
-    ComponentContext, ComponentEventOutbox, ComponentEventRegistration,
-    ComponentEventSourceRegistration, ComponentEventWriter, DynamicEvent, QueuedComponentEvent,
     component_event_registrations, component_event_sources, explain_disabled_plugin,
-    flush_component_events, queue_component_event, register_component_events,
+    flush_component_events, queue_component_event, register_component_events, ComponentContext,
+    ComponentEventOutbox, ComponentEventRegistration, ComponentEventSourceRegistration,
+    ComponentEventWriter, DynamicEvent, QueuedComponentEvent,
 };
 pub use gpu_mirror::{GpuMirrored, GpuRepr, NoGpuMirror};
 pub use registration::{
-    Presentation, WorldComponentClass, WorldComponentRegistration, is_internal,
+    is_internal, Presentation, WorldComponentClass, WorldComponentRegistration,
 };
-pub use schema::{NewerData, Schema, VERSION_KEY, Versioned};
+pub use schema::{NewerData, Schema, Versioned, VERSION_KEY};

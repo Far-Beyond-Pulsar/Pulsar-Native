@@ -309,4 +309,6 @@ pub(crate) fn hash_of(bytes: &[u8]) -> [u8; 32] {
 }
 
 #[cfg(test)]
+mod malformed_tests;
+#[cfg(test)]
 mod tests;
