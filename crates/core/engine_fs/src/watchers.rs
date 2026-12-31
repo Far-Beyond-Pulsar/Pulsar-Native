@@ -497,15 +497,54 @@ pulsar_plugins::registration!(AssetChangeKind);
 
 /// Publish the asset update a file changed on disk is, if a plugin names one.
 fn publish_asset_update(path: &Path) {
-    let Some(kind) =
-        pulsar_plugins::registered::<AssetChangeKind>().find_map(|change| (change.kind_of)(path))
-    else {
-        return;
-    };
+    if let Some(kind) = registered_kind(path) {
+        publish(kind, path);
+    }
+}
+
+fn registered_kind(path: &Path) -> Option<ui_types_common::AssetKind> {
+    pulsar_plugins::registered::<AssetChangeKind>().find_map(|change| (change.kind_of)(path))
+}
+
+fn publish(kind: ui_types_common::AssetKind, path: &Path) {
     if crate::virtual_fs::is_file(path) {
         pulsar_events::publish_asset_updated(
             pulsar_events::AssetUpdated::new(kind).with_path(path),
         );
+    }
+}
+
+/// Files a session's sync put in place under `project_root`: what names them
+/// may have been applied before they arrived, and have remembered that they
+/// were missing. An open index lists them and their ids now, and each asset
+/// is published as updated, so that it is loaded (again).
+///
+/// Unlike [`publish_asset_update`] this covers the kinds whose writer publishes
+/// for itself (an imported mesh): here that was on another machine.
+pub(crate) fn adopt_synced_files(project_root: &Path, files: &[PathBuf]) {
+    use ui_types_common::AssetKind;
+    if files.is_empty() {
+        return;
+    }
+    // Before the updates: whoever hears one resolves ids.
+    if let Some(index) = crate::project_file_index_for_path(project_root) {
+        index.adopt_synced(files);
+    }
+    for path in files {
+        let by_extension = || {
+            let extension = path.extension()?.to_str()?;
+            let kind = AssetKind::from_extension(extension);
+            // Data says nothing of what reads it, and a class update names
+            // the class's folder, not a file.
+            (!matches!(
+                kind,
+                AssetKind::Unknown | AssetKind::Data | AssetKind::Blueprint
+            ))
+            .then_some(kind)
+        };
+        if let Some(kind) = registered_kind(path).or_else(by_extension) {
+            publish(kind, path);
+        }
     }
 }
 

@@ -373,9 +373,22 @@ impl ProjectFileIndex {
     }
 
     pub(super) fn restore_durable_asset_ids(&self) -> Result<()> {
+        self.restore_project_asset_ids(|_| true)?;
+        for package in virtual_fs::package_mounts(&self.project_root) {
+            self.restore_package_asset_ids(&package.id)?;
+        }
+        Ok(())
+    }
+
+    /// Put into the index the ids the project's table records for the files
+    /// `wanted` picks by their project-relative path.
+    pub(super) fn restore_project_asset_ids(&self, wanted: impl Fn(&str) -> bool) -> Result<()> {
         let _guard = lock_id_tables();
         let manifest = read_durable_asset_id_manifest(&self.project_root.join(ASSET_ID_MANIFEST))?;
         for (relative, kinds) in manifest.assets {
+            if !wanted(&relative) {
+                continue;
+            }
             if virtual_fs::in_package(&self.project_root.join(&relative)).is_some() {
                 continue;
             }
@@ -401,10 +414,6 @@ impl ProjectFileIndex {
                     self.record_typed_asset_id(&kind, &id, &path)?;
                 }
             }
-        }
-        drop(_guard);
-        for package in virtual_fs::package_mounts(&self.project_root) {
-            self.restore_package_asset_ids(&package.id)?;
         }
         Ok(())
     }
