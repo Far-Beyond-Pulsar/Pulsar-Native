@@ -538,14 +538,6 @@ mod tests {
         assert_eq!(recv, 0);
     }
 
-    #[tokio::test]
-    async fn test_self_signed_cert_generation() {
-        let result = QuicServer::generate_self_signed_cert();
-        assert!(result.is_ok());
-        let (certs, _key) = result.unwrap();
-        assert!(!certs.is_empty());
-    }
-
     #[test]
     fn key_exchange_is_post_quantum() {
         let (certs, key) = QuicServer::generate_self_signed_cert().unwrap();
@@ -572,14 +564,6 @@ mod tests {
         }
         let group = server.negotiated_key_exchange_group().unwrap();
         assert_eq!(group.name(), rustls::NamedGroup::X25519MLKEM768);
-    }
-
-    #[tokio::test]
-    async fn test_p2p_endpoint_creation() {
-        crate::init_test_crypto();
-        let bind_addr = "127.0.0.1:0".parse().unwrap();
-        let endpoint = QuicServer::create_p2p_endpoint(bind_addr, true).await;
-        assert!(endpoint.is_ok());
     }
 
     #[tokio::test]

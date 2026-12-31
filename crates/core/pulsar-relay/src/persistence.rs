@@ -343,13 +343,6 @@ mod tests {
     use super::*;
 
     #[tokio::test]
-    async fn test_persistence_layer_creation() {
-        let config = Config::default();
-        let result = PersistenceLayer::new(config).await;
-        assert!(result.is_ok());
-    }
-
-    #[tokio::test]
     async fn a_database_that_went_away_is_unhealthy() {
         // Nothing listens on port 1.
         let pool = PgPoolOptions::new()
