@@ -683,7 +683,7 @@ impl LevelEditorPanel {
             mode_panels: std::collections::HashMap::new(),
             level_panels: std::collections::HashMap::new(),
             main_loop,
-            pumped_window: None,
+            pumped_windows: Default::default(),
             _main_loop_backstop: backstop,
             pending_static_drag_warning: None,
             pending_recovery: None,

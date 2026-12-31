@@ -187,7 +187,7 @@ impl MainLoop {
         // Viewports added by the split buttons (dropped ones pruned).
         let extras = wired.extras.live();
         // A shared editing session is pumped by its own, faster loop
-        // (below): a drag is shared and shown frame by frame.
+        // (`lifecycle.rs`): a drag is shared and shown frame by frame.
         // Finished moves become undo steps, whichever viewport made
         // them, and the controller's undo and redo run after the
         // moves queued before them.
@@ -334,11 +334,13 @@ impl MainLoop {
 }
 
 impl LevelEditorPanel {
-    /// Run the main loop with `window`'s change watches. A tab moved to another
-    /// window starts over there.
+    /// Run the main loop with `window`'s change watches. Each window the tab is
+    /// moved to gets its own, once.
     pub(super) fn pump_main_loop(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let here = window.window_handle().window_id();
-        if self.pumped_window.replace(here) == Some(here) {
+        if !self
+            .pumped_windows
+            .insert(window.window_handle().window_id())
+        {
             return;
         }
         let main_loop = self.main_loop.clone();

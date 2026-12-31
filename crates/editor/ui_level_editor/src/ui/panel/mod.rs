@@ -128,8 +128,8 @@ pub struct LevelEditorPanel {
 
     /// What the editor asks of the panel through its state ([`main_loop`]).
     main_loop: main_loop::Shared,
-    /// The window whose change watches run it.
-    pumped_window: Option<gpui::WindowId>,
+    /// The windows whose change watches run it.
+    pumped_windows: std::collections::HashSet<gpui::WindowId>,
     _main_loop_backstop: gpui::Task<()>,
 
     /// A gizmo drag on a Static/Stationary object, handed over by the
@@ -490,7 +490,9 @@ impl Render for LevelEditorPanel {
                 if let Some(ref workspace) = self.workspace {
                     workspace.clone().into_any_element()
                 } else {
-                    div().child(t!("LevelEditor.Viewport.LoadingWorkspace").to_string()).into_any_element()
+                    div()
+                        .child(t!("LevelEditor.Viewport.LoadingWorkspace").to_string())
+                        .into_any_element()
                 },
             );
         content = Self::on_camera_bookmarks(content, cx);
