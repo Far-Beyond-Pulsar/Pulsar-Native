@@ -366,6 +366,17 @@ pub fn record_crates(
     write_or_remove(&project::lock_path(project), Some(&text))
 }
 
+// What crates below this one ask for (`package_interface`). Here, beside `add`,
+// so that a program that manages packages links it.
+inventory::submit!(package_interface::Provider {
+    code_packages: |cache, project| {
+        crate::code_packages(cache, project).map_err(|error| error.to_string())
+    },
+    record_crates: |project, id, sha256, crates| {
+        record_crates(project, id, sha256, crates).map_err(|error| error.to_string())
+    },
+});
+
 pub fn add(ctx: &Context<'_>, project: &Path, request: &AddRequest) -> Result<Plan> {
     let plan = plan_add(ctx, project, request)?;
     apply(ctx, &plan)?;

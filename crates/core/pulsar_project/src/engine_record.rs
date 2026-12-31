@@ -12,7 +12,7 @@ use std::path::{Path, PathBuf};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use engine_fs::virtual_fs;
-use package_manager::Version;
+use package_interface::Version;
 
 use crate::apply;
 use crate::error::SyncError;
