@@ -43,10 +43,10 @@ pulsar_reflection = { workspace = true }
 pulsar_world_registry = { workspace = true }
 
 # Multiplayer (src/net).
-pulsar_net = { path = "../pulsar_net" }
+pulsar_net = { workspace = true }
 # Services that bring players together, which plugins bring (src/net/online.rs).
 pulsar_sessions = { workspace = true }
-pulsar_state_sync = { path = "../pulsar_state_sync" }
+pulsar_state_sync = { workspace = true }
 # Where a dedicated server keeps its world (src/save/keep.rs).
 pulsar_world_store = { path = "../pulsar_world_store" }
 # Whether the user allowed the libraries in the project's native/ folder.
