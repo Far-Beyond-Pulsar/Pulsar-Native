@@ -5,8 +5,8 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use engine_backend::scene::level_streaming::squares::bake::{
-    bake_level, find_level, BakeReport, BakedSquare, SquareBaker, SquareBakerRegistration,
-    SquareJob,
+    bake_level, find_level, BakeReport, BakedSquare, FarParts, FarPartsRegistration, SquareBaker,
+    SquareBakerRegistration, SquareCutterRegistration, SquareJob,
 };
 use engine_backend::scene::level_streaming::squares::{FarSquare, FarSquares};
 use pulsar_class::ClassRegistry;
@@ -58,8 +58,23 @@ pulsar_plugins::inventory::submit! {
     }
 }
 
-/// Its stand-ins are lists of what is in them and where, in metres. It cannot
-/// make those with something that looks `broken`.
+pulsar_plugins::inventory::submit! {
+    SquareCutterRegistration {
+        origin: "engine:level_streaming_test",
+        name: "test.squares",
+        without: |asset, owners, gone| {
+            let numbers = gone.iter().map(|it| it.to_string()).collect::<Vec<_>>().join(",");
+            assert!(!gone.is_empty() && owners.ends_with("list.owners"));
+            let radius = 1.0;
+            let asset = format!("{asset}#{numbers}");
+            Ok(Some(Box::new(StreamingPiece { asset, radius })))
+        },
+    }
+}
+
+/// Its stand-ins are lists of what is in them and where, in metres, and of the
+/// number of the object that each line is of. It cannot make those with something
+/// that looks `broken`.
 struct Lister(PathBuf);
 
 fn asset_of(component: &ComponentInstance) -> Option<&str> {
@@ -74,18 +89,24 @@ impl SquareBaker for Lister {
 
     fn bake(&self, job: &SquareJob) -> Result<BakedSquare, String> {
         let mut lines = Vec::new();
-        for object in &job.objects {
-            for component in object.components {
+        let mut owners = Vec::new();
+        for (number, object) in job.objects.iter().enumerate() {
+            for (part, component) in object.components.iter().copied() {
                 let looks = std::fs::read_to_string(self.0.join(asset_of(component).unwrap()));
-                let at = object.at.w_axis.truncate();
+                let at = (object.at * *part).w_axis.truncate();
                 std::fs::write(job.folder.join("half"), "").unwrap();
                 match looks.unwrap().as_str() {
                     "broken" => return Err("it is broken".into()),
                     looks => lines.push(format!("{looks} {} {} {}", at.x, at.y, at.z)),
                 }
+                owners.push(number.to_string());
             }
         }
-        for (mesh, at) in &job.below {
+        for below in &job.below {
+            let of = std::fs::read_to_string(below.owners.as_ref().unwrap()).unwrap();
+            let of = of.lines().map(|it| it.parse::<u32>().unwrap());
+            owners.extend(of.map(|it| (it + below.first).to_string()));
+            let (mesh, at) = (&below.asset, below.at);
             for line in std::fs::read_to_string(mesh).unwrap().lines() {
                 let mut parts = line.split(' ');
                 let looks = parts.next().unwrap();
@@ -96,8 +117,10 @@ impl SquareBaker for Lister {
         }
         std::fs::remove_file(job.folder.join("half")).ok();
         std::fs::write(job.folder.join("list.mesh"), lines.join("\n")).unwrap();
+        std::fs::write(job.folder.join("list.owners"), owners.join("\n")).unwrap();
         Ok(BakedSquare {
             asset: Some("list.mesh".into()),
+            owners: Some("list.owners".into()),
             problems: Vec::new(),
         })
     }
@@ -176,7 +199,9 @@ impl Project {
         std::fs::write(&path, self.level()).unwrap();
         let mut level = RuntimeLevel::prepare(&path, &ClassRegistry::default()).unwrap();
         let cells = level.split_for_streaming(&Default::default()).unwrap();
-        find_level(&level, &cells, self.path())
+        let (mut squares, _) = find_level(&level, &cells, self.path())?;
+        squares.squares.retain(|it| !it.is_missing);
+        (!squares.squares.is_empty()).then_some(squares)
     }
 
     /// What `square` shows, in the level's axes.
@@ -200,6 +225,86 @@ impl Project {
         let half = |it: &PathBuf| it.join("half").exists() || !it.join("square.json").exists();
         (folders.len(), folders.iter().any(half))
     }
+}
+
+/// A class that no stand-in shows, but for what stands for it: a box on each side.
+#[engine_class(
+    category = "Test",
+    default,
+    clone,
+    debug,
+    serialize,
+    deserialize,
+    no_register
+)]
+pub struct StreamingPair {
+    #[property]
+    pub apart: f32,
+}
+
+#[register_world_component]
+impl StreamingPair {}
+
+pulsar_plugins::inventory::submit! {
+    StreamingClassRegistration {
+        origin: "engine:level_streaming_test",
+        class_name: "StreamingPair",
+        reach: |value| Some(value.downcast_ref::<StreamingPair>()?.apart),
+        in_metres: false,
+        reach_assets: None,
+        scenery: false,
+        as_loaded: None,
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    FarPartsRegistration {
+        origin: "engine:level_streaming_test",
+        class_name: "StreamingPair",
+        version: 1,
+        parts: |project, component| {
+            let apart = component.data["apart"].as_f64()?;
+            let part = |x: f64| (
+                glam::DMat4::from_translation(glam::DVec3::new(x, 0.0, 0.0)),
+                ComponentInstance {
+                    class_name: "StreamingPiece".into(),
+                    enabled: true,
+                    data: json!({ "asset": "ball", "radius": 1.0 }),
+                },
+            );
+            Some(FarParts {
+                parts: vec![part(-apart), part(apart)],
+                files: vec![project.join("pair")],
+            })
+        },
+    }
+}
+
+#[test]
+fn a_plugin_says_what_stands_for_its_own_objects() {
+    let mut project = Project::new(4);
+    std::fs::write(project.path().join("pair"), "one").unwrap();
+    let pair = json!([{"class_name": "StreamingPair", "data": {"apart": 2.0}}]);
+    let mut pair = object("pair", 0.0, None, pair);
+    pair["transform"]["position"] = json!([60.0, 0.0, 60.0]);
+    pair["transform"]["rotation"] = json!([0.0, 90.0, 0.0]);
+    project.objects.push(pair);
+    let made = project.bake().squares;
+    assert_eq!(made.classes, ["StreamingPair", "StreamingPiece"]);
+    let of_pair = |it: &&FarSquare| it.objects.contains(&"pair".to_owned());
+    let square = made.squares.iter().find(of_pair).unwrap();
+    let mut balls = project.shows(&made, square);
+    balls.retain(|(looks, _)| looks == "ball");
+    let mut places: Vec<[i64; 3]> = balls
+        .iter()
+        .map(|(_, at)| at.map(|it| it.round() as i64))
+        .collect();
+    places.sort_unstable();
+    assert_eq!(places, [[60, 0, 58], [60, 0, 62]], "they turn with it");
+
+    // A file of theirs is part of what the square is made of.
+    std::fs::write(project.path().join("pair"), "another").unwrap();
+    assert!(project.bake().baked > 0);
 }
 
 /// The squares whose stand-in is another one.

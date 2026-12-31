@@ -121,7 +121,8 @@ fn a_town_is_baked_and_packaged_with_its_materials() {
     }
     println!("squares of each size: {sizes:?}");
     let (mut bytes, mut triangles, mut most) = (0, 0, 0);
-    for mesh in first.squares.assets() {
+    let is_mesh = |it: &&str| it.ends_with(".mesh");
+    for mesh in first.squares.assets().filter(is_mesh) {
         let mesh = project.join(mesh);
         for entry in std::fs::read_dir(mesh.parent().unwrap()).unwrap() {
             bytes += entry.unwrap().metadata().unwrap().len();
@@ -142,7 +143,11 @@ fn a_town_is_baked_and_packaged_with_its_materials() {
     let content = work.path().join("game/Content");
     let packaged = FarSquares::open(&content.join(LEVEL)).unwrap().unwrap();
     assert_eq!(packaged.squares.len(), first.squares.squares.len());
-    for mesh in packaged.assets() {
+    for square in &packaged.squares {
+        let owners = square.owners.as_ref().unwrap();
+        assert!(content.join(owners).is_file(), "{owners}");
+    }
+    for mesh in packaged.assets().filter(is_mesh) {
         let (mesh, ..) = mesh_cache::read_asset_file(&content.join(mesh)).unwrap();
         let material = mesh.material_slots[0].material_asset.as_str();
         let graph = content

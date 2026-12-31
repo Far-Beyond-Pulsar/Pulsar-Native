@@ -3,6 +3,7 @@
 //! They are listed beside the level, in `<level>.squares`: small, since each
 //! stand-in is an asset like any other.
 
+use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use engine_fs::virtual_fs;
@@ -16,6 +17,14 @@ pub struct FarSquares {
     pub side: f64,
     pub from: f64,
     pub squares: Vec<FarSquare>,
+    /// The classes of what the stand-ins show: an object looks as it does in them
+    /// for as long as its components of these do not change.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub classes: Vec<String>,
+    /// What each object that is under another is under, as far as something under
+    /// it is in a stand-in.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub parents: BTreeMap<String, String>,
 }
 
 /// One square that was made.
@@ -31,6 +40,23 @@ pub struct FarSquare {
     /// Its stand-in, an asset whose origin is the corner of the square. `None`
     /// where nothing is left to be seen from so far.
     pub asset: Option<String>,
+    /// The file that says which part of the stand-in is of which object, for
+    /// [`super::bake::SquareCutterRegistration`]. `None`: none can be taken out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub owners: Option<String>,
+    /// The objects in it that are in no square below it, by their numbers there.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub objects: Vec<String>,
+    /// The number that its first object has in the square above it.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub first: u32,
+    /// Whether it is still to be made ([`super::bake::MissingSquares`]).
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub is_missing: bool,
+}
+
+fn is_zero(number: &u32) -> bool {
+    *number == 0
 }
 
 impl FarSquares {
@@ -52,8 +78,15 @@ impl FarSquares {
         Ok(Some(squares))
     }
 
-    /// The assets that have to be there with them.
+    /// The files that have to be there with them.
     pub fn assets(&self) -> impl Iterator<Item = &str> {
-        self.squares.iter().filter_map(|it| it.asset.as_deref())
+        let squares = self.squares.iter();
+        squares.flat_map(|it| it.asset.iter().chain(&it.owners).map(String::as_str))
+    }
+
+    /// [`Self::assets`], to name them anew.
+    pub fn assets_mut(&mut self) -> impl Iterator<Item = &mut String> {
+        let squares = self.squares.iter_mut();
+        squares.flat_map(|it| it.asset.iter_mut().chain(&mut it.owners))
     }
 }
