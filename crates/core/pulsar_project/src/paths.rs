@@ -22,6 +22,9 @@ pub const SOURCE_DIR: &str = "src";
 pub const PLAY_DIR: &str = ".pulsar/build/play";
 /// The generated crate that compiles it.
 pub const CODE_DIR: &str = ".pulsar/build/code";
+/// Stand-ins for the engine crates that only the editor features of the
+/// project's plugins use: `.pulsar/build/editor/<crate>`.
+pub const EDITOR_DIR: &str = ".pulsar/build/editor";
 /// The generation record (`apply::GenerationRecord`).
 pub const GENERATION_RECORD: &str = ".pulsar/build/generated.json";
 /// The root virtual-workspace manifest: generated, portable, committed.

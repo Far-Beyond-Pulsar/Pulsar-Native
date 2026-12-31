@@ -926,6 +926,7 @@ impl LevelEditorPanel {
             shared_state,
             _published_scene: published_scene,
             workspace: None,
+            side_panels: Vec::new(),
             viewport_panel: None,
             game_panel: None,
             _playback_host: playback_host,

@@ -159,6 +159,11 @@ impl Game {
         }
     }
 
+    /// Seconds of the game played so far.
+    fn clock(&self) -> f64 {
+        self.ticks.ticks() as f64 * HEADLESS_STEP.as_secs_f64()
+    }
+
     /// Plays until `holds`, `seconds` of the game at most; how long it took.
     #[track_caller]
     fn until(&mut self, what: &str, seconds: f64, holds: impl Fn(&World) -> bool) -> f64 {
@@ -829,3 +834,340 @@ fn a_crowd_does_not_jam_at_a_door() {
         assert_eq!(count, 50, "through after 40 s, with bodies: {with_bodies}");
     }
 }
+<<<<<<< HEAD
+=======
+
+// ── Loose things in the way ─────────────────────────────────────────────────
+
+/// A character sent along a 1.6 m passage with a crate across it, `body` being
+/// the crate's rigid body. The navmesh leaves bodies out, so
+/// the way it finds goes through the crate.
+fn passage(body: Value) -> Game {
+    let mut level = Level::new();
+    for (id, z) in [("north", -1.05), ("south", 1.05)] {
+        level.block(id, [0.0, 1.0, z], [6.0, 1.0, 0.25]);
+    }
+    let shape = json!({ "half_extents": [0.3, 0.4, 0.6] });
+    level.object(
+        "crate",
+        [0.0, 0.45, 0.0],
+        &[("ColliderComponent", shape), ("RigidBodyComponent", body)],
+    );
+    level.object(
+        "walker",
+        [-9.0, 0.95, 0.0],
+        &[
+            ("NavAgentComponent", json!({})),
+            ("CharacterComponent", json!({})),
+            ("CharacterControllerComponent", json!({})),
+        ],
+    );
+    let mut game = level.play();
+    game.pass(1.0);
+    game
+}
+
+/// Send the walker past the crate and play until it says how that ended.
+fn walk_past(game: &mut Game) -> agent::Status {
+    let status = |world: &World| agent::status(world, on::<NavAgentComponent>(world, "walker").0);
+    game.change(|world| {
+        let (agent, _) = on::<NavAgentComponent>(world, "walker");
+        let to = Goal::Point(DVec3::new(4.0, 0.0, 0.0));
+        agent::move_to(world, agent, to).expect("it can be sent");
+    });
+    game.until("it arrives or says why not", 45.0, |world| {
+        status(world) != agent::Status::Moving
+    });
+    game.see(status)
+}
+
+#[test]
+fn an_npc_pushes_a_loose_crate_out_of_its_way() {
+    let mut game = passage(json!({ "mass": 10.0 }));
+    let ended = walk_past(&mut game);
+    game.see(|world| {
+        let (walker, pushed) = (at(world, "walker"), at(world, "crate"));
+        assert_eq!(
+            ended,
+            agent::Status::Arrived,
+            "at {walker}, crate at {pushed}"
+        );
+        assert!(pushed.x > 1.0, "the crate is at {pushed}");
+        assert!((walker.x - 4.0).abs() < 1.0, "the walker is at {walker}");
+    });
+}
+
+#[test]
+fn an_npc_says_so_when_what_is_in_its_way_will_not_move() {
+    let immovable = [
+        ("a very heavy crate", json!({ "mass": 1000000.0 })),
+        ("a kinematic one", json!({ "body_type": "Kinematic" })),
+    ];
+    for (what, body) in immovable {
+        let mut game = passage(body);
+        let ended = walk_past(&mut game);
+        let blocked = agent::Status::Failed("something is in the way".into());
+        let walker = game.see(|world| at(world, "walker"));
+        assert_eq!(ended, blocked, "{what}: the walker is at {walker}");
+        assert!(walker.x < 0.0, "{what}: it got through, to {walker}");
+    }
+}
+
+// ── Pause, level switch and saved games ─────────────────────────────────────
+
+/// Adds a patroller that walks 12 m and back, and a waiter that notes it after
+/// `wait` seconds of the game.
+///
+/// Behaviors run while the navmesh is still being made in real time, so how
+/// long the waiter has waited when a test starts depends on the PC.
+fn rounds(level: &mut Level, wait: f64) {
+    let memory = json!([{ "id": "m", "name": "Route", "type": "object", "per_npc": true }]);
+    let patrol = json!({
+        "top": { "kind": "selector", "children": ["walk"] },
+        "walk": { "kind": "follow_route",
+            "settings": { "route": { "memory": "m" }, "speed": "walk" } }
+    });
+    level.behavior("patrol", memory, patrol);
+    let memory = json!([{ "id": "d", "name": "Done", "type": "yes_no", "default": false }]);
+    let waits = json!({
+        "top": { "kind": "selector", "children": ["once", "rest"] },
+        "once": { "kind": "sequence", "children": ["wait", "note"],
+            "conditions": [{ "value": "d", "is": "equal", "than": false }] },
+        "wait": { "kind": "wait", "settings": { "seconds": wait } },
+        "note": { "kind": "set_value", "settings": { "value": "d", "to": true } },
+        "rest": rest()
+    });
+    level.behavior("waits", memory, waits);
+    let point = |x: f64| json!({ "position": [x, 0.0, 0.0], "wait": 0.0 });
+    let route = json!({ "points": [point(0.0), point(12.0)] });
+    level.npc(
+        "patroller",
+        [-10.0, 0.0, 10.0],
+        "patrol",
+        &[("PatrolRouteComponent", route)],
+    );
+    level.npc("waiter", [-30.0, 0.0, 0.0], "waits", &[]);
+}
+
+const DONE: Tree = Tree::YesNo(true);
+const NOT_DONE: Tree = Tree::YesNo(false);
+
+impl Game {
+    /// Play until the level asked for is whole and its NPCs decide. Gives
+    /// what `look` saw when the level was first there, and the seconds of the
+    /// game played since: its NPCs go on while the navmesh is made.
+    fn arrive<T>(&mut self, level: &str, look: impl Fn(&World) -> T) -> (T, f64) {
+        let mut first = None;
+        let mut since = 0.0;
+        let end = Instant::now() + Duration::from_secs(60);
+        loop {
+            self.ticks.tick_once();
+            let is_there =
+                !self.ticks.level_load_pending() && self.ticks.current_level() == Some(level);
+            if is_there && first.is_none() {
+                first = Some(self.see(&look));
+            }
+            // A level without NPCs has no navmesh to wait for.
+            let is_there = is_there
+                && self.see(|world| {
+                    world.query::<&NavAgentComponent>().next().is_none() || has_begun(world)
+                });
+            if is_there {
+                return (first.expect("it was seen when the level came"), since);
+            }
+            if first.is_some() {
+                since += HEADLESS_STEP.as_secs_f64();
+            }
+            assert!(Instant::now() < end, "{level} never got going");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+    }
+}
+
+#[test]
+fn a_pause_stops_npcs_and_their_waits_where_they_are() {
+    // Far longer than the pause below and any PC's start, so a wait that
+    // counted the pause would show.
+    let mut level = Level::new();
+    rounds(&mut level, 30.0);
+    let mut game = level.play();
+    let begun = game.clock();
+    game.pass(2.0);
+    let places = |world: &World| ["patroller", "waiter"].map(|id| at(world, id));
+    let before = game.see(places);
+    assert!(before[0].x > -9.0, "it patrols: {}", before[0]);
+
+    game.ticks.set_paused(true);
+    // Far longer than the wait, in ticks and on the clock.
+    for _ in 0..900 {
+        game.ticks.tick_once();
+    }
+    std::thread::sleep(Duration::from_secs(1));
+    game.ticks.tick_once();
+    assert_eq!(game.see(places), before);
+    assert_eq!(game.see(|world| holds(world, "waiter", "Done")), NOT_DONE);
+
+    game.ticks.set_paused(false);
+    game.ticks.tick_once();
+    let jumped = game.see(places)[0].distance(before[0]);
+    assert!(jumped < 0.2, "it jumped {jumped} m");
+    let resumed = game.see(places)[0];
+    game.until("it walks on", 3.0, |world| {
+        at(world, "patroller").distance(resumed) > 0.5
+    });
+    game.until("the rest of the wait", 30.0, |world| {
+        holds(world, "waiter", "Done") == DONE
+    });
+    // Over after 30 s of the game, the pause not among them; it was 15 s long.
+    let over = game.clock();
+    assert!(over > 29.0 && over < begun + 31.0, "over at {over} s");
+}
+
+#[test]
+fn a_level_left_mid_patrol_is_found_as_it_was_and_leaves_nothing_in_the_next() {
+    let mut level = Level::new();
+    rounds(&mut level, 6.0);
+    let mut game = level.play();
+    let empty = blueprint_game::level(Vec::new(), json!({}), json!({}));
+    write(&game.project.path().join("scene/b.level"), &empty);
+    game.until("the wait is over", 10.0, |world| {
+        holds(world, "waiter", "Done") == DONE
+    });
+    let left = game.see(|world| at(world, "patroller"));
+    let minds = |world: &World| world.query::<&Brain>().count();
+
+    game.ticks.request_level("scene/b.level");
+    game.arrive("scene/b.level", |_| ());
+    game.pass(3.0);
+    game.see(|world| {
+        assert_eq!(minds(world), 0, "no mind came along");
+        assert_eq!(world.query::<&NavAgentComponent>().count(), 0);
+    });
+
+    game.ticks.request_level("scene/a.level");
+    let (back, _) = game.arrive("scene/a.level", |world| at(world, "patroller"));
+    game.see(|world| {
+        assert_eq!(minds(world), 2);
+        assert!(back.distance(left) < 0.5, "left at {left}, found at {back}");
+        assert_eq!(
+            holds(world, "waiter", "Done"),
+            DONE,
+            "it does not wait again"
+        );
+    });
+    game.until("it patrols on", 12.0, |world| {
+        at(world, "patroller").distance(left) > 2.0
+    });
+    let now = game.see(|world| at(world, "patroller"));
+    // Still the round of where it began, not one from where it was left.
+    assert!(
+        now.x < 2.5 && now.x > -10.5 && (now.z - 10.0).abs() < 0.5,
+        "{now}"
+    );
+}
+
+/// What a saved game keeps of NPCs: where they are, what their behaviors
+/// remember and how many a spawner made. What a script alone sent somewhere
+/// stands there, and waits start over.
+#[test]
+fn a_saved_game_keeps_npcs_mid_patrol_and_mid_chase() {
+    let mut level = Level::new();
+    rounds(&mut level, 40.0);
+    let memory = json!([{ "id": "t", "name": "Target", "type": "object" }]);
+    let chases = json!({
+        "top": { "kind": "selector", "children": ["chase", "rest"] },
+        "chase": { "kind": "sequence", "children": ["go", "stay"],
+            "conditions": [{ "value": "t", "is": "set", "on_change": "both" }] },
+        "go": { "kind": "move_to",
+            "settings": { "to": { "memory": "t" }, "within": 1.5, "speed": "walk" } },
+        "stay": rest(), "rest": rest()
+    });
+    level.behavior("chases", memory, chases);
+    level.behavior(
+        "idles",
+        json!([]),
+        json!({ "top": { "kind": "selector", "children": ["rest"] }, "rest": rest() }),
+    );
+    level.npc("hunter", [-10.0, 0.0, -8.0], "chases", &[]);
+    level.object("prey", [20.0, 0.0, 20.0], &[]);
+    level.object(
+        "pet",
+        [0.0, 0.0, -30.0],
+        &[("NavAgentComponent", json!({}))],
+    );
+    level.npc("villager", [20.0, 0.0, -20.0], "idles", &[]);
+    let spawner = json!({
+        "template": "villager", "alive": 3, "at_once": 3, "delay": 1.0, "total": 3,
+        "radius": 4.0
+    });
+    level.object("camp", CAMP, &[("SpawnerComponent", spawner)]);
+    let mut game = level.play();
+    let saves = tempfile::tempdir().expect("a folder");
+
+    game.until("three are made", 5.0, |world| made(world).len() == 3);
+    game.destroy(&game.see(made)[..1]);
+    game.tell("hunter", "Target", game.see(|world| whom(world, "prey")));
+    game.change(|world| {
+        let (agent, _) = on::<NavAgentComponent>(world, "pet");
+        let to = Goal::Point(DVec3::new(30.0, 0.0, -30.0));
+        agent::move_to(world, agent, to).expect("it can be sent");
+    });
+    // Some of the waiter's wait: 4 s, and what the start took.
+    game.pass(4.0);
+
+    let answer = game
+        .ticks
+        .save_game_in(SaveStore::at(saves.path()), "midway");
+    game.ticks.tick_once();
+    let ids = ["patroller", "hunter", "pet"];
+    let saved = game.see(|world| ids.map(|id| at(world, id)));
+    let end = Instant::now() + Duration::from_secs(20);
+    loop {
+        if let Ok(written) = answer.try_recv() {
+            written.expect("the game is saved");
+            break;
+        }
+        assert!(Instant::now() < end, "the game was never saved");
+        game.ticks.tick_once();
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    game.until("the wait is over", 40.0, |world| {
+        holds(world, "waiter", "Done") == DONE
+    });
+
+    game.ticks
+        .load_game_from(SaveStore::at(saves.path()), "midway");
+    let (loaded, since) = game.arrive("scene/a.level", |world| ids.map(|id| at(world, id)));
+    game.see(|world| {
+        for ((id, was), now) in ids.into_iter().zip(saved).zip(loaded) {
+            assert!(
+                now.distance(was) < 0.6,
+                "{id}: saved at {was}, loaded at {now}"
+            );
+        }
+        assert_eq!(holds(world, "hunter", "Target"), whom(world, "prey"));
+        assert_eq!(holds(world, "waiter", "Done"), NOT_DONE);
+        assert_eq!(made(world).len(), 2, "the one lost stays lost");
+        let (_, spawner) = on::<SpawnerComponent>(world, "camp");
+        assert_eq!(spawner.made, 3);
+        let (pet, _) = on::<NavAgentComponent>(world, "pet");
+        assert_eq!(agent::status(world, pet), agent::Status::Idle);
+    });
+    // Had it gone on from where it was saved, 36 s at most would be left.
+    let took = game.until("the wait, from its start", 42.0, |world| {
+        holds(world, "waiter", "Done") == DONE
+    });
+    let waited = since + took;
+    assert!(waited > 39.0, "{waited} s: the wait did not start over");
+    game.until("the hunter gets there", 40.0, |world| {
+        is_near(world, "hunter", [20.0, 0.0, 20.0], 2.5)
+    });
+    game.until("the patroller walks on", 12.0, |world| {
+        at(world, "patroller").distance(saved[0]) > 2.0
+    });
+    game.see(|world| {
+        assert!(is_near(world, "pet", saved[2].to_array(), 0.6), "it stays");
+        assert_eq!(made(world).len(), 2, "all three were made already");
+    });
+}
+>>>>>>> origin/main

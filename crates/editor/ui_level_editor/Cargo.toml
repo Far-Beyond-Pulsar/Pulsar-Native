@@ -85,6 +85,7 @@ pulsar_reflection = { workspace = true, features = ["prims-gpui"] }
 helio_component.workspace = true
 helio.workspace = true
 engine_fs.workspace = true
+pulsar_install_layout.workspace = true
 # Roles and the trait index (World Settings' role pickers).
 pulsar_traits = { workspace = true }
 profiling.workspace = true

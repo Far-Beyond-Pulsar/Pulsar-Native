@@ -245,7 +245,8 @@ fn check_plugin(descriptor: &PluginDescriptor, path: &str) -> Result<()> {
     }
     if descriptor.editor_only {
         return refused(format!(
-            "`{path}`: it is an editor tool (`editor_only`), and a project's editor tools are not loaded"
+            "`{path}`: it is marked `editor_only`, which a package's plugin cannot be: remove that, \
+             and put its editor tools behind a feature `editor` of its root crate"
         ));
     }
     Ok(())
