@@ -181,6 +181,7 @@ pub struct TickLoop {
     pub(crate) session_service: Option<String>,
     /// A search for games that was not answered yet.
     pub(crate) searching: Option<crate::net::Searching>,
+    pub(crate) asking: Option<crate::net::Asking>,
     /// Who plays here, once a network asked.
     pub(crate) player: Option<crate::net::HeldKey>,
     /// Whom a server does not let in, if not in the file beside the saves.
@@ -356,6 +357,7 @@ impl TickLoop {
             net_launch: None,
             session_service: None,
             searching: None,
+            asking: None,
             player: None,
             refused: None,
             control: Default::default(),
@@ -453,6 +455,7 @@ impl TickLoop {
             net_launch: None,
             session_service: None,
             searching: None,
+            asking: None,
             player: None,
             refused: None,
             control: Default::default(),
@@ -859,6 +862,7 @@ impl TickLoop {
                     }
                 }
                 HostRequest::FindSessions => self.find_sessions(),
+                HostRequest::AskServer(address) => self.ask_server(&address),
                 HostRequest::InviteFriends => self.invite_friends(),
                 HostRequest::Quit => {
                     tracing::info!("The game asked to quit");
