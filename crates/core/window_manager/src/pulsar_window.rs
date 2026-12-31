@@ -37,7 +37,7 @@ pub trait PulsarWindow: Render + Sized + 'static {
     /// Data passed to the window when it opens. Use `()` for zero-param windows.
     type Params: Send + 'static;
 
-    /// Telemetry identifier (e.g. `"ProblemsWindow"`). Should be unique per window type.
+    /// Window identifier (e.g. `"ProblemsWindow"`). Should be unique per window type.
     fn window_name() -> &'static str;
 
     /// Window size, position, and chrome options.
@@ -51,7 +51,7 @@ pub trait PulsarWindow: Render + Sized + 'static {
         None
     }
 
-    /// Window request metadata tracked by WindowManager state/telemetry.
+    /// Window request metadata tracked by WindowManager.
     /// Defaults to a custom window keyed by [`Self::window_name`].
     fn window_request(_params: &Self::Params) -> WindowRequest {
         WindowRequest::Custom {

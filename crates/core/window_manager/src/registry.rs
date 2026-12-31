@@ -40,24 +40,10 @@ impl WindowRegistry {
         tracing::debug!("[WindowRegistry] registered '{}'", name);
     }
 
-    /// Open the window registered under `name`. Logs timing at INFO level.
+    /// Open the window registered under `name`.
     pub fn open(&self, name: &'static str, cx: &mut App) {
         match self.openers.get(name) {
-            Some(opener) => {
-                let t0 = std::time::Instant::now();
-                tracing::info!("[WindowRegistry] opening '{}'", name);
-                opener(cx);
-                let elapsed = t0.elapsed();
-                if elapsed.as_millis() > 50 {
-                    tracing::warn!(
-                        "[WindowRegistry] '{}' opener took {:?} (slow)",
-                        name,
-                        elapsed
-                    );
-                } else {
-                    tracing::info!("[WindowRegistry] '{}' opened in {:?}", name, elapsed);
-                }
-            }
+            Some(opener) => opener(cx),
             None => tracing::warn!("[WindowRegistry] no opener registered for '{}'", name),
         }
     }
