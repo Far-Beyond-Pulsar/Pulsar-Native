@@ -393,11 +393,13 @@ pub struct PackContentReport {
 /// `pulsar_content::pak`). The editor's build runs this before Cargo, into
 /// the `Content/` folder next to where the game binary is built. Progress
 /// and results are logged under the `pack` target; `cancelled` is polled
-/// while assets are prepared and cooked, and while packing.
+/// while assets are prepared and cooked, and while packing. `target` is the
+/// triple the game is built for (`None`: this machine's).
 pub fn pack_content(
     project: &Path,
     content_dir: &Path,
     profile: BuildProfile,
+    target: Option<&str>,
     on_event: &mut dyn FnMut(&PackEvent),
     cancelled: &dyn Fn() -> bool,
 ) -> Result<PackContentReport, PackageError> {
@@ -405,6 +407,7 @@ pub fn pack_content(
         .map_err(|e| PackageError::Project(format!("project {}: {e}", project.display())))?;
     let mut options = PackageOptions::new(&project, content_dir.parent().unwrap_or(content_dir));
     options.profile = profile;
+    options.target = target.map(str::to_owned);
     let mut report = PackageReport::default();
     tracing::info!(target: "pack", "Cooking {}", project.display());
     let release = profile == BuildProfile::Shipping;
@@ -453,10 +456,13 @@ fn pack_for_build(job: &pulsar_content::PackJob<'_>) -> Result<String, String> {
         BuildProfile::Dev
     };
     (job.progress)(0.0, "Cooking content".into());
+    // Where the textures the editor cooked are, if no scene was opened yet.
+    engine_backend::scene::install_derived_cache();
     let report = pack_content(
         job.project_root,
         job.content_dir,
         profile,
+        job.target,
         &mut |event| match event {
             PackEvent::Planned {
                 changed, reused, ..

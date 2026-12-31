@@ -48,6 +48,7 @@ pub fn run(
         project_root,
         content_dir: &content_dir,
         shipping: profile == BuildProfile::Shipping,
+        target: platform.and_then(TargetPlatform::triple),
         progress: &report,
         cancelled: &cancelled,
     };
