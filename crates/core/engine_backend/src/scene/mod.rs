@@ -53,15 +53,15 @@ pub mod construct_pump;
 pub mod content;
 #[cfg(feature = "render")]
 pub use class_spec::ClassRows;
-pub use class_spec::{is_one_servers, ClassSpec, ComponentsBuilder, OneServerClassRegistration};
+pub use class_spec::{ClassSpec, ComponentsBuilder, OneServerClassRegistration, is_one_servers};
 pub use construct_pump::EditorConstructPump;
 pub mod game_hooks;
 pub mod game_process;
 pub mod pick;
 pub use asset_event_sources::{
-    asset_slots, component_events, component_events_with, node_title, AssetEventSource,
-    AssetEvents, AssetKey, AssetPathSlot, AssetSlot, AssetUse, CacheStats, ComponentData, Declared,
-    EventCache, SourceCx,
+    AssetEventSource, AssetEvents, AssetKey, AssetPathSlot, AssetSlot, AssetUse, CacheStats,
+    ComponentData, Declared, EventCache, SourceCx, asset_slots, component_events,
+    component_events_with, node_title,
 };
 pub use component_events::{
     CatalogCall, CatalogEvent, ComponentEventCatalog, EventFamily, EventView, FamilyOption,
@@ -87,10 +87,10 @@ pub mod texture_demand_feedback;
 
 #[cfg(feature = "render")]
 pub use helio_bridge::{
-    ensure_gpu_mirror, environment_join, first_fixed_in_group, hierarchy_resolve,
-    hierarchy_resolve_keys, install_derived_cache, object_join_context, respond_to_low_memory,
-    row_join_keys, scene_join, ObjectJoinContext, ObjectJoinRegistration, SceneRowsRegistration,
-    SpaceProducer, SpaceProducerRegistration, SpaceSync, SpaceTable, NO_OWNER_BOUNDS,
+    NO_OWNER_BOUNDS, ObjectJoinContext, ObjectJoinRegistration, SceneRowsRegistration,
+    SpaceProducer, SpaceProducerRegistration, SpaceSync, SpaceTable, ensure_gpu_mirror,
+    environment_join, first_fixed_in_group, hierarchy_resolve, hierarchy_resolve_keys,
+    install_derived_cache, object_join_context, respond_to_low_memory, row_join_keys, scene_join,
 };
 #[cfg(feature = "render")]
 pub mod post_baseline;
@@ -113,11 +113,11 @@ pub use level_part::LevelPart;
 
 pub use camera_shots::{CameraIdentity, CameraShare, CameraShares, Shots};
 pub use pulsar_scene_model::{
-    attachments, components, frames, hierarchy_transform, instance, level_instances, level_version,
-    partitions, pivots, shown, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId,
-    Name, ObjectId, ObjectType, Parent, RemoteSelected, RenderProps, SceneError, SceneWorldExt,
-    Selected, SiblingIndex, SpawnObject, StableId, Transform, TransformValue, ViewOverride,
-    Visibility,
+    ComponentAttachments, ComponentInstance, EditorObjectId, Name, ObjectId, ObjectType, Parent,
+    RemoteSelected, RenderProps, SceneError, SceneWorldExt, Selected, SiblingIndex, SpawnObject,
+    StableId, Transform, TransformValue, ViewOverride, Visibility, attachments, components, frames,
+    hierarchy_transform, instance, level_instances, level_version, partitions, pivots, shown,
+    world_ext,
 };
 pub use pulsar_scene_model::{HandleSet, InstanceHandle, InstanceSelection, Transient};
 pub use runtime_level::{
@@ -199,7 +199,7 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
         // pump below. Free when nothing is stale.
         #[cfg(feature = "render")]
         if let Some(mirror) = scene.world.gpu_mirror() {
-            helio_component::texture_assets::reconcile_detail(mirror);
+            helio_textures::texture_assets::reconcile_detail(mirror);
         }
         if !resized && !scene.world.asset_work_pending() {
             return pulsar_scenedb::AssetPumpReport::default();
@@ -257,7 +257,7 @@ pub fn textures_settling(scene: &pulsar_scenedb::SceneDb) -> bool {
     scene
         .world
         .gpu_mirror()
-        .is_some_and(helio_component::texture_assets::detail_pending)
+        .is_some_and(helio_textures::texture_assets::detail_pending)
 }
 
 /// Assets settled: logs the most the loads in flight took, once per new height.
@@ -282,7 +282,7 @@ fn note_load_peak() {
 pub fn frame_upload_budget() -> pulsar_scenedb::gpu::UploadBudget {
     // The cached policy, not the settings database: this runs every frame with
     // asset work.
-    let policy = helio_component::texture_policy::current();
+    let policy = helio_textures::texture_policy::current();
     let (kb, ms) = (
         policy.texture_upload_budget_kb,
         policy.texture_upload_budget_ms,
@@ -335,7 +335,7 @@ pub fn set_asset_view(scene: &SharedScene, view: pulsar_scenedb::AssetViewer) {
 /// `streaming.asset_bind_budget_ms` (default 2) and
 /// `streaming.asset_bind_max_per_frame` (default 8); 0 lifts that limit.
 pub fn frame_asset_budget() -> pulsar_scenedb::AssetBudget {
-    let policy = helio_component::texture_policy::current();
+    let policy = helio_textures::texture_policy::current();
     let (ms, max) = (policy.asset_bind_budget_ms, policy.asset_bind_max_per_frame);
     pulsar_scenedb::AssetBudget {
         max_assets: if max == 0 { usize::MAX } else { max as usize },

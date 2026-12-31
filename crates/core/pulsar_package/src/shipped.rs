@@ -13,15 +13,15 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use engine_fs::virtual_fs;
-use helio_component::shipped_textures::Prepared;
+use helio_textures::shipped_textures::Prepared;
 use plugin_editor_api::file_types::{CookCallback, CookOutput, CookedFile};
 use plugin_editor_api::{CookContext, CookOptimization};
-use pulsar_content::pak::content_hash;
 use pulsar_content::PakInput;
+use pulsar_content::pak::content_hash;
 use serde::{Deserialize, Serialize};
 
-use crate::secrets::{secret_in, Secret};
 use crate::PackageError;
+use crate::secrets::{Secret, secret_in};
 
 /// Every shipped file, content-relative.
 pub(crate) type Content = BTreeMap<String, ShippedFile>;

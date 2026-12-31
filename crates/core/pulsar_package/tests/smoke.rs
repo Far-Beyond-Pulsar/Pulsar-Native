@@ -21,7 +21,7 @@ use std::path::{Path, PathBuf};
 
 use pulsar_content::BuildProfile;
 use pulsar_game::prelude::TickLoop;
-use pulsar_game::standalone::{run_with, HeadlessReport, LaunchOptions};
+use pulsar_game::standalone::{HeadlessReport, LaunchOptions, run_with};
 use pulsar_script_vm::{
     BinOp, Constant, EventDecl, EventField, EventRef, Function, Import, Instr, Module, Param,
     Signature, Subscription, SubscriptionScope, Type, Variable,
@@ -406,9 +406,11 @@ fn packaged_game_runs_from_a_clean_directory() {
     // The mesh the level names, and the widget an installed plugin's class shows.
     assert_eq!(report.assets, 2);
     assert!(report.files.contains_key("assets/meshes/glass_red.mesh"));
-    assert!(report
-        .files
-        .contains_key("Pulsar/modules/762f7d93-1e8c-44dd-b20d-0707e5506e5f.pvm"));
+    assert!(
+        report
+            .files
+            .contains_key("Pulsar/modules/762f7d93-1e8c-44dd-b20d-0707e5506e5f.pvm")
+    );
     assert!(
         !report.files.keys().any(|f| f.ends_with("module.json")),
         "shipped modules are binary"
@@ -934,10 +936,10 @@ fn a_servers_content_leaves_out_what_only_a_client_shows() {
 /// iterate leaves that to the game.
 #[test]
 fn a_packaged_game_has_its_textures_ready_for_the_gpu() {
-    use helio_component::cooked_texture::{CookFormat, TextureUse};
-    use helio_component::shipped_textures::SHIPPED_TEXTURES_DIR;
-    use helio_component::texture_assets::{decode_image_file_for, set_preferred_cook_format};
-    use helio_component::texture_groups::{self, OVERRIDES_FILE};
+    use helio_textures::cooked_texture::{CookFormat, TextureUse};
+    use helio_textures::shipped_textures::SHIPPED_TEXTURES_DIR;
+    use helio_textures::texture_assets::{decode_image_file_for, set_preferred_cook_format};
+    use helio_textures::texture_groups::{self, OVERRIDES_FILE};
     use plugin_editor_api::CookOptimization;
 
     let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();

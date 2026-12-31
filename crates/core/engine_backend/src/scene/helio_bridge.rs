@@ -319,14 +319,14 @@ pub fn ensure_gpu_mirror(
         // residency cache, so CPU memory follows this budget, not the number of
         // assets in the project. Dropped data is decoded again on demand.
         // On a phone it is also held to the device's share of memory, as the
-        // texture budget is (`helio_component::device_memory`).
-        let cpu_cache_bytes = helio_component::device_memory::cpu_cache_bytes(cpu_cache_mb());
+        // texture budget is (`helio_textures::device_memory`).
+        let cpu_cache_bytes = helio_textures::device_memory::cpu_cache_bytes(cpu_cache_mb());
         pulsar_scenedb::set_residency_budget(cpu_cache_bytes);
-        if let Some(total) = helio_component::device_memory::shared_memory_bytes() {
+        if let Some(total) = helio_textures::device_memory::shared_memory_bytes() {
             tracing::info!(
                 device_mib = total >> 20,
                 texture_budget_mib =
-                    helio_component::texture_policy::current().texture_vram_budget_mb,
+                    helio_textures::texture_policy::current().texture_vram_budget_mb,
                 asset_cache_mib = cpu_cache_bytes >> 20,
                 "Asset budgets for this device's memory"
             );
@@ -334,7 +334,7 @@ pub fn ensure_gpu_mirror(
         // The tier engine is configured with no materializations and the engine
         // never promotes a pool range or a column row through it, so it has no
         // video memory to bound here: textures are bounded by
-        // `streaming.texture_vram_budget_mb` (`helio_component::texture_detail`),
+        // `streaming.texture_vram_budget_mb` (`helio_textures::texture_detail`),
         // which the tier engine never saw. Its VRAM ceiling is left open, and its
         // RAM staging ceiling is what the removed `texture_stream_pool_mb`
         // default gave (512 MiB).
@@ -345,7 +345,9 @@ pub fn ensure_gpu_mirror(
             },
             &[],
         ) {
-            Ok(()) => tracing::info!("SceneDB tiers configured (no VRAM ceiling; textures follow streaming.texture_vram_budget_mb)"),
+            Ok(()) => tracing::info!(
+                "SceneDB tiers configured (no VRAM ceiling; textures follow streaming.texture_vram_budget_mb)"
+            ),
             Err(error) => tracing::warn!("SceneDB tier configuration failed: {error}"),
         }
     }
@@ -354,14 +356,14 @@ pub fn ensure_gpu_mirror(
     // the device can sample it. Loaders cook in the format this device wants,
     // and SceneDB keeps the result on disk in the project's cache so a texture
     // is cooked once, not once per session.
-    helio_component::texture_assets::set_preferred_cook_format(
+    helio_textures::texture_assets::set_preferred_cook_format(
         if device
             .features()
             .contains(wgpu::Features::TEXTURE_COMPRESSION_BC)
         {
-            helio_component::cooked_texture::CookFormat::Bc7
+            helio_textures::cooked_texture::CookFormat::Bc7
         } else {
-            helio_component::cooked_texture::CookFormat::Rgba8
+            helio_textures::cooked_texture::CookFormat::Rgba8
         },
     );
     install_derived_cache();
@@ -402,13 +404,13 @@ fn cpu_cache_mb() -> u64 {
 /// The system is short of memory (a phone's low-memory callback): halve the
 /// asset budgets and drop the asset payloads nothing references.
 pub fn respond_to_low_memory(world: &mut pulsar_scenedb::World) {
-    helio_component::device_memory::report_low_memory();
-    let cache = helio_component::device_memory::cpu_cache_bytes(cpu_cache_mb());
+    helio_textures::device_memory::report_low_memory();
+    let cache = helio_textures::device_memory::cpu_cache_bytes(cpu_cache_mb());
     pulsar_scenedb::set_residency_budget(cache);
     let dropped = world.evict_unreferenced_assets();
     tracing::warn!(
         dropped,
-        texture_budget_mib = helio_component::texture_policy::current().texture_vram_budget_mb,
+        texture_budget_mib = helio_textures::texture_policy::current().texture_vram_budget_mb,
         asset_cache_mib = cache >> 20,
         "Low memory: asset budgets lowered"
     );
@@ -734,8 +736,8 @@ pub fn first_fixed_in_group(
     pulsar_scenedb::Entity,
     helio_component::components::ObjectMovability,
 )> {
-    use pulsar_scene_model::frames::{frame_above, SpaceSlot};
     use pulsar_scene_model::SceneWorldExt as _;
+    use pulsar_scene_model::frames::{SpaceSlot, frame_above};
     let fixed = |candidate| {
         let movability = helio_component::components::object_movability(world, candidate)?;
         (!movability.can_move()).then_some((candidate, movability))
