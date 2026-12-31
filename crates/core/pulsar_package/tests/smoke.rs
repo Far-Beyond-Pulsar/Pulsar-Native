@@ -381,7 +381,9 @@ fn check_report(report: &HeadlessReport, pak: bool, frames: u64) {
 
 #[test]
 fn packaged_game_runs_from_a_clean_directory() {
-    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    let _standalone = STANDALONE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     engine_fs::virtual_fs::serve_packaged_folders(None);
     engine_fs::virtual_fs::reset_to_local();
     let log = Log::default();
@@ -525,7 +527,9 @@ fn packaged_game_runs_from_a_clean_directory() {
 
 #[test]
 fn selected_plugin_render_pipeline_is_cooked_as_a_referenced_asset() {
-    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    let _standalone = STANDALONE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     engine_fs::virtual_fs::serve_packaged_folders(None);
     engine_fs::virtual_fs::reset_to_local();
     let work = tempfile::tempdir().unwrap();
@@ -599,7 +603,9 @@ fn selected_plugin_render_pipeline_is_cooked_as_a_referenced_asset() {
 /// own, and none for a server, which draws nothing.
 #[test]
 fn a_packaged_game_has_its_languages_and_their_fonts() {
-    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    let _standalone = STANDALONE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     engine_fs::virtual_fs::serve_packaged_folders(None);
     engine_fs::virtual_fs::reset_to_local();
     let work = tempfile::tempdir().unwrap();
@@ -672,7 +678,9 @@ fn a_packaged_game_has_its_languages_and_their_fonts() {
 /// mesh its level names, once, and not the file nothing names.
 #[test]
 fn a_game_can_leave_out_the_package_files_it_does_not_use() {
-    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    let _standalone = STANDALONE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     engine_fs::virtual_fs::serve_packaged_folders(None);
     engine_fs::virtual_fs::reset_to_local();
     let work = tempfile::tempdir().unwrap();
@@ -752,7 +760,9 @@ fn a_game_can_leave_out_the_package_files_it_does_not_use() {
 /// says why.
 #[test]
 fn a_game_has_what_its_components_name_and_what_it_always_includes() {
-    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    let _standalone = STANDALONE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     engine_fs::virtual_fs::serve_packaged_folders(None);
     engine_fs::virtual_fs::reset_to_local();
     let work = tempfile::tempdir().unwrap();
@@ -838,7 +848,9 @@ fn a_game_has_what_its_components_name_and_what_it_always_includes() {
 /// in any other, without the text of it in either.
 #[test]
 fn a_secret_in_the_content_is_reported_and_never_shipped_to_players() {
-    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    let _standalone = STANDALONE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     engine_fs::virtual_fs::serve_packaged_folders(None);
     engine_fs::virtual_fs::reset_to_local();
     let work = tempfile::tempdir().unwrap();
@@ -882,7 +894,9 @@ fn a_secret_in_the_content_is_reported_and_never_shipped_to_players() {
 /// colliders of them), and nothing that is only seen: no texture, no pipeline.
 #[test]
 fn a_servers_content_leaves_out_what_only_a_client_shows() {
-    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    let _standalone = STANDALONE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     engine_fs::virtual_fs::serve_packaged_folders(None);
     engine_fs::virtual_fs::reset_to_local();
     let work = tempfile::tempdir().unwrap();
@@ -942,7 +956,9 @@ fn a_packaged_game_has_its_textures_ready_for_the_gpu() {
     use helio_component::texture_groups::{self, OVERRIDES_FILE};
     use plugin_editor_api::CookOptimization;
 
-    let _standalone = STANDALONE_TEST_LOCK.lock().unwrap();
+    let _standalone = STANDALONE_TEST_LOCK
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     // The game finds its textures by the project path, which the engine holds.
     engine_state::EngineContext::new().set_global();
     engine_fs::virtual_fs::serve_packaged_folders(None);
