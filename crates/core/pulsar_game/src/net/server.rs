@@ -34,7 +34,7 @@ use super::on::{Base, On};
 use super::orders::{Heard, Order, Speaks, To, Unloaded};
 use super::protocol::{ServerMessage, Steered};
 use super::refused::RefusedPlayers;
-use super::{layout, schema, Lanes, NetSettings, ServerStats};
+use super::{layout, schema, Lanes, NetSettings, PlayerLoad, ServerStats};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
 use crate::tick::TickLoop;
 use crate::zones::{Zone, ZoneMap};
@@ -309,6 +309,10 @@ impl Server {
             stood_frames: HashMap::new(),
             slot: 0,
         }
+    }
+
+    pub fn player_loads(&self) -> Vec<PlayerLoad> {
+        self.shown.lock().loads.clone()
     }
 
     pub fn stats(&self) -> ServerStats {
