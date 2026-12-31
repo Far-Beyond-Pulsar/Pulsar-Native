@@ -10,6 +10,7 @@
 //! Joining is enough to be in the session: opening a level, a script or any
 //! other file needs no further step.
 
+mod health;
 mod level;
 mod link;
 mod net;
@@ -31,7 +32,7 @@ pub use collab::Lane;
 pub use engine_fs::sync::SyncMode;
 pub use level::{LevelPort, LevelRole};
 pub use link::{RelayPort, RelaySend};
-pub use protocol::Person;
+pub use protocol::{Connection, Person, SLOW_MS};
 
 use level::Held;
 use net::{Cmd, Net, NetArgs};

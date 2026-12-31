@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Both ends must speak this.
-pub const PROTOCOL: u32 = 2;
+pub const PROTOCOL: u32 = 3;
 
 /// Session control ([`Ctrl`], JSON).
 use collab::Lane;
@@ -32,6 +32,39 @@ pub struct Person {
     /// The host lets this participant look, but not change. Never the host.
     #[serde(default)]
     pub view_only: bool,
+    /// Milliseconds to the host and back, as the host last measured it; `None`
+    /// for the host, and until it has.
+    #[serde(default)]
+    pub lag_ms: Option<u32>,
+    /// Nothing was heard from them for a while. On the host's row: this
+    /// editor hears nothing from the host.
+    #[serde(default)]
+    pub stalled: bool,
+}
+
+/// From this lag on, others' edits are noticeably late.
+pub const SLOW_MS: u32 = 250;
+
+/// How the connection to a participant is doing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Connection {
+    /// Nothing is known yet, or there is nothing to measure.
+    Unmeasured,
+    Good,
+    /// [`SLOW_MS`] or more.
+    Slow,
+    NotResponding,
+}
+
+impl Person {
+    pub fn connection(&self) -> Connection {
+        match self.lag_ms {
+            _ if self.stalled => Connection::NotResponding,
+            None => Connection::Unmeasured,
+            Some(lag) if lag >= SLOW_MS => Connection::Slow,
+            Some(_) => Connection::Good,
+        }
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -74,6 +107,14 @@ pub enum Ctrl {
     /// A participant chose another colour.
     Color {
         color: u32,
+    },
+    /// The host asks a participant to answer at once ([`Ctrl::Pong`]).
+    Ping {
+        stamp: u64,
+    },
+    /// The answer, with what was asked.
+    Pong {
+        stamp: u64,
     },
     /// Leaving on purpose.
     Bye,
