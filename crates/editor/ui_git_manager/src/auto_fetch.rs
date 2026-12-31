@@ -501,7 +501,7 @@ mod tests {
 
     fn init_repository(path: &Path, bare: bool) -> Repository {
         let mut options = RepositoryInitOptions::new();
-        options.bare(bare).initial_head("main");
+        options.bare(bare).initial_head("main").unwrap();
         Repository::init_opts(path, &options).expect("initialize repository")
     }
 

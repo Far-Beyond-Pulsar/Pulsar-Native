@@ -5,7 +5,6 @@
 //! synced while the project loads. The shell names none of it.
 
 use std::path::{Path, PathBuf};
-use std::time::Duration;
 use ui_common::tokens;
 
 use gpui::{App, Context, IntoElement, Render, Task, UpdateGlobal as _, Window, div, prelude::*};
@@ -16,7 +15,7 @@ use ui_shell::editor_tools::{
 };
 use window_manager::WindowRegistry;
 
-use crate::{GitManagerWindow, RepositoryProbe};
+use crate::{GitManagerWindow, LOOK, RepositoryWatch};
 
 inventory::submit! {
     EditorToolRegistration {
@@ -134,36 +133,36 @@ impl GitSyncIndicator {
         let auto_fetch = project.as_ref().map(|project| {
             crate::start_auto_fetch_task(project.clone(), window.window_handle(), cx)
         });
-        if let Some(poll_path) = project.clone() {
+        if let Some(path) = project.clone() {
             cx.spawn(async move |this, cx| {
+                let mut watch = RepositoryWatch::new(path.clone());
                 loop {
-                    let path = poll_path.clone();
-                    let status = cx
+                    let project = path.clone();
+                    let (next, status) = cx
                         .background_executor()
                         .spawn(async move {
-                            match crate::probe_repository(&path) {
-                                Ok(RepositoryProbe::Repository(state)) => Some(GitSyncStatus {
-                                    ahead: state.ahead,
-                                    behind: state.behind,
-                                }),
-                                Ok(RepositoryProbe::NotARepository) | Err(_) => None,
-                            }
+                            let status = watch.changed().then(|| {
+                                crate::probe_ahead_behind(&project)
+                                    .map(|(ahead, behind)| GitSyncStatus { ahead, behind })
+                            });
+                            (watch, status)
                         })
                         .await;
+                    watch = next;
 
-                    if this
-                        .update(cx, |this, cx| {
-                            if this.status != status {
-                                this.status = status;
-                                cx.notify();
-                            }
-                        })
-                        .is_err()
-                    {
+                    let alive = this.update(cx, |this, cx| {
+                        if let Some(status) = status
+                            && this.status != status
+                        {
+                            this.status = status;
+                            cx.notify();
+                        }
+                    });
+                    if alive.is_err() {
                         break;
                     }
 
-                    cx.background_executor().timer(Duration::from_secs(5)).await;
+                    cx.background_executor().timer(LOOK).await;
                 }
             })
             .detach();
