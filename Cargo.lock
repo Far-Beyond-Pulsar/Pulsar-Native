@@ -695,19 +695,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "ashpd"
-version = "0.13.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "fb8421aaa9644a5faf26735f258b669b15f063313ef8f8e2bdb28912a1a6f111"
-dependencies = [
- "enumflags2",
- "futures-util",
- "getrandom 0.4.4",
- "serde",
- "zbus",
-]
-
-[[package]]
 name = "assert-json-diff"
 version = "2.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -10532,7 +10519,6 @@ version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a5cab8f2cadc416a82d2e783a1946388b31654d391d1c7d92cc1f03e295b1deb"
 dependencies = [
- "serde",
  "unicode-id",
 ]
 
@@ -15930,7 +15916,6 @@ dependencies = [
  "arref",
  "as-raw-xcb-connection",
  "ash",
- "ashpd",
  "async-broadcast",
  "async-channel",
  "async-executor",
@@ -16590,7 +16575,6 @@ dependencies = [
  "wayland-protocols-wlr",
  "wayland-scanner",
  "wayland-sys",
- "web-time",
  "web_atoms",
  "weezl",
  "wgpu",
@@ -23915,21 +23899,12 @@ version = "0.6.1"
 dependencies = [
  "aho-corasick",
  "anyhow",
- "ashpd",
- "async-channel",
- "chrono",
- "data-url",
- "futures",
  "gpui-ce",
  "gpui_sum_tree",
- "html5ever",
  "indoc",
  "instant",
  "lsp-types",
- "markdown",
- "markup5ever_rcdom",
  "objc2 0.6.4",
- "objc2-app-kit 0.3.2",
  "objc2-foundation 0.3.2",
  "raw-window-handle",
  "regex",
@@ -23938,11 +23913,7 @@ dependencies = [
  "serde",
  "serde_json",
  "smallvec",
- "smol",
- "tracing",
  "unicode-segmentation",
- "web-time",
- "windows 0.62.2",
 ]
 
 [[package]]

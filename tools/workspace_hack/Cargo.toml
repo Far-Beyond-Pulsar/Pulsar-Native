@@ -283,7 +283,7 @@ lyon_tessellation = { version = "=1.0.23", default-features = false, features = 
 lz4_flex = { version = "=0.11.7", default-features = false, features = ["checked-decode", "default", "frame", "safe-decode", "safe-encode", "std"] }
 macro_rules_attribute = { version = "=0.2.3", default-features = false, features = ["default"] }
 macro_rules_attribute-proc_macro = { version = "=0.2.3", default-features = false, features = [] }
-markdown = { version = "=1.0.0", default-features = false, features = ["default", "serde"] }
+markdown = { version = "=1.0.0", default-features = false, features = ["default"] }
 markup5ever = { version = "=0.39.0", default-features = false, features = ["serde"] }
 markup5ever_rcdom = { version = "=0.39.0+unofficial", default-features = false, features = [] }
 md5 = { version = "=0.7.0", default-features = false, features = ["default", "std"] }
@@ -567,7 +567,6 @@ version_check = { version = "=0.9.5", default-features = false, features = [] }
 virtue = { version = "=0.0.18", default-features = false, features = [] }
 waker-fn = { version = "=1.2.0", default-features = false, features = [] }
 walkdir = { version = "=2.5.1", default-features = false, features = [] }
-web-time = { version = "=1.1.0", default-features = false, features = [] }
 web_atoms = { version = "=0.2.6", default-features = false, features = ["serde"] }
 weezl = { version = "=0.1.12", default-features = false, features = ["alloc", "default", "std"] }
 wgpu = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "static-dxc", "std", "vulkan", "vulkan-portability", "web", "webgpu", "wgsl"] }
@@ -831,7 +830,6 @@ accesskit_unix = { version = "=0.24.2", default-features = false, features = ["a
 accesskit_winit = { version = "=0.34.3", default-features = false, features = ["accesskit_unix", "async-io", "rwh_06"] }
 addr2line = { version = "=0.25.1", default-features = false, features = [] }
 as-raw-xcb-connection = { version = "=1.0.1", default-features = false, features = ["alloc", "default"] }
-ashpd = { version = "=0.13.13", default-features = false, features = ["async-io", "settings"] }
 async-broadcast = { version = "=0.7.2", default-features = false, features = [] }
 async-recursion = { version = "=1.2.0", default-features = false, features = [] }
 async-signal = { version = "=0.2.14", default-features = false, features = [] }
@@ -1205,7 +1203,7 @@ lyon_tessellation = { version = "=1.0.23", default-features = false, features = 
 lz4_flex = { version = "=0.11.7", default-features = false, features = ["checked-decode", "default", "frame", "safe-decode", "safe-encode", "std"] }
 macro_rules_attribute = { version = "=0.2.3", default-features = false, features = ["default"] }
 macro_rules_attribute-proc_macro = { version = "=0.2.3", default-features = false, features = [] }
-markdown = { version = "=1.0.0", default-features = false, features = ["default", "serde"] }
+markdown = { version = "=1.0.0", default-features = false, features = ["default"] }
 markup5ever = { version = "=0.39.0", default-features = false, features = ["serde"] }
 markup5ever_rcdom = { version = "=0.39.0+unofficial", default-features = false, features = [] }
 md5 = { version = "=0.7.0", default-features = false, features = ["default", "std"] }
@@ -1489,7 +1487,6 @@ version_check = { version = "=0.9.5", default-features = false, features = [] }
 virtue = { version = "=0.0.18", default-features = false, features = [] }
 waker-fn = { version = "=1.2.0", default-features = false, features = [] }
 walkdir = { version = "=2.5.1", default-features = false, features = [] }
-web-time = { version = "=1.1.0", default-features = false, features = [] }
 web_atoms = { version = "=0.2.6", default-features = false, features = ["serde"] }
 weezl = { version = "=0.1.12", default-features = false, features = ["alloc", "default", "std"] }
 wgpu = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "static-dxc", "std", "vulkan", "vulkan-portability", "web", "webgpu", "wgsl"] }
@@ -1753,7 +1750,6 @@ accesskit_unix = { version = "=0.24.2", default-features = false, features = ["a
 accesskit_winit = { version = "=0.34.3", default-features = false, features = ["accesskit_unix", "async-io", "rwh_06"] }
 addr2line = { version = "=0.25.1", default-features = false, features = [] }
 as-raw-xcb-connection = { version = "=1.0.1", default-features = false, features = ["alloc", "default"] }
-ashpd = { version = "=0.13.13", default-features = false, features = ["async-io", "settings"] }
 async-broadcast = { version = "=0.7.2", default-features = false, features = [] }
 async-recursion = { version = "=1.2.0", default-features = false, features = [] }
 async-signal = { version = "=0.2.14", default-features = false, features = [] }
