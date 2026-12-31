@@ -13,8 +13,6 @@
 //!   of every render runtime.
 //! - `inspect`: the tools that describe the editor itself (tasks, threads,
 //!   problems, plugins and why one did not load).
-//! - `plugin_switch`: `plugins_set_enabled`, which turns a plugin on or off for
-//!   the open project.
 //!
 //! Tools of the build, the log and the level editor are registered by the crates
 //! that own those systems.
@@ -23,7 +21,6 @@ mod ai_tools;
 mod inspect;
 mod lifecycle;
 mod performance;
-mod plugin_switch;
 
 pub use lifecycle::{Endpoint, current_endpoint};
 

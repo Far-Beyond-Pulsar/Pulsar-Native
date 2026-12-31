@@ -47,7 +47,7 @@
     ]
   },
   "AsteroidFieldComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "enabled: bool",
       "form: AsteroidForm",
@@ -72,7 +72,7 @@
       "ore_share: f32",
       "materials: Vec<VoxelMaterial>",
       "editable: bool",
-      "edits: Vec<RockEdit>"
+      "edits: RockEdits"
     ]
   },
   "AtmosphereComponent": {

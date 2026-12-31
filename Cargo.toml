@@ -832,6 +832,7 @@ ui_gpu_canvas         = { path = "crates/editor/ui_gpu_canvas" }
 ui_vram_map           = { path = "crates/editor/ui_vram_map" }
 ui_scene_inspector    = { path = "crates/editor/ui_scene_inspector" }
 ui_file_manager       = { path = "crates/editor/ui_file_manager" }
+ui_asset_editor       = { path = "crates/editor/ui_asset_editor" }
 ui_common             = { path = "crates/editor/ui_common" }
 ui_loading_screen     = { path = "crates/editor/ui_loading_screen" }
 ui_about              = { path = "crates/editor/ui_about" }
@@ -1140,6 +1141,7 @@ subsecond = "0.7.10"
 subsecond-types = "0.7.10"
 uuid = { version = "1.11", features = ["v4"] }
 tokio = { version = "1", features = ["full"] }
+wiremock = "0.6"
 clap = { version = "4", features = ["derive", "env"] }
 sha2 = "0.11"
 # XXH3-128 content hashing for content-addressed asset identity

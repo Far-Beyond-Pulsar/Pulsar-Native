@@ -66,18 +66,6 @@ pub(crate) fn lock(project: &Path) -> Result<File> {
     }
 }
 
-/// Do `change`, which writes the project's `Pulsar.toml`, while no change to its
-/// packages runs: that one writes the file too. Without a store of packages
-/// none runs, and on a server or through a link none is allowed; the project
-/// gets no store for this.
-pub fn while_packages_rest<T>(project: &Path, change: impl FnOnce() -> T) -> Result<T> {
-    let can_run = !virtual_fs::is_remote()
-        && check_no_links(project).is_ok()
-        && virtual_fs::exists(&root(project)).unwrap_or(false);
-    let _held = can_run.then(|| lock(project)).transpose()?;
-    Ok(change())
-}
-
 /// Remove a store this change made and left nothing in.
 pub(crate) fn remove_if_unused(project: &Path) {
     let dir = root(project);
@@ -221,25 +209,5 @@ pub(crate) fn collect(project: &Path, keep: &BTreeSet<String>) {
                 tracing::warn!("{} was not removed: {error:#}", path.display());
             }
         }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn the_project_file_is_not_written_while_packages_change() {
-        let temp = tempfile::tempdir().unwrap();
-        assert_eq!(while_packages_rest(temp.path(), || 1).unwrap(), 1);
-        assert!(!temp.path().join(".pulsar").exists(), "no store is made");
-
-        let running = lock(temp.path()).unwrap();
-        let mut is_written = false;
-        assert!(while_packages_rest(temp.path(), || is_written = true).is_err());
-        assert!(!is_written);
-        drop(running);
-        while_packages_rest(temp.path(), || is_written = true).unwrap();
-        assert!(is_written);
     }
 }
