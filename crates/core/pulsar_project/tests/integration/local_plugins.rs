@@ -158,6 +158,120 @@ fn a_plugin_s_editor_library_feature_does_not_reach_outside_the_sdk() {
     assert_resolves(&f.project);
 }
 
+/// `spinner` with an entry of the editor in a feature, some of it in a crate of
+/// its own. Both use an engine crate that games do not get.
+fn spinner_with_an_editor_tool(project: &Path) {
+    spinner(project);
+    let dir = project.join("extensions/spinner");
+    let manifest = dir.join("Cargo.toml");
+    write(
+        &manifest,
+        &format!(
+            "{}unused_editor = {{ workspace = true, optional = true, features = [\"icons\"] }}\n\
+             spinner_editor = {{ path = \"editor\", optional = true }}\n\n\
+             [features]\ndefault = [\"gpu\"]\ngpu = []\n\
+             editor = [\"dep:unused_editor\", \"dep:spinner_editor\"]\n\
+             dll = [\"editor\", \"unused_editor/shared\"]\n",
+            read(&manifest)
+        ),
+    );
+    write(
+        &dir.join("editor/Cargo.toml"),
+        "[package]\nname = \"spinner_editor\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
+         [dependencies]\nunused_editor = { workspace = true }\n",
+    );
+    write(&dir.join("editor/src/lib.rs"), "");
+}
+
+fn cargo_in(project: &Path, args: &[&str]) -> (bool, String) {
+    let output = cargo()
+        .args(args)
+        .arg("--offline")
+        .current_dir(project)
+        .env("CARGO_TARGET_DIR", project.join("target"))
+        .output()
+        .unwrap();
+    let text = [output.stdout, output.stderr].concat();
+    (
+        output.status.success(),
+        String::from_utf8_lossy(&text).into_owned(),
+    )
+}
+
+/// The game is built with the plugin and without its editor tool, which needs
+/// an engine crate the SDK does not have.
+#[test]
+fn a_plugin_with_an_editor_tool_is_built_into_the_game_without_it() {
+    let f = fixture();
+    spinner(&f.project);
+    f.trust.allow(&f.project).unwrap();
+    f.sync();
+    let root = f.project.join("Cargo.toml");
+    let without = read(&root);
+
+    spinner_with_an_editor_tool(&f.project);
+    let report = f.sync();
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    assert!(f.game_manifest().contains("spinner_plugin"));
+    assert!(!f.project.join(".pulsar/sdk/crates/unused_editor").exists());
+    let stand_in = f.project.join(".pulsar/build/editor/unused_editor");
+    let manifest = read(&stand_in.join("Cargo.toml"));
+    assert!(
+        manifest.contains("icons = []") && manifest.contains("shared = []"),
+        "{manifest}"
+    );
+    assert_resolves(&f.project);
+    assert!(!f.sync().changed(), "a second sync has nothing to do");
+
+    let (ok, tree) = cargo_in(&f.project, &["tree", "-p", &report.package]);
+    assert!(ok && tree.contains("spinner_plugin"), "{tree}");
+    assert!(!tree.contains("editor"), "{tree}");
+    let (ok, text) = cargo_in(&f.project, &["check", "-p", "spinner_plugin"]);
+    assert!(ok, "{text}");
+    let editor = ["check", "-p", "spinner_plugin", "--features", "editor"];
+    let (ok, text) = cargo_in(&f.project, &editor);
+    assert!(!ok && text.contains("is part of the editor"), "{text}");
+
+    // Gone with the tool.
+    std::fs::remove_dir_all(f.project.join("extensions/spinner")).unwrap();
+    spinner(&f.project);
+    f.sync();
+    assert!(!stand_in.exists());
+    assert_eq!(read(&root), without);
+}
+
+/// What the game would compile has to be there, whatever feature asks for it,
+/// and so has the crate itself in the engine.
+#[test]
+fn an_editor_crate_that_the_game_would_compile_is_refused() {
+    let f = fixture();
+    f.trust.allow(&f.project).unwrap();
+    let refused = |features: &str, crate_name: &str| {
+        plugin(
+            &f.project,
+            "spinner",
+            "game.spinner",
+            "spinner_plugin",
+            &format!(
+                "{crate_name} = {{ workspace = true, optional = true }}\n\n[features]\n{features}"
+            ),
+        );
+        let problems = f.sync().problems;
+        assert!(!f.game_manifest().contains("spinner_plugin"));
+        assert!(!f.project.join(".pulsar/build/editor").exists());
+        assert_eq!(problems.len(), 1, "{problems:?}");
+        assert!(
+            problems[0].contains(crate_name) && problems[0].contains("does not provide to games"),
+            "{problems:?}"
+        );
+    };
+    refused(
+        "default = [\"editor\"]\neditor = [\"dep:unused_editor\"]\n",
+        "unused_editor",
+    );
+    refused("editor = [\"dep:not_a_crate\"]\n", "not_a_crate");
+}
+
 /// The game is built without a plugin whose vendor's files are not here, and
 /// says what to do; turned off, it says nothing.
 #[test]

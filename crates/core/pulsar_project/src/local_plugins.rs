@@ -23,10 +23,12 @@
 //! the read-only folder of the files plugins provide.
 
 pub mod editor;
+mod reach;
 
 pub use pulsar_project_trust::TRUST_FILE;
+pub use reach::EngineDependency;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use engine_fs::providers::{FsProvider, LocalFsProvider};
@@ -52,7 +54,7 @@ pub struct LocalPlugin {
 pub struct LocalCrate {
     pub name: String,
     /// Dependencies it takes from the engine (`{ workspace = true }`).
-    pub engine_dependencies: Vec<String>,
+    pub engine_dependencies: Vec<EngineDependency>,
     /// Whether it has default features, which a dedicated server leaves out.
     pub default_features: bool,
 }
@@ -163,20 +165,23 @@ pub(crate) fn read_plugin(path: &Path, dir: &str) -> Result<LocalPlugin, String>
         .map_err(|error| format!("{DESCRIPTOR_FILE}: {error}"))?;
     if descriptor.editor_only {
         return Err(
-            "it is an editor tool (`editor_only`), and a project's editor tools are not loaded"
+            "it is marked `editor_only`, which a project's plugin cannot be: remove that, and put \
+             its editor tools behind a feature `editor` of its root crate"
                 .to_owned(),
         );
     }
 
     let mut crates = Vec::new();
+    let mut manifests = BTreeMap::new();
     let mut pending = vec![path.to_path_buf()];
     let mut seen = BTreeSet::new();
     while let Some(crate_dir) = pending.pop() {
-        let (krate, local) = read_crate(&crate_dir)?;
+        let (krate, manifest, local) = read_crate(&crate_dir)?;
         if !seen.insert(krate.name.clone()) {
             continue;
         }
-        pending.extend(local.iter().map(|relative| crate_dir.join(relative)));
+        pending.extend(local);
+        manifests.insert(krate.name.clone(), manifest);
         crates.push(krate);
     }
     // The first read is the root crate's.
@@ -186,6 +191,10 @@ pub(crate) fn read_plugin(path: &Path, dir: &str) -> Result<LocalPlugin, String>
             descriptor.root, crates[0].name
         ));
     }
+    let mut named = reach::engine_dependencies(&descriptor.root, &manifests);
+    for krate in &mut crates {
+        krate.engine_dependencies = named.remove(&krate.name).unwrap_or_default();
+    }
     Ok(LocalPlugin {
         dir: dir.to_owned(),
         descriptor,
@@ -193,13 +202,29 @@ pub(crate) fn read_plugin(path: &Path, dir: &str) -> Result<LocalPlugin, String>
     })
 }
 
-/// The crate in `dir` and the paths of its local dependencies.
-fn read_crate(dir: &Path) -> Result<(LocalCrate, Vec<String>), String> {
+fn read_manifest(dir: &Path) -> Result<toml::Table, String> {
+    let path = dir.join("Cargo.toml");
+    let shown = path.display();
+    let text = virtual_fs::read_to_string(&path).map_err(|_| format!("no {shown}"))?;
+    toml::from_str(&text).map_err(|error| format!("{shown}: {error}"))
+}
+
+/// The valid `package.name` of `manifest`.
+fn package_name(manifest: &toml::Table) -> Option<&str> {
+    manifest
+        .get("package")?
+        .get("name")?
+        .as_str()
+        .filter(|name| is_package_name(name))
+}
+
+/// The crate in `dir` without its engine dependencies, which take the plugin's
+/// other crates to tell ([`reach`]), what its manifest says of them, and the
+/// folders of its local dependencies.
+fn read_crate(dir: &Path) -> Result<(LocalCrate, reach::Manifest, Vec<PathBuf>), String> {
+    let manifest = read_manifest(dir)?;
     let manifest_path = dir.join("Cargo.toml");
     let shown = manifest_path.display();
-    let text = virtual_fs::read_to_string(&manifest_path).map_err(|_| format!("no {shown}"))?;
-    let manifest: toml::Table =
-        toml::from_str(&text).map_err(|error| format!("{shown}: {error}"))?;
     if manifest.contains_key("workspace") {
         return Err(format!(
             "{shown} declares its own [workspace]; a project plugin is part of the game's"
@@ -212,10 +237,7 @@ fn read_crate(dir: &Path) -> Result<(LocalCrate, Vec<String>), String> {
     if package.contains_key("workspace") {
         return Err(format!("{shown}: remove `package.workspace`"));
     }
-    let name = package
-        .get("name")
-        .and_then(toml::Value::as_str)
-        .filter(|name| is_package_name(name))
+    let name = package_name(&manifest)
         .ok_or_else(|| format!("{shown} has no valid `package.name`"))?
         .to_owned();
     let inherits = |value: &toml::Value| value.get("workspace").is_some();
@@ -243,26 +265,59 @@ fn read_crate(dir: &Path) -> Result<(LocalCrate, Vec<String>), String> {
             );
         }
     }
-    let mut engine_dependencies = Vec::new();
+    let features: BTreeMap<String, Vec<String>> = manifest
+        .get("features")
+        .and_then(toml::Value::as_table)
+        .into_iter()
+        .flatten()
+        .map(|(feature, list)| (feature.clone(), strings(Some(list))))
+        .collect();
+    let mut dependencies = Vec::new();
     let mut local = Vec::new();
-    for (dependency, spec) in tables.into_iter().flatten() {
-        if spec.get("workspace").and_then(toml::Value::as_bool) == Some(true) {
-            engine_dependencies.push(dependency.clone());
-        }
-        if let Some(path) = spec.get("path").and_then(toml::Value::as_str) {
-            local.push(path.to_owned());
-        }
+    for (key, spec) in tables.into_iter().flatten() {
+        let flag = |field: &str| spec.get(field).and_then(toml::Value::as_bool);
+        let source = if flag("workspace") == Some(true) {
+            reach::Source::Engine
+        } else if let Some(path) = spec.get("path").and_then(toml::Value::as_str) {
+            let folder = dir.join(path);
+            let package = package_name(&read_manifest(&folder)?)
+                .unwrap_or(key)
+                .to_owned();
+            local.push(folder);
+            reach::Source::Local(package)
+        } else {
+            reach::Source::Elsewhere
+        };
+        dependencies.push(reach::Dependency {
+            key: key.clone(),
+            source,
+            optional: flag("optional") == Some(true),
+            default_features: flag("default-features") != Some(false),
+            features: strings(spec.get("features")),
+        });
     }
     Ok((
         LocalCrate {
             name,
-            engine_dependencies,
-            default_features: manifest.get("features").is_some_and(|features| {
-                features.get(crate::sdk::index::DEFAULT_FEATURES).is_some()
-            }),
+            engine_dependencies: Vec::new(),
+            default_features: features.contains_key(crate::sdk::index::DEFAULT_FEATURES),
+        },
+        reach::Manifest {
+            dependencies,
+            features,
         },
         local,
     ))
+}
+
+/// The strings of a TOML list.
+fn strings(list: Option<&toml::Value>) -> Vec<String> {
+    list.and_then(toml::Value::as_array)
+        .into_iter()
+        .flatten()
+        .filter_map(toml::Value::as_str)
+        .map(str::to_owned)
+        .collect()
 }
 
 fn is_package_name(name: &str) -> bool {

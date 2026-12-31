@@ -38,6 +38,10 @@ pub struct ProjectModel {
     /// The enabled plugins of the project's own (`extensions/`), sorted by
     /// package; none until the user allowed them.
     pub local_plugins: Vec<LocalDependency>,
+    /// The engine crates that only those plugins' editor features use, which
+    /// games do not get, and the features named of each. Cargo wants to find
+    /// them all the same ([`crate::render`] writes stand-ins).
+    pub editor_crates: BTreeMap<String, BTreeSet<String>>,
     /// The packages from GitHub, by id, whose plugins are among
     /// `local_plugins`. What they resolve to is checked against their
     /// permission before anything of them is generated.
@@ -229,6 +233,14 @@ impl ProjectModel {
         }
         plugin_roots.sort();
         local_dependencies.sort_by(|a, b| a.package.cmp(&b.package));
+        let editor_crates = crate::render::editor_crates(
+            index,
+            local.iter().filter(|plugin| {
+                local_dependencies
+                    .iter()
+                    .any(|linked| linked.package == plugin.descriptor.root)
+            }),
+        );
         let component_crates = component_crates(index, &installed, &plugin_roots);
         let client_only = installed
             .iter()
@@ -303,6 +315,7 @@ impl ProjectModel {
             plugin_roots,
             component_crates,
             local_plugins: local_dependencies,
+            editor_crates,
             packages_used,
             client_only,
             client_features,
@@ -541,17 +554,16 @@ fn conflict_with_engine(
         if scripts.iter().any(|script| script.name == name) {
             return Some(format!("its crate name `{name}` is also a scripts crate's"));
         }
-        // What the generated workspace offers a `{ workspace = true }`
-        // dependency (`render::root`).
-        let provided = |dependency: &str| {
-            index.workspace.dependencies.contains_key(dependency)
-                && (index.crates.contains(dependency)
-                    || crate::render::engine_dependencies().any(|named| named == dependency))
-        };
-        if let Some(missing) = krate.engine_dependencies.iter().find(|d| !provided(d)) {
+        let missing = krate.engine_dependencies.iter().find(|dependency| {
+            let of_the_engine = index.workspace.dependencies.contains_key(&dependency.name);
+            !crate::render::provides(index, &dependency.name)
+                && (dependency.in_game || !of_the_engine)
+        });
+        if let Some(missing) = missing {
             return Some(format!(
-                "`{name}` depends on `{missing}` from the engine, which the engine SDK does not \
-                 provide to games"
+                "`{name}` depends on `{}` from the engine, which the engine SDK does not \
+                 provide to games",
+                missing.name
             ));
         }
     }
