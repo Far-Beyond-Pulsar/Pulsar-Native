@@ -94,7 +94,7 @@ fn forward_says_what_it_draws_through_a_gbuffer_and_leaves_nothing_out() {
     println!("drawn through a G-buffer: {slower:?}");
     for name in [
         "Foliage",
-        "Mesh Impostors",
+        "Mesh Impostors, Second Batch",
         "Virtual Geometry",
         "Voxel",
     ] {
