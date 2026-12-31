@@ -510,3 +510,40 @@ fn what_cannot_be_read_stays_where_it_was() {
         .collect();
     assert_eq!(came, [(2, packed(&[8])), (3, packed(&[9]))]);
 }
+
+/// A zone that is gone takes nothing for long: what waits for it has a limit,
+/// and all of it arrives when it is back.
+#[test]
+fn a_zone_that_is_gone_is_full_until_it_takes_what_waits() {
+    let map = map();
+    let mut here = Moves::new(&map, Zone(0), None, 1).unwrap();
+    let mut there = Moves::new(&map, Zone(1), None, 2).unwrap();
+    for thing in 0..3 {
+        assert!(here.full_from(3, usize::MAX).is_empty());
+        here.send(Zone(1), packed(&[thing]));
+    }
+    let only = BTreeSet::from([Zone(1)]);
+    assert_eq!(here.full_from(3, usize::MAX), only, "by number");
+    assert_eq!(here.full_from(usize::MAX, 12), only, "by size");
+    assert!(here.full_from(4, 13).is_empty());
+    let backlog = here.backlog();
+    assert_eq!((backlog.parcels, backlog.bytes), (3, 12));
+
+    here.cut();
+    here.kept();
+    here.met(Zone(1));
+    here.hear(Zone(1), there.met(Zone(0)).unwrap()).unwrap();
+    let mut said = Vec::new();
+    here.say(|_, word| said.push(word));
+    let came = said.into_iter().filter_map(|word| {
+        let came = there.hear(Zone(0), word).unwrap();
+        came.map(|(number, _)| number)
+    });
+    assert_eq!(came.collect::<Vec<_>>(), [1, 2, 3]);
+    here.hear(Zone(1), Word::Kept { number: 3 }).unwrap();
+    assert!(here.full_from(1, 1).is_empty(), "there is room again");
+    assert_eq!(here.backlog(), Backlog::default());
+
+    there.cannot_read(Zone(0), 3);
+    assert_eq!(there.backlog().unread, 1);
+}

@@ -5,12 +5,12 @@
 //! what is new. [`Feed`] has that: it hears what the game tells and knows what
 //! is still so.
 
-use std::collections::{BTreeMap, BTreeSet, HashSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet};
 
 use bincode::{Decode, Encode};
 use engine_backend::scene::level_streaming::layers::LayerSetting;
 
-use super::delivery::MAX_DESTROYED;
+use super::ended::Ended;
 use super::orders::{Made, News, Order, Placed, Said, Speaks, Speech, Unloaded};
 use super::protocol::{Call, ServerMessage, Steered};
 use crate::logs::rules::Says;
@@ -100,7 +100,7 @@ struct Object {
 pub(super) struct Feed {
     level: Option<String>,
     start: bool,
-    destroyed: VecDeque<String>,
+    destroyed: Ended,
     layers: BTreeMap<String, (LayerSetting, Unloaded)>,
     objects: BTreeMap<u32, Object>,
     /// What each player controls, and how many they had with it.
@@ -128,10 +128,7 @@ impl Feed {
                 self.begin()
             }
             Order::Destroyed { stable_id } => {
-                if self.destroyed.len() == MAX_DESTROYED {
-                    self.destroyed.pop_front();
-                }
-                self.destroyed.push_back(stable_id.clone());
+                self.destroyed.insert(stable_id.clone());
                 ZoneSays::Destroyed { stable_id }
             }
             Order::Layer {
@@ -144,11 +141,7 @@ impl Feed {
                 let known = known.or_insert_with(|| (to, Unloaded::default()));
                 known.0 = to;
                 if is_unloaded {
-                    let of_layer: HashSet<String> = objects.back.into_iter().collect();
-                    let (back, gone) = std::mem::take(&mut self.destroyed)
-                        .into_iter()
-                        .partition::<VecDeque<_>, _>(|id| of_layer.contains(id));
-                    self.destroyed = gone;
+                    let back = self.destroyed.take_back(objects.back);
                     // A gateway that was cut off missed the times before.
                     let mut all: BTreeSet<String> = known.1.back.drain(..).collect();
                     all.extend(back);
