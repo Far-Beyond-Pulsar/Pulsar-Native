@@ -29,14 +29,14 @@ use uuid::Uuid;
 
 use pulsar_multiplayer_core::session::Role;
 
-use crate::limits::SessionLimits;
+use crate::limits::Limits;
 use crate::metrics::METRICS;
 use peer_discovery::PeerSession;
 
 /// What a connection needs to create a session: who asks, if that is known, and
 /// how often one may.
 pub struct Creation {
-    pub limits: Arc<SessionLimits>,
+    pub limits: Arc<Limits>,
     pub client: Option<IpAddr>,
 }
 
@@ -1089,7 +1089,7 @@ mod collab_frame_tests {
         };
         let coordinator =
             RendezvousCoordinator::new(Arc::new(AuthService::new(&config).unwrap()), config);
-        let limits = Arc::new(SessionLimits::default());
+        let limits = Arc::new(Limits::for_sessions());
         // One connection each, as whoever wants many sessions would.
         let create = |from: &str| {
             let creation = Creation {
@@ -1156,7 +1156,7 @@ mod collab_frame_tests {
                 github_login: None,
             };
             let creation = Creation {
-                limits: Arc::new(SessionLimits::default()),
+                limits: Arc::new(Limits::for_sessions()),
                 client: None,
             };
             let coordinator = &coordinator;
