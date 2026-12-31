@@ -83,6 +83,8 @@ struct Link {
     /// Its Hello arrived.
     greeted: bool,
     replica: ReplicaId,
+    /// The authority takes no changes from this participant.
+    view_only: bool,
     hello_at: Option<u64>,
     outbox: HashMap<String, Sent>,
 }
@@ -218,12 +220,21 @@ impl Replica {
             authority: peer_is_authority,
             greeted: false,
             replica: 0,
+            view_only: false,
             hello_at: None,
             outbox: HashMap::new(),
         };
         self.links.insert(peer, link);
         if peer_is_authority {
             self.lock(SessionPhase::Connecting);
+        }
+    }
+
+    /// The authority's: whether changes `peer` announces are refused. Its
+    /// requests for files are answered all the same.
+    pub fn set_view_only(&mut self, peer: PeerId, view_only: bool) {
+        if let Some(link) = self.links.get_mut(&peer) {
+            link.view_only = view_only;
         }
     }
 
@@ -379,7 +390,9 @@ impl Replica {
 
     /// Whether changes made here are the session's business.
     fn editing(&self) -> bool {
-        self.authority || (self.join.is_none() && self.store.may_edit() && self.store.is_active())
+        // A view-only participant's copy is followed too: a change made to it
+        // anyway is sent, and the authority refuses it.
+        self.authority || (self.join.is_none() && self.store.is_synced() && self.store.is_active())
     }
 
     fn lock(&mut self, phase: SessionPhase) {
