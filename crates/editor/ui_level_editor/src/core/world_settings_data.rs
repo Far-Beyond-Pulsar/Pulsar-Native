@@ -89,6 +89,21 @@ pub fn values_of_new_level() -> Map<String, Value> {
     .collect()
 }
 
+/// The `world_settings` of a new level's file: [`values_of_new_level`], and the
+/// pipeline an enabled plugin offers new levels on this device
+/// ([`pipelines::NEW_LEVEL_ROLE`]), if any does.
+pub fn settings_of_new_level() -> Map<String, Value> {
+    let mut settings = values_of_new_level();
+    if let Some(pipeline) = pipelines::pipeline_for_role(pipelines::NEW_LEVEL_ROLE) {
+        settings.insert("render_pipeline".into(), pipeline.into());
+        settings.insert(
+            "pipeline_version".into(),
+            pipelines::PIPELINE_VERSION.into(),
+        );
+    }
+    settings
+}
+
 impl Default for WorldSettingsData {
     fn default() -> Self {
         Self {
@@ -103,6 +118,16 @@ impl Default for WorldSettingsData {
 }
 
 impl WorldSettingsData {
+    /// The settings of a new level that has no file yet: the same as
+    /// [`settings_of_new_level`] writes into one.
+    pub fn of_new_level() -> Self {
+        Self {
+            values: values_of_new_level(),
+            render_pipeline: pipelines::pipeline_for_role(pipelines::NEW_LEVEL_ROLE),
+            ..Self::default()
+        }
+    }
+
     /// Migrates a level file's JSON in place before it is read: a level saved
     /// when pipelines were implicit (no `pipeline_version`) and named none ran
     /// the engine's default, so it is given that pipeline's id and the current
