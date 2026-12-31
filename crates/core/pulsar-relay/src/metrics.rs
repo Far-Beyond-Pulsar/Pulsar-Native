@@ -23,20 +23,11 @@ pub struct Metrics {
     // Connection metrics
     pub connections_total: CounterVec,
     pub connection_failures: CounterVec,
-    pub p2p_success_ratio: Gauge,
 
     // Relay metrics
     pub relay_bytes_total: CounterVec,
     pub relay_connections_active: Gauge,
     pub relay_bandwidth_usage: GaugeVec,
-
-    // Hole punching metrics
-    pub hole_punch_attempts: CounterVec,
-    pub hole_punch_success: CounterVec,
-    pub hole_punch_duration: HistogramVec,
-
-    // NAT traversal metrics
-    pub nat_type_detected: CounterVec,
 
     // Rendezvous metrics
     pub signaling_messages: CounterVec,
@@ -91,12 +82,6 @@ impl Metrics {
         )?;
         registry.register(Box::new(connection_failures.clone()))?;
 
-        let p2p_success_ratio = Gauge::new(
-            "pulsar_p2p_success_ratio",
-            "Ratio of successful P2P connections",
-        )?;
-        registry.register(Box::new(p2p_success_ratio.clone()))?;
-
         let relay_bytes_total = CounterVec::new(
             Opts::new("pulsar_relay_bytes_total", "Total bytes relayed"),
             &["session_id", "direction"],
@@ -117,40 +102,6 @@ impl Metrics {
             &["session_id"],
         )?;
         registry.register(Box::new(relay_bandwidth_usage.clone()))?;
-
-        let hole_punch_attempts = CounterVec::new(
-            Opts::new(
-                "pulsar_hole_punch_attempts_total",
-                "Total number of hole punch attempts",
-            ),
-            &["nat_type"],
-        )?;
-        registry.register(Box::new(hole_punch_attempts.clone()))?;
-
-        let hole_punch_success = CounterVec::new(
-            Opts::new(
-                "pulsar_hole_punch_success_total",
-                "Total number of successful hole punches",
-            ),
-            &["nat_type"],
-        )?;
-        registry.register(Box::new(hole_punch_success.clone()))?;
-
-        let hole_punch_duration = HistogramVec::new(
-            HistogramOpts::new(
-                "pulsar_hole_punch_duration_seconds",
-                "Time taken for hole punching",
-            )
-            .buckets(vec![0.01, 0.05, 0.1, 0.5, 1.0, 2.0, 5.0, 10.0]),
-            &["nat_type"],
-        )?;
-        registry.register(Box::new(hole_punch_duration.clone()))?;
-
-        let nat_type_detected = CounterVec::new(
-            Opts::new("pulsar_nat_type_detected_total", "Total NAT types detected"),
-            &["nat_type"],
-        )?;
-        registry.register(Box::new(nat_type_detected.clone()))?;
 
         let signaling_messages = CounterVec::new(
             Opts::new(
@@ -206,14 +157,9 @@ impl Metrics {
             sessions_closed,
             connections_total,
             connection_failures,
-            p2p_success_ratio,
             relay_bytes_total,
             relay_connections_active,
             relay_bandwidth_usage,
-            hole_punch_attempts,
-            hole_punch_success,
-            hole_punch_duration,
-            nat_type_detected,
             signaling_messages,
             rendezvous_latency,
             http_requests,

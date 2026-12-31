@@ -8,10 +8,10 @@
 
 use std::sync::{Arc, Mutex};
 
-use helio_component::cooked_texture::{
+use helio_textures::cooked_texture::{
     COOK_VERSION, CookFormat, CookedLayout, CookedTexture, TextureUse, cook_as,
 };
-use helio_component::texture_tiles::{
+use helio_textures::texture_tiles::{
     BlockFormat, DerivedSource, MemorySource, TileSource, micro_page, tile_page,
 };
 use pulsar_scenedb::gpu::tile_pool::TileLayout;

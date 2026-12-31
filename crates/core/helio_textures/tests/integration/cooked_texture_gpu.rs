@@ -4,7 +4,7 @@
 //!
 //! Needs a GPU adapter; skips without one (BC7 also needs BC support).
 
-use helio_component::cooked_texture::{CookFormat, CookedTexture, cook};
+use helio_textures::cooked_texture::{CookFormat, CookedTexture, cook};
 use pulsar_scenedb::gpu::TextureStore;
 
 struct Gpu {
@@ -252,12 +252,12 @@ const NORMAL_TEXEL: [u8; 4] = [204, 128, 230, 255];
 fn check_data_numbers(
     gpu: &Gpu,
     format: CookFormat,
-    usage: helio_component::cooked_texture::TextureUse,
+    usage: helio_textures::cooked_texture::TextureUse,
     texel: [u8; 4],
     tolerance: f32,
 ) {
     let cooked =
-        helio_component::cooked_texture::cook_as(&solid(8, 8, texel), 8, 8, format, usage).unwrap();
+        helio_textures::cooked_texture::cook_as(&solid(8, 8, texel), 8, 8, format, usage).unwrap();
     let expected = [
         f32::from(texel[0]) / 255.0,
         f32::from(texel[1]) / 255.0,
@@ -293,7 +293,7 @@ fn data_and_normal_textures_sample_back_as_raw_numbers_uncompressed() {
         eprintln!("no GPU adapter; skipping");
         return;
     };
-    use helio_component::cooked_texture::TextureUse;
+    use helio_textures::cooked_texture::TextureUse;
     check_data_numbers(&gpu, CookFormat::Rgba8, TextureUse::Data, DATA_TEXEL, 0.003);
     check_data_numbers(
         &gpu,
@@ -314,7 +314,7 @@ fn data_and_normal_textures_sample_back_as_raw_numbers_as_bc7() {
         eprintln!("adapter has no TEXTURE_COMPRESSION_BC; skipping");
         return;
     }
-    use helio_component::cooked_texture::TextureUse;
+    use helio_textures::cooked_texture::TextureUse;
     check_data_numbers(&gpu, CookFormat::Bc7, TextureUse::Data, DATA_TEXEL, 0.02);
     check_data_numbers(
         &gpu,
@@ -338,7 +338,7 @@ fn a_bc5_normal_map_samples_back_its_two_channels_down_the_chain() {
         eprintln!("adapter has no TEXTURE_COMPRESSION_BC; skipping");
         return;
     }
-    use helio_component::cooked_texture::{TextureUse, cook_as};
+    use helio_textures::cooked_texture::{TextureUse, cook_as};
     let cooked = cook_as(
         &solid(8, 8, NORMAL_TEXEL),
         8,

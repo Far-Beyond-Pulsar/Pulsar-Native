@@ -9,6 +9,7 @@
 
 use anyhow::Result;
 use colored::Colorize;
+use opentelemetry_sdk::trace::SdkTracer;
 use tracing_subscriber::{
     fmt::format::FmtSpan, layer::SubscriberExt, util::SubscriberInitExt, EnvFilter, Registry,
 };
@@ -23,7 +24,9 @@ use crate::config::Config;
 /// - Timestamp with millisecond precision
 /// - Target module names
 /// - Span tracking for async operations
-pub fn init(config: &Config) -> Result<()> {
+///
+/// With a `tracer` (see [`crate::telemetry::init_telemetry`]), spans also go to it.
+pub fn init(config: &Config, tracer: Option<SdkTracer>) -> Result<()> {
     let env_filter =
         EnvFilter::try_from_default_env().unwrap_or_else(|_| EnvFilter::new(&config.log_level));
 
@@ -42,6 +45,7 @@ pub fn init(config: &Config) -> Result<()> {
     // Build the subscriber
     Registry::default()
         .with(env_filter)
+        .with(tracer.map(crate::telemetry::layer))
         .with(fmt_layer)
         .try_init()?;
 

@@ -48,12 +48,6 @@ pub struct Config {
     /// Maximum relay bandwidth per session (bytes/sec)
     pub relay_bandwidth_limit: u64,
 
-    /// NAT probe timeout
-    pub nat_probe_timeout: Duration,
-
-    /// Hole punch timeout
-    pub hole_punch_timeout: Duration,
-
     /// Session TTL (time to live)
     pub session_ttl: Duration,
 
@@ -99,8 +93,6 @@ impl Default for Config {
             storage_dir: None,
             max_sessions: 10000,
             relay_bandwidth_limit: 10 * 1024 * 1024, // 10 MB/s
-            nat_probe_timeout: Duration::from_secs(5),
-            hole_punch_timeout: Duration::from_secs(10),
             session_ttl: Duration::from_secs(3600),
             prometheus_port: 9090,
             otlp_endpoint: None,
