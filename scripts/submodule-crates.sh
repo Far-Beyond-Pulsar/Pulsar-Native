@@ -14,13 +14,18 @@ if [ "${1:-}" = --untested ]; then
     fi
   done)
 fi
-paths=$(jq -Rn '[inputs | select(. != "")]' <<< "$paths")
-cargo metadata --locked --no-deps --format-version 1 |
-  jq -r --argjson paths "$paths" '
-    def slashes: gsub("\\\\"; "/");
-    (.workspace_root | slashes) as $root
-    | .packages[]
-    | select(.name | IN("pulsar_docs", "scenedb_impl", "profiling_impl") | not)
-    | (.manifest_path | slashes | ltrimstr($root + "/")) as $manifest
-    | select(any($paths[]; . as $path | $manifest | startswith($path + "/")))
-    | .name' | tr -d '\r'
+# Cargo itself, not jq: not every build PC has jq. One line per workspace member: "name version (folder)".
+root=$(cargo locate-project --workspace --message-format plain | tr -d '\r' | tr '\\' '/')
+root=${root%/Cargo.toml}
+members=$(cargo tree --locked --workspace --depth 0 --prefix none)
+tr -d '\r' <<< "$members" | tr '\\' '/' | while read -r name rest; do
+  case "$name" in '' | pulsar_docs | scenedb_impl | profiling_impl) continue ;; esac
+  for path in $paths; do
+    case "$rest" in
+      *"($root/$path)"* | *"($root/$path/"*)
+        echo "$name"
+        break
+        ;;
+    esac
+  done
+done | sort -u

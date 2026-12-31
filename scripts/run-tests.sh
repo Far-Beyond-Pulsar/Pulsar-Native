@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run this repository's tests as CI and a release do. Needs cargo-nextest, jq and Python.
+# Run this repository's tests as CI and a release do. Needs cargo-nextest and Python.
 # It ends with the GPU tests that skipped; with PULSAR_REQUIRE_GPU=1, one that had no adapter fails it.
 #
 #   scripts/run-tests.sh         without the submodules' crates: their own repositories test them
