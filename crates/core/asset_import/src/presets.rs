@@ -88,6 +88,7 @@ impl ImportPresets {
             return Ok(Self::default());
         }
         let bytes = virtual_fs::read_file(&path).with_context(|| format!("read {FILE}"))?;
+        engine_fs::format_version::check_json(&path, &bytes, "version", VERSION.into())?;
         serde_json::from_slice(&bytes).with_context(|| format!("{FILE} is damaged"))
     }
 
@@ -279,5 +280,15 @@ mod tests {
         assert!(ImportPresets::edit(root, |_| {}).is_err());
         assert_eq!(std::fs::read_to_string(&file).unwrap(), "{ not json");
         assert_eq!(ImportPresets::load(root), ImportPresets::default());
+    }
+
+    #[test]
+    fn presets_from_a_newer_engine_are_left_as_they_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let file = dir.path().join(DIR).join(FILE);
+        std::fs::create_dir_all(dir.path().join(DIR)).unwrap();
+        std::fs::write(&file, r#"{"version":2}"#).unwrap();
+        assert!(ImportPresets::edit(dir.path(), |_| {}).is_err());
+        assert_eq!(std::fs::read_to_string(&file).unwrap(), r#"{"version":2}"#);
     }
 }

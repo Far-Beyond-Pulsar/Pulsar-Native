@@ -96,6 +96,7 @@ inventory::submit! {
         carry_over: None,
         requires: &[],
         presentation: Presentation::Component,
+        schema: &crate::Schema::NONE,
     }
 }
 
