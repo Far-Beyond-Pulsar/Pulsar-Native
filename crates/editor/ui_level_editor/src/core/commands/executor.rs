@@ -9,6 +9,7 @@
 use super::{class, component, object, selection, CommandResult, SceneCommand};
 use crate::scene_edit::history::{capture_history_subset, UndoLabel};
 use crate::state::LevelEditorState;
+use engine_backend::scene::SceneWorldExt as _;
 
 /// What a command's undo entry is called in the Edit menu; `None` for
 /// commands that leave no undo entry (selection).
@@ -36,6 +37,35 @@ fn command_scope(world: &pulsar_scenedb::World, cmd: &SceneCommand) -> Vec<Strin
         .or_else(|| class::scope(cmd))
         .or_else(|| selection::scope(cmd))
         .unwrap_or_default()
+}
+
+/// Whether `cmd` would change a sublevel's content, or put something inside
+/// it. That content is generated from its own file and rebuilt from it, so an
+/// edit here would be neither saved nor undoable.
+fn edits_instance_content(
+    world: &pulsar_scenedb::World,
+    cmd: &SceneCommand,
+    scope: &[String],
+) -> bool {
+    if matches!(cmd, SceneCommand::SelectObject { .. }) {
+        return false;
+    }
+    let destination = match cmd {
+        SceneCommand::AddObject { parent_id, .. }
+        | SceneCommand::AddObjectWithComponents { parent_id, .. }
+        | SceneCommand::InstantiateClass { parent_id, .. }
+        | SceneCommand::ReplaceWithClass { parent_id, .. } => parent_id.as_ref(),
+        SceneCommand::ReparentObject { new_parent_id, .. } => new_parent_id.as_ref(),
+        SceneCommand::UpdateObject { data } => data.parent.as_ref(),
+        _ => None,
+    };
+    scope.iter().chain(destination).any(|id| {
+        world.entity_for(id).is_some_and(|entity| {
+            world
+                .get::<engine_backend::scene::level_instances::LevelInstanceMember>(entity)
+                .is_some()
+        })
+    })
 }
 
 /// Run the command through the family that owns it.
@@ -82,13 +112,17 @@ fn apply_command(state: &mut LevelEditorState, cmd: SceneCommand) -> CommandResu
 /// stale checkpoint an undo would just restore right back to.
 ///
 /// While the level loads or is held (`SceneDomain::is_held`) every command but a
-/// selection does nothing.
+/// selection does nothing. So does a command that would change a sublevel's
+/// content, which belongs to the sublevel's own file.
 pub fn execute_command(state: &mut LevelEditorState, cmd: SceneCommand) -> CommandResult {
     let is_undoable = !matches!(cmd, SceneCommand::SelectObject { .. });
     if is_undoable && state.scene.refuses_edits() {
         return CommandResult::noop("The level loads, is being converted, or its regions open");
     }
     let scope = command_scope(&state.scene.world(), &cmd);
+    if edits_instance_content(&state.scene.world(), &cmd, &scope) {
+        return CommandResult::noop("A sublevel's objects are edited in the sublevel's own level");
+    }
     let label = command_label(&cmd);
     if is_undoable {
         // A previewed pose is not the level's: take it off before capturing.

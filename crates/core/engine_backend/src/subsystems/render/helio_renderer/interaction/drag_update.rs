@@ -9,7 +9,7 @@ use crate::scene::hierarchy_transform::{
     local_for_entity, set_world_transform, world_transform_of, write_transforms,
 };
 use crate::scene::pivots::{pivot_point, position_for_pivot};
-use crate::scene::{GizmoType, SceneWorldExt, TransformValue, Visibility};
+use crate::scene::{GizmoType, SceneWorldExt, TransformValue};
 use glam::{DVec3, EulerRot, Mat3, Quat, Vec2, Vec3};
 use pulsar_scenedb::{Entity, World};
 use std::sync::atomic::Ordering;
@@ -205,14 +205,11 @@ impl SceneInteraction {
 
     /// A selection change, or a hidden or locked target, ends the drag.
     fn drag_targets_still_movable(&self, world: &World, drag: &DragState) -> bool {
-        let movable = |entity: Entity| {
-            world.is_shown(entity) && world.get::<Visibility>(entity).is_some_and(|v| !v.locked)
-        };
         world.selected_entity() == drag.primary
             && self
                 .drag_targets
                 .iter()
-                .all(|target| movable(target.entity))
+                .all(|target| super::nudge::movable(world, target.entity))
     }
 
     /// The pose the handles move: one object's live transform, or the
