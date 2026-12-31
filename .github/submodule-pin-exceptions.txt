@@ -1,0 +1,1 @@
+plugins/vendor/rust af29f74ccf4d4b65dc3802420294c85e90ff9bb8 https://github.com/Far-Beyond-Pulsar/Plugin_Rust/pull/15
