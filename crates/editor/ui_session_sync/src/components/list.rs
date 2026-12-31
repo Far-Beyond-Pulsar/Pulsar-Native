@@ -106,7 +106,7 @@ impl JoinScreen {
         let selected = self.selected == Some(index);
         h_flex()
             .id(row)
-            .debug_selector(move || selector.clone())
+            .debug_selector(move || selector)
             .w_full()
             .h(px(ROW))
             .gap_2p5()

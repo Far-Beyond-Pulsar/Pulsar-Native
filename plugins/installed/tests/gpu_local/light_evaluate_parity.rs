@@ -395,10 +395,7 @@ impl RenderPass for InlineEvalPass {
     fn execute(&mut self, ctx: &mut PassContext) -> HelioResult<()> {
         self.cache.end_frame();
         let _ = self.at_queries;
-        let (draw_q, draw_s) = (
-            ctx.buffer(self.draw.queries).clone(),
-            ctx.buffer(self.draw.samples).clone(),
-        );
+        let (draw_q, draw_s) = (ctx.buffer(self.draw.queries), ctx.buffer(self.draw.samples));
         let group0 = self.cache.bind_group(
             ctx.device,
             &wgpu::BindGroupDescriptor {
@@ -479,7 +476,7 @@ impl RenderPass for ReadbackPass {
     fn execute(&mut self, ctx: &mut PassContext) -> HelioResult<()> {
         let _ = (self.ports.draw, self.ports.at);
         let [inline_draw, inline_at, inline_density] =
-            self.ports.outputs.map(|port| ctx.buffer(port).clone());
+            self.ports.outputs.map(|port| ctx.buffer(port));
         let sample_bytes = u64::from(QUERIES) * LightSample::BYTES;
         let density_bytes = u64::from(QUERIES) * 4;
         let mut cmds = ctx.graphics_cmds();

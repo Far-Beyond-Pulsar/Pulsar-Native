@@ -396,7 +396,7 @@ mod tests {
             supported_file_types: vec![FileTypeId::new("test-file")],
         };
 
-        registry.register(editor, plugin_id.clone());
+        registry.register(editor, plugin_id);
 
         assert!(registry.get_editor(&EditorId::new("test-editor")).is_some());
         assert_eq!(

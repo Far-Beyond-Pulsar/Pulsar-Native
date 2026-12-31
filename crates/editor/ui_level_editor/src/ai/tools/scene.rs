@@ -143,7 +143,7 @@ pub fn level_editor_play_control(
                 if state_arc.read().scene.is_edit_mode() {
                     bail!("Play-In-Editor is not running");
                 }
-                crate::ui::panel::pie::end_pie(state_arc.clone())
+                crate::ui::panel::pie::end_pie(state_arc)
             }
         }
         "pause" | "resume" => {

@@ -158,7 +158,7 @@ mod tests {
         assert!(load_texture_tier(&source, 0).is_err());
         let listed = finding(&source).expect("listed");
         assert!(listed.title.contains("broken.png"), "{}", listed.title);
-        let detail = listed.detail.clone();
+        let detail = listed.detail;
         assert!(detail.contains("could not decode"), "{detail}");
         assert!(detail.contains("Used by: assets/rock."), "{detail}");
 

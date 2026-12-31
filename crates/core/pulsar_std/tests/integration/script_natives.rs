@@ -320,7 +320,7 @@ fn generic_array_natives_are_instantiated_per_element_type() {
     let strings = Type::list(Type::Str);
     let found = run_import(
         "std::array_contains@string",
-        vec![strings.clone(), Type::Str],
+        vec![strings, Type::Str],
         Type::Bool,
         vec![Value::list(vec![Value::from("a")]), Value::from("a")],
     )

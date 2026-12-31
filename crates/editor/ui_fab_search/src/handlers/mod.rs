@@ -86,7 +86,7 @@ pub(crate) fn on_start_download(
 
     let (tx, rx) = smol::channel::unbounded::<DownloadMsg>();
     let uid_thread = uid.clone();
-    let filename_thread = filename.clone();
+    let filename_thread = filename;
 
     editor_task_queue::spawn_named(
         editor_task_queue::ThreadSpec::new(

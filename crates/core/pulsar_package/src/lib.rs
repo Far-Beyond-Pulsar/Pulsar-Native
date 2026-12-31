@@ -778,8 +778,8 @@ fn build_game(
             project_root: project.to_path_buf(),
             profile: engine_state::build_config::BuildProfile::Release,
             cargo_args: Vec::new(),
-            manifest: Some(preparation.manifest.clone()),
-            build_dir: built.clone(),
+            manifest: Some(preparation.manifest),
+            build_dir: built,
             game: pulsar_platforms::GamePackage {
                 binaries: vec![bin],
                 // A dedicated server has no plugin's client side.

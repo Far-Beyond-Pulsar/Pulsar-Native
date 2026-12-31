@@ -108,7 +108,7 @@ pub(crate) fn decorate_horizontal_tab_preview(
         },
     )
     .with_delay_from({
-        let sidebar = sidebar.clone();
+        let sidebar = sidebar;
         move |cx| {
             if sidebar.read_with(cx, |sidebar, _| sidebar.preview_hover_ready) {
                 Duration::ZERO

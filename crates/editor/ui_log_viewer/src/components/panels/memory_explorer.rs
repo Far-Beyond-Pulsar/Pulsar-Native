@@ -1429,7 +1429,7 @@ impl MemoryExplorerPanel {
                 .into_any_element()
         } else {
             let rows = snapshot.clone();
-            let order = order.clone();
+            let order = order;
             uniform_list(
                 "textures-table",
                 order.len(),

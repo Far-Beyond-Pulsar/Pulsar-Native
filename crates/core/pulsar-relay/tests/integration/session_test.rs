@@ -25,7 +25,7 @@ mod tests {
         let session = store
             .create_session("host-1".into(), serde_json::json!({}))
             .unwrap();
-        let sid = session.id.clone();
+        let sid = session.id;
 
         let joined = store
             .join_session(&sid, "peer-1".into(), Role::Editor)
@@ -51,7 +51,7 @@ mod tests {
         let session = store
             .create_session("host-1".into(), serde_json::json!({}))
             .unwrap();
-        let sid = session.id.clone();
+        let sid = session.id;
 
         store.close_session(&sid, "user_requested").unwrap();
         assert!(store.get_session(&sid).is_none());

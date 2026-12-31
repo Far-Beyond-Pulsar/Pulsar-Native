@@ -85,7 +85,7 @@ impl WindowManager {
 
         self.observe_closed_windows(cx);
         let window_id = self.next_id.fetch_add(1, Ordering::SeqCst);
-        let wtype = window_type.clone();
+        let wtype = window_type;
 
         let t0 = std::time::Instant::now();
         let handle = cx

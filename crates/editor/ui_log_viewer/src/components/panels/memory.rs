@@ -67,7 +67,7 @@ impl Render for MemoryBreakdownPanel {
         let entry_count = self.cached_entries.len();
         let row_height = px(50.0);
         let item_sizes = std::rc::Rc::new(vec![size(px(0.0), row_height); entry_count]);
-        let view = cx.entity().clone();
+        let view = cx.entity();
         let cached_entries = self.cached_entries.clone();
         let cached_alloc = self.cached_total;
 

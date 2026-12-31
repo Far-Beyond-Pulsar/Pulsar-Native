@@ -208,7 +208,7 @@ fn everything_is_drawn_once_wherever_one_goes() {
 fn a_level_without_squares_plays_as_before() {
     let project = Project::new(20);
     let made = project.bake().squares;
-    let mut other = made.clone();
+    let mut other = made;
     other.from = 300.0;
     let mut plain = Play::new(&project, None);
     let mut foreign = Play::new(&project, Some(other));

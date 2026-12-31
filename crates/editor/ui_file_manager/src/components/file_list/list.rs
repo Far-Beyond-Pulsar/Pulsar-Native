@@ -194,7 +194,7 @@ pub(super) fn out_of_date_badge(name: &str, cx: &App) -> impl IntoElement {
     let selector = format!("out-of-date-{name}");
     h_flex()
         .id("out-of-date")
-        .debug_selector(move || selector.clone())
+        .debug_selector(move || selector)
         .gap_1()
         .px_1p5()
         .py_0p5()
@@ -310,7 +310,7 @@ pub(super) fn render_list_item(
             ifd.path.clone(),
             ifd.path.clone(),
             ifd.path.clone(),
-            ifd.path.clone(),
+            ifd.path,
         );
         row = row
             .on_drag_move(

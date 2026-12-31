@@ -424,7 +424,7 @@ impl EmbeddedGame {
         options.pipeline_build = pipeline_build;
         let renderer = SceneRenderer::new(
             device.clone(),
-            queue.clone(),
+            queue,
             &scene_store,
             width,
             height,
@@ -557,7 +557,7 @@ impl EmbeddedGame {
         // editor runs on the defaults, not on what the project saved.
         crate::standalone::load_project_settings(&project_root);
         let engine_ctx = engine_state::EngineContext::new();
-        engine_ctx.clone().set_global();
+        engine_ctx.set_global();
 
         // ── ECS tick loop + project setup ────────────────────────────────────
         let threads = std::thread::available_parallelism()
@@ -690,7 +690,7 @@ impl EmbeddedGame {
     /// back, the character put down where the free camera is. `false` with no
     /// character to leave.
     fn toggle_eject(&mut self) -> bool {
-        let control = self.session.tick_loop.control().clone();
+        let control = self.session.tick_loop.control();
         // The game decides how long its spectator flies.
         if control.is_spectating() {
             return false;

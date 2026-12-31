@@ -180,7 +180,7 @@ impl LevelEditorPanel {
                 plugin_manager::global()?
                     .try_read()
                     .and_then(|manager| manager.get_file_type_for_path(path).cloned())
-                    .map(|file_type| file_type.icon.clone())
+                    .map(|file_type| file_type.icon)
             });
         }
         cached.file = file;

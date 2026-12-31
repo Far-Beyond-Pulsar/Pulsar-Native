@@ -237,15 +237,15 @@ mod tests {
         assert_eq!(control.hdr(), None);
         assert_eq!(control.unfocused_frame_rate_cap(), 0);
         assert!(control.has_focus());
-        control.clone().set_vsync(false);
+        control.set_vsync(false);
         assert_eq!(control.vsync(), Some(false));
-        control.clone().set_vsync(true);
+        control.set_vsync(true);
         assert_eq!(control.vsync(), Some(true));
-        control.clone().set_hdr(true);
+        control.set_hdr(true);
         assert_eq!(control.hdr(), Some(true));
         control.forget_window_choices();
         assert_eq!((control.vsync(), control.hdr()), (None, None));
-        control.clone().set_unfocused_frame_rate_cap(30);
+        control.set_unfocused_frame_rate_cap(30);
         assert_eq!(control.unfocused_frame_rate_cap(), 30);
     }
 

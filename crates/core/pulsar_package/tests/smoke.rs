@@ -414,7 +414,7 @@ fn packaged_game_runs_from_a_clean_directory() {
         "shipped modules are binary"
     );
 
-    let mut loose = options.clone();
+    let mut loose = options;
     loose.out = work.path().join("out-loose");
     loose.loose = true;
     pulsar_package::package(&loose).expect("package (loose)");

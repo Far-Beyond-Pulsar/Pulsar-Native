@@ -376,7 +376,7 @@ impl ComponentHierarchyPanel {
             }),
             on_drop: Arc::new({
                 let object_id = self.object_id.clone();
-                let entity = notify_entity.clone();
+                let entity = notify_entity;
                 move |payload: ComponentDragPayload,
                       target_idx: &usize,
                       modifiers: &Modifiers,

@@ -223,7 +223,7 @@ mod tests {
         // The same level, loaded again.
         let (mut again, [earth_again, _, moon_again, _]) = world();
         set_time(&mut again, read.time);
-        assert!(put_back_frames(&mut again, read.clone()).is_empty());
+        assert!(put_back_frames(&mut again, read).is_empty());
         for _ in 0..2 {
             assert_eq!(frame_time(&again), frame_time(&first));
             for (first_owner, owner) in [(earth, earth_again), (moon, moon_again)] {

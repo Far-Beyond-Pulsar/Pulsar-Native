@@ -556,9 +556,7 @@ mod undo_redo_tests {
         state.scene.select_objects(&[b.clone(), a.clone()]);
         assert_eq!(mass_edit(&state, &a), MassEdit::All(vec![b.clone()]));
 
-        state
-            .scene
-            .select_objects(&[b.clone(), plain.clone(), a.clone()]);
+        state.scene.select_objects(&[b, plain, a.clone()]);
         assert_eq!(mass_edit(&state, &a), MassEdit::PrimaryOnly(3));
     }
 
@@ -700,7 +698,7 @@ mod undo_redo_tests {
         execute_command(
             &mut state,
             SceneCommand::SetComponentProperty {
-                id: id.clone(),
+                id: id,
                 class_name: "LightComponent".to_string(),
                 component_index: 0,
                 prop_name: "enabled".to_string(),
@@ -1182,7 +1180,7 @@ mod undo_redo_tests {
             },
             SceneCommand::ReparentObject {
                 id: display.clone(),
-                new_parent_id: Some(lamp.clone()),
+                new_parent_id: Some(lamp),
             },
         ];
         for command in refused {

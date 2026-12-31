@@ -141,7 +141,7 @@ mod tests {
         }
         let there = Runs {
             version: "9.9".into(),
-            ..here.clone()
+            ..here
         };
         let why = here.refuses(&there).unwrap_err();
         assert!(why.contains("engine 9.9 there"), "{why}");

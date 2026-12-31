@@ -893,7 +893,7 @@ pub(super) mod tests {
         let path = layout_path(&dir);
         std::fs::create_dir_all(path.parent().unwrap()).unwrap();
         let other = serde_json::json!({ "mystery": [1, 2, 3], "dock": null });
-        let file = serde_json::json!({ "version": 2, "windows": { "1": other.clone() } });
+        let file = serde_json::json!({ "version": 2, "windows": { "1": other } });
         std::fs::write(&path, file.to_string()).unwrap();
 
         write_slot(&path, PRIMARY_SLOT, &SavedWindowLayout::default()).unwrap();

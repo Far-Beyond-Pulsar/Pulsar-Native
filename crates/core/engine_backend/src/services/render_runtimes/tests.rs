@@ -503,7 +503,7 @@ fn a_destroyed_runtime_frees_its_renderer_even_while_it_is_still_held() {
     };
     let target = Arc::new(target);
     let handle = draw_with("unit: closed viewport", UpdateMode::Always, renderer());
-    handle.set_output(target.clone());
+    handle.set_output(target);
     eventually("it draws", || handle.frames() > 0);
     // As a view that outlives its tab would.
     let lingering = handle.renderer().clone();

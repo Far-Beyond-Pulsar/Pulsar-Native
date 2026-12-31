@@ -166,7 +166,7 @@ fn a_map_is_ordered_and_missing_keys_are_errors() {
     let outcome = Type::Tuple(vec![Type::Bool, Type::Int]);
     asm.function(
         "with",
-        vec![map.clone(), Type::Str, Type::Int],
+        vec![map, Type::Str, Type::Int],
         outcome.clone(),
         vec![Type::Bool, Type::Int, outcome],
         vec![
@@ -287,7 +287,7 @@ fn collections_compare_and_print() {
     );
     asm.function(
         "show",
-        vec![shown.clone()],
+        vec![shown],
         Type::Str,
         vec![Type::Str],
         vec![

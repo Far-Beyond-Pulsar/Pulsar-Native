@@ -359,7 +359,7 @@ impl SettingsScreen {
             .gap_1()
             .items_center()
             .child(AssetPicker::control(
-                picker.clone(),
+                picker,
                 SharedString::from(format!("game-{key}-picker")),
                 Corner::TopRight,
                 Button::new(SharedString::from(format!("game-{key}")))

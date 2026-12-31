@@ -172,7 +172,7 @@ fn reparenting_to_the_root_keeps_the_world_pose() {
     let world = &mut scene.world;
     let folder = objects::add_folder(world, "folder", None);
     objects::set_transform(world, &folder, Some([10.0, 0.0, 0.0]), None, None);
-    let item = objects::add_folder(world, "item", Some(folder.clone()));
+    let item = objects::add_folder(world, "item", Some(folder));
     objects::set_transform(world, &item, Some([1.0, 0.0, 0.0]), None, None);
     let entity = world.entity_for(&item).unwrap();
     assert_eq!(world_transform_of(world, entity).unwrap().position[0], 11.0);
@@ -226,7 +226,7 @@ fn restoring_a_reparent_puts_the_object_back_where_it_was() {
 
     history::restore_history_delta(world, &after, std::slice::from_ref(&item)).unwrap();
     let redone = objects::get_object(world, &item).unwrap();
-    assert_eq!(redone.parent, Some(folder.clone()));
+    assert_eq!(redone.parent, Some(folder));
     let entity = world.entity_for(&item).unwrap();
     let world_x = world_transform_of(world, entity).unwrap().position[0];
     assert!(

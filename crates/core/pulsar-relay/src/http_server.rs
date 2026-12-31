@@ -317,7 +317,7 @@ async fn create_session(
     info!("🔨 Creating session in session manager...");
     let session = state
         .sessions
-        .create_session(req.host_id.clone(), metadata)
+        .create_session(req.host_id, metadata)
         .map_err(|e| {
             error!("❌ Session creation failed: {}", e);
             ErrorResponse {
@@ -654,7 +654,7 @@ async fn notifications_websocket_handler(
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
 ) -> impl IntoResponse {
-    ws.on_upgrade(move |socket| state.notifications.clone().handle_websocket(socket))
+    ws.on_upgrade(move |socket| state.notifications.handle_websocket(socket))
 }
 
 async fn user_online_handler(

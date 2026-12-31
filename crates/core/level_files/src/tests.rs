@@ -647,7 +647,7 @@ fn an_interrupted_save_is_finished_or_never_was() {
     let mut changes = Changes::default();
     changes
         .write
-        .insert(inn.clone(), text.replace("\"Inn\"", "\"Tavern\""));
+        .insert(inn, text.replace("\"Inn\"", "\"Tavern\""));
     changes.delete.push(mill);
 
     // Not whole: the save did not begin.
@@ -1697,7 +1697,7 @@ fn what_has_no_place_is_in_no_region() {
     let project = split_town();
     let Read { level, split, .. } = read(&project.level).unwrap();
     let town = id_of(&level, "Town");
-    let placeless = HashSet::from([town.clone()]);
+    let placeless = HashSet::from([town]);
     let regions = regions_of(&level, RegionSize::DEFAULT, &placeless);
     assert_eq!(
         regions.keys().collect::<Vec<_>>(),
@@ -1860,7 +1860,7 @@ fn a_save_leaves_what_another_program_changed() {
     let list = level["objects"].as_array_mut().unwrap();
     list.retain(|it| it["name"] != "Lamp");
     let saved = save(&project, &mut split, &level, &[&lamp]);
-    let mut both = vec![inn.clone(), lamp.clone()];
+    let mut both = vec![inn, lamp.clone()];
     both.sort_unstable();
     assert_eq!(saved.conflicts, both);
     assert!(saved.header_conflict);
@@ -1957,7 +1957,7 @@ fn only_what_another_program_wrote_is_a_change() {
     let found = look(&split);
     assert_eq!(found.changed.len(), 1);
     assert_eq!(found.changed[0].descriptor.name, "Tavern");
-    assert_eq!(found.deleted, [town.clone()]);
+    assert_eq!(found.deleted, [town]);
     assert_eq!(found.unreadable.len(), 1);
     assert_eq!(found.unreadable[0].0, file(&lamp));
 

@@ -82,7 +82,7 @@ pub fn from_allocator_report(index: usize, report: &wgpu::AllocatorReport) -> Gp
         .iter()
         .map(|block| {
             let range = block.allocations.clone();
-            let slice = report.allocations.get(range.clone()).unwrap_or(&[]);
+            let slice = report.allocations.get(range).unwrap_or(&[]);
             GpuBlock {
                 size: block.size,
                 used: slice.iter().map(|a| a.size).sum(),

@@ -108,7 +108,7 @@ fn a_field_draws_a_held_value_until_it_is_discarded(cx: &mut TestAppContext) {
             .expect("attached");
     }
     let second = duplicate_and_select(&mut state.write(), &first).expect("copy");
-    let ids = [first.clone(), second.clone()];
+    let ids = [first, second];
     crate::scene_edit::objects::select_objects(&mut state.read().scene.world_mut(), &ids);
     state.write().batch_preview.on = true;
     let mut f = open_fixture_on(cx, state.clone());

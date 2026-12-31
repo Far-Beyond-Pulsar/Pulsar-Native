@@ -1224,7 +1224,7 @@ mod tests {
             );
         }
         // A code from the future is refused, as it always was.
-        let mut future = bytes.clone();
+        let mut future = bytes;
         future[4] = 3;
         assert!(CookedTexture::from_bytes(&future[..]).is_err());
     }

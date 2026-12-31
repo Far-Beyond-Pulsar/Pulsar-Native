@@ -164,7 +164,7 @@ fn tiles_drop_unresolvable_groups_with_their_bounds() {
             tab_group(&["gone.rs"]),
             tab_group(&["c.rs"]),
         ],
-        info: PanelInfo::tiles(metas.clone()),
+        info: PanelInfo::tiles(metas),
     };
     match resolve_tree(&mut Fake::default(), &tree).unwrap() {
         Plan::Tiles {

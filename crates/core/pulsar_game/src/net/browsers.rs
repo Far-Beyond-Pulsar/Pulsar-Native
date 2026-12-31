@@ -181,7 +181,7 @@ mod tests {
             )
         });
         write(&certificate, one.0.clone());
-        write(&key, one.1.clone());
+        write(&key, one.1);
         let (mut shown, first) = Shown::new(of).expect("they are read");
         assert!(shown.next().is_none(), "it is not due");
         let mut renew = || {
@@ -192,7 +192,7 @@ mod tests {
         // The certificate is there and its key not yet.
         write(&certificate, two.0.clone());
         assert_eq!(renew(), None);
-        write(&key, two.1.clone());
+        write(&key, two.1);
         let second = renew().expect("another");
         assert_ne!(second, first.hash());
     }

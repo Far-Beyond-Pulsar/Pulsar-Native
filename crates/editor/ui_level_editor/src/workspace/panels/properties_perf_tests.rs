@@ -730,7 +730,7 @@ fn sculpt_stamps_do_not_rebuild_the_properties_section(cx: &mut TestAppContext) 
     let state = scene_with_components(&[]);
     {
         let state = state.read();
-        let id = state.scene.selected_object().expect("selected").to_string();
+        let id = state.scene.selected_object().expect("selected");
         let mut world = state.scene.world_mut();
         for (class, value) in [
             (

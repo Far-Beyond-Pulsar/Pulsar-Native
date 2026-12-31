@@ -1041,7 +1041,7 @@ mod variable_tests {
             )
             .unwrap();
         let mut def = ClassDefinition {
-            id: entry.id.clone(),
+            id: entry.id,
             dir: class_dir,
             ..Default::default()
         };
