@@ -369,6 +369,23 @@ fn a_level_that_shows_itself_is_refused() {
     assert_eq!(members_of(&world, door).len(), 1);
 }
 
+/// A display that something generated, outside a shown level, has a map too; one
+/// inside a shown level has none.
+#[test]
+fn a_generated_display_is_listed() {
+    let dir = tempfile::tempdir().unwrap();
+    let level = write_level_with(dir.path(), "isle.level", "", SAVED_LIGHT);
+    level_files::split_into_regions(Path::new(&level), &level, |_| Default::default()).unwrap();
+    let mut world = World::new();
+    let maker = world.spawn_object(SpawnObject::new("maker")).unwrap();
+    let made = display_on(&mut world, "made", &level, [0.0; 3]);
+    pulsar_scene_model::level_instances::mark_member(&mut world, maker, made);
+    sync_level_instances(&mut world);
+    let listed = displays_in_regions(&world);
+    assert_eq!(listed.len(), 1);
+    assert_eq!(Some(listed[0].owner.as_str()), world.stable_id_of(made));
+}
+
 /// Two displays of a split level, one of them turned: each shows the regions
 /// that are chosen for it, and opening one reads only the files of that region.
 #[test]
@@ -433,9 +450,18 @@ fn a_split_sublevel_is_shown_in_regions() {
             (file, text)
         })
         .collect();
+    // The display may move and turn while a region of it is closed.
+    {
+        let mut moved = world.get_mut::<Transform>(first).unwrap();
+        moved.get_mut().position = [-700.0, 3.0, 40.0];
+        moved.get_mut().rotation = [0.0, 180.0, 0.0];
+    }
     choose_closed(&world, &first_id, &level, close(&[near]));
     sync_level_instances(&mut world);
-    assert!(member(&world, &first_id, "far").is_some(), "it opened");
+    let opened = member(&world, &first_id, "far").expect("it opened");
+    assert_eq!(world.parent_of(opened), Some(first));
+    let local = world.get::<Transform>(opened).unwrap().load().position;
+    assert_eq!(local, [9000.0, 0.0, 0.0], "in the sublevel's own ground");
     assert!(member(&world, &first_id, "hall").is_none());
     assert!(member(&world, &second_id, "far").is_none(), "only of one");
     for (file, text) in damaged {

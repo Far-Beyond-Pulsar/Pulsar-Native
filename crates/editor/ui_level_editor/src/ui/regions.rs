@@ -4,8 +4,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
-use engine_backend::scene::lock::SceneLockExt as _;
-use engine_backend::scene::sublevel_display::{self, DisplayRegions};
+use engine_backend::scene::sublevel_display::DisplayRegions;
 use gpui::{App, BackgroundExecutor, Window};
 use level_files::Region;
 use plugin_editor_api::undo::lock;
@@ -95,8 +94,7 @@ pub(crate) fn close(
     window.refresh();
 }
 
-/// Leave the regions `closed` of the sublevel `display` closed, or say why not,
-/// and remember that.
+/// Leave the regions `closed` of the sublevel `display` closed, or say why not.
 pub(crate) fn choose_sublevel(
     state: &StateArc,
     display: &DisplayRegions,
@@ -105,29 +103,10 @@ pub(crate) fn choose_sublevel(
     cx: &mut App,
 ) {
     let chosen = state.write().scene.choose_sublevel_regions(display, closed);
-    match chosen {
-        Ok(()) => remember_sublevels(state, cx),
-        Err(busy) => window.push_notification(Notification::warning(busy.text()), cx),
+    if let Err(busy) = chosen {
+        window.push_notification(Notification::warning(busy.text()), cx);
     }
     window.refresh();
-}
-
-/// The sublevels of the level open like this the next time.
-fn remember_sublevels(state: &StateArc, cx: &mut App) {
-    let state = state.read();
-    let project = engine_state::get_project_path();
-    let (Some(level), Some(project)) = (state.scene.current_scene.clone(), project) else {
-        return;
-    };
-    let shared = state.scene.shared_scene();
-    let write = async move {
-        let _remembers = REMEMBERS.lock();
-        let choices = sublevel_display::choices(&shared.read_traced().world);
-        if let Err(error) = regions::remember_sublevels(project.as_ref(), &level, choices) {
-            tracing::warn!("Which regions of sublevels are closed is not remembered: {error:#}");
-        }
-    };
-    cx.background_executor().spawn(write).detach();
 }
 
 /// Held while what is closed is read and remembered. Of two quick clicks the

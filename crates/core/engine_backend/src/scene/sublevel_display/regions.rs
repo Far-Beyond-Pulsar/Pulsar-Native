@@ -19,7 +19,7 @@ use pulsar_scene_model::Name;
 use pulsar_scenedb::{Entity, World};
 use serde::{Deserialize, Serialize};
 
-use super::{member_prefix, normalized, resolve, GamePaced, LevelInstanceState};
+use super::{is_from_file, member_prefix, normalized, resolve, GamePaced, LevelInstanceState};
 use crate::scene::runtime_level::{PreparedLevelFile, RuntimeLevel};
 
 /// The regions of one display that are left closed, and the level they are of:
@@ -388,7 +388,7 @@ pub fn openings(world: &World) -> Vec<Opening> {
 pub fn displays_in_regions(world: &World) -> Vec<DisplayRegions> {
     let mut all: Vec<DisplayRegions> = world
         .query::<&ShownRegions>()
-        .filter(|(owner, _)| world.get::<LevelInstanceMember>(*owner).is_none())
+        .filter(|(owner, _)| !is_from_file(world, *owner))
         .filter_map(|(owner, shown)| {
             let state = world
                 .get::<LevelInstanceState>(owner)

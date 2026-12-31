@@ -93,7 +93,37 @@ impl SceneDomain {
         }
         self.keep_selected(&selected);
         self.regions_changed();
+        self.remember_sublevel_choices();
         Ok(())
+    }
+
+    /// The sublevels of the level open like this the next time. It writes to the
+    /// disk on another thread.
+    fn remember_sublevel_choices(&self) {
+        let project = engine_state::get_project_path();
+        let (Some(level), Some(project)) = (self.current_scene.clone(), project) else {
+            return;
+        };
+        let shared = self.shared_scene();
+        let write = move || {
+            // Read here, so that of two quick changes the later one is kept
+            // whichever thread writes last.
+            let _order = REMEMBERS_SUBLEVELS.lock();
+            let choices = sublevel_display::choices(&shared.read_traced().world);
+            if let Err(error) = remember_sublevels(project.as_ref(), &level, choices) {
+                tracing::warn!(
+                    "Which regions of sublevels are closed is not remembered: {error:#}"
+                );
+            }
+        };
+        let thread = editor_task_queue::ThreadSpec::new(
+            "sublevel-regions",
+            editor_task_queue::ThreadRole::Io,
+        )
+        .owner("ui_level_editor");
+        if let Err(error) = editor_task_queue::spawn_thread(thread, write) {
+            tracing::warn!("Which regions of sublevels are closed is not remembered: {error}");
+        }
     }
 
     /// Why no region opens or closes now, if so.
@@ -544,9 +574,11 @@ pub(crate) fn remembered_sublevels(project: &Path, level: &Path) -> BTreeMap<Str
     remembered.unwrap_or_default()
 }
 
+static REMEMBERS_SUBLEVELS: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 /// Remember, for this user, that `choices` are closed in the sublevels of
 /// `level`. It writes to the disk.
-pub(crate) fn remember_sublevels(
+fn remember_sublevels(
     project: &Path,
     level: &Path,
     choices: BTreeMap<String, Choice>,
