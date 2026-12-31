@@ -148,7 +148,7 @@ jobs:
           persist-credentials: false
           path: pulsar/${{ inputs.plugin_dir }}
 
-      - uses: ./pulsar/.github/actions/setup-build
+      - uses: ./pulsar/.github/actions/setup-packages
       - uses: ./pulsar/.github/actions/setup-rust
         with:
           directory: pulsar

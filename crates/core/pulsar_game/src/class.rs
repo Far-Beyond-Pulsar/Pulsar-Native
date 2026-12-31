@@ -48,7 +48,7 @@ pulsar_plugins::inventory::submit! {
     }
 }
 
-pub use pulsar_class::code::{classes, export, CodeClass};
+pub use pulsar_class::code::{check, classes, export, CodeClass};
 pub use pulsar_macros::class;
 pub use pulsar_scenedb::component_methods as methods;
 

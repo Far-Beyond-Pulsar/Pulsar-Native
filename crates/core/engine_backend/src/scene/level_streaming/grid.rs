@@ -27,7 +27,7 @@ const SCENERY: Channel = Channel(1);
 const CHANGED_SCENERY: Channel = Channel(2);
 /// A cell in the world leaves when every source is this many times its range away, so one at the edge does not come
 /// and go. The value is a guess.
-const LEAVE_BEYOND: f64 = 1.15;
+pub(super) const LEAVE_BEYOND: f64 = 1.15;
 
 /// A body so near to something solid may touch it before the next step, metres, besides the way it goes: for what
 /// pushes it all of a sudden. A guess.

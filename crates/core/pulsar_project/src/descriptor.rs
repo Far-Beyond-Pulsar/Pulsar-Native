@@ -63,7 +63,8 @@ impl ProjectDescriptor {
         Ok(Self {
             name: string("name")?,
             version: string("version")?,
-            plugins: pulsar_plugins::ProjectPlugins::parse(text).map_err(SyncError::Descriptor)?,
+            plugins: pulsar_plugins::ProjectPlugins::parse(text)
+                .map_err(|error| SyncError::Descriptor(error.to_string()))?,
             dependencies,
         })
     }

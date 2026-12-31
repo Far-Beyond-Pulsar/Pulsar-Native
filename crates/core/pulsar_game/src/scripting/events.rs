@@ -541,6 +541,13 @@ impl ScriptEvents {
         self.lock_calls().len()
     }
 
+    /// Whether a handler call of `instance` waits for the next script phase.
+    pub fn has_pending_call(&self, instance: &str) -> bool {
+        self.lock_calls()
+            .iter()
+            .any(|call| &*call.instance == instance)
+    }
+
     fn lock_calls(&self) -> std::sync::MutexGuard<'_, Vec<PendingCall>> {
         self.calls.lock().unwrap_or_else(|p| p.into_inner())
     }
