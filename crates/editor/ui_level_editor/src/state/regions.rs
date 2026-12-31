@@ -38,6 +38,8 @@ pub enum RegionsBusy {
     Converted,
     /// This copy of a multi-user project is not synced with its session.
     NotSynced,
+    /// The host of the session lets this person only look.
+    ViewOnly,
 }
 
 impl RegionsBusy {
@@ -50,6 +52,7 @@ impl RegionsBusy {
             Self::Held => rust_i18n::t!("LevelEditor.Regions.Held"),
             Self::Converted => rust_i18n::t!("LevelEditor.Regions.Converted"),
             Self::NotSynced => rust_i18n::t!("LevelEditor.NotSynced"),
+            Self::ViewOnly => rust_i18n::t!("LevelEditor.ViewOnly"),
         }
         .into_owned()
     }

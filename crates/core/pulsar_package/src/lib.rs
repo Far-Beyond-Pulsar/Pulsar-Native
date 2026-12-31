@@ -401,7 +401,7 @@ pub fn pack_content(
     profile: BuildProfile,
     target: Option<&str>,
     on_event: &mut dyn FnMut(&PackEvent),
-    cancelled: &dyn Fn() -> bool,
+    cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<PackContentReport, PackageError> {
     let project = virtual_fs::canonicalize(project)
         .map_err(|e| PackageError::Project(format!("project {}: {e}", project.display())))?;

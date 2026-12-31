@@ -24,6 +24,7 @@ mod files;
 mod on_the_way;
 mod scenery;
 mod shared;
+mod squares;
 mod travel;
 
 mod unload;
