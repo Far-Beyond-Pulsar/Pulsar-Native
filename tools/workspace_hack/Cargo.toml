@@ -264,7 +264,7 @@ linkme = { version = "=0.3.40", default-features = false, features = [] }
 linkme-impl = { version = "=0.3.40", default-features = false, features = [] }
 litemap = { version = "=0.8.3", default-features = false, features = ["alloc"] }
 litrs = { version = "=1.1.0", default-features = false, features = [] }
-lock_api = { version = "=0.4.14", default-features = false, features = ["atomic_usize", "default"] }
+lock_api = { version = "=0.4.14", default-features = false, features = ["arc_lock", "atomic_usize", "default"] }
 log = { version = "=0.4.35", default-features = false, features = ["alloc", "kv", "kv_serde", "kv_std", "kv_unstable", "kv_unstable_serde", "kv_unstable_std", "serde", "serde_core", "std", "value-bag"] }
 loro = { version = "=1.21.4", default-features = false, features = ["counter", "default"] }
 loro-common = { version = "=1.21.2", default-features = false, features = ["counter", "serde_json"] }
@@ -321,7 +321,7 @@ ordered-float = { version = "=5.5.1", default-features = false, features = ["def
 owned_ttf_parser = { version = "=0.25.3", default-features = false, features = ["apple-layout", "default", "glyph-names", "gvar-alloc", "opentype-layout", "std", "variable-fonts"] }
 owo-colors = { version = "=4.4.2", default-features = false, features = [] }
 parking = { version = "=2.2.1", default-features = false, features = [] }
-parking_lot = { version = "=0.12.5", default-features = false, features = ["default"] }
+parking_lot = { version = "=0.12.5", default-features = false, features = ["arc_lock", "default"] }
 parking_lot_core = { path = "../../crates/third-party/parking_lot_core", default-features = false, features = [] }
 paste = { version = "=1.0.15", default-features = false, features = [] }
 pastey = { version = "=0.2.4", default-features = false, features = [] }
@@ -1186,7 +1186,7 @@ linkme = { version = "=0.3.40", default-features = false, features = [] }
 linkme-impl = { version = "=0.3.40", default-features = false, features = [] }
 litemap = { version = "=0.8.3", default-features = false, features = ["alloc"] }
 litrs = { version = "=1.1.0", default-features = false, features = [] }
-lock_api = { version = "=0.4.14", default-features = false, features = ["atomic_usize", "default"] }
+lock_api = { version = "=0.4.14", default-features = false, features = ["arc_lock", "atomic_usize", "default"] }
 log = { version = "=0.4.35", default-features = false, features = ["alloc", "kv", "kv_serde", "kv_std", "kv_unstable", "kv_unstable_serde", "kv_unstable_std", "serde", "serde_core", "std", "value-bag"] }
 loro = { version = "=1.21.4", default-features = false, features = ["counter", "default"] }
 loro-common = { version = "=1.21.2", default-features = false, features = ["counter", "serde_json"] }
@@ -1243,7 +1243,7 @@ ordered-float = { version = "=5.5.1", default-features = false, features = ["def
 owned_ttf_parser = { version = "=0.25.3", default-features = false, features = ["apple-layout", "default", "glyph-names", "gvar-alloc", "opentype-layout", "std", "variable-fonts"] }
 owo-colors = { version = "=4.4.2", default-features = false, features = [] }
 parking = { version = "=2.2.1", default-features = false, features = [] }
-parking_lot = { version = "=0.12.5", default-features = false, features = ["default"] }
+parking_lot = { version = "=0.12.5", default-features = false, features = ["arc_lock", "default"] }
 parking_lot_core = { path = "../../crates/third-party/parking_lot_core", default-features = false, features = [] }
 paste = { version = "=1.0.15", default-features = false, features = [] }
 pastey = { version = "=0.2.4", default-features = false, features = [] }
