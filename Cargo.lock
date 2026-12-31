@@ -4440,6 +4440,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "example_scene"
+version = "0.1.0"
+dependencies = [
+ "glam 0.33.12",
+ "helio",
+ "helio-core",
+ "helio-light-api",
+ "helio-light-host",
+ "helio-mats",
+ "helio-mesh-api",
+ "helio-mesh-host",
+ "helio-presets",
+ "image",
+ "log",
+ "pollster 1.0.3",
+ "scenedb-inspector-agent",
+ "scenedb_api",
+ "wgpu",
+]
+
+[[package]]
 name = "exr"
 version = "1.74.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4789,6 +4810,7 @@ name = "fog-examples"
 version = "0.1.0"
 dependencies = [
  "env_logger",
+ "example_scene",
  "glam 0.33.12",
  "helio",
  "helio-core",
