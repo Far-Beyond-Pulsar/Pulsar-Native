@@ -730,8 +730,8 @@ pub fn fallback_pipeline() -> Option<String> {
 
 /// The pipeline a plugin that ships pipelines offers for a role a kind of
 /// content needs (`"world2d"`: a 2D world's), by the role's name. The engine
-/// names no role: the plugin that needs one asks for it
-/// ([`pipeline_for_role`]), the plugin that ships pipelines answers.
+/// names one role, [`NEW_LEVEL_ROLE`]; for any other, the plugin that needs one
+/// asks for it ([`pipeline_for_role`]). The plugin that ships pipelines answers.
 pub struct RolePipeline {
     /// The package that submitted it (`pulsar_plugins::origin!()`).
     pub origin: &'static str,
@@ -758,6 +758,12 @@ impl pulsar_plugins::Contribution for RolePipeline {
 }
 
 pulsar_plugins::registration!(RolePipeline);
+
+/// The role of the pipeline that a new level starts with on this device. A
+/// plugin that offers none leaves a new level as it was before the role
+/// existed. The level's file names the pipeline from then on, so the level
+/// looks the same on every device.
+pub const NEW_LEVEL_ROLE: &str = "new_level";
 
 /// The pipeline an enabled plugin offers for `role`, if any does.
 pub fn pipeline_for_role(role: &str) -> Option<String> {
