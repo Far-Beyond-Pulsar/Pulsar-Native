@@ -45,6 +45,70 @@ fn place(state: &mut LevelEditorState, id: &str, at: glam::Vec3, scale: [f32; 3]
     );
 }
 
+fn on_picture(renderer: &HelioRenderer, at: glam::Vec3) -> glam::Vec2 {
+    let at = renderer.project_world_point(at.as_dvec3());
+    glam::Vec2::from(at.expect("in front of the camera"))
+}
+
+/// Whether a still frame has holes in the screen whose corners are `corners`.
+fn shows_holes(harness: &Harness, renderer: &mut HelioRenderer, corners: [glam::Vec3; 2]) -> bool {
+    let frame = harness.still_frames(renderer, 8);
+    let [least, most] = corners.map(|corner| on_picture(renderer, corner));
+    let width = frame.depth_width as usize;
+    let nearest = frame.depth.iter().copied().fold(0.0, f32::max);
+    let behind: Vec<bool> = frame
+        .depth
+        .iter()
+        .enumerate()
+        .filter(|(i, _)| {
+            let at = glam::vec2((i % width) as f32, (i / width) as f32) / width as f32;
+            at.cmpge(least).all() && at.cmple(most).all()
+        })
+        .map(|(_, &depth)| depth_differs(depth, nearest))
+        .collect();
+    let holes = behind.iter().filter(|&&behind| behind).count();
+    holes * 8 > behind.len() && holes < behind.len()
+}
+
+/// The texels of the still wall and of the screen before it, each held to its
+/// motion: none, and `step` of the picture's width.
+fn motions(harness: &Harness, renderer: &HelioRenderer, step: glam::Vec2) -> (usize, usize) {
+    let depth = renderer.debug_depth_texture().expect("the depth");
+    let width = depth.width() as f32;
+    let depth = bytemuck_f32(&harness.read_texture(depth, wgpu::TextureAspect::DepthOnly));
+    let motion = motion_texels(harness, renderer);
+    assert_eq!(motion.len(), depth.len());
+    let expected = step * width;
+
+    // By depth: the wall's is the smaller of the two under reversed Z.
+    let wall_depth = depth
+        .iter()
+        .copied()
+        .filter(|&d| d > 0.0)
+        .fold(f32::MAX, f32::min);
+    let (mut on_wall, mut on_screen) = (0, 0);
+    for (&d, texel) in depth.iter().zip(&motion).filter(|(d, _)| **d > 0.0) {
+        let moved = glam::vec2(texel[0], texel[1]);
+        let own = texel[3] as u32 & 1 != 0;
+        if d < wall_depth * 1.2 {
+            on_wall += 1;
+            assert!(
+                !own || moved.length() < 0.05,
+                "the still wall moves by {moved}"
+            );
+        } else {
+            on_screen += 1;
+            assert!(own, "the screen is marked as still");
+            // The face's thickness is within a hundredth of its distance.
+            assert!(
+                (moved - expected).length() < 0.05,
+                "the screen moves by {moved}, not {expected}"
+            );
+        }
+    }
+    (on_wall, on_screen)
+}
+
 /// A screen passes in front of a still wall. Through its holes the wall keeps
 /// its own (no) motion; the solid parts have the screen's. A see-through pane
 /// writes no motion over the wall at all.
@@ -95,41 +159,14 @@ fn a_moving_screens_holes_keep_the_motion_of_what_shows_through() {
         let mut renderer = harness.renderer(&state);
         renderer.editor_mailbox().set_viewport_grid(false);
 
-        let on_picture = |renderer: &HelioRenderer, at: glam::Vec3| {
-            let at = renderer.project_world_point(at.as_dvec3());
-            glam::Vec2::from(at.expect("in front of the camera"))
-        };
         // The screen's material builds in the background: until its holes show.
         let half = radius / 3.0f32.sqrt();
         let corner = glam::vec3(-0.9 * half, 0.9 * half, 0.0);
         let waiting = std::time::Instant::now();
-        loop {
-            let frame = harness.still_frames(&mut renderer, 8);
-            frame.dump(&format!("masked_motion_{glass}"));
-            let (least, most) = (
-                on_picture(&renderer, start + corner),
-                on_picture(&renderer, start - corner),
-            );
-            let width = frame.depth_width as usize;
-            let nearest = frame.depth.iter().copied().fold(0.0, f32::max);
-            let behind: Vec<bool> = frame
-                .depth
-                .iter()
-                .enumerate()
-                .filter(|(i, _)| {
-                    let at = glam::vec2((i % width) as f32, (i / width) as f32) / width as f32;
-                    at.cmpge(least).all() && at.cmple(most).all()
-                })
-                .map(|(_, &depth)| depth_differs(depth, nearest))
-                .collect();
-            let holes = behind.iter().filter(|&&behind| behind).count();
-            if glass || (holes * 8 > behind.len() && holes < behind.len()) {
-                break;
-            }
+        while !shows_holes(&harness, &mut renderer, [start + corner, start - corner]) && !glass {
             assert!(
                 waiting.elapsed() < std::time::Duration::from_secs(120),
-                "the screen's holes never showed: {holes} of {} texels",
-                behind.len()
+                "the screen's holes never showed"
             );
         }
 
@@ -149,40 +186,9 @@ fn a_moving_screens_holes_keep_the_motion_of_what_shows_through() {
                 .poll(wgpu::PollType::wait_indefinitely())
                 .unwrap();
         }
-        let depth = renderer.debug_depth_texture().expect("the depth");
-        let width = depth.width() as f32;
-        let depth = bytemuck_f32(&harness.read_texture(depth, wgpu::TextureAspect::DepthOnly));
-        let motion = motion_texels(&harness, &renderer);
-        assert_eq!(motion.len(), depth.len());
         let end = start + step * 4.0;
-        let expected = (on_picture(&renderer, end) - on_picture(&renderer, end - step)) * width;
-
-        // By depth: the wall's is the smaller of the two under reversed Z.
-        let wall_depth = depth
-            .iter()
-            .copied()
-            .filter(|&d| d > 0.0)
-            .fold(f32::MAX, f32::min);
-        let (mut on_wall, mut on_screen) = (0, 0);
-        for (&d, texel) in depth.iter().zip(&motion).filter(|(d, _)| **d > 0.0) {
-            let moved = glam::vec2(texel[0], texel[1]);
-            let own = texel[3] as u32 & 1 != 0;
-            if d < wall_depth * 1.2 {
-                on_wall += 1;
-                assert!(
-                    !own || moved.length() < 0.05,
-                    "glass {glass}: the still wall moves by {moved}"
-                );
-            } else {
-                on_screen += 1;
-                assert!(own, "the screen is marked as still");
-                // The face's thickness is within a hundredth of its distance.
-                assert!(
-                    (moved - expected).length() < 0.05,
-                    "the screen moves by {moved}, not {expected}"
-                );
-            }
-        }
+        let moved = on_picture(&renderer, end) - on_picture(&renderer, end - step);
+        let (on_wall, on_screen) = motions(&harness, &renderer, moved);
         println!("glass {glass}: {on_wall} texels of the wall, {on_screen} of the screen");
         assert!(on_wall > 1000, "the wall shows");
         assert_eq!(on_screen == 0, glass, "only a solid screen is in the depth");
