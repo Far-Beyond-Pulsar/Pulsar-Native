@@ -1,7 +1,7 @@
 //! The editor tabs open in the window's centre: the live list, and the snapshot
 //! of it that the AI tools read from their own threads.
 
-use gpui::{AnyWindowHandle, App, AppContext as _, Entity, Window};
+use gpui::{App, Entity, Window};
 use serde_json::json;
 use std::sync::{Arc, LazyLock, RwLock};
 use ui::dock::{DockArea, DockPlacement, PanelView, TabPanel};
@@ -51,30 +51,6 @@ pub(super) fn activate(
         tabs.set_active_tab(open.local_ix, window, cx)
     });
     true
-}
-
-/// [`activate`] in the editor window `window`, whose dock is `dock`, then bring
-/// the snapshot up to date. The chat, the tool panel and the MCP server all
-/// switch tabs through it.
-pub(super) fn activate_in(
-    window: AnyWindowHandle,
-    dock: &Entity<DockArea>,
-    index: usize,
-    cx: &mut App,
-) -> Result<(), String> {
-    let activated = cx
-        .update_window(window, |_root, window, cx| {
-            activate(dock, index, window, cx)
-        })
-        .map_err(|error| format!("could not update the editor window: {error}"))?;
-    refresh_snapshot(dock, cx);
-    if activated {
-        Ok(())
-    } else {
-        Err(format!(
-            "no open editor has index {index}; query_open_editors lists them"
-        ))
-    }
 }
 
 #[derive(Clone, Debug)]

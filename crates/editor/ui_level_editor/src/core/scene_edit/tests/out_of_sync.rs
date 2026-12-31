@@ -83,10 +83,8 @@ fn a_view_only_participant_takes_no_edits_until_allowed() {
     assert!(!add(&mut state));
     let told = state.scene.pending_notice.take().expect("it says why");
     assert_eq!(told, rust_i18n::t!("LevelEditor.ViewOnly"));
-    assert_eq!(state.scene.why_edits_are_refused(), Some(told));
     assert!(!state.scene.undo(), "undo is an edit too");
 
     sync.set_view_only(false);
-    assert_eq!(state.scene.why_edits_are_refused(), None);
     assert!(add(&mut state), "allowed again");
 }

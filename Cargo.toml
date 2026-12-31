@@ -1110,7 +1110,7 @@ rust-embed = { version = "8", features = ["interpolate-folder-path", "include-ex
 crossbeam-channel = "0.5"
 # `https` is optional since 0.21: without it no `https://` remote can be reached
 # ("there is no TLS stream available"), so fetch and push in the Git panel fail.
-git2 = { version = "0.21", features = ["https"] }
+git2 = { version = "0.22", features = ["https"] }
 walkdir = "2.4"
 globset = "0.4"
 rfd = "0.17"
@@ -1186,7 +1186,7 @@ similar = "3"
 # Its connections use the TLS provider they are given; Ring is for its own tokens. With `rustls-aws-lc-rs`
 # it calls AWS-LC's C code directly, which the shared libraries do not export, and nothing links.
 quinn = "0.11"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 # Compact binary script modules (#852). Already in the tree through gpui-ce;
 # the VM uses its native derive (not serde), see pulsar_script_module::module.
 bincode = { version = "2", default-features = false, features = ["std", "derive"] }

@@ -152,8 +152,8 @@ pub mod possession;
 // hosts' camera selection).
 pub mod view_target;
 
-// Where a player in a headset looks from.
-pub mod head_view;
+// Where the player looks from, when only the host knows it.
+pub mod host_view;
 
 // The one pulsar_core::GameTime <-> pulsar_scenedb::GameTime seam
 pub mod time;

@@ -125,12 +125,25 @@ impl AgentChatPanel {
         target_index: usize,
         cx: &mut Context<Self>,
     ) -> Result<(), String> {
-        crate::app::open_editors::activate_in(
-            self.parent_window_handle,
-            &self.dock_area,
-            target_index,
-            cx,
-        )
+        let dock = self.dock_area.clone();
+        let update_result = cx.update_window(self.parent_window_handle, |_root, window, cx| {
+            crate::app::open_editors::activate(&dock, target_index, window, cx)
+        });
+
+        match update_result {
+            Ok(true) => {
+                self.refresh_open_editor_snapshot(cx);
+                Ok(())
+            }
+            Ok(false) => Err(format!(
+                "ActivateOpenEditor index out of range: {}",
+                target_index
+            )),
+            Err(err) => Err(format!(
+                "Failed to update parent window during ActivateOpenEditor: {}",
+                err
+            )),
+        }
     }
 }
 
