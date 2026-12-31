@@ -93,6 +93,7 @@ fn the_nodes_save_overwrite_load_and_delete() {
     call(&game, "back", "one");
     game.tick_once();
     game.process_level_requests().unwrap();
+    game.tick_once();
     assert_eq!(coins(&game), 6, "the newer save");
 
     call(&game, "erase", "one");

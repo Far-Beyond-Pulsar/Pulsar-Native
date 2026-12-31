@@ -392,7 +392,8 @@ fn decode(bytes: &[u8]) -> Result<(SlotInfo, SaveData), SaveError> {
     let damaged = |what: String| SaveError::Damaged(what);
     let header = header(bytes)?;
     let rest = &bytes[HEADER..];
-    if rest.len() as u64 != header.info as u64 + header.body {
+    // Any number may stand there in a damaged file.
+    if (header.info as u64).checked_add(header.body) != Some(rest.len() as u64) {
         return Err(damaged("it is cut short".into()));
     }
     let (info, body) = rest.split_at(header.info);
