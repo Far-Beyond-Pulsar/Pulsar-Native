@@ -4,6 +4,7 @@
 //! UI thread. Calls that can finish out of order (refreshes, history pages,
 //! diffs) carry a generation number so a stale answer is dropped.
 
+use crate::commit_search;
 use crate::history::{self, COMMIT_PAGE, DiffTarget, DiffTexts};
 use crate::tree::{TreeItem, build_tree};
 use crate::{
@@ -107,6 +108,7 @@ impl GitManager {
         self.changes_list = ListState::default();
         self.collapsed_changes.clear();
         self.commits.clear();
+        self.search_texts = Default::default();
         self.graph = history::GraphBuilder::default();
         self.graph_lanes = 1;
         self.commits_loading = false;
@@ -296,6 +298,7 @@ impl GitManager {
     pub(crate) fn reload_history(&mut self, cx: &mut Context<Self>) {
         self.history_generation = self.history_generation.wrapping_add(1);
         self.commits.clear();
+        self.search_texts = Default::default();
         self.graph = history::GraphBuilder::default();
         self.graph_lanes = 1;
         self.commit_matches = self.commit_matches.as_ref().map(|_| Rc::new(Vec::new()));
@@ -351,45 +354,17 @@ impl GitManager {
         for commit in &commits {
             self.graph_lanes = self.graph_lanes.max(commit.graph.lane_count);
         }
+        std::sync::Arc::make_mut(&mut self.search_texts)
+            .extend(commits.iter().map(commit_search::text));
         self.commits.extend(commits);
         self.rebuild_commit_matches();
     }
 
     /// Commits matching every word of the filter, as indices into `commits`.
     pub(crate) fn rebuild_commit_matches(&mut self) {
-        let words: Vec<String> = self
-            .commit_filter
-            .split_whitespace()
-            .map(str::to_lowercase)
-            .collect();
-        if words.is_empty() {
-            self.commit_matches = None;
-            return;
-        }
-        let matches = self
-            .commits
-            .iter()
-            .enumerate()
-            .filter(|(_, commit)| {
-                let haystack = format!(
-                    "{} {} {} {} {}",
-                    commit.summary,
-                    commit.author,
-                    commit.email,
-                    commit.hash,
-                    commit
-                        .refs
-                        .iter()
-                        .map(|r| r.name.as_str())
-                        .collect::<Vec<_>>()
-                        .join(" ")
-                )
-                .to_lowercase();
-                words.iter().all(|word| haystack.contains(word))
-            })
-            .map(|(index, _)| index)
-            .collect();
-        self.commit_matches = Some(Rc::new(matches));
+        let words = commit_search::words(&self.commit_filter);
+        self.commit_matches = (!words.is_empty())
+            .then(|| Rc::new(commit_search::matches(&self.search_texts, &words)));
     }
 
     pub(crate) fn set_commit_filter(&mut self, text: String, cx: &mut Context<Self>) {
@@ -403,13 +378,43 @@ impl GitManager {
             self.commit_filter_wait = None;
             self.apply_commit_filter(cx);
         } else {
-            self.commit_filter_wait =
-                Some(after_pause(TYPING_PAUSE, cx, Self::apply_commit_filter));
+            self.commit_filter_wait = Some(after_pause(TYPING_PAUSE, cx, Self::search_commits));
         }
     }
 
     fn apply_commit_filter(&mut self, cx: &mut Context<Self>) {
         self.rebuild_commit_matches();
+        self.commit_matches_changed(cx);
+    }
+
+    /// Searches a long history away from the UI thread. Dropping the task, as
+    /// the next key does, drops its answer.
+    fn search_commits(&mut self, cx: &mut Context<Self>) {
+        let words = commit_search::words(&self.commit_filter);
+        if words.is_empty() {
+            return self.apply_commit_filter(cx);
+        }
+        let texts = self.search_texts.clone();
+        let history = self.history_generation;
+        self.commit_filter_wait = Some(cx.spawn(async move |this, cx| {
+            let searched = texts.len();
+            let matches = cx
+                .background_executor()
+                .spawn(async move { commit_search::matches(&texts, &words) })
+                .await;
+            let _ = this.update(cx, |gm, cx| {
+                // Commits that came in meanwhile are searched with the rest.
+                if gm.history_generation == history && gm.search_texts.len() == searched {
+                    gm.commit_matches = Some(Rc::new(matches));
+                    gm.commit_matches_changed(cx);
+                } else {
+                    gm.apply_commit_filter(cx);
+                }
+            });
+        }));
+    }
+
+    fn commit_matches_changed(&mut self, cx: &mut Context<Self>) {
         // A filter searches the whole history, not only the pages read so far.
         if self.commit_matches.is_some() {
             self.load_more_commits(cx);
