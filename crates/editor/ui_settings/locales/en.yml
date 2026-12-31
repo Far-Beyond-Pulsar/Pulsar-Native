@@ -7,6 +7,11 @@ Settings.TempFiles.DeleteAll: "Permanently clear %{selection}?"
 Settings.TempFiles.AllFolders: "all project temp folders"
 Settings.TempFiles.Delete: "Delete files"
 
+# Disk Usage confirmation
+Settings.DiskUsage.Title: "Clear generated files?"
+Settings.DiskUsage.Clear: "Delete the generated files in %{folder}? The engine makes them again when they are needed."
+Settings.DiskUsage.Delete: "Delete files"
+
 # "Reset all" in the list of changed settings
 Settings.ResetAll.Button: "Reset all"
 Settings.ResetAll.Tooltip: "Put every setting in this list back to its default"

@@ -32,6 +32,7 @@
 use installed_plugins as _;
 
 use pulsar_reflection::{REGISTRY, RUNTIME_TYPE_REGISTRY};
+use pulsar_scene_model::level_version::check_level_version;
 use pulsar_scenedb::World;
 use pulsar_world_registry::hydrate_world_component_for_class;
 use serde_json::Value;
@@ -174,6 +175,9 @@ fn print_record_migrations(records: &pulsar_class::records::RecordMigrations) {
     for (object, class, fields) in &records.retired_fields {
         println!("  retired fields removed: {object} ({class}) {fields:?}");
     }
+    for (object, class, version) in &records.upgraded {
+        println!("  component data upgraded from version {version}: {object} ({class})");
+    }
 }
 
 /// The project a level belongs to: the first ancestor with `src/classes`.
@@ -229,6 +233,11 @@ fn migrate_file(path: &Path, project: Option<&Path>) -> Result<(), String> {
     if level_files::is_split(&root) {
         // Its objects are not in this file, and one backup would not do.
         return Err("this level has a file per object: in the editor, use Project, Convert to One File first".into());
+    }
+
+    // A newer engine's level would lose what only that engine knows.
+    if let Some(version) = root.get("version").and_then(Value::as_str) {
+        check_level_version(version)?;
     }
 
     let backup_path = backup_path_for(path);

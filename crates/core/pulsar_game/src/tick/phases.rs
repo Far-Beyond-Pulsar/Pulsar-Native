@@ -285,8 +285,9 @@ impl TickLoop {
                 .and_then(|presentation| presentation.input_passthrough())
         };
         self.control.set_input_locked(
-            pulsar_world_registry::pulsar_scene_model::presentation::get(&store.world)
-                .is_some_and(|presentation| presentation.input_locked()),
+            pulsar_world_registry::pulsar_scene_model::presentation::get(&store.world).is_some_and(
+                |presentation| presentation.input_locked() || presentation.game_paused(),
+            ),
         );
         match held {
             Some(passthrough) => {

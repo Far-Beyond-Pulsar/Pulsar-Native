@@ -84,6 +84,9 @@ pub fn validate_constructor_arity(name: &str, params: &[TypeAstNode]) -> Result<
     Ok(())
 }
 
+/// The `*.trait.json` `schemaVersion` this engine reads and writes.
+pub const TRAIT_SCHEMA_VERSION: u32 = 1;
+
 /// Validates a type AST node
 pub fn validate_ast_node(node: &TypeAstNode, index: &TypeIndex) -> Result<()> {
     match node {
@@ -234,6 +237,13 @@ pub fn validate_enum(asset: &EnumAsset, index: &TypeIndex) -> Result<()> {
 
 /// Validates a trait asset
 pub fn validate_trait(asset: &TraitAsset, index: &TypeIndex) -> Result<()> {
+    // Saving one a newer engine wrote would lose what only that engine knows.
+    if asset.schema_version > TRAIT_SCHEMA_VERSION {
+        return Err(TypeSystemError::Validation(format!(
+            "it was saved by a newer Pulsar (trait schema {}; this one reads up to {TRAIT_SCHEMA_VERSION})",
+            asset.schema_version
+        )));
+    }
     validate_name(&asset.name)?;
     validate_no_collision(index, &asset.name, Some(TypeKind::Trait))?;
 
