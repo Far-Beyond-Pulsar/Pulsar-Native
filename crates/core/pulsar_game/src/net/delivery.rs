@@ -175,6 +175,8 @@ pub(super) struct Delivery {
     about: Option<ServerStatus>,
     /// Somebody came, left or said who they are since [`Shown::who`].
     is_who_new: bool,
+    /// Players not let in.
+    turned_away: u64,
 }
 
 /// The time since `since`, which becomes now.
@@ -243,6 +245,7 @@ impl Delivery {
             refused_us: 0,
             about: None,
             is_who_new: false,
+            turned_away: 0,
         }
     }
 
@@ -523,6 +526,7 @@ impl Delivery {
                 .collect();
         }
         shown.stats.traffic = self.host.traffic();
+        shown.stats.turned_away = self.turned_away;
         if sent {
             shown.stats.sends += 1;
             shown.stats.busy += self.times.network();
@@ -573,7 +577,13 @@ impl Delivery {
         }
     }
 
+    /// Not let a player in.
     fn turn_away(&mut self, id: u32, reason: &str) {
+        self.turned_away += 1;
+        self.send_away(id, reason);
+    }
+
+    fn send_away(&mut self, id: u32, reason: &str) {
         let reason = reason.to_owned();
         let refused = encode(&ServerMessage::Refused { reason });
         self.host.send(id, Channel::Main, &refused);
@@ -626,7 +636,7 @@ impl Delivery {
             reason = "You were removed from the game".to_owned();
         }
         tracing::info!(player = id, identity, reason, for_good, "Player removed");
-        self.turn_away(id, &reason);
+        self.send_away(id, &reason);
     }
 
     fn turn_away_for_version(&mut self, id: u32) {
@@ -667,7 +677,7 @@ impl Delivery {
                     **other != id && player.identity.as_ref() == Some(&identity)
                 });
                 for other in others.map(|(other, _)| *other).collect::<Vec<_>>() {
-                    self.turn_away(other, "You joined again from somewhere else");
+                    self.send_away(other, "You joined again from somewhere else");
                 }
             }
             None => self.turn_away(id, failure::NO_PROOF),

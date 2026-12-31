@@ -7,7 +7,7 @@ use std::time::Instant;
 
 use pulsar_settings::project::multiplayer as keys;
 
-use super::host::ZONE_IN_WORLD;
+use super::host::{REPORT_EVERY, ZONE_IN_WORLD};
 use super::stop::stop_signal_and_lines;
 use super::{ServerOptions, STATUS_EVERY};
 use crate::net::door::Command;
@@ -216,6 +216,7 @@ pub(super) fn run_gateway(
         admitted.map_err(|error| format!("browsers cannot join: {error}"))?;
     }
     let mut status = Instant::now() + STATUS_EVERY;
+    let mut report = Instant::now();
     while !stop.load(Ordering::Relaxed) {
         if !gateway.step() {
             return Err("The network thread ended".to_owned());
@@ -224,13 +225,20 @@ pub(super) fn run_gateway(
             let said = Command::read(&line).and_then(|command| gateway.obey(command));
             super::answer(&line, said);
         }
+        if Instant::now() >= report {
+            gateway.report();
+            report = Instant::now() + REPORT_EVERY;
+        }
         if Instant::now() >= status {
             let now = gateway.status();
+            let load = gateway.load();
             tracing::info!(
                 zones = now.zones,
                 of = now.of,
                 players = now.players,
                 objects = now.objects,
+                queued_bytes = load.queued_bytes,
+                turned_away = load.turned_away,
                 "Status"
             );
             status = Instant::now() + STATUS_EVERY;

@@ -4,6 +4,7 @@
 //! ([`crate::zones::moves`]). It never holds up the game.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::Arc;
 use std::time::Duration;
@@ -53,6 +54,7 @@ pub(super) struct ZoneWire {
     met: BTreeMap<Zone, u64>,
     from_gateways: Receiver<(u8, GatewayHeard)>,
     to_gateways: Sender<(u8, Says)>,
+    refused: Arc<AtomicU64>,
 }
 
 impl Wire for ZoneWire {
@@ -80,6 +82,10 @@ impl Wire for ZoneWire {
     fn say_to_gateway(&mut self, to: u8, says: Says) {
         let _ = self.to_gateways.send((to, says));
     }
+
+    fn refused(&self) -> u64 {
+        self.refused.load(Ordering::Relaxed)
+    }
 }
 
 struct Worker {
@@ -106,6 +112,7 @@ impl Post {
         let (say, words) = channel();
         let (gateways_say, from_gateways) = channel();
         let (to_gateways, for_gateways) = channel();
+        let refused = Arc::clone(&links.refused);
         let worker = Worker {
             me,
             links,
@@ -135,6 +142,7 @@ impl Post {
                 met,
                 from_gateways,
                 to_gateways,
+                refused,
             }),
             thread,
         })

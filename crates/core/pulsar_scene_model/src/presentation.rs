@@ -16,8 +16,9 @@
 //! * the newest [`SubtitleLine`] is the one shown;
 //! * the newest [`LoadingScreenShown`] is the one shown, over the world and
 //!   over the screen widgets it does not name;
-//! * game time runs at the product of every [`TimeDilation`], and stands still
-//!   while the game is [paused](Presentation::set_game_paused).
+//! * game time runs at the product of every [`TimeDilation`] and the game's own
+//!   [factor](Presentation::set_game_time_scale), and stands still while the
+//!   game is [paused](Presentation::set_game_paused).
 //!
 //! Game time is what the tick hands to systems, components, scripts and the
 //! renderer's animation clock. A director that must not slow with it reads
@@ -106,6 +107,8 @@ struct State {
     unscaled_delta: f32,
     unscaled_elapsed: f64,
     game_paused: bool,
+    /// `None` is 1.
+    game_time_scale: Option<f32>,
 }
 
 impl State {
@@ -335,7 +338,21 @@ impl Presentation {
     /// The factor game time runs at.
     pub fn time_scale(&self) -> f32 {
         let state = lock(&self.0);
-        factor_of(state.dilations.iter().map(|(_, f)| f).product())
+        let dilated: f32 = state.dilations.iter().map(|(_, f)| f).product();
+        factor_of(dilated * state.game_time_scale.unwrap_or(1.0))
+    }
+
+    /// The factor the game set itself (`game::set_time_scale`), without what
+    /// any [`TimeDilation`] adds.
+    pub fn game_time_scale(&self) -> f32 {
+        lock(&self.0).game_time_scale.unwrap_or(1.0)
+    }
+
+    /// Run game time at `factor`, limited to [`MIN_TIME_SCALE`] to
+    /// [`MAX_TIME_SCALE`]; one that is not finite is 1. Not a guard: it holds
+    /// until it is called again, a level ends or the session does.
+    pub fn set_game_time_scale(&self, factor: f32) {
+        lock(&self.0).game_time_scale = Some(factor_of(factor));
     }
 
     /// Whether the game has paused itself (`game::set_paused`). Ticks go on,
@@ -375,6 +392,7 @@ impl Presentation {
         state.hud.clear();
         state.dilations.clear();
         state.game_paused = false;
+        state.game_time_scale = None;
         state.subtitles.clear();
         state.subtitle_revision += 1;
         state.loading.clear();
@@ -453,6 +471,28 @@ mod tests {
         drop(slow);
         drop(slower);
         assert_eq!(p.time_scale(), 1.0);
+    }
+
+    #[test]
+    fn the_games_own_factor_multiplies_with_dilations_until_reset() {
+        let p = Presentation::default();
+        let _slow = p.dilate_time(0.5);
+        p.set_game_time_scale(0.5);
+        assert_eq!((p.time_scale(), p.game_time_scale()), (0.25, 0.5));
+        for (asked, held) in [
+            (-2.0, MIN_TIME_SCALE),
+            (0.0, MIN_TIME_SCALE),
+            (1.0e9, MAX_TIME_SCALE),
+            (f32::NAN, 1.0),
+            (f32::INFINITY, 1.0),
+            (f32::NEG_INFINITY, 1.0),
+        ] {
+            p.set_game_time_scale(asked);
+            assert_eq!(p.game_time_scale(), held, "{asked}");
+        }
+        p.set_game_time_scale(3.0);
+        p.reset();
+        assert_eq!((p.time_scale(), p.game_time_scale()), (1.0, 1.0));
     }
 
     #[test]

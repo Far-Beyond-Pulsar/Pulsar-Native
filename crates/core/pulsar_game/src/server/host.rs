@@ -29,7 +29,7 @@ use crate::zones::world::WorldFile;
 use crate::zones::Zone;
 
 /// How often it says how it does.
-const REPORT_EVERY: Duration = Duration::from_secs(1);
+pub(super) const REPORT_EVERY: Duration = Duration::from_secs(1);
 /// How long it waits, told to stop, until the director lets it go. The
 /// director gives up earlier (`director::LEAVING`).
 const LEAVE: Duration = Duration::from_secs(15);

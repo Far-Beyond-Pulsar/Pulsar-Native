@@ -214,6 +214,56 @@ inventory::submit! {
 inventory::submit! {
     NativeRegistration {
         build: || {
+            NativeFn::builder("game::set_time_scale")
+                .doc(
+                    "Run game time at this factor: 1 is normal, 0.5 half speed, 2 twice as \
+                     fast. Physics, animation, timers, Delay, `tick`'s delta, cutscenes and \
+                     the pitch of sounds follow it; voice chat, play time in saves and level \
+                     streaming do not. It is kept from 0.0001 to 100, so 0 or less is nearly \
+                     still (use Set Game Paused to stop), and a value that is not a finite \
+                     number gives 1. A level load sets it back to 1. It multiplies with a \
+                     cutscene's time dilation. A client of a multiplayer game cannot set it, \
+                     and a server does not send it to clients.",
+                )
+                .attr("category", "Game")
+                .attr("display_name", "Set Time Scale")
+                .params(["scale"])
+                .build(|host: &mut Host<'_>, scale: f64| -> Result<(), ScriptError> {
+                    if !pulsar_class::replication::has_authority(host.world()) {
+                        tracing::warn!(
+                            "game::set_time_scale: only the server can set the time scale"
+                        );
+                        return Ok(());
+                    }
+                    presentation::of(host.world_mut()?).set_game_time_scale(scale as f32);
+                    Ok(())
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::time_scale")
+                .doc(
+                    "The factor `game::set_time_scale` set, 1 until then. A cutscene's time \
+                     dilation is not part of it.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Get Time Scale")
+                .build(|host: &mut Host<'_>| {
+                    presentation::get(host.world())
+                        .map_or(1.0, |p| f64::from(p.game_time_scale()))
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
             NativeFn::builder("game::quit")
                 .doc(
                     "End the game: the window closes, Play-in-Editor stops, a headless run \
@@ -552,5 +602,65 @@ inventory::submit! {
                         .is_some_and(|(_, won)| won)
                 })
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pulsar_scenedb::World;
+    use pulsar_script_vm::{NativeRegistry, Value};
+
+    use super::*;
+
+    fn call(world: &mut World, name: &str, args: &mut [Value]) -> Value {
+        let registry = NativeRegistry::with_engine_natives();
+        let me = world.spawn();
+        let native = registry.get(name).expect("registered");
+        native
+            .call(&mut Host::new(world, me), args)
+            .expect("the call works")
+    }
+
+    fn factor(world: &World) -> f32 {
+        presentation::get(world).map_or(1.0, |p| p.time_scale())
+    }
+
+    #[test]
+    fn a_script_sets_and_reads_the_time_scale() {
+        let mut world = World::new();
+        assert_eq!(
+            call(&mut world, "game::time_scale", &mut []),
+            Value::Float(1.0)
+        );
+        call(
+            &mut world,
+            "game::set_time_scale",
+            &mut [Value::Float(0.25)],
+        );
+        assert_eq!(factor(&world), 0.25);
+        assert_eq!(
+            call(&mut world, "game::time_scale", &mut []),
+            Value::Float(0.25)
+        );
+        call(
+            &mut world,
+            "game::set_time_scale",
+            &mut [Value::Float(-1.0)],
+        );
+        assert_eq!(factor(&world), presentation::MIN_TIME_SCALE);
+        call(
+            &mut world,
+            "game::set_time_scale",
+            &mut [Value::Float(f64::NAN)],
+        );
+        assert_eq!(factor(&world), 1.0);
+    }
+
+    #[test]
+    fn a_client_cannot_set_the_time_scale() {
+        let mut world = World::new();
+        pulsar_class::replication::mirror_server(&mut world, 1);
+        call(&mut world, "game::set_time_scale", &mut [Value::Float(0.5)]);
+        assert_eq!(factor(&world), 1.0);
     }
 }

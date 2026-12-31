@@ -773,11 +773,13 @@ impl TickLoop {
         let streaming = self.levels.streaming.take();
         let mut store = self.scene_store.write_traced();
         let world = &mut store.world;
-        // The next level starts running, also when a pause menu asked for it.
+        // The next level starts running at full speed, also when a pause menu
+        // or a slow-motion effect asked for it.
         if let Some(presentation) =
             pulsar_world_registry::pulsar_scene_model::presentation::get(world)
         {
             presentation.set_game_paused(false);
+            presentation.set_game_time_scale(1.0);
         }
         if let Some(mut streaming) = streaming {
             streaming.end_far(world);

@@ -164,7 +164,22 @@ pub async fn package(request: PackageRequest, naming: Naming) -> Result<PathBuf,
     let folder = request.output_dir.join(&request.game.name);
     fresh(&folder)?;
     let name = format!("{}{}", request.game.name, naming.program_suffix);
-    assemble(&request, &found, &name, &folder, &folder)
+    let made = assemble(&request, &found, &name, &folder, &folder)?;
+    if let Some(step) = run_step(naming, &name, cfg!(unix)) {
+        tracing::warn!(target: "package", "{step}");
+    }
+    Ok(made)
+}
+
+/// What the player of a Linux folder has to do when the machine that made it
+/// could not mark `program` as executable.
+fn run_step(naming: Naming, program: &str, host_has_modes: bool) -> Option<String> {
+    (naming.library_suffix == ".so" && !host_has_modes).then(|| {
+        format!(
+            "This computer cannot mark files as executable. On Linux, in the game's folder, \
+             run once: chmod +x \"{program}\""
+        )
+    })
 }
 
 /// Put `program` (as `name`), its libraries and what goes beside them in
@@ -323,6 +338,20 @@ mod tests {
         ] {
             assert_eq!(virtual_fs::read_to_string(&out.join(path)).unwrap(), text);
         }
+    }
+
+    #[test]
+    fn a_linux_folder_made_without_file_modes_says_what_to_run() {
+        let step = run_step(NAMING, "My Game", false).unwrap();
+        assert!(step.ends_with("chmod +x \"My Game\""), "{step}");
+        assert_eq!(run_step(NAMING, "My Game", true), None);
+        let windows = Naming {
+            program_suffix: ".exe",
+            library_prefix: "",
+            library_suffix: ".dll",
+            any_case: true,
+        };
+        assert_eq!(run_step(windows, "My Game.exe", false), None);
     }
 
     #[test]

@@ -5,6 +5,8 @@
 //! again knows all that anyone may go by. Its store has one writer, as every
 //! store: a second director of a world is refused.
 
+use std::collections::BTreeMap;
+use std::sync::atomic::Ordering;
 use std::sync::Arc;
 
 use pulsar_world_store::{Batch, Store, StoreError};
@@ -12,7 +14,7 @@ use pulsar_world_store::{Batch, Store, StoreError};
 use super::director::Director;
 use super::directory::Directory;
 use super::links::{decode, encode, End, Event, Links};
-use super::says::{DirectorSays, ServerId};
+use super::says::{DirectorSays, GatewayLoad, ServerId, ServerSays};
 use super::world::Rules;
 use super::MapError;
 use crate::clock::Instant;
@@ -35,7 +37,8 @@ pub(crate) struct Office {
     store: Box<dyn Store>,
     director: Director,
     began: Instant,
-    gateways: Vec<u8>,
+    /// Those that are there, with what each said last.
+    gateways: BTreeMap<u8, GatewayLoad>,
     /// Not said yet, for it is not kept: a directory, then to whom what.
     unsaid: Option<Unsaid>,
     /// When that failed last.
@@ -73,7 +76,7 @@ impl Office {
             store,
             director: Director::new(directory, rules, 0),
             began: Instant::now(),
-            gateways: Vec::new(),
+            gateways: BTreeMap::new(),
             unsaid: None,
             failed: None,
         })
@@ -86,7 +89,11 @@ impl Office {
     /// How many were refused because they run another version, or are no servers
     /// of this world.
     pub fn refused(&self) -> u64 {
-        self.links.refused
+        self.links.refused.load(Ordering::Relaxed)
+    }
+
+    pub fn gateways(&self) -> &BTreeMap<u8, GatewayLoad> {
+        &self.gateways
     }
 
     /// Hear the servers, decide, and tell them.
@@ -111,7 +118,7 @@ impl Office {
     fn hear(&mut self, event: Event, now: u64) {
         match event {
             Event::Met(End::Gateway(gateway)) => {
-                self.gateways.push(gateway);
+                self.gateways.insert(gateway, GatewayLoad::default());
                 // The one that is not kept yet comes when it is.
                 if self.unsaid.is_none() {
                     let text = self.director.directory().write();
@@ -119,12 +126,18 @@ impl Office {
                 }
             }
             Event::Lost(End::Gateway(gateway)) => {
-                self.gateways.retain(|other| *other != gateway);
+                self.gateways.remove(&gateway);
             }
             Event::Lost(End::Host(server)) => self.director.lost(server),
             Event::Said(End::Host(server), bytes) => match decode(&bytes) {
                 Some(says) => self.director.hear(server, says, now),
                 None => tracing::error!(server, "Unreadable word from a server"),
+            },
+            Event::Said(End::Gateway(gateway), bytes) => match decode(&bytes) {
+                Some(ServerSays::Gateway(load)) => {
+                    self.gateways.insert(gateway, load);
+                }
+                _ => tracing::error!(gateway, "Unreadable word from a gateway"),
             },
             Event::Met(_) | Event::Lost(_) | Event::Said(..) => {}
         }
@@ -156,7 +169,7 @@ impl Office {
                 }
             }
             let says: Arc<[u8]> = encode(&DirectorSays::Directory(text.clone())).into();
-            let gateways = self.gateways.iter().map(|gateway| End::Gateway(*gateway));
+            let gateways = self.gateways.keys().map(|gateway| End::Gateway(*gateway));
             let servers = self.director.servers().map(End::Host);
             for to in gateways.chain(servers) {
                 self.links.say(to, Arc::clone(&says));

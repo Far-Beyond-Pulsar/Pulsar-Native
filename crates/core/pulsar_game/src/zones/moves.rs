@@ -217,6 +217,8 @@ pub(crate) struct Backlog {
     pub bytes: usize,
     /// Zones from which something came that cannot be read.
     pub unread: usize,
+    /// Parcels that never came, since the store was opened.
+    pub lost: u64,
 }
 
 struct Parcel {
@@ -273,6 +275,8 @@ pub(crate) struct Moves {
     cut: Vec<(Zone, u64)>,
     /// [`MOST_PARCELS`], or less in a test.
     pub most_parcels: usize,
+    /// Parcels that never came.
+    lost: u64,
 }
 
 impl Moves {
@@ -336,6 +340,7 @@ impl Moves {
             done_in_cut: 0,
             cut: Vec::new(),
             most_parcels: MOST_PARCELS,
+            lost: 0,
         })
     }
 
@@ -519,6 +524,7 @@ impl Moves {
                     return Ok(None);
                 }
                 if number > other.known.came + 1 && other.known.came > 0 {
+                    self.lost += number - other.known.came - 1;
                     tracing::error!(
                         zone = other.name,
                         missing = number - other.known.came - 1,
@@ -625,6 +631,7 @@ impl Moves {
             parcels: others().map(|other| other.parcels.len()).sum(),
             bytes: others().map(Other::bytes).sum(),
             unread: others().filter(|other| other.is_unread).count(),
+            lost: self.lost,
         }
     }
 

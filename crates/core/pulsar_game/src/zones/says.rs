@@ -19,6 +19,8 @@ pub(crate) enum ServerSays {
     /// It has the zone's store and the world in it.
     Has(u16),
     Report(Report),
+    /// Of a gateway, about once a second.
+    Gateway(GatewayLoad),
     /// It has no zone: it gave it back, or could not take it.
     Rests {
         why: String,
@@ -48,6 +50,11 @@ pub(crate) struct Report {
     pub full: u32,
     /// Zones from which something came that it cannot read.
     pub unread: u32,
+    /// Parcels for this zone that never came.
+    pub lost: u64,
+    /// Connections it refused: another version or other content, or no server
+    /// of this world.
+    pub refused: u64,
     /// It has nothing that belongs to a zone, neither in the world nor kept.
     pub empty: bool,
     /// It would be, but the store of the first zone is not known to have all that
@@ -55,6 +62,17 @@ pub(crate) struct Report {
     pub logs_wait: bool,
     /// Where it could be split: across x, where, and whether what is above goes.
     pub line: Option<(bool, f64, bool)>,
+}
+
+/// What the players of a gateway have to take.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Encode, Decode)]
+pub(crate) struct GatewayLoad {
+    /// Bytes of reliable messages that have not arrived, for all its players
+    /// and for the one with the most.
+    pub queued_bytes: u64,
+    pub most_queued_bytes: u64,
+    /// Players it did not let in.
+    pub turned_away: u64,
 }
 
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
