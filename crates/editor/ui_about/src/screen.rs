@@ -1,13 +1,13 @@
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use crate::credits::Credits;
 use gpui::*;
 use ui::{
-    ActiveTheme, IconName, Root, TitleBar,
     button::{Button, ButtonVariants as _},
-    h_flex, v_flex,
+    h_flex, v_flex, ActiveTheme, IconName, Root, TitleBar,
 };
-use ui_common::{credits::Credits, translate};
+use ui_common::translate;
 
 use crate::handlers;
 

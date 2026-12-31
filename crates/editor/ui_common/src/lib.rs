@@ -40,13 +40,13 @@ pub mod code_background;
 pub mod command_palette;
 pub mod composite_editor;
 pub mod composite_model;
-pub mod credits;
 pub mod document_io;
 pub mod file_picker;
 pub mod file_tabs;
 pub mod file_utils;
 pub mod frame_pump;
 pub mod generic_window;
+mod image_format;
 pub mod in_task;
 pub mod inspector;
 pub mod inspector_model;
@@ -80,7 +80,7 @@ pub use shared_state::SharedState;
 /// Paths [`register_reflected_list_editor!`] expands to, so a plugin root
 /// registering a list editor needs no GPUI-feature dependency of its own.
 #[doc(hidden)]
-pub use after_pause::{TYPING_PAUSE, after_pause};
+pub use after_pause::{after_pause, TYPING_PAUSE};
 
 pub mod reexports {
     pub use pulsar_reflection;
@@ -88,6 +88,7 @@ pub mod reexports {
 
 // Re-export commonly used types
 pub use file_utils::{find_openable_files, FileInfo, FileType};
+pub use image_format::image_format;
 pub use menu::{AppTitleBar, AppTitleBarEvent};
 pub use panel::{PanelBase, PanelEvent};
 pub use reflected_properties_panel::{

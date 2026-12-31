@@ -41,6 +41,7 @@ pub mod events;
 pub mod file_index;
 pub mod format_version;
 pub mod import_options;
+mod level_folders;
 pub mod picker;
 pub mod private_paths;
 pub mod project_temp;
@@ -59,6 +60,7 @@ pub use file_index::{
     AssetDep, AssetDependent, FileIndexQuery, FileIndexSort, FileTypeClassifier, IndexedFile,
     ProjectFileIndex, ASSET_ID_MANIFEST,
 };
+pub use level_folders::is_objects_folder;
 #[cfg(target_arch = "wasm32")]
 pub use providers::fetch_over_http;
 #[cfg(feature = "p2p")]

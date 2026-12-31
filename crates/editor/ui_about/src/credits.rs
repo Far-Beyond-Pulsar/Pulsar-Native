@@ -8,6 +8,7 @@ use gpui::*;
 use pulsar_project::credits::{self, Shown};
 use pulsar_project::local_plugins::TrustStore;
 use ui::v_flex;
+use ui_common::image_format;
 
 #[derive(Clone)]
 pub struct Credits(Arc<[(Shown, Option<Arc<Image>>)]>);
@@ -71,14 +72,5 @@ impl Credits {
                 .filter(|text| !text.is_empty())
                 .map(|text| div().text_xs().text_color(color).child(text.clone())),
         )
-    }
-}
-
-pub fn image_format(format: pulsar_plugins::IconFormat) -> ImageFormat {
-    match format {
-        pulsar_plugins::IconFormat::Png => ImageFormat::Png,
-        pulsar_plugins::IconFormat::Jpeg => ImageFormat::Jpeg,
-        pulsar_plugins::IconFormat::Webp => ImageFormat::Webp,
-        pulsar_plugins::IconFormat::Svg => ImageFormat::Svg,
     }
 }

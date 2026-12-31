@@ -7,11 +7,11 @@
 use std::collections::HashMap;
 
 use glam::{DMat4, DVec3};
-use pulsar_content::pak::content_hash;
 use pulsar_scene::format::SceneObject;
 use pulsar_scene_model::ComponentInstance;
 use pulsar_scenedb::stream::ChunkId;
 use serde_json::{json, Value};
+use twox_hash::XxHash3_128;
 
 use super::{SquareSettings, Squares};
 
@@ -134,7 +134,7 @@ impl Squares {
             let key = self.key_of(child, head, contents, keys);
             bytes.extend(key.0.to_le_bytes());
         }
-        let key = SquareKey(content_hash(&bytes));
+        let key = SquareKey(XxHash3_128::oneshot(&bytes));
         keys.insert(square, key);
         key
     }
