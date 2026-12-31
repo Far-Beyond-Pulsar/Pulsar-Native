@@ -80,6 +80,11 @@ impl EngineClass for DispatchGizmo {
             category_default_collapsed: false,
             category_order: None,
             replicated: false,
+            limits: pulsar_reflection::PropertyLimits {
+                min: None,
+                max: Some(1000.0),
+                step: None,
+            },
             type_info: info,
             getter: Box::new(|c: &dyn EngineClass| {
                 Box::new(c.as_any().downcast_ref::<DispatchGizmo>().unwrap().charges)
@@ -445,6 +450,37 @@ fn nonzero_component_index_is_instance_missing_for_properties() {
 
     let err = get_component_property(&world, e, "DispatchGizmo", 0, "nope").unwrap_err();
     assert!(matches!(err, ScriptRefError::UnknownProperty { .. }));
+}
+
+/// A number outside a property's limits becomes the nearest one, whoever writes
+/// it from outside the engine; what is loaded or undone stays as it was.
+#[test]
+fn a_write_keeps_the_limits_and_a_saved_value_is_named() {
+    use pulsar_world_registry::property_limits::{outside, outside_in_data};
+    let (mut world, e) = hydrated_world(0);
+    let class = "DispatchGizmo";
+    let charges = |world: &World| get_component_property(world, e, class, 0, "charges").unwrap();
+    set_component_property(&mut world, e, class, 0, "charges", 5000.into()).unwrap();
+    assert_eq!(charges(&world), 1000);
+    set_component_property(&mut world, e, class, 0, "charges", 7.into()).unwrap();
+    set_component_property_boxed(&mut world, e, class, 0, "charges", Box::new(1001_i32)).unwrap();
+    assert_eq!(charges(&world), 1000);
+
+    let told = "Charges is 5000 and takes a number 1000 or less";
+    let found = outside(class, &DispatchGizmo { charges: 5000 });
+    assert_eq!(found.len(), 1);
+    assert_eq!(found[0].to_string(), told);
+    assert_eq!(
+        outside_in_data(class, &serde_json::json!({ "charges": 5000 })),
+        found
+    );
+    for fine in [
+        serde_json::json!({ "charges": 1000 }),
+        serde_json::json!({ "charges": "x" }),
+    ] {
+        assert!(outside_in_data(class, &fine).is_empty());
+    }
+    assert!(outside(class, &DispatchGizmo { charges: 1000 }).is_empty());
 }
 
 // ── script VM natives (script_natives.rs) ─────────────────────────────────

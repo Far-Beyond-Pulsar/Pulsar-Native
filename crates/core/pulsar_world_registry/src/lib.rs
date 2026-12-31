@@ -112,6 +112,7 @@ pub mod errors;
 pub mod instances;
 pub mod marshal;
 pub mod object_feed;
+pub mod property_limits;
 pub mod runtime;
 pub mod scene_payloads;
 pub mod scene_subsystems;
