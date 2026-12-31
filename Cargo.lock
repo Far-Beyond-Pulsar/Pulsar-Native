@@ -7124,6 +7124,7 @@ dependencies = [
  "helio-pass-gbuffer",
  "helio-pass-vg-cull",
  "helio-pass-vg-shade",
+ "helio-scene-join",
  "log",
  "naga",
  "pollster 0.4.0",
