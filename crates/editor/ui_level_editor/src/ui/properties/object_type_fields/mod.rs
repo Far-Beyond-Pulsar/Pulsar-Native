@@ -653,6 +653,13 @@ impl ObjectTypeFieldsSection {
                     return;
                 };
                 let warning = property_renderer::warning_about(&card.0, class);
+                let warning = property_renderer::with_link_problems(
+                    warning,
+                    &self.scene_db.read_traced().world,
+                    &self.object_id,
+                    &card.0,
+                    card.1,
+                );
                 let note = property_renderer::card_note(&card.0, warning);
                 let key = format!("{}#{}", card.0, card.1);
                 if self.inspector.set_card_note(&key, note) {
