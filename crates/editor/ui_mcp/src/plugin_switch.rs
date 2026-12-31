@@ -213,7 +213,7 @@ mod tests {
     fn installed() -> Vec<PluginDescriptor> {
         [
             "id = \"p.lights\"\nname = \"Lights\"\nroot = \"lights\"\nenabled_by_default = true\n\
-             provides = [{ id = \"p.lights.rows\", kind = \"buffer\" }]",
+             provides = [{ id = \"p.lights.rows\", kind = \"buffer\", members = [\"k\"] }]",
             "id = \"p.fog\"\nname = \"Fog\"\nroot = \"fog\"\nenabled_by_default = true\n\
              requires = [{ id = \"p.lights.rows\" }]",
             "id = \"p.tool\"\nname = \"Tool\"\nroot = \"tool\"\nenabled_by_default = false",
