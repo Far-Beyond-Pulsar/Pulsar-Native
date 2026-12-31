@@ -15655,6 +15655,7 @@ version = "0.1.0"
 name = "pulsar_std"
 version = "0.1.0"
 dependencies = [
+ "chrono",
  "engine_fs",
  "getrandom 0.4.4",
  "pulsar_macros",

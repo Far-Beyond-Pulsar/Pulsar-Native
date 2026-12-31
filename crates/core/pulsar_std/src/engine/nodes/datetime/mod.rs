@@ -3,12 +3,12 @@
 //! Date and time manipulation nodes for the Pulsar visual programming system.
 //!
 //! This module provides nodes for:
-//! - Getting current date/time
+//! - Getting current date/time, by the player's clock and time zone
 //! - Date/time formatting
-//! - Date/time parsing
 //! - Date/time arithmetic
-//! - Timezone operations
 //! - Duration calculations
+
+use chrono::{DateTime, Datelike as _, Local, Timelike as _, Utc};
 
 use crate::blueprint;
 
@@ -52,11 +52,10 @@ pub fn unix_timestamp_ms() -> i64 {
 /// The current year (e.g., 2024)
 ///
 /// # DateTime Current Year
-/// Returns the current year.
+/// Returns the current year in the player's time zone.
 #[blueprint(type: crate::NodeTypes::pure, category: "DateTime", color: "#3498DB")]
 pub fn current_year() -> i64 {
-    // Simplified implementation - in production would use chrono
-    2024
+    i64::from(Local::now().year())
 }
 
 /// Get the current month (1-12).
@@ -65,11 +64,10 @@ pub fn current_year() -> i64 {
 /// The current month number (1 = January, 12 = December)
 ///
 /// # DateTime Current Month
-/// Returns the current month as a number (1-12).
+/// Returns the current month in the player's time zone (1-12).
 #[blueprint(type: crate::NodeTypes::pure, category: "DateTime", color: "#3498DB")]
 pub fn current_month() -> i64 {
-    // Simplified implementation - in production would use chrono
-    1
+    i64::from(Local::now().month())
 }
 
 /// Get the current day of month (1-31).
@@ -78,11 +76,10 @@ pub fn current_month() -> i64 {
 /// The current day of the month
 ///
 /// # DateTime Current Day
-/// Returns the current day of the month (1-31).
+/// Returns the current day of the month in the player's time zone (1-31).
 #[blueprint(type: crate::NodeTypes::pure, category: "DateTime", color: "#3498DB")]
 pub fn current_day() -> i64 {
-    // Simplified implementation - in production would use chrono
-    1
+    i64::from(Local::now().day())
 }
 
 /// Get the current hour (0-23).
@@ -91,11 +88,10 @@ pub fn current_day() -> i64 {
 /// The current hour in 24-hour format
 ///
 /// # DateTime Current Hour
-/// Returns the current hour (0-23).
+/// Returns the current hour in the player's time zone (0-23).
 #[blueprint(type: crate::NodeTypes::pure, category: "DateTime", color: "#3498DB")]
 pub fn current_hour() -> i64 {
-    // Simplified implementation - in production would use chrono
-    0
+    i64::from(Local::now().hour())
 }
 
 /// Get the current minute (0-59).
@@ -107,8 +103,7 @@ pub fn current_hour() -> i64 {
 /// Returns the current minute (0-59).
 #[blueprint(type: crate::NodeTypes::pure, category: "DateTime", color: "#3498DB")]
 pub fn current_minute() -> i64 {
-    // Simplified implementation - in production would use chrono
-    0
+    i64::from(Local::now().minute())
 }
 
 /// Get the current second (0-59).
@@ -120,8 +115,7 @@ pub fn current_minute() -> i64 {
 /// Returns the current second (0-59).
 #[blueprint(type: crate::NodeTypes::pure, category: "DateTime", color: "#3498DB")]
 pub fn current_second() -> i64 {
-    // Simplified implementation - in production would use chrono
-    0
+    i64::from(Local::now().second())
 }
 
 // =============================================================================
@@ -318,32 +312,77 @@ pub fn is_in_range(timestamp: i64, start: i64, end: i64) -> bool {
 // Formatting and Parsing
 // =============================================================================
 
-/// Format a timestamp as ISO 8601 string (simplified).
+/// Format a timestamp as ISO 8601 text in UTC.
 ///
 /// # Inputs
 /// - `timestamp`: The Unix timestamp
 ///
 /// # Returns
-/// ISO 8601 formatted string (simplified)
+/// The date and time in UTC, such as `2026-12-31T14:05:09Z`; empty for a time
+/// too far away to have a date
 ///
 /// # DateTime Format ISO
-/// Formats a timestamp as ISO 8601 string.
+/// Formats a timestamp as ISO 8601 text in UTC, such as 2026-12-31T14:05:09Z.
 #[blueprint(type: crate::NodeTypes::pure, category: "DateTime", color: "#3498DB")]
 pub fn format_iso(timestamp: i64) -> String {
-    format!("1970-01-01T00:00:{}Z", timestamp)
+    DateTime::<Utc>::from_timestamp(timestamp, 0)
+        .map(|time| time.format("%Y-%m-%dT%H:%M:%SZ").to_string())
+        .unwrap_or_default()
 }
 
-/// Format a timestamp as a human-readable string.
+/// Format a timestamp as a date and time for the player to read.
 ///
 /// # Inputs
 /// - `timestamp`: The Unix timestamp
 ///
 /// # Returns
-/// Human-readable date string
+/// The date and time in the player's time zone, such as `2026-12-31 14:05`;
+/// empty for a time too far away to have a date
 ///
 /// # DateTime Format Human
-/// Formats a timestamp as a human-readable string.
+/// Formats a timestamp as a date and time in the player's time zone, such as 2026-12-31 14:05.
 #[blueprint(type: crate::NodeTypes::pure, category: "DateTime", color: "#3498DB")]
 pub fn format_human(timestamp: i64) -> String {
-    format!("Unix timestamp: {}", timestamp)
+    DateTime::<Utc>::from_timestamp(timestamp, 0)
+        .map(|time| {
+            let time = time.with_timezone(&Local);
+            time.format("%Y-%m-%d %H:%M").to_string()
+        })
+        .unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_timestamp_is_written_as_its_date() {
+        assert_eq!(format_iso(0), "1970-01-01T00:00:00Z");
+        assert_eq!(format_iso(951_827_696), "2000-02-29T12:34:56Z");
+        assert_eq!(format_iso(i64::MAX), "");
+        assert_eq!(format_human(i64::MIN), "");
+    }
+
+    /// The parts and the text are of one clock, in one time zone.
+    #[test]
+    fn the_current_date_is_today() {
+        // Again when a minute ended in between.
+        for _ in 0..3 {
+            let before = format_human(unix_timestamp());
+            let parts = format!(
+                "{:04}-{:02}-{:02} {:02}:{:02}",
+                current_year(),
+                current_month(),
+                current_day(),
+                current_hour(),
+                current_minute(),
+            );
+            if before == format_human(unix_timestamp()) {
+                assert_eq!(parts, before);
+                assert!(current_year() >= 2026 && (0..60).contains(&current_second()));
+                return;
+            }
+        }
+        panic!("three minutes ended in a row");
+    }
 }
