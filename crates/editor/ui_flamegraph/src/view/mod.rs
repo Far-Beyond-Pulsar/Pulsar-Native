@@ -732,8 +732,7 @@ impl SessionView {
             cx.in_task(
                 TaskDescription::new("Save profiler layout", "profiler", TaskDuration::Short),
                 move |_| {
-                    let text =
-                        serde_json::to_string_pretty(&docks).map_err(|e| e.to_string())?;
+                    let text = serde_json::to_string_pretty(&docks).map_err(|e| e.to_string())?;
                     engine_fs::virtual_fs::write_file(&path, text.as_bytes())
                         .map_err(|e| e.to_string())
                 },

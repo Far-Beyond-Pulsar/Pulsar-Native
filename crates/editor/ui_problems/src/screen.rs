@@ -505,7 +505,7 @@ impl Render for ProblemsDrawer {
 
 #[cfg(test)]
 mod tests {
-    use super::{Diagnostic, ProblemsDrawer, lock_diagnostics};
+    use super::{lock_diagnostics, Diagnostic, ProblemsDrawer};
     use std::sync::{Arc, Mutex};
 
     #[test]

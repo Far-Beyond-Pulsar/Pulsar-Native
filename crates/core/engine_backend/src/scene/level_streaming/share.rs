@@ -80,7 +80,7 @@ impl Sharing {
 /// How a unit is, next to the level.
 enum Looked {
     Same,
-    Changed(UnitNow),
+    Changed(Box<UnitNow>),
     /// It cannot be written down, or not now.
     Unknown,
 }
@@ -138,7 +138,7 @@ impl LevelStreaming {
                 Looked::Same | Looked::Unknown => continue,
                 Looked::Changed(now) => {
                     sharing.told.insert(unit);
-                    Some(now)
+                    Some(*now)
                 }
             };
             let Some(name) = self.name_of(cell, unit) else {
@@ -263,11 +263,11 @@ impl LevelStreaming {
             return Looked::Same;
         }
         let components = components_of(&file.components, &objects);
-        Looked::Changed(UnitNow {
+        Looked::Changed(Box::new(UnitNow {
             file: part_of(file, objects, components),
             trees,
             is_far: false,
-        })
+        }))
     }
 
     /// `unit`, which is in the world.
@@ -313,11 +313,11 @@ impl LevelStreaming {
         match as_left(world, &here, before, self.plan.settings) {
             (Leaving::As(now), is_far) => {
                 let trees = now.trees.iter().map(ExactSizeIterator::len).collect();
-                Looked::Changed(UnitNow {
+                Looked::Changed(Box::new(UnitNow {
                     file: (*now.file).clone(),
                     trees,
                     is_far,
-                })
+                }))
             }
             _ => Looked::Unknown,
         }

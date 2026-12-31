@@ -19,7 +19,7 @@
 //! 2. [`TextureDemandFeedback::after_submit`] starts mapping what was recorded;
 //! 3. [`TextureDemandFeedback::poll`] hands the newest finished copy to
 //!    [`decode_demand`] (O(ids), no allocation after the first frame) and the
-//!    result to [`helio_component::texture_demand::submit`].
+//!    result to [`helio_textures::texture_demand::submit`].
 //!
 //! Nothing blocks: a copy is read only after its map callback fired, a few
 //! frames behind the frame it measured.
@@ -41,7 +41,7 @@
 //! `FVirtualTextureSystem`), as this does for plain textures; id Tech's
 //! MegaTexture and Granite's streaming take the same GPU-feedback route.
 
-use helio_component::texture_demand::{self, DemandEntry, DemandReport};
+use helio_textures::texture_demand::{self, DemandEntry, DemandReport};
 use pulsar_scenedb::gpu::GpuMirrorHandle;
 
 use crate::gpu::ReadbackRing;
@@ -302,13 +302,13 @@ impl TextureDemandFeedback {
     }
 
     /// [`Self::poll_tile_requests`], then the words handed to the tile residency
-    /// ([`helio_component::texture_tiles::submit_requests`]).
+    /// ([`helio_textures::texture_tiles::submit_requests`]).
     pub fn poll_tile_requests_and_submit(
         &mut self,
         mirror: &GpuMirrorHandle,
-    ) -> Option<helio_component::texture_tiles::RequestReport> {
+    ) -> Option<helio_textures::texture_tiles::RequestReport> {
         let words = self.poll_tile_requests()?;
-        Some(helio_component::texture_tiles::submit_requests(
+        Some(helio_textures::texture_tiles::submit_requests(
             mirror, words,
         ))
     }
