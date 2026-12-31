@@ -160,11 +160,12 @@ pub struct Mirrored {
     pub goes_along: bool,
 }
 
-/// On a character that a player controls over a network
-/// ([`Piloted`](crate::piloted::Piloted)): how far its animation has taken it
-/// (root motion) that no step has walked yet. What animates it does not move
-/// it then, and what makes its steps takes this into them, so that both
-/// machines walk it and a correction plays it again.
+/// On an object that a character controller walks: how far its animation has
+/// taken it (root motion) that nothing has walked yet. What animates it does
+/// not move it then. The controller takes this and walks it, so walls stop it.
+/// For a character a player controls over a network
+/// ([`Piloted`](crate::piloted::Piloted)), what makes its steps takes this into
+/// them instead, so that both machines walk it and a correction plays it again.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Drawn(Vec3);
 

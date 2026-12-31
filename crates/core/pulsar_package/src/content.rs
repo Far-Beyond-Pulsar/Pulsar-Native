@@ -14,6 +14,7 @@ use pulsar_content::{
 };
 
 mod cooked;
+mod textures;
 
 use cooked::{CookedAsset, CookedAssets, CookedFile};
 
@@ -160,6 +161,7 @@ pub(crate) fn cook_content(
     );
     cook.add_asset_ids(&cooked_assets);
     let (mut registry_out, mut asset_files) = cook.cook_assets(cooked_assets)?;
+    cook.add_prepared_textures(&mut asset_files, cancelled)?;
     cook.add_selected_pipelines(&file_types, &mut registry_out, &mut asset_files)?;
     cook.add_input_assets(&compiled.classes, &mut registry_out, &mut asset_files)?;
     cook.add_id_table();
@@ -1048,7 +1050,9 @@ impl Cook<'_> {
         registry_out: AssetRegistry,
         asset_files: Content,
     ) -> Result<Content, PackageError> {
-        self.report.assets = asset_files.len();
+        let prepared = helio_component::shipped_textures::SHIPPED_TEXTURES_DIR;
+        let assets = asset_files.keys().filter(|id| !id.starts_with(prepared));
+        self.report.assets = assets.count();
         self.files.insert(
             ASSET_REGISTRY_FILE.into(),
             registry_out.to_json().into_bytes(),
