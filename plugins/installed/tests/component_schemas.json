@@ -1803,13 +1803,14 @@
     ]
   },
   "WaterVolumeComponent": {
-    "version": 2,
+    "version": 3,
     "fields": [
       "enabled: bool",
       "size: [f32;3]",
       "surface_height_offset: f32",
       "bounded: bool",
       "surface_file: String",
+      "liquid_density: f32",
       "follows_weather: bool",
       "wave_amplitude: f32",
       "wave_frequency: f32",

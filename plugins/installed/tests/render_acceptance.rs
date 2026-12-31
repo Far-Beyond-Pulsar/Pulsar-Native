@@ -2399,11 +2399,12 @@ fn a_decal_lies_on_voxel_ground() {
         components::add_component(&mut world, &ground, class.into(), value.unwrap());
     }
     move_to(&mut state, &ground, [0.0, -0.5, 0.0]);
+    // (Over the decal, and weak enough not to burn the near ground out.)
     add_light(
         &mut state,
-        [0.0, 3.0, 2.0],
+        [0.0, 4.0, -10.0],
         installed_plugins::lights_plugin::lights_component::LightType::Point,
-        BRIGHT,
+        BRIGHT * 0.01,
     );
     let mut renderer = harness.renderer(&state);
     let bare = harness.still_frames(&mut renderer, 0);
