@@ -15,7 +15,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{InputEvent, InputState, TextInput},
-    v_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _,
 };
 use ui_common::in_task::InTask as _;
 
@@ -589,13 +589,7 @@ impl PluginManagerWindow {
         };
         if let Some(why) = &registry.outdated {
             let text = t!("Packages.Browse.Outdated", why = why).into_owned();
-            body.push(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().warning)
-                    .child(text)
-                    .into_any_element(),
-            );
+            body.push(warning_line(text, cx));
         }
         let text = self.packages.find.read(cx).text().to_string();
         let found = registry.search(&text);
@@ -1179,16 +1173,9 @@ impl PluginManagerWindow {
             id = &review.package,
             version = &review.version
         );
-        let warning = |text: String, cx: &mut Context<Self>| {
-            div()
-                .text_xs()
-                .text_color(cx.theme().warning)
-                .child(text)
-                .into_any_element()
-        };
         let mut body = vec![
             heading(title.into_owned(), cx),
-            warning(t!("Packages.Code.Warning").into_owned(), cx),
+            warning_line(t!("Packages.Code.Warning").into_owned(), cx),
         ];
         if review.other_engine {
             let here = package_manager::engine_version();
@@ -1196,7 +1183,7 @@ impl PluginManagerWindow {
                 Some(wrote) => t!("Packages.Code.OtherEngine", wrote = wrote, here = here),
                 None => t!("Packages.Code.UnknownEngine", here = here),
             };
-            body.push(warning(text.into_owned(), cx));
+            body.push(warning_line(text.into_owned(), cx));
         }
         body.push(text_line(
             t!("Packages.Details.Source", source = review.origin.github).into_owned(),
@@ -1213,7 +1200,7 @@ impl PluginManagerWindow {
         if let Some(before) = review.moved_from() {
             let now = &review.origin.github;
             let text = t!("Packages.Code.Moved", before = before, now = now);
-            body.push(warning(text.into_owned(), cx));
+            body.push(warning_line(text.into_owned(), cx));
         }
         let page = comparison.clone().unwrap_or_else(|| review.origin.page());
         body.push(
@@ -1275,7 +1262,7 @@ impl PluginManagerWindow {
         body.extend(crates.iter().map(|line| code_line(line, cx)));
         body.extend(review.from_other_hosts().iter().map(|(name, host)| {
             let text = t!("Packages.Code.OtherHost", name = name, host = host);
-            warning(text.into_owned(), cx)
+            warning_line(text.into_owned(), cx)
         }));
         body.push(text_line(t!("Packages.Code.Scope").into_owned(), cx));
         body.push(
@@ -1616,6 +1603,29 @@ fn text_line(text: String, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// The icon carries the colour: small text in it is hard to read.
+fn warning_line(text: String, cx: &App) -> AnyElement {
+    h_flex()
+        .w_full()
+        .items_start()
+        .gap_2()
+        .text_xs()
+        .child(
+            Icon::new(IconName::TriangleAlert)
+                .size(tokens::ICON_ROW)
+                .flex_shrink_0()
+                .text_color(cx.theme().warning),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_color(cx.theme().foreground)
+                .child(text),
+        )
+        .into_any_element()
+}
+
 /// The whole hash: a part of it could be another commit's too.
 fn commit_line(commit: &str, cx: &App) -> AnyElement {
     let text = t!("Packages.Details.Commit", commit = commit).into_owned();
@@ -1749,12 +1759,10 @@ fn render_incoming(n: usize, incoming: &Incoming, cx: &App) -> AnyElement {
     ));
     if !incoming.plugins.is_empty() {
         let plugins = incoming.plugins.join(", ");
-        block = block.child(
-            div()
-                .text_xs()
-                .text_color(cx.theme().warning)
-                .child(t!("Packages.Review.Code", plugins = plugins).into_owned()),
-        );
+        block = block.child(warning_line(
+            t!("Packages.Review.Code", plugins = plugins).into_owned(),
+            cx,
+        ));
     }
     if !incoming.requires.is_empty() {
         let ids = incoming.requires.join(", ");
