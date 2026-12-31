@@ -4,24 +4,19 @@ version = "0.1.0"
 edition = "2024"
 
 [features]
-# The texture runtime (loading, residency, the pool the GPU samples) and the
-# conversions to Helio's types: what draws a scene asks for it
+# The conversions to Helio's types and the texture runtime
+# (`helio_textures/gpu`): what draws a scene asks for it
 # (`engine_backend/render`). A server has the components without it.
 gpu = [
     "dep:helio",
-    "dep:helio-core",
-    "dep:helio-tasks",
-    "dep:image",
-    "dep:image_dds",
-    "dep:intel_tex_2",
-    "dep:wgpu",
+    "helio_textures/gpu",
     "engine_state/gpu",
     "pulsar_scenedb/gpu",
 ]
 
 [dependencies]
-# CPU scopes of the texture path (residency, cooking, upload).
-profiling = { workspace = true }
+# Re-exported under the old paths while users move over to it.
+helio_textures = { workspace = true }
 # The plugin gate (registrations name their origin; `pulsar_plugins::registered`).
 pulsar_plugins = { workspace = true }
 engine_class_derive = { workspace = true }
@@ -32,43 +27,18 @@ pulsar_scenedb = { workspace = true }
 pulsar_world_registry = { workspace = true }
 # Ground-material names registered by the plugins whose ground has them.
 inventory = { workspace = true }
-pulsar_events = { workspace = true }
-# The Problems panel's FindingSource (texture slot use): a kernel crate.
-pulsar_findings = { workspace = true }
-# Texture Quality's project settings (`texture_groups`).
-pulsar_settings = { workspace = true }
-# The UI thread check: the overrides file is never read there.
-editor_task_queue = { workspace = true }
 pulsar_scene_model = { workspace = true }
 serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 tracing = { workspace = true }
 glam = { workspace = true, features = ["serde"] }
 helio = { workspace = true, optional = true }
-helio-core = { workspace = true, optional = true }
-# The tile loader thread runs as a task of the host (`texture_tile_loader`).
-helio-tasks = { workspace = true, optional = true }
-# TIFF is one of the formats a texture can be (`image_files`).
-image = { workspace = true, optional = true, features = ["tiff"] }
-image_dds = { workspace = true, optional = true }
-wgpu = { workspace = true, optional = true }
 # The asset-kind vocabulary (GPUI-free; the editor SDK re-exports it).
 ui_types_common = { workspace = true }
 engine_state.workspace = true
 engine_fs = { workspace = true }
 
-# BC7 encoder (Intel ISPC Texture Compressor, prebuilt kernels) for cooked
-# textures; see src/cooked_texture.rs. There are no web kernels.
-[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
-intel_tex_2 = { workspace = true, optional = true }
-
-[target.'cfg(target_arch = "wasm32")'.dependencies]
-# `std::time` panics in a browser (the `clock` module).
-web-time = { workspace = true }
-
 [dev-dependencies]
-pollster = { workspace = true }
-bytemuck = { workspace = true }
 tempfile = { workspace = true }
 
 [lints]

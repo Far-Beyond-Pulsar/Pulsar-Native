@@ -2,7 +2,7 @@
 //! project. Ignored by default.
 //!
 //! ```text
-//! PULSAR_TEST_TEXTURES="a.jpg;b.jpg" cargo test -p helio_component --release \
+//! PULSAR_TEST_TEXTURES="a.jpg;b.jpg" cargo test -p helio_textures --release \
 //!     --test real_texture_cook -- --ignored --nocapture
 //! ```
 //!
@@ -16,8 +16,8 @@
 use std::path::PathBuf;
 use std::time::Instant;
 
-use helio_component::cooked_texture::CookFormat;
-use helio_component::texture_assets::{LoadedTexture, set_preferred_cook_format};
+use helio_textures::cooked_texture::CookFormat;
+use helio_textures::texture_assets::{LoadedTexture, set_preferred_cook_format};
 use pulsar_scenedb::{
     derived_stats, residency_budget, set_derived_cache_dir, set_residency_budget,
 };

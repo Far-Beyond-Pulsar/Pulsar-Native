@@ -807,6 +807,7 @@ agent_chat_tools                   = { path = "crates/agent-providers/agent_chat
 
 # ---------- Subsystem Crates ----------
 helio_component       = { path = "crates/core/helio_component" }
+helio_textures        = { path = "crates/core/helio_textures" }
 helio-mats            = { path = "plugins/vendor/materials/api" }
 helio-pass-materials  = { path = "plugins/vendor/materials/feature" }
 psgc                  = { path = "crates/third-party/psgc/crates/psgc" }

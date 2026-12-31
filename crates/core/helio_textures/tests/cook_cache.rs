@@ -11,8 +11,8 @@
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
-use helio_component::cooked_texture::{COOK_VERSION, CookFormat, TextureUse};
-use helio_component::texture_assets::{LoadedTexture, max_texture_size, set_preferred_cook_format};
+use helio_textures::cooked_texture::{COOK_VERSION, CookFormat, TextureUse};
+use helio_textures::texture_assets::{LoadedTexture, max_texture_size, set_preferred_cook_format};
 use pulsar_scenedb::{
     DerivedRequest, derive_cached, derived_stats, residency_budget, set_derived_cache_dir,
     set_residency_budget,

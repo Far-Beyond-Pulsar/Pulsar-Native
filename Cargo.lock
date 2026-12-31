@@ -8318,27 +8318,16 @@ dependencies = [
 name = "helio_component"
 version = "0.1.0"
 dependencies = [
- "bytemuck",
- "editor_task_queue",
  "engine_class_derive",
  "engine_fs",
  "engine_state",
  "glam 0.33.12",
  "helio",
- "helio-core",
- "helio-tasks",
- "image",
- "image_dds",
- "intel_tex_2",
+ "helio_textures",
  "inventory",
- "pollster 1.0.3",
- "profiling_api",
- "pulsar_events",
- "pulsar_findings",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
- "pulsar_settings",
  "pulsar_world_registry",
  "scenedb_api",
  "serde",
@@ -8346,8 +8335,6 @@ dependencies = [
  "tempfile",
  "tracing",
  "ui_types_common",
- "web-time",
- "wgpu",
 ]
 
 [[package]]
@@ -8406,6 +8393,36 @@ dependencies = [
  "profiling_api",
  "scenedb_api",
  "serde_json",
+ "wgpu",
+]
+
+[[package]]
+name = "helio_textures"
+version = "0.1.0"
+dependencies = [
+ "bytemuck",
+ "editor_task_queue",
+ "engine_fs",
+ "engine_state",
+ "helio-core",
+ "helio-tasks",
+ "image",
+ "image_dds",
+ "intel_tex_2",
+ "inventory",
+ "pollster 1.0.3",
+ "profiling_api",
+ "pulsar_events",
+ "pulsar_findings",
+ "pulsar_plugins",
+ "pulsar_settings",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tracing",
+ "ui_types_common",
+ "web-time",
  "wgpu",
 ]
 
