@@ -6,6 +6,8 @@ use crate::scene::{SpawnObject, StableId, Visibility};
 use crate::subsystems::render::helio_renderer::gizmo_geometry::rotation_grid;
 use glam::Quat;
 
+mod openings;
+
 fn setup(mode: GizmoType) -> (World, SceneInteraction, Entity) {
     let mut world = World::new();
     spawn_cube(&mut world, "selected", -10.0);
