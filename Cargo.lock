@@ -7255,8 +7255,7 @@ dependencies = [
  "helio-frame-api",
  "helio-loose-ground-api",
  "naga",
- "pollster 0.4.0",
- "profiling_api",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
