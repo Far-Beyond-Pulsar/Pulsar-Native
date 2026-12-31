@@ -68,7 +68,7 @@ pub fn hydrate_world_component_for_class(
     let Some(registration) = find(class_name) else {
         return Ok(false);
     };
-    let value = (registration.decode)(data)?;
+    let value = registration.decode_data(data)?;
     values::insert_world_component_value(class_name, world, entity, value)
         .map(|_| true)
         .map_err(|error| error.to_string())

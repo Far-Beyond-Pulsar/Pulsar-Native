@@ -42,6 +42,8 @@ mod identity;
 mod logs;
 #[cfg(test)]
 mod logs_tests;
+#[cfg(test)]
+mod match_tests;
 mod merge;
 mod online;
 #[cfg(test)]

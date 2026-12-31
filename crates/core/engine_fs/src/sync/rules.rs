@@ -38,6 +38,7 @@ const SHARED_PULSAR: &[&str] = &[
     "import_options.json",
     "build_configurations.toml",
     "texture_groups.json",
+    "engine.toml",
 ];
 
 /// Names that hold credentials (compared lower case).
