@@ -1130,7 +1130,7 @@ hashbrown = { version = "0.16.1", default-features = false, features = ["default
 flume = "0.12"
 futures = "0.3"
 axum = { version = "0.8", features = ["ws", "macros"] }
-parking_lot = { version = "0.12", features = ["deadlock_detection"] }
+parking_lot = "0.12"
 syn = { version = "2.0", features = ["full", "extra-traits"] }
 chrono = { version = "0.4", features = ["serde"] }
 tempfile = "3.27.0"
