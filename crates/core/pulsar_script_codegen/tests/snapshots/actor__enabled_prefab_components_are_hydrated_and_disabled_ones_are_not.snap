@@ -1,0 +1,16 @@
+---
+source: crates/core/pulsar_script_codegen/tests/actor.rs
+expression: "item(&source, \"pub fn __init_components\")"
+---
+    pub fn __init_components(entity: Entity, world: &mut World) {
+        if pulsar_world_registry::instances::resolve_instance(world, entity, "RigidbodyComponent", 0).is_none() {
+            // The class default, decoded once for every actor of this class.
+            static __DEFAULT: pulsar_world_registry::instances::DefaultCache =
+                pulsar_world_registry::instances::DefaultCache::new();
+            if let Err(__e) = pulsar_world_registry::instances::attach_cached_default(
+                world, entity, "RigidbodyComponent", "{\"mass\": 2.0}", &__DEFAULT,
+            ) {
+                tracing::error!("blueprint `crate`: attaching RigidbodyComponent failed: {__e}");
+            }
+        }
+    }
