@@ -342,6 +342,7 @@ fn of_plan(
         gone: Default::default(),
         cells,
         far: None,
+        missing: None,
         units,
         unit_of,
         classes: HashMap::new(),

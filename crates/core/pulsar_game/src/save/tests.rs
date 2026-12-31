@@ -24,6 +24,7 @@ use crate::scripting::test_fixtures::*;
 
 mod across;
 mod beta;
+mod blocks;
 mod directed;
 #[cfg(unix)]
 mod disk_full;

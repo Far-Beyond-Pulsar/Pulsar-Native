@@ -4,7 +4,7 @@ use engine_backend::scene::SceneWorldExt;
 use std::collections::{BTreeMap, HashSet};
 
 use engine_backend::scene::lock::SceneLockExt as _;
-use pulsar_class::replication::{self, Copied, CopyOf, Owner, PlayerId};
+use pulsar_class::replication::{self, is_same_everywhere, Copied, CopyOf, Owner, PlayerId};
 use pulsar_class::{ReplicationComponent, SeenBy};
 use pulsar_scene_model::frames::RigidFrame;
 use pulsar_scene_model::helm::Helm;
@@ -77,24 +77,28 @@ impl Server {
         if !self.zone {
             news.logs = self.logs.news(world);
         }
-        if self.has_players {
+        // The gateway has players this server does not know of: those with no
+        // body, or with one elsewhere.
+        let is_heard = self.has_players;
+        if is_heard || self.zone {
             let anew = !std::mem::replace(&mut self.told_states, true);
-            news.states = states::news(world, anew);
+            // Zones keep no match together: say nothing rather than complain.
+            let unsaid = self
+                .zone
+                .then_some(crate::scripting::driver::match_state::STATE);
+            news.states = states::news(world, anew, |state| {
+                is_same_everywhere(state) || (is_heard && Some(state) != unsaid)
+            });
             news.states.pieces.append(&mut self.scenery.news);
-            if self.zone {
-                // Zones keep no match together: say nothing rather than complain.
-                let match_state = crate::scripting::driver::match_state::STATE;
-                news.states
-                    .pieces
-                    .retain(|(piece, _)| piece.state != match_state);
-            }
         } else {
             self.told_states = false;
         }
-        if self.zone && !news.states.pieces.is_empty() {
-            // The other zones would not have it, nor who comes from them.
-            news.states.pieces.clear();
-            if !std::mem::replace(&mut self.said_no_states, true) {
+        if self.zone {
+            // The other zones would not have the rest, nor who comes from them.
+            let pieces = &mut news.states.pieces;
+            let all = pieces.len();
+            pieces.retain(|(piece, _)| is_same_everywhere(&piece.state));
+            if pieces.len() < all && !std::mem::replace(&mut self.said_no_states, true) {
                 tracing::error!(
                     "Players of a world in zones do not see what is simulated for all of it"
                 );

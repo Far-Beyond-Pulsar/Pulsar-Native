@@ -405,6 +405,8 @@ impl Merge {
             }
             self.next.values.push(said);
         }
+        // The same in every zone: the last one to say it counts.
+        self.next.states.pieces.extend(news.states.pieces);
         for net in news.gone {
             if let Some(net) = self.leaves(zone, net) {
                 self.end(net);

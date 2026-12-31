@@ -6,6 +6,7 @@ use super::super::grid::Grid;
 use super::super::on::On;
 use super::super::orders::Steps;
 use super::super::protocol::Call;
+use super::super::states;
 use super::super::{id_of, Lanes};
 use super::*;
 use crate::zones::links::{decode, encode};
@@ -725,6 +726,36 @@ fn a_gateway_that_was_cut_off_hears_that_a_thing_left() {
     test.hear(B, News::default());
     let frame = test.publication().frame.expect("a gateway has segments");
     assert_eq!(frame.closed.len(), 1, "no player has it any more");
+}
+
+/// What is the same in every zone: players hear it from each, in the order the
+/// zones said it.
+#[test]
+fn what_is_the_same_everywhere_is_told_by_every_zone() {
+    let mut test = Test::new();
+    let said = |byte: u8| {
+        let piece = states::Piece {
+            state: "sky".into(),
+            key: 7,
+            bytes: vec![byte],
+        };
+        News {
+            states: states::News {
+                anew: byte == 1,
+                pieces: vec![(piece, None)],
+            },
+            ..News::default()
+        }
+    };
+    let told = test.send(said(1), said(2)).states;
+    // One zone that begins again takes nothing back of what the others said.
+    assert!(!told.anew);
+    let bytes: Vec<u8> = told
+        .pieces
+        .into_iter()
+        .flat_map(|(it, _)| it.bytes)
+        .collect();
+    assert_eq!(bytes, [1, 2]);
 }
 
 /// Her machine counts the ticks of this gateway, and the zones their slots.
