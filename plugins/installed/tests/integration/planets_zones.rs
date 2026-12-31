@@ -97,6 +97,8 @@ pub(super) fn up(east: f64, z: f64, above: f64) -> DVec3 {
 
 fn tick(game: &mut TickLoop) {
     game.tick_once();
+    let crate_at = place(game, "crate");
+    eprintln!("QQ {:p} t {} crate {crate_at:?}", game, frame_time(&game.scene_store.read_traced().world).0);
     // As a dedicated server does.
     let mut store = game.scene_store.write_traced();
     pulsar_world_registry::install_scene_subsystems(&mut store);
