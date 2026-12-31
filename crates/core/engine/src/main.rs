@@ -451,12 +451,12 @@ fn run_init_graph(init_ctx: &mut InitContext) {
         steps::set_global::run
     );
 
-    // Discord (depends on set_global)
+    // Discord (depends on set_global, and on settings for the sharing choice)
     init_task!(
         graph,
         DISCORD,
         "Discord Rich Presence",
-        [SET_GLOBAL],
+        [SET_GLOBAL, SETTINGS],
         steps::discord::run
     );
 
