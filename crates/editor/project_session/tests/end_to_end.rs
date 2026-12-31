@@ -12,7 +12,9 @@ use collab::share::Message;
 use collab::{DocumentId, FieldRef};
 use engine_fs::sync_plan::Choice;
 use engine_fs::sync_status::{SessionPhase, SyncCommand, SyncStatusStore};
-use project_session::{Config, Lane, LevelRole, LinkState, Session, ShareIn, SyncMode, Via};
+use project_session::{
+    Config, Connection, Lane, LevelRole, LinkState, Session, ShareIn, SyncMode, Via,
+};
 use tempfile::TempDir;
 
 const TOKEN: &str = "join-token-for-tests";
@@ -683,5 +685,35 @@ fn what_the_host_chose_for_a_participant_stays_through_a_reconnect() {
     host.save("a.txt", b"two");
     guest.sees("a.txt", b"two");
     guest.stop();
+    host.stop();
+}
+
+#[test]
+fn everyone_sees_how_each_participants_connection_is_doing() {
+    let host_dir = project(&[]);
+    let (b_dir, c_dir) = (project(&[]), project(&[]));
+    let host = End::host(host_dir.path());
+    let join = |dir: &TempDir, name| {
+        let mode = Some(SyncMode::AuthorityLaw);
+        let end = End::join(dir.path(), host.port(), mode, name);
+        end.ready();
+        end
+    };
+    let (b, c) = (join(&b_dir, "Bea"), join(&c_dir, "Cy"));
+    let measured = |end: &End, name: &str| {
+        let people = end.session.people();
+        let person = people.iter().find(|p| p.name == name);
+        person.is_some_and(|p| p.connection() == Connection::Good)
+    };
+    until("everyone to see the others' lag", || {
+        [&host, &b, &c]
+            .iter()
+            .all(|end| measured(end, "Bea") && measured(end, "Cy"))
+    });
+    let people = b.session.people();
+    let row = people.iter().find(|p| p.id == 0).expect("the host");
+    assert_eq!(row.connection(), Connection::Unmeasured, "{row:?}");
+    b.stop();
+    c.stop();
     host.stop();
 }

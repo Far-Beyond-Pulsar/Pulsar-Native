@@ -10,6 +10,7 @@ use std::time::{Duration, Instant};
 use collab::Lane;
 use engine_fs::sync_status::SyncStatusStore;
 
+use crate::health::{Health, SILENT};
 use crate::level::{LevelPort, Table};
 use crate::link::{Conn, Event, Transport, HOST};
 use crate::protocol::{self, Ctrl, Person};
@@ -76,6 +77,10 @@ pub(crate) struct Net {
     /// A participant: the host's choice for us, for the status store.
     view_only: bool,
     store: Arc<SyncStatusStore>,
+    /// Host: how each participant's connection is doing.
+    health: Health,
+    /// A participant: when the host last asked.
+    host_asked: Instant,
     backlog: HashMap<Conn, VecDeque<Vec<u8>>>,
     stopping: bool,
 }
@@ -123,6 +128,8 @@ impl Net {
             table: Table::default(),
             view_only: false,
             store,
+            health: Health::new(Instant::now()),
+            host_asked: Instant::now(),
             backlog: HashMap::new(),
             stopping: false,
         };
@@ -133,6 +140,8 @@ impl Net {
                 color: net.color,
                 connected: true,
                 view_only: false,
+                lag_ms: None,
+                stalled: false,
             };
             net.shared.update(|s| {
                 s.me = 0;
@@ -174,6 +183,7 @@ impl Net {
                 self.event(event);
             }
             self.flush_backlog();
+            self.watch_health(Instant::now());
         }
         self.finish();
     }
@@ -388,6 +398,33 @@ impl Net {
         }
     }
 
+    /// The host asks everybody and tells how they answer; a participant
+    /// notices a host that has stopped asking.
+    fn watch_health(&mut self, now: Instant) {
+        if self.host {
+            if let Some(stamp) = self.health.ask(now) {
+                let message = protocol::ctrl(&Ctrl::Ping { stamp });
+                self.broadcast(Lane::Reliable, &message);
+                let mut people = self.people();
+                if self.health.update(&mut people, now) {
+                    self.publish_people(people);
+                }
+            }
+        } else if self.welcomed {
+            self.mark_host(now.duration_since(self.host_asked) >= SILENT);
+        }
+    }
+
+    /// A participant: whether the host's row says it is not responding.
+    fn mark_host(&mut self, stalled: bool) {
+        let mut people = self.people();
+        let host = people.iter_mut().find(|p| p.id == 0);
+        if let Some(host) = host.filter(|p| p.stalled != stalled) {
+            host.stalled = stalled;
+            self.shared.update(|s| s.people = people);
+        }
+    }
+
     fn people(&self) -> Vec<Person> {
         self.shared.status.lock().people.clone()
     }
@@ -402,6 +439,7 @@ impl Net {
 
     fn participant_left(&mut self, id: u32) {
         self.by_id.remove(&id);
+        self.health.left(id);
         let _ = self.sync.send(SyncCmd::Disconnect { peer: id });
         self.shared.share_in(ShareIn::Left(id));
         for path in self.table.held_by(id) {
@@ -526,6 +564,9 @@ impl Net {
                     }
                 }
                 (Ctrl::Color { color }, Some(id)) => self.recolor(id, color),
+                (Ctrl::Pong { stamp }, Some(id)) => {
+                    self.health.answered(id, stamp, Instant::now());
+                }
                 (Ctrl::Bye, _) => {
                     self.transport.kick(conn);
                     self.event(Event::Down(conn));
@@ -607,7 +648,10 @@ impl Net {
             color,
             connected: true,
             view_only,
+            lag_ms: None,
+            stalled: false,
         });
+        self.health.joined(id, Instant::now());
         let welcome = Ctrl::Welcome {
             id,
             people: people.clone(),
@@ -633,6 +677,12 @@ impl Net {
                     Ctrl::People { people } => {
                         self.follow_view_only(&people);
                         self.shared.update(|s| s.people = people);
+                    }
+                    Ctrl::Ping { stamp } => {
+                        self.host_asked = Instant::now();
+                        self.mark_host(false);
+                        let answer = protocol::ctrl(&Ctrl::Pong { stamp });
+                        self.send(HOST, Lane::Reliable, &answer);
                     }
                     Ctrl::Level {
                         path,
@@ -676,6 +726,7 @@ impl Net {
     fn welcomed_as(&mut self, id: u32, people: Vec<Person>) {
         self.me = id;
         self.welcomed = true;
+        self.host_asked = Instant::now();
         self.follow_view_only(&people);
         self.shared.update(|s| {
             s.me = id;

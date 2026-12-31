@@ -3,7 +3,7 @@
 
 use gpui::prelude::FluentBuilder;
 use gpui::*;
-use project_session::{LinkState, Status};
+use project_session::{Connection, LinkState, Person, Status};
 use ui::{
     button::{Button, ButtonVariants as _},
     clipboard::Clipboard,
@@ -226,6 +226,18 @@ fn access_button(id: u32, view_only: bool) -> Button {
         })
 }
 
+/// How a participant's connection is doing, for their row.
+fn connection_text(person: &Person) -> String {
+    let lag = person.lag_ms.unwrap_or_default();
+    match person.connection() {
+        _ if !person.connected => "Disconnected".to_string(),
+        Connection::Unmeasured => "Connected".to_string(),
+        Connection::Good => format!("Connected, {lag} ms"),
+        Connection::Slow => format!("Slow, {lag} ms: edits arrive late"),
+        Connection::NotResponding => "Not responding".to_string(),
+    }
+}
+
 fn people(
     this: &MultiplayerWindow,
     status: Option<&Status>,
@@ -241,11 +253,7 @@ fn people(
                     if person.id == status.me {
                         name.push_str(" (you)");
                     }
-                    let mut detail = if person.connected {
-                        "Connected".to_string()
-                    } else {
-                        "Disconnected".to_string()
-                    };
+                    let mut detail = connection_text(person);
                     if person.id == 0 {
                         detail.push_str(", host");
                     }
