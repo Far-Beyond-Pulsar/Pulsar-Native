@@ -13,6 +13,7 @@ use uuid::Uuid;
 
 use crate::config::Config;
 use crate::metrics::METRICS;
+use crate::rendezvous::RendezvousCoordinator;
 use pulsar_multiplayer_core::session::Role;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -227,10 +228,16 @@ impl SessionStore {
         self.session_count() >= self.config.max_sessions
     }
 
-    /// Garbage collect expired sessions
-    pub async fn garbage_collect(&self) -> Result<usize> {
+    /// Garbage collect expired sessions. One that somebody is in lasts.
+    pub async fn garbage_collect(&self, in_use: impl Fn(&str) -> bool) -> Result<usize> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
         let mut removed = 0;
+
+        for mut entry in self.sessions.iter_mut() {
+            if in_use(entry.key()) {
+                entry.expires_at = now + self.config.session_ttl.as_secs();
+            }
+        }
 
         let expired_sessions: Vec<String> = self
             .sessions
@@ -253,13 +260,17 @@ impl SessionStore {
 }
 
 /// Background garbage collector loop
-pub async fn garbage_collector_loop(store: Arc<SessionStore>, interval: Duration) {
+pub async fn garbage_collector_loop(
+    store: Arc<SessionStore>,
+    rendezvous: Arc<RendezvousCoordinator>,
+    interval: Duration,
+) {
     let mut ticker = tokio::time::interval(interval);
 
     loop {
         ticker.tick().await;
 
-        if let Err(e) = store.garbage_collect().await {
+        if let Err(e) = store.garbage_collect(|id| rendezvous.is_in_use(id)).await {
             tracing::error!(error = %e, "Error during garbage collection");
         }
     }
@@ -305,7 +316,12 @@ mod tests {
         // Wait for expiration
         tokio::time::sleep(Duration::from_secs(2)).await;
 
-        let removed = store.garbage_collect().await.unwrap();
+        let removed = store.garbage_collect(|_| true).await.unwrap();
+        assert_eq!(removed, 0, "somebody is in it");
+        assert_eq!(store.garbage_collect(|_| false).await.unwrap(), 0);
+
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let removed = store.garbage_collect(|_| false).await.unwrap();
         assert_eq!(removed, 1);
         assert_eq!(store.session_count(), 0);
     }

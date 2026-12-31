@@ -41,6 +41,8 @@ const MAX_BODY: u64 = 2 * 1024 * 1024 * 1024;
 
 /// The folder of the slots in the player's data folder.
 pub(super) const SAVES: &str = "saves";
+/// The folder of what Blueprints write, beside it.
+const FILES: &str = "files";
 const EXTENSION: &str = "save";
 const PREVIOUS: &str = "save.old";
 
@@ -102,6 +104,13 @@ pub(crate) fn local_folder(name: &str) -> Option<PathBuf> {
 pub(super) fn data_folder(name: &str) -> Option<PathBuf> {
     let dirs = directories::ProjectDirs::from("", "", &game_folder(name))?;
     Some(dirs.data_dir().to_path_buf())
+}
+
+/// Where the game whose content is `content` keeps the files that its
+/// Blueprints write (`pulsar_std`'s File I/O nodes): beside the folder of its
+/// saves ([`SaveStore::of_content`]).
+pub(crate) fn files_folder(content: &ContentRoot) -> PathBuf {
+    SaveStore::of_content(content).dir.with_file_name(FILES)
 }
 
 fn disk(error: anyhow::Error) -> SaveError {

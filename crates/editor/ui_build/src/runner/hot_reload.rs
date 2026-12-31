@@ -164,6 +164,7 @@ impl Follower {
         tracing::info!(target: "game", parent: log, "{}", t!("Build.HotReload.Following"));
         let sync = || {
             pulsar_project::sync(&self.project_root)
+                .and_then(pulsar_project::SyncReport::ready_to_build)
                 .map(drop)
                 .map_err(|error| error.to_string())
         };

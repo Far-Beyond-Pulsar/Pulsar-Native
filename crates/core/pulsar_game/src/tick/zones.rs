@@ -76,6 +76,10 @@ pub(super) struct Zoned {
     looked_over: Instant,
     /// Everything was looked at since the level began, not only what moves.
     looked_at_all: bool,
+    /// Zones that so much waits for that nothing more goes there.
+    full: BTreeSet<Zone>,
+    /// Something is outside and stays, because of that.
+    held_back: bool,
     /// Those of the level's objects that one zone has and not all.
     level: HashSet<String>,
     /// The folders of the level those are in.
@@ -150,6 +154,20 @@ impl Zoned {
         }
     }
 
+    /// Say which zones too much waits for, when that changes.
+    fn note_full(&mut self, full: BTreeSet<Zone>) {
+        for zone in full.difference(&self.full) {
+            tracing::warn!(
+                zone = self.map.name(*zone),
+                "So much waits for this zone that what goes there stays here until it takes something: is its server running?"
+            );
+        }
+        for zone in self.full.difference(&full) {
+            tracing::info!(zone = self.map.name(*zone), "Things go to this zone again");
+        }
+        self.full = full;
+    }
+
     /// Whether there is more to go than what is outside.
     pub(super) fn has_more_to_give(&self) -> bool {
         self.is_bare() && (matches!(self.away, Away::These(_)) || !self.ended.is_empty())
@@ -215,6 +233,8 @@ impl TickLoop {
             looked: Instant::now(),
             looked_over: Instant::now(),
             looked_at_all: false,
+            full: BTreeSet::new(),
+            held_back: false,
             level: HashSet::new(),
             folders: Folders::default(),
             leads: Vec::new(),
@@ -340,9 +360,12 @@ impl TickLoop {
         };
         let bare = zoned.is_bare();
         // A planet may come to what does not move.
-        let again = !zoned.map.frames().is_empty() && zoned.looked_over.elapsed() >= LOOK_OVER;
-        let all = !zoned.looked_at_all || again;
+        let may_change = !zoned.map.frames().is_empty() || zoned.held_back;
+        let again = may_change && zoned.looked_over.elapsed() >= LOOK_OVER;
         let mut look = Look::new(zoned, self.net.as_deref(), world, tracker);
+        // What stayed did not move since, so only a look at everything finds it.
+        let has_room = zoned.held_back && look.full != zoned.full;
+        let all = !zoned.looked_at_all || again || has_room;
         look.all = all;
         if let Some(driver) = &self.scripts {
             let driver = driver.lock().unwrap_or_else(|p| p.into_inner());
@@ -363,12 +386,15 @@ impl TickLoop {
             all.into_iter().for_each(|object| look.at_thing(object));
         }
         let (going, more) = (look.going, look.room == 0);
+        let (full, held_back) = (look.full, look.held_back);
         if all {
             zoned.looked_over = Instant::now();
         }
+        zoned.held_back = held_back || (zoned.held_back && !all);
+        zoned.note_full(full);
         // One that gives up all it has finds out when that is done.
         zoned.looked_at_all = !more && !bare;
-        zoned.found = Some(!going.is_empty());
+        zoned.found = Some(!going.is_empty() || zoned.held_back);
         going
     }
 
@@ -563,7 +589,9 @@ impl TickLoop {
                 Heard::Word(Word::Search(ask)) => zoned.finding.hear(zone, ask),
                 Heard::Word(Word::Log(says)) => hears.hear(zone, says, &mut *zoned.wire),
                 Heard::Word(word) => match zoned.moves.hear(zone, word) {
-                    Ok(parcel) => parcels.extend(parcel.map(|parcel| (zone, parcel))),
+                    Ok(parcel) => {
+                        parcels.extend(parcel.map(|(number, parcel)| (zone, number, parcel)))
+                    }
                     Err(error) => zoned.error = Some(error),
                 },
             }
@@ -585,19 +613,31 @@ impl TickLoop {
         if !parcels.is_empty() {
             zoned.look_again();
         }
-        for (zone, parcel) in parcels {
+        let mut unread = BTreeSet::new();
+        for (zone, number, parcel) in parcels {
+            if unread.contains(&zone) {
+                continue;
+            }
             let from = zoned.map.name(zone);
-            let bundle: Bundle = match unpack(from, &parcel) {
+            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            let bundle = unpack::<Bundle>(from, &parcel).map_err(|error| error.to_string());
+            let bundle = bundle.and_then(|bundle| driver.can_take_in(&bundle).map(|()| bundle));
+            let bundle = match bundle {
                 Ok(bundle) => bundle,
                 Err(error) => {
-                    tracing::error!(from, "What came from another zone is lost: {error}");
+                    let message = format!(
+                        "What comes from the zone {from} cannot be read, so it stays there and nothing more is taken from it. Start both servers with the same build and content. {error}"
+                    );
+                    tracing::error!("{message}");
+                    report.failures.push(message);
+                    zoned.moves.cannot_read(zone, number);
+                    unread.insert(zone);
                     continue;
                 }
             };
             for player in bundle.players.keys() {
                 zoned.finding.saw(player);
             }
-            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
             let mut store = self.scene_store.write_traced();
             zoned.just_ended.extend(bundle.ended.iter().cloned());
             zoned.told_of_ended.extend(bundle.ended.iter().cloned());
@@ -627,6 +667,14 @@ impl TickLoop {
     pub(crate) fn zones_waited_for(&self) -> Vec<Zone> {
         let zoned = self.zoned.as_ref();
         zoned.map_or_else(Vec::new, |zoned| zoned.moves.waits_for())
+    }
+
+    /// Nothing goes to a zone that so many parcels wait for.
+    #[cfg(test)]
+    pub(crate) fn limit_parcels(&mut self, most: usize) {
+        if let Some(zoned) = &mut self.zoned {
+            zoned.moves.most_parcels = most;
+        }
     }
 
     /// How many parcels are on their way from here.

@@ -326,9 +326,7 @@ impl Extensions {
                 );
             }
             let wanted = listed
-                .listed
-                .get(&descriptor.id)
-                .copied()
+                .says(&descriptor.id)
                 .unwrap_or(descriptor.enabled_by_default);
             self.entries.push(Entry {
                 id: if taken {
@@ -524,8 +522,11 @@ fn plugin_entry(catalog: &CatalogSnapshot, plugin: &CatalogPlugin) -> Entry {
     let mut problems: Vec<String> = catalog
         .activation
         .iter()
-        .flat_map(|resolution| resolution.problems_of(&descriptor.id))
-        .map(ToString::to_string)
+        .flat_map(|resolution| {
+            resolution
+                .problems_of(&descriptor.id)
+                .map(|problem| resolution.explain(problem))
+        })
         .collect();
     problems.extend(
         catalog

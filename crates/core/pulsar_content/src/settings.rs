@@ -44,6 +44,13 @@ impl std::fmt::Display for SettingsError {
     }
 }
 
+impl SettingsError {
+    /// The line of the error, from 1.
+    pub fn line(&self) -> usize {
+        self.0.line().max(1)
+    }
+}
+
 /// Which script limits and checks apply.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]

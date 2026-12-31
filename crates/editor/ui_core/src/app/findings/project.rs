@@ -2,17 +2,22 @@
 //! plugin problems (a requirement nothing provides, a provider that is off,
 //! two providers of one contract), its own plugins' (`extensions/`: one that
 //! cannot be built, or not yet allowed) and the plugin catalog's (a
-//! registration no plugin owns, a duplicate id, an undeclared read).
+//! registration no plugin owns, a duplicate id, an undeclared read). Also its
+//! settings files that cannot be read.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
+use engine_state::unreadable_settings::{self, UnreadableFile};
+use pulsar_content::{ProjectSettings, PROJECT_SETTINGS_FILE};
 use pulsar_project::local_plugins::editor::{self, LoadState, Status};
 use pulsar_project::local_plugins::{self, LocalPlugins, TrustStore};
 
 use pulsar_findings::{Action, Category, Finding, Severity};
+use pulsar_plugins::UnreadableList;
 
 pub(super) const SOURCE: &str = "Plugins";
 pub(super) const PACKAGES: &str = "Packages";
+pub(super) const SETTINGS: &str = "Project settings";
 
 fn extensions() -> Action {
     Action::OpenWindow {
@@ -39,6 +44,7 @@ pub(super) fn collect() -> Vec<Finding> {
     if let Some(root) = root.as_deref() {
         out.extend(load_findings(&editor::statuses(root)));
     }
+    out.extend(pulsar_plugins::unreadable_list().map(unreadable_list));
     if let Some(resolution) = pulsar_plugins::active_resolution() {
         for problem in &resolution.problems {
             // The project's own plugins are installed late or not at all, so
@@ -48,7 +54,7 @@ pub(super) fn collect() -> Vec<Finding> {
             {
                 continue;
             }
-            let text = problem.to_string();
+            let text = resolution.explain(problem);
             out.push(
                 Finding::new(format!("plugin:{text}"), Category::Project, Severity::Error, text)
                     .detail(
@@ -77,6 +83,99 @@ pub(super) fn collect() -> Vec<Finding> {
         }
     }
     out
+}
+
+/// The project's `Pulsar.toml` has an error.
+fn unreadable_list(list: UnreadableList) -> Finding {
+    let place = match (&list.file, list.line) {
+        (Some(file), Some(line)) => {
+            let name = file.file_name().unwrap_or_default().to_string_lossy();
+            format!("{name}, line {line}: ")
+        }
+        _ => String::new(),
+    };
+    let finding = Finding::new(
+        "plugins:unreadable",
+        Category::Project,
+        Severity::Error,
+        format!("{place}{}", list.message),
+    )
+    .detail(
+        "The project's plugin list could not be read, so every plugin that it may turn off is \
+         off. Levels keep the data of those plugins as it is. Correct the file and open the \
+         project again. The editor does not change the file.",
+    )
+    .subject("Plugins");
+    match list.file {
+        Some(path) => finding.action(
+            "Open the file",
+            Action::OpenFile {
+                path,
+                line: list.line.unwrap_or(1),
+                column: 1,
+            },
+        ),
+        None => finding,
+    }
+}
+
+/// The settings files of the open project that cannot be read.
+pub(super) fn settings() -> Vec<Finding> {
+    let Some(root) = engine_state::get_project_path().map(PathBuf::from) else {
+        return Vec::new();
+    };
+    unreadable_project_file(&root)
+        .into_iter()
+        .chain(unreadable_settings::of_project(&root))
+        .map(|file| unreadable_file(&root, file))
+        .collect()
+}
+
+/// `Pulsar/project.json`, when the project has one that cannot be read.
+fn unreadable_project_file(root: &Path) -> Option<UnreadableFile> {
+    let path = root.join(PROJECT_SETTINGS_FILE);
+    if !engine_fs::virtual_fs::is_file(&path) {
+        return None;
+    }
+    let (line, message) = match engine_fs::virtual_fs::read_file(&path) {
+        Ok(bytes) => {
+            let error = ProjectSettings::from_json(&bytes).err()?;
+            let cause = std::error::Error::source(&error).map(ToString::to_string);
+            (Some(error.line()), cause.unwrap_or_default())
+        }
+        Err(error) => (None, format!("{error:#}")),
+    };
+    Some(UnreadableFile {
+        path,
+        line,
+        message,
+    })
+}
+
+fn unreadable_file(root: &Path, file: UnreadableFile) -> Finding {
+    let shown = file.path.strip_prefix(root).unwrap_or(&file.path);
+    let shown = shown.to_string_lossy().replace('\\', "/");
+    let line = file.line.map(|line| format!(", line {line}"));
+    Finding::new(
+        format!("settings:unreadable:{shown}"),
+        Category::Project,
+        Severity::Error,
+        format!("{shown}{}: {}", line.unwrap_or_default(), file.message),
+    )
+    .detail(
+        "This file cannot be read, so what it sets is at its default, and the project cannot be \
+         packaged. Correct the file and open the project again. The editor does not change the \
+         file.",
+    )
+    .subject("Project settings")
+    .action(
+        "Open the file",
+        Action::OpenFile {
+            path: file.path,
+            line: file.line.unwrap_or(1),
+            column: 1,
+        },
+    )
 }
 
 /// Packages that wait to be restored or allowed, or whose two files disagree.
@@ -182,4 +281,47 @@ fn project_plugin_findings(local: &LocalPlugins, allowed: bool) -> Vec<Finding> 
         );
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_damaged_project_file_is_shown_with_its_line() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path();
+        assert!(unreadable_project_file(root).is_none(), "it has none");
+        std::fs::create_dir_all(root.join("Pulsar")).unwrap();
+        let path = root.join(PROJECT_SETTINGS_FILE);
+        std::fs::write(&path, "{\"name\": \"Game\"}").unwrap();
+        assert!(unreadable_project_file(root).is_none());
+        // Cut short, and JSON that is not settings.
+        for text in ["{\n\"name\": \"Ga", "{\n\"name\": 4 }"] {
+            std::fs::write(&path, text).unwrap();
+            let finding = unreadable_file(root, unreadable_project_file(root).unwrap());
+            assert!(
+                finding.title.starts_with("Pulsar/project.json, line 2: "),
+                "{}",
+                finding.title
+            );
+            assert!(matches!(
+                &finding.actions[0].action,
+                Action::OpenFile { line: 2, .. }
+            ));
+        }
+    }
+
+    #[test]
+    fn an_error_in_the_plugin_list_is_shown_with_its_line() {
+        let error = pulsar_plugins::ProjectPlugins::parse("[plugins]\n\"a\" = flase\n")
+            .unwrap_err()
+            .in_file("game/Pulsar.toml");
+        let finding = unreadable_list(error);
+        assert!(finding.title.starts_with("Pulsar.toml, line 2: "));
+        assert!(matches!(
+            &finding.actions[0].action,
+            Action::OpenFile { path, line: 2, .. } if path.ends_with("Pulsar.toml")
+        ));
+    }
 }

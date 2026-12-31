@@ -36,7 +36,7 @@ crates/editor/ui_log_viewer/src/utils/memory_report.rs | a report just made
 plugins/vendor/platform_ios/src/package.rs | a file of a package, made by each packaging
 plugins/vendor/platform_macos/api/src/bundle.rs | a file of a package, made by each packaging
 plugins/vendor/platform_macos/src/package.rs | a file of a package, made by each packaging
-plugins/vendor/publisher_steam/src/upload.rs | a script for one upload, written by each
+plugins/vendor/publisher_steam/src/publish/upload.rs | a script for one upload, written by each
 plugins/vendor/render_bps/src/preview.rs | a built-in level in the temporary folder, removed after it is read
 plugins/vendor/typescript/src/server.rs | a generated tsconfig.json, written again when it differs
 plugins/vendor/voxel/tools/voxel_editor_harness.rs | a measurement just taken
