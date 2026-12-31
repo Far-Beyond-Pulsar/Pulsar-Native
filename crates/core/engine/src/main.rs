@@ -220,7 +220,7 @@ fn main() {
     // enables/disables profiling itself, scoped to its recording session.
 
     // Parse arguments first (needed for init context)
-    let _ = dotenv::dotenv();
+    let _ = dotenvy::dotenv();
     configure_pipeline_cache_path();
     let parsed = args::parse_args();
     let project_path = parsed.project_path.clone();
