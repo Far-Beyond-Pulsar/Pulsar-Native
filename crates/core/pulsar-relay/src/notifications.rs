@@ -491,8 +491,9 @@ impl NotificationStore {
                 tracing::info!("[NotificationWS] received auth token ({} chars)", t.len());
                 t
             }
-            Some(Ok(other)) => {
-                tracing::warn!("[NotificationWS] expected text token, got {:?}", other);
+            // Not what it holds: that may be the token in another frame type.
+            Some(Ok(_)) => {
+                tracing::warn!("[NotificationWS] expected a text token, got another frame");
                 return;
             }
             Some(Err(e)) => {
