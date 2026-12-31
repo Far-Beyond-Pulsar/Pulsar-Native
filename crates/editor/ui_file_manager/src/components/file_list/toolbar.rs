@@ -37,6 +37,9 @@ pub(super) fn render_combined_toolbar(
     let create_menu_focus = d.focus_handle.clone();
     let more_menu_focus = d.focus_handle.clone();
     let show_hidden_files = d.show_hidden_files;
+    let type_filter = d.type_filter.clone();
+    let types = d.shown_types();
+    let filter_menu_focus = d.focus_handle.clone();
     chrome::toolbar(cx)
         .child(if picking {
             d.picker_navigation(cx).into_any_element()
@@ -63,6 +66,34 @@ pub(super) fn render_combined_toolbar(
                                 .text_color(cx.theme().muted_foreground),
                         ),
                 ),
+        )
+        .child(
+            Button::new("filter-by-type")
+                .icon(IconName::Filter)
+                .ghost()
+                .selected(type_filter.is_some())
+                .tooltip(match &type_filter {
+                    Some(kind) => t!("FileManager.ShowingType", kind => kind).to_string(),
+                    None => t!("FileManager.FilterByType").to_string(),
+                })
+                .popup_menu(move |menu, _, _| {
+                    let menu = menu
+                        .action_context(filter_menu_focus.clone())
+                        .menu_with_check(
+                            t!("FileManager.AllTypes").to_string(),
+                            type_filter.is_none(),
+                            Box::new(FilterByType::default()),
+                        )
+                        .separator();
+                    types.iter().fold(menu, |menu, kind| {
+                        menu.menu_with_check(
+                            kind.clone(),
+                            type_filter.as_ref() == Some(kind),
+                            Box::new(FilterByType { kind: kind.clone() }),
+                        )
+                    })
+                })
+                .anchor(Corner::BottomRight),
         )
         .child(
             div()
