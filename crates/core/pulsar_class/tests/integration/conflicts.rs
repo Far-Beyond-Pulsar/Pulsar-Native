@@ -184,7 +184,7 @@ fn a_property_that_is_gone_or_refuses_its_value_is_a_conflict() {
             .into_iter()
             .map(|it| (it.misfit, it.place, it.value))
             .collect();
-        found.sort_by(|a, b| a.0.cmp(&b.0));
+        found.sort_by_key(|it| it.0);
         found
     };
     let expected = [
