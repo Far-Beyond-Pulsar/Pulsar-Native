@@ -4928,6 +4928,7 @@ dependencies = [
 name = "foliage_plugin"
 version = "0.1.1"
 dependencies = [
+ "asset_preparation",
  "bytemuck",
  "engine_backend",
  "engine_state",
