@@ -586,6 +586,34 @@ impl Drop for Installed {
     }
 }
 
+/// Every level starts a new shot, whatever camera the view has: one that
+/// gameplay pushes stays the same camera from level to level.
+#[test]
+fn a_level_that_begins_is_a_camera_cut() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = tempfile::tempdir().expect("a folder for the levels");
+    for name in ["first.level", "second.level"] {
+        std::fs::write(project.path().join(name), row_of_blocks("a", false))
+            .expect("the level is written");
+    }
+    let _installed = Installed::new(project.path());
+    let mut game = TickLoop::new(crate::TickMode::default(), 0);
+    let cuts =
+        |game: &TickLoop| pulsar_scene_model::camera_cuts::count(&game.scene_store.read().world);
+    for level in ["first.level", "second.level", "first.level"] {
+        let before = cuts(&game);
+        game.request_level(level);
+        game.process_level_requests().expect("the level loads");
+        assert_eq!(game.current_level(), Some(level));
+        let begun = cuts(&game);
+        assert_ne!(begun, before, "{level}");
+        game.tick_once();
+        assert_eq!(cuts(&game), begun, "{level}: once");
+    }
+}
+
 /// A host whose clock belongs to the next level already does not make the one
 /// that is still played leap there.
 #[test]
