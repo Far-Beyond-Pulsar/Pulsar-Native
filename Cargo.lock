@@ -6295,7 +6295,7 @@ dependencies = [
  "image",
  "log",
  "openxr",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "quark",
  "scenedb_api",
@@ -6485,7 +6485,7 @@ dependencies = [
  "log",
  "naga",
  "notify",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "profiling_api",
  "scenedb_api",
  "smallvec",
@@ -7127,9 +7127,11 @@ name = "helio-pass-indirect-dispatch"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam 0.33.12",
  "helio-core",
  "helio-mesh-api",
  "naga",
+ "pollster 0.4.0",
  "wgpu",
 ]
 
@@ -8234,7 +8236,7 @@ dependencies = [
  "helio-presets",
  "js-sys",
  "log",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb_api",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -9620,6 +9622,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "engine_class_derive",
+ "glam 0.33.12",
  "helio-feature-api",
  "helio-lens-api",
  "helio-pass-flare",
@@ -14212,9 +14215,11 @@ dependencies = [
  "helio-settings",
  "helio_component",
  "pulsar_events",
+ "pulsar_findings",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
+ "pulsar_settings",
  "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
