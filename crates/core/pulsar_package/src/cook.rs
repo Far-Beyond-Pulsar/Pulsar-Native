@@ -358,6 +358,11 @@ impl AssetResolver {
         if let Some(rel) = self.engine_assets.as_deref().and_then(rel) {
             return format!("assets/{rel}");
         }
+        eprintln!(
+            "EXTERNAL {file:?} project {:?}\n{}",
+            self.project,
+            std::backtrace::Backtrace::force_capture()
+        );
         let hash = pulsar_content::pak::content_hash(file.to_string_lossy().as_bytes());
         let name = file
             .file_name()
