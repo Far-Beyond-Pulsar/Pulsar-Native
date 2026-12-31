@@ -1255,8 +1255,9 @@ mod tests {
             warnings: Vec::new(),
         };
         let progress = Progress::new(Default::default(), Default::default());
-        let Ok(done) = execute(&plan, dir.path(), &progress, &Default::default(), false) else {
-            panic!("the project is synced");
+        let done = match execute(&plan, dir.path(), &progress, &Default::default(), false) {
+            Ok(done) => done,
+            Err(error) => panic!("the project is not synced: {error:?}"),
         };
         assert!(
             done.warnings.iter().any(|w| w.contains("acme.talk")),

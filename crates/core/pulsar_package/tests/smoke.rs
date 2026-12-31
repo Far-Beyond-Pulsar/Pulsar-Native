@@ -404,7 +404,7 @@ fn packaged_game_runs_from_a_clean_directory() {
     assert_eq!(report.levels, ["scenes/main.level"]);
     assert_eq!(report.startup_level.as_deref(), Some("scenes/main.level"));
     // The mesh the level names, and the widget an installed plugin's class shows.
-    assert_eq!(report.assets, 2);
+    assert_eq!(report.assets, 2, "{:#?}", report.files.keys());
     assert!(report.files.contains_key("assets/meshes/glass_red.mesh"));
     assert!(report
         .files
@@ -555,7 +555,8 @@ fn selected_plugin_render_pipeline_is_cooked_as_a_referenced_asset() {
     assert!(report.files.contains_key(pipeline));
     assert_eq!(
         report.assets, 3,
-        "the mesh, the selected pipeline and the plugin class's widget are counted"
+        "the mesh, the selected pipeline and the plugin class's widget are counted: {:#?}",
+        report.files.keys()
     );
     let pak = pulsar_content::PakSet::open(
         report.out.join("Content"),
@@ -629,7 +630,7 @@ fn a_packaged_game_has_its_languages_and_their_fonts() {
     assert_eq!(shipped(&package(true)), ["localization/ja.json"]);
     let key = pulsar_content::ContentKey::load_or_create(&project).unwrap();
     pulsar_content::install_content_key(key);
-    std::fs::remove_dir_all(&project).unwrap();
+    remove_project(&project);
 
     // The player picks a language, and the next run starts in it.
     let saves = work.path().join("saves");
