@@ -4874,6 +4874,7 @@ name = "foliage_component"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "editor_task_queue",
  "engine_backend",
  "engine_class_derive",
  "engine_fs",
@@ -4890,6 +4891,7 @@ dependencies = [
  "helio-scene-join",
  "helio-tasks",
  "helio_component",
+ "profiling_api",
  "pulsar_air",
  "pulsar_component_lifecycle",
  "pulsar_findings",
