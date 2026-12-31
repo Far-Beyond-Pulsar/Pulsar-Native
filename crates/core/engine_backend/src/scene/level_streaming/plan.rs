@@ -610,7 +610,11 @@ impl Tree {
         let mut in_layer: Vec<usize> = Vec::with_capacity(objects.len());
 
         let persisted = persisted_components(&file.components);
-        let mut named = References::new(&by_id);
+        let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (index, object) in objects.iter().enumerate() {
+            by_name.entry(object.name.as_str()).or_default().push(index);
+        }
+        let mut named = References::new(&by_id, &by_name);
         named.read(None, &file.world_settings);
         let mut world: Vec<DMat4> = Vec::with_capacity(objects.len());
         // The same in the space each object is in.
@@ -827,17 +831,23 @@ impl Tree {
     }
 }
 
-/// Every place the level's data names one of its objects by id.
+/// The fields that may name an object by its name instead of its id.
+const BY_NAME_FIELDS: [&str; 1] = ["connected_object"];
+
+/// Every place the level's data names one of its objects by id, or by name in
+/// one of the [`BY_NAME_FIELDS`].
 struct References<'a> {
     by_id: &'a HashMap<&'a str, usize>,
+    by_name: &'a HashMap<&'a str, Vec<usize>>,
     /// `(from, to)`; from `None` is the level itself.
     found: HashSet<(Option<usize>, usize)>,
 }
 
 impl<'a> References<'a> {
-    fn new(by_id: &'a HashMap<&'a str, usize>) -> Self {
+    fn new(by_id: &'a HashMap<&'a str, usize>, by_name: &'a HashMap<&'a str, Vec<usize>>) -> Self {
         Self {
             by_id,
+            by_name,
             found: HashSet::new(),
         }
     }
@@ -852,8 +862,30 @@ impl<'a> References<'a> {
                 }
             }
             Value::Array(items) => items.iter().for_each(|item| self.read(from, item)),
-            Value::Object(fields) => fields.values().for_each(|field| self.read(from, field)),
+            Value::Object(fields) => {
+                for (key, field) in fields {
+                    if BY_NAME_FIELDS.contains(&key.as_str()) {
+                        self.read_name(from, field);
+                    }
+                    self.read(from, field);
+                }
+            }
             Value::Null | Value::Bool(_) | Value::Number(_) => {}
+        }
+    }
+
+    /// Several objects may share a name, so all of them are kept.
+    fn read_name(&mut self, from: Option<usize>, value: &Value) {
+        let Some(name) = value.as_str() else {
+            return;
+        };
+        if self.by_id.contains_key(name) {
+            return;
+        }
+        for &to in self.by_name.get(name).into_iter().flatten() {
+            if from != Some(to) {
+                self.found.insert((from, to));
+            }
         }
     }
 }
