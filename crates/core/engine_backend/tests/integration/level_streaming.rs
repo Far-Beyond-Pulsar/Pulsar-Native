@@ -23,6 +23,7 @@ mod classes;
 mod files;
 mod on_the_way;
 mod scenery;
+mod travel;
 
 mod unload;
 

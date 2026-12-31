@@ -45,6 +45,36 @@ mod undo_redo_tests {
         assert!(state.scene.can_redo());
     }
 
+    /// A transform cannot shear, so an object cannot keep its shape under every
+    /// parent.
+    #[test]
+    fn a_reparent_that_changes_the_shape_says_so() {
+        for (turn, says) in [(30.0, true), (90.0, false)] {
+            let mut state = LevelEditorState::new();
+            let mut stretched = object("Stretched");
+            stretched.transform.scale = [4.0, 1.0, 1.0];
+            let mut turned = object("Turned");
+            turned.transform.rotation = [0.0, turn, 0.0];
+            let [parent, id] = [stretched, turned].map(|data| {
+                let add = SceneCommand::AddObject {
+                    data,
+                    parent_id: None,
+                };
+                execute_command(&mut state, add).affected_ids.remove(0)
+            });
+            let result = execute_command(
+                &mut state,
+                SceneCommand::ReparentObject {
+                    id,
+                    new_parent_id: Some(parent),
+                },
+            );
+            assert!(result.changed);
+            let notice = state.scene.pending_notice.take();
+            assert_eq!(notice.is_some(), says, "turned by {turn}: {notice:?}");
+        }
+    }
+
     #[test]
     fn redo_reapplies_an_undone_command() {
         let mut state = LevelEditorState::new();
