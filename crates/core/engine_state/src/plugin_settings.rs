@@ -503,8 +503,44 @@ mod tests {
         let layer = typed_layer(&project_dir.join(".pulsar"), owner);
         assert_eq!(layer["name"], ConfigValue::String("team".into()));
         reload::test_external_edits(&project_dir, owner, &heard);
+        writes_from_many_threads_do_not_deadlock(owner);
 
         let _ = std::fs::remove_dir_all(project_dir);
+    }
+
+    /// The layer's locks are taken in one order (writer, then state, neither
+    /// held while a listener runs): writers, savers, readers and a listener that
+    /// writes back all finish.
+    fn writes_from_many_threads_do_not_deadlock(owner: &'static str) {
+        let _listener = global_config()
+            .owner_handle(NS, owner)
+            .unwrap()
+            .on_change("level", move |_| {
+                let _ = set(owner, "name", ConfigValue::String("heard".into()));
+            })
+            .unwrap();
+        let (done, finished) = std::sync::mpsc::channel();
+        for worker in 0..4_i64 {
+            let done = done.clone();
+            std::thread::spawn(move || {
+                for round in 0..100 {
+                    match (worker + round) % 4 {
+                        0 => set(owner, "level", ConfigValue::Int(round % 10)).unwrap(),
+                        1 => reset(owner, "level"),
+                        2 => save().unwrap(),
+                        _ => {
+                            let _ = is_overridden(owner, "level");
+                        }
+                    }
+                }
+                done.send(()).unwrap();
+            });
+        }
+        for _ in 0..4 {
+            finished
+                .recv_timeout(std::time::Duration::from_secs(60))
+                .expect("a thread is stuck or panicked");
+        }
     }
 
     /// A group a plugin took over keeps the values saved under its old owner

@@ -227,6 +227,55 @@ fn minion(stable: &str) -> (String, String) {
 
 // ---- done-when tests ---------------------------------------------------------
 
+static FAREWELLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A Rust class that counts its `end_play`.
+#[pulsar_game::class]
+pub struct Goodbye {
+    value: i64,
+}
+
+impl crate::class::Class for Goodbye {
+    fn end_play(&mut self, cx: &mut crate::class::Cx) {
+        assert!(cx.world.is_alive(cx.entity), "still in the world");
+        self.value += 1;
+        FAREWELLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// `world::destroy` runs a Rust class's `end_play` while the object and the
+/// component's values are still there.
+#[test]
+fn destroying_an_object_ends_its_rust_class_first() {
+    use pulsar_scene_model::attachments::{self, NewInstance};
+
+    let project = project();
+    let level = level(
+        project.path(),
+        &[("spawner", None, Some((SPAWNER, "Spawner")))],
+    );
+    let (mut game, _) = standalone(project.path(), &level);
+    game.tick_once();
+    {
+        let mut store = game.scene_store.write();
+        let object = store.world.entity_for("Minion_rt2").unwrap();
+        let instance =
+            attachments::spawn_instance(&mut store.world, object, NewInstance::new("Goodbye"))
+                .unwrap();
+        store.world.insert(instance, Goodbye::default());
+    }
+    for _ in 0..3 {
+        game.tick_once();
+    }
+    assert!(game
+        .scene_store
+        .read()
+        .world
+        .entity_for("Minion_rt2")
+        .is_none());
+    assert_eq!(FAREWELLS.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
 /// A class whose `begin_play` spawns five `Minion`s and destroys two of
 /// them ends with three, each running as its own entity: `begin_play` five
 /// times, `end_play` twice. Identical through the standalone and the PIE

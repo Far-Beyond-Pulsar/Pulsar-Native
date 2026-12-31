@@ -24,3 +24,5 @@ Notification.Message.CodeIntelligenceAvailable: "مكمل الكود متاح ا
 Notification.Message.WelcomeToProject: "مرحبًا بك في %{project}"
 Notification.Title.CrashReport: "تقرير تعطل المحرر"
 Notification.Message.CrashReport: "لم يُغلق المحرر بشكل طبيعي في المرة السابقة. حُفظ تقرير على هذا الحاسوب: راجع لوحة المشكلات."
+FailedPanel.Title: "تعذّر فتح %{name}"
+FailedPanel.Next: "بقية المحرر تعمل. الخطأ مسجَّل في السجل؛ أعد تشغيل المحرر للمحاولة مرة أخرى."

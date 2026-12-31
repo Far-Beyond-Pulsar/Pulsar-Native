@@ -19,7 +19,7 @@ use super::gizmo_geometry::{shapes, Handle};
 use crate::scene::hierarchy_transform::world_transform_of;
 use crate::scene::pick;
 use crate::scene::pivots::{pivot_offset_of, pivot_point};
-use crate::scene::{GizmoType, SceneWorldExt, Transform, TransformValue, Visibility};
+use crate::scene::{GizmoType, SceneWorldExt, Transform, TransformValue};
 use glam::{DVec3, Mat3, Mat4, Vec2, Vec3};
 use math::{
     axis_param, projected_ring_initial_angle, ray_plane_intersection, rotation_matrix,
@@ -330,9 +330,7 @@ impl SceneInteraction {
     /// What of the selection a move acts on, whatever tool is chosen.
     fn selection_targets(&self, world: &World) -> Option<GizmoTargets> {
         let selection = world.selection();
-        let movable = |entity: Entity| {
-            world.is_shown(entity) && world.get::<Visibility>(entity).is_some_and(|v| !v.locked)
-        };
+        let movable = |entity: Entity| nudge::movable(world, entity);
         // A tool mode's handle stands in for its object.
         if let Some(handle) = crate::scene::tool_handle::tool_handle_of(world, &selection) {
             let transform = world_transform_of(world, handle)?;

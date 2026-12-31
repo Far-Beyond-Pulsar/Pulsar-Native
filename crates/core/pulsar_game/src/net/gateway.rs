@@ -22,7 +22,7 @@ use super::feed::ZoneSays;
 use super::merge::Merge;
 use super::orders::{Heard, Order};
 use super::refused::RefusedPlayers;
-use super::{layout, NetSettings, ServerStats};
+use super::{layout, NetSettings, PlayerLoad, ServerStats};
 use crate::clock::Instant;
 use crate::zones::desk::{Desk, Told};
 use crate::zones::links::{decode, encode, End, Event, Links};
@@ -237,6 +237,10 @@ impl Gateway {
             players: self.shown.lock().players,
             objects: self.merge.objects(),
         }
+    }
+
+    pub fn player_loads(&self) -> Vec<PlayerLoad> {
+        self.shown.lock().loads.clone()
     }
 
     /// `times.capture` is what putting the zones together for a send took.

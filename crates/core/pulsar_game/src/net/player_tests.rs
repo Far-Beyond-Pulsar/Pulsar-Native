@@ -1098,3 +1098,82 @@ fn what_play_changed_leaves_a_session_and_comes_back() {
         height(&g[1]) == Some(1.0)
     });
 }
+
+/// A player's connection drops without a word, as when their network or their
+/// machine does, while the level streams in around them. The server notices by
+/// the silence, and takes their character, their controller and what only they
+/// needed of the level.
+#[test]
+fn a_dropped_connection_while_the_level_streams_leaves_nothing_behind() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = project();
+    street(project.path());
+    let content = pulsar_content::ContentRoot::project(project.path());
+    let _installed = Installed::new(content);
+    let (server, address) = street_server(project.path());
+    let mut games = vec![server];
+    for player in 1..3 {
+        join_street(&mut games, project.path(), &address, player);
+    }
+    let character = role(&games[0], PLAYER_CHARACTER_ROLE, 2).expect("there");
+    stand(&games[0], character, 900.0);
+    view(&games[2], 900.0);
+    run_until(&mut games, "the far end comes in for them", |g| {
+        has(&g[0], 90)
+    });
+    // Gone, with the level on its way to them: no goodbye.
+    drop(games.pop());
+    run_until(&mut games, "the server gives them up", |g| {
+        role(&g[0], PLAYER_CHARACTER_ROLE, 2).is_none()
+            && role(&g[0], PLAYER_CONTROLLER_ROLE, 2).is_none()
+            && g.iter().all(|game| count(game, "Hero") == 1)
+    });
+    assert_eq!(count(&games[0], "Pad"), 1);
+    run_until(&mut games, "what only they needed goes", |g| {
+        !has(&g[0], 90)
+    });
+    assert_eq!(games[0].net_status().peers, 1);
+
+    // And one who drops before their level is there leaves nothing either.
+    let mut client = street_game(project.path());
+    client.set_blocking_level_loads(false);
+    client.connect(&address, None).expect("connects");
+    games.push(client);
+    run_until(&mut games, "they connect", |g| g[0].net_status().peers == 2);
+    drop(games.pop());
+    run_until(&mut games, "they are gone", |g| {
+        g[0].net_status().peers == 1 && count(&g[0], "Hero") == 1 && count(&g[0], "Pad") == 1
+    });
+}
+
+/// A character that is elsewhere at once, as after a portal, takes what its
+/// player is told of with it: the far end comes, what was around them goes,
+/// and those they left no longer see them. Coming back undoes all of it.
+#[test]
+fn who_is_elsewhere_at_once_is_told_of_there_and_not_of_here() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = project();
+    street(project.path());
+    let content = pulsar_content::ContentRoot::project(project.path());
+    let _installed = Installed::new(content);
+    let (server, address) = street_server(project.path());
+    let mut games = vec![server];
+    for player in 1..3 {
+        join_street(&mut games, project.path(), &address, player);
+    }
+    run_until(&mut games, "they see each other", |g| {
+        g[1..].iter().all(|game| count(game, "Hero") == 2)
+    });
+    let character = role(&games[0], PLAYER_CHARACTER_ROLE, 2).expect("there");
+    for (x, seen, near, far) in [(900.0, 1, 0, 90), (0.0, 2, 90, 0)] {
+        stand(&games[0], character, x);
+        view(&games[2], x);
+        run_until(&mut games, "the second player is there", |g| {
+            count(&g[1], "Hero") == seen && has(&g[2], far) && !has(&g[2], near)
+        });
+    }
+}

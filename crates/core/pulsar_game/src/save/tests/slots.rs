@@ -388,3 +388,206 @@ fn data_length(store: &SaveStore) -> u64 {
     let of = |name: &str| std::fs::metadata(store.dir().join(name)).map(|it| it.len());
     of("s.save").or_else(|_| of("s.save.old")).unwrap()
 }
+
+/// Hears every `GameSaved` of `game`: its slot, and the coins the slot has then.
+fn saves_heard(game: &mut TickLoop) -> (Arc<Mutex<Vec<(String, i64)>>>, impl Sized) {
+    let heard = Arc::new(Mutex::new(Vec::new()));
+    let (log, store) = (Arc::clone(&heard), game.save_store().unwrap());
+    let listens = game.events.bus().subscribe(move |e: &GameSaved| {
+        assert_eq!(e.error, "", "{}", e.slot);
+        let save = store.read(&e.slot).unwrap().1;
+        let coins = &save.objects["chest"].components[0].fields["coins"];
+        let coins = coins.as_i64().unwrap();
+        log.lock().unwrap().push((e.slot.clone(), coins));
+    });
+    (heard, listens)
+}
+
+/// One autosave for each stretch of play, which a save of the game's own starts
+/// over; none without a level, and none once it is stopped.
+#[test]
+fn the_game_saves_by_itself_as_often_as_it_is_told() {
+    let dir = with_keeper();
+    let mut game = play(dir.path());
+    let (heard, _listens) = saves_heard(&mut game);
+    let tick = Duration::from_millis(16);
+    game.autosave("auto", tick * 4 - tick / 2);
+    for number in 1..=14 {
+        set_coins(&game, 100 + number);
+        if number == 6 {
+            game.save_game("hand");
+        }
+        game.tick_by(tick);
+    }
+    let said = |slot: &str, coins| (slot.to_owned(), coins);
+    let expected = [
+        said("auto", 104),
+        said("hand", 106),
+        said("auto", 110),
+        said("auto", 114),
+    ];
+    assert_eq!(*heard.lock().unwrap(), expected);
+
+    game.autosave("auto", Duration::ZERO);
+    for _ in 0..10 {
+        game.tick_by(tick);
+    }
+    assert_eq!(heard.lock().unwrap().len(), expected.len());
+    drop(game);
+
+    let mut game = new_game(dir.path());
+    game.autosave("early", tick);
+    for _ in 0..5 {
+        game.tick_by(tick);
+    }
+    assert!(game.save_store().unwrap().info("early").is_err());
+}
+
+/// Autosaves and the player's own saves of the same slot, all written in the
+/// background: they are done in the order they were asked, so what is in the slot
+/// never gets older, and the last one stays.
+#[test]
+fn autosaves_and_saves_by_hand_are_done_in_the_order_asked() {
+    let dir = with_keeper();
+    let mut game = play(dir.path());
+    game.set_blocking_level_loads(false);
+    let (heard, _listens) = saves_heard(&mut game);
+    game.autosave("s", Duration::from_nanos(1));
+    let mut random = super::killed::Random(77);
+    let (mut coins, mut by_hand) = (10, Vec::new());
+    let started = std::time::Instant::now();
+    while heard.lock().unwrap().len() < 60 {
+        assert!(started.elapsed().as_secs() < 60, "the saves never came");
+        coins += 1;
+        set_coins(&game, coins);
+        // Several in one tick, too.
+        for _ in 0..random.below(12).saturating_sub(9) {
+            game.save_game("s");
+            by_hand.push(i64::from(coins));
+        }
+        game.tick_once();
+        std::thread::sleep(Duration::from_micros(random.below(1500)));
+    }
+    game.autosave("s", Duration::ZERO);
+    coins += 1;
+    set_coins(&game, coins);
+    game.save_game("s");
+    game.tick_once();
+    // The end of the session waits for the saves that are left.
+    game.end_session();
+    drop(game);
+
+    let heard: Vec<i64> = heard
+        .lock()
+        .unwrap()
+        .iter()
+        .map(|(_, coins)| *coins)
+        .collect();
+    assert!(heard.is_sorted(), "{heard:?}");
+    assert!(by_hand.len() > 5, "both kinds were there: {by_hand:?}");
+    assert!(
+        heard.len()
+            > by_hand
+                .iter()
+                .filter(|it| **it <= heard[heard.len() - 1])
+                .count()
+    );
+    assert_eq!(
+        self::coins(&load(dir.path(), "s")),
+        coins,
+        "the last one stays"
+    );
+}
+
+/// A report says what a save consists of, and what is missing in it.
+#[test]
+fn a_report_names_the_parts_of_a_save_and_what_is_not_in_it() {
+    let dir = project();
+    let mut game = play(dir.path());
+    game.collect_script_problems(true);
+    change_everything(&game);
+    move_to(
+        &game.scene_store.read_traced().world,
+        "crate",
+        [f64::NAN, 0.0, 0.0],
+    );
+    let data = save(&mut game, "s");
+    let store = game.save_store().unwrap();
+    let report = store.report("s").unwrap();
+
+    assert_eq!(report.info, store.info("s").unwrap());
+    let file = std::fs::metadata(store.dir().join("s.save")).unwrap().len();
+    assert_eq!(report.file_bytes, file);
+    let json = serde_json::to_vec(&data).unwrap().len() as u64;
+    assert_eq!(report.data_bytes, json);
+    assert_eq!(report.destroyed, data.destroyed.len());
+    let of = |shares: &[crate::save::Share]| -> (usize, u64) {
+        let bytes: Vec<u64> = shares.iter().map(|share| share.bytes).collect();
+        assert!(bytes.is_sorted_by(|a, b| a >= b), "{shares:?}");
+        let count = shares.iter().map(|share| share.count).sum();
+        (count, bytes.iter().sum())
+    };
+    let records = data.objects.len() + data.scripts.len();
+    let (families, regions) = (of(&report.families), of(&report.regions));
+    assert_eq!(families, regions, "each record is in one of each");
+    assert_eq!(families.0, records);
+    assert!(families.1 <= json);
+    let classes: Vec<&str> = report
+        .components
+        .iter()
+        .map(|it| it.name.as_str())
+        .collect();
+    assert!(classes.contains(&"VaultComponent"), "{classes:?}");
+
+    let missing = "object crate, its transform: it is not a number";
+    assert_eq!(report.not_saved, [missing]);
+    let problems = game.take_script_problems();
+    let warned = problems.iter().filter(|it| it.message.contains(missing));
+    assert_eq!(warned.count(), 1, "{problems:?}");
+    let text = report.to_string();
+    for part in ["test.level", "VaultComponent", missing] {
+        assert!(text.contains(part), "{text}");
+    }
+    assert!(store.report("nothing").is_err());
+}
+
+/// The rest of a save is put back when a record of it does not fit, and the
+/// game says which one.
+#[test]
+fn a_record_that_does_not_fit_is_named_and_the_rest_comes_back() {
+    let dir = with_keeper();
+    let mut game = play(dir.path());
+    set_coins(&game, 5);
+    move_to(
+        &game.scene_store.read_traced().world,
+        "chest",
+        [7.0, 0.0, 0.0],
+    );
+    let mut data = save(&mut game, "s");
+    let store = game.save_store().unwrap();
+    let info = store.info("s").unwrap();
+    drop(game);
+    let chest = data.objects.get_mut("chest").unwrap();
+    chest.components[0].fields["coins"] = json!("many");
+    store.write(&info, &data).unwrap();
+
+    let mut game = new_game(dir.path());
+    game.collect_script_problems(true);
+    game.load_game("s");
+    game.process_level_requests().unwrap();
+    game.tick_once();
+    assert_eq!(coins(&game), 1, "as the level has it");
+    {
+        let world = &game.scene_store.read_traced().world;
+        let place = world
+            .get::<Transform>(entity(world, "chest"))
+            .unwrap()
+            .load();
+        assert_eq!(place.position, [7.0, 0.0, 0.0]);
+    }
+    let problems = game.take_script_problems();
+    let named = problems
+        .iter()
+        .filter(|it| it.message.contains("object chest, its VaultComponent"));
+    assert_eq!(named.count(), 1, "{problems:?}");
+}

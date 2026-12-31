@@ -868,6 +868,12 @@
       "lod_bias: f32"
     ]
   },
+  "LevelStreamingComponent": {
+    "version": 1,
+    "fields": [
+      "leaves_when_far: bool"
+    ]
+  },
   "Light2DComponent": {
     "version": 1,
     "fields": [

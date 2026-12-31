@@ -10,11 +10,14 @@
 //! [`ScriptRuntime::may_be_put_away`].
 
 use pulsar_scenedb::{Entity, World};
-use pulsar_script_vm::Value;
+use pulsar_script_vm::{Object, Type, TypeRegistry, Value};
 use thiserror::Error;
 
 use crate::state::left_out;
-use crate::{watched, EntityName, RestoreReport, RuntimeError, SavedState, ScriptRuntime};
+use crate::{
+    value_from_json, value_to_json, watched, EntityName, RestoreReport, RuntimeError, SavedState,
+    ScriptRuntime,
+};
 
 /// The variables the host binds anew for every instance.
 const BOUND_PREFIXES: [&str; 2] = ["__slot:", "__component:"];
@@ -202,8 +205,9 @@ fn is_bound(name: &str) -> bool {
     BOUND_PREFIXES.iter().any(|prefix| name.starts_with(prefix))
 }
 
-/// What `value` holds that would not come back. `by_name`: entities are
-/// written down by name, and so found again.
+/// What `value` holds that would not come back. `by_name`: it is written down
+/// as a saved game holds it, so entities are found again by name and a native
+/// value needs a form to be saved in.
 fn cannot_keep(
     value: &Value,
     by_name: bool,
@@ -219,12 +223,28 @@ fn cannot_keep(
         Value::Component(component) => {
             (name(component.entity) != EntityName::Nothing).then_some("a component reference")
         }
-        // Its type does not say whether it holds references.
-        Value::Object(_) => Some("a native value"),
+        // A type that does not say may hold references.
+        Value::Object(object)
+            if !TypeRegistry::global().holds_no_references(object.type_name()) =>
+        {
+            Some("a native value")
+        }
+        Value::Object(object) if by_name && !written_down(object) => {
+            Some("a native value that cannot be saved")
+        }
+        Value::Object(_) => None,
         Value::List(items) => items.iter().find_map(part),
         Value::Tuple(items) => items.iter().find_map(part),
         // A key is never an entity (`MapKey`).
         Value::Map(entries) => entries.values().find_map(part),
         Value::Unit | Value::Bool(_) | Value::Int(_) | Value::Float(_) | Value::Str(_) => None,
     }
+}
+
+/// Whether `object` can be written down and read again as it is restored. A
+/// type may have no saved form, and a number that is not finite has none.
+fn written_down(object: &Object) -> bool {
+    let ty = Type::Object(object.type_name().to_owned());
+    let json = value_to_json(&Value::Object(object.clone()));
+    json.is_ok_and(|json| value_from_json(&json, &ty).is_ok())
 }
