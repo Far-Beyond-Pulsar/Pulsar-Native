@@ -27,6 +27,7 @@
 pub mod apply;
 pub mod credits;
 pub mod descriptor;
+pub mod engine_record;
 pub mod error;
 pub mod external;
 pub mod generated;

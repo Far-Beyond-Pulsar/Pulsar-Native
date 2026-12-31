@@ -95,6 +95,10 @@ impl SettingsScreen {
             .current_page()
             .is_some_and(|(_, page)| page.id == "project:temp-files");
         let temp_files = temp_files.then(|| self.render_temp_files(cx));
+        let disk_usage = self
+            .current_page()
+            .is_some_and(|(_, page)| page.id.ends_with(":disk-usage"));
+        let disk_usage = disk_usage.then(|| self.render_disk_usage(cx));
         let theme = cx.theme();
         let Some((_, page)) = self.current_page() else {
             return div().into_any_element();
@@ -118,6 +122,7 @@ impl SettingsScreen {
                 )
             })
             .children(temp_files)
+            .children(disk_usage)
             .when(ai_page, |this| {
                 this.child(div().pt_4().children(self.ai_connections.clone()))
             })

@@ -1,8 +1,9 @@
-//! The `game::` native about the picture the player sees: where a point of the
-//! world is on the screen (`pulsar_scene_model::drawn_view`).
+//! The `game::` natives about the picture the player sees: where a point of the
+//! world is on the screen (`pulsar_scene_model::drawn_view`), and that the
+//! camera jumped (`pulsar_scene_model::camera_cuts`).
 
 use glam::{Vec2, Vec3};
-use pulsar_scene_model::drawn_view;
+use pulsar_scene_model::{camera_cuts, drawn_view};
 use pulsar_script_vm::{Host, NativeFn, NativeRegistration, Obj};
 
 /// Called by [`new_runtime`](super::new_runtime) so the linker keeps this
@@ -40,6 +41,29 @@ inventory::submit! {
                         seen.on_screen(),
                         seen.in_front,
                     )
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::camera_cut")
+                .doc(
+                    "Say that the camera jumped, so that the next frame starts without the \
+                     history of the frames before it and nothing smears across the jump. Use it \
+                     with a teleport of the object the player looks through. A change of view \
+                     target is a cut by itself, and a blend is none.",
+                )
+                .attr("category", "Game")
+                .attr("display_name", "Camera Cut")
+                .build(|host: &mut Host<'_>| {
+                    let Ok(world) = host.world_mut() else {
+                        tracing::warn!("game::camera_cut needs write access; nothing happens");
+                        return;
+                    };
+                    camera_cuts::cut(world);
                 })
         },
     }

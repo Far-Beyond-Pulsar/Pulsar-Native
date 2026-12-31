@@ -607,6 +607,7 @@ impl ObjectTypeFieldsSection {
         use crate::scene_edit::classes::ClassVariableView;
         use pulsar_class::VariableKind;
 
+        self.show_pending_apply(window, cx);
         let view = self.class_view.clone()?;
         let object_id = self.object_id.clone();
         let mut rows: Vec<AnyElement> = Vec::new();
@@ -739,7 +740,7 @@ impl ObjectTypeFieldsSection {
                     );
                 })
             };
-            rows.push(ui_common::decorate_property_override(
+            let row = ui_common::decorate_property_override(
                 row,
                 SharedString::from(format!("revert-class-var-{name}")),
                 &ui_common::PropertyOverride {
@@ -748,7 +749,10 @@ impl ObjectTypeFieldsSection {
                     on_revert: Some(revert),
                 },
                 cx,
-            ));
+            );
+            let apply = (*overridden && !matches!(kind, VariableKind::Other(_)))
+                .then(|| pulsar_class::ApplySelection::Variable(name.clone()));
+            rows.push(self.with_apply(row, format!("apply-class-var-{name}"), apply, cx));
         }
 
         if view.variables.is_empty() && view.resolved {
@@ -820,6 +824,21 @@ impl ObjectTypeFieldsSection {
                                 .text_color(cx.theme().foreground)
                                 .child(format!("Class: {}", view.class_name)),
                         )
+                        .when(any_override, |el| {
+                            el.child(
+                                ui::button::Button::new("apply-class-overrides")
+                                    .label(t!("LevelEditor.ApplyToClass.All").to_string())
+                                    .xsmall()
+                                    .ghost()
+                                    .tooltip(t!("LevelEditor.ApplyToClass.AllTooltip").to_string())
+                                    .on_click(cx.listener(|this, _, _, cx| {
+                                        this.ask_apply_to_class(
+                                            pulsar_class::ApplySelection::All,
+                                            cx,
+                                        );
+                                    })),
+                            )
+                        })
                         .when(any_override, |el| {
                             let oid = object_id.clone();
                             let class = view.class_name.clone();
@@ -915,7 +934,7 @@ impl ObjectTypeFieldsSection {
 
         let mut body: Vec<AnyElement> = Vec::new();
         if slot.removed {
-            body.push(ui_common::decorate_property_override(
+            let row = ui_common::decorate_property_override(
                 div()
                     .text_xs()
                     .text_color(muted)
@@ -927,6 +946,15 @@ impl ObjectTypeFieldsSection {
                     tooltip: CLASS_DEFAULT,
                     on_revert: Some(revert(None)),
                 },
+                cx,
+            );
+            body.push(self.with_apply(
+                row,
+                format!("apply-slot-{}", slot.slot_id),
+                Some(pulsar_class::ApplySelection::Slot {
+                    slot_id: slot.slot_id.clone(),
+                    path: None,
+                }),
                 cx,
             ));
         } else if slot.overridden.is_empty() {
@@ -955,7 +983,7 @@ impl ObjectTypeFieldsSection {
                             .child(compact_json(&prop.value)),
                     )
                     .into_any_element();
-                body.push(ui_common::decorate_property_override(
+                let row = ui_common::decorate_property_override(
                     row,
                     SharedString::from(format!("revert-slot-{}-{}", slot.slot_id, prop.path)),
                     &ui_common::PropertyOverride {
@@ -963,6 +991,15 @@ impl ObjectTypeFieldsSection {
                         tooltip: CLASS_DEFAULT,
                         on_revert: Some(revert(Some(prop.path.clone()))),
                     },
+                    cx,
+                );
+                body.push(self.with_apply(
+                    row,
+                    format!("apply-slot-{}-{}", slot.slot_id, prop.path),
+                    Some(pulsar_class::ApplySelection::Slot {
+                        slot_id: slot.slot_id.clone(),
+                        path: Some(prop.path.clone()),
+                    }),
                     cx,
                 ));
             }

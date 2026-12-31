@@ -138,7 +138,8 @@ pub fn slot_default(def: &ClassDefinition, slot_id: &str) -> Option<Value> {
 /// Rewrite `instance`'s override keys that name a replaced slot id to the
 /// slot's current UUID (`def.slot_aliases`). A key that is neither a
 /// current slot nor a known alias is kept (the slot may come back) and
-/// reported. Returns whether any key was rewritten.
+/// reported. An override of a property its class has renamed or removed is
+/// rewritten too. Returns whether anything was rewritten.
 pub fn migrate_slot_keys(def: &ClassDefinition, instance: &mut ClassInstance) -> bool {
     let current: HashSet<&str> = def
         .prefab
@@ -171,6 +172,15 @@ pub fn migrate_slot_keys(def: &ClassDefinition, instance: &mut ClassInstance) ->
                 slot = %old,
                 "Instance override names a slot this class does not have; kept as-is"
             ),
+        }
+    }
+    // Overrides name properties: take the class's renames and removals.
+    for component in &def.prefab.components {
+        let Some(class) = pulsar_world_registry::world_component(&component.class_name) else {
+            continue;
+        };
+        if let Some(patch) = instance.component_overrides.get_mut(&component.slot_id) {
+            rewritten |= class.schema.rename_fields(patch);
         }
     }
     rewritten

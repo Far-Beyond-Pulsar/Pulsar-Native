@@ -1,6 +1,7 @@
 //! Working-tree changes: the virtualized file list and the commit box.
 
-use super::common::{file_menu, placeholder, status_color, virtual_panel};
+use super::common::{file_menu, placeholder, relative_time, status_color, virtual_panel};
+use crate::git_operations::{ConflictSide, MERGE_IN_PROGRESS};
 use crate::history::DiffTarget;
 use crate::{ChangeRow, GitLayout, GitManager};
 use gpui::{prelude::FluentBuilder as _, *};
@@ -33,10 +34,14 @@ pub(crate) fn render_changes_panel(
     let total = gm.repo_state.staged_files.len()
         + gm.repo_state.unstaged_files.len()
         + gm.repo_state.untracked_files.len();
+    let conflicts = render_conflicts(gm, cx);
+    let stashes = render_stashes(gm, cx);
     let body: AnyElement = if gm.changes_rows.is_empty() {
         if total > 0 {
             placeholder(IconName::Search, "No changed files match the filter", cx)
                 .into_any_element()
+        } else if !gm.repo_state.conflicts.is_empty() {
+            div().flex_1().into_any_element()
         } else {
             placeholder(IconName::Check, "No local changes", cx).into_any_element()
         }
@@ -107,9 +112,11 @@ pub(crate) fn render_changes_panel(
 
     v_flex()
         .size_full()
+        .children(conflicts)
         .children(filter_bar)
         .children(select_all)
         .child(body)
+        .children(stashes)
         .child(render_commit_box(gm, staged_count, cx))
 }
 
@@ -424,6 +431,208 @@ fn render_row(gm: &mut GitManager, row: ChangeRow, cx: &mut Context<GitManager>)
     }
 }
 
+/// Height the conflict list and the stash list scroll at.
+const LIST_MAX_HEIGHT: f32 = 168.0;
+
+/// The files a merge could not settle, and the way out of the merge.
+fn render_conflicts(gm: &GitManager, cx: &mut Context<GitManager>) -> Option<AnyElement> {
+    let merging = gm.repo_state.operation == Some(MERGE_IN_PROGRESS);
+    let conflicts = gm.repo_state.conflicts.clone();
+    if conflicts.is_empty() && !merging {
+        return None;
+    }
+    let theme = cx.theme();
+    let (border, muted_fg, foreground, warning) = (
+        theme.border,
+        theme.muted_foreground,
+        theme.foreground,
+        theme.warning,
+    );
+
+    let header = chrome::header(cx)
+        .px_2()
+        .child(
+            Icon::new(IconName::TriangleAlert)
+                .size(tokens::ICON_ROW)
+                .text_color(warning),
+        )
+        .child(
+            div()
+                .flex_1()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .text_color(muted_fg)
+                .child(format!("Conflicts ({})", conflicts.len())),
+        )
+        .when(merging, |this| {
+            this.child(
+                Button::new("abort-merge")
+                    .label("Abort merge")
+                    .ghost()
+                    .compact()
+                    .on_click(cx.listener(|this, _, window, cx| {
+                        this.request_abort_merge(window, cx);
+                    })),
+            )
+        });
+
+    let rows = conflicts.into_iter().map(|conflict| {
+        let ours = conflict.clone();
+        let theirs = conflict.clone();
+        let resolved = conflict.clone();
+        let path = conflict.path.clone();
+        h_flex()
+            .id(SharedString::from(format!("conflict-{}", path)))
+            .w_full()
+            .h(px(ROW_HEIGHT))
+            .px_2()
+            .gap_1()
+            .items_center()
+            .context_menu(file_menu(path.clone()))
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_xs()
+                    .text_color(foreground)
+                    .child(if conflict.binary {
+                        format!("{} (binary)", path)
+                    } else {
+                        path.clone()
+                    }),
+            )
+            .child(
+                Button::new(SharedString::from(format!("ours-{}", path)))
+                    .label("Ours")
+                    .tooltip("Keep the version of the current branch")
+                    .ghost()
+                    .compact()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.request_take_side(&ours, ConflictSide::Ours, window, cx);
+                    })),
+            )
+            .child(
+                Button::new(SharedString::from(format!("theirs-{}", path)))
+                    .label("Theirs")
+                    .tooltip("Take the incoming version")
+                    .ghost()
+                    .compact()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.request_take_side(&theirs, ConflictSide::Theirs, window, cx);
+                    })),
+            )
+            .child(
+                Button::new(SharedString::from(format!("resolved-{}", path)))
+                    .icon(IconName::Check)
+                    .tooltip("Mark resolved with the file as it is now")
+                    .ghost()
+                    .compact()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.request_mark_resolved(&resolved, window, cx);
+                    })),
+            )
+            .into_any_element()
+    });
+
+    Some(
+        v_flex()
+            .flex_shrink_0()
+            .border_b_1()
+            .border_color(border)
+            .child(header)
+            .child(
+                v_flex()
+                    .id("git-conflict-list")
+                    .max_h(px(LIST_MAX_HEIGHT))
+                    .overflow_y_scroll()
+                    .children(rows),
+            )
+            .into_any_element(),
+    )
+}
+
+/// Changes put aside, to bring back or delete.
+fn render_stashes(gm: &GitManager, cx: &mut Context<GitManager>) -> Option<AnyElement> {
+    let stashes = gm.repo_state.stashes.clone();
+    if stashes.is_empty() {
+        return None;
+    }
+    let theme = cx.theme();
+    let (border, muted_fg, foreground) = (theme.border, theme.muted_foreground, theme.foreground);
+
+    let header = chrome::header(cx).px_2().child(
+        div()
+            .text_xs()
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(muted_fg)
+            .child(format!("Stashes ({})", stashes.len())),
+    );
+
+    let rows = stashes.into_iter().map(|stash| {
+        let id = stash.id.clone();
+        let dropped = stash.clone();
+        let when = chrono::DateTime::from_timestamp(stash.timestamp, 0)
+            .map(relative_time)
+            .unwrap_or_default();
+        h_flex()
+            .w_full()
+            .h(px(ROW_HEIGHT))
+            .px_2()
+            .gap_1p5()
+            .items_center()
+            .child(
+                div()
+                    .flex_1()
+                    .min_w_0()
+                    .overflow_hidden()
+                    .whitespace_nowrap()
+                    .text_xs()
+                    .text_color(foreground)
+                    .child(stash.message.clone()),
+            )
+            .child(div().text_xs().text_color(muted_fg).child(when))
+            .child(
+                Button::new(SharedString::from(format!("restore-{}", stash.id)))
+                    .label("Restore")
+                    .tooltip("Bring these changes back and remove the stash")
+                    .ghost()
+                    .compact()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.restore_stash(id.clone(), cx);
+                    })),
+            )
+            .child(
+                Button::new(SharedString::from(format!("drop-{}", stash.id)))
+                    .icon(IconName::Trash)
+                    .tooltip("Delete stash")
+                    .ghost()
+                    .compact()
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.request_drop_stash(&dropped, window, cx);
+                    })),
+            )
+            .into_any_element()
+    });
+
+    Some(
+        v_flex()
+            .flex_shrink_0()
+            .border_t_1()
+            .border_color(border)
+            .child(header)
+            .child(
+                v_flex()
+                    .id("git-stash-list")
+                    .max_h(px(LIST_MAX_HEIGHT))
+                    .overflow_y_scroll()
+                    .children(rows),
+            )
+            .into_any_element(),
+    )
+}
+
 /// Summary + description inputs and the commit button.
 fn render_commit_box(
     gm: &mut GitManager,
@@ -435,7 +644,13 @@ fn render_commit_box(
     let branch = gm.repo_state.current_branch.clone();
     let busy = gm.commit_busy;
     let merging = gm.repo_state.operation.is_some();
-    let can_commit = (staged_count > 0 || merging) && !busy;
+    let conflicted = !gm.repo_state.conflicts.is_empty();
+    let can_commit = (staged_count > 0 || merging) && !conflicted && !busy;
+    let can_stash = !merging
+        && !conflicted
+        && (staged_count > 0
+            || !gm.repo_state.unstaged_files.is_empty()
+            || !gm.repo_state.untracked_files.is_empty());
 
     let label = if busy {
         "Committing…".to_string()
@@ -468,6 +683,18 @@ fn render_commit_box(
                 .disabled(!can_commit)
                 .on_click(cx.listener(|this, _, _, cx| this.commit_changes(cx))),
         )
+        .when(can_stash, |this| {
+            this.child(
+                Button::new("stash-button")
+                    .icon(IconName::Archive)
+                    .label("Stash all changes")
+                    .tooltip("Put every change aside, named after the summary if one is typed")
+                    .ghost()
+                    .compact()
+                    .w_full()
+                    .on_click(cx.listener(|this, _, _, cx| this.stash(cx))),
+            )
+        })
         .when(staged_count == 0 && !merging, |this| {
             this.child(
                 div()
