@@ -513,6 +513,14 @@ pub trait SolidSource: Send + Sync {
         out.extend(self.coming());
     }
 
+    /// The box around its ground while that is still on its way to the screen:
+    /// from before there is any ([`Self::coming`]) until it was drawn once. What
+    /// lies on it (a planet's sea) is not shown without it. None after that, and,
+    /// as unless a source says otherwise, when it cannot tell or draws nothing.
+    fn undrawn(&self) -> Option<Region> {
+        None
+    }
+
     /// Adds the objects that take along, wherever they go, what comes with them
     /// ([`Self::comes_with`]), and where each is in the scene now. They are told
     /// of whether or not something is to come: who holds what waits there has to
