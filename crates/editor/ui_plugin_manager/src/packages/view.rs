@@ -757,7 +757,6 @@ impl PluginManagerWindow {
     /// restore.
     pub(crate) fn render_package_banners(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut banners = Vec::new();
-        let muted = cx.theme().muted_foreground;
         if let Activity::Working {
             job,
             step,
@@ -776,43 +775,42 @@ impl PluginManagerWindow {
                 .label(t!("Packages.Button.Cancel").into_owned())
                 .disabled(*cancelling)
                 .on_click(cx.listener(|this, _, _, cx| this.cancel_packages(cx)));
-            banners.push(banner(title_of(job), detail, Some(cancel), muted, cx));
+            banners.push(banner(title_of(job), detail, Some(cancel), false, cx));
         }
         if let Some(notice) = &self.packages.session.notice {
-            let warning = cx.theme().warning;
-            let (text, detail, color) = match notice {
+            let (text, detail, warns) = match notice {
                 Notice::Allowed(id) => (
                     t!("Packages.Notice.Allowed", id = id).into_owned(),
                     None,
-                    muted,
+                    false,
                 ),
                 Notice::TakenBack(id) => (
                     t!("Packages.Notice.TakenBack", id = id).into_owned(),
                     Some(t!("Packages.Notice.StillLoaded").into_owned()),
-                    muted,
+                    false,
                 ),
-                Notice::Done => (t!("Packages.Notice.Done").into_owned(), None, muted),
+                Notice::Done => (t!("Packages.Notice.Done").into_owned(), None, false),
                 Notice::Copied(folder) => (
                     t!("Packages.Notice.Copied", folder = folder).into_owned(),
                     None,
-                    muted,
+                    false,
                 ),
-                Notice::Cancelled => (t!("Packages.Notice.Cancelled").into_owned(), None, muted),
-                Notice::UpToDate => (t!("Packages.Notice.UpToDate").into_owned(), None, muted),
+                Notice::Cancelled => (t!("Packages.Notice.Cancelled").into_owned(), None, false),
+                Notice::UpToDate => (t!("Packages.Notice.UpToDate").into_owned(), None, false),
                 Notice::UpdatesFound(count) => (
                     t!("Packages.Notice.UpdatesFound", count = count).into_owned(),
                     None,
-                    muted,
+                    false,
                 ),
                 Notice::NothingNewer(why) => (
                     t!("Packages.Notice.NothingNewer").into_owned(),
                     Some(why.join("\n")).filter(|why| !why.is_empty()),
-                    muted,
+                    false,
                 ),
                 Notice::Failed(failure) => (
                     headline(failure.kind),
                     Some(failure.detail.clone()).filter(|d| !d.is_empty()),
-                    warning,
+                    true,
                 ),
             };
             let close = Button::new("close-package-notice")
@@ -823,9 +821,8 @@ impl PluginManagerWindow {
                     this.packages.session.notice = None;
                     cx.notify();
                 }));
-            banners.push(banner(text, detail, Some(close), color, cx));
+            banners.push(banner(text, detail, Some(close), warns, cx));
         }
-        let warning = cx.theme().warning;
         let waiting: Vec<&str> = self
             .packages
             .code
@@ -836,11 +833,11 @@ impl PluginManagerWindow {
         if let Some(first) = waiting.first() {
             let text = t!("Packages.Banner.Code", ids = waiting.join(", ")).into_owned();
             let review = self.review_code_button("review-package-code-banner", first, cx);
-            banners.push(banner(text, None, Some(review), warning, cx));
+            banners.push(banner(text, None, Some(review), true, cx));
         }
         if let Some(why) = &self.packages.unreadable {
             let text = t!("Packages.Banner.Unreadable", why = why).into_owned();
-            banners.push(banner(text, None, None, warning, cx));
+            banners.push(banner(text, None, None, true, cx));
         }
         let missing: Vec<&str> = self
             .packages
@@ -859,13 +856,13 @@ impl PluginManagerWindow {
         };
         if let Some(text) = text {
             let restore = self.restore_button("restore-packages-banner", cx);
-            banners.push(banner(text, None, Some(restore), warning, cx));
+            banners.push(banner(text, None, Some(restore), true, cx));
         } else if self.packages.stale {
             let text = t!("Packages.Banner.Stale").into_owned();
             let apply = self
                 .restore_button("apply-packages-banner", cx)
                 .label(t!("Packages.Button.Apply").into_owned());
-            banners.push(banner(text, None, Some(apply), warning, cx));
+            banners.push(banner(text, None, Some(apply), true, cx));
         }
         banners
     }
@@ -1640,9 +1637,14 @@ fn banner(
     text: String,
     detail: Option<String>,
     button: Option<Button>,
-    color: Hsla,
+    warns: bool,
     cx: &App,
 ) -> AnyElement {
+    let text = if warns {
+        warning_line(text, cx)
+    } else {
+        text_line(text, cx)
+    };
     h_flex()
         .w_full()
         .flex_shrink_0()
@@ -1656,7 +1658,7 @@ fn banner(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .child(div().text_xs().text_color(color).child(text))
+                .child(text)
                 .children(detail.map(|detail| text_line(detail, cx))),
         )
         .when_some(button, |this, button| this.child(button))
