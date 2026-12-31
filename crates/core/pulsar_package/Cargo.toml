@@ -10,7 +10,7 @@ path = "src/main.rs"
 
 [package.metadata.cargo-shear]
 # What `#[pulsar_game::class]` expands to in tests/required_component.rs.
-ignored = ["engine_class_derive", "pulsar_reflection", "pulsar_scenedb"]
+ignored = ["engine_class_derive", "pulsar_reflection"]
 
 [features]
 # Compile every class headlessly in `pulsar package` / `pulsar build-scripts`
@@ -82,6 +82,8 @@ package_manager = { workspace = true }
 # Generates the game project's crates before Cargo builds them.
 pulsar_project = { workspace = true }
 plugin_manager = { workspace = true }
+# The thread that reads what a run of the project's game says.
+editor_task_queue = { workspace = true }
 
 [dev-dependencies]
 # The packaged-game test (`tests/packaged_physics.rs`) watches the threads and the clock.

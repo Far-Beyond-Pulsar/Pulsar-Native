@@ -123,6 +123,25 @@ pub fn world_component(class_name: &str) -> Option<&'static WorldComponentRegist
     find(class_name)
 }
 
+/// The classes `class_name` is attached with that `present` says are not
+/// there: what was taken off since.
+pub fn unmet_requirements(class_name: &str, present: &dyn Fn(&str) -> bool) -> Vec<&'static str> {
+    let Some(registration) = find(class_name) else {
+        return Vec::new();
+    };
+    registration
+        .requires
+        .iter()
+        .copied()
+        .filter(|required| {
+            matches!(
+                required_class(registration, required),
+                RequiredClass::Attach
+            ) && !present(required)
+        })
+        .collect()
+}
+
 /// Whether a class's `requires` entry is attached with it
 /// ([`required_class`]).
 #[derive(Clone, Debug, PartialEq, Eq)]

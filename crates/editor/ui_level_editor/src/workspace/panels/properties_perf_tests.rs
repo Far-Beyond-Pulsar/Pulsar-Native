@@ -99,7 +99,9 @@ fn heaviest_classes(limit: usize) -> Vec<(String, usize)> {
 }
 
 /// A scene with one selected object carrying `class_names` as components.
-fn scene_with_components(class_names: &[String]) -> Arc<parking_lot::RwLock<LevelEditorState>> {
+pub(super) fn scene_with_components(
+    class_names: &[String],
+) -> Arc<parking_lot::RwLock<LevelEditorState>> {
     use crate::commands::{execute_command, SceneCommand};
 
     let mut state = LevelEditorState::new();
@@ -161,29 +163,30 @@ fn timer_ms(snapshot: &render_stats::Snapshot, name: &str, frames: usize) -> f64
         .unwrap_or(0.0)
 }
 
-struct Fixture {
-    cx: VisualTestContext,
-    panel: Entity<PropertiesPanelWrapper>,
+pub(super) struct Fixture {
+    pub(super) cx: VisualTestContext,
+    pub(super) panel: Entity<PropertiesPanelWrapper>,
 }
 
 fn open_fixture(cx: &mut TestAppContext, class_names: &[String]) -> Fixture {
     open_fixture_on(cx, scene_with_components(class_names))
 }
 
-fn open_fixture_on(
+pub(super) fn open_fixture_on(
     cx: &mut TestAppContext,
     state: Arc<parking_lot::RwLock<LevelEditorState>>,
 ) -> Fixture {
     cx.update(ui::init);
+    // Rooted in `ui::Root` as every editor window is: a focused input reports
+    // to it, and takes whatever else is there for one.
+    let mut built = None;
     let window = cx.open_window(size(px(380.), px(1000.)), |window, cx| {
         let panel = cx.new(|cx| PropertiesPanelWrapper::new(state.clone(), window, cx));
-        Host { panel }
+        built = Some(panel.clone());
+        ui::Root::new(cx.new(|_| Host { panel }).into(), window, cx)
     });
     cx.run_until_parked();
-    let panel = window
-        .root(cx)
-        .expect("root view")
-        .read_with(cx, |host, _| host.panel.clone());
+    let panel = built.expect("the panel");
     let cx = VisualTestContext::from_window(window.into(), cx);
     Fixture { cx, panel }
 }

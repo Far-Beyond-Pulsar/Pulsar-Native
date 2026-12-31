@@ -408,8 +408,8 @@ impl PluginManager {
         }
         let plugin = Self::construct_plugin(&library, &path, cx)?;
 
-        // Get plugin metadata
-        let metadata = plugin.metadata();
+        // Get plugin metadata. A panic in the plugin's own code fails its load, not the editor.
+        let metadata = contained("reading its metadata", || plugin.metadata())?;
         let plugin_id = metadata.id.clone();
 
         tracing::info!(
@@ -420,7 +420,7 @@ impl PluginManager {
         );
 
         // Call on_load hook
-        plugin.on_load();
+        contained("on_load", || plugin.on_load())?;
 
         // After load-time initialization we keep only an immutable static plugin ref.
         let plugin: &'static dyn EditorPluginFull = plugin;
@@ -915,5 +915,38 @@ impl PluginManager {
                 .map_err(|e| format!("Invalid hex at position {}: {}", i * 2, e))?;
         }
         Ok(out)
+    }
+}
+
+/// Run a plugin's own code during its load: a panic becomes a failed load. It
+/// contains unwinding only. A plugin runs in the editor's process, so a fault
+/// such as a segmentation violation still ends the editor.
+fn contained<T>(what: &str, call: impl FnOnce() -> T) -> Result<T, PluginManagerError> {
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(call)).map_err(|payload| {
+        let why = payload
+            .downcast_ref::<&str>()
+            .map(|text| (*text).to_owned())
+            .or_else(|| payload.downcast_ref::<String>().cloned())
+            .unwrap_or_else(|| "it panicked".to_owned());
+        PluginManagerError::PluginCreationFailed {
+            message: format!("{what} panicked: {why}"),
+        }
+    })
+}
+
+#[cfg(test)]
+mod contained_tests {
+    use super::*;
+
+    #[test]
+    fn a_plugin_that_panics_while_loading_fails_its_load() {
+        let name = "broken";
+        let failed = contained("on_load", || panic!("{name} plugin"));
+        assert!(matches!(
+            failed,
+            Err(PluginManagerError::PluginCreationFailed { message })
+                if message == "on_load panicked: broken plugin"
+        ));
+        assert_eq!(contained("on_load", || 7).unwrap(), 7);
     }
 }

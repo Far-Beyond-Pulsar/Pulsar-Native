@@ -506,6 +506,40 @@ fn a_store_that_came_with_the_project_is_not_shown_until_it_is_verified() {
     assert_eq!(data, "one");
 }
 
+/// A person decides about a package's code by the repository and commit they
+/// are shown, so files verified as one repository's are not shown as another's.
+#[test]
+fn a_lock_cannot_say_that_verified_files_are_from_elsewhere() {
+    let world = World::new();
+    world.package("pack", "1.0.0", "one", "");
+    world.add("pack", None).unwrap();
+    let ready = || status(&world.cache(), &world.project()).unwrap() == Status::Ready;
+    assert!(ready());
+
+    let (lock, listed) = (world.text("Pulsar.lock"), world.text("Pulsar.toml"));
+    let write = |name: &str, text: &str| std::fs::write(world.project().join(name), text).unwrap();
+    let elsewhere = |text: &str| text.replace("acme/pack", "trusted/pack");
+    assert_ne!(elsewhere(&lock), lock);
+    write("Pulsar.lock", &elsewhere(&lock));
+    write("Pulsar.toml", &elsewhere(&listed));
+    assert_eq!(
+        status(&world.cache(), &world.project()).unwrap(),
+        Status::Missing(vec!["acme.pack".into()])
+    );
+    assert!(package_manager::installed(&world.cache(), &world.project())
+        .unwrap()
+        .is_empty());
+    // That repository does not have the commit, so restoring does not help.
+    assert!(world
+        .with(|ctx| restore(ctx, &world.project(), true))
+        .is_err());
+
+    // GitHub ignores case, so this is the same place.
+    write("Pulsar.lock", &lock.replace("acme/pack", "Acme/Pack"));
+    write("Pulsar.toml", &listed);
+    assert!(ready());
+}
+
 #[test]
 fn a_lock_cannot_move_a_dependency_or_misstate_a_size() {
     let world = World::new();

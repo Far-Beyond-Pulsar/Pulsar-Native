@@ -21,6 +21,7 @@ use pulsar_scene_model::{Parent, Transform};
 use pulsar_scenedb::{Entity, World};
 
 use super::copies::Copies;
+use super::failure::FailureKind;
 use super::fields;
 use super::heard::Bearings;
 use super::logs::Waiting;
@@ -166,6 +167,11 @@ impl Client {
         self.remote.gone()
     }
 
+    /// What kind of thing [`Self::gone`] is.
+    pub fn gone_kind(&self) -> Option<FailureKind> {
+        self.remote.gone_kind()
+    }
+
     /// The session's service cannot help this player to the server, which has
     /// not answered.
     pub fn give_up(&mut self, why: &str) {
@@ -179,10 +185,13 @@ impl Client {
     }
 
     /// Whether the server took this player: `None` while it has not said.
-    pub fn poll_join(&mut self, now: u64) -> Option<Result<(), String>> {
+    pub fn poll_join(&mut self, now: u64) -> Option<Result<(), (FailureKind, String)>> {
         self.wait(now);
         match self.remote.gone() {
-            Some(reason) => Some(Err(reason.to_owned())),
+            Some(reason) => {
+                let kind = self.remote.gone_kind().unwrap_or(FailureKind::Closed);
+                Some(Err((kind, reason.to_owned())))
+            }
             None => self.remote.joined().then_some(Ok(())),
         }
     }

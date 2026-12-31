@@ -123,7 +123,8 @@ pub fn get_component_property_boxed(
 }
 
 /// Write one reflected property of an entity's live-typed component value
-/// from JSON. Nothing is written on failure.
+/// from JSON. Nothing is written on failure. A number outside the property's
+/// limits becomes the nearest one within them ([`crate::property_limits`]).
 ///
 /// The value deserializes against the property's reflected type FIRST, so a
 /// malformed value is a typed [`ScriptRefError::Marshalling`] error and the
@@ -181,10 +182,11 @@ fn set_typed(
     class_name: &str,
     component_index: u32,
     meta: &PropertyMetadata,
-    typed: Box<dyn Any>,
+    mut typed: Box<dyn Any>,
 ) -> Result<(), ScriptRefError> {
     let property_written =
         crate::find(class_name).map(|registration| registration.property_written);
+    crate::property_limits::keep(class_name, meta, &mut *typed);
     let mut instance = live_instance_mut(world, entity, class_name, component_index)?;
     (meta.setter)(&mut *instance, typed);
     if let Some(property_written) = property_written {

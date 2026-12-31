@@ -148,3 +148,6 @@ FileManager.Import.ImportedNewFiles: "Импортировано новых фа
 FileManager.Import.AskNextTime: "Спросить в следующий раз"
 FileManager.PathsUpdated: "Файлы обновлены на новый путь: %{count}"
 FileManager.PathsNotUpdated: "Эти файлы всё ещё используют старый путь, измените их вручную: %{files}"
+FileManager.Import.Preview: "Предпросмотр %{file}"
+FileManager.Import.ShowPreview: "Показать результат этих настроек"
+FileManager.Import.Previewing: "Чтение файла…"
