@@ -14,8 +14,8 @@ pub mod host_parts;
 mod interaction;
 pub mod pad_control;
 pub use interaction::{
-    set_surface_snap, set_vertex_snap, set_world_gizmo, SceneInteraction,
-    ViewIconImageRegistration, ViewIconRegistration,
+    set_gizmo_space, set_surface_snap, set_vertex_snap, GizmoSpace, SceneInteraction,
+    ViewIconImageRegistration, ViewIconRegistration, SNAP_OFF,
 };
 // The pick contract is the scene's; the plugins still name it here.
 pub use crate::scene::pick::{
