@@ -821,6 +821,10 @@ impl TickLoop {
                     }
                 }
                 HostRequest::SaveGame(slot) => self.save_game(slot),
+                HostRequest::Autosave { slot, seconds } => {
+                    let every = std::time::Duration::from_secs(seconds.into());
+                    self.autosave(slot, every);
+                }
                 HostRequest::LoadGame(slot) => self.load_game(slot),
                 HostRequest::DeleteSave(slot) => self.delete_save(slot),
                 HostRequest::ForgetLevel(level) => self.forget_level(&level),

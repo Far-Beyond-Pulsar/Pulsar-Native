@@ -183,6 +183,18 @@ pub struct ServerStats {
     pub traffic: pulsar_net::game::Traffic,
 }
 
+/// What one player's connection has to carry.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct PlayerLoad {
+    /// The number they go by.
+    pub player: u32,
+    /// Bytes of reliable messages that have not arrived yet. It grows while a
+    /// connection cannot take what it is sent.
+    pub queued_bytes: usize,
+    /// Bytes sent to them so far, without IP and UDP headers.
+    pub sent_bytes: u64,
+}
+
 /// Where the time of one send went.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct StepTimes {
@@ -688,6 +700,15 @@ impl TickLoop {
         match self.net.as_ref().map(|net| &net.side) {
             Some(Side::Server { server, .. }) => Some(server.stats()),
             _ => None,
+        }
+    }
+
+    /// What each player's connection has to carry, as of the latest send
+    /// (empty when this game is not a server).
+    pub fn server_player_loads(&self) -> Vec<PlayerLoad> {
+        match self.net.as_ref().map(|net| &net.side) {
+            Some(Side::Server { server, .. }) => server.player_loads(),
+            _ => Vec::new(),
         }
     }
 
