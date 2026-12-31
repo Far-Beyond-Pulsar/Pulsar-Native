@@ -38,6 +38,7 @@ mod integration {
     mod npcs_voxel;
     mod npcs_watched;
     mod npcs_zones;
+    mod outpost;
     mod overlap_events;
     mod planets_players;
     mod planets_zones;

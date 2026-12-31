@@ -48,6 +48,8 @@ pub enum HostRequest {
     /// Switch to this level (project-relative).
     LoadLevel(String),
     SetInputMode(InputMode),
+    /// Make the player a spectator, or end it ([`GameControl::set_spectating`]).
+    SetSpectating(bool),
     /// Whether a click leaves the cursor free ([`GameControl::set_cursor_free`]).
     SetCursorFree(bool),
     /// Hold the cursor where it is, hidden, or let it go
@@ -138,6 +140,14 @@ pub(crate) struct Picture {
     pub(crate) is_settling: bool,
 }
 
+/// The view a spectator starts from: where the player looked from.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct SpectatorStart {
+    pub position: DVec3,
+    pub forward: glam::Vec3,
+    pub coordinate_space: Option<u32>,
+}
+
 #[derive(Default)]
 struct State {
     input_mode: AtomicU8,
@@ -146,6 +156,9 @@ struct State {
     quit: AtomicBool,
     in_background: AtomicBool,
     ejected: AtomicBool,
+    spectating: AtomicBool,
+    /// Where the view was when spectating began, until the host takes it.
+    spectator_start: Mutex<Option<SpectatorStart>>,
     input_locked: AtomicBool,
     /// Bits of the game time's factor, `^` 1.0's: zero is undilated.
     time_scale: AtomicU32,
@@ -345,7 +358,27 @@ impl GameControl {
     /// camera (Play-in-Editor's F8). The character stays where it is and hears
     /// no device.
     pub fn is_ejected(&self) -> bool {
-        self.0.ejected.load(Ordering::SeqCst)
+        self.0.ejected.load(Ordering::SeqCst) || self.is_spectating()
+    }
+
+    /// Whether the game made the player here a spectator
+    /// (`game::set_spectating`): the free camera is the view and the character
+    /// hears no device, as when ejected, and nothing moves the character.
+    pub fn is_spectating(&self) -> bool {
+        self.0.spectating.load(Ordering::SeqCst)
+    }
+
+    /// Start spectating from `start` (`None`: where the free camera is), or,
+    /// with `on` false, look through the character again.
+    pub fn set_spectating(&self, on: bool, start: Option<SpectatorStart>) {
+        if self.0.spectating.swap(on, Ordering::SeqCst) != on {
+            *lock(&self.0.spectator_start) = start.filter(|_| on);
+        }
+    }
+
+    /// Where the free camera goes to start spectating, once.
+    pub fn take_spectator_start(&self) -> Option<SpectatorStart> {
+        lock(&self.0.spectator_start).take()
     }
 
     pub fn set_ejected(&self, ejected: bool) {
@@ -400,6 +433,25 @@ mod tests {
         assert!(control.cursor_free() && control.cursor_held());
         control.set_cursor_held(false);
         assert!(control.cursor_free() && !control.cursor_held());
+    }
+
+    #[test]
+    fn spectating_flies_from_the_view_and_ends_without_moving_the_character() {
+        let control = GameControl::default();
+        let start = SpectatorStart {
+            position: DVec3::Y,
+            forward: glam::Vec3::X,
+            coordinate_space: None,
+        };
+        control.set_spectating(true, Some(start));
+        assert!(control.is_spectating() && control.is_ejected());
+        assert_eq!(control.take_spectator_start(), Some(start));
+        // Asked again, the camera stays where the player flew it.
+        control.set_spectating(true, Some(start));
+        assert_eq!(control.take_spectator_start(), None);
+        control.set_spectating(false, None);
+        assert!(!control.is_spectating() && !control.is_ejected());
+        assert_eq!(control.take_landing(), None);
     }
 
     #[test]

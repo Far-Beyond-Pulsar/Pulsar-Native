@@ -4616,6 +4616,7 @@ dependencies = [
  "pulsar_class",
  "pulsar_component_lifecycle",
  "pulsar_events",
+ "pulsar_findings",
  "pulsar_gravity",
  "pulsar_liquids",
  "pulsar_reflection",

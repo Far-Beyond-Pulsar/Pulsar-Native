@@ -4,6 +4,7 @@ use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
+use std::time::Instant;
 
 use glam::{DMat4, DVec3};
 use pulsar_class::save_rule::SAVE_GAME_COMPONENT;
@@ -245,25 +246,30 @@ impl PreparedLevelFile {
             );
             return None;
         }
+        let started = Instant::now();
         let built = self.build_classes();
+        let classes_ms = started.elapsed().as_millis() as u64;
         // A tick that asks later how far something goes must not read files.
         let from_files = read_from_files();
         let mut read = Vec::new();
-        let mut tree =
-            Tree::measured_by(&self.file, &own_reaches(), &mut |of, record, declared| {
-                let reach = measure(record, declared);
-                if let Some(reach) =
-                    reach.filter(|_| from_files.contains(record.class_name.as_str()))
-                {
-                    read.push((of, reach));
-                }
-                reach
-            });
+        let mut note = |of, record: &ComponentRecord, declared| {
+            let reach = measure(record, declared);
+            if let Some(reach) = reach.filter(|_| from_files.contains(record.class_name.as_str())) {
+                read.push((of, reach));
+            }
+            reach
+        };
+        // Thousands of objects show the same few files: what the disk says of
+        // one is asked once for all of them.
+        let ahead = self.ahead.clone();
+        let mut tree = ahead.during(|| Tree::measured_by(&self.file, &own_reaches(), &mut note));
+        let measured_ms = started.elapsed().as_millis() as u64 - classes_ms;
         tree.by_distance = sizes.is_some();
         // Before anything is kept: a saved game gets the sizes of a new one.
         let settings = sizes.map_or(StreamingSettings::DEFAULT, |sizes| sizes.settle(&tree));
         tree.keep_for_save(&self.file, kept, saved);
         let units = tree.group(&self.file, settings).units;
+        let ms = started.elapsed().as_millis() as u64;
         // What an author asks first: why is this level still whole?
         tracing::info!(
             objects = self.file.objects.len(),
@@ -271,6 +277,9 @@ impl PreparedLevelFile {
             cell_size = settings.cell_size,
             load_range = settings.load_range,
             kept_by_class = ?tree.kept_by,
+            classes_ms,
+            measured_ms,
+            ms,
             "Level split for streaming"
         );
         if units.is_empty() {
