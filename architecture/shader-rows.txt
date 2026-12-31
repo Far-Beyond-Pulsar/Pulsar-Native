@@ -221,13 +221,11 @@ plugins/vendor/voxel/feature/shaders/chunk_draw.wgsl | RayStart | -
 plugins/vendor/voxel/feature/shaders/chunk_generate.wgsl | ChunkMeta | -
 plugins/vendor/voxel/feature/shaders/chunk_look.wgsl | VoxelMaterials | -
 plugins/vendor/voxel/feature/shaders/chunk_tree.wgsl | ChunkMeta | -
-plugins/vendor/voxel/feature/shaders/scene_materials.wgsl | WaterShoreParams | -
 plugins/vendor/water/feature/shaders/caustics.wgsl | SliceParameters | -
 plugins/vendor/water/feature/shaders/change_maps.wgsl | Point | ChangePoint
 plugins/vendor/water/feature/shaders/spray.wgsl | Impact | GpuWaterSprayImpact
-plugins/vendor/water/feature/shaders/spray.wgsl | ShoreParams | -
+plugins/vendor/water/feature/shaders/water_surf.wgsl | ShoreParams | -
 plugins/vendor/water/feature/shaders/spray.wgsl | SprayEmitter | -
 plugins/vendor/water/feature/shaders/spray.wgsl | SprayParams | GpuWaterSprayParams
 plugins/vendor/water/feature/shaders/surface_draws.wgsl | DrawIndexed | -
 plugins/vendor/water/feature/shaders/water_place.wgsl | WaterPlaces | -
-plugins/vendor/water/feature/shaders/water_surface_shared.wgsl | ShoreParams | -
