@@ -27,7 +27,7 @@ use crate::clock::Instant;
 
 /// Changed whenever servers say something else to each other: those of one
 /// world are of one version of the game.
-const PROTOCOL: u32 = 14;
+const PROTOCOL: u32 = 15;
 
 /// Each side says at least this often that it is there.
 const BEAT: Duration = Duration::from_secs(1);
