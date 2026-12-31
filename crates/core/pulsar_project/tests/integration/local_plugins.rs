@@ -240,6 +240,65 @@ fn a_plugin_with_an_editor_tool_is_built_into_the_game_without_it() {
     assert_eq!(read(&root), without);
 }
 
+/// The plugin's crate of editor tools is a member of the game's workspace, and
+/// so is a crate whose default features, off in the game, need the editor.
+/// Compiling all of it stops at a stand-in, and works without those crates.
+#[test]
+fn the_whole_workspace_compiles_without_the_crates_that_need_the_editor() {
+    let f = fixture();
+    // The fixture's engine is empty, which the generated game does not compile with.
+    let check = |more: &[&str]| {
+        let args = ["check", "--workspace", "--exclude", "star_fall"];
+        let play = ["--exclude", "star_fall_play"];
+        cargo_in(&f.project, &[&args[..], &play, more].concat())
+    };
+    spinner_with_an_editor_tool(&f.project);
+    let dir = f.project.join("extensions/spinner");
+    let manifest = read(&dir.join("Cargo.toml")).replace(
+        "[dependencies]\n",
+        "[dependencies]\nspinner_part = { path = \"part\", default-features = false }\n",
+    );
+    write(&dir.join("Cargo.toml"), &manifest);
+    write(
+        &dir.join("part/Cargo.toml"),
+        "[package]\nname = \"spinner_part\"\nversion = \"0.1.0\"\nedition = \"2021\"\n\n\
+         [dependencies]\nunused_editor = { workspace = true, optional = true }\n\n\
+         [features]\ndefault = [\"dep:unused_editor\"]\n",
+    );
+    write(&dir.join("part/src/lib.rs"), "");
+    let left_out = || local_plugins::left_out_of_workspace_builds(&f.project, &f.trust);
+    assert!(left_out().is_empty(), "not allowed, so not a member");
+    f.trust.allow(&f.project).unwrap();
+    let report = f.sync();
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+
+    let names: Vec<String> = left_out().into_iter().collect();
+    assert_eq!(names, ["spinner_editor", "spinner_part"]);
+    for name in &names {
+        let (ok, text) = check(&["--exclude", name]);
+        assert!(!ok && text.contains("is part of the editor"), "{text}");
+    }
+    let (ok, text) = check(&["--exclude", &names[0], "--exclude", &names[1]]);
+    assert!(ok, "{text}");
+}
+
+/// The scripts crate stays in: the plugin with a crate of its name is not in
+/// the game.
+#[test]
+fn a_scripts_crate_named_as_a_plugin_s_editor_crate_is_not_left_out() {
+    let f = fixture();
+    spinner_with_an_editor_tool(&f.project);
+    let dir = f.project.join("extensions/spinner");
+    for file in ["Cargo.toml", "editor/Cargo.toml"] {
+        let text = read(&dir.join(file)).replace("spinner_editor", "fall_scripts");
+        write(&dir.join(file), &text);
+    }
+    f.trust.allow(&f.project).unwrap();
+    assert!(!f.sync().problems.is_empty());
+    let left_out = local_plugins::left_out_of_workspace_builds(&f.project, &f.trust);
+    assert!(left_out.is_empty(), "{left_out:?}");
+}
+
 /// What the game would compile has to be there, whatever feature asks for it,
 /// and so has the crate itself in the engine.
 #[test]

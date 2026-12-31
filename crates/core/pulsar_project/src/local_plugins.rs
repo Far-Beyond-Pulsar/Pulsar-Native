@@ -36,6 +36,7 @@ use engine_fs::virtual_fs;
 use pulsar_plugins::{PluginDescriptor, ProjectPlugins, DESCRIPTOR_FILE};
 use pulsar_project_trust::{ProjectTrust, TrustList};
 
+use crate::descriptor::ProjectDescriptor;
 use crate::external::{ExternalStore, HOST};
 use crate::{package_plugins, paths};
 
@@ -53,6 +54,8 @@ pub struct LocalPlugin {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct LocalCrate {
     pub name: String,
+    /// Whether it compiles when all of the game's workspace does.
+    pub built_with_the_workspace: bool,
     /// Dependencies it takes from the engine (`{ workspace = true }`).
     pub engine_dependencies: Vec<EngineDependency>,
     /// Whether it has default features, which a dedicated server leaves out.
@@ -106,6 +109,27 @@ pub fn in_game(
             && external.lacking(&plugin.descriptor, HOST).is_none()
     });
     plugins
+}
+
+/// The members of the project's generated workspace that whoever compiles all
+/// of it leaves out: the crates of plugins that only an editor feature uses, or
+/// whose own default features need the editor. A game has only stand-ins for the
+/// editor's crates, which do not compile.
+pub fn left_out_of_workspace_builds(project_root: &Path, trust: &TrustStore) -> BTreeSet<String> {
+    let Ok(project) = ProjectDescriptor::read(project_root) else {
+        return BTreeSet::new();
+    };
+    // Which plugins the last sync linked: it leaves out more than `in_game`,
+    // such as one with a crate named as another of the project's.
+    let game = read_manifest(&paths::join(project_root, paths::GAME_DIR)).unwrap_or_default();
+    let linked = game.get("dependencies").and_then(toml::Value::as_table);
+    in_game(project_root, &project.plugins, trust)
+        .into_iter()
+        .filter(|plugin| linked.is_some_and(|linked| linked.contains_key(&plugin.descriptor.root)))
+        .flat_map(|plugin| plugin.crates)
+        .filter(|krate| !krate.built_with_the_workspace)
+        .map(|krate| krate.name)
+        .collect()
 }
 
 /// The plugins in the project's `extensions/` folder. A folder with neither a
@@ -192,7 +216,9 @@ pub(crate) fn read_plugin(path: &Path, dir: &str) -> Result<LocalPlugin, String>
         ));
     }
     let mut named = reach::engine_dependencies(&descriptor.root, &manifests);
+    let built = reach::built_with_the_workspace(&descriptor.root, &manifests);
     for krate in &mut crates {
+        krate.built_with_the_workspace = built.contains(&krate.name);
         krate.engine_dependencies = named.remove(&krate.name).unwrap_or_default();
     }
     Ok(LocalPlugin {
@@ -218,8 +244,8 @@ fn package_name(manifest: &toml::Table) -> Option<&str> {
         .filter(|name| is_package_name(name))
 }
 
-/// The crate in `dir` without its engine dependencies, which take the plugin's
-/// other crates to tell ([`reach`]), what its manifest says of them, and the
+/// The crate in `dir` without its engine dependencies and whether it
+/// compiles with the workspace, which take the plugin's other crates to tell ([`reach`]), what its manifest says of them, and the
 /// folders of its local dependencies.
 fn read_crate(dir: &Path) -> Result<(LocalCrate, reach::Manifest, Vec<PathBuf>), String> {
     let manifest = read_manifest(dir)?;
@@ -297,6 +323,7 @@ fn read_crate(dir: &Path) -> Result<(LocalCrate, reach::Manifest, Vec<PathBuf>),
     Ok((
         LocalCrate {
             name,
+            built_with_the_workspace: false,
             engine_dependencies: Vec::new(),
             default_features: features.contains_key(crate::sdk::index::DEFAULT_FEATURES),
         },
