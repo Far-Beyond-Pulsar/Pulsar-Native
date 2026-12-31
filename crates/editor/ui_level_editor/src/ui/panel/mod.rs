@@ -13,6 +13,7 @@ mod shortcuts;
 pub(crate) use handlers::step_history;
 mod autosave;
 pub(in crate::ui::panel) use autosave::discard_unsaved as discard_recovery;
+pub(crate) mod layout_presets;
 mod lifecycle;
 pub(crate) mod pie;
 mod playback_host;
@@ -89,6 +90,8 @@ pub struct LevelEditorPanel {
 
     // Workspace for draggable panels
     workspace: Option<Entity<Workspace>>,
+    /// The panel column's panels, which a saved layout arranges.
+    side_panels: Vec<Arc<dyn ui::dock::PanelView>>,
 
     /// The viewport tab, whose options bar shows the transform tool.
     viewport_panel: Option<WeakEntity<crate::ViewportPanelWrapper>>,
@@ -388,6 +391,10 @@ impl Render for LevelEditorPanel {
             .on_action(cx.listener(Self::on_set_viewport_debug_mode))
             .on_action(cx.listener(Self::on_set_transform_snap))
             .on_action(cx.listener(Self::on_split_viewports_half))
+            .on_action(cx.listener(Self::on_reset_level_layout))
+            .on_action(cx.listener(Self::on_save_level_layout))
+            .on_action(cx.listener(Self::on_apply_level_layout))
+            .on_action(cx.listener(Self::on_delete_level_layout))
             .on_action(cx.listener(Self::on_split_viewports_quad))
             // Object operations
             .on_action(cx.listener(Self::on_add_object))

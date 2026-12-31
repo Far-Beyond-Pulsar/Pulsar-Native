@@ -1156,7 +1156,7 @@ impl InEditorGame {
     }
 
     pub fn events_snapshot(&self) -> pulsar_events::EventsSnapshot {
-        self.game().session.tick_loop.events.snapshot()
+        self.game().session.tick_loop.debug_snapshot()
     }
 
     /// The session's event hub, for editor plugins (the caller owns the
@@ -1356,7 +1356,7 @@ pub unsafe fn pie_events_snapshot(out: *mut u8, capacity: usize) -> usize {
     let json = GAME.with(|g| {
         g.borrow()
             .as_ref()
-            .and_then(|game| serde_json::to_vec(&game.session.tick_loop.events.snapshot()).ok())
+            .and_then(|game| serde_json::to_vec(&game.session.tick_loop.debug_snapshot()).ok())
     });
     let Some(json) = json else { return 0 };
     if !out.is_null() && json.len() <= capacity {

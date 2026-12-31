@@ -352,7 +352,7 @@ impl LevelStreaming {
         self.told.iter().map(|chunk| self.info(*chunk)).collect()
     }
 
-    fn info(&self, chunk: ChunkId) -> CellInfo {
+    pub(super) fn info(&self, chunk: ChunkId) -> CellInfo {
         let cell = &self.plan.cells[self.grid.cell(chunk)];
         let frame = cell.frame.checked_sub(1);
         CellInfo {

@@ -2291,6 +2291,80 @@ fn a_body_on_a_moving_planet_has_only_its_ground() {
     }
 }
 
+/// The level, a ship, a lift in it and another ship have something at the same
+/// place, each in its own axes, and a room of another content does too. A region
+/// is of one of them only, by the frame it is in, and is the same one in the
+/// editor and in a package.
+#[test]
+fn regions_of_several_spaces_are_told_apart_in_a_package_too() {
+    use engine_backend::scene::{frames, partitions};
+    let frame = |id: &str, x: f64, parent: Option<&str>| {
+        let mut frame = object(id, x, parent, undeclared(""));
+        frame["props"] = json!({ "rigid_frame": true });
+        frame["transform"]["rotation"] = json!([0.0, 0.0, 0.0]);
+        frame
+    };
+    let level = || {
+        let mut room = object("room", 0.0, None, block(1.0));
+        room["props"] = json!({ "content_space": 4 });
+        let mut objects = vec![
+            frame("ship", 1000.0, None),
+            frame("lift", 5000.0, Some("ship")),
+            frame("other ship", -3000.0, None),
+            room,
+        ];
+        for space in [None, Some("ship"), Some("lift"), Some("other ship")] {
+            let id = format!("in {}", space.unwrap_or("the level"));
+            objects.push(object(&id, 0.0, space, block(1.0)));
+        }
+        objects
+    };
+    let stays = ["lift", "other ship", "room", "ship"];
+    let mut seen = Vec::new();
+    for load in WAYS {
+        let (mut world, cells) = load(level());
+        let mut streaming = LevelStreaming::new(cells.unwrap());
+        assert_eq!(streaming.cells().1, 4, "one region for each space");
+        let room = world.entity_for("room").unwrap();
+        assert_eq!(partitions::space_of(&world, room), 4, "it has its tag");
+
+        let mut regions = Vec::new();
+        for (x, space) in [
+            (0.0, None),
+            (1000.0, Some("ship")),
+            (6000.0, Some("lift")),
+            (-3000.0, Some("other ship")),
+        ] {
+            go(&mut streaming, &mut world, x);
+            let inside = format!("in {}", space.unwrap_or("the level"));
+            let mut here: Vec<&str> = stays.to_vec();
+            here.push(&inside);
+            here.sort_unstable();
+            assert_eq!(ids(&world), here, "at {x}");
+
+            let object = world.entity_for(&inside).unwrap();
+            let above = world.parent_of(object);
+            assert_eq!(above, space.and_then(|space| world.entity_for(space)));
+            let key = above.and_then(|above| frames::frame_key_of(&world, above));
+            assert_eq!(key, space.map(frames::frame_key), "the same key everywhere");
+
+            let reports = streaming.cell_reports();
+            let [region] = &reports[..] else {
+                panic!("at {x}: {reports:?}");
+            };
+            assert_eq!(region.cell.frame.as_deref(), space);
+            regions.push(region.cell.clone());
+        }
+        let mut distinct: Vec<_> = regions.iter().map(|region| region.id).collect();
+        distinct.sort_unstable();
+        distinct.dedup();
+        assert_eq!(distinct.len(), 4, "at one place, and still four regions");
+        seen.push(regions);
+    }
+    assert_eq!(seen[0], seen[1], "with its regions on disk");
+    assert_eq!(seen[0], seen[2], "in a package");
+}
+
 /// Two rooms 1 km apart, 10 m cells.
 fn two_places() -> (World, LevelStreaming) {
     let (world, cells) = load(vec![
