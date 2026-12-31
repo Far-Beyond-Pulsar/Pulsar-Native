@@ -88,7 +88,7 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
 
       - name: Check formatting
@@ -117,11 +117,11 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
 
       - name: Install nextest
-        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: nextest
 
@@ -129,6 +129,30 @@ jobs:
         timeout-minutes: 200
         shell: bash
         run: scripts/run-tests.sh
+
+  # The plugins that no repository tests (ci.yml, `untested-plugins`).
+  plugin-tests:
+    needs: check-version
+    if: needs.check-version.outputs.validate == 'true' && needs.check-version.outputs.allow_dangerous_release != 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    env:
+      PULSAR_SKIP_DIALOG_HELPER: "1"
+      AUTO_GENERATE_DOCS: "false"
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          submodules: recursive
+
+      - uses: ./.github/actions/setup-packages
+      - uses: ./.github/actions/setup-rust
+
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
+        with:
+          tool: nextest
+
+      - name: Run tests
+        run: scripts/run-tests.sh --untested-plugins
 
   # What it finds goes into the release notes and does not block the release.
   cargo-audit:
@@ -140,7 +164,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         continue-on-error: true
         with:
           tool: cargo-audit@0.23.0
@@ -168,7 +192,7 @@ jobs:
           SECTION
 
   validation-gate:
-    needs: [check-version, lint, unit-tests, cargo-audit]
+    needs: [check-version, lint, unit-tests, plugin-tests, cargo-audit]
     if: always() && needs.check-version.outputs.validate == 'true'
     runs-on: ubuntu-latest
     steps:
@@ -177,14 +201,15 @@ jobs:
           DANGEROUS: ${{ needs.check-version.outputs.allow_dangerous_release }}
           LINT: ${{ needs.lint.result }}
           UNIT_TESTS: ${{ needs.unit-tests.result }}
+          PLUGIN_TESTS: ${{ needs.plugin-tests.result }}
           AUDIT: ${{ needs.cargo-audit.result }}
         run: |
           if [ "$DANGEROUS" = true ]; then
             echo "Dangerous release enabled: skipping validation gate"
             exit 0
           fi
-          echo "lint: $LINT, unit tests: $UNIT_TESTS, audit: $AUDIT"
-          [ "$LINT" = success ] && [ "$UNIT_TESTS" = success ] && [ "$AUDIT" = success ]
+          echo "lint: $LINT, unit tests: $UNIT_TESTS, plugin tests: $PLUGIN_TESTS, audit: $AUDIT"
+          [ "$LINT" = success ] && [ "$UNIT_TESTS" = success ] && [ "$PLUGIN_TESTS" = success ] && [ "$AUDIT" = success ]
 
   generate-notes:
     needs: check-version
@@ -240,36 +265,16 @@ jobs:
         with:
           fetch-depth: 0
 
-      # The commit list goes through a file: after a long gap it is larger than an environment
-      # variable may be.
-      - name: Generate fallback release notes
-        if: needs.generate-notes.result != 'success'
-        continue-on-error: true
-        run: |
-          previous=$(git tag --list 'v*' --sort=-v:refname | grep -v "v$VERSION" | head -n 1)
-          # Without a previous tag there is no range to list.
-          [ -n "$previous" ] || exit 0
-          git log "$previous..HEAD" --format='* %s (%h)' > commits.txt
-          [ -s commits.txt ] || exit 0
-          { printf '## What'\''s Changed\n\n'; cat commits.txt; } > commit-notes.md
-
-      # The AI notes, else the commit list if it fits a release body (125,000 characters, with room
-      # left for the audit and container sections), else a placeholder.
+      # The AI notes, else the commit list if it fits a release body, else a placeholder. Each of them says
+      # what does not work with the release and how to upgrade.
       - name: Compose release body
         env:
           NOTES_AI: ${{ needs.generate-notes.outputs.notes }}
           NOTES_RESULT: ${{ needs.generate-notes.result }}
           AUDIT_SECTION: ${{ needs.cargo-audit.outputs.audit_section }}
         run: |
-          limit=100000
-          if [ "$NOTES_RESULT" = success ] && [ -n "${NOTES_AI//[[:space:]]/}" ] && [ "${#NOTES_AI}" -le "$limit" ]; then
-            printf '%s\n' "$NOTES_AI" > release-body.md
-          elif [ "$NOTES_RESULT" != success ] && [ -s commit-notes.md ] && [ "$(wc -c < commit-notes.md)" -le "$limit" ]; then
-            cp commit-notes.md release-body.md
-          else
-            echo "::warning::No usable release notes: publishing the placeholder."
-            echo "Release notes coming soon." > release-body.md
-          fi
+          previous=$(git tag --list 'v*' --sort=-v:refname | grep -v "v$VERSION" | head -n 1)
+          python3 .github/scripts/compose_release_body.py --previous "$previous" > release-body.md
           printf '\n%s\n' "$AUDIT_SECTION" >> release-body.md
 
       - name: Create Release
@@ -293,6 +298,21 @@ jobs:
     needs: [check-version, create-release, validation-gate]
     if: always() && needs.check-version.outputs.package == 'true' && needs.validation-gate.result == 'success' && (needs.create-release.result == 'success' || needs.check-version.outputs.publish != 'true')
     uses: ./.github/workflows/package-engine.yml
+    secrets:
+      ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.ARTIFACT_SIGNING_ENDPOINT }}
+      ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.ARTIFACT_SIGNING_ACCOUNT }}
+      ARTIFACT_SIGNING_PROFILE: ${{ secrets.ARTIFACT_SIGNING_PROFILE }}
+      AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+      AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+      AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+      WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+      MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+      MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+      APPLE_ID: ${{ secrets.APPLE_ID }}
+      APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+      APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
 
   upload-release:
     needs: [check-version, create-release, build-release]
@@ -310,6 +330,55 @@ jobs:
           path: all-artifacts
           merge-multiple: true
 
+      # A package is there only when its editor opened a project (scripts/smoke-release.sh). Without the
+      # Windows one nothing goes out: the release stays a draft and the relay's image is not pushed.
+      - name: The Windows editor is there
+        run: test -f all-artifacts/pulsar_engine-windows-x86_64.zip
+
+      # The manifest of each package records the commit it was built from (scripts/package-release.sh). A
+      # package of any other commit than the tag's must not go out under this version.
+      - name: Every package was built from the tag's commit
+        shell: bash
+        env:
+          COMMIT: ${{ github.sha }}
+        run: |
+          shopt -s nullglob
+          wrong=0
+          for archive in all-artifacts/pulsar_engine-*.zip all-artifacts/pulsar_engine-*.tar.gz; do
+            name=${archive##*/}
+            case "$name" in
+              *.app.zip) manifest=$(unzip -p "$archive" Pulsar.app/Contents/Resources/manifest.json) || manifest="" ;;
+              *.zip) manifest=$(unzip -p "$archive" "${name%.zip}/manifest.json") || manifest="" ;;
+              *) manifest=$(tar -xzOf "$archive" manifest.json) || manifest="" ;;
+            esac
+            built=$(jq -r '.commit // empty' <<< "$manifest") || built=""
+            if [ "$built" = "$COMMIT" ]; then
+              echo "$name: $built"
+            else
+              echo "::error::$name was built from '$built', but the tag is at $COMMIT."
+              wrong=1
+            fi
+          done
+          exit "$wrong"
+
+      # What reads the crash dumps of this version, for as long as the release is there. The names leave out
+      # the engine's platform words, which an old Hub looks for (docs/public/docs/engine-dev/building/ci.md).
+      - name: Download the Windows debug symbols
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: symbols-engine-*
+          path: symbols
+
+      - name: Pack the debug symbols
+        run: |
+          for folder in symbols/symbols-engine-windows-*; do
+            [ -d "$folder" ] || continue
+            architecture=${folder##*-}
+            asset="pulsar-symbols-win-${architecture/x86_64/x64}.zip"
+            (cd "$folder" && zip -q "$GITHUB_WORKSPACE/all-artifacts/$asset" ./*.pdb ./builds.txt)
+            (cd all-artifacts && sha256sum "$asset" > "$asset.sha256")
+          done
+
       - name: Install cosign
         uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
         with:
@@ -322,10 +391,6 @@ jobs:
           ls -l all-artifacts
           shopt -s nullglob
           sums=(all-artifacts/*.sha256)
-          if [ ${#sums[@]} -eq 0 ]; then
-            echo "No artifacts to sign."
-            exit 0
-          fi
           cat "${sums[@]}" | LC_ALL=C sort -k2 > SHA256SUMS
           rm -- "${sums[@]}"
           (cd all-artifacts && sha256sum --check --strict ../SHA256SUMS)
@@ -337,19 +402,12 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG: v${{ needs.check-version.outputs.version }}
         run: |
-          shopt -s nullglob
-          files=(all-artifacts/*)
-          if [ ${#files[@]} -eq 0 ]; then
-            echo "No artifacts found to upload."
-            exit 0
-          fi
-          gh release upload "$TAG" "${files[@]}" --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$TAG" all-artifacts/* --repo "$GITHUB_REPOSITORY" --clobber
 
+  # After the packages are up, so that no image goes out for a release that failed its checks.
   docker-release:
-    # Only depend on check-version so images build even on forced re-releases
-    # where create-release might fail (tag already exists).
-    needs: [check-version]
-    if: needs.check-version.outputs.publish == 'true'
+    needs: [check-version, upload-release]
+    if: ${{ !cancelled() && needs.check-version.outputs.publish == 'true' && needs.upload-release.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -398,8 +456,8 @@ jobs:
 
   finalize-release:
     needs: [check-version, upload-release, docker-release]
-    # Always run so the release is published even if some builds partially failed
-    if: always() && needs.check-version.outputs.publish == 'true'
+    # Published without the platforms whose build failed, and without the relay's image if that failed.
+    if: always() && needs.check-version.outputs.publish == 'true' && needs.upload-release.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write # publish and edit the GitHub release
@@ -414,11 +472,6 @@ jobs:
           publish=(gh release edit "$TAG" --draft=false)
           # A pre-release is published as one and is not made the Latest release.
           if [[ "$TAG" == *-* ]]; then publish+=(--prerelease --latest=false); fi
-          # A release without the Windows editor is not published: it stays a draft.
-          if ! gh release view "$TAG" --json assets --jq '.assets[].name' | grep -x pulsar_engine-windows-x86_64.zip; then
-            echo "::error::$TAG has no pulsar_engine-windows-x86_64.zip; leaving it a draft"
-            exit 1
-          fi
           # Images are advertised only when they were pushed.
           if [ "$DOCKER_RESULT" = success ]; then
             owner=${GITHUB_REPOSITORY_OWNER,,}

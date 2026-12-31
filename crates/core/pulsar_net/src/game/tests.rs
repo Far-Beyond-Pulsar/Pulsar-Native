@@ -146,3 +146,36 @@ fn a_forged_cookie_does_not_keep_a_client_out() {
     }
     assert!(client.connected());
 }
+
+#[test]
+fn who_asks_is_told_and_cannot_be_used_to_flood() {
+    let (asker_io, host_io, _) = shim_pair(0, 0, 0);
+    let mut host = Host::new(Box::new(host_io), None, 10_000_000).expect("entropy");
+    let mut question = Question::new(Box::new(asker_io), addr(B)).expect("entropy");
+    let mut events = Vec::new();
+
+    // A host with nothing to say is silent.
+    assert_eq!(question.poll(0), None);
+    host.poll(0, &mut events);
+    assert_eq!(question.poll(10_000), None);
+
+    host.set_status(b"here");
+    assert_eq!(question.poll(1_000_000), None, "asked again");
+    host.poll(1_000_000, &mut events);
+    let answer = question.poll(1_030_000).expect("answered");
+    assert_eq!(answer.status, b"here");
+    assert_eq!(answer.trip_us, 30_000);
+    assert!(events.is_empty(), "asking is not joining");
+
+    // A status that is too long is not taken: the last one stays.
+    host.set_status(&[1; MAX_STATUS + 1]);
+    let (asker_io, host_io, _) = shim_pair(0, 0, 0);
+    let mut other = Host::new(Box::new(host_io), None, 10_000_000).expect("entropy");
+    other.set_status(&[1; MAX_STATUS]);
+    other.set_status(&[2; MAX_STATUS + 1]);
+    let mut question = Question::new(Box::new(asker_io), addr(B)).expect("entropy");
+    question.poll(0);
+    other.poll(0, &mut events);
+    let answer = question.poll(10_000).expect("answered");
+    assert_eq!(answer.status, [1; MAX_STATUS]);
+}

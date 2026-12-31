@@ -102,7 +102,7 @@ impl FsMetadataManager {
         if let Some(ref path) = self.path {
             let meta_path = path.join(METADATA_FILE);
             if let Ok(content) = serde_json::to_string_pretty(&self.metadata) {
-                let _ = engine_fs::virtual_fs::write_file(&meta_path, content.as_bytes());
+                let _ = engine_fs::virtual_fs::save_file(&meta_path, content.as_bytes());
             }
         }
     }

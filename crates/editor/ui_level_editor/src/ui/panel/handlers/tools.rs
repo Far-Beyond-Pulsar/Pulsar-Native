@@ -24,7 +24,8 @@ impl LevelEditorPanel {
             1 => &mut state.editor.rotation_snap,
             _ => &mut state.editor.scale_snap,
         };
-        if action.1.is_finite() && action.1 > 0.0 {
+        // Zero turns the snap off.
+        if action.1.is_finite() && action.1 >= 0.0 {
             *target = action.1;
         }
         let (location, rotation, scale) = (
@@ -33,6 +34,7 @@ impl LevelEditorPanel {
             state.editor.scale_snap,
         );
         if let Some(mailbox) = &self.helio_mailbox {
+            let (location, rotation, scale) = state.editor.gizmo_snaps();
             mailbox.set_gizmo_snap_settings(location, rotation, scale);
         }
         drop(state);
@@ -213,9 +215,12 @@ impl LevelEditorPanel {
     pub(in crate::ui::panel) fn on_select_tool(
         &mut self,
         _: &SelectTool,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.shortcut_taken(window, cx) {
+            return;
+        }
         self.shared_state
             .write()
             .editor
@@ -227,9 +232,12 @@ impl LevelEditorPanel {
     pub(in crate::ui::panel) fn on_move_tool(
         &mut self,
         _: &MoveTool,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.shortcut_taken(window, cx) {
+            return;
+        }
         self.shared_state
             .write()
             .editor
@@ -241,9 +249,12 @@ impl LevelEditorPanel {
     pub(in crate::ui::panel) fn on_rotate_tool(
         &mut self,
         _: &RotateTool,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.shortcut_taken(window, cx) {
+            return;
+        }
         self.shared_state
             .write()
             .editor
@@ -255,9 +266,12 @@ impl LevelEditorPanel {
     pub(in crate::ui::panel) fn on_scale_tool(
         &mut self,
         _: &ScaleTool,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.shortcut_taken(window, cx) {
+            return;
+        }
         self.shared_state
             .write()
             .editor

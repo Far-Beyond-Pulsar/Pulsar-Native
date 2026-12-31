@@ -27,6 +27,9 @@ async fn main() -> Result<()> {
         return simple_test_server::run();
     }
 
+    // The HTTP client builds only once a provider is chosen.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+
     // 1. Load configuration
     let config = Arc::new(Config::from_env().context("Failed to load configuration")?);
 

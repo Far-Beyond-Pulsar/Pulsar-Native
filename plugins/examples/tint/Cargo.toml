@@ -1,0 +1,61 @@
+[package]
+name = "tint_example_plugin"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "The example plugin (`example.tint`): its root crate, the one place it registers what it contributes"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[features]
+default = ["gpu"]
+# What draws. A dedicated server is built without it.
+gpu = [
+    "dep:helio",
+    "dep:helio-core",
+    "dep:helio-feature-api",
+    "dep:helio-frame-api",
+    "dep:pulsar_scene_model",
+    "dep:wgpu",
+    "engine_backend/render",
+]
+# What the editor adds. A game is built without it.
+editor = ["gpu", "dep:ui_level_editor"]
+# The plugin as a library of its own, which the editor loads.
+dll = ["editor", "dep:plugin_editor_api", "plugin_editor_api/editor", "plugin_editor_api/shared-dylibs"]
+
+[dependencies]
+pulsar_plugins = { workspace = true }
+# The component.
+engine_backend = { workspace = true, default-features = false }
+engine_class_derive = { workspace = true }
+pulsar_reflection = { workspace = true }
+pulsar_scenedb = { workspace = true }
+pulsar_world_registry = { workspace = true }
+serde = { workspace = true, features = ["derive"] }
+serde_json = { workspace = true }
+tracing = { workspace = true }
+# The render pass.
+helio = { workspace = true, optional = true }
+helio-core = { workspace = true, optional = true }
+helio-feature-api = { workspace = true, optional = true }
+helio-frame-api = { workspace = true, optional = true }
+pulsar_scene_model = { workspace = true, optional = true }
+wgpu = { workspace = true, optional = true }
+# The editor.
+ui_level_editor = { workspace = true, optional = true }
+plugin_editor_api = { workspace = true, optional = true }
+
+[dev-dependencies]
+# The picture (`tests/picture.rs`), drawn by the pipeline that the engine ships.
+default_pipelines_plugin = { workspace = true }
+engine_state = { workspace = true }
+glam = { workspace = true }
+parking_lot = { workspace = true }
+pollster = "=0.4.0"
+tempfile = { workspace = true }
+tint_example_api = { path = "api" }
+
+[lints]
+workspace = true

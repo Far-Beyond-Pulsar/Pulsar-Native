@@ -84,6 +84,7 @@ not add plan or status documents to this repository.
 | `.pulsar/player_keys.json` | The keys a player chose in a game run from the project (`input_plugin::runtime::bindings`, see `docs/public/docs/engine-dev/gameplay/gameplay.md`); gitignored |
 | `.pulsar/trash/` | Sources replaced by a convert-in-place import, recoverable |
 | `.pulsar/saves/` | Games saved while playing in the editor, one file per slot (`pulsar_game::save`, see `docs/public/docs/engine-dev/gameplay/save-games.md`); a packaged game keeps its saves in the player's data folder |
+| `.pulsar/files/` | What a game run from the project wrote with the File I/O nodes (`pulsar_std`'s `file_io`, see `docs/public/docs/engine-dev/gameplay/save-games.md`); gitignored. A packaged game keeps its files in the player's data folder |
 
 ## Workspace
 
@@ -121,7 +122,7 @@ just check        cargo check
 just build        cargo build -p pulsar_engine
 just test         this repository's tests, as CI runs them (just test-all: the submodules' too)
 just clippy       lint this repository's crates, as CI does (just clippy-all: the submodules' too)
-just arch         the gates: core and editor depend on no plugin or tool and name no kind; file access; plugins use each other through contracts; a game has every file its crates embed; editor panels follow the design system
+just arch         the gates: core and editor depend on no plugin or tool and name no kind; file access; plugins use each other through contracts; a game has every file its crates embed; editor panels follow the design system; shaders read buffers as Rust lays them out
 just submodule-init   git submodule update --init --recursive
 cargo run -p plugin_builder   build every plugin except render_bps as its own DLL (its root crate, feature `dll`) and install it
 just build-linked   build the editor (release) with EVERY installed plugin linked into the executable (`--features link-plugins` on `pulsar_engine`); no plugin DLLs

@@ -1,7 +1,10 @@
 //! The engine's GPU device: the headless fallback and the one factory every
 //! host uses so the device carries what Helio needs.
 pub(super) fn headless_device() -> Option<(wgpu::Device, wgpu::Queue)> {
-    let instance = wgpu::Instance::new(helio_core::wgpu_instance_descriptor());
+    let mut descriptor = helio_core::wgpu_instance_descriptor();
+    // Never a graphics API that is dangerous on this computer.
+    descriptor.backends &= engine_state::settings::any_backends();
+    let instance = wgpu::Instance::new(descriptor);
     let adapter = pollster::block_on(instance.request_adapter(&Default::default())).ok()?;
     request_engine_device(
         &adapter,
@@ -170,6 +173,19 @@ fn memory_hints(
     match host {
         wgpu::MemoryHints::Performance => policy.memory_blocks.hints(),
         asked => asked.clone(),
+    }
+}
+
+/// What a person can do when no graphics card here can draw, for the message
+/// that a host shows instead of its window.
+pub fn no_gpu_advice() -> &'static str {
+    if cfg!(target_os = "macos") {
+        "It needs a graphics card with Metal.\n\nInstall the newest version of macOS and try again. \
+         If that does not help, this computer's graphics card may be too old."
+    } else {
+        "It needs a graphics card with Vulkan or, on Windows, Direct3D 12.\n\nInstall the newest \
+         graphics driver from the maker of the card (NVIDIA, AMD or Intel), restart the computer \
+         and try again. If that does not help, the graphics card may be too old."
     }
 }
 

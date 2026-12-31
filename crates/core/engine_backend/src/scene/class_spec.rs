@@ -28,7 +28,7 @@
 //!   goes on the same without it. An object made of nothing else but
 //!   [`StreamingRole::Passive`] data, with nothing solid in or above it, comes in
 //!   from as far as the project's scenery distance says.
-//! - **solid**: the same for a class bodies stand on or run into, in metres: its
+//! - **solid**: the same for a class bodies stand on or run into: its
 //!   objects may leave the world too, but never from around a body
 //!   ([`crate::scene::level_streaming::StreamingBodiesRegistration`]). In place
 //!   of `streams`.
@@ -55,7 +55,7 @@
 //! with its data, the rest keep working.
 
 use crate::scene::level_streaming::{
-    AsLoaded, Reach, ReachAssets, SolidClassRegistration, StreamingClassRegistration,
+    AsLoaded, Reach, ReachAssets, SolidClassRegistration, SolidReach, StreamingClassRegistration,
     StreamingRole, StreamingRoleRegistration,
 };
 use pulsar_component_lifecycle::ActorRegistration;
@@ -90,16 +90,17 @@ pub struct ClassSpec {
     /// As `streams`, in metres whatever the object's scale: how far a sound is
     /// heard. Set one of the two.
     pub streams_metres: Option<Reach>,
-    /// With either, for a class whose reach is read from assets: which ones. A
+    /// With either or `solid`, for a class whose reach is read from assets: which ones. A
     /// level's files say how far an object matters, and with this also as of
-    /// which versions of them ([`crate::scene::level_streaming::heads`]).
+    /// which versions of them ([`crate::scene::level_streaming::heads`]). No tick
+    /// asks for such a reach: it may read files.
     pub reach_assets: Option<ReachAssets>,
     /// With either, for a class whose loading fills in what a level may
     /// leave out.
     pub as_loaded: Option<AsLoaded>,
-    /// As `streams`, for what is solid: how far its shape goes from its object
-    /// in metres, whatever the object's scale. Instead of both.
-    pub solid: Option<Reach>,
+    /// As `streams`, for what is solid: how far its shape goes from its object.
+    /// Instead of both.
+    pub solid: Option<SolidReach>,
     /// Without any of these: whether its objects may leave the world
     /// all the same. Every class should say it; one that does not keeps its
     /// objects in the world.
@@ -203,6 +204,7 @@ impl Components<'_> {
                 origin,
                 class_name,
                 reach,
+                reach_assets: spec.reach_assets,
             });
         }
         if let Some(role) = spec.role {

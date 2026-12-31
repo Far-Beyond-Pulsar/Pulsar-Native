@@ -90,6 +90,11 @@ not (
 # by name so the cause is visible instead of an opaque cancelled job.
 slow-timeout = { period = "60s", terminate-after = 10, grace-period = "10s" }
 
+# The results of a run, at target/nextest/ci/junit.xml. run-info.json beside it says what produced them
+# (scripts/run-tests.sh writes it).
+[profile.ci.junit]
+path = "junit.xml"
+
 # These follow something through a world that is built while it moves, by the
 # clock, and fail when other tests take the machine from them: run each alone.
 [[profile.ci.overrides]]
@@ -102,6 +107,15 @@ package(installed_plugins) & binary(integration) & (
 """
 threads-required = "num-test-threads"
 
+# These run a server and its players in one process in real time, over a link
+# with a set delay and loss: with other tests on the machine the games miss
+# their ticks and the players see each other stall, so each runs alone.
+[[profile.ci.overrides]]
+filter = """
+package(installed_plugins) & binary(integration) & test(/multiplayer::/)
+"""
+threads-required = "num-test-threads"
+
 # These render on the CPU on a hosted runner and take minutes each: beside one
 # another they pass the ten-minute limit, so each runs alone too.
 [[profile.ci.overrides]]
@@ -110,6 +124,7 @@ package(installed_plugins) & (
     binary(movie_render)
     | (binary(lightning) & test(=lightning_lights_the_clouds_and_the_ground))
     | binary(pipelines_on_device)
+    | binary(plugin_settings_rebuild)
 )
 """
 threads-required = "num-test-threads"

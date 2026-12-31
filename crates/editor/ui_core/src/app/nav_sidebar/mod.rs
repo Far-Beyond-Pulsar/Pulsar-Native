@@ -872,21 +872,27 @@ impl NavSidebar {
         };
         self._path_rename_events = None;
         let name = field.read(cx).value().to_string();
-        let renamed = self
-            .drawer
-            .update(cx, |drawer, cx| drawer.rename_path(&old, &name, cx));
-        match renamed {
-            Ok(new) => {
-                self.model.folder_moved(&old, &new);
-                if let Some(selected) = &self.selected {
-                    if let Ok(rest) = selected.strip_prefix(&old) {
-                        self.selected = Some(new.join(rest));
-                    }
-                }
-                self.save_layout(cx);
-            }
-            Err(error) => tracing::warn!(%error, ?old, "could not rename"),
+        let sidebar = cx.weak_entity();
+        let from = old.clone();
+        let renamed = self.drawer.update(cx, |drawer, cx| {
+            drawer.rename_updating(&old, &name, cx, move |new, cx| {
+                let _ = sidebar.update(cx, |sidebar, cx| sidebar.path_renamed(&from, &new, cx));
+            })
+        });
+        if let Err(error) = renamed {
+            tracing::warn!(%error, ?old, "could not rename");
         }
+        cx.notify();
+    }
+
+    fn path_renamed(&mut self, old: &Path, new: &Path, cx: &mut Context<Self>) {
+        self.model.folder_moved(old, new);
+        if let Some(selected) = &self.selected {
+            if let Ok(rest) = selected.strip_prefix(old) {
+                self.selected = Some(new.join(rest));
+            }
+        }
+        self.save_layout(cx);
         cx.notify();
     }
 }

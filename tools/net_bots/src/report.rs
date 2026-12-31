@@ -46,6 +46,12 @@ impl CaseReport {
         self.served.sent_bytes as f64 / 1e3 / self.served.seconds / players
     }
 
+    /// The least or most of `of` over the players' connections; 0 with none.
+    fn over_clients(&self, pick: fn(f64, f64) -> f64, of: fn(&server::Client) -> f64) -> f64 {
+        let all = self.served.clients.iter().map(of);
+        all.reduce(pick).unwrap_or(0.0)
+    }
+
     /// How far behind the newest send objects are, in milliseconds.
     fn behind_ms(&self, sends: f64) -> f64 {
         sends / self.sends_per_s().max(0.001) * 1e3
@@ -56,7 +62,7 @@ impl CaseReport {
         format!(
             "  tick {:.1} ms (99%: {:.1}), send {:.1} ms (99%: {:.1}), {:.1} sends/s, {:.1} kB/s a player, {:.0} MB; \
              at the end {} missing, {} misplaced, {} extra of {}; {} connections lost, \
-             {} joins unanswered",
+             {} joins unanswered, deepest queue {:.1} kB",
             self.served.tick_p50,
             self.served.tick_p99,
             self.served.send_p50,
@@ -69,7 +75,8 @@ impl CaseReport {
             end.extra,
             end.compared,
             end.lost,
-            end.unanswered
+            end.unanswered,
+            self.over_clients(f64::max, |it| it.queued_max as f64) / 1e3
         )
     }
 }
@@ -112,6 +119,26 @@ const PARTS: &[Column] = &[
     ("Encode", |c| format!("{:.2}", c.served.parts.encode)),
     ("State", |c| format!("{:.2}", c.served.parts.state)),
     ("Reliable", |c| format!("{:.2}", c.served.parts.reliable)),
+];
+
+/// What each player's connection had to carry.
+const CONNECTIONS: &[Column] = &[
+    ("Players", |c| c.scenario.bots.to_string()),
+    ("Objects", |c| c.scenario.objects.to_string()),
+    ("Least kB/s", |c| {
+        format!("{:.1}", c.over_clients(f64::min, |it| it.kb_per_s))
+    }),
+    ("Most kB/s", |c| {
+        format!("{:.1}", c.over_clients(f64::max, |it| it.kb_per_s))
+    }),
+    ("Deepest queue, kB", |c| {
+        let deepest = c.over_clients(f64::max, |it| it.queued_max as f64);
+        format!("{:.1}", deepest / 1e3)
+    }),
+    ("Waiting at the end, kB", |c| {
+        let waiting = c.over_clients(f64::max, |it| it.queued_end as f64);
+        format!("{:.1}", waiting / 1e3)
+    }),
 ];
 
 const PLAYERS: &[Column] = &[
@@ -219,6 +246,8 @@ pub fn markdown(cases: &[CaseReport]) -> String {
     }
     out.push_str("What the players see:\n\n");
     table(&mut out, cases, PLAYERS);
+    out.push_str("Each player's connection, as the server had it:\n\n");
+    table(&mut out, cases, CONNECTIONS);
     out
 }
 

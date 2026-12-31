@@ -148,6 +148,7 @@ impl HelioRenderer {
                     coordinate_space: None,
                     identity: None,
                     blend: Default::default(),
+                    cuts: 0,
                     forward: view.forward,
                     up: view.up,
                     aspect: width as f32 / height.max(1) as f32,
@@ -166,7 +167,8 @@ impl HelioRenderer {
             None => (self.cam.forward(), self.cam.frame_up()),
         };
         frame_span!("pulsar: HelioRenderer::frame_prepare");
-        let lens = inner.scene.plain_lens();
+        let mut lens = inner.scene.plain_lens();
+        (lens.near, lens.far) = self.clip_planes();
         let prepared = inner.scene.prepare_frame(
             &FrameView {
                 eye: self.cam.position,
@@ -175,6 +177,7 @@ impl HelioRenderer {
                     .then_some(self.camera_space),
                 identity: None,
                 blend: Default::default(),
+                cuts: 0,
                 forward,
                 up: frame_up,
                 aspect: crop.map_or(width as f32 / height.max(1) as f32, |crop| {
@@ -331,6 +334,8 @@ impl HelioRenderer {
             // Animation time is frozen independently through the frame
             // clock override below; Helio requires a positive delta for
             // temporal filters even while that clock is paused.
+            // A crop is a tile of a capture: the frames repeat one moment.
+            renderer.set_still_capture(crop.is_some());
             renderer.set_frame_delta_override(if crop.is_some() {
                 Some(1.0 / 60.0)
             } else {

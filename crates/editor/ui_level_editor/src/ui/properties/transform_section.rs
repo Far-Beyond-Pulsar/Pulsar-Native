@@ -106,9 +106,7 @@ fn axis_binding(
     }
     binding.snapped_to(move || {
         let state = snap_state.try_read()?;
-        state
-            .editor
-            .snap_typed_values
+        (state.editor.snap_typed_values && state.editor.location_snap > 0.0)
             // The step as typed (0.1, not 0.1f32's digits).
             .then(|| (f64::from(state.editor.location_snap) * 1e6).round() / 1e6)
     })

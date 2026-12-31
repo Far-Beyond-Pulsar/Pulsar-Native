@@ -83,6 +83,8 @@ pub fn init(verbose: bool) -> LogGuard {
 
     // Earlier runs' logs and the other per-user folders, off this thread.
     let appdata = appdata_dir.to_path_buf();
+    // Before any sweep: the limits the user chose.
+    engine_fs::disk_budget::load_limits(&appdata);
     editor_task_queue::spawn_named(
         editor_task_queue::ThreadSpec::new(
             "engine: trim app data",
@@ -101,13 +103,22 @@ fn record_run(appdata: &std::path::Path) {
         appdata,
         engine_fs::crash_reports::Run {
             stamp: Local::now().format("%Y-%m-%d_%H-%M-%S").to_string(),
-            version: env!("CARGO_PKG_VERSION").to_string(),
+            version: engine_and_build(),
             log: log.into(),
         },
     );
     #[cfg(windows)]
     if let Some(dump) = engine_fs::crash_reports::dump_path() {
         crate::crash_dump::install(dump);
+    }
+}
+
+/// The version, and the id of this very build, which its debug symbols have too.
+fn engine_and_build() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    match pulsar_crash::program().and_then(|program| program.build) {
+        Some(build) => format!("{version} (build {build})"),
+        None => version.to_owned(),
     }
 }
 

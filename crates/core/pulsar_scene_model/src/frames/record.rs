@@ -59,6 +59,19 @@ pub struct KeptFrames {
     pub poses: Vec<KeptPose>,
 }
 
+impl KeptFrames {
+    /// The same, for frames that stood still until `time` and go on from there.
+    #[must_use]
+    pub fn from(mut self, time: FrameTime) -> Self {
+        let later = time.0.saturating_sub(self.time.0);
+        for kept in &mut self.poses {
+            kept.pose.at.0 = kept.pose.at.0.saturating_add(later);
+        }
+        self.time = time;
+        self
+    }
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct KeptPose {
     #[serde(with = "key_as_number")]

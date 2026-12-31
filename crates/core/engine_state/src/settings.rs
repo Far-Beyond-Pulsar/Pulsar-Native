@@ -22,6 +22,9 @@ use std::{
 use anyhow::Context as _;
 use engine_fs::{FsProvider as _, LocalFsProvider};
 
+#[cfg(feature = "gpu")]
+use crate::known_issues::Advice;
+
 pub use pulsar_config::{
     ChangeEvent, Color, ConfigError, ConfigManager, ConfigStore, ConfigValue, DropdownOption,
     FieldType, ListenerId, NamespaceSchema, OwnerHandle, PersistError, SchemaEntry, SearchResult,
@@ -36,6 +39,12 @@ pub use pulsar_settings::project::rendering as renderer_settings;
 static GLOBAL_CONFIG: std::sync::LazyLock<ConfigManager> =
     std::sync::LazyLock::new(ConfigManager::new);
 static SETTINGS_FILE_WRITE_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
+/// The project settings files that could not be read when the project was
+/// loaded. What they set is not known here, so a save after the file was
+/// corrected must not take it out as "back at its default".
+static NOT_LOADED: parking_lot::Mutex<std::collections::BTreeSet<PathBuf>> =
+    parking_lot::Mutex::new(std::collections::BTreeSet::new());
 
 /// Return a reference to the application-wide [`ConfigManager`].
 ///
@@ -106,6 +115,29 @@ impl BackendPreference {
             Self::Dx12 => "dx12",
             Self::Metal => "metal",
             Self::Gl => "gl",
+        }
+    }
+
+    /// Its name in the settings window.
+    pub fn label(self) -> &'static str {
+        match self {
+            Self::Auto => "Automatic",
+            Self::Vulkan => "Vulkan",
+            Self::Dx12 => "Direct3D 12",
+            Self::Metal => "Metal",
+            Self::Gl => "OpenGL",
+        }
+    }
+
+    /// The one it names; `None` for Automatic.
+    #[cfg(feature = "gpu")]
+    fn backends(self) -> Option<wgpu::Backends> {
+        match self {
+            Self::Auto => None,
+            Self::Vulkan => Some(wgpu::Backends::VULKAN),
+            Self::Dx12 => Some(wgpu::Backends::DX12),
+            Self::Metal => Some(wgpu::Backends::METAL),
+            Self::Gl => Some(wgpu::Backends::GL),
         }
     }
 }
@@ -315,44 +347,77 @@ impl DevicePolicy {
         }
     }
 
-    /// The `wgpu` backends this policy asks for. `Auto` prefers Vulkan wherever
-    /// an adapter exposes it (the renderer is developed and validated on it, and
-    /// the same GPU through DX12 compiles every pipeline again through
-    /// Direct3D's shader compiler); without a Vulkan adapter
-    /// [`any_backends`] is available.
+    /// The `wgpu` backends to make this policy's device with. `Auto` prefers
+    /// Vulkan wherever an adapter exposes it (the renderer is developed and
+    /// validated on it, and the same GPU through DX12 compiles every pipeline
+    /// again through Direct3D's shader compiler); without a Vulkan adapter
+    /// [`any_backends`] is available. A chosen one that no adapter here offers
+    /// gives what `Auto` does.
+    ///
+    /// Where a known issue makes a backend dangerous
+    /// ([`known_issues::advice`](crate::known_issues::advice)), `Auto` gives
+    /// the one advised instead. If the settings ask for the dangerous one,
+    /// `insists` has to warn the person and say whether they want it anyway:
+    /// only `true` starts it. Where nobody can answer, that is `false`.
     #[cfg(feature = "gpu")]
-    pub fn backends(self) -> wgpu::Backends {
-        match self.backend {
-            BackendPreference::Vulkan => wgpu::Backends::VULKAN,
-            BackendPreference::Dx12 => wgpu::Backends::DX12,
-            BackendPreference::Metal => wgpu::Backends::METAL,
-            BackendPreference::Gl => wgpu::Backends::GL,
-            BackendPreference::Auto => {
-                let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
-                    backends: wgpu::Backends::VULKAN,
-                    flags: wgpu::InstanceFlags::default(),
-                    backend_options: wgpu::BackendOptions::default(),
-                    memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
-                    display: None,
-                });
-                let vulkan = futures::executor::block_on(
-                    instance.enumerate_adapters(wgpu::Backends::VULKAN),
-                );
-                tracing::info!(
-                    "graphics backend: {} Vulkan adapter(s) found: {}",
-                    vulkan.len(),
-                    if vulkan.is_empty() {
-                        "every backend is available"
-                    } else {
-                        "Vulkan"
-                    }
-                );
-                if vulkan.is_empty() {
-                    any_backends()
-                } else {
-                    wgpu::Backends::VULKAN
-                }
+    pub fn choose_backends(self, insists: impl FnOnce(&Advice) -> bool) -> BackendChoice {
+        self.choose(crate::known_issues::advice(), any_adapter, insists)
+    }
+
+    #[cfg(feature = "gpu")]
+    fn choose(
+        self,
+        advice: Option<Advice>,
+        offered: impl Fn(wgpu::Backends) -> bool,
+        insists: impl FnOnce(&Advice) -> bool,
+    ) -> BackendChoice {
+        let auto = || {
+            let preferred = advice.map_or(BackendPreference::Vulkan, |advice| advice.instead);
+            match preferred.backends() {
+                Some(backends) if offered(backends) => backends,
+                _ => any_backends(),
             }
+        };
+        let choice = |backends| BackendChoice {
+            backends,
+            missing: None,
+            against_advice: None,
+        };
+        let Some(chosen) = self.backend.backends() else {
+            return choice(auto());
+        };
+        let against_advice = advice.filter(|advice| advice.avoid == self.backend);
+        if let Some(advice) = against_advice {
+            if !insists(&advice) {
+                tracing::warn!(
+                    "The Graphics Backend setting asks for {}, which is dangerous on this computer: using {} instead. {}",
+                    self.backend.label(),
+                    advice.instead.label(),
+                    advice.issue.description
+                );
+                return choice(auto());
+            }
+            tracing::error!(
+                "DANGER: running on {} although {} is advised here. {}",
+                self.backend.label(),
+                advice.instead.label(),
+                advice.issue.description
+            );
+        }
+        if offered(chosen) {
+            return BackendChoice {
+                against_advice,
+                ..choice(chosen)
+            };
+        }
+        let backends = auto();
+        tracing::warn!(
+            "The Graphics Backend setting asks for {}, which no graphics card here offers: using {backends:?} instead",
+            self.backend.label()
+        );
+        BackendChoice {
+            missing: Some(self.backend),
+            ..choice(backends)
         }
     }
 
@@ -362,18 +427,48 @@ impl DevicePolicy {
     }
 }
 
+/// What [`DevicePolicy::choose_backends`] found.
+#[cfg(feature = "gpu")]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BackendChoice {
+    pub backends: wgpu::Backends,
+    /// The backend the settings ask for, when no adapter here offers it.
+    pub missing: Option<BackendPreference>,
+    /// `backends` is dangerous on this computer and the person insisted.
+    pub against_advice: Option<Advice>,
+}
+
+/// Whether this machine has an adapter for one of `backends`.
+#[cfg(feature = "gpu")]
+fn any_adapter(backends: wgpu::Backends) -> bool {
+    let instance = wgpu::Instance::new(wgpu::InstanceDescriptor {
+        backends,
+        flags: wgpu::InstanceFlags::default(),
+        backend_options: wgpu::BackendOptions::default(),
+        memory_budget_thresholds: wgpu::MemoryBudgetThresholds::default(),
+        display: None,
+    });
+    let found = futures::executor::block_on(instance.enumerate_adapters(backends)).len();
+    tracing::info!("graphics backend: {found} adapter(s) for {backends:?}");
+    found > 0
+}
+
 /// The backends to make an instance with when no particular one is asked for.
 ///
 /// Not OpenGL on Windows: the engine cannot render with it, and making a GL
 /// instance there can deadlock NVIDIA's driver while another thread creates a
-/// Vulkan device (`helio_core::wgpu_instance_descriptor` says how).
+/// Vulkan device (`helio_core::wgpu_instance_descriptor` says how). And not
+/// one that is dangerous on this computer
+/// ([`known_issues::advice`](crate::known_issues::advice)).
 #[cfg(feature = "gpu")]
 pub fn any_backends() -> wgpu::Backends {
-    if cfg!(windows) {
+    let backends = if cfg!(windows) {
         wgpu::Backends::PRIMARY
     } else {
         wgpu::Backends::all()
-    }
+    };
+    let dangerous = crate::known_issues::advice().and_then(|advice| advice.avoid.backends());
+    backends - dangerous.unwrap_or(wgpu::Backends::empty())
 }
 
 // ─── Disk persistence ─────────────────────────────────────────────────────────
@@ -767,8 +862,9 @@ impl ProjectSettings {
                 continue;
             }
             let owner_path = owner_segs.join("/");
+            let table = self.read_table(&owner_path);
             if rendering::is_group(&owner_path) {
-                let Some(table) = self.read_table(&owner_path) else {
+                let Some(table) = table else {
                     continue;
                 };
                 files.extend(table.iter().filter_map(|(key, value)| {
@@ -796,10 +892,15 @@ impl ProjectSettings {
             .store
             .toml_path(NS_PROJECT, &owner_segs_from_path(owner));
         if !engine_fs::virtual_fs::is_file(&path) {
+            NOT_LOADED.lock().remove(&path);
             return None;
         }
         let read = engine_fs::virtual_fs::read_to_string(&path)
             .and_then(|content| Ok(toml::from_str::<toml::Table>(&content)?));
+        match &read {
+            Ok(_) => NOT_LOADED.lock().remove(&path),
+            Err(_) => NOT_LOADED.lock().insert(path.clone()),
+        };
         read.inspect_err(|error| tracing::warn!("project settings: {}: {error:#}", path.display()))
             .ok()
     }
@@ -885,6 +986,7 @@ impl ProjectSettings {
         // Write each owner's changes
         let _write_guard = SETTINGS_FILE_WRITE_LOCK.lock();
         let mut written = Vec::new();
+        let mut unreadable = Vec::new();
 
         for (owner_path, OwnerFile { known, changed }) in owner_files {
             let path = self
@@ -893,9 +995,16 @@ impl ProjectSettings {
 
             // Read existing file to preserve unknown entries
             let mut table = if engine_fs::virtual_fs::is_file(&path) {
-                let content = engine_fs::virtual_fs::read_to_string(&path)?;
-                toml::from_str::<toml::Table>(&content)
-                    .context("failed to parse existing project settings TOML")?
+                let read = engine_fs::virtual_fs::read_to_string(&path)
+                    .and_then(|content| Ok(toml::from_str::<toml::Table>(&content)?));
+                match read {
+                    Ok(table) => table,
+                    // It keeps what it holds, and the others are saved.
+                    Err(error) => {
+                        unreadable.push(format!("{}: {error:#}", path.display()));
+                        continue;
+                    }
+                }
             } else {
                 toml::Table::new()
             };
@@ -904,8 +1013,10 @@ impl ProjectSettings {
             // schema default applies, and an entry left from an earlier value
             // goes away. Keys this build does not know are kept.
             let before = table.clone();
-            for key in &known {
-                table.remove(key);
+            if !NOT_LOADED.lock().contains(&path) {
+                for key in &known {
+                    table.remove(key);
+                }
             }
             for (key, value) in changed {
                 table.insert(key, value);
@@ -934,10 +1045,15 @@ impl ProjectSettings {
                 engine_fs::virtual_fs::create_dir_all(parent)?;
             }
 
-            engine_fs::virtual_fs::write_file(&path, format!("{header}{body}").as_bytes())?;
+            engine_fs::virtual_fs::save_file(&path, format!("{header}{body}").as_bytes())?;
             written.push(owner_path);
         }
 
+        anyhow::ensure!(
+            unreadable.is_empty(),
+            "these project settings were not saved, because their files cannot be read: {}",
+            unreadable.join("; ")
+        );
         Ok(written)
     }
 
@@ -1408,6 +1524,86 @@ unknown_extension = "keep me"
 
     // ─── The device policy (what a host creates its GPU with) ─────────────────
 
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_chosen_backend_that_is_not_there_gives_what_automatic_does() {
+        // No system has both.
+        let absent = if cfg!(target_os = "macos") {
+            BackendPreference::Dx12
+        } else {
+            BackendPreference::Metal
+        };
+        let choose = |backend| {
+            DevicePolicy {
+                backend,
+                ..DevicePolicy::project()
+            }
+            .choose_backends(|_| false)
+        };
+        let auto = choose(BackendPreference::Auto);
+        assert_eq!(auto.missing, None);
+        assert_eq!(
+            choose(absent),
+            BackendChoice {
+                backends: auto.backends,
+                missing: Some(absent),
+                against_advice: None,
+            }
+        );
+    }
+
+    /// What `backend` gives on a computer with Vulkan and Direct3D 12 where
+    /// Vulkan is dangerous (`spark`) or not, and how often the person was asked.
+    #[cfg(feature = "gpu")]
+    fn on_a_faked_computer(
+        backend: BackendPreference,
+        spark: bool,
+        answer: bool,
+    ) -> (BackendChoice, usize) {
+        let issue: &'static crate::known_issues::KnownIssue = Box::leak(Box::default());
+        let advice = spark.then_some(Advice {
+            avoid: BackendPreference::Vulkan,
+            instead: BackendPreference::Dx12,
+            issue,
+        });
+        let policy = DevicePolicy {
+            backend,
+            ..DevicePolicy::project()
+        };
+        let asked = std::cell::Cell::new(0);
+        let offered = |backends| (wgpu::Backends::VULKAN | wgpu::Backends::DX12).contains(backends);
+        let choice = policy.choose(advice, offered, |_| {
+            asked.set(asked.get() + 1);
+            answer
+        });
+        (choice, asked.get())
+    }
+
+    #[cfg(feature = "gpu")]
+    #[test]
+    fn a_dangerous_backend_starts_only_when_the_person_insists() {
+        use wgpu::Backends;
+        use BackendPreference::{Auto, Dx12, Vulkan};
+
+        let (auto, asked) = on_a_faked_computer(Auto, true, true);
+        assert_eq!((auto.backends, asked), (Backends::DX12, 0));
+        let (chosen, asked) = on_a_faked_computer(Dx12, true, true);
+        assert_eq!((chosen.backends, asked), (Backends::DX12, 0));
+
+        let (heeded, asked) = on_a_faked_computer(Vulkan, true, false);
+        assert_eq!((heeded.backends, asked), (Backends::DX12, 1));
+        assert!(heeded.against_advice.is_none());
+        let (insisted, asked) = on_a_faked_computer(Vulkan, true, true);
+        assert_eq!((insisted.backends, asked), (Backends::VULKAN, 1));
+        assert!(insisted.against_advice.is_some());
+
+        // Any other computer: as before, and nobody is asked.
+        for backend in [Auto, Vulkan] {
+            let (choice, asked) = on_a_faked_computer(backend, false, false);
+            assert_eq!((choice.backends, asked), (Backends::VULKAN, 0));
+        }
+    }
+
     /// The policy reads the mount it is given and nothing else, so the editor's
     /// device (this machine) and a game's device (its project) can never be
     /// swapped by accident; a key that was never written falls back to the
@@ -1567,5 +1763,56 @@ unknown_extension = "keep me"
                 .reset_to_default(key);
         }
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    /// A project settings file that was damaged when the project was opened,
+    /// and corrected since, keeps what it sets.
+    #[test]
+    fn a_file_corrected_after_the_project_opened_keeps_its_settings() {
+        let project = tempfile::tempdir().expect("project folder");
+        let settings = ProjectSettings::new(project.path()).expect("project settings");
+        let register = |owner: &str| {
+            let schema = NamespaceSchema::new("Test settings", "")
+                .setting("alpha", SchemaEntry::new("Alpha", 0_i64))
+                .setting("beta", SchemaEntry::new("Beta", 0_i64));
+            let handle = global_config().register(NS_PROJECT, owner, schema);
+            handle.expect("register owner")
+        };
+        let owner = "tests/corrected_later";
+        let handle = register(owner);
+        let other = register("tests/corrected_later_other");
+        let path = |handle: &OwnerHandle| settings.store.toml_path(NS_PROJECT, handle.owner());
+        let read = |handle: &OwnerHandle| -> toml::Table {
+            toml::from_str(&fs::read_to_string(path(handle)).expect("read")).expect("parse")
+        };
+        fs::create_dir_all(path(&handle).parent().unwrap()).unwrap();
+        let damaged = "alpha = 5\nbeta = \n";
+        fs::write(path(&handle), damaged).unwrap();
+        settings.load_all();
+
+        other.set("alpha", 3_i64).unwrap();
+        let error = settings.save_changed().unwrap_err().to_string();
+        assert!(error.contains("corrected_later.toml"), "{error}");
+        assert_eq!(fs::read_to_string(path(&handle)).unwrap(), damaged);
+        assert_eq!(
+            read(&other)["alpha"].as_integer(),
+            Some(3),
+            "the others are saved"
+        );
+
+        fs::write(path(&handle), "alpha = 5\nbeta = 1\n").unwrap();
+        handle.set("beta", 2_i64).unwrap();
+        settings.save_changed().expect("save after the correction");
+        let kept = read(&handle);
+        assert_eq!(kept["alpha"].as_integer(), Some(5), "what was never loaded");
+        assert_eq!(kept["beta"].as_integer(), Some(2), "what was changed");
+
+        // Loaded again, a setting at its default goes from the file as ever.
+        settings.load_all();
+        handle.set("alpha", 0_i64).unwrap();
+        settings.save_changed().unwrap();
+        assert!(!read(&handle).contains_key("alpha"));
+        other.set("alpha", 0_i64).unwrap();
+        handle.set("beta", 0_i64).unwrap();
     }
 }

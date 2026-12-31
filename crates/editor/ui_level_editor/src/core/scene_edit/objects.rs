@@ -729,14 +729,85 @@ pub fn update_object(world: &mut World, obj: SceneObjectData) -> bool {
 
 // ── Property setters ───────────────────────────────────────────────────────
 
+/// Rename an object. Fields of other objects that named it by its old name go
+/// on naming it: they get the new name, or its id when the new name would not
+/// lead to it alone.
 pub fn set_name(world: &mut World, id: &str, name: String) -> bool {
-    match world.entity_for(id) {
-        Some(entity) if world.get::<Name>(entity).is_some() => {
-            world.insert(entity, Name(name));
-            true
-        }
-        _ => false,
+    let Some(entity) = world.entity_for(id) else {
+        return false;
+    };
+    let Some(old) = world.get::<Name>(entity).map(|name| name.0.clone()) else {
+        return false;
+    };
+    // By the old name only if it led here alone, and not to an id.
+    let others_named = |wanted: &str, world: &World| {
+        world
+            .query::<&Name>()
+            .any(|(other, name)| other != entity && name.0 == wanted)
+    };
+    let referrers = if old != name && !others_named(&old, world) {
+        name_referrers(world, &old)
+    } else {
+        Vec::new()
+    };
+    let replacement = if !name.is_empty()
+        && name.trim() == name
+        && !others_named(&name, world)
+        && world.entity_for(&name).is_none()
+    {
+        name.clone()
+    } else {
+        id.to_owned()
+    };
+    world.insert(entity, Name(name));
+    let renamed = |text: &str| (text == old).then(|| replacement.clone());
+    for (_, instance) in referrers {
+        pulsar_world_registry::rename_object_references(world, instance, &renamed);
     }
+    true
+}
+
+/// The components that name an object by `name`, with the object each is on.
+/// A sublevel's own objects are left out: their file says what they name.
+fn name_referrers(world: &World, name: &str) -> Vec<(Entity, Entity)> {
+    // A text that is also an id means that object, not the one of this name.
+    if name.is_empty() || world.entity_for(name).is_some() {
+        return Vec::new();
+    }
+    world
+        .query::<&StableId>()
+        .filter(|&(object, _)| {
+            world
+                .get::<engine_backend::scene::level_instances::LevelInstanceMember>(object)
+                .is_none()
+        })
+        .flat_map(|(object, _)| {
+            engine_backend::scene::attachments::instances(world, object)
+                .into_iter()
+                .map(move |instance| (object, instance))
+        })
+        .filter(|&(_, instance)| {
+            pulsar_world_registry::object_references(world, instance)
+                .iter()
+                .any(|text| text.trim() == name)
+        })
+        .collect()
+}
+
+/// The ids of the objects that renaming `id` would rewrite, for its undo step.
+pub fn rename_referrers(world: &World, id: &str) -> Vec<String> {
+    let Some(name) = world
+        .entity_for(id)
+        .and_then(|entity| world.get::<Name>(entity))
+        .map(|name| name.0.clone())
+    else {
+        return Vec::new();
+    };
+    name_referrers(world, &name)
+        .into_iter()
+        .filter_map(|(object, _)| world.stable_id_of(object).map(str::to_owned))
+        .filter(|object| object != id)
+        .collect()
 }
 
 fn edit_visibility(world: &mut World, id: &str, edit: impl FnOnce(&mut WorldVisibility)) -> bool {
@@ -987,15 +1058,105 @@ pub fn is_instance_member(world: &World, id: &str) -> bool {
 /// originals are (transforms are parent-relative, so the copies sit in the new
 /// folder as the originals sit in the old one). Only the top copy is named
 /// "(Copy)". A class instance's generated children are rebuilt by the class
-/// copy, not copied. Returns the new ID.
+/// copy, not copied. What names an object inside names its copy
+/// ([`relink_copies`]). Returns the new ID.
 pub fn duplicate_object(world: &mut World, id: &str) -> Option<ObjectId> {
-    let new_id = duplicate_one(world, id, None, true)?;
-    duplicate_contents(world, id, &new_id);
-    Some(new_id)
+    duplicate_objects(world, std::slice::from_ref(&id)).pop()
+}
+
+/// [`duplicate_object`] of several objects as one group: what one of them has
+/// that names an object in another names its copy too. Returns the new IDs of
+/// `ids`, without those that could not be copied.
+pub fn duplicate_objects(world: &mut World, ids: &[impl AsRef<str>]) -> Vec<ObjectId> {
+    let mut copies = Vec::with_capacity(ids.len());
+    let mut copied = Vec::new();
+    for id in ids {
+        let id = id.as_ref();
+        let Some(new_id) = duplicate_one(world, id, None, true) else {
+            continue;
+        };
+        note_copy(world, id, &new_id, &mut copied);
+        duplicate_contents(world, id, &new_id, &mut copied);
+        copies.push(new_id);
+    }
+    relink_copies(world, &copied);
+    copies
+}
+
+/// An object that was copied.
+pub(super) struct Copied {
+    /// What the original is, or was.
+    pub id: ObjectId,
+    pub name: String,
+    pub copy: ObjectId,
+}
+
+fn note_copy(world: &World, id: &str, copy: &str, copied: &mut Vec<Copied>) {
+    let name = world.entity_for(id).and_then(|it| world.get::<Name>(it));
+    copied.push(Copied {
+        id: id.to_owned(),
+        name: name.map(|name| name.0.clone()).unwrap_or_default(),
+        copy: copy.to_owned(),
+    });
+}
+
+/// Make the copies name each other: a component of theirs that names one of
+/// the originals (a joint the body it holds on to), by id or by name, gets the
+/// id of the copy. A name would not do, since the original has it too. What
+/// names an object that was not copied keeps naming it.
+pub(super) fn relink_copies(world: &mut World, copied: &[Copied]) {
+    use std::collections::HashMap;
+    let mut by_id: HashMap<String, &str> = HashMap::new();
+    let mut by_name: HashMap<String, String> = HashMap::new();
+    let mut inside: Vec<Entity> = Vec::new();
+    for it in copied {
+        let Some(copy) = world.entity_for(&it.copy) else {
+            continue;
+        };
+        by_id.insert(it.id.clone(), &it.copy);
+        by_name
+            .entry(it.name.clone())
+            .or_insert_with(|| it.copy.clone());
+        inside.push(copy);
+    }
+    // What a placed class made is named after its root in both.
+    let mut made: Vec<(String, String)> = Vec::new();
+    for it in copied {
+        let Some(root) = world.entity_for(&it.copy) else {
+            continue;
+        };
+        for child in pulsar_class::world::generated_children(world, root) {
+            let Some(child_id) = world.stable_id_of(child) else {
+                continue;
+            };
+            if let Some(rest) = child_id.strip_prefix(it.copy.as_str()) {
+                made.push((format!("{}{rest}", it.id), child_id.to_owned()));
+            }
+            if let Some(name) = world.get::<Name>(child) {
+                by_name
+                    .entry(name.0.clone())
+                    .or_insert_with(|| child_id.to_owned());
+            }
+            inside.push(child);
+        }
+    }
+    by_id.extend(made.iter().map(|(id, copy)| (id.clone(), copy.as_str())));
+    by_name.remove("");
+    let renamed = |text: &str| {
+        by_id
+            .get(text)
+            .map(|copy| (*copy).to_owned())
+            .or_else(|| by_name.get(text).cloned())
+    };
+    for object in inside {
+        for instance in engine_backend::scene::attachments::instances(world, object) {
+            pulsar_world_registry::rename_object_references(world, instance, &renamed);
+        }
+    }
 }
 
 /// Copy the objects inside `source_id` into `copy_id`, recursively.
-fn duplicate_contents(world: &mut World, source_id: &str, copy_id: &str) {
+fn duplicate_contents(world: &mut World, source_id: &str, copy_id: &str, copied: &mut Vec<Copied>) {
     let Some(source) = world.entity_for(source_id) else {
         return;
     };
@@ -1008,7 +1169,8 @@ fn duplicate_contents(world: &mut World, source_id: &str, copy_id: &str) {
         .collect();
     for child in children {
         if let Some(child_copy) = duplicate_one(world, &child, Some(copy_id.to_string()), false) {
-            duplicate_contents(world, &child, &child_copy);
+            note_copy(world, &child, &child_copy, copied);
+            duplicate_contents(world, &child, &child_copy, copied);
         }
     }
 }

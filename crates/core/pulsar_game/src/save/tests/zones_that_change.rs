@@ -145,6 +145,10 @@ impl Changing {
                 let mut woken = None;
                 self.change(|it| {
                     woken = it.wake();
+                    // One without an address has no server, and nothing.
+                    if let Some(zone) = woken {
+                        it.set_address(zone, &format!("{}:1", zone.0));
+                    }
                     true
                 });
                 self.waits = woken;
@@ -391,7 +395,7 @@ fn a_zone_whose_layer_waits_is_not_empty() {
 fn borders_change_and_servers_crash_and_nothing_is_lost_or_doubled() {
     let number = |name: &str| std::env::var(name).ok()?.parse::<u64>().ok();
     let steps = number("PULSAR_ZONE_STEPS").unwrap_or(600);
-    let mut random = Random(number("PULSAR_ZONE_SEED").unwrap_or(0x5EED_0F20_11E5));
+    let mut random = Random::seeded("PULSAR_ZONE_SEED", 0x5EED_0F20_11E5);
     let mut world = Changing::new(30);
     for step in 1..=steps {
         world.step(&mut random);

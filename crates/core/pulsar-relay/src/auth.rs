@@ -29,6 +29,22 @@ struct JoinTokenClaims {
     i: u64,
 }
 
+/// A join token whose signature is good. It may be past its time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JoinToken {
+    pub session_id: String,
+    pub role: Role,
+    /// Seconds since 1970. 0 for a token that does not say.
+    pub issued_at: u64,
+    pub expires_at: u64,
+}
+
+impl JoinToken {
+    pub fn is_expired(&self, now: u64) -> bool {
+        now > self.expires_at
+    }
+}
+
 pub struct AuthService {
     jwt_encoding_key: EncodingKey,
     jwt_decoding_key: DecodingKey,
@@ -167,6 +183,17 @@ impl AuthService {
         ttl: Duration,
     ) -> Result<String> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        self.create_join_token_at(now, session_id, role, ttl)
+    }
+
+    /// [`Self::create_join_token`] at the time `now`.
+    pub(crate) fn create_join_token_at(
+        &self,
+        now: u64,
+        session_id: String,
+        role: Role,
+        ttl: Duration,
+    ) -> Result<String> {
         let exp = now + ttl.as_secs();
 
         let join_data = JoinTokenClaims {
@@ -186,8 +213,18 @@ impl AuthService {
         ))
     }
 
-    /// Verify a session join token
+    /// Verify a session join token, its time included. For a session that people
+    /// may still be in, ask `RendezvousCoordinator::admit`.
     pub fn verify_join_token(&self, token: &str) -> Result<(String, Role)> {
+        let token = self.read_join_token(token)?;
+        if token.is_expired(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()) {
+            anyhow::bail!("Join token expired");
+        }
+        Ok((token.session_id, token.role))
+    }
+
+    /// Read a join token this relay signed, whether or not its time is over.
+    pub fn read_join_token(&self, token: &str) -> Result<JoinToken> {
         if let Some((payload_b64, sig_b64)) = token.split_once('.') {
             let payload = URL_SAFE_NO_PAD
                 .decode(payload_b64)
@@ -213,11 +250,12 @@ impl AuthService {
 
             let join_data: JoinTokenClaims = serde_json::from_slice(&payload)?;
 
-            if SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() > join_data.e {
-                anyhow::bail!("Join token expired");
-            }
-
-            return Ok((join_data.s, join_data.r));
+            return Ok(JoinToken {
+                session_id: join_data.s,
+                role: join_data.r,
+                issued_at: join_data.i,
+                expires_at: join_data.e,
+            });
         }
 
         let token_bytes =
@@ -240,13 +278,7 @@ impl AuthService {
 
         let join_data: serde_json::Value = serde_json::from_slice(payload)?;
 
-        let exp = join_data["exp"].as_u64().context("Missing exp field")?;
-        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-
-        if now > exp {
-            anyhow::bail!("Join token expired");
-        }
-
+        let expires_at = join_data["exp"].as_u64().context("Missing exp field")?;
         let session_id = join_data["session_id"]
             .as_str()
             .context("Missing session_id")?
@@ -254,7 +286,12 @@ impl AuthService {
 
         let role: Role = serde_json::from_value(join_data["role"].clone())?;
 
-        Ok((session_id, role))
+        Ok(JoinToken {
+            session_id,
+            role,
+            issued_at: 0,
+            expires_at,
+        })
     }
 
     /// Sign arbitrary data with server key

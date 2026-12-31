@@ -9,6 +9,8 @@ import json
 import argparse
 import sys
 
+from upgrade_sections import missing_sections, require_sections, upgrade_notes
+
 def get_args():
     """Parse and return command-line arguments."""
     parser = argparse.ArgumentParser(description="Generate structured release notes with GitHub Models API.")
@@ -65,9 +67,11 @@ def fetch_commits(github_token, repo_owner, repo_name, prev_tag, current_tag="HE
 
     commits = []
     for c in raw_commits:
-        message = c["commit"]["message"].split("\n")[0]  # subject line only
+        lines = c["commit"]["message"].split("\n")
+        message = lines[0]  # subject line only, and below it the upgrade notes
+        notes = upgrade_notes(lines[1:])
         author = c["author"]["login"] if c.get("author") else c["commit"]["author"]["name"]
-        commits.append({"sha": c["sha"], "message": message, "author": author})
+        commits.append({"sha": c["sha"], "message": message, "author": author, "upgrade_notes": notes})
     return commits
 
 
@@ -78,6 +82,7 @@ def build_prompt(repo_owner, repo_name, version, commits):
     
     commits_text = "\n".join([
         f"- {commit['message']} (by {commit['author']})"
+        + "".join(f"\n  {note}" for note in commit.get("upgrade_notes", []))
         for commit in commits
     ])
     
@@ -89,6 +94,8 @@ Commits since last release:
 Please analyze these commits and categorize the changes into sections. Use these sections in this order and include the emoji in the H2 heading:
 - **✨ Highlights**: 2 to 5 most important user-facing changes
 - **⚠️ Breaking Changes**: Any breaking changes (see special rules below)
+- **💔 Known Incompatibilities**: Projects, saved files, plugins or platforms that do not work with this version (required)
+- **🔄 Migration Steps**: What a user or plugin author does to upgrade, in order (required)
 - **🚀 Features**: New functionality or capabilities
 - **🛠️ Improvements**: Enhancements to existing features
 - **🐛 Bug Fixes**: Corrections to defects
@@ -106,6 +113,11 @@ Breaking changes rules:
 > Breaking change: <short description>
 - If there are multiple breaking changes, include multiple callouts.
 
+Known Incompatibilities and Migration Steps rules:
+- Both sections are required in every release, even when there is nothing to report.
+- Base them only on the commits and the upgrade notes under them. Do not invent steps.
+- If the commits show none, write "- None found in the changes of this release."
+
 Formatting rules (strict):
 - Use GitHub Markdown with H2 headings (e.g. "## Features").
 - One blank line between sections, and one blank line between a heading and its list.
@@ -116,7 +128,7 @@ Formatting rules (strict):
 - No trailing whitespace.
 
 General guidelines:
-- If a section has no items, omit that section entirely.
+- If a section has no items, omit that section entirely, except the two required ones.
 - Merge similar commits into single entries when appropriate.
 - Focus on user-facing changes for Highlights, Features, Improvements, Bug Fixes.
 - Place technical/infrastructure changes in Developer Experience or Internal.
@@ -155,6 +167,8 @@ def generate_release_notes(github_token, model, prompt):
         raise Exception(f"{request_name} returned no message content: {response.text[:BODY_PREVIEW_CHARS]!r}")
 
 def main():
+    # The headings have emoji, which the default encoding of some consoles lacks.
+    sys.stdout.reconfigure(encoding="utf-8")
     args = get_args()
     
     try:
@@ -182,8 +196,12 @@ def main():
             prompt=prompt
         )
         
+        missing = missing_sections(release_notes)
+        if missing:
+            print(f"Warning: the model left out: {', '.join(t for t, _ in missing)}", file=sys.stderr)
+
         # Output the release notes
-        print(release_notes)
+        print(require_sections(release_notes))
         
     except Exception as e:
         print(f"Error: {e}", file=sys.stderr)

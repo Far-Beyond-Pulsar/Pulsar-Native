@@ -1,0 +1,7 @@
+# Pulsar project: First Person, a small first person sample: throw three switches and walk out.
+# Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/first_person
+[project]
+name = "First Person"
+version = "0.1.0"
+
+[plugins]

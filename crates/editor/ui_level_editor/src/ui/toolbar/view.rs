@@ -49,10 +49,7 @@ pub struct ToolbarSignature {
     // mode_indicator
     editor_mode: EditorMode,
     // viewport feature toggles
-    feature_lighting_enabled: bool,
-    feature_shadows_enabled: bool,
     feature_bloom_enabled: bool,
-    feature_materials_enabled: bool,
     realtime_viewport: bool,
     show_grid: bool,
     viewport_debug_mode: u32,
@@ -82,10 +79,7 @@ impl ToolbarSignature {
         Self {
             tool_mode: state.editor.tool_mode_registry.selected_id(),
             editor_mode: state.scene.editor_mode,
-            feature_lighting_enabled: state.editor.feature_lighting_enabled,
-            feature_shadows_enabled: state.editor.feature_shadows_enabled,
             feature_bloom_enabled: state.editor.feature_bloom_enabled,
-            feature_materials_enabled: state.editor.feature_materials_enabled,
             realtime_viewport: state.editor.realtime_viewport,
             show_grid: state.editor.show_grid,
             viewport_debug_mode: state.editor.viewport_debug_mode,
@@ -149,12 +143,8 @@ impl ToolbarView {
         let view_mode_picker_subscription =
             Self::subscribe_view_mode_picker(&state, &view_mode_picker, cx);
         if let Some(mailbox) = &helio_mailbox {
-            let state = state.read();
-            mailbox.set_gizmo_snap_settings(
-                state.editor.location_snap,
-                state.editor.rotation_snap,
-                state.editor.scale_snap,
-            );
+            let (location, rotation, scale) = state.read().editor.gizmo_snaps();
+            mailbox.set_gizmo_snap_settings(location, rotation, scale);
         }
         let custom_snaps: [Entity<InputState>; 3] = ["Custom", "Custom", "Custom"]
             .map(|placeholder| cx.new(|cx| InputState::new(window, cx).placeholder(placeholder)));
@@ -181,12 +171,9 @@ impl ToolbarView {
                                                     1 => state.editor.rotation_snap = value,
                                                     _ => state.editor.scale_snap = value,
                                                 }
-                                                (
-                                                    state.editor.location_snap,
-                                                    state.editor.rotation_snap,
-                                                    state.editor.scale_snap,
-                                                    value,
-                                                )
+                                                let (location, rotation, scale) =
+                                                    state.editor.gizmo_snaps();
+                                                (location, rotation, scale, value)
                                             };
                                             let key = match index {
                                                 0 => "location_snap",
@@ -270,20 +257,9 @@ impl ToolbarView {
                 let mut state = state.write();
                 match selected_mode {
                     ViewModeSelection::Lit => {
-                        state.editor.viewport_debug_mode = 0;
-                        state.editor.show_wireframe = false;
-                        state.editor.show_lighting = true;
-                        state.overlays.state.debug_overlays.clear();
+                        state.set_view_mode(0);
                     }
-                    ViewModeSelection::Debug(debug_mode) => {
-                        state.editor.viewport_debug_mode = *debug_mode;
-                        state.editor.show_wireframe = false;
-                        state.editor.show_lighting = true;
-                        state.overlays.state.debug_overlays =
-                            crate::extend::viewport::overlays_of_mode(*debug_mode)
-                                .map(|overlay| overlay.id)
-                                .collect();
-                    }
+                    ViewModeSelection::Debug(debug_mode) => state.set_view_mode(*debug_mode),
                 }
             },
         )

@@ -376,8 +376,8 @@ fn plan_of(
 
     let changes = changes(&before.lock_or_empty(), &lock);
 
-    let off =
-        ProjectPlugins::from_project_file(Some(&before.descriptor)).map_err(Error::Refused)?;
+    let off = ProjectPlugins::from_project_file(Some(&before.descriptor))
+        .map_err(|error| Error::Refused(error.to_string()))?;
     let turn_on: BTreeSet<String> = snapshots
         .values()
         .flat_map(|s| s.manifest.requires.iter())

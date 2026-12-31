@@ -59,6 +59,14 @@ pub struct Shared {
 impl Shared {
     /// `write_level` writes `scene/a.level` into the project.
     pub fn new(write_level: impl FnOnce(&std::path::Path)) -> Self {
+        Self::with_frames(json!({}), write_level)
+    }
+
+    /// With zones on moving frames too: `frames` of the map.
+    pub fn with_frames(
+        frames: serde_json::Value,
+        write_level: impl FnOnce(&std::path::Path),
+    ) -> Self {
         let alone = session();
         let folder = tempfile::tempdir().expect("a folder");
         let root = folder.path();
@@ -72,6 +80,7 @@ impl Shared {
             "zones": { "west": free_address(), "east": free_address() },
             "ground": { "x": 0.0, "below": "west", "above": "east" },
             "border": 20.0,
+            "frames": frames,
         });
         let map = Arc::new(ZoneMap::read(&map.to_string()).expect("a map"));
         Self {
@@ -88,7 +97,7 @@ impl Shared {
     /// What players of the world connect to.
     pub fn gateway(&self) -> Gateway {
         let local = ([127, 0, 0, 1], 0).into();
-        Gateway::open(1, &self.map, SECRET, local, None, None).expect("listens")
+        Gateway::open(1, &self.map, SECRET, local, None, None, Default::default()).expect("listens")
     }
 
     /// The game of a player who joins at `gateway`.

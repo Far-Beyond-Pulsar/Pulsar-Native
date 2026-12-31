@@ -377,3 +377,124 @@ fn container_names_parse_back() {
     assert_eq!(container_index("game_00a1.pak"), None);
     assert_eq!(container_index("game.pak"), None);
 }
+
+fn stored() -> std::path::PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join(format!("src/pak/fixtures/v{PAK_VERSION}"))
+}
+
+/// What the stored set holds. Compressed blocks, a block that is stored raw, several blocks and
+/// containers, and an empty file.
+fn stored_files() -> BTreeMap<String, Vec<u8>> {
+    [
+        ("scene/main.level", b"{\"objects\":[]}".repeat(300)),
+        ("meshes/noise.mesh", payload(7, 6_000)),
+        ("empty.txt", Vec::new()),
+    ]
+    .map(|(path, bytes)| (path.to_owned(), bytes))
+    .into()
+}
+
+/// A game that is out is not packed again: this set was written by an earlier build. When this
+/// fails, content that people have can no longer be read. Raise [`PAK_VERSION`], so that they
+/// are told, and store a set of the new version (the ignored test below).
+#[test]
+fn a_set_an_earlier_build_wrote_still_opens() {
+    let set = PakSet::open(stored(), key()).unwrap();
+    assert!(set.entries().len() == 3 && dir_files(&stored()).len() >= 3);
+    assert_eq!(read_all(&stored()), stored_files());
+}
+
+#[test]
+fn a_set_an_earlier_build_wrote_can_be_updated() {
+    let dir = tempfile::tempdir().unwrap();
+    for name in dir_files(&stored()) {
+        std::fs::copy(stored().join(&name), dir.path().join(&name)).unwrap();
+    }
+    let mut files = stored_files();
+    files.insert("empty.txt".into(), b"no longer".to_vec());
+    let (report, _) = pack(dir.path(), &files, stored_settings());
+    assert_eq!(
+        (report.reused, report.written, report.rewritten),
+        (2, 1, false)
+    );
+    assert_eq!(read_all(dir.path()), files);
+}
+
+fn stored_settings() -> PackSettings {
+    PackSettings {
+        container_size: 2 * 1024,
+        block_size: 1024,
+        ..small()
+    }
+}
+
+#[test]
+#[ignore = "writes into the repository; run it after raising PAK_VERSION"]
+fn write_the_set_of_this_version() {
+    if !stored().exists() {
+        std::fs::create_dir_all(stored()).unwrap();
+        pack(&stored(), &stored_files(), stored_settings());
+    }
+}
+
+#[test]
+fn a_set_damaged_in_any_way_never_gives_other_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = files();
+    pack(dir.path(), &files, small());
+    let names = dir_files(dir.path());
+    let mut state = fuzz_seed();
+    for round in 0..300 {
+        let name = &names[round % names.len()];
+        let path = dir.path().join(name);
+        let whole = std::fs::read(&path).unwrap();
+        std::fs::write(&path, damaged(&whole, &mut state)).unwrap();
+        if let Ok(set) = PakSet::open(dir.path(), key()) {
+            for (file, content) in &files {
+                if let Ok(read) = set.read(file) {
+                    assert!(read == *content, "round {round}: {name} changed {file}");
+                }
+            }
+        }
+        std::fs::write(&path, whole).unwrap();
+    }
+}
+
+/// `bytes` damaged in a way `state` chooses: cut short, a few bits flipped, or
+/// a run of it overwritten.
+fn damaged(bytes: &[u8], state: &mut u64) -> Vec<u8> {
+    let mut next = |below: usize| {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        (*state % below.max(1) as u64) as usize
+    };
+    let mut bytes = bytes.to_vec();
+    match next(3) {
+        0 => bytes.truncate(next(bytes.len())),
+        1 => {
+            for _ in 0..=next(4) {
+                let at = next(bytes.len());
+                bytes[at] ^= 1 << next(8);
+            }
+        }
+        _ => {
+            let at = next(bytes.len());
+            let end = (at + 1 + next(16)).min(bytes.len());
+            let with = next(256) as u8;
+            bytes[at..end].fill(with);
+        }
+    }
+    bytes
+}
+
+/// The seed of the damage: `PULSAR_FUZZ_SEED`, printed so a failure can be run again.
+fn fuzz_seed() -> u64 {
+    let seed = std::env::var("PULSAR_FUZZ_SEED")
+        .ok()
+        .and_then(|seed| seed.parse().ok())
+        .filter(|seed| *seed != 0)
+        .unwrap_or(0x9e37_79b9_7f4a_7c15);
+    println!("rerun with PULSAR_FUZZ_SEED={seed}");
+    seed
+}

@@ -224,6 +224,13 @@ impl Host {
         })
     }
 
+    /// Answer a question about this host with `status`, of at most
+    /// [`MAX_STATUS`](super::MAX_STATUS) bytes ([`super::Question`]). A longer
+    /// one is not taken; an empty one, the default, answers nothing.
+    pub fn set_status(&mut self, status: &[u8]) {
+        self.door.set_status(status);
+    }
+
     /// Take players in a browser too, who are shown `identity`. Once there are
     /// some, those who come from now on are.
     #[cfg(not(target_family = "wasm"))]
@@ -310,6 +317,13 @@ impl Host {
     pub fn queued(&self, peer: u32, channel: Channel) -> usize {
         let peer = self.joined.peers.get(&peer);
         peer.map_or(0, |p| p.link.queued(channel))
+    }
+
+    /// Bytes of the datagrams sent to `peer` so far, without IP and UDP
+    /// headers.
+    pub fn sent_bytes(&self, peer: u32) -> u64 {
+        let peer = self.joined.peers.get(&peer);
+        peer.map_or(0, |p| p.link.sent_bytes)
     }
 
     /// Queue a reliable message for `peer`. `false`: the peer is gone or has
@@ -401,6 +415,7 @@ impl Joined {
         match handshake_step(datagram) {
             Some((1, hello)) => door.hello(io, hello, from, now_us),
             Some((3, proof)) => events.extend(self.enter(io, door, proof, from, now_us)),
+            Some((6, question)) => door.ask(io, question, from, now_us),
             Some(_) => {}
             None => return self.open(io, datagram, from, now_us, events),
         }

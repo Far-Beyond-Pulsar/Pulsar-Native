@@ -7,25 +7,32 @@ use ui::ContextModal;
 use ui_common::file_tabs;
 
 use crate::components::FileManagerDrawer;
+use crate::utils::moves::say;
 use crate::utils::open_tabs;
 use crate::utils::project_files::crosses_volumes;
 
 impl FileManagerDrawer {
     /// Move `paths` into `target`, and the open tabs of what was moved along:
     /// also of those before one that could not be.
-    fn move_with_tabs(&self, paths: &[PathBuf], target: &Path, cx: &mut App) -> anyhow::Result<()> {
+    /// Each one that was is added to `moved`, from where and to where.
+    fn move_with_tabs(
+        &self,
+        paths: &[PathBuf],
+        target: &Path,
+        moved: &mut Vec<(PathBuf, PathBuf)>,
+        cx: &mut App,
+    ) -> anyhow::Result<()> {
         for path in paths {
-            let moved = target.join(path.file_name().unwrap_or_default());
-            if moved == *path {
+            let to = target.join(path.file_name().unwrap_or_default());
+            if to == *path {
                 continue; // There already.
             }
-            if let Some(reason) = open_tabs::rename_refused(path, &moved, cx) {
+            if let Some(reason) = open_tabs::rename_refused(path, &to, cx) {
                 anyhow::bail!(reason);
             }
         }
-        let mut moved = Vec::new();
-        let result = self.operations.move_items(paths, target, &mut moved);
-        for (from, to) in &moved {
+        let result = self.operations.move_items(paths, target, moved);
+        for (from, to) in moved.iter() {
             open_tabs::renamed(from, to, cx);
         }
         result
@@ -46,28 +53,45 @@ impl FileManagerDrawer {
             tracing::warn!("Invalid drop target");
             return;
         }
-        match self.move_with_tabs(&s, &t, cx) {
-            Ok(_) => {
+        let planned = s.iter().filter_map(|path| {
+            let to = t.join(path.file_name()?);
+            (to != *path).then(|| (path.clone(), to))
+        });
+        let window = w.window_handle();
+        self.move_updating(planned.collect(), cx, move |drawer, cx| {
+            let mut moved = Vec::new();
+            let result = drawer.move_with_tabs(&s, &t, &mut moved, cx);
+            drawer.dropped_on_folder(result, &s, t, window, cx);
+            moved
+        });
+    }
+
+    /// Show the outcome of a drop of `paths` on the folder `target`.
+    fn dropped_on_folder(
+        &mut self,
+        result: anyhow::Result<()>,
+        paths: &[PathBuf],
+        target: PathBuf,
+        window: AnyWindowHandle,
+        cx: &mut Context<Self>,
+    ) {
+        self.hovered_drop_folder = None;
+        self.show_drop_hint = false;
+        match result {
+            Ok(()) => {
                 self.selected_items.clear();
                 self.refresh_folder_tree(cx);
                 self.mark_directory_cache_dirty();
-                self.selected_folder = Some(t);
-                self.hovered_drop_folder = None;
-                self.show_drop_hint = false;
-                for p in &s {
-                    let n = p
-                        .file_name()
-                        .and_then(|n| n.to_str())
-                        .unwrap_or("file")
-                        .to_string();
-                    w.push_notification(Notification::success(format!("Moved \"{}\"", n)), cx);
+                self.selected_folder = Some(target);
+                for path in paths {
+                    let name = path.file_name().and_then(|n| n.to_str()).unwrap_or("file");
+                    let message = Notification::success(format!("Moved \"{name}\""));
+                    say(Some(window), message, cx);
                 }
             }
-            Err(e) => {
-                tracing::error!("Failed to move items: {}", e);
-                w.push_notification(Notification::error(e.to_string()), cx);
-                self.hovered_drop_folder = None;
-                self.show_drop_hint = false;
+            Err(error) => {
+                tracing::error!("Failed to move items: {error}");
+                say(Some(window), Notification::error(error.to_string()), cx);
             }
         }
         cx.notify();
@@ -208,7 +232,7 @@ impl FileManagerDrawer {
         }
         if !others.is_empty() {
             let moved = if move_others {
-                self.move_with_tabs(&others, &t, cx)
+                self.move_with_tabs(&others, &t, &mut Vec::new(), cx)
                     .map_err(|e| tracing::warn!("External move failed: {}, fallback copy", e))
                     .is_ok()
             } else {

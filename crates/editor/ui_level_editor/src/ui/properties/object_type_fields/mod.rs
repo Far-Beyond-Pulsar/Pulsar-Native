@@ -33,6 +33,7 @@ use ui_common::{AssetPicker, PropertyStateManager};
 
 use crate::state::LevelEditorState;
 
+mod apply_class;
 mod icon_picker;
 pub(crate) mod property_renderer;
 
@@ -102,6 +103,8 @@ pub struct ObjectTypeFieldsSection {
     pub(super) icon_asset_picker: Option<Entity<AssetPicker>>,
     /// The section's question ("Reset all" on the class card).
     pub(crate) confirm: ConfirmHost,
+    /// "Apply to class", once what its question says has been read.
+    pub(super) pending_apply: Option<apply_class::PendingApply>,
     // ── Virtualized list ───────────────────────────────────────────────────
     //
     // The shared inspector owns search, collapse and the `gpui::list`; this
@@ -266,6 +269,7 @@ impl ObjectTypeFieldsSection {
             property_state,
             icon_asset_picker: None,
             confirm: ConfirmHost::new(cx),
+            pending_apply: None,
             inspector,
             card_meta: Vec::new(),
             layout_dirty: true,
@@ -648,14 +652,11 @@ impl ObjectTypeFieldsSection {
                 let Some(class) = pulsar_world_registry::value_engine_class(&card.0, value) else {
                     return;
                 };
-                if let Some(check) = pulsar_world_registry::component_warning_check(&card.0) {
-                    let note = property_renderer::card_note(&card.0, check(class.as_any()));
-                    if self
-                        .inspector
-                        .set_card_note(&format!("{}#{}", card.0, card.1), note)
-                    {
-                        cx.notify();
-                    }
+                let warning = property_renderer::warning_about(&card.0, class);
+                let note = property_renderer::card_note(&card.0, warning);
+                let key = format!("{}#{}", card.0, card.1);
+                if self.inspector.set_card_note(&key, note) {
+                    cx.notify();
                 }
                 if let Some(watch) = pulsar_world_registry::component_status_watch(&card.0) {
                     let key = format!("{}#{}", card.0, card.1);

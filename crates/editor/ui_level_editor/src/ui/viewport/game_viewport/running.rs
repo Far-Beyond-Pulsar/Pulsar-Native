@@ -1,6 +1,7 @@
 //! The game Play is running, however it is hosted: in the editor's own
 //! process ([`InEditorGame`], a project whose gameplay is scripts) or as the
-//! project's compiled library ([`PieHost`], native gameplay).
+//! project's compiled library ([`PieHost`], native gameplay). It is made,
+//! used and dropped on its own thread (`game_thread`).
 //!
 //! A panic of an in-editor game stops it and is reported; it never unwinds
 //! into the editor (the library form catches its panics at its boundary).
@@ -46,14 +47,11 @@ impl EditorHosted {
     /// Run `work` on the game; a panic ends the game.
     fn with<T>(&mut self, what: &str, work: impl FnOnce(&mut InEditorGame) -> T) -> Option<T> {
         let game = self.game.as_mut()?;
-        match catch_unwind(AssertUnwindSafe(|| work(game))) {
-            Ok(value) => Some(value),
-            Err(_) => {
-                tracing::error!("PiE: the game panicked during {what}; it is stopped");
-                self.stop();
-                None
-            }
+        let value = contained(what, || work(game));
+        if value.is_none() {
+            self.stop();
         }
+        value
     }
 
     fn stop(&mut self) {
@@ -68,6 +66,13 @@ impl EditorHosted {
             }
         }
     }
+}
+
+/// Run `work` of the game; `None` when it panicked.
+fn contained<T>(what: &str, work: impl FnOnce() -> T) -> Option<T> {
+    catch_unwind(AssertUnwindSafe(work))
+        .map_err(|_| tracing::error!("PiE: the game panicked during {what}; it is stopped"))
+        .ok()
 }
 
 impl Drop for EditorHosted {
@@ -243,5 +248,16 @@ impl RunningGame {
             Self::Library(host) => unsafe { host.out_texture() }.cloned(),
             Self::Editor(host) => host.game.as_ref().map(InEditorGame::out_texture),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::contained;
+
+    #[test]
+    fn a_panic_of_the_game_does_not_reach_the_editor() {
+        assert_eq!(contained("a tick", || 1), Some(1));
+        assert_eq!(contained::<()>("a tick", || panic!("game code")), None);
     }
 }

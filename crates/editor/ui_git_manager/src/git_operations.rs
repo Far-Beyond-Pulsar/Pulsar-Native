@@ -2,24 +2,30 @@
 //!
 //! Blocking helpers, meant for a background executor, grouped by concern:
 //! [`repository`] (open/state), [`worktree`] (stage/unstage/discard),
-//! [`commit`], [`branch`], and the remote stack ([`remote_context`],
+//! [`commit`], [`branch`], [`merge`], [`stash`], and the remote stack ([`remote_context`],
 //! [`credentials`], [`remote_ops`]). Everything is re-exported here so the
 //! `git_operations::*` paths callers use are unchanged.
 
 mod branch;
 mod commit;
 mod credentials;
+mod merge;
 mod remote_context;
 mod remote_ops;
 mod repository;
+mod stash;
+#[cfg(test)]
+pub(crate) mod test_support;
 mod worktree;
 
 pub use branch::*;
 pub use commit::*;
 pub use credentials::*;
+pub use merge::*;
 pub(crate) use remote_context::*;
 pub use remote_ops::*;
 pub use repository::*;
+pub use stash::*;
 pub use worktree::*;
 
 #[cfg(test)]

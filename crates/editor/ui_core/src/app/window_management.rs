@@ -4,7 +4,10 @@
 //! in the respective window crate''s `PulsarWindow` impl - not here.
 
 use gpui::{AppContext as _, Context, UpdateGlobal, Window};
+use rust_i18n::t;
 use ui::dock::DockPlacement;
+use ui::notification::Notification;
+use ui::ContextModal as _;
 use ui_common::PulsarWindowExt as _;
 use window_manager::WindowRegistry;
 
@@ -106,25 +109,48 @@ impl PulsarApp {
                     });
 
                     if let Some(selected) = selected {
-                        let project_path = std::path::PathBuf::from(&selected.path);
-                        let originating_window_handle = window_handle;
-                        let on_complete: std::sync::Arc<
-                            dyn Fn(std::path::PathBuf, &mut gpui::App) + Send + Sync,
-                        > = std::sync::Arc::new(move |path, cx| {
-                            crate::PulsarRoot::open(path, cx);
-                            // Close the originating window only after the target editor opens.
-                            let _ = cx.update_window(originating_window_handle, |_, win, _| {
-                                win.remove_window()
-                            });
-                        });
+                        use crate::project_switcher::{open_in_new_process, switch_to, Switch};
 
-                        cx.defer({
-                            let path = project_path.clone();
-                            let callback = on_complete.clone();
-                            move |cx| {
-                                ui_loading_screen::LoadingScreen::open((path, callback), cx);
+                        let project_path = std::path::PathBuf::from(&selected.path);
+                        match switch_to(this.state.project_path.as_deref(), &project_path) {
+                            Switch::Nothing => {}
+                            Switch::NewProcess => {
+                                if let Err(error) = open_in_new_process(&project_path) {
+                                    tracing::error!("Could not start another editor: {error}");
+                                    window.push_notification(
+                                        Notification::error(
+                                            t!(
+                                                "Notification.Message.SecondEditorFailed",
+                                                error = error
+                                            )
+                                            .to_string(),
+                                        ),
+                                        cx,
+                                    );
+                                }
                             }
-                        });
+                            Switch::Here => {
+                                let originating_window_handle = window_handle;
+                                let on_complete: std::sync::Arc<
+                                    dyn Fn(std::path::PathBuf, &mut gpui::App) + Send + Sync,
+                                > = std::sync::Arc::new(move |path, cx| {
+                                    crate::PulsarRoot::open(path, cx);
+                                    // Close the originating window only after the target editor opens.
+                                    let _ = cx
+                                        .update_window(originating_window_handle, |_, win, _| {
+                                            win.remove_window()
+                                        });
+                                });
+
+                                cx.defer({
+                                    let path = project_path.clone();
+                                    let callback = on_complete.clone();
+                                    move |cx| {
+                                        ui_loading_screen::open_checked(path, callback, false, cx);
+                                    }
+                                });
+                            }
+                        }
                     }
 
                     this.state.project_switcher_open = false;

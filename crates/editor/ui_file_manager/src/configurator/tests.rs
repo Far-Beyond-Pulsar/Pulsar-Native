@@ -19,7 +19,7 @@ use super::{
 use crate::utils::import_scan::{announce_new_files, open_new_files};
 
 /// An importer of `.demo` and `.demo2` files, which writes what the file
-/// holds. A file that says `broken` fails.
+/// holds. A file that says `broken` fails, and one that says `bare` lacks a texture.
 struct DemoFormats;
 
 fn demo_fields() -> Vec<ImportField> {
@@ -88,6 +88,20 @@ impl asset_import::Importer for DemoFormats {
     fn asset_path(&self, dir: &Path, source: &Path) -> PathBuf {
         dir.join(source.file_stem().unwrap()).with_extension("out")
     }
+    fn previews(&self) -> bool {
+        true
+    }
+    fn preview(
+        &self,
+        source: &Path,
+        _options: &asset_import::OptionValues,
+    ) -> Result<Vec<(String, String)>, String> {
+        let content = std::fs::read_to_string(source).unwrap();
+        match content.as_str() {
+            "broken" => Err("the file ends too early".into()),
+            _ => Ok(vec![("Length".into(), content.len().to_string())]),
+        }
+    }
     fn stored_options(
         &self,
         _asset: &Path,
@@ -114,6 +128,10 @@ impl asset_import::Importer for DemoFormats {
         if content == "broken" {
             return Err("the file ends too early".into());
         }
+        let missing = match content.as_str() {
+            "bare" => vec!["texture wood.png".to_owned()],
+            _ => Vec::new(),
+        };
         std::fs::write(asset, content).unwrap();
         Ok(asset_import::Imported {
             asset: asset.to_path_buf(),
@@ -122,6 +140,7 @@ impl asset_import::Importer for DemoFormats {
             parts: Vec::new(),
             model: Vec::new(),
             lamps: Vec::new(),
+            missing,
         })
     }
 }
@@ -367,6 +386,31 @@ fn enter_imports_the_checked_files_of_every_format(cx: &mut TestAppContext) {
     setup.finish(cx);
 }
 
+/// An import that did without something says what, before those that are whole.
+#[gpui::test]
+fn an_incomplete_import_says_what_is_missing(cx: &mut TestAppContext) {
+    let setup = Setup::new(cx, &[("a.demo", "a"), ("b.demo", "bare")]);
+    setup.offer(&["a.demo", "b.demo"], cx);
+    let (view, window) = setup.window(2, cx);
+    press(window, "enter", cx);
+    assert_eq!(results(&view, cx).len(), 2);
+    view.read_with(cx, |view, _| {
+        let states: BTreeMap<_, _> = view.result_states().into_iter().collect();
+        let missing = |name: &str| match states[name] {
+            State::Imported(written) => written.missing.clone(),
+            other => panic!("{other:?}"),
+        };
+        assert_eq!(missing("a.demo"), Vec::<String>::new());
+        assert_eq!(missing("b.demo"), ["texture wood.png"]);
+        assert!(states["b.demo"].rank() < states["a.demo"].rank());
+    });
+    let mut visual = VisualTestContext::from_window(window, cx);
+    visual.update(|window, cx| window.draw(cx).clear());
+    drop(view);
+    press(window, "escape", cx);
+    setup.finish(cx);
+}
+
 /// Enter in a number field takes the number; what is not allowed is not
 /// taken, and blocks the import while it stands there.
 #[gpui::test]
@@ -597,5 +641,31 @@ fn import_window_screenshots() {
     save("import-2-results.png", cx);
     drop(view);
     press(window, "escape", cx);
+    setup.finish(cx);
+}
+
+/// A preview is of the file and settings shown, writes nothing, and goes when
+/// a setting changes.
+#[gpui::test]
+fn a_preview_follows_the_file_and_the_settings(cx: &mut TestAppContext) {
+    let setup = Setup::new(cx, &[("crate.demo", "abc")]);
+    setup.offer(&["crate.demo"], cx);
+    let (view, window) = setup.window(1, cx);
+    view.read_with(cx, |view, _| assert!(view.current_preview().is_none()));
+    view.update(cx, |view, cx| view.request_preview(cx));
+    let lines = wait_for(cx, |cx| {
+        view.read_with(cx, |view, _| view.current_preview()?.lines.clone())
+    });
+    assert_eq!(lines, Ok(vec![("Length".to_owned(), "3".to_owned())]));
+    let mut visual = VisualTestContext::from_window(window, cx);
+    visual.update(|window, cx| window.draw(cx).clear());
+    assert!(!setup.root().join("assets/props/crate.out").exists());
+
+    let field = demo_fields().remove(0);
+    view.update(cx, |view, cx| {
+        view.set_option(&field.key, field.default.clone(), cx);
+        view.formats[0].changed.insert(field.key.clone(), json!("other"));
+        assert!(view.current_preview().is_none(), "of other settings");
+    });
     setup.finish(cx);
 }

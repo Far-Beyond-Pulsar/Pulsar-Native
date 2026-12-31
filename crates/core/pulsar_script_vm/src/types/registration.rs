@@ -92,6 +92,37 @@ pub struct ValueTypeRegistration {
 
 inventory::collect!(ValueTypeRegistration);
 
+/// Says that a value type is plain data: its values refer to no object, so a
+/// script that holds one can leave the world with it. A type without this is
+/// unknown, and its values keep their object in. Submitted by
+/// [`script_plain_value!`](crate::script_plain_value).
+pub struct PlainValueRegistration {
+    /// The type's script name, as given to `script_value_type!`.
+    pub name: &'static str,
+    /// The Rust type, so that a claim cannot fall on another type of the name.
+    pub ty: TypeRef,
+}
+
+inventory::collect!(PlainValueRegistration);
+
+/// Declare that value type `$ty`, registered with `script_value_type!` as
+/// `$name`, holds no references: no entity, component or anything else that is
+/// only meaningful while the object is in the world.
+#[macro_export]
+macro_rules! script_plain_value {
+    ($ty:ty, $name:expr) => {
+        $crate::__private::inventory::submit! {
+            $crate::types::PlainValueRegistration {
+                name: $name,
+                ty: $crate::__private::TypeRef {
+                    id: ::std::any::TypeId::of::<$ty>,
+                    name: ::std::any::type_name::<$ty>,
+                },
+            }
+        }
+    };
+}
+
 /// A serializer for a script value used as an opaque Gamma `Bytes` event
 /// field. Its stable script name is the cross-module schema identity; Rust
 /// `TypeId`s and function pointers never cross the DLL boundary.
