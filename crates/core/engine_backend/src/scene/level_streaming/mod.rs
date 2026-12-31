@@ -31,6 +31,7 @@ pub mod layers;
 mod measured;
 pub mod missed;
 mod plan;
+mod report;
 mod run;
 mod scripted;
 mod share;
@@ -49,6 +50,7 @@ pub use plan::{
     StreamingReport, StreamingSettings,
 };
 pub(super) use plan::{part_of, BUILT_KEY};
+pub use report::{CellReason, CellReport, CellStage};
 pub use run::LevelStreaming;
 pub use scripted::LevelScripts;
 pub use share::{Shared, UnitNow};
