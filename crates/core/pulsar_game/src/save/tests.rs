@@ -36,6 +36,7 @@ mod news;
 mod planets;
 mod players;
 mod served;
+mod slots;
 mod streaming;
 mod sublevels;
 mod zones;
