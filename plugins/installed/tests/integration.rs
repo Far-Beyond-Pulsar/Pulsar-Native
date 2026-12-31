@@ -8,6 +8,7 @@ mod integration {
     mod character;
     mod clade_regress_fixture;
     mod coin_run;
+    mod drivers_zones;
     mod fluids;
     mod fluids_gas;
     mod fluids_online;
@@ -56,6 +57,7 @@ mod integration {
     mod voxel_hidden;
     mod voxel_online;
     mod voxel_physics;
+    mod voxel_saved;
     mod voxel_sea;
     mod voxel_worlds;
     mod voxel_zones;
