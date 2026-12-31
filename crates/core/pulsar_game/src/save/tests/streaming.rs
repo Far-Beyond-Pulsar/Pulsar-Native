@@ -165,7 +165,7 @@ fn a_play_through_saves_the_same_with_streaming_on_and_off() {
 
 /// [`streaming_project`], in which `n1` to `n3` are in the layer `quest`. If it
 /// `streams` it is split into regions.
-fn quest_project(streams: bool) -> Project {
+pub(super) fn quest_project(streams: bool) -> Project {
     let project = streaming_project();
     let file = project.path().join("test.level");
     let mut level: serde_json::Value =
@@ -444,7 +444,7 @@ fn what_a_loaded_game_had_changed_leaves_too() {
 }
 
 /// [`load`], and each tick is a second.
-fn load_with_seconds(root: &Path, slot: &str) -> TickLoop {
+pub(super) fn load_with_seconds(root: &Path, slot: &str) -> TickLoop {
     let dt = std::time::Duration::from_secs(1);
     let mut game = TickLoop::new(TickMode::Fixed { dt }, 0);
     game.set_blocking_level_loads(true);

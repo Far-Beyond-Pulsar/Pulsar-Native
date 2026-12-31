@@ -378,6 +378,7 @@ mod tests {
                 })
                 .collect(),
             unit_of: ids.into_iter().zip(0..).collect(),
+            classes: Default::default(),
             names: Vec::new(),
             store: Some(serve(Source::shared(Box::new(disk)), level).unwrap()),
         };

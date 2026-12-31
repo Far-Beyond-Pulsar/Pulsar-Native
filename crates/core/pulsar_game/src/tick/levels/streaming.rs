@@ -16,6 +16,7 @@ use pulsar_settings::project::{SceneryDistance, Watch};
 use super::pace::Who;
 use super::{Incoming, STREAMING_BUDGET};
 use crate::save::sublevels;
+use crate::scripting::driver::StreamedScripts;
 use crate::tick::TickLoop;
 use crate::view_target::ViewTargets;
 
@@ -219,6 +220,7 @@ impl TickLoop {
         // What players share is kept in the world one by one
         // (`Self::keep_from_streaming`), and a kept world asks for what is out.
         streaming.let_changed_leave();
+        streaming.leave_with_scripts(StreamedScripts::new(self.scripts.clone()));
         let scripts = self.scripts.clone();
         streaming.ask_what_is_held(move |world| {
             let driver = scripts.as_ref().map(|driver| driver.lock());
