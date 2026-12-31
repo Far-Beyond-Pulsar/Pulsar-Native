@@ -369,7 +369,7 @@ pub enum PolicyDecision {
 }
 
 /// The persisted per-tool approval rules below `<project>/.pulsar/`. Declared
-/// in `engine_fs::disk_budget::locations` as a setting rewritten in place.
+/// in `disk_locations` as a setting rewritten in place.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PermissionRules {
     #[serde(default)]

@@ -6,7 +6,7 @@
 
 use std::collections::BTreeSet;
 
-use super::disk_budget_gate::{allow_list, sources};
+use super::source_walk::{allow_list, sources};
 
 const ALLOW_LIST: &str = "architecture/plain-writes-allowed.txt";
 
