@@ -208,11 +208,11 @@ fn goes_from_server_to_server(speed: f64) {
     // They stay where they are for a second, whoever has them. Counted in
     // ticks, and from when they have arrived: a machine with much to do makes
     // few of them in a second of its own, and takes longer to hand them over.
-    let mut stay = |games: &mut Vec<TickLoop>, zone: Option<usize>, what: &str| {
+    let mut stay = |games: &mut Vec<TickLoop>, zone: Option<(usize, f64)>, what: &str| {
         let mut ticks = 0;
         until(games, &format!("{what}: they come to rest"), |games| {
             assert!(gateway.step());
-            let arrived = zone.is_none_or(|zone| {
+            let arrived = zone.is_none_or(|(zone, _)| {
                 let there = |it| place(&games[zone], it).is_some();
                 let gone = |it| place(&games[1 - zone], it).is_none();
                 things.iter().all(|it| there(it) && gone(it))
@@ -220,7 +220,7 @@ fn goes_from_server_to_server(speed: f64) {
             ticks = if arrived { ticks + 1 } else { 0 };
             ticks > REST
         });
-        let Some(zone) = zone else {
+        let Some((zone, east)) = zone else {
             return;
         };
         let before = things.map(|it| place(&games[zone], it));
@@ -232,6 +232,8 @@ fn goes_from_server_to_server(speed: f64) {
                 let before = before.unwrap_or_else(|| panic!("{what}: no {it}"));
                 let at = at.unwrap_or_else(|| panic!("{what}: no {it} any more"));
                 assert!(at.distance(before) < 0.1, "{what}: {it} {before} {at}");
+                // Where it was put, not a tick of the planet's way from it.
+                assert!((at.x - east).abs() < 2.0, "{what}: {it} is at {at}");
                 assert!(
                     (at.length() - RADIUS).abs() < 2.0,
                     "{what}: {it} is off: {at}"
@@ -245,13 +247,13 @@ fn goes_from_server_to_server(speed: f64) {
     stay(&mut games, None, "on the way");
     put(&games[WEST], "crate", up(-8.0, -3.0, 0.3));
     put(&games[WEST], "player", up(-8.0, 3.0, 1.2));
-    stay(&mut games, Some(WEST), "in the west");
+    stay(&mut games, Some((WEST, -8.0)), "in the west");
     for (from, to, east) in [(WEST, EAST, 8.0), (EAST, WEST, -8.0)] {
         put(&games[from], "crate", up(east, -3.0, 0.3));
         put(&games[from], "player", up(east, 3.0, 1.2));
         stay(
             &mut games,
-            Some(to),
+            Some((to, east)),
             ["back in the west", "in the east"][to],
         );
         assert!(things.iter().all(|it| place(&games[from], it).is_none()));
