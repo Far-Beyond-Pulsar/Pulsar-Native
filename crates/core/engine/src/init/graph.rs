@@ -44,12 +44,12 @@
 use crate::args::ParsedArgs;
 use crate::logging::LogGuard;
 use engine_state::EngineContext;
-use std::collections::{HashMap, VecDeque};
+use std::collections::{BTreeSet, HashMap};
 use thiserror::Error;
 use tokio::runtime::Runtime;
 
 /// Unique identifier for an initialization task
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub struct TaskId(&'static str);
 
 impl TaskId {
@@ -259,8 +259,10 @@ impl InitGraph {
             }
         }
 
-        // Kahn's algorithm: process nodes with in-degree 0
-        let mut queue: VecDeque<TaskId> = in_degree
+        // Kahn's algorithm: process nodes with in-degree 0. Of the tasks that
+        // are ready, the first by id goes, so every launch runs one order and a
+        // dependency nobody declared cannot work on one start and not the next.
+        let mut ready: BTreeSet<TaskId> = in_degree
             .iter()
             .filter(|(_, &degree)| degree == 0)
             .map(|(&id, _)| id)
@@ -268,7 +270,7 @@ impl InitGraph {
 
         let mut order = Vec::new();
 
-        while let Some(id) = queue.pop_front() {
+        while let Some(id) = ready.pop_first() {
             order.push(id);
 
             // For each dependent of this task
@@ -282,7 +284,7 @@ impl InitGraph {
 
                     // If in-degree becomes 0, add to queue
                     if *degree == 0 {
-                        queue.push_back(dependent);
+                        ready.insert(dependent);
                     }
                 }
             }
