@@ -87,12 +87,12 @@ pub use failure::FailureKind;
 pub use gateway::{Gateway, GatewayStatus, OpenGatewayError};
 pub(crate) use identity::HeldKey;
 pub(crate) use online::{found, FoundGames, Searching};
-pub(crate) use status::Asking;
 pub use post::ServeZoneError;
 pub use refused::RefusedPlayers;
 pub(crate) use refused::FILE as REFUSED_FILE;
 pub use session::{standing, SessionState, Standing};
 pub use slots::InStep;
+pub(crate) use status::Asking;
 
 use crate::clock::Instant;
 use engine_backend::scene::lock::SceneLockExt as _;

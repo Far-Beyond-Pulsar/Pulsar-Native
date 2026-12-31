@@ -44,7 +44,9 @@ fn a_server_is_asked_by_its_address() {
             .subscribe(move |event: &ServerAnswered| heard.lock().unwrap().push(event.clone())),
     );
     games[1].ask_server(&address);
-    run_until(&mut games, "an answer", |_| !answers.lock().unwrap().is_empty());
+    run_until(&mut games, "an answer", |_| {
+        !answers.lock().unwrap().is_empty()
+    });
 
     let answer = answers.lock().unwrap().remove(0);
     assert_eq!(answer.address, address);
@@ -61,7 +63,9 @@ fn a_server_is_asked_by_its_address() {
         games[0].server_player_loads().len() == 1
     });
     games[1].ask_server(&address);
-    run_until(&mut games, "an answer", |_| !answers.lock().unwrap().is_empty());
+    run_until(&mut games, "an answer", |_| {
+        !answers.lock().unwrap().is_empty()
+    });
     assert_eq!(answers.lock().unwrap().remove(0).players, 1);
 
     games[1].ask_server("no-such-host.invalid:7777");
