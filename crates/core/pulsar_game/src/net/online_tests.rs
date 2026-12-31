@@ -124,6 +124,7 @@ impl SessionService for InMemory {
             let lobby = service.lobby.as_ref()?;
             let hosting = lobby.hosting.as_ref()?;
             (hosting.id == search.id).then(|| Found {
+                version: hosting.build.clone(),
                 address: ADDRESS.to_owned(),
                 name: "Somebody's game".to_owned(),
                 level: lobby.level.clone(),

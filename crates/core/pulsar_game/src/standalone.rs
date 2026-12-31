@@ -428,10 +428,19 @@ pub fn start_game(game: &mut TickLoop, content: &ContentRoot) -> Option<String> 
     level
 }
 
-/// Say which version of the game this is, for its log and crash reports. The
+/// Say which version of the game this is, for its log, its crash reports and
+/// players who ask a server. The
 /// generated `main` calls it before [`run`].
 pub fn set_game_version(version: &'static str) {
+    let _ = GAME_VERSION.set(version);
     crate::crash_report::set_version(version);
+}
+
+static GAME_VERSION: std::sync::OnceLock<&'static str> = std::sync::OnceLock::new();
+
+/// What [`set_game_version`] was given; empty when it was not.
+pub(crate) fn game_version() -> &'static str {
+    GAME_VERSION.get().copied().unwrap_or_default()
 }
 
 /// Say which engine the game was built with, for the same. The generated

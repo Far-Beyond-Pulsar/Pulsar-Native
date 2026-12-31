@@ -44,11 +44,16 @@ fn visibility() -> Visibility {
 /// Which game this is: only the same can play together.
 fn game_id() -> GameId {
     GameId {
-        game: pulsar_content::current()
-            .map(|content| content.settings().name)
-            .unwrap_or_default(),
+        game: game_name(),
         version: PROTOCOL.to_string(),
     }
+}
+
+/// The project's name.
+pub(super) fn game_name() -> String {
+    pulsar_content::current()
+        .map(|content| content.settings().name)
+        .unwrap_or_default()
 }
 
 /// `way`, over a worse network if there is to be one.
@@ -156,6 +161,7 @@ impl TickLoop {
         };
         let game = Hosting {
             id: game_id(),
+            build: crate::standalone::game_version().to_owned(),
             bound: socket.local_addr().map_err(|e| e.to_string())?,
             level: level.to_owned(),
             max_players,

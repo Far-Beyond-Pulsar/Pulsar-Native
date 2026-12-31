@@ -224,6 +224,13 @@ impl Host {
         })
     }
 
+    /// Answer a question about this host with `status`, of at most
+    /// [`MAX_STATUS`](super::MAX_STATUS) bytes ([`super::Question`]). A longer
+    /// one is not taken; an empty one, the default, answers nothing.
+    pub fn set_status(&mut self, status: &[u8]) {
+        self.door.set_status(status);
+    }
+
     /// Take players in a browser too, who are shown `identity`. Once there are
     /// some, those who come from now on are.
     #[cfg(not(target_family = "wasm"))]
@@ -408,6 +415,7 @@ impl Joined {
         match handshake_step(datagram) {
             Some((1, hello)) => door.hello(io, hello, from, now_us),
             Some((3, proof)) => events.extend(self.enter(io, door, proof, from, now_us)),
+            Some((6, question)) => door.ask(io, question, from, now_us),
             Some(_) => {}
             None => return self.open(io, datagram, from, now_us, events),
         }

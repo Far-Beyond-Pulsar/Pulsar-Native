@@ -71,6 +71,9 @@ mod session;
 mod shown;
 mod slots;
 mod states;
+mod status;
+#[cfg(test)]
+mod status_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -84,6 +87,7 @@ pub use failure::FailureKind;
 pub use gateway::{Gateway, GatewayStatus, OpenGatewayError};
 pub(crate) use identity::HeldKey;
 pub(crate) use online::{found, FoundGames, Searching};
+pub(crate) use status::Asking;
 pub use post::ServeZoneError;
 pub use refused::RefusedPlayers;
 pub(crate) use refused::FILE as REFUSED_FILE;
@@ -536,7 +540,8 @@ impl TickLoop {
             .map_err(|e| e.to_string())?;
         let started = pulsar_net::clock::now();
         let refused = Arc::new(self.refused_players()?);
-        let mut server = server::Server::new(host, settings, started, refused)
+        let about = status::ServerStatus::here(settings.max_players, password.is_some());
+        let mut server = server::Server::new(host, settings, started, refused, about)
             .map_err(|e| format!("Cannot start the network thread: {e}"))?;
         server.someone_plays = !dedicated;
         if let Some(driver) = &self.scripts {
@@ -736,6 +741,7 @@ impl TickLoop {
     /// connections are only kept alive.
     pub(crate) fn run_net(&mut self, loading: bool) {
         self.follow_services();
+        self.follow_question();
         let Some(mut net) = self.net.take() else {
             return;
         };

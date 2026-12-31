@@ -33,6 +33,7 @@ use super::protocol::{
 };
 use super::refused::RefusedPlayers;
 use super::states::Row;
+use super::status::ServerStatus;
 use super::voices::{Voices, MAX_VOICE};
 use super::{id_of, layout, number_of, NetSettings, PlayerLoad, ServerStats, StepTimes};
 
@@ -162,6 +163,8 @@ pub(super) struct Delivery {
     /// Who is not let in, and when that was last looked at.
     refused: Arc<RefusedPlayers>,
     refused_us: u64,
+    /// What it says to who asks.
+    about: Option<ServerStatus>,
     /// Somebody came, left or said who they are since [`Shown::who`].
     is_who_new: bool,
 }
@@ -230,8 +233,17 @@ impl Delivery {
             numbers: None,
             refused: Arc::default(),
             refused_us: 0,
+            about: None,
             is_who_new: false,
         }
+    }
+
+    /// Say `about` to who asks, with the number of players as it is.
+    pub fn telling(mut self, mut about: ServerStatus) -> Self {
+        about.players = 0;
+        self.host.set_status(&about.bytes());
+        self.about = Some(about);
+        self
     }
 
     /// Let nobody of `refused` in.
@@ -486,6 +498,11 @@ impl Delivery {
     fn show(&mut self, sent: bool) {
         let mut shown = self.shown.lock();
         shown.players = self.players.len();
+        let players = u32::try_from(self.players.len()).unwrap_or(u32::MAX);
+        if let Some(about) = self.about.as_mut().filter(|a| a.players != players) {
+            about.players = players;
+            self.host.set_status(&about.bytes());
+        }
         if std::mem::take(&mut self.is_who_new) {
             let first = self.numbers.unwrap_or(0);
             let who = self.players.iter();
