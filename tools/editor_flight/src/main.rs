@@ -9,6 +9,7 @@
 //! editor_flight ... --set rendering/tsr_quality=quality         a project setting for this run only
 //! editor_flight ... --smooth                                    the smoothness routes instead
 //! editor_flight ... --limit-ms 8.3                              what a frame may take
+//! editor_flight ... --play                                      fly the game in Play, not the viewport
 //! ```
 //!
 //! A flight is a JSON file of the arguments of the editor's `viewport_flight`
@@ -21,6 +22,11 @@
 //! spikes: fast motion on the wall clock with no pictures, which would stall
 //! the frames. Every flight prints its longest frame, how many are over the
 //! limit and the worst of those with what they did.
+//!
+//! `--play` starts Play on each level, waits for the game to run and flies its
+//! free camera along the same paths (a project whose gameplay is scripts; a
+//! relative path starts where the level's editor camera is). The game draws
+//! one frame a tick, at most the display's refresh.
 //!
 //! Each writes `<out>/<level>/<flight>/` (`flight.json`, `moving_NN.png`,
 //! `settled_NN.png`), which `render_regress flight <folder>` measures; the
@@ -72,6 +78,9 @@ struct Cli {
     /// Fly the smoothness routes: those of them that fly the level.
     #[arg(long)]
     smooth: bool,
+    /// Fly the running game: start Play on each level first, stop it after.
+    #[arg(long)]
+    play: bool,
     /// A frame longer than this many milliseconds is a spike (default 16.7).
     #[arg(long)]
     limit_ms: Option<f64>,
@@ -129,7 +138,7 @@ fn fly(
 ) -> Result<()> {
     println!("[{name}] opening {} ...", file.display());
     let limit = Duration::from_secs(cli.open_limit);
-    let editor = Editor::start(program, project, file, limit)?;
+    let mut editor = Editor::start(program, project, file, limit)?;
     for text in &cli.settings {
         let (owner, key, value) = setting(text)?;
         editor.call(
@@ -137,11 +146,18 @@ fn fly(
             serde_json::json!({ "owner": owner, "key": key, "value": value }),
         )?;
     }
+    if cli.play {
+        println!("[{name}] starting Play ...");
+        editor.play(file, limit)?;
+    }
     for (flight, mut arguments) in flights {
         arguments["folder"] = out.join(&flight).display().to_string().into();
         arguments["viewport"] = file.display().to_string().into();
         if let Some(limit) = cli.limit_ms {
             arguments["limit_ms"] = limit.into();
+        }
+        if cli.play {
+            arguments["camera"] = "play".into();
         }
         let flight = format!("{name}/{flight}");
         println!("[{flight}] flying ...");
@@ -149,6 +165,9 @@ fn fly(
         for line in lines(&flight, &answer) {
             println!("{line}");
         }
+    }
+    if cli.play {
+        editor.stop(file)?;
     }
     Ok(())
 }

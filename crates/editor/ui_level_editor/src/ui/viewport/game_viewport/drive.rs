@@ -236,6 +236,13 @@ impl GameViewport {
             st.play.pie.active = true;
             st.play.pie.supports_control = false;
             st.play.pie.paused = false;
+            st.play.pie.start_view = req.view.as_ref().map(|view| {
+                engine_backend::subsystems::render::EditorCameraState {
+                    position: view.position,
+                    yaw: view.yaw,
+                    pitch: view.pitch,
+                }
+            });
         }
         match self.spawn_game(surface, &req, w, h) {
             Ok(game) => {
@@ -293,6 +300,8 @@ impl GameViewport {
         // surface why instead of leaving a dead viewport silent.
         let mut st = self.shared_state.write();
         st.play.pie.active = false;
+        // Nothing runs to take it.
+        st.play.pie.pending_flight = None;
         st.play.pie.last_error = Some(if was_running {
             format!("Hot reload failed — game stopped. {error}")
         } else {

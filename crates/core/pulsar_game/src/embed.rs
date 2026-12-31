@@ -45,7 +45,7 @@ use pulsar_pie_abi::{
 
 use crate::camera_selection::{select_world_camera, view_target_drives_camera};
 use crate::freecam::FreeCam;
-use crate::game_view::{FrameOrders, GameView};
+use crate::game_view::{FlightOrder, FrameOrders, GameView};
 use crate::tick::TickLoop;
 use pulsar_core::TickMode;
 use pulsar_world_registry::SessionKind;
@@ -452,7 +452,9 @@ impl EmbeddedGame {
             scene_store.clone(),
             Arc::clone(&orders),
             Arc::clone(&freecam),
+            session.tick_loop.control().clone(),
             (*device).clone(),
+            (*queue).clone(),
             color_format,
             width,
             height,
@@ -694,6 +696,10 @@ impl EmbeddedGame {
         // The game decides how long its spectator flies.
         if control.is_spectating() {
             return false;
+        }
+        // A camera flight has the free camera until it ends.
+        if self.orders.lock().flying {
+            return true;
         }
         if control.is_ejected() {
             control.land(self.freecam.lock().position());
@@ -1102,6 +1108,22 @@ impl InEditorGame {
         self.game_mut().input(event);
     }
 
+    /// Fly the game's free camera along `flight` from the next frame drawn,
+    /// the player ejected meanwhile. `paced_hz` is the ticks a second the
+    /// host runs the game at, each drawing a frame.
+    pub fn fly(
+        &mut self,
+        flight: engine_backend::subsystems::render::camera_flight::CameraFlight,
+        paced_hz: f32,
+    ) {
+        let mut orders = self.game().orders.lock();
+        if orders.flight.is_some() {
+            flight.refuse("this game is already making a camera flight".into());
+            return;
+        }
+        orders.flight = Some(FlightOrder { flight, paced_hz });
+    }
+
     /// Draw one frame into the game's own picture at this size, on the
     /// calling thread, for a viewport nobody composites. The caller has turned
     /// drawing off, so the render thread is not drawing the same view.
@@ -1174,7 +1196,7 @@ impl Drop for InEditorGame {
             // No frame reads the world once it is being put back: wait out one
             // in flight and draw no more.
             game.orders.lock().stopped = true;
-            drop(lock_view(&game.view));
+            lock_view(&game.view).end_flight(Err("Play stopped before the flight ended".into()));
             // Scripts get end_play while the world still holds their objects.
             game.session.shutdown();
         }

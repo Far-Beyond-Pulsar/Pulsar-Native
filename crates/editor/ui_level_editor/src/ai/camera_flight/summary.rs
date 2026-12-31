@@ -105,6 +105,12 @@ fn suspect(report: &FlightReport) -> Vec<String> {
             "capped: the viewport is limited to {limit} frames a second (viewport.max_fps)"
         ));
     }
+    if let Some(hz) = report.paced_hz {
+        reasons.push(format!(
+            "paced: a game in Play draws one frame a tick, at most {hz:.0} a second (the \
+             display's refresh), so no interval is shorter than that"
+        ));
+    }
     let compiling = compiling_frames(&report.frames);
     if compiling > 0 {
         reasons.push(format!(
@@ -250,6 +256,7 @@ pub(super) fn summary(plan: &FlightPlan, report: &FlightReport) -> Value {
     json!({
         "resolution": resolution(report),
         "fps_limit": report.fps_limit,
+        "paced_hz": report.paced_hz,
         "present_mode": report.present_mode,
         "suspect": suspect(report),
         "start": { "settled": report.start_settled, "ms": round(f64::from(report.start_ms)) },

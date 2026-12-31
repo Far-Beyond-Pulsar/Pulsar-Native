@@ -9,6 +9,7 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 
 use engine_backend::services::PieHost;
+use engine_backend::subsystems::render::camera_flight::CameraFlight;
 use pulsar_events::gamma::ffi::ForeignBus;
 use pulsar_game::embed::InEditorGame;
 use pulsar_pie_abi::{control, InputEvent};
@@ -119,6 +120,21 @@ impl RunningGame {
             host.with("a screenshot frame", |game| {
                 game.draw_offscreen(width, height)
             });
+        }
+    }
+
+    /// Fly an in-editor game's free camera (`viewport_flight`). A library
+    /// has its own copy of the engine, which a flight does not reach.
+    pub(super) fn fly(&mut self, flight: CameraFlight, paced_hz: f32) {
+        match self {
+            Self::Library(_) => flight.refuse(
+                "camera flights are not supported for a game built as a library (a project with \
+                 native gameplay code); fly a project whose gameplay is scripts"
+                    .into(),
+            ),
+            Self::Editor(host) => {
+                host.with("a camera flight", |game| game.fly(flight, paced_hz));
+            }
         }
     }
 

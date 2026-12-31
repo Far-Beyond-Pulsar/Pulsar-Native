@@ -497,6 +497,7 @@ pub(crate) fn end_pie(shared_state: Arc<parking_lot::RwLock<LevelEditorState>>) 
     let mut st = shared_state.write();
     st.play.pie.drop_build();
     st.play.pie.pause_request = None;
+    st.play.pie.pending_flight = None;
     st.play.pie.step_request = 0;
     if st.play.pie.active {
         st.play.pie.stop_requested = true;

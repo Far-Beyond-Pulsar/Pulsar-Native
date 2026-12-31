@@ -24,7 +24,9 @@
 //! is a spike, and the CPU profiler's scopes of the worst are kept
 //! ([`FlightReport::scopes`]).
 //!
-//! The renderer runs it (`renderer/flight.rs`); whoever asked listens to a
+//! A [`FlightRun`] makes it, on the editor's viewport (`renderer/flight.rs`)
+//! or on a game played in the editor (`pulsar_game`'s `GameView`, which flies
+//! its free camera with the player ejected); whoever asked listens to a
 //! [`FlightListener`], and dropping that ends the flight. While one runs the
 //! viewport draws every frame at its output's pace
 //! ([`FrameKind::Measured`](crate::services::render_runtimes::FrameKind)),
@@ -38,7 +40,10 @@ use std::time::Duration;
 
 use super::{DrawnResolution, EditorCameraState};
 
+mod run;
 mod spikes;
+
+pub use run::{DrawnFrame, FlightRun};
 
 pub use spikes::{
     over_limit, FrameScopes, ScopeTime, ThreadScopes, DEFAULT_LIMIT_MS, MAX_SCOPED_FRAMES,
@@ -246,6 +251,10 @@ pub struct FlightReport {
     /// The frames a second the viewport was limited to (`viewport.max_fps`);
     /// `None`: no limit.
     pub fps_limit: Option<f32>,
+    /// The frames a second its host draws at most, whatever they cost: a game
+    /// played in the editor draws one a tick. `None`: each as soon as the
+    /// last.
+    pub paced_hz: Option<f32>,
     /// How the window presented. The renderer draws off screen and leaves
     /// this `None`; whoever has the window fills it in.
     pub present_mode: Option<String>,
