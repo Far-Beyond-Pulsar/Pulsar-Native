@@ -42,6 +42,7 @@ pub mod cook;
 pub mod graph;
 mod project_natives;
 mod saved_settings;
+mod secrets;
 mod shipped;
 mod translations;
 
@@ -122,6 +123,11 @@ pub enum PackageError {
     Cook(String),
     #[error("shipped content names machine paths:\n{}", .0.iter().map(|p| format!("  {p}")).collect::<Vec<_>>().join("\n"))]
     AbsolutePaths(Vec<String>),
+    #[error(
+        "the game would give its players secrets; take these out of the project:\n{}",
+        .0.iter().map(|p| format!("  {p}")).collect::<Vec<_>>().join("\n")
+    )]
+    Secrets(Vec<String>),
     #[error("writing content failed: {0}")]
     Write(String),
     /// A file was edited between the cook and the write.
@@ -336,6 +342,14 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
             options.target.as_deref(),
             options.server,
         )?);
+    }
+    // The content was checked as it was cooked. What a library the game links
+    // holds is not the project's to take out, so this only warns.
+    if !options.skip_build {
+        for problem in secrets::secrets_in(&options.out) {
+            tracing::warn!("{problem}");
+            report.warnings.push(problem);
+        }
     }
     Ok(report)
 }
