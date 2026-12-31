@@ -27,7 +27,7 @@ use ui::{
 use ui_common::in_task::InTask as _;
 use window_manager::WindowRegistry;
 
-pub(crate) use view::{state_label, Packages};
+pub(crate) use view::{state_label, warning_line, Packages};
 
 /// Bumped whenever the shown packages may have changed.
 static REVISION: AtomicU64 = AtomicU64::new(0);

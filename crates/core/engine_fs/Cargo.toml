@@ -42,7 +42,9 @@ rusqlite = { workspace = true }
 tokio = { workspace = true, features = ["sync"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
-tokio = { workspace = true, features = ["sync"] }
+# Named here, not inherited: the workspace turns every feature of tokio on,
+# sockets among them.
+tokio = { version = "1", default-features = false, features = ["sync"] }
 # The packaged content is fetched over HTTP (src/providers/packaged.rs).
 js-sys = { workspace = true }
 wasm-bindgen = { workspace = true }

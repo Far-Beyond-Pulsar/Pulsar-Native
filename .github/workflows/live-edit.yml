@@ -6,12 +6,19 @@ name: Live edit
 # arbitre ignore=concurrency-limits
 on:
   pull_request:
-    paths:
+    branches:
+      - staging
+    paths: &tool
       - "tools/live_edit/**"
       - "crates/editor/source_changes/**"
       - "crates/core/live_edit_link/**"
       - "rust-toolchain.toml"
       - ".github/workflows/live-edit.yml"
+  # A cut of staging from main is a push.
+  push:
+    branches:
+      - staging
+    paths: *tool
   workflow_dispatch:
 
 permissions:
