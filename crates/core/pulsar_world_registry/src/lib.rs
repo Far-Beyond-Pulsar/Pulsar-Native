@@ -175,7 +175,8 @@ pub use classes::{
     class_problems, component_id_for_class, components_with_method,
     get_world_component_as_engine_class, get_world_component_as_engine_class_mut,
     hydrate_world_component_for_class, registered_world_component_classes,
-    remove_world_component_for_class, required_class, world_component, RequiredClass,
+    remove_world_component_for_class, required_class, unmet_requirements, world_component,
+    RequiredClass,
 };
 pub(crate) use classes::{find, find_by_component_id};
 pub use component_events::{
