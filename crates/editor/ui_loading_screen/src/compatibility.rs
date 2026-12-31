@@ -6,10 +6,10 @@ use std::{path::PathBuf, sync::Arc};
 #[cfg(windows)]
 use std::os::windows::process::CommandExt as _;
 
+use engine_state::known_issues::{matching_issues, HardwareProfile, KnownIssue};
 use engine_state::{ConfigValue, GlobalSettings};
 use gpui::{prelude::*, *};
 use pulsar_settings::editor::compatibility as setting;
-use serde::Deserialize;
 use ui::{
     button::{Button, ButtonVariants as _},
     checkbox::Checkbox,
@@ -19,173 +19,16 @@ use ui::{
 use ui_common::PulsarWindowExt as _;
 use window_manager::{PulsarWindow, WindowConfig};
 
-const ISSUE_DATABASE: &str = include_str!("../data/known_issues.json");
-
-/// Machine details used to match the compiled compatibility database.
-#[derive(Clone, Debug)]
-pub struct HardwareProfile {
-    /// Graphics API selected for wgpu (for example `Vulkan` or `DX12`).
-    pub backend: String,
-    /// Other graphics backends with at least one enumerated adapter.
-    pub backend_alternatives: Vec<(String, String)>,
-    /// GPU vendor, e.g. `NVIDIA` or `AMD`.
-    pub manufacturer: String,
-    /// GPU model name reported by wgpu.
-    pub gpu_brand: String,
-    /// GPU driver version reported by wgpu or the platform.
-    pub driver: String,
-    /// OS name and version, joined for matching (for example `Windows 11`).
-    pub os: String,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-struct IssueDatabase {
-    #[serde(default)]
-    issues: Vec<KnownIssue>,
-}
-
-#[derive(Clone, Debug, Deserialize)]
-struct KnownIssue {
-    id: String,
-    title: String,
-    description: String,
-    #[serde(default)]
-    manufacturer: String,
-    #[serde(default)]
-    driver: String,
-    #[serde(default)]
-    gpu_brand: String,
-    #[serde(default)]
-    os: String,
-    #[serde(default)]
-    backend: String,
-    engine_version: VersionRange,
-}
-
-#[derive(Clone, Debug, Default, Deserialize)]
-struct VersionRange {
-    /// Inclusive lower bound. Omit to match all earlier versions.
-    min_inclusive: Option<String>,
-    /// Exclusive upper bound. Omit to match all later versions.
-    max_exclusive: Option<String>,
-}
-
-impl KnownIssue {
-    fn matches(&self, profile: &HardwareProfile, engine_version: &str) -> bool {
-        wildcard_matches(&self.manufacturer, &profile.manufacturer)
-            && wildcard_matches(&self.driver, &profile.driver)
-            && wildcard_matches(&self.gpu_brand, &profile.gpu_brand)
-            && wildcard_matches(&self.os, &profile.os)
-            && wildcard_matches(&self.backend, &profile.backend)
-            && self.engine_version.matches(engine_version)
-    }
-}
-
-impl VersionRange {
-    fn matches(&self, version: &str) -> bool {
-        let Some(version) = numeric_version(version) else {
-            return false;
-        };
-        if self.min_inclusive.as_deref().is_some_and(|min| {
-            numeric_version(min).is_none_or(|min| compare_versions(&version, &min).is_lt())
-        }) {
-            return false;
-        }
-        if self.max_exclusive.as_deref().is_some_and(|max| {
-            numeric_version(max).is_none_or(|max| !compare_versions(&version, &max).is_lt())
-        }) {
-            return false;
-        }
-        true
-    }
-}
-
-fn numeric_version(version: &str) -> Option<Vec<u64>> {
-    let core = version
-        .trim()
-        .trim_start_matches('v')
-        .split(['-', '+'])
-        .next()?;
-    let mut parts = core.split('.').map(str::parse::<u64>);
-    let mut numbers = Vec::new();
-    for part in &mut parts {
-        numbers.push(part.ok()?);
-    }
-    if numbers.is_empty() {
-        None
-    } else {
-        Some(numbers)
-    }
-}
-
-fn compare_versions(a: &[u64], b: &[u64]) -> std::cmp::Ordering {
-    let len = a.len().max(b.len());
-    (0..len)
-        .map(|index| {
-            a.get(index)
-                .copied()
-                .unwrap_or(0)
-                .cmp(&b.get(index).copied().unwrap_or(0))
-        })
-        .find(|ordering| !ordering.is_eq())
-        .unwrap_or(std::cmp::Ordering::Equal)
-}
-
-fn wildcard_matches(pattern: &str, value: &str) -> bool {
-    let pattern = pattern.trim();
-    if pattern.is_empty() || pattern == "*" {
-        return true;
-    }
-    let pattern = pattern.to_ascii_lowercase();
-    let value = value.to_ascii_lowercase();
-    let parts: Vec<_> = pattern.split('*').collect();
-    let mut rest = value.as_str();
-    let anchored_start = !pattern.starts_with('*');
-    let anchored_end = !pattern.ends_with('*');
-
-    for (index, part) in parts
-        .iter()
-        .enumerate()
-        .filter(|(_, part)| !part.is_empty())
-    {
-        let Some(position) = rest.find(part) else {
-            return false;
-        };
-        if index == 0 && anchored_start && position != 0 {
-            return false;
-        }
-        rest = &rest[position + part.len()..];
-    }
-
-    if anchored_end {
-        parts.last().is_some_and(|last| value.ends_with(last))
-    } else {
-        true
-    }
-}
-
-fn matching_issues(profile: &HardwareProfile, engine_version: &str) -> Vec<KnownIssue> {
-    let database: IssueDatabase = match serde_json::from_str(ISSUE_DATABASE) {
-        Ok(database) => database,
-        Err(error) => {
-            tracing::error!("Failed to parse compiled hardware issue database: {error}");
-            return Vec::new();
-        }
-    };
-    database
-        .issues
-        .into_iter()
-        .filter(|issue| issue.matches(profile, engine_version))
-        .collect()
-}
-
 /// The matched issues the notice has to show: none when the run skips it, else
-/// those whose id is not in `dismissed` (comma-separated).
+/// those whose id is not in `dismissed` (comma-separated). One that advises
+/// another graphics API was asked about before the editor made its device.
 fn issues_to_show(mut matched: Vec<KnownIssue>, dismissed: &str, skip: bool) -> Vec<KnownIssue> {
     if skip {
         matched.clear();
     } else {
-        matched.retain(|issue| !dismissed.split(',').any(|id| id.trim() == issue.id));
+        matched.retain(|issue| {
+            issue.use_backend.is_none() && !dismissed.split(',').any(|id| id.trim() == issue.id)
+        });
     }
     matched
 }
@@ -448,7 +291,7 @@ mod tests {
     // Named imports: `super::*` would bring in gpui's `test` attribute.
     use super::{
         dismiss, dismissed_issues, issues_to_show, matching_issues, setting, ConfigValue,
-        GlobalSettings, HardwareProfile, KnownIssue, VersionRange,
+        GlobalSettings, HardwareProfile, KnownIssue,
     };
 
     fn vulkan() -> HardwareProfile {
@@ -459,6 +302,7 @@ mod tests {
             gpu_brand: "GeForce RTX 3060".into(),
             driver: "616.64".into(),
             os: "Windows 11".into(),
+            arch: "x86_64".into(),
         }
     }
 
@@ -466,13 +310,7 @@ mod tests {
         KnownIssue {
             id: id.into(),
             title: id.into(),
-            description: String::new(),
-            manufacturer: String::new(),
-            driver: String::new(),
-            gpu_brand: String::new(),
-            os: String::new(),
-            backend: String::new(),
-            engine_version: VersionRange::default(),
+            ..KnownIssue::default()
         }
     }
 
@@ -497,6 +335,16 @@ mod tests {
     fn a_dismissed_id_does_not_hide_one_it_is_part_of() {
         let shown = issues_to_show(vec![issue("vulkan")], "vulkan-writes", false);
         assert_eq!(ids(&shown), ["vulkan"]);
+    }
+
+    #[test]
+    fn an_issue_that_was_asked_about_before_the_device_was_made_is_not_shown_again() {
+        let asked = KnownIssue {
+            use_backend: Some("dx12".into()),
+            ..issue("asked")
+        };
+        let shown = issues_to_show(vec![asked, issue("a")], "", false);
+        assert_eq!(ids(&shown), ["a"]);
     }
 
     #[test]

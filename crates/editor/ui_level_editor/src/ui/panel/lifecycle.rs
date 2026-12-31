@@ -793,6 +793,9 @@ impl LevelEditorPanel {
                         match edit {
                             ViewportEdit::Moved(drag) => {
                                 let mut s = poll_state.write();
+                                if s.scene.takes_back_drag(&drag.moved) {
+                                    continue;
+                                }
                                 crate::extend::tool_handles_moved(&mut s, &drag.moved);
                                 s.scene.record_gizmo_drag(&drag.moved);
                             }
