@@ -35,7 +35,8 @@ use crate::state::LevelEditorState;
 
 mod apply_class;
 mod icon_picker;
-pub(crate) mod property_renderer;
+mod mixed;
+pub(super) mod property_renderer;
 
 /// Cached property metadata + default instance for a single component class.
 /// Populated lazily on first encounter and reused across frames to avoid the
@@ -182,6 +183,8 @@ pub struct ObjectTypeFieldsSection {
     /// Per card, whether each property differs from its default, found out when
     /// its row is first drawn and kept until the card's values or defaults change.
     pub(super) changed_values: HashMap<(String, usize), Vec<Option<bool>>>,
+    /// Which rows differ across a selection edited as one.
+    pub(super) mixed: mixed::MixedValues,
     /// The class variables card data, when this object is a class root.
     pub(super) class_view: Option<crate::scene_edit::classes::ClassInstanceView>,
     /// Re-read `slot_defaults` / `class_view` on the next render.
@@ -294,6 +297,7 @@ impl ObjectTypeFieldsSection {
             slot_defaults: HashMap::new(),
             card_defaults: HashMap::new(),
             changed_values: HashMap::new(),
+            mixed: Default::default(),
             class_view: None,
             class_cache_dirty: true,
             class_defs_generation: 0,
