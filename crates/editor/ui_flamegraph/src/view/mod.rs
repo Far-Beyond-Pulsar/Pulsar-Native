@@ -19,6 +19,7 @@ pub mod time;
 pub mod timeline;
 mod timeline_surface;
 
+use rust_i18n::t;
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
@@ -1109,7 +1110,7 @@ impl SessionView {
                 .child(s.to_owned())
                 .into_any_element()
         };
-        let button = |id: &'static str, text: &'static str, cx: &App| {
+        let button = |id: &'static str, text: std::borrow::Cow<'static, str>, cx: &App| {
             style::control(id, false, &p, cx).child(style::caption(text))
         };
 
@@ -1179,11 +1180,11 @@ impl SessionView {
             .overflow_hidden()
             .whitespace_nowrap()
             .child(
-                button("profiler-new", "Record", cx)
+                button("profiler-new", t!("Flamegraph.Record"), cx)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(SessionEvent::NewRecording))),
             )
             .child(
-                button("profiler-open", "Open", cx)
+                button("profiler-open", "Open".into(), cx)
                     .on_click(cx.listener(|_, _, _, cx| cx.emit(SessionEvent::Open))),
             )
             .child(export)
@@ -1206,11 +1207,11 @@ impl SessionView {
                     .on_click(cx.listener(|v, _, _, cx| v.step_frame(1, cx))),
             )
             .child(
-                button("profiler-spike", "Next spike", cx)
+                button("profiler-spike", "Next spike".into(), cx)
                     .on_click(cx.listener(|v, _, _, cx| v.next_spike(cx))),
             )
             .child(
-                button("profiler-fit", "Fit", cx).on_click(cx.listener(|v, _, _, cx| {
+                button("profiler-fit", "Fit".into(), cx).on_click(cx.listener(|v, _, _, cx| {
                     v.fit();
                     cx.notify();
                 })),
