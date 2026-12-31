@@ -359,6 +359,8 @@ impl Replica {
         self.publish_counts();
         self.keep_some_blobs();
         self.save(false);
+        // What arrived since the last call, by `receive` too.
+        crate::watchers::adopt_synced_files(self.disk.root(), &self.disk.take_installed());
         self.out.drain(..).collect()
     }
 
