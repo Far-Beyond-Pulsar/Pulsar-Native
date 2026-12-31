@@ -223,6 +223,7 @@ impl TickLoop {
         profiling::profile_scope!("TickLoop::component_phase");
         let scene_identity = Arc::as_ptr(&self.scene_store) as usize;
         self.ensure_actor_bank();
+        self.publish_player_folder();
         if let Some(inbox) = &self.class_inbox {
             if self
                 .component_runtime
@@ -284,8 +285,9 @@ impl TickLoop {
                 .and_then(|presentation| presentation.input_passthrough())
         };
         self.control.set_input_locked(
-            pulsar_world_registry::pulsar_scene_model::presentation::get(&store.world)
-                .is_some_and(|presentation| presentation.input_locked()),
+            pulsar_world_registry::pulsar_scene_model::presentation::get(&store.world).is_some_and(
+                |presentation| presentation.input_locked() || presentation.game_paused(),
+            ),
         );
         match held {
             Some(passthrough) => {

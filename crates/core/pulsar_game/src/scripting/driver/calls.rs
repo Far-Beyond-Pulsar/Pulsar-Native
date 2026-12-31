@@ -48,16 +48,15 @@ pub(super) struct Calls {
     past: Past,
 }
 
-/// The arguments in `bytes`, for the function `remote` of `module`.
+/// The arguments in `reader`, for the function `remote` of `module`.
 fn read_args(
     module: &Module,
     remote: &Remote,
-    bytes: &[u8],
+    mut reader: ValueReader<'_>,
     entity: &mut dyn FnMut(WireEntity<'_>) -> Entity,
 ) -> Result<Vec<Value>, String> {
     let function = module.functions.get(remote.function as usize);
     let function = function.ok_or("no such function")?;
-    let mut reader = ValueReader::new(bytes);
     let params = function.params.iter();
     let args: Result<Vec<Value>, String> = params.map(|ty| reader.read(ty, entity)).collect();
     if !reader.is_done() {
@@ -185,7 +184,11 @@ impl ScriptDriver {
             WireEntity::Numbered(net) => names.get(&net).copied().unwrap_or(Entity::DANGLING),
             WireEntity::Named(id) => world.entity_for(id).unwrap_or(Entity::DANGLING),
         };
-        let args = read_args(&module, remote, &call.args, &mut find)?;
+        let reader = match call.from {
+            Caller::Player(_) => ValueReader::of_a_player(&call.args),
+            Caller::Server | Caller::Zone => ValueReader::new(&call.args),
+        };
+        let args = read_args(&module, remote, reader, &mut find)?;
         let function = FuncId(remote.function);
         let own = match call.from {
             Caller::Player(player) => {

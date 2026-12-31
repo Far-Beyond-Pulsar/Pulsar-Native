@@ -234,7 +234,7 @@ fn main() {
     macos_permissions::ask_for_accessibility();
 
     // GPU policy check — runs after logging is initialized so warnings/errors are visible.
-    gpu_policy::enforce_discrete_gpu_policy_or_exit();
+    gpu_policy::enforce_discrete_gpu_policy_or_exit(skip_notice);
 
     // Extract initialized components
     let engine_context = init_ctx.engine_context.unwrap_or_else(|| {
@@ -247,7 +247,7 @@ fn main() {
 
     // create and run GPUI application
     compositor::configure();
-    let (gpui_app, renderer_backends) = startup::build_gpui_application();
+    let (gpui_app, renderer_backends) = startup::build_gpui_application(&engine_context);
     let hardware_profile = startup::gather_hardware_profile(renderer_backends);
 
     gpui_app.run(move |cx: &mut gpui::App| {
@@ -313,6 +313,9 @@ fn main() {
 /// Process-wide setup that must happen before anything else in `main`: TLS
 /// provider, the dialog helper, the DXC requirement and the startup hint.
 fn prepare_process() {
+    // First: nothing else runs yet.
+    add_cargo_to_path();
+
     let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
 
     // The dialog helper rides inside this executable; put it beside us if it is
@@ -330,6 +333,28 @@ fn prepare_process() {
     println!(
         "If Pulsar Engine exits immediately, launch it from Pulsar Hub (https://github.com/Far-Beyond-Pulsar/Pulsar-Hub) or pass a project path manually with `--project-path <PROJECT_PATH>`."
     );
+}
+
+/// The Rust installer puts Cargo in a folder of its own and adds it to `PATH`
+/// only for programs started afterwards. The editor may have been started
+/// before that, or may install it itself (Build and Play offer to), so the
+/// folder is put on this process's `PATH`, last, whether or not it exists yet.
+fn add_cargo_to_path() {
+    let home = std::env::var_os("CARGO_HOME")
+        .filter(|home| !home.is_empty())
+        .map(std::path::PathBuf::from)
+        .or_else(|| directories::BaseDirs::new().map(|dirs| dirs.home_dir().join(".cargo")));
+    let Some(bin) = home.map(|home| home.join("bin")) else {
+        return;
+    };
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    if std::env::split_paths(&path).any(|folder| folder == bin) {
+        return;
+    }
+    let folders = std::env::split_paths(&path).chain([bin]);
+    if let Ok(path) = std::env::join_paths(folders) {
+        std::env::set_var("PATH", path);
+    }
 }
 
 /// Route wgpui's frame-stage scopes (draw/layout/prepaint/paint/present,

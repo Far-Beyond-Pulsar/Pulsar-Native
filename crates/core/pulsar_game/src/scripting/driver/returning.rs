@@ -216,6 +216,7 @@ impl ScriptDriver {
             return;
         };
         self.used_record(&identity);
+        let aboard = self.take_aboard(&identity);
         let Some(record) = self.records.remove(&identity) else {
             return;
         };
@@ -228,6 +229,10 @@ impl ScriptDriver {
             &owner,
             report,
         ) {
+            self.put_on_frames(world, &identity);
+            if let Some(place) = aboard {
+                self.put_aboard(world, &place, player);
+            }
             tracing::info!(player, objects, "A player came back");
         }
     }

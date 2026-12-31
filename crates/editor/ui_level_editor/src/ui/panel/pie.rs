@@ -9,7 +9,9 @@
 
 use engine_backend::scene::level_streaming::{layers, StreamingSettings};
 use engine_backend::scene::lock::SceneLockExt as _;
+use engine_state::build_config::TargetPlatform;
 use gpui::{App, Window};
+use pulsar_platforms::{Requirement, TargetContext};
 use rust_i18n::t;
 use std::collections::HashMap;
 use std::path::Path;
@@ -155,6 +157,23 @@ pub(crate) fn begin_pie(
         cx,
     );
 
+    // What the build finds missing is offered for install here, on the UI thread.
+    let (missing_tx, missing_rx) = smol::channel::bounded::<Vec<Requirement>>(1);
+    window
+        .spawn(cx, async move |cx| {
+            let Ok(missing) = missing_rx.recv().await else {
+                return;
+            };
+            let Some(platform) = TargetPlatform::host() else {
+                return;
+            };
+            let _ = cx.update(|window, cx| {
+                let name = t!("Notification.Title.PlayInEditor").to_string();
+                ui_build::show_missing_tools(platform, missing, name, window, cx)
+            });
+        })
+        .detach();
+
     let shared = shared_state.clone();
     editor_task_queue::global().submit(
         editor_task_queue::TaskDescription::new(
@@ -195,6 +214,7 @@ pub(crate) fn begin_pie(
                         view.clone(),
                         reload,
                         loaded_artifact.as_ref(),
+                        &missing_tx,
                         &task,
                     )
                 })
@@ -418,7 +438,7 @@ fn snapshot_streams(path: &Path) -> bool {
         .and_then(|json| serde_json::from_str::<Level>(&json).ok())
         .is_some_and(|level| {
             let mut objects = level.objects.iter();
-            StreamingSettings::of(&level.world_settings).is_some()
+            StreamingSettings::is_on(&level.world_settings)
                 || objects.any(|it| layers::named_in(&it.props).is_some())
         })
 }
@@ -503,6 +523,7 @@ fn build_pie_dylib(
     view: Option<LevelEditorCameraState>,
     reload: bool,
     loaded_artifact: Option<&(std::path::PathBuf, std::time::SystemTime)>,
+    missing_tools: &smol::channel::Sender<Vec<Requirement>>,
     task: &editor_task_queue::TaskContext,
 ) -> Result<PieStartRequest, String> {
     // A project whose gameplay is scripts plays on the engine the editor
@@ -596,6 +617,18 @@ fn build_pie_dylib(
     if task.is_cancelled() {
         return Err("Build cancelled".into());
     }
+    // Say what this machine lacks before Cargo fails in its own words.
+    if let Some(platform) = TargetPlatform::host() {
+        let missing = pulsar_platforms::missing_requirements(&TargetContext {
+            platform,
+            project_root: root,
+        });
+        if !missing.is_empty() {
+            let text = pulsar_platforms::missing_text(&missing);
+            let _ = missing_tools.try_send(missing);
+            return Err(text);
+        }
+    }
     task.report_progress(0.25, "Compiling game library");
     let output = std::process::Command::new("cargo")
         .args(["build", "--release", "--package", &project.play_package])
@@ -615,7 +648,9 @@ fn build_pie_dylib(
     if !output.status.success() {
         let stderr = String::from_utf8_lossy(&output.stderr);
         // Keep the message bounded — the full log is on stderr/tracing.
-        let tail: String = stderr.lines().rev().take(20).collect::<Vec<_>>().join("\n");
+        let mut last: Vec<&str> = stderr.lines().rev().take(20).collect();
+        last.reverse();
+        let tail = last.join("\n");
         return Err(format!("cargo build of the game library failed:\n{tail}"));
     }
 

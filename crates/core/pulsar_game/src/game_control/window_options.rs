@@ -42,6 +42,10 @@ pub struct WindowState {
     /// The picture's size in pixels.
     pub size: [u32; 2],
     pub vsync: bool,
+    /// The display is sent HDR.
+    pub hdr: bool,
+    /// The window is on a display that has HDR on.
+    pub hdr_available: bool,
 }
 
 /// How the game's first window is to stand ([`GameControl::set_window`]).
@@ -67,10 +71,31 @@ pub struct Display {
     pub sizes: Vec<[u32; 2]>,
 }
 
-/// [`WindowOptions::vsync`] while the project's present mode applies.
-const VSYNC_UNSET: u8 = 0;
-const VSYNC_OFF: u8 = 1;
-const VSYNC_ON: u8 = 2;
+/// On, off, or not chosen: the project's setting applies.
+#[derive(Default)]
+struct Choice(AtomicU8);
+
+impl Choice {
+    const UNSET: u8 = 0;
+    const OFF: u8 = 1;
+    const ON: u8 = 2;
+
+    fn set(&self, choice: Option<bool>) {
+        let value = match choice {
+            None => Self::UNSET,
+            Some(false) => Self::OFF,
+            Some(true) => Self::ON,
+        };
+        self.0.store(value, Ordering::SeqCst);
+    }
+
+    fn get(&self) -> Option<bool> {
+        match self.0.load(Ordering::SeqCst) {
+            Self::UNSET => None,
+            set => Some(set == Self::ON),
+        }
+    }
+}
 
 /// The part of the shared state that is about the window.
 #[derive(Default)]
@@ -80,7 +105,8 @@ pub(super) struct WindowOptions {
     /// The newest request, followed or not: what an options menu saves.
     chosen: Mutex<Option<WindowRequest>>,
     state: Mutex<Option<WindowState>>,
-    vsync: AtomicU8,
+    vsync: Choice,
+    hdr: Choice,
     /// Frames a second while the window has no focus; 0 for no cap of its own.
     unfocused_cap: AtomicU32,
     unfocused: AtomicBool,
@@ -110,13 +136,12 @@ impl GameControl {
         lock(&self.window_options().chosen).clone()
     }
 
-    /// Leave the window and vsync to the project from the next start: nothing
+    /// Leave the window, vsync and HDR to the project from the next start: nothing
     /// chosen so far is saved. The window stays as it is until then.
     pub(crate) fn forget_window_choices(&self) {
         *lock(&self.window_options().chosen) = None;
-        self.window_options()
-            .vsync
-            .store(VSYNC_UNSET, Ordering::SeqCst);
+        self.window_options().vsync.set(None);
+        self.window_options().hdr.set(None);
     }
 
     /// How the first window stands. `None` without a window.
@@ -127,16 +152,23 @@ impl GameControl {
     /// Show frames with the display's refresh, or as soon as they are done,
     /// over the project's `window.present_mode`.
     pub fn set_vsync(&self, on: bool) {
-        let vsync = if on { VSYNC_ON } else { VSYNC_OFF };
-        self.window_options().vsync.store(vsync, Ordering::SeqCst);
+        self.window_options().vsync.set(Some(on));
     }
 
     /// What the game set, or `None` while the project's setting applies.
     pub fn vsync(&self) -> Option<bool> {
-        match self.window_options().vsync.load(Ordering::SeqCst) {
-            VSYNC_UNSET => None,
-            set => Some(set == VSYNC_ON),
-        }
+        self.window_options().vsync.get()
+    }
+
+    /// Send an HDR display HDR or not, over the project's `window.hdr_output`.
+    /// It does nothing while the window's display has none.
+    pub fn set_hdr(&self, on: bool) {
+        self.window_options().hdr.set(Some(on));
+    }
+
+    /// What the game set, or `None` while the project's setting applies.
+    pub fn hdr(&self) -> Option<bool> {
+        self.window_options().hdr.get()
     }
 
     /// Cap the frame rate further while the window has no focus (0: no).
@@ -202,12 +234,17 @@ mod tests {
     fn the_window_is_the_projects_until_the_game_asks() {
         let control = GameControl::default();
         assert_eq!(control.vsync(), None);
+        assert_eq!(control.hdr(), None);
         assert_eq!(control.unfocused_frame_rate_cap(), 0);
         assert!(control.has_focus());
         control.clone().set_vsync(false);
         assert_eq!(control.vsync(), Some(false));
         control.clone().set_vsync(true);
         assert_eq!(control.vsync(), Some(true));
+        control.clone().set_hdr(true);
+        assert_eq!(control.hdr(), Some(true));
+        control.forget_window_choices();
+        assert_eq!((control.vsync(), control.hdr()), (None, None));
         control.clone().set_unfocused_frame_rate_cap(30);
         assert_eq!(control.unfocused_frame_rate_cap(), 30);
     }

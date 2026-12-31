@@ -21,6 +21,10 @@
 //!    world settings become the session's, and the next script phase starts
 //!    its scripts and roles and tells the game instance (`on_level_loaded`).
 //!
+//! A host that draws can cover all of this with a loading screen
+//! ([`TickLoop::set_loading_screen`], `loading`): then gameplay also waits for
+//! the assets of the new level.
+//!
 //! A saved game ([`TickLoop::load_game`]) is such a request too: its level is
 //! patched with the save on the worker, and between hydration and the start
 //! of gameplay the saved values are written onto it, on the same budget
@@ -61,6 +65,7 @@ use engine_backend::scene::{
 };
 use pulsar_content::ContentRoot;
 use pulsar_scenedb::{Entity, World};
+use pulsar_settings::project::Watch;
 use pulsar_solids::absent;
 
 use super::TickLoop;
@@ -71,6 +76,7 @@ use crate::save::sublevels::{self, Sublevel};
 use crate::save::{SaveStore, SlotInfo};
 use crate::zones::{Zone, ZoneMap};
 
+mod loading;
 mod pace;
 mod stages;
 mod streaming;
@@ -155,6 +161,11 @@ enum Stage {
     },
     /// What always stays is in the world; the cells around the start follow.
     Surroundings { incoming: Incoming },
+    /// The level is whole, behind the loading screen; its assets follow.
+    Assets {
+        incoming: Incoming,
+        wait: loading::AssetWait,
+    },
 }
 
 /// The level on its way into the world.
@@ -187,6 +198,10 @@ pub(crate) struct LevelFlow {
     last_error: Option<String>,
     /// The cells of the level in the world, when it streams.
     pub(super) streaming: Option<LevelStreaming>,
+    /// What is shown and told of the level on its way.
+    pub(super) loading: loading::Loading,
+    /// Of the project's settings about it, which may change while it plays.
+    streaming_settings: Option<Watch>,
     /// How fast the places it streams around move.
     paces: pace::Paces,
     /// Do as little as possible of a load in each tick.
@@ -207,9 +222,10 @@ impl LevelFlow {
         match self.stage {
             Stage::Idle => self.active && is_asked_for,
             Stage::Preparing { .. } => self.active,
-            Stage::Hydrating { .. } | Stage::Restoring { .. } | Stage::Surroundings { .. } => {
-                is_asked_for
-            }
+            Stage::Hydrating { .. }
+            | Stage::Restoring { .. }
+            | Stage::Surroundings { .. }
+            | Stage::Assets { .. } => is_asked_for,
         }
     }
 
@@ -387,7 +403,13 @@ fn prepare(
     prepared.read_classes();
     let layers = prepared.layers();
     let zone = shape.zone.as_ref();
+    if saved.is_some() || zone.is_some() {
+        // Both change the level's objects, and its cells are to stay the size
+        // they have in a new game.
+        prepared.settle_streaming_sizes();
+    }
     let part = zone.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
+    let part = part.transpose().map_err(|e| e.to_string())?;
     let part = part.unwrap_or_default();
     let mut gone = HashSet::new();
     if let Some(saved) = &mut saved {
@@ -572,7 +594,7 @@ impl TickLoop {
     /// played. `false`, and the world untouched, when nothing in it comes and
     /// goes.
     pub(crate) fn take_out_streaming_level(&mut self) -> bool {
-        let streams = StreamingSettings::of(self.world_roles.settings()).is_some()
+        let streams = StreamingSettings::is_on(self.world_roles.settings())
             || layers::are_named_in(&self.scene_store.read_traced().world);
         if !streams {
             return false;
@@ -704,6 +726,12 @@ impl TickLoop {
         let streaming = self.levels.streaming.take();
         let mut store = self.scene_store.write_traced();
         let world = &mut store.world;
+        // The next level starts running, also when a pause menu asked for it.
+        if let Some(presentation) =
+            pulsar_world_registry::pulsar_scene_model::presentation::get(world)
+        {
+            presentation.set_game_paused(false);
+        }
         if let Some(mut streaming) = streaming {
             let gone = streaming.end();
             events::tell(world, self.component_runtime.scope_mut(), &gone);

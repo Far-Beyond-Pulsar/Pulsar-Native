@@ -283,7 +283,7 @@ impl PluginManager {
                         }
                     })?;
 
-                engine_fs::virtual_fs::write_file(path, content.as_bytes()).map_err(|e| {
+                engine_fs::virtual_fs::save_file(path, content.as_bytes()).map_err(|e| {
                     PluginManagerError::FileCreationError {
                         path: path.to_path_buf(),
                         message: e.to_string(),
@@ -313,7 +313,7 @@ impl PluginManager {
                         }
                     })?;
 
-                engine_fs::virtual_fs::write_file(&marker_path, content.as_bytes()).map_err(
+                engine_fs::virtual_fs::save_file(&marker_path, content.as_bytes()).map_err(
                     |e| PluginManagerError::FileCreationError {
                         path: marker_path,
                         message: e.to_string(),
@@ -331,7 +331,7 @@ impl PluginManager {
                             if let Some(parent) = file_path.parent() {
                                 let _ = engine_fs::virtual_fs::create_dir_all(parent);
                             }
-                            engine_fs::virtual_fs::write_file(&file_path, content.as_bytes())
+                            engine_fs::virtual_fs::save_file(&file_path, content.as_bytes())
                                 .map_err(|e| PluginManagerError::FileCreationError {
                                     path: file_path,
                                     message: e.to_string(),

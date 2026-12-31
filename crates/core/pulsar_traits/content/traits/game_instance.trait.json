@@ -39,6 +39,33 @@
       "doc": "Called each time a level has loaded and its objects and roles have begun, with the level's project-relative path."
     },
     {
+      "name": "on_loading_progress",
+      "signature": {
+        "params": [
+          {
+            "name": "level",
+            "type": {
+              "kind": "Primitive",
+              "name": "String"
+            }
+          },
+          {
+            "name": "progress",
+            "type": {
+              "kind": "Primitive",
+              "name": "f32"
+            }
+          }
+        ],
+        "return": {
+          "kind": "Primitive",
+          "name": "()"
+        }
+      },
+      "defaultBody": "{}",
+      "doc": "Called while a level is on its way, each time more of it is loaded: with the level's project-relative path and a progress from 0 to 1. The last call has a progress of 1, also when the level could not be loaded. Nothing else of the game runs while the level comes into the world, so change the loading screen here."
+    },
+    {
       "name": "on_shutdown",
       "signature": {
         "params": [],
