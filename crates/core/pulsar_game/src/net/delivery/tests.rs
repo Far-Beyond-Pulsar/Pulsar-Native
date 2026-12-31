@@ -11,6 +11,8 @@ use pulsar_scenedb::cells::Range;
 
 use super::*;
 use crate::net::bot::Bot;
+use crate::net::grid::Grid;
+use crate::net::orders::News;
 
 /// The server's socket. Those who come from this machine come from `far`.
 struct Way {
@@ -40,9 +42,16 @@ struct Server {
     heard: Receiver<Heard>,
 }
 
-fn serve(far: Option<Ipv4Addr>) -> Server {
+fn settings() -> NetSettings {
     pulsar_settings::register_all_settings(engine_state::settings::global_config());
-    let settings = NetSettings::load();
+    NetSettings::load()
+}
+
+fn serve(far: Option<Ipv4Addr>) -> Server {
+    serve_with(far, settings())
+}
+
+fn serve_with(far: Option<Ipv4Addr>, settings: NetSettings) -> Server {
     let io = bind((Ipv4Addr::LOCALHOST, 0).into()).expect("a socket");
     let address = io.local_addr().expect("bound");
     let host = Host::new(Box::new(Way { io, far }), None, 60_000_000).expect("entropy");
@@ -286,4 +295,149 @@ fn who_joins_late_is_told_of_all_that_was_destroyed() {
         }
         told.len() == many
     });
+}
+
+/// Far from where a player is before they say anything, and from [`HOME`].
+const SHIP: [f64; 3] = [1000.0, 0.0, 0.0];
+const HOME: [f64; 3] = [-1000.0, 0.0, 0.0];
+
+/// A world with one ship in it.
+struct Sea {
+    server: Server,
+    grid: Grid,
+    tick: u32,
+}
+
+impl Sea {
+    fn new(settings: NetSettings) -> Self {
+        let mut grid = Grid::arena(&layout(settings.position_step, settings.cell_size));
+        let [x, y, z] = SHIP;
+        let lanes = [x, y, z, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0];
+        let placed = grid.set(1, LEVEL_FRAME, &mut None, &lanes);
+        assert_eq!(placed, Ok(()));
+        let mut sea = Self {
+            server: serve_with(None, settings),
+            grid,
+            tick: 0,
+        };
+        let made = Made {
+            net: 1,
+            spawn: ServerMessage::Spawn {
+                net: 1,
+                stable_id: "ship".into(),
+                name: String::new(),
+                class: String::new(),
+                copy_of: String::new(),
+                role: String::new(),
+                values: 0,
+                schema: 0,
+            },
+            everywhere: false,
+        };
+        sea.publish(News {
+            made: vec![made],
+            ..News::default()
+        });
+        sea
+    }
+
+    fn publish(&mut self, news: News) {
+        self.tick += 1;
+        let publication = Publication {
+            tick: self.tick,
+            frame: self.grid.publish().0,
+            news,
+            ..Publication::default()
+        };
+        let order = Order::Publish(Box::new(publication));
+        self.server.orders.send(order).expect("it runs");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+
+    /// Whether `bot` has the ship after a second, or as soon as it has.
+    fn shows(&mut self, bot: &mut Bot, character: Option<(u32, [f64; 3])>) -> bool {
+        let until = Instant::now() + Duration::from_secs(1);
+        while Instant::now() < until {
+            self.publish(News {
+                views: character.into_iter().collect(),
+                ..News::default()
+            });
+            bot.tick(self.server.now());
+            if bot.objects().next().is_some() {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// A player who is let in, and their number.
+    fn player(&self) -> (Bot, u32) {
+        let mut bot = self.server.bot();
+        self.server.until(5, "the player is known", |now| {
+            bot.tick(now);
+            let shown = self.server.shown.lock();
+            shown.who.iter().any(|(_, identity)| identity.is_some())
+        });
+        let number = self.server.shown.lock().who[0].0;
+        (bot, number)
+    }
+}
+
+#[test]
+fn a_player_without_a_character_sees_what_is_around_their_camera() {
+    let mut sea = Sea::new(settings());
+    let (mut bot, number) = sea.player();
+    bot.look_from(HOME);
+    assert!(!sea.shows(&mut bot, None));
+    bot.look_from(SHIP);
+    assert!(
+        !sea.shows(&mut bot, Some((number, HOME))),
+        "the character counts, not what the player says"
+    );
+    assert!(sea.shows(&mut bot, None));
+}
+
+#[test]
+fn a_project_can_keep_players_without_a_character_where_they_were() {
+    let mut sea = Sea::new(NetSettings {
+        free_view: false,
+        ..settings()
+    });
+    let (mut bot, number) = sea.player();
+    bot.look_from(SHIP);
+    assert!(!sea.shows(&mut bot, None), "nowhere yet");
+    assert!(!sea.shows(&mut bot, Some((number, HOME))));
+    assert!(!sea.shows(&mut bot, None), "still at home");
+    assert!(sea.shows(&mut bot, Some((number, SHIP))));
+}
+
+/// Who did not say who they are is told of nothing nearby.
+#[test]
+fn a_stranger_has_no_view() {
+    let mut sea = Sea::new(settings());
+    let mut client = sea.server.client();
+    let report = Report {
+        ack: Default::default(),
+        frame: LEVEL_FRAME,
+        view: SHIP,
+    };
+    let mut is_told = false;
+    let until = Instant::now() + Duration::from_secs(1);
+    while Instant::now() < until {
+        sea.publish(News::default());
+        let now = sea.server.now();
+        let mut events = Vec::new();
+        client.poll(now, &mut events);
+        client.send_state(&report.to_bytes(), now);
+        client.flush(now);
+        is_told |= events.iter().any(|event| match event {
+            Event::Message(HOST, bytes) => decode::<ServerMessage>(bytes)
+                .flatten()
+                .any(|message| matches!(message, ServerMessage::Spawn { .. })),
+            Event::State(..) => true,
+            _ => false,
+        });
+    }
+    assert_eq!(sea.server.players(), 1, "they are there");
+    assert!(!is_told);
 }
