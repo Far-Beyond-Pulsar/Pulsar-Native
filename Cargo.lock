@@ -21889,6 +21889,7 @@ dependencies = [
  "pulsar_findings",
  "pulsar_keyframes",
  "pulsar_localization",
+ "pulsar_mcp",
  "pulsar_movie",
  "pulsar_plugins",
  "pulsar_reflection",
