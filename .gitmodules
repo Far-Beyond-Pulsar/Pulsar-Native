@@ -212,3 +212,6 @@
 [submodule "crates/external/nebula"]
 	path = crates/external/nebula
 	url = https://github.com/Far-Beyond-Pulsar/Nebula.git
+[submodule "plugins/vendor/json"]
+	path = plugins/vendor/json
+	url = https://github.com/Far-Beyond-Pulsar/Plugin_JSON

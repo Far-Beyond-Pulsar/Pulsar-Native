@@ -57,6 +57,7 @@ portals_plugin = { workspace = true }
 post_plugin = { workspace = true }
 publisher_steam_plugin = { workspace = true }
 render_bps_plugin = { workspace = true, optional = true }
+json_plugin = { workspace = true, optional = true }
 rust_plugin = { workspace = true, optional = true }
 sequencer_plugin = { workspace = true }
 sky_plugin = { workspace = true }
@@ -125,6 +126,7 @@ editor = [
     "post_plugin/editor",
     "publisher_steam_plugin/editor",
     "dep:render_bps_plugin",
+    "dep:json_plugin",
     "dep:rust_plugin",
     "sequencer_plugin/editor",
     "sky_plugin/editor",
