@@ -107,6 +107,11 @@ pub trait Importer: Send + Sync {
         options: &OptionValues,
         previous: &Previous,
     ) -> Result<Imported, String>;
+    /// What the user can do about `problem`, an error of [`Self::import`].
+    /// `None` where this importer has nothing more to say than any has.
+    fn remedy(&self, _problem: &str) -> Option<String> {
+        None
+    }
     /// Make each `(slot, material)` the native asset's default material for
     /// that slot where it has none (what the user assigned stays): import
     /// companions' outputs. An importer whose assets have no material slots
