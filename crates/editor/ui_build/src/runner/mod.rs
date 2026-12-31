@@ -926,6 +926,7 @@ fn execute(
         match step {
             Step::RegenerateCoreProjectFiles => {
                 let synced = pulsar_project::sync(project_root)
+                    .and_then(pulsar_project::SyncReport::ready_to_build)
                     .map_err(|error| StepError::Failed(error.to_string()))?;
                 // The game is built without what these name: say so.
                 warnings.extend(synced.problems);

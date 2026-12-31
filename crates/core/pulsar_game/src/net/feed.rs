@@ -118,6 +118,7 @@ impl Feed {
             // They have players' connections, and certificates of their own.
             #[cfg(not(target_arch = "wasm32"))]
             Order::Browsers(_) => return None,
+            Order::Remove { .. } => return None,
             Order::Level { level, start, .. } => {
                 *self = Self {
                     level,

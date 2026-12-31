@@ -7,6 +7,7 @@ use std::sync::Arc;
 use crate::common::{int, Asm, Harness};
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use pulsar_script_vm::library::{ABI_SYMBOL, REGISTER_SYMBOL, SET_ALLOCATOR_SYMBOL};
 use pulsar_script_vm::{
     HostAllocator, Instr, LibraryError, LinkError, NativeLibraries, NativeRegistry, Origin, Param,
     Program, Type, Value,
@@ -157,6 +158,55 @@ fn non_libraries_are_rejected() {
         .load(&garbage, &mut NativeRegistry::new())
         .unwrap_err();
     assert!(matches!(err, LibraryError::Load { .. }), "{err}");
+}
+
+/// A library that another build of the engine made: it has the entry points,
+/// and all but the one that says so end the process.
+fn library_of_another_build(dir: &std::path::Path) -> PathBuf {
+    let name = |symbol: &[u8]| String::from_utf8(symbol.to_vec()).unwrap();
+    let code = format!(
+        "struct Registrar;\n\
+         #[no_mangle] pub fn {}() -> std::any::TypeId {{ std::any::TypeId::of::<Registrar>() }}\n\
+         #[no_mangle] pub fn {}() {{ std::process::abort() }}\n\
+         #[no_mangle] pub fn {}() {{ std::process::abort() }}\n",
+        name(ABI_SYMBOL),
+        name(SET_ALLOCATOR_SYMBOL),
+        name(REGISTER_SYMBOL),
+    );
+    let source = dir.join("other.rs");
+    let library = dir.join(format!("other{}", std::env::consts::DLL_SUFFIX));
+    std::fs::write(&source, code).unwrap();
+    let rustc = std::process::Command::new("rustc")
+        .args(["--edition=2021", "--crate-type=cdylib", "-o"])
+        .args([&library, &source])
+        .output()
+        .unwrap();
+    let said = String::from_utf8_lossy(&rustc.stderr);
+    assert!(rustc.status.success(), "{said}");
+    library
+}
+
+#[test]
+fn a_library_of_another_build_is_refused_before_it_registers() {
+    let dir = shadow_dir("other_build");
+    std::fs::create_dir_all(&dir).unwrap();
+    let other = library_of_another_build(&dir);
+    let mut registry = NativeRegistry::new();
+    let mut libraries = NativeLibraries::new(dir.join("shadow"));
+    let err = libraries.load(&other, &mut registry).unwrap_err();
+    assert!(matches!(err, LibraryError::AbiMismatch { .. }), "{err}");
+    assert_eq!(registry.len(), 0);
+
+    // One that takes the place of a library that is loaded leaves that one.
+    let library = dir.join(format!("game{}", std::env::consts::DLL_SUFFIX));
+    std::fs::copy(fixture_path(), &library).unwrap();
+    let id = libraries.load(&library, &mut registry).unwrap();
+    std::fs::copy(&other, &library).unwrap();
+    let err = libraries.reload(id, &mut registry).unwrap_err();
+    assert!(matches!(err, LibraryError::AbiMismatch { .. }), "{err}");
+    let program = doubling_module().link(&registry);
+    let doubled = Harness::new().run(&program, "double", &[int(21)]);
+    assert_eq!(doubled.unwrap(), int(42));
 }
 
 static COUNTED_ALLOCS: AtomicUsize = AtomicUsize::new(0);

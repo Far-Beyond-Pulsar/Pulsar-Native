@@ -93,6 +93,8 @@ mod component_status;
 pub use component_status::{component_status_watch, ComponentStatus, ComponentStatusRegistration};
 mod component_warnings;
 pub use component_warnings::{component_warning_check, ComponentWarningRegistration};
+mod object_references;
+pub use object_references::{rename_object_references, ObjectReferenceRegistration};
 mod gpu_mirror;
 /// The reflected type of the input mode pin.
 pub mod graphics_pins;

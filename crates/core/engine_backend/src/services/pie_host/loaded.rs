@@ -161,10 +161,12 @@ pub(super) unsafe fn entry_points(
     entry
 }
 
-/// Joins a new copy to this process and resolves what the editor calls.
+/// Joins a new copy to this process and resolves what the editor calls. Of a
+/// library of another version nothing but its version is called.
 unsafe fn connect(library: &Library) -> Result<EntryPoints, String> {
-    loader::attach_host_runtimes(library)?;
+    // First: what the runtimes hand over has the layout of this version.
     loader::check_abi_version(library)?;
+    loader::attach_host_runtimes(library)?;
     loader::resolve_entry_points(library)
 }
 
@@ -334,6 +336,58 @@ mod tests {
         assert_eq!(std::fs::read(&copy).unwrap(), b"rebuilt");
         assert_eq!(build, Build::of(&dylib).unwrap());
         remove(&copy);
+    }
+
+    /// Every other entry point of the library ends the process.
+    #[test]
+    fn a_library_of_another_version_is_asked_only_for_its_version() {
+        let dir = tempfile::tempdir().unwrap();
+        let build = |version: u64| {
+            let name = |symbol: &[u8]| {
+                let symbol = symbol.strip_suffix(b"\0").unwrap_or(symbol);
+                String::from_utf8(symbol.to_vec()).unwrap()
+            };
+            let mut code = format!(
+                "#[no_mangle] pub extern \"C\" fn {}() -> u64 {{ {version} }}\n",
+                name(pulsar_pie_abi::SYM_ABI_VERSION)
+            );
+            for symbol in [
+                parking_lot_core::ATTACH_SYMBOL.as_bytes(),
+                helio_core::runtime::ATTACH_SYMBOL.as_bytes(),
+                engine_fs::virtual_fs::mounts::ATTACH_SYMBOL.as_bytes(),
+                pulsar_pie_abi::SYM_INIT,
+            ] {
+                let symbol = name(symbol);
+                code.push_str(&format!(
+                    "#[no_mangle] pub extern \"C\" fn {symbol}() {{ std::process::abort() }}\n"
+                ));
+            }
+            let source = dir.path().join(format!("v{version}.rs"));
+            let library = dir
+                .path()
+                .join(format!("v{version}.{}", std::env::consts::DLL_EXTENSION));
+            std::fs::write(&source, code).unwrap();
+            let rustc = std::process::Command::new("rustc")
+                .args(["--edition=2021", "--crate-type=cdylib", "-o"])
+                .args([&library, &source])
+                .output()
+                .unwrap();
+            let said = String::from_utf8_lossy(&rustc.stderr);
+            assert!(rustc.status.success(), "{said}");
+            library
+        };
+        let current = pulsar_pie_abi::PIE_ABI_VERSION;
+        for (version, advice) in [
+            (current - 1, "Rebuild the project"),
+            (current + 1, "Update"),
+        ] {
+            // SAFETY: the library just built has no initializers of its own.
+            let library = unsafe { Library::new(build(version)) }.unwrap();
+            // SAFETY: as above; it is kept until the end of the test.
+            let refused = unsafe { connect(&library) }.err().expect("refused");
+            assert!(refused.contains(&format!("v{version}")), "{refused}");
+            assert!(refused.contains(advice), "{refused}");
+        }
     }
 
     #[test]
