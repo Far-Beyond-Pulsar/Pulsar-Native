@@ -15689,7 +15689,9 @@ version = "0.1.0"
 name = "pulsar_std"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "chrono",
+ "crc32fast",
  "engine_fs",
  "getrandom 0.4.4",
  "pulsar_macros",
@@ -15697,8 +15699,12 @@ dependencies = [
  "pulsar_script_vm",
  "rand 0.10.5",
  "scenedb_api",
+ "serde_json",
  "tracing",
  "tracing-appender",
+ "twox-hash",
+ "url",
+ "uuid",
 ]
 
 [[package]]
@@ -16210,6 +16216,7 @@ dependencies = [
  "objc2-io-surface",
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
+ "objc2-uniform-type-identifiers 0.3.2",
  "object 0.37.3",
  "object 0.39.1",
  "once_cell",
@@ -16250,7 +16257,6 @@ dependencies = [
  "png",
  "polling",
  "pollster 0.2.5",
- "pollster 0.4.0",
  "pollster 1.0.3",
  "polycool",
  "portable-atomic",
@@ -16312,7 +16318,7 @@ dependencies = [
  "regex-syntax",
  "renderdoc-sys",
  "resvg",
- "rfd 0.17.2",
+ "rfd 0.18.0",
  "rgb",
  "ropey 2.0.0-beta.1",
  "roxmltree",
