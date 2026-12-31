@@ -95,6 +95,29 @@ fn push_notification(note: serde_json::Value) {
     NOTIFICATIONS.lock().push_back(note);
 }
 
+/// Whether `note` comes from a home server of the person it is said to be from.
+/// The relay knows only which server sent it, and that server could name
+/// anybody; a person's friends list names their home servers.
+fn is_from_their_home(note: &serde_json::Value, home_servers: &[String]) -> bool {
+    let from = note.get("from_home_server").and_then(|from| from.as_str());
+    let from = from.map(|from| from.trim_end_matches('/'));
+    let mut servers = home_servers.iter();
+    from.is_some_and(|from| servers.any(|server| server.trim_end_matches('/') == from))
+}
+
+/// Keep `note` when its sender's friends list says that it can be theirs. This
+/// asks GitHub: not on a thread that waits for anything else.
+fn check_and_push(note: serde_json::Value) {
+    let Some(from) = note.get("from_username").and_then(|from| from.as_str()) else {
+        return;
+    };
+    match gist_storage::read_engine_friends_file_meta(from) {
+        Ok(servers) if is_from_their_home(&note, &servers) => push_notification(note),
+        Ok(_) => tracing::warn!("[NotificationListener] not from a home server of {from}: dropped"),
+        Err(error) => tracing::warn!("[NotificationListener] cannot check {from}: {error:?}"),
+    }
+}
+
 fn notifications_ws_url(home_server: &str) -> String {
     let ws_url = format!(
         "{}/api/v1/notifications/ws",
@@ -166,7 +189,10 @@ async fn connect_and_listen(ws_url: &str, token: &str, username: &str) -> Result
             Message::Text(text) => {
                 if let Ok(note) = serde_json::from_str::<serde_json::Value>(&text) {
                     tracing::info!("[NotificationListener] received notification: {:?}", note);
-                    push_notification(note);
+                    let checked = tokio::task::spawn_blocking(move || check_and_push(note));
+                    if let Err(error) = checked.await {
+                        tracing::warn!("[NotificationListener] check failed: {error}");
+                    }
                 }
             }
             Message::Close(_) | Message::Ping(_) | Message::Pong(_) => {}
@@ -192,6 +218,25 @@ mod tests {
             notifications_ws_url("http://relay.test:8080"),
             "ws://relay.test:8080/api/v1/notifications/ws"
         );
+    }
+
+    #[test]
+    fn a_notification_comes_from_a_home_server_of_its_sender() {
+        let homes = [
+            "https://relay.test/".to_owned(),
+            "https://b.test".to_owned(),
+        ];
+        let from = |server| serde_json::json!({ "from_home_server": server });
+        assert!(is_from_their_home(
+            &from(Some("https://relay.test")),
+            &homes
+        ));
+        assert!(!is_from_their_home(
+            &from(Some("https://other.test")),
+            &homes
+        ));
+        assert!(!is_from_their_home(&from(None), &homes));
+        assert!(!is_from_their_home(&from(Some("https://relay.test")), &[]));
     }
 
     #[test]
