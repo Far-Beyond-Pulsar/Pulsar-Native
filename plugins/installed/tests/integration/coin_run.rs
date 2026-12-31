@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use installed_plugins as _;
+use installed_plugins::audio_plugin::audio_component::system;
 
 use engine_backend::scene::{attachments, hierarchy_transform, SceneWorldExt, Transform};
 use installed_plugins::gameplay_plugin::health::HealthComponent;
@@ -49,6 +50,8 @@ const RESUME: &[u32] = &[1, 28, 29, 31];
 const SAVE: &[u32] = &[1, 28, 29, 33];
 const LOAD: &[u32] = &[1, 28, 29, 35];
 const SLOT_1: &[u32] = &[1, 42, 43, 45];
+const REPLACE: &[u32] = &[1, 55, 56, 59];
+const KEEP: &[u32] = &[1, 55, 56, 61];
 /// The `P` key (`pulsar_events::keycodes`).
 const PAUSE_KEY: i64 = 34;
 
@@ -68,9 +71,18 @@ struct Seen {
     menu_input: bool,
     pause_menu: bool,
     slots_menu: bool,
+    replace_menu: bool,
+    slot_1: String,
+    replace_detail: String,
+    /// When the save in slot 1 was made.
+    saved: Option<std::time::SystemTime>,
     pause_status: String,
     paused: bool,
     vsync: Option<bool>,
+    /// The sounds that are playing.
+    sounds: usize,
+    /// How the last coin is turned, while it lies there.
+    coin_turn: Option<[f64; 3]>,
 }
 
 fn see(game: &TickLoop) -> Seen {
@@ -93,9 +105,19 @@ fn see(game: &TickLoop) -> Seen {
         seen.options_menu = shows("Options");
         seen.pause_menu = shows("Pause");
         seen.slots_menu = shows("Slots");
-        let status = menu.parameter_value("PauseStatus", ValueClass::Text);
-        seen.pause_status = status.as_str().unwrap_or_default().to_owned();
+        seen.replace_menu = shows("Confirm");
+        let text = |name: &str| {
+            let value = menu.parameter_value(name, ValueClass::Text);
+            value.as_str().unwrap_or_default().to_owned()
+        };
+        seen.pause_status = text("PauseStatus");
+        seen.slot_1 = text("Slot1");
+        seen.replace_detail = text("ConfirmDetail");
     }
+    seen.saved = game.save_store().and_then(|saves| {
+        let file = std::fs::metadata(saves.dir().join("slot1.save"));
+        file.and_then(|file| file.modified()).ok()
+    });
     seen.paused = presentation::get(world).is_some_and(|p| p.game_paused());
     if let Some(pawn) = driver.role_entity(PLAYER_CHARACTER_ROLE) {
         if driver.possessed_pawn() == Some(pawn) {
@@ -130,6 +152,14 @@ fn see(game: &TickLoop) -> Seen {
         seen.coins_text = text("Coins");
         seen.message = text("Message");
     }
+    seen.sounds = system::stats(game.session().scope()).map_or(0, |stats| stats.playing);
+    let store = game.scene_store.read();
+    seen.coin_turn = store
+        .world
+        .entity_for("coin_5")
+        .and_then(|coin| store.world.get::<Transform>(coin))
+        .map(|transform| transform.load().rotation.map(f64::from));
+    drop(store);
     seen
 }
 
@@ -274,6 +304,9 @@ fn playthrough() -> Vec<Step> {
                 && (now.position[2] - START[1]).abs() < 0.5
         }),
         step("the new character stands", None, 30, |_, _| true),
+        step("the coins turn", None, 10, |now, before| {
+            now.coin_turn.is_some() && now.coin_turn != before.coin_turn
+        }),
     ];
     steps.extend(pause_and_resume());
     for (index, coin) in COINS.into_iter().enumerate() {
@@ -281,17 +314,40 @@ fn playthrough() -> Vec<Step> {
         steps.push(step(
             format!("coin {count}"),
             Some(coin),
-            10,
-            move |now, _| now.coins == count && now.coins_text == format!("Coins {count} / 5"),
+            // The first coin's sound is asked for before it has ended.
+            if count == 1 { 0 } else { 10 },
+            move |now, _| {
+                now.coins == count
+                    && now.coins_text == format!("Coins {count} / 5")
+                    && (count != 1 || now.sounds > 0)
+            },
         ));
         if count == 2 {
             steps.extend([
                 tap("pause to save", PAUSE_KEY, |now, _| {
                     now.paused && now.pause_menu
                 }),
-                press("the slots open", SAVE, |now, _| now.slots_menu),
+                press("the slots open", SAVE, |now, _| {
+                    now.slots_menu && now.slot_1 == "Slot 1: empty"
+                }),
                 press("the game is saved", SLOT_1, |now, _| {
                     now.pause_menu && now.pause_status == "Game saved."
+                }),
+                press("the slots open again", SAVE, |now, _| {
+                    now.slots_menu && now.slot_1.ends_with(" 0 min played")
+                }),
+                press("replacing a save asks first", SLOT_1, |now, before| {
+                    now.replace_menu
+                        && !now.slots_menu
+                        && now.saved == before.saved
+                        && before.slot_1 == now.replace_detail.replace("It holds", "Slot 1:")
+                }),
+                press("the save is kept", KEEP, |now, before| {
+                    now.slots_menu && !now.replace_menu && now.saved == before.saved
+                }),
+                press("it asks again", SLOT_1, |now, _| now.replace_menu),
+                press("the save is replaced", REPLACE, |now, before| {
+                    now.pause_menu && now.pause_status == "Game saved." && now.saved > before.saved
                 }),
                 press("resume after saving", RESUME, |now, _| !now.paused),
             ]);

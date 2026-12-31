@@ -61,6 +61,11 @@ pub enum HostRequest {
     SaveGraphicsOptions,
     /// Save the game to this slot.
     SaveGame(String),
+    /// Save the game to this slot every so many seconds; 0 stops it.
+    Autosave {
+        slot: String,
+        seconds: u32,
+    },
     /// Load the game saved in this slot.
     LoadGame(String),
     /// Delete the save in this slot.
@@ -84,6 +89,14 @@ pub enum HostRequest {
     },
     /// End the session and go on alone in this level.
     LeaveSession(String),
+    /// Have a player leave (`TickLoop::remove_player`).
+    RemovePlayer {
+        player: i64,
+        reason: String,
+        for_good: bool,
+    },
+    /// Let the player with this identity in again.
+    AllowPlayer(String),
     /// Look for games to join (`TickLoop::find_sessions`).
     FindSessions,
     /// Let the player choose whom to invite (`TickLoop::invite_friends`).

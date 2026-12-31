@@ -6,6 +6,7 @@ use pulsar_game::prelude::TickLoop;
 fn main() {
     let log = pulsar_game::log::start();
     pulsar_game::standalone::set_game_version("4.5.6");
+    pulsar_game::standalone::set_engine_version("1.2.3 (abcdef)");
     let code = pulsar_game::standalone::run(setup);
     drop(log);
     std::process::exit(code);

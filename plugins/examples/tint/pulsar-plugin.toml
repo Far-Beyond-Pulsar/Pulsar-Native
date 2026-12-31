@@ -1,0 +1,11 @@
+# The example plugin: one component, one render pass and one entry of the editor. README.md goes
+# through it.
+id = "example.tint"
+name = "Example: Screen Tint"
+description = "Mixes a colour into the picture. The smallest plugin with a component, a render pass and an editor entry"
+root = "tint_example_plugin"
+provides = [
+    { id = "example.tint.classes", kind = "class", members = ["ScreenTintComponent"], version = 1 },
+    { id = "example.tint.api", kind = "api", members = ["tint_example_api"], version = 1 },
+]
+requires = []

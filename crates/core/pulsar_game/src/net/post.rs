@@ -17,7 +17,6 @@ use super::orders::{Heard, Order, Speech};
 use super::protocol::{read_asks, MAX_CALL};
 use super::server::Server;
 use super::{NetSession, NetSettings, Side};
-use crate::clock::Instant;
 use crate::logs::rules::Says;
 use crate::tick::TickLoop;
 use crate::zones::links::{decode, encode, End, Event, Links};
@@ -159,7 +158,11 @@ impl TickLoop {
         let servers = map.zones().map(|zone| (zone, map.address(zone).to_owned()));
         let others = called_by(me, servers.collect());
         let links = Links::new(End::Zone(me.0), secret, Some(listen), others);
-        let links = links.map_err(|error| ServeZoneError::Listen(listen.to_owned(), error))?;
+        let mut links = links.map_err(|error| ServeZoneError::Listen(listen.to_owned(), error))?;
+        if let Some(driver) = &self.scripts {
+            let driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            links = links.running(driver.runs());
+        }
         let Post {
             orders,
             heard,
@@ -179,7 +182,7 @@ impl TickLoop {
                 server: Box::new(server),
                 dedicated: true,
             },
-            started: Instant::now(),
+            started: pulsar_net::clock::now(),
             told: super::session::Told::Nothing,
             was_playing: None,
             online: None,

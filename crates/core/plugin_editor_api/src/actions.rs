@@ -34,3 +34,10 @@ pub struct RevealAsset {
     pub path: PathBuf,
     pub project_root: Option<PathBuf>,
 }
+
+/// Open a file in the editor its type has.
+#[derive(gpui::Action, Clone, Debug, PartialEq, Eq, serde::Deserialize, schemars::JsonSchema)]
+#[action(namespace = pulsar_app)]
+pub struct OpenFile {
+    pub path: PathBuf,
+}

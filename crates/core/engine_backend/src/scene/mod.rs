@@ -79,6 +79,7 @@ pub mod texture_resize;
 pub mod tool_handle;
 // Relinking components when the file index changes what carries an asset id.
 pub mod asset_links;
+pub mod asset_users;
 // The host half of GPU texture-demand feedback (read back, decode, submit).
 #[cfg(feature = "render")]
 pub mod texture_demand_feedback;
@@ -86,9 +87,9 @@ pub mod texture_demand_feedback;
 #[cfg(feature = "render")]
 pub use helio_bridge::{
     ensure_gpu_mirror, environment_join, first_fixed_in_group, hierarchy_resolve,
-    hierarchy_resolve_keys, object_join_context, respond_to_low_memory, row_join_keys, scene_join,
-    ObjectJoinContext, ObjectJoinRegistration, SceneRowsRegistration, SpaceProducer,
-    SpaceProducerRegistration, SpaceSync, SpaceTable, NO_OWNER_BOUNDS,
+    hierarchy_resolve_keys, install_derived_cache, object_join_context, respond_to_low_memory,
+    row_join_keys, scene_join, ObjectJoinContext, ObjectJoinRegistration, SceneRowsRegistration,
+    SpaceProducer, SpaceProducerRegistration, SpaceSync, SpaceTable, NO_OWNER_BOUNDS,
 };
 #[cfg(feature = "render")]
 pub mod post_baseline;

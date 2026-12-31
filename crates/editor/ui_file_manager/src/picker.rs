@@ -83,7 +83,11 @@ pub(crate) struct EntryAccess {
 }
 
 impl PickerMode {
-    fn new(options: Options, completion: Completion, address: Entity<InputState>) -> Self {
+    pub(crate) fn new(
+        options: Options,
+        completion: Completion,
+        address: Entity<InputState>,
+    ) -> Self {
         Self {
             options,
             places: places::Sidebar::default(),

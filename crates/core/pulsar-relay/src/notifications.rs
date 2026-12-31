@@ -2,15 +2,26 @@
 //!
 //! Provides:
 //! - GitHub token verification (POST /api/v1/auth/github)
-//! - Notification storage and delivery (POST/GET /api/v1/notifications)
+//! - Notification storage and delivery (GET /api/v1/notifications)
 //! - WebSocket push for online users
+//!
+//! A relay knows only the people who sign in to it, so somebody's
+//! notifications go out through their own home server
+//! (POST /api/v1/notifications/relay). It keeps the notification under an id
+//! nobody can guess, and tells the other relay that id
+//! (POST /api/v1/notifications). The other relay fetches the notification from
+//! the home server by it (GET /api/v1/notifications/sent/{id}), and takes what
+//! that answers, not what it was told. So `from_home_server` of a notification
+//! is always a server that said the sender is signed in there. Whether it is
+//! that person's home server only their friends list says: the editor compares
+//! them (`friends_engine::notification_listener`).
 
 use anyhow::{Context, Result};
 use axum::extract::ws::{Message, WebSocket};
 use dashmap::DashMap;
 use futures_util::{SinkExt, StreamExt};
 use serde::{Deserialize, Serialize};
-use std::net::{IpAddr, Ipv4Addr};
+use std::net::{IpAddr, Ipv4Addr, SocketAddr};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
@@ -18,8 +29,8 @@ use tokio::sync::mpsc;
 /// A home server another relay runs: a public `https://` origin. The relay
 /// posts to this address on a caller's behalf, so a loopback, private or
 /// link-local target would turn it into a probe of its own network (cloud
-/// metadata services included). Name resolution happens later, so a public
-/// name that resolves to a private address is not caught here.
+/// metadata services included). What a name resolves to is checked when it is
+/// used ([`client_for`]).
 fn validated_home_server(url: &str) -> Result<reqwest::Url> {
     let parsed = reqwest::Url::parse(url.trim()).context("invalid home server URL")?;
     if parsed.scheme() != "https" {
@@ -79,6 +90,49 @@ fn is_public_v4(ip: Ipv4Addr) -> bool {
         || ietf_protocol_assignments)
 }
 
+/// A client for requests to `server`, which somebody else named. It goes only to
+/// the public addresses the name has now, and follows no redirect.
+async fn client_for(server: &reqwest::Url) -> Result<reqwest::Client> {
+    let mut client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(10))
+        .redirect(reqwest::redirect::Policy::none())
+        .user_agent("Pulsar-Relay/1.0");
+    if let Some(name) = server.domain() {
+        let port = server.port_or_known_default().unwrap_or(443);
+        let addresses = tokio::net::lookup_host((name, port)).await;
+        let addresses: Vec<SocketAddr> = addresses.context("unknown home server")?.collect();
+        if addresses.is_empty() || !addresses.iter().all(|at| is_public_ip(at.ip())) {
+            anyhow::bail!("home server must be a public address");
+        }
+        client = client.resolve_to_addrs(name, &addresses);
+    }
+    client.build().context("Failed to build HTTP client")
+}
+
+/// The address of `path` on `server`, whatever path that has itself.
+fn address_on(server: &reqwest::Url, path: &str) -> String {
+    format!("{}/{path}", server.as_str().trim_end_matches('/'))
+}
+
+/// The body of an answer that is no longer than any notification.
+async fn short_body(mut answer: reqwest::Response) -> Result<Vec<u8>> {
+    let mut body = Vec::new();
+    while let Some(chunk) = answer.chunk().await? {
+        body.extend_from_slice(&chunk);
+        if body.len() > MAX_BYTES {
+            anyhow::bail!("the answer is too long");
+        }
+    }
+    Ok(body)
+}
+
+/// The most bytes a notification of another relay may have.
+const MAX_BYTES: usize = 8 * 1024;
+/// Notifications kept for somebody who is not connected; the oldest go first.
+const MAX_PENDING: usize = 100;
+/// People for whom notifications are kept.
+const MAX_RECIPIENTS: usize = 50_000;
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct GitHubAuthRequest {
     pub token: String,
@@ -119,12 +173,41 @@ pub struct PushNotificationRequest {
     pub target_home_server: String,
 }
 
+impl PushNotificationRequest {
+    fn message(&self) -> String {
+        let from = &self.from_username;
+        match self.notification_type {
+            NotificationType::FriendRequest => format!("{from} sent you a friend request"),
+            NotificationType::FriendRequestAccepted => {
+                format!("{from} accepted your friend request")
+            }
+            NotificationType::FriendRequestDeclined => {
+                format!("{from} declined your friend request")
+            }
+            NotificationType::SessionInvite => {
+                format!("{from} wants to start a session with you")
+            }
+        }
+    }
+}
+
+/// Says that a notification waits at a home server.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NotificationWaits {
+    pub id: String,
+    pub from_home_server: String,
+}
+
 /// In-memory notification store, keyed by recipient GitHub username.
 pub struct NotificationStore {
     notifications: DashMap<String, Vec<Notification>>,
     verified_users: DashMap<String, VerifiedUser>,
     /// WebSocket connections per recipient username.
     connected_users: DashMap<String, Vec<mpsc::UnboundedSender<Notification>>>,
+    /// Notifications on their way to another relay, by id, until it answers.
+    sent: DashMap<String, Notification>,
+    /// Which servers it talks to; also those of this machine in tests.
+    pub(crate) home_server: fn(&str) -> Result<reqwest::Url>,
 }
 
 #[derive(Debug, Clone)]
@@ -138,6 +221,8 @@ impl NotificationStore {
             notifications: DashMap::new(),
             verified_users: DashMap::new(),
             connected_users: DashMap::new(),
+            sent: DashMap::new(),
+            home_server: validated_home_server,
         }
     }
 
@@ -258,11 +343,18 @@ impl NotificationStore {
         );
 
         // Store in-memory for HTTP poll fallback
-        let queue_len = {
+        let is_new = !self.notifications.contains_key(&notification.to_username);
+        let queue_len = if is_new && self.notifications.len() >= MAX_RECIPIENTS {
+            tracing::warn!("Notifications wait for too many people: one is not kept");
+            0
+        } else {
             let mut entries = self
                 .notifications
                 .entry(notification.to_username.clone())
                 .or_default();
+            if entries.len() >= MAX_PENDING {
+                entries.remove(0);
+            }
             entries.push(notification.clone());
             entries.len()
         };
@@ -314,33 +406,45 @@ impl NotificationStore {
         notes
     }
 
+    /// Deliver a notification of somebody who is signed in here: at once when
+    /// this is the target's home server too, else through that.
     pub async fn relay_notification(&self, req: &PushNotificationRequest) -> Result<()> {
-        let client = reqwest::Client::builder()
-            .timeout(Duration::from_secs(10))
-            .user_agent("Pulsar-Relay/1.0")
-            .build()
-            .context("Failed to build HTTP client")?;
-
         let now = SystemTime::now()
             .duration_since(UNIX_EPOCH)
             .map_or(0, |d| d.as_secs());
-        let body = serde_json::json!({
-            "id": format!("relay-{}-{}-{}", req.from_username, req.target_username, now),
-            "notification_type": req.notification_type,
-            "from_username": req.from_username,
-            "to_username": req.target_username,
-            "from_home_server": req.from_home_server,
-            "message": format!("{} sent you a friend request", req.from_username),
-            "created_at": now,
-        });
-
-        let target = validated_home_server(&req.target_home_server)?;
-        let target_url = format!(
-            "{}/api/v1/notifications",
-            target.as_str().trim_end_matches('/')
-        );
-
-        let resp = client.post(&target_url).json(&body).send().await;
+        let from = req.from_home_server.as_deref();
+        let from = from.context("the sender has no home server")?;
+        let notification = Notification {
+            id: uuid::Uuid::new_v4().to_string(),
+            notification_type: req.notification_type.clone(),
+            from_username: req.from_username.clone(),
+            to_username: req.target_username.clone(),
+            from_home_server: Some(from.to_owned()),
+            message: req.message(),
+            created_at: now,
+        };
+        let same = |a: &str, b: &str| a.trim_end_matches('/') == b.trim_end_matches('/');
+        if same(from, &req.target_home_server) {
+            self.push_notification(notification);
+            return Ok(());
+        }
+        let target = (self.home_server)(&req.target_home_server)?;
+        let waits = NotificationWaits {
+            id: notification.id.clone(),
+            from_home_server: from.to_owned(),
+        };
+        let client = client_for(&target).await?;
+        // Taken back also when the request is dropped meanwhile.
+        struct Sent<'a>(&'a NotificationStore, &'a str);
+        impl Drop for Sent<'_> {
+            fn drop(&mut self) {
+                self.0.sent.remove(self.1);
+            }
+        }
+        self.sent.insert(waits.id.clone(), notification);
+        let _sent = Sent(self, &waits.id);
+        let target_url = address_on(&target, "api/v1/notifications");
+        let resp = client.post(&target_url).json(&waits).send().await;
 
         // What the other server answered stays in the log: echoing it would
         // let a caller use this endpoint to map which hosts answer.
@@ -357,6 +461,27 @@ impl NotificationStore {
         }
     }
 
+    /// The notification `id` that is on its way to another relay.
+    pub fn sent(&self, id: &str) -> Option<Notification> {
+        self.sent.get(id).map(|sent| sent.clone())
+    }
+
+    /// Fetch a notification from the home server it is said to wait at, and
+    /// deliver it. What that server says is true of its own users only, so the
+    /// notification is given its name.
+    pub async fn fetch_notification(&self, waits: &NotificationWaits) -> Result<()> {
+        let id = uuid::Uuid::parse_str(&waits.id).context("not the id of a notification")?;
+        let from = (self.home_server)(&waits.from_home_server)?;
+        let url = address_on(&from, &format!("api/v1/notifications/sent/{id}"));
+        let answer = client_for(&from).await?.get(url).send().await?;
+        let answer = short_body(answer.error_for_status()?).await?;
+        let mut notification: Notification = serde_json::from_slice(&answer)?;
+        notification.id = id.to_string();
+        notification.from_home_server = Some(waits.from_home_server.clone());
+        self.push_notification(notification);
+        Ok(())
+    }
+
     /// Handle an incoming WebSocket connection for notifications.
     /// Expects a GitHub token as the first text message for authentication.
     pub async fn handle_websocket(self: Arc<Self>, mut ws: WebSocket) {
@@ -366,8 +491,9 @@ impl NotificationStore {
                 tracing::info!("[NotificationWS] received auth token ({} chars)", t.len());
                 t
             }
-            Some(Ok(other)) => {
-                tracing::warn!("[NotificationWS] expected text token, got {:?}", other);
+            // Not what it holds: that may be the token in another frame type.
+            Some(Ok(_)) => {
+                tracing::warn!("[NotificationWS] expected a text token, got another frame");
                 return;
             }
             Some(Err(e)) => {
@@ -542,6 +668,40 @@ mod home_server_tests {
                 validated_home_server(url).is_err(),
                 "{url} should be rejected"
             );
+        }
+    }
+}
+
+#[cfg(test)]
+mod delivery_tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn a_name_of_a_private_address_is_not_asked() {
+        let own = reqwest::Url::parse("https://localhost/").unwrap();
+        assert!(client_for(&own).await.is_err());
+    }
+
+    #[test]
+    fn only_so_much_is_kept_for_one_person() {
+        let store = NotificationStore::new();
+        for number in 0..MAX_PENDING + 3 {
+            store.push_notification(note(&number.to_string()));
+        }
+        let kept = store.take_notifications("bob");
+        assert_eq!(kept.len(), MAX_PENDING);
+        assert_eq!(kept[0].id, "3", "the oldest went");
+    }
+
+    fn note(id: &str) -> Notification {
+        Notification {
+            id: id.into(),
+            notification_type: NotificationType::FriendRequest,
+            from_username: "ann".into(),
+            to_username: "bob".into(),
+            from_home_server: None,
+            message: String::new(),
+            created_at: 0,
         }
     }
 }

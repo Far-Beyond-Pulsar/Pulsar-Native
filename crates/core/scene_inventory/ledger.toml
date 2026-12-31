@@ -104,6 +104,18 @@ status = "verified"
 
 
 [[class]]
+name = "LevelStreamingComponent"
+category = "Gameplay"
+world_registered = true
+own_gpu_columns = false
+owner = "pulsar_class::streaming_rule"
+disposition = "non-render: whether an object of a class may leave a level that streams (docs/public/docs/engine-dev/scene-data/level-streaming.md)"
+target_contract = "Phase 3; 02-typed-reflection-and-writes.md"
+test = "crates/core/pulsar_class/src/streaming_rule.rs (an_object_stays_unless_its_enabled_component_says_otherwise)"
+status = "verified"
+
+
+[[class]]
 name = "SubLevelDisplayComponent"
 category = "Level"
 world_registered = true

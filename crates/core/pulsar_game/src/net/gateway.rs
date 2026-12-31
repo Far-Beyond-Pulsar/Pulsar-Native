@@ -17,10 +17,12 @@ use parking_lot::Mutex;
 use pulsar_scenedb::cells::{Fanout, Range};
 
 use super::delivery::{Delivery, Shown};
+use super::door::{Command, Door};
 use super::feed::ZoneSays;
 use super::merge::Merge;
 use super::orders::{Heard, Order};
-use super::{layout, NetSettings, ServerStats};
+use super::refused::RefusedPlayers;
+use super::{layout, NetSettings, PlayerLoad, ServerStats};
 use crate::clock::Instant;
 use crate::zones::desk::{Desk, Told};
 use crate::zones::links::{decode, encode, End, Event, Links};
@@ -95,6 +97,7 @@ pub struct Gateway {
     zones: HashMap<Zone, String>,
     /// Of a world whose zones change: who says how.
     desk: Option<Desk>,
+    refused: Arc<RefusedPlayers>,
 }
 
 impl Gateway {
@@ -108,7 +111,9 @@ impl Gateway {
         address: SocketAddr,
         password: Option<&str>,
         max_players: Option<usize>,
+        refused: RefusedPlayers,
     ) -> Result<Self, OpenGatewayError> {
+        let refused = Arc::new(refused);
         let mut settings = NetSettings::load();
         settings.max_players = max_players.unwrap_or(settings.max_players);
         let links = Links::new(End::Gateway(number), secret, None, calls(map))
@@ -132,10 +137,11 @@ impl Gateway {
         let (orders, receiver) = channel();
         let (hear, heard) = channel();
         let shown = Arc::new(Mutex::new(Shown::default()));
-        let started = Instant::now();
+        let started = pulsar_net::clock::now();
         let ends = (receiver, hear);
         let delivery = Delivery::new(host, settings, world, ends, shown.clone(), started)
-            .as_gateway(merge.base());
+            .as_gateway(merge.base())
+            .refusing(Arc::clone(&refused));
         let description = ServiceDescription::new(
             "Multiplayer gateway",
             "multiplayer",
@@ -161,6 +167,7 @@ impl Gateway {
             passed: Duration::ZERO,
             zones: names(map),
             desk: None,
+            refused,
         })
     }
 
@@ -172,6 +179,7 @@ impl Gateway {
         address: SocketAddr,
         password: Option<&str>,
         max_players: Option<usize>,
+        refused: RefusedPlayers,
         stop: &AtomicBool,
     ) -> Result<Option<Self>, OpenGatewayError> {
         let desk = Desk::open(End::Gateway(number), director, secret, None)
@@ -180,7 +188,15 @@ impl Gateway {
             let Some(map) = desk.wait(FIRST_WORD).as_ref().and_then(map_of) else {
                 continue;
             };
-            let gateway = Self::open(number, &map, secret, address, password, max_players);
+            let gateway = Self::open(
+                number,
+                &map,
+                secret,
+                address,
+                password,
+                max_players,
+                refused,
+            );
             let desk = Some(desk);
             return Ok(Some(Self { desk, ..gateway? }));
         }
@@ -192,7 +208,7 @@ impl Gateway {
         self.links.call(calls(map));
         self.zones = names(map);
         let there = map.zones().filter(|zone| !map.rests(*zone));
-        let now = self.started.elapsed().as_micros() as u64;
+        let now = pulsar_net::clock::micros_since(self.started);
         self.merge.set_zones(&there.collect(), now);
     }
 
@@ -202,6 +218,11 @@ impl Gateway {
             // The thread ends only with this side, or by a panic it reports.
             let _ = orders.send(order);
         }
+    }
+
+    /// Do as whoever runs this gateway says of its players.
+    pub(crate) fn obey(&self, command: Command) -> Result<String, String> {
+        Door::obey(self, command)
     }
 
     /// Where players join.
@@ -216,6 +237,10 @@ impl Gateway {
             players: self.shown.lock().players,
             objects: self.merge.objects(),
         }
+    }
+
+    pub fn player_loads(&self) -> Vec<PlayerLoad> {
+        self.shown.lock().loads.clone()
     }
 
     /// `times.capture` is what putting the zones together for a send took.
@@ -244,7 +269,7 @@ impl Gateway {
         }
         let mut events = Vec::new();
         self.links.poll(&mut events);
-        let now = self.started.elapsed().as_micros() as u64;
+        let now = pulsar_net::clock::micros_since(self.started);
         for event in events {
             self.hear(event, now);
         }
@@ -286,5 +311,19 @@ impl Gateway {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+    }
+}
+
+impl Door for Gateway {
+    fn who(&self) -> Vec<(u32, Option<String>)> {
+        self.shown.lock().who.clone()
+    }
+
+    fn refused(&self) -> &RefusedPlayers {
+        &self.refused
+    }
+
+    fn tell(&self, order: Order) {
+        Gateway::tell(self, order);
     }
 }

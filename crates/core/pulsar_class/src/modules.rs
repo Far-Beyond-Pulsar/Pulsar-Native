@@ -140,8 +140,12 @@ impl ModuleStore {
     }
 
     /// Store `module_json` as `entry`'s module, written by `language` from
-    /// source whose hash is `source_hash`. The module is written last, so a
-    /// reader never sees a module with another source's record.
+    /// source whose hash is `source_hash`.
+    ///
+    /// A module is never on disk with the record of another source, also when
+    /// the editor is killed in the middle: a module that is replaced first
+    /// loses its hash, so that until the last write it is not current
+    /// ([`Self::is_current`]) and is compiled again.
     pub fn write(
         &self,
         entry: &ClassEntry,
@@ -174,14 +178,28 @@ impl ModuleStore {
                 .map_err(|e| format!("{}: {e:#}", path.display()))?;
             Ok(true)
         };
+        let record = |source: &ModuleSource| {
+            let text = serde_json::to_string_pretty(source).map_err(|e| e.to_string())?;
+            write(SOURCE_FILE, text.as_bytes())
+        };
         write(LANGUAGE_FILE, language.as_bytes())?;
-        write(
-            SOURCE_FILE,
-            serde_json::to_string_pretty(&source)
-                .map_err(|e| e.to_string())?
-                .as_bytes(),
-        )?;
-        if write(MODULE_JSON_FILE, module_json)? {
+        let held = virtual_fs::read_file(&dir.join(MODULE_JSON_FILE));
+        let changed = !held.is_ok_and(|held| held == module_json);
+        if changed {
+            // Of the same source, the old module is as good as it was.
+            let of_another = |old: ModuleSource| {
+                !old.source_hash.is_empty() && old.source_hash != source.source_hash
+            };
+            if self.source(&entry.id).is_some_and(of_another) {
+                record(&ModuleSource {
+                    source_hash: String::new(),
+                    ..source.clone()
+                })?;
+            }
+            write(MODULE_JSON_FILE, module_json)?;
+        }
+        record(&source)?;
+        if changed {
             announce_module_changed(Some(&store_folder(&entry.id)));
         }
         Ok(self.module_path(&entry.id))

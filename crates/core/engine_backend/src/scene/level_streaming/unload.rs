@@ -103,7 +103,9 @@ impl LevelStreaming {
                 self.changed.remove(&unit);
             }
         }
-        for id in self.objects_in(layer) {
+        let objects = self.objects_in(layer);
+        self.forget_scripts(&objects.iter().cloned().collect());
+        for id in objects {
             if self.unloads.elsewhere.contains(&id) {
                 continue;
             }
