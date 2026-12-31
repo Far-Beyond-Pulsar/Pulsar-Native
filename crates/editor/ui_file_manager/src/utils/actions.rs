@@ -23,6 +23,15 @@ pub struct NewClass {
     pub folder_path: String,
 }
 
+/// Show only the files of one type (a `FileItem::display_name`), or all of
+/// them when `kind` is empty.
+#[derive(Action, Clone, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[action(namespace = file_manager)]
+pub struct FilterByType {
+    #[serde(default)]
+    pub kind: String,
+}
+
 #[derive(Action, Clone, Debug, PartialEq, Deserialize, JsonSchema)]
 #[action(namespace = file_manager)]
 pub struct CreateAsset {

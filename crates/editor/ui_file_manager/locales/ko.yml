@@ -13,6 +13,9 @@ FileManager.EmptyFolderDesc: "마우스 오른쪽 버튼을 클릭하여 파일�
 FileManager.ViewMode: "보기 모드"
 FileManager.SortBy: "정렬 기준"
 FileManager.Refresh: "새로 고침"
+FileManager.FilterByType: "유형별 필터"
+FileManager.AllTypes: "모든 유형"
+FileManager.ShowingType: "%{kind}만 표시"
 
 # Context Menu Items
 FileManager.NewFile: "새 파일"
