@@ -57,6 +57,7 @@ use std::sync::Arc;
 use std::time::Duration;
 use std::time::Instant;
 
+use engine_backend::scene::level_streaming::squares::{bake::find_level, FarSquares};
 use engine_backend::scene::level_streaming::{
     self as level_streaming, bodies, events, layers, missed, sources, LevelStreaming,
     StreamedCells, StreamingSettings,
@@ -323,6 +324,17 @@ fn open_cooked(content: &ContentRoot, level: &str) -> Option<(PreparedLevelFile,
     }
 }
 
+/// What shows the far places of the level in `path`, as its package has it.
+fn packaged_squares(path: &Path) -> Option<FarSquares> {
+    FarSquares::open(path).unwrap_or_else(|error| {
+        tracing::warn!(
+            "The far places of {} are not shown: {error}",
+            path.display()
+        );
+        None
+    })
+}
+
 /// The project's file index is what components resolve an asset id through
 /// while they hydrate on the tick thread. Its first open scans the project;
 /// opened by a worker, the tick finds it ready.
@@ -386,7 +398,8 @@ fn prepare(
         // The objects of classes in its cells would come and go.
         let is_usable = |cells: &StreamedCells| !(shape.classes_stay && cells.has_classes());
         let cooked = open_cooked(content, &level).filter(|(_, cells)| is_usable(cells));
-        if let Some((mut prepared, cells)) = cooked {
+        if let Some((mut prepared, mut cells)) = cooked {
+            cells.show_far(packaged_squares(&content.path(&level)));
             prepared.read_classes();
             prepared.validate().map_err(|e| e.to_string())?;
             let settings = settings_alone(&prepared);
@@ -447,9 +460,15 @@ fn prepare(
         .map_or_else(HashSet::new, |saved| saved.save.strings());
     let kept = part.shared_out.iter().chain(part.folders.ids());
     let kept = kept.cloned().collect();
-    let cells = prepared
-        .split_for_save(&kept, &known)
-        .map(|cells| keep_cells_on_disk(cells.without(&gone), content));
+    let cells = prepared.split_for_save(&kept, &known).map(|cells| {
+        let mut cells = cells.without(&gone);
+        // No zone has all that a square shows.
+        if zone.is_none() {
+            let packaged = packaged_squares(&content.path(&level));
+            cells.show_far(packaged.or_else(|| find_level(&prepared, &cells, &root)));
+        }
+        keep_cells_on_disk(cells, content)
+    });
     if !gone.is_empty() {
         // Those that are in no cell never come back.
         prepared.patch_objects(&|object| gone.contains(&object.id), Vec::new());
@@ -755,6 +774,7 @@ impl TickLoop {
             presentation.set_game_paused(false);
         }
         if let Some(mut streaming) = streaming {
+            streaming.end_far(world);
             let gone = streaming.end();
             events::tell(world, self.component_runtime.scope_mut(), &gone);
         }

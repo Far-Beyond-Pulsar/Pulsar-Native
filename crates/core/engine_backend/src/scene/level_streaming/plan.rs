@@ -16,6 +16,7 @@ use serde_json::Value;
 use super::layers::named_in;
 use super::measured::{read_from_files, REACH_KEY};
 use super::missed::{hash_of, Named};
+use super::squares::FarSquares;
 use super::store::{CellStore, Extent};
 use super::ALWAYS_LOADED_PROP;
 use super::{
@@ -65,6 +66,8 @@ pub struct StreamedCells {
     /// Objects that play destroyed before: see [`StreamedCells::without`].
     pub(super) gone: HashSet<String>,
     pub(super) cells: Vec<Cell>,
+    /// What stands for its far places ([`super::squares`]).
+    pub(super) far: Option<FarSquares>,
     pub(super) units: Vec<Unit>,
     /// Each streaming object's unit.
     pub(super) unit_of: HashMap<String, usize>,
@@ -94,6 +97,13 @@ pub(super) struct Frame {
 pub(super) fn rigid(world: DMat4) -> DMat4 {
     let (_, rotation, translation) = world.to_scale_rotation_translation();
     DMat4::from_rotation_translation(rotation, translation)
+}
+
+/// What [`rigid`] leaves away of `world`: the scale of what is in a frame.
+pub(super) fn scale_of(world: DMat4) -> DMat4 {
+    let axes = [world.x_axis, world.y_axis, world.z_axis];
+    let scale = axes.map(|axis| axis.truncate().length());
+    DMat4::from_scale(DVec3::from_array(scale))
 }
 
 /// Objects that come and go together.
@@ -172,6 +182,11 @@ impl StreamedCells {
     /// scripts ([`super::LevelScripts`]).
     pub fn has_classes(&self) -> bool {
         !self.classes.is_empty()
+    }
+
+    /// Show the far places of the level with `squares`, which were made of it.
+    pub fn show_far(&mut self, squares: Option<FarSquares>) {
+        self.far = squares;
     }
 
     /// The sizes of its cells, those the engine picked too.
@@ -626,11 +641,7 @@ impl Tree {
             let (frame, above) = match parent[index] {
                 None => (0, DMat4::IDENTITY),
                 Some(parent) => match frame_at[parent] {
-                    Some(frame) => {
-                        let axes = [above.x_axis, above.y_axis, above.z_axis];
-                        let scale = axes.map(|axis| axis.truncate().length());
-                        (frame, DMat4::from_scale(DVec3::from_array(scale)))
-                    }
+                    Some(frame) => (frame, scale_of(above)),
                     None => (frame_of[parent], placed[parent]),
                 },
             };
@@ -969,6 +980,7 @@ fn take_units(
         kept: Vec::new(),
         gone: HashSet::new(),
         cells,
+        far: None,
         units,
         unit_of,
         classes: HashMap::new(),
