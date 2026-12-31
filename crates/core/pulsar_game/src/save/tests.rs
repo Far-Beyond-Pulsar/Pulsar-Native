@@ -27,6 +27,7 @@ mod beta;
 mod directed;
 #[cfg(unix)]
 mod disk_full;
+mod far_squares;
 mod files;
 mod frames;
 mod gateway;

@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use asset_preparation::Placed;
+use engine_backend::scene::level_streaming::squares;
 use engine_fs::virtual_fs;
 use pulsar_class::{ClassIndex, ClassRegistry};
 use pulsar_content::{
@@ -36,7 +37,7 @@ pub(crate) fn cook_content(
     options: &PackageOptions,
     report: &mut PackageReport,
     release: bool,
-    cancelled: &dyn Fn() -> bool,
+    cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<Content, PackageError> {
     let mut settings = project_settings(project, options.profile)?;
     // The project's plugins, as its game links them: what is cooked (and
@@ -114,7 +115,13 @@ pub(crate) fn cook_content(
     let game_instance = cook.game_instance(&settings, &registry, &compiled.classes)?;
     let startup = cook.startup_level(&settings);
     let always_levels = cook.add_always_included(&settings.always_include, &extensions, &registry);
-    cook.cook_levels(&registry, &startup, &settings.levels, &always_levels)?;
+    cook.cook_levels(
+        &registry,
+        &startup,
+        &settings.levels,
+        &always_levels,
+        cancelled,
+    )?;
     // A game instance draws its menu before the first level is in, and a project
     // may start with no level: both run the fallback pipeline until one loads.
     if !options.server && (game_instance.is_some() || !matches!(startup, Startup::Level(_))) {
@@ -600,6 +607,7 @@ impl Cook<'_> {
         startup: &Startup,
         listed: &[String],
         always: &[String],
+        cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<(), PackageError> {
         // The levels the project lists (Project Settings > Game), and the
         // startup level below: only these are cooked, so only their assets ship.
@@ -651,7 +659,7 @@ impl Cook<'_> {
                 return Ok(());
             };
             if cooked.insert(rel.clone()) {
-                self.cook_level(registry, &rel, listed)?;
+                self.cook_level(registry, &rel, listed, cancelled)?;
             }
         }
     }
@@ -746,6 +754,7 @@ impl Cook<'_> {
         registry: &ClassRegistry,
         rel: &str,
         listed: bool,
+        cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<(), PackageError> {
         let path = self.project.join(rel);
         let value = self.read_level(&path, rel)?;
@@ -757,6 +766,7 @@ impl Cook<'_> {
                 .entry(pipeline.clone())
                 .or_insert_with(|| self.project.join(&pipeline));
         }
+        self.add_far_squares(level_text.as_bytes(), registry, rel, cancelled)?;
         drop(level_text);
         let (cooked, level_report) =
             cook::cook_level(value, registry, &self.resolver, &mut self.assets, rel);
@@ -796,6 +806,62 @@ impl Cook<'_> {
         }
         self.files.insert(rel.clone(), bytes);
         self.report.levels.push(rel);
+        Ok(())
+    }
+
+    /// The squares that show the far places of the level `rel`, made where they
+    /// are not yet, and the list a game finds them by. `level` is the level as
+    /// the project has it. Without them the game shows nothing so far away, so
+    /// it is packaged all the same.
+    fn add_far_squares(
+        &mut self,
+        level: &[u8],
+        registry: &ClassRegistry,
+        rel: &str,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(), PackageError> {
+        if self.options.server {
+            return Ok(());
+        }
+        let baked = squares::bake::bake_level(level, registry, self.project, cancelled);
+        if cancelled() {
+            return Err(PackageError::Cancelled);
+        }
+        let mut squares = match baked {
+            Ok(Some(report)) => {
+                tracing::info!(
+                    target: "pack",
+                    "{rel}: {} far squares made, {} unchanged",
+                    report.baked,
+                    report.kept
+                );
+                let warnings = report.warnings.iter().map(|it| format!("{rel}: {it}"));
+                self.report.warnings.extend(warnings);
+                report.squares
+            }
+            Ok(None) => return Ok(()),
+            Err(error) => {
+                let warnings = &mut self.report.warnings;
+                warnings.push(format!("{rel}: its far squares could not be made: {error}"));
+                return Ok(());
+            }
+        };
+        for asset in squares
+            .squares
+            .iter_mut()
+            .filter_map(|it| it.asset.as_mut())
+        {
+            let Some((id, file)) = self.resolver.resolve(asset) else {
+                continue;
+            };
+            self.name_item(&id, rel, "far squares");
+            self.assets.insert(id.clone(), file);
+            *asset = id;
+        }
+        let list = squares::FarSquares::path(Path::new(rel));
+        let list = list.to_string_lossy().replace('\\', "/");
+        let bytes = serde_json::to_vec(&squares).map_err(|e| PackageError::Cook(e.to_string()))?;
+        self.files.insert(list, bytes);
         Ok(())
     }
 
@@ -1983,6 +2049,7 @@ mod asset_dependency_tests {
             &Startup::None,
             &listed,
             &[],
+            &|| false,
         )
         .unwrap();
         assert_eq!(cook.placed.len(), 4);

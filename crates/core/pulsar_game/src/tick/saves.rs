@@ -108,7 +108,7 @@ fn compare(
     source: Option<PathBuf>,
     capture: Capture,
 ) -> Result<SaveData, String> {
-    let (_, file) = read_level(content, level, source)
+    let file = read_level(content, level, source)
         .map_err(|error| format!("its level could not be read: {error}"))?;
     encode::compare(file, level, &capture)
 }
