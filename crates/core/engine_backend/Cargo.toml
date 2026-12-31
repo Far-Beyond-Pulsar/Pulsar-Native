@@ -145,7 +145,9 @@ ash = { workspace = true, optional = true }
 [target.'cfg(target_arch = "wasm32")'.dependencies]
 # `std::time` panics in a browser (the `clock` module).
 web-time = { workspace = true }
-tokio = { workspace = true, features = ["sync"] }
+# Named here, not inherited: the workspace turns every feature of tokio on,
+# sockets among them.
+tokio = { version = "1", default-features = false, features = ["sync"] }
 
 [target.'cfg(windows)'.dependencies]
 # `services::gpu_clock` reads a DX12 queue's clock calibration, `services::card_memory` its adapter's memory.

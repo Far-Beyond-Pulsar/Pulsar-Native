@@ -47,7 +47,7 @@
     ]
   },
   "AsteroidFieldComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "enabled: bool",
       "form: AsteroidForm",
@@ -72,7 +72,7 @@
       "ore_share: f32",
       "materials: Vec<VoxelMaterial>",
       "editable: bool",
-      "edits: Vec<RockEdit>"
+      "edits: RockEdits"
     ]
   },
   "AtmosphereComponent": {
@@ -1767,6 +1767,25 @@
       "min_distance: f32",
       "max_distance: f32",
       "ignores_walls: bool"
+    ]
+  },
+  "VoxelStampComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "shape: VoxelStampShape",
+      "radius: f64",
+      "length: f64",
+      "width: f64",
+      "points: Vec<VoxelStampPoint>",
+      "height: f64",
+      "border: f64",
+      "flat: bool",
+      "paint: bool",
+      "material: VoxelMaterialRef",
+      "depth: f64",
+      "keep_spawns_off: bool",
+      "order: i32"
     ]
   },
   "VoxelTerrainComponent": {

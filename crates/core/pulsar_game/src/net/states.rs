@@ -37,9 +37,10 @@ pub(super) struct News {
     pub pieces: Vec<(Piece, Near)>,
 }
 
-pub(super) fn news(world: &World, anew: bool) -> News {
+/// What is new of the states that `is_told` says, by their names.
+pub(super) fn news(world: &World, anew: bool, is_told: impl Fn(&str) -> bool) -> News {
     let mut pieces = Vec::new();
-    for state in replication::states() {
+    for state in replication::states().filter(|state| is_told(state.name)) {
         (state.news)(world, anew, &mut |key, bytes| {
             let piece = Piece {
                 state: state.name.to_owned(),

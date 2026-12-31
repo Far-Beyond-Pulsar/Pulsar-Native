@@ -174,6 +174,9 @@ impl TickLoop {
         let budget = self.hydration_budget();
         let done = restore.step(&mut self.scene_store.write_in_turn().world, budget);
         self.not_restored(restore.take_problems());
+        if done {
+            self.logs_not_restored(restore.failed());
+        }
         self.levels.stage = if done {
             Stage::Surroundings { incoming }
         } else {
@@ -392,8 +395,9 @@ impl TickLoop {
         }
         // The watch for moved static objects starts over: the load placed them.
         self.static_moves = None;
-        // The head was somewhere in the level before.
+        // They were somewhere in the level before.
         self.head_view.clear();
+        self.free_view.clear();
         for message in roles.diagnostics() {
             tracing::warn!("{message}");
         }

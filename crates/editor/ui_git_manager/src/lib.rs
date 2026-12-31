@@ -289,6 +289,8 @@ pub struct GitManager {
     pub(crate) commit_list: ListState,
     pub(crate) commit_filter_input: Entity<InputState>,
     pub(crate) commit_filter: String,
+    /// The filter still waiting for typing to pause.
+    pub(crate) commit_filter_wait: Option<Task<()>>,
     /// Indices into `commits` of the commits matching the filter; `None`
     /// while no filter is typed.
     pub(crate) commit_matches: Option<Rc<Vec<usize>>>,
@@ -461,6 +463,7 @@ impl GitManager {
             commit_list: ListState::default(),
             commit_filter_input,
             commit_filter: String::new(),
+            commit_filter_wait: None,
             commit_matches: None,
             selected_commit: None,
             commit_detail: None,
