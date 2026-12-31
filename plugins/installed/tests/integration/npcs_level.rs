@@ -160,6 +160,11 @@ impl Game {
         }
     }
 
+    /// Seconds of the game played so far.
+    fn clock(&self) -> f64 {
+        self.ticks.ticks() as f64 * HEADLESS_STEP.as_secs_f64()
+    }
+
     /// Plays until `holds`, `seconds` of the game at most; how long it took.
     #[track_caller]
     fn until(&mut self, what: &str, seconds: f64, holds: impl Fn(&World) -> bool) -> f64 {
@@ -910,8 +915,11 @@ fn an_npc_says_so_when_what_is_in_its_way_will_not_move() {
 // ── Pause, level switch and saved games ─────────────────────────────────────
 
 /// Adds a patroller that walks 12 m and back, and a waiter that notes it after
-/// 6 s.
-fn rounds(level: &mut Level) {
+/// `wait` seconds of the game.
+///
+/// Behaviors run while the navmesh is still being made in real time, so how
+/// long the waiter has waited when a test starts depends on the PC.
+fn rounds(level: &mut Level, wait: f64) {
     let memory = json!([{ "id": "m", "name": "Route", "type": "object", "per_npc": true }]);
     let patrol = json!({
         "top": { "kind": "selector", "children": ["walk"] },
@@ -924,7 +932,7 @@ fn rounds(level: &mut Level) {
         "top": { "kind": "selector", "children": ["once", "rest"] },
         "once": { "kind": "sequence", "children": ["wait", "note"],
             "conditions": [{ "value": "d", "is": "equal", "than": false }] },
-        "wait": { "kind": "wait", "settings": { "seconds": 6.0 } },
+        "wait": { "kind": "wait", "settings": { "seconds": wait } },
         "note": { "kind": "set_value", "settings": { "value": "d", "to": true } },
         "rest": rest()
     });
@@ -944,19 +952,30 @@ const DONE: Tree = Tree::YesNo(true);
 const NOT_DONE: Tree = Tree::YesNo(false);
 
 impl Game {
-    /// Play until the level asked for is whole and its NPCs decide.
-    fn arrive(&mut self, level: &str) {
+    /// Play until the level asked for is whole and its NPCs decide. Gives
+    /// what `look` saw when the level was first there, and the seconds of the
+    /// game played since: its NPCs go on while the navmesh is made.
+    fn arrive<T>(&mut self, level: &str, look: impl Fn(&World) -> T) -> (T, f64) {
+        let mut first = None;
+        let mut since = 0.0;
         let end = Instant::now() + Duration::from_secs(60);
         loop {
             self.ticks.tick_once();
-            let is_there = !self.ticks.level_load_pending()
-                && self.ticks.current_level() == Some(level)
-                // A level without NPCs has no navmesh to wait for.
+            let is_there =
+                !self.ticks.level_load_pending() && self.ticks.current_level() == Some(level);
+            if is_there && first.is_none() {
+                first = Some(self.see(&look));
+            }
+            // A level without NPCs has no navmesh to wait for.
+            let is_there = is_there
                 && self.see(|world| {
                     world.query::<&NavAgentComponent>().next().is_none() || has_begun(world)
                 });
             if is_there {
-                return;
+                return (first.expect("it was seen when the level came"), since);
+            }
+            if first.is_some() {
+                since += HEADLESS_STEP.as_secs_f64();
             }
             assert!(Instant::now() < end, "{level} never got going");
             std::thread::sleep(Duration::from_millis(1));
@@ -966,9 +985,12 @@ impl Game {
 
 #[test]
 fn a_pause_stops_npcs_and_their_waits_where_they_are() {
+    // Far longer than the pause below and any PC's start, so a wait that
+    // counted the pause would show.
     let mut level = Level::new();
-    rounds(&mut level);
+    rounds(&mut level, 30.0);
     let mut game = level.play();
+    let begun = game.clock();
     game.pass(2.0);
     let places = |world: &World| ["patroller", "waiter"].map(|id| at(world, id));
     let before = game.see(places);
@@ -988,17 +1010,22 @@ fn a_pause_stops_npcs_and_their_waits_where_they_are() {
     game.ticks.tick_once();
     let jumped = game.see(places)[0].distance(before[0]);
     assert!(jumped < 0.2, "it jumped {jumped} m");
-    let took = game.until("the rest of the wait", 6.0, |world| {
+    let resumed = game.see(places)[0];
+    game.until("it walks on", 3.0, |world| {
+        at(world, "patroller").distance(resumed) > 0.5
+    });
+    game.until("the rest of the wait", 30.0, |world| {
         holds(world, "waiter", "Done") == DONE
     });
-    assert!(took > 3.0 && took < 4.5, "{took} s were left of 6 after 2");
-    assert!(game.see(places)[0].x > before[0].x + 1.0, "it walks on");
+    // Over after 30 s of the game, the pause not among them; it was 15 s long.
+    let over = game.clock();
+    assert!(over > 29.0 && over < begun + 31.0, "over at {over} s");
 }
 
 #[test]
 fn a_level_left_mid_patrol_is_found_as_it_was_and_leaves_nothing_in_the_next() {
     let mut level = Level::new();
-    rounds(&mut level);
+    rounds(&mut level, 6.0);
     let mut game = level.play();
     let empty = blueprint_game::level(Vec::new(), json!({}), json!({}));
     write(&game.project.path().join("scene/b.level"), &empty);
@@ -1009,7 +1036,7 @@ fn a_level_left_mid_patrol_is_found_as_it_was_and_leaves_nothing_in_the_next() {
     let minds = |world: &World| world.query::<&Brain>().count();
 
     game.ticks.request_level("scene/b.level");
-    game.arrive("scene/b.level");
+    game.arrive("scene/b.level", |_| ());
     game.pass(3.0);
     game.see(|world| {
         assert_eq!(minds(world), 0, "no mind came along");
@@ -1017,10 +1044,9 @@ fn a_level_left_mid_patrol_is_found_as_it_was_and_leaves_nothing_in_the_next() {
     });
 
     game.ticks.request_level("scene/a.level");
-    game.arrive("scene/a.level");
+    let (back, _) = game.arrive("scene/a.level", |world| at(world, "patroller"));
     game.see(|world| {
         assert_eq!(minds(world), 2);
-        let back = at(world, "patroller");
         assert!(back.distance(left) < 0.5, "left at {left}, found at {back}");
         assert_eq!(
             holds(world, "waiter", "Done"),
@@ -1045,7 +1071,7 @@ fn a_level_left_mid_patrol_is_found_as_it_was_and_leaves_nothing_in_the_next() {
 #[test]
 fn a_saved_game_keeps_npcs_mid_patrol_and_mid_chase() {
     let mut level = Level::new();
-    rounds(&mut level);
+    rounds(&mut level, 40.0);
     let memory = json!([{ "id": "t", "name": "Target", "type": "object" }]);
     let chases = json!({
         "top": { "kind": "selector", "children": ["chase", "rest"] },
@@ -1085,7 +1111,7 @@ fn a_saved_game_keeps_npcs_mid_patrol_and_mid_chase() {
         let to = Goal::Point(DVec3::new(30.0, 0.0, -30.0));
         agent::move_to(world, agent, to).expect("it can be sent");
     });
-    // Four of the waiter's six seconds.
+    // Some of the waiter's wait: 4 s, and what the start took.
     game.pass(4.0);
 
     let answer = game
@@ -1104,15 +1130,15 @@ fn a_saved_game_keeps_npcs_mid_patrol_and_mid_chase() {
         game.ticks.tick_once();
         std::thread::sleep(Duration::from_millis(1));
     }
-    game.pass(5.0);
-    assert_eq!(game.see(|world| holds(world, "waiter", "Done")), DONE);
+    game.until("the wait is over", 40.0, |world| {
+        holds(world, "waiter", "Done") == DONE
+    });
 
     game.ticks
         .load_game_from(SaveStore::at(saves.path()), "midway");
-    game.arrive("scene/a.level");
+    let (loaded, since) = game.arrive("scene/a.level", |world| ids.map(|id| at(world, id)));
     game.see(|world| {
-        for (id, was) in ids.into_iter().zip(saved) {
-            let now = at(world, id);
+        for ((id, was), now) in ids.into_iter().zip(saved).zip(loaded) {
             assert!(
                 now.distance(was) < 0.6,
                 "{id}: saved at {was}, loaded at {now}"
@@ -1126,10 +1152,12 @@ fn a_saved_game_keeps_npcs_mid_patrol_and_mid_chase() {
         let (pet, _) = on::<NavAgentComponent>(world, "pet");
         assert_eq!(agent::status(world, pet), agent::Status::Idle);
     });
-    let took = game.until("the wait, from its start", 8.0, |world| {
+    // Had it gone on from where it was saved, 36 s at most would be left.
+    let took = game.until("the wait, from its start", 42.0, |world| {
         holds(world, "waiter", "Done") == DONE
     });
-    assert!(took > 5.0, "{took} s: the wait did not start over");
+    let waited = since + took;
+    assert!(waited > 39.0, "{waited} s: the wait did not start over");
     game.until("the hunter gets there", 40.0, |world| {
         is_near(world, "hunter", [20.0, 0.0, 20.0], 2.5)
     });
