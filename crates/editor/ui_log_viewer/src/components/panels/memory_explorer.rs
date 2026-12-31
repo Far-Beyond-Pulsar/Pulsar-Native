@@ -35,9 +35,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use ui::{
-    ActiveTheme,
     dock::{Panel, PanelEvent},
-    h_flex, v_flex,
+    h_flex, v_flex, ActiveTheme,
 };
 use ui_common::chrome;
 use ui_common::in_task::InTask as _;
@@ -1384,7 +1383,11 @@ impl MemoryExplorerPanel {
             .border_color(theme.border)
             .children(columns.iter().map(|&(label, key, grows)| {
                 let arrow = if sort.key == key {
-                    if sort.descending { " ▼" } else { " ▲" }
+                    if sort.descending {
+                        " ▼"
+                    } else {
+                        " ▲"
+                    }
                 } else {
                     ""
                 };

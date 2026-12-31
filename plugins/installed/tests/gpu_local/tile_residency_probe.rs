@@ -43,7 +43,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
-use engine_backend::scene::{RuntimeLevel, Visibility, attachments, hierarchy_transform};
+use engine_backend::scene::{attachments, hierarchy_transform, RuntimeLevel, Visibility};
 use glam::{Mat4, Vec3};
 use helio_textures::cooked_texture::TextureUse;
 use installed_plugins::materials_plugin::materials_component::graph as material_graph;
@@ -1501,11 +1501,9 @@ fn tile_residency_probe() {
             256 + 64,
             "D: aniso 1.78 rounds up to 2 taps, level 1 and 2"
         );
-        assert!(
-            stats_px
-                .iter()
-                .all(|s| s.0 >= pixels_f(width, height) && s.0 <= pixels_f(width, height) * 1.001)
-        );
+        assert!(stats_px
+            .iter()
+            .all(|s| s.0 >= pixels_f(width, height) && s.0 <= pixels_f(width, height) * 1.001));
     }
     if let Ok(out) = std::env::var("TILE_CSV") {
         std::fs::write(out, csv).unwrap();

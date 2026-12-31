@@ -22240,7 +22240,6 @@ dependencies = [
  "engine_state",
  "futures",
  "gpui-ce",
- "helio_component",
  "helio_textures",
  "inventory",
  "once_cell",
