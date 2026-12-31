@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Run this repository's tests as CI and a release do. Needs cargo-nextest and jq.
+# Run this repository's tests as CI and a release do. Needs cargo-nextest.
 #
 #   scripts/run-tests.sh         without the submodules' crates: their own repositories test them
 #   scripts/run-tests.sh --all   the submodules' crates too. Their test programs take a lot of disk
