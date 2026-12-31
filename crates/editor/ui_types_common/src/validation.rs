@@ -3,9 +3,8 @@ use regex::Regex;
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
-static NAME_REGEX: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*$").expect("the regex literal is valid")
-});
+static NAME_REGEX: LazyLock<Regex> =
+    LazyLock::new(|| Regex::new(r"^[A-Za-z_][A-Za-z0-9_]*$").expect("the regex literal is valid"));
 
 /// Validates a type name
 pub fn validate_name(name: &str) -> Result<()> {

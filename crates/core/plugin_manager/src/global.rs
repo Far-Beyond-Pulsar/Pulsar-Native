@@ -4,8 +4,8 @@
 //! [`file_type_for_path`].
 
 use crate::{FileTypeLookup, PluginManager};
-use std::sync::OnceLock;
 use parking_lot::RwLock;
+use std::sync::OnceLock;
 
 /// Global plugin manager instance.
 static GLOBAL_PLUGIN_MANAGER: OnceLock<RwLock<PluginManager>> = OnceLock::new();

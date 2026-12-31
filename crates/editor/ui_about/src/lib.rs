@@ -13,4 +13,4 @@ mod handlers;
 mod screen;
 mod utils;
 
-pub use screen::{create_about_window, AboutWindow};
+pub use screen::{AboutWindow, create_about_window};

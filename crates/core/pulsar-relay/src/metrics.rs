@@ -1,9 +1,9 @@
 use anyhow::Result;
-use std::sync::LazyLock;
 use prometheus::{
     CounterVec, Encoder, Gauge, GaugeVec, HistogramOpts, HistogramVec, Opts, Registry, TextEncoder,
 };
 use std::sync::Arc;
+use std::sync::LazyLock;
 
 use crate::config::Config;
 

@@ -19,7 +19,6 @@
 //!   - Never touches the DashMap directly
 
 use dashmap::DashMap;
-use std::sync::LazyLock;
 use parking_lot::{Mutex, RwLock};
 use std::cell::Cell;
 use std::collections::hash_map::DefaultHasher;
@@ -27,6 +26,7 @@ use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicI64, AtomicU64, Ordering};
 use std::sync::Arc;
+use std::sync::LazyLock;
 
 // ─── Re-entrancy guard ────────────────────────────────────────────────────────
 // Prevents DashMap deadlock: if this thread is already inside caller_tracking
@@ -119,7 +119,8 @@ pub static CALLER_SNAPSHOT: LazyLock<Arc<RwLock<Vec<CallerRow>>>> =
 
 /// Symbol cache: first_frame address → resolved string.
 /// Locked only during symbol resolution (background thread, infrequent).
-static SYMBOL_CACHE: LazyLock<Mutex<HashMap<u64, String>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
+static SYMBOL_CACHE: LazyLock<Mutex<HashMap<u64, String>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
 
 // ─── Hot-path recording ───────────────────────────────────────────────────────
 

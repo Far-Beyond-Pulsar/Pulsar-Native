@@ -48,7 +48,7 @@ impl Credits {
             .flex()
             .flex_wrap()
             .items_center()
-            .gap(px(height * 0.3))
+            .gap_3()
             .children(self.0.iter().map(|(credit, logo)| {
                 match logo {
                     Some(logo) => img(logo.clone())

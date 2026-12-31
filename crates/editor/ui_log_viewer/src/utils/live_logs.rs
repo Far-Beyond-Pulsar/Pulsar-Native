@@ -10,10 +10,10 @@
 //! (the number after the last entry it saw) and asks for what came after; lines that
 //! fell out of the ring before it asked are counted, not lost silently.
 
-use std::sync::LazyLock;
 use parking_lot::{Condvar, Mutex};
 use smol::channel::{self, Receiver, Sender, TrySendError};
 use std::collections::VecDeque;
+use std::sync::LazyLock;
 use std::time::{Duration, Instant};
 
 const LIVE_LOG_BUFFER: usize = 20_000;

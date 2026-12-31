@@ -23,11 +23,11 @@ use ui_settings as _;
 rust_i18n::i18n!("locales", fallback = "en");
 
 // Modules
-mod play_build;
 pub mod actions;
 pub mod app;
 pub mod builtin_editors;
 pub mod custom_providers;
+mod play_build;
 mod play_game;
 pub mod project_switcher;
 pub mod root;

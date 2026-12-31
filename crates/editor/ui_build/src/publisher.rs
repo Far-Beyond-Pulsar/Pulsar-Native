@@ -16,24 +16,24 @@ use std::time::Duration;
 use ui_common::menu::OpenProjectSettingsPage;
 use ui_common::tokens;
 
-use engine_state::build_config::{build_configurations, BuildConfiguration, BuildConfigurations};
+use engine_state::build_config::{BuildConfiguration, BuildConfigurations, build_configurations};
 use engine_state::playback::{PlayPhase, PlaybackState};
 use gpui::prelude::FluentBuilder as _;
 use gpui::{
-    div, img, px, AnyElement, App, AsyncApp, Context, DismissEvent, Entity, EventEmitter,
-    FocusHandle, Focusable, Image, ImageFormat, InteractiveElement as _, IntoElement, MouseButton,
-    ObjectFit, ParentElement as _, Render, SharedString, Styled as _, StyledImage as _, Task,
-    Window,
+    AnyElement, App, AsyncApp, Context, DismissEvent, Entity, EventEmitter, FocusHandle, Focusable,
+    Image, ImageFormat, InteractiveElement as _, IntoElement, MouseButton, ObjectFit,
+    ParentElement as _, Render, SharedString, Styled as _, StyledImage as _, Task, Window, div,
+    img, px,
 };
-use pulsar_platforms::{check_publishers, publisher, publishers, PublisherState, Publishers};
+use pulsar_platforms::{PublisherState, Publishers, check_publishers, publisher, publishers};
 use pulsar_settings::project::Watch;
 use rust_i18n::t;
 use ui::button::{Button, ButtonVariants as _};
 use ui::modal::ModalButtonProps;
 use ui::popover::Popover;
 use ui::{
-    h_flex, v_flex, ActiveTheme as _, ContextModal as _, Disableable as _, Icon, IconName,
-    Sizable as _,
+    ActiveTheme as _, ContextModal as _, Disableable as _, Icon, IconName, Sizable as _, h_flex,
+    v_flex,
 };
 
 use crate::button::shorten;

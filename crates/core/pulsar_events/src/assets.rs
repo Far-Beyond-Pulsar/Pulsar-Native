@@ -23,7 +23,7 @@ use std::path::PathBuf;
 
 use gamma::{Channel, DynEvent, DynValue, EventDescriptor, FieldType, SubscribeOptions};
 use serde::{Deserialize, Serialize};
-use ui_types_common::{inventory, AssetKind, AssetPublisher};
+use ui_types_common::{AssetKind, AssetPublisher, inventory};
 
 use crate::host::{HostBus, HostSubscription, host_bus};
 

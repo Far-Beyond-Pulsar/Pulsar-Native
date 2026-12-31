@@ -21,12 +21,12 @@
 //! it is reading.
 
 use dashmap::DashMap;
-use std::sync::LazyLock;
 use std::cell::Cell;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
 use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
+use std::sync::LazyLock;
 use std::time::Instant;
 
 /// Frames kept per large allocation.
