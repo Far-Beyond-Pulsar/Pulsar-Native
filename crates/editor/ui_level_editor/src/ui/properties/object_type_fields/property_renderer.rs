@@ -676,13 +676,15 @@ impl ObjectTypeFieldsSection {
             );
         }
 
+        rows.extend(self.render_conflicts(&view.conflicts, cx));
+
         for var in &view.variables {
             let ClassVariableView {
                 name,
                 kind,
                 value,
+                default,
                 overridden,
-                ..
             } = var;
             // The reflected type and a typed value for the row's editor.
             let typed: Option<(&'static pulsar_reflection::RuntimeTypeInfo, Box<dyn Any>)> =
@@ -804,6 +806,19 @@ impl ObjectTypeFieldsSection {
             let apply = (*overridden && !matches!(kind, VariableKind::Other(_)))
                 .then(|| pulsar_class::ApplySelection::Variable(name.clone()));
             rows.push(self.with_apply(row, format!("apply-class-var-{name}"), apply, cx));
+            if *overridden && !matches!(kind, VariableKind::Other(_)) {
+                let class_value = compact_json(default);
+                rows.push(
+                    div()
+                        .text_xs()
+                        .text_color(cx.theme().muted_foreground)
+                        .child(
+                            t!("LevelEditor.ClassOverride.ClassValue", value = class_value)
+                                .to_string(),
+                        )
+                        .into_any_element(),
+                );
+            }
         }
 
         if view.variables.is_empty() && view.resolved {
@@ -1025,6 +1040,24 @@ impl ObjectTypeFieldsSection {
                     .child(div().text_xs().text_color(muted).child(prop.path.clone()))
                     .child(
                         div()
+                            .flex_1()
+                            .min_w_0()
+                            .text_xs()
+                            .text_right()
+                            .text_color(muted)
+                            .overflow_hidden()
+                            .text_ellipsis()
+                            .whitespace_nowrap()
+                            .child(
+                                t!(
+                                    "LevelEditor.ClassOverride.ClassValue",
+                                    value = compact_json(&prop.default)
+                                )
+                                .to_string(),
+                            ),
+                    )
+                    .child(
+                        div()
                             .text_xs()
                             .text_color(cx.theme().foreground)
                             .max_w(px(160.0))
@@ -1067,7 +1100,7 @@ impl ObjectTypeFieldsSection {
 }
 
 /// A JSON value as one short line for an override row.
-fn compact_json(value: &serde_json::Value) -> String {
+pub(super) fn compact_json(value: &serde_json::Value) -> String {
     let text = match value {
         serde_json::Value::String(s) => s.clone(),
         other => other.to_string(),

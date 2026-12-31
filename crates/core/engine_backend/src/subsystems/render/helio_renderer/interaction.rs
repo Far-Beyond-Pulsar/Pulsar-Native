@@ -1,6 +1,7 @@
 //! Transform handles with shared solid geometry for drawing and picking.
 mod drag_update;
 mod gizmo_draw;
+mod legs;
 mod math;
 mod nudge;
 mod pick_query;
@@ -371,6 +372,8 @@ pub struct SceneInteraction {
     /// A move of the selection without a cursor (`nudge`).
     nudge: Option<nudge::Nudge>,
     view: View,
+    /// What bends the picture of `view` (`None`: nothing does).
+    lens: Option<super::DrawnLens>,
 }
 impl Default for SceneInteraction {
     fn default() -> Self {
@@ -383,6 +386,7 @@ impl Default for SceneInteraction {
             snapping: snap::SnapState::default(),
             nudge: None,
             view: View::default(),
+            lens: None,
         }
     }
 }
@@ -411,6 +415,19 @@ impl SceneInteraction {
     /// world units from the centre to the top edge (`None`: perspective).
     pub fn set_orthographic(&mut self, half_height: Option<f32>) {
         self.view.ortho_half_height = half_height.filter(|h| *h > 0.0).unwrap_or(0.0);
+    }
+    /// The lens the picture of the view set by [`Self::set_view`] is seen
+    /// through: a box takes what the lens shows inside it.
+    pub fn set_lens(&mut self, lens: Option<super::DrawnLens>) {
+        self.lens = lens;
+    }
+    /// Where the picture shows `point` (view coordinates), in pixels.
+    fn shown(&self, point: Vec3) -> Option<Vec2> {
+        let straight = self.view.project(point)?;
+        match &self.lens {
+            Some(lens) => Some(lens.shown_at(straight / self.view.size)? * self.view.size),
+            None => Some(straight),
+        }
     }
     /// Whether a press where the pointer is would take a gizmo handle: what a tool that
     /// paints in the viewport asks before taking the press.
