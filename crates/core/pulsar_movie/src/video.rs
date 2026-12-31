@@ -25,15 +25,72 @@ pub fn find_encoder() -> Result<(), String> {
     }
 }
 
-/// Encode `frames`, all of them on disk, to `<name>.mp4` beside them.
+/// A kind of video file.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Video {
+    /// H.264: plays everywhere, has no alpha.
+    Mp4,
+    /// VP9: has the alpha of a job whose background is clear.
+    Webm,
+}
+
+impl Video {
+    /// The ones `job` asks for.
+    pub fn of(job: &MovieJob) -> impl Iterator<Item = Self> {
+        let mp4 = job.video.then_some(Self::Mp4);
+        mp4.into_iter().chain(job.webm.then_some(Self::Webm))
+    }
+
+    pub fn extension(self) -> &'static str {
+        match self {
+            Self::Mp4 => "mp4",
+            Self::Webm => "webm",
+        }
+    }
+
+    fn picture(self) -> &'static str {
+        match self {
+            Self::Mp4 => "-c:v libx264 -crf 17",
+            Self::Webm => "-c:v libvpx-vp9 -crf 15 -b:v 0 -row-mt 1",
+        }
+    }
+
+    /// How the pixels are kept. VP9 refuses alpha beside its alternate
+    /// reference frames.
+    fn pixels(self, clear: bool) -> &'static str {
+        match self {
+            Self::Webm if clear => "-pix_fmt yuva420p -auto-alt-ref 0",
+            _ => "-pix_fmt yuv420p",
+        }
+    }
+
+    fn sound(self) -> &'static str {
+        match self {
+            Self::Mp4 => "-c:a aac -b:a 256k",
+            Self::Webm => "-c:a libopus -b:a 192k",
+        }
+    }
+}
+
+/// The colours as HD video has them, and said so in the file: without it
+/// ffmpeg converts as for SD, and players read the result as HD, which shifts
+/// every colour.
+const COLOUR: &str = "-vf scale=out_color_matrix=bt709:out_range=tv -colorspace bt709 \
+                      -color_primaries bt709 -color_trc iec61966-2-1";
+
+/// Encode `frames`, all of them on disk, to a video beside them.
 pub fn encode(
+    video: Video,
     job: &MovieJob,
     files: &ImageSequence,
     frames: Range<u64>,
 ) -> Result<PathBuf, String> {
-    let video = files.folder().join(format!("{}.mp4", job.name));
+    let extension = video.extension();
+    let target = files.folder().join(format!("{}.{extension}", job.name));
     // ffmpeg takes the container from the extension.
-    let staging = files.folder().join(format!("{}.partial.mp4", job.name));
+    let staging = files
+        .folder()
+        .join(format!("{}.partial.{extension}", job.name));
     // A `%` of the name is not part of the frame number's pattern.
     let pattern = files.folder().display().to_string().replace('%', "%%");
     let pattern = PathBuf::from(pattern).join(format!("{}.%06d.png", job.name.replace('%', "%%")));
@@ -55,13 +112,10 @@ pub fn encode(
     }
     let output = command
         .args(["-frames:v", &(frames.end - frames.start).to_string()])
-        .args(["-c:v", "libx264", "-crf", "17", "-pix_fmt", "yuv420p"])
-        .args(
-            job.audio
-                .then_some(["-c:a", "aac", "-b:a", "256k"])
-                .into_iter()
-                .flatten(),
-        )
+        .args(COLOUR.split_whitespace())
+        .args(video.picture().split_whitespace())
+        .args(video.pixels(job.is_clear()).split_whitespace())
+        .args(if job.audio { video.sound() } else { "" }.split_whitespace())
         .arg(&staging)
         .stderr(Stdio::piped())
         .output()
@@ -74,7 +128,7 @@ pub fn encode(
             String::from_utf8_lossy(&output.stderr).trim()
         ));
     }
-    virtual_fs::rename(&staging, &video)
-        .map_err(|e| format!("cannot write {}: {e}", video.display()))?;
-    Ok(video)
+    virtual_fs::rename(&staging, &target)
+        .map_err(|e| format!("cannot write {}: {e}", target.display()))?;
+    Ok(target)
 }

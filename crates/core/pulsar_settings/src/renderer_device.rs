@@ -25,7 +25,7 @@ use pulsar_config::{
 };
 
 /// The graphics API a host asks for: `auto` (Vulkan wherever an adapter has
-/// it), `vulkan`, `dx12`, `metal` or `gl`.
+/// it, unless a known issue makes it dangerous there), `vulkan`, `dx12`, `metal` or `gl`.
 pub const BACKEND_PREFERENCE: &str = "backend_preference";
 pub const BACKEND_PREFERENCE_DEFAULT: &str = "auto";
 
@@ -61,7 +61,7 @@ pub fn schema(title: &'static str, description: &'static str) -> NamespaceSchema
     NamespaceSchema::new(title, description)
         .setting(
             BACKEND_PREFERENCE,
-            SchemaEntry::new("Graphics API backend (Automatic prefers Vulkan). One that the graphics card does not offer gives what Automatic does", BACKEND_PREFERENCE_DEFAULT)
+            SchemaEntry::new("Graphics API backend (Automatic prefers Vulkan, and DX12 on NVIDIA Spark devices, where Vulkan can crash Windows). One that the graphics card does not offer gives what Automatic does", BACKEND_PREFERENCE_DEFAULT)
                 .label("Graphics Backend")
                 .page("Renderer / Device")
                 .requires_restart()

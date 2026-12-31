@@ -1,0 +1,690 @@
+{
+  "format_version": 8,
+  "name": "Everything",
+  "constants": [
+    {
+      "Bool": true
+    },
+    {
+      "Int": -9223372036854775808
+    },
+    {
+      "Float": -0.25
+    },
+    {
+      "Str": "héllo"
+    },
+    {
+      "Value": {
+        "ty": "Vec3",
+        "json": "[1.0,2.0,3.0]"
+      }
+    },
+    {
+      "Tuple": [
+        {
+          "Int": 1
+        },
+        {
+          "Bool": false
+        }
+      ]
+    },
+    {
+      "List": {
+        "element": {
+          "kind": "int"
+        },
+        "items": [
+          {
+            "Int": 300
+          }
+        ]
+      }
+    },
+    {
+      "Map": {
+        "key": {
+          "kind": "str"
+        },
+        "value": {
+          "kind": "int"
+        },
+        "entries": [
+          [
+            {
+              "Str": "a"
+            },
+            {
+              "Int": -1
+            }
+          ]
+        ]
+      }
+    }
+  ],
+  "imports": [
+    {
+      "name": "math::sin",
+      "sig": {
+        "params": [
+          {
+            "ty": {
+              "kind": "float"
+            },
+            "inout": false
+          },
+          {
+            "ty": {
+              "kind": "object",
+              "name": "Vec3"
+            },
+            "inout": true
+          }
+        ],
+        "ret": {
+          "kind": "float"
+        }
+      }
+    }
+  ],
+  "variables": [
+    {
+      "name": "speed",
+      "ty": {
+        "kind": "float"
+      },
+      "default": {
+        "Float": 1.5
+      },
+      "id": "var-1"
+    },
+    {
+      "name": "target",
+      "ty": {
+        "kind": "entity"
+      },
+      "default": null
+    }
+  ],
+  "functions": [
+    {
+      "name": "begin_play",
+      "exported": true,
+      "params": [
+        {
+          "kind": "int"
+        }
+      ],
+      "ret": {
+        "kind": "int"
+      },
+      "registers": [
+        {
+          "kind": "int"
+        },
+        {
+          "kind": "float"
+        },
+        {
+          "kind": "str"
+        },
+        {
+          "kind": "bool"
+        },
+        {
+          "kind": "entity"
+        },
+        {
+          "kind": "object",
+          "name": "Vec3"
+        },
+        {
+          "kind": "list",
+          "name": {
+            "kind": "int"
+          }
+        },
+        {
+          "kind": "map",
+          "name": [
+            {
+              "kind": "str"
+            },
+            {
+              "kind": "component",
+              "name": "Health"
+            }
+          ]
+        },
+        {
+          "kind": "tuple",
+          "name": [
+            {
+              "kind": "unit"
+            }
+          ]
+        }
+      ],
+      "code": [
+        {
+          "Const": {
+            "dst": 0,
+            "index": 1
+          }
+        },
+        {
+          "Move": {
+            "dst": 1,
+            "src": 2
+          }
+        },
+        {
+          "Unary": {
+            "op": "Neg",
+            "dst": 1,
+            "src": 0
+          }
+        },
+        {
+          "Unary": {
+            "op": "Not",
+            "dst": 1,
+            "src": 0
+          }
+        },
+        {
+          "Unary": {
+            "op": "IntToFloat",
+            "dst": 1,
+            "src": 0
+          }
+        },
+        {
+          "Unary": {
+            "op": "FloatToInt",
+            "dst": 1,
+            "src": 0
+          }
+        },
+        {
+          "Unary": {
+            "op": "IntToI32Checked",
+            "dst": 1,
+            "src": 0
+          }
+        },
+        {
+          "Unary": {
+            "op": "ToStr",
+            "dst": 1,
+            "src": 0
+          }
+        },
+        {
+          "Binary": {
+            "op": "Add",
+            "dst": 0,
+            "a": 1,
+            "b": 2
+          }
+        },
+        {
+          "Binary": {
+            "op": "Sub",
+            "dst": 0,
+            "a": 1,
+            "b": 2
+          }
+        },
+        {
+          "Binary": {
+            "op": "Mul",
+            "dst": 0,
+            "a": 1,
+            "b": 2
+          }
+        },
+        {
+          "Binary": {
+            "op": "Div",
+            "dst": 0,
+            "a": 1,
+            "b": 2
+          }
+        },
+        {
+          "Binary": {
+            "op": "Rem",
+            "dst": 0,
+            "a": 1,
+            "b": 2
+          }
+        },
+        {
+          "Binary": {
+            "op": "Eq",
+            "dst": 0,
+            "a": 1,
+            "b": 2
+          }
+        },
+        {
+          "Binary": {
+            "op": "Ne",
+            "dst": 0,
+            "a": 1,
+            "b": 2
+          }
+        },
+        {
+          "Binary": {
+            "op": "Lt",
+            "dst": 0,
+            "a": 1,
+            "b": 2
+          }
+        },
+        {
+          "Binary": {
+            "op": "Le",
+            "dst": 0,
+            "a": 1,
+            "b": 2
+          }
+        },
+        {
+          "Binary": {
+            "op": "Gt",
+            "dst": 0,
+            "a": 1,
+            "b": 2
+          }
+        },
+        {
+          "Binary": {
+            "op": "Ge",
+            "dst": 0,
+            "a": 1,
+            "b": 2
+          }
+        },
+        {
+          "Binary": {
+            "op": "And",
+            "dst": 0,
+            "a": 1,
+            "b": 2
+          }
+        },
+        {
+          "Binary": {
+            "op": "Or",
+            "dst": 0,
+            "a": 1,
+            "b": 2
+          }
+        },
+        {
+          "Jump": {
+            "target": 22
+          }
+        },
+        {
+          "Branch": {
+            "cond": 3,
+            "then": 23,
+            "otherwise": 24
+          }
+        },
+        {
+          "Call": {
+            "func": 1,
+            "args": [
+              4
+            ],
+            "dst": null
+          }
+        },
+        {
+          "CallNative": {
+            "import": 0,
+            "args": [
+              1,
+              5
+            ],
+            "dst": 1
+          }
+        },
+        {
+          "LoadVar": {
+            "dst": 1,
+            "var": 0
+          }
+        },
+        {
+          "StoreVar": {
+            "var": 0,
+            "src": 1
+          }
+        },
+        {
+          "SelfEntity": {
+            "dst": 4
+          }
+        },
+        {
+          "Now": {
+            "dst": 1
+          }
+        },
+        {
+          "Wait": {
+            "seconds": 1
+          }
+        },
+        {
+          "Collection": {
+            "op": "MakeList",
+            "dst": 6,
+            "args": [
+              6,
+              0
+            ]
+          }
+        },
+        {
+          "Collection": {
+            "op": "ListLen",
+            "dst": 6,
+            "args": [
+              6,
+              0
+            ]
+          }
+        },
+        {
+          "Collection": {
+            "op": "ListGet",
+            "dst": 6,
+            "args": [
+              6,
+              0
+            ]
+          }
+        },
+        {
+          "Collection": {
+            "op": "ListSet",
+            "dst": 6,
+            "args": [
+              6,
+              0
+            ]
+          }
+        },
+        {
+          "Collection": {
+            "op": "ListPush",
+            "dst": 6,
+            "args": [
+              6,
+              0
+            ]
+          }
+        },
+        {
+          "Collection": {
+            "op": "ListInsert",
+            "dst": 6,
+            "args": [
+              6,
+              0
+            ]
+          }
+        },
+        {
+          "Collection": {
+            "op": "ListRemove",
+            "dst": 6,
+            "args": [
+              6,
+              0
+            ]
+          }
+        },
+        {
+          "Collection": {
+            "op": "MakeMap",
+            "dst": 6,
+            "args": [
+              6,
+              0
+            ]
+          }
+        },
+        {
+          "Collection": {
+            "op": "MapLen",
+            "dst": 6,
+            "args": [
+              6,
+              0
+            ]
+          }
+        },
+        {
+          "Collection": {
+            "op": "MapGet",
+            "dst": 6,
+            "args": [
+              6,
+              0
+            ]
+          }
+        },
+        {
+          "Collection": {
+            "op": "MapHas",
+            "dst": 6,
+            "args": [
+              6,
+              0
+            ]
+          }
+        },
+        {
+          "Collection": {
+            "op": "MapSet",
+            "dst": 6,
+            "args": [
+              6,
+              0
+            ]
+          }
+        },
+        {
+          "Collection": {
+            "op": "MapRemove",
+            "dst": 6,
+            "args": [
+              6,
+              0
+            ]
+          }
+        },
+        {
+          "Collection": {
+            "op": "MapKeys",
+            "dst": 6,
+            "args": [
+              6,
+              0
+            ]
+          }
+        },
+        {
+          "Collection": {
+            "op": "MakeTuple",
+            "dst": 6,
+            "args": [
+              6,
+              0
+            ]
+          }
+        },
+        {
+          "Collection": {
+            "op": {
+              "TupleGet": 1
+            },
+            "dst": 6,
+            "args": [
+              6,
+              0
+            ]
+          }
+        },
+        {
+          "Return": {
+            "value": 0
+          }
+        }
+      ],
+      "debug": {
+        "ranges": [
+          {
+            "start": 0,
+            "end": 1,
+            "loc": {
+              "file": "graph_save.json",
+              "node": "node_1"
+            }
+          },
+          {
+            "start": 1,
+            "end": 2,
+            "loc": {
+              "file": "a.ts",
+              "line": 3,
+              "column": 7
+            }
+          }
+        ],
+        "register_sources": [
+          {
+            "register": 1,
+            "node": "node_1",
+            "pin": "value"
+          }
+        ]
+      }
+    },
+    {
+      "name": "on_hit",
+      "exported": false,
+      "params": [
+        {
+          "kind": "entity"
+        }
+      ],
+      "ret": {
+        "kind": "unit"
+      },
+      "registers": [
+        {
+          "kind": "entity"
+        }
+      ],
+      "code": [
+        {
+          "Return": {
+            "value": null
+          }
+        }
+      ]
+    }
+  ],
+  "events": [
+    {
+      "name": "Everything.Hit",
+      "fields": [
+        {
+          "name": "entity",
+          "ty": {
+            "kind": "entity"
+          }
+        }
+      ]
+    }
+  ],
+  "subscriptions": [
+    {
+      "event": {
+        "Name": "Everything.Hit"
+      },
+      "handler": 1,
+      "scope": "Self"
+    },
+    {
+      "event": {
+        "Id": 3735928559
+      },
+      "handler": 1,
+      "scope": "Global"
+    },
+    {
+      "event": {
+        "Id": 1
+      },
+      "handler": 1,
+      "scope": "Class"
+    },
+    {
+      "event": {
+        "Id": 2
+      },
+      "handler": 1,
+      "scope": {
+        "Component": 1
+      }
+    }
+  ],
+  "class_version": 3,
+  "replicated": [
+    {
+      "variable": 0,
+      "to": "Everyone"
+    },
+    {
+      "variable": 0,
+      "to": "Owner"
+    }
+  ],
+  "watched": [
+    {
+      "variable": 0,
+      "handler": 1
+    }
+  ],
+  "remote": [
+    {
+      "function": 1,
+      "runs_on": "Server",
+      "reliable": true
+    },
+    {
+      "function": 1,
+      "runs_on": "Owner",
+      "reliable": true
+    },
+    {
+      "function": 1,
+      "runs_on": "Everyone",
+      "reliable": true
+    }
+  ],
+  "unsaved": [
+    1
+  ]
+}
