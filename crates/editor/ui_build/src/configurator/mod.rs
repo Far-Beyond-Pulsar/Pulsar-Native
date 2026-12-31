@@ -295,12 +295,9 @@ impl BuildConfiguratorWindow {
     }
 
     fn schedule_persist(&mut self, cx: &mut Context<Self>) {
-        self.persist_task = Some(cx.spawn(async move |this, cx| {
-            cx.background_executor().timer(SAVE_DELAY).await;
-            _ = this.update(cx, |this, _| {
-                this.persist_task = None;
-                persist_in_background();
-            });
+        self.persist_task = Some(ui_common::after_pause(SAVE_DELAY, cx, |this, _| {
+            this.persist_task = None;
+            persist_in_background();
         }));
     }
 
