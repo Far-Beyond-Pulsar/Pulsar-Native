@@ -577,13 +577,14 @@
     ]
   },
   "DecalComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "enabled: bool",
       "size: [f32;3]",
       "color: [f32;3]",
       "opacity: f32",
       "depth_fade: f32",
+      "max_angle: f32",
       "sort_order: i32",
       "fade_screen_size: f32",
       "albedo_texture: helio_component::asset_paths::TexturePath",
