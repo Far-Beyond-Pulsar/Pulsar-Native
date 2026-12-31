@@ -6,7 +6,8 @@
 //! - `plugins`: how plugins use each other ([`plugins`]);
 //! - `sdk`: a game's crates embed no file the SDK leaves out ([`sdk`]);
 //! - `design [--update]`: the editor's panels follow the design system ([`design`]);
-//! - `arch [--update]`: `layers`, `fs`, `plugins`, `sdk` and `design`.
+//! - `shaders [--update]`: a shader's buffer structs have their Rust layouts ([`shaders`]);
+//! - `arch [--update]`: `layers`, `fs`, `plugins`, `sdk`, `design` and `shaders`.
 //!
 //! `--root DIR` names the repository to check; the current directory otherwise. `layers` and `fs`
 //! follow Helio's `scripts/architecture/check_layers.py` and `check_fs.py`, which Helio's own
@@ -21,6 +22,7 @@ mod layers;
 mod metadata;
 mod plugins;
 mod sdk;
+mod shaders;
 
 use std::error::Error;
 use std::path::PathBuf;
@@ -28,7 +30,7 @@ use std::process::ExitCode;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-const USAGE: &str = "usage: repo_check <fmt [--fix] [--plugins] | layers [--update] | fs | plugins | sdk | design [--update] | arch [--update]> [--root DIR]";
+const USAGE: &str = "usage: repo_check <fmt [--fix] [--plugins] | layers [--update] | fs | plugins | sdk | design [--update] | shaders [--update] | arch [--update]> [--root DIR]";
 
 struct Args {
     command: String,
@@ -42,7 +44,7 @@ impl Args {
         let command = args.next().ok_or(USAGE)?;
         let allowed: &[&str] = match command.as_str() {
             "fmt" => &["--fix", "--plugins"],
-            "layers" | "design" | "arch" => &["--update"],
+            "layers" | "design" | "shaders" | "arch" => &["--update"],
             "fs" | "plugins" | "sdk" => &[],
             _ => return Err(format!("unknown command: {command}\n{USAGE}").into()),
         };
@@ -76,19 +78,16 @@ impl Args {
             "plugins" => plugins::run(&self.root),
             "sdk" => sdk::run(&self.root),
             "design" => design::run(&self.root, self.has("--update")),
+            "shaders" => shaders::run(&self.root, self.has("--update")),
             _ => {
                 // Every gate reports, whatever the others find.
                 let layers = layers::run(&self.root, self.has("--update"))?;
                 let fs = fs_gate::run(&self.root)?;
                 let plugins = plugins::run(&self.root)?;
                 let sdk = sdk::run(&self.root)?;
-                Ok(
-                    design::run(&self.root, self.has("--update"))?
-                        && layers
-                        && fs
-                        && plugins
-                        && sdk,
-                )
+                let design = design::run(&self.root, self.has("--update"))?;
+                let shaders = shaders::run(&self.root, self.has("--update"))?;
+                Ok(layers && fs && plugins && sdk && design && shaders)
             }
         }
     }

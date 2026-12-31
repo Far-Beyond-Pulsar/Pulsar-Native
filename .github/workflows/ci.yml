@@ -94,6 +94,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo repo-check design
 
+      # What a shader reads from a buffer has the layout of the Rust struct that fills it
+      # (architecture/shader-rows.txt).
+      - name: Shader row gate
+        if: ${{ !cancelled() }}
+        run: cargo repo-check shaders
+
       # Every submodule must pin a commit on its upstream default branch, so main
       # never depends on a dependency's feature branch. Merge the dependency PR
       # first, re-pin to its main, then merge here; pins still waiting on an
