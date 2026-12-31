@@ -136,7 +136,7 @@ impl NewProjectContent {
                     continue;
                 }
             }
-            match engine_fs::virtual_fs::write_file(&dst, bytes) {
+            match engine_fs::virtual_fs::save_file(&dst, bytes) {
                 Ok(()) => tracing::debug!("Starter asset written: {}", dst.display()),
                 Err(error) => tracing::warn!("Could not write {}: {error}", dst.display()),
             }
@@ -155,6 +155,12 @@ pub struct LaunchContext {
     pub level: Option<PathBuf>,
     /// Verbose logging enabled
     pub verbose: bool,
+    /// The graphics backend the editor's settings ask for, when no graphics
+    /// card here offers it and the editor runs on another.
+    pub missing_backend: Option<crate::settings::BackendPreference>,
+    /// The editor runs on a graphics API that is dangerous on this computer,
+    /// because the person insisted.
+    pub against_advice: Option<crate::known_issues::Advice>,
 }
 
 impl LaunchContext {
@@ -163,6 +169,8 @@ impl LaunchContext {
             uri_project_path: None,
             level: None,
             verbose: false,
+            missing_backend: None,
+            against_advice: None,
         }
     }
 

@@ -127,6 +127,10 @@ pub struct Review {
     /// The crates from outside the engine that building them compiles, as
     /// `name version source checksum`.
     pub crates: BTreeSet<String>,
+    /// Those that only building them for the editor compiles, as a build this
+    /// process refused found them ([`check_editor_build`]). `Pulsar.lock` does
+    /// not record these, since the game does not take them.
+    pub editor_crates: BTreeSet<String>,
     /// The files of others that the plugins ask to download, each under a
     /// license of its own that allowing the package does not accept.
     pub external: Vec<ExternalListing>,
@@ -137,6 +141,11 @@ pub struct Review {
 }
 
 impl Review {
+    /// Every crate that allowing it allows.
+    pub fn all_crates(&self) -> BTreeSet<String> {
+        self.crates.union(&self.editor_crates).cloned().collect()
+    }
+
     /// The crates that come from neither GitHub nor crates.io, as `name
     /// version`, and the host each comes from.
     pub fn from_other_hosts<'a>(&'a self) -> Vec<(String, &'a str)> {
@@ -148,7 +157,11 @@ impl Review {
                 package_manager::other_host(source)?,
             ))
         };
-        self.crates.iter().filter_map(other).collect()
+        self.crates
+            .iter()
+            .chain(&self.editor_crates)
+            .filter_map(other)
+            .collect()
     }
 }
 
@@ -175,6 +188,54 @@ static THIS_RUN: Mutex<BTreeMap<String, BTreeSet<String>>> = Mutex::new(BTreeMap
 
 fn this_run() -> MutexGuard<'static, BTreeMap<String, BTreeSet<String>>> {
     THIS_RUN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// What building package files for this editor would compile, by their
+/// `sha256`, as the builds that were refused for it found out. Kept until
+/// this process ends: it depends on the checkout the editor is built from.
+static EDITOR_CRATES: Mutex<BTreeMap<String, BTreeSet<String>>> = Mutex::new(BTreeMap::new());
+
+fn editor_crates() -> MutexGuard<'static, BTreeMap<String, BTreeSet<String>>> {
+    EDITOR_CRATES.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Whether building the package files `sha256` for the editor may compile
+/// `crates`, when the permission covers `permitted`. A refusal is remembered:
+/// the package is not planned to be built again until its crates are allowed,
+/// and [`review`] lists them.
+pub fn check_editor_build(
+    sha256: &str,
+    permitted: &BTreeSet<String>,
+    crates: BTreeSet<String>,
+) -> Result<(), String> {
+    let Some(why) = editor_refusal(permitted, &crates) else {
+        return Ok(());
+    };
+    // Its plugins are resolved one by one, and the permission is for them all.
+    editor_crates()
+        .entry(sha256.to_owned())
+        .or_default()
+        .extend(crates);
+    Err(why)
+}
+
+/// Why an earlier build of `sha256` for the editor was refused, while
+/// `permitted` still does not cover what it would compile.
+pub(crate) fn refused_for_editor(sha256: &str, permitted: &BTreeSet<String>) -> Option<String> {
+    editor_refusal(permitted, editor_crates().get(sha256)?)
+}
+
+fn editor_refusal(permitted: &BTreeSet<String>, crates: &BTreeSet<String>) -> Option<String> {
+    // `name version`; the review lists where each comes from too.
+    let short = |line: &String| line.split(' ').take(2).collect::<Vec<_>>().join(" ");
+    let more: Vec<String> = crates.difference(permitted).map(short).collect();
+    (!more.is_empty()).then(|| {
+        format!(
+            "it would compile crates that were not allowed ({}). Review its native code in the \
+             Extensions window to allow them",
+            more.join(", ")
+        )
+    })
 }
 
 impl TrustStore {
@@ -278,7 +339,7 @@ impl TrustStore {
         list.allowed.retain(|p| p.sha256 != review.sha256);
         list.allowed.push(Permission {
             sha256: review.sha256.clone(),
-            crates: review.crates.clone(),
+            crates: review.all_crates(),
             engines,
         });
         let excess = list.allowed.len().saturating_sub(PERMISSIONS_LIMIT);
@@ -368,8 +429,8 @@ pub fn discover(
 
 /// Whether the plugin is on in the project.
 pub(crate) fn is_on(listed: &ProjectPlugins, plugin: &LocalPlugin) -> bool {
-    let on = listed.listed.get(&plugin.descriptor.id);
-    on.copied().unwrap_or(plugin.descriptor.enabled_by_default)
+    let on = listed.says(&plugin.descriptor.id);
+    on.unwrap_or(plugin.descriptor.enabled_by_default)
 }
 
 /// The packages with a plugin that is on and that this machine has to allow
@@ -524,6 +585,10 @@ pub fn review(
     )?;
     let crates = crates_of(&metadata, &lock, &index.lock, &package.folder)?
         .ok_or_else(|| format!("cargo resolved no crate of `{}`", package.folder))?;
+    let editor_crates = editor_crates()
+        .get(&sha256)
+        .map(|found| found.difference(&crates).cloned().collect())
+        .unwrap_or_default();
     Ok(Review {
         package: id.to_owned(),
         version: first.version.clone(),
@@ -536,6 +601,7 @@ pub fn review(
             })
             .collect(),
         crates,
+        editor_crates,
         external: plugins
             .iter()
             .flat_map(|p| p.plugin.descriptor.external.iter().map(ExternalListing::of))
@@ -1169,6 +1235,7 @@ mod tests {
                 sha256: "files".into(),
                 plugins: Vec::new(),
                 crates: crates(&["a", "b"]),
+                editor_crates: BTreeSet::new(),
                 external: Vec::new(),
                 engine: None,
                 other_engine: false,
@@ -1200,6 +1267,7 @@ mod tests {
                 sha256: "files".into(),
                 plugins: Vec::new(),
                 crates: BTreeSet::new(),
+                editor_crates: BTreeSet::new(),
                 external: Vec::new(),
                 engine: Some(older.clone()),
                 other_engine: true,
@@ -1314,6 +1382,7 @@ mod tests {
                 "near 0.1.0 git+https://github.com/acme/near?rev=01#01".to_owned(),
             ]
             .into(),
+            editor_crates: BTreeSet::new(),
             external: Vec::new(),
             engine: None,
             other_engine: false,

@@ -243,6 +243,10 @@ test-crate-release name *args:
 clippy:
     bash scripts/clippy.sh
 
+# Lint or test one plugin as its own CI does: `just plugin-ci lint fog`.
+plugin-ci task plugin:
+    bash scripts/plugin-ci.sh {{task}} plugins/vendor/{{plugin}}
+
 # Lint the submodules' crates too.
 clippy-all:
     bash scripts/clippy.sh --all
@@ -356,6 +360,12 @@ clean-stale *args:
 # Run tsc over the generated TypeScript declarations and sample classes (needs Node)
 check-typescript-declarations:
     cargo test -p pulsar_script_ts --test tsc -- --ignored
+
+# ── Release branches ──────────────────────────────────────────────────────────
+# main -> staging -> prod: `just release-branch status`, `cut`, `release` and `release-fix`.
+# They only say what they would do; `--apply` pushes. Pushing a release publishes it.
+release-branch *args:
+    bash scripts/release-branch.sh {{args}}
 
 # ── Submodule pins ────────────────────────────────────────────────────────────
 # Fail unless every submodule pins a commit on its upstream default branch (or

@@ -5,6 +5,7 @@
 //! - `fs`: the file access gate over `architecture/std-fs-allowed.txt` ([`fs_gate`]);
 //! - `plugins`: how plugins use each other ([`plugins`]);
 //! - `sdk`: a game's crates embed no file the SDK leaves out ([`sdk`]);
+//! - `docs`: the pages in the `docs` submodule link to what exists ([`docs`]);
 //! - `design [--update]`: the editor's panels follow the design system ([`design`]);
 //! - `arch [--update]`: `layers`, `fs`, `plugins`, `sdk` and `design`.
 //!
@@ -15,6 +16,7 @@
 mod code;
 mod design;
 mod disk;
+mod docs;
 mod fmt;
 mod fs_gate;
 mod layers;
@@ -28,7 +30,7 @@ use std::process::ExitCode;
 
 type Result<T> = std::result::Result<T, Box<dyn Error>>;
 
-const USAGE: &str = "usage: repo_check <fmt [--fix] [--plugins] | layers [--update] | fs | plugins | sdk | design [--update] | arch [--update]> [--root DIR]";
+const USAGE: &str = "usage: repo_check <fmt [--fix] [--plugins] | layers [--update] | fs | plugins | sdk | docs | design [--update] | arch [--update]> [--root DIR]";
 
 struct Args {
     command: String,
@@ -43,7 +45,7 @@ impl Args {
         let allowed: &[&str] = match command.as_str() {
             "fmt" => &["--fix", "--plugins"],
             "layers" | "design" | "arch" => &["--update"],
-            "fs" | "plugins" | "sdk" => &[],
+            "fs" | "plugins" | "sdk" | "docs" => &[],
             _ => return Err(format!("unknown command: {command}\n{USAGE}").into()),
         };
         let (mut root, mut flags) = (PathBuf::from("."), Vec::new());
@@ -75,6 +77,7 @@ impl Args {
             "fs" => fs_gate::run(&self.root),
             "plugins" => plugins::run(&self.root),
             "sdk" => sdk::run(&self.root),
+            "docs" => docs::run(&self.root),
             "design" => design::run(&self.root, self.has("--update")),
             _ => {
                 // Every gate reports, whatever the others find.

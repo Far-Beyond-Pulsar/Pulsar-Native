@@ -9,18 +9,31 @@ use crate::scene::hierarchy_transform::{
     local_for_entity, set_world_transform, world_transform_of, write_transforms,
 };
 use crate::scene::pivots::{pivot_point, position_for_pivot};
-use crate::scene::{GizmoType, SceneWorldExt, TransformValue, Visibility};
+use crate::scene::{GizmoType, SceneWorldExt, TransformValue};
 use glam::{DVec3, EulerRot, Mat3, Quat, Vec2, Vec3};
 use pulsar_scenedb::{Entity, World};
 use std::sync::atomic::Ordering;
 
 /// The cursor ray and the gizmo frame a drag is solved in (view coordinates).
-struct DragRay {
+pub(super) struct DragRay {
     o: Vec3,
     d: Vec3,
-    cursor: Vec2,
+    pub(super) cursor: Vec2,
     pivot: Vec3,
-    basis: Mat3,
+    pub(super) basis: Mat3,
+}
+
+impl DragRay {
+    /// `o` in the coordinates of the view the drag began in.
+    pub(super) fn new(drag: &DragState, o: Vec3, d: Vec3) -> Option<Self> {
+        Some(Self {
+            o,
+            d,
+            cursor: drag.view.cursor(o, d)?,
+            pivot: drag.view.relative(drag.initial.position),
+            basis: gizmo_basis(drag.mode, drag.initial, drag.world_axes),
+        })
+    }
 }
 
 /// The rotation drag angle rounded to the rotation snap step, in radians.
@@ -105,7 +118,7 @@ fn rotated(drag: &mut DragState, ray: &DragRay) -> Option<[f32; 3]> {
 }
 
 /// The dragged pose before snapping, or `None` to leave the drag unchanged.
-fn solve_drag(
+pub(super) fn solve_drag(
     drag: &mut DragState,
     current: TransformValue,
     ray: &DragRay,
@@ -158,20 +171,17 @@ impl SceneInteraction {
             self.cancel_drag();
             return;
         };
-        let Some(cursor) = drag.view.cursor(o, d) else {
+        let Some(ray) = DragRay::new(&drag, o, d) else {
             return;
-        };
-        let ray = DragRay {
-            o,
-            d,
-            cursor,
-            pivot: drag.view.relative(drag.initial.position),
-            basis: gizmo_basis(drag.mode, drag.initial, drag.world_axes),
         };
         let Some(mut next) = solve_drag(&mut drag, current, &ray) else {
             return;
         };
-        snap(drag.mode, &mut next);
+        let solved = DVec3::from_array(next.position);
+        match self.snapped_position(world, &drag, &ray, solved) {
+            Some(position) => next.position = position.to_array(),
+            None => snap(drag.mode, &mut next),
+        }
         self.drag = Some(drag);
         self.hovered = Some(drag.handle);
         if !drag.group {
@@ -195,20 +205,21 @@ impl SceneInteraction {
 
     /// A selection change, or a hidden or locked target, ends the drag.
     fn drag_targets_still_movable(&self, world: &World, drag: &DragState) -> bool {
-        let movable = |entity: Entity| {
-            world.is_shown(entity) && world.get::<Visibility>(entity).is_some_and(|v| !v.locked)
-        };
         world.selected_entity() == drag.primary
             && self
                 .drag_targets
                 .iter()
-                .all(|target| movable(target.entity))
+                .all(|target| super::nudge::movable(world, target.entity))
     }
 
     /// The pose the handles move: one object's live transform, or the
     /// group's pivot as the drag began (each frame is applied from the
     /// starting poses, so a group never accumulates rounding).
-    fn drag_current_pose(&self, world: &World, drag: &DragState) -> Option<TransformValue> {
+    pub(super) fn drag_current_pose(
+        &self,
+        world: &World,
+        drag: &DragState,
+    ) -> Option<TransformValue> {
         if drag.group {
             Some(drag.initial)
         } else {

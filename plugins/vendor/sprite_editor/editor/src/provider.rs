@@ -46,7 +46,7 @@ impl BuiltinEditorProvider for SpriteEditorProvider {
             structure: FileStructure::Standalone,
             default_content: default_content(),
             creation_directory: None,
-            cook: plugin_editor_api::file_types::copy_file_for_cook,
+            cook: crate::cook::sprite,
             categories: vec!["2D".to_owned(), "Textures".to_owned()],
         }]
     }

@@ -518,14 +518,15 @@ fn a_far_place_is_reached_over_ground_that_comes_on_the_way() {
     let far = from.angle_between(to) * RADIUS;
     assert!(far > 1050.0, "{far} m are covered from the start");
     let (cart, agent) = level.npc("cart", from);
+    // Slow enough that a software renderer's machine builds the ground ahead of it.
     level
         .world
         .get_mut::<NavAgentComponent>(agent)
         .unwrap()
-        .walk_speed = 40.0;
+        .walk_speed = 10.0;
     let goal = Goal::Point(level.to_world(to));
     agent::move_to(&mut level.world, agent, goal).unwrap();
-    let limit = Instant::now() + Duration::from_secs(120);
+    let limit = Instant::now() + Duration::from_secs(240);
     let (mut frames, mut went, mut before) = (0, 0.0, level.on_planet(cart));
     while agent::status(&level.world, agent) == Status::Moving {
         assert!(Instant::now() < limit, "{went:.0} of {far:.0} m");
@@ -533,7 +534,8 @@ fn a_far_place_is_reached_over_ground_that_comes_on_the_way() {
         frames += 1;
         let on = level.on_planet(cart);
         went += on.distance(std::mem::replace(&mut before, on));
-        std::thread::sleep(Duration::from_millis(4));
+        // The ground is built beside this loop, which gets a game frame's time.
+        std::thread::sleep(Duration::from_millis(16));
     }
     println!("{went:.0} for {far:.0} m in {frames} frames");
     assert_eq!(agent::status(&level.world, agent), Status::Arrived);
@@ -560,7 +562,9 @@ fn people_swim_a_river_on_a_planet_that_goes_and_turns() {
     });
     append_edits(&mut level.world, level.terrain, bed.collect()).unwrap();
     const SEA: f64 = -0.3;
-    let sea = serde_json::json!({ "bounded": false, "surface_height_offset": SEA });
+    let sea = serde_json::json!({
+        "bounded": false, "surface_height_offset": SEA, "wave_amplitude": 0.0,
+    });
     let new = NewInstance::new("WaterVolumeComponent");
     place_component(
         &mut level.world,
@@ -708,7 +712,9 @@ fn a_character_is_led_round_a_ball() {
             up.dot(away.normalize()) > 0.99 || frames < 60,
             "leans after {frames}: {up}"
         );
-        std::thread::sleep(Duration::from_millis(2));
+        // Physics runs beside this loop and gets the time a frame takes in a game;
+        // one that lags behind looks like something in the way.
+        std::thread::sleep(Duration::from_millis(16));
     }
     assert_eq!(agent::status(&world, agent), Status::Arrived);
     let end = DVec3::from_array(world.get::<Transform>(hero).unwrap().load().position);

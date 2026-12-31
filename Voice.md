@@ -94,6 +94,16 @@ Keep the reason short, usually one to three sentences. Do not pad a step that ex
 - State requirements firmly: "must" for a rule, "can" for a choice, "may" for something that is only possible.
 - "We" is not used. Write "Pulsar", "the engine", "the plugin" or "you".
 
+## Performance and scale claims
+
+A number about speed or size means nothing without the machine and the settings behind it. Every such number that the public can read, in documentation, release notes or a demonstration, states:
+
+- the graphics card and processor, or for a server the processor and its number of cores;
+- the resolution and graphics settings, for anything that draws;
+- the build (debug or release) and the date of the measurement.
+
+If you do not know one of these, leave the number out.
+
 ## What a rewrite must never change
 
 A rewrite changes how a page says things, not what it says.
@@ -132,6 +142,7 @@ End a page that has limits with `## Known limits` (keep an existing heading as i
 8. Is every new claim backed by the page or the source?
 9. No banned words or other engines' names?
 10. Are `description` and `lastUpdated` accurate?
+11. Does every performance or scale number state its measured configuration?
 
 ## Sources consulted
 

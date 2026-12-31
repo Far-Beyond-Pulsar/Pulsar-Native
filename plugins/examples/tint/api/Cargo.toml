@@ -1,0 +1,12 @@
+[package]
+name = "tint_example_api"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "The example plugin's contract for other plugins: reading and changing a screen tint. No statics, no registrations"
+
+[dependencies]
+pulsar_world_registry = { workspace = true }
+
+[lints]
+workspace = true

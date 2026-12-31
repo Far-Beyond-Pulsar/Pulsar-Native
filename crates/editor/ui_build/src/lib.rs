@@ -12,6 +12,10 @@
 //! - [`configurator`]: the window for creating and editing configurations.
 //! - [`dashboard`]: the window that opens with each build: its output, its
 //!   compiler processes, and CPU and memory use.
+//! - [`movie`]: movies rendered by a process of their own, for the editors that
+//!   make them.
+//! - [`tools`]: the window Build and Play open when something they need is
+//!   missing, with what installs it.
 
 #![cfg_attr(test, expect(clippy::disallowed_methods))]
 
@@ -24,10 +28,12 @@ pub mod device;
 pub mod devices;
 mod findings;
 mod mcp;
+pub mod movie;
 pub mod picker;
 pub mod publisher;
 pub mod runner;
 mod text;
+pub mod tools;
 
 pub use button::play_button;
 pub use configurator::BuildConfiguratorWindow;
@@ -38,6 +44,7 @@ pub use runner::{
     cancel_build, cancel_play_build, play_build_running, publish_configuration, run_configuration,
     run_for_play, stop_game,
 };
+pub use tools::show as show_missing_tools;
 
 /// Load the project's build configurations. Call before showing the Build
 /// button; safe to repeat.

@@ -1,4 +1,4 @@
-//! Click handlers of the About window (open GitHub, open the documentation).
+//! Click handlers of the About window (open GitHub, the documentation and the licences).
 
 use gpui::*;
 
@@ -20,4 +20,15 @@ pub fn on_open_docs(
     cx: &mut Context<AboutWindow>,
 ) {
     cx.open_url("https://docs.pulsarengine.dev");
+}
+
+pub fn on_open_licences(
+    this: &mut AboutWindow,
+    _: &ClickEvent,
+    _window: &mut Window,
+    cx: &mut Context<AboutWindow>,
+) {
+    if let Some(notices) = &this.notices {
+        cx.open_with_system(notices);
+    }
 }

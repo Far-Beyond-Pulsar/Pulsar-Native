@@ -584,10 +584,16 @@ pub struct StaticDragWarning {
 
 impl HelioEditorMailbox {
     /// The progress of the viewport's pipeline builds. A UI that shows it
-    /// says so ([`helio_core::shader::BuildMonitor::set_presented_by_host`]),
-    /// and the status screen then leaves it to the UI.
+    /// says so ([`Self::show_builds_in_ui`]).
     pub fn build_monitor(&self) -> helio_core::shader::BuildMonitor {
         self.build_monitor.clone()
+    }
+
+    /// A UI shows the progress of the viewport's pipeline builds: the status
+    /// screen leaves it to that UI.
+    pub fn show_builds_in_ui(&self) {
+        self.build_monitor
+            .set_presentation(helio_core::shader::BuildPresentation::Host);
     }
 
     pub fn set_follow_space_transitions(&self, follow: bool) {
@@ -2152,6 +2158,25 @@ impl HelioRenderer {
             // The drag writes existing transforms only (shared writes), so it
             // runs beside the frame instead of holding the scene exclusively.
             let store = self.scene_store.read_traced();
+            // A move resting on surfaces: what is under it, past what it
+            // drags. Never waits for the disk.
+            let probe = inner
+                .interaction
+                .surface_probe(&store.world, ray_origin, ray_direction)
+                .map(|(origin, direction, dragged)| {
+                    let query = inner.interaction.placement_query_without(
+                        &store.world,
+                        origin,
+                        direction,
+                        &|entity| dragged.contains(&entity),
+                    );
+                    (origin, direction, query)
+                });
+            let hit = probe.and_then(|(origin, direction, query)| {
+                let distance = self.placement_rays.distance(query)?;
+                Some(origin + direction.normalize_or_zero().as_dvec3() * f64::from(distance))
+            });
+            inner.interaction.set_surface_hit(hit);
             inner
                 .interaction
                 .update_drag(&store.world, ray_origin, ray_direction);

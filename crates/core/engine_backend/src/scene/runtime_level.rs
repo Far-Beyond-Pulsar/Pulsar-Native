@@ -34,13 +34,15 @@ use parking_lot::RwLock;
 use pulsar_scene::component_instances_from_props;
 use pulsar_scene::format::{ObjectType as FileObjectType, SceneFile, SceneObject};
 use pulsar_world_registry::instances::INSTANCE_ID_KEY;
+use serde::Deserialize;
 use serde_json::Value;
 
 use pulsar_scenedb::{Entity, World};
 
-use crate::scene::frames::{FrameError, FramesRead};
+use crate::scene::frames::{frame_key, frame_of, marks_frame, FrameError, FramesRead};
 use crate::scene::game_hooks;
 use crate::scene::hierarchy_transform;
+use crate::scene::level_streaming::{HowFar, BUILT_KEY, REACH_KEY};
 use crate::scene::{
     ObjectType, RenderProps, SceneWorldExt, SharedScene, SpawnObject, TransformValue, Visibility,
 };
@@ -52,7 +54,7 @@ pub enum RuntimeLevelError {
     Io { path: String, message: String },
     #[error("failed to parse '{path}': {message}")]
     Parse { path: String, message: String },
-    #[error("unsupported scene version '{0}' (expected 1.x or 2.x)")]
+    #[error("unsupported scene version '{0}': one above 2.3 was saved by a newer Pulsar")]
     UnsupportedVersion(String),
     #[error("failed to hydrate component {class_name} on object {object_id}: {message}")]
     ComponentHydration {
@@ -98,6 +100,8 @@ pub struct PreparedLevelFile {
     /// What hydrating it asks about assets, answered ahead
     /// ([`Self::read_classes`]).
     ahead: engine_fs::read_ahead::ReadAhead,
+    /// See [`Self::keep_classes_loaded`].
+    pub(super) classes_stay: bool,
 }
 
 impl PreparedLevelFile {
@@ -114,6 +118,7 @@ impl PreparedLevelFile {
             file: Arc::new(file),
             registry: registry.clone(),
             ahead: Default::default(),
+            classes_stay: false,
         }
     }
 
@@ -180,6 +185,13 @@ impl PreparedLevelFile {
         game_hooks::read_assets_ahead(&self.ahead, own.chain(of_classes));
     }
 
+    /// Objects of classes stay in the world while the level streams, also those
+    /// that say they may leave ([`pulsar_class::streaming_rule`]): someone else
+    /// follows what their scripts do. For before the level is split.
+    pub fn keep_classes_loaded(&mut self) {
+        self.classes_stay = true;
+    }
+
     /// The classes this level was prepared with.
     pub fn registry(&self) -> &pulsar_class::ClassRegistry {
         &self.registry
@@ -241,6 +253,32 @@ impl PreparedLevelFile {
         }
     }
 
+    /// Leave out the components that `drop` selects by their object's id and
+    /// their class.
+    pub fn drop_components(&mut self, drop: &dyn Fn(&str, &str) -> bool) {
+        let persisted = persisted_components(&self.file.components);
+        let mut left: Vec<(String, Value)> = Vec::new();
+        for object in &self.file.objects {
+            let mut records = component_records_of(&persisted, object);
+            let had = records.len();
+            records.retain(|record| !drop(&object.id, &record.class_name));
+            if records.len() != had {
+                let entries = records.into_iter().map(ComponentRecord::into_entry);
+                left.push((object.id.clone(), entries.collect()));
+            }
+        }
+        if left.is_empty() {
+            return;
+        }
+        let file = Arc::make_mut(&mut self.file);
+        if !file.components.is_object() {
+            file.components = Value::Object(Default::default());
+        }
+        for (id, entries) in left {
+            file.components[id.as_str()] = entries;
+        }
+    }
+
     /// This level's file with `prefix` before every object id, as a level that
     /// is shown under an object has them. Its component instances get ids made
     /// from `prefix` and their own ([`derived_instance_id`]): a world holds an
@@ -297,11 +335,12 @@ impl PreparedLevelFile {
     }
 
     /// Check, without a world, what hydrating this level would refuse: its
-    /// version, its objects' ids and parent order, its frames' keys, and that
-    /// every registered component's data decodes. A level switch calls it on
-    /// the worker, so a level that cannot load leaves the one being played as
-    /// it is. (Ids that collide with objects already in a world are only
-    /// checked by the hydration itself.) Slow for a large level: not for a frame thread.
+    /// version, its objects' ids and parent order, its frames' keys, its
+    /// components' ids, and that every registered component's data decodes. A
+    /// level switch calls it on the worker, so a level that cannot load leaves
+    /// the one being played as it is. (Ids that something in a world has
+    /// already are only checked by the hydration itself, and are no failure of
+    /// one that [takes them](LevelHydration::taking_ids).) Slow for a large level: not for a frame thread.
     pub fn validate(&self) -> Result<(), RuntimeLevelError> {
         profiling::profile_scope!("runtime_level::validate");
         check_version(&version_string(&self.file.version))?;
@@ -313,9 +352,19 @@ impl PreparedLevelFile {
             frames.add(&nothing, &obj.id, &obj.name, &obj.props)?;
         }
         let persisted = persisted_components(&self.file.components);
+        let mut component_ids = HashSet::new();
         for obj in &self.file.objects {
             for record in component_records_of(&persisted, obj) {
                 let record = record.into_instance();
+                if let Some(id) = pulsar_world_registry::instances::record_id(&record.data) {
+                    if !component_ids.insert(id) {
+                        return Err(RuntimeLevelError::ComponentHydration {
+                            object_id: obj.id.clone(),
+                            class_name: record.class_name,
+                            message: format!("another component has its id {id}"),
+                        });
+                    }
+                }
                 pulsar_world_registry::instances::check_record(&record).map_err(|message| {
                     RuntimeLevelError::ComponentHydration {
                         object_id: obj.id.clone(),
@@ -391,16 +440,21 @@ pub struct LevelHydration {
     /// Objects added to a level that is in the world already (a streaming
     /// cell): the rules a whole level is repaired by do not run.
     part: bool,
+    /// The components of the placed classes are in the file.
+    classes_built: bool,
+    /// See [`Self::taking_ids`].
+    takes_ids: bool,
     ahead: engine_fs::read_ahead::ReadAhead,
 }
 
 impl LevelHydration {
     /// Hydrate `file`, objects of the level that is in `world` already
-    /// ([`crate::scene::level_streaming`]). It holds no placed class and nothing
-    /// that defines a space.
+    /// ([`crate::scene::level_streaming`]). A placed class in it has its
+    /// components already, and nothing in it defines a space.
     pub(super) fn of_part(file: Arc<SceneFile>) -> Result<Self, RuntimeLevelError> {
         let mut hydration = Self::new(file, pulsar_class::ClassRegistry::default())?;
         hydration.part = true;
+        hydration.classes_built = true;
         Ok(hydration)
     }
 
@@ -431,8 +485,19 @@ impl LevelHydration {
             roots: Vec::new(),
             extras,
             part: false,
+            classes_built: false,
+            takes_ids: false,
             ahead: Default::default(),
         })
+    }
+
+    /// Its objects and components have the ids of the file also where one in the
+    /// world has one of them already, which gets another. For a game: what stays from
+    /// level to level counts its ids from the start of the program, and so may
+    /// have one that an earlier run gave to an object of the save.
+    pub fn taking_ids(mut self) -> Self {
+        self.takes_ids = true;
+        self
     }
 
     /// How far along it is, 0 to 1 (by units of work, not time).
@@ -483,7 +548,19 @@ impl LevelHydration {
                         self.advance(HydrationStage::Objects);
                         continue;
                     };
+                    if self.takes_ids {
+                        if let Some(holder) = world.entity_for(&obj.id) {
+                            tracing::debug!(id = %obj.id, "An object that stays gets another id");
+                            pulsar_scene_model::give_new_id(world, holder);
+                        }
+                    }
                     validate_object(world, &mut self.seen, obj)?;
+                    if self.takes_ids && marks_frame(&obj.props) {
+                        // Two ids can have one key.
+                        if let Some(holder) = frame_of(world, frame_key(&obj.id)) {
+                            pulsar_scene_model::give_new_id(world, holder);
+                        }
+                    }
                     self.frames.add(world, &obj.id, &obj.name, &obj.props)?;
                     self.cursor += 1;
                 }
@@ -528,6 +605,10 @@ impl LevelHydration {
                 }
                 HydrationStage::Components => {
                     let Some(obj) = self.file.objects.get(self.cursor) else {
+                        if self.classes_built {
+                            self.advance(HydrationStage::Finish);
+                            continue;
+                        }
                         self.roots = self
                             .file
                             .objects
@@ -546,6 +627,9 @@ impl LevelHydration {
                     // (`pulsar_class::records`).
                     profiling::profile_scope!("level_hydration::components");
                     let unit_started = crate::clock::Instant::now();
+                    if self.takes_ids {
+                        take_component_ids(world, &instances);
+                    }
                     hydrate_components(world, entity, &obj.id, &instances)?;
                     // One object's components are the smallest unit there is: one
                     // that outlasts the frame's budget is named, so it can be fixed
@@ -871,11 +955,16 @@ impl RuntimeLevel {
 /// (where presence means enabled).
 #[derive(Clone, Debug)]
 pub(super) struct ComponentRecord {
-    #[expect(dead_code)]
     index: usize,
     pub(super) class_name: String,
     pub(super) data: Value,
     pub(super) enabled: bool,
+    /// How far it was measured to go, in what the streaming made of a level
+    /// ([`super::level_streaming`]).
+    pub(super) reach: Option<HowFar>,
+    /// Of a `ClassInstance`: the components of its class are there too, which
+    /// only the streaming does.
+    pub(super) is_built: bool,
 }
 
 impl ComponentRecord {
@@ -885,6 +974,16 @@ impl ComponentRecord {
             enabled: self.enabled,
             data: self.data,
         }
+    }
+
+    /// Its entry in a level's `components`, as [`records_in`] reads it.
+    pub(super) fn into_entry(self) -> Value {
+        serde_json::json!({
+            "index": self.index,
+            "class_name": self.class_name,
+            "enabled": self.enabled,
+            "data": self.data,
+        })
     }
 }
 
@@ -956,6 +1055,7 @@ fn migrate_scene_file(file: &mut SceneFile, registry: &pulsar_class::ClassRegist
             nested = records.nested.len(),
             stripped_props = records.stripped_props.len(),
             retired_fields = records.retired_fields.len(),
+            upgraded = records.upgraded.len(),
             "Migrated legacy component records"
         );
     }
@@ -977,12 +1077,11 @@ fn migrate_scene_file(file: &mut SceneFile, registry: &pulsar_class::ClassRegist
         .unwrap_or_default();
 }
 
-/// The accepted level versions, as the editor's own loader: 1.x and 2.x.
+/// The accepted level versions, as the editor's own loader
+/// (`pulsar_scene_model::level_version`).
 fn check_version(version: &str) -> Result<(), RuntimeLevelError> {
-    if !version.starts_with("1.") && !version.starts_with("2.") && version != "1" {
-        return Err(RuntimeLevelError::UnsupportedVersion(version.to_owned()));
-    }
-    Ok(())
+    pulsar_scene_model::level_version::check_level_version(version)
+        .map_err(|_| RuntimeLevelError::UnsupportedVersion(version.to_owned()))
 }
 
 /// One object's component records: a persisted entry is authoritative,
@@ -1001,6 +1100,8 @@ pub(super) fn component_records_of(
                 class_name,
                 data,
                 enabled: true,
+                reach: None,
+                is_built: false,
             })
             .collect(),
     }
@@ -1116,6 +1217,10 @@ pub(super) fn records_in(entries: &[Value]) -> Vec<ComponentRecord> {
                 .get("enabled")
                 .and_then(Value::as_bool)
                 .unwrap_or(true),
+            reach: entry
+                .get(REACH_KEY)
+                .and_then(|reach| HowFar::deserialize(reach).ok()),
+            is_built: entry.get(BUILT_KEY) == Some(&Value::Bool(true)),
         })
     };
     entries.iter().enumerate().filter_map(record).collect()
@@ -1183,6 +1288,18 @@ fn hydrate_components(
         }
     }
     Ok(())
+}
+
+/// Whatever has the id of one of `records` gets another ([`LevelHydration::taking_ids`]).
+fn take_component_ids(world: &mut World, records: &[ComponentRecord]) {
+    for record in records {
+        let id = pulsar_world_registry::instances::record_id(&record.data);
+        let holder = id.and_then(|id| pulsar_scene_model::attachments::instance_by_id(world, id));
+        if let Some(holder) = holder {
+            tracing::debug!(class = %record.class_name, "A component that stays gets another id");
+            pulsar_scene_model::attachments::give_new_id(world, holder);
+        }
+    }
 }
 
 /// Read `editor.camera` out of a level file's editor section, if present.

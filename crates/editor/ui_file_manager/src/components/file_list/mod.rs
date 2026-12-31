@@ -35,6 +35,8 @@ pub struct FileManagerDrawer {
     pub(crate) selected_items: HashSet<PathBuf>,
     /// Items a delete is searching the references of (`utils/references.rs`).
     pub(crate) checking_delete: HashSet<PathBuf>,
+    /// Items that are moved once their references are found (`utils/moves.rs`).
+    pub(crate) moving: HashSet<PathBuf>,
     /// Anchor item for Shift-click range selection.
     pub(crate) selection_anchor: Option<PathBuf>,
     /// Focus handle so the drawer participates in keyboard dispatch (Ctrl+C/V/X/A).
@@ -51,6 +53,9 @@ pub struct FileManagerDrawer {
     pub(crate) sort_by: SortBy,
     pub(crate) sort_order: SortOrder,
     pub(crate) show_hidden_files: bool,
+    /// The one file type shown (a `FileItem::display_name`). Folders are
+    /// always shown, so that they can still be opened.
+    pub(crate) type_filter: Option<String>,
     pub(crate) renaming_item: Option<PathBuf>,
     pub(crate) rename_input_state: Entity<InputState>,
     pub(crate) registered_file_types: Vec<plugin_editor_api::FileTypeDefinition>,
@@ -235,6 +240,7 @@ impl FileManagerDrawer {
             selected_folder: project_path.clone(),
             selected_items: HashSet::new(),
             checking_delete: HashSet::new(),
+            moving: HashSet::new(),
             selection_anchor: None,
             focus_handle: cx.focus_handle(),
             operations,
@@ -266,6 +272,7 @@ impl FileManagerDrawer {
             import_watch: None,
             import_states: Default::default(),
             show_hidden_files: picking || show_hidden_files,
+            type_filter: None,
             clipboard: None,
             copying: HashSet::new(),
             deleted_files_load: None,
@@ -428,6 +435,10 @@ impl FileManagerDrawer {
             .on_action(cx.listener(|this, _: &RefreshFileManager, _w, cx| {
                 this.refresh_folder_tree(cx);
                 this.mark_directory_cache_dirty();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, a: &FilterByType, _w, cx| {
+                this.type_filter = Some(a.kind.clone()).filter(|kind| !kind.is_empty());
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ToggleHiddenFiles, _w, cx| {

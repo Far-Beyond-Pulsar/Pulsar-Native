@@ -9,6 +9,8 @@ publish = false
 engine_state = { workspace = true }
 # The registration every platform plugin makes.
 pulsar_plugins = { workspace = true }
+# What a platform or toolchain offers to install.
+pulsar_download = { workspace = true }
 serde_json = { workspace = true }
 # The entry package: the project's files, its content key, its manifest and the
 # setting saying where entry files go.

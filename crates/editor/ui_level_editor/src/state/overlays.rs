@@ -36,20 +36,6 @@ pub struct OverlayState {
     /// Sweep camera movement through linked coordinate-space boundaries.
     pub follow_space_transitions: bool,
     pub performance_overlay_collapsed: bool,
-    pub gpu_pipeline_overlay_collapsed: bool,
-
-    // ── FPS graph type ─────────────────────────────────────────────────
-    pub fps_graph_is_line: bool,
-
-    // ── Individual metric toggles ──────────────────────────────────────
-    pub show_fps_graph: bool,
-    pub show_tps_graph: bool,
-    pub show_frame_time_graph: bool,
-    pub show_memory_graph: bool,
-    pub show_draw_calls_graph: bool,
-    pub show_vertices_graph: bool,
-    pub show_input_latency_graph: bool,
-    pub show_ui_consistency_graph: bool,
 }
 
 impl Default for OverlayState {
@@ -68,17 +54,6 @@ impl Default for OverlayState {
             camera_sync_locked: true,
             follow_space_transitions: false,
             performance_overlay_collapsed: false,
-            gpu_pipeline_overlay_collapsed: false,
-            fps_graph_is_line: true,
-            // Default: Frame Time, GPU Memory, Input Latency
-            show_fps_graph: false,
-            show_tps_graph: false,
-            show_frame_time_graph: true,
-            show_memory_graph: true,
-            show_draw_calls_graph: false,
-            show_vertices_graph: false,
-            show_input_latency_graph: true,
-            show_ui_consistency_graph: false,
         }
     }
 }
@@ -121,46 +96,6 @@ impl OverlayDomain {
 
     pub fn set_performance_overlay_collapsed(&mut self, collapsed: bool) {
         self.state.performance_overlay_collapsed = collapsed;
-    }
-
-    // ── FPS graph type ────────────────────────────────────────────────────
-
-    pub fn toggle_fps_graph_type(&mut self) {
-        self.state.fps_graph_is_line = !self.state.fps_graph_is_line;
-    }
-
-    // ── Individual metric toggles ─────────────────────────────────────────
-
-    pub fn toggle_fps_graph(&mut self) {
-        self.state.show_fps_graph = !self.state.show_fps_graph;
-    }
-
-    pub fn toggle_tps_graph(&mut self) {
-        self.state.show_tps_graph = !self.state.show_tps_graph;
-    }
-
-    pub fn toggle_frame_time_graph(&mut self) {
-        self.state.show_frame_time_graph = !self.state.show_frame_time_graph;
-    }
-
-    pub fn toggle_memory_graph(&mut self) {
-        self.state.show_memory_graph = !self.state.show_memory_graph;
-    }
-
-    pub fn toggle_draw_calls_graph(&mut self) {
-        self.state.show_draw_calls_graph = !self.state.show_draw_calls_graph;
-    }
-
-    pub fn toggle_vertices_graph(&mut self) {
-        self.state.show_vertices_graph = !self.state.show_vertices_graph;
-    }
-
-    pub fn toggle_input_latency_graph(&mut self) {
-        self.state.show_input_latency_graph = !self.state.show_input_latency_graph;
-    }
-
-    pub fn toggle_ui_consistency_graph(&mut self) {
-        self.state.show_ui_consistency_graph = !self.state.show_ui_consistency_graph;
     }
 
     // ── Setter methods (for bindings) ──────────────────────────────────────

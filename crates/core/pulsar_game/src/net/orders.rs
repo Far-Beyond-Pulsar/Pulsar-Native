@@ -9,7 +9,7 @@ use pulsar_scenedb::cells::{Audience, Frame, Value};
 
 use super::across::Near;
 use super::id_of;
-use super::protocol::{Call, ServerMessage, Steered, Stood, Voice};
+use super::protocol::{Answered, Call, ServerMessage, Steered, Stood, Voice};
 use super::states;
 use crate::logs::Piece;
 use crate::zones::Zone;
@@ -49,6 +49,12 @@ pub(super) enum Order {
         /// What is so of its objects since it was.
         objects: Unloaded,
     },
+    /// This player must leave. `for_good`: they are not let in again.
+    Remove {
+        player: u32,
+        reason: String,
+        for_good: bool,
+    },
     /// Packets of what the player on this machine says.
     Say(Vec<Vec<u8>>),
     /// What players at the other gateways of the world say.
@@ -65,6 +71,8 @@ pub(super) struct Publication {
     pub slot: u64,
     /// What became of the segments, if the objects are in some.
     pub frame: Option<Frame>,
+    /// What is new of what its objects are relative to.
+    pub frames: super::frames::Changed,
     pub news: News,
 }
 
@@ -85,6 +93,8 @@ pub(super) struct News {
     pub calls: Vec<Passed>,
     /// How players' characters stand, each for its player.
     pub stood: Vec<(u32, Stood)>,
+    /// How what players steer goes, each for its player.
+    pub answers: Vec<(u32, Answered)>,
     /// Where players are who have a character. The others say themselves
     /// where they look from.
     pub views: Vec<(u32, [f64; 3])>,

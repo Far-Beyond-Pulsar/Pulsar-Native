@@ -26,7 +26,8 @@ pub use binding::{ComponentBinding, TypeBinding};
 pub use pulsar_script_module::types::{Type, MAX_TYPE_DEPTH};
 pub use registration::{
     ComponentAddressing, ComponentProvider, ComponentRegistration, EventValueCodecRegistration,
-    ProvidedComponent, TextTypeRegistration, ValueOpsRegistration, ValueTypeRegistration,
+    PlainValueRegistration, ProvidedComponent, TextTypeRegistration, ValueOpsRegistration,
+    ValueTypeRegistration,
 };
 pub use registry::TypeRegistry;
 pub use script_value::{Obj, Outcome, ScriptKey, ScriptValue};

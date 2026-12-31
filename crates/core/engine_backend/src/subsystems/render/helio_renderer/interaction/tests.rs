@@ -2,7 +2,7 @@
 use super::math::projected_ring_angle;
 use super::*;
 use crate::scene::pick::{PickRegistration, PickShape, RayTest};
-use crate::scene::{SpawnObject, StableId};
+use crate::scene::{SpawnObject, StableId, Visibility};
 use crate::subsystems::render::helio_renderer::gizmo_geometry::rotation_grid;
 use glam::Quat;
 

@@ -33,8 +33,19 @@ pub fn stage_file(repo_path: &Path, file_path: &str) -> Result<(), git2::Error> 
 pub fn stage_all_files(repo_path: &Path) -> Result<(), git2::Error> {
     let repo = open_repo(repo_path)?;
     let mut index = repo.index()?;
-    index.add_all(["*"].iter(), git2::IndexAddOption::DEFAULT, None)?;
-    index.update_all(["*"].iter(), None)?;
+    // Staging a conflicted file settles it, markers and all, so those are left.
+    let conflicted: Vec<String> = super::merge::load_conflicts(&repo)?
+        .into_iter()
+        .map(|conflict| conflict.path)
+        .collect();
+    let mut skip_conflicted =
+        |path: &Path, _: &[u8]| i32::from(conflicted.iter().any(|c| Path::new(c) == path));
+    index.add_all(
+        ["*"].iter(),
+        git2::IndexAddOption::DEFAULT,
+        Some(&mut skip_conflicted),
+    )?;
+    index.update_all(["*"].iter(), Some(&mut skip_conflicted))?;
     index.write()?;
     Ok(())
 }
@@ -177,7 +188,7 @@ pub fn append_to_gitignore(repo_path: &Path, line: &str) -> Result<(), git2::Err
             "\n"
         };
         local
-            .write_file(
+            .write_file_atomically(
                 &gitignore,
                 format!("{}{}{}\n", existing, separator, line).as_bytes(),
             )
@@ -212,6 +223,12 @@ pub fn unstage_file(repo_path: &Path, file_path: &str) -> Result<(), git2::Error
 /// Unstage all staged files (blocking — run on background executor)
 pub fn unstage_all_files(repo_path: &Path) -> Result<(), git2::Error> {
     let repo = open_repo(repo_path)?;
+    // The reset below would also forget a merge in progress.
+    if repo.state() != git2::RepositoryState::Clean {
+        return Err(git2::Error::from_str(
+            "Finish or abort the operation in progress first",
+        ));
+    }
     match repo.head() {
         Ok(head) => {
             let head_commit = head.peel_to_commit()?;

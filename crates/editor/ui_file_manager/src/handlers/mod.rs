@@ -107,7 +107,9 @@ pub fn handle_item_click(
 
 /// Select every item currently visible in the active folder (Ctrl/Cmd+A).
 pub fn handle_select_all(d: &mut FileManagerDrawer, cx: &mut Context<FileManagerDrawer>) {
-    let items = d.get_filtered_items();
+    let mut items = d.get_filtered_items();
+    // Where a picker is open, only what it may return.
+    items.retain(|item| d.picker_entry(item).is_none_or(|entry| entry.selectable));
     d.selection_anchor = items.first().map(|i| i.path.clone());
     d.selected_items = items.into_iter().map(|i| i.path).collect();
     cx.notify();
@@ -192,7 +194,7 @@ pub fn handle_create_asset(
         } else {
             action.default_content.to_string().into_bytes()
         };
-        engine_fs::virtual_fs::write_file(&path, &content).map_err(|error| error.to_string())
+        engine_fs::virtual_fs::save_file(&path, &content).map_err(|error| error.to_string())
     });
     cx.spawn(async move |drawer, cx| {
         match created.await {
@@ -360,7 +362,7 @@ pub fn handle_paste(d: &mut FileManagerDrawer, cx: &mut Context<FileManagerDrawe
     let Some(target) = d.selected_folder.clone() else {
         return;
     };
-    d.paste_into(&target, cx);
+    d.paste_updating(&target, cx);
 }
 
 pub fn handle_open_in_file_manager(
@@ -526,7 +528,7 @@ pub fn handle_toggle_gitignore(
             Err(_) => String::new(),
         };
         let toggled = toggled_gitignore(&content, &entry);
-        engine_fs::virtual_fs::write_file(&gitignore, toggled.as_bytes())
+        engine_fs::virtual_fs::save_file(&gitignore, toggled.as_bytes())
     });
     cx.spawn(async move |drawer, cx| {
         let Ok(result) = done.await else {
@@ -660,7 +662,7 @@ pub fn handle_restore_file(
                 engine_fs::virtual_fs::create_dir_all(parent)
                     .map_err(|error| format!("{error:#}"))?;
             }
-            engine_fs::virtual_fs::write_file(&full_path, &content)
+            engine_fs::virtual_fs::save_file(&full_path, &content)
                 .map_err(|error| format!("{error:#}"))
         });
     cx.spawn(async move |drawer, cx| {
