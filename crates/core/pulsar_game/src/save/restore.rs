@@ -412,14 +412,14 @@ fn restore_component(
 fn joined(class: &str, rest: &Value, log: &SavedLog) -> Result<Box<dyn Any + Send + Sync>, String> {
     let value = pulsar_world_registry::decode_world_component_value(class, rest);
     let mut value = value.ok_or("nothing here knows its class")??;
-    log.join(class, value.as_mut())?;
+    log.join(class, &mut *value)?;
     Ok(value)
 }
 
 /// The data `rest` with its entries.
 fn with_log(class: &str, rest: &Value, log: &SavedLog) -> Result<Value, String> {
     let value = joined(class, rest, log)?;
-    let value = pulsar_world_registry::value_engine_class(class, value.as_ref());
+    let value = pulsar_world_registry::value_engine_class(class, &*value);
     let value = value.ok_or("nothing here knows its class")?;
     value.to_json().map_err(|error| error.to_string())
 }
@@ -450,7 +450,7 @@ fn live_json(
         Some((has, rest)) => (has == *log, rest),
         None => (false, value),
     };
-    let rest = pulsar_world_registry::value_engine_class(class, rest.as_ref())?;
+    let rest = pulsar_world_registry::value_engine_class(class, &*rest)?;
     Some((rest.to_json().ok()?, has))
 }
 

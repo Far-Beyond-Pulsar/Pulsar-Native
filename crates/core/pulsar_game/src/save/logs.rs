@@ -95,7 +95,7 @@ impl fmt::Debug for SavedLog {
 /// entries, or its class does not save them apart.
 pub(crate) fn split(class: &str, value: &Component) -> Option<(SavedLog, Component)> {
     let kind = saved_log(class)?;
-    let any: &dyn Any = value.as_ref();
+    let any: &dyn Any = &**value;
     let heads = (kind.heads)(any);
     if heads.is_empty() {
         return None;
@@ -131,7 +131,7 @@ impl SavedLog {
     pub(crate) fn since(&self, from: &Heads, say: &mut dyn FnMut(Entries)) {
         match &self.source {
             Source::Nowhere => {}
-            Source::Component(kind, value) => (kind.since)(value.as_ref(), from, say),
+            Source::Component(kind, value) => (kind.since)(&**value, from, say),
             Source::Read(all) => {
                 let new = all.iter().filter(|it| it.last() > from.of(it.author));
                 new.cloned().for_each(say);
@@ -214,7 +214,7 @@ pub(super) fn logs_to_fill(save: &mut SaveData) -> Vec<(&str, &ComponentKey, &mu
     let mut logs: Vec<_> = objects
         .flat_map(|(id, object)| {
             let components = object.components.iter_mut();
-            components.filter_map(|it| {
+            components.filter_map(move |it| {
                 let ComponentState { key, log, .. } = it;
                 Some((id.as_str(), &*key, log.as_mut()?))
             })

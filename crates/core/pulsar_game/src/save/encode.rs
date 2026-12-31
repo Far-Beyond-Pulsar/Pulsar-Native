@@ -249,7 +249,7 @@ fn encode_component(
         Some((log, rest, rest_of_level)) => (Some(log), Some(rest), rest_of_level),
         None => (None, captured.value.clone(), from_level),
     };
-    let json = |value: Option<Component>| value_json(name, value?.as_ref());
+    let json = |value: Option<Component>| value_json(name, &*value?);
     let now = json(value);
     let Some(base) = base else {
         // A slot the class no longer has is the class's business.
