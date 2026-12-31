@@ -25,7 +25,7 @@ struct Project {
 
 enum Lock {
     /// Ours while the file is open.
-    Held(#[allow(dead_code)] File),
+    Held(#[expect(dead_code, reason = "held for its lock")] File),
     /// Another process has it.
     Elsewhere,
     /// No lock can be made here (a read-only folder, a project that is not on
