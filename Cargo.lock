@@ -7328,8 +7328,7 @@ dependencies = [
  "nf_liquid",
  "nf_solver",
  "png",
- "pollster 0.4.0",
- "pulsar_reflection",
+ "pollster 1.0.3",
  "scenedb_api",
  "tracing",
  "wgpu",
@@ -7653,9 +7652,8 @@ dependencies = [
  "helio-core",
  "helio-frame-api",
  "helio-mats",
- "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -7666,7 +7664,6 @@ dependencies = [
  "bytemuck",
  "helio-core",
  "helio-pass-sprite-cull",
- "log",
  "wgpu",
 ]
 
@@ -11547,7 +11544,7 @@ dependencies = [
  "neural_fluids_editor",
  "physics_plugin",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_class",
  "pulsar_plugins",
  "pulsar_scene_model",
@@ -11570,7 +11567,7 @@ name = "nf_core"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -19436,11 +19433,8 @@ dependencies = [
  "bytemuck",
  "env_logger",
  "glam 0.33.12",
- "helio",
- "helio-components",
  "helio-core",
  "helio-feature-api",
- "helio-light-host",
  "helio-mesh-host",
  "helio-pass-gi",
  "helio-pass-radiance-cascades-2d",
@@ -19451,7 +19445,7 @@ dependencies = [
  "helio-presets",
  "image",
  "log",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb-inspector-agent",
@@ -19531,7 +19525,6 @@ dependencies = [
  "glam 0.33.12",
  "helio",
  "helio-core",
- "helio-feature-api",
  "helio-frame-api",
  "helio-graph-asset",
  "helio-pass-sprite-batch",
@@ -19542,7 +19535,7 @@ dependencies = [
  "meshes_component",
  "plugin_editor_api",
  "plugin_manager",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_content",
  "pulsar_plugins",
  "pulsar_settings",
