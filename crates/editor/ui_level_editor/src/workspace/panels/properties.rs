@@ -6,7 +6,6 @@ use gpui::*;
 use std::sync::Arc;
 use ui::{
     dock::{Panel, PanelEvent},
-    input::InputState,
     v_flex, ActiveTheme,
 };
 
@@ -49,9 +48,6 @@ pub struct PropertiesPanelWrapper {
     /// Selected object last observed by the selection pump/render pair.
     last_selected_object_id: Option<String>,
     selection_pump_started: bool,
-    // DEPRECATED: Old manual property editing (will be removed)
-    editing_property: Option<String>,
-    property_input: Entity<InputState>,
 }
 
 /// Scene data shown by the panel (transform, header, component values) only
@@ -65,8 +61,6 @@ impl PropertiesPanelWrapper {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
-        let property_input = cx.new(|cx| InputState::new(window, cx));
-
         let mut panel = Self {
             properties: PropertiesPanel::new(),
             state,
@@ -81,8 +75,6 @@ impl PropertiesPanelWrapper {
             was_playing: false,
             last_selected_object_id: None,
             selection_pump_started: false,
-            editing_property: None,
-            property_input,
         };
         panel.last_selected_object_id = panel.selected_object_id();
         // Build the initial selection once. Selection changes are explicit
@@ -332,66 +324,6 @@ impl PropertiesPanelWrapper {
             }
         }
     }
-
-    pub fn start_editing(
-        &mut self,
-        property_path: String,
-        current_value: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.editing_property = Some(property_path);
-        self.property_input.update(cx, |input, cx| {
-            input.set_value(&current_value, window, cx);
-            input.focus(window, cx);
-        });
-        cx.notify();
-    }
-
-    fn commit_property_edit(&mut self, cx: &mut Context<Self>) {
-        if let Some(property_path) = self.editing_property.take() {
-            let new_value = self.property_input.read(cx).text().to_string();
-
-            // Parse and update the property
-            if let Ok(value) = new_value.parse::<f64>() {
-                self.update_transform_property(&property_path, value);
-            }
-        }
-        cx.notify();
-    }
-
-    fn cancel_property_edit(&mut self, cx: &mut Context<Self>) {
-        self.editing_property = None;
-        cx.notify();
-    }
-
-    fn update_transform_property(&self, property_path: &str, value: f64) {
-        use crate::commands::{execute_command, SceneCommand};
-        let selected = self.state.read().scene.selected_object();
-        if let Some(object_id) = selected {
-            let obj_opt = {
-                let state = self.state.read();
-                let world = state.scene.world();
-                crate::scene_edit::objects::get_object(&world, &object_id)
-            };
-            if let Some(mut obj) = obj_opt {
-                match property_path {
-                    "position.x" => obj.transform.position[0] = value,
-                    "position.y" => obj.transform.position[1] = value,
-                    "position.z" => obj.transform.position[2] = value,
-                    "rotation.x" => obj.transform.rotation[0] = value as f32,
-                    "rotation.y" => obj.transform.rotation[1] = value as f32,
-                    "rotation.z" => obj.transform.rotation[2] = value as f32,
-                    "scale.x" => obj.transform.scale[0] = value as f32,
-                    "scale.y" => obj.transform.scale[1] = value as f32,
-                    "scale.z" => obj.transform.scale[2] = value as f32,
-                    _ => return,
-                }
-                let mut state = self.state.write();
-                execute_command(&mut state, SceneCommand::UpdateObject { data: obj });
-            }
-        }
-    }
 }
 
 impl Drop for PropertiesPanelWrapper {
@@ -439,29 +371,12 @@ impl PropertiesPanelWrapper {
             .child(self.properties.render(
                 &state,
                 self.state.clone(),
-                &self.editing_property,
-                &self.property_input,
                 &self.object_header_section,
                 &self.transform_section,
                 &self.object_type_fields_section,
                 window,
                 cx,
             ))
-            .on_key_down(cx.listener(|this, event: &KeyDownEvent, _window, cx| {
-                if this.editing_property.is_some() {
-                    match event.keystroke.key.as_str() {
-                        "enter" => {
-                            this.commit_property_edit(cx);
-                            cx.stop_propagation();
-                        }
-                        "escape" => {
-                            this.cancel_property_edit(cx);
-                            cx.stop_propagation();
-                        }
-                        _ => {}
-                    }
-                }
-            }))
     }
 }
 

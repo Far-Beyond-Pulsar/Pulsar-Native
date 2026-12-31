@@ -954,7 +954,6 @@ helio-tasks = { path = "crates/renderer/helio/crates/helio-tasks" }
 helio-pass-object-batch = { path = "plugins/vendor/meshes/feature/object-batch" }
 helio-pass-debug-overlay = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-debug-overlay" }
 helio-pass-perf-overlay = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-perf-overlay" }
-helio-pass-selection-outline = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-selection-outline" }
 helio-pass-editor-markers = { path = "crates/renderer/helio/crates/passes/3d/helio-pass-editor-markers" }
 helio-bake = { path = "plugins/vendor/bake/feature" }
 helio-bake-api = { path = "plugins/vendor/bake/api" }
@@ -986,7 +985,6 @@ helio-pass-vg-shade = { path = "plugins/vendor/meshes/feature/vg-shade" }
 helio-pass-instance-sets = { path = "plugins/vendor/meshes/feature/instance-sets" }
 helio-mesh-host = { path = "plugins/vendor/meshes/host" }
 meshes-examples = { path = "plugins/vendor/meshes/examples" }
-helio-web-demos = { path = "plugins/vendor/meshes/web-demos" }
 helio-controls = { path = "crates/renderer/helio/crates/helio-controls" }
 helio-capture = { path = "crates/renderer/helio/crates/helio-capture" }
 helio-network-fit = { path = "crates/renderer/helio/crates/helio-network-fit" }
@@ -1002,9 +1000,6 @@ graphy                = { path = "crates/third-party/graphy" }
 graphy-blueprint      = { path = "crates/third-party/graphy/crates/graphy-blueprint" }
 tool_registry         = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "292ac8863c57134620d76697194af3d904c56144" }
 tool_registry_macros  = { git = "https://github.com/Far-Beyond-Pulsar/ToolbeltRS", rev = "292ac8863c57134620d76697194af3d904c56144" }
-
-# ---------- Installer ----------
-rustup = { git = "https://github.com/tristanpoland/rustup", default-features = false, features = ["reqwest-native-tls"] }
 
 # ---------- Graphics ----------
 # DX12 compiles shaders with DXC, linked statically: wgpu's fallback, FXC,
@@ -1191,7 +1186,6 @@ rusqlite = { version = "0.32", features = ["bundled"] }
 bincode = { version = "2", default-features = false, features = ["std", "derive"] }
 async-tungstenite = "0.35"
 backtrace = "0.3.60"
-bitflags = "2"
 cfg-if = "1.0.0"
 chacha20 = { version = "0.10", default-features = false }
 collab = { path = "crates/ui/wgpui-component/crates/collab" }
@@ -1231,8 +1225,6 @@ pulsar_workspace_hack = { path = "tools/workspace_hack" }
 rayon = "1"
 reqwest = { version = "0.13", default-features = false }
 ring = "0.17"
-rust-i18n-macro = "4.2.1"
-rust-i18n-support = "4.2.1"
 rustc-demangle = "0.1"
 # Without the feature a post-quantum key exchange is offered last, and not used.
 rustls = { version = "0.23", default-features = false, features = ["prefer-post-quantum"] }
@@ -1382,13 +1374,6 @@ pulsar_scenedb_derive = { path = "crates/external/scenedb/crates/pulsar_scenedb_
 
 [workspace.metadata.cargo-shear]
 ignored-paths = [
-    "crates/core/engine_backend/src/subsystems/framework.rs",
-    "crates/core/plugin_editor_api/src/subsystems.rs",
     "crates/core/pulsar_script_object_model/src/contract.rs",
-    "crates/core/pulsar_std/src/classynodes/mod.rs",
-    "crates/core/pulsar_std/src/engine/helpers/mod.rs",
-    "crates/editor/ui_about/src/utils/mod.rs",
-    "crates/editor/ui_common/src/menu/dev_popover.rs",
-    "crates/core/window_manager/src/window_manager_tests.rs",
     "crates/ui/wgpui-base/src/**",
 ]

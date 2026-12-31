@@ -81,22 +81,6 @@ macro_rules! pulsar_drawer_window {
     };
 }
 
-/// Keep `drawer_window!` as an alias for backwards compat during migration.
-/// Prefer `pulsar_drawer_window!` for new code.
-#[macro_export]
-macro_rules! drawer_window {
-    ($window_type:ident, $inner_type:ty, $inner_field:ident, $title:expr) => {
-        $crate::pulsar_drawer_window!(
-            $window_type,
-            $inner_type,
-            $inner_field,
-            $title,
-            900.0,
-            600.0
-        );
-    };
-}
-
 #[cfg(test)]
 mod tests {
     #[test]

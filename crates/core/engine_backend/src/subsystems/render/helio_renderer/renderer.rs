@@ -4,7 +4,7 @@ use crate::clock::Instant;
 use crate::scene::lock::SceneLockExt as _;
 use crate::services::render_runtimes::FrameKind;
 use glam::{DVec3, Vec2, Vec3};
-use std::sync::{mpsc, Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use super::core::{CameraInput, GpuProfilerData, RenderMetrics, RenderSpikeLogConfig};
 use crate::scene::{GizmoType, SceneWorldExt};
@@ -231,11 +231,6 @@ mod stand_in;
 pub use headset::{EyeView, RayAction};
 
 // ── Compatibility types retained for existing UI wiring ───────────────────────
-
-#[derive(Debug, Clone)]
-pub enum RendererCommand {
-    ToggleFeature(String),
-}
 
 #[derive(Clone, Copy, Debug, Default)]
 pub struct EditorCameraState {
@@ -868,12 +863,6 @@ pub struct HelioRenderer {
     pub camera_input: Arc<Mutex<CameraInput>>,
     pub scene_store: crate::scene::SharedScene,
 
-    // ── Legacy feature commands ──
-    /// Drained every frame and otherwise ignored: viewport feature state
-    /// reaches the renderer through [`HelioEditorMailbox`].
-    pub command_sender: mpsc::Sender<RendererCommand>,
-    pub command_receiver: mpsc::Receiver<RendererCommand>,
-
     // ── Pending editor commands (written by UI thread, read by render thread) ──
     /// Next gizmo mode to apply; consumed at start of render_frame.
     pub pending_gizmo_mode: Arc<Mutex<Option<GizmoMode>>>,
@@ -1207,12 +1196,9 @@ impl HelioRenderer {
     }
 
     pub fn new(scene_store: crate::scene::SharedScene) -> Self {
-        let (command_sender, command_receiver) = mpsc::channel();
         Self {
             camera_input: Arc::new(Mutex::new(CameraInput::new())),
             scene_store,
-            command_sender,
-            command_receiver,
             pending_gizmo_mode: Arc::new(Mutex::new(None)),
             pending_camera_state: Arc::new(Mutex::new(None)),
             shown_camera: Default::default(),
@@ -1698,16 +1684,8 @@ impl HelioRenderer {
     }
 
     /// Hand the toolbar's Bloom toggle to the scene renderer, which owns the
-    /// post-process baseline; returns whether the baseline changed. Also
-    /// drains the legacy feature commands, which carry no state.
+    /// post-process baseline; returns whether the baseline changed.
     fn apply_postprocess_baseline(&mut self) -> bool {
-        while let Ok(command) = self.command_receiver.try_recv() {
-            match command {
-                RendererCommand::ToggleFeature(feature) => {
-                    tracing::debug!(%feature, "Feature toggle received; viewport state arrives through the editor mailbox");
-                }
-            }
-        }
         let shown = self.viewport_bloom.load(Ordering::Acquire);
         self.inner.as_mut().is_some_and(|inner| {
             inner.scene.show_bloom(shown);

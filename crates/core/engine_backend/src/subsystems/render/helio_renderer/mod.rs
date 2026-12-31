@@ -53,9 +53,8 @@ pub use render_features::{
 };
 pub use renderer::{
     CameraSync, CaptureView, CompletedDrag, EditorCameraState, EyeView, HelioEditorMailbox,
-    HelioRenderer, PendingPointerEvent, RayAction, RendererCommand, StaticDragWarning, ToolRay,
-    ViewKind, ViewPayload, ViewportDebugLegend, ViewportDebugView, ViewportEdit,
-    CAMERA_PIVOT_DISTANCE,
+    HelioRenderer, PendingPointerEvent, RayAction, StaticDragWarning, ToolRay, ViewKind,
+    ViewPayload, ViewportDebugLegend, ViewportDebugView, ViewportEdit, CAMERA_PIVOT_DISTANCE,
 };
 pub use scene_renderer::{
     DeviceOwner, FrameCrop, FrameProjection, FrameView, HostPartSetup, PipelineBuildMode,

@@ -29,19 +29,6 @@ pub struct SessionRecord {
     pub metadata: serde_json::Value,
 }
 
-/// Snapshot metadata (local file storage)
-#[derive(Debug, Clone, Serialize, Deserialize, sqlx::FromRow)]
-pub struct SnapshotRecord {
-    pub id: Uuid,
-    pub snapshot_id: String,
-    pub session_id: String,
-    pub file_path: String, // Local file path instead of S3 key
-    pub size_bytes: i64,
-    pub compressed: bool,
-    pub hash: Vec<u8>,
-    pub created_at: DateTime<Utc>,
-}
-
 /// Persistence layer (local storage only, no AWS)
 pub struct PersistenceLayer {
     db_pool: Option<Arc<PgPool>>,
@@ -283,33 +270,6 @@ impl PersistenceLayer {
         Ok(count)
     }
 
-    /// Upload snapshot to local storage (S3 removed)
-    pub async fn upload_snapshot(
-        &self,
-        _snapshot_id: String,
-        _session_id: String,
-        _data: Vec<u8>,
-        _compressed: bool,
-    ) -> Result<SnapshotRecord> {
-        anyhow::bail!(
-            "Snapshot storage not implemented - S3 was removed, use local file storage instead"
-        )
-    }
-
-    /// Download snapshot (S3 removed - stub)
-    pub async fn download_snapshot(&self, _snapshot_id: &str) -> Result<Vec<u8>> {
-        anyhow::bail!(
-            "Snapshot storage not implemented - S3 was removed, use local file storage instead"
-        )
-    }
-
-    /// Delete snapshot (S3 removed - stub)
-    pub async fn delete_snapshot(&self, _snapshot_id: &str) -> Result<()> {
-        anyhow::bail!(
-            "Snapshot storage not implemented - S3 was removed, use local file storage instead"
-        )
-    }
-
     /// Health check for database
     pub async fn check_database_health(&self) -> Result<bool> {
         if let Some(ref pool) = self.db_pool {
@@ -327,12 +287,6 @@ impl PersistenceLayer {
         } else {
             Ok(false)
         }
-    }
-
-    /// Health check for storage (S3 removed - always returns false)
-    pub async fn check_s3_health(&self) -> Result<bool> {
-        // S3 removed - no health check needed
-        Ok(false)
     }
 }
 

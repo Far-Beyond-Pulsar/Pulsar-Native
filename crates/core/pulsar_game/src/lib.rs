@@ -123,7 +123,7 @@ pub mod server;
 // One world on several servers.
 pub mod zones;
 
-// Legacy tick loop (uses extracted primitives)
+// The game loop.
 pub mod tick;
 
 // The Blueprints a level assigns to the engine roles, resolved for the spawn step.

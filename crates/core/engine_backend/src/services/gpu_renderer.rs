@@ -829,16 +829,6 @@ impl GpuRenderer {
             r.reset_taa();
         }
     }
-
-    /// Send a fire-and-forget command to the renderer thread (e.g. ToggleFeature).
-    pub fn send_renderer_command(
-        &self,
-        cmd: crate::subsystems::render::helio_renderer::RendererCommand,
-    ) {
-        if let Some(r) = &self.helio_renderer {
-            let _ = r.command_sender.send(cmd);
-        }
-    }
 }
 
 // SAFETY: the compiler cannot prove this; it holds by how the renderer is used.
