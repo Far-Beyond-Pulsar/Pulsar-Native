@@ -25,7 +25,6 @@ pub struct PreloadContext<'a> {
 /// | Trait | Methods |
 /// |-------|---------|
 /// | [`EditorPluginEditor`](crate::editor_element::EditorPluginEditor) | `create_editor` |
-/// | [`EditorPluginStatusbar`](crate::statusbar::EditorPluginStatusbar) | `statusbar_buttons`, `accepted_drop_kinds` |
 /// | [`EditorPluginAi`](crate::ai::EditorPluginAi) | `ai_tools`, `execute_ai_tool`, `capabilities_for_file` |
 /// | [`EditorPluginComponents`](crate::components::EditorPluginComponents) | `component_definitions`, `component_factories` |
 ///
@@ -76,7 +75,6 @@ pub trait EditorPlugin: Send + Sync {
 pub trait EditorPluginFull:
     EditorPlugin
     + crate::editor_element::EditorPluginEditor
-    + crate::statusbar::EditorPluginStatusbar
     + crate::ai::EditorPluginAi
     + crate::components::EditorPluginComponents
 {
@@ -176,17 +174,7 @@ macro_rules! export_plugin {
         // for traits they don't need custom behaviour from.
         //
         // Example:
-        //   impl EditorPluginStatusbar for MyPlugin {}
         //   impl EditorPluginAi for MyPlugin {}
-
-        impl $crate::statusbar::EditorPluginStatusbar for __PluginExport {
-            fn statusbar_buttons(&self) -> Vec<$crate::statusbar::StatusbarButtonDefinition> {
-                $crate::statusbar::EditorPluginStatusbar::statusbar_buttons(&self.0)
-            }
-            fn accepted_drop_kinds(&self) -> Vec<$crate::AssetKind> {
-                $crate::statusbar::EditorPluginStatusbar::accepted_drop_kinds(&self.0)
-            }
-        }
 
         impl $crate::ai::EditorPluginAi for __PluginExport {
             fn ai_tools(&self) -> Vec<$crate::ai::AiToolDefinition> {

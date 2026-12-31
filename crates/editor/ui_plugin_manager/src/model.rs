@@ -682,11 +682,6 @@ fn library_entry(library: &PluginDetails) -> Entry {
         group("editor.file_type", "File types", &library.file_types),
         group("editor.editor", "Editors", &library.editors),
         group("component.definition", "Components", &library.components),
-        group(
-            "editor.statusbar",
-            "Statusbar widgets",
-            &library.statusbar_buttons,
-        ),
         group("editor.ai_tool", "AI tools", &library.ai_tools),
     ]
     .into_iter()
