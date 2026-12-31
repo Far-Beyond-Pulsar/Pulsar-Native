@@ -42,8 +42,8 @@ const LINK: LinkQuality = LinkQuality {
     bytes_per_s: 0,
     queue: Duration::ZERO,
 };
-const CHARACTER: &str = "CharacterComponent";
-const CONTROLLER: &str = "CharacterControllerComponent";
+pub(super) const CHARACTER: &str = "CharacterComponent";
+pub(super) const CONTROLLER: &str = "CharacterControllerComponent";
 const VOICE: &str = "VoiceChatComponent";
 /// The events that run on the server.
 const SCORE: &str = "evt_score";
@@ -55,7 +55,7 @@ const AT: [&str; 3] = ["at_x", "at_y", "at_z"];
 /// variable `forward` says, and once, at tick 120, asks the server for a
 /// point. Everyone is told the points. When its variable `fire` is 1, it
 /// asks the server to shoot at a place, which counts `hits`.
-fn runner() -> Value {
+pub(super) fn runner() -> Value {
     let mut g = Graph::default();
     g.event("spawned", "event::on::Runner.on_spawned", &[]);
     g.event(
@@ -273,13 +273,13 @@ fn new_game(kind: SessionKind) -> TickLoop {
 }
 
 /// The server, then the players' machines.
-struct Session {
-    games: Vec<TickLoop>,
+pub(super) struct Session {
+    pub(super) games: Vec<TickLoop>,
     due: Instant,
 }
 
 impl Session {
-    fn open(content: &ContentRoot, players: usize) -> Self {
+    pub(super) fn open(content: &ContentRoot, players: usize) -> Self {
         let mut server = new_game(SessionKind::Headless);
         let address = server
             .serve(([127, 0, 0, 1], 0).into(), None, Some(players))
@@ -307,7 +307,7 @@ impl Session {
     }
 
     /// One tick of every machine, in real time: the network is.
-    fn tick(&mut self) {
+    pub(super) fn tick(&mut self) {
         for game in &mut self.games {
             game.tick_once();
         }
@@ -318,7 +318,7 @@ impl Session {
         }
     }
 
-    fn tick_until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
+    pub(super) fn tick_until(&mut self, what: &str, done: impl Fn(&Self) -> bool) {
         let deadline = Instant::now() + Duration::from_secs(30);
         while !done(self) {
             assert!(Instant::now() < deadline, "timed out: {what}");
@@ -333,7 +333,7 @@ impl Session {
     }
 
     /// What `game` calls `player`'s character.
-    fn seen_by(&self, game: usize, player: usize) -> Option<Entity> {
+    pub(super) fn seen_by(&self, game: usize, player: usize) -> Option<Entity> {
         let pawn = self.pawn(player)?;
         let store = self.games[player].scene_store.read_traced();
         let id = store.world.stable_id_of(pawn)?.to_owned();
@@ -355,7 +355,7 @@ impl Session {
         away(self.place(game, player), self.place(0, player))
     }
 
-    fn set_variable(&mut self, player: usize, name: &str, value: Script) {
+    pub(super) fn set_variable(&mut self, player: usize, name: &str, value: Script) {
         let pawn = self.pawn(player).expect("possessed");
         let scripts = self.games[player].scripts.as_ref().expect("scripts");
         let mut driver = scripts.lock().expect("no panic");
@@ -412,7 +412,7 @@ impl Session {
         }
     }
 
-    fn corrections(&self) -> Vec<usize> {
+    pub(super) fn corrections(&self) -> Vec<usize> {
         let clients = self.games[1..].iter();
         clients.map(|game| game.net_status().corrections).collect()
     }

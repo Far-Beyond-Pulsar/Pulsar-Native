@@ -723,6 +723,7 @@ impl TickLoop {
         self.begin_frames();
         let time = self.steer(time);
         self.pass_frame_time(time.delta);
+        self.mirrored_go_along();
         self.run_before_systems(time);
         self.run_schedule(to_scenedb_time(time));
         self.run_component_phase(time);
