@@ -354,7 +354,10 @@ mod tests {
         let back = project.call("p.lights", true, false);
         assert_eq!(back["written"], true);
         assert_eq!(back["reopen_project"], false);
-        assert!(!project.0.join(".pulsar").exists());
+        assert_eq!(
+            virtual_fs::exists(&project.0.join(".pulsar")).ok(),
+            Some(false)
+        );
     }
 
     #[test]
