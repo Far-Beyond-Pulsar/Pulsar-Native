@@ -124,6 +124,20 @@ impl<K: Clone + Eq + Hash> TickInterp<K> {
         self.tracks.remove(key);
     }
 
+    /// Change the samples kept of an entity, each with its tick, and what is shown
+    /// of it, as of the render tick: they are to be seen from somewhere else.
+    pub fn edit(&mut self, key: &K, mut change: impl FnMut(f64, &mut [f64])) {
+        let Some(track) = self.tracks.get_mut(key) else {
+            return;
+        };
+        for (tick, lanes) in &mut track.samples {
+            change(f64::from(*tick), lanes);
+        }
+        if let Some(shown) = &mut track.shown {
+            change(self.render_tick, shown);
+        }
+    }
+
     pub fn last_shown(&self, key: &K) -> Option<&[f64]> {
         self.tracks.get(key).and_then(|t| t.shown.as_deref())
     }
@@ -131,7 +145,20 @@ impl<K: Clone + Eq + Hash> TickInterp<K> {
     /// Advance the render tick to the local time `now_us`, then
     /// `write(key, lanes, settled)` for each entity whose shown value changed
     /// (and once, exactly, for each that settles). Returns the number written.
-    pub fn evaluate(&mut self, now_us: u64, mut write: impl FnMut(&K, &[f64], bool)) -> usize {
+    pub fn evaluate(&mut self, now_us: u64, write: impl FnMut(&K, &[f64], bool)) -> usize {
+        self.evaluate_by(now_us, |_, _| None, write)
+    }
+
+    /// [`evaluate`](Self::evaluate) for ticks that are not all as long: `time_of`
+    /// says when a tick was, or a moment between two, by any clock. What moves
+    /// goes evenly by that, however many ticks its samples are apart. `None`: by
+    /// the ticks.
+    pub fn evaluate_by(
+        &mut self,
+        now_us: u64,
+        time_of: impl Fn(&K, f64) -> Option<f64>,
+        mut write: impl FnMut(&K, &[f64], bool),
+    ) -> usize {
         let target = self.newest_tick as f64 - self.cfg.delay_ticks;
         if !self.started {
             if self.tracks.is_empty() {
@@ -174,7 +201,12 @@ impl<K: Clone + Eq + Hash> TickInterp<K> {
                 } else {
                     // Past t1 this extrapolates along the last pair, up to the cap.
                     let span = (t1 - t0).max(1e-9);
-                    let f = ((render - t0) / span).min(1.0 + cfg.max_extrapolate_ticks / span);
+                    let to = render.min(t1 + cfg.max_extrapolate_ticks);
+                    let times = || Some([time_of(key, t0)?, time_of(key, t1)?, time_of(key, to)?]);
+                    let f = match times() {
+                        Some([from, next, at]) if next > from => (at - from) / (next - from),
+                        _ => (to - t0) / span,
+                    };
                     for l in 0..n {
                         out[l] = blend(&self.schema, l, a[l], b[l], f);
                     }

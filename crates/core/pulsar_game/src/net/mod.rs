@@ -39,8 +39,12 @@ pub(crate) mod door;
 mod ended;
 mod feed;
 mod fields;
+mod frames;
+#[cfg(test)]
+mod frames_tests;
 mod gateway;
 mod grid;
+mod heard;
 mod identity;
 mod logs;
 #[cfg(test)]
@@ -48,6 +52,7 @@ mod logs_tests;
 #[cfg(test)]
 mod match_tests;
 mod merge;
+mod on;
 mod online;
 #[cfg(test)]
 mod online_tests;
@@ -708,6 +713,17 @@ impl TickLoop {
         }
         self.net = self.follow_session(net, now, loading);
         self.note_session();
+    }
+
+    /// The frames went on: what a server moves on them goes along.
+    pub(crate) fn mirrored_go_along(&mut self) {
+        let Some(mut net) = self.net.take() else {
+            return;
+        };
+        if let Side::Client(client) = &mut net.side {
+            client.go_along(self);
+        }
+        self.net = Some(net);
     }
 
     /// Tell the other side this one is leaving.

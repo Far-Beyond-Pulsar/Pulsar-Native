@@ -14530,7 +14530,10 @@ dependencies = [
  "bytemuck",
  "engine_backend",
  "engine_class_derive",
+ "engine_fs",
  "glam 0.33.12",
+ "gpui-ce",
+ "half",
  "helio",
  "helio-core",
  "helio-feature-api",
@@ -14539,6 +14542,7 @@ dependencies = [
  "helio-pass-postprocess",
  "helio-scene-join",
  "helio_component",
+ "image",
  "pulsar_findings",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -14548,6 +14552,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "ui_common",
  "wgpu",
 ]
 
@@ -14566,6 +14571,8 @@ version = "0.1.1"
 dependencies = [
  "bytemuck",
  "engine_backend",
+ "engine_fs",
+ "engine_state",
  "glam 0.33.12",
  "helio",
  "helio-core",
@@ -14573,6 +14580,7 @@ dependencies = [
  "helio-pass-post-volumes",
  "helio-presets",
  "helio-scene-join",
+ "helio_component",
  "plugin_editor_api",
  "pollster 0.4.0",
  "post_component",
@@ -14582,7 +14590,10 @@ dependencies = [
  "pulsar_world_registry",
  "rust-i18n",
  "scenedb_api",
+ "serde_json",
+ "tempfile",
  "ui_level_editor",
+ "ui_types_common",
  "wgpu",
 ]
 
