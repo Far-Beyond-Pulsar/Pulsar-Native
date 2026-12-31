@@ -6,6 +6,7 @@ cables/feature/src/cables_resolve.wgsl
 cables/feature/src/simulate.wgsl
 decals/feature/shaders/decal_collect.wgsl
 fog/feature/ray/shaders/ray_fog_march.wgsl
+fog/feature/shaders/fog_haze.wgsl
 fog/feature/shaders/fog_rays.wgsl
 fog/feature/shaders/fog_shadow.wgsl
 fog/feature/shaders/live_march.wgsl
