@@ -183,6 +183,8 @@ pub struct TickLoop {
     pub(crate) searching: Option<crate::net::Searching>,
     /// Who plays here, once a network asked.
     pub(crate) player: Option<crate::net::HeldKey>,
+    /// Whom a server does not let in, if not in the file beside the saves.
+    pub(crate) refused: Option<std::path::PathBuf>,
     /// What scripts ask of the host, and level events for it.
     control: crate::game_control::GameControl,
     /// Reloads updated assets in a world this loop built (SceneDB#84). A
@@ -355,6 +357,7 @@ impl TickLoop {
             session_service: None,
             searching: None,
             player: None,
+            refused: None,
             control: Default::default(),
             _asset_reloads: Some(asset_reloads),
         }
@@ -451,6 +454,7 @@ impl TickLoop {
             session_service: None,
             searching: None,
             player: None,
+            refused: None,
             control: Default::default(),
             _asset_reloads: None,
         }
@@ -827,6 +831,22 @@ impl TickLoop {
                     self.join_session(&address, &password, None);
                 }
                 HostRequest::LeaveSession(level) => self.leave_session(&level),
+                HostRequest::RemovePlayer {
+                    player,
+                    reason,
+                    for_good,
+                } => {
+                    if let Err(error) = self.remove_player(player, &reason, for_good) {
+                        tracing::warn!("The player stays: {error}");
+                    }
+                }
+                HostRequest::AllowPlayer(identity) => {
+                    let allow = crate::net::door::Command::Allow { identity };
+                    match self.obey_host(allow) {
+                        Ok(said) => tracing::info!("{said}"),
+                        Err(error) => tracing::warn!("session::allow_player: {error}"),
+                    }
+                }
                 HostRequest::FindSessions => self.find_sessions(),
                 HostRequest::InviteFriends => self.invite_friends(),
                 HostRequest::Quit => {
@@ -980,7 +1000,8 @@ impl TickLoop {
     /// Turn on the script phase for the game's content: the content root
     /// the process installed (`pulsar_content::current`, set by the
     /// standalone launcher and by Play-in-Editor), with the script limits
-    /// and capability allowlist of its project settings. Idempotent. The
+    /// and capability allowlist of its project settings. Idempotent. An error
+    /// when two Rust classes would be one (`crate::class::check`). The
     /// generated `game::setup()` calls this; nothing about the
     /// project's location is compiled into the game.
     pub fn enable_project_scripting(
@@ -989,6 +1010,7 @@ impl TickLoop {
         if let Some(driver) = &self.scripts {
             return Ok(Arc::clone(driver));
         }
+        crate::class::check()?;
         let content = match pulsar_content::current() {
             Some(content) => content,
             None => {

@@ -25,11 +25,13 @@ use pulsar_scenedb::{ChangeCursor, Entity, World};
 
 use super::across::{Across, Near};
 use super::delivery::{Delivery, Shown};
+use super::door::Door;
 use super::fields::{Fields, PropertyWatch};
 use super::grid::{Complaints, Grid};
 use super::logs::Told;
 use super::orders::{Heard, Order, Speaks, To, Unloaded};
-use super::protocol::Steered;
+use super::protocol::{ServerMessage, Steered};
+use super::refused::RefusedPlayers;
 use super::{layout, schema, Lanes, NetSettings, ServerStats};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
 use crate::tick::TickLoop;
@@ -145,8 +147,10 @@ pub(super) struct Server {
     pub(super) copies: HashMap<Entity, Stood>,
     /// Who is in the level.
     pub(super) players: BTreeMap<u32, Seat>,
-    /// Who came again through another gateway, by the number they had.
-    pub(super) turned_away: Vec<u32>,
+    /// Who must leave, and what they are told.
+    pub(super) turned_away: Vec<(u32, ServerMessage)>,
+    /// Who is not let in. A zone's is empty: its gateways have it.
+    refused: Arc<RefusedPlayers>,
     /// The objects that do as players ask ([`Piloted`]).
     pub(super) piloted: HashSet<Entity>,
     /// Who may hear each player, as last said.
@@ -188,7 +192,13 @@ pub(super) struct Server {
 impl Server {
     /// Serve the players of `host` on a thread of its own. `started` is when
     /// the session's clock was 0.
-    pub fn new(host: Host, settings: NetSettings, started: Instant) -> std::io::Result<Self> {
+    /// Those of `refused` are not let in.
+    pub fn new(
+        host: Host,
+        settings: NetSettings,
+        started: Instant,
+        refused: Arc<RefusedPlayers>,
+    ) -> std::io::Result<Self> {
         let layout = layout(settings.position_step, settings.cell_size);
         let grid = Grid::arena(&layout);
         let radius = f64::from(settings.radius);
@@ -208,7 +218,8 @@ impl Server {
             (receiver, hear),
             shown.clone(),
             started,
-        );
+        )
+        .refusing(Arc::clone(&refused));
         let description = ServiceDescription::new(
             "Multiplayer server",
             "multiplayer",
@@ -221,6 +232,7 @@ impl Server {
         })?;
         let mut server = Self::of(settings, grid, (orders, heard), shown);
         server.thread = Some(thread);
+        server.refused = refused;
         Ok(server)
     }
 
@@ -262,6 +274,7 @@ impl Server {
             copies: HashMap::new(),
             players: BTreeMap::new(),
             turned_away: Vec::new(),
+            refused: Arc::default(),
             piloted: HashSet::new(),
             speaks: BTreeMap::new(),
             someone_plays: false,
@@ -475,7 +488,9 @@ impl Server {
                         .map(|(other, _)| *other);
                     if let Some(before) = before {
                         self.players.remove(&before);
-                        self.turned_away.push(before);
+                        let reason = "You joined again from somewhere else".to_owned();
+                        let refused = ServerMessage::Refused { reason };
+                        self.turned_away.push((before, refused));
                         driver.part_with(PlayerId::from(before));
                     }
                     self.players.entry(player).or_default().identity = identity.clone();
@@ -611,6 +626,24 @@ impl Server {
         game.note_ended(destroyed);
     }
 
+    /// The player leaves, and with `for_good` is not let in again.
+    pub fn remove(&mut self, player: PlayerId, reason: &str, for_good: bool) -> Result<(), String> {
+        if player == 0 && self.someone_plays {
+            return Err("The player who hosts the game cannot be removed".to_owned());
+        }
+        let number = away(player).filter(|number| self.players.contains_key(number));
+        let Some(number) = number else {
+            return Err(format!("There is no player {player}"));
+        };
+        let reason = reason.to_owned();
+        let refused = match for_good {
+            true => ServerMessage::RefusedForGood { reason },
+            false => ServerMessage::Refused { reason },
+        };
+        self.turned_away.push((number, refused));
+        Ok(())
+    }
+
     /// The session ends: every player leaves the level.
     pub fn part_all(&mut self, driver: &mut ScriptDriver) {
         let players: Vec<_> = self.players.keys().copied().collect();
@@ -626,5 +659,19 @@ impl Server {
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
+    }
+}
+
+impl Door for Server {
+    fn who(&self) -> Vec<(u32, Option<String>)> {
+        self.shown.lock().who.clone()
+    }
+
+    fn refused(&self) -> &RefusedPlayers {
+        &self.refused
+    }
+
+    fn tell(&self, order: Order) {
+        self.order(order);
     }
 }

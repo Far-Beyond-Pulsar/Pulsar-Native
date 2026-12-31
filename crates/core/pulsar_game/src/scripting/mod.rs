@@ -105,6 +105,8 @@ inventory::submit! {
 /// ([`pulsar_script_vm::NativeManifest`]), for a packager that does not link
 /// the project's code (the game's `--export-natives`).
 pub fn write_native_manifest(path: &std::path::Path) -> Result<(), String> {
+    // A build runs this: it stops where the game would.
+    crate::class::check()?;
     let manifest = pulsar_script_vm::NativeManifest::collect(new_runtime().natives());
     let bytes = serde_json::to_vec(&manifest).map_err(|error| error.to_string())?;
     if let Some(parent) = path.parent() {
@@ -191,7 +193,10 @@ pub fn capability_policy(
 /// classes and global scripts, with the limits and capability allowlist of
 /// its `Pulsar/project.json` in that file's profile.
 pub fn new_content_driver(content: &pulsar_content::ContentRoot) -> ScriptDriver {
-    ScriptDriver::new(content_runtime(&content.settings()), content.root())
+    ScriptDriver::new(
+        content_runtime(content, &content.settings()),
+        content.root(),
+    )
 }
 
 /// [`new_content_driver`] over what was read ahead for a Play session.
@@ -199,7 +204,7 @@ pub(crate) fn new_read_content_driver(
     content: &pulsar_content::ContentRoot,
     read: crate::play_content::PlayScripts,
 ) -> ScriptDriver {
-    let runtime = content_runtime(&read.settings);
+    let runtime = content_runtime(content, &read.settings);
     ScriptDriver::with_read_parts(
         runtime,
         content.root(),
@@ -211,7 +216,12 @@ pub(crate) fn new_read_content_driver(
     )
 }
 
-fn content_runtime(settings: &pulsar_content::ProjectSettings) -> ScriptRuntime {
+fn content_runtime(
+    content: &pulsar_content::ContentRoot,
+    settings: &pulsar_content::ProjectSettings,
+) -> ScriptRuntime {
+    let files = crate::save::store::files_folder(content);
+    pulsar_std::engine::nodes::file_io::set_files_folder(files);
     let mut runtime = new_runtime();
     runtime.set_limits(script_limits(settings));
     runtime.set_capabilities(capability_policy(settings));

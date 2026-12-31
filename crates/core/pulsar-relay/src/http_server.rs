@@ -171,6 +171,7 @@ pub async fn run_server(config: Arc<Config>, shutdown: mpsc::Receiver<()>) -> Re
     let clean_up = [
         tokio::spawn(session::garbage_collector_loop(
             state.sessions.clone(),
+            state.rendezvous.clone(),
             Duration::from_secs(60),
         )),
         tokio::spawn(state.rendezvous.clone().cleanup_loop()),
@@ -347,14 +348,14 @@ async fn join_session(
 
     // Verify join token
     info!("🔐 Verifying join token...");
-    let (verified_session_id, role) =
-        state.auth.verify_join_token(&req.join_token).map_err(|e| {
-            error!("❌ Token verification failed: {}", e);
-            ErrorResponse {
-                error: "invalid_token".to_string(),
-                message: e.to_string(),
-            }
-        })?;
+    let token = state.rendezvous.admit(&req.join_token).map_err(|e| {
+        error!("❌ Token verification failed: {}", e);
+        ErrorResponse {
+            error: "invalid_token".to_string(),
+            message: e.to_string(),
+        }
+    })?;
+    let (verified_session_id, role) = (token.session_id, token.role);
 
     info!(
         "✅ Token verified - Session: {}, Role: {:?}",
@@ -409,17 +410,25 @@ async fn close_session(
     // token the relay issued for it.
     let token = bearer_token(&headers)
         .ok_or_else(|| ApiError::unauthorized("the session's host join token is required"))?;
-    let (token_session, role) = state
-        .auth
-        .verify_join_token(token)
+    let token = state
+        .rendezvous
+        .admit(token)
         .map_err(|e| ApiError::unauthorized(e.to_string()))?;
-    if token_session != session_id || role != Role::Host {
+    if token.session_id != session_id || token.role != Role::Host {
         return Err(ApiError::forbidden("only the session's host may close it"));
     }
 
     state
         .sessions
         .close_session(&session_id, "user_requested")
+        .map_err(|e| ErrorResponse {
+            error: "close_failed".to_string(),
+            message: e.to_string(),
+        })?;
+    // Its join token is good for as long as it goes on.
+    state
+        .rendezvous
+        .close_session(&session_id)
         .map_err(|e| ErrorResponse {
             error: "close_failed".to_string(),
             message: e.to_string(),
