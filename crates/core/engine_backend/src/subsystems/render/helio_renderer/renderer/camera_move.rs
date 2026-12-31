@@ -1,6 +1,7 @@
 //! Flying the editor camera from the captured input.
 
 use super::super::core::DEFAULT_LOOK_SENSITIVITY;
+use super::camera_smoothing::{ease_turn, ease_velocity};
 use super::*;
 
 impl HelioRenderer {
@@ -24,6 +25,8 @@ impl HelioRenderer {
         ]
         .iter()
         .any(|axis| *axis != 0.0);
+        let coasting =
+            self.cam_local_velocity != Vec3::ZERO || self.cam_pending_turn != glam::Vec2::ZERO;
         let flown = driven || input.pad.is_active();
         if let Some(mut travel) = self.travel.take().filter(|_| !flown) {
             let (position, forward, arrived) = travel.step(dt);
@@ -34,9 +37,15 @@ impl HelioRenderer {
         }
         self.fly_from(&input, dt);
         // Only the user's own flying counts, not the ground lifting a resting camera.
-        if driven && self.camera_pose() != before {
+        if (driven || coasting) && self.camera_pose() != before {
             self.camera_moves.fetch_add(1, Ordering::AcqRel);
         }
+    }
+
+    /// Drop what is left of the camera's ease: it stands where it is put.
+    pub(super) fn stop_coasting(&mut self) {
+        self.cam_local_velocity = Vec3::ZERO;
+        self.cam_pending_turn = glam::Vec2::ZERO;
     }
 
     fn camera_pose(&self) -> (DVec3, Vec3, f32) {
@@ -45,9 +54,20 @@ impl HelioRenderer {
 
     fn fly_from(&mut self, input: &CameraInput, dt: f32) {
         if self.active_view.is_orthographic() && self.apply_ortho_input(input, dt) {
+            self.cam_pending_turn = glam::Vec2::ZERO;
             return;
         }
-        let fly = self.fly_camera(input, dt);
+        // A gizmo drag and an orthographic view are exact.
+        let exact = self.active_view.is_orthographic()
+            || self
+                .inner
+                .as_ref()
+                .is_some_and(|inner| inner.interaction.is_dragging());
+        if exact {
+            self.stop_coasting();
+        }
+        let smoothing = if exact { 0.0 } else { input.smoothing };
+        let fly = self.fly_camera(input, smoothing, dt);
         if self.traverse_through_aperture(&fly) {
             return;
         }
@@ -84,7 +104,7 @@ impl HelioRenderer {
     }
 
     /// Look and fly the camera from the input; the pan is returned, not applied.
-    pub(super) fn fly_camera(&mut self, input: &CameraInput, dt: f32) -> FlyMove {
+    pub(super) fn fly_camera(&mut self, input: &CameraInput, smoothing: f32, dt: f32) -> FlyMove {
         const LOOK: f32 = 0.0025;
         // A host that never set a sensitivity gets the usual one.
         let look = if input.look_sensitivity > 0.0 {
@@ -93,8 +113,11 @@ impl HelioRenderer {
             LOOK
         };
 
-        self.cam
-            .look(input.mouse_delta_x * look, -input.mouse_delta_y * look);
+        let asked = self.cam_pending_turn
+            + glam::Vec2::new(input.mouse_delta_x, -input.mouse_delta_y) * look;
+        let (turn, later) = ease_turn(asked, smoothing, dt);
+        self.cam_pending_turn = later;
+        self.cam.look(turn.x, turn.y);
 
         // Flight stays level near the ground and goes where the eye looks high
         // over it. While traversing, aim W/S through the aperture even when it
@@ -118,19 +141,15 @@ impl HelioRenderer {
         let target_velocity =
             Vec3::new(input.right * speed, input.up * speed, input.forward * speed);
 
-        // Keyboard velocity applies instantly — matching the crisp, zero-latency
-        // behavior of mouse look. The previous exponential ease-in/out
-        // (ACCEL_RATE 10 / DECEL_RATE 14) took ~230ms to reach 90% of target
-        // speed, which is what made WASD feel "mushy" next to the mouse.
-        // Camera position stays continuous (velocity * dt integration), so an
-        // instant velocity step produces no visible jump.
-        self.cam_local_velocity = target_velocity;
+        let (velocity, way) =
+            ease_velocity(self.cam_local_velocity, target_velocity, smoothing, dt);
+        self.cam_local_velocity = velocity;
 
         let before = self.cam.position;
         let steps = [
-            (right * self.cam_local_velocity.x * dt).as_dvec3(),
-            (frame_up * self.cam_local_velocity.y * dt).as_dvec3(),
-            (fwd * self.cam_local_velocity.z * dt).as_dvec3(),
+            (right * way.x).as_dvec3(),
+            (frame_up * way.y).as_dvec3(),
+            (fwd * way.z).as_dvec3(),
         ];
         self.cam.position += steps[0] + steps[1] + steps[2];
         // Middle-mouse (or Shift + right-click) pans in the view plane.
