@@ -1,0 +1,32 @@
+{
+  "schema_version": 1,
+  "issues": [
+    {
+      "id": "vulkan-crashes-nvidia-spark",
+      "title": "Vulkan can crash Windows on this computer",
+      "description": "On NVIDIA Spark devices (RTX Spark, N1X), drawing with Vulkan can crash Windows itself. The same scene ended in a blue screen within about 1 to 3 minutes, with NVIDIA drivers 621.47 and 621.40: four blue screens in one day. Other programs crashed too. Everything you have not saved in any program can be lost, and files that are being written can be damaged. On DirectX 12 the same scene ran for 18 minutes without a problem. This was seen on one device, and whether the driver, the firmware or that device's hardware causes it is not confirmed. Use DirectX 12 with every driver version.",
+      "manufacturer": "NVIDIA",
+      "driver": "*",
+      "devices": [
+        { "gpu_brand": "*RTX Spark*" },
+        { "gpu_brand": "*N1X*" },
+        { "arch": "aarch64" }
+      ],
+      "os": "Windows*",
+      "backend": "Vulkan",
+      "use_backend": "dx12",
+      "engine_version": {}
+    },
+    {
+      "id": "vulkan-intermittent-render-target-writes",
+      "title": "Vulkan may intermittently lose render-target writes",
+      "description": "On Vulkan, render-target writes can intermittently be lost in scattered 8x8 or 4x8 pixel blocks, leaving earlier values in colour and depth targets. The issue has been reported across GPU vendors and all driver versions tested so far; the confirmed reproduction is on an NVIDIA GeForce RTX 3060 with driver 616.64. It occurs when frame recording overlaps GPU execution and has not reproduced on D3D12. Khronos synchronization validation reports no hazard. See https://forums.developer.nvidia.com/t/382912 for a related report.",
+      "manufacturer": "*",
+      "driver": "*",
+      "gpu_brand": "*",
+      "os": "*",
+      "backend": "Vulkan",
+      "engine_version": {}
+    }
+  ]
+}
