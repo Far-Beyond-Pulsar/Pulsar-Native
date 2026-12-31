@@ -3673,12 +3673,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "dotenv"
-version = "0.15.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "77c90badedccf4105eca100756a0b1289e191f6fcbdadd3cee1d2f614f97da8f"
-
-[[package]]
 name = "dotenvy"
 version = "0.15.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9199,18 +9193,6 @@ dependencies = [
  "wgpu",
  "widget_component",
  "winit",
-]
-
-[[package]]
-name = "instant"
-version = "0.1.13"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "e0242819d153cba4b4b05a5a8f2a7e9bbf97b6055b2a002b395c96b5ff3c0222"
-dependencies = [
- "cfg-if 1.0.5",
- "js-sys",
- "wasm-bindgen",
- "web-sys",
 ]
 
 [[package]]
@@ -14788,7 +14770,6 @@ dependencies = [
  "rcgen",
  "reqwest",
  "rustls",
- "rustls-pemfile",
  "serde",
  "serde_json",
  "sqlx",
@@ -14962,7 +14943,7 @@ dependencies = [
  "dhat",
  "directories",
  "dirs",
- "dotenv",
+ "dotenvy",
  "editor_task_queue",
  "engine_backend",
  "engine_fs",
@@ -16116,7 +16097,6 @@ dependencies = [
  "indexmap",
  "inotify",
  "inotify-sys",
- "instant",
  "inventory",
  "io-surface",
  "is-docker",
@@ -17849,15 +17829,6 @@ dependencies = [
  "rustls-pki-types",
  "schannel",
  "security-framework",
-]
-
-[[package]]
-name = "rustls-pemfile"
-version = "2.2.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dce314e5fee3f39953d46bb63bb8a46d40c2f8fb7cc5a3b6cab2bde9721d6e50"
-dependencies = [
- "rustls-pki-types",
 ]
 
 [[package]]
@@ -22459,7 +22430,6 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "inventory",
- "lazy_static",
  "regex",
  "schemars",
  "serde",
@@ -23803,7 +23773,6 @@ dependencies = [
  "gpui_sum_tree",
  "html5ever",
  "indoc",
- "instant",
  "lsp-types",
  "markdown",
  "markup5ever_rcdom",

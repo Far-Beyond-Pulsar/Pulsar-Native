@@ -242,7 +242,6 @@ imagesize = { version = "=0.14.0", default-features = false, features = ["aespri
 imbl = { version = "=7.1.0", default-features = false, features = ["serde"] }
 imbl-sized-chunks = { version = "=0.2.0", default-features = false, features = ["default", "std"] }
 indexmap = { version = "=2.15.0", default-features = false, features = ["default", "serde", "std"] }
-instant = { version = "=0.1.13", default-features = false, features = ["js-sys", "wasm-bindgen", "wasm-bindgen_rs", "web-sys"] }
 inventory = { version = "=0.3.29", default-features = false, features = [] }
 itertools-0_11_0 = { package = "itertools", version = "=0.11.0", default-features = false, features = ["default", "use_alloc", "use_std"] }
 itertools-0_12_1 = { package = "itertools", version = "=0.12.1", default-features = false, features = ["default", "use_alloc", "use_std"] }
@@ -1164,7 +1163,6 @@ imagesize = { version = "=0.14.0", default-features = false, features = ["aespri
 imbl = { version = "=7.1.0", default-features = false, features = ["serde"] }
 imbl-sized-chunks = { version = "=0.2.0", default-features = false, features = ["default", "std"] }
 indexmap = { version = "=2.15.0", default-features = false, features = ["default", "serde", "std"] }
-instant = { version = "=0.1.13", default-features = false, features = ["js-sys", "wasm-bindgen", "wasm-bindgen_rs", "web-sys"] }
 inventory = { version = "=0.3.29", default-features = false, features = [] }
 itertools-0_11_0 = { package = "itertools", version = "=0.11.0", default-features = false, features = ["default", "use_alloc", "use_std"] }
 itertools-0_12_1 = { package = "itertools", version = "=0.12.1", default-features = false, features = ["default", "use_alloc", "use_std"] }
