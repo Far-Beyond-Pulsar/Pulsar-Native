@@ -22194,7 +22194,6 @@ version = "0.1.0"
 dependencies = [
  "backtrace",
  "chrono",
- "crossbeam-channel",
  "dashmap",
  "editor_task_queue",
  "engine_backend",
@@ -22209,8 +22208,6 @@ dependencies = [
  "pulsar_mcp",
  "pulsar_plugins",
  "pulsar_settings",
- "rand 0.10.5",
- "rusqlite",
  "rust-i18n",
  "scenedb_api",
  "serde_json",

@@ -32,20 +32,6 @@ pub struct GpuDataPoint {
     pub vram_used_mb: f64,
 }
 
-/// FPS data point
-#[derive(Clone)]
-pub struct FpsDataPoint {
-    pub index: usize,
-    pub fps: f64,
-}
-
-/// Frame time data point
-#[derive(Clone)]
-pub struct FrameTimeDataPoint {
-    pub index: usize,
-    pub frame_time_ms: f64,
-}
-
 /// Network throughput data point (KB/s)
 #[derive(Clone)]
 pub struct NetDataPoint {
@@ -71,12 +57,6 @@ pub struct PerformanceMetrics {
     pub gpu_history: VecDeque<GpuDataPoint>,
     pub gpu_counter: usize,
 
-    pub fps_history: VecDeque<FpsDataPoint>,
-    pub fps_counter: usize,
-
-    pub frame_time_history: VecDeque<FrameTimeDataPoint>,
-    pub frame_time_counter: usize,
-
     // Network
     pub net_rx_history: VecDeque<NetDataPoint>,
     pub net_tx_history: VecDeque<NetDataPoint>,
@@ -92,8 +72,6 @@ pub struct PerformanceMetrics {
     pub current_memory_mb: f64,
     /// Live VRAM currently used in MiB (0 if unavailable).
     pub current_vram_used_mb: f64,
-    pub current_fps: f64,
-    pub current_frame_time_ms: f64,
     pub current_net_rx_kbps: f64,
     pub current_net_tx_kbps: f64,
     pub current_disk_read_kbps: f64,
@@ -160,12 +138,6 @@ impl PerformanceMetrics {
             gpu_history: VecDeque::with_capacity(MAX_HISTORY_SIZE),
             gpu_counter: 0,
 
-            fps_history: VecDeque::with_capacity(MAX_HISTORY_SIZE),
-            fps_counter: 0,
-
-            frame_time_history: VecDeque::with_capacity(MAX_HISTORY_SIZE),
-            frame_time_counter: 0,
-
             net_rx_history: VecDeque::with_capacity(MAX_HISTORY_SIZE),
             net_tx_history: VecDeque::with_capacity(MAX_HISTORY_SIZE),
             net_counter: 0,
@@ -177,8 +149,6 @@ impl PerformanceMetrics {
             current_cpu: 0.0,
             current_memory_mb: 0.0,
             current_vram_used_mb: 0.0,
-            current_fps: 0.0,
-            current_frame_time_ms: 0.0,
             current_net_rx_kbps: 0.0,
             current_net_tx_kbps: 0.0,
             current_disk_read_kbps: 0.0,
@@ -350,15 +320,6 @@ impl PerformanceMetrics {
         self.add_disk(self.current_disk_read_kbps, self.current_disk_write_kbps);
     }
 
-    /// Update from render metrics (FPS, Frame Time)
-    pub fn update_from_render_metrics(&mut self, fps: f32, frame_time_ms: f32, _memory_mb: f32) {
-        self.current_fps = fps as f64;
-        self.current_frame_time_ms = frame_time_ms as f64;
-
-        self.add_fps(fps as f64);
-        self.add_frame_time(frame_time_ms as f64);
-    }
-
     fn add_cpu(&mut self, usage: f64) {
         if self.cpu_history.len() >= MAX_HISTORY_SIZE {
             self.cpu_history.pop_front();
@@ -426,28 +387,6 @@ impl PerformanceMetrics {
             kbps: write_kbps,
         });
         self.disk_counter += 1;
-    }
-
-    fn add_fps(&mut self, fps: f64) {
-        if self.fps_history.len() >= MAX_HISTORY_SIZE {
-            self.fps_history.pop_front();
-        }
-        self.fps_history.push_back(FpsDataPoint {
-            index: self.fps_counter,
-            fps,
-        });
-        self.fps_counter += 1;
-    }
-
-    fn add_frame_time(&mut self, frame_time_ms: f64) {
-        if self.frame_time_history.len() >= MAX_HISTORY_SIZE {
-            self.frame_time_history.pop_front();
-        }
-        self.frame_time_history.push_back(FrameTimeDataPoint {
-            index: self.frame_time_counter,
-            frame_time_ms,
-        });
-        self.frame_time_counter += 1;
     }
 }
 
