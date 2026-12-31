@@ -56,6 +56,18 @@ fn left_out_text(left_out: &[String]) -> Option<String> {
     })
 }
 
+/// What a forward-lit pipeline draws the slower way; `None` when there is no
+/// such kind.
+fn through_gbuffer_text(kinds: &[String]) -> Option<String> {
+    (!kinds.is_empty()).then(|| {
+        format!(
+            "A level with any of these is slower to draw, because this pipeline adds a G-buffer \
+             for them: {}.",
+            kinds.join(", ")
+        )
+    })
+}
+
 impl WorldSettingsPanelImpl {
     /// The pipelines plugins provide in their folders, by id (the picker
     /// lists the project's own render graphs itself).
@@ -151,6 +163,9 @@ impl WorldSettingsPanelImpl {
         let left_out = info
             .as_ref()
             .and_then(|info| left_out_text(&pipelines::left_out_of(&info.id)));
+        let through_gbuffer = info
+            .as_ref()
+            .and_then(|info| through_gbuffer_text(&pipelines::through_gbuffer_of(&info.id)));
         let entity = cx.entity();
 
         v_flex()
@@ -193,6 +208,7 @@ impl WorldSettingsPanelImpl {
                     ),
             )
             .child(div().text_xs().text_color(detail_color).child(detail))
+            .children(through_gbuffer.map(|text| div().text_xs().text_color(muted).child(text)))
             .children(left_out.map(|text| {
                 h_flex()
                     .items_start()
