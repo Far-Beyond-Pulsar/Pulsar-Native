@@ -1,6 +1,5 @@
 //! Wire protocol types: ClientMessage, ServerMessage, CandidateDto
 
-use crate::nat::ConnectionCandidate;
 use pulsar_multiplayer_core::session::PeerProfile;
 use serde::{Deserialize, Serialize};
 
@@ -253,16 +252,4 @@ pub struct CandidateDto {
     pub proto: String,
     pub priority: u32,
     pub candidate_type: String,
-}
-
-impl From<ConnectionCandidate> for CandidateDto {
-    fn from(c: ConnectionCandidate) -> Self {
-        Self {
-            ip: c.addr.ip().to_string(),
-            port: c.addr.port(),
-            proto: c.proto,
-            priority: c.priority,
-            candidate_type: c.candidate_type.to_string(),
-        }
-    }
 }
