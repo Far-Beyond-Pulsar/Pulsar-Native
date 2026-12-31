@@ -81,8 +81,10 @@ not add plan or status documents to this repository.
 | `.pulsar/import_presets.json` | Import presets per format: named ones, the last settings, and those new files get without asking (`asset_import::presets`) |
 | `.pulsar/import_options.json` | Legacy import options; linked entries migrate into `.pulsar/import_db.json`, while convert-in-place entries remain a fallback |
 | `.pulsar/player_graphics.json` | The graphics options a player chose in a game run from the project (`pulsar_game::player_graphics`, see `docs/public/docs/engine-dev/gameplay/gameplay.md`); gitignored |
+| `.pulsar/player_keys.json` | The keys a player chose in a game run from the project (`input_plugin::runtime::bindings`, see `docs/public/docs/engine-dev/gameplay/gameplay.md`); gitignored |
 | `.pulsar/trash/` | Sources replaced by a convert-in-place import, recoverable |
 | `.pulsar/saves/` | Games saved while playing in the editor, one file per slot (`pulsar_game::save`, see `docs/public/docs/engine-dev/gameplay/save-games.md`); a packaged game keeps its saves in the player's data folder |
+| `.pulsar/files/` | What a game run from the project wrote with the File I/O nodes (`pulsar_std`'s `file_io`, see `docs/public/docs/engine-dev/gameplay/save-games.md`); gitignored. A packaged game keeps its files in the player's data folder |
 
 ## Workspace
 
@@ -127,6 +129,11 @@ just build-linked   build the editor (release) with EVERY installed plugin linke
 just run-linked --project-path <dir>   build and run that editor from the repository root (`docs/public/docs/engine-dev/foundations/plugin-system.md`, "Linked mode")
 just check-submodule-pins   every submodule pinned to a commit on its upstream main
 ```
+
+Work branches from `main` and merges into `main`. `staging` (the version being tested) and `prod` (the released one)
+take only fixes, which are then merged back into `main` with a merge commit. Never push to them or run
+`just release-branch ... --apply` unless the person you work for asked for that cut or release ("Release branches" in
+`docs/public/docs/engine-dev/building/ci.md`).
 
 Submodule changes merge dependency-first: merge the dependency PR into its
 main, re-pin the submodule to that main commit, then merge the Pulsar PR (see

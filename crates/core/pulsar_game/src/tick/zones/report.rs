@@ -49,6 +49,7 @@ impl TickLoop {
         let area = zoned.map.area(zoned.me);
         let line = line(&area, zoned.map.border(), &mut costs);
         let waits_for = zoned.moves.waits_for();
+        let backlog = zoned.moves.backlog();
         drop(store);
         let has_only_logs = self.zone_has_only_logs() == Some(true);
         let empty = has_only_logs && self.first_has_logs();
@@ -59,6 +60,10 @@ impl TickLoop {
             players,
             objects,
             waits_for: waits_for.into_iter().map(|zone| zone.0).collect(),
+            parcels: u32::try_from(backlog.parcels).unwrap_or(u32::MAX),
+            parcel_bytes: backlog.bytes as u64,
+            full: u32::try_from(zoned.full.len()).unwrap_or(u32::MAX),
+            unread: u32::try_from(backlog.unread).unwrap_or(u32::MAX),
             empty,
             logs_wait: has_only_logs && !empty,
             line,

@@ -27,9 +27,11 @@
 //! directly with the renderer (`SceneDomain::shared_scene`).
 
 pub mod build;
+pub(crate) mod camera_bookmarks;
 pub mod editor;
 mod held;
 pub mod hierarchy;
+pub(crate) mod level_cameras;
 pub(crate) mod outside;
 pub mod overlays;
 pub mod play;
@@ -192,6 +194,19 @@ impl Drop for EditorLoadingTask {
 impl LevelEditorState {
     pub fn new() -> Self {
         Self::default()
+    }
+
+    /// Shows the renderer's view `mode` (0 is lit), with the overlays that
+    /// draw it.
+    pub fn set_view_mode(&mut self, mode: u32) {
+        self.editor.viewport_debug_mode = mode;
+        self.overlays.state.debug_overlays = if mode == 0 {
+            Vec::new()
+        } else {
+            crate::extend::viewport::overlays_of_mode(mode)
+                .map(|overlay| overlay.id)
+                .collect()
+        };
     }
 
     /// Where a [`crate::extend::CreateEntry`] puts what it adds: where the user

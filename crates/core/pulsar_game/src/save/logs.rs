@@ -140,6 +140,15 @@ impl SavedLog {
         }
     }
 
+    /// What its entries take before they are compressed.
+    pub(super) fn bytes(&self) -> u64 {
+        let mut bytes = 0;
+        self.since(&Heads::default(), &mut |entries| {
+            bytes += entries.bytes.len() as u64;
+        });
+        bytes
+    }
+
     fn all(&self) -> Arc<Vec<Entries>> {
         if let Source::Read(all) = &self.source {
             return Arc::clone(all);

@@ -25,7 +25,7 @@ use super::roles::SessionRole;
 use super::{DriverReport, ScriptDriver};
 use crate::save::capture::{capture_player, Capture, Savable};
 use crate::save::encode::encode_player;
-use crate::save::format::{ParentState, SaveData};
+use crate::save::format::{object_of, ParentState, SaveData};
 use crate::save::news::{News, Place, Places};
 use crate::save::restore::{patch_level, Restore};
 use crate::scripting::commands::{CommandScope, WorldCommand};
@@ -37,11 +37,6 @@ pub(super) struct Returning {
     save: Arc<SaveData>,
     /// Their scripts begin in this frame.
     begins: bool,
-}
-
-/// The object whose script `script` is (`driver::config::instance_id_for`).
-pub(super) fn object_of(script: &str) -> &str {
-    script.split_once("::").map_or(script, |(object, _)| object)
 }
 
 impl ScriptDriver {
@@ -216,6 +211,7 @@ impl ScriptDriver {
             return;
         };
         self.used_record(&identity);
+        let aboard = self.take_aboard(&identity);
         let Some(record) = self.records.remove(&identity) else {
             return;
         };
@@ -228,6 +224,10 @@ impl ScriptDriver {
             &owner,
             report,
         ) {
+            self.put_on_frames(world, &identity);
+            if let Some(place) = aboard {
+                self.put_aboard(world, &place, player);
+            }
             tracing::info!(player, objects, "A player came back");
         }
     }

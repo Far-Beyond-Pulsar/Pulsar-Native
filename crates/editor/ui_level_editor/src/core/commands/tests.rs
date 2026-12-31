@@ -1059,6 +1059,65 @@ mod undo_redo_tests {
         };
         settle(&mut state, 3, "the display and the level's two objects");
 
+        // The level's content is read only here: no command changes it or puts
+        // anything inside it, and none leaves an undo step.
+        let member = |state: &LevelEditorState, name: &str| {
+            get_all_objects(&state.scene.world())
+                .into_iter()
+                .find(|object| object.name == name)
+                .expect("a member")
+                .id
+        };
+        let wall = member(&state, "Wall");
+        let lamp = member(&state, "Lamp");
+        let edits_before = state.scene.edit_count;
+        let refused = [
+            SceneCommand::SetName {
+                id: wall.clone(),
+                name: "Mine".into(),
+            },
+            SceneCommand::SetTransform {
+                id: wall.clone(),
+                position: Some([9.0, 9.0, 9.0]),
+                rotation: None,
+                scale: None,
+            },
+            SceneCommand::SetVisibility {
+                id: wall.clone(),
+                visible: Some(false),
+                locked: None,
+            },
+            SceneCommand::RemoveObject { id: lamp.clone() },
+            SceneCommand::DuplicateObject {
+                source_id: lamp.clone(),
+                count: 1,
+                position_offset: None,
+            },
+            SceneCommand::AddComponent {
+                id: wall.clone(),
+                class_name: "SubLevelDisplayComponent".into(),
+                value: None,
+            },
+            SceneCommand::AddObject {
+                data: object("Added"),
+                parent_id: Some(wall.clone()),
+            },
+            SceneCommand::ReparentObject {
+                id: display.clone(),
+                new_parent_id: Some(lamp.clone()),
+            },
+        ];
+        for command in refused {
+            let described = format!("{command:?}");
+            assert!(
+                !execute_command(&mut state, command).changed,
+                "{described} changed a sublevel's content"
+            );
+        }
+        assert_eq!(count(&state), 3);
+        assert_eq!(state.scene.edit_count, edits_before);
+        assert_eq!(member(&state, "Wall"), wall, "not renamed");
+
         // The shown objects are generated content: saved levels never hold them.
         let (saved, _) = crate::scene_edit::level_io::level_contents(
             &state.scene.world(),
@@ -1176,7 +1235,12 @@ mod undo_redo_tests {
                 .position
         };
 
+        state.scene.has_unsaved_changes = false;
         assert!(state.scene.record_gizmo_drag(&[(entity, before)]));
+        assert!(
+            state.scene.has_unsaved_changes,
+            "a finished drag is to be saved"
+        );
         assert_eq!(
             position(&state),
             [4.0, 0.0, 0.0],
@@ -1192,10 +1256,12 @@ mod undo_redo_tests {
             .get::<engine_backend::scene::Transform>(entity)
             .unwrap()
             .load();
+        state.scene.has_unsaved_changes = false;
         assert!(
             !state.scene.record_gizmo_drag(&[(entity, now)]),
             "a drag that ended where it started is not recorded"
         );
+        assert!(!state.scene.has_unsaved_changes);
 
         assert!(state.scene.undo());
         assert_eq!(position(&state), before.position);

@@ -1,4 +1,4 @@
-//! Problems panel findings for the files of a split level (`level_files`):
+//! Problems panel findings for the files of a level (`level_files`):
 //! what somebody has to look at, most often after a merge.
 
 use std::path::Path;
@@ -39,7 +39,8 @@ fn of_unfinished_saves(path: &Path) -> Option<Finding> {
 }
 
 fn of_objects(path: &Path) -> Vec<Finding> {
-    if level_files::objects_beside(path).is_none() {
+    // One that was never saved has none.
+    if !engine_fs::virtual_fs::is_file(path) {
         return Vec::new();
     }
     match level_files::read(path) {
@@ -113,6 +114,12 @@ fn describe(problem: &Problem) -> Finding {
             Severity::Warning,
             format!("The parent of the object {id} is not in the level"),
             format!("It was under {parent}, and is at the top of the level now."),
+        ),
+        Problem::SharedId { id, name, own } => finding(
+            format!("shared-id|{own}"),
+            Severity::Warning,
+            format!("Two objects have the id {id}"),
+            format!("Most often two people added one each. {name} is {own} now, and is saved so. What named it by the old id names the other object: check links to it."),
         ),
         Problem::UnderItself { id, parent } => finding(
             format!("under-itself|{id}"),

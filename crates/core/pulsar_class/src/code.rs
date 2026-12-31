@@ -25,6 +25,9 @@ pub struct CodeClass {
     /// Components every instance also has: each one's class name
     /// (`EngineClass::class_name`), which is how a class definition names it.
     pub requires: &'static [fn() -> &'static str],
+    /// The module it is written in, and its file and line.
+    pub module: &'static str,
+    pub place: &'static str,
 }
 
 inventory::collect!(CodeClass);
@@ -34,6 +37,43 @@ pub fn classes() -> Vec<&'static CodeClass> {
     let mut classes: Vec<_> = inventory::iter::<CodeClass>().collect();
     classes.sort_by_key(|class| class.name);
     classes
+}
+
+/// Whether every linked code class can be told from the others. Two that share
+/// a name or an identity would share a class id and a folder: placed instances
+/// of one would run the other. The error names both and where they are.
+pub fn check() -> Result<(), String> {
+    check_classes(&classes())
+}
+
+fn check_classes(classes: &[&CodeClass]) -> Result<(), String> {
+    let mut problems = Vec::new();
+    for (index, one) in classes.iter().enumerate() {
+        for other in &classes[index + 1..] {
+            // The same class, linked again by a rebuilt library.
+            if (one.module, one.name) == (other.module, other.name) {
+                continue;
+            }
+            let both = format!("{} and {}", one.described(), other.described());
+            // A folder's name is the same in either case on some systems.
+            if one.name.eq_ignore_ascii_case(other.name) {
+                problems.push(format!(
+                    "two Rust classes have the same name: {both}. Rename one of them"
+                ));
+            } else if one.identity == other.identity {
+                problems.push(format!(
+                    "two Rust classes are both \"{}\" to placed objects: {both}. One was \
+                     renamed from that name (`renamed_from`), so the other needs a new one",
+                    one.identity
+                ));
+            }
+        }
+    }
+    if problems.is_empty() {
+        Ok(())
+    } else {
+        Err(problems.join("\n"))
+    }
 }
 
 /// A name-derived id: the same in every build and on every machine.
@@ -46,6 +86,10 @@ fn stable_id(kind: &str, name: &str) -> String {
 }
 
 impl CodeClass {
+    fn described(&self) -> String {
+        format!("{}::{} ({})", self.module, self.name, self.place)
+    }
+
     pub fn class_id(&self) -> ClassId {
         ClassId(stable_id("class", self.identity))
     }
@@ -72,18 +116,35 @@ impl CodeClass {
     fn prefab(&self) -> serde_json::Value {
         // The class's own slot is named after the identity, so a rename keeps
         // the per-instance overrides of its properties.
-        let slot = |component: &str, key: &str| {
+        let slot = |component: &str, key: &str, data: serde_json::Value| {
             json!({
                 "slot_id": stable_id("slot", &format!("{}/{key}", self.identity)),
                 "class_name": component,
-                "data": {},
+                "data": data,
             })
         };
-        let components: Vec<_> = std::iter::once(slot(self.name, self.identity))
-            .chain(self.requires.iter().map(|name| slot(name(), name())))
+        // Every field of the class itself may be left out; those of a
+        // component it requires may not.
+        let components: Vec<_> = std::iter::once(slot(self.name, self.identity, json!({})))
+            .chain(self.requires.iter().map(|name| {
+                let name = name();
+                slot(name, name, default_data(name))
+            }))
             .collect();
         json!({ "prefab_version": 1, "name": self.name, "components": components })
     }
+}
+
+/// What a new component of `class_name` is saved as. Empty for one this
+/// program does not have (its plugin is disabled).
+fn default_data(class_name: &str) -> serde_json::Value {
+    pulsar_world_registry::new_world_component_value(class_name)
+        .and_then(|value| {
+            pulsar_world_registry::value_engine_class(class_name, &*value)?
+                .to_json()
+                .ok()
+        })
+        .unwrap_or_else(|| json!({}))
 }
 
 /// Where each linked code class is listed in a project's registry.
@@ -103,8 +164,10 @@ pub(crate) fn by_id(id: &ClassId) -> Option<&'static CodeClass> {
 
 /// Write a class folder for every linked code class under
 /// [`code_classes_dir`], and remove the folders of
-/// classes that no longer exist. Unchanged files are not rewritten.
+/// classes that no longer exist. Unchanged files are not rewritten. Nothing is
+/// written when two classes cannot be told apart ([`check`]).
 pub fn export(project_root: &Path) -> std::io::Result<()> {
+    check().map_err(std::io::Error::other)?;
     export_classes(&code_classes_dir(project_root), &classes())
 }
 
@@ -131,7 +194,7 @@ fn write_json(path: &Path, value: &serde_json::Value) -> std::io::Result<()> {
     if virtual_fs::read_to_string(path).is_ok_and(|old| old == text) {
         return Ok(());
     }
-    virtual_fs::write_file(path, text.as_bytes()).map_err(std::io::Error::other)
+    virtual_fs::save_file(path, text.as_bytes()).map_err(std::io::Error::other)
 }
 
 #[cfg(test)]
@@ -142,6 +205,8 @@ mod tests {
         name: "Door",
         identity: "Door",
         requires: &[|| "StaticMeshComponent"],
+        module: "game::doors",
+        place: "src/doors.rs:4",
     };
 
     #[test]
@@ -162,17 +227,81 @@ mod tests {
         );
     }
 
+    /// Its fields have no defaults of their own in a file, as those of
+    /// `StaticMeshComponent` have not.
+    #[test]
+    fn a_required_component_is_written_as_a_new_one() {
+        let name = "NativeScriptComponent";
+        assert!(
+            pulsar_world_registry::decode_world_component_value(name, &json!({}))
+                .unwrap()
+                .is_err()
+        );
+        let class = CodeClass {
+            requires: &[|| "NativeScriptComponent"],
+            ..DOOR
+        };
+        let definition = class.definition(PathBuf::new()).unwrap();
+        let [_, required] = definition.prefab.components.as_slice() else {
+            panic!("the class and what it requires");
+        };
+        pulsar_world_registry::decode_world_component_value(name, &required.data)
+            .unwrap()
+            .unwrap();
+    }
+
     #[test]
     fn a_renamed_class_keeps_its_identity() {
         let renamed = CodeClass {
             name: "Gate",
             identity: "Door",
             requires: &[],
+            ..DOOR
         };
         assert_eq!(renamed.class_id(), DOOR.class_id());
         assert_eq!(
             renamed.prefab()["components"][0]["slot_id"],
             stable_id("slot", "Door/Door")
         );
+    }
+
+    #[test]
+    fn two_classes_that_would_be_one_are_an_error_that_names_both() {
+        let castle = CodeClass {
+            module: "game::castle",
+            place: "src/castle.rs:9",
+            ..DOOR
+        };
+        let error = check_classes(&[&DOOR, &castle]).unwrap_err();
+        for part in [
+            "game::doors::Door (src/doors.rs:4)",
+            "game::castle::Door (src/castle.rs:9)",
+        ] {
+            assert!(error.contains(part), "{error}");
+        }
+
+        // One folder on Windows and macOS.
+        let lower = CodeClass {
+            name: "door",
+            identity: "door",
+            ..DOOR
+        };
+        assert!(check_classes(&[&DOOR, &lower]).is_err());
+
+        // A new class took the name another one was renamed from.
+        let gate = CodeClass {
+            name: "Gate",
+            ..DOOR
+        };
+        let error = check_classes(&[&DOOR, &gate]).unwrap_err();
+        assert!(error.contains("renamed_from"), "{error}");
+
+        // The same class again, and another one, are no problem.
+        let window = CodeClass {
+            name: "Window",
+            identity: "Window",
+            ..DOOR
+        };
+        assert_eq!(check_classes(&[&DOOR, &DOOR, &window]), Ok(()));
     }
 }

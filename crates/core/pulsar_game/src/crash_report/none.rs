@@ -11,6 +11,8 @@ pub(crate) fn told_player() -> bool {
 
 pub(crate) fn set_version(_version: &'static str) {}
 
+pub(crate) fn set_engine(_engine: &'static str) {}
+
 pub(crate) fn start_printing() -> pulsar_std::console::Printing {
     pulsar_std::console::start()
 }
@@ -23,6 +25,14 @@ pub(crate) fn run<R>(
 }
 
 pub(crate) fn begin(_content: &ContentRoot) {}
+
+#[cfg(feature = "client")]
+pub(crate) fn cannot_draw(_why: &str) {}
+
+#[cfg(feature = "client")]
+pub(crate) fn ask_player(_question: &str) -> Option<bool> {
+    None
+}
 
 #[cfg_attr(
     not(feature = "client"),

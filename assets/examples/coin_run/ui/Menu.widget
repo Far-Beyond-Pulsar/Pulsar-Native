@@ -5,7 +5,7 @@
     1920,
     1080
   ],
-  "description": "Coin Run's title menu and options menu. The script of the Menu class shows one panel at a time.",
+  "description": "Coin Run's menus: title, pause, options, the save slots and the question before a save is replaced. The script of the Menu class shows one panel at a time.",
   "parameters": [
     {
       "id": 1,
@@ -90,10 +90,130 @@
           "prop": "text"
         }
       ]
+    },
+    {
+      "id": 8,
+      "name": "Pause",
+      "type": "choice",
+      "default": "collapsed",
+      "targets": [
+        {
+          "node": 28,
+          "prop": "visibility"
+        }
+      ]
+    },
+    {
+      "id": 9,
+      "name": "Slots",
+      "type": "choice",
+      "default": "collapsed",
+      "targets": [
+        {
+          "node": 42,
+          "prop": "visibility"
+        }
+      ]
+    },
+    {
+      "id": 10,
+      "name": "PauseStatus",
+      "type": "text",
+      "default": "",
+      "targets": [
+        {
+          "node": 41,
+          "prop": "text"
+        }
+      ]
+    },
+    {
+      "id": 11,
+      "name": "SlotsTitle",
+      "type": "text",
+      "default": "Load game",
+      "targets": [
+        {
+          "node": 44,
+          "prop": "text"
+        }
+      ]
+    },
+    {
+      "id": 12,
+      "name": "Slot1",
+      "type": "text",
+      "default": "Slot 1: empty",
+      "targets": [
+        {
+          "node": 46,
+          "prop": "text"
+        }
+      ]
+    },
+    {
+      "id": 13,
+      "name": "Slot2",
+      "type": "text",
+      "default": "Slot 2: empty",
+      "targets": [
+        {
+          "node": 48,
+          "prop": "text"
+        }
+      ]
+    },
+    {
+      "id": 14,
+      "name": "Slot3",
+      "type": "text",
+      "default": "Slot 3: empty",
+      "targets": [
+        {
+          "node": 50,
+          "prop": "text"
+        }
+      ]
+    },
+    {
+      "id": 15,
+      "name": "Confirm",
+      "type": "choice",
+      "default": "collapsed",
+      "targets": [
+        {
+          "node": 55,
+          "prop": "visibility"
+        }
+      ]
+    },
+    {
+      "id": 16,
+      "name": "ConfirmTitle",
+      "type": "text",
+      "default": "Replace slot 1?",
+      "targets": [
+        {
+          "node": 57,
+          "prop": "text"
+        }
+      ]
+    },
+    {
+      "id": 17,
+      "name": "ConfirmDetail",
+      "type": "text",
+      "default": "",
+      "targets": [
+        {
+          "node": 58,
+          "prop": "text"
+        }
+      ]
     }
   ],
-  "next_node_id": 28,
-  "next_param_id": 8,
+  "next_node_id": 63,
+  "next_param_id": 18,
   "root": {
     "id": 1,
     "name": "Root",
@@ -194,6 +314,40 @@
                     "kind": "text",
                     "props": {
                       "text": "Play",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 53,
+                "name": "LoadButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 54,
+                    "name": "LoadLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Load game",
                       "font_size": 20,
                       "justify": "center",
                       "color": "#f2f4f8"
@@ -575,6 +729,638 @@
                     "kind": "text",
                     "props": {
                       "text": "Back",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": 28,
+        "name": "PausePanel",
+        "kind": "border",
+        "props": {
+          "background": "#1b1f2aee",
+          "border_color": "#ffffff22",
+          "border_width": 1,
+          "corner_radius": [
+            12,
+            12,
+            12,
+            12
+          ],
+          "visibility": "collapsed"
+        },
+        "slot": {
+          "anchor_min": [
+            0.5,
+            0.55
+          ],
+          "anchor_max": [
+            0.5,
+            0.55
+          ],
+          "offsets": [
+            0,
+            0,
+            460,
+            0
+          ],
+          "alignment": [
+            0.5,
+            0.5
+          ],
+          "auto_size": true
+        },
+        "children": [
+          {
+            "id": 29,
+            "name": "PausePanelBox",
+            "kind": "vertical_box",
+            "slot": {
+              "padding": [
+                32,
+                32,
+                32,
+                20
+              ]
+            },
+            "children": [
+              {
+                "id": 30,
+                "name": "PausePanelTitle",
+                "kind": "text",
+                "props": {
+                  "text": "Paused",
+                  "font_size": 32,
+                  "justify": "center",
+                  "color": "#f2f4f8",
+                  "weight": "bold"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    24
+                  ]
+                }
+              },
+              {
+                "id": 31,
+                "name": "ResumeButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 32,
+                    "name": "ResumeLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Resume",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 33,
+                "name": "SaveButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 34,
+                    "name": "SaveLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Save game",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 35,
+                "name": "PauseLoadButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 36,
+                    "name": "PauseLoadLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Load game",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 37,
+                "name": "PauseOptionsButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 38,
+                    "name": "PauseOptionsLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Options",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 39,
+                "name": "TitleButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 40,
+                    "name": "TitleLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Main menu",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 41,
+                "name": "PauseStatus",
+                "kind": "text",
+                "props": {
+                  "text": "",
+                  "font_size": 18,
+                  "justify": "center",
+                  "color": "#9aa4b8"
+                },
+                "slot": {
+                  "h_align": "center"
+                }
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": 42,
+        "name": "SlotsPanel",
+        "kind": "border",
+        "props": {
+          "background": "#1b1f2aee",
+          "border_color": "#ffffff22",
+          "border_width": 1,
+          "corner_radius": [
+            12,
+            12,
+            12,
+            12
+          ],
+          "visibility": "collapsed"
+        },
+        "slot": {
+          "anchor_min": [
+            0.5,
+            0.55
+          ],
+          "anchor_max": [
+            0.5,
+            0.55
+          ],
+          "offsets": [
+            0,
+            0,
+            560,
+            0
+          ],
+          "alignment": [
+            0.5,
+            0.5
+          ],
+          "auto_size": true
+        },
+        "children": [
+          {
+            "id": 43,
+            "name": "SlotsPanelBox",
+            "kind": "vertical_box",
+            "slot": {
+              "padding": [
+                32,
+                32,
+                32,
+                20
+              ]
+            },
+            "children": [
+              {
+                "id": 44,
+                "name": "SlotsPanelTitle",
+                "kind": "text",
+                "props": {
+                  "text": "Load game",
+                  "font_size": 32,
+                  "justify": "center",
+                  "color": "#f2f4f8",
+                  "weight": "bold"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    24
+                  ]
+                }
+              },
+              {
+                "id": 45,
+                "name": "Slot1Button",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 46,
+                    "name": "Slot1Label",
+                    "kind": "text",
+                    "props": {
+                      "text": "Slot 1: empty",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 47,
+                "name": "Slot2Button",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 48,
+                    "name": "Slot2Label",
+                    "kind": "text",
+                    "props": {
+                      "text": "Slot 2: empty",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 49,
+                "name": "Slot3Button",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 50,
+                    "name": "Slot3Label",
+                    "kind": "text",
+                    "props": {
+                      "text": "Slot 3: empty",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 51,
+                "name": "SlotsBackButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 52,
+                    "name": "SlotsBackLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Back",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              }
+            ]
+          }
+        ]
+      },
+      {
+        "id": 55,
+        "name": "ConfirmPanel",
+        "kind": "border",
+        "props": {
+          "background": "#1b1f2aee",
+          "border_color": "#ffffff22",
+          "border_width": 1,
+          "corner_radius": [
+            12,
+            12,
+            12,
+            12
+          ],
+          "visibility": "collapsed"
+        },
+        "slot": {
+          "anchor_min": [
+            0.5,
+            0.55
+          ],
+          "anchor_max": [
+            0.5,
+            0.55
+          ],
+          "offsets": [
+            0,
+            0,
+            560,
+            0
+          ],
+          "alignment": [
+            0.5,
+            0.5
+          ],
+          "auto_size": true
+        },
+        "children": [
+          {
+            "id": 56,
+            "name": "ConfirmPanelBox",
+            "kind": "vertical_box",
+            "slot": {
+              "padding": [
+                32,
+                32,
+                32,
+                20
+              ]
+            },
+            "children": [
+              {
+                "id": 57,
+                "name": "ConfirmTitle",
+                "kind": "text",
+                "props": {
+                  "text": "Replace slot 1?",
+                  "font_size": 32,
+                  "justify": "center",
+                  "color": "#f2f4f8",
+                  "weight": "bold"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                }
+              },
+              {
+                "id": 58,
+                "name": "ConfirmDetail",
+                "kind": "text",
+                "props": {
+                  "text": "",
+                  "font_size": 16,
+                  "justify": "center",
+                  "color": "#aab2c4"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    24
+                  ]
+                }
+              },
+              {
+                "id": 59,
+                "name": "ReplaceButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 60,
+                    "name": "ReplaceLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Replace the save",
+                      "font_size": 20,
+                      "justify": "center",
+                      "color": "#f2f4f8"
+                    },
+                    "slot": {
+                      "h_align": "center"
+                    }
+                  }
+                ]
+              },
+              {
+                "id": 61,
+                "name": "KeepSaveButton",
+                "kind": "button",
+                "props": {
+                  "normal_color": "#2a3142",
+                  "hover_color": "#3b4660",
+                  "pressed_color": "#202636"
+                },
+                "slot": {
+                  "padding": [
+                    0,
+                    0,
+                    0,
+                    12
+                  ]
+                },
+                "children": [
+                  {
+                    "id": 62,
+                    "name": "KeepSaveLabel",
+                    "kind": "text",
+                    "props": {
+                      "text": "Keep the old save",
                       "font_size": 20,
                       "justify": "center",
                       "color": "#f2f4f8"

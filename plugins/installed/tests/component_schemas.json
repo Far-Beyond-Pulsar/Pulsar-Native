@@ -1,0 +1,1892 @@
+{
+  "ActivitySpotComponent": {
+    "version": 1,
+    "fields": [
+      "kind: String",
+      "holds: u32"
+    ]
+  },
+  "AiControllerComponent": {
+    "version": 1,
+    "fields": [
+      "behavior_asset: BehaviorPath",
+      "starts_by_itself: bool",
+      "values: MemoryValues",
+      "began_at: Option<[f64;16]>",
+      "remembers: Remembered"
+    ]
+  },
+  "AmbientSoundComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "sound_asset: SoundAssetPath",
+      "volume: f32",
+      "bus: BusName",
+      "play_on_start: bool",
+      "fade_in: f32",
+      "priority: f32",
+      "radius: f32",
+      "zone_fade: f32",
+      "is_stopped: bool"
+    ]
+  },
+  "AnimationComponent": {
+    "version": 1,
+    "fields": [
+      "animation_graph: Option<AssetRef<AnimationGraphAssetKind>>",
+      "animation: Option<AssetRef<AnimationSequenceAssetKind>>",
+      "looping: bool",
+      "playing: bool",
+      "playback_rate: f32",
+      "root_motion_mode: RootMotionModeSetting",
+      "root_motion_rotation: RootMotionRotationSetting",
+      "root_motion_vertical: bool",
+      "root_motion_authority: RootMotionAuthoritySetting"
+    ]
+  },
+  "AsteroidFieldComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "form: AsteroidForm",
+      "radius: f64",
+      "width: f64",
+      "thickness: f64",
+      "count: u32",
+      "seed: u64",
+      "smallest: f64",
+      "largest: f64",
+      "voxel_size: f64",
+      "voxel_surface: VoxelSurface",
+      "shapes: u32",
+      "roughness: f32",
+      "craters: f32",
+      "tumble: f32",
+      "drag: f32",
+      "falls: bool",
+      "surface: VoxelMaterialRef",
+      "inside: VoxelMaterialRef",
+      "ore: VoxelMaterialRef",
+      "ore_share: f32",
+      "materials: Vec<VoxelMaterial>",
+      "editable: bool",
+      "edits: Vec<RockEdit>"
+    ]
+  },
+  "AtmosphereComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "kind: SkyKind",
+      "placement: AtmospherePlacement",
+      "planet_radius_km: f32",
+      "thickness_km: f32",
+      "ground_albedo: [f32;3]",
+      "below_horizon: BelowHorizon",
+      "sun_angular_radius_deg: f32",
+      "aerial_perspective_density: f32",
+      "aerial_haze_start_m: f32",
+      "rayleigh_scattering: [f32;3]",
+      "rayleigh_scale_height_km: f32",
+      "mie_scattering: [f32;3]",
+      "mie_absorption: [f32;3]",
+      "mie_scale_height_km: f32",
+      "mie_anisotropy: f32",
+      "ozone_absorption: [f32;3]",
+      "ozone_center_km: f32",
+      "ozone_width_km: f32",
+      "clouds_enabled: bool",
+      "clouds_shade_the_sun: bool",
+      "cloud_bottom_km: f32",
+      "cloud_top_km: f32",
+      "cloud_coverage: f32",
+      "cloud_type: f32",
+      "cloud_extinction_per_km: f32",
+      "cloud_weather_km: f32",
+      "cloud_shape_km: f32",
+      "cloud_detail_km: f32",
+      "cloud_erosion: f32",
+      "cloud_decks: Vec<CloudDeck>",
+      "cloud_use_global_wind: bool",
+      "cloud_water_g_per_m3: f32",
+      "changed_clouds_minutes: f32",
+      "rain_mm_per_hour: f32",
+      "rain_cloud_cover: f32",
+      "clouds_kept: Vec<f64>",
+      "cloud_wind: [f32;3]",
+      "cloud_albedo: [f32;3]",
+      "cloud_voxels: bool",
+      "cloud_voxel_m: f32",
+      "cloud_voxel_fill: f32",
+      "cloud_pole: [f32;3]",
+      "cloud_circulation: f32",
+      "cloud_circulation_cells: f32",
+      "cloud_synoptic_km: f32",
+      "cloud_storminess: f32",
+      "cloud_mesoscale_km: f32",
+      "cloud_cirrus: f32",
+      "cloud_cirrus_km: f32",
+      "cloud_evolution: f32",
+      "weather_speed: f32",
+      "weather_kept: String",
+      "cloud_seed: u32",
+      "night_sky_enabled: bool",
+      "night_cloud_light: f32",
+      "cloud_moon_boost: f32",
+      "star_count: f32",
+      "star_brightness: f32",
+      "star_twinkle_fraction: f32",
+      "star_twinkle_speed: f32",
+      "star_seed: u32",
+      "constellation_lines: bool",
+      "constellation_brightness: f32",
+      "constellation_reach: f32",
+      "constellation_selectivity: f32",
+      "sky_yaw_deg: f32",
+      "sky_pitch_deg: f32",
+      "sky_roll_deg: f32",
+      "shooting_stars_enabled: bool",
+      "shooting_star_style: ShootingStarStyle",
+      "shooting_star_rate: f32",
+      "shooting_star_speed: f32",
+      "shooting_star_length: f32",
+      "shooting_star_flare: f32",
+      "shooting_star_trail: f32",
+      "shooting_star_afterglow: f32",
+      "shooting_star_heat: f32",
+      "sky_texture_enabled: bool",
+      "sky_texture_file: TextureSrc",
+      "sky_texture_intensity: f32",
+      "sky_texture_opacity: f32",
+      "sky_texture_yaw_deg: f32",
+      "sky_texture_pitch_deg: f32",
+      "sky_texture_roll_deg: f32",
+      "sun_light: u32"
+    ]
+  },
+  "AttitudesComponent": {
+    "version": 1,
+    "fields": [
+      "attitudes: String"
+    ]
+  },
+  "AudioSourceComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "sound_asset: SoundAssetPath",
+      "source_channel: SourceChannel",
+      "volume: f32",
+      "bus: BusName",
+      "pitch: f32",
+      "looping: bool",
+      "play_on_start: bool",
+      "priority: f32",
+      "min_distance: f32",
+      "max_distance: f32",
+      "ignores_walls: bool",
+      "noise_reach: f32",
+      "is_stopped: bool"
+    ]
+  },
+  "CableComponent": {
+    "version": 1,
+    "fields": [
+      "id: u32",
+      "enabled: bool",
+      "render_mode: CableRenderMode",
+      "mesh: CableMeshPath",
+      "mesh_axis: CableMeshAxis",
+      "tile_texture: TextureSrc",
+      "texture_compressed: bool",
+      "texture_max_size: i32",
+      "surface: CableSurface",
+      "color: [f32;4]",
+      "alpha_cutoff: f32",
+      "radius: f32",
+      "bundle_count: u32",
+      "bundle_spacing: f32",
+      "droop: f32",
+      "wind_direction: [f32;3]",
+      "wind_strength: f32",
+      "wind_speed: f32",
+      "reset_revision: SimulationReset"
+    ]
+  },
+  "CableConnectorComponent": {
+    "version": 1,
+    "fields": [
+      "id: u32",
+      "enabled: bool"
+    ]
+  },
+  "CameraCaptureComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "texture_name: String",
+      "width: u32",
+      "height: u32",
+      "update: CaptureUpdate",
+      "interval_frames: u32",
+      "exposure_stops: f32"
+    ]
+  },
+  "CameraComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "priority: i32",
+      "projection: CameraProjectionKind",
+      "fov_y_deg: f32",
+      "orthographic_size: f32",
+      "near: f32",
+      "far: f32",
+      "eye_offset: [f32;3]",
+      "arm_length: f32",
+      "pitch_deg: f32",
+      "pitch_min_deg: f32",
+      "pitch_max_deg: f32",
+      "use_pawn_control_rotation: bool",
+      "control_yaw_deg: f32"
+    ]
+  },
+  "CameraCraneComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "head: String",
+      "pivot: [f32;3]",
+      "arm_length: f32",
+      "swing: f32",
+      "elevation: f32",
+      "level_head: bool"
+    ]
+  },
+  "CameraLensComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "view_id: u32",
+      "drive_field_of_view: bool",
+      "preset: LensPreset",
+      "focal_length_mm: f32",
+      "f_number: f32",
+      "t_stop: f32",
+      "sensor_width_mm: f32",
+      "sensor_height_mm: f32",
+      "aperture_blades: u32",
+      "aperture_rotation_deg: f32",
+      "max_coc_px: f32",
+      "quality: LensGatherQuality",
+      "focus_mode: LensFocusMode",
+      "focus_distance_m: f32",
+      "af_u: f32",
+      "af_v: f32",
+      "af_radius: f32",
+      "af_speed: f32",
+      "tilt_deg: f32",
+      "tilt_axis_deg: f32",
+      "field_curvature_dpt: f32",
+      "elements: Vec<LensElementProps>",
+      "flare: crate::flare::LensFlareProps"
+    ]
+  },
+  "CameraLookAtComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "target: String",
+      "offset: [f32;3]",
+      "yaw_min: f32",
+      "yaw_max: f32",
+      "pitch_min: f32",
+      "pitch_max: f32",
+      "damping: f32"
+    ]
+  },
+  "CameraPostProcessComponent": {
+    "version": 2,
+    "fields": [
+      "enabled: bool",
+      "view_id: u32",
+      "settings: PostProcessSettingsProps",
+      "settings.exposure_mode: ExposureMode",
+      "settings.exposure_compensation: f32",
+      "settings.exposure_min: f32",
+      "settings.exposure_max: f32",
+      "settings.exposure_speed_up: f32",
+      "settings.exposure_speed_down: f32",
+      "settings.exposure_sky_weight: f32",
+      "settings.bloom_enabled: bool",
+      "settings.bloom_mode: BloomMode",
+      "settings.bloom_intensity: f32",
+      "settings.bloom_threshold: f32",
+      "settings.bloom_knee: f32",
+      "settings.bloom_radius: f32",
+      "settings.bloom_tint: [f32;3]",
+      "settings.color_saturation: [f32;3]",
+      "settings.color_contrast: [f32;3]",
+      "settings.color_gamma: [f32;3]",
+      "settings.color_gain: [f32;3]",
+      "settings.color_offset: [f32;3]",
+      "settings.shadows_gain: [f32;3]",
+      "settings.midtones_gain: [f32;3]",
+      "settings.highlights_gain: [f32;3]",
+      "settings.white_balance_enabled: bool",
+      "settings.white_temp: f32",
+      "settings.white_tint: f32",
+      "settings.tonemap_operator: TonemapOperator",
+      "settings.tonemap_exposure: f32",
+      "settings.tonemap_white_point: f32",
+      "settings.film_slope: f32",
+      "settings.film_toe: f32",
+      "settings.film_shoulder: f32",
+      "settings.film_white_clip: f32",
+      "settings.local_exposure_highlight_contrast: f32",
+      "settings.local_exposure_shadow_contrast: f32",
+      "settings.local_exposure_detail_strength: f32",
+      "settings.local_exposure_pivot: LocalExposurePivot",
+      "settings.vignette_enabled: bool",
+      "settings.vignette_model: VignetteModel",
+      "settings.vignette_natural_strength: f32",
+      "settings.vignette_intensity: f32",
+      "settings.vignette_smoothness: f32",
+      "settings.vignette_roundness: f32",
+      "settings.vignette_color: [f32;3]",
+      "settings.grain_enabled: bool",
+      "settings.grain_intensity: f32",
+      "settings.grain_response: f32",
+      "settings.grain_size: f32",
+      "settings.grain_scales_with_height: bool",
+      "settings.motion_blur_enabled: bool",
+      "settings.motion_blur_amount: f32",
+      "settings.motion_blur_max: f32",
+      "settings.blend_weight_bloom: f32",
+      "settings.blend_weight_motion_blur: f32",
+      "settings.blend_weight_vignette: f32",
+      "settings.blend_weight_grain: f32",
+      "settings.blend_weight_exposure: f32",
+      "settings.lift_color: [f32;3]",
+      "settings.gamma_color: [f32;3]",
+      "settings.gain_color: [f32;3]",
+      "settings.shadows_max: f32",
+      "settings.highlights_min: f32",
+      "settings.shadow_highlight_balance: f32",
+      "settings.hue_shift: f32",
+      "settings.color_lut: ColorLutPath",
+      "settings.lut_intensity: f32"
+    ]
+  },
+  "CameraRailComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "spline: String",
+      "distance: f32",
+      "speed: f32",
+      "orient: RailOrient"
+    ]
+  },
+  "CameraShakeComponent": {
+    "version": 1,
+    "fields": [
+      "playing: bool",
+      "intensity: f32",
+      "wave: ShakeWave",
+      "seed: u32",
+      "frequency: f32",
+      "position_amplitude: [f32;3]",
+      "rotation_amplitude: [f32;3]",
+      "fov_amplitude: f32",
+      "attack: f32",
+      "release: f32",
+      "duration: f32",
+      "inner_radius: f32",
+      "outer_radius: f32",
+      "drive_time: bool",
+      "time: f32"
+    ]
+  },
+  "Character2DComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "walk_speed: f32",
+      "jump_speed: f32",
+      "move_input: f32",
+      "jump: bool",
+      "grounded: bool",
+      "clamp_camera: bool",
+      "camera_bounds_min: [f32;2]",
+      "camera_bounds_max: [f32;2]",
+      "camera_aspect: f32",
+      "camera_lift: f32"
+    ]
+  },
+  "CharacterComponent": {
+    "version": 1,
+    "fields": [
+      "walk_speed: f32",
+      "acceleration: f32",
+      "sprint: bool",
+      "sprint_speed: f32",
+      "jump_speed: f32",
+      "move_input: [f32;2]",
+      "jump: bool",
+      "world_input: [f32;3]",
+      "crouch: bool",
+      "crouch_height: f32",
+      "crouch_speed: f32",
+      "crouching: bool",
+      "swim_speed: f32",
+      "swimming: bool",
+      "control_yaw: f32",
+      "control_pitch: f32",
+      "control_roll: f32",
+      "look_action: String",
+      "look_degrees_per_unit: [f32;2]",
+      "view_pitch_min: f32",
+      "view_pitch_max: f32",
+      "use_controller_rotation_yaw: bool",
+      "use_controller_rotation_pitch: bool",
+      "use_controller_rotation_roll: bool",
+      "orient_rotation_to_movement: bool",
+      "rotation_rate: f32"
+    ]
+  },
+  "CharacterControllerComponent": {
+    "version": 1,
+    "fields": [
+      "radius: f32",
+      "height: f32",
+      "skin_width: f32",
+      "step_height: f32",
+      "slope_limit_degrees: f32",
+      "snap_to_ground: f32",
+      "gravity_scale: f32",
+      "layer: String",
+      "in_crowd: bool",
+      "push_dynamic_bodies: bool",
+      "mass: f32",
+      "push_force: f32",
+      "slowed_by_soft_ground: f32",
+      "slides_on_ice: f32",
+      "swims: bool",
+      "desired_velocity: [f32;3]",
+      "vertical_velocity: f32",
+      "grounded: bool",
+      "water_depth: f32",
+      "swimming: bool",
+      "capsule_height: f32",
+      "smooth_motion: bool"
+    ]
+  },
+  "ClassInstance": {
+    "version": 1,
+    "fields": [
+      "class: ClassId",
+      "class_name: String",
+      "variable_overrides: BTreeMap<String,Value>",
+      "component_overrides: BTreeMap<String,Value>"
+    ]
+  },
+  "ClimateComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "kind: ClimateKind",
+      "radius_km: f32",
+      "day_hours: f32",
+      "gravity_m_s2: f32",
+      "one_face: bool",
+      "sun_side: [f32;3]",
+      "sun_latitude_deg: f32",
+      "day_and_night_c: f32",
+      "air_km: f32",
+      "air_density_kg_m3: f32",
+      "air_heat_j_kg: f32",
+      "warmest_c: f32",
+      "upper_air_warmer_by_c: f32",
+      "cool_air_at_warmest_km: f32",
+      "cool_air_at_coldest_km: f32",
+      "colder_each_km_c: f32",
+      "warming_days: f32",
+      "ground_slows_in_days: f32",
+      "upper_slows_in_days: f32",
+      "air_loses_w_m2: f32",
+      "jet_m_s: f32",
+      "jet_reach_deg: f32",
+      "belts_m_s: f32",
+      "belt_pairs: f32",
+      "storminess: f32",
+      "storm_size_km: f32",
+      "storm_m_s_per_day: f32",
+      "storm_days: f32",
+      "ground_of_level: bool",
+      "wet_ground: f32",
+      "loose_ground: f32",
+      "substances: Vec<ClimateSubstance>"
+    ]
+  },
+  "Collider2DComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "shape: Shape2D",
+      "offset: [f32;2]",
+      "half_extents: [f32;2]",
+      "radius: f32",
+      "half_height: f32",
+      "points: Vec<[f32;2]>",
+      "friction: f32",
+      "restitution: f32",
+      "density: f32",
+      "sensor: bool",
+      "layer: String"
+    ]
+  },
+  "ColliderComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "shape: ColliderShape",
+      "center: [f32;3]",
+      "rotation: [f32;3]",
+      "half_extents: [f32;3]",
+      "radius: f32",
+      "height: f32",
+      "axis: ColliderAxis",
+      "mesh: CollisionMeshPath",
+      "scale_with_object: bool",
+      "is_trigger: bool",
+      "affects_fluids: bool",
+      "affects_particles: bool",
+      "physics_material: PhysicsMaterialPath",
+      "layer: String"
+    ]
+  },
+  "DayClockComponent": {
+    "version": 1,
+    "fields": [
+      "hour: f32",
+      "minutes_per_day: f32",
+      "day: u32",
+      "set: u64"
+    ]
+  },
+  "DecalComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "size: [f32;3]",
+      "color: [f32;3]",
+      "opacity: f32",
+      "depth_fade: f32",
+      "sort_order: i32",
+      "fade_screen_size: f32",
+      "albedo_texture: helio_component::asset_paths::TexturePath",
+      "texture_compressed: bool",
+      "texture_max_size: i32",
+      "roughness: f32",
+      "roughness_texture: helio_component::asset_paths::TexturePath",
+      "blend: DecalBlend",
+      "layers: DecalLayers"
+    ]
+  },
+  "FluidBodyComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "fluid: FluidName",
+      "size: [f32;2]",
+      "depth: f32",
+      "endless: bool"
+    ]
+  },
+  "FluidContainerComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "capacity_litres: f32",
+      "start_litres: f32",
+      "fluid: FluidName",
+      "takes: String",
+      "mouth_radius: f32",
+      "holds: Option<BTreeMap<String,i64>>"
+    ]
+  },
+  "FluidFireComponent": {
+    "version": 1,
+    "fields": [
+      "burning: bool",
+      "enabled: bool",
+      "radius: f32"
+    ]
+  },
+  "FluidPortComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "kind: FluidPortKind",
+      "fluid: FluidName",
+      "litres_per_second: f32",
+      "catchment_m2: f32",
+      "radius: f32",
+      "target: String"
+    ]
+  },
+  "FluidSensorComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "offset: [f32;3]",
+      "gas_from: f32"
+    ]
+  },
+  "FluidStateComponent": {
+    "version": 1,
+    "fields": [
+      "state: State"
+    ]
+  },
+  "FluidVolumeComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "density: f32",
+      "albedo: [f32;3]",
+      "emission: [f32;3]",
+      "anisotropy: f32",
+      "multiple_scattering: f32",
+      "light_intensity: f32",
+      "density_source: DensitySource",
+      "preset: DensityPreset",
+      "seed: i32",
+      "volume_asset: String",
+      "volume_index: i32",
+      "size: [f32;3]",
+      "edge_fade: f32",
+      "gas_density: f32",
+      "liquid_density: f32",
+      "viscosity: f32",
+      "dissipation: f32",
+      "vorticity: f32",
+      "emitter_enabled: bool",
+      "emitter_position: [f32;3]",
+      "emitter_radius: f32",
+      "emitter_velocity: [f32;3]",
+      "emitter_rate: f32",
+      "initial_fill: f32",
+      "open_top: bool"
+    ]
+  },
+  "FoliageVolume": {
+    "version": 1,
+    "fields": [
+      "file: String",
+      "enabled: bool",
+      "virtual_geometry: bool",
+      "receives_decals: bool",
+      "casts_shadows: bool",
+      "wind_strength: f32",
+      "bounds_half_extent: f32",
+      "plants: Vec<crate::PlantType>",
+      "brush_rules: Vec<PlantBrushRule>",
+      "draw_distances: Vec<PlantDrawDistance>",
+      "solid: bool",
+      "solid_kinds: Vec<PlantSolidity>"
+    ]
+  },
+  "FootstepComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "sound_asset: SoundAssetPath",
+      "stride: f32",
+      "volume: f32",
+      "bus: BusName",
+      "priority: f32",
+      "min_distance: f32",
+      "max_distance: f32",
+      "noise_reach: f32"
+    ]
+  },
+  "ForceFieldComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "kind: ForceFieldKind",
+      "strength: f32",
+      "direction: [f32;3]",
+      "radius: f32",
+      "falloff: FalloffMode",
+      "affected_layer: String"
+    ]
+  },
+  "GeometryComponent": {
+    "version": 1,
+    "fields": [
+      "geometry: String",
+      "shape: String",
+      "materials: String",
+      "smoothing_angle: f32",
+      "collision: GeometryCollision",
+      "convex: bool",
+      "physics_material: String",
+      "layer: String"
+    ]
+  },
+  "GlobalFogComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "sky_lit_from: f32",
+      "follows_weather: bool",
+      "weather_haze: f32",
+      "dust_color: [f32;3]",
+      "medium: MediumProps",
+      "medium.mode: FogMode",
+      "medium.extinction: f32",
+      "medium.albedo: [f32;3]",
+      "medium.emission: [f32;3]",
+      "medium.anisotropy: f32",
+      "medium.height_falloff: f32",
+      "medium.height: f32",
+      "medium.planet_center: [f32;3]",
+      "medium.planet_radius: f32"
+    ]
+  },
+  "HealthComponent": {
+    "version": 1,
+    "fields": [
+      "max_health: f32",
+      "health: f32",
+      "can_be_damaged: bool",
+      "spawn_protection: f32"
+    ]
+  },
+  "ImpactSoundComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "surface: Surface",
+      "sound_asset: SoundAssetPath",
+      "volume: f32",
+      "bus: BusName",
+      "min_speed: f32",
+      "priority: f32",
+      "min_distance: f32",
+      "max_distance: f32",
+      "noise_reach: f32"
+    ]
+  },
+  "InstancedMeshComponent": {
+    "version": 1,
+    "fields": [
+      "mesh_asset: MeshAssetPath",
+      "material_slots: StaticMeshMaterialSlots",
+      "instances: String",
+      "set: u32",
+      "virtual_geometry: bool",
+      "cast_shadows: bool",
+      "receives_decals: bool",
+      "reverse_culling: bool",
+      "fade_start: f32",
+      "draw_distance: f32"
+    ]
+  },
+  "InteractableComponent": {
+    "version": 1,
+    "fields": [
+      "prompt: String",
+      "enabled: bool",
+      "extra_reach: f32"
+    ]
+  },
+  "InteractorComponent": {
+    "version": 1,
+    "fields": [
+      "reach: f32",
+      "half_angle_deg: f32",
+      "blocked_by_walls: bool",
+      "prompt_widget: PromptWidgetPath"
+    ]
+  },
+  "Joint2DComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "kind: Joint2DKind",
+      "connected_object: String",
+      "anchor: [f32;2]",
+      "auto_connected_anchor: bool",
+      "connected_anchor: [f32;2]",
+      "axis: [f32;2]",
+      "collide_connected: bool",
+      "limits_enabled: bool",
+      "limit_min: f32",
+      "limit_max: f32",
+      "motor_enabled: bool",
+      "motor_speed: f32",
+      "motor_max_force: f32",
+      "break_force: f32",
+      "break_torque: f32",
+      "length: f32",
+      "stiffness: f32",
+      "damping: f32"
+    ]
+  },
+  "JointComponent": {
+    "version": 1,
+    "fields": [
+      "kind: JointKind",
+      "connected_object: String",
+      "anchor: [f32;3]",
+      "connected_anchor: [f32;3]",
+      "axis: [f32;3]",
+      "collide_connected: bool",
+      "break_force: f32",
+      "limits_enabled: bool",
+      "limit_min: f32",
+      "limit_max: f32",
+      "motor: MotorMode",
+      "motor_velocity: f32",
+      "motor_position: f32",
+      "motor_strength: f32",
+      "stiffness: f32",
+      "damping: f32",
+      "rest_length: f32"
+    ]
+  },
+  "LODComponent": {
+    "version": 1,
+    "fields": [
+      "lod_levels: Vec<LODLevel>",
+      "lod_bias: f32"
+    ]
+  },
+  "LevelStreamingComponent": {
+    "version": 1,
+    "fields": [
+      "leaves_when_far: bool"
+    ]
+  },
+  "Light2DComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "color: [f32;3]",
+      "intensity: f32",
+      "radius: f32",
+      "source_radius: f32",
+      "lights_layer_0: bool",
+      "lights_layer_1: bool",
+      "lights_layer_2: bool"
+    ]
+  },
+  "Light2DEnvironmentComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "ambient: [f32;3]",
+      "exposure: f32",
+      "priority: i32"
+    ]
+  },
+  "LightComponent": {
+    "version": 1,
+    "fields": [
+      "general: GeneralLightProps",
+      "general.enabled: bool",
+      "general.editor_icon: bool",
+      "general.light_type: LightType",
+      "general.movability: ObjectMovability",
+      "intensity: IntensityLightProps",
+      "intensity.intensity: f32",
+      "intensity.intensity_units: IntensityUnits",
+      "intensity.exposure_compensation: f32",
+      "intensity.indirect_intensity: f32",
+      "color: ColorLightProps",
+      "color.color: [f32;4]",
+      "color.use_temperature: bool",
+      "color.temperature_kelvin: f32",
+      "color.temperature_tint: f32",
+      "attenuation: AttenuationLightProps",
+      "attenuation.range: f32",
+      "attenuation.source_radius: f32",
+      "attenuation.source_length: f32",
+      "attenuation.area_shape: AreaShape",
+      "attenuation.source_width: f32",
+      "attenuation.source_height: f32",
+      "attenuation.two_sided: bool",
+      "attenuation.inner_cone_angle: f32",
+      "attenuation.outer_cone_angle: f32",
+      "shadows: ShadowLightProps",
+      "shadows.cast_shadows: bool",
+      "shadows.cast_static_shadows: bool",
+      "shadows.cast_dynamic_shadows: bool",
+      "shadows.cast_volumetric_shadow: bool",
+      "shadows.cast_contact_shadows: bool",
+      "shadows.shadow_priority: f32",
+      "shadows.shadow_max_resolution: u32",
+      "shadows.shadow_softness: f32",
+      "volumetrics: VolumetricLightProps",
+      "volumetrics.affects_volumetric_fog: bool",
+      "volumetrics.volumetric_scattering_intensity: f32",
+      "volumetrics.volumetric_shadow_intensity: f32",
+      "volumetrics.fog_inscattering_intensity: f32",
+      "emitter_disk: EmitterDiskProps",
+      "emitter_disk.disk_enabled: bool",
+      "emitter_disk.texture: EmitterDiskTexture",
+      "emitter_disk.angular_radius_degrees: f32",
+      "advanced: AdvancedLightProps",
+      "advanced.rotation_offset: [f32;3]"
+    ]
+  },
+  "LocalFogVolumeComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "size: [f32;3]",
+      "edge_fade: f32",
+      "medium: MediumProps",
+      "medium.mode: FogMode",
+      "medium.extinction: f32",
+      "medium.albedo: [f32;3]",
+      "medium.emission: [f32;3]",
+      "medium.anisotropy: f32",
+      "medium.height_falloff: f32",
+      "medium.height: f32",
+      "medium.planet_center: [f32;3]",
+      "medium.planet_radius: f32"
+    ]
+  },
+  "LooseGroundComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "substance: LooseSubstance",
+      "depth: f32",
+      "firmness: f32",
+      "wetness: f32",
+      "follows_weather: bool",
+      "look: LooseLook",
+      "bounded: bool",
+      "size: [f32;3]"
+    ]
+  },
+  "LooseGroundMarksComponent": {
+    "version": 1,
+    "fields": [
+      "kept: Kept"
+    ]
+  },
+  "MusicComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "sound_asset: SoundAssetPath",
+      "volume: f32",
+      "bus: BusName",
+      "pitch: f32",
+      "play_on_start: bool",
+      "fade_in: f32",
+      "fade_out: f32",
+      "priority: f32"
+    ]
+  },
+  "NativeScriptComponent": {
+    "version": 1,
+    "fields": [
+      "script_crate: String",
+      "actor_type: String"
+    ]
+  },
+  "NavAgentComponent": {
+    "version": 1,
+    "fields": [
+      "body: String",
+      "movement: Movement",
+      "walk_speed: f32",
+      "run_speed: f32",
+      "running: bool",
+      "swim_speed: f32",
+      "acceleration: f32",
+      "stop_within: f32",
+      "avoids_others: bool",
+      "turn_rate: f32",
+      "leans: f32",
+      "returns_to_place: bool",
+      "mover_path: MoverPath"
+    ]
+  },
+  "NavAreaComponent": {
+    "version": 1,
+    "fields": [
+      "shape: NavAreaShape",
+      "size: [f32;3]",
+      "blocks: bool",
+      "ground: String"
+    ]
+  },
+  "NavLinkComponent": {
+    "version": 1,
+    "fields": [
+      "from: [f32;3]",
+      "to: [f32;3]",
+      "both_ways: bool",
+      "cost: f32",
+      "montage_asset: String",
+      "seconds: f32",
+      "shut: bool"
+    ]
+  },
+  "NavmeshComponent": {
+    "version": 1,
+    "fields": [
+      "fits_level: bool",
+      "size: [f32;3]",
+      "middle: [f32;3]",
+      "bodies: String",
+      "detail: f32",
+      "tiles_asset: NavmeshPath"
+    ]
+  },
+  "NoticeableComponent": {
+    "version": 1,
+    "fields": [
+      "team: String",
+      "visible: bool",
+      "eye_height: f32",
+      "body_height: f32"
+    ]
+  },
+  "NpcGroupComponent": {
+    "version": 1,
+    "fields": [
+      "count: u32",
+      "radius: f32"
+    ]
+  },
+  "Occluder2DComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "shape: OccluderShape",
+      "half_extents: [f32;2]",
+      "radius: f32",
+      "rotation_deg: f32"
+    ]
+  },
+  "ParticleEmitterComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "emitting: bool",
+      "effect: ParticleEffectPath",
+      "effect_scale: f32",
+      "effect_tint: [f32;4]",
+      "max_particles: u32",
+      "emit_rate: f32",
+      "lifetime: f32",
+      "lifetime_variation: f32",
+      "shape: ParticleEmitterShape",
+      "spawn_radius: f32",
+      "spawn_extents: [f32;3]",
+      "cone_angle: f32",
+      "ring_thickness: f32",
+      "turn_with_owner: bool",
+      "velocity: [f32;3]",
+      "velocity_variation: [f32;3]",
+      "outward_speed: f32",
+      "gravity: f32",
+      "drag: f32",
+      "wind: f32",
+      "turbulence: f32",
+      "turbulence_size: f32",
+      "follow_owner: bool",
+      "collide: bool",
+      "bounce: f32",
+      "friction: f32",
+      "start_size: f32",
+      "end_size: f32",
+      "size_variation: f32",
+      "start_color: [f32;4]",
+      "end_color: [f32;4]",
+      "brightness: f32",
+      "additive: f32",
+      "lighting: f32",
+      "softness: f32",
+      "stretch: f32",
+      "rotation_variation: f32",
+      "spin_variation: f32",
+      "sprite: u32",
+      "texture: TexturePath",
+      "flipbook_columns: u32",
+      "flipbook_rows: u32",
+      "flipbook_rate: f32"
+    ]
+  },
+  "PatrolRouteComponent": {
+    "version": 1,
+    "fields": [
+      "points: Vec<RoutePoint>",
+      "at_the_end: RouteEnd"
+    ]
+  },
+  "PhysicsComponent": {
+    "version": 1,
+    "fields": [
+      "general: GeneralPhysicsProps",
+      "general.enabled: bool",
+      "general.collision_enabled: bool",
+      "general.generate_overlap_events: bool",
+      "general.simulation_generates_hits: bool",
+      "general.collision_on_rotation: bool",
+      "collision: CollisionPhysicsProps",
+      "collision.collision_preset: CollisionPreset",
+      "collision.override_collision_preset: bool",
+      "collision.create_physics_state: bool",
+      "collision.complex_as_simple: bool",
+      "collision.collision_channel: u64",
+      "collision.channel_responses: Vec<RegisteredChannelCollisionResponse>",
+      "collision.all_channels_response: CollisionResponse",
+      "material: MaterialPhysicsProps",
+      "material.physics_material: PhysicsMaterialPath",
+      "material.override_physics_material: bool",
+      "material.friction: f32",
+      "material.restitution: f32",
+      "material.combined_friction: f32",
+      "material.combined_restitution: f32",
+      "simulation: SimulationPhysicsProps",
+      "simulation.simulate_physics: bool",
+      "simulation.generate_collision_events: bool",
+      "simulation.wake_on_collision: bool",
+      "simulation.enable_sleeping: bool",
+      "simulation.sleep_threshold: f32",
+      "simulation.max_delta_time: f32",
+      "simulation.interface: SimulationInterface",
+      "advanced: AdvancedPhysicsProps",
+      "advanced.enable_transform_interpolation: bool",
+      "advanced.sync_to_physics: bool",
+      "advanced.interpolation_method: InterpolationMethod",
+      "advanced.min_translation_for_interpolation: f32",
+      "advanced.min_rotation_for_interpolation: f32",
+      "advanced.override_linear_velocity: bool",
+      "advanced.override_angular_velocity: bool"
+    ]
+  },
+  "PhysicsGridComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "center: [f32;3]",
+      "half_extents: [f32;3]",
+      "margin: f32",
+      "points: Vec<[f32;3]>",
+      "gravity: GridGravity",
+      "gravity_vector: [f32;3]",
+      "feel_motion: f32",
+      "feel_limit: f32",
+      "push_back: bool"
+    ]
+  },
+  "PlayerInputComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "mapping: InputMapPath",
+      "priority: i32"
+    ]
+  },
+  "PortalComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "link_id: i32",
+      "width: f32",
+      "height: f32"
+    ]
+  },
+  "PostProcessVolumeComponent": {
+    "version": 2,
+    "fields": [
+      "enabled: bool",
+      "size: [f32;3]",
+      "priority: f32",
+      "blend_radius: f32",
+      "blend_weight: f32",
+      "unbound: bool",
+      "overrides: PostProcessOverrides",
+      "overrides.override_exposure: bool",
+      "overrides.override_bloom: bool",
+      "overrides.override_color_grading: bool",
+      "overrides.override_tonemap: bool",
+      "overrides.override_local_exposure: bool",
+      "overrides.override_vignette: bool",
+      "overrides.override_film_grain: bool",
+      "overrides.override_motion_blur: bool",
+      "lens: LensOverridesProps",
+      "lens.override_lens_focus_distance: bool",
+      "lens.lens_focus_distance_m: f32",
+      "lens.override_lens_vignette_strength: bool",
+      "lens.lens_vignette_strength: f32",
+      "lens.override_lens_chromatic_aberration: bool",
+      "lens.lens_chromatic_aberration: f32",
+      "settings: PostProcessSettingsProps",
+      "settings.exposure_mode: ExposureMode",
+      "settings.exposure_compensation: f32",
+      "settings.exposure_min: f32",
+      "settings.exposure_max: f32",
+      "settings.exposure_speed_up: f32",
+      "settings.exposure_speed_down: f32",
+      "settings.exposure_sky_weight: f32",
+      "settings.bloom_enabled: bool",
+      "settings.bloom_mode: BloomMode",
+      "settings.bloom_intensity: f32",
+      "settings.bloom_threshold: f32",
+      "settings.bloom_knee: f32",
+      "settings.bloom_radius: f32",
+      "settings.bloom_tint: [f32;3]",
+      "settings.color_saturation: [f32;3]",
+      "settings.color_contrast: [f32;3]",
+      "settings.color_gamma: [f32;3]",
+      "settings.color_gain: [f32;3]",
+      "settings.color_offset: [f32;3]",
+      "settings.shadows_gain: [f32;3]",
+      "settings.midtones_gain: [f32;3]",
+      "settings.highlights_gain: [f32;3]",
+      "settings.white_balance_enabled: bool",
+      "settings.white_temp: f32",
+      "settings.white_tint: f32",
+      "settings.tonemap_operator: TonemapOperator",
+      "settings.tonemap_exposure: f32",
+      "settings.tonemap_white_point: f32",
+      "settings.film_slope: f32",
+      "settings.film_toe: f32",
+      "settings.film_shoulder: f32",
+      "settings.film_white_clip: f32",
+      "settings.local_exposure_highlight_contrast: f32",
+      "settings.local_exposure_shadow_contrast: f32",
+      "settings.local_exposure_detail_strength: f32",
+      "settings.local_exposure_pivot: LocalExposurePivot",
+      "settings.vignette_enabled: bool",
+      "settings.vignette_model: VignetteModel",
+      "settings.vignette_natural_strength: f32",
+      "settings.vignette_intensity: f32",
+      "settings.vignette_smoothness: f32",
+      "settings.vignette_roundness: f32",
+      "settings.vignette_color: [f32;3]",
+      "settings.grain_enabled: bool",
+      "settings.grain_intensity: f32",
+      "settings.grain_response: f32",
+      "settings.grain_size: f32",
+      "settings.grain_scales_with_height: bool",
+      "settings.motion_blur_enabled: bool",
+      "settings.motion_blur_amount: f32",
+      "settings.motion_blur_max: f32",
+      "settings.blend_weight_bloom: f32",
+      "settings.blend_weight_motion_blur: f32",
+      "settings.blend_weight_vignette: f32",
+      "settings.blend_weight_grain: f32",
+      "settings.blend_weight_exposure: f32",
+      "settings.lift_color: [f32;3]",
+      "settings.gamma_color: [f32;3]",
+      "settings.gain_color: [f32;3]",
+      "settings.shadows_max: f32",
+      "settings.highlights_min: f32",
+      "settings.shadow_highlight_balance: f32",
+      "settings.hue_shift: f32",
+      "settings.color_lut: ColorLutPath",
+      "settings.lut_intensity: f32"
+    ]
+  },
+  "RagdollComponent": {
+    "version": 1,
+    "fields": [
+      "ragdoll: bool",
+      "blend_weight: f32",
+      "full_body: bool",
+      "get_up_seconds: f32"
+    ]
+  },
+  "RayFogComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "density: f32",
+      "intensity: f32",
+      "anisotropy: f32",
+      "max_distance: f32",
+      "height_falloff: f32",
+      "height: f32",
+      "steps: u32",
+      "tint: [f32;3]",
+      "max_brightness: f32"
+    ]
+  },
+  "RayFogVolumeComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "shape: RayFogShape",
+      "size: [f32;3]",
+      "lights: RayFogLights",
+      "density: f32",
+      "intensity: f32",
+      "anisotropy: f32",
+      "edge_falloff: f32",
+      "tint: [f32;3]",
+      "max_distance: f32",
+      "quality_bias: f32",
+      "wispy: bool",
+      "wisp_scale: f32",
+      "wisp_speed: f32",
+      "wisp_contrast: f32",
+      "wisp_warp: f32",
+      "wisp_detail: f32",
+      "drift: [f32;3]",
+      "wind_follow: f32"
+    ]
+  },
+  "ReflectionCaptureComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "shape: ReflectionCaptureShape",
+      "mobility: ReflectionCaptureMobility",
+      "influence_radius: f32",
+      "extents: [f32;3]",
+      "transition_distance: f32",
+      "brightness: f32"
+    ]
+  },
+  "ReplicationComponent": {
+    "version": 1,
+    "fields": [
+      "replicated: bool",
+      "seen_by: SeenBy"
+    ]
+  },
+  "RigidBody2DComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "body_type: BodyType2D",
+      "gravity_scale: f32",
+      "linear_damping: f32",
+      "angular_damping: f32",
+      "fixed_rotation: bool"
+    ]
+  },
+  "RigidBodyComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "body_type: BodyType",
+      "mass: f32",
+      "custom_center_of_mass: bool",
+      "center_of_mass: [f32;3]",
+      "inertia: [f32;3]",
+      "gravity_scale: f32",
+      "can_sleep: bool",
+      "smooth_motion: bool",
+      "continuous_collision: bool",
+      "linear_damping: f32",
+      "angular_damping: f32",
+      "lock_position_x: bool",
+      "lock_position_y: bool",
+      "lock_position_z: bool",
+      "lock_rotation_x: bool",
+      "lock_rotation_y: bool",
+      "lock_rotation_z: bool",
+      "linear_velocity: [f32;3]",
+      "angular_velocity: [f32;3]"
+    ]
+  },
+  "RigidbodyComponent": {
+    "version": 1,
+    "fields": [
+      "general: GeneralRigidbodyProps",
+      "general.enabled: bool",
+      "general.mass: f32",
+      "general.mass_scale: f32",
+      "general.density: f32",
+      "general.motion_type: MotionType",
+      "general.override_mass: bool",
+      "velocity: VelocityRigidbodyProps",
+      "velocity.linear_velocity: [f32;3]",
+      "velocity.angular_velocity: [f32;3]",
+      "velocity.auto_compute_linear_velocity: bool",
+      "velocity.auto_compute_angular_velocity: bool",
+      "velocity.compute_velocity_from_displacement: bool",
+      "damping: DampingRigidbodyProps",
+      "damping.linear_damping: f32",
+      "damping.angular_damping: f32",
+      "damping.default_linear_damping: f32",
+      "damping.default_angular_damping: f32",
+      "damping.disable_animation_damping: bool",
+      "damping.disable_pose_animation_damping: bool",
+      "forces: ForcesRigidbodyProps",
+      "forces.gravity_enabled: bool",
+      "forces.gravity_scale: f32",
+      "forces.custom_gravity: [f32;3]",
+      "forces.apply_force: [f32;3]",
+      "forces.apply_force_position: [f32;3]",
+      "forces.apply_impulse: [f32;3]",
+      "forces.apply_impulse_position: [f32;3]",
+      "forces.apply_torque: [f32;3]",
+      "forces.apply_angular_impulse: [f32;3]",
+      "forces.disable_all_forces: bool",
+      "constraints: ConstraintsRigidbodyProps",
+      "constraints.lock_linear_x: bool",
+      "constraints.lock_linear_y: bool",
+      "constraints.lock_linear_z: bool",
+      "constraints.lock_angular_x: bool",
+      "constraints.lock_angular_y: bool",
+      "constraints.lock_angular_z: bool",
+      "constraints.auto_update_constraints: bool",
+      "constraints.enable_locked_motions_override: bool",
+      "advanced: AdvancedRigidbodyProps",
+      "advanced.enable_transform_interpolation: bool",
+      "advanced.interpolation_method: InterpolationMethod",
+      "advanced.min_translation_for_interpolation: f32",
+      "advanced.min_rotation_for_interpolation: f32",
+      "advanced.enable_sync_to_physics: bool",
+      "advanced.enable_sleeping: bool",
+      "advanced.sleep_threshold: f32",
+      "advanced.wake_on_collision: bool",
+      "advanced.disable_collision: bool",
+      "advanced.enable_gravity: bool"
+    ]
+  },
+  "SaveGameComponent": {
+    "version": 1,
+    "fields": [
+      "saved: bool"
+    ]
+  },
+  "ScheduleComponent": {
+    "version": 1,
+    "fields": [
+      "entries: Vec<ScheduleEntry>",
+      "activity_value: String",
+      "place_value: String"
+    ]
+  },
+  "ScoreComponent": {
+    "version": 1,
+    "fields": [
+      "score: i32"
+    ]
+  },
+  "SensesComponent": {
+    "version": 1,
+    "fields": [
+      "sight: f32",
+      "angle: f32",
+      "always_within: f32",
+      "hearing: f32",
+      "forgets_after: f32"
+    ]
+  },
+  "SequencePlayerComponent": {
+    "version": 1,
+    "fields": [
+      "sequence: SequenceAssetPath",
+      "play_on_start: bool",
+      "roles: Vec<RoleBinding>",
+      "started: bool"
+    ]
+  },
+  "SequenceStateComponent": {
+    "version": 1,
+    "fields": [
+      "state: SavedDirector"
+    ]
+  },
+  "SkeletalMeshComponent": {
+    "version": 1,
+    "fields": [
+      "mesh: Option<AssetRef<SkeletalMeshAssetKind>>",
+      "receives_decals: bool",
+      "virtual_geometry: bool"
+    ]
+  },
+  "SocketAttachmentComponent": {
+    "version": 1,
+    "fields": [
+      "target: String",
+      "socket: String",
+      "offset_position: [f32;3]",
+      "offset_rotation: [f32;3]"
+    ]
+  },
+  "SoundEffectComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "sound_asset: SoundAssetPath",
+      "volume: f32",
+      "bus: BusName",
+      "pitch: f32",
+      "priority: f32"
+    ]
+  },
+  "SpawnerComponent": {
+    "version": 1,
+    "fields": [
+      "active: bool",
+      "template: String",
+      "alive: u32",
+      "at_once: u32",
+      "delay: f32",
+      "in_waves: bool",
+      "total: u32",
+      "radius: f32",
+      "remove_beyond: f32",
+      "made: u32",
+      "out: Vec<String>",
+      "wait: f32",
+      "pending: u32",
+      "off: Vec<String>"
+    ]
+  },
+  "SplineComponent": {
+    "version": 1,
+    "fields": [
+      "points: Vec<SplinePoint>",
+      "algorithm: CurveAlgorithm",
+      "closed: bool",
+      "resolution: u32",
+      "tension: f32"
+    ]
+  },
+  "SplineFollowerComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "spline: String",
+      "distance: f32",
+      "speed: f32",
+      "at_end: FollowEnd",
+      "orient: SplineOrient"
+    ]
+  },
+  "SplineMeshComponent": {
+    "version": 1,
+    "fields": [
+      "source: MeshAssetPath",
+      "forward_axis: SplineMeshAxis",
+      "scale: f32",
+      "roll_start: f32",
+      "roll_end: f32"
+    ]
+  },
+  "SpotSearchComponent": {
+    "version": 1,
+    "fields": [
+      "range: f32",
+      "points: u32",
+      "near: f32",
+      "at_distance: f32",
+      "distance: f32",
+      "sight: f32",
+      "must: bool",
+      "height: f32",
+      "ally: f32",
+      "ally_within: f32",
+      "preview_target: String"
+    ]
+  },
+  "Sprite2DComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "texture: helio_component::asset_paths::TexturePath",
+      "texture_compressed: bool",
+      "texture_max_size: i32",
+      "tint: [f32;4]",
+      "width: f32",
+      "height: f32",
+      "pivot: [f32;2]",
+      "flip_x: bool",
+      "flip_y: bool",
+      "sorting_layer: i32",
+      "order_in_layer: i32",
+      "unlit: bool",
+      "light_layer: i32",
+      "parallax: f32",
+      "atlas_columns: i32",
+      "atlas_rows: i32",
+      "atlas_frame: i32",
+      "frames_per_second: f32",
+      "frame_count: i32",
+      "frame_offset: i32"
+    ]
+  },
+  "SpriteAnimatorComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "sprite: SpriteAssetPath",
+      "tag: String",
+      "speed: f32",
+      "playing: bool"
+    ]
+  },
+  "SpriteComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "texture: helio_component::asset_paths::TexturePath",
+      "texture_compressed: bool",
+      "texture_max_size: i32",
+      "tint: [f32;4]",
+      "width: f32",
+      "height: f32",
+      "z_index: i32",
+      "atlas_columns: i32",
+      "atlas_rows: i32",
+      "atlas_frame: i32"
+    ]
+  },
+  "SquadComponent": {
+    "version": 1,
+    "fields": [
+      "squad: String",
+      "shares: String"
+    ]
+  },
+  "StaticMeshComponent": {
+    "version": 1,
+    "fields": [
+      "mesh_asset: MeshAssetPath",
+      "material_slots: StaticMeshMaterialSlots",
+      "legacy_material_override: Option<LegacyMaterialOverrideData>",
+      "movability: helio_component::components::ObjectMovability",
+      "virtual_geometry: bool",
+      "impostor: bool",
+      "foliage_ground: bool",
+      "receives_decals: bool",
+      "cut_away: bool",
+      "cut_away_center: [f32;3]",
+      "cut_away_size: [f32;3]"
+    ]
+  },
+  "SubLevelDisplayComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "level: LevelPath"
+    ]
+  },
+  "Tilemap2DComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "tile_set: TileSetPath",
+      "cell_size: [f32;2]",
+      "tint: [f32;4]",
+      "sorting_layer: i32",
+      "order_in_layer: i32",
+      "parallax: f32",
+      "unlit: bool",
+      "light_layer: i32",
+      "map: TileMap"
+    ]
+  },
+  "TimeOfDayComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "hour: DayHour",
+      "minutes_per_day: f32",
+      "noon_height: f32",
+      "heading: f32"
+    ]
+  },
+  "VehicleComponent": {
+    "version": 1,
+    "fields": [
+      "vehicle_asset: VehicleFilePath",
+      "engine_asset: EngineFilePath",
+      "wheel_asset: WheelFilePath",
+      "simulation_detail: SimulationDetail",
+      "smooth_motion: bool",
+      "throttle: f32",
+      "brake: f32",
+      "steer: f32",
+      "handbrake: f32",
+      "clutch: f32",
+      "automatic: bool",
+      "engine_on: bool",
+      "parks_for_npcs: bool",
+      "kept: Kept"
+    ]
+  },
+  "VehicleWheelComponent": {
+    "version": 1,
+    "fields": [
+      "wheel: String"
+    ]
+  },
+  "VirtualGeometryComponent": {
+    "version": 1,
+    "fields": [
+      "tier_lock: VgTierLock",
+      "lod_error_scale: f32",
+      "force_root_only: bool",
+      "shadow_caster: bool"
+    ]
+  },
+  "VoiceChatComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "talks: Talks",
+      "channel: String",
+      "volume: f32",
+      "bus: BusName",
+      "priority: f32",
+      "min_distance: f32",
+      "max_distance: f32",
+      "ignores_walls: bool"
+    ]
+  },
+  "VoxelTerrainComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "shape: VoxelWorldShape",
+      "planet_radius: f64",
+      "plane_size: f64",
+      "voxel_size: f64",
+      "surface: VoxelSurface",
+      "generator: VoxelGeneratorRef",
+      "seed: u64",
+      "generator_parameters: String",
+      "features: Vec<VoxelFeatureSpawn>",
+      "gravity: f32",
+      "gravity_reach: f64",
+      "air: VoxelAir",
+      "air_density: f32",
+      "air_tint: [f32;3]",
+      "air_haze: f32",
+      "materials: Vec<VoxelMaterial>",
+      "block_shapes: Vec<VoxelBlockShape>",
+      "patch_contrast: f32",
+      "voxel_contrast: f32",
+      "edge_darkening: f32",
+      "step_softness: f32",
+      "dune_speed: f32",
+      "dunes_moved: f64",
+      "editable: bool",
+      "block_events: bool",
+      "falling: bool",
+      "largest_piece: u32",
+      "most_pieces: u32",
+      "piece_lifetime: f32",
+      "fallen: Vec<crate::falling::FallenPiece>",
+      "source_revision: u64",
+      "edits: VoxelEditJournal"
+    ]
+  },
+  "VoxelTerrainLayersComponent": {
+    "version": 1,
+    "fields": [
+      "stack: VoxelTerrainStack"
+    ]
+  },
+  "WaterVolumeComponent": {
+    "version": 2,
+    "fields": [
+      "enabled: bool",
+      "size: [f32;3]",
+      "surface_height_offset: f32",
+      "bounded: bool",
+      "surface_file: String",
+      "follows_weather: bool",
+      "wave_amplitude: f32",
+      "wave_frequency: f32",
+      "wave_speed: f32",
+      "wave_direction_x: f32",
+      "wave_direction_z: f32",
+      "wave_steepness: f32",
+      "use_global_wind: bool",
+      "wind_direction_x: f32",
+      "wind_direction_z: f32",
+      "wind_strength: f32",
+      "water_color: [f32;3]",
+      "extinction: [f32;3]",
+      "glow: [f32;3]",
+      "crust: f32",
+      "foam_threshold: f32",
+      "foam_amount: f32",
+      "shallow_foam_depth: f32",
+      "reflection_strength: f32",
+      "refraction_strength: f32",
+      "fresnel_power: f32",
+      "fresnel_min: f32",
+      "ior: f32",
+      "ssr_enabled: bool",
+      "ssr_steps: i32",
+      "ssr_step_size: f32",
+      "ssr_thickness: f32",
+      "caustics_enabled: bool",
+      "caustics_intensity: f32",
+      "caustics_scale: f32",
+      "caustics_speed: f32",
+      "fog_density: f32",
+      "god_rays_intensity: f32",
+      "density: f32",
+      "shadow_rim: f32",
+      "shadow_ao: f32"
+    ]
+  },
+  "WidgetComponent": {
+    "version": 1,
+    "fields": [
+      "texture_compressed: bool",
+      "texture_max_size: i32",
+      "enabled: bool",
+      "widget_asset: WidgetAssetPath",
+      "z_order: i32",
+      "world_space: bool",
+      "stays_in_cutscenes: bool",
+      "touch_only: bool",
+      "screen_anchor: [f32;2]",
+      "screen_position: [f32;2]",
+      "screen_size: [f32;2]",
+      "screen_scale: f32",
+      "follow_object: bool",
+      "keep_on_screen: bool",
+      "world_width: f32",
+      "face_camera: bool",
+      "constant_screen_size: bool",
+      "parameters: WidgetParams"
+    ]
+  },
+  "WindComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "follows_weather: bool",
+      "direction: [f32;3]",
+      "speed: f32",
+      "gust_amplitude: f32",
+      "gust_frequency: f32",
+      "turbulence_scale: f32"
+    ]
+  },
+  "World2DComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "background: [f32;4]",
+      "show_grid: bool"
+    ]
+  }
+}

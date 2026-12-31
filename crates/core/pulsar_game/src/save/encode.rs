@@ -25,6 +25,7 @@ use super::format::{
     TransformState,
 };
 use super::logs::{split, Component};
+use super::report::note;
 
 /// What the level gives an object for one component.
 struct BaseComponent {
@@ -161,11 +162,12 @@ fn stable_key(base: &ComponentKey) -> ComponentKey {
     key
 }
 
-fn value_json(class: &str, value: &(dyn std::any::Any + Send + Sync)) -> Option<Value> {
-    pulsar_world_registry::value_engine_class(class, value)?
-        .to_json()
-        .map_err(|error| tracing::warn!(class, "Component not saved: {error}"))
-        .ok()
+fn value_json(
+    class: &str,
+    value: &(dyn std::any::Any + Send + Sync),
+) -> Option<Result<Value, String>> {
+    let value = pulsar_world_registry::value_engine_class(class, value)?;
+    Some(value.to_json().map_err(|error| error.to_string()))
 }
 
 fn base_value(base: &BaseComponent, class: Option<&ObjectClass>) -> Option<Component> {
@@ -230,6 +232,7 @@ fn encode_component(
     base: Option<&BaseComponent>,
     class: Option<&ObjectClass>,
     object: Option<&str>,
+    not_saved: &mut dyn FnMut(String),
 ) -> Option<ComponentState> {
     let name = captured.key.class.as_str();
     let from_level = base.and_then(|base| base_value(base, class));
@@ -250,7 +253,14 @@ fn encode_component(
         None => (None, captured.value.clone(), from_level),
     };
     let json = |value: Option<Component>| value_json(name, &*value?);
-    let now = json(value);
+    let now = match json(value) {
+        Some(Err(error)) => {
+            tracing::warn!(class = name, "Component not saved: {error}");
+            not_saved(format!("its {name}: {error}"));
+            None
+        }
+        now => now.and_then(Result::ok),
+    };
     let of_log = log.as_ref().and_then(|_| {
         let field = pulsar_class::replication::saved_log(name)?.field;
         Some((field.to_owned(), now.as_ref()?.get(field)?.clone()))
@@ -271,7 +281,7 @@ fn encode_component(
             ..ComponentState::default()
         });
     };
-    let (mut fields, cleared) = match (json(from_level), now) {
+    let (mut fields, cleared) = match (json(from_level).and_then(Result::ok), now) {
         (Some(base), Some(now)) => changed_fields(name, &base, &now),
         // The level's own data does not decode and play gave it a value.
         (None, Some(Value::Object(now))) => (now, Vec::new()),
@@ -356,11 +366,10 @@ fn encode(
         .map(|object| (object.id.as_str(), object))
         .filter(|(id, _)| !kept.contains(id))
         .collect();
+    let unsaved = unsaved_of(&capture.changed_out, level);
+    let is_kept = |id: &str| wanted(id) && !unsaved.contains(id);
     let out: Vec<CapturedObject> = (capture.changed_out.iter())
-        .flat_map(ChangedPart::objects)
-        // Before their values are decoded, which costs the most.
-        .filter(|(object, _)| wanted(&object.id))
-        .map(object_that_is_out)
+        .flat_map(|part| objects_that_are_out(part, &is_kept))
         .collect();
     // One that is on its way in is not whole in the world yet.
     let changed: HashMap<&str, &CapturedObject> = (capture.objects.values().chain(&out))
@@ -380,6 +389,7 @@ fn encode(
     let mut destroyed: BTreeSet<String> = gone.iter().map(|id| (*id).to_owned()).collect();
     let mut objects = BTreeMap::new();
     let mut same = Vec::new();
+    let mut not_saved = Vec::new();
     for object in changed.into_values() {
         let class = object
             .class
@@ -388,13 +398,21 @@ fn encode(
         if object.spawned.is_some() {
             destroyed.extend(missing_children(capture, object, class.as_ref()));
         }
-        let state = encode_object(object, &baseline, class.as_ref(), &file, logs);
+        let state = encode_object(
+            object,
+            &baseline,
+            class.as_ref(),
+            &file,
+            logs,
+            &mut not_saved,
+        );
         if state.is_empty() {
             same.push(object.id.clone());
         } else {
             objects.insert(object.id.clone(), state);
         }
     }
+    not_saved.sort_unstable();
     // What its level or its class brings back, wherever that one is now.
     let mut still_gone = destroyed.clone();
     still_gone.retain(|id| {
@@ -412,7 +430,14 @@ fn encode(
     let name_of = |entity| match capture.referred.get(&entity) {
         None => EntityName::Nothing,
         Some(object) if object.kept || file.contains_key(object.id.as_str()) => {
-            EntityName::Named(object.id.clone())
+            match &object.part {
+                Some(part) => EntityName::Part {
+                    object: object.id.clone(),
+                    slot: part.slot.clone(),
+                    nth: part.nth,
+                },
+                None => EntityName::Named(object.id.clone()),
+            }
         }
         Some(_) => EntityName::NotSaved,
     };
@@ -420,9 +445,12 @@ fn encode(
         .scripts
         .iter()
         .map(|(id, state)| (id.clone(), state.encode(&name_of)))
-        .filter(|(_, state)| !state.variables.is_empty())
+        .chain(capture.scripts_out.iter().cloned())
+        .filter(|(_, state)| !state.variables.is_empty() || state.latent.is_some())
         .collect();
-    let ids = capture.scripts.iter().map(|(id, _)| id.clone()).collect();
+    let ids = capture.scripts.iter().map(|(id, _)| id);
+    let ids = ids.chain(capture.scripts_out.iter().map(|(id, _)| id));
+    let ids = ids.cloned().collect();
     // JSON has no number for the others.
     let is_finite = |position: &&[f64; 3]| position.iter().all(|v| v.is_finite());
     let viewed_from = capture.viewed_from.iter().filter(is_finite);
@@ -436,7 +464,9 @@ fn encode(
         scripts,
         players: encode_players(capture, level.registry()),
         spawn_serial: capture.spawn_serial,
-        rules: capture.rules,
+        frames: capture.frames.clone(),
+        rules: capture.rules.clone(),
+        not_saved,
         ..SaveData::default()
     };
     save.sublevels = capture.sublevels.named_by(&save, &ids);
@@ -447,27 +477,113 @@ fn encode(
     }
 }
 
+/// The objects of `parts` that a Save Game component keeps out of a save,
+/// their own or one above them ([`pulsar_class::save_rule`]). In the world the
+/// save leaves such objects out before they are captured. What is above a part
+/// stayed there when it left, and is read from the level.
+fn unsaved_of(parts: &[ChangedPart], level: &PreparedLevelFile) -> HashSet<String> {
+    let mut rules: HashMap<String, bool> = HashMap::new();
+    let mut parents: HashMap<String, String> = HashMap::new();
+    let mut in_parts: Vec<String> = Vec::new();
+    for (object, records) in parts.iter().flat_map(ChangedPart::objects) {
+        rules.extend(rule_of(&records).map(|saved| (object.id.clone(), saved)));
+        parents.extend(object.parent.clone().map(|it| (object.id.clone(), it)));
+        in_parts.push(object.id.clone());
+    }
+    if in_parts.is_empty() {
+        return HashSet::new();
+    }
+    let in_part: HashSet<&str> = in_parts.iter().map(String::as_str).collect();
+    let file_parents: HashMap<&str, &str> = (level.objects().iter())
+        .filter_map(|it| Some((it.id.as_str(), it.parent.as_deref()?)))
+        .collect();
+    let mut above: HashSet<String> = HashSet::new();
+    let tops: Vec<&String> = (parents.values())
+        .filter(|id| !in_part.contains(id.as_str()))
+        .collect();
+    for top in tops {
+        let chain = std::iter::successors(Some(top.as_str()), |id| file_parents.get(id).copied());
+        above.extend(chain.map(str::to_owned));
+    }
+    for (id, records) in level.component_records(&|id| above.contains(id)) {
+        rules.extend(rule_of(&records).map(|saved| (id, saved)));
+    }
+    for id in &above {
+        parents.extend(
+            file_parents
+                .get(id.as_str())
+                .map(|it| (id.clone(), (*it).to_owned())),
+        );
+    }
+    let is_saved = |id: &str| {
+        let mut chain = std::iter::successors(Some(id), |id| parents.get(*id).map(String::as_str));
+        let decides = chain.find_map(|id| rules.get(id).copied());
+        decides.unwrap_or(pulsar_class::save_rule::SAVED_BY_DEFAULT)
+    };
+    in_parts.into_iter().filter(|id| !is_saved(id)).collect()
+}
+
+/// What the Save Game component among `records` says, if there is one.
+fn rule_of(records: &[engine_backend::scene::ComponentInstance]) -> Option<bool> {
+    records.iter().find_map(|record| {
+        pulsar_class::save_rule::record_rule(&record.class_name, record.enabled, &record.data)
+    })
+}
+
+/// Those `wanted` says of the objects of `part`, which play changed.
+fn objects_that_are_out(part: &ChangedPart, wanted: &dyn Fn(&str) -> bool) -> Vec<CapturedObject> {
+    let objects: Vec<_> = part.objects().collect();
+    let classes: HashMap<&str, ClassInstance> = objects
+        .iter()
+        .filter_map(|(object, records)| {
+            let mut records = records.iter();
+            let class = records.find(|it| it.class_name == pulsar_class::CLASS_INSTANCE)?;
+            Some((object.id.as_str(), ClassInstance::from_json(&class.data)?))
+        })
+        .collect();
+    // Before their values are decoded, which costs the most.
+    let objects = objects.iter().filter(|(object, _)| wanted(&object.id));
+    objects
+        .map(|(object, records)| {
+            let id = object.id.as_str();
+            // Its own, or the one of what generated it.
+            let made_by = || id.rsplit_once('#').and_then(|(root, _)| classes.get(root));
+            object_that_is_out(object, records, classes.get(id).or_else(made_by))
+        })
+        .collect()
+}
+
 /// An object that left the world after play changed it, as the capture of one
-/// that is there: all of it, for the comparison to find what changed.
+/// that is there: all of it, for the comparison to find what changed. `class`:
+/// what its components come from.
 fn object_that_is_out(
-    (object, records): (&SceneObject, Vec<engine_backend::scene::ComponentInstance>),
+    object: &SceneObject,
+    records: &[engine_backend::scene::ComponentInstance],
+    class: Option<&ClassInstance>,
 ) -> CapturedObject {
-    let mut counts: HashMap<String, usize> = HashMap::new();
+    let mut counts: HashMap<&str, usize> = HashMap::new();
     let components: Vec<CapturedComponent> = records
-        .into_iter()
+        .iter()
+        .filter(|record| record.class_name != pulsar_class::CLASS_INSTANCE)
         .map(|record| {
-            let count = counts.entry(record.class_name.clone()).or_default();
-            *count += 1;
             let (meta, body) = pulsar_class::overrides::split_meta(&record.data);
-            let id = meta.get(INSTANCE_ID_KEY).and_then(Value::as_str);
+            let text = |key: &str| meta.get(key).and_then(Value::as_str).map(str::to_owned);
+            let slot = text(SLOT_ID_KEY).filter(|_| class.is_some());
+            let nth = if slot.is_some() {
+                0
+            } else {
+                let count = counts.entry(&record.class_name).or_default();
+                *count += 1;
+                *count - 1
+            };
             let value =
                 pulsar_world_registry::decode_world_component_value(&record.class_name, &body);
             CapturedComponent {
                 key: ComponentKey {
-                    slot: None,
-                    id: id.map(str::to_owned),
-                    nth: *count - 1,
-                    class: record.class_name,
+                    slot,
+                    id: text(INSTANCE_ID_KEY),
+                    nth,
+                    class: record.class_name.clone(),
                 },
                 enabled: record.enabled,
                 value: value.and_then(Result::ok).map(Into::into),
@@ -476,6 +592,7 @@ fn object_that_is_out(
         .collect();
     CapturedObject {
         id: object.id.clone(),
+        class: class.cloned(),
         transform: TransformState::of(&engine_backend::scene::TransformValue {
             position: object.world_position(),
             rotation: object.world_rotation(),
@@ -523,7 +640,12 @@ fn encode_object(
     class: Option<&ObjectClass>,
     file: &HashMap<&str, &SceneObject>,
     logs: Logs,
+    not_saved: &mut Vec<String>,
 ) -> ObjectState {
+    let mut not_saved = |what: String| note(not_saved, format!("object {}, {what}", object.id));
+    if object.misplaced {
+        not_saved("its transform: it is not a number".into());
+    }
     let in_file = file.get(object.id.as_str());
     let spawned = object.spawned.as_ref().map(|spawned| &spawned.name);
     let name = spawned.or(in_file.map(|object| &object.name));
@@ -549,7 +671,7 @@ fn encode_object(
     }
     components.extend(object.components.iter().filter_map(|captured| {
         let base = matching(&base, &captured.key).map(|index| &base[index]);
-        encode_component(captured, base, class, name)
+        encode_component(captured, base, class, name, &mut not_saved)
     }));
 
     let home = home_of(object, class, in_file.copied(), baseline.level);

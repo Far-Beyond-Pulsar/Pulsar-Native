@@ -315,6 +315,10 @@ fn a_saved_game_has_its_logs() {
     write(&game, "crate", 7, 0..200_000);
     let first = save(&mut game, "first");
     assert_eq!(version_of(&game, "first"), 3);
+    let report = game.save_store().unwrap().report("first").unwrap();
+    assert!(report.data_bytes > 200_000 * 8, "{report}");
+    assert_eq!(report.components[0].name, "Diary", "{report}");
+    assert!(report.components[0].bytes > 200_000 * 8, "{report}");
     let at_first = lines(&game, "crate");
     write(&game, "crate", 7, [1]);
     write(&game, "crate", 8, [2]);

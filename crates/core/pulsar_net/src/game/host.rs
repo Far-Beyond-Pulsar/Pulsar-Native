@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::io;
-use std::net::SocketAddr;
+use std::net::{IpAddr, SocketAddr};
 
 #[cfg(not(target_family = "wasm"))]
 use super::browser::Identity;
@@ -293,6 +293,14 @@ impl Host {
         self.joined.peers.get(&peer).map(|p| p.link.binding)
     }
 
+    /// Whose connection it is, as far as addresses tell
+    /// ([`customer`](super::door::customer)). `None` for one from this
+    /// machine.
+    pub fn customer(&self, peer: u32) -> Option<IpAddr> {
+        let customer = super::door::customer(self.joined.peers.get(&peer)?.link.addr);
+        (!customer.is_loopback()).then_some(customer)
+    }
+
     /// What is known of the way to `peer`.
     pub fn way(&self, peer: u32) -> Option<Way> {
         self.joined.peers.get(&peer).map(|p| p.link.way())
@@ -302,6 +310,13 @@ impl Host {
     pub fn queued(&self, peer: u32, channel: Channel) -> usize {
         let peer = self.joined.peers.get(&peer);
         peer.map_or(0, |p| p.link.queued(channel))
+    }
+
+    /// Bytes of the datagrams sent to `peer` so far, without IP and UDP
+    /// headers.
+    pub fn sent_bytes(&self, peer: u32) -> u64 {
+        let peer = self.joined.peers.get(&peer);
+        peer.map_or(0, |p| p.link.sent_bytes)
     }
 
     /// Queue a reliable message for `peer`. `false`: the peer is gone or has

@@ -30,6 +30,7 @@ use super::format::{
     ComponentChange, ComponentKey, ComponentState, ObjectState, ParentState, SaveData, SpawnedKind,
 };
 use super::logs::{split, Component, SavedLog};
+use super::report::note;
 use crate::roles::RoleEntity;
 use crate::scripting::driver::PlayerSpawn;
 
@@ -137,6 +138,8 @@ pub(crate) struct Restore {
     again: bool,
     /// What could not be put back, and is as the level has it.
     failed: Vec<String>,
+    /// What could not be put back, and why.
+    problems: Vec<String>,
 }
 
 impl Restore {
@@ -176,6 +179,7 @@ impl Restore {
                 "Objects of the save are no longer in this level; left out"
             );
         }
+        let mut problems = Vec::new();
         for (id, entity) in &left {
             let Some(parent) = &save.objects[id].parent else {
                 continue;
@@ -184,6 +188,7 @@ impl Restore {
             if world.parent_of(*entity) != parent {
                 if let Err(error) = world.reparent(*entity, parent) {
                     tracing::warn!(object = %id, "Saved parent not restored: {error}");
+                    note(&mut problems, format!("object {id}, its parent: {error}"));
                 }
             }
         }
@@ -203,6 +208,7 @@ impl Restore {
             left,
             again,
             failed: Vec::new(),
+            problems,
         }
     }
 
@@ -220,7 +226,16 @@ impl Restore {
         while let Some((id, entity)) = self.left.pop() {
             if world.is_alive(entity) {
                 let state = &self.save.objects[&id];
-                let failed = restore_object(world, entity, &id, state, self.again, &mut transforms);
+                let problems = &mut self.problems;
+                let failed = restore_object(
+                    world,
+                    entity,
+                    &id,
+                    state,
+                    self.again,
+                    &mut transforms,
+                    problems,
+                );
                 for error in &failed {
                     tracing::error!("Not put back: {error}");
                 }
@@ -233,6 +248,11 @@ impl Restore {
         // As one write, so consumers see one change.
         hierarchy_transform::write_transforms(world, &transforms);
         self.left.is_empty()
+    }
+
+    /// What could not be put back so far.
+    pub(crate) fn take_problems(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.problems)
     }
 }
 
@@ -265,6 +285,7 @@ fn restore_object(
     state: &ObjectState,
     again: bool,
     transforms: &mut Vec<(Entity, TransformValue)>,
+    problems: &mut Vec<String>,
 ) -> Vec<String> {
     if let Some(saved) = state.transform.map(|transform| transform.value()) {
         let now = world.get::<Transform>(object).map(|t| t.load());
@@ -308,9 +329,15 @@ fn restore_object(
         .collect();
     let mut failed = Vec::new();
     for (component, instance) in state.components.iter().zip(found) {
-        let restored = restore_component(world, object, id, component, instance, again);
-        if let (Err(error), Some(log)) = (restored, &component.log) {
-            failed.push(log.blame(id, &component.key.class, &error));
+        let Err(error) = restore_component(world, object, component, instance, again) else {
+            continue;
+        };
+        let class = component.key.class.as_str();
+        if let Some(log) = &component.log {
+            failed.push(log.blame(id, class, &error));
+        } else {
+            tracing::warn!(object = %id, class, "Saved component not restored: {error}");
+            note(problems, format!("object {id}, its {class}: {error}"));
         }
     }
     failed
@@ -355,7 +382,6 @@ fn find_component(
 fn restore_component(
     world: &mut World,
     object: Entity,
-    id: &str,
     state: &ComponentState,
     instance: Option<Entity>,
     again: bool,
@@ -382,21 +408,19 @@ fn restore_component(
                 enabled: state.enabled.unwrap_or(true),
                 data,
             };
-            if let Err(error) =
-                pulsar_world_registry::attach_record_or_unresolved(world, object, &record, None)
-            {
-                tracing::warn!(object = %id, class, "Saved component not added: {error}");
-            }
-            return Ok(());
+            return pulsar_world_registry::attach_record_or_unresolved(
+                world, object, &record, None,
+            )
+            .map(|_| ())
+            .map_err(|error| format!("not added: {error}"));
         }
         (Some(ComponentChange::Added(data)), Some(instance)) => {
             if let Some(fields) = data.as_object() {
-                write_fields(world, instance, id, class, (fields, &[]), log)?;
+                write_fields(world, instance, class, (fields, &[]), log)?;
             }
         }
         (None, Some(instance)) => {
-            let fields = (&state.fields, &state.cleared[..]);
-            write_fields(world, instance, id, class, fields, log)?;
+            write_fields(world, instance, class, (&state.fields, &state.cleared), log)?;
         }
         (_, None) => return Ok(()),
     }
@@ -461,7 +485,6 @@ fn live_json(
 fn write_fields(
     world: &mut World,
     instance: Entity,
-    object: &str,
     class: &str,
     (fields, cleared): (&Map<String, Value>, &[String]),
     log: Option<&SavedLog>,
@@ -546,19 +569,10 @@ fn write_fields(
             instance,
             InstanceValue::Value(value),
         )
+        .map(|_| ())
         .map_err(|error| error.to_string()),
         Some(Err(error)) => Err(error),
-        None => return Ok(()),
+        None => Ok(()),
     };
-    if log.is_some() {
-        return written.and(unread);
-    }
-    if let Err(error) = written {
-        tracing::warn!(
-            object,
-            class,
-            "Saved component fields not restored: {error}"
-        );
-    }
-    Ok(())
+    written.and(unread)
 }

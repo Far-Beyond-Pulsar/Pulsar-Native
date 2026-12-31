@@ -10,7 +10,7 @@ use super::player::PlayerSpawn;
 use super::{DriverReport, ScriptDriver};
 use crate::roles::RoleEntity;
 use crate::scripting::commands::WorldCommand;
-use crate::scripting::game_natives::MatchClock;
+use crate::scripting::driver::match_state::{MatchClock, PHASE_OVER};
 use crate::scripting::traits::{DispatchTarget, HookOutcome, ScriptTarget, TraitCheck};
 use crate::view_target::ViewBlend;
 
@@ -344,7 +344,7 @@ impl ScriptDriver {
 
     /// The level's match ended (`game::end_match`): the first result counts.
     /// The server alone decides it.
-    pub(super) fn end_match(&mut self, world: &mut World, won: bool) {
+    pub(crate) fn end_match(&mut self, world: &mut World, won: bool) {
         if !self.authority || self.match_result.is_some() {
             return;
         }
@@ -354,6 +354,7 @@ impl ScriptDriver {
                 clock.end(self.runtime.time(), won);
             }
         }
+        self.set_match_phase(world, PHASE_OVER.to_owned());
         self.publish(
             pulsar_events::gamma::Channel::Global,
             pulsar_events::builtin::MatchEnded { won },

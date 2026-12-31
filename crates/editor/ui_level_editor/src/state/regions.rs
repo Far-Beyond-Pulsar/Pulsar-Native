@@ -36,6 +36,8 @@ pub enum RegionsBusy {
     Held,
     /// It was converted, and has to open again first.
     Converted,
+    /// This copy of a multi-user project is not synced with its session.
+    NotSynced,
 }
 
 impl RegionsBusy {
@@ -47,6 +49,7 @@ impl RegionsBusy {
             Self::Saving => rust_i18n::t!("LevelEditor.RegionsPanel.Saving"),
             Self::Held => rust_i18n::t!("LevelEditor.Regions.Held"),
             Self::Converted => rust_i18n::t!("LevelEditor.Regions.Converted"),
+            Self::NotSynced => rust_i18n::t!("LevelEditor.NotSynced"),
         }
         .into_owned()
     }
@@ -406,7 +409,8 @@ fn read(project: &Path) -> Remembered {
     remembered.unwrap_or_default()
 }
 
-fn key(project: &Path, level: &Path) -> Option<String> {
+/// What a level is remembered by. `None` for one outside the project.
+pub(super) fn key(project: &Path, level: &Path) -> Option<String> {
     let level = level.strip_prefix(project).ok()?;
     Some(level.to_string_lossy().replace('\\', "/"))
 }

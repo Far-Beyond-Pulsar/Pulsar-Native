@@ -4,6 +4,7 @@
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
+use engine_backend::scene::frames::KeptFrames;
 use engine_backend::scene::level_streaming::layers::{LayerSetting, LayersShared};
 use engine_backend::scene::TransformValue;
 use pulsar_script_runtime::SavedState;
@@ -52,14 +53,21 @@ pub struct SaveData {
     /// waits, and what that one answered.
     #[serde(skip_serializing_if = "LayersShared::is_empty")]
     pub layers_shared: LayersShared,
+    /// The game time, and the way of the frames that go by themselves; of a
+    /// level without frames, none.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub frames: Option<KeptFrames>,
     /// How the level's rules stood.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rules: Option<RulesState>,
+    /// What could not be saved, and why, for people to read.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_saved: Vec<String>,
 }
 
 /// What a level's rules hold that no object does: the checkpoint and the
 /// match.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct RulesState {
     /// Where the player's character spawns (`game::set_spawn_point`).
@@ -76,6 +84,18 @@ pub struct RulesState {
     /// The match's result, once one was decided.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub won: Option<bool>,
+    /// The match's phase (`game::set_match_phase`); `None` without a game mode.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase: Option<String>,
+    /// How long that phase had lasted, seconds.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub phase_seconds: Option<f64>,
+}
+
+/// The object whose script `script` is
+/// ([`instance_id_for`](crate::scripting::instance_id_for)).
+pub(crate) fn object_of(script: &str) -> &str {
+    script.split_once("::").map_or(script, |(object, _)| object)
 }
 
 impl SaveData {
@@ -97,7 +117,9 @@ impl SaveData {
                 Value::Null | Value::Bool(_) | Value::Number(_) => {}
             }
         }
-        let mut found = HashSet::new();
+        // A script is named by its object, which may be all a save says of it.
+        let scripts = self.scripts.keys().map(|script| object_of(script));
+        let mut found: HashSet<String> = scripts.map(str::to_owned).collect();
         match serde_json::to_value(self) {
             Ok(value) => read(value, &mut found),
             // It was read from JSON.

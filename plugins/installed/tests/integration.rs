@@ -8,12 +8,15 @@ mod integration {
     mod character;
     mod clade_regress_fixture;
     mod coin_run;
+    mod drivers_zones;
     mod fluids;
     mod fluids_gas;
     mod fluids_online;
     mod fluids_own;
     mod fluids_planets;
     mod fluids_saved;
+    mod foliage_package;
+    mod foliage_solid;
     mod game_instance;
     mod game_loop;
     mod gameplay_framework;
@@ -22,6 +25,7 @@ mod integration {
     mod loose_ground;
     mod loose_ground_saved;
     mod mesh_reimport;
+    mod moved_project;
     mod multiplayer;
     mod node_animations;
     mod npcs_behaviors;
@@ -35,11 +39,16 @@ mod integration {
     mod npcs_watched;
     mod npcs_zones;
     mod overlap_events;
+    mod planets_players;
+    mod planets_zones;
     mod plugin_locales;
     mod random_world_blueprint;
+    mod raycast_blueprint;
+    mod sample_games;
     mod save_game;
     mod scripting_plugins;
     mod server_build;
+    mod ships_zones;
     mod sounds;
     mod vehicles;
     mod vehicles_bones;
@@ -47,6 +56,7 @@ mod integration {
     mod vehicles_package;
     mod voxel_asteroids;
     mod voxel_hidden;
+    mod voxel_kept;
     mod voxel_online;
     mod voxel_physics;
     mod voxel_rocks_zones;
@@ -54,6 +64,7 @@ mod integration {
     mod voxel_sea;
     mod voxel_worlds;
     mod voxel_zones;
+    mod waves;
     mod weather;
     mod widget_calls;
     mod widget_typescript;

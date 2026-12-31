@@ -92,6 +92,11 @@ pub(crate) struct ZoneStatus {
     /// It would rest, but what is in its logs is not in the store of the first
     /// zone yet.
     pub logs_wait: bool,
+    /// The same as in its [`Report`].
+    pub parcels: u32,
+    pub parcel_bytes: u64,
+    pub full: u32,
+    pub unread: u32,
 }
 
 /// See the module doc.
@@ -558,6 +563,10 @@ impl Director {
                 players: report.map_or(0, |report| report.players),
                 objects: report.map_or(0, |report| report.objects),
                 logs_wait: report.is_some_and(|report| report.logs_wait),
+                parcels: report.map_or(0, |report| report.parcels),
+                parcel_bytes: report.map_or(0, |report| report.parcel_bytes),
+                full: report.map_or(0, |report| report.full),
+                unread: report.map_or(0, |report| report.unread),
             }
         });
         (self.waiting().count(), zones.collect())

@@ -164,7 +164,10 @@ fn a_synced_project_is_a_portable_cargo_workspace() {
         "/.pulsar/sdk/",
         "/.pulsar/build/",
         "/.pulsar/saves/",
+        "/.pulsar/files/",
+        "/.pulsar/backups/",
         "/.pulsar/player_graphics.json",
+        "/.pulsar/player_keys.json",
     ] {
         assert!(gitignore.lines().any(|l| l == line), "{line}");
     }
@@ -474,14 +477,18 @@ fn a_class_set_to_rust_but_never_compiled_is_a_problem_not_a_failure() {
 fn an_exported_sdk_generates_the_same_project_as_its_checkout() {
     let f = fixture();
     let exported_dir = f.project.parent().unwrap().join("install/sdk");
+    write(
+        &f.engine.root.join("crates/core/engine/Cargo.toml"),
+        "[package]\nname = \"pulsar_engine\"\nversion = \"1.2.3\"\n",
+    );
     let checkout = EngineSdk::at(&f.engine.root).unwrap();
-    checkout.export(&exported_dir).unwrap();
+    checkout.export(&exported_dir, None).unwrap();
     assert!(
         !exported_dir.join("sdk.json").exists(),
         "no mirror record ships"
     );
     // Exporting over an earlier export is allowed.
-    checkout.export(&exported_dir).unwrap();
+    checkout.export(&exported_dir, Some("abcdef")).unwrap();
     let exported = EngineSdk::at(&exported_dir).unwrap();
     assert_eq!(exported.kind(), SdkKind::Exported);
 
@@ -508,6 +515,18 @@ fn an_exported_sdk_generates_the_same_project_as_its_checkout() {
             .collect::<Vec<_>>(),
         "the mirrors match"
     );
+    // A game says which engine it was built with, down to the commit.
+    let engine = |project: &Path| {
+        let main = read(&project.join(".pulsar/build/game/src/main.rs"));
+        let line = main
+            .lines()
+            .find(|line| line.contains("set_engine_version"));
+        line.expect("the game names its engine").trim().to_owned()
+    };
+    let named =
+        |engine: &str| format!("pulsar_game::standalone::set_engine_version(\"{engine}\");");
+    assert_eq!(engine(&f.project), named("1.2.3"));
+    assert_eq!(engine(&other), named("1.2.3 (abcdef)"));
 }
 
 #[test]
@@ -516,7 +535,7 @@ fn an_export_never_clears_a_folder_that_is_not_an_sdk() {
     let folder = f.project.parent().unwrap().join("documents");
     write(&folder.join("notes.txt"), "keep");
     let checkout = EngineSdk::at(&f.engine.root).unwrap();
-    assert!(checkout.export(&folder).is_err());
+    assert!(checkout.export(&folder, None).is_err());
     assert_eq!(read(&folder.join("notes.txt")), "keep");
 }
 
@@ -633,4 +652,91 @@ fn a_project_of_the_previous_builder_is_migrated() {
     assert!(read(&f.project.join("scripts/fall/Cargo.toml"))
         .contains("pulsar_game = { workspace = true }"));
     assert!(report.problems.is_empty(), "{:?}", report.problems);
+}
+
+/// Change the engine's sparkle plugin to need `requires`.
+fn sparkle_needs(f: &Fixture, requires: &str) {
+    write(
+        &f.engine.root.join("plugins/sparkle/pulsar-plugin.toml"),
+        &format!(
+            "id = \"pulsar.sparkle\"\nname = \"Sparkle\"\nroot = \"sparkle_plugin\"\n\
+             client_only = true\nrequires = [{requires}]\n"
+        ),
+    );
+}
+
+fn list_plugins(f: &Fixture, plugins: &str) {
+    write(
+        &f.project.join("Pulsar.toml"),
+        &format!("[project]\nname = \"Star Fall\"\nversion = \"1.2.0\"\n\n[plugins]\n{plugins}"),
+    );
+}
+
+/// Why the game cannot be built, which must also be among the problems.
+fn refused(report: SyncReport) -> String {
+    assert_eq!(report.missing_plugins.len(), 1, "{report:?}");
+    assert!(report.problems.contains(&report.missing_plugins[0]));
+    report.ready_to_build().unwrap_err().to_string()
+}
+
+#[test]
+fn a_game_is_not_built_without_a_plugin_the_project_turns_on() {
+    let f = fixture();
+    list_plugins(&f, "\"acme.gone\" = true\n");
+    let error = refused(sync(&f.project, &f.engine));
+    assert!(
+        error.contains("acme.gone is enabled by the project but not installed"),
+        "{error}"
+    );
+    // The files are generated all the same, so the project opens.
+    assert!(f.project.join(".pulsar/build/game/Cargo.toml").is_file());
+}
+
+#[test]
+fn a_game_is_not_built_when_a_requirement_is_absent_or_another_version() {
+    let f = fixture();
+    sparkle_needs(&f, "{ id = \"acme.gone.api\" }");
+    let error = refused(sync(&f.project, &f.engine));
+    assert!(
+        error.contains("pulsar.sparkle needs contract acme.gone.api, which no installed plugin"),
+        "{error}"
+    );
+
+    sparkle_needs(&f, "{ id = \"pulsar.weight.classes\", version = 2 }");
+    let error = refused(sync(&f.project, &f.engine));
+    assert!(
+        error.contains("version 2, but pulsar.weight provides version 1"),
+        "{error}"
+    );
+}
+
+#[test]
+fn turning_off_what_a_default_plugin_needs_still_builds() {
+    let f = fixture();
+    sparkle_needs(&f, "{ id = \"pulsar.weight.classes\" }");
+    list_plugins(&f, "\"pulsar.weight\" = false\n");
+    let report = sync(&f.project, &f.engine);
+    assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
+    report.ready_to_build().unwrap();
+
+    // Asking for the one and refusing the other cannot be honoured.
+    list_plugins(&f, "\"pulsar.weight\" = false\n\"pulsar.sparkle\" = true\n");
+    let error = refused(sync(&f.project, &f.engine));
+    assert!(
+        error.contains("provided by pulsar.weight, which the project disables"),
+        "{error}"
+    );
+}
+
+#[test]
+fn an_editor_tool_that_lacks_something_stops_no_game() {
+    let f = fixture();
+    write(
+        &f.engine.root.join("plugins/tool/pulsar-plugin.toml"),
+        "id = \"pulsar.tool\"\nname = \"Tool\"\nroot = \"tool_plugin\"\neditor_only = true\n\
+         requires = [{ id = \"acme.gone.api\" }]\n",
+    );
+    let report = sync(&f.project, &f.engine);
+    assert_eq!(report.problems.len(), 1, "{:?}", report.problems);
+    report.ready_to_build().unwrap();
 }

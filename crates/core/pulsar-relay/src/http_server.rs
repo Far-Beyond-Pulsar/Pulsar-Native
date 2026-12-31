@@ -5,13 +5,14 @@
 
 use anyhow::Result;
 use axum::{
-    extract::{Path, State, WebSocketUpgrade},
+    extract::{ConnectInfo, Path, State, WebSocketUpgrade},
     http::{HeaderMap, StatusCode},
     response::{IntoResponse, Json, Response},
     routing::{get, post},
     Router,
 };
 use serde::{Deserialize, Serialize};
+use std::net::SocketAddr;
 use std::sync::Arc;
 use std::time::Duration;
 use tokio::sync::mpsc;
@@ -22,12 +23,14 @@ use tracing::{error, info};
 use crate::auth::AuthService;
 use crate::config::Config;
 use crate::health::HealthChecker;
+use crate::limits::{client_of, Limits};
 use crate::metrics::METRICS;
 use crate::notifications::{
-    GitHubAuthRequest, GitHubAuthResponse, Notification, NotificationStore, PushNotificationRequest,
+    GitHubAuthRequest, GitHubAuthResponse, Notification, NotificationStore, NotificationWaits,
+    PushNotificationRequest,
 };
-use crate::rendezvous::RendezvousCoordinator;
-use crate::session::SessionStore;
+use crate::rendezvous::{Creation, RendezvousCoordinator};
+use crate::session::{self, SessionStore};
 use pulsar_multiplayer_core::session::Role;
 
 #[derive(Clone)]
@@ -38,6 +41,24 @@ pub struct AppState {
     pub health: Arc<HealthChecker>,
     pub rendezvous: Arc<RendezvousCoordinator>,
     pub notifications: Arc<NotificationStore>,
+    pub session_limits: Arc<Limits>,
+    pub notification_limits: Arc<Limits>,
+}
+
+impl AppState {
+    fn new(config: Arc<Config>) -> Result<Self> {
+        let auth = Arc::new(AuthService::new(&config)?);
+        Ok(Self {
+            sessions: Arc::new(SessionStore::new(config.clone())),
+            health: Arc::new(HealthChecker::new(config.clone())),
+            rendezvous: Arc::new(RendezvousCoordinator::new(auth.clone(), (*config).clone())),
+            notifications: Arc::new(NotificationStore::new()),
+            session_limits: Arc::new(Limits::for_sessions()),
+            notification_limits: Arc::new(Limits::for_notifications()),
+            auth,
+            config,
+        })
+    }
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -109,6 +130,28 @@ impl ApiError {
     }
 }
 
+/// Too many notifications come from where this request does.
+fn too_many_notifications() -> ApiError {
+    ApiError {
+        status: StatusCode::TOO_MANY_REQUESTS,
+        body: ErrorResponse {
+            error: "too_many_notifications".to_string(),
+            message: "Too many notifications; try again in a minute".to_string(),
+        },
+    }
+}
+
+/// Why a session can't be created now.
+fn no_more_sessions(status: StatusCode, message: &str) -> ApiError {
+    ApiError {
+        status,
+        body: ErrorResponse {
+            error: "session_creation_failed".to_string(),
+            message: message.to_string(),
+        },
+    }
+}
+
 impl From<ErrorResponse> for ApiError {
     fn from(body: ErrorResponse) -> Self {
         Self {
@@ -138,22 +181,15 @@ fn bearer_token(headers: &HeaderMap) -> Option<&str> {
 pub async fn run_server(config: Arc<Config>, shutdown: mpsc::Receiver<()>) -> Result<()> {
     let bind_addr = config.http_bind;
 
-    // Initialize services
-    let auth = Arc::new(AuthService::new(&config)?);
-    let sessions = Arc::new(SessionStore::new(config.clone()));
-    let health = Arc::new(HealthChecker::new(config.clone()));
-    let rendezvous = Arc::new(RendezvousCoordinator::new(auth.clone(), (*config).clone()));
-
-    let notifications = Arc::new(NotificationStore::new());
-
-    let state = AppState {
-        config,
-        auth,
-        sessions,
-        health,
-        rendezvous,
-        notifications,
-    };
+    let state = AppState::new(config)?;
+    let clean_up = [
+        tokio::spawn(session::garbage_collector_loop(
+            state.sessions.clone(),
+            state.rendezvous.clone(),
+            Duration::from_secs(60),
+        )),
+        tokio::spawn(state.rendezvous.clone().cleanup_loop()),
+    ];
 
     let app = create_router(state);
 
@@ -166,11 +202,14 @@ pub async fn run_server(config: Arc<Config>, shutdown: mpsc::Receiver<()>) -> Re
 
     info!("🌐 HTTP server ready - accepting connections");
 
-    axum::serve(listener, app)
+    // The handlers that limit what one address may do need to know it.
+    let app = app.into_make_service_with_connect_info::<SocketAddr>();
+    let served = axum::serve(listener, app)
         .with_graceful_shutdown(shutdown_signal(shutdown))
-        .await?;
+        .await;
+    clean_up.iter().for_each(|task| task.abort());
 
-    Ok(())
+    Ok(served?)
 }
 
 fn create_router(state: AppState) -> Router {
@@ -193,8 +232,9 @@ fn create_router(state: AppState) -> Router {
         .route("/api/v1/auth/github", post(github_auth_handler))
         .route(
             "/api/v1/notifications",
-            get(get_notifications).post(push_notification_handler),
+            get(get_notifications).post(notification_waits_handler),
         )
+        .route("/api/v1/notifications/sent/{id}", get(sent_notification))
         .route(
             "/api/v1/notifications/relay",
             post(relay_notification_handler),
@@ -250,8 +290,22 @@ async fn metrics_json_handler() -> impl IntoResponse {
 
 async fn create_session(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
     Json(req): Json<CreateSessionRequest>,
-) -> Result<Json<CreateSessionResponse>, ErrorResponse> {
+) -> Result<Json<CreateSessionResponse>, ApiError> {
+    if !state.session_limits.admits(client_of(peer, &headers)) {
+        return Err(no_more_sessions(
+            StatusCode::TOO_MANY_REQUESTS,
+            "Too many new sessions; try again in a minute",
+        ));
+    }
+    if state.sessions.is_full() {
+        return Err(no_more_sessions(
+            StatusCode::SERVICE_UNAVAILABLE,
+            "The relay has as many sessions as it can keep",
+        ));
+    }
     info!(
         "📝 Received create_session request from host: {}",
         req.host_id
@@ -309,14 +363,14 @@ async fn join_session(
 
     // Verify join token
     info!("🔐 Verifying join token...");
-    let (verified_session_id, role) =
-        state.auth.verify_join_token(&req.join_token).map_err(|e| {
-            error!("❌ Token verification failed: {}", e);
-            ErrorResponse {
-                error: "invalid_token".to_string(),
-                message: e.to_string(),
-            }
-        })?;
+    let token = state.rendezvous.admit(&req.join_token).map_err(|e| {
+        error!("❌ Token verification failed: {}", e);
+        ErrorResponse {
+            error: "invalid_token".to_string(),
+            message: e.to_string(),
+        }
+    })?;
+    let (verified_session_id, role) = (token.session_id, token.role);
 
     info!(
         "✅ Token verified - Session: {}, Role: {:?}",
@@ -371,17 +425,25 @@ async fn close_session(
     // token the relay issued for it.
     let token = bearer_token(&headers)
         .ok_or_else(|| ApiError::unauthorized("the session's host join token is required"))?;
-    let (token_session, role) = state
-        .auth
-        .verify_join_token(token)
+    let token = state
+        .rendezvous
+        .admit(token)
         .map_err(|e| ApiError::unauthorized(e.to_string()))?;
-    if token_session != session_id || role != Role::Host {
+    if token.session_id != session_id || token.role != Role::Host {
         return Err(ApiError::forbidden("only the session's host may close it"));
     }
 
     state
         .sessions
         .close_session(&session_id, "user_requested")
+        .map_err(|e| ErrorResponse {
+            error: "close_failed".to_string(),
+            message: e.to_string(),
+        })?;
+    // Its join token is good for as long as it goes on.
+    state
+        .rendezvous
+        .close_session(&session_id)
         .map_err(|e| ErrorResponse {
             error: "close_failed".to_string(),
             message: e.to_string(),
@@ -420,9 +482,15 @@ async fn get_session(
 async fn websocket_handler(
     ws: WebSocketUpgrade,
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
 ) -> impl IntoResponse {
+    let creation = Creation {
+        limits: state.session_limits.clone(),
+        client: client_of(peer, &headers),
+    };
     // Delegate to the rendezvous coordinator
-    RendezvousCoordinator::handle_websocket(State(state.rendezvous.clone()), ws).await
+    RendezvousCoordinator::handle_websocket(state.rendezvous.clone(), ws, creation).await
 }
 
 async fn shutdown_signal(mut shutdown: mpsc::Receiver<()>) {
@@ -509,28 +577,42 @@ async fn get_notifications(
     Ok(Json(notes))
 }
 
-async fn push_notification_handler(
+/// Another relay says that a notification waits at the sender's home server.
+/// Anybody may say so: only what that server then answers is delivered.
+async fn notification_waits_handler(
     State(state): State<AppState>,
-    Json(notification): Json<Notification>,
-) -> Result<impl IntoResponse, ErrorResponse> {
-    info!(
-        "📨 push_notification_handler: id={} type={:?} from={} to={} msg={}",
-        notification.id,
-        notification.notification_type,
-        notification.from_username,
-        notification.to_username,
-        notification.message
-    );
-    state.notifications.push_notification(notification);
-    info!("📨 push_notification_handler: done");
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
+    headers: HeaderMap,
+    Json(waits): Json<NotificationWaits>,
+) -> Result<StatusCode, ApiError> {
+    if !state.notification_limits.admits(client_of(peer, &headers)) {
+        return Err(too_many_notifications());
+    }
+    if let Err(error) = state.notifications.fetch_notification(&waits).await {
+        // Why stays in the log: it would tell which hosts answer.
+        info!("A notification was not fetched: {error:#}");
+        return Err(ApiError::forbidden(
+            "the sender's home server does not have this notification",
+        ));
+    }
     Ok(StatusCode::ACCEPTED)
+}
+
+/// A notification on its way to the relay that asks: only that was told the id.
+async fn sent_notification(
+    State(state): State<AppState>,
+    Path(id): Path<String>,
+) -> Result<Json<Notification>, StatusCode> {
+    let sent = state.notifications.sent(&id);
+    sent.map(Json).ok_or(StatusCode::NOT_FOUND)
 }
 
 async fn relay_notification_handler(
     State(state): State<AppState>,
+    ConnectInfo(peer): ConnectInfo<SocketAddr>,
     headers: HeaderMap,
     Json(req): Json<PushNotificationRequest>,
-) -> Result<impl IntoResponse, ApiError> {
+) -> Result<StatusCode, ApiError> {
     // The relay posts to another server on behalf of its own authenticated
     // users, and only as them. Without this anyone could make it send a
     // request anywhere, as anyone.
@@ -545,6 +627,9 @@ async fn relay_notification_handler(
         return Err(ApiError::forbidden(
             "from_username does not match the token",
         ));
+    }
+    if !state.notification_limits.admits(client_of(peer, &headers)) {
+        return Err(too_many_notifications());
     }
 
     info!(
@@ -579,4 +664,139 @@ async fn user_online_handler(
     let online = state.notifications.is_user_online(&username);
     info!("👤 online check: {} -> {}", username, online);
     Json(serde_json::json!({ "username": username, "online": online }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    async fn create(state: &AppState, from: [u8; 4]) -> StatusCode {
+        let request = CreateSessionRequest {
+            host_id: "host".into(),
+            metadata: None,
+        };
+        create_session(
+            State(state.clone()),
+            ConnectInfo(SocketAddr::from((from, 1))),
+            HeaderMap::new(),
+            Json(request),
+        )
+        .await
+        .map_or_else(|refused| refused.status, |_| StatusCode::OK)
+    }
+
+    #[tokio::test]
+    async fn sessions_are_created_only_so_often() {
+        let state = AppState::new(Arc::new(Config::default())).unwrap();
+        for _ in 0..10 {
+            assert_eq!(create(&state, [198, 51, 100, 7]).await, StatusCode::OK);
+        }
+        let refused = create(&state, [198, 51, 100, 7]).await;
+        assert_eq!(refused, StatusCode::TOO_MANY_REQUESTS);
+        assert_eq!(create(&state, [198, 51, 100, 8]).await, StatusCode::OK);
+    }
+
+    #[tokio::test]
+    async fn a_relay_keeps_only_so_many_sessions() {
+        let config = Config {
+            max_sessions: 2,
+            ..Config::default()
+        };
+        let state = AppState::new(Arc::new(config)).unwrap();
+        for last in 1..3 {
+            assert_eq!(create(&state, [198, 51, 100, last]).await, StatusCode::OK);
+        }
+        let refused = create(&state, [198, 51, 100, 3]).await;
+        assert_eq!(refused, StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(state.sessions.session_count(), 2);
+    }
+
+    /// A relay on this machine that takes others on this machine for public ones.
+    async fn relay() -> (AppState, String) {
+        crate::init_test_crypto();
+        let mut state = AppState::new(Arc::new(Config::default())).unwrap();
+        let mut store = NotificationStore::new();
+        store.home_server = |url| Ok(reqwest::Url::parse(url)?);
+        state.notifications = Arc::new(store);
+        let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+        let address = format!("http://{}", listener.local_addr().unwrap());
+        let app = create_router(state.clone());
+        let app = app.into_make_service_with_connect_info::<SocketAddr>();
+        tokio::spawn(async move { axum::serve(listener, app).await });
+        (state, address)
+    }
+
+    async fn post(url: String, token: Option<&str>, body: serde_json::Value) -> StatusCode {
+        let request = reqwest::Client::new().post(url).json(&body);
+        let request = match token {
+            Some(token) => request.bearer_auth(token),
+            None => request,
+        };
+        request.send().await.unwrap().status()
+    }
+
+    fn token_of(state: &AppState, person: &str) -> String {
+        let hour = Duration::from_secs(3600);
+        let token = state
+            .auth
+            .create_token(person.into(), "auth".into(), Role::Editor, hour);
+        token.unwrap()
+    }
+
+    fn invite(from: &str, home: &str, target_home: &str) -> serde_json::Value {
+        serde_json::json!({
+            "notification_type": "SessionInvite",
+            "from_username": from,
+            "from_home_server": home,
+            "target_username": "bob",
+            "target_home_server": target_home,
+        })
+    }
+
+    #[tokio::test]
+    async fn a_notification_reaches_the_home_server_of_a_friend() {
+        let (ann, ann_home) = relay().await;
+        let (bob, bob_home) = relay().await;
+        let relay = format!("{ann_home}/api/v1/notifications/relay");
+        let token = token_of(&ann, "ann");
+        let body = invite("ann", &ann_home, &bob_home);
+
+        assert_eq!(post(relay.clone(), Some(&token), body).await, 202);
+        let got = bob.notifications.take_notifications("bob");
+        assert_eq!(got.len(), 1);
+        assert_eq!(got[0].from_username, "ann");
+        assert_eq!(got[0].from_home_server.as_ref(), Some(&ann_home));
+        assert_eq!(got[0].message, "ann wants to start a session with you");
+        assert!(ann.notifications.sent(&got[0].id).is_none(), "it arrived");
+
+        // To somebody at the same server.
+        let body = invite("ann", &ann_home, &format!("{ann_home}/"));
+        assert_eq!(post(relay, Some(&token), body).await, 202);
+        assert_eq!(ann.notifications.take_notifications("bob").len(), 1);
+    }
+
+    #[tokio::test]
+    async fn only_what_the_home_server_has_is_delivered() {
+        let (ann, ann_home) = relay().await;
+        let (bob, bob_home) = relay().await;
+        let to_bob = format!("{bob_home}/api/v1/notifications");
+
+        // The whole notification, or an id its home server never gave.
+        let whole = serde_json::json!({
+            "id": "1", "notification_type": "FriendRequest", "from_username": "ann",
+            "to_username": "bob", "from_home_server": ann_home, "message": "", "created_at": 0,
+        });
+        assert_eq!(post(to_bob.clone(), None, whole).await, 403);
+        let id = uuid::Uuid::new_v4().to_string();
+        let waits = serde_json::json!({ "id": id, "from_home_server": ann_home });
+        assert_eq!(post(to_bob, None, waits).await, 403);
+
+        // Somebody else's name, or none, at the home server.
+        let relay = format!("{ann_home}/api/v1/notifications/relay");
+        let body = invite("ann", &ann_home, &bob_home);
+        let token = token_of(&ann, "carol");
+        assert_eq!(post(relay.clone(), Some(&token), body.clone()).await, 403);
+        assert_eq!(post(relay, None, body).await, 401);
+        assert!(bob.notifications.take_notifications("bob").is_empty());
+    }
 }

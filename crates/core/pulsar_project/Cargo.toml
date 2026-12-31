@@ -14,6 +14,7 @@ package_manager = { workspace = true }
 pulsar_plugins = { workspace = true }
 # Where an install keeps its exported SDK.
 pulsar_install_layout = { workspace = true }
+pulsar_project_trust = { workspace = true }
 # Classes whose compile target is Rust are generated into the game crate.
 pulsar_class = { workspace = true }
 # A class's language says what it compiles to (`ScriptLanguage::compile_target`).

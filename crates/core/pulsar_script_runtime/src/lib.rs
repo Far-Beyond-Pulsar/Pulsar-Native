@@ -11,6 +11,10 @@
 //! | `begin_play` | `() -> unit`                | first dispatch after spawning |
 //! | `tick`       | `(float delta_time) -> unit`| every frame                   |
 //! | `end_play`   | `() -> unit`                | despawn / shutdown            |
+//! | `on_return`  | `(float away_seconds) -> unit` | back after being put away  |
+//!
+//! An instance can be put away and brought back without ending or beginning
+//! again ([`ScriptRuntime::put_away`], [`ScriptRuntime::come_back`]).
 //!
 //! Any other exported function is a custom event, sent with
 //! [`ScriptRuntime::send_event`]. A class need not export any of them.
@@ -62,6 +66,7 @@ pub(crate) mod clock {
     pub use web_time::Instant;
 }
 
+mod away;
 mod class;
 mod error;
 mod event_host;
@@ -75,16 +80,18 @@ mod state;
 mod watched;
 mod wire;
 
-pub use class::{BEGIN_PLAY, CONSTRUCT, END_PLAY, TICK};
+pub use away::{AwayState, StaysLoaded};
+pub use class::{BEGIN_PLAY, CONSTRUCT, END_PLAY, ON_RETURN, TICK};
 pub use error::{ErrorDetails, RuntimeError};
 pub use event_host::EventHost;
-pub use json::{value_from_json, value_from_json_with};
+pub use json::{value_from_json, value_from_json_with, PartFor};
 pub use limits::{ScriptLimits, DEFAULT_BUDGET};
 pub use phase::{PhaseStats, DEFAULT_PARALLEL_THRESHOLD};
 pub use reload::{ChangeKind, DroppedCall, RelinkReport, ReloadReport, VariableChange};
 pub use runtime::{ClassBreakpoints, InstanceRuntimeStats, ScriptRuntime};
 pub use state::{
-    value_to_json, CapturedState, EntityName, RestoreReport, SavedState, SavedVariable,
+    value_to_json, CapturedState, EntityName, RestoreReport, SavedEventTimer, SavedLatent,
+    SavedState, SavedTimer, SavedVariable, SavedWait, SavedWake,
 };
 pub use watched::same_value;
 pub use wire::{write_value, ValueReader, WireEntity};

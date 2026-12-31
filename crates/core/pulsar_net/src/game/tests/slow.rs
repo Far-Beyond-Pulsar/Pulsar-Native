@@ -20,6 +20,9 @@ const SEND_US: u64 = 32_000;
 struct Lane {
     now_us: u64,
     free_us: f64,
+    /// On top of the link's own, for a while.
+    more_loss: u64,
+    more_delay_us: u64,
     waiting: VecDeque<(u64, Vec<u8>)>,
 }
 
@@ -39,9 +42,9 @@ impl Datagrams for Slow {
         let mut lane = self.out.lock();
         let now = lane.now_us as f64;
         let free = lane.free_us.max(now);
-        if free - now <= 400_000.0 && !self.rng.pct(self.loss) {
+        if free - now <= 400_000.0 && !self.rng.pct(self.loss + lane.more_loss) {
             lane.free_us = free + (datagram.len() + HEADERS) as f64 * 1e6 / self.bytes_per_s;
-            let arrives = lane.free_us as u64 + self.delay_us;
+            let arrives = lane.free_us as u64 + self.delay_us + lane.more_delay_us;
             lane.waiting.push_back((arrives, datagram.to_vec()));
         }
         Ok(datagram.len())
@@ -211,4 +214,50 @@ fn what_is_long_does_not_hold_up_what_is_short() {
     assert!(pair.host.send(1, Channel::Main, &messages[1]));
     let came = hear(&mut pair, &messages, 0.0);
     assert!(came[1] < 300 && came[0] > 2_500, "{came:?}");
+}
+
+/// The longest that a reliable message took, in ms, beside 60 kB/s of loose
+/// messages or of state. The way to the client loses `more_loss` percent more
+/// and takes `more_ms` longer in three seconds of every thirty.
+fn longest_wait(more_loss: u64, more_ms: u64, loose: bool) -> u64 {
+    let mut pair = Pair::new(1_000_000.0, 50_000, 2);
+    let (mut sent, mut longest) = (VecDeque::new(), 0);
+    for frame in 0..200_000_000 / FRAME_US {
+        let worse = u64::from(pair.now_us / 1_000_000 % 30 >= 27);
+        {
+            let mut lane = pair.lanes[0].lock();
+            lane.more_loss = more_loss * worse;
+            lane.more_delay_us = more_ms * 1000 * worse;
+        }
+        pair.frame();
+        let now = pair.now_us;
+        if frame % 6 == 0 {
+            sent.push_back(now);
+            assert!(pair.host.send(1, Channel::Main, &[1; 60]));
+        }
+        if !loose {
+            pair.state(60_000.0, 960);
+        } else if now.is_multiple_of(SEND_US) {
+            for _ in 0..2 {
+                pair.host.send_loose(1, &[2; 960], now);
+            }
+        }
+        for event in pair.at_client.drain(..) {
+            if let Event::Message(..) = event {
+                let at = sent.pop_front().expect("one that was sent");
+                longest = longest.max((now - at) / 1000);
+            }
+        }
+    }
+    let waits = sent.front().map_or(0, |at| (pair.now_us - at) / 1000);
+    longest.max(waits)
+}
+
+#[test]
+fn loose_messages_leave_room_for_reliable_ones() {
+    for (more_loss, more_ms) in [(15, 0), (30, 0), (0, 60)] {
+        let [state, loose] = [false, true].map(|loose| longest_wait(more_loss, more_ms, loose));
+        eprintln!("{more_loss}% and {more_ms} ms more: beside state {state} ms, loose {loose} ms");
+        assert!(loose < 1_500, "{loose} ms at {more_loss}%, {more_ms} ms");
+    }
 }

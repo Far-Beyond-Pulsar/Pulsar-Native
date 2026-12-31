@@ -80,8 +80,9 @@ resolver = "2"
 metadata.pulsar.sdk-files = ["shared/embedded.txt", "shared/models"]
 members = ["crates/*", "plugins/lights", "plugins/lights/component", "plugins/lights/editor", "plugins/tool", "plugins/weight", "plugins/sparkle"]
 # A workspace of its own (as the renderer submodule is): its crates inherit
-# from it, not from this one.
-exclude = ["renderer"]
+# from it, not from this one. A test may write the engine's own manifest, which
+# says its version, below crates/core.
+exclude = ["renderer", "crates/core"]
 
 [workspace.package]
 version = "0.4.0"

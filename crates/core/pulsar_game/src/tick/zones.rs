@@ -10,7 +10,9 @@
 //! A thing goes when it is [`EDGE`] outside, so one that walks along the edge
 //! does not go back and forth, and with all that is under it. The folder it is
 //! in is in every zone and stays (`crate::zones::folders`). A player goes
-//! with what is theirs; one who rides goes when what they ride does.
+//! with what is theirs; one who rides goes when what they ride does. So does
+//! what is loose in a ship (`pulsar_scene_model::aboard`): the ship and all in
+//! it go with one cut, and who boards a ship of another zone goes to that zone.
 //!
 //! It goes with a cut of the world (`tick::saves::keep`), and what came is put
 //! in after one, so no cut has a thing in part. A server that was away takes in
@@ -18,10 +20,12 @@
 //! stand in ground that was dug away.
 
 mod arrivals;
+mod frames;
 mod logs;
 mod look;
 mod part;
 mod report;
+mod search;
 mod shared;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
@@ -33,9 +37,11 @@ use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SceneWorldExt;
 
 use arrivals::Arrivals;
+use frames::Frames;
 use logs::Logs;
 use look::Look;
 pub(super) use part::{take_part, Part};
+use search::Finding;
 use shared::Shared;
 
 use super::TickLoop;
@@ -54,6 +60,9 @@ const EDGE: f64 = 4.0;
 /// How often the server looks for what is outside.
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 
+/// How often it also looks at what did not move, if the map has moving frames.
+const LOOK_OVER: Duration = Duration::from_secs(5);
+
 /// What goes with one cut: so many things, each with all that is under it, and
 /// a player counts as [`OF_A_PLAYER`]. When half a zone goes, nobody is to wait
 /// for it.
@@ -67,12 +76,20 @@ pub(super) struct Zoned {
     moves: Moves,
     wire: Box<dyn Wire>,
     looked: Instant,
+    /// When everything was looked at.
+    looked_over: Instant,
     /// Everything was looked at since the level began, not only what moves.
     looked_at_all: bool,
+    /// Zones that so much waits for that nothing more goes there.
+    full: BTreeSet<Zone>,
+    /// Something is outside and stays, because of that.
+    held_back: bool,
     /// Those of the level's objects that one zone has and not all.
     level: HashSet<String>,
     /// The folders of the level those are in.
     folders: Folders,
+    /// Who moves each of the map's frames.
+    leads: Vec<Zone>,
     /// Those of them that ended here, wherever they began: who joins later has
     /// to be told.
     ended: BTreeSet<String>,
@@ -91,7 +108,9 @@ pub(super) struct Zoned {
     /// Those of `ended` that another zone told of, for the players.
     told_of_ended: Vec<String>,
     shared: Shared,
+    frames: Frames,
     logs: Logs,
+    finding: Finding,
     /// Why this server must stop.
     error: Option<ZoneError>,
 }
@@ -138,6 +157,20 @@ impl Zoned {
             }
             self.away = Away::Unknown;
         }
+    }
+
+    /// Say which zones too much waits for, when that changes.
+    fn note_full(&mut self, full: BTreeSet<Zone>) {
+        for zone in full.difference(&self.full) {
+            tracing::warn!(
+                zone = self.map.name(*zone),
+                "So much waits for this zone that what goes there stays here until it takes something: is its server running?"
+            );
+        }
+        for zone in self.full.difference(&full) {
+            tracing::info!(zone = self.map.name(*zone), "Things go to this zone again");
+        }
+        self.full = full;
     }
 
     /// Whether there is more to go than what is outside.
@@ -203,9 +236,13 @@ impl TickLoop {
             moves,
             wire,
             looked: Instant::now(),
+            looked_over: Instant::now(),
             looked_at_all: false,
+            full: BTreeSet::new(),
+            held_back: false,
             level: HashSet::new(),
             folders: Folders::default(),
+            leads: Vec::new(),
             ended: ended.unwrap_or_default(),
             just_ended: Vec::new(),
             ended_went: Vec::new(),
@@ -216,7 +253,9 @@ impl TickLoop {
             left_something: None,
             told_of_ended: Vec::new(),
             shared: Shared::default(),
+            frames: Frames::new(life),
             logs: Logs::default(),
+            finding: Finding::default(),
             error: None,
         });
         Ok(())
@@ -253,6 +292,7 @@ impl TickLoop {
     pub(super) fn take_zone_of_level(&mut self, part: Part) {
         if let Some(zoned) = &mut self.zoned {
             (zoned.level, zoned.folders) = (part.shared_out, part.folders);
+            zoned.leads = part.leads;
         }
     }
 
@@ -301,6 +341,7 @@ impl TickLoop {
     pub(super) fn zone_begins(&mut self) {
         if let Some(zoned) = &mut self.zoned {
             zoned.looked_at_all = false;
+            zoned.frames.level_begins();
         }
     }
 
@@ -324,14 +365,14 @@ impl TickLoop {
             return BTreeMap::new();
         };
         let bare = zoned.is_bare();
-        let mut look = Look {
-            zoned,
-            world,
-            tracker,
-            going: BTreeMap::new(),
-            seen: HashSet::new(),
-            room: AT_ONCE,
-        };
+        // A planet may come to what does not move.
+        let may_change = !zoned.map.frames().is_empty() || zoned.held_back;
+        let again = may_change && zoned.looked_over.elapsed() >= LOOK_OVER;
+        let mut look = Look::new(zoned, self.net.as_deref(), world, tracker);
+        // What stayed did not move since, so only a look at everything finds it.
+        let has_room = zoned.held_back && look.full != zoned.full;
+        let all = !zoned.looked_at_all || again || has_room;
+        look.all = all;
         if let Some(driver) = &self.scripts {
             let driver = driver.lock().unwrap_or_else(|p| p.into_inner());
             for (player, character) in driver.characters() {
@@ -342,7 +383,7 @@ impl TickLoop {
                 first.players.push(player);
             }
         }
-        if look.zoned.looked_at_all {
+        if !look.all {
             let recent = tracker.recent.iter();
             let recent = recent.flat_map(|r| [&r.moved, &r.appeared, &r.reparented]);
             recent.flatten().for_each(|object| look.at_thing(*object));
@@ -351,9 +392,15 @@ impl TickLoop {
             all.into_iter().for_each(|object| look.at_thing(object));
         }
         let (going, more) = (look.going, look.room == 0);
+        let (full, held_back) = (look.full, look.held_back);
+        if all {
+            zoned.looked_over = Instant::now();
+        }
+        zoned.held_back = held_back || (zoned.held_back && !all);
+        zoned.note_full(full);
         // One that gives up all it has finds out when that is done.
         zoned.looked_at_all = !more && !bare;
-        zoned.found = Some(!going.is_empty());
+        zoned.found = Some(!going.is_empty() || zoned.held_back);
         going
     }
 
@@ -478,7 +525,10 @@ impl TickLoop {
                 objects = bundle.things.objects.len(),
                 "Goes to another zone"
             );
-            players.extend(bundle.players.keys().cloned());
+            for player in bundle.players.keys() {
+                zoned.finding.saw(player);
+                players.push(player.clone());
+            }
             match serde_json::to_vec(&bundle) {
                 Ok(json) => zoned.moves.send(to, pack(json).into()),
                 // A capture is read from values that JSON has.
@@ -494,8 +544,10 @@ impl TickLoop {
     pub(super) fn cut_moves(&mut self, went: &[String]) -> Option<MovesCut> {
         let zoned = self.zoned.as_mut()?;
         zoned.logs.cut();
+        // Who is still in another zone went there as of now.
+        let found = zoned.finding.take_found();
         Some(MovesCut {
-            went: went.to_vec(),
+            went: went.iter().cloned().chain(found).collect(),
             ended: std::mem::take(&mut zoned.just_ended),
             ended_went: std::mem::take(&mut zoned.ended_went),
             ..zoned.moves.cut()
@@ -516,6 +568,7 @@ impl TickLoop {
         else {
             return;
         };
+        let others_began = zoned.moves.others_began();
         let mut parcels = Vec::new();
         let early = std::mem::take(&mut zoned.early);
         let heard = zoned.wire.listen();
@@ -538,6 +591,7 @@ impl TickLoop {
                 }
                 Heard::Word(word) => {
                     if matches!(word, Word::Hello { .. }) {
+                        zoned.frames.met(zone);
                         hears.met(zone, &mut *zoned.wire);
                     }
                     let say = |zone, word| zoned.wire.say(zone, word);
@@ -546,11 +600,18 @@ impl TickLoop {
             }
             match heard {
                 Heard::Met => {
+                    zoned.finding.met(zone);
                     if let Some(hello) = zoned.moves.met(zone) {
                         zoned.wire.say(zone, hello);
                     }
                 }
-                Heard::Lost => zoned.moves.lost(zone),
+                Heard::Lost => {
+                    zoned.frames.lost(zone);
+                    zoned.finding.lost(zone);
+                    zoned.moves.lost(zone);
+                }
+                Heard::Word(Word::Frames(said)) => zoned.frames.hear(zone, said),
+                Heard::Word(Word::Search(ask)) => zoned.finding.hear(zone, ask),
                 Heard::Word(Word::Log(says)) => hears.hear(zone, says, &mut *zoned.wire),
                 Heard::Word(word @ Word::Parcel { .. }) => zoned.arrivals.came(zone, word),
                 Heard::Word(word) => {
@@ -566,7 +627,7 @@ impl TickLoop {
         let logs = &zoned.logs;
         for (zone, word) in zoned.arrivals.take(logs.now(), || logs.is_behind()) {
             match zoned.moves.hear(zone, word) {
-                Ok(parcel) => parcels.extend(parcel.map(|parcel| (zone, parcel))),
+                Ok(parcel) => parcels.extend(parcel.map(|(number, parcel)| (zone, number, parcel))),
                 Err(error) => zoned.error = Some(error),
             }
         }
@@ -575,20 +636,40 @@ impl TickLoop {
         let Some(driver) = &self.scripts else {
             return;
         };
+        if zoned.moves.others_began() != others_began {
+            zoned.finding.began_anew();
+            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            driver.other_zone_began();
+        }
         let mut report = DriverReport::default();
         if !parcels.is_empty() {
             zoned.look_again();
         }
-        for (zone, parcel) in parcels {
+        let mut unread = BTreeSet::new();
+        for (zone, number, parcel) in parcels {
+            if unread.contains(&zone) {
+                continue;
+            }
             let from = zoned.map.name(zone);
-            let bundle: Bundle = match unpack(from, &parcel) {
+            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            let bundle = unpack::<Bundle>(from, &parcel).map_err(|error| error.to_string());
+            let bundle = bundle.and_then(|bundle| driver.can_take_in(&bundle).map(|()| bundle));
+            let bundle = match bundle {
                 Ok(bundle) => bundle,
                 Err(error) => {
-                    tracing::error!(from, "What came from another zone is lost: {error}");
+                    let message = format!(
+                        "What comes from the zone {from} cannot be read, so it stays there and nothing more is taken from it. Start both servers with the same build and content. {error}"
+                    );
+                    tracing::error!("{message}");
+                    report.failures.push(message);
+                    zoned.moves.cannot_read(zone, number);
+                    unread.insert(zone);
                     continue;
                 }
             };
-            let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
+            for player in bundle.players.keys() {
+                zoned.finding.saw(player);
+            }
             let mut store = self.scene_store.write_traced();
             zoned.just_ended.extend(bundle.ended.iter().cloned());
             zoned.told_of_ended.extend(bundle.ended.iter().cloned());
@@ -596,6 +677,21 @@ impl TickLoop {
             driver.take_in(&mut store.world, bundle, &mut report);
         }
         self.script_stats.absorb(&report);
+        self.advance_frames();
+        self.advance_search();
+    }
+
+    /// Whether somebody this zone does not know may be in another one.
+    pub(super) fn may_have_forgotten(&mut self) -> bool {
+        let zoned = self.zoned.as_mut();
+        zoned.is_some_and(|zoned| zoned.moves.may_have_forgotten(&zoned.map))
+    }
+
+    /// How often another zone began anew, for what the store knows of players
+    /// who went there.
+    pub(super) fn others_began(&self) -> u64 {
+        let zoned = self.zoned.as_ref();
+        zoned.map_or(0, |zoned| zoned.moves.others_began())
     }
 
     /// The zones that have not said they have all that goes there.
@@ -603,6 +699,14 @@ impl TickLoop {
     pub(crate) fn zones_waited_for(&self) -> Vec<Zone> {
         let zoned = self.zoned.as_ref();
         zoned.map_or_else(Vec::new, |zoned| zoned.moves.waits_for())
+    }
+
+    /// Nothing goes to a zone that so many parcels wait for.
+    #[cfg(test)]
+    pub(crate) fn limit_parcels(&mut self, most: usize) {
+        if let Some(zoned) = &mut self.zoned {
+            zoned.moves.most_parcels = most;
+        }
     }
 
     /// How many parcels are on their way from here.

@@ -25,6 +25,7 @@ use crate::scripting::test_fixtures::*;
 mod across;
 mod blocks;
 mod directed;
+mod files;
 mod frames;
 mod gateway;
 mod keep;
@@ -33,11 +34,16 @@ mod killed_zones;
 mod left;
 mod logs;
 mod news;
+mod planets;
 mod players;
+mod scripted;
 mod served;
+mod slots;
 mod streaming;
 mod sublevels;
 mod zones;
+mod zones_by_height;
+mod zones_nested;
 mod zones_that_change;
 
 const HERO: &str = "hero-guid";
@@ -214,11 +220,14 @@ struct Project {
 
 impl Project {
     fn over(dir: tempfile::TempDir) -> Self {
+        let no_content = crate::CONTENT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        // What a test before this one left there.
+        pulsar_content::set_current(None);
         Self {
             dir,
-            _no_content: crate::CONTENT_TEST_LOCK
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
+            _no_content: no_content,
         }
     }
 

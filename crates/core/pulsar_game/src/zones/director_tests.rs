@@ -157,6 +157,7 @@ impl Day {
                     empty: has.is_empty(),
                     logs_wait: false,
                     line: line.map(|(_, line)| line),
+                    ..Report::default()
                 };
                 self.director.hear(id, ServerSays::Report(report), self.now);
             }

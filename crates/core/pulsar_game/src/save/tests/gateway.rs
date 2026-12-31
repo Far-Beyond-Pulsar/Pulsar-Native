@@ -35,6 +35,8 @@ pub(super) struct World {
     /// Another one, of the same world.
     second: Option<Gateway>,
     pub players: Vec<TickLoop>,
+    /// Told of each zone's server after its tick.
+    pub ticked: Option<Box<dyn Fn(usize, &TickLoop)>>,
 }
 
 /// `west` has what is below x = 0; `north` and `south` the rest, below and
@@ -58,7 +60,7 @@ pub(super) fn map_text() -> String {
 
 fn open_gateway(number: u8, map: &ZoneMap) -> Gateway {
     let local = ([127, 0, 0, 1], 0).into();
-    Gateway::open(number, map, "secret", local, None, None).unwrap()
+    Gateway::open(number, map, "secret", local, None, None, Default::default()).unwrap()
 }
 
 impl World {
@@ -67,8 +69,12 @@ impl World {
     }
 
     pub fn of(dir: Project) -> Self {
+        Self::on(dir, map())
+    }
+
+    pub fn on(dir: Project, map: ZoneMap) -> Self {
         pulsar_settings::register_all_settings(engine_state::settings::global_config());
-        let map = Arc::new(map());
+        let map = Arc::new(map);
         let gateway = open_gateway(1, &map);
         let mut world = Self {
             dir,
@@ -78,6 +84,7 @@ impl World {
             gateway,
             second: None,
             players: Vec::new(),
+            ticked: None,
         };
         (0..3).for_each(|zone| world.start(zone));
         world.until("the gateway finds the zones", |world| {
@@ -119,6 +126,14 @@ impl World {
         let games = self.zones.iter_mut().flatten().chain(&mut self.players);
         for game in games {
             game.tick_once();
+        }
+        if let Some(ticked) = &self.ticked {
+            let zones = self.zones.iter().enumerate();
+            zones.for_each(|(zone, game)| {
+                if let Some(game) = game {
+                    ticked(zone, game);
+                }
+            });
         }
         for gateway in [Some(&mut self.gateway), self.second.as_mut()] {
             assert!(gateway.is_none_or(Gateway::step));
@@ -434,7 +449,16 @@ fn players_see_all_zones_as_one_world() {
     world.until("nobody sees it", gone);
     world.rest();
     let local = ([127, 0, 0, 1], 0).into();
-    world.gateway = Gateway::open(2, &world.map, "secret", local, None, None).unwrap();
+    world.gateway = Gateway::open(
+        2,
+        &world.map,
+        "secret",
+        local,
+        None,
+        None,
+        Default::default(),
+    )
+    .unwrap();
     for zone in [NORTH, WEST] {
         world.zones[zone] = None;
         world.start(zone);
@@ -465,11 +489,45 @@ fn a_player_who_leaves_is_gone_wherever_they_were() {
 }
 
 #[test]
+fn a_zone_removes_a_player_and_the_gateway_keeps_them_out() {
+    let mut world = World::new();
+    let ann = world.join();
+    assert_eq!(world.has(&ann), [SOUTH]);
+    let south = world.zones[SOUTH].as_mut().unwrap();
+    let number = {
+        let store = south.scene_store.read();
+        let hero = entity(&store.world, &ann);
+        pulsar_class::replication::owner_of(&store.world, hero).unwrap()
+    };
+    south.remove_player(number, "Cheating", true).unwrap();
+    let give_up = Instant::now() + Duration::from_secs(20);
+    while !world.has(&ann).is_empty() || world.gateway.status().players > 0 {
+        assert!(Instant::now() < give_up, "timed out");
+        world.tick();
+    }
+    let refused = crate::net::door::Command::Refused;
+    let refused = world.gateway.obey(refused).unwrap();
+    assert!(
+        refused.starts_with("1 refused") && refused.contains("Cheating"),
+        "{refused}"
+    );
+}
+
+#[test]
 fn who_comes_through_another_gateway_is_not_there_twice() {
     let mut world = World::new();
     let ann = world.join();
     let local = ([127, 0, 0, 1], 0).into();
-    let other = Gateway::open(2, &world.map, "secret", local, None, None).unwrap();
+    let other = Gateway::open(
+        2,
+        &world.map,
+        "secret",
+        local,
+        None,
+        None,
+        Default::default(),
+    )
+    .unwrap();
     let mut first = std::mem::replace(&mut world.gateway, other);
     // The same machine is the same person.
     let mut again = new_game(world.dir.path());

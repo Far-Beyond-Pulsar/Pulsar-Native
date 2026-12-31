@@ -110,6 +110,11 @@ pub enum SceneCommand {
         count: usize,
         position_offset: Option<[f32; 3]>,
     },
+    /// Copy several objects as one group, in one undo step: what names an
+    /// object of the group names its copy. The result names the copies.
+    DuplicateObjects {
+        ids: Vec<String>,
+    },
     /// Put copies of the clipboard's objects into the level, in one undo
     /// step. The result names the copies.
     PasteObjects {
@@ -344,6 +349,10 @@ impl std::fmt::Debug for SceneCommand {
                 .field("source_id", source_id)
                 .field("count", count)
                 .field("position_offset", position_offset)
+                .finish(),
+            Self::DuplicateObjects { ids } => f
+                .debug_struct("DuplicateObjects")
+                .field("ids", ids)
                 .finish(),
             Self::PasteObjects { .. } => f.debug_struct("PasteObjects").finish(),
             Self::ReplaceWithClass { ids, .. } => f

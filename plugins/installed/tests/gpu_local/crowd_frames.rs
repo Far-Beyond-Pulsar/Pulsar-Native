@@ -131,6 +131,7 @@ fn rounded(blockout: &SkeletalMeshAsset) -> Vec<MeshLod> {
                 vertices: Vec::new(),
                 indices: Vec::new(),
                 sections: Vec::new(),
+                morphs: Vec::new(),
             };
             for &(joint, low, high) in &bounds {
                 part(&mut lod, joint, low, high, around);
@@ -171,10 +172,24 @@ fn project() -> (tempfile::TempDir, String, String) {
         id
     };
     add("skeleton/humanoid.skeleton", "skeleton");
-    for clip in ["idle", "walk", "run", "jump"] {
+    for clip in [
+        "idle",
+        "walk",
+        "run",
+        "jump",
+        "crouch_idle",
+        "crouch_walk",
+        "swim_idle",
+        "swim",
+    ] {
         add(&format!("animations/humanoid_{clip}.animseq"), "animseq");
     }
-    add("blend_spaces/humanoid_locomotion.blendspace", "blendspace");
+    for space in ["locomotion", "crouch", "swim"] {
+        add(
+            &format!("blend_spaces/humanoid_{space}.blendspace"),
+            "blendspace",
+        );
+    }
     let graph = add(
         "animation_graphs/humanoid_locomotion.animgraph",
         "anim_graph",
@@ -545,8 +560,16 @@ fn the_cost_of_looking_at_a_crowd() {
                 quantile(&mut frames, 0.95),
                 quantile(&mut ticks, 0.5),
                 quantile(&mut draws, 0.5),
-                if cards.is_empty() { f32::NAN } else { quantile(&mut cards, 0.5) },
-                if cards.is_empty() { f32::NAN } else { quantile(&mut cards, 0.95) },
+                if cards.is_empty() {
+                    f32::NAN
+                } else {
+                    quantile(&mut cards, 0.5)
+                },
+                if cards.is_empty() {
+                    f32::NAN
+                } else {
+                    quantile(&mut cards, 0.95)
+                },
             );
             let mut passes: Vec<_> = passes.into_iter().collect();
             passes.sort_by(|a, b| b.1.total_cmp(&a.1));

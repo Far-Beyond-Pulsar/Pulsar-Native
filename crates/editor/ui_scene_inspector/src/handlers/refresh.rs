@@ -14,11 +14,12 @@ use engine_backend::scene::SharedScene;
 use engine_backend::services::scene_directory;
 use gpui::Context;
 use pulsar_scene_model::SceneWorldExt as _;
-use pulsar_scenedb::{ComponentId, Entity};
+use pulsar_scenedb::{ComponentId, Entity, WorldStats};
 
 use crate::screen::SceneInspectorView;
 use crate::utils::detail::{self, ComponentData, ComponentRef, EntityDetail};
 use crate::utils::index::{self, SceneIndex};
+use crate::utils::usage;
 
 /// How often the view checks whether a read is due.
 pub const TICK: Duration = Duration::from_millis(100);
@@ -69,6 +70,8 @@ struct Done {
     detail: Option<EntityDetail>,
     data: Option<ComponentData>,
     column: Option<ColumnPage>,
+    stats: WorldStats,
+    read_at: Instant,
     read: Duration,
 }
 
@@ -93,9 +96,11 @@ fn run(job: Job) -> Done {
     });
 
     let start = Instant::now();
-    let (detail, data, column) = {
+    let (stats, detail, data, column) = {
         let guard = job.scene.read_traced();
+        usage::count(&guard);
         let world = &guard.world;
+        let stats = world.stats();
         let detail = selected.and_then(|entity| detail::read_detail(world, entity));
         let data = detail
             .as_ref()
@@ -120,7 +125,7 @@ fn run(job: Job) -> Done {
                 missing,
             }
         });
-        (detail, data, column)
+        (stats, detail, data, column)
     };
 
     Done {
@@ -132,6 +137,8 @@ fn run(job: Job) -> Done {
         detail,
         data,
         column,
+        stats,
+        read_at: start,
         read: start.elapsed(),
     }
 }
@@ -240,6 +247,11 @@ impl SceneInspectorView {
         }
         self.refresh.read_time = done.read;
         let mut changed = false;
+        if let Some((_, scene)) = &self.scene {
+            let before = (self.usage.storage(), self.usage.rates());
+            self.usage.read(scene, done.stats, done.read_at);
+            changed |= before != (self.usage.storage(), self.usage.rates());
+        }
         if let Some((index, took)) = done.index {
             self.refresh.index_interval = (took * 25).max(MIN_INDEX_INTERVAL);
             self.refresh.index_due = Instant::now() + self.refresh.index_interval;

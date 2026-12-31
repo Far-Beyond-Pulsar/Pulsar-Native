@@ -22,8 +22,20 @@ pub(crate) fn ask(_title: &str, _question: &str) -> Option<bool> {
     None
 }
 
+pub(crate) fn show_message(_title: &str, _text: &str) -> bool {
+    false
+}
+
 pub(crate) fn capture() -> Stack {
     Stack::default()
+}
+
+pub(crate) fn program() -> Option<crate::Module> {
+    None
+}
+
+pub(crate) fn build_at(_base: usize) -> Option<String> {
+    None
 }
 
 pub(crate) fn module_of(_address: usize) -> Option<(String, usize)> {

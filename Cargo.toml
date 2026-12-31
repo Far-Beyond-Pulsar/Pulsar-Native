@@ -382,6 +382,9 @@ members = [
     "tools/hack_gen",
     "tools/workspace_hack",
     "tools/sdk_roots",
+    # The example plugin (plugins/examples/tint/README.md): in the workspace so that every check builds it, installed nowhere.
+    "plugins/examples/tint",
+    "plugins/examples/tint/api",
     # The plugin catalog's fixture plugin (plugins/installed/tests/projects/catalog.rs).
     "plugins/installed/tests/fixtures/catalog_plugin",
     "plugins/installed/tests/fixtures/catalog_plugin/component",
@@ -501,6 +504,9 @@ weather_sim = { opt-level = 3 }
 helio-pass-sky = { opt-level = 3 }
 # And every wheel of every vehicle, many times a physics step.
 vehicles_sim = { opt-level = 3 }
+# And the placing of the cameras of a motion capture. Its tests take ten minutes unoptimized.
+mocap_capture = { opt-level = 3 }
+nalgebra = { opt-level = 3 }
 # The lens pass's bundled prescriptions are traced at renderer start-up
 # (about 2 s unoptimized, under 1 s optimized; see helio-pass-lens `bundled`).
 helio-lens-optics = { opt-level = 3 }
@@ -730,6 +736,7 @@ pulsar_treads                      = { path = "crates/core/pulsar_treads" }
 pulsar_localization                = { path = "crates/core/pulsar_localization" }
 pulsar_liquids                     = { path = "crates/core/pulsar_liquids" }
 pulsar_movie                       = { path = "crates/core/pulsar_movie" }
+pulsar_keyframes                   = { path = "crates/core/pulsar_keyframes" }
 pulsar_timeline                    = { path = "crates/core/pulsar_timeline" }
 pulsar_settings                    = { path = "crates/core/pulsar_settings" }
 engine_backend                     = { path = "crates/core/engine_backend" }
@@ -815,6 +822,7 @@ ui_multiplayer        = { path = "crates/editor/ui_multiplayer" }
 ui_session_sync       = { path = "crates/editor/ui_session_sync" }
 project_session       = { path = "crates/editor/project_session" }
 pulsar_install_layout = { path = "crates/core/pulsar_install_layout" }
+pulsar_project_trust  = { path = "crates/core/pulsar_project_trust" }
 pulsar_library_image  = { path = "crates/core/pulsar_library_image" }
 pulsar_dialog_embed    = { path = "crates/core/pulsar_dialog_embed" }
 pulsar_studio_client  = { path = "crates/core/pulsar_studio_client" }
@@ -1103,6 +1111,7 @@ crossbeam-channel = "0.5"
 # ("there is no TLS stream available"), so fetch and push in the Git panel fail.
 git2 = { version = "0.21", features = ["https"] }
 walkdir = "2.4"
+globset = "0.4"
 rfd = "0.17"
 # Pulsar's dialogs: the request/response types and the client of the pulsar-dialog
 # helper (Pulsar-Dialog). `native-fallback` shows the platform's own box when the
