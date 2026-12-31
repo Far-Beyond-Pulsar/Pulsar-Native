@@ -52,12 +52,14 @@ fn node_kinds(text: &str) -> Vec<String> {
 }
 
 #[test]
-fn forward_says_what_it_leaves_out_and_deferred_leaves_out_nothing() {
+fn forward_says_what_it_draws_through_a_gbuffer_and_leaves_nothing_out() {
     let _one = PROJECT.lock().unwrap_or_else(|e| e.into_inner());
     let _project = open_project("# a test project\n");
     pipelines::ensure_project_pipelines();
     // By what the plugins call it: no plugin says anything for this.
-    let left_out = pipelines::left_out_of("plugins/Default Pipelines/default/Forward.rendergraph");
+    const FORWARD: &str = "plugins/Default Pipelines/default/Forward.rendergraph";
+    let slower = pipelines::through_gbuffer_of(FORWARD);
+    println!("drawn through a G-buffer: {slower:?}");
     for name in [
         "Decals",
         "Foliage",
@@ -65,9 +67,12 @@ fn forward_says_what_it_leaves_out_and_deferred_leaves_out_nothing() {
         "Virtual Geometry",
         "Voxel",
     ] {
-        assert!(left_out.iter().any(|n| n == name), "{name} in {left_out:?}");
+        assert!(slower.iter().any(|n| n == name), "{name} in {slower:?}");
     }
-    assert!(pipelines::left_out_of(DEFERRED).is_empty());
+    assert!(pipelines::through_gbuffer_of(DEFERRED).is_empty());
+    for id in [FORWARD, DEFERRED] {
+        assert!(pipelines::left_out_of(id).is_empty(), "{id}");
+    }
 }
 
 #[test]

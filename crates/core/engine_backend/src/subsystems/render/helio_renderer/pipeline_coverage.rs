@@ -1,10 +1,12 @@
-//! What a forward-lit pipeline leaves out.
+//! What a forward-lit pipeline leaves out, and what it draws the slower way.
 //!
 //! A kind draws into the G-buffer by placing a node in that draw phase. A
-//! pipeline that lights surfaces while it draws them has no such phase, so
-//! those nodes are not in it and what they draw is not in its picture. The
-//! editor says so where the pipeline is chosen
-//! ([`left_out_of`]).
+//! pipeline that lights surfaces while it draws them runs those nodes in a
+//! G-buffer of its own, which a frame has only where one of them draws
+//! (`helio_frame_api::surface_route`): a level that uses such a kind pays for
+//! it ([`through_gbuffer_of`]). A render graph saved without that part has
+//! no such nodes, and what they draw is not in its picture ([`left_out_of`]).
+//! The editor says both where the pipeline is chosen.
 //!
 //! Told from the graph and the node registry alone: it names no kind, and it
 //! does not look at what a level holds.
@@ -19,30 +21,50 @@ use helio_graph_asset::{GraphAsset, NodeRegistry};
 /// Titles in this group name what they draw after the group.
 const GENERIC_GROUP: &str = "Geometry";
 
-/// What each registered project graph leaves out, by id.
-fn by_id() -> &'static Mutex<HashMap<String, Vec<String>>> {
-    // Static, like the pipeline registry it describes.
-    static LEFT_OUT: OnceLock<Mutex<HashMap<String, Vec<String>>>> = OnceLock::new();
-    LEFT_OUT.get_or_init(Default::default)
+/// What a forward-lit graph does with the steps that need a G-buffer, by name.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub(super) struct Coverage {
+    /// Not in its picture.
+    left_out: Vec<String>,
+    /// Drawn through a G-buffer, in the levels that have them.
+    through_gbuffer: Vec<String>,
 }
 
-/// Replaces what the registered graphs leave out.
-pub(super) fn set(all: HashMap<String, Vec<String>>) {
+/// The coverage of each registered project graph, by id.
+fn by_id() -> &'static Mutex<HashMap<String, Coverage>> {
+    // Static, like the pipeline registry it describes.
+    static COVERAGE: OnceLock<Mutex<HashMap<String, Coverage>>> = OnceLock::new();
+    COVERAGE.get_or_init(Default::default)
+}
+
+/// Replaces the coverage of the registered graphs.
+pub(super) fn set(all: HashMap<String, Coverage>) {
     *by_id().lock().unwrap_or_else(PoisonError::into_inner) = all;
+}
+
+fn of(id: &str) -> Coverage {
+    let all = by_id().lock().unwrap_or_else(PoisonError::into_inner);
+    all.get(id).cloned().unwrap_or_default()
 }
 
 /// The steps that need a G-buffer which the registered pipeline `id` goes
 /// without, by name: what they draw is not in its picture. Empty for a
 /// pipeline with a G-buffer.
 pub fn left_out_of(id: &str) -> Vec<String> {
-    let all = by_id().lock().unwrap_or_else(PoisonError::into_inner);
-    all.get(id).cloned().unwrap_or_default()
+    of(id).left_out
 }
 
-/// The steps of the G-buffer phase `asset` goes without, as short names in
-/// alphabetical order. Empty for a graph with a G-buffer, and for one that
-/// draws no lit surfaces at all (a 2D canvas).
-pub(super) fn left_out(asset: &GraphAsset, nodes: &NodeRegistry) -> Vec<String> {
+/// What the forward-lit pipeline `id` draws through a G-buffer, by name: a
+/// level with any of it is slower to draw than one without. Empty for a
+/// pipeline that draws everything that way.
+pub fn through_gbuffer_of(id: &str) -> Vec<String> {
+    of(id).through_gbuffer
+}
+
+/// What `asset` does with the steps of the G-buffer phase, as short names in
+/// alphabetical order. Nothing for a graph that lights from a G-buffer, and
+/// for one that draws no lit surfaces at all (a 2D canvas).
+pub(super) fn coverage(asset: &GraphAsset, nodes: &NodeRegistry) -> Coverage {
     let in_sections = asset.sections.iter().flat_map(|section| &section.nodes);
     let used: BTreeSet<&str> = asset
         .nodes
@@ -58,13 +80,35 @@ pub(super) fn left_out(asset: &GraphAsset, nodes: &NodeRegistry) -> Vec<String> 
     let forward = [Phase::Forward.open(), Phase::Forward.draw()]
         .into_iter()
         .any(|point| has_any(&nodes.placed(point)));
-    if !forward || has_any(&openers) || has_any(&drawers) {
-        return Vec::new();
+    if !forward {
+        return Coverage::default();
     }
     // The forward phase draws what the G-buffer's opener would have.
     let replaced: Vec<&str> = openers.iter().map(|node| name_of(&node.title)).collect();
-    let names: BTreeSet<&str> = drawers
+    let (held, missing): (Vec<_>, Vec<_>) = drawers
         .iter()
+        .partition(|node| used.contains(node.kind.as_str()));
+    if held.is_empty() && !has_any(&openers) {
+        return Coverage {
+            left_out: short_names(missing, &replaced),
+            ..Default::default()
+        };
+    }
+    // One that only works on what others drew costs nothing of its own.
+    let drawing = held.into_iter().filter(|node| !node.is_without_kind());
+    Coverage {
+        through_gbuffer: short_names(drawing, &replaced),
+        ..Default::default()
+    }
+}
+
+/// The names of `nodes`, each kind once, without what `replaced` names.
+fn short_names<'a>(
+    nodes: impl IntoIterator<Item = &'a Arc<NodeDescriptor>>,
+    replaced: &[&str],
+) -> Vec<String> {
+    let names: BTreeSet<&str> = nodes
+        .into_iter()
         .map(|node| name_of(&node.title))
         .filter(|name| !replaced.iter().any(|whole| is_part_of(name, whole)))
         .collect();
@@ -119,6 +163,8 @@ mod tests {
         ] {
             nodes.register(node(name, title).drawer(Phase::GBuffer, 1));
         }
+        let filter = node("filter", "Geometry: Filter").drawer(Phase::GBuffer, 2);
+        nodes.register(filter.over_the_gbuffer());
         nodes
     }
 
@@ -135,15 +181,34 @@ mod tests {
     #[test]
     fn a_forward_graph_leaves_out_each_kind_of_the_gbuffer_phase_once() {
         assert_eq!(
-            left_out(&graph(&["lit"]), &registry()),
-            ["Cards", "Foliage"]
+            coverage(&graph(&["lit"]), &registry()).left_out,
+            ["Cards", "Filter", "Foliage"]
         );
     }
 
     #[test]
-    fn a_graph_with_a_gbuffer_or_without_surfaces_leaves_nothing_out() {
+    fn a_forward_graph_with_a_gbuffer_part_draws_those_kinds_through_it() {
+        let found = coverage(
+            &graph(&[
+                "lit",
+                "base",
+                "base_more",
+                "grass",
+                "grass_far",
+                "cards",
+                "filter",
+            ]),
+            &registry(),
+        );
+        assert!(found.left_out.is_empty());
+        assert_eq!(found.through_gbuffer, ["Cards", "Foliage"]);
+    }
+
+    #[test]
+    fn a_graph_lit_from_a_gbuffer_or_without_surfaces_has_nothing_to_say() {
         let nodes = registry();
-        assert!(left_out(&graph(&["base", "grass"]), &nodes).is_empty());
-        assert!(left_out(&graph(&[]), &nodes).is_empty());
+        for held in [&["base", "grass"][..], &[]] {
+            assert_eq!(coverage(&graph(held), &nodes), Coverage::default());
+        }
     }
 }
