@@ -1,13 +1,12 @@
 //! Moving the selection without a cursor (a game controller): the same
 //! objects a translate gizmo drag moves, carried by world-space offsets, and
 //! ended the same way, so it is one undo step.
-use super::{DragTarget, SceneInteraction, LOCATION_SNAP};
+use super::{location_step, DragTarget, SceneInteraction};
 use crate::scene::hierarchy_transform::{local_for_entity, world_transform_of, write_transforms};
 use crate::scene::pivots::pivot_offset_of;
 use crate::scene::{SceneWorldExt, Transform, TransformValue, Visibility};
 use glam::DVec3;
 use pulsar_scenedb::{Entity, World};
-use std::sync::atomic::Ordering;
 
 /// A move in progress.
 #[derive(Debug)]
@@ -25,6 +24,10 @@ pub(super) struct Nudge {
 /// the `step` grid. An axis asked for less than half a step stays where it
 /// was, so moving along the ground does not shift the height onto the grid.
 fn snapped_travel(pivot: DVec3, travel: DVec3, step: f64) -> DVec3 {
+    // Snapping is off.
+    if step <= 0.0 {
+        return travel;
+    }
     let mut snapped = DVec3::ZERO;
     for axis in 0..3 {
         if travel[axis].abs() >= step * 0.5 {
@@ -102,7 +105,7 @@ impl SceneInteraction {
             return false;
         };
         nudge.travel += delta;
-        let step = f64::from(f32::from_bits(LOCATION_SNAP.load(Ordering::Relaxed)));
+        let step = f64::from(location_step());
         let travel = snapped_travel(nudge.pivot, nudge.travel, step);
         let mut moves = Vec::with_capacity(nudge.targets.len());
         for target in &nudge.targets {
