@@ -310,6 +310,12 @@ pub const WORLD_STATE_SITES: &[(&str, usize, &str)] = &[
         "an immutable RuntimeTypeInfo",
     ),
     (
+        "crates/core/pulsar_world_registry/src/property_limits.rs",
+        2,
+        "a per-copy cache of the properties of each class, built from the shared registries; \
+         a per-copy set of the limits already reported to the log",
+    ),
+    (
         "crates/core/pulsar_world_registry/src/registration.rs",
         1,
         "the world component inventory list, read through the runtime",
