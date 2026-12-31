@@ -1364,7 +1364,24 @@ sdk-files = [
 ]
 
 [workspace.metadata.typos]
-files.extend-exclude = ["**/fixtures/*"]
+# Translations, data, vendored code and the submodules (each repository checks its own).
+files.extend-exclude = [
+    "**/fixtures/*",
+    "**/locales/*",
+    "*.svg",
+    "crates/third-party/*",
+    "crates/external/*",
+    "crates/renderer/helio",
+    "crates/ui/wgpui",
+    "crates/ui/wgpui-component",
+    "crates/ui/wgpui-base",
+    "plugins/vendor/*",
+    "docs/*",
+]
+# Level of detail, multiple importance sampling and a material's usual name for how metal it is.
+default.extend-words = { lod = "lod", LOD = "LOD", Lod = "Lod", mis = "mis", MIS = "MIS", metalness = "metalness", Metalness = "Metalness", udid = "udid", nd = "nd", Nd = "Nd", ND = "ND", arbitre = "arbitre", Canva = "Canva", caf = "caf", unparseable = "unparseable", unparented = "unparented", PN = "PN" }
+# Names, licence codes, command flags and input that tests misspell on purpose.
+default.extend-identifiers = { ba = "ba", pn = "pn", abd = "abd", flase = "flase", fasle = "fasle", gam = "gam", FO = "FO", befores = "befores", an_attached_copys_repeat_of_a_registration_is_not_a_second_one = "an_attached_copys_repeat_of_a_registration_is_not_a_second_one", top_speed_is_the_benchs = "top_speed_is_the_benchs" }
 
 ###################################
 # Patch: redirect external git deps

@@ -2,10 +2,10 @@
 
 use crate::{blueprint,NodeTypes,exec_output};
 
-static CATAGORY:&str = "ClassyPallet";
+static CATEGORY:&str = "ClassyPallet";
 static COLOR:&str = "#0e0ed86e";
 
-#[blueprint(type:NodeTypes::control_flow,category:CATAGORY,color:COLOR)]
+#[blueprint(type:NodeTypes::control_flow,category:CATEGORY,color:COLOR)]
 pub fn random_exec_switch() {
     let state = rand::random_range(1..=2);
     if state==1{
@@ -15,12 +15,12 @@ pub fn random_exec_switch() {
     }
 }
 
-#[blueprint(type:pure,category:CATAGORY,color:COLOR)]
+#[blueprint(type:pure,category:CATEGORY,color:COLOR)]
 pub fn Var1(){
     "Random - 1".to_string();
 }
 
-#[blueprint(type:pure,category:CATAGORY,color:COLOR)]
+#[blueprint(type:pure,category:CATEGORY,color:COLOR)]
 pub fn Var2(){
     "Random - 2".to_string();
 }
