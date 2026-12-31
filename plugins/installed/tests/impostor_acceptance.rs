@@ -13,6 +13,7 @@ use installed_plugins as _;
 use std::time::{Duration, Instant};
 
 use engine_backend::subsystems::render::{EditorCameraState, HelioRenderer};
+use helio_foliage_api::{StoredFoliage, StoredType};
 use helio_mats::asset::{SurfaceMaterialDocument, MATERIAL_ASSET_KIND};
 use helio_mesh_api::MeshUpload;
 use helio_vg_format::debug_view::VgDebugView;
@@ -28,9 +29,11 @@ use installed_plugins::meshes_plugin::meshes_component::mesh_cache::{
     MeshMaterialSlot,
 };
 use pulsar_scenedb::AssetId;
+use serde_json::json;
 use ui_level_editor::LevelEditorState;
 
 mod common;
+use common::blueprint_game::{package_loose, write};
 use common::impostor_scene::*;
 use common::material_graphs::{textured_graph, write_png};
 use common::settled_frames;
@@ -746,6 +749,91 @@ fn a_mesh_file_keeps_its_atlas_beside_it() {
         change.coverage_error < 0.02 && change.color_error > 3.0,
         "the atlas does not show the edited material: {change:?}"
     );
+}
+
+/// A packaged level has what draws its foliage: the plants' meshes, the materials set on the plants
+/// and the ones the meshes have themselves, and the atlas of each plant with its materials. That
+/// atlas is made again when a material changed, and a game bakes none.
+#[test]
+fn a_packaged_level_has_its_foliage_and_the_atlases_of_its_plants() {
+    let Some((harness, project, _held)) = setup("impostor-foliage-package") else {
+        return;
+    };
+    engine_backend::services::render_runtimes::global()
+        .offer_device(harness.device.clone(), harness.queue.clone());
+    // What ships is tested, not how it looks: a small, quick atlas.
+    let _bake = [
+        ("bake_views", 4.0, 12.0),
+        ("bake_resolution", 64.0, 256.0),
+        ("bake_texel_cm", 0.0, 5.5),
+        ("bake_supersample", 1.0, 3.0),
+        ("bake_occlusion_rays", 0.0, 6.0),
+        ("bake_visibility_rays", 0.0, 12.0),
+    ]
+    .map(|(key, value, shipped)| ImpostorSetting::set(key, value, shipped));
+    let assets = project.join("assets");
+    write_surface(&assets.join("leaf.mat"), [0.2, 0.7, 0.1]);
+    write_surface(&assets.join("autumn.mat"), [0.8, 0.4, 0.1]);
+    for mesh in ["oak", "unused"] {
+        let file = assets.join(mesh).with_extension("mesh");
+        write_mesh_file(&file, &lumpy_mesh_of(true, 16, 24), "assets/leaf.mat");
+    }
+    let materials =
+        json!({ "slots": [{ "name": "slot 0", "material_asset": "assets/autumn.mat" }] });
+    let plants = StoredFoliage {
+        cell_edge: 16.0,
+        types: vec![StoredType {
+            mesh: "assets/oak.mesh".into(),
+            materials: materials.to_string(),
+            ..StoredType::default()
+        }],
+        ..StoredFoliage::default()
+    };
+    std::fs::write(assets.join("wood.foliage"), plants.encode()).unwrap();
+    write(
+        &project.join("Pulsar.toml"),
+        "[project]\nname = \"Wood\"\nengine_version = \"nightly\"\n",
+    );
+    write(
+        &project.join("Pulsar/project.json"),
+        r#"{ "startup_level": "scene/a.level" }"#,
+    );
+    let level = json!({
+        "version": "2.2", "metadata": {}, "world_settings": { "pipeline_version": 1 },
+        "objects": [{
+            "id": "wood", "name": "wood", "object_type": "Empty", "parent": null, "visible": true, "locked": false, "props": {},
+            "transform": { "position": [0.0, 0.0, 0.0], "rotation": [0.0, 0.0, 0.0], "scale": [1.0, 1.0, 1.0] }
+        }],
+        "components": { "wood": [{
+            "class_name": "FoliageVolume", "enabled": true,
+            "data": { "file": "assets/wood.foliage", "enabled": true }
+        }] }
+    });
+    write(&project.join("scene/a.level"), &level.to_string());
+
+    // The atlas of the oak with the autumn leaves, in a package made now.
+    let packaged = |turn: &str| {
+        let out = tempfile::tempdir().unwrap();
+        package_loose(&project, out.path());
+        let shipped = out.path().join("Content/assets");
+        for asset in ["wood.foliage", "oak.mesh", "leaf.mat", "autumn.mat"] {
+            assert!(shipped.join(asset).exists(), "{turn}: {asset} is missing");
+        }
+        assert!(!shipped.join("unused.mesh").exists(), "{turn}");
+        let own = shipped.join("oak.mesh.impostor");
+        let mut atlases = atlas_files(&shipped.join("oak.mesh"));
+        atlases.retain(|atlas| *atlas != own);
+        assert_eq!(atlases.len(), 1, "{turn}: {atlases:?}");
+        std::fs::read(&atlases[0]).unwrap()
+    };
+    let first = packaged("first");
+    // Nothing changed: the same ships.
+    assert!(
+        packaged("second") == first,
+        "an atlas that was current changed"
+    );
+    write_surface(&assets.join("autumn.mat"), [0.9, 0.1, 0.1]);
+    assert!(packaged("repainted") != first, "the old atlas ships");
 }
 
 /// The material asset the mesh file's upper half names.
