@@ -168,6 +168,7 @@ fn a_synced_project_is_a_portable_cargo_workspace() {
         "/.pulsar/backups/",
         "/.pulsar/player_graphics.json",
         "/.pulsar/player_keys.json",
+        "/.pulsar/editor.lock",
     ] {
         assert!(gitignore.lines().any(|l| l == line), "{line}");
     }

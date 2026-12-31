@@ -76,6 +76,7 @@ not add plan or status documents to this repository.
 | `.pulsar/import_db.json` | Linked source imports: source, hash, native asset, importer, and for a rigged model the other files it made (`asset_import`) |
 | `.pulsar/cache/posedb/` | Derived Pose Search indexes, keyed by settings and source-content hash (never written beside the source); gitignored |
 | `.pulsar/keybindings.json` | The project's keybinding overrides over the defaults (`ui_keybindings`, see `docs/public/docs/engine-dev/editor/keybindings.md`) |
+| `.pulsar/editor.lock` | Empty file that an editor process locks while it has the project open, so a second editor can warn (`engine_fs::editor_lock`); gitignored |
 | `.pulsar/dismissed_findings.txt` | Findings the project dismissed in the Problems panel, one item id per line (`ui_problems::utils::dismissed`, see `docs/public/docs/engine-dev/foundations/problems.md`) |
 | `.pulsar/layout.json` | Per-user editor layout: dock tree, zoom, drawers, window geometry, pop-outs, one slot per project window (`ui_core::app::layout`, see `docs/public/docs/engine-dev/editor/layout.md`); gitignored |
 | `.pulsar/import_presets.json` | Import presets per format: named ones, the last settings, and those new files get without asking (`asset_import::presets`) |
