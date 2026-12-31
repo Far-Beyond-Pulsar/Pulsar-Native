@@ -23,6 +23,7 @@ mod input_thread;
 mod overlays;
 pub mod performance;
 pub(crate) mod remote_selection;
+pub(crate) mod renderer_lock;
 mod tool_overlay;
 pub(crate) mod view_settings;
 

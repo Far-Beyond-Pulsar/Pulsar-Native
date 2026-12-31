@@ -420,7 +420,7 @@ fn apply_events(file_index: &ProjectFileIndex, ops: Vec<IndexOp>) {
                 if !crate::virtual_fs::exists(&path).unwrap_or(true) {
                     continue;
                 }
-                if let Err(error) = file_index.refresh_path(&path) {
+                if let Err(error) = file_index.refresh_if_there(&path) {
                     tracing::warn!(%error, path = %path.display(), "Could not update project file index from filesystem event");
                 }
                 publish_asset_update(&path);
@@ -443,7 +443,7 @@ fn apply_move(file_index: &ProjectFileIndex, from: &Path, to: &Path) {
     // A file at the old name again (the original renamed to a backup, then
     // written anew): the ids stay where they are.
     if !case_only && crate::virtual_fs::exists(from).unwrap_or(false) {
-        if let Err(error) = file_index.refresh_path(from) {
+        if let Err(error) = file_index.refresh_if_there(from) {
             tracing::warn!(%error, path = %from.display(), "Could not update project file index from filesystem event");
         }
     } else {
@@ -461,7 +461,7 @@ fn apply_move(file_index: &ProjectFileIndex, from: &Path, to: &Path) {
     // within the burst takes them on with the next move; one removed again is
     // held like any removal.
     if crate::virtual_fs::exists(to).unwrap_or(false) {
-        if let Err(error) = file_index.refresh_path(to) {
+        if let Err(error) = file_index.refresh_if_there(to) {
             tracing::warn!(%error, path = %to.display(), "Could not update project file index from filesystem event");
         }
     }

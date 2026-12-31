@@ -40,6 +40,7 @@ mod planets;
 mod players;
 mod scripted;
 mod served;
+mod shared_scenery;
 mod slots;
 mod streaming;
 mod sublevels;

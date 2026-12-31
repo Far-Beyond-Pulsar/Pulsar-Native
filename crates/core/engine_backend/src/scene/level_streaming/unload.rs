@@ -101,6 +101,9 @@ impl LevelStreaming {
                     self.unloads.units.insert(unit);
                 }
                 self.changed.remove(&unit);
+                if let Some(sharing) = &mut self.sharing {
+                    sharing.touch(unit);
+                }
             }
         }
         let objects = self.objects_in(layer);

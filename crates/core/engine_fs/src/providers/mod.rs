@@ -21,6 +21,8 @@ pub use p2p::P2pFsProvider;
 pub use packaged::fetch_over_http;
 pub use packaged::{PackagedFsProvider, PACKAGED_INDEX_FILE};
 pub use provider_trait::{is_unindexed, is_unindexed_dir, UNINDEXED_DIRS};
-pub use provider_trait::{FsEntry, FsMetadata, FsProvider, FsWriter, ManifestEntry, ReadSeek};
+pub use provider_trait::{
+    FsAccess, FsEntry, FsMetadata, FsProvider, FsWriter, ManifestEntry, ReadSeek,
+};
 #[cfg(feature = "remote")]
 pub use remote::{RemoteConfig, RemoteFsProvider};

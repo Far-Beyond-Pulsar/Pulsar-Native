@@ -108,11 +108,12 @@ pub fn handle_item_click(
 
 /// Select every item currently visible in the active folder (Ctrl/Cmd+A).
 pub fn handle_select_all(d: &mut FileManagerDrawer, cx: &mut Context<FileManagerDrawer>) {
-    let mut items = d.get_filtered_items();
+    let items = d.get_filtered_items();
     // Where a picker is open, only what it may return.
-    items.retain(|item| d.picker_entry(item).is_none_or(|entry| entry.selectable));
-    d.selection_anchor = items.first().map(|i| i.path.clone());
-    d.selected_items = items.into_iter().map(|i| i.path).collect();
+    let may = |item: &&FileItem| d.picker_entry(item).is_none_or(|entry| entry.selectable);
+    let paths: Vec<PathBuf> = items.iter().filter(may).map(|i| i.path.clone()).collect();
+    d.selection_anchor = paths.first().cloned();
+    d.selected_items = paths.into_iter().collect();
     cx.notify();
 }
 
@@ -616,7 +617,7 @@ fn load_deleted_files(d: &mut FileManagerDrawer, cx: &mut Context<FileManagerDra
             drawer
                 .commit_picker
                 .update(cx, |picker, _cx| picker.set_commits(commits));
-            drawer.deleted_files = deleted;
+            drawer.deleted_files = deleted.into();
             cx.notify();
         });
     }));
@@ -665,7 +666,9 @@ pub fn handle_restore_file(
         let _ = drawer.update(cx, |drawer, cx| match result {
             Ok(()) => {
                 tracing::info!("Restored {}", restore_path.display());
-                drawer.deleted_files.retain(|e| e.path != restore_path);
+                let left = drawer.deleted_files.iter();
+                let left = left.filter(|entry| entry.path != restore_path);
+                drawer.deleted_files = left.cloned().collect();
                 drawer.files_changed(cx);
             }
             Err(error) => show_error(

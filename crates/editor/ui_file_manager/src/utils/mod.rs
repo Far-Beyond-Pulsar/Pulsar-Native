@@ -18,6 +18,7 @@ pub mod operations;
 pub(crate) mod project_files;
 pub(crate) mod references;
 mod rename;
+pub(crate) mod shown_items;
 pub(crate) mod state;
 pub mod sync_badge;
 mod thumbnails;

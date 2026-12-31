@@ -1,5 +1,6 @@
 use super::*;
 use crate::scene_edit::classes::{self, HeldClass};
+use crate::ui::viewport::renderer_lock::lock_for_ui;
 use editor_task_queue::{TaskDescription, TaskDuration};
 
 /// How soon a class that could not be read is read again while it is dragged.
@@ -156,11 +157,8 @@ impl HelioViewport {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let position = self
-            .gpu_engine
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner())
-            .editor_placement_position(norm_x, norm_y, None);
+        let position = lock_for_ui(&self.gpu_engine)
+            .and_then(|engine| engine.editor_placement_position(norm_x, norm_y, None));
         let level = self.shared_state.read().scene.level_epoch;
         let name = payload.name.clone();
         self.placement_class = None;
@@ -337,16 +335,11 @@ impl HelioViewport {
             Err(TryLockError::Poisoned(poison)) => poison
                 .into_inner()
                 .editor_placement_position(norm_x, norm_y, ignore_id),
-            Err(TryLockError::WouldBlock) if !cx.has_active_drag() => {
-                // Mouse-up is the commit boundary. Wait for the renderer's
-                // short frame critical section so the final release sample
-                // cannot be lost to lock contention.
-                let engine = self
-                    .gpu_engine
-                    .lock()
-                    .unwrap_or_else(|poison| poison.into_inner());
-                engine.editor_placement_position(norm_x, norm_y, ignore_id)
-            }
+            // Mouse-up is the commit boundary. Wait out the renderer's short
+            // frame critical section so the final release sample is not lost
+            // to lock contention.
+            Err(TryLockError::WouldBlock) if !cx.has_active_drag() => lock_for_ui(&self.gpu_engine)
+                .and_then(|engine| engine.editor_placement_position(norm_x, norm_y, ignore_id)),
             Err(TryLockError::WouldBlock) => None,
         };
         let Some(position) = position else {
@@ -525,13 +518,11 @@ impl HelioViewport {
         self.placement_retry_needed = false;
         self.placement_class = None;
         self.placement_file = None;
+        // Asked before the state is locked, so no reader of it waits for the
+        // renderer. A busy renderer leaves the object where the preview is.
+        let release_position = lock_for_ui(&self.gpu_engine)
+            .and_then(|engine| engine.editor_placement_position(norm_x, norm_y, Some(&id)));
         let mut state = self.shared_state.write();
-        let engine = self
-            .gpu_engine
-            .lock()
-            .unwrap_or_else(|poison| poison.into_inner());
-        let release_position = engine.editor_placement_position(norm_x, norm_y, Some(&id));
-        drop(engine);
         Self::commit_placement(&mut state, id, before, release_position);
         true
     }

@@ -32,7 +32,7 @@ use super::protocol::{
     Steered, Stood, Voice, MAX_ANSWERED, MAX_CALL, MAX_STEERED, PROTOCOL,
 };
 use super::refused::RefusedPlayers;
-use super::states::Row;
+use super::states::{Listener, Row};
 use super::status::ServerStatus;
 use super::voices::{Voices, MAX_VOICE};
 use super::{id_of, layout, number_of, NetSettings, PlayerLoad, ServerStats, StepTimes};
@@ -86,6 +86,8 @@ struct Player {
     /// Where it is, if it is not on this machine ([`Host::customer`]).
     customer: Option<IpAddr>,
     viewer: Viewer,
+    /// Where that looks from.
+    at: [f64; 3],
     /// Whether it said where it looks from; nothing is in range before.
     looks: bool,
     /// Where that is, as it said it: what it is relative to goes on.
@@ -99,11 +101,17 @@ struct Player {
     steers: Allowance,
     /// How many of [`Delivery::logs`] it was sent.
     logs: usize,
-    /// The place in [`Delivery::states`] up to which it was told.
-    states: u64,
+    /// How far it got in [`Delivery::states`].
+    states: Listener,
 }
 
 impl Player {
+    /// It looks from `at`, in the world.
+    fn look_from(&mut self, at: [f64; 3]) {
+        self.viewer.look_from(at);
+        self.at = at;
+    }
+
     /// Whether it is told of what is around where it says it looks from: it said
     /// who it is, has no character, and the project lets it (`free_view`).
     fn roams(&self, free_view: bool) -> bool {
@@ -336,7 +344,7 @@ impl Delivery {
                 self.voices.listen(0, None);
                 for player in self.players.values_mut() {
                     player.viewer.reset();
-                    (player.logs, player.states) = (0, 0);
+                    (player.logs, player.states) = (0, Listener::default());
                     player.placed = false;
                 }
                 self.tell_all(&ServerMessage::Level { tick, level });
@@ -435,15 +443,15 @@ impl Delivery {
             self.states.clear();
             self.players
                 .values_mut()
-                .for_each(|player| player.states = 0);
+                .for_each(|player| player.states = Listener::default());
         }
         let since = self.since;
-        for piece in news.states.pieces {
+        for (piece, near) in news.states.pieces {
             let message = encode(&ServerMessage::State {
                 since,
                 piece: piece.clone(),
             });
-            self.states.say(&piece, message);
+            self.states.say(&piece, near, message);
         }
         // A newer one is all they need.
         self.stood = news.stood;
@@ -456,7 +464,7 @@ impl Delivery {
             if id == 0 {
                 here = Some(place);
             } else if let Some(player) = self.players.get_mut(&id) {
-                player.viewer.look_from(place);
+                player.look_from(place);
                 player.placed = true;
                 player.looks = true;
                 self.voices.listen(id, Some(place));
@@ -467,7 +475,7 @@ impl Delivery {
         let players = self.players.iter_mut();
         for (id, player) in players.filter(|(_, player)| player.looks && player.roams(free_view)) {
             if let Some(view) = from_world(&self.anchors, player.from) {
-                player.viewer.look_from(view);
+                player.look_from(view);
                 self.voices.listen(*id, Some(view));
             }
         }
@@ -697,6 +705,7 @@ impl Delivery {
                 joined_us: now,
                 customer,
                 viewer: Viewer::new([0.0; 3], id),
+                at: [0.0; 3],
                 looks: false,
                 from: (LEVEL_FRAME, [0.0; 3]),
                 placed: false,
@@ -705,7 +714,7 @@ impl Delivery {
                 asks: Allowance::new(ASKS_PER_S, now),
                 steers: Allowance::new(STEERS_PER_S, now),
                 logs: 0,
-                states: 0,
+                states: Listener::default(),
             },
         );
         self.is_who_new = true;
@@ -788,7 +797,7 @@ impl Delivery {
                     let view = view.filter(|_| roams && is_somewhere);
                     if let Some(view) = view {
                         player.from = from;
-                        player.viewer.look_from(view);
+                        player.look_from(view);
                         player.looks = true;
                         self.voices.listen(id, Some(view));
                     }
@@ -1022,7 +1031,8 @@ impl Delivery {
             if player.lost || player.logs < self.logs.len() {
                 continue;
             }
-            player.states = self.states.tell(player.states, |message| {
+            let from = player.looks.then_some(player.at);
+            self.states.tell(&mut player.states, from, |message| {
                 if host.queued(*id, Channel::Bulk) > MAX_STATES_QUEUED {
                     return false;
                 }
@@ -1030,7 +1040,12 @@ impl Delivery {
                 !player.lost
             });
         }
-        if let Some(heard) = self.players.values().map(|player| player.states).min() {
+        if let Some(heard) = self
+            .players
+            .values()
+            .map(|player| player.states.heard)
+            .min()
+        {
             self.states.heard(heard);
         }
     }

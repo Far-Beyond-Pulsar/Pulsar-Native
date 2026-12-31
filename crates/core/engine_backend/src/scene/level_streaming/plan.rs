@@ -127,6 +127,15 @@ pub(super) struct Unit {
 }
 
 impl Unit {
+    /// [`Self::trees`] in a file with nothing but this unit.
+    pub(super) fn trees_from_zero(&self) -> Vec<Range<usize>> {
+        let start = self.objects().start;
+        let trees = self.trees.iter();
+        trees
+            .map(|tree| tree.start - start..tree.end - start)
+            .collect()
+    }
+
     /// All its objects in its cell's file.
     pub(super) fn objects(&self) -> Range<usize> {
         let start = self.trees.first().map_or(0, |tree| tree.start);
