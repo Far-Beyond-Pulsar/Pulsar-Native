@@ -85,6 +85,45 @@ fn tasks_list(arguments: &str) -> ToolResult {
     }))
 }
 
+fn tasks_timeline(arguments: &str) -> ToolResult {
+    let arguments = args(arguments);
+    let slower = arguments
+        .get("waited_over_ms")
+        .and_then(Value::as_u64)
+        .map_or(0, u128::from);
+    let limit = arguments
+        .get("limit")
+        .and_then(Value::as_u64)
+        .map_or(100, |n| n as usize)
+        .clamp(1, 500);
+    let snapshots = editor_task_queue::global().snapshots();
+    let mut rows = editor_task_queue::timeline(&snapshots, std::time::SystemTime::now());
+    rows.retain(|row| row.waited.as_millis() >= slower);
+    let matched = rows.len();
+    // The latest ones, still in the order they were submitted.
+    rows.drain(..matched.saturating_sub(limit));
+    let rows: Vec<Value> = rows
+        .iter()
+        .map(|row| {
+            json!({
+                "id": row.id.get(),
+                "submitted_by": row.parent.map(|id| id.get()),
+                "title": row.title,
+                "status": format!("{:?}", row.status).to_lowercase(),
+                "submitted_at_ms": row.submitted.as_millis() as u64,
+                "waited_ms": row.waited.as_millis() as u64,
+                "ran_ms": row.ran.as_millis() as u64,
+                "ran_meanwhile": row.ran_meanwhile.iter().map(|id| id.get()).collect::<Vec<_>>(),
+            })
+        })
+        .collect();
+    ToolResult::json(&json!({
+        "tasks": rows,
+        "matched": matched,
+        "note": "Times count from the oldest task still on record. A wait is behind some of `ran_meanwhile`.",
+    }))
+}
+
 fn threads_list(arguments: &str) -> ToolResult {
     let arguments = args(arguments);
     let owner = arguments.get("owner").and_then(Value::as_str);
@@ -306,6 +345,18 @@ pulsar_plugins::inventory::submit! {
         input_schema: r#"{"type":"object","properties":{"status":{"type":"string","enum":["all","active","queued","running","succeeded","failed","cancelled"],"description":"Which tasks (default all; active = not finished)."},"category":{"type":"string","description":"Only this category (Build, Game, fs, mcp, ui, ...)."},"title":{"type":"string","description":"Only tasks whose title contains this text."},"limit":{"type":"integer","description":"At most this many (default 50, at most 500)."}}}"#,
         annotations: Annotations::READ_ONLY,
         call: tasks_list,
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    McpToolRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        name: "tasks_timeline",
+        title: "Replay task waits",
+        description: "The editor tasks in the order they were submitted, with the task that submitted each, how long it waited to start, how long it ran and which tasks ran while it waited. For finding why work was slow to start.",
+        input_schema: r#"{"type":"object","properties":{"waited_over_ms":{"type":"integer","description":"Only tasks that waited at least this long (default 0)."},"limit":{"type":"integer","description":"At most this many, the latest (default 100, at most 500)."}}}"#,
+        annotations: Annotations::READ_ONLY,
+        call: tasks_timeline,
     }
 }
 
