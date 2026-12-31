@@ -529,8 +529,8 @@ impl EmbeddedGame {
         // handles. `wgpu::Device`/`Queue` are cheap Arc-backed handles, so
         // cloning yields another handle to the *same* GPU device — the same
         // trick the editor's `helio_renderer` uses on GPUI's device.
-        let device_ref = &*(ctx.device as *const wgpu::Device);
-        let queue_ref = &*(ctx.queue as *const wgpu::Queue);
+        let device_ref = unsafe { &*(ctx.device as *const wgpu::Device) };
+        let queue_ref = unsafe { &*(ctx.queue as *const wgpu::Queue) };
         let device = Arc::new(device_ref.clone());
         let queue = Arc::new(queue_ref.clone());
 
@@ -539,14 +539,15 @@ impl EmbeddedGame {
         let width = ctx.width.max(1);
         let height = ctx.height.max(1);
 
-        let project_root = read_str(ctx.project_root_ptr, ctx.project_root_len)
+        let project_root = unsafe { read_str(ctx.project_root_ptr, ctx.project_root_len) }
             .map(PathBuf::from)
             .ok_or_else(|| "PiE: invalid project_root".to_string())?;
-        let scene_path = read_str(ctx.scene_path_ptr, ctx.scene_path_len).map(PathBuf::from);
+        let scene_path =
+            unsafe { read_str(ctx.scene_path_ptr, ctx.scene_path_len) }.map(PathBuf::from);
         // The open level's own project-relative path (ABI v6); a never-saved
         // level has none.
-        let level_name =
-            read_str(ctx.level_name_ptr, ctx.level_name_len).map(|name| name.replace('\\', "/"));
+        let level_name = unsafe { read_str(ctx.level_name_ptr, ctx.level_name_len) }
+            .map(|name| name.replace('\\', "/"));
 
         // ── Engine state / settings (mirror `TickLoop::run_with_windows`) ────
         // Must happen before scene loading: component sync reads the global
@@ -1201,8 +1202,8 @@ where
     // it of classes compiled while no game ran.
     pulsar_class::modules::announce_module_changed(None);
     crate::standalone::own_compute_pool();
-    let ctx_ref = &mut *ctx;
-    match EmbeddedGame::new(ctx_ref, setup) {
+    let ctx_ref = unsafe { &mut *ctx };
+    match unsafe { EmbeddedGame::new(ctx_ref, setup) } {
         Ok(game) => {
             game.log(LOG_INFO, "PiE game initialized");
             // Move the game into its final resting place *first*, then take the
@@ -1255,7 +1256,7 @@ pub unsafe fn pie_input(ev: *const InputEvent) {
     if ev.is_null() {
         return;
     }
-    let ev = &*ev;
+    let ev = unsafe { &*ev };
     GAME.with(|g| {
         if let Some(game) = g.borrow_mut().as_mut() {
             game.input(ev);
@@ -1278,15 +1279,15 @@ pub unsafe fn pie_asset_updated(
     path_ptr: *const u8,
     path_len: usize,
 ) {
-    let Some(kind) = read_str(kind_ptr, kind_len)
+    let Some(kind) = unsafe { read_str(kind_ptr, kind_len) }
         .and_then(|k| serde_json::from_str::<pulsar_events::AssetKind>(&k).ok())
     else {
         tracing::warn!("PiE: asset update with an unreadable kind; ignored");
         return;
     };
     let mut event = pulsar_events::AssetUpdated::new(kind);
-    event.id = read_str(id_ptr, id_len);
-    event.path = read_str(path_ptr, path_len).map(PathBuf::from);
+    event.id = unsafe { read_str(id_ptr, id_len) };
+    event.path = unsafe { read_str(path_ptr, path_len) }.map(PathBuf::from);
     GAME.with(|g| match g.borrow().as_ref() {
         Some(game) => game.session.asset_updated(event),
         None => pulsar_events::publish_asset_updated(event),
@@ -1362,7 +1363,7 @@ pub unsafe fn pie_events_snapshot(out: *mut u8, capacity: usize) -> usize {
     });
     let Some(json) = json else { return 0 };
     if !out.is_null() && json.len() <= capacity {
-        std::ptr::copy_nonoverlapping(json.as_ptr(), out, json.len());
+        unsafe { std::ptr::copy_nonoverlapping(json.as_ptr(), out, json.len()) };
     }
     json.len()
 }
@@ -1395,7 +1396,7 @@ unsafe fn read_str(ptr: *const u8, len: usize) -> Option<String> {
     if ptr.is_null() || len == 0 {
         return None;
     }
-    let bytes = std::slice::from_raw_parts(ptr, len);
+    let bytes = unsafe { std::slice::from_raw_parts(ptr, len) };
     std::str::from_utf8(bytes).ok().map(|s| s.to_string())
 }
 

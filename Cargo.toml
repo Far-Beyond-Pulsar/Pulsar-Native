@@ -1316,6 +1316,9 @@ which = "8"
 # Clippy Lints
 ###################################
 
+[workspace.lints.rust]
+unsafe_op_in_unsafe_fn = "warn"
+
 [workspace.lints.clippy]
 # `#[expect]` warns when there is nothing left to suppress.
 allow_attributes = "warn"
