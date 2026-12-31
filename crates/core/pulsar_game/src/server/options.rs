@@ -336,4 +336,16 @@ mod tests {
         std::fs::write(&path, "open sesame\n").unwrap();
         assert_eq!(options.password().unwrap().as_deref(), Some("open sesame"));
     }
+
+    #[test]
+    fn a_tick_rate_on_the_command_line_wins_over_the_projects() {
+        let options = ServerOptions::from_args(["--tick-rate", "20"]).unwrap();
+        assert_eq!(options.step(), std::time::Duration::from_millis(50));
+        let project = ServerOptions::from_args(Vec::<String>::new()).unwrap();
+        let rate = f64::from(crate::net::setting(keys::TICK_RATE_HZ) as u32);
+        assert_eq!(
+            project.step(),
+            std::time::Duration::from_secs_f64(1.0 / rate)
+        );
+    }
 }
