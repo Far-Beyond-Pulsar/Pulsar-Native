@@ -11,6 +11,7 @@ use pulsar_scene_model::attachments::ComponentMeta;
 use pulsar_scene_model::journal_follower::{Behind, JournalFollower};
 use pulsar_scenedb::{ChangeCursor, Entity, World};
 
+use super::plan::RULES;
 use super::{
     SolidClassRegistration, StreamingClassRegistration, StreamingRole, StreamingRoleRegistration,
 };
@@ -65,6 +66,8 @@ fn classes() -> impl Iterator<Item = &'static str> {
         .map(|class| class.class_name)
         .chain(solid.map(|class| class.class_name))
         .chain(passive.map(|class| class.class_name))
+        // A script may change a rule, and that has to leave with the object.
+        .chain(RULES)
         .collect();
     classes.into_iter()
 }

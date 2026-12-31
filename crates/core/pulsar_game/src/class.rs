@@ -32,9 +32,12 @@
 //! session, the other objects go on, and the host is given a script problem that
 //! names the class and the method. What the method had changed stays.
 //!
-//! Limit: [`Class::end_play`] runs when the class's component is still there
-//! (disabled, or the session ending). An object that is despawned takes its
-//! component with it, so nothing is left to call.
+//! [`Class::end_play`] runs when the component is disabled, when the session or
+//! level ends, and when the object is destroyed by `world::destroy` or moves to
+//! another zone, before the object leaves the world. Code that despawns an
+//! entity directly, streaming a region out and a client following the server's
+//! destroy do not call it, because the component is gone by the time the
+//! lifecycle sees it.
 
 use std::collections::HashSet;
 use std::panic::{catch_unwind, AssertUnwindSafe};

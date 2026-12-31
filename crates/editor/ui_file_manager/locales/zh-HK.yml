@@ -13,6 +13,9 @@ FileManager.EmptyFolderDesc: "右鍵點擊以建立檔案或資料夾"
 FileManager.ViewMode: "檢視模式"
 FileManager.SortBy: "排序方式"
 FileManager.Refresh: "重新整理"
+FileManager.FilterByType: "按類型篩選"
+FileManager.AllTypes: "所有類型"
+FileManager.ShowingType: "只顯示 %{kind}"
 
 # Context Menu Items
 FileManager.NewFile: "新增檔案"

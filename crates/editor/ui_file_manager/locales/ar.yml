@@ -13,6 +13,9 @@ FileManager.EmptyFolderDesc: "انقر بزر الماوس الأيمن لإنش
 FileManager.ViewMode: "وضع العرض"
 FileManager.SortBy: "ترتيب حسب"
 FileManager.Refresh: "تحديث"
+FileManager.FilterByType: "التصفية حسب النوع"
+FileManager.AllTypes: "كل الأنواع"
+FileManager.ShowingType: "عرض %{kind} فقط"
 
 # Context Menu Items
 FileManager.NewFile: "ملف جديد"

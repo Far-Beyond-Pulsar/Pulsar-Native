@@ -526,9 +526,10 @@ impl ScriptDriver {
         }
         let mut tree = vec![root];
         tree.extend(world.descendants_of(Some(root)));
-        for object in tree {
+        for &object in &tree {
             self.stop(world, object, report);
         }
+        self.end_components(world, &tree);
         world.despawn_tree(root);
     }
 

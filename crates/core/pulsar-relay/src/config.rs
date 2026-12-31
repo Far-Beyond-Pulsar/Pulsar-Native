@@ -251,8 +251,15 @@ impl Config {
             anyhow::bail!("❌ max_sessions must be greater than 0");
         }
 
-        if self.mtls_enabled && self.client_ca_path.is_none() {
-            anyhow::bail!("❌ mtls_enabled requires client_ca_path to be set");
+        // Refused, not ignored: a relay that starts anyway looks protected.
+        if self.mtls_enabled || self.client_ca_path.is_some() {
+            anyhow::bail!(
+                "❌ this relay does not check client certificates: remove mtls_enabled and \
+                 client_ca_path, and keep the admin address off public networks"
+            );
+        }
+        if self.tls_cert_path.is_some() != self.tls_key_path.is_some() {
+            anyhow::bail!("❌ a TLS certificate and its key are set together or not at all");
         }
 
         if self.tls_cert_path.is_none() {
@@ -277,6 +284,21 @@ mod tests {
 
         config.max_sessions = 0;
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn encryption_that_would_be_ignored_is_refused() {
+        let asks_for_mtls = Config {
+            mtls_enabled: true,
+            client_ca_path: Some("ca.pem".into()),
+            ..Default::default()
+        };
+        assert!(asks_for_mtls.validate().is_err());
+        let half = Config {
+            tls_cert_path: Some("cert.pem".into()),
+            ..Default::default()
+        };
+        assert!(half.validate().is_err());
     }
 }
 
