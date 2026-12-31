@@ -147,6 +147,22 @@ impl TickLoop {
         self.saves.keep.as_ref()?.lost.as_deref()
     }
 
+    /// `failed` of what is saved could not be put back: a server that keeps its
+    /// world stops, so what is in the store stays as it is.
+    pub(in crate::tick) fn not_restored(&mut self, failed: &[String]) {
+        if failed.is_empty() {
+            return;
+        }
+        let failed = failed.join("; ");
+        match &mut self.saves.keep {
+            Some(keep) => {
+                let why = format!("the world in the store is damaged, and left as it is: {failed}");
+                keep.lost.get_or_insert(why);
+            }
+            None => self.save_problem(format!("Not all of the saved game is there: {failed}")),
+        }
+    }
+
     /// Whether every save scripts asked for is answered.
     #[cfg(test)]
     pub(crate) fn is_kept(&self) -> bool {

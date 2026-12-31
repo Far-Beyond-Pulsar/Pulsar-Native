@@ -29,7 +29,7 @@ pub(super) struct Books {
     pub commits: Vec<usize>,
     pub reads: usize,
     /// What the next commits answer instead.
-    fails: Vec<StoreError>,
+    pub fails: Vec<StoreError>,
 }
 
 impl Shelf {
@@ -98,7 +98,7 @@ pub(super) fn serve_in(root: &Path, store: Box<dyn Store>, every: Duration) -> T
 
 /// Tick until `done`.
 #[track_caller]
-fn until(game: &mut TickLoop, done: impl Fn(&TickLoop) -> bool) {
+pub(super) fn until(game: &mut TickLoop, done: impl Fn(&TickLoop) -> bool) {
     let give_up = Instant::now() + Duration::from_secs(20);
     while !done(game) {
         assert!(Instant::now() < give_up, "it never happened");
@@ -433,7 +433,7 @@ fn there_are_no_saved_games() {
 #[test]
 fn a_damaged_or_newer_world_is_left_as_it_is() {
     let dir = project();
-    for value in [&b"\x00{\"format\":3}"[..], b"\x07", b"\x01\x05", b"\x00{"] {
+    for value in [&b"\x00{\"format\":4}"[..], b"\x07", b"\x01\x05", b"\x00{"] {
         let shelf = Shelf::default();
         shelf.books().values.insert("session".into(), value.into());
         let mut game = new_game(dir.path());

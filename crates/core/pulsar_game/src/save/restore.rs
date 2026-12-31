@@ -8,6 +8,7 @@
 //! scripts' `begin_play`, which sets things up for a new game.
 
 use crate::clock::Instant;
+use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
@@ -28,6 +29,7 @@ use super::capture::component_keys;
 use super::format::{
     ComponentChange, ComponentKey, ComponentState, ObjectState, ParentState, SaveData, SpawnedKind,
 };
+use super::logs::{split, Component, SavedLog};
 use crate::roles::RoleEntity;
 use crate::scripting::driver::PlayerSpawn;
 
@@ -133,6 +135,8 @@ pub(crate) struct Restore {
     /// The components were added and removed by an earlier restore of this
     /// save.
     again: bool,
+    /// What could not be put back, and is as the level has it.
+    failed: Vec<String>,
 }
 
 impl Restore {
@@ -194,7 +198,18 @@ impl Restore {
             }
         }
         left.reverse();
-        Self { save, left, again }
+        Self {
+            save,
+            left,
+            again,
+            failed: Vec::new(),
+        }
+    }
+
+    /// Which logs did not come to what was saved. A game that goes on without
+    /// them must not be saved over them.
+    pub(crate) fn failed(&self) -> &[String] {
+        &self.failed
     }
 
     /// Restore objects for `budget`. `true` when all are done.
@@ -205,7 +220,11 @@ impl Restore {
         while let Some((id, entity)) = self.left.pop() {
             if world.is_alive(entity) {
                 let state = &self.save.objects[&id];
-                restore_object(world, entity, &id, state, self.again, &mut transforms);
+                let failed = restore_object(world, entity, &id, state, self.again, &mut transforms);
+                for error in &failed {
+                    tracing::error!("Not put back: {error}");
+                }
+                self.failed.extend(failed);
             }
             if started.elapsed() >= budget {
                 break;
@@ -246,7 +265,7 @@ fn restore_object(
     state: &ObjectState,
     again: bool,
     transforms: &mut Vec<(Entity, TransformValue)>,
-) {
+) -> Vec<String> {
     if let Some(saved) = state.transform.map(|transform| transform.value()) {
         let now = world.get::<Transform>(object).map(|t| t.load());
         if now.is_some_and(|now| now != saved) {
@@ -287,9 +306,14 @@ fn restore_object(
         .iter()
         .map(|component| find_component(&keys, component, state, again))
         .collect();
+    let mut failed = Vec::new();
     for (component, instance) in state.components.iter().zip(found) {
-        restore_component(world, object, id, component, instance, again);
+        let restored = restore_component(world, object, id, component, instance, again);
+        if let (Err(error), Some(log)) = (restored, &component.log) {
+            failed.push(log.blame(id, &component.key.class, &error));
+        }
     }
+    failed
 }
 
 fn find_component(
@@ -335,17 +359,21 @@ fn restore_component(
     state: &ComponentState,
     instance: Option<Entity>,
     again: bool,
-) {
+) -> Result<(), String> {
     let class = state.key.class.as_str();
+    let log = state.log.as_ref();
     match (&state.change, instance) {
         (Some(ComponentChange::Removed), Some(instance)) => {
             if !again {
                 attachments::detach(world, instance);
             }
-            return;
+            return Ok(());
         }
         (Some(ComponentChange::Added(data)), None) => {
-            let mut data = data.clone();
+            let mut data = match log {
+                Some(log) => with_log(class, data, log)?,
+                None => data.clone(),
+            };
             if let (Some(map), Some(id)) = (data.as_object_mut(), &state.key.id) {
                 map.insert(INSTANCE_ID_KEY.into(), Value::String(id.clone()));
             }
@@ -359,23 +387,41 @@ fn restore_component(
             {
                 tracing::warn!(object = %id, class, "Saved component not added: {error}");
             }
-            return;
+            return Ok(());
         }
         (Some(ComponentChange::Added(data)), Some(instance)) => {
             if let Some(fields) = data.as_object() {
-                write_fields(world, instance, id, class, fields, &[]);
+                write_fields(world, instance, id, class, (fields, &[]), log)?;
             }
         }
         (None, Some(instance)) => {
-            write_fields(world, instance, id, class, &state.fields, &state.cleared);
+            let fields = (&state.fields, &state.cleared[..]);
+            write_fields(world, instance, id, class, fields, log)?;
         }
-        (_, None) => return,
+        (_, None) => return Ok(()),
     }
     if let (Some(instance), Some(enabled)) = (instance, state.enabled) {
         if attachments::is_enabled(world, instance) != enabled {
             attachments::set_enabled(world, instance, enabled);
         }
     }
+    Ok(())
+}
+
+/// The component `rest` with its entries.
+fn joined(class: &str, rest: &Value, log: &SavedLog) -> Result<Box<dyn Any + Send + Sync>, String> {
+    let value = pulsar_world_registry::decode_world_component_value(class, rest);
+    let mut value = value.ok_or("nothing here knows its class")??;
+    log.join(class, value.as_mut())?;
+    Ok(value)
+}
+
+/// The data `rest` with its entries.
+fn with_log(class: &str, rest: &Value, log: &SavedLog) -> Result<Value, String> {
+    let value = joined(class, rest, log)?;
+    let value = pulsar_world_registry::value_engine_class(class, value.as_ref());
+    let value = value.ok_or("nothing here knows its class")?;
+    value.to_json().map_err(|error| error.to_string())
 }
 
 /// The value at `field` or `group.field`.
@@ -386,31 +432,49 @@ fn at<'v>(value: &'v Value, path: &str) -> Option<&'v Value> {
     }
 }
 
-fn live_json(world: &World, instance: Entity) -> Option<Value> {
-    pulsar_world_registry::instance_engine_class(world, instance)?
-        .to_json()
-        .ok()
+/// A component as it is, without its entries if they are saved apart, and
+/// whether it has those of `log`.
+fn live_json(
+    world: &World,
+    instance: Entity,
+    class: &str,
+    log: Option<&SavedLog>,
+) -> Option<(Value, bool)> {
+    let Some(log) = log else {
+        let value = pulsar_world_registry::instance_engine_class(world, instance)?;
+        return Some((value.to_json().ok()?, true));
+    };
+    let value = pulsar_world_registry::instances::clone_instance_value(world, instance)?;
+    let value: Component = value.into();
+    let (has, rest) = match split(class, &value) {
+        Some((has, rest)) => (has == *log, rest),
+        None => (false, value),
+    };
+    let rest = pulsar_world_registry::value_engine_class(class, rest.as_ref())?;
+    Some((rest.to_json().ok()?, has))
 }
 
 /// Give a component the saved `fields` and take its `cleared` ones away, by
 /// its reflected properties where they say it all, else by decoding its data
-/// with the fields put in.
+/// with the fields put in. With `log`, its entries are those.
 fn write_fields(
     world: &mut World,
     instance: Entity,
     object: &str,
     class: &str,
-    fields: &Map<String, Value>,
-    cleared: &[String],
-) {
-    let differs = |now: &Value| {
-        fields
-            .iter()
-            .any(|(path, value)| at(now, path) != Some(value))
+    (fields, cleared): (&Map<String, Value>, &[String]),
+    log: Option<&SavedLog>,
+) -> Result<(), String> {
+    let differs = |(now, has_log): &(Value, bool)| {
+        !has_log
+            || fields
+                .iter()
+                .any(|(path, value)| at(now, path) != Some(value))
             || cleared.iter().any(|path| at(now, path).is_some())
     };
-    let Some(now) = live_json(world, instance).filter(differs) else {
-        return;
+    let live = |world: &World| live_json(world, instance, class, log).filter(differs);
+    let Some((now, _)) = live(world) else {
+        return Ok(());
     };
     let layout = pulsar_class::template::layout(class);
     for (path, value) in fields {
@@ -439,8 +503,8 @@ fn write_fields(
             );
         }
     }
-    let Some(mut now) = live_json(world, instance).filter(differs) else {
-        return;
+    let Some((mut now, _)) = live(world) else {
+        return Ok(());
     };
     for (path, value) in fields {
         let (target, key) = match path.split_once('.') {
@@ -460,7 +524,11 @@ fn write_fields(
             map.remove(key);
         }
     }
-    let written = match pulsar_world_registry::decode_world_component_value(class, &now) {
+    let value = match log {
+        Some(log) => Some(Ok(joined(class, &now, log)?)),
+        None => pulsar_world_registry::decode_world_component_value(class, &now),
+    };
+    let written = match value {
         Some(Ok(value)) => pulsar_world_registry::instances::set_instance_value(
             world,
             instance,
@@ -468,8 +536,11 @@ fn write_fields(
         )
         .map_err(|error| error.to_string()),
         Some(Err(error)) => Err(error),
-        None => return,
+        None => return Ok(()),
     };
+    if log.is_some() {
+        return written;
+    }
     if let Err(error) = written {
         tracing::warn!(
             object,
@@ -477,4 +548,5 @@ fn write_fields(
             "Saved component fields not restored: {error}"
         );
     }
+    Ok(())
 }

@@ -24,6 +24,7 @@ use super::format::{
     ComponentChange, ComponentKey, ComponentState, ObjectState, ParentState, SaveData,
     TransformState,
 };
+use super::logs::{split, Component};
 
 /// What the level gives an object for one component.
 struct BaseComponent {
@@ -167,20 +168,20 @@ fn value_json(class: &str, value: &(dyn std::any::Any + Send + Sync)) -> Option<
         .ok()
 }
 
-fn base_json(base: &BaseComponent, class: Option<&ObjectClass>) -> Option<Value> {
+fn base_value(base: &BaseComponent, class: Option<&ObjectClass>) -> Option<Component> {
     let name = base.key.class.as_str();
     match &base.value {
         BaseValue::Record(data) => {
             let body = pulsar_class::overrides::split_meta(data).1;
-            let value = pulsar_world_registry::decode_world_component_value(name, &body)?.ok()?;
-            value_json(name, value.as_ref())
+            let value = pulsar_world_registry::decode_world_component_value(name, &body)?;
+            Some(value.ok()?.into())
         }
         BaseValue::Slot => {
             let class = class?;
             let slot = base.key.slot.as_deref()?;
             let overrides = class.instance.component_overrides.get(slot);
             match class.template.slot_value(slot, overrides)? {
-                InstanceValue::Value(value) => value_json(name, value.as_ref()),
+                InstanceValue::Value(value) => Some(value.into()),
                 InstanceValue::Unresolved(_) => None,
             }
         }
@@ -223,16 +224,33 @@ fn changed_fields(class: &str, base: &Value, now: &Value) -> (Map<String, Value>
     (fields, cleared)
 }
 
+/// `object`: the name of the object, when its log is to be saved apart.
 fn encode_component(
     captured: &CapturedComponent,
     base: Option<&BaseComponent>,
     class: Option<&ObjectClass>,
+    object: Option<&str>,
 ) -> Option<ComponentState> {
     let name = captured.key.class.as_str();
-    let now = captured
-        .value
-        .as_deref()
-        .and_then(|value| value_json(name, value));
+    let from_level = base.and_then(|base| base_value(base, class));
+    // Its entries need a place of their own: one that only its number tells
+    // from another of the same class has none.
+    let object = object.filter(|_| base.is_some() || captured.key.id.is_some());
+    let log = object.and_then(|object| {
+        let (log, rest) = split(name, captured.value.as_ref()?)?;
+        let of_level = from_level.as_ref().and_then(|value| split(name, value));
+        let (is_levels, rest_of_level) = match of_level {
+            Some((of_level, rest)) => (of_level == log, Some(rest)),
+            None => (false, from_level.clone()),
+        };
+        (!is_levels).then(|| (log.of_object(object), rest, rest_of_level))
+    });
+    let (log, value, from_level) = match log {
+        Some((log, rest, rest_of_level)) => (Some(log), Some(rest), rest_of_level),
+        None => (None, captured.value.clone(), from_level),
+    };
+    let json = |value: Option<Component>| value_json(name, value?.as_ref());
+    let now = json(value);
     let Some(base) = base else {
         // A slot the class no longer has is the class's business.
         if captured.key.slot.is_some() {
@@ -245,10 +263,11 @@ fn encode_component(
             },
             change: Some(ComponentChange::Added(now?)),
             enabled: (!captured.enabled).then_some(false),
+            log,
             ..ComponentState::default()
         });
     };
-    let (fields, cleared) = match (base_json(base, class), now) {
+    let (fields, cleared) = match (json(from_level), now) {
         (Some(base), Some(now)) => changed_fields(name, &base, &now),
         // The level's own data does not decode and play gave it a value.
         (None, Some(Value::Object(now))) => (now, Vec::new()),
@@ -260,8 +279,10 @@ fn encode_component(
         enabled: (captured.enabled != base.enabled).then_some(captured.enabled),
         fields,
         cleared,
+        log,
     };
     let same = state.enabled.is_none() && state.fields.is_empty() && state.cleared.is_empty();
+    let same = same && state.log.is_none();
     (!same).then_some(state)
 }
 
@@ -272,7 +293,7 @@ pub(crate) fn compare(
     capture: &Capture,
 ) -> Result<SaveData, String> {
     capture.sublevels.add_to(&mut file, capture)?;
-    Ok(encode(capture, level, &file, &|_| true).save)
+    Ok(encode(capture, level, &file, &|_| true, Logs::Apart).save)
 }
 
 /// A capture as it is saved, and what the next one of the same level needs.
@@ -293,7 +314,17 @@ pub(crate) fn compare_changed(
     changed: &HashSet<String>,
 ) -> Result<Encoded, String> {
     capture.sublevels.add_to(&mut file, capture)?;
-    Ok(encode(capture, level, &file, &|id| changed.contains(id)))
+    let wanted = |id: &str| changed.contains(id);
+    Ok(encode(capture, level, &file, &wanted, Logs::Apart))
+}
+
+/// Where the entries of components' logs go ([`super::logs`]).
+#[derive(Clone, Copy, PartialEq)]
+enum Logs {
+    /// Beside the save.
+    Apart,
+    /// With their components: the save is a value of another, or a message.
+    Inside,
 }
 
 /// Turn what the tick captured into a save of the level `name`, whose file is
@@ -304,6 +335,7 @@ fn encode(
     name: &str,
     level: &PreparedLevelFile,
     wanted: &dyn Fn(&str) -> bool,
+    logs: Logs,
 ) -> Encoded {
     profiling::profile_scope!("save::encode");
     // An object the level had, that a player took away and brought back, is
@@ -350,7 +382,7 @@ fn encode(
         if object.spawned.is_some() {
             destroyed.extend(missing_children(capture, object, class.as_ref()));
         }
-        let state = encode_object(object, &baseline, class.as_ref(), &file);
+        let state = encode_object(object, &baseline, class.as_ref(), &file, logs);
         if state.is_empty() {
             same.push(object.id.clone());
         } else {
@@ -432,7 +464,7 @@ fn object_that_is_out(
                     class: record.class_name,
                 },
                 enabled: record.enabled,
-                value: value.and_then(Result::ok),
+                value: value.and_then(Result::ok).map(Into::into),
             }
         })
         .collect();
@@ -475,7 +507,8 @@ fn encode_players(capture: &Capture, registry: &ClassRegistry) -> BTreeMap<Strin
 /// to compare with: each object is what it is made from and what differs from
 /// its class.
 pub(crate) fn encode_player(capture: &Capture, registry: &ClassRegistry) -> SaveData {
-    encode(capture, "", &PreparedLevelFile::empty(registry), &|_| true).save
+    let file = PreparedLevelFile::empty(registry);
+    encode(capture, "", &file, &|_| true, Logs::Inside).save
 }
 
 fn encode_object(
@@ -483,7 +516,13 @@ fn encode_object(
     baseline: &Baseline,
     class: Option<&ObjectClass>,
     file: &HashMap<&str, &SceneObject>,
+    logs: Logs,
 ) -> ObjectState {
+    let in_file = file.get(object.id.as_str());
+    let spawned = object.spawned.as_ref().map(|spawned| &spawned.name);
+    let name = spawned.or(in_file.map(|object| &object.name));
+    let name = name.map_or(object.id.as_str(), String::as_str);
+    let name = (logs == Logs::Apart).then_some(name);
     let base = baseline.components(&object.id, class);
     let mut components: Vec<ComponentState> = Vec::new();
     if let Some(present) = &object.present {
@@ -504,10 +543,9 @@ fn encode_object(
     }
     components.extend(object.components.iter().filter_map(|captured| {
         let base = matching(&base, &captured.key).map(|index| &base[index]);
-        encode_component(captured, base, class)
+        encode_component(captured, base, class, name)
     }));
 
-    let in_file = file.get(object.id.as_str());
     let home = home_of(object, class, in_file.copied(), baseline.level);
     let parent = object
         .parent

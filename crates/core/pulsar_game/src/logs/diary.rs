@@ -1,13 +1,16 @@
 //! A made-up component with a log, for tests: numbers that several servers
 //! write down, in one order.
 
+use std::any::Any;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SceneWorldExt as _;
 use engine_class_derive::{engine_class, register_world_component};
-use pulsar_class::replication::{Entries, Heads, ReplicatedLogRegistration, MAX_PIECE};
+use pulsar_class::replication::{
+    Entries, Heads, ReplicatedLogRegistration, SavedLogRegistration, MAX_PIECE,
+};
 use pulsar_scenedb::{Entity, World};
 
 use crate::tick::TickLoop;
@@ -20,6 +23,7 @@ type Page = Vec<(u32, u32)>;
 struct Diary {
     #[property]
     pub enabled: bool,
+    /// Those of author 0 came with the level, and are not counted.
     pub pages: BTreeMap<u32, Page>,
 }
 
@@ -30,7 +34,7 @@ const LINE: usize = 8;
 
 impl Diary {
     fn heads(&self) -> Heads {
-        let pages = self.pages.iter();
+        let pages = self.pages.iter().filter(|(author, _)| **author != 0);
         pages
             .map(|(author, page)| (*author, page.len() as u32))
             .collect()
@@ -48,6 +52,46 @@ impl Diary {
         lines.sort_unstable();
         lines
     }
+
+    fn keep_brought(&mut self) {
+        self.pages.retain(|author, _| *author == 0);
+    }
+
+    fn since(&self, from: &Heads, say: &mut dyn FnMut(Entries)) {
+        for (author, page) in self.pages.iter().filter(|(author, _)| **author != 0) {
+            let mut first = from.of(*author);
+            let new = page.get(first as usize..).unwrap_or_default();
+            for lines in new.chunks(MAX_PIECE / LINE) {
+                let words = lines.iter().flat_map(|(order, line)| [*order, *line]);
+                say(Entries {
+                    author: *author,
+                    first: first + 1,
+                    count: lines.len() as u32,
+                    bytes: words.flat_map(u32::to_le_bytes).collect(),
+                });
+                first += lines.len() as u32;
+            }
+        }
+    }
+
+    fn hear(&mut self, all: &[Entries]) -> Result<(), String> {
+        for entries in all {
+            let known = entries.known_to(&self.heads()).ok_or("some are missing")?;
+            let words = entries.bytes.as_chunks::<4>().0;
+            let words: Vec<u32> = words.iter().map(|word| u32::from_le_bytes(*word)).collect();
+            let lines = words.chunks_exact(2).map(|line| (line[0], line[1]));
+            let page = self.pages.entry(entries.author).or_default();
+            page.extend(lines.skip(known as usize));
+        }
+        Ok(())
+    }
+
+    fn digest(&self) -> u64 {
+        let words = self.lines().into_iter().flat_map(|(a, b, c)| [a, b, c]);
+        words.fold(0, |hash, word| {
+            (hash ^ u64::from(word)).wrapping_mul(0x100_0000_01b3)
+        })
+    }
 }
 
 fn each(world: &World, log: &mut dyn FnMut(Entity)) {
@@ -60,47 +104,45 @@ fn heads(world: &World, entity: Entity) -> Arc<Heads> {
 }
 
 fn since(world: &World, entity: Entity, from: &Heads, say: &mut dyn FnMut(Entries)) {
-    let Some(diary) = world.get::<Diary>(entity) else {
-        return;
-    };
-    for (author, page) in &diary.pages {
-        let mut first = from.of(*author);
-        let new = page.get(first as usize..).unwrap_or_default();
-        for lines in new.chunks(MAX_PIECE / LINE) {
-            let words = lines.iter().flat_map(|(order, line)| [*order, *line]);
-            say(Entries {
-                author: *author,
-                first: first + 1,
-                count: lines.len() as u32,
-                bytes: words.flat_map(u32::to_le_bytes).collect(),
-            });
-            first += lines.len() as u32;
-        }
+    if let Some(diary) = world.get::<Diary>(entity) {
+        diary.since(from, say);
     }
 }
 
 fn hear(world: &mut World, entity: Entity, anew: bool, all: &[Entries]) -> Result<(), String> {
     let mut diary = world.get_mut::<Diary>(entity).ok_or("no diary")?;
     if anew {
-        diary.pages.clear();
+        diary.keep_brought();
     }
-    for entries in all {
-        let known = entries.known_to(&diary.heads()).ok_or("some are missing")?;
-        let words = entries.bytes.as_chunks::<4>().0;
-        let words: Vec<u32> = words.iter().map(|word| u32::from_le_bytes(*word)).collect();
-        let lines = words.chunks_exact(2).map(|line| (line[0], line[1]));
-        let page = diary.pages.entry(entries.author).or_default();
-        page.extend(lines.skip(known as usize));
-    }
-    Ok(())
+    diary.hear(all)
 }
 
 fn digest(world: &World, entity: Entity) -> u64 {
-    let lines = world.get::<Diary>(entity).map(Diary::lines);
-    let words = lines.into_iter().flatten().flat_map(|(a, b, c)| [a, b, c]);
-    words.fold(0, |hash, word| {
-        (hash ^ u64::from(word)).wrapping_mul(0x100_0000_01b3)
-    })
+    world.get::<Diary>(entity).map_or(0, Diary::digest)
+}
+
+fn of(value: &dyn Any) -> Option<&Diary> {
+    value.downcast_ref()
+}
+
+pulsar_reflection::inventory::submit! {
+    SavedLogRegistration {
+        origin: pulsar_plugins::engine_origin!(),
+        class: "Diary",
+        heads: |value| Arc::new(of(value).map(Diary::heads).unwrap_or_default()),
+        digest: |value| of(value).map_or(0, Diary::digest),
+        rest: |value| {
+            let mut diary = of(value)?.clone();
+            diary.keep_brought();
+            Some(Box::new(diary))
+        },
+        since: |value, from, say| {
+            if let Some(diary) = of(value) {
+                diary.since(from, say);
+            }
+        },
+        join: |value, all| value.downcast_mut::<Diary>().ok_or("no diary")?.hear(all),
+    }
 }
 
 pulsar_reflection::inventory::submit! {

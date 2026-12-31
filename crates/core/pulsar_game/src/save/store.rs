@@ -14,6 +14,17 @@
 //! body         u64 le length of the JSON, then zstd(JSON SaveData)
 //! ```
 //!
+//! With entries of components' logs ([`super::logs`]) it is version 3, and has
+//! them behind the JSON:
+//!
+//! ```text
+//! body         u64 le length of the JSON, u64 le length of the zstd, zstd(JSON),
+//!              then parts: u32 le which log, u32 le length of the entries,
+//!              u32 le length of the zstd, zstd(entries)
+//! ```
+//!
+//! The logs are counted from 0, in the order of the objects in the JSON.
+//!
 //! A save is written beside the slot and swapped in whole, after the slot's
 //! file became the `.old` one, so a crash or a full disk at any moment leaves
 //! a save that loads. A file that does not check out is not loaded: the
@@ -22,14 +33,20 @@
 use std::path::{Path, PathBuf};
 
 use engine_fs::virtual_fs;
+use pulsar_class::replication::{Entries, Heads};
 use pulsar_content::ContentRoot;
 use serde::{Deserialize, Serialize};
 
 use super::format::SaveData;
+use super::keep::blocks;
+use super::logs::{logs_of, logs_to_fill, SavedLog};
 
 const MAGIC: &[u8; 8] = b"PULSAVE\0";
-/// 2: a layer that was unloaded is an object, not a word.
-const FORMAT_VERSION: u32 = 2;
+/// 2: a layer that was unloaded is an object, not a word. 3: the entries of logs
+/// are behind the JSON.
+const FORMAT_VERSION: u32 = 3;
+/// The version of a save that has no such entries: an older game reads it.
+const FORMAT_WITHOUT_LOGS: u32 = 2;
 const HEADER: usize = 8 + 4 + 4 + 8 + 16;
 /// Longest slot name, in characters.
 const MAX_SLOT_NAME: usize = 64;
@@ -38,6 +55,11 @@ const MAX_INFO: usize = 64 * 1024;
 /// Largest JSON body read back: a broken length must not take the machine's
 /// memory.
 const MAX_BODY: u64 = 2 * 1024 * 1024 * 1024;
+
+/// Entries go in parts of about this many bytes.
+const PART: usize = 1024 * 1024;
+/// Largest part read back.
+const MAX_PART: usize = 64 * 1024 * 1024;
 
 const EXTENSION: &str = "save";
 const PREVIOUS: &str = "save.old";
@@ -297,11 +319,23 @@ fn encode(info: &SlotInfo, data: &SaveData) -> Result<Vec<u8>, SaveError> {
     let codec = |error: String| SaveError::Disk(format!("the save could not be encoded: {error}"));
     let info = serde_json::to_vec(info).map_err(|e| codec(e.to_string()))?;
     let raw = serde_json::to_vec(data).map_err(|e| codec(e.to_string()))?;
+    let packed = zstd::bulk::compress(&raw, 3).map_err(|e| codec(e.to_string()))?;
     let mut body = (raw.len() as u64).to_le_bytes().to_vec();
-    body.extend(zstd::bulk::compress(&raw, 3).map_err(|e| codec(e.to_string()))?);
+    let logs = logs_of(data);
+    let version = match logs.is_empty() {
+        true => FORMAT_WITHOUT_LOGS,
+        false => {
+            body.extend((packed.len() as u64).to_le_bytes());
+            FORMAT_VERSION
+        }
+    };
+    body.extend(packed);
+    for (which, log) in logs.into_iter().enumerate() {
+        write_entries(which as u32, log, &mut body).map_err(codec)?;
+    }
     let mut bytes = Vec::with_capacity(HEADER + info.len() + body.len());
     bytes.extend_from_slice(MAGIC);
-    bytes.extend_from_slice(&FORMAT_VERSION.to_le_bytes());
+    bytes.extend_from_slice(&version.to_le_bytes());
     bytes.extend_from_slice(&(info.len() as u32).to_le_bytes());
     bytes.extend_from_slice(&(body.len() as u64).to_le_bytes());
     bytes.extend_from_slice(&checksum(&info, &body).to_le_bytes());
@@ -310,7 +344,55 @@ fn encode(info: &SlotInfo, data: &SaveData) -> Result<Vec<u8>, SaveError> {
     Ok(bytes)
 }
 
+/// Put the entries of `log`, the `which`-th, behind `body`.
+fn write_entries(which: u32, log: &SavedLog, body: &mut Vec<u8>) -> Result<(), String> {
+    let mut parts: Vec<Vec<Entries>> = Vec::new();
+    let mut room = 0;
+    log.since(&Heads::default(), &mut |entries| {
+        if parts.is_empty() || entries.bytes.len() > room {
+            parts.push(Vec::new());
+            room = PART;
+        }
+        room = room.saturating_sub(entries.bytes.len());
+        parts.last_mut().expect("just made").push(entries);
+    });
+    for part in parts {
+        let raw = blocks::encode(&part)?;
+        let packed = zstd::bulk::compress(&raw, 3).map_err(|error| error.to_string())?;
+        for number in [which, raw.len() as u32, packed.len() as u32] {
+            body.extend(number.to_le_bytes());
+        }
+        body.extend(packed);
+    }
+    Ok(())
+}
+
+/// Give the logs of `data` the entries in `parts`.
+fn read_entries(data: &mut SaveData, mut parts: &[u8]) -> Result<(), String> {
+    let mut logs = logs_to_fill(data);
+    let mut entries: Vec<Vec<Entries>> = vec![Vec::new(); logs.len()];
+    while !parts.is_empty() {
+        let (head, rest) = parts.split_first_chunk::<12>().ok_or("it is cut short")?;
+        let number = |n: usize| u32::from_le_bytes(head.as_chunks::<4>().0[n]) as usize;
+        let (which, length, packed) = (number(0), number(1), number(2));
+        let (packed, rest) = rest.split_at_checked(packed).ok_or("it is cut short")?;
+        if length > MAX_PART {
+            return Err("a part of it is too large".into());
+        }
+        let raw = zstd::bulk::decompress(packed, length).map_err(|error| error.to_string())?;
+        let of_log = entries.get_mut(which).ok_or("it has entries of nothing")?;
+        of_log.extend(blocks::decode(&raw)?);
+        parts = rest;
+    }
+    for ((object, key, log), entries) in logs.iter_mut().zip(entries) {
+        log.fill(entries)
+            .map_err(|error| log.blame(object, &key.class, &error))?;
+    }
+    Ok(())
+}
+
 struct Header {
+    version: u32,
     info: usize,
     body: u64,
     checksum: u128,
@@ -334,6 +416,7 @@ fn header(bytes: &[u8]) -> Result<Header, SaveError> {
         return Err(SaveError::Damaged("its description is too long".into()));
     }
     Ok(Header {
+        version,
         info,
         body: u64::from_le_bytes(fixed[16..24].try_into().expect("8 bytes")),
         checksum: u128::from_le_bytes(fixed[24..40].try_into().expect("16 bytes")),
@@ -374,6 +457,15 @@ fn decode(bytes: &[u8]) -> Result<(SlotInfo, SaveData), SaveError> {
         .split_first_chunk::<8>()
         .ok_or_else(|| damaged("it is cut short".into()))?;
     let length = u64::from_le_bytes(*length);
+    let (packed, parts) = match header.version {
+        ..FORMAT_VERSION => (packed, &[][..]),
+        _ => packed
+            .split_first_chunk::<8>()
+            .and_then(|(packed, rest)| {
+                rest.split_at_checked(u64::from_le_bytes(*packed).try_into().ok()?)
+            })
+            .ok_or_else(|| damaged("it is cut short".into()))?,
+    };
     if length > MAX_BODY {
         return Err(damaged("it is too large".into()));
     }
@@ -382,7 +474,8 @@ fn decode(bytes: &[u8]) -> Result<(SlotInfo, SaveData), SaveError> {
     // inside a shared one that does not export it.
     let raw =
         zstd::bulk::decompress(packed, length as usize).map_err(|e| damaged(e.to_string()))?;
-    let data = serde_json::from_slice(&raw).map_err(|e| damaged(e.to_string()))?;
+    let mut data = serde_json::from_slice(&raw).map_err(|e| damaged(e.to_string()))?;
+    read_entries(&mut data, parts).map_err(damaged)?;
     Ok((info, data))
 }
 
