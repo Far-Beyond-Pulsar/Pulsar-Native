@@ -17,23 +17,18 @@ edition = "2024"
 doctest = false
 
 [features]
-upstream-full = []
 editor-core = []
 test-support = ["gpui/test-support"]
 inspector = ["gpui/inspector"]
 
+# Only what the modules named in `lib.rs` use. A module from the component
+# migration brings its own dependencies when it is added there.
 [dependencies]
 anyhow.workspace = true
 aho-corasick = { workspace = true }
-chrono = { workspace = true }
-data-url = { workspace = true }
-futures = { workspace = true }
 gpui = { workspace = true, features = ["inspector", "flamegraph"] }
 instant = { workspace = true, features = ["wasm-bindgen"] }
 lsp-types = { workspace = true }
-markdown = { workspace = true, features = ["serde"] }
-html5ever = { workspace = true }
-markup5ever_rcdom = { workspace = true }
 ropey = { workspace = true, features = ["metric_utf16", "metric_lines_lf"] }
 regex = { workspace = true }
 schemars = { workspace = true }
@@ -41,30 +36,12 @@ serde = { workspace = true, features = ["derive"] }
 serde_json = { workspace = true }
 smallvec = { workspace = true }
 sum-tree = { workspace = true }
-tracing = { workspace = true }
 unicode-segmentation = { workspace = true }
-web-time = { workspace = true }
-
-[target.'cfg(not(target_family = "wasm"))'.dependencies]
-smol = { workspace = true }
-
-[target.'cfg(target_family = "wasm")'.dependencies]
-async-channel = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 raw-window-handle.workspace = true
 objc2 = { workspace = true }
-objc2-app-kit = { workspace = true, features = ["NSAccessibility", "NSView", "NSWindow", "NSWorkspace"] }
 objc2-foundation = { workspace = true, features = ["NSGeometry", "NSString"] }
-
-[target.'cfg(target_os = "windows")'.dependencies]
-# The reduced-motion preference (SystemParametersInfoW).
-windows = { workspace = true, features = ["Win32_Foundation", "Win32_UI_WindowsAndMessaging"] }
-
-[target.'cfg(target_os = "linux")'.dependencies]
-# The reduced-motion preference, through the XDG desktop portal's Settings
-# interface. The same version and features `gpui-pre-linux` already pulls in.
-ashpd = { workspace = true, features = ["async-io", "settings"] }
 
 [dev-dependencies]
 gpui = { workspace = true, features = ["test-support", "inspector", "flamegraph"] }
