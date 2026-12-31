@@ -78,6 +78,8 @@ fn gizmo_space() -> GizmoSpace {
 thread_local! {
     static TEST_GIZMO_SPACE: std::cell::Cell<Option<GizmoSpace>> =
         const { std::cell::Cell::new(None) };
+    static TEST_GIZMO_PIVOT: std::cell::Cell<Option<GizmoPivot>> =
+        const { std::cell::Cell::new(None) };
     static TEST_SNAP_OFF: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
@@ -98,6 +100,43 @@ fn gizmo_basis(
         GizmoSpace::Local => rotation_matrix(transform),
         GizmoSpace::World => Mat3::IDENTITY,
         GizmoSpace::Parent => parent.unwrap_or(Mat3::IDENTITY),
+    }
+}
+
+/// Where the handles stand for several selected objects, and what they turn
+/// and stretch about. One object's handles always stand on its own pivot.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum GizmoPivot {
+    /// The average of the objects' pivots.
+    #[default]
+    Average,
+    /// The middle of the box around everything selected.
+    BoundsCenter,
+    /// The pivot of the object picked last.
+    Active,
+    /// The average, but each object turns and stretches about its own pivot.
+    Individual,
+}
+
+/// The [`GizmoPivot`] chosen, as its discriminant.
+static GIZMO_PIVOT: AtomicU8 = AtomicU8::new(0);
+
+/// Choose the pivot of a multi-object gizmo. A drag in progress keeps the one
+/// it began with.
+pub fn set_gizmo_pivot(pivot: GizmoPivot) {
+    GIZMO_PIVOT.store(pivot as u8, Ordering::Relaxed);
+}
+
+fn gizmo_pivot() -> GizmoPivot {
+    #[cfg(test)]
+    if let Some(pivot) = TEST_GIZMO_PIVOT.with(std::cell::Cell::get) {
+        return pivot;
+    }
+    match GIZMO_PIVOT.load(Ordering::Relaxed) {
+        1 => GizmoPivot::BoundsCenter,
+        2 => GizmoPivot::Active,
+        3 => GizmoPivot::Individual,
+        _ => GizmoPivot::Average,
     }
 }
 
@@ -267,6 +306,18 @@ struct GizmoTargets {
     parent: Option<Mat3>,
 }
 
+/// The middle of the box around what `objects` and what they hold show.
+/// `None` when nothing of them has a shape.
+fn bounds_center(world: &World, objects: &[(Entity, TransformValue)]) -> Option<DVec3> {
+    let selected: std::collections::HashSet<Entity> = objects
+        .iter()
+        .flat_map(|&(entity, _)| subtree(world, &[entity]))
+        .collect();
+    let surfaces = crate::scene::pick::Surfaces::collect(world, &|e| !selected.contains(&e));
+    let (low, high) = surfaces.bounds()?;
+    Some((low + high) * 0.5)
+}
+
 /// How the one parent holding every one of `entities` is turned.
 fn shared_parent_basis(world: &World, entities: &[Entity]) -> Option<Mat3> {
     let parent = world.parent_of(*entities.first()?)?;
@@ -294,6 +345,8 @@ struct DragState {
     /// Whether it moves several objects about a shared pivot
     /// ([`SceneInteraction::drag_targets`]) rather than one object's own pose.
     group: bool,
+    /// Whether a group turns and stretches each object about its own pivot.
+    individual: bool,
     view: View,
     length: f32,
     start: Vec2,
@@ -446,11 +499,24 @@ impl SceneInteraction {
                 ..*transform
             },
             many => {
-                let sum = many.iter().fold(DVec3::ZERO, |sum, (entity, t)| {
-                    sum + DVec3::from_array(pivot_of(*entity, t))
-                });
+                let average = || {
+                    let sum = many.iter().fold(DVec3::ZERO, |sum, (entity, t)| {
+                        sum + DVec3::from_array(pivot_of(*entity, t))
+                    });
+                    sum / many.len() as f64
+                };
+                let position = match gizmo_pivot() {
+                    GizmoPivot::Average | GizmoPivot::Individual => average(),
+                    GizmoPivot::BoundsCenter => bounds_center(world, many).unwrap_or_else(average),
+                    GizmoPivot::Active => many
+                        .iter()
+                        .find(|(entity, _)| Some(*entity) == world.selected_entity())
+                        .map_or_else(average, |(entity, t)| {
+                            DVec3::from_array(pivot_of(*entity, t))
+                        }),
+                };
                 TransformValue {
-                    position: (sum / many.len() as f64).to_array(),
+                    position: position.to_array(),
                     rotation: [0.0; 3],
                     scale: [1.0; 3],
                 }
@@ -611,6 +677,7 @@ impl SceneInteraction {
             initial,
             basis,
             group,
+            individual: gizmo_pivot() == GizmoPivot::Individual,
             view: self.view,
             length,
             start,
