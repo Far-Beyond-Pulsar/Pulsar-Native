@@ -1038,6 +1038,7 @@ intel_tex_2 = "0.5"
 js-sys = "0.3"
 jsonwebtoken = { version = "12.0", default-features = false }
 libc = "0.2"
+libm = "0.2.16"
 markdown = "1.0.0"
 markup5ever_rcdom = "0.39"
 ndk-context = "0.1"
@@ -1100,6 +1101,7 @@ itertools = "0.15.0"
 rapier3d = { version = "0.35.0", features = ["simd8"] }
 rapier2d = { version = "0.35.0" }
 sysuri = "0.4.0"
+url = "2.5"
 urlencoding = "2.1.3"
 ropey = { version = "=2.0.0-beta.1", features = ["metric_utf16", "metric_lines_lf"] }
 
