@@ -14,6 +14,7 @@ mod projects {
     mod languages;
     mod lifecycle;
     mod npcs;
+    mod quality_presets;
     mod script_natives_plugins;
     mod texture_option_defaults;
     mod traits;
