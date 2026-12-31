@@ -18,7 +18,10 @@ use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use ui::confirm::Confirmation;
+use ui_common::{TYPING_PAUSE, after_pause};
 
+/// The most commits filtered on every key.
+const SHORT_HISTORY: usize = 500;
 /// Height of a commit row in the graph layout / the compact layout.
 pub(crate) const GRAPH_ROW_HEIGHT: f32 = 28.0;
 pub(crate) const COMPACT_ROW_HEIGHT: f32 = 54.0;
@@ -394,6 +397,18 @@ impl GitManager {
             return;
         }
         self.commit_filter = text;
+        // A short history is filtered as it is typed; a long one, and the
+        // reading of the rest of it, once typing pauses.
+        if self.commits.len() <= SHORT_HISTORY {
+            self.commit_filter_wait = None;
+            self.apply_commit_filter(cx);
+        } else {
+            self.commit_filter_wait =
+                Some(after_pause(TYPING_PAUSE, cx, Self::apply_commit_filter));
+        }
+    }
+
+    fn apply_commit_filter(&mut self, cx: &mut Context<Self>) {
         self.rebuild_commit_matches();
         // A filter searches the whole history, not only the pages read so far.
         if self.commit_matches.is_some() {
