@@ -78,13 +78,14 @@ mod wire;
 pub use class::{BEGIN_PLAY, CONSTRUCT, END_PLAY, TICK};
 pub use error::{ErrorDetails, RuntimeError};
 pub use event_host::EventHost;
-pub use json::{value_from_json, value_from_json_with};
+pub use json::{value_from_json, value_from_json_with, PartFor};
 pub use limits::{ScriptLimits, DEFAULT_BUDGET};
 pub use phase::{PhaseStats, DEFAULT_PARALLEL_THRESHOLD};
 pub use reload::{ChangeKind, DroppedCall, RelinkReport, ReloadReport, VariableChange};
 pub use runtime::{ClassBreakpoints, InstanceRuntimeStats, ScriptRuntime};
 pub use state::{
-    value_to_json, CapturedState, EntityName, RestoreReport, SavedState, SavedVariable,
+    value_to_json, CapturedState, EntityName, RestoreReport, SavedEventTimer, SavedLatent,
+    SavedState, SavedTimer, SavedVariable, SavedWait, SavedWake,
 };
 pub use watched::same_value;
 pub use wire::{write_value, ValueReader, WireEntity};

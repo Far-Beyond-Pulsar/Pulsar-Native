@@ -12,6 +12,7 @@ pub mod device_extensions;
 pub mod device_loss;
 #[cfg(not(target_arch = "wasm32"))]
 pub mod game_line;
+pub mod game_play;
 #[cfg(feature = "render")]
 pub mod gpu_clock;
 #[cfg(feature = "render")]
