@@ -281,6 +281,7 @@ pub const PROJECT_LOCATIONS: &[Location] = &[
         ),
     ),
     settings("layout.json"),
+    settings("layout.json.bak"),
     settings("flamegraph_layout.json"),
     settings("content.key"),
     record("asset_ids.json"),
