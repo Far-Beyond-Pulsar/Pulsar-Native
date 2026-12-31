@@ -78,7 +78,7 @@
 
 mod session;
 
-pub use session::{GameplayInputSuppressed, PlayerFolder, SessionKind, SessionScope, ViewPose};
+pub use session::{GameplayInputSuppressed, PlayerFolder, SessionKind, SessionScope, PreviewClock, ViewPose};
 
 use pulsar_events::EventHub;
 use pulsar_scenedb::{component_id, Component, ComponentId, Entity, World};

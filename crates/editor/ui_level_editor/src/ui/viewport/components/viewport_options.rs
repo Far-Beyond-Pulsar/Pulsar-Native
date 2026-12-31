@@ -8,18 +8,21 @@ use std::sync::Arc;
 use gpui::*;
 use rust_i18n::t;
 use ui::{
+    ActiveTheme, IconName, Selectable, Sizable,
     button::{Button, ButtonVariants as _},
     h_flex,
     popup_menu::PopupMenuExt,
-    ActiveTheme, IconName, Selectable, Sizable,
 };
 
-use super::floating_toolbar::{create_drag_handle, toolbar_with_drag_handle, HandleSide};
+use super::floating_toolbar::{HandleSide, create_drag_handle, toolbar_with_drag_handle};
 use crate::state::{LevelEditorState, TransformTool};
 use crate::ui::toolbar::snap_controls::{SnapPanel, TransformSnapControls};
 
 /// Keep diagnostics available without expanding the floating bar into a strip.
-fn overlay_menu(state_arc: Arc<parking_lot::RwLock<LevelEditorState>>) -> impl IntoElement {
+fn overlay_menu(
+    state_arc: Arc<parking_lot::RwLock<LevelEditorState>>,
+    shared: Arc<parking_lot::RwLock<LevelEditorState>>,
+) -> impl IntoElement {
     Button::new("viewport_overlays")
         .label("Overlays")
         .dropdown_caret(true)
@@ -99,8 +102,42 @@ fn overlay_menu(state_arc: Arc<parking_lot::RwLock<LevelEditorState>>) -> impl I
                     menu.menu_handler(label, handler)
                 };
             }
+            menu = menu.separator();
+            let running = shared.read().editor.preview_speed;
+            for (label, speed) in PREVIEWS {
+                let shared = shared.clone();
+                let on = running == Some(speed);
+                let handler = move |_: &mut Window, _: &mut App| {
+                    set_preview(&mut shared.write(), (!on).then_some(speed));
+                };
+                menu = if on {
+                    menu.menu_handler_with_icon(label, IconName::Check, handler)
+                } else {
+                    menu.menu_handler(label, handler)
+                };
+            }
             menu
         })
+}
+
+/// The speeds at which the level's time can run while it is edited.
+const PREVIEWS: [(&str, u32); 3] = [
+    ("Run time", 1),
+    ("Run time 60 times as fast", 60),
+    ("Run time 600 times as fast", 600),
+];
+
+/// Runs the level's time `speed` times as fast as real time, or stops it.
+fn set_preview(state: &mut LevelEditorState, speed: Option<u32>) {
+    state.editor.preview_speed = speed;
+    // What runs is only seen in a viewport that goes on drawing.
+    if speed.is_some() {
+        state.editor.realtime_viewport = true;
+    }
+    state
+        .scene
+        .construct_pump
+        .set_preview(speed.map(|speed| speed as f32));
 }
 
 /// Render gizmo tool selector buttons.
@@ -227,7 +264,7 @@ where
         .child(div().h(px(20.0)).w_px().bg(cx.theme().border))
         .child(TransformSnapControls::render(snap_panels, state))
         .child(div().h(px(20.0)).w_px().bg(cx.theme().border))
-        .child(overlay_menu(view_arc.clone()))
+        .child(overlay_menu(view_arc.clone(), state_arc.clone()))
         .child(
             Button::new("collapse_viewport_options")
                 .icon(IconName::Close)

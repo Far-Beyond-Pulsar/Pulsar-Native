@@ -83,6 +83,16 @@ pub struct ViewPose {
     pub up: [f32; 3],
 }
 
+/// That whoever edits a level wants its time to run, this many times as fast
+/// as real time, to see what moves in it. The editor puts it in its session's
+/// resources while the switch is on. A system that runs in a level that is
+/// edited ([`SessionKind::Editor`]) goes on by it; a game never has one.
+/// Nothing that it changes is saved with the level.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct PreviewClock {
+    pub speed: f32,
+}
+
 /// The session's data: its kind, the level's settings and its resources.
 pub struct SessionScope {
     kind: SessionKind,
@@ -181,8 +191,8 @@ impl Default for SessionScope {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
     struct Counter(u32);
     struct Guard(Arc<AtomicUsize>);

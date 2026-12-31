@@ -74,6 +74,9 @@ pub struct EditorDomain {
     /// on, and the viewport keeps rendering while such content is live; off,
     /// that animation is frozen. Play-in-Editor runs on the game clock.
     pub realtime_viewport: bool,
+    /// How many times as fast as real time the level's time runs while it is
+    /// edited, or none. This person's, for this session: never saved.
+    pub preview_speed: Option<u32>,
     /// The viewport's buffer view (the toolbar's Depth and Normals toggles):
     /// the renderer debug mode shown instead of the lit image, 0 for lit.
     pub viewport_debug_mode: u32,
@@ -180,6 +183,7 @@ impl Default for EditorDomain {
             show_grid: true,
             feature_bloom_enabled: true,
             realtime_viewport: true,
+            preview_speed: None,
             viewport_debug_mode: 0,
             tool_mode_registry,
             requested_tool_mode: None,
@@ -209,6 +213,7 @@ impl EditorDomain {
             show_grid: self.show_grid,
             feature_bloom_enabled: self.feature_bloom_enabled,
             realtime_viewport: self.realtime_viewport,
+            preview_speed: self.preview_speed,
             viewport_debug_mode: self.viewport_debug_mode,
             tool_mode_registry: self.tool_mode_registry.clone(),
             requested_tool_mode: self.requested_tool_mode,
