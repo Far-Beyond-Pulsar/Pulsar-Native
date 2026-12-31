@@ -8,7 +8,6 @@ use gpui::{AppContext, Context, Entity, Task, WeakEntity, Window};
 use plugin_manager::PluginManager;
 use pulsar_lsp::LanguageServers;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use ui::dock::{DockArea, DockItem, TabPanel};
 use ui_common::ui_tick::{self, UiTick};
 use ui_file_manager::FileManagerDrawer;
