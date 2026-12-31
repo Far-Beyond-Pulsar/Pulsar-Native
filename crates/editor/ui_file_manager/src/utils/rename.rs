@@ -31,11 +31,6 @@ impl FileManagerDrawer {
         cx.notify();
     }
 
-    pub fn cancel_rename(&mut self, cx: &mut Context<Self>) {
-        self.renaming_item = None;
-        cx.notify();
-    }
-
     pub fn refresh(&mut self, cx: &mut Context<Self>) {
         self.refresh_folder_tree(cx);
         self.mark_directory_cache_dirty();

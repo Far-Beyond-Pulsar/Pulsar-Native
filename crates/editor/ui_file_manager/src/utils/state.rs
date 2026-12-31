@@ -50,26 +50,6 @@ impl FileManagerDrawer {
         self.mark_directory_cache_dirty();
     }
 
-    pub fn start_new_folder(&mut self, window: &mut gpui::Window, cx: &mut gpui::Context<Self>) {
-        let Some(ref f) = self.selected_folder else {
-            return;
-        };
-        let mut name = "New Folder".to_string();
-        let mut suffix = 1;
-        let mut np = cloud_join(f, &name);
-        while engine_fs::virtual_fs::exists(&np).unwrap_or(false) {
-            name = format!("New Folder ({suffix})");
-            suffix += 1;
-            np = cloud_join(f, &name);
-        }
-        if let Err(e) = engine_fs::virtual_fs::create_dir_all(&np) {
-            tracing::error!("Failed to create folder: {}", e);
-            return;
-        }
-        crate::utils::start_rename(self, np, window, cx);
-        self.mark_directory_cache_dirty();
-    }
-
     pub fn mark_directory_cache_dirty(&mut self) {
         self.directory_cache_dirty = true;
         self.tree_files.invalidate();

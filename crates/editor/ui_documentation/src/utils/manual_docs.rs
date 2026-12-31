@@ -63,13 +63,6 @@ impl DocSource for ManualDocsState {
 }
 
 impl ManualDocsState {
-    pub fn file_entries(&self) -> Vec<FileEntry> {
-        self.visible_entries
-            .iter()
-            .map(|&idx| self.file_tree[idx].clone())
-            .collect()
-    }
-
     pub fn new(window: &mut Window, cx: &mut App, project_root: Option<PathBuf>) -> Self {
         let editor_input_state = cx.new(|cx| {
             InputState::new(window, cx)

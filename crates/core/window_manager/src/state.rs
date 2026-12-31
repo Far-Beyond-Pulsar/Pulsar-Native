@@ -70,12 +70,6 @@ impl WindowState {
         self.windows.contains_key(&window_id)
     }
 
-    pub fn get_window(&self, window_id: WindowId) -> Option<WindowInfo> {
-        self.windows
-            .get(&window_id)
-            .map(|entry| entry.value().clone())
-    }
-
     /// Find a window by its request, matching `Custom` variants by `type_name`.
     pub fn find_by_request(&self, request: &WindowRequest) -> Option<WindowInfo> {
         let type_name = match request {
@@ -97,31 +91,6 @@ impl WindowState {
 
     pub fn window_count(&self) -> usize {
         self.windows.len()
-    }
-
-    pub fn windows_by_type(&self, window_type: &WindowRequest) -> Vec<WindowInfo> {
-        self.windows
-            .iter()
-            .filter(|entry| {
-                std::mem::discriminant(&entry.window_type) == std::mem::discriminant(window_type)
-            })
-            .map(|entry| entry.value().clone())
-            .collect()
-    }
-
-    pub fn all_windows(&self) -> Vec<WindowInfo> {
-        self.windows
-            .iter()
-            .map(|entry| entry.value().clone())
-            .collect()
-    }
-
-    pub fn child_windows(&self, parent_id: WindowId) -> Vec<WindowInfo> {
-        self.windows
-            .iter()
-            .filter(|entry| entry.parent_window == Some(parent_id))
-            .map(|entry| entry.value().clone())
-            .collect()
     }
 }
 

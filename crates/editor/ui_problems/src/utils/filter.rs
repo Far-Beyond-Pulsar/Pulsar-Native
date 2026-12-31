@@ -43,13 +43,6 @@ pub fn compute_aligned_diff(
 }
 
 impl ProblemsDrawer {
-    pub fn count_by_severity(&self, severity: DiagnosticSeverity) -> usize {
-        lock_diagnostics(&self.diagnostics)
-            .iter()
-            .filter(|d| d.severity == severity)
-            .count()
-    }
-
     pub fn total_count(&self) -> usize {
         lock_diagnostics(&self.diagnostics).len()
     }
