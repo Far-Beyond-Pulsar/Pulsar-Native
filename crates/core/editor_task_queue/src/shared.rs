@@ -30,6 +30,9 @@ pub(crate) struct TaskShared {
     pub(crate) model: TaskModel,
     pub(crate) pooled: bool,
     pub(crate) cancelled: AtomicBool,
+    /// Tasks submitted as children of this one ([`TaskQueue::submit_child`]):
+    /// cancelling it cancels them.
+    pub(crate) children: parking_lot::Mutex<Vec<Arc<TaskShared>>>,
     pub(crate) started: AtomicBool,
     pub(crate) log: Arc<log::TaskLog>,
     pub(crate) span: tracing::Span,

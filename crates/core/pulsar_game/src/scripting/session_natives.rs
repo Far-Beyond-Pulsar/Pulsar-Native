@@ -216,6 +216,38 @@ inventory::submit! {
 inventory::submit! {
     NativeRegistration {
         build: || {
+            NativeFn::builder("session::ask")
+                .doc("Ask the server at `address` what it is, without joining. The event `ServerAnswered` answers.")
+                .attr("category", "Multiplayer")
+                .attr("display_name", "Ask Server")
+                .params(["address"])
+                .build(|address: String| {
+                    request("session::ask", HostRequest::AskServer(address));
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("session::found_version")
+                .doc("The version of the game's build at the found game at `address`; empty when the service does not say.")
+                .side_effect_free()
+                .attr("category", "Multiplayer")
+                .attr("display_name", "Get Found Game Version")
+                .params(["address"])
+                .build(|host: &mut Host<'_>, address: String| {
+                    let game = found(host.world(), &address);
+                    game.map(|game| game.version.clone()).unwrap_or_default()
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
             NativeFn::builder("session::invite")
                 .doc("Let the player choose friends to invite to this session, in the window of the session service.")
                 .attr("category", "Multiplayer")

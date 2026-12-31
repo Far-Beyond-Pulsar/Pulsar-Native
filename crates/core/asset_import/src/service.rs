@@ -223,9 +223,8 @@ fn convert(
     }
     let key = relative_key(project_root, source);
     // Every error says which file, what went wrong and what to do about it.
-    let failed = |problem: String, remedy: &str| {
-        ImportError::Failed(format!("{key}: {problem}. {remedy}"))
-    };
+    let failed =
+        |problem: String, remedy: &str| ImportError::Failed(format!("{key}: {problem}. {remedy}"));
     let importer = importer_of(source).map_err(|problem| {
         failed(
             problem,

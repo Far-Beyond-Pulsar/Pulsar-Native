@@ -6,7 +6,7 @@ use std::sync::{Arc, Weak};
 use std::time::{Duration, Instant};
 
 use gpui::*;
-use pulsar_scenedb::{Entity, SceneDb};
+use pulsar_scenedb::{AssetStatus, Entity, SceneDb};
 use ui::{
     h_flex,
     input::{InputEvent, InputState},
@@ -100,6 +100,10 @@ pub struct SceneInspectorView {
 
     pub(crate) index: Option<Arc<SceneIndex>>,
     pub(crate) usage: Usage,
+    /// Whether the scene's assets are listed in place of its entities.
+    pub(crate) show_assets: bool,
+    pub(crate) assets: Arc<[AssetStatus]>,
+    pub(crate) asset_scroll: ListScroll,
     pub(crate) mode: Mode,
     pub(crate) search: Entity_<InputState>,
     pub(crate) query: Query,
@@ -192,6 +196,9 @@ impl SceneInspectorView {
             refresh: Refresh::default(),
             index: None,
             usage: Usage::default(),
+            show_assets: false,
+            assets: Arc::default(),
+            asset_scroll: ListScroll::default(),
             mode: Mode::default(),
             search,
             query: Query::default(),
@@ -239,6 +246,7 @@ impl SceneInspectorView {
     pub(crate) fn reset_scene(&mut self, cx: &mut Context<Self>) {
         self.index = None;
         self.usage = Usage::default();
+        self.assets = Arc::default();
         self.rows = Arc::default();
         self.expansion = Expansion::default();
         self.selected = None;
@@ -519,6 +527,8 @@ impl Render for SceneInspectorView {
                 "Open a level in the Level Editor to inspect its SceneDB.",
                 cx,
             )
+        } else if self.show_assets {
+            self.render_assets(cx)
         } else {
             let browser = self.render_browser(cx);
             let components = self.render_components(cx);

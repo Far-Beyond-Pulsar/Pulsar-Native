@@ -1,3 +1,4 @@
+pub mod assets;
 pub mod browser;
 pub mod byte_view;
 pub mod component_list;

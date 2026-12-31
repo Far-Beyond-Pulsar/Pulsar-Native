@@ -94,6 +94,12 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo repo-check design
 
+      # What a shader reads from a buffer has the layout of the Rust struct that fills it
+      # (architecture/shader-rows.txt).
+      - name: Shader row gate
+        if: ${{ !cancelled() }}
+        run: cargo repo-check shaders
+
       # The pages in the `docs` submodule link to headings, pictures and files
       # that exist, and their JSON and TOML examples parse.
       - name: Docs gate
