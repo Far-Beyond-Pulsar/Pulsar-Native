@@ -11,7 +11,7 @@ use crate::scene::hierarchy_transform::{
 use crate::scene::pivots::{pivot_point, position_for_pivot};
 use crate::scene::{GizmoType, SceneWorldExt, TransformValue};
 use glam::{DVec3, EulerRot, Mat3, Quat, Vec2, Vec3};
-use pulsar_scenedb::{Entity, World};
+use pulsar_scenedb::World;
 use std::sync::atomic::Ordering;
 
 /// The cursor ray and the gizmo frame a drag is solved in (view coordinates).
