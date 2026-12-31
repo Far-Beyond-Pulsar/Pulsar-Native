@@ -1223,7 +1223,6 @@ plugin_builder = { path = "tools/plugin_builder" }
 plugin_loader_fixture = { path = "crates/core/plugin_manager/tests/fixtures/plugin_loader_fixture" }
 prettyplease = "0.2"
 pulsar_docs = { path = "crates/core/pulsar_docs" }
-pulsar_error = { path = "crates/core/pulsar_error" }
 pulsar_net = { path = "crates/core/pulsar_net" }
 pulsar_script_vm_test_library = { path = "crates/core/pulsar_script_vm/tests/fixtures/test_library" }
 pulsar_secrets = { path = "crates/core/pulsar_secrets" }
