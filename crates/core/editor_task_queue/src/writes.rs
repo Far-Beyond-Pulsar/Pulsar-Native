@@ -16,6 +16,7 @@
 use std::panic::{catch_unwind, AssertUnwindSafe};
 use std::path::{Path, PathBuf};
 use std::sync::{mpsc, OnceLock};
+use std::time::{Duration, Instant};
 
 use futures::channel::oneshot;
 use parking_lot::{Condvar, Mutex};
@@ -187,6 +188,20 @@ pub fn wait() {
     }
 }
 
+/// [`wait`], giving up after `limit`: false when something was still being
+/// written. For quitting, where a write that never ends would keep the program
+/// from closing.
+pub fn wait_timeout(limit: Duration) -> bool {
+    let deadline = Instant::now() + limit;
+    let mut state = STATE.lock();
+    while state.left > 0 {
+        if DONE.wait_until(&mut state, deadline).timed_out() {
+            return state.left == 0;
+        }
+    }
+    true
+}
+
 /// [`wait`] for what a reader of `path` must see: the saves asked for so far,
 /// and the copies that read or write it. A copy of something else is not
 /// waited for.
@@ -219,6 +234,17 @@ mod tests {
     use std::sync::{Arc, Mutex};
 
     use super::*;
+
+    #[test]
+    fn a_bounded_wait_gives_up_on_a_write_that_does_not_end() {
+        let (open, gate) = mpsc::channel::<()>();
+        let _held = write("held", move || {
+            let _ = gate.recv_timeout(Duration::from_secs(10));
+        });
+        assert!(!wait_timeout(Duration::from_millis(50)));
+        open.send(()).unwrap();
+        assert!(wait_timeout(Duration::from_secs(10)));
+    }
 
     #[test]
     fn writes_land_in_order_and_waiting_waits_for_them() {

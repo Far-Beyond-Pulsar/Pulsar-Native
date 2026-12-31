@@ -15,7 +15,6 @@ mod integration {
     mod fluids_own;
     mod fluids_planets;
     mod fluids_saved;
-    mod foliage_package;
     mod foliage_solid;
     mod game_instance;
     mod game_loop;
@@ -25,6 +24,7 @@ mod integration {
     mod loose_ground;
     mod loose_ground_saved;
     mod mesh_reimport;
+    mod moved_project;
     mod multiplayer;
     mod node_animations;
     mod npcs_behaviors;

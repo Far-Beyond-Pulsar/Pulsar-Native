@@ -238,12 +238,13 @@ impl HelioRenderer {
                 tool,
             } => {
                 profiling::profile_scope!("helio_tool_ray");
-                let (origin, direction) = self.pointer_ray(norm_x, norm_y);
-                if direction != DVec3::ZERO {
+                let (origin, direction) =
+                    self.build_pick_ray(norm_x.clamp(0.0, 1.0), norm_y.clamp(0.0, 1.0));
+                if direction != Vec3::ZERO {
                     (tool.0)(
                         &mut self.scene_store.write_traced().world,
                         origin,
-                        direction,
+                        direction.as_dvec3(),
                         start,
                     );
                     self.gizmo_dirty = true;

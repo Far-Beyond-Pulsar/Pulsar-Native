@@ -6,6 +6,7 @@ use std::ops::Range;
 use std::sync::Arc;
 
 use glam::{DMat4, DVec3};
+use pulsar_class::save_rule::SAVE_GAME_COMPONENT;
 use pulsar_class::streaming_rule::LEVEL_STREAMING_COMPONENT;
 use pulsar_class::ClassTemplate;
 use pulsar_scene::format::{SceneFile, SceneObject};
@@ -45,7 +46,7 @@ pub use heads::heads;
 pub use placeless::placeless;
 pub use range::load_range_of;
 use range::Wanted;
-pub use report::{KeptGroup, KeptReason, StreamingReport};
+pub use report::{ClassStays, KeptGroup, KeptReason, StreamingReport};
 use sizes::Sizes;
 pub use sizes::StreamingSettings;
 
@@ -321,6 +322,10 @@ pub(super) enum Declared {
 
 pub(super) type Reaches<'a> = HashMap<&'a str, Declared>;
 
+/// The engine's own components that are rules about their object: plain data,
+/// which goes with it.
+pub(super) const RULES: [&str; 2] = [LEVEL_STREAMING_COMPONENT, SAVE_GAME_COMPONENT];
+
 /// The reach of every class the enabled plugins declare.
 pub(super) fn own_reaches() -> Reaches<'static> {
     let reach = pulsar_plugins::registered::<StreamingClassRegistration>().map(|class| {
@@ -337,9 +342,8 @@ pub(super) fn own_reaches() -> Reaches<'static> {
         .map(|class| (class.class_name, Declared::Solid(class.reach)));
     let roles = pulsar_plugins::registered::<StreamingRoleRegistration>()
         .map(|class| (class.class_name, Declared::Role(class.role)));
-    // The rule goes with the object it is about.
-    let rule = Declared::Role(StreamingRole::Passive);
-    let roles = roles.chain([(LEVEL_STREAMING_COMPONENT, rule)]);
+    let passive = Declared::Role(StreamingRole::Passive);
+    let roles = roles.chain(RULES.map(|class| (class, passive)));
     // What a class says of its reach counts for more than its role.
     roles.chain(reach).chain(solid).collect()
 }

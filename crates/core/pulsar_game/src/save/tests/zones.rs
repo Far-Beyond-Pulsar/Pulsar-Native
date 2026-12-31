@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use engine_backend::scene::level_streaming::{layers, StreamingClassRegistration};
 use engine_backend::scene::OneServerClassRegistration;
+use pulsar_class::replication::Copied;
 use pulsar_world_store::{Batch, Store, StoreError, Visit};
 
 use super::keep::{keep, Shelf};
@@ -147,7 +148,7 @@ pub(super) struct Land {
 }
 
 impl Land {
-    fn new(dir: Project) -> Self {
+    pub(super) fn new(dir: Project) -> Self {
         let mut land = Self::of(dir, ZoneMap::read(MAP).unwrap());
         (0..3).for_each(|zone| land.start(zone));
         land
@@ -235,7 +236,7 @@ impl Land {
         self.rest();
     }
 
-    fn rest(&mut self) {
+    pub(super) fn rest(&mut self) {
         for _ in 0..40 {
             self.tick();
             std::thread::sleep(Duration::from_millis(2));
@@ -252,13 +253,13 @@ impl Land {
         zones.filter(has).collect()
     }
 
-    fn has(&mut self, zone: usize, id: &str) -> bool {
+    pub(super) fn has(&mut self, zone: usize, id: &str) -> bool {
         let game = self.game(zone);
         let store = game.scene_store.read();
         store.world.entity_for(id).is_some()
     }
 
-    fn put(&mut self, zone: usize, id: &str, place: [f64; 3]) {
+    pub(super) fn put(&mut self, zone: usize, id: &str, place: [f64; 3]) {
         move_to(&self.game(zone).scene_store.read().world, id, place);
     }
 }
@@ -566,13 +567,13 @@ fn camp_project(props: serde_json::Value) -> Project {
 }
 
 /// The zones that have `id`.
-fn have(land: &mut Land, id: &str) -> [bool; 3] {
+pub(super) fn have(land: &mut Land, id: &str) -> [bool; 3] {
     [0, 1, 2].map(|zone| land.has(zone, id))
 }
 
 /// Assert that `id` stands at `at` in the world of `zone`, in metres.
 #[track_caller]
-fn assert_stands(land: &mut Land, zone: usize, id: &str, at: [f64; 3]) {
+pub(super) fn assert_stands(land: &mut Land, zone: usize, id: &str, at: [f64; 3]) {
     let store = land.game(zone).scene_store.read();
     let object = entity(&store.world, id);
     let place = hierarchy_transform::world_transform_of(&store.world, object).unwrap();
@@ -869,7 +870,7 @@ fn whichever_server_crashes_nothing_is_lost_or_doubled() {
     let number = |name: &str| std::env::var(name).ok()?.parse::<u64>().ok();
     let things = number("PULSAR_ZONE_THINGS").unwrap_or(60) as usize;
     let moves = number("PULSAR_ZONE_MOVES").unwrap_or(1000);
-    let mut random = Random(number("PULSAR_ZONE_SEED").unwrap_or(0x5EED_0F20_11E5));
+    let mut random = Random::seeded("PULSAR_ZONE_SEED", 0x5EED_0F20_11E5);
     let mut land = Land::new(land_project(things));
     // Where each was last seen: one that is elsewhere now arrived there.
     let mut seen: BTreeMap<String, usize> = BTreeMap::new();
@@ -929,6 +930,49 @@ fn whichever_server_crashes_nothing_is_lost_or_doubled() {
     }
     check(&mut land, things);
     println!("{things} things, {moved} moves, {crashes} crashes");
+}
+
+/// A crowd at the border of two zones, most of it on one side, with things
+/// stepping over and back again and again: each stays one thing in one zone.
+#[test]
+fn a_crowd_across_a_border_loses_and_doubles_nothing() {
+    const THINGS: usize = 30;
+    let mut random = Random(0x0B0D_E12A);
+    let mut land = Land::new(land_project(THINGS));
+    // West of x = 0 is one zone and north of z = 0 east of it another. Four
+    // of five are drawn to the west side.
+    let spot = |random: &mut Random| {
+        let deep = 1.0 + random.below(12) as f64;
+        let x = if random.below(5) == 0 { deep } else { -deep };
+        [x, 0.0, -30.0 - random.below(8) as f64]
+    };
+    for _ in 0..60 {
+        for zone in 0..3 {
+            let store = land.game(zone).scene_store.read();
+            let all = store.world.query::<&StableId>();
+            let here: Vec<String> = all
+                .filter(|(object, _)| store.world.get::<Copied>(*object).is_none())
+                .map(|(_, id)| id.0.clone())
+                .filter(|id| id.starts_with("npc") && !id.contains('#'))
+                .collect();
+            for id in here {
+                if random.below(6) == 0 {
+                    move_to(&store.world, &id, spot(&mut random));
+                }
+            }
+        }
+        for _ in 0..4 {
+            land.tick();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    check(&mut land, THINGS);
+    let at = |land: &mut Land, zone: usize| {
+        let ids = (0..THINGS).map(|n| format!("npc{n}"));
+        ids.filter(|id| land.has(zone, id)).count()
+    };
+    let (north, west) = (at(&mut land, 0), at(&mut land, 2));
+    assert!(west > north, "{west} in the west, {north} in the north");
 }
 
 /// Let everything arrive: each thing is there once, and so is every coin.
