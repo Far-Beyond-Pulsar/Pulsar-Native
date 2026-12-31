@@ -233,6 +233,7 @@ impl ImportConfigurator {
                 rows.push(self.render_field(field, window, cx));
             }
             rows.extend(self.render_companions(cx));
+            rows.extend(self.render_preview(cx));
         }
         let heading = self.render_heading(cx);
         v_flex().flex_1().min_w_0().h_full().child(heading).child(

@@ -116,6 +116,10 @@ struct QuitWaits;
 
 impl Global for QuitWaits {}
 
+/// How long quitting waits for files still being written. A large copy takes a
+/// while; one that takes longer is stuck, on a drive that went away, say.
+const QUIT_WRITE_LIMIT: std::time::Duration = std::time::Duration::from_secs(120);
+
 /// Have quitting wait for the saves still being written
 /// (`editor_task_queue::writes`). The editor calls it at start. A plugin that
 /// saves calls it too: built as a library of its own it has its own writer,
@@ -127,7 +131,12 @@ pub fn wait_for_writes_on_quit(cx: &mut App) {
     cx.set_global(QuitWaits);
     cx.on_app_quit(|_| {
         // Waited here, not in the future: quitting gives that 100 ms.
-        editor_task_queue::writes::wait();
+        if !editor_task_queue::writes::wait_timeout(QUIT_WRITE_LIMIT) {
+            tracing::error!(
+                "Quitting after {} s with a file still being written; it may be incomplete",
+                QUIT_WRITE_LIMIT.as_secs()
+            );
+        }
         async {}
     })
     .detach();

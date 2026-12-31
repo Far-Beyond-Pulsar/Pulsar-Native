@@ -37,6 +37,9 @@ mod copies;
 mod delivery;
 pub(crate) mod door;
 mod ended;
+mod failure;
+#[cfg(test)]
+mod failure_tests;
 mod feed;
 mod fields;
 mod frames;
@@ -63,11 +66,15 @@ mod post;
 mod protocol;
 mod refused;
 mod remote;
+mod scenery;
 mod server;
 mod session;
 mod shown;
 mod slots;
 mod states;
+mod status;
+#[cfg(test)]
+mod status_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]
@@ -77,6 +84,7 @@ mod voices;
 pub use bot::{Bot, Seen};
 #[cfg(not(target_arch = "wasm32"))]
 pub use browsers::{AdmitBrowsersError, Certificate};
+pub use failure::FailureKind;
 pub use gateway::{Gateway, GatewayStatus, OpenGatewayError};
 pub(crate) use identity::HeldKey;
 pub(crate) use online::{found, FoundGames, Searching};
@@ -85,6 +93,7 @@ pub use refused::RefusedPlayers;
 pub(crate) use refused::FILE as REFUSED_FILE;
 pub use session::{standing, SessionState, Standing};
 pub use slots::InStep;
+pub(crate) use status::Asking;
 
 use crate::clock::Instant;
 use engine_backend::scene::lock::SceneLockExt as _;
@@ -532,7 +541,8 @@ impl TickLoop {
             .map_err(|e| e.to_string())?;
         let started = pulsar_net::clock::now();
         let refused = Arc::new(self.refused_players()?);
-        let mut server = server::Server::new(host, settings, started, refused)
+        let about = status::ServerStatus::here(settings.max_players, password.is_some());
+        let mut server = server::Server::new(host, settings, started, refused, about)
             .map_err(|e| format!("Cannot start the network thread: {e}"))?;
         server.someone_plays = !dedicated;
         if let Some(driver) = &self.scripts {
@@ -579,7 +589,9 @@ impl TickLoop {
         password: Option<&str>,
         link: Option<LinkQuality>,
     ) -> Result<(), String> {
-        let (client, online) = self.open_client(address, password, link)?;
+        let (client, online) = self
+            .open_client(address, password, link)
+            .map_err(|(_, why)| why)?;
         if let Some(driver) = &self.scripts {
             let mut driver = driver.lock().unwrap_or_else(|p| p.into_inner());
             driver.set_authority(false);
@@ -603,22 +615,23 @@ impl TickLoop {
         address: &str,
         password: Option<&str>,
         link: Option<LinkQuality>,
-    ) -> Result<(client::Client, Option<online::Online>), String> {
+    ) -> Result<(client::Client, Option<online::Online>), (FailureKind, String)> {
+        use FailureKind::{Address, Identity, Service, Setup};
         let settings = NetSettings::load();
         let (socket, server, online) = match self.way_through_service(address) {
             Some(found) => {
-                let (way, host, online) = found?;
+                let (way, host, online) = found.map_err(|why| (Service, why))?;
                 (online::over(way, link), host, Some(online))
             }
             None => {
-                let (socket, server) = way_to(address)?;
+                let (socket, server) = way_to(address).map_err(|why| (Address, why))?;
                 (online::over(socket, link), server, None)
             }
         };
         let connection =
             pulsar_net::game::Client::new(socket, server, password, settings.timeout_us)
-                .map_err(|e| e.to_string())?;
-        let key = self.player_key()?;
+                .map_err(|e| (Setup, e.to_string()))?;
+        let key = self.player_key().map_err(|why| (Identity, why))?;
         Ok((client::Client::new(connection, key), online))
     }
 
@@ -729,6 +742,7 @@ impl TickLoop {
     /// connections are only kept alive.
     pub(crate) fn run_net(&mut self, loading: bool) {
         self.follow_services();
+        self.follow_question();
         let Some(mut net) = self.net.take() else {
             return;
         };

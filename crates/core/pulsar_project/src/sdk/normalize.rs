@@ -17,12 +17,16 @@
 //!   patches with its own copy) are removed, with the features that name them:
 //!   Cargo reads the manifest of one a weak feature (`x?/y`) names even when
 //!   nothing enables it, and of every one a feature of a project's own plugin
-//!   reaches.
+//!   reaches;
+//! - a feature that turned on such a dependency is no longer a default one: its
+//!   code names the missing package, so a project that takes the package as
+//!   `{ workspace = true }`, which cannot turn default features off, would not
+//!   compile.
 //!
 //! Normalizing a normalized manifest changes nothing, so an exported SDK
 //! (already normalized) mirrors through the same code.
 
-use super::index::SdkWorkspace;
+use super::index::{SdkWorkspace, DEFAULT_FEATURES};
 use crate::paths;
 
 /// The first lines of every mirrored manifest.
@@ -118,8 +122,8 @@ pub fn normalize(
     Ok(format!("{HEADER}\n{body}"))
 }
 
-/// Remove the optional dependencies whose package is not mirrored, and every
-/// feature value naming one.
+/// Remove the optional dependencies whose package is not mirrored, every
+/// feature value naming one, and from `default` the features that enabled one.
 fn drop_unmirrored(
     doc: &mut toml::Table,
     package_dir: &str,
@@ -164,19 +168,31 @@ fn drop_unmirrored(
     let Some(features) = doc.get_mut("features").and_then(toml::Value::as_table_mut) else {
         return;
     };
-    for (_, values) in features.iter_mut() {
+    let mut incomplete: Vec<String> = Vec::new();
+    for (feature, values) in features.iter_mut() {
         if let Some(values) = values.as_array_mut() {
             values.retain(|value| {
                 let value = value.as_str().unwrap_or_default();
+                let weak = value.contains("?/");
                 let named = value.strip_prefix("dep:").unwrap_or(value);
                 let named = named
                     .split('/')
                     .next()
                     .unwrap_or(named)
                     .trim_end_matches('?');
-                !dropped.iter().any(|name| name == named)
+                let keep = !dropped.iter().any(|name| name == named);
+                if !keep && !weak {
+                    incomplete.push(feature.to_string());
+                }
+                keep
             });
         }
+    }
+    if let Some(default) = features
+        .get_mut(DEFAULT_FEATURES)
+        .and_then(toml::Value::as_array_mut)
+    {
+        default.retain(|value| !incomplete.iter().any(|name| value.as_str() == Some(name)));
     }
 }
 
@@ -393,7 +409,8 @@ path = "tests/lights.rs"
     #[test]
     fn an_optional_dependency_that_is_not_mirrored_goes_with_its_features() {
         let manifest = "[package]\nname = \"x\"\n\
-            [features]\neditor = [\"dep:ed\", \"ui/x\", \"other\"]\nbuiltin = [\"ed?/builtin\", \"keep?/b\"]\n\
+            [features]\ndefault = [\"editor\", \"builtin\", \"other\"]\nother = []\n\
+            editor = [\"dep:ed\", \"ui/x\", \"other\"]\nbuiltin = [\"ed?/builtin\", \"keep?/b\"]\n\
             [dependencies]\ned = { path = \"editor\", optional = true }\n\
             ui = { git = \"https://x.test/ui\", package = \"ui-kit\", optional = true }\n\
             math = { git = \"https://x.test/math\", optional = true }\n\
@@ -414,6 +431,11 @@ path = "tests/lights.rs"
         let features = |name: &str| doc["features"][name].as_array().unwrap().clone();
         assert_eq!(features("editor"), vec![toml::Value::from("other")]);
         assert_eq!(features("builtin"), vec![toml::Value::from("keep?/b")]);
+        assert_eq!(
+            features("default"),
+            vec![toml::Value::from("builtin"), toml::Value::from("other")],
+            "`editor` names a package the game does not have"
+        );
     }
 
     #[test]

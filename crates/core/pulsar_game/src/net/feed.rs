@@ -108,7 +108,7 @@ pub(super) struct Feed {
     controls: BTreeMap<u32, (u32, u32)>,
     speaks: BTreeMap<u32, Speaks>,
     /// The newest of each key of the states players are told of.
-    states: BTreeMap<(String, u64), states::Piece>,
+    states: BTreeMap<(String, u64), (states::Piece, states::Near)>,
     slot: u64,
 }
 
@@ -216,13 +216,13 @@ impl Feed {
                 None => self.speaks.remove(player),
             };
         }
-        for piece in &news.states.pieces {
+        for (piece, near) in &news.states.pieces {
             let key = (piece.state.clone(), piece.key);
             // Without bytes there is nothing with that key any more.
             if piece.bytes.is_empty() {
                 self.states.remove(&key);
             } else {
-                self.states.insert(key, piece.clone());
+                self.states.insert(key, (piece.clone(), *near));
             }
         }
         for net in news.gone.iter().chain(&news.went) {
@@ -349,10 +349,13 @@ mod tests {
         };
         let controls = |net, turn| ServerMessage::Controls { net, turn };
         let states = |keys: &[(u64, u8)]| {
-            let piece = |(key, byte): &(u64, u8)| states::Piece {
-                state: "sky".into(),
-                key: *key,
-                bytes: vec![*byte; usize::from(*byte)],
+            let piece = |(key, byte): &(u64, u8)| {
+                let piece = states::Piece {
+                    state: "sky".into(),
+                    key: *key,
+                    bytes: vec![*byte; usize::from(*byte)],
+                };
+                (piece, None)
             };
             let pieces = keys.iter().map(piece).collect();
             let anew = false;

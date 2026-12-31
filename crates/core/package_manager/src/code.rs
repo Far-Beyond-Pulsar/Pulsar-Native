@@ -245,7 +245,8 @@ fn check_plugin(descriptor: &PluginDescriptor, path: &str) -> Result<()> {
     }
     if descriptor.editor_only {
         return refused(format!(
-            "`{path}`: it is an editor tool (`editor_only`), and a project's editor tools are not loaded"
+            "`{path}`: it is marked `editor_only`, which a package's plugin cannot be: remove that, \
+             and put its editor tools behind a feature `editor` of its root crate"
         ));
     }
     Ok(())
@@ -595,6 +596,26 @@ mod tests {
             assert!(listing(more, &[("content/x.txt", "")]).is_err(), "{more}");
         }
         assert!(listing("", &[]).is_ok());
+    }
+
+    #[test]
+    fn a_crate_has_the_name_of_a_crate() {
+        for name in ["talk", "Talk2", "talk-api", "talk_api"] {
+            assert!(is_crate_name(name), "{name:?}");
+        }
+        for name in [
+            "",
+            "2talk",
+            "-talk",
+            "_talk",
+            "talk api",
+            "../talk",
+            "t\u{e4}lk",
+        ] {
+            assert!(!is_crate_name(name), "{name:?}");
+            let root = format!("[package]\nname = \"{name}\"\nversion = \"1.0.0\"\n");
+            assert!(listing("", &[("plugin/Cargo.toml", &root)]).is_err());
+        }
     }
 
     #[test]

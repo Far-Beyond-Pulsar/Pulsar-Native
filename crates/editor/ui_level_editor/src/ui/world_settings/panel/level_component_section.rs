@@ -110,7 +110,7 @@ pub(super) fn component_property_rows(
                 },
             )
         };
-        let row = ui_common::render_property_row_runtime(
+        let row = ui_common::render_limited_property_row(
             property_state,
             "world",
             &editor_key,
@@ -118,6 +118,7 @@ pub(super) fn component_property_rows(
             &prop.display_name,
             prop.name,
             prop.type_info,
+            prop.limits,
             value.as_ref(),
             write_back,
             window,

@@ -204,28 +204,8 @@ fn switch_over(ctx: &Context<'_>, plan: &Plan, ignored: Option<&str>) -> Result<
         write_files(plan)
     })();
 
-    if result.is_err() {
-        if let Some((folder, slot)) = retired {
-            if let Err(error) = virtual_fs::rename(&slot, &folder) {
-                tracing::error!(
-                    "{} could not be put back, it is at {}: {error:#}",
-                    folder.display(),
-                    slot.display()
-                );
-            }
-        }
-        for (place, aside) in moved.into_iter().rev() {
-            if virtual_fs::is_dir(&place) {
-                let _ = virtual_fs::delete_path(&place);
-            }
-            if let Some(aside) = aside {
-                let _ = virtual_fs::rename(&aside, &place);
-            }
-        }
-        if virtual_fs::is_dir(&staging) {
-            let _ = virtual_fs::delete_path(&staging);
-        }
-        return result;
+    if let Err(error) = result {
+        return Err(undo(error, retired, moved, &staging));
     }
     let keep = plan
         .lock
@@ -239,11 +219,56 @@ fn switch_over(ctx: &Context<'_>, plan: &Plan, ignored: Option<&str>) -> Result<
     // outside the project.
     for package in plan.lock.packages.iter().filter(|p| p.path.is_none()) {
         let folder = root.join(package.folder_name());
-        if let Err(error) = trust::record(ctx.remotes.cache(), &folder, &package.sha256) {
+        if let Err(error) = trust::record(ctx.remotes.cache(), &folder, package) {
             tracing::warn!("{} will not be shown until restored: {error}", package.id);
         }
     }
     Ok(())
+}
+
+/// Put the folders back that were moved before `error`: `retired` as (its
+/// place, where it is), `moved` as (its place, where the old one is).
+fn undo(
+    error: Error,
+    retired: Option<(PathBuf, PathBuf)>,
+    moved: Vec<(PathBuf, Option<PathBuf>)>,
+    staging: &Path,
+) -> Error {
+    let mut lost = Vec::new();
+    if let Some((folder, slot)) = retired {
+        lost.extend(put_back(&slot, &folder));
+    }
+    // The old folders are in the staging folder, which has to stay when one of
+    // them could not be put back: it is the only copy.
+    let mut keep_staging = false;
+    for (place, aside) in moved.into_iter().rev() {
+        if virtual_fs::is_dir(&place) {
+            let _ = virtual_fs::delete_path(&place);
+        }
+        if let Some(failed) = aside.and_then(|aside| put_back(&aside, &place)) {
+            keep_staging = true;
+            lost.push(failed);
+        }
+    }
+    if !keep_staging && virtual_fs::is_dir(staging) {
+        let _ = virtual_fs::delete_path(staging);
+    }
+    if lost.is_empty() {
+        return error;
+    }
+    Error::Disk(format!("{error}. {}", lost.join(". ")))
+}
+
+/// Move a folder back to `place`. If that fails, says where it still is.
+fn put_back(aside: &Path, place: &Path) -> Option<String> {
+    let error = virtual_fs::rename(aside, place).err()?;
+    let failed = format!(
+        "{} could not be put back, it is at {}: {error:#}",
+        place.display(),
+        aside.display()
+    );
+    tracing::error!("{failed}");
+    Some(failed)
 }
 
 /// An unused place in `.pulsar/trash/packages` for the folder at `path`.
@@ -370,4 +395,54 @@ pub fn restore(ctx: &Context<'_>, project: &Path, locked: bool) -> Result<Plan> 
     let plan = plan_restore(ctx, project, locked)?;
     apply(ctx, &plan)?;
     Ok(plan)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_folder_that_cannot_be_put_back_is_kept_and_named() {
+        let temp = tempfile::tempdir().unwrap();
+        let staging = temp.path().join("staging");
+        let old = |name: &str| {
+            let folder = staging.join(name);
+            virtual_fs::create_dir_all(&folder).unwrap();
+            virtual_fs::save_file(&folder.join("data.txt"), name.as_bytes()).unwrap();
+            folder
+        };
+        let returned = (temp.path().join("fine"), Some(old("old-fine")));
+        // Its parent folder is gone, so nothing can be moved there.
+        let stuck = (temp.path().join("gone/pack"), Some(old("old-pack")));
+
+        let error = undo(
+            Error::Refused("no".into()),
+            None,
+            vec![returned.clone(), stuck.clone()],
+            &staging,
+        )
+        .to_string();
+
+        for part in ["no", "gone", "old-pack"] {
+            assert!(error.contains(part), "{error}");
+        }
+        assert!(!error.contains("old-fine"), "{error}");
+        assert!(virtual_fs::is_file(&returned.0.join("data.txt")));
+        assert!(virtual_fs::is_file(&stuck.1.unwrap().join("data.txt")));
+    }
+
+    #[test]
+    fn an_undo_that_works_keeps_the_error_and_leaves_no_staging() {
+        let temp = tempfile::tempdir().unwrap();
+        let staging = temp.path().join("staging");
+        virtual_fs::create_dir_all(&staging.join("old")).unwrap();
+        let place = temp.path().join("pack");
+        virtual_fs::create_dir_all(&place).unwrap();
+        let moved = vec![(place.clone(), Some(staging.join("old")))];
+        assert!(matches!(
+            undo(Error::Cancelled, None, moved, &staging),
+            Error::Cancelled
+        ));
+        assert!(virtual_fs::is_dir(&place) && !virtual_fs::is_dir(&staging));
+    }
 }

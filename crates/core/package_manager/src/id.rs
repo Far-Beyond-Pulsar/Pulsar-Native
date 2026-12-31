@@ -135,6 +135,18 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_commit_is_forty_lower_case_hex_digits() {
+        let commit = "0123456789abcdef0123456789abcdef01234567";
+        assert!(is_commit(commit));
+        let (long, short) = (format!("{commit}0"), &commit[1..]);
+        let (upper, other) = (commit.to_uppercase(), commit.replace('f', "g"));
+        let below = commit.replace('a', "`");
+        for text in ["", "main", &long, short, &upper, &other, &below] {
+            assert!(!is_commit(text), "{text:?}");
+        }
+    }
+
+    #[test]
     fn ids_that_could_leave_their_folder_are_refused() {
         for id in [
             "",

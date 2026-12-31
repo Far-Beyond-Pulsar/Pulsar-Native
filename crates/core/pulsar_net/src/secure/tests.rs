@@ -216,6 +216,38 @@ fn credentials_bind_a_participant_and_revoking_one_leaves_the_rest() {
 }
 
 #[test]
+fn revoking_a_name_revokes_each_of_its_credentials_and_no_other() {
+    let roster = Roster::new(None);
+    let bobs = [roster.issue("bob").unwrap(), roster.issue("bob").unwrap()];
+    let ann = roster.issue("ann").unwrap();
+    assert_eq!(roster.revoke_name("carol"), 0);
+    assert!(roster.revoke(Secret::parse(&bobs[0]).id));
+    assert_eq!(roster.revoke_name("bob"), 1, "the other one was already");
+    assert_eq!(roster.revoke_name("bob"), 0);
+    for bob in &bobs {
+        assert_eq!(pair(bob, &roster).err(), Some(SecureError::Unknown));
+    }
+    assert!(pair(&ann, &roster).is_ok());
+    let revoked: Vec<_> = roster.list().into_iter().filter(|it| it.2).collect();
+    assert!(revoked.len() == 2 && revoked.iter().all(|it| it.1 == "bob"));
+}
+
+/// Both ends work them out with the same code, so only this notices when what
+/// they sign stops saying who signs, in which exchange and in answer to what.
+#[test]
+fn a_proof_says_whose_it_is_and_of_which_exchange() {
+    let exchange = [7; 32];
+    assert_eq!(
+        client_proof_msg(&exchange),
+        [&b"client"[..], &[7; 32]].concat()
+    );
+    assert_eq!(
+        server_proof_msg(&exchange, b"proof"),
+        [&b"server"[..], &[7; 32], b"proof"].concat()
+    );
+}
+
+#[test]
 fn revoked_during_the_handshake_is_refused_at_the_last_step() {
     let roster = Roster::new(None);
     let cred = roster.issue("eve").unwrap();

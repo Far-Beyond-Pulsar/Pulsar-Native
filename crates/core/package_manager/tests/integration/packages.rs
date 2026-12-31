@@ -506,6 +506,40 @@ fn a_store_that_came_with_the_project_is_not_shown_until_it_is_verified() {
     assert_eq!(data, "one");
 }
 
+/// A person decides about a package's code by the repository and commit they
+/// are shown, so files verified as one repository's are not shown as another's.
+#[test]
+fn a_lock_cannot_say_that_verified_files_are_from_elsewhere() {
+    let world = World::new();
+    world.package("pack", "1.0.0", "one", "");
+    world.add("pack", None).unwrap();
+    let ready = || status(&world.cache(), &world.project()).unwrap() == Status::Ready;
+    assert!(ready());
+
+    let (lock, listed) = (world.text("Pulsar.lock"), world.text("Pulsar.toml"));
+    let write = |name: &str, text: &str| std::fs::write(world.project().join(name), text).unwrap();
+    let elsewhere = |text: &str| text.replace("acme/pack", "trusted/pack");
+    assert_ne!(elsewhere(&lock), lock);
+    write("Pulsar.lock", &elsewhere(&lock));
+    write("Pulsar.toml", &elsewhere(&listed));
+    assert_eq!(
+        status(&world.cache(), &world.project()).unwrap(),
+        Status::Missing(vec!["acme.pack".into()])
+    );
+    assert!(package_manager::installed(&world.cache(), &world.project())
+        .unwrap()
+        .is_empty());
+    // That repository does not have the commit, so restoring does not help.
+    assert!(world
+        .with(|ctx| restore(ctx, &world.project(), true))
+        .is_err());
+
+    // GitHub ignores case, so this is the same place.
+    write("Pulsar.lock", &lock.replace("acme/pack", "Acme/Pack"));
+    write("Pulsar.toml", &listed);
+    assert!(ready());
+}
+
 #[test]
 fn a_lock_cannot_move_a_dependency_or_misstate_a_size() {
     let world = World::new();
@@ -578,6 +612,57 @@ fn links_where_the_engine_writes_are_refused() {
         );
         assert_eq!(std::fs::read_to_string(&outside).unwrap(), "secret");
     }
+}
+
+/// A package being written is written to, so a link must not lead out of the
+/// project: not where one is made or copied to, and not in one that is there.
+#[cfg(unix)]
+#[test]
+fn a_package_of_the_project_is_not_reached_through_a_link() {
+    use std::os::unix::fs::symlink;
+    let world = World::new();
+    let project = world.project();
+    world.package("rocks", "1.0.0", "one", "");
+    world.add("rocks", None).unwrap();
+    let outside = world.temp.path().join("outside");
+    std::fs::create_dir_all(&outside).unwrap();
+    symlink(&outside, project.join("packages")).unwrap();
+    let before = world.snapshot();
+    for refused in [
+        world.with(|ctx| new_in_project(ctx, &project, "me.kit")),
+        world.with(|ctx| edit_in_project(ctx, &project, "acme.rocks")),
+    ] {
+        assert!(matches!(refused, Err(Error::Refused(_))), "{refused:?}");
+    }
+    assert_eq!(world.snapshot(), before);
+    assert_eq!(std::fs::read_dir(&outside).unwrap().count(), 0);
+
+    // One that was made here, and whose content then became a link.
+    std::fs::remove_file(project.join("packages")).unwrap();
+    world
+        .with(|ctx| new_in_project(ctx, &project, "me.kit"))
+        .unwrap();
+    let content = project.join("packages/me.kit/content");
+    std::fs::rename(&content, outside.join("content")).unwrap();
+    symlink(outside.join("content"), &content).unwrap();
+    let refused = world.with(|ctx| restore(ctx, &project, true));
+    assert!(matches!(refused, Err(Error::Refused(_))), "{refused:?}");
+}
+
+#[test]
+fn an_install_trims_the_cache_of_downloads() {
+    let world = World::new();
+    world.package("rocks", "1.0.0", "one", "");
+    std::fs::create_dir_all(world.cache()).unwrap();
+    let long_ago = std::time::SystemTime::now() - std::time::Duration::from_secs(3 * 86400);
+    // More than the 512 downloads that are kept.
+    for number in 0..520 {
+        let file = std::fs::File::create(world.cache().join(format!("old-{number}"))).unwrap();
+        file.set_modified(long_ago).unwrap();
+    }
+    world.add("rocks", None).unwrap();
+    assert_eq!(std::fs::read_dir(world.cache()).unwrap().count(), 512);
+    assert_eq!(world.data("rocks"), "one");
 }
 
 /// What the window lists and previews: the files before anything changes, a

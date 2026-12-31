@@ -79,7 +79,7 @@ impl Server {
         }
         // The gateway has players this server does not know of: those with no
         // body, or with one elsewhere.
-        let is_heard = self.counts().0 > 0;
+        let is_heard = self.has_players;
         if is_heard || self.zone {
             let anew = !std::mem::replace(&mut self.told_states, true);
             // Zones keep no match together: say nothing rather than complain.
@@ -89,6 +89,7 @@ impl Server {
             news.states = states::news(world, anew, |state| {
                 is_same_everywhere(state) || (is_heard && Some(state) != unsaid)
             });
+            news.states.pieces.append(&mut self.scenery.news);
         } else {
             self.told_states = false;
         }
@@ -96,7 +97,7 @@ impl Server {
             // The other zones would not have the rest, nor who comes from them.
             let pieces = &mut news.states.pieces;
             let all = pieces.len();
-            pieces.retain(|piece| is_same_everywhere(&piece.state));
+            pieces.retain(|(piece, _)| is_same_everywhere(&piece.state));
             if pieces.len() < all && !std::mem::replace(&mut self.said_no_states, true) {
                 tracing::error!(
                     "Players of a world in zones do not see what is simulated for all of it"

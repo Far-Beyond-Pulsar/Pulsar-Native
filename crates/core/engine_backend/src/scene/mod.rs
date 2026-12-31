@@ -14,6 +14,7 @@
 /// The geometry of a file a component names.
 pub mod asset_geometry;
 mod camera_shots;
+pub mod debug_tables;
 mod level_part;
 pub mod level_view;
 mod load_budget;

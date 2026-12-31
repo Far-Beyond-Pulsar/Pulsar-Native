@@ -20,6 +20,8 @@ pulsar_pie_abi = { workspace = true }
 
 # `#[pulsar::class]` (src/class.rs).
 pulsar_macros = { workspace = true }
+# The class a new `.rs` file in `src/` starts with (src/class.rs).
+pulsar_language = { workspace = true }
 
 # Profiling + logging
 profiling   = { workspace = true }
@@ -41,10 +43,10 @@ pulsar_reflection = { workspace = true }
 pulsar_world_registry = { workspace = true }
 
 # Multiplayer (src/net).
-pulsar_net = { path = "../pulsar_net" }
+pulsar_net = { workspace = true }
 # Services that bring players together, which plugins bring (src/net/online.rs).
 pulsar_sessions = { workspace = true }
-pulsar_state_sync = { path = "../pulsar_state_sync" }
+pulsar_state_sync = { workspace = true }
 # Where a dedicated server keeps its world (src/save/keep.rs).
 pulsar_world_store = { path = "../pulsar_world_store" }
 # Whether the user allowed the libraries in the project's native/ folder.
@@ -154,8 +156,6 @@ workspace = true
 [dev-dependencies]
 # The engine's four roles, as the gameplay plugin registers them in a game.
 pulsar_traits = { workspace = true, features = ["test-roles"] }
-# A test language claims the Blueprint class marker in the unit tests (#2021).
-pulsar_language = { workspace = true }
 # Drift guard (#652): the reference actor mirrors the exporter's emitted shape and
 # must keep compiling against the pinned crates; tempfile serves the
 # end-to-end generated-project cargo check (tests/generated_project_compiles).

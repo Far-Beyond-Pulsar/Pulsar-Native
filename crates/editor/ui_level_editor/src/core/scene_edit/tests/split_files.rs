@@ -103,7 +103,7 @@ fn an_edit_writes_the_files_of_what_it_changed() {
         .filter(|file| after.contains(file))
         .count();
     assert_eq!(same, 3);
-    assert!(reparent_object(world, &mill, Some(new)));
+    assert!(reparent_object(world, &mill, Some(new)).is_some());
     save(world, &path);
 
     let mut again = new_scene();

@@ -40,6 +40,7 @@
 //! | [`GameSaved`] / [`GameLoaded`] | global | the tick loop, when a save is on disk or failed / the script driver, when a saved game is back (the tick loop when it failed) |
 //! | [`LanguageChanged`] | global | the tick loop, when a script chose another language |
 //! | [`SessionStarted`] / [`SessionEnded`] | global | the tick loop, when a multiplayer session this game asked for began or failed / is over |
+//! | [`ServerAnswered`] | global | the tick loop, when a server asked about itself answered or did not |
 //! | [`JoinCodeChanged`] | global | the tick loop, when players can join the game hosted here by a code, or no longer |
 //! | [`GamesFound`] | global | the tick loop, when a search for games is answered |
 //! | [`InvitationAccepted`] | global | the tick loop, when the player accepted an invitation outside the game |
@@ -357,6 +358,9 @@ pub struct GameLoaded {
 pub struct SessionStarted {
     pub hosting: bool,
     pub error: String,
+    /// What kind of thing went wrong (`pulsar_game::net::FailureKind::word`),
+    /// empty when nothing did.
+    pub kind: String,
 }
 
 /// Players who don't know its address can join the game hosted here by giving
@@ -378,6 +382,24 @@ pub struct GamesFound {
     pub error: String,
 }
 
+/// The server at `address` answered a question about itself, or did not:
+/// `error` says why, and is empty when it did. `compatible` is whether this
+/// build can play with it. `version` is the server's build, empty when it says
+/// none.
+#[pulsar_event(dynamic, name = "ServerAnswered", crate = gamma)]
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct ServerAnswered {
+    pub address: String,
+    pub game: String,
+    pub version: String,
+    pub compatible: bool,
+    pub players: i64,
+    pub max_players: i64,
+    pub password: bool,
+    pub ping_ms: i64,
+    pub error: String,
+}
+
 /// The player accepted an invitation outside the game. The game decides when to
 /// give `address` to Join Game.
 #[pulsar_event(dynamic, name = "InvitationAccepted", crate = gamma)]
@@ -392,6 +414,9 @@ pub struct InvitationAccepted {
 #[derive(Clone, Debug, PartialEq)]
 pub struct SessionEnded {
     pub reason: String,
+    /// What kind of thing ended it (`pulsar_game::net::FailureKind::word`),
+    /// empty when this game left.
+    pub kind: String,
 }
 
 /// A mouse button went down on something that takes the pointer for itself
@@ -519,6 +544,7 @@ pub fn builtin_events() -> Vec<(EventDescriptor, EventCategory)> {
         d::<JoinCodeChanged>(C::Lifecycle),
         d::<GamesFound>(C::Lifecycle),
         d::<InvitationAccepted>(C::Lifecycle),
+        d::<ServerAnswered>(C::Lifecycle),
     ]
 }
 
@@ -536,8 +562,9 @@ mod tests {
         // ControllerChanged, the two of players who come and go (PlayerJoined,
         // PlayerLeft), TraitReplied, SessionStarted, SessionEnded and
         // JoinCodeChanged, GamesFound, InvitationAccepted, LanguageChanged and TextTyped,
-        // MatchPhaseChanged, and the three of fingers and VirtualKey.
-        assert_eq!(events.len(), 42);
+        // MatchPhaseChanged, the three of fingers and VirtualKey, and
+        // ServerAnswered.
+        assert_eq!(events.len(), 43);
         let hit = &events.iter().find(|(d, _)| d.name == "Hit").unwrap().0;
         assert_eq!(hit.id, Hit::stable_type_id());
         assert_eq!(
