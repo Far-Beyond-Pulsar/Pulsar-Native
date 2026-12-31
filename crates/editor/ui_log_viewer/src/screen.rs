@@ -4,7 +4,6 @@ use gpui::*;
 use ui::{dock::DockItem, h_flex, v_flex, workspace::Workspace, ActiveTheme, TitleBar};
 
 use crate::components::{log_drawer, panels};
-use crate::utils::memory_tracking::{create_memory_tracker, SharedMemoryTracker};
 use crate::utils::performance_metrics::{create_shared_metrics, SharedPerformanceMetrics};
 use crate::utils::system_info::{create_shared_info, SharedSystemInfo};
 
@@ -15,7 +14,6 @@ pub struct MissionControlPanel {
     pub(crate) workspace: Option<Entity<Workspace>>,
     pub(crate) metrics: SharedPerformanceMetrics,
     pub(crate) system_info: SharedSystemInfo,
-    pub(crate) memory_tracker: SharedMemoryTracker,
     pub(crate) _metrics_task: Option<Task<()>>,
 }
 
@@ -27,7 +25,6 @@ impl MissionControlPanel {
         // Start with empty/placeholder state — no blocking sysinfo calls on the main thread.
         let metrics = create_shared_metrics();
         let system_info = create_shared_info();
-        let memory_tracker = create_memory_tracker();
 
         // Populate sysinfo data on the background executor so it never blocks the UI.
         let metrics_bg = metrics.clone();
@@ -54,7 +51,6 @@ impl MissionControlPanel {
             workspace: None,
             metrics,
             system_info,
-            memory_tracker,
             _metrics_task: None,
         }
     }
@@ -104,7 +100,6 @@ impl MissionControlPanel {
         let log_drawer = self.log_drawer.clone();
         let metrics = self.metrics.clone();
         let system_info = self.system_info.clone();
-        let memory_tracker = self.memory_tracker.clone();
 
         workspace.update(cx, |workspace, cx| {
             let dock_area = workspace.dock_area().downgrade();
@@ -116,7 +111,7 @@ impl MissionControlPanel {
 
             // Create memory breakdown panel for center
             let memory_panel = cx.new(|cx| {
-                panels::MemoryBreakdownPanel::new(memory_tracker.clone(), metrics.clone(), cx)
+                panels::MemoryBreakdownPanel::new(metrics.clone(), cx)
             });
 
             // Create advanced metrics panel for center

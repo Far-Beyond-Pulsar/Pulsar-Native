@@ -3,9 +3,7 @@
 use std::time::Duration;
 
 use helio_textures::cooked_texture::TextureUse;
-use helio_textures::texture_assets::{
-    TEXTURE_ASSET_KIND, needed_texture, texture_source_for_file,
-};
+use helio_textures::texture_assets::{TEXTURE_ASSET_KIND, needed_texture, texture_source_for_file};
 use pulsar_scenedb::{
     AssetId, AssetView, SceneStore, World, load_budget_use, register_binding, set_load_budget,
 };

@@ -27,6 +27,7 @@ members = [
     "plugins/vendor/ai/providers/gemini",
     "plugins/vendor/ai/providers/github_copilot",
     "plugins/vendor/ai/providers/openai",
+    "plugins/vendor/ai/providers/openai_wire",
     "plugins/vendor/ai/providers/opencode",
     "plugins/vendor/ai/providers/vertex_ai",
     # The Blueprint plugin's graph -> script module compiler.
@@ -799,6 +800,7 @@ agent_provider_demo_random = { path = "plugins/vendor/ai/providers/demo_random" 
 agent_provider_docker_model_runner = { path = "plugins/vendor/ai/providers/docker_model_runner" }
 agent_provider_gemini = { path = "plugins/vendor/ai/providers/gemini" }
 agent_provider_github_copilot = { path = "plugins/vendor/ai/providers/github_copilot" }
+agent_openai_wire = { path = "plugins/vendor/ai/providers/openai_wire" }
 agent_provider_openai = { path = "plugins/vendor/ai/providers/openai" }
 agent_provider_opencode = { path = "plugins/vendor/ai/providers/opencode" }
 agent_provider_vertex_ai = { path = "plugins/vendor/ai/providers/vertex_ai" }
@@ -1036,6 +1038,7 @@ intel_tex_2 = "0.5"
 js-sys = "0.3"
 jsonwebtoken = { version = "12.0", default-features = false }
 libc = "0.2"
+libm = "0.2.16"
 markdown = "1.0.0"
 markup5ever_rcdom = "0.39"
 ndk-context = "0.1"
@@ -1098,6 +1101,7 @@ itertools = "0.15.0"
 rapier3d = { version = "0.35.0", features = ["simd8"] }
 rapier2d = { version = "0.35.0" }
 sysuri = "0.4.0"
+url = "2.5"
 urlencoding = "2.1.3"
 ropey = { version = "=2.0.0-beta.1", features = ["metric_utf16", "metric_lines_lf"] }
 

@@ -200,6 +200,7 @@ helio-light-host = { workspace = true }
 helio-mesh-host = { workspace = true }
 bytemuck = { workspace = true, features = ["derive"] }
 helio_component = { workspace = true }
+helio_textures = { workspace = true }
 plugin_editor_api = { workspace = true, features = ["editor"] }
 # The absent meshes: no model importer, no skinned access.
 asset_import = { workspace = true }

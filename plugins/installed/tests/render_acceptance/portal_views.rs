@@ -332,7 +332,7 @@ fn a_mesh_in_front_covers_a_portal_and_one_behind_it_is_hidden() {
     };
     // Nearer than the content, so that it would win by depth.
     let back = Place {
-        at: [-0.5 * r, 0.0, -1.0 * r],
+        at: [-0.5 * r, 0.0, -r],
         turn: 0.0,
         scale: [0.5; 3],
     };

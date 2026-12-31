@@ -23,9 +23,7 @@ pub use utils::large_allocs::{
     build_snapshot as large_allocation_snapshot, LargeGroup, LargeSnapshot,
 };
 pub use utils::live_logs::{publish_live_log, publish_live_log_in_task, subscribe_live_logs};
-pub use utils::memory_tracking::{
-    create_memory_tracker, MemoryCategory, MemoryStatsSnapshot, MemoryTracker, SharedMemoryTracker,
-};
+pub use utils::memory_tracking::MemoryCategory;
 pub use utils::performance_metrics::{
     create_shared_metrics, PerformanceMetrics, SharedPerformanceMetrics,
 };
@@ -33,7 +31,6 @@ pub use utils::system_info::{create_shared_info, SharedSystemInfo, SystemInfo};
 pub use utils::tracking_allocator::{
     disable_tracking, enable_tracking, is_tracking_active, MemoryCategoryGuard, TrackingAllocator,
 };
-pub use utils::type_tracking::{AllocationSite, TYPE_TRACKER};
 
 pub use screen::LogViewerWindow;
 
