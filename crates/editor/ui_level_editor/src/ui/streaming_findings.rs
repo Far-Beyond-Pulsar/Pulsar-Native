@@ -79,6 +79,20 @@ impl Drop for StreamingFindings {
     }
 }
 
+/// A button that selects the objects `ids` of `level`, for what `key` is about.
+pub(super) fn select_objects(level: &Path, key: &str, ids: Vec<String>) -> Action {
+    // Its id says what it selects, so other objects replace it.
+    let mut hasher = DefaultHasher::new();
+    ids.hash(&mut hasher);
+    let id = format!("select|{}|{key}|{}", level.display(), hasher.finish());
+    let level = level.to_path_buf();
+    Action::Run(Callback::new(id, move || {
+        *ASKED
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some((level.clone(), ids.clone()));
+    }))
+}
+
 fn source(level: &Path) -> String {
     format!("Level streaming#{}", level.display())
 }
@@ -151,22 +165,7 @@ fn findings(path: &Path, level: &PreparedLevelFile, report: &StreamingReport) ->
         .into_iter()
         .map(|group| {
             let (key, cause, advice) = describe(&group.reason, name);
-            let causes = group.causes.clone();
-            // The button's id says what it selects, so new causes replace it.
-            let mut hasher = DefaultHasher::new();
-            causes.hash(&mut hasher);
-            let id = format!(
-                "streaming-select|{}|{key}|{}",
-                path.display(),
-                hasher.finish()
-            );
-            let level_path = path.to_path_buf();
-            let select = Callback::new(id, move || {
-                *ASKED
-                    .lock()
-                    .unwrap_or_else(|poisoned| poisoned.into_inner()) =
-                    Some((level_path.clone(), causes.clone()));
-            });
+            let select = select_objects(path, &key, group.causes.clone());
             Finding::new(
                 key,
                 Category::Performance,
@@ -176,7 +175,7 @@ fn findings(path: &Path, level: &PreparedLevelFile, report: &StreamingReport) ->
             .detail(format!("{advice} Counted in the level as last saved."))
             .subject(subject.clone())
             .metric(counted(group.objects))
-            .action("Select these objects", Action::Run(select))
+            .action("Select these objects", select)
         })
         .collect();
     if !rest.is_empty() {
