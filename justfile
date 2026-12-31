@@ -243,6 +243,10 @@ test-crate-release name *args:
 clippy:
     bash scripts/clippy.sh
 
+# Lint or test one plugin as its own CI does: `just plugin-ci lint fog`.
+plugin-ci task plugin:
+    bash scripts/plugin-ci.sh {{task}} plugins/vendor/{{plugin}}
+
 # Lint the submodules' crates too.
 clippy-all:
     bash scripts/clippy.sh --all

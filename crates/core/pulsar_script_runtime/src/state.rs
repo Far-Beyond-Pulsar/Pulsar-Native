@@ -689,7 +689,7 @@ impl ScriptRuntime {
 
 /// Whether a saved game leaves this variable out: the class said so, or the
 /// host binds it (a component slot).
-fn left_out(module: &Module, index: usize, variable: &Variable) -> bool {
+pub(crate) fn left_out(module: &Module, index: usize, variable: &Variable) -> bool {
     variable.name.starts_with("__") || module.unsaved.iter().any(|&i| i as usize == index)
 }
 
