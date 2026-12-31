@@ -11,9 +11,9 @@
 //! - Tools with no declared classification are treated as Mutating (ask).
 //! - Approval rules are remembered per tool name in
 //!   `.pulsar/agent_permissions.json` (`{ "allow": [...], "deny": [...] }`).
-//! - Router tools (`call_plugin_tool`, `execute_plugin_tool`) are classified by
-//!   the plugin tool they route to, so approving one review-gated edit does not
-//!   blanket-approve every plugin capability.
+//! - The router tool (`call_plugin_tool`) is classified by the plugin tool it
+//!   routes to, so approving one review-gated edit does not blanket-approve
+//!   every plugin capability.
 //! - "Runs without approval" is not "changes nothing". Plan mode and subagents
 //!   use [`is_read_only`], a separate positive mark, never [`ToolRisk`].
 //! - A few tools ([`always_asks`]) ask every time; no allow rule covers them.
@@ -148,9 +148,9 @@ pub fn always_asks(name: &str) -> bool {
 }
 
 /// The curated classification of every tool the engine registers itself.
-/// Names not listed here are Mutating (ask) — see [`risk_for`]. Router tools
-/// (`call_plugin_tool`, `execute_plugin_tool`) are deliberately absent: their
-/// risk is resolved through [`effective_tool`] before this table is consulted.
+/// Names not listed here are Mutating (ask) — see [`risk_for`]. The router tool
+/// `call_plugin_tool` is deliberately absent: its risk is resolved through
+/// [`effective_tool`] before this table is consulted.
 fn curated_risk(name: &str) -> Option<ToolRisk> {
     let read_only = |names: &[&str]| names.contains(&name).then_some(ToolRisk::ReadOnly);
 
@@ -344,7 +344,7 @@ pub fn risk_for(tool_name: &str) -> ToolRisk {
 /// every plugin tool, so the routed name replaces it. A router call with no
 /// resolvable target keeps its own name and therefore asks (unknown ⇒ Mutating).
 pub fn effective_tool(name: &str, args: &Value) -> String {
-    if matches!(name, "call_plugin_tool" | "execute_plugin_tool") {
+    if name == "call_plugin_tool" {
         if let Some(target) = args
             .get("tool_name")
             .and_then(Value::as_str)
@@ -538,12 +538,7 @@ mod tests {
             assert!(!is_read_only(name), "{name}");
         }
         // Unmarked, unknown and routers are denied by default.
-        for name in [
-            "git_commit",
-            "some_plugin_tool",
-            "call_plugin_tool",
-            "execute_plugin_tool",
-        ] {
+        for name in ["git_commit", "some_plugin_tool", "call_plugin_tool"] {
             assert!(!is_read_only(name), "{name}");
         }
         // Whatever is marked must be a curated tool that runs without approval.
@@ -623,7 +618,7 @@ mod tests {
             .definitions()
             .into_iter()
             .map(|def| def.name)
-            .filter(|name| !matches!(name.as_str(), "call_plugin_tool" | "execute_plugin_tool"))
+            .filter(|name| name != "call_plugin_tool")
             .filter(|name| curated_risk(name).is_none())
             .collect();
         assert!(

@@ -101,7 +101,7 @@ pub enum ClientMessage {
         peer_id: String,
         tree_json: String,
     },
-    /// Legacy file-based messages
+    /// Single-file transfer: ask the host for one file
     RequestFile {
         session_id: String,
         peer_id: String,
@@ -251,7 +251,7 @@ pub enum ServerMessage {
         from_peer_id: String,
         tree_json: String,
     },
-    /// Legacy file messages
+    /// Single-file transfer: one file, in chunks
     RequestFile {
         session_id: String,
         from_peer_id: String,
