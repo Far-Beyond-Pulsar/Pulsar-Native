@@ -51,7 +51,7 @@ impl AssetQuery {
 
     /// Common raster and GPU texture formats offered by the texture picker.
     pub fn texture_images() -> Vec<Self> {
-        // What `helio_component::image_files` reads, and so also what the
+        // What `helio_textures::image_files` reads, and so also what the
         // importers bring in.
         [
             "png", "jpg", "jpeg", "webp", "tga", "bmp", "gif", "tif", "tiff", "dds",

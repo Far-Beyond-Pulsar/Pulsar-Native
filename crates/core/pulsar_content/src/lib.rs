@@ -71,7 +71,7 @@ pub use root::{
     EDITOR_RUN_ENV, PROJECT_ROOT_ENV,
 };
 /// Where a game holds what the project says of single textures, content-relative
-/// (`helio_component::texture_groups::OVERRIDES_FILE`, whose crate this one does
+/// (`helio_textures::texture_groups::OVERRIDES_FILE`, whose crate this one does
 /// not know).
 pub const TEXTURE_OVERRIDES_FILE: &str = ".pulsar/texture_groups.json";
 
