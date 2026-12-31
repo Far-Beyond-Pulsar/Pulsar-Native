@@ -51,3 +51,6 @@ windows = { workspace = true, features = ["Win32_Graphics_Dxgi"] }
 
 [lints]
 workspace = true
+
+[dev-dependencies]
+tempfile = { workspace = true }

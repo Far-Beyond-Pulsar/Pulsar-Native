@@ -94,6 +94,7 @@ mod toml_version;
 pub mod plugin_settings;
 pub mod settings;
 pub mod settings_defaults;
+pub mod unreadable_settings;
 
 pub use discord::DiscordPresence;
 pub use pulsar_auth::AuthProfile;
