@@ -87,6 +87,12 @@ pub struct RulesState {
     pub phase_seconds: Option<f64>,
 }
 
+/// The object whose script `script` is
+/// ([`instance_id_for`](crate::scripting::instance_id_for)).
+pub(crate) fn object_of(script: &str) -> &str {
+    script.split_once("::").map_or(script, |(object, _)| object)
+}
+
 impl SaveData {
     /// Every text in it: whatever object it speaks of, by id, is among them,
     /// wherever a component or a variable holds the id.
@@ -106,7 +112,9 @@ impl SaveData {
                 Value::Null | Value::Bool(_) | Value::Number(_) => {}
             }
         }
-        let mut found = HashSet::new();
+        // A script is named by its object, which may be all a save says of it.
+        let scripts = self.scripts.keys().map(|script| object_of(script));
+        let mut found: HashSet<String> = scripts.map(str::to_owned).collect();
         match serde_json::to_value(self) {
             Ok(value) => read(value, &mut found),
             // It was read from JSON.
