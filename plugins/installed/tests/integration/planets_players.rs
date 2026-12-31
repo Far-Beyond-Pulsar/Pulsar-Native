@@ -2,7 +2,7 @@
 //! network and with real physics: their own characters are where the server has
 //! them, and each sees the other there.
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use engine_backend::scene::lock::SceneLockExt as _;
 use glam::DVec3;
@@ -18,6 +18,8 @@ use crate::common::blueprint_game::{package_loose, write};
 use crate::common::session::session;
 
 const PLAYERS: usize = 2;
+/// How fast a character walks, in metres a second.
+const WALKS: f64 = 4.0;
 
 /// Where machine `game` has the character of `player`, seen from its planet.
 fn place(session: &Session, game: usize, player: usize) -> DVec3 {
@@ -81,18 +83,21 @@ fn players_walk_on_a_planet_in_flight() {
     }
     let mut farthest = 0.0_f64;
     let mut last = [1, 2].map(|player| place(&session, 3 - player, player));
+    let mut then = Instant::now();
     for tick in 0..120 {
         session.tick();
+        // A tick of a busy machine is a long one.
+        let took = std::mem::replace(&mut then, Instant::now()).elapsed();
         for (player, last) in (1..).zip(&mut last) {
             let now = place(&session, 3 - player, player);
             if tick > 30 {
-                farthest = farthest.max(now.distance(*last));
+                farthest = farthest.max(now.distance(*last) - WALKS * took.as_secs_f64());
             }
             *last = now;
         }
     }
     let after = session.corrections();
-    eprintln!("corrections {corrected:?} {after:?}, farthest in one tick {farthest}");
+    eprintln!("corrections {corrected:?} {after:?}, {farthest} m too far in one tick");
     for player in 1..=PLAYERS {
         session.set_variable(player, "forward", Script::Float(0.0));
     }
@@ -112,7 +117,7 @@ fn players_walk_on_a_planet_in_flight() {
         }
     }
     // Others are seen to walk evenly, and nobody is set back while they do.
-    assert!(farthest < 0.3, "{farthest} m in a tick");
+    assert!(farthest < 0.2, "{farthest} m too far in a tick");
     assert_eq!(corrected[0], after[0]);
     // Player 2 steps off the crate, which gives way a little otherwise here than
     // there.
