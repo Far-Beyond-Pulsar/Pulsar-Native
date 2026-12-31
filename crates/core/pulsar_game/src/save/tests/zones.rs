@@ -341,6 +341,32 @@ fn what_the_next_zone_cannot_read_is_not_lost() {
     }
 }
 
+/// What would go to a zone that is gone for long stays in the world once much
+/// waits for that zone, and goes on by itself when it is back.
+#[test]
+fn what_goes_to_a_zone_that_is_gone_stays_when_much_waits_for_it() {
+    let mut land = Land::new(land_project(3));
+    land.game(0).limit_parcels(1);
+    land.crash(2);
+    land.put(0, "npc0", INSIDE[2].1);
+    land.until(|land| !land.has(0, "npc0"));
+    land.put(0, "npc1", INSIDE[2].1);
+    land.rest();
+    assert!(land.has(0, "npc1"), "it plays on where it was");
+    assert_eq!(land.game(0).parcels_waiting(), 1);
+    // Others still come and go.
+    land.put(0, "npc2", INSIDE[1].1);
+    land.until(|land| land.has(1, "npc2"));
+
+    land.start(2);
+    let keep_all = |land: &mut Land| (0..3).for_each(|zone| keep(land.game(zone)));
+    land.until(|land| {
+        keep_all(land);
+        land.has(2, "npc0") && land.has(2, "npc1")
+    });
+    assert!(!land.has(0, "npc0") && !land.has(0, "npc1"));
+}
+
 #[test]
 fn a_level_is_shared_out() {
     let mut land = Land::new(land_project(2));
