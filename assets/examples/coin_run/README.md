@@ -24,7 +24,8 @@ and loads from three slots, and the title menu loads them too. Each slot shows w
 was saved, and saving over a save asks first. In the editor's
 **Play** the saves are in `.pulsar/saves/` of the project.
 
-**Options** changes the window, vsync, the frame rate cap, upscaling and bloom.
+**Options** changes the window, vsync, the frame rate cap, upscaling, bloom, the
+look speed and whether looking up and down is inverted.
 **Back** saves the choices. In the editor's **Play** the menu shows what you
 pick, but the window and the quality stay as your project has them. Use
 **Build & Run** to see them change.
