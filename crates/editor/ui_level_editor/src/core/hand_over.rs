@@ -116,6 +116,7 @@ pub fn write(folder: &Path) -> Result<(), String> {
             state,
             camera,
             &folder.join(format!("{index}.level")),
+            SaveKind::Copy,
         )?);
     }
     levels.extend(pass_on(&LEFT.lock(), folder)?);
@@ -129,6 +130,7 @@ pub(crate) fn write_level(
     state: &Arc<RwLock<LevelEditorState>>,
     camera: Option<LevelEditorCameraState>,
     file: &Path,
+    kind: SaveKind,
 ) -> Result<Option<Level>, String> {
     let (path, unsaved, selection) = {
         let state = state.read();
@@ -165,7 +167,7 @@ pub(crate) fn write_level(
             }
             virtual_fs::save_file(file, saved.as_bytes()).map_err(|error| error.to_string())?;
         }
-        let snapshot = snapshot(state, file, camera.clone(), SaveKind::Copy)?;
+        let snapshot = snapshot(state, file, camera.clone(), kind)?;
         let files = snapshot.copy_of.clone();
         let files = files.as_ref().map(split_files::comparison).transpose()?;
         level_io::write_level(snapshot, file)?;
@@ -310,13 +312,17 @@ mod tests {
         });
 
         let file = folder.path().join("next/0.level");
-        let clean = write_level(&state, camera.clone(), &file).unwrap().unwrap();
+        let clean = write_level(&state, camera.clone(), &file, SaveKind::Copy)
+            .unwrap()
+            .unwrap();
         assert!(!clean.is_unsaved(), "the file has all of it");
         assert_eq!(clean.unsaved(), Ok(None));
 
         add(&state, "Tower");
         let selected = state.read().scene.selected_objects();
-        let level = write_level(&state, camera, &file).unwrap().unwrap();
+        let level = write_level(&state, camera, &file, SaveKind::Copy)
+            .unwrap()
+            .unwrap();
         assert_eq!(level.selection, selected);
         assert!(state.read().scene.has_unsaved_changes, "nothing was saved");
         assert_eq!(std::fs::read(&path).unwrap(), saved);
@@ -365,7 +371,7 @@ mod tests {
         state.write().scene.has_unsaved_changes = true;
 
         let first = folder.path().join("first");
-        let level = write_level(&state, None, &first.join("0.level")).unwrap();
+        let level = write_level(&state, None, &first.join("0.level"), SaveKind::Copy).unwrap();
         // Another editor in between opens nothing.
         let level = pass_on(&[level.unwrap()], &folder.path().join("second")).unwrap();
         std::fs::remove_dir_all(&first).unwrap();
@@ -407,7 +413,9 @@ mod tests {
         };
         execute_command(&mut state.write(), SceneCommand::RemoveObject { id: tower });
         let file = folder.path().join("next/0.level");
-        let level = write_level(&state, None, &file).unwrap().unwrap();
+        let level = write_level(&state, None, &file, SaveKind::Copy)
+            .unwrap()
+            .unwrap();
 
         let contents = level.unsaved().unwrap().unwrap();
         let mut prepared = level_io::prepare_level_contents_for_hydration(contents, &path).unwrap();
@@ -457,7 +465,7 @@ mod tests {
     fn an_empty_level_nobody_touched_is_not_handed_over() {
         let state = Arc::new(RwLock::new(LevelEditorState::new()));
         state.write().scene.has_unsaved_changes = false;
-        let written = write_level(&state, None, Path::new("unused.level"));
+        let written = write_level(&state, None, Path::new("unused.level"), SaveKind::Copy);
         assert_eq!(written, Ok(None));
     }
 }

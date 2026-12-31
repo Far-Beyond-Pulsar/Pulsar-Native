@@ -84,14 +84,17 @@ pub(crate) fn begin_pie(
     if let Some(scene) = edited {
         crate::extend::run_play_hooks(&scene);
     }
-    {
+    // Whether the world is the editor's own until the build task changes it.
+    let is_first = {
         // Recheck under the lock used for the snapshot after the hooks ran.
         let mut state = shared_state.write();
         if state.scene.refuses_play() {
             return;
         }
+        let is_first = !state.scene.has_play_snapshot();
         enter_play(&mut state);
-    }
+        is_first
+    };
 
     let Some(root) = engine_state::get_project_path().map(std::path::PathBuf::from) else {
         window.push_notification(
@@ -184,6 +187,10 @@ pub(crate) fn begin_pie(
         move |task| {
             task.report_progress(0.02, "Preparing project build");
             task.set_phase("Writing the scene for Play");
+            // Another Play before a Stop keeps the copy of the first.
+            if is_first {
+                super::autosave::keep_before_play(&shared, view.clone());
+            }
             let written = if keeps_snapshot(game_had_world, &scene_path) {
                 Ok(())
             } else {
