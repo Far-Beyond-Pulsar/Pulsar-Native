@@ -288,6 +288,39 @@ fn a_full_disk_leaves_the_save_before_it() {
     assert_eq!(store.read("s").unwrap().1, data, "there is room again");
 }
 
+/// A folder that this player may not write to.
+#[cfg(unix)]
+#[test]
+fn a_folder_that_refuses_the_save_keeps_the_one_before_it() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempfile::tempdir().unwrap();
+    let store = SaveStore::at(dir.path());
+    let (info, data) = numbered(1);
+    store.write(&info, &data).unwrap();
+    let allow = |mode| {
+        std::fs::set_permissions(dir.path(), std::fs::Permissions::from_mode(mode)).unwrap();
+    };
+    allow(0o555);
+    if std::fs::write(dir.path().join("probe"), []).is_ok() {
+        eprintln!("skipped: this user may write anywhere");
+        return;
+    }
+    let (newer, later) = numbered(2);
+    for _ in 0..2 {
+        let error = store.write(&newer, &later).unwrap_err().to_string();
+        assert!(
+            error.to_lowercase().contains("permission denied"),
+            "{error}"
+        );
+        assert_eq!(store.read("s").unwrap().1, data);
+        assert_eq!(store.slots().len(), 1);
+    }
+    allow(0o755);
+    store.write(&newer, &later).unwrap();
+    assert_eq!(store.read("s").unwrap().1, later, "it may write again");
+}
+
 #[cfg(unix)]
 fn data_length(store: &SaveStore) -> u64 {
     let of = |name: &str| std::fs::metadata(store.dir().join(name)).map(|it| it.len());

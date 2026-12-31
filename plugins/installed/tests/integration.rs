@@ -37,6 +37,7 @@ mod integration {
     mod npcs_watched;
     mod npcs_zones;
     mod overlap_events;
+    mod planets_players;
     mod planets_zones;
     mod plugin_locales;
     mod random_world_blueprint;
@@ -55,6 +56,7 @@ mod integration {
     mod voxel_hidden;
     mod voxel_online;
     mod voxel_physics;
+    mod voxel_saved;
     mod voxel_sea;
     mod voxel_worlds;
     mod voxel_zones;

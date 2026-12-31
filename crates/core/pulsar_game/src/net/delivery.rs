@@ -14,8 +14,9 @@ use engine_backend::scene::level_streaming::layers::LayerState;
 use parking_lot::Mutex;
 use pulsar_net::game::{Channel, Event, Host, Outlet, Socket};
 use pulsar_net::reliable::MAX_MESSAGE;
+use pulsar_scene_model::frames::{FrameKey, LEVEL_FRAME};
 use pulsar_scene_model::helm::MAX_ASK;
-use pulsar_scenedb::cells::{Budget, EncodePart, Fanout, Frame, Parcel, Value, Viewer};
+use pulsar_scenedb::cells::{Anchor, Budget, EncodePart, Fanout, Frame, Parcel, Value, Viewer};
 use rayon::prelude::*;
 
 use crate::logs::{Name, Piece, Said};
@@ -23,6 +24,7 @@ use crate::logs::{Name, Piece, Said};
 use super::allowance::Allowance;
 use super::complaints::Complaints;
 use super::ended::Ended;
+use super::frames::in_world;
 use super::orders::{Heard, Made, Order, Passed, Publication, Speech};
 use super::protocol::{
     decode, encode, read_asks, Answered, Call, ClientMessage, Loose, Report, ServerMessage,
@@ -82,6 +84,8 @@ struct Player {
     viewer: Viewer,
     /// Whether it said where it looks from; nothing is in range before.
     looks: bool,
+    /// Where that is, as it said it: what it is relative to goes on.
+    from: (FrameKey, [f64; 3]),
     /// The game says where it looks from, not the player.
     placed: bool,
     /// It stopped acknowledging.
@@ -106,6 +110,8 @@ pub(super) struct Delivery {
     shown: Arc<Mutex<Shown>>,
     started: Instant,
     world: Fanout,
+    /// Where things are that objects are relative to.
+    anchors: HashMap<FrameKey, Anchor>,
     /// The fingerprint of how it writes the state of an object.
     layout: u64,
     players: BTreeMap<u32, Player>,
@@ -155,6 +161,17 @@ pub(super) fn lap(since: &mut Instant) -> Duration {
     now - std::mem::replace(since, now)
 }
 
+/// Where that is in the world; `None`: it is relative to nothing known.
+fn from_world(
+    anchors: &HashMap<FrameKey, Anchor>,
+    (frame, at): (FrameKey, [f64; 3]),
+) -> Option<[f64; 3]> {
+    if frame == LEVEL_FRAME {
+        return Some(at);
+    }
+    Some(in_world(anchors.get(&frame)?, at))
+}
+
 impl Delivery {
     pub fn new(
         host: Host,
@@ -174,6 +191,7 @@ impl Delivery {
             shown,
             started,
             world,
+            anchors: HashMap::new(),
             layout: layout(settings.position_step, settings.cell_size).fingerprint(),
             players: BTreeMap::new(),
             voices: Voices::default(),
@@ -353,8 +371,19 @@ impl Delivery {
 
     fn publish(&mut self, publication: Publication) {
         let Publication {
-            tick, frame, news, ..
+            tick,
+            frame,
+            frames,
+            news,
+            ..
         } = publication;
+        for (key, anchor) in frames.moved {
+            self.world.set_anchor(key, anchor);
+            match anchor {
+                Some(anchor) => self.anchors.insert(key, anchor),
+                None => self.anchors.remove(&key),
+            };
+        }
         self.due = Some(tick);
         self.tick = tick;
         self.frames.extend(frame);
@@ -364,6 +393,8 @@ impl Delivery {
         }
         let mut ended = news.gone.clone();
         ended.retain(|net| self.everywhere.remove(net).is_some());
+        ended.extend(&frames.ended);
+        self.gone.extend(frames.ended);
         for objects in ended.chunks(MAX_LEFT) {
             self.tell_all(&ServerMessage::Gone {
                 tick,
@@ -406,6 +437,13 @@ impl Delivery {
             }
         }
         self.voices.listen(0, here);
+        let unplaced = self.players.iter_mut();
+        for (id, player) in unplaced.filter(|(_, player)| player.looks && !player.placed) {
+            if let Some(view) = from_world(&self.anchors, player.from) {
+                player.viewer.look_from(view);
+                self.voices.listen(*id, Some(view));
+            }
+        }
         let now = self.now();
         for (player, speaks) in news.speaks {
             if player == 0 || self.players.contains_key(&player) {
@@ -618,6 +656,7 @@ impl Delivery {
                 customer,
                 viewer: Viewer::new([0.0; 3], id),
                 looks: false,
+                from: (LEVEL_FRAME, [0.0; 3]),
                 placed: false,
                 lost: false,
                 calls: Allowance::new(CALLS_PER_S, now),
@@ -701,10 +740,14 @@ impl Delivery {
                     };
                     player.viewer.acknowledge(report.ack, self.tick);
                     let is_somewhere = report.view.iter().all(|at| at.is_finite());
-                    if !player.placed && is_somewhere {
-                        player.viewer.look_from(report.view);
+                    let from = (report.frame, report.view);
+                    let view = from_world(&self.anchors, from);
+                    let view = view.filter(|_| !player.placed && is_somewhere);
+                    if let Some(view) = view {
+                        player.from = from;
+                        player.viewer.look_from(view);
                         player.looks = true;
-                        self.voices.listen(id, Some(report.view));
+                        self.voices.listen(id, Some(view));
                     }
                 }
             }
