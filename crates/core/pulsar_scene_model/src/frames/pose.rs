@@ -743,7 +743,7 @@ pub fn pass_time_to_at_rest(world: &World, to: FrameTime) -> bool {
 /// Not for a game that goes on, or one that joins others: [`set_time`].
 pub fn restart_time(world: &mut World) {
     waiting::forget(world);
-    move_clock(world, FrameTime(0), |posed| {
+    move_clock(world, FrameTime(0), |_, _, posed| {
         posed.now.at = FrameTime(0);
         posed.given = posed.now;
         (posed.lead, posed.led, posed.is_undone) = (Lead::Unsaid, None, false);
@@ -755,8 +755,15 @@ pub fn restart_time(world: &mut World) {
 /// it makes no difference whether those came before or after this. The others
 /// stay where they are.
 pub fn set_time(world: &mut World, time: FrameTime) {
-    move_clock(world, time, |posed| {
-        if posed.by_transform {
+    set_time_for(world, time, |_, _| true);
+}
+
+/// The same, but only the frames whose object `goes` are where they are at that
+/// time. The others stay where they are and go on from there as they went: a
+/// ship that a script gave a velocity is where it flew, by whatever clock.
+pub fn set_time_for(world: &mut World, time: FrameTime, goes: impl Fn(&World, Entity) -> bool) {
+    move_clock(world, time, |world, owner, posed| {
+        if posed.by_transform || !goes(world, owner) {
             posed.now.at = time;
             posed.given = posed.now;
         } else {
@@ -766,7 +773,7 @@ pub fn set_time(world: &mut World, time: FrameTime) {
 }
 
 /// `to` is now, without a way that led there: `change` says where each frame is.
-fn move_clock(world: &mut World, to: FrameTime, change: impl Fn(&mut Posed)) {
+fn move_clock(world: &mut World, to: FrameTime, change: impl Fn(&World, Entity, &mut Posed)) {
     let ended = clock(world);
     for owner in owners(world) {
         let transform = world.get::<Transform>(owner).map(|it| it.load());
@@ -778,7 +785,7 @@ fn move_clock(world: &mut World, to: FrameTime, change: impl Fn(&mut Posed)) {
         if posed.by_transform {
             (posed.now.velocity, posed.now.spin) = (DVec3::ZERO, DVec3::ZERO);
         }
-        change(&mut posed);
+        change(world, owner, &mut posed);
         posed.number = next_number(world);
         posed.before = (posed.now.position, posed.now.rotation);
         if posed.by_transform {
@@ -1738,6 +1745,29 @@ mod tests {
             let ship = pose_of(&world, carried).unwrap();
             assert_eq!((ship.position.x, ship.velocity), (3.0, DVec3::ZERO));
         }
+    }
+
+    /// A ship flew into the world of a server whose clock was another.
+    #[test]
+    fn some_frames_go_on_from_where_they_are_whatever_the_time() {
+        let mut world = World::new();
+        let earth = frame(&mut world, "earth", None, earth());
+        let flies = FramePose {
+            velocity: DVec3::X,
+            ..FramePose::default()
+        };
+        let ship = frame(&mut world, "ship", None, flies);
+        pass_time(&mut world, TICK);
+        let there = pose_of(&world, ship).unwrap();
+        let start = pose_of(&world, earth).unwrap();
+        set_time_for(&mut world, hours(5), |_, object| object == earth);
+        assert_eq!(frame_time(&world), hours(5));
+        assert!(pose_of(&world, earth).unwrap().position != start.position);
+        let at = hours(5);
+        assert_eq!(pose_of(&world, ship), Some(FramePose { at, ..there }));
+        pass_time(&mut world, TICK);
+        let went = pose_of(&world, ship).unwrap().position.x - there.position.x;
+        assert!((went - TICK.as_secs_f64()).abs() < 1e-6, "{went}");
     }
 
     #[test]
