@@ -16496,6 +16496,7 @@ dependencies = [
  "wayland-protocols-wlr",
  "wayland-scanner",
  "wayland-sys",
+ "web-time",
  "web_atoms",
  "weezl",
  "wgpu",
@@ -23793,6 +23794,7 @@ dependencies = [
  "serde_json",
  "smallvec",
  "unicode-segmentation",
+ "web-time",
 ]
 
 [[package]]

@@ -570,6 +570,7 @@ version_check = { version = "=0.9.5", default-features = false, features = [] }
 virtue = { version = "=0.0.18", default-features = false, features = [] }
 waker-fn = { version = "=1.2.0", default-features = false, features = [] }
 walkdir = { version = "=2.5.1", default-features = false, features = [] }
+web-time = { version = "=1.1.0", default-features = false, features = [] }
 web_atoms = { version = "=0.2.6", default-features = false, features = ["serde"] }
 weezl = { version = "=0.1.12", default-features = false, features = ["alloc", "default", "std"] }
 wgpu = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "static-dxc", "std", "vulkan", "vulkan-portability", "web", "webgpu", "wgsl"] }
@@ -1490,6 +1491,7 @@ version_check = { version = "=0.9.5", default-features = false, features = [] }
 virtue = { version = "=0.0.18", default-features = false, features = [] }
 waker-fn = { version = "=1.2.0", default-features = false, features = [] }
 walkdir = { version = "=2.5.1", default-features = false, features = [] }
+web-time = { version = "=1.1.0", default-features = false, features = [] }
 web_atoms = { version = "=0.2.6", default-features = false, features = ["serde"] }
 weezl = { version = "=0.1.12", default-features = false, features = ["alloc", "default", "std"] }
 wgpu = { git = "https://github.com/Far-Beyond-Pulsar/wgpu", branch = "helio/v31.0.1", default-features = false, features = ["counters", "default", "dx12", "fragile-send-sync-non-atomic-wasm", "gles", "metal", "noop", "static-dxc", "std", "vulkan", "vulkan-portability", "web", "webgpu", "wgsl"] }
