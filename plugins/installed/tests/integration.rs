@@ -51,6 +51,7 @@ mod integration {
     mod vehicles_bones;
     mod vehicles_multiplayer;
     mod vehicles_package;
+    mod vehicles_zones;
     mod voxel_asteroids;
     mod voxel_hidden;
     mod voxel_online;
