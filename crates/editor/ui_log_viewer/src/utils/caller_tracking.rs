@@ -19,7 +19,7 @@
 //!   - Never touches the DashMap directly
 
 use dashmap::DashMap;
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 use parking_lot::{Mutex, RwLock};
 use std::cell::Cell;
 use std::collections::hash_map::DefaultHasher;
@@ -77,8 +77,8 @@ impl Default for CallerStats {
 // ─── Global maps ─────────────────────────────────────────────────────────────
 
 /// Maps hashed call-site key → aggregate stats.
-pub static CALLER_MAP: Lazy<DashMap<StackKey, CallerStats>> =
-    Lazy::new(|| DashMap::with_capacity(4096));
+pub static CALLER_MAP: LazyLock<DashMap<StackKey, CallerStats>> =
+    LazyLock::new(|| DashMap::with_capacity(4096));
 
 /// What is remembered about a live tracked allocation: its call site, and the
 /// `MemoryCategory` (as its discriminant) it was charged to, so that its
@@ -91,8 +91,8 @@ pub struct TrackedAlloc {
 
 /// Maps allocation pointer → its record, so deallocs can be paired with their site.
 /// Size is bounded by the number of currently live tracked allocations (naturally shrinks on dealloc).
-pub static ALLOC_KEYS: Lazy<DashMap<usize, TrackedAlloc>> =
-    Lazy::new(|| DashMap::with_capacity(131072));
+pub static ALLOC_KEYS: LazyLock<DashMap<usize, TrackedAlloc>> =
+    LazyLock::new(|| DashMap::with_capacity(131072));
 
 /// Global live-bytes counter: incremented on every tracked alloc, decremented on every matched dealloc.
 /// This is the ground-truth live memory from ALL tracked call sites, regardless of CALLER_MAP cap.
@@ -114,12 +114,12 @@ pub struct CallerRow {
 
 /// Shared snapshot: background thread writes, UI reads.
 /// Write lock is held only while swapping the Vec (< 1ms).
-pub static CALLER_SNAPSHOT: Lazy<Arc<RwLock<Vec<CallerRow>>>> =
-    Lazy::new(|| Arc::new(RwLock::new(Vec::new())));
+pub static CALLER_SNAPSHOT: LazyLock<Arc<RwLock<Vec<CallerRow>>>> =
+    LazyLock::new(|| Arc::new(RwLock::new(Vec::new())));
 
 /// Symbol cache: first_frame address → resolved string.
 /// Locked only during symbol resolution (background thread, infrequent).
-static SYMBOL_CACHE: Lazy<Mutex<HashMap<u64, String>>> = Lazy::new(|| Mutex::new(HashMap::new()));
+static SYMBOL_CACHE: LazyLock<Mutex<HashMap<u64, String>>> = LazyLock::new(|| Mutex::new(HashMap::new()));
 
 // ─── Hot-path recording ───────────────────────────────────────────────────────
 

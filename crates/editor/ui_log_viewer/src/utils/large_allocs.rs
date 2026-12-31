@@ -21,7 +21,7 @@
 //! it is reading.
 
 use dashmap::DashMap;
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 use std::cell::Cell;
 use std::collections::hash_map::DefaultHasher;
 use std::collections::HashMap;
@@ -61,7 +61,7 @@ struct LargeAlloc {
     at: Instant,
 }
 
-static LIVE: Lazy<DashMap<usize, LargeAlloc>> = Lazy::new(|| DashMap::with_capacity(256));
+static LIVE: LazyLock<DashMap<usize, LargeAlloc>> = LazyLock::new(|| DashMap::with_capacity(256));
 static LIVE_BYTES: AtomicI64 = AtomicI64::new(0);
 static PEAK_BYTES: AtomicI64 = AtomicI64::new(0);
 static TOTAL_ALLOCS: AtomicU64 = AtomicU64::new(0);

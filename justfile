@@ -277,3 +277,9 @@ disk *args:
 [group('repository')]
 clean-stale *args:
     pwsh -NoLogo -NoProfile -File scripts/target-disk.ps1 {{args}}
+
+# What should pass before a release, as far as one machine can check it.
+[group('test')]
+pre-release: fmt-check clippy arch test
+    cargo metadata --locked --format-version 1 {{ if os_family() == "windows" { "> $null" } else { "> /dev/null" } }}
+    cargo audit
