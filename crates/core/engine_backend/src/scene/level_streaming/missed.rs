@@ -74,8 +74,16 @@ pub fn listen(world: &World, streams: bool) {
 /// FNV-1a: a package has the names' hashes, so they do not change with the
 /// toolchain.
 pub(super) fn hash_of(text: &str) -> u64 {
-    text.bytes().fold(0xcbf2_9ce4_8422_2325, |hash, byte| {
-        (hash ^ u64::from(byte)).wrapping_mul(0x0000_0100_0000_01b3)
+    hash_on(HASH_OF_NOTHING, text.as_bytes())
+}
+
+/// Where [`hash_on`] starts.
+pub(super) const HASH_OF_NOTHING: u64 = 0xcbf2_9ce4_8422_2325;
+
+/// `hash`, of what came before `bytes`, with `bytes` in it too.
+pub(super) fn hash_on(hash: u64, bytes: &[u8]) -> u64 {
+    bytes.iter().fold(hash, |hash, byte| {
+        (hash ^ u64::from(*byte)).wrapping_mul(0x0000_0100_0000_01b3)
     })
 }
 
