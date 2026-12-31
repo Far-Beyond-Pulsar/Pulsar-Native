@@ -382,6 +382,7 @@ fn prepare(
     if let (None, None, None) = (&source, &saved, &shape.zone) {
         if let Some((mut prepared, cells)) = open_cooked(content, &level) {
             prepared.read_classes();
+            prepared.validate().map_err(|e| e.to_string())?;
             let settings = serde_json::json!({ "world_settings": prepared.world_settings() });
             let settings = settings.to_string();
             return Ok(Prepared {
