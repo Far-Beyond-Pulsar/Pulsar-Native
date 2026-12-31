@@ -163,3 +163,31 @@ fn objects_duplicated_together_name_each_other_and_are_one_undo_step() {
     let world = state.scene.world();
     assert!(copies.iter().all(|id| world.entity_for(id).is_none()));
 }
+
+#[test]
+fn a_renamed_object_is_still_named_by_what_named_it() {
+    let mut state = LevelEditorState::new();
+    let post = add(&mut state, "Post", None);
+    let gate = add(&mut state, "Gate", None);
+    join(&mut state, &gate, "Post");
+    let rename = |state: &mut LevelEditorState, id: &str, name: &str| {
+        let command = SceneCommand::SetName {
+            id: id.to_owned(),
+            name: name.to_owned(),
+        };
+        assert!(execute_command(state, command).changed);
+    };
+
+    rename(&mut state, &post, "Pillar");
+    assert_eq!(joined_to(&state.scene.world(), &gate), "Pillar");
+    // One undo step puts the name and the field back.
+    assert!(state.scene.undo());
+    assert_eq!(joined_to(&state.scene.world(), &gate), "Post");
+    assert!(state.scene.redo());
+    assert_eq!(joined_to(&state.scene.world(), &gate), "Pillar");
+
+    // A name that something else has would not lead here: the id does.
+    add(&mut state, "Lamp", None);
+    rename(&mut state, &post, "Lamp");
+    assert_eq!(joined_to(&state.scene.world(), &gate), post);
+}
