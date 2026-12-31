@@ -55,16 +55,6 @@ async fn main() -> Result<()> {
     let _metrics = metrics::init(&config).context("Failed to initialize metrics")?;
     logging::log_status("📊", "Metrics", "READY", true);
 
-    // 7. Initialize persistence (DB + local storage)
-    if config.database_url.is_some() || config.storage_dir.is_some() {
-        info!("💾 Initializing persistence layer...");
-        let persistence = PersistenceLayer::new((*config).clone())
-            .await
-            .context("Failed to initialize persistence layer")?;
-        tokio::spawn(persistence.watch_database());
-        logging::log_status("💾", "Persistence", "READY", true);
-    }
-
     // 8. Create shutdown channels
     let (_shutdown_tx, mut shutdown_rx) = mpsc::channel::<()>(1);
     let (http_shutdown_tx, http_shutdown_rx) = mpsc::channel::<()>(1);

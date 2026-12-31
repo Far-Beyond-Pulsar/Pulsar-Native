@@ -48,11 +48,6 @@ impl HealthChecker {
     pub async fn check_health(&self) -> HealthStatus {
         let mut checks = Vec::new();
 
-        // Check database connectivity
-        if self.config.database_url.is_some() {
-            checks.push(self.check_database().await);
-        }
-
         // Check TLS certificates validity
         if self.config.tls_cert_path.is_some() {
             checks.push(self.check_certificates().await);
@@ -63,7 +58,7 @@ impl HealthChecker {
     }
 
     /// Whether this server can take more clients. Only its load counts:
-    /// sessions need neither the database nor the QUIC certificate, so a fault
+    /// sessions do not need the QUIC certificate, so a fault
     /// there is reported by [`Self::check_health`] and takes nobody offline.
     pub async fn check_readiness(&self) -> HealthStatus {
         Self::status(self.check_load().await.into())
@@ -89,32 +84,6 @@ impl HealthChecker {
             status,
             timestamp,
             checks,
-        }
-    }
-
-    /// Whether the database answered the last time it was asked
-    /// (`PersistenceLayer::watch_database`).
-    async fn check_database(&self) -> HealthCheck {
-        let start = SystemTime::now();
-        let name = "database".to_string();
-
-        let status = if METRICS.database_health.get() > 0.5 {
-            CheckStatus::Healthy
-        } else {
-            CheckStatus::Unhealthy
-        };
-
-        let duration_ms = start.elapsed().unwrap_or_default().as_millis() as u64;
-
-        HealthCheck {
-            name,
-            status: status.clone(),
-            message: if status == CheckStatus::Healthy {
-                Some("Database connection healthy".to_string())
-            } else {
-                Some("Database connection failed".to_string())
-            },
-            duration_ms,
         }
     }
 
