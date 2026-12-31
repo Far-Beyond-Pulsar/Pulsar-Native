@@ -9,15 +9,15 @@
 use super::*;
 
 /// The far portals stand kilometres away, so only the opening shows their side.
-const FAR: f32 = 5000.0;
+pub(super) const FAR: f32 = 5000.0;
 const DEEPER: f32 = 9000.0;
 
 /// An object placed for a frame.
 #[derive(Clone, Copy)]
-struct Place {
-    at: [f32; 3],
-    turn: f32,
-    scale: [f32; 3],
+pub(super) struct Place {
+    pub at: [f32; 3],
+    pub turn: f32,
+    pub scale: [f32; 3],
 }
 
 impl Place {
@@ -32,7 +32,7 @@ impl Place {
         }
     }
 
-    fn set(self, state: &mut LevelEditorState, id: &str) {
+    pub fn set(self, state: &mut LevelEditorState, id: &str) {
         execute_command(
             state,
             SceneCommand::SetTransform {
@@ -51,13 +51,13 @@ impl Place {
     }
 }
 
-struct Stage {
-    harness: Harness,
-    radius: f32,
+pub(super) struct Stage {
+    pub harness: Harness,
+    pub radius: f32,
 }
 
 impl Stage {
-    fn new() -> Option<Self> {
+    pub fn new() -> Option<Self> {
         let Some((device, queue)) = device() else {
             eprintln!("skipping: no GPU adapter available");
             return None;
@@ -72,7 +72,7 @@ impl Stage {
     }
 
     /// The near portal and its partner, turned `turn` degrees.
-    fn linked(&self, turn: f32) -> LevelEditorState {
+    pub fn linked(&self, turn: f32) -> LevelEditorState {
         let mut state = LevelEditorState::new();
         let near = add_portal(&mut state, self.radius, "near", [0.0; 3], 5);
         rotate_y(&mut state, &near, 180.0);
@@ -88,7 +88,7 @@ impl Stage {
 
     /// Where the near opening is in a picture `side` texels wide: whether each
     /// texel is inside it by `margin` texels (outside it for a negative one).
-    fn opening(&self, side: u32, margin: f32) -> Vec<bool> {
+    pub fn opening(&self, side: u32, margin: f32) -> Vec<bool> {
         let half = f64::from(self.radius) * 1.5;
         let mut renderer = HelioRenderer::new(LevelEditorState::new().scene.shared_scene());
         renderer.set_editor_camera_state(self.harness.camera);
@@ -116,7 +116,7 @@ fn differs(a: &[u8], b: &[u8]) -> bool {
 }
 
 /// The texels of `region` whose depth differs, and its pixels whose colour does.
-fn differences(a: &Frame, b: &Frame, depth: &[bool], color: &[bool]) -> Difference {
+pub(super) fn differences(a: &Frame, b: &Frame, depth: &[bool], color: &[bool]) -> Difference {
     Difference {
         color_pixels: a
             .color

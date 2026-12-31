@@ -222,6 +222,14 @@
       "enabled: bool"
     ]
   },
+  "CameraArmComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "probe_radius: f32",
+      "layers: String"
+    ]
+  },
   "CameraCaptureComponent": {
     "version": 1,
     "fields": [
@@ -251,14 +259,6 @@
       "pitch_max_deg: f32",
       "use_pawn_control_rotation: bool",
       "control_yaw_deg: f32"
-    ]
-  },
-  "CameraArmComponent": {
-    "version": 1,
-    "fields": [
-      "enabled: bool",
-      "probe_radius: f32",
-      "layers: String"
     ]
   },
   "CameraCraneComponent": {
@@ -317,7 +317,7 @@
     ]
   },
   "CameraPostProcessComponent": {
-    "version": 2,
+    "version": 3,
     "fields": [
       "enabled: bool",
       "view_id: u32",
@@ -1224,7 +1224,7 @@
     ]
   },
   "PostProcessVolumeComponent": {
-    "version": 2,
+    "version": 3,
     "fields": [
       "enabled: bool",
       "size: [f32;3]",

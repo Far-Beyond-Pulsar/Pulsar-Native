@@ -22,6 +22,7 @@ mod integration {
     mod geometry;
     mod health_multiplayer;
     mod level_streaming_physics;
+    mod long_journey;
     mod loose_ground;
     mod loose_ground_saved;
     mod mesh_reimport;
