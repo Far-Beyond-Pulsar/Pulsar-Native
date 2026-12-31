@@ -29,6 +29,7 @@ use super::measured::Measuring;
 use super::missed::Told;
 use super::plan::{components_of, part_of, StreamedCells};
 use super::scripted::LevelScripts;
+use super::share::Sharing;
 use super::sources::{AreaState, SourceId, StreamingSource};
 use super::unload::Unloads;
 use super::written::Written;
@@ -155,13 +156,19 @@ pub struct LevelStreaming {
     pub(super) told_missed: Told,
     /// Cells of scenery that play changed. Once out, they come and go as far as
     /// what is no scenery.
-    changed_scenery: BTreeSet<usize>,
+    pub(super) changed_scenery: BTreeSet<usize>,
     /// The component instances play wrote to.
-    written: Written,
+    pub(super) written: Written,
+    /// What the other machines are told ([`Self::share`]); `None` until someone
+    /// asks.
+    pub(super) sharing: Option<Sharing>,
+    /// The units a saved game speaks of: the level here has them as they were
+    /// saved.
+    pub(super) saved_units: HashSet<usize>,
     /// The cells whose objects [`Self::keep`] or [`Self::give_way`] has read.
     /// Many of a cell are asked for at once, so they are let go of only in the
     /// next step.
-    lent: Vec<usize>,
+    pub(super) lent: Vec<usize>,
     /// The cells that are partly in the world.
     pub(super) work: HashMap<usize, Work>,
     /// The cells asked of the store and not read yet.
@@ -197,7 +204,12 @@ pub struct LevelStreaming {
 impl LevelStreaming {
     pub fn new(mut plan: StreamedCells) -> Self {
         let grid = LevelGrid::new(&plan);
+        let gone = plan.gone.iter().filter_map(|id| plan.unit_of.get(id));
+        let kept = plan.kept.iter().map(|(unit, _)| unit);
+        let saved_units = kept.chain(gone).copied().collect();
         Self {
+            sharing: None,
+            saved_units,
             read: grid.grid.open_events(),
             told: HashSet::new(),
             grid,
@@ -332,7 +344,7 @@ impl LevelStreaming {
         self.told.iter().map(|chunk| self.info(*chunk)).collect()
     }
 
-    fn info(&self, chunk: ChunkId) -> CellInfo {
+    pub(super) fn info(&self, chunk: ChunkId) -> CellInfo {
         let cell = &self.plan.cells[self.grid.cell(chunk)];
         let frame = cell.frame.checked_sub(1);
         CellInfo {
@@ -472,7 +484,7 @@ impl LevelStreaming {
 
     /// `unit` of `cell`, whose objects are in memory, is in the world and leaves
     /// once nothing holds it there.
-    fn leave_when_free(&mut self, world: &World, cell: usize, unit: usize) {
+    pub(super) fn leave_when_free(&mut self, world: &World, cell: usize, unit: usize) {
         let Some(file) = &self.plan.cells[cell].file else {
             return;
         };
@@ -810,7 +822,7 @@ impl LevelStreaming {
     }
 
     /// Put one unit of a cell that is out into the world.
-    fn bring(&mut self, world: &mut World, cell: usize, unit: usize) -> bool {
+    pub(super) fn bring(&mut self, world: &mut World, cell: usize, unit: usize) -> bool {
         let Some(all) = self.objects_of(cell) else {
             return false;
         };
@@ -835,7 +847,10 @@ impl LevelStreaming {
             }
         });
         match &brought {
-            Ok(hydration) => self.begin_scripts(world, hydration.spawned()),
+            Ok(hydration) => {
+                self.note_arrived(world, hydration.spawned());
+                self.begin_scripts(world, hydration.spawned());
+            }
             Err(error) => self.failed(cell, &error.to_string()),
         }
         brought.is_ok()
@@ -843,7 +858,7 @@ impl LevelStreaming {
 
     /// The objects of `cell`, read now if they are not in memory. They stay
     /// there for the next that asks, until [`Self::let_go`].
-    fn objects_of(&mut self, cell: usize) -> Option<Arc<SceneFile>> {
+    pub(super) fn objects_of(&mut self, cell: usize) -> Option<Arc<SceneFile>> {
         if let Some(file) = &self.plan.cells[cell].file {
             return Some(Arc::clone(file));
         }
@@ -1353,7 +1368,7 @@ impl LevelStreaming {
 
     /// The objects of `unit` that do not come in: what play destroyed, with
     /// all below it, and everything of a unit that is in the world already.
-    fn skipped<'a>(&self, unit: usize, members: &'a [SceneObject]) -> HashSet<&'a str> {
+    pub(super) fn skipped<'a>(&self, unit: usize, members: &'a [SceneObject]) -> HashSet<&'a str> {
         let mut skipped: HashSet<&str> = HashSet::new();
         for object in members {
             let parent = object.parent.as_deref();
@@ -1436,6 +1451,7 @@ impl LevelStreaming {
             Ok(HydrationProgress::Done(_)) => {
                 self.take_out_destroyed(world, &loading);
                 self.watch_shown(world, cell, loading.hydration.spawned());
+                self.note_arrived(world, loading.hydration.spawned());
                 self.begin_scripts(world, loading.hydration.spawned());
                 for unit in self.plan.cells[cell].units.clone() {
                     if self.units[unit] != Presence::Stays {
@@ -1636,6 +1652,10 @@ impl LevelStreaming {
             if self.plan.cells[cell].scenery {
                 self.changed_scenery.insert(cell);
             }
+            // The changes since it was last looked at go with it.
+            if let Some(sharing) = &mut self.sharing {
+                sharing.touch(unit);
+            }
         }
         if tops.is_empty() {
             return Presence::Out;
@@ -1655,7 +1675,7 @@ impl LevelStreaming {
 
 /// Take `objects`, parents before children, out of the world with all below
 /// them.
-fn despawn(world: &mut World, objects: &[Entity]) {
+pub(super) fn despawn(world: &mut World, objects: &[Entity]) {
     for entity in objects.iter().rev() {
         if world.is_alive(*entity) {
             world.despawn_tree(*entity);
@@ -1711,6 +1731,19 @@ fn is_as_authored(
         && has_authored_components(world, entity, records, written)
 }
 
+/// Whether the objects `here` of a unit are what `records` and the level say.
+pub(super) fn are_as_authored(
+    world: &World,
+    here: &[Vec<(&SceneObject, Entity)>],
+    records: &HashMap<String, Vec<ComponentRecord>>,
+    written: &Written,
+) -> bool {
+    here.iter().flatten().all(|(object, entity)| {
+        let records = component_records_of(records, object);
+        is_as_authored(world, *entity, object, records, written)
+    })
+}
+
 fn has_authored_components(
     world: &World,
     entity: Entity,
@@ -1743,7 +1776,7 @@ pub(super) fn has_value_of(
 /// Whether the value of `instance` is what a load makes of `record`, as far as
 /// a level or a save can say it. A system may have written to it and changed
 /// nothing of that, or no more than loading does ([`AsLoaded`]).
-fn has_authored_value(world: &World, instance: Entity, record: ComponentRecord) -> bool {
+pub(super) fn has_authored_value(world: &World, instance: Entity, record: ComponentRecord) -> bool {
     profiling::profile_scope!("level_streaming::compare_value");
     let record = record.into_instance();
     let Some(value) = instance_engine_class(world, instance) else {

@@ -107,6 +107,20 @@ pub trait Importer: Send + Sync {
         options: &OptionValues,
         previous: &Previous,
     ) -> Result<Imported, String>;
+    /// Whether [`Self::preview`] says anything.
+    fn previews(&self) -> bool {
+        false
+    }
+    /// What importing `source` with `options` would make, as label and value
+    /// pairs for the import window. Reads and converts the source and writes
+    /// nothing, so call it off the UI thread.
+    fn preview(
+        &self,
+        _source: &Path,
+        _options: &OptionValues,
+    ) -> Result<Vec<(String, String)>, String> {
+        Ok(Vec::new())
+    }
     /// What the user can do about `problem`, an error of [`Self::import`].
     /// `None` where this importer has nothing more to say than any has.
     fn remedy(&self, _problem: &str) -> Option<String> {

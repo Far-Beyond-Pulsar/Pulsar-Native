@@ -34,6 +34,7 @@ use super::on::{Base, On};
 use super::orders::{Heard, Order, Speaks, Spot, To, Unloaded};
 use super::protocol::{ServerMessage, Steered};
 use super::refused::RefusedPlayers;
+use super::status::ServerStatus;
 use super::{layout, schema, Lanes, NetSettings, PlayerLoad, ServerStats};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
 use crate::tick::TickLoop;
@@ -148,6 +149,10 @@ pub(super) struct Server {
     pub(super) logs: Told,
     /// The players were told of what plugins simulate.
     pub(super) told_states: bool,
+    /// Whether there was a player at this send.
+    pub(super) has_players: bool,
+    /// What play changed in the level's scenery.
+    pub(super) scenery: super::scenery::Told,
     /// It was said that a zone does not tell of that.
     pub(super) said_no_states: bool,
     /// Where the copies of the objects next to this zone were at the last send.
@@ -209,6 +214,7 @@ impl Server {
         settings: NetSettings,
         started: Instant,
         refused: Arc<RefusedPlayers>,
+        about: ServerStatus,
     ) -> std::io::Result<Self> {
         let layout = layout(settings.position_step, settings.cell_size);
         let grid = Grid::arena(&layout);
@@ -230,7 +236,8 @@ impl Server {
             shown.clone(),
             started,
         )
-        .refusing(Arc::clone(&refused));
+        .refusing(Arc::clone(&refused))
+        .telling(about);
         let description = ServiceDescription::new(
             "Multiplayer server",
             "multiplayer",
@@ -281,6 +288,8 @@ impl Server {
             owners: None,
             logs: Told::default(),
             told_states: false,
+            has_players: false,
+            scenery: Default::default(),
             said_no_states: false,
             copies: HashMap::new(),
             players: BTreeMap::new(),
@@ -640,6 +649,7 @@ impl Server {
         }
         let start = Instant::now();
         self.tick += 1;
+        self.look_at_scenery(game, now);
         let destroyed = self.capture(game);
         self.capture = start.elapsed();
         game.note_ended(destroyed);

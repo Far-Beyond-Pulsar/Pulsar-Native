@@ -42,7 +42,7 @@ fn drawer<'a>(
     drawer.update(cx, |drawer, _| {
         drawer.selected_folder = Some(root.to_path_buf());
         let items = drawer.folder_reader().read_items_for_folder(root);
-        drawer.directory_cache = Some((root.to_path_buf(), items));
+        drawer.directory_cache = Some((root.to_path_buf(), items.into()));
     });
     (drawer, cx)
 }
@@ -58,7 +58,7 @@ fn project() -> tempfile::TempDir {
 
 /// The names shown, without the project's own data folder.
 fn shown(drawer: &mut FileManagerDrawer) -> Vec<FileItem> {
-    let mut items = drawer.get_filtered_items();
+    let mut items = drawer.get_filtered_items().to_vec();
     items.retain(|item| item.name != ".pulsar");
     items
 }
@@ -101,6 +101,54 @@ fn folders_come_first_and_the_name_filter_and_sort_hold(cx: &mut TestAppContext)
         );
         drawer.file_filter_query = ".TXT".into();
         assert_eq!(names(&shown(drawer)), ["b.txt", "a.txt"]);
+    });
+}
+
+/// The list is drawn many times a second, and only a change filters and sorts
+/// it again.
+#[gpui::test]
+fn the_shown_items_are_made_again_only_when_something_changed(cx: &mut TestAppContext) {
+    use crate::utils::git_integration::DeletedFileEntry;
+    use std::rc::Rc;
+
+    let dir = project();
+    let (drawer, cx) = drawer(dir.path(), false, cx);
+    drawer.update(cx, |drawer, cx| {
+        let mut last = drawer.get_filtered_items();
+        let mut made_again = |drawer: &mut FileManagerDrawer| {
+            let now = drawer.get_filtered_items();
+            assert!(Rc::ptr_eq(&now, &drawer.get_filtered_items()));
+            !Rc::ptr_eq(&now, &std::mem::replace(&mut last, now.clone()))
+        };
+        assert!(!made_again(drawer));
+        handlers::handle_select_all(drawer, cx);
+        drawer.hovered_drop_folder = Some(dir.path().join("z folder"));
+        assert!(!made_again(drawer));
+
+        let changes: [fn(&mut FileManagerDrawer); 8] = [
+            |d| d.sort_by = SortBy::Size,
+            |d| d.sort_order = SortOrder::Descending,
+            |d| d.show_hidden_files = !d.show_hidden_files,
+            |d| d.file_filter_query = "t".into(),
+            |d| d.type_filter = Some("Nothing".into()),
+            |d| d.show_deleted_files = true,
+            |d| {
+                d.deleted_files = Rc::new([DeletedFileEntry {
+                    path: "gone.txt".into(),
+                    commit_hash: "1".into(),
+                }]);
+            },
+            |d| {
+                let (folder, items) = d.directory_cache.take().unwrap();
+                d.directory_cache = Some((folder, items[1..].into()));
+            },
+        ];
+        for (at, change) in changes.into_iter().enumerate() {
+            change(drawer);
+            assert!(made_again(drawer), "change {at}");
+        }
+        let items = drawer.get_filtered_items();
+        assert!(items.last().is_some_and(|item| item.is_ghost));
     });
 }
 
@@ -229,4 +277,63 @@ fn a_picture_gets_a_thumbnail_and_a_text_file_none(cx: &mut TestAppContext) {
         cx.run_until_parked();
     }
     drawer.read_with(cx, |drawer, _| assert!(drawer.thumbnails[&text].is_none()));
+}
+
+#[gpui::test]
+fn selection_and_order_stay_put_while_thumbnails_and_new_files_arrive(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let dir = project();
+    let cache = tempfile::tempdir().unwrap();
+    let picture = dir.path().join("c.png");
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 30, 30, 255]))
+        .save(&picture)
+        .unwrap();
+    let (drawer, cx) = drawer(dir.path(), false, cx);
+    drawer.update(cx, |drawer, cx| {
+        drawer.sort_by = SortBy::Name;
+        drawer.sort_order = SortOrder::Ascending;
+        let items = shown(drawer);
+        let plain = Modifiers::default();
+        let ctrl = Modifiers {
+            control: true,
+            ..Default::default()
+        };
+        handlers::handle_item_click(drawer, &items[1], &plain, cx);
+        handlers::handle_item_click(drawer, &items[3], &ctrl, cx);
+        drawer.set_thumbnail_cache_root(cache.path().to_path_buf());
+        drawer.ensure_thumbnail(&picture, cx);
+    });
+    let give_up = Instant::now() + Duration::from_secs(20);
+    while drawer.read_with(cx, |drawer, _| drawer.thumbnails[&picture].is_none()) {
+        assert!(Instant::now() < give_up, "no thumbnail");
+        std::thread::sleep(Duration::from_millis(5));
+        cx.run_until_parked();
+    }
+    drawer.update(cx, |drawer, _| {
+        assert_eq!(selected(drawer), ["a.txt", "c.png"]);
+        assert_eq!(
+            names(&shown(drawer)),
+            ["z folder", "a.txt", "b.txt", "c.png"]
+        );
+    });
+
+    // Something else writes into the folder and the listing is read again.
+    std::fs::write(dir.path().join("aa.txt"), [0u8]).unwrap();
+    drawer.update(cx, |drawer, cx| {
+        drawer.refresh(cx);
+        drawer.request_folder_listing(dir.path(), cx);
+    });
+    let give_up = Instant::now() + Duration::from_secs(20);
+    while drawer.update(cx, |drawer, _| shown(drawer).len() < 5) {
+        assert!(Instant::now() < give_up, "the new file was never listed");
+        std::thread::sleep(Duration::from_millis(5));
+        cx.run_until_parked();
+    }
+    drawer.update(cx, |drawer, _| {
+        assert_eq!(selected(drawer), ["a.txt", "c.png"]);
+        assert_eq!(
+            names(&shown(drawer)),
+            ["z folder", "a.txt", "aa.txt", "b.txt", "c.png"]
+        );
+    });
 }

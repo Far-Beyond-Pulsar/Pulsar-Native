@@ -226,6 +226,39 @@ pub fn render_property_row_runtime<V: 'static>(
     window: &mut Window,
     cx: &mut Context<V>,
 ) -> AnyElement {
+    render_limited_property_row(
+        state,
+        id_prefix,
+        editor_key,
+        class_name,
+        display_name,
+        prop_name,
+        type_info,
+        pulsar_reflection::PropertyLimits::NONE,
+        current_value,
+        write_back,
+        window,
+        cx,
+    )
+}
+
+/// [`render_property_row_runtime`] for a property that takes numbers within
+/// `limits` only (`PropertyMetadata::limits`).
+#[expect(clippy::too_many_arguments)]
+pub fn render_limited_property_row<V: 'static>(
+    state: &mut PropertyStateManager,
+    id_prefix: &str,
+    editor_key: &str,
+    class_name: &str,
+    display_name: &str,
+    prop_name: &str,
+    type_info: &'static RuntimeTypeInfo,
+    limits: pulsar_reflection::PropertyLimits,
+    current_value: &dyn Any,
+    write_back: Arc<dyn Fn(Box<dyn Any + Send>, &mut Window, &mut App) + Send + Sync>,
+    window: &mut Window,
+    cx: &mut Context<V>,
+) -> AnyElement {
     use crate::property_editor_registry::{PropertyEditorArgs, PROPERTY_EDITOR_REGISTRY};
 
     let factory = PROPERTY_EDITOR_REGISTRY.get(type_info.type_id);
@@ -245,6 +278,7 @@ pub fn render_property_row_runtime<V: 'static>(
                 prop_name,
                 type_info,
                 current_value,
+                limits,
                 write_back,
             };
             let editor = match factory {

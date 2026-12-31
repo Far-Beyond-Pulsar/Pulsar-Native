@@ -156,6 +156,7 @@ futures-macro = { version = "=0.3.34", default-features = false, features = [] }
 futures-sink = { version = "=0.3.34", default-features = false, features = ["alloc", "default", "std"] }
 futures-task = { version = "=0.3.34", default-features = false, features = ["alloc", "std"] }
 futures-util = { version = "=0.3.34", default-features = false, features = ["alloc", "async-await", "async-await-macro", "channel", "default", "futures-channel", "futures-io", "futures-macro", "futures-sink", "io", "memchr", "sink", "slab", "std"] }
+gen-lsp-types = { version = "=0.11.0", default-features = false, features = [] }
 generic-btree = { version = "=0.10.9", default-features = false, features = [] }
 getrandom-0_2_17 = { package = "getrandom", version = "=0.2.17", default-features = false, features = ["js", "js-sys", "rdrand", "std", "wasm-bindgen"] }
 getrandom-0_3_4 = { package = "getrandom", version = "=0.3.4", default-features = false, features = ["std"] }
@@ -347,6 +348,7 @@ png = { version = "=0.18.1", default-features = false, features = [] }
 polling = { version = "=3.11.0", default-features = false, features = [] }
 pollster-0_2_5 = { package = "pollster", version = "=0.2.5", default-features = false, features = [] }
 pollster-0_4_0 = { package = "pollster", version = "=0.4.0", default-features = false, features = [] }
+pollster-1_0_3 = { package = "pollster", version = "=1.0.3", default-features = false, features = [] }
 polycool = { version = "=0.4.0", default-features = false, features = ["std"] }
 portable-atomic = { version = "=1.15.0", default-features = false, features = ["fallback"] }
 postage = { version = "=0.5.0", default-features = false, features = ["blocking", "default", "futures", "futures-traits", "log", "logging", "pollster"] }
@@ -1072,6 +1074,7 @@ futures-macro = { version = "=0.3.34", default-features = false, features = [] }
 futures-sink = { version = "=0.3.34", default-features = false, features = ["alloc", "default", "std"] }
 futures-task = { version = "=0.3.34", default-features = false, features = ["alloc", "std"] }
 futures-util = { version = "=0.3.34", default-features = false, features = ["alloc", "async-await", "async-await-macro", "channel", "default", "futures-channel", "futures-io", "futures-macro", "futures-sink", "io", "memchr", "sink", "slab", "std"] }
+gen-lsp-types = { version = "=0.11.0", default-features = false, features = [] }
 generic-btree = { version = "=0.10.9", default-features = false, features = [] }
 getrandom-0_2_17 = { package = "getrandom", version = "=0.2.17", default-features = false, features = ["js", "js-sys", "rdrand", "std", "wasm-bindgen"] }
 getrandom-0_3_4 = { package = "getrandom", version = "=0.3.4", default-features = false, features = ["std"] }
@@ -1263,6 +1266,7 @@ png = { version = "=0.18.1", default-features = false, features = [] }
 polling = { version = "=3.11.0", default-features = false, features = [] }
 pollster-0_2_5 = { package = "pollster", version = "=0.2.5", default-features = false, features = [] }
 pollster-0_4_0 = { package = "pollster", version = "=0.4.0", default-features = false, features = [] }
+pollster-1_0_3 = { package = "pollster", version = "=1.0.3", default-features = false, features = [] }
 polycool = { version = "=0.4.0", default-features = false, features = ["std"] }
 portable-atomic = { version = "=1.15.0", default-features = false, features = ["fallback"] }
 postage = { version = "=0.5.0", default-features = false, features = ["blocking", "default", "futures", "futures-traits", "log", "logging", "pollster"] }

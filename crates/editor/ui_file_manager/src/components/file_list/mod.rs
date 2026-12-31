@@ -8,6 +8,7 @@ use gpui::prelude::*;
 use gpui::*;
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::rc::Rc;
 use ui::{input::InputState, resizable::ResizableState, scroll::ScrollbarState, ActiveTheme as _};
 use ui_common::tokens;
 
@@ -63,7 +64,9 @@ pub struct FileManagerDrawer {
     pub(crate) folder_search_state: Entity<InputState>,
     pub(crate) file_filter_query: String,
     pub(crate) file_filter_state: Entity<InputState>,
-    pub(crate) directory_cache: Option<(PathBuf, Vec<FileItem>)>,
+    pub(crate) directory_cache: Option<(PathBuf, Rc<[FileItem]>)>,
+    /// The filtered and sorted listing ([`Self::get_filtered_items`]).
+    pub(crate) shown_items: crate::utils::shown_items::ShownItems,
     pub(crate) directory_cache_dirty: bool,
     /// The folder being read for the listing, and its task (dropping it skips the result).
     pub(crate) directory_load: Option<(PathBuf, gpui::Task<()>)>,
@@ -98,7 +101,7 @@ pub struct FileManagerDrawer {
     pub(crate) selected_deleted_commit: Option<String>,
     /// The deletes and switch changes made here, for Ctrl+Z.
     pub(crate) history: plugin_editor_api::History<crate::utils::history::DrawerEdit>,
-    pub(crate) deleted_files: Vec<crate::utils::git_integration::DeletedFileEntry>,
+    pub(crate) deleted_files: Rc<[crate::utils::git_integration::DeletedFileEntry]>,
     pub(crate) recent_commits: Vec<crate::utils::git_integration::CommitInfo>,
     pub(crate) commit_picker: gpui::Entity<crate::components::commit_picker::CommitPicker>,
     /// Show only the folder's contents, without the folder tree beside them.
@@ -261,6 +264,7 @@ impl FileManagerDrawer {
             file_filter_query: String::new(),
             file_filter_state,
             directory_cache: None,
+            shown_items: Default::default(),
             directory_cache_dirty: true,
             directory_load: None,
             tree_files: Default::default(),
@@ -291,7 +295,7 @@ impl FileManagerDrawer {
             show_deleted_files: false,
             selected_deleted_commit: None,
             history: Default::default(),
-            deleted_files: Vec::new(),
+            deleted_files: Rc::default(),
             recent_commits: Vec::new(),
             commit_picker,
             folder_tree_hidden: false,

@@ -8,6 +8,9 @@ use std::time::{Duration, Instant};
 
 use audio_plugin::audio_component::component as audio;
 use installed_plugins as _;
+use npcs_plugin::npcs_component::budget;
+use npcs_plugin::npcs_component::controller::Brain;
+use npcs_plugin::npcs_component::npcs_behavior::tree::Value as Tree;
 
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SceneWorldExt as _;
@@ -22,8 +25,8 @@ use pulsar_scenedb::{Entity, SharedCell};
 use pulsar_script_vm::Value as Script;
 use pulsar_settings::project::multiplayer;
 use pulsar_world_registry::pulsar_scene_model::motion::Mirrored;
-use pulsar_world_registry::pulsar_scene_model::{talk, Transform};
-use pulsar_world_registry::SessionKind;
+use pulsar_world_registry::pulsar_scene_model::{attachments, talk, Transform};
+use pulsar_world_registry::{component_id_for_class, SessionKind};
 use quasar_voice::{Opens, Talker};
 use serde_json::{json, Value};
 
@@ -202,6 +205,17 @@ pub(super) fn runner() -> Value {
 
 /// The game, packaged and installed as this process's content.
 fn content(out: &std::path::Path) -> ContentRoot {
+    content_with(out, &[], Vec::new(), json!({}))
+}
+
+/// [`content`] with `objects` in its level beside the ground, their
+/// `components`, and the project's `files`.
+fn content_with(
+    out: &std::path::Path,
+    files: &[(&str, Value)],
+    objects: Vec<Value>,
+    mut components: Value,
+) -> ContentRoot {
     let source = tempfile::tempdir().expect("a folder");
     let root = source.path();
     write(
@@ -229,11 +243,17 @@ fn content(out: &std::path::Path) -> ContentRoot {
         "ColliderComponent",
         json!({ "half_extents": [100.0, 0.5, 100.0] })
     )]);
+    for (name, file) in files {
+        write(&root.join(name), &file.to_string());
+    }
+    components["ground"] = ground;
+    let mut all = vec![object("ground", -0.5)];
+    all.extend(objects);
     write(
         &root.join("scene/a.level"),
         &level(
-            vec![object("ground", -0.5)],
-            json!({ "ground": ground }),
+            all,
+            components,
             json!({
                 "player_character_blueprint": "classes/Runner.class/graph_save.json",
                 "player_start": [0.0, 1.5, 0.0]
@@ -713,4 +733,147 @@ fn a_shot_hits_what_its_player_aimed_at() {
     assert_eq!(shoot_at_a_runner(&mut open(1000), 10), 10);
     // Without it, the shots go where the runner was.
     assert_eq!(shoot_at_a_runner(&mut open(0), 4), 0);
+}
+
+// ── NPCs and the players of a server ────────────────────────────────────────
+
+/// Goes to whom the sense `sense` names.
+fn goes_to(sense: &str) -> Value {
+    json!({
+        "version": 1, "root": "top",
+        "memory": [{ "id": "w", "name": "Whom", "type": "object",
+            "filled_by": { "sense": sense } }],
+        "nodes": {
+            "top": { "kind": "selector", "children": ["chase", "rest"] },
+            "chase": { "kind": "sequence", "children": ["go", "rest"],
+                "conditions": [{ "value": "w", "is": "set", "on_change": "both" }] },
+            "go": { "kind": "move_to",
+                "settings": { "to": { "memory": "w" }, "within": 2.5, "speed": "run" } },
+            "rest": { "kind": "wait", "settings": { "seconds": 10000.0 } }
+        }
+    })
+}
+
+/// An NPC with a body at `at`, turned `yaw` degrees, that runs `behavior`.
+fn npc(id: &str, at: [f64; 3], yaw: f64, behavior: &str) -> (Value, Value) {
+    let mut npc = object(id, 0.0);
+    npc["transform"]["position"] = json!(at);
+    npc["transform"]["rotation"] = json!([0.0, yaw, 0.0]);
+    let components = json!([
+        component(CHARACTER, json!({})),
+        component(CONTROLLER, json!({})),
+        component("NavAgentComponent", json!({})),
+        component("NoticeableComponent", json!({ "team": "guards" })),
+        component(
+            "SensesComponent",
+            json!({ "hearing": 0.0, "forgets_after": 60.0 })
+        ),
+        component(
+            "AiControllerComponent",
+            json!({ "behavior_asset": format!("{behavior}.behavior") })
+        ),
+    ]);
+    (npc, components)
+}
+
+fn stands(game: &TickLoop, id: &str) -> [f64; 3] {
+    let store = game.scene_store.read_traced();
+    let entity = store.world.entity_for(id).expect("it is there");
+    let transform = store.world.get::<Transform>(entity);
+    SharedCell::load(transform.expect("it is somewhere")).position
+}
+
+/// Whom the NPC `id` of the server is after.
+fn after(game: &TickLoop, id: &str) -> Option<Tree> {
+    let store = game.scene_store.read_traced();
+    let world = &store.world;
+    let npc = world.entity_for(id)?;
+    let found = attachments::instances(world, npc)
+        .into_iter()
+        .find_map(|i| {
+            let brain = world.get::<Brain>(i)?;
+            let runner = brain.runner.as_ref()?;
+            Some(runner.memory()[runner.slot("Whom")?].clone())
+        });
+    found
+}
+
+/// An NPC sees a client's player and chases it. Another, that looks away, is
+/// shot at by the client, is told on the server who hurt it, as a game's damage
+/// would, and comes too. The client sees both come.
+#[test]
+fn npcs_of_a_server_chase_a_client_and_go_after_who_shot_them() {
+    let _session = session();
+    budget::take_the_time_it_needs();
+    let out = tempfile::tempdir().expect("a folder");
+    let (watcher, watching) = npc("watcher", [0.0, 0.95, -12.0], 180.0, "watches");
+    let (guard, guarding) = npc("guard", [14.0, 0.95, 0.0], 0.0, "avenges");
+    let navmesh = json!([component(
+        "NavmeshComponent",
+        json!({ "fits_level": false, "size": [80.0, 10.0, 80.0] })
+    )]);
+    let content = content_with(
+        out.path(),
+        &[
+            ("watches.behavior", goes_to("seen")),
+            ("avenges.behavior", goes_to("attacker")),
+        ],
+        vec![object("navmesh", 0.0), watcher, guard],
+        json!({ "navmesh": navmesh, "watcher": watching, "guard": guarding }),
+    );
+    content.install();
+    standalone::prepare_engine(&content).expect("the engine starts");
+    let mut session = Session::open(&content, 1);
+    session.tick_until("the player is there", |s| {
+        s.seen_by(0, 1).is_some() && s.seen_by(1, 1).is_some()
+    });
+    let near = |s: &Session, id: &str| away(stands(&s.games[1], id), s.place(1, 1)) < 4.5;
+    session.tick_until("the watcher comes, on the client's machine", |s| {
+        near(s, "watcher")
+    });
+    let pawn = session.seen_by(0, 1).expect("the server has the player");
+    let player = Tree::Object(pawn.bits());
+    assert_eq!(after(&session.games[0], "watcher"), Some(player.clone()));
+
+    // The other has not noticed anyone.
+    assert_eq!(after(&session.games[0], "guard"), Some(Tree::None));
+    assert!(away(stands(&session.games[0], "guard"), [14.0, 0.95, 0.0]) < 0.5);
+
+    for (at, place) in AT.into_iter().zip(stands(&session.games[1], "guard")) {
+        session.set_variable(1, at, Script::Float(place));
+    }
+    session.set_variable(1, "fire", Script::Int(1));
+    session.tick_until("the server has the hit", |s| {
+        s.variable(0, 1, "hits") == Some(Script::Int(1))
+    });
+    {
+        let mut store = session.games[0].scene_store.write_traced();
+        let world = &mut store.world;
+        let guard = world.entity_for("guard").expect("it is there");
+        let noticeable = attachments::instances(world, guard)
+            .into_iter()
+            .find(|&i| {
+                attachments::meta(world, i).is_some_and(|m| m.class_name == "NoticeableComponent")
+            })
+            .expect("it is noticed");
+        let class = component_id_for_class("NoticeableComponent").expect("a class");
+        let mut by: Vec<Box<dyn std::any::Any>> = vec![Box::new(pawn)];
+        world
+            .call_component_method(noticeable, class, "report_damage", &mut by)
+            .expect("it can be hurt");
+    }
+    session.tick_until("it comes too", |s| near(s, "guard"));
+    assert_eq!(after(&session.games[0], "guard"), Some(player));
+
+    let client = session.games[1].scene_store.read_traced();
+    assert_eq!(
+        client.world.query::<&Brain>().count(),
+        0,
+        "only the server thinks"
+    );
+    drop(client);
+    for game in &mut session.games {
+        let problems = game.take_script_problems();
+        assert!(problems.is_empty(), "{problems:?}");
+    }
 }
