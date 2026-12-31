@@ -27,7 +27,6 @@ inspector = ["gpui/inspector"]
 anyhow.workspace = true
 aho-corasick = { workspace = true }
 gpui = { workspace = true, features = ["inspector", "flamegraph"] }
-instant = { workspace = true, features = ["wasm-bindgen"] }
 lsp-types = { workspace = true }
 ropey = { workspace = true, features = ["metric_utf16", "metric_lines_lf"] }
 regex = { workspace = true }
