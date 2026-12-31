@@ -52,7 +52,10 @@ fn is_cold(warmth: &f32) -> bool {
 
 fn check(_: &AssetFile, text: &str) -> Result<CheckedAsset, String> {
     let text = if text.trim().is_empty() { "{}" } else { text };
-    let recipe: Recipe = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    // As formats do that take a number too large for the field, which is then
+    // infinite and saved as null.
+    let given: Value = serde_json::from_str(text).map_err(|error| error.to_string())?;
+    let recipe: Recipe = serde_json::from_value(given).map_err(|error| error.to_string())?;
     let mut problems = Vec::new();
     let mut found = |level, at: &str, message: &str| {
         problems.push(AssetProblem {
