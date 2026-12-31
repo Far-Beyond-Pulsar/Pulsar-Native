@@ -33,6 +33,7 @@ impl ToolModeDropdown {
             .tool_mode_registry
             .modes()
             .iter()
+            .filter(|m| m.listed() || m.id() == current_id)
             .map(|m| (m.id(), m.label()))
             .collect();
 

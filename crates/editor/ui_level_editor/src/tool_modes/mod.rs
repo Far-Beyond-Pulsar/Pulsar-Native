@@ -252,6 +252,18 @@ pub trait ToolMode: Send + Sync {
     /// The mode's description tooltip.
     fn description(&self) -> String;
 
+    /// Whether the mode picker lists this mode.
+    fn listed(&self) -> bool {
+        true
+    }
+
+    /// Whether this mode works on what is selected while Level Edit is the
+    /// mode: its overlay, toolbar controls, pointer and Escape then act on top
+    /// of Level Edit's. It must pass through every event it has no use for.
+    fn applies_to_selection(&self, _state: &LevelEditorState) -> bool {
+        false
+    }
+
     /// Called when switching into this mode.
     fn on_mode_entered(&mut self, ctx: &mut ToolModeContext);
 

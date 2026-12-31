@@ -34,7 +34,7 @@ impl ViewportPanel {
             if state.play.pie.active || !state.scene.is_edit_mode() {
                 ToolOverlay::default()
             } else {
-                state.editor.tool_mode_registry.selected().overlay(&state)
+                state.editor.tool_mode_registry.overlay(&state)
             }
         };
         if shows_spaces {

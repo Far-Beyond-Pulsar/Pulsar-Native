@@ -193,6 +193,7 @@ fn the_plugins_register_their_modes_sections_and_mixer_entries() {
             // Geometry uses splines when they are there, so it registers after.
             "geometry.model",
             "sprites.tile_paint",
+            "sprites.tile_paint_start",
             "physics.colliders",
             "physics2d.colliders",
             "voxel_sculpt",

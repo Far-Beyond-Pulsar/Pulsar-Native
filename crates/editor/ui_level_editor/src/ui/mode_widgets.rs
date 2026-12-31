@@ -27,11 +27,13 @@ pub fn active_mode_widgets(
         camera: CameraFrame::default(),
         viewport: ViewportFrame::default(),
     };
-    state
-        .editor
-        .tool_mode_registry
-        .selected()
-        .toolbar_controls(&ctx)
+    let registry = &state.editor.tool_mode_registry;
+    registry
+        .active_ids(state)
+        .into_iter()
+        .filter_map(|id| registry.mode(id))
+        .flat_map(|mode| mode.toolbar_controls(&ctx))
+        .collect()
 }
 
 /// Render one mode's widget list as a toolbar strip.

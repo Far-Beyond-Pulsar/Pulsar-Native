@@ -3,7 +3,8 @@
 //! Owns registered tool modes and the currently active mode ID.
 //! Provides lookup, switching, and extensibility seams.
 
-use super::{level_edit::LevelEditMode, ToolMode, ToolModeContext};
+use super::{level_edit::LevelEditMode, ToolMode, ToolModeContext, ToolOverlay};
+use crate::state::LevelEditorState;
 
 // ── ToolModeId ─────────────────────────────────────────────────────────────
 
@@ -93,6 +94,50 @@ impl ToolModeRegistry {
         }
     }
 
+    /// The modes that act now: the selected one, or, in Level Edit, those
+    /// that apply to the selection ([`ToolMode::applies_to_selection`]), and
+    /// Level Edit itself when none does.
+    pub fn active_ids(&self, state: &LevelEditorState) -> Vec<ToolModeId> {
+        if self.selected == ToolModeId::LEVEL_EDIT {
+            let applying: Vec<ToolModeId> = self
+                .modes
+                .iter()
+                .filter(|mode| {
+                    let origin = self.origins.get(&mode.id());
+                    origin.is_none_or(|origin| (self.enabled)(origin))
+                        && mode.applies_to_selection(state)
+                })
+                .map(|mode| mode.id())
+                .collect();
+            if !applying.is_empty() {
+                return applying;
+            }
+        }
+        vec![self.selected().id()]
+    }
+
+    /// The registered mode `id`.
+    pub fn mode(&self, id: ToolModeId) -> Option<&dyn ToolMode> {
+        self.modes
+            .iter()
+            .find(|mode| mode.id() == id)
+            .map(|mode| mode.as_ref())
+    }
+
+    /// The overlays of the modes that act now.
+    pub fn overlay(&self, state: &LevelEditorState) -> ToolOverlay {
+        let mut all = ToolOverlay::default();
+        for id in self.active_ids(state) {
+            let Some(mode) = self.mode(id) else { continue };
+            let overlay = mode.overlay(state);
+            all.lines.extend(overlay.lines);
+            all.points.extend(overlay.points);
+            all.triangles.extend(overlay.triangles);
+            all.labels.extend(overlay.labels);
+        }
+        all
+    }
+
     /// Returns the ID of the active tool mode.
     pub fn selected_id(&self) -> ToolModeId {
         self.selected
@@ -131,17 +176,27 @@ impl ToolModeRegistry {
         &self.modes
     }
 
-    /// Temporarily swaps the active mode with a placeholder to allow dispatching with `&mut LevelEditorState`.
-    pub fn swap_selected(
+    /// Temporarily swaps the mode `id` with a placeholder to allow dispatching
+    /// with `&mut LevelEditorState`.
+    pub fn swap_out(
         &mut self,
+        id: ToolModeId,
         mut placeholder: Box<dyn ToolMode>,
     ) -> (Box<dyn ToolMode>, usize) {
-        if let Some(idx) = self.modes.iter().position(|m| m.id() == self.selected) {
+        if let Some(idx) = self.modes.iter().position(|m| m.id() == id) {
             std::mem::swap(&mut self.modes[idx], &mut placeholder);
             (placeholder, idx)
         } else {
             (placeholder, 0)
         }
+    }
+
+    /// [`Self::swap_out`] the selected mode.
+    pub fn swap_selected(
+        &mut self,
+        placeholder: Box<dyn ToolMode>,
+    ) -> (Box<dyn ToolMode>, usize) {
+        self.swap_out(self.selected, placeholder)
     }
 
     /// Restores a swapped mode back to its registry index.
