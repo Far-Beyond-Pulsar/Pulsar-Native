@@ -39,6 +39,16 @@ use ui_level_editor::{LevelEditorState, SceneObjectData};
 
 mod common;
 use common::settled_frames;
+#[path = "render_acceptance/lens_picking.rs"]
+mod lens_picking;
+#[path = "render_acceptance/masked_motion.rs"]
+mod masked_motion;
+#[path = "render_acceptance/overlay_stage.rs"]
+mod overlay_stage;
+#[path = "render_acceptance/portal_views.rs"]
+mod portal_views;
+#[path = "render_acceptance/see_through_blur.rs"]
+mod see_through_blur;
 
 const SIZE: u32 = 256;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -2283,6 +2293,136 @@ fn decals_reach_the_frame_and_scripts_set_their_opacity() {
     );
 }
 
+/// Adds a decal whose box is `size` at `parent`, painting its colour alone.
+fn add_small_decal(state: &mut LevelEditorState, parent: Option<&str>, size: [f32; 3]) -> String {
+    use installed_plugins::decals_plugin::decals_component::{DecalComponent, DecalLayers};
+    let decal = add_object(state, "Decal", ObjectType::Empty);
+    let component = DecalComponent {
+        size,
+        color: [0.0, 0.1, 1.0],
+        layers: DecalLayers::Albedo,
+        ..Default::default()
+    };
+    components::add_component(
+        &mut state.scene.world_mut(),
+        &decal,
+        "DecalComponent".to_string(),
+        serde_json::to_value(component).unwrap(),
+    );
+    if let Some(parent) = parent {
+        let command = SceneCommand::ReparentObject {
+            id: decal.clone(),
+            new_parent_id: Some(parent.to_string()),
+        };
+        assert!(execute_command(state, command).changed);
+    }
+    decal
+}
+
+/// How many pixels are plainly blue, and their middle's column.
+fn blue(frame: &Frame) -> (usize, f32) {
+    let is_blue = |p: &[u8]| i32::from(p[2]) > 40 + i32::from(p[0]).max(i32::from(p[1]));
+    let pixels = frame.color.chunks_exact(4).enumerate();
+    let columns: Vec<_> = pixels
+        .filter(|(_, p)| is_blue(p))
+        .map(|(at, _)| (at as u32 % SIZE) as f32)
+        .collect();
+    let count = columns.len();
+    (count, columns.iter().sum::<f32>() / count.max(1) as f32)
+}
+
+/// A decal that is a child of what moves goes along with it and stays on it, and one
+/// that is not stays where it is and lets what moves go out of its box.
+#[test]
+fn a_decal_goes_with_the_object_it_is_on() {
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let radius = typed_mesh().bounds_local[3];
+    let harness = Harness::new(device, queue, radius);
+    for goes_along in [true, false] {
+        let mut state = LevelEditorState::new();
+        let mesh = drop_matte_mesh(&mut state);
+        add_light(
+            &mut state,
+            [0.0, radius * 1.5, radius * 3.0],
+            installed_plugins::lights_plugin::lights_component::LightType::Point,
+            BRIGHT,
+        );
+        // (No wider than the mesh, which goes farther than that.)
+        let parent = goes_along.then_some(mesh.as_str());
+        add_small_decal(&mut state, parent, [radius * 1.2; 3]);
+        let mut renderer = harness.renderer(&state);
+        let (before, middle) = blue(&harness.still_frames(&mut renderer, 0));
+        assert!(before > 1000, "the decal is on the mesh: {before}");
+
+        move_to(&mut state, &mesh, [radius * 1.3, 0.0, 0.0]);
+        let moved = harness.still_frames(&mut renderer, 0);
+        moved.dump(&format!("decal_moved_{goes_along}"));
+        let (after, now) = blue(&moved);
+        println!("goes along: {goes_along}: {before} at {middle}, {after} at {now}");
+        if goes_along {
+            assert!(after * 2 > before && now > middle + 20.0);
+        } else {
+            assert!(after * 10 < before, "the mesh left the decal behind");
+        }
+    }
+}
+
+/// Voxel ground takes decals as meshes do.
+#[test]
+fn a_decal_lies_on_voxel_ground() {
+    use installed_plugins::voxel_plugin::voxel_component::{
+        VoxelTerrainComponent, VoxelTerrainLayersComponent,
+    };
+    let Some((device, queue)) = device() else {
+        eprintln!("skipping: no GPU adapter available");
+        return;
+    };
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(env!("CARGO_MANIFEST_DIR").to_string());
+    let harness = Harness::new(device, queue, 1.0);
+    let mut state = LevelEditorState::new();
+    let ground = add_object(&mut state, "Ground", ObjectType::Empty);
+    for (class, value) in [
+        (
+            "VoxelTerrainComponent",
+            serde_json::to_value(VoxelTerrainComponent::plane(512.0)),
+        ),
+        (
+            "VoxelTerrainLayersComponent",
+            serde_json::to_value(VoxelTerrainLayersComponent::flat(0.0)),
+        ),
+    ] {
+        let mut world = state.scene.world_mut();
+        components::add_component(&mut world, &ground, class.into(), value.unwrap());
+    }
+    move_to(&mut state, &ground, [0.0, -0.5, 0.0]);
+    // (Over the decal, and weak enough not to burn the near ground out.)
+    add_light(
+        &mut state,
+        [0.0, 4.0, -10.0],
+        installed_plugins::lights_plugin::lights_component::LightType::Point,
+        BRIGHT * 0.01,
+    );
+    let mut renderer = harness.renderer(&state);
+    let bare = harness.still_frames(&mut renderer, 0);
+    bare.dump("voxel_ground");
+    assert_eq!(blue(&bare).0, 0);
+    // The ground is some metres under the eye, which first sees it 10 m ahead.
+    let decal = add_small_decal(&mut state, None, [6.0, 12.0, 6.0]);
+    move_to(&mut state, &decal, [0.0, -4.0, -10.0]);
+    let painted = harness.still_frames(&mut renderer, 0);
+    painted.dump("voxel_ground_decal");
+    let change = painted.difference(&bare);
+    println!("{change:?}, {:?} blue", blue(&painted));
+    assert_eq!(change.depth_texels, 0, "a decal moved the ground");
+    assert!(blue(&painted).0 > 1000);
+}
+
 /// Changed pixels in one half of `frame` against `reference`, and their
 /// mean red and green.
 fn half_change(frame: &Frame, reference: &Frame, left: bool) -> (usize, f32, f32) {
@@ -4250,8 +4390,18 @@ fn a_rigid_frames_meshes_are_drawn_in_place_wherever_the_frame_is() {
 }
 
 /// The motion the G-buffer holds of each texel of the last frame's meshes: pixels since the frame
-/// before (`helio_frame_api::gbuffer::VELOCITY`).
+/// before.
 fn mesh_motion(harness: &Harness, renderer: &HelioRenderer) -> Vec<f32> {
+    // Only a drawn surface has the 2 in w that marks its depth residual valid.
+    motion_texels(harness, renderer)
+        .iter()
+        .filter(|texel| texel[3] >= 2.0)
+        .map(|texel| texel[0].hypot(texel[1]))
+        .collect()
+}
+
+/// The last frame's `helio_frame_api::gbuffer::VELOCITY`, texel by texel.
+fn motion_texels(harness: &Harness, renderer: &HelioRenderer) -> Vec<[f32; 4]> {
     const SOURCE: &str = "
         @group(0) @binding(0) var motion: texture_2d<f32>;
         @group(0) @binding(1) var<storage, read_write> out: array<vec4f>;
@@ -4317,12 +4467,9 @@ fn mesh_motion(harness: &Harness, renderer: &HelioRenderer) -> Vec<f32> {
     let slice = staging.slice(..);
     slice.map_async(wgpu::MapMode::Read, |r| r.expect("map readback"));
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    let texels = bytemuck_f32(&slice.get_mapped_range().expect("mapped range"));
-    // Only a drawn surface has the 2 in w that marks its depth residual valid.
-    texels
+    bytemuck_f32(&slice.get_mapped_range().expect("mapped range"))
         .chunks_exact(4)
-        .filter(|texel| texel[3] >= 2.0)
-        .map(|texel| texel[0].hypot(texel[1]))
+        .map(|texel| [texel[0], texel[1], texel[2], texel[3]])
         .collect()
 }
 

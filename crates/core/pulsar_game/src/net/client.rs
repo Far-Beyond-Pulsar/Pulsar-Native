@@ -21,6 +21,7 @@ use pulsar_scene_model::{Parent, Transform};
 use pulsar_scenedb::{Entity, World};
 
 use super::copies::Copies;
+use super::failure::FailureKind;
 use super::fields;
 use super::heard::Bearings;
 use super::logs::Waiting;
@@ -29,6 +30,7 @@ use super::protocol::{
     Call, ClientMessage, ServerMessage, Steered, MAX_STEERED, MAX_STEERED_BYTES,
 };
 use super::remote::Remote;
+use super::scenery::SCENERY;
 use super::shown::Shown;
 use super::states;
 use super::{lanes_of, transform_of, Lanes};
@@ -165,6 +167,11 @@ impl Client {
         self.remote.gone()
     }
 
+    /// What kind of thing [`Self::gone`] is.
+    pub fn gone_kind(&self) -> Option<FailureKind> {
+        self.remote.gone_kind()
+    }
+
     /// The session's service cannot help this player to the server, which has
     /// not answered.
     pub fn give_up(&mut self, why: &str) {
@@ -178,10 +185,13 @@ impl Client {
     }
 
     /// Whether the server took this player: `None` while it has not said.
-    pub fn poll_join(&mut self, now: u64) -> Option<Result<(), String>> {
+    pub fn poll_join(&mut self, now: u64) -> Option<Result<(), (FailureKind, String)>> {
         self.wait(now);
         match self.remote.gone() {
-            Some(reason) => Some(Err(reason.to_owned())),
+            Some(reason) => {
+                let kind = self.remote.gone_kind().unwrap_or(FailureKind::Closed);
+                Some(Err((kind, reason.to_owned())))
+            }
             None => self.remote.joined().then_some(Ok(())),
         }
     }
@@ -1016,12 +1026,18 @@ impl Client {
                 self.hear_frames(game, now);
                 let mut store = game.scene_store.write_traced();
                 self.logs.take_in(&mut store.world, self.since);
+                let told = self.states.take(SCENERY, self.since);
                 self.states.take_in(&mut store.world, self.since);
                 self.hear_stood(&mut store.world);
                 self.hear_answers(&mut store.world);
                 self.enforce(&mut store.world, now);
                 self.talk(&mut store.world, now);
                 drop(store);
+                for piece in told {
+                    if !game.hear_scenery(&piece) {
+                        self.states.add(self.since, piece);
+                    }
+                }
                 self.ask(game, now);
                 self.steer(game, now);
             }

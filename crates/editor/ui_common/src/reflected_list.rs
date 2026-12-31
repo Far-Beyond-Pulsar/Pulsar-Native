@@ -78,6 +78,7 @@ impl FieldRows {
                 prop_name: prop.name,
                 type_info: prop.type_info,
                 current_value: current.as_ref(),
+                limits: prop.limits,
                 write_back,
             };
             editors.push((index, factory(&args, window, cx)));

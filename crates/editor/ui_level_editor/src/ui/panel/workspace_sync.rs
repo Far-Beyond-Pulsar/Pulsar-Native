@@ -1,3 +1,4 @@
+use super::layout_presets;
 use super::*;
 
 impl LevelEditorPanel {
@@ -22,6 +23,7 @@ impl LevelEditorPanel {
         let toolbar = self.toolbar.clone();
         let mailbox = self.helio_mailbox.clone();
 
+        let mut side_panels = Vec::new();
         let viewport_panel =
             workspace.update(cx, |workspace, cx| {
                 let dock_area = workspace.dock_area().downgrade();
@@ -70,42 +72,14 @@ impl LevelEditorPanel {
                 // or from this panel to them; forwarding notifications here used
                 // to turn every scene edit into a whole-tree invalidation.
 
-                // Bottom right: tabs for Properties and World Settings
-                let bottom_tabs = DockItem::tabs(
-                    vec![
-                        std::sync::Arc::new(properties_panel)
-                            as std::sync::Arc<dyn ui::dock::PanelView>,
-                        std::sync::Arc::new(world_settings_panel)
-                            as std::sync::Arc<dyn ui::dock::PanelView>,
-                        std::sync::Arc::new(regions_panel)
-                            as std::sync::Arc<dyn ui::dock::PanelView>,
-                    ],
-                    Some(0),
-                    &dock_area,
-                    window,
-                    cx,
-                );
-
-                // Top right: hierarchy panel (as a single-tab TabPanel)
-                let top_hierarchy = DockItem::tabs(
-                    vec![std::sync::Arc::new(hierarchy_panel)
-                        as std::sync::Arc<dyn ui::dock::PanelView>],
-                    Some(0),
-                    &dock_area,
-                    window,
-                    cx,
-                );
-
-                // Compose right dock as a vertical split: top = hierarchy (25%), bottom = tabs (75%)
-                // Hierarchy gets smaller fixed size, Properties/World gets larger
-                let right = ui::dock::DockItem::split_with_sizes(
-                    gpui::Axis::Vertical,
-                    vec![top_hierarchy, bottom_tabs],
-                    vec![Some(px(150.0)), Some(px(550.0))], // 150px hierarchy, 550px for Properties/World
-                    &dock_area,
-                    window,
-                    cx,
-                );
+                side_panels = vec![
+                    std::sync::Arc::new(hierarchy_panel) as std::sync::Arc<dyn ui::dock::PanelView>,
+                    std::sync::Arc::new(properties_panel),
+                    std::sync::Arc::new(world_settings_panel),
+                    std::sync::Arc::new(regions_panel),
+                ];
+                let (right, width) =
+                    layout_presets::default_dock(&side_panels, &dock_area, window, cx);
 
                 // Set center and right dock only (no left dock, matching DAW approach).
                 // The Game tab (Play In Editor) is added dynamically
@@ -121,12 +95,16 @@ impl LevelEditorPanel {
                 );
                 let _ = dock_area.update(cx, |dock_area, cx| {
                     dock_area.set_center(center_tabs, window, cx);
-                    dock_area.set_right_dock(right, Some(px(400.0)), true, window, cx);
+                    if let Some(right) = right {
+                        dock_area.set_right_dock(right, Some(width), true, window, cx);
+                    }
                 });
                 viewport_handle
             });
 
         self.viewport_panel = Some(viewport_panel);
+        self.side_panels = side_panels;
+        layout_presets::store::load();
         self.workspace = Some(workspace);
     }
 

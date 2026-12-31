@@ -166,10 +166,22 @@ impl<B: SceneBackend> SceneAdapter<B> {
         self.backend.read(id).ok_or_else(unknown)
     }
 
+    /// Write `node` over the object, all of it or none: a write that fails may
+    /// have done a part, such as taking the components off before it found
+    /// that the new ones cannot be put on.
     fn put(&mut self, id: &str, node: &Value) -> Result<(), Reject> {
-        self.backend
-            .write(id, &stripped(node))
-            .map_err(|_| Reject::new(RejectCode::Internal))
+        let old = self.backend.read(id);
+        self.backend.write(id, &stripped(node)).map_err(|_| {
+            match old {
+                Some(old) => {
+                    let _ = self.backend.write(id, &stripped(&old));
+                }
+                None => {
+                    self.backend.remove(id);
+                }
+            }
+            Reject::new(RejectCode::Internal)
+        })
     }
 
     /// Policy checks every edit of a path makes, for local, authority and (to
@@ -729,17 +741,38 @@ impl<B: SceneBackend> DocumentAdapter for SceneAdapter<B> {
             let data = r.bytes(MAX_PLUGIN_DATA, "plugin state")?.to_vec();
             state.push((id, kind, data));
         }
+        // What is here now, parents first, in case the snapshot cannot be
+        // written.
+        let before: Vec<(String, Value)> = self
+            .backend
+            .ids()
+            .into_iter()
+            .filter_map(|id| self.backend.read(&id).map(|node| (id, stripped(&node))))
+            .collect();
+        let held = self.backend.plugin_state();
         self.backend.clear();
+        let mut failed = None;
         for (id, node) in &nodes {
-            self.backend
-                .write(id, node)
-                .map_err(|_| DecodeError::Invalid("scene write"))?;
+            if self.backend.write(id, node).is_err() {
+                failed = Some(DecodeError::Invalid("scene write"));
+                break;
+            }
         }
+        let state = match &failed {
+            Some(_) => {
+                self.backend.clear();
+                for (id, node) in &before {
+                    let _ = self.backend.write(id, node);
+                }
+                held
+            }
+            None => state,
+        };
         for (id, kind, data) in &state {
             // One this build cannot take (a plugin it lacks) leaves the rest.
             let _ = self.backend.plugin_apply(id, kind, data);
         }
-        Ok(())
+        failed.map_or(Ok(()), Err)
     }
 
     fn digest(&self) -> u64 {

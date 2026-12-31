@@ -7,6 +7,7 @@
 //! (see `components/performance_overlay`): the text sections at 10 Hz and the
 //! charts at 5 Hz.
 
+use engine_backend::subsystems::render::helio_renderer::DEFAULT_LOOK_SENSITIVITY;
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
@@ -477,6 +478,18 @@ impl EngineFrameSnapshot {
 
         if let Some(cam) = engine.camera_input() {
             if let Ok(mut input) = cam.try_lock() {
+                // Read each time, so that a change in Settings shows at once.
+                let setting = |key: &str, fallback: f32| {
+                    engine_state::settings::global_config()
+                        .get(engine_state::settings::NS_EDITOR, "viewport", key)
+                        .ok()
+                        .and_then(|value| value.as_float().ok())
+                        .map_or(fallback, |value| value as f32)
+                };
+                input.look_sensitivity =
+                    DEFAULT_LOOK_SENSITIVITY * setting("camera_look_sensitivity", 1.0);
+                input.near_clip = setting("camera_near_clip", 0.0);
+                input.far_clip = setting("camera_far_clip", 0.0);
                 input.move_speed = move_speed;
                 input.zoom_delta += zoom_delta;
             }
