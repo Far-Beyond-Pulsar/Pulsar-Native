@@ -687,8 +687,6 @@ pub struct PulsarApp {
     last_cursor: Option<(f64, f64)>,
     /// The finger that is the pointer on a touch screen.
     touch: Touches,
-    /// Buttons whose press the screen claimed (an on-screen button's).
-    claimed_buttons: engine_backend::scene::game_hooks::ClaimedButtons,
     /// The keys and mouse buttons that are down.
     held_input: HeldInput,
     /// Time of last `about_to_wait` — used to compute per-frame dt for freecam.
@@ -753,7 +751,6 @@ impl PulsarApp {
             held: None,
             last_cursor: None,
             touch: Touches::default(),
-            claimed_buttons: Default::default(),
             held_input: HeldInput::default(),
             last_frame: Instant::now(),
             last_redraw: None,

@@ -433,6 +433,54 @@ fn foliage_brush_rules_are_saved_with_the_volume() {
     );
 }
 
+/// What the Problems panel lists as missing files of a level, with what the
+/// plugins bring: it knows the objects of a mesh and of a material that are not
+/// there. A material is shared by all that is drawn with it.
+#[test]
+fn a_mesh_and_a_material_that_are_not_there_lead_to_their_objects() {
+    use engine_backend::scene::{asset_users, SpawnObject};
+    use installed_plugins::meshes_plugin::meshes_component::mesh_materials::MeshMaterialInstances;
+
+    let _open = PROJECT.lock().unwrap_or_else(PoisonError::into_inner);
+    let project = tempfile::tempdir().unwrap();
+    engine_state::EngineContext::new().set_global();
+    engine_state::set_project_path(project.path().display().to_string());
+    let state = LevelEditorState::new();
+    let mut world = state.scene.world_mut();
+    let mut place = |id: &str, mesh: &str, material: &str| {
+        world
+            .spawn_object(SpawnObject::new(id).with_id(id))
+            .unwrap();
+        let data = serde_json::json!({
+            "mesh_asset": mesh,
+            "material_slots": { "slots": [{ "name": "a", "material_asset": material }] },
+        });
+        components::add_component(&mut world, id, "StaticMeshComponent".into(), data);
+    };
+    place("cliff", "meshes/gone.fbx", "");
+    place("arch", "", "materials/gone.json");
+    place("wall", "", "materials/gone.json");
+    // The renderer does this in a frame.
+    MeshMaterialInstances::default().step(&mut world);
+    assert!(world.resolve_assets_blocking(std::time::Duration::from_secs(60)));
+
+    let failed = world.failed_assets();
+    let ids: Vec<_> = failed.iter().map(|asset| asset.id).collect();
+    let objects = asset_users::objects_using(&world, &ids);
+    let objects_of = |file: &str| {
+        let at = failed.iter().position(|asset| asset.source.contains(file));
+        let at = at.unwrap_or_else(|| panic!("{file} is not among {failed:?}"));
+        let objects = objects[at].iter();
+        let mut ids: Vec<_> = objects
+            .map(|object| world.stable_id_of(*object).unwrap().to_string())
+            .collect();
+        ids.sort_unstable();
+        ids
+    };
+    assert_eq!(objects_of("meshes/gone.fbx"), ["cliff"]);
+    assert_eq!(objects_of("materials/gone.json"), ["arch", "wall"]);
+}
+
 /// A level save writes the voxel terrain's edits into the file beside the
 /// level (the voxel plugin's save hook, run while the viewport renderer
 /// keeps drawing), the level names it, and loading the level gets the edits

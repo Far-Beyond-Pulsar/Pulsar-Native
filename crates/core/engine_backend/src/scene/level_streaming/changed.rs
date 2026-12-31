@@ -32,7 +32,9 @@ use pulsar_world_registry::instances::component_records;
 use serde_json::{json, Value};
 
 use super::measured::{reach_assets, Measuring, REACH_KEY};
-use super::plan::{decoded, measure, own_reaches, part_of, reach_of, StreamingSettings, Tree};
+use super::plan::{
+    decoded, measure, own_reaches, part_of, reach_of, StreamingSettings, Tree, BUILT_KEY,
+};
 use super::run::has_value_of;
 use super::written::Written;
 use super::{Box3, HowFar, LevelStreaming, ReachAssets};
@@ -178,6 +180,10 @@ pub(super) fn record(
                     "enabled": record.enabled,
                     "data": record.data,
                 });
+                if record.class_name == pulsar_class::CLASS_INSTANCE {
+                    // What it is made of is written down with it.
+                    entry[BUILT_KEY] = json!(true);
+                }
                 let came = came_with.next();
                 let assets = from_files.get(record.class_name.as_str());
                 if assets.is_some_and(|assets| names_any(world, instance, &record, *assets)) {

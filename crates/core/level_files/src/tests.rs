@@ -2088,3 +2088,78 @@ fn a_save_in_one_file_does_not_replace_another_programs() {
     let saved = save_one_file(&level, &town().to_string().into_bytes(), Some(&now)).unwrap();
     assert!(matches!(saved, SavedOneFile::Saved(_)));
 }
+
+/// A split level that an earlier build wrote.
+fn stored_town() -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("src/fixtures/split_3_0")
+}
+
+fn copy_folder(from: &Path, to: &Path) {
+    std::fs::create_dir_all(to).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let to = to.join(entry.file_name());
+        if entry.path().is_dir() {
+            copy_folder(&entry.path(), &to);
+        } else {
+            std::fs::copy(entry.path(), to).unwrap();
+        }
+    }
+}
+
+/// When this fails, levels that people have no longer open, or open without something. The files
+/// stay as they are.
+#[test]
+fn a_split_level_of_an_earlier_build_is_read_whole_and_saved_unchanged() {
+    // Reading takes a lock beside the level.
+    let folder = tempfile::tempdir().unwrap();
+    copy_folder(&stored_town(), folder.path());
+    let before = files(folder.path());
+    assert_eq!(before.len(), 5, "a header and 4 objects");
+    let level = folder.path().join("town.level");
+    let was = read(&level).unwrap();
+    assert!(was.problems.is_empty(), "{:?}", was.problems);
+
+    let town = town();
+    assert_eq!(names(&was.level), ["Town", "Mill", "Inn", "Lamp"]);
+    let id = |name| id_of(&was.level, name);
+    for (name, parent) in [("Mill", "Town"), ("Inn", "Town")] {
+        assert_eq!(named(&was.level, name)["parent"], id(parent).as_str());
+    }
+    for name in ["Town", "Mill", "Inn", "Lamp"] {
+        for field in ["transform", "object_type", "visible", "locked", "props"] {
+            assert_eq!(
+                named(&was.level, name)[field],
+                named(&town, name)[field],
+                "{name} {field}"
+            );
+        }
+    }
+    assert_eq!(
+        was.level["components"][id("Inn")],
+        town["components"]["object_2"]
+    );
+    assert_eq!(
+        was.level["components"][id("Lamp")][0]["data"],
+        json!({"lights": [id("Inn")], "label": "Inn"})
+    );
+    let settings = &was.level["world_settings"];
+    assert_eq!(settings["player_start"], id("Lamp").as_str());
+    assert_eq!(settings["level_streaming"], true);
+
+    // A save of the same level writes no file, so an update of the engine is no change to all
+    // files of a project in version control.
+    let project = Project { folder, level };
+    let mut split = was.split.unwrap();
+    let saved = save(&project, &mut split, &was.level, &[]);
+    assert_eq!((saved.written, saved.deleted), (0, 0), "{saved:?}");
+    assert_eq!(files(project.folder.path()), before);
+}
+
+#[test]
+#[ignore = "writes into the repository; run it after changing SPLIT_VERSION, with a new folder"]
+fn write_the_split_level() {
+    if !stored_town().exists() {
+        copy_folder(split_town().folder.path(), &stored_town());
+    }
+}
