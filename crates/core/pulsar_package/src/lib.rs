@@ -264,6 +264,8 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
     let project = virtual_fs::canonicalize(&options.project).map_err(|e| {
         PackageError::Project(format!("project {}: {e}", options.project.display()))
     })?;
+    // In the form `cook::canonical` gives, which every path is compared with.
+    let project = without_verbatim_prefix(&project);
     let mut report = PackageReport {
         profile: options.profile.as_str().into(),
         optimization: options.optimization,
@@ -437,6 +439,7 @@ pub fn pack_content(
 ) -> Result<PackContentReport, PackageError> {
     let project = virtual_fs::canonicalize(project)
         .map_err(|e| PackageError::Project(format!("project {}: {e}", project.display())))?;
+    let project = without_verbatim_prefix(&project);
     let mut options = PackageOptions::new(&project, content_dir.parent().unwrap_or(content_dir));
     options.profile = profile;
     options.target = target.map(str::to_owned);

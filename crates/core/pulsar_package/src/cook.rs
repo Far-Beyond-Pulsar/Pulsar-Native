@@ -106,9 +106,12 @@ enum Naming {
     IfFound,
 }
 
-/// `path` canonicalized, or as given when it cannot be.
+/// `path` canonicalized, or as given when it cannot be, without the verbatim
+/// prefix Windows puts on a disk path: a path in a plugin folder is its own
+/// canonical form and has none, and the two must compare.
 pub(crate) fn canonical(path: &Path) -> PathBuf {
-    virtual_fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf())
+    let path = virtual_fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    crate::without_verbatim_prefix(&path)
 }
 
 /// Resolves asset references against the project and the engine's
