@@ -267,8 +267,11 @@ dependencies = [
  "agent_chat_core",
  "anyhow",
  "reqwest",
+ "rustls",
  "serde_json",
+ "tokio",
  "tracing",
+ "wiremock",
 ]
 
 [[package]]
