@@ -3,6 +3,7 @@
 //! filters, the open row, the collapsed groups, the dismissed findings).
 //! `components` renders it.
 
+use rust_i18n::t;
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
@@ -112,7 +113,7 @@ impl EventEmitter<RunFindingAction> for ProblemsDrawer {}
 impl ProblemsDrawer {
     pub fn new(window: &mut Window, cx: &mut Context<Self>) -> Self {
         let search_input =
-            cx.new(|cx| InputState::new(window, cx).placeholder("Search problems..."));
+            cx.new(|cx| InputState::new(window, cx).placeholder(t!("Problems.Search.Placeholder").to_string()));
         cx.subscribe(
             &search_input,
             |this, input, event: &ui::input::InputEvent, cx| {
