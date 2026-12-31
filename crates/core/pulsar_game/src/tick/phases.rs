@@ -251,19 +251,16 @@ impl TickLoop {
             }
         }
         let ejected = self.control.is_ejected();
-        // The point of view this tick's component systems see (none while the
-        // host's free camera shows the game).
+        // The point of view this tick's component systems see. While the
+        // player flies, and where the world has no camera, it is the free one's.
         let seen = || {
             self.head_view.get().or_else(|| {
                 let camera = crate::camera_selection::select_world_camera(&store, looks)?;
-                Some(pulsar_component_lifecycle::ViewPose {
-                    position: camera.position.to_array(),
-                    forward: camera.forward.to_array(),
-                    up: camera.up.to_array(),
-                })
+                Some(camera.pose())
             })
         };
         let view = (!ejected).then(seen).flatten();
+        let view = view.or_else(|| self.free_view.get());
         let scope = self.component_runtime.scope_mut();
         // For Rust classes (`Cx::set_view_target`).
         scope.insert_resource(self.view_targets.clone());
