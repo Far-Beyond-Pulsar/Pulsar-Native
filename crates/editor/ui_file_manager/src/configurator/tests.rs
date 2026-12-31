@@ -5,16 +5,16 @@ use std::time::{Duration, Instant};
 
 use asset_import::{Choice, FieldKind, ImportDb, ImportField, ImportMode, OptionsSchema};
 use gpui::{
-    point, px, size, AnyWindowHandle, AppContext as _, Bounds, Empty, Entity, TestAppContext,
-    VisualTestContext, WindowBounds, WindowOptions,
+    AnyWindowHandle, AppContext as _, Bounds, Empty, Entity, TestAppContext, VisualTestContext,
+    WindowBounds, WindowOptions, point, px, size,
 };
-use serde_json::{json, Value};
+use serde_json::{Value, json};
 use ui::ContextModal as _;
 
 // Not `super::*`: with it comes gpui's `test`, which shadows the built-in one.
 use super::{
-    import_with_last_settings, name_and_folder, offer_import, open_window, results::State,
-    ImportConfigurator, Path, PathBuf,
+    ImportConfigurator, Path, PathBuf, import_with_last_settings, name_and_folder, offer_import,
+    open_window, results::State,
 };
 use crate::utils::import_scan::{announce_new_files, open_new_files};
 
