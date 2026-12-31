@@ -166,26 +166,6 @@ impl SessionStore {
         Ok(())
     }
 
-    /// Update participant's last_seen timestamp
-    pub fn update_last_seen(&self, session_id: &str, peer_id: &str) -> Result<()> {
-        let mut session = self
-            .sessions
-            .get_mut(session_id)
-            .context("Session not found")?;
-
-        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-
-        if let Some(participant) = session
-            .participants
-            .iter_mut()
-            .find(|p| p.peer_id == peer_id)
-        {
-            participant.last_seen = now;
-        }
-
-        Ok(())
-    }
-
     /// Close a session
     pub fn close_session(&self, session_id: &str, reason: &str) -> Result<()> {
         if let Some((_, session)) = self.sessions.remove(session_id) {
@@ -208,14 +188,6 @@ impl SessionStore {
         }
 
         Ok(())
-    }
-
-    /// List all active sessions
-    pub fn list_sessions(&self) -> Vec<Session> {
-        self.sessions
-            .iter()
-            .map(|entry| entry.value().clone())
-            .collect()
     }
 
     /// Get session count
