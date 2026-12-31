@@ -15645,6 +15645,7 @@ dependencies = [
  "crc32fast",
  "engine_fs",
  "getrandom 0.4.4",
+ "parking_lot",
  "pulsar_macros",
  "pulsar_reflection",
  "pulsar_script_vm",

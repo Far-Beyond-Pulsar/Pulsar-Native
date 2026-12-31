@@ -138,7 +138,6 @@ float_next_after = { version = "=1.0.0", default-features = false, features = []
 fluent-uri = { version = "=0.1.4", default-features = false, features = ["default", "std"] }
 flume = { version = "=0.12.0", default-features = false, features = ["async", "default", "eventual-fairness", "fastrand", "futures-core", "futures-sink", "select"] }
 fnv = { version = "=1.0.7", default-features = false, features = ["default", "std"] }
-foldhash-0_1_5 = { package = "foldhash", version = "=0.1.5", default-features = false, features = [] }
 foldhash-0_2_0 = { package = "foldhash", version = "=0.2.0", default-features = false, features = ["std"] }
 font-kit = { version = "=0.14.3", default-features = false, features = ["default", "source"] }
 font-types-0_11_3 = { package = "font-types", version = "=0.11.3", default-features = false, features = ["bytemuck", "std"] }
@@ -181,7 +180,6 @@ harfrust = { version = "=0.5.2", default-features = false, features = ["std"] }
 hash32-0_2_1 = { package = "hash32", version = "=0.2.1", default-features = false, features = [] }
 hash32-0_3_1 = { package = "hash32", version = "=0.3.1", default-features = false, features = [] }
 hashbrown-0_14_5 = { package = "hashbrown", version = "=0.14.5", default-features = false, features = ["raw"] }
-hashbrown-0_15_5 = { package = "hashbrown", version = "=0.15.5", default-features = false, features = ["allocator-api2", "default", "default-hasher", "equivalent", "inline-more", "raw-entry"] }
 hashbrown-0_16_1 = { package = "hashbrown", version = "=0.16.1", default-features = false, features = ["allocator-api2", "default", "default-hasher", "equivalent", "inline-more", "raw-entry", "rayon"] }
 hashbrown-0_17_1 = { package = "hashbrown", version = "=0.17.1", default-features = false, features = ["allocator-api2", "default-hasher", "inline-more"] }
 hashlink = { version = "=0.12.3", default-features = false, features = [] }
@@ -266,7 +264,7 @@ linkme = { version = "=0.3.40", default-features = false, features = [] }
 linkme-impl = { version = "=0.3.40", default-features = false, features = [] }
 litemap = { version = "=0.8.3", default-features = false, features = ["alloc"] }
 litrs = { version = "=1.1.0", default-features = false, features = [] }
-lock_api = { version = "=0.4.14", default-features = false, features = ["atomic_usize", "default"] }
+lock_api = { version = "=0.4.14", default-features = false, features = ["arc_lock", "atomic_usize", "default"] }
 log = { version = "=0.4.35", default-features = false, features = ["alloc", "kv", "kv_serde", "kv_std", "kv_unstable", "kv_unstable_serde", "kv_unstable_std", "serde", "serde_core", "std", "value-bag"] }
 loro = { version = "=1.21.4", default-features = false, features = ["counter", "default"] }
 loro-common = { version = "=1.21.2", default-features = false, features = ["counter", "serde_json"] }
@@ -323,14 +321,13 @@ ordered-float = { version = "=5.5.1", default-features = false, features = ["def
 owned_ttf_parser = { version = "=0.25.3", default-features = false, features = ["apple-layout", "default", "glyph-names", "gvar-alloc", "opentype-layout", "std", "variable-fonts"] }
 owo-colors = { version = "=4.4.2", default-features = false, features = [] }
 parking = { version = "=2.2.1", default-features = false, features = [] }
-parking_lot = { version = "=0.12.5", default-features = false, features = ["deadlock_detection", "default"] }
-parking_lot_core = { path = "../../crates/third-party/parking_lot_core", default-features = false, features = ["backtrace", "deadlock_detection", "petgraph"] }
+parking_lot = { version = "=0.12.5", default-features = false, features = ["arc_lock", "default"] }
+parking_lot_core = { path = "../../crates/third-party/parking_lot_core", default-features = false, features = [] }
 paste = { version = "=1.0.15", default-features = false, features = [] }
 pastey = { version = "=0.2.4", default-features = false, features = [] }
 pathfinder_geometry = { version = "=0.5.1", default-features = false, features = [] }
 pathfinder_simd = { version = "=0.5.7", default-features = false, features = [] }
 percent-encoding = { version = "=2.3.2", default-features = false, features = ["alloc", "default", "std"] }
-petgraph = { version = "=0.8.3", default-features = false, features = ["default", "graphmap", "matrix_graph", "stable_graph", "std"] }
 phf-0_13_1 = { package = "phf", version = "=0.13.1", default-features = false, features = ["default", "macros", "phf_macros", "std"] }
 phf_codegen = { version = "=0.13.1", default-features = false, features = [] }
 phf_generator-0_13_1 = { package = "phf_generator", version = "=0.13.1", default-features = false, features = [] }
@@ -853,12 +850,14 @@ endi = { version = "=1.1.1", default-features = false, features = ["default", "s
 enumflags2 = { version = "=0.7.12", default-features = false, features = ["serde"] }
 enumflags2_derive = { version = "=0.7.12", default-features = false, features = [] }
 event-listener-strategy = { version = "=0.5.4", default-features = false, features = ["default", "std"] }
+foldhash-0_1_5 = { package = "foldhash", version = "=0.1.5", default-features = false, features = [] }
 fontconfig-parser = { version = "=0.5.9", default-features = false, features = [] }
 freetype-sys = { version = "=0.20.1", default-features = false, features = [] }
 gethostname = { version = "=1.1.0", default-features = false, features = [] }
 gimli = { version = "=0.32.3", default-features = false, features = ["read", "read-core"] }
 glow = { version = "=0.18.0", default-features = false, features = [] }
 gpu-allocator = { version = "=0.28.0", default-features = false, features = ["hashbrown", "vulkan"] }
+hashbrown-0_15_5 = { package = "hashbrown", version = "=0.15.5", default-features = false, features = ["allocator-api2", "default", "default-hasher", "equivalent", "inline-more", "raw-entry"] }
 hex = { version = "=0.4.3", default-features = false, features = ["alloc", "default", "std"] }
 iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
 inotify = { version = "=0.11.5", default-features = false, features = [] }
@@ -877,6 +876,7 @@ nom = { version = "=8.0.0", default-features = false, features = ["alloc", "defa
 object-0_37_3 = { package = "object", version = "=0.37.3", default-features = false, features = ["archive", "coff", "elf", "macho", "pe", "read_core", "unaligned", "xcoff"] }
 ordered-stream = { version = "=0.2.1", default-features = false, features = [] }
 os_pipe = { version = "=1.2.4", default-features = false, features = ["io_safety"] }
+petgraph = { version = "=0.8.3", default-features = false, features = [] }
 phf-0_14_0 = { package = "phf", version = "=0.14.0", default-features = false, features = ["default", "macros", "phf_macros", "std"] }
 phf_generator-0_14_0 = { package = "phf_generator", version = "=0.14.0", default-features = false, features = [] }
 phf_macros-0_14_0 = { package = "phf_macros", version = "=0.14.0", default-features = false, features = [] }
@@ -1060,7 +1060,6 @@ float_next_after = { version = "=1.0.0", default-features = false, features = []
 fluent-uri = { version = "=0.1.4", default-features = false, features = ["default", "std"] }
 flume = { version = "=0.12.0", default-features = false, features = ["async", "default", "eventual-fairness", "fastrand", "futures-core", "futures-sink", "select"] }
 fnv = { version = "=1.0.7", default-features = false, features = ["default", "std"] }
-foldhash-0_1_5 = { package = "foldhash", version = "=0.1.5", default-features = false, features = [] }
 foldhash-0_2_0 = { package = "foldhash", version = "=0.2.0", default-features = false, features = ["std"] }
 font-kit = { version = "=0.14.3", default-features = false, features = ["default", "source"] }
 font-types-0_11_3 = { package = "font-types", version = "=0.11.3", default-features = false, features = ["bytemuck", "std"] }
@@ -1103,7 +1102,6 @@ harfrust = { version = "=0.5.2", default-features = false, features = ["std"] }
 hash32-0_2_1 = { package = "hash32", version = "=0.2.1", default-features = false, features = [] }
 hash32-0_3_1 = { package = "hash32", version = "=0.3.1", default-features = false, features = [] }
 hashbrown-0_14_5 = { package = "hashbrown", version = "=0.14.5", default-features = false, features = ["raw"] }
-hashbrown-0_15_5 = { package = "hashbrown", version = "=0.15.5", default-features = false, features = ["allocator-api2", "default", "default-hasher", "equivalent", "inline-more", "raw-entry"] }
 hashbrown-0_16_1 = { package = "hashbrown", version = "=0.16.1", default-features = false, features = ["allocator-api2", "default", "default-hasher", "equivalent", "inline-more", "raw-entry", "rayon"] }
 hashbrown-0_17_1 = { package = "hashbrown", version = "=0.17.1", default-features = false, features = ["allocator-api2", "default-hasher", "inline-more"] }
 hashlink = { version = "=0.12.3", default-features = false, features = [] }
@@ -1188,7 +1186,7 @@ linkme = { version = "=0.3.40", default-features = false, features = [] }
 linkme-impl = { version = "=0.3.40", default-features = false, features = [] }
 litemap = { version = "=0.8.3", default-features = false, features = ["alloc"] }
 litrs = { version = "=1.1.0", default-features = false, features = [] }
-lock_api = { version = "=0.4.14", default-features = false, features = ["atomic_usize", "default"] }
+lock_api = { version = "=0.4.14", default-features = false, features = ["arc_lock", "atomic_usize", "default"] }
 log = { version = "=0.4.35", default-features = false, features = ["alloc", "kv", "kv_serde", "kv_std", "kv_unstable", "kv_unstable_serde", "kv_unstable_std", "serde", "serde_core", "std", "value-bag"] }
 loro = { version = "=1.21.4", default-features = false, features = ["counter", "default"] }
 loro-common = { version = "=1.21.2", default-features = false, features = ["counter", "serde_json"] }
@@ -1245,14 +1243,13 @@ ordered-float = { version = "=5.5.1", default-features = false, features = ["def
 owned_ttf_parser = { version = "=0.25.3", default-features = false, features = ["apple-layout", "default", "glyph-names", "gvar-alloc", "opentype-layout", "std", "variable-fonts"] }
 owo-colors = { version = "=4.4.2", default-features = false, features = [] }
 parking = { version = "=2.2.1", default-features = false, features = [] }
-parking_lot = { version = "=0.12.5", default-features = false, features = ["deadlock_detection", "default"] }
-parking_lot_core = { path = "../../crates/third-party/parking_lot_core", default-features = false, features = ["backtrace", "deadlock_detection", "petgraph"] }
+parking_lot = { version = "=0.12.5", default-features = false, features = ["arc_lock", "default"] }
+parking_lot_core = { path = "../../crates/third-party/parking_lot_core", default-features = false, features = [] }
 paste = { version = "=1.0.15", default-features = false, features = [] }
 pastey = { version = "=0.2.4", default-features = false, features = [] }
 pathfinder_geometry = { version = "=0.5.1", default-features = false, features = [] }
 pathfinder_simd = { version = "=0.5.7", default-features = false, features = [] }
 percent-encoding = { version = "=2.3.2", default-features = false, features = ["alloc", "default", "std"] }
-petgraph = { version = "=0.8.3", default-features = false, features = ["default", "graphmap", "matrix_graph", "stable_graph", "std"] }
 phf-0_13_1 = { package = "phf", version = "=0.13.1", default-features = false, features = ["default", "macros", "phf_macros", "std"] }
 phf_codegen = { version = "=0.13.1", default-features = false, features = [] }
 phf_generator-0_13_1 = { package = "phf_generator", version = "=0.13.1", default-features = false, features = [] }
@@ -1775,12 +1772,14 @@ endi = { version = "=1.1.1", default-features = false, features = ["default", "s
 enumflags2 = { version = "=0.7.12", default-features = false, features = ["serde"] }
 enumflags2_derive = { version = "=0.7.12", default-features = false, features = [] }
 event-listener-strategy = { version = "=0.5.4", default-features = false, features = ["default", "std"] }
+foldhash-0_1_5 = { package = "foldhash", version = "=0.1.5", default-features = false, features = [] }
 fontconfig-parser = { version = "=0.5.9", default-features = false, features = [] }
 freetype-sys = { version = "=0.20.1", default-features = false, features = [] }
 gethostname = { version = "=1.1.0", default-features = false, features = [] }
 gimli = { version = "=0.32.3", default-features = false, features = ["read", "read-core"] }
 glow = { version = "=0.18.0", default-features = false, features = [] }
 gpu-allocator = { version = "=0.28.0", default-features = false, features = ["hashbrown", "vulkan"] }
+hashbrown-0_15_5 = { package = "hashbrown", version = "=0.15.5", default-features = false, features = ["allocator-api2", "default", "default-hasher", "equivalent", "inline-more", "raw-entry"] }
 hex = { version = "=0.4.3", default-features = false, features = ["alloc", "default", "std"] }
 iana-time-zone = { version = "=0.1.65", default-features = false, features = ["fallback"] }
 inotify = { version = "=0.11.5", default-features = false, features = [] }
@@ -1799,6 +1798,7 @@ nom = { version = "=8.0.0", default-features = false, features = ["alloc", "defa
 object-0_37_3 = { package = "object", version = "=0.37.3", default-features = false, features = ["archive", "coff", "elf", "macho", "pe", "read_core", "unaligned", "xcoff"] }
 ordered-stream = { version = "=0.2.1", default-features = false, features = [] }
 os_pipe = { version = "=1.2.4", default-features = false, features = ["io_safety"] }
+petgraph = { version = "=0.8.3", default-features = false, features = [] }
 phf-0_14_0 = { package = "phf", version = "=0.14.0", default-features = false, features = ["default", "macros", "phf_macros", "std"] }
 phf_generator-0_14_0 = { package = "phf_generator", version = "=0.14.0", default-features = false, features = [] }
 phf_macros-0_14_0 = { package = "phf_macros", version = "=0.14.0", default-features = false, features = [] }
