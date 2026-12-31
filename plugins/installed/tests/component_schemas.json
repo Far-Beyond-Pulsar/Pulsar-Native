@@ -32,7 +32,7 @@
     ]
   },
   "AnimationComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "animation_graph: Option<AssetRef<AnimationGraphAssetKind>>",
       "animation: Option<AssetRef<AnimationSequenceAssetKind>>",
@@ -42,7 +42,8 @@
       "root_motion_mode: RootMotionModeSetting",
       "root_motion_rotation: RootMotionRotationSetting",
       "root_motion_vertical: bool",
-      "root_motion_authority: RootMotionAuthoritySetting"
+      "root_motion_authority: RootMotionAuthoritySetting",
+      "saved_playback: Option<saved::SavedPlayback>"
     ]
   },
   "AsteroidFieldComponent": {
@@ -221,6 +222,14 @@
       "enabled: bool"
     ]
   },
+  "CameraArmComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "probe_radius: f32",
+      "layers: String"
+    ]
+  },
   "CameraCaptureComponent": {
     "version": 1,
     "fields": [
@@ -250,14 +259,6 @@
       "pitch_max_deg: f32",
       "use_pawn_control_rotation: bool",
       "control_yaw_deg: f32"
-    ]
-  },
-  "CameraArmComponent": {
-    "version": 1,
-    "fields": [
-      "enabled: bool",
-      "probe_radius: f32",
-      "layers: String"
     ]
   },
   "CameraCraneComponent": {
@@ -316,7 +317,7 @@
     ]
   },
   "CameraPostProcessComponent": {
-    "version": 2,
+    "version": 3,
     "fields": [
       "enabled: bool",
       "view_id: u32",
@@ -850,7 +851,7 @@
     ]
   },
   "JointComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "kind: JointKind",
       "connected_object: String",
@@ -868,7 +869,8 @@
       "motor_strength: f32",
       "stiffness: f32",
       "damping: f32",
-      "rest_length: f32"
+      "rest_length: f32",
+      "broken: bool"
     ]
   },
   "LODComponent": {
@@ -1222,7 +1224,7 @@
     ]
   },
   "PostProcessVolumeComponent": {
-    "version": 2,
+    "version": 3,
     "fields": [
       "enabled: bool",
       "size: [f32;3]",

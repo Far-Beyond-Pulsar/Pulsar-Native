@@ -206,9 +206,18 @@ fn along(view: Vec3, up: Vec3) -> f32 {
     t * t * (3.0 - 2.0 * t)
 }
 
+/// How far each part of a frame's up may be from the vertical and still be on
+/// it: a few roundings, and far less than a pixel's angle.
+const LEVEL: f32 = 1e-6;
+
 /// `frame` turned by the smallest rotation that takes its up to `up`, by at
-/// most `most` radians.
+/// most `most` radians. A frame that is there already is kept bit for bit: a
+/// turn of nothing rounds, and the view of a camera at rest would change by its
+/// last bit every frame, so nothing that waits for a still view would settle.
 fn transported(frame: Quat, up: Vec3, most: f32) -> Quat {
+    if (frame * Vec3::Y).abs_diff_eq(up, LEVEL) {
+        return frame;
+    }
     let turn = Quat::from_rotation_arc(frame * Vec3::Y, up);
     let angle = Quat::IDENTITY.angle_between(turn);
     let part = if angle > most { most / angle } else { 1.0 };
@@ -218,6 +227,29 @@ fn transported(frame: Quat, up: Vec3, most: f32) -> Quat {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_camera_at_rest_keeps_its_view_bit_for_bit() {
+        for i in 0..2000 {
+            // Directions all over the sphere.
+            let y = 1.0 - (f64::from(i) + 0.5) / 1000.0;
+            let turn = f64::from(i) * 2.399_963;
+            let around = (1.0 - y * y).sqrt();
+            let up = DVec3::new(around * turn.cos(), y, around * turn.sin());
+            let mut camera = FlyCamera::new(up * 6.4e6, 0.4, -0.2);
+            // Come to it from a vertical beside it, as a camera that moved.
+            let beside = (up + DVec3::new(0.01, 0.02, -0.01)).normalize();
+            camera.follow_ground(Some(beside), 0.0, 1.0 / 60.0);
+            for _ in 0..60 {
+                camera.follow_ground(Some(up), 0.0, 1.0 / 60.0);
+            }
+            let still = camera.basis();
+            for _ in 0..60 {
+                camera.follow_ground(Some(up), 0.0, 1.0 / 60.0);
+                assert_eq!(camera.basis(), still, "vertical {up}");
+            }
+        }
+    }
 
     #[test]
     fn world_frame_matches_the_legacy_yaw_pitch_convention() {

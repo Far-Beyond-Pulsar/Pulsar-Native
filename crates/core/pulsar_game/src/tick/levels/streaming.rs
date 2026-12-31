@@ -112,8 +112,9 @@ impl TickLoop {
             streaming.follow_frames(&store.world, step);
             streaming.follow_bodies(&store.world);
             let settled = streaming.is_settled(&wanted);
+            let far_settled = streaming.follow_far(&store.world);
             // Or there is nothing to do but wait for the disk.
-            if settled || !self.levels.blocking && streaming.is_reading() {
+            if far_settled && (settled || !self.levels.blocking && streaming.is_reading()) {
                 self.saves.follow(&store.world);
                 streaming.follow(&store.world);
                 streaming.hold_bodies(&store.world);

@@ -199,8 +199,8 @@ impl Default for SessionScope {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::Arc;
     use std::sync::atomic::{AtomicUsize, Ordering};
+    use std::sync::Arc;
 
     struct Counter(u32);
     struct Guard(Arc<AtomicUsize>);

@@ -449,6 +449,7 @@ impl EventHub {
             tap_enabled: self.tap_enabled(),
             recent: self.recent_events().iter().map(Into::into).collect(),
             events,
+            tables: Vec::new(),
         }
     }
 }

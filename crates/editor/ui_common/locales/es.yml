@@ -49,7 +49,6 @@ Window.Title.Documentation: "Documentación"
 
 # Menus
 Menu.App.AboutApp: Acerca de Pulsar Engine
-Menu.App.CheckUpdates: Buscar Actualizaciones
 Menu.App.Preferences: Preferencias
 Menu.App.Settings: Configuración
 Menu.App.Hide: Ocultar Pulsar
@@ -58,13 +57,8 @@ Menu.App.ShowAll: Mostrar Todo
 Menu.App.QuitApp: Salir de Pulsar
 
 Menu.File: Archivo
-Menu.File.NewProject: Nuevo Proyecto
 Menu.File.OpenFolder: Abrir Carpeta
-Menu.File.OpenRecent: Abrir Reciente
 Menu.File.RecentProjects: Proyectos Recientes
-Menu.File.ClearRecent: Limpiar Recientes
-Menu.File.SaveAll: Guardar Todo
-Menu.File.CloseFolder: Cerrar Carpeta
 
 Menu.View: Vista
 Menu.View.FileExplorer: Explorador de Archivos
@@ -95,7 +89,6 @@ Menu.Tools.TypeDebugger: Depurador de Tipos
 Menu.Tools.Multiplayer: Multijugador
 
 Menu.Window: Ventana
-Menu.Window.NewWindow: Nueva Ventana
 Menu.Window.CloseWindow: Cerrar Ventana
 Menu.Window.Minimize: Minimizar
 Menu.Window.Zoom: Zoom

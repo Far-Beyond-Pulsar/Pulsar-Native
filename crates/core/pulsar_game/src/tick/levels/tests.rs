@@ -224,6 +224,7 @@ fn a_requested_level_streams_around_the_viewer() {
     game.tick_once();
     let loaded = game.current_level().map(str::to_owned);
     let start = (in_world(&game, "a0"), in_world(&game, "a90"));
+    let shown = game.debug_snapshot().tables;
     let out = game.level_streaming().map(|streaming| {
         (
             streaming.is_streamed_out("a0"),
@@ -243,6 +244,7 @@ fn a_requested_level_streams_around_the_viewer() {
         in_world(&game, "b90"),
         game.level_streaming().is_some(),
     );
+    let shown_whole = game.debug_snapshot().tables;
     // Nothing of the first level comes back.
     engine_backend::scene::set_asset_focus(&game.scene_store, [0.0; 3]);
     game.tick_once();
@@ -252,6 +254,11 @@ fn a_requested_level_streams_around_the_viewer() {
     assert_eq!(loaded.as_deref(), Some("a.level"));
     assert_eq!(start, (true, false), "around the start");
     assert_eq!(out, Some((false, true)), "absent because its cell is out");
+    assert_eq!(shown.len(), 1, "its cells, and no frame");
+    let row = shown[0].rows.first().unwrap();
+    assert_eq!(row.len(), shown[0].columns.len());
+    assert_eq!(row[1..3], ["Loaded", "The viewer"]);
+    assert!(shown_whole.is_empty(), "nothing of a whole level streams");
     assert_eq!(there, (false, true), "around the camera");
     assert_eq!(next, (false, true, true, false), "the next level is whole");
     assert!(!ghost);
@@ -887,4 +894,60 @@ fn the_host_goes_before_the_save() {
         game.settle_frames();
         assert_eq!(now(&game), seconds(800));
     }
+}
+
+/// A headless game that is quit while a level is on its way ends at once (RT-002): the request is
+/// dropped, nothing of the load goes on, and the loop can be thrown away while the worker that
+/// prepares the level may still run.
+#[test]
+fn a_game_quits_in_the_middle_of_a_level_load() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = tempfile::tempdir().unwrap();
+    for name in ["a", "b"] {
+        let file = project.path().join(format!("{name}.level"));
+        std::fs::write(file, row_of_blocks(name, false)).unwrap();
+    }
+    let before = pulsar_content::current();
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+    let headless = || {
+        let mut game = TickLoop::new(crate::TickMode::default(), 0);
+        game.set_session_kind(pulsar_world_registry::SessionKind::Headless);
+        game
+    };
+
+    // Just asked for (the worker may still be preparing it), partly in the world, and partly in
+    // the world in place of a level that was played.
+    for case in ["just asked for", "partly in the world", "switching levels"] {
+        let mut game = headless();
+        if case == "switching levels" {
+            game.request_level("a.level");
+            game.process_level_requests().unwrap();
+        }
+        if case == "just asked for" {
+            game.levels.is_slow = true;
+            game.request_level("b.level");
+            game.tick_once();
+        } else {
+            hydrate_first_step(&mut game, "b.level");
+            assert!(!in_world(&game, "b99"), "{case}: not whole yet");
+        }
+        assert!(game.level_load_pending(), "{case}: still loading");
+
+        game.end_session();
+
+        assert!(!game.level_load_pending(), "{case}");
+        assert!(!game.control().is_loading(), "{case}");
+        assert_eq!(game.current_level(), None, "{case}");
+        assert!(!in_world(&game, "a0"), "{case}: the level before ended");
+        // A tick that still comes takes the load no further.
+        game.tick_once();
+        assert!(!game.level_load_pending(), "{case}");
+        assert!(!in_world(&game, "b99"), "{case}");
+        // Ending twice (a host that quits, then drops the loop) is harmless.
+        game.end_session();
+        drop(game);
+    }
+    pulsar_content::set_current(before);
 }

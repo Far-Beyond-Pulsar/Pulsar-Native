@@ -3,6 +3,7 @@
 //! copy kept in `.pulsar/trash/sync/`.
 
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
 
 use anyhow::{bail, Result};
@@ -35,6 +36,8 @@ pub struct ProjectDisk {
     pub(crate) fs: LocalFsProvider,
     /// This run's folder in the trash.
     trash: PathBuf,
+    /// Files put in place that [`Self::take_installed`] has not handed out.
+    installed: Mutex<Vec<PathBuf>>,
 }
 
 impl ProjectDisk {
@@ -45,6 +48,7 @@ impl ProjectDisk {
             root: root.to_path_buf(),
             fs: LocalFsProvider::new(),
             trash: trash.join(now_ms.to_string()),
+            installed: Mutex::default(),
         }
     }
 
@@ -203,8 +207,22 @@ impl ProjectDisk {
         } else {
             FsChangeKind::Created
         };
-        events::emit_remote(target, kind);
+        events::emit_remote(target.clone(), kind);
+        self.installed
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push(target);
         Ok(())
+    }
+
+    /// The files put in place since the last call.
+    pub fn take_installed(&self) -> Vec<PathBuf> {
+        std::mem::take(
+            &mut *self
+                .installed
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner),
+        )
     }
 
     /// Replace `path` with `bytes`.

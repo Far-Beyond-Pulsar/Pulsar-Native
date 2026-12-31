@@ -1,6 +1,7 @@
 //! The tick loop under the editor: its script debugger (a stop pauses the
 //! game, and going on from it resumes), and its pause, step and events panel.
 
+use engine_backend::scene::debug_tables;
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::services::game_line::EditorLine;
 use engine_backend::services::game_play;
@@ -55,6 +56,16 @@ impl TickLoop {
         }
     }
 
+    /// The latest events, and the level's streaming and coordinate frames: what the
+    /// editor shows of a running game.
+    pub(crate) fn debug_snapshot(&self) -> pulsar_events::EventsSnapshot {
+        let mut snapshot = self.events.snapshot();
+        let cells = self.level_streaming().map(debug_tables::cells);
+        let frames = debug_tables::frames_of(&self.scene_store.read_traced().world);
+        snapshot.tables = cells.into_iter().chain(frames).collect();
+        snapshot
+    }
+
     fn play_request(&mut self, request: game_play::Request) -> game_play::Reply {
         let mut events = None;
         match request {
@@ -62,7 +73,7 @@ impl TickLoop {
             game_play::Request::Pause => self.set_paused(true),
             game_play::Request::Resume => self.set_paused(false),
             game_play::Request::Step { frames } => self.step(frames),
-            game_play::Request::Events => events = Some(self.events.snapshot()),
+            game_play::Request::Events => events = Some(self.debug_snapshot()),
         }
         game_play::Reply {
             paused: self.paused,

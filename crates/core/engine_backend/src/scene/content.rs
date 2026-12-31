@@ -95,6 +95,13 @@ pub fn is_arriving(world: &World, top: Entity) -> bool {
     })
 }
 
+/// Whether `object` itself shows something of a kind with a
+/// [`ContentRegistration`], which is there.
+pub fn shows_something(world: &World, object: Entity) -> bool {
+    pulsar_plugins::registered::<ContentRegistration>()
+        .any(|kind| matches!((kind.of)(world, object), Content::There(all) if !all.is_empty()))
+}
+
 /// The triangles that `objects` show now, of every kind, to be gone through on
 /// another thread. Those of a kind without a [`ContentRegistration`] are copied
 /// here.
