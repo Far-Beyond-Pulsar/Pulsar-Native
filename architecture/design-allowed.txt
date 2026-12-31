@@ -10,7 +10,6 @@
 1 spacing crates/editor/ui_core/src/app/agent_chat_panel/render_header.rs
 1 spacing crates/editor/ui_core/src/app/agent_chat_panel/render_items.rs
 6 spacing crates/editor/ui_core/src/app/agent_chat_panel/render_regions.rs
-1 tooltip crates/editor/ui_core/src/app/footer.rs
 1 spacing crates/editor/ui_core/src/app/nav_sidebar/content.rs
 1 icon-size crates/editor/ui_core/src/app/nav_sidebar/render.rs
 2 spacing crates/editor/ui_core/src/app/nav_sidebar/render.rs
