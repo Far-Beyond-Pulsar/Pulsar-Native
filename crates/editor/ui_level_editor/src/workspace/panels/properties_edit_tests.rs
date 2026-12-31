@@ -3,7 +3,6 @@
 use super::perf_tests::{open_fixture_on, scene_with_components};
 use super::PropertiesPanelWrapper;
 use crate::scene_edit::collab;
-use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::SceneWorldExt;
 use gpui::{Entity, Focusable, TestAppContext};
 use ui::input::InputState;
