@@ -587,7 +587,7 @@ impl LevelEditorPanel {
                     )
                     .await;
                 }
-                let (notify, refresh, reload) = loop {
+                let (redraw, reload) = loop {
                     let project = project_session::current();
                     let drained = collab_state.try_write().map(|mut s| {
                         // Inside the closure: a scope held over the await below would
@@ -595,18 +595,15 @@ impl LevelEditorPanel {
                         profiling::profile_scope!("collab::ui::drain_tick");
                         let driven = crate::core::collab::session::drive(&mut s, project.clone());
                         let selection = s.scene.selected_objects();
-                        let (notify, refresh) = match s.scene.pump_collab(&selection) {
-                            Some(pump) => (
-                                pump.remote_changed || pump.presence_changed || pump.views_changed,
-                                pump.presence_changed || (pump.remote_changed && !pump.moves_only),
-                            ),
-                            None => (false, false),
-                        };
-                        (
-                            notify || driven.changed,
-                            refresh || driven.changed,
-                            driven.reload,
-                        )
+                        let mut redraw = s
+                            .scene
+                            .pump_collab(&selection)
+                            .map(|pump| pump.redraw())
+                            .unwrap_or_default();
+                        // A session that opened or closed changes what every panel shows.
+                        redraw.editor |= driven.changed;
+                        redraw.everything |= driven.changed;
+                        (redraw, driven.reload)
                     });
                     match drained {
                         Some(r) => break r,
@@ -621,12 +618,13 @@ impl LevelEditorPanel {
                     let _ = cx
                         .update(|cx| this.update(cx, |panel, cx| panel.begin_scene_load(path, cx)));
                 }
-                if notify {
+                if redraw.editor {
                     let alive = cx.update(|cx| {
                         let alive = this.update(cx, |_, cx| cx.notify()).is_ok();
-                        // The others' carets are drawn by text fields in other panels.
-                        if refresh {
+                        if redraw.everything {
                             cx.refresh_windows();
+                        } else if redraw.text_fields {
+                            ui::input::CaretHub::carets_changed(cx);
                         }
                         alive
                     });
