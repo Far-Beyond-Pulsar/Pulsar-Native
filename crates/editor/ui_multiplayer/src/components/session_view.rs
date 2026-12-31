@@ -7,7 +7,9 @@ use project_session::{LinkState, Status};
 use ui::{
     button::{Button, ButtonVariants as _},
     clipboard::Clipboard,
-    h_flex, v_flex, ActiveTheme as _, IconName,
+    h_flex,
+    switch::Switch,
+    v_flex, ActiveTheme as _, IconName,
 };
 
 use super::chat::render_chat;
@@ -205,6 +207,25 @@ fn row(dot: Option<u32>, name: String, detail: String, cx: &Context<MultiplayerW
         .child(note(detail, cx))
 }
 
+/// The host's choice for one participant: what they may do, and a click for
+/// the other.
+fn access_button(id: u32, view_only: bool) -> Button {
+    Button::new(("access", id as usize))
+        .label(if view_only { "Can view" } else { "Can edit" })
+        .ghost()
+        .compact()
+        .tooltip(if view_only {
+            "Let them change the project"
+        } else {
+            "Let them only look at the project"
+        })
+        .on_click(move |_, _, _| {
+            if let Some(session) = project_session::current() {
+                session.set_view_only(id, !view_only);
+            }
+        })
+}
+
 fn people(
     this: &MultiplayerWindow,
     status: Option<&Status>,
@@ -228,7 +249,11 @@ fn people(
                     if person.id == 0 {
                         detail.push_str(", host");
                     }
+                    let (id, view_only) = (person.id, person.view_only);
+                    let choose = status.host && id != 0;
                     row(Some(person.color), name, detail, cx)
+                        .when(!choose && view_only, |row| row.child(note("Can view", cx)))
+                        .when(choose, |row| row.child(access_button(id, view_only)))
                 })
                 .collect()
         })
@@ -280,6 +305,20 @@ fn people(
                 list.child(note("Nobody is listed yet.", cx))
             })
             .children(session_rows)
+            .when_some(status.filter(|s| s.host), |list, status| {
+                list.child(
+                    div().px_2().py_1().text_xs().child(
+                        Switch::new("newcomers-may-edit")
+                            .label("People who join later can edit")
+                            .checked(!status.newcomers_view_only)
+                            .on_click(|may_edit, _, _| {
+                                if let Some(session) = project_session::current() {
+                                    session.set_newcomers_view_only(!may_edit);
+                                }
+                            }),
+                    ),
+                )
+            })
             .when(!member_rows.is_empty(), |list| {
                 list.child(div().pt_3().child(label("RELAY SESSION", cx)))
                     .children(member_rows)

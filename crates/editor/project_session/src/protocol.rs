@@ -4,7 +4,7 @@
 use serde::{Deserialize, Serialize};
 
 /// Both ends must speak this.
-pub const PROTOCOL: u32 = 1;
+pub const PROTOCOL: u32 = 2;
 
 /// Session control ([`Ctrl`], JSON).
 use collab::Lane;
@@ -29,6 +29,9 @@ pub struct Person {
     /// `0x00RRGGBB`.
     pub color: u32,
     pub connected: bool,
+    /// The host lets this participant look, but not change. Never the host.
+    #[serde(default)]
+    pub view_only: bool,
 }
 
 #[derive(Debug, Serialize, Deserialize)]
@@ -134,6 +137,15 @@ pub fn valid_level_path(path: &str) -> bool {
         && path.len() <= 512
         && !path.starts_with('/')
         && !path.split('/').any(|p| p == ".." || p.contains(':'))
+}
+
+/// Whether a live-field message changes a shared text or value.
+pub fn is_share_edit(bytes: &[u8]) -> bool {
+    use collab::share::Message;
+    matches!(
+        Message::from_bytes(bytes),
+        Ok(Message::Update { .. } | Message::Value { .. })
+    )
 }
 
 /// A name as it is shown: trimmed, bounded, never empty.
