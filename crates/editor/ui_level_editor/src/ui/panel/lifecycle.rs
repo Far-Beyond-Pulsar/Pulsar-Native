@@ -677,25 +677,36 @@ impl LevelEditorPanel {
                     shown_levels = applied;
                     poll_state.write().scene.bump_revision(false);
                 }
-                // Report Play-In-Editor status to the engine-global playback state.
-                super::playback_host::publish_playback_status(playback_host_id, &poll_state.read());
+                // What the editor asked of this loop, read under one lock: the
+                // renderer and the UI wait for the same one.
+                let (interacting, restore, camera_asked, asked_speed, mirrored_speed) = {
+                    let s = poll_state.read();
+                    // Report Play-In-Editor status to the engine-global playback state.
+                    super::playback_host::publish_playback_status(playback_host_id, &s);
+                    (
+                        crate::extend::interaction_in_progress(&s),
+                        s.play.pie.restore_after_stop,
+                        s.editor.camera_request.is_some(),
+                        s.editor.camera_speed_request,
+                        s.editor.camera_move_speed,
+                    )
+                };
                 // A plugin's interaction that ended (a released sculpt
                 // stroke) becomes one undo step once the render thread
                 // applied its last samples.
-                if crate::extend::interaction_in_progress(&poll_state.read()) {
+                if interacting {
                     let mut s = poll_state.write();
                     crate::extend::finish_interactions(&mut s, false);
                 }
                 // A Stop the Game viewport did not process in time still
                 // restores the editor world.
-                if poll_state.read().play.pie.restore_after_stop {
+                if restore {
                     let mut s = poll_state.write();
                     crate::ui::panel::pie::finish_stop(&mut s, false);
                 }
                 // An edit asked for the camera elsewhere (a new voxel
                 // world's view of its ground).
-                let asked = poll_state.read().editor.camera_request.is_some();
-                let camera = asked
+                let camera = camera_asked
                     .then(|| poll_state.write().editor.camera_request.take())
                     .flatten();
                 if let (Some(camera), Some(mailbox)) = (camera, &poll_mailbox) {
@@ -707,12 +718,11 @@ impl LevelEditorPanel {
                 }
                 // The fly speed belongs to the viewport's controls: apply one
                 // asked for without them, and mirror theirs back.
-                let asked_speed = poll_state.read().editor.camera_speed_request;
                 let speed = poll_input.get_move_speed();
                 if let Some(asked) = asked_speed {
                     poll_state.write().editor.camera_speed_request = None;
                     poll_input.adjust_move_speed(asked - speed);
-                } else if poll_state.read().editor.camera_move_speed != speed {
+                } else if mirrored_speed != speed {
                     poll_state.write().editor.camera_move_speed = speed;
                 }
                 // What a streaming level keeps loaded, and a finding's
@@ -733,31 +743,6 @@ impl LevelEditorPanel {
                 outside.follow(&poll_state);
                 // Viewports added by the split buttons (dropped ones pruned).
                 let extras = poll_extras.live();
-                // Undo/redo from a caller without a renderer handle (the AI
-                // tools) may have changed the selection. Cleared only once
-                // the gizmo follows it.
-                if poll_state.read().scene.pending_selection_sync {
-                    if let Ok(mut engine) = poll_gpu.try_lock() {
-                        poll_state.write().scene.pending_selection_sync = false;
-                        engine.sync_selection_to_helio();
-                        for extra in &extras {
-                            if let Ok(mut engine) = extra.gpu.try_lock() {
-                                engine.sync_selection_to_helio();
-                            }
-                        }
-                    }
-                }
-                // The level's render pipeline (World Settings) reaches every
-                // viewport's renderer; a change rebuilds it at a frame boundary.
-                let pipeline = poll_state.read().scene.render_pipeline();
-                if let Some(pipeline) = pipeline {
-                    for mailbox in poll_mailbox
-                        .iter()
-                        .chain(extras.iter().map(|extra| &extra.mailbox))
-                    {
-                        mailbox.set_render_pipeline(pipeline.clone());
-                    }
-                }
                 // A shared editing session is pumped by its own, faster loop
                 // (below): a drag is shared and shown frame by frame.
                 // Finished moves become undo steps, whichever viewport made
@@ -810,40 +795,64 @@ impl LevelEditorPanel {
                         });
                     });
                 }
-                // A refused command's notice needs a window too, whichever panel ran it.
-                let has_notice = {
-                    let scene = &poll_state.read().scene;
-                    let failed = scene.write_failure.lock().is_some();
-                    failed || scene.pending_notice.is_some() || scene.pending_ask.is_some()
-                };
-                if has_notice {
-                    cx.update(|cx| {
-                        let _ = this.update(cx, |_, cx| cx.notify());
-                    });
-                }
-                // Play needs a window; render starts it.
-                if poll_state.read().play.pie.play_requested {
-                    cx.update(|cx| {
-                        let _ = this.update(cx, |_, cx| cx.notify());
-                    });
-                }
-                let snapshot = {
+                // The rest of what this pass shows, again under one lock.
+                let (sync_selection, pipeline, wants_window, snapshot) = {
                     let s = poll_state.read();
+                    let failed = s.scene.write_failure.lock().is_some();
                     (
+                        s.scene.pending_selection_sync,
+                        s.scene.render_pipeline(),
+                        // A refused command's notice needs a window, whichever
+                        // panel ran it, and so does Play: render starts it.
+                        failed
+                            || s.scene.pending_notice.is_some()
+                            || s.scene.pending_ask.is_some()
+                            || s.play.pie.play_requested,
                         (
-                            s.play.pie.building,
-                            s.play.pie.active,
-                            s.play.pie.pending_start.is_some(),
-                            s.play.pie.last_error.is_some(),
-                            // Class updates rebuilt placed instances.
-                            s.scene.class_updates,
+                            (
+                                s.play.pie.building,
+                                s.play.pie.active,
+                                s.play.pie.pending_start.is_some(),
+                                s.play.pie.last_error.is_some(),
+                                // Class updates rebuilt placed instances.
+                                s.scene.class_updates,
+                            ),
+                            (s.scene.current_scene.clone(), s.scene.has_unsaved_changes),
+                            (s.scene.selected_object(), s.editor.current_tool),
+                            // A box select of sub-objects changes no object's selection.
+                            s.scene.sub_object_selection(),
                         ),
-                        (s.scene.current_scene.clone(), s.scene.has_unsaved_changes),
-                        (s.scene.selected_object(), s.editor.current_tool),
-                        // A box select of sub-objects changes no object's selection.
-                        s.scene.sub_object_selection(),
                     )
                 };
+                // Undo/redo from a caller without a renderer handle (the AI
+                // tools) may have changed the selection. Cleared only once
+                // the gizmo follows it.
+                if sync_selection {
+                    if let Ok(mut engine) = poll_gpu.try_lock() {
+                        poll_state.write().scene.pending_selection_sync = false;
+                        engine.sync_selection_to_helio();
+                        for extra in &extras {
+                            if let Ok(mut engine) = extra.gpu.try_lock() {
+                                engine.sync_selection_to_helio();
+                            }
+                        }
+                    }
+                }
+                // The level's render pipeline (World Settings) reaches every
+                // viewport's renderer; a change rebuilds it at a frame boundary.
+                if let Some(pipeline) = pipeline {
+                    for mailbox in poll_mailbox
+                        .iter()
+                        .chain(extras.iter().map(|extra| &extra.mailbox))
+                    {
+                        mailbox.set_render_pipeline(pipeline.clone());
+                    }
+                }
+                if wants_window {
+                    cx.update(|cx| {
+                        let _ = this.update(cx, |_, cx| cx.notify());
+                    });
+                }
 
                 let (pie_changed, title_changed, selection_changed) = match &last {
                     Some(last) => (
