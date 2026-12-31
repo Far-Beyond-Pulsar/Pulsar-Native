@@ -1,5 +1,5 @@
 use anyhow::Result;
-use once_cell::sync::Lazy;
+use std::sync::LazyLock;
 use prometheus::{
     CounterVec, Encoder, Gauge, GaugeVec, HistogramOpts, HistogramVec, Opts, Registry, TextEncoder,
 };
@@ -8,8 +8,8 @@ use std::sync::Arc;
 use crate::config::Config;
 
 /// Global metrics registry
-pub static METRICS: Lazy<Arc<Metrics>> =
-    Lazy::new(|| Arc::new(Metrics::new().expect("failed to initialize metrics registry")));
+pub static METRICS: LazyLock<Arc<Metrics>> =
+    LazyLock::new(|| Arc::new(Metrics::new().expect("failed to initialize metrics registry")));
 
 /// Metrics collection for Pulsar MultiEdit
 pub struct Metrics {
