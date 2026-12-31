@@ -808,6 +808,16 @@ fn owners(world: &World) -> Vec<Entity> {
     owners.map(|(owner, _)| owner).collect()
 }
 
+/// Whether the frame `owner` went somewhere in the last tick or goes on from
+/// this one.
+pub(super) fn is_moving(world: &World, owner: Entity) -> bool {
+    world.get::<Posed>(owner).is_some_and(|posed| {
+        posed.now.velocity != DVec3::ZERO
+            || posed.now.spin != DVec3::ZERO
+            || (posed.now.position, posed.now.rotation) != posed.before
+    })
+}
+
 /// `owner` is no frame any more: its `Transform` alone says where it is.
 pub(super) fn forget(world: &mut World, owner: Entity) {
     if world.get::<Posed>(owner).is_some() {
