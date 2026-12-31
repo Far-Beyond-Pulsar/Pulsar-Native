@@ -94,8 +94,18 @@ pub(super) fn coverage(asset: &GraphAsset, nodes: &NodeRegistry) -> Coverage {
             ..Default::default()
         };
     }
-    // One that only works on what others drew costs nothing of its own.
-    let drawing = held.into_iter().filter(|node| !node.is_without_kind());
+    // One that only works on what others drew costs nothing of its own, and one
+    // a forward node stands in for goes there only with others.
+    let nodes = nodes.list();
+    let stood_in_for: BTreeSet<&str> = nodes
+        .iter()
+        .filter(|node| used.contains(node.kind.as_str()))
+        .flat_map(|node| node.stood_in_for())
+        .map(String::as_str)
+        .collect();
+    let drawing = held
+        .into_iter()
+        .filter(|node| !node.is_without_kind() && !stood_in_for.contains(node.kind.as_str()));
     Coverage {
         through_gbuffer: short_names(drawing, &replaced),
         ..Default::default()
@@ -165,6 +175,12 @@ mod tests {
         }
         let filter = node("filter", "Geometry: Filter").drawer(Phase::GBuffer, 2);
         nodes.register(filter.over_the_gbuffer());
+        nodes.register(node("paint", "Geometry: Paint").drawer(Phase::GBuffer, 3));
+        nodes.register(
+            node("paint_tiles", "Geometry: Paint Tiles")
+                .stands_in_for("helio.pass.paint")
+                .before_phase(Phase::Forward, 0),
+        );
         nodes
     }
 
@@ -182,7 +198,7 @@ mod tests {
     fn a_forward_graph_leaves_out_each_kind_of_the_gbuffer_phase_once() {
         assert_eq!(
             coverage(&graph(&["lit"]), &registry()).left_out,
-            ["Cards", "Filter", "Foliage"]
+            ["Cards", "Filter", "Foliage", "Paint"]
         );
     }
 
@@ -202,6 +218,13 @@ mod tests {
         );
         assert!(found.left_out.is_empty());
         assert_eq!(found.through_gbuffer, ["Cards", "Foliage"]);
+    }
+
+    #[test]
+    fn a_kind_with_a_forward_version_does_not_go_through_the_gbuffer() {
+        let of = |names: &[&str]| coverage(&graph(names), &registry()).through_gbuffer;
+        assert!(of(&["lit", "base", "paint", "paint_tiles"]).is_empty());
+        assert_eq!(of(&["lit", "base", "paint"]), ["Paint"]);
     }
 
     #[test]

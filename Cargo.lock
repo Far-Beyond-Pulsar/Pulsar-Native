@@ -6833,6 +6833,8 @@ dependencies = [
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
+ "helio-light-api",
+ "helio-light-host",
  "helio-mats",
  "helio-mesh-api",
  "helio-mesh-host",

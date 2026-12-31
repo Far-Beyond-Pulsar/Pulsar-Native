@@ -61,7 +61,6 @@ fn forward_says_what_it_draws_through_a_gbuffer_and_leaves_nothing_out() {
     let slower = pipelines::through_gbuffer_of(FORWARD);
     println!("drawn through a G-buffer: {slower:?}");
     for name in [
-        "Decals",
         "Foliage",
         "Mesh Impostors",
         "Virtual Geometry",
@@ -69,6 +68,8 @@ fn forward_says_what_it_draws_through_a_gbuffer_and_leaves_nothing_out() {
     ] {
         assert!(slower.iter().any(|n| n == name), "{name} in {slower:?}");
     }
+    // The surfaces' own shaders paint these.
+    assert!(!slower.iter().any(|n| n == "Decals"), "{slower:?}");
     assert!(pipelines::through_gbuffer_of(DEFERRED).is_empty());
     for id in [FORWARD, DEFERRED] {
         assert!(pipelines::left_out_of(id).is_empty(), "{id}");

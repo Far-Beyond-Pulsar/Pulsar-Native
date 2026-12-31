@@ -169,12 +169,13 @@ fn only_a_level_with_a_kind_that_needs_it_has_a_gbuffer_in_forward() {
         "a level of ordinary meshes goes through the G-buffer: {plain:?}"
     );
 
-    // A decal changes the surfaces under it: all of them go there.
+    // A decal is painted by the shaders of the surfaces under it.
     let decal = members(&["StaticMeshComponent", "LightComponent", "DecalComponent"]);
     eprintln!("with a decal: {decal:?}");
-    assert!(
-        of_the_gbuffer.iter().all(|name| decal.contains(name)),
-        "{decal:?}"
-    );
-    assert!(!decal.contains(&"ForwardLit"), "{decal:?}");
+    for own in ["DecalBin", "ForwardLit"] {
+        assert!(decal.contains(&own), "{own}: {decal:?}");
+    }
+    for name in of_the_gbuffer.iter().chain(&["DecalApply"]) {
+        assert!(!decal.contains(name), "{decal:?}");
+    }
 }
