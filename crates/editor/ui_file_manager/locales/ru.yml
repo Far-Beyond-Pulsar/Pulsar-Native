@@ -13,6 +13,9 @@ FileManager.EmptyFolderDesc: "Щёлкните правой кнопкой дл�
 FileManager.ViewMode: "Режим просмотра"
 FileManager.SortBy: "Сортировка"
 FileManager.Refresh: "Обновить"
+FileManager.FilterByType: "Фильтр по типу"
+FileManager.AllTypes: "Все типы"
+FileManager.ShowingType: "Только %{kind}"
 
 # Context Menu Items
 FileManager.NewFile: "Новый файл"

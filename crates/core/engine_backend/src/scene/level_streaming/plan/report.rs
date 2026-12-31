@@ -93,13 +93,21 @@ impl PreparedLevelFile {
         if file_has_world_space_transforms(&version_string(&self.file.version)) {
             return None;
         }
-        let mut tree = Tree::of(&self.file, &own_reaches());
+        let mut level = self.clone();
+        let built = level.build_classes();
+        let objects = &level.file.objects;
+        let mut tree = Tree::of(&level.file, &own_reaches());
         let settings = sizes.review(&tree);
-        let Grouped { units, held } = tree.group(&self.file, settings);
-        let with_components = |top: usize| tree.with_components(top);
+        let Grouped { units, held } = tree.group(&level.file, settings);
+        // What a placed class is made of is one object for its author.
+        let with_components = |top: usize| {
+            let all = tree.objects_of(top).into_iter();
+            all.filter(|at| tree.has_components[*at] && built.is_in_level(&objects[*at].id))
+                .count()
+        };
         let streaming = units.into_iter().flatten().map(with_components).sum();
 
-        let mut kept: BTreeMap<&KeptReason, (Vec<String>, usize)> = BTreeMap::new();
+        let mut kept: BTreeMap<KeptReason, (Vec<String>, usize)> = BTreeMap::new();
         for top in held {
             // The nearest one to the top that says why.
             let cause = tree
@@ -107,8 +115,14 @@ impl PreparedLevelFile {
                 .into_iter()
                 .find_map(|at| Some((at, tree.reasons[at].as_ref()?)));
             let (at, reason) = cause.unwrap_or((top, &KeptReason::NoExtent));
+            let reason = match reason {
+                KeptReason::ReferencedBy(by) => {
+                    KeptReason::ReferencedBy(built.in_level(by).to_owned())
+                }
+                reason => reason.clone(),
+            };
             let group = kept.entry(reason).or_default();
-            group.0.push(self.file.objects[at].id.clone());
+            group.0.push(built.in_level(&objects[at].id).to_owned());
             group.1 += with_components(top);
         }
         let kept = kept
@@ -116,7 +130,7 @@ impl PreparedLevelFile {
             .map(|(reason, (mut causes, objects))| {
                 causes.sort_unstable();
                 KeptGroup {
-                    reason: reason.clone(),
+                    reason,
                     causes,
                     objects,
                 }

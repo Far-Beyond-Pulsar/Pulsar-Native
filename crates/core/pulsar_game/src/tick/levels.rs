@@ -338,6 +338,9 @@ fn open_file_index() {
 struct Shape {
     /// Only what this zone has.
     zone: Option<(Arc<ZoneMap>, Zone)>,
+    /// Others follow what scripts do, or it is kept as it is played: no script
+    /// leaves the world.
+    classes_stay: bool,
 }
 
 /// The slow, file-reading half of a switch. Runs on a worker. `left`: how the
@@ -380,8 +383,12 @@ fn prepare(
         .find(|(name, _)| same_level(name, &level))
         .map(|(_, file)| file.clone());
     if let (None, None, None) = (&source, &saved, &shape.zone) {
-        if let Some((mut prepared, cells)) = open_cooked(content, &level) {
+        // The objects of classes in its cells would come and go.
+        let is_usable = |cells: &StreamedCells| !(shape.classes_stay && cells.has_classes());
+        let cooked = open_cooked(content, &level).filter(|(_, cells)| is_usable(cells));
+        if let Some((mut prepared, cells)) = cooked {
             prepared.read_classes();
+            prepared.validate().map_err(|e| e.to_string())?;
             let settings = serde_json::json!({ "world_settings": prepared.world_settings() });
             let settings = settings.to_string();
             return Ok(Prepared {
@@ -401,6 +408,9 @@ fn prepare(
     // Here, not as the tick builds the instances. Before the sublevels take
     // a copy of the registry.
     prepared.read_classes();
+    if shape.classes_stay {
+        prepared.keep_classes_loaded();
+    }
     let layers = prepared.layers();
     let zone = shape.zone.as_ref();
     if saved.is_some() || zone.is_some() {

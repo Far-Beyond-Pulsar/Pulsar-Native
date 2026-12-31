@@ -375,7 +375,7 @@ jobs:
             [ -d "$folder" ] || continue
             architecture=${folder##*-}
             asset="pulsar-symbols-win-${architecture/x86_64/x64}.zip"
-            (cd "$folder" && zip -q "$GITHUB_WORKSPACE/all-artifacts/$asset" ./*.pdb)
+            (cd "$folder" && zip -q "$GITHUB_WORKSPACE/all-artifacts/$asset" ./*.pdb ./builds.txt)
             (cd all-artifacts && sha256sum "$asset" > "$asset.sha256")
           done
 

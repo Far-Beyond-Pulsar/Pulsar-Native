@@ -1708,6 +1708,7 @@ dependencies = [
  "graphy-blueprint",
  "pulsar_reflection",
  "pulsar_script_math",
+ "pulsar_script_runtime",
  "pulsar_script_vm",
  "scenedb_api",
  "serde_json",
@@ -5291,6 +5292,16 @@ dependencies = [
  "proc-macro2",
  "quote",
  "syn 2.0.119",
+]
+
+[[package]]
+name = "gen-lsp-types"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b64887ac3a8083427ae935a7296db876871582cd57eac077564f8bc18fa49116"
+dependencies = [
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
@@ -9109,6 +9120,7 @@ dependencies = [
  "sprites_api",
  "sprites_plugin",
  "tempfile",
+ "tint_example_plugin",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "tracing-subscriber",
@@ -20411,6 +20423,43 @@ dependencies = [
 ]
 
 [[package]]
+name = "tint_example_api"
+version = "0.1.0"
+dependencies = [
+ "pulsar_world_registry",
+]
+
+[[package]]
+name = "tint_example_plugin"
+version = "0.1.0"
+dependencies = [
+ "default_pipelines_plugin",
+ "engine_backend",
+ "engine_class_derive",
+ "engine_state",
+ "glam 0.33.12",
+ "helio",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "parking_lot",
+ "plugin_editor_api",
+ "pollster 0.4.0",
+ "pulsar_plugins",
+ "pulsar_reflection",
+ "pulsar_scene_model",
+ "pulsar_world_registry",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tint_example_api",
+ "tracing",
+ "ui_level_editor",
+ "wgpu",
+]
+
+[[package]]
 name = "tiny-keccak"
 version = "2.0.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -21430,6 +21479,7 @@ dependencies = [
  "directories",
  "enum-iterator",
  "env_logger",
+ "gen-lsp-types",
  "getrandom 0.3.4",
  "getrandom 0.4.4",
  "gpui-ce",
@@ -21440,7 +21490,6 @@ dependencies = [
  "itertools 0.14.0",
  "lazy_static",
  "linkme",
- "lsp-types",
  "markdown",
  "markup5ever_rcdom",
  "mermaid-rs-renderer",

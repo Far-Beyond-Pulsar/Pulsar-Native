@@ -71,6 +71,16 @@ fn report(left: &Left) -> &str {
     };
     assert!(report.starts_with("Star Fall crash report\n"), "{report}");
     assert!(report.contains("Game version: 4.5.6"), "{report}");
+    assert!(report.contains("Engine: 1.2.3 (abcdef)"), "{report}");
+    let build = report
+        .lines()
+        .find_map(|line| line.strip_prefix("Game build: "))
+        .unwrap();
+    assert!(build.len() >= 16, "{report}");
+    if report.contains("+0x") {
+        let program = format!("crashing_game{}: {build}", std::env::consts::EXE_SUFFIX);
+        assert!(report.lines().any(|line| line == program), "{report}");
+    }
     assert!(report.contains("nothing was sent"), "{report}");
     let home = std::env::home_dir().unwrap();
     assert!(!report.contains(&*home.to_string_lossy()), "{report}");

@@ -48,7 +48,8 @@ helio = { workspace = true, optional = true }
 helio-core = { workspace = true, optional = true }
 # The tile loader thread runs as a task of the host (`texture_tile_loader`).
 helio-tasks = { workspace = true, optional = true }
-image = { workspace = true, optional = true }
+# TIFF is one of the formats a texture can be (`image_files`).
+image = { workspace = true, optional = true, features = ["tiff"] }
 image_dds = { workspace = true, optional = true }
 wgpu = { workspace = true, optional = true }
 # The asset-kind vocabulary (GPUI-free; the editor SDK re-exports it).
