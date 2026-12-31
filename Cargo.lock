@@ -202,6 +202,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "agent_openai_wire"
+version = "0.1.0"
+dependencies = [
+ "agent_chat_core",
+ "anyhow",
+ "reqwest",
+ "serde_json",
+ "tracing",
+]
+
+[[package]]
 name = "agent_provider_anthropic"
 version = "0.1.0"
 dependencies = [
@@ -237,10 +248,14 @@ name = "agent_provider_docker_model_runner"
 version = "0.1.0"
 dependencies = [
  "agent_chat_core",
+ "agent_openai_wire",
  "anyhow",
  "reqwest",
+ "rustls",
  "serde_json",
+ "tokio",
  "tracing",
+ "wiremock",
 ]
 
 [[package]]
@@ -248,9 +263,13 @@ name = "agent_provider_gemini"
 version = "0.1.0"
 dependencies = [
  "agent_chat_core",
+ "agent_openai_wire",
  "anyhow",
  "reqwest",
+ "rustls",
  "serde_json",
+ "tokio",
+ "wiremock",
 ]
 
 [[package]]
@@ -258,10 +277,14 @@ name = "agent_provider_github_copilot"
 version = "0.1.0"
 dependencies = [
  "agent_chat_core",
+ "agent_openai_wire",
  "anyhow",
  "reqwest",
+ "rustls",
  "serde_json",
+ "tokio",
  "tracing",
+ "wiremock",
 ]
 
 [[package]]
@@ -269,6 +292,7 @@ name = "agent_provider_openai"
 version = "0.1.0"
 dependencies = [
  "agent_chat_core",
+ "agent_openai_wire",
  "anyhow",
  "reqwest",
  "rustls",
@@ -283,10 +307,14 @@ name = "agent_provider_opencode"
 version = "0.1.0"
 dependencies = [
  "agent_chat_core",
+ "agent_openai_wire",
  "anyhow",
  "reqwest",
+ "rustls",
  "serde_json",
+ "tokio",
  "tracing",
+ "wiremock",
 ]
 
 [[package]]
