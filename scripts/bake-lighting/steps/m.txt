@@ -1,0 +1,1 @@
+wait:60 mem:before view:62 wait:30 shot:reference view:0 wait:3 bake:Medium:medium mem:after status save bake:High:high cam:-2.5,3,4.5,-1.052,0 wait:4 shot:high-pillar-left view:62 wait:15 shot:reference-pillar-left view:0 cam:2.5,3,4.5,1.052,0 wait:4 shot:high-pillar-right view:62 wait:15 shot:reference-pillar-right view:0 status

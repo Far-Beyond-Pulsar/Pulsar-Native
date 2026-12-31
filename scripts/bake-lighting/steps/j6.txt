@@ -1,0 +1,1 @@
+wait:15 cam:0,1.9,4.6,0,-0.052 wait:2 status shot:reopened

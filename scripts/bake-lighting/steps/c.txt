@@ -1,0 +1,1 @@
+wait:45 cam:0,1.9,4.6,0,-0.052 wait:3 status shot:reopened win:reopened cancel:High:0.4 wait:6 status shot:after-cancel win:after-cancel move:pillar,-1.8,1.5,-0.7 stale:20 wait:3 shot:pillar-moved undo wait:4 status

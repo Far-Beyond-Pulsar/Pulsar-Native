@@ -1,0 +1,1 @@
+wait:60 mem:before shot:before win:before view:62 wait:30 shot:reference view:0 wait:3 bake:Medium:medium mem:after status save
