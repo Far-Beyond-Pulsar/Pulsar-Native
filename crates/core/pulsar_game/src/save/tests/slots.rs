@@ -319,6 +319,17 @@ fn a_game_that_is_killed_as_it_saves_leaves_a_save_that_loads() {
     }
 }
 
+/// Runs what it is given with a limit on the size of a file.
+#[cfg(unix)]
+const LITTLE_ROOM: &str = r#"
+    trap '' XFSZ
+    ulimit -f 64
+    if [ -n "$LIBRARIES" ]; then
+        export DYLD_FALLBACK_LIBRARY_PATH="$LIBRARIES"
+    fi
+    exec "$0" "$@"
+"#;
+
 /// A disk without room for the new save: the shell's limit on the size of a
 /// file stands for it.
 #[cfg(unix)]
@@ -331,8 +342,12 @@ fn a_full_disk_leaves_the_save_before_it() {
     // Twice: what the first failure left must not be lost to the second.
     for _ in 0..2 {
         let mut shell = Command::new("sh");
-        shell.args(["-c", "trap '' XFSZ; ulimit -f 64; exec \"$0\" \"$@\""]);
+        shell.args(["-c", LITTLE_ROOM]);
         shell.arg(std::env::current_exe().unwrap());
+        // A shell on macOS begins without this, and the game would not find
+        // its libraries.
+        let libraries = std::env::var_os("DYLD_FALLBACK_LIBRARY_PATH");
+        shell.env("LIBRARIES", libraries.unwrap_or_default());
         let output = saving_game(dir.path(), shell).wait_with_output().unwrap();
         let output = String::from_utf8_lossy(&output.stdout).into_owned();
         assert!(output.contains(&format!("{SAYS}failed")), "{output}");

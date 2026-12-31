@@ -21,12 +21,11 @@ use super::FileManagerDrawer;
 /// Virtualised grid (or wide tiles) of the folder's entries.
 pub(super) fn render_grid_view(
     d: &mut FileManagerDrawer,
-    items: &[FileItem],
+    items: std::rc::Rc<[FileItem]>,
     w: &mut Window,
     cx: &mut Context<FileManagerDrawer>,
     tiles: bool,
 ) -> impl IntoElement {
-    let items: Vec<FileItem> = items.to_vec();
     let n = items.len();
     if n == 0 {
         return v_flex().flex_1().min_h_0().into_any_element();

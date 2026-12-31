@@ -227,6 +227,45 @@ pub fn view_overscan(world: &pulsar_scenedb::World, view: &ViewCamera) -> f32 {
         .fold(1.0, f32::max)
 }
 
+/// How optics bend a view's picture: from a place in the picture (0 to 1 from
+/// its top left) to the place in the straight picture that is shown there,
+/// which can be outside it.
+pub type ViewRayMap = std::sync::Arc<dyn Fn([f32; 2]) -> [f32; 2] + Send + Sync>;
+
+/// How a camera's optics bend its view, as whatever owns them says, so that a
+/// click picks what the lens shows under it ([`super::DrawnLens`]). Submitted by
+/// that plugin.
+pub struct ViewRayMapRegistration {
+    /// The package that submitted it (`pulsar_plugins::origin!()`): skipped
+    /// while that package's plugin is disabled.
+    pub origin: &'static str,
+    /// Stable id of the registration within its plugin (`"lens.ray_map"`).
+    pub name: &'static str,
+    /// The map of `view` in `world`; `None`: its picture is straight.
+    pub ray_map: fn(&pulsar_scenedb::World, &ViewCamera) -> Option<ViewRayMap>,
+}
+
+impl pulsar_plugins::Contribution for ViewRayMapRegistration {
+    const CATEGORY: &'static str = "render.view_ray_map";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(ViewRayMapRegistration);
+
+/// How `view`'s optics bend its picture (`None`: it is straight). The camera's
+/// optics have one owner; were two to answer, the first registered wins.
+pub fn view_ray_map(world: &pulsar_scenedb::World, view: &ViewCamera) -> Option<ViewRayMap> {
+    pulsar_plugins::registered::<ViewRayMapRegistration>()
+        .find_map(|registration| (registration.ray_map)(world, view))
+}
+
 /// The view a frame is drawn for, as a plugin's camera optics and per-view
 /// settings pick theirs.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -238,6 +277,13 @@ pub struct ViewCamera {
     pub object: Option<pulsar_scenedb::Entity>,
     /// Width over height.
     pub aspect: f32,
+    /// Where the view is taken from, in the world.
+    pub eye: glam::DVec3,
+    /// Where it looks, in the world.
+    pub forward: glam::Vec3,
+    /// The cameras it stands between while it blends; empty while it looks
+    /// through one.
+    pub shares: crate::scene::CameraShares,
 }
 
 /// A kind whose pass matches its rows to a view tells that pass which row

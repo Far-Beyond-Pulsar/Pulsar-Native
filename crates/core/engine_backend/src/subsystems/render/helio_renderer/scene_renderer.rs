@@ -209,6 +209,8 @@ pub struct PreparedFrame {
     pub fov_y: Option<f32>,
     /// [`Self::fov_y`] with what set it.
     pub field_of_view: Option<super::DrawnFieldOfView>,
+    /// How the view's optics bend the picture (`None`: it is straight).
+    pub lens: Option<super::DrawnLens>,
     /// The problems the scene's content reports (a voxel world that does
     /// not build), when they changed this frame (an empty list: they were
     /// fixed). Already logged.
@@ -828,8 +830,11 @@ impl SceneRenderer {
         let view = super::render_features::ViewCamera {
             view_id: self.camera.as_ref()?.view_id,
             object: self.view_object,
-            // Which optics drive a view does not follow its shape.
+            // Which optics drive a view does not follow its shape or place.
             aspect: 1.0,
+            eye: glam::DVec3::ZERO,
+            forward: glam::Vec3::NEG_Z,
+            shares: Default::default(),
         };
         let store = self.scene.read_traced();
         super::render_features::view_field_of_view_override(&store.world, &view, drawn)
@@ -997,6 +1002,9 @@ impl SceneRenderer {
             view_id: camera.view_id,
             object: view.identity.map(|identity| identity.object),
             aspect: view.aspect,
+            eye: view.eye,
+            forward: view.forward,
+            shares: view.blend,
         };
         self.view_object = view_camera.object;
         super::render_features::view_selections(
@@ -1050,9 +1058,12 @@ impl SceneRenderer {
         // lens) needs a wider render than the frame, which it then crops
         // back; whatever owns the camera's optics says how much
         // (`ViewOverscanRegistration`).
-        let overscan = {
+        let (overscan, lens) = {
             profiling::profile_scope!("helio_view_overscan");
-            super::render_features::view_overscan(&self.scene.read_traced().world, &view_camera)
+            let world = &self.scene.read_traced().world;
+            let overscan = super::render_features::view_overscan(world, &view_camera);
+            let map = super::render_features::view_ray_map(world, &view_camera);
+            (overscan, map.map(|map| super::DrawnLens { map, overscan }))
         };
         let camera = camera.with_overscan(overscan);
         let camera = view.crop.map_or(camera.clone(), |crop| {
@@ -1115,6 +1126,7 @@ impl SceneRenderer {
             camera,
             fov_y,
             field_of_view,
+            lens,
             new_errors,
             turn,
         }

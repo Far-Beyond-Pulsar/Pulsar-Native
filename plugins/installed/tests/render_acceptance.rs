@@ -39,6 +39,16 @@ use ui_level_editor::{LevelEditorState, SceneObjectData};
 
 mod common;
 use common::settled_frames;
+#[path = "render_acceptance/lens_picking.rs"]
+mod lens_picking;
+#[path = "render_acceptance/masked_motion.rs"]
+mod masked_motion;
+#[path = "render_acceptance/overlay_stage.rs"]
+mod overlay_stage;
+#[path = "render_acceptance/portal_views.rs"]
+mod portal_views;
+#[path = "render_acceptance/see_through_blur.rs"]
+mod see_through_blur;
 
 const SIZE: u32 = 256;
 const FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
@@ -4250,8 +4260,18 @@ fn a_rigid_frames_meshes_are_drawn_in_place_wherever_the_frame_is() {
 }
 
 /// The motion the G-buffer holds of each texel of the last frame's meshes: pixels since the frame
-/// before (`helio_frame_api::gbuffer::VELOCITY`).
+/// before.
 fn mesh_motion(harness: &Harness, renderer: &HelioRenderer) -> Vec<f32> {
+    // Only a drawn surface has the 2 in w that marks its depth residual valid.
+    motion_texels(harness, renderer)
+        .iter()
+        .filter(|texel| texel[3] >= 2.0)
+        .map(|texel| texel[0].hypot(texel[1]))
+        .collect()
+}
+
+/// The last frame's `helio_frame_api::gbuffer::VELOCITY`, texel by texel.
+fn motion_texels(harness: &Harness, renderer: &HelioRenderer) -> Vec<[f32; 4]> {
     const SOURCE: &str = "
         @group(0) @binding(0) var motion: texture_2d<f32>;
         @group(0) @binding(1) var<storage, read_write> out: array<vec4f>;
@@ -4317,12 +4337,9 @@ fn mesh_motion(harness: &Harness, renderer: &HelioRenderer) -> Vec<f32> {
     let slice = staging.slice(..);
     slice.map_async(wgpu::MapMode::Read, |r| r.expect("map readback"));
     device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    let texels = bytemuck_f32(&slice.get_mapped_range().expect("mapped range"));
-    // Only a drawn surface has the 2 in w that marks its depth residual valid.
-    texels
+    bytemuck_f32(&slice.get_mapped_range().expect("mapped range"))
         .chunks_exact(4)
-        .filter(|texel| texel[3] >= 2.0)
-        .map(|texel| texel[0].hypot(texel[1]))
+        .map(|texel| [texel[0], texel[1], texel[2], texel[3]])
         .collect()
 }
 

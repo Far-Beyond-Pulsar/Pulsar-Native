@@ -61,8 +61,8 @@ pub use providers::fetch_over_http;
 #[cfg(feature = "p2p")]
 pub use providers::P2pFsProvider;
 pub use providers::{
-    is_unindexed_dir, FsEntry, FsMetadata, FsProvider, FsWriter, LocalFsProvider, ManifestEntry,
-    PackagedFsProvider, ReadSeek, PACKAGED_INDEX_FILE, UNINDEXED_DIRS,
+    is_unindexed_dir, FsAccess, FsEntry, FsMetadata, FsProvider, FsWriter, LocalFsProvider,
+    ManifestEntry, PackagedFsProvider, ReadSeek, PACKAGED_INDEX_FILE, UNINDEXED_DIRS,
 };
 #[cfg(feature = "remote")]
 pub use providers::{RemoteConfig, RemoteFsProvider};

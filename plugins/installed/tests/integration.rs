@@ -15,7 +15,6 @@ mod integration {
     mod fluids_own;
     mod fluids_planets;
     mod fluids_saved;
-    mod foliage_package;
     mod foliage_solid;
     mod game_instance;
     mod game_loop;
@@ -45,6 +44,7 @@ mod integration {
     mod random_world_blueprint;
     mod raycast_blueprint;
     mod sample_games;
+    mod sample_zones;
     mod save_game;
     mod scripting_plugins;
     mod server_build;

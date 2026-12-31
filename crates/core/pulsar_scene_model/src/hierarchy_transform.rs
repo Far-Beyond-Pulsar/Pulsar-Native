@@ -15,9 +15,15 @@
 //!
 //! A [`Transform`] cannot hold shear, so a rotated, non-uniformly scaled
 //! parent over a rotated child resolves to the nearest shear-free transform
-//! (the same on the GPU and here). The arithmetic is f64, as positions are.
+//! (the same on the GPU and here). [`reparent_keeping_world`] says when that
+//! changes how an object looks. The arithmetic is f64, as positions are.
+//!
+//! An object with a scale of 0 along an axis is flat, and so is what is under
+//! it. Nothing can be placed in the world under it: what is written there
+//! ([`local_for_world`]) counts such an axis as 1 long, so it is where it was
+//! meant to be once the object has a size again.
 
-use glam::{DMat4, DQuat, DVec3, EulerRot};
+use glam::{DMat3, DMat4, DQuat, DVec3, EulerRot};
 use pulsar_scenedb::{Entity, World};
 use std::collections::HashMap;
 
@@ -59,14 +65,48 @@ pub fn to_matrix(t: &TransformValue) -> DMat4 {
     )
 }
 
-/// The nearest [`Transform`] value to `m`.
+/// The nearest [`Transform`] value to `m`. One that is flat along an axis has a
+/// scale of 0 there and is turned as its other axes say; without any it is not
+/// turned.
 pub fn from_matrix(m: DMat4) -> TransformValue {
-    let (scale, rotation, translation) = m.to_scale_rotation_translation();
+    let (mut scale, mut rotation, translation) = m.to_scale_rotation_translation();
+    if !rotation.is_finite() {
+        (scale, rotation) = flat_axes(DMat3::from_mat4(m));
+    }
     TransformValue {
         position: translation.to_array(),
         rotation: euler_degrees(rotation),
         scale: scale.as_vec3().to_array(),
     }
+}
+
+/// The scale and rotation of axes of which some have no length: a right-handed
+/// set is made of the others.
+fn flat_axes(axes: DMat3) -> (DVec3, DQuat) {
+    let scale = DVec3::new(
+        axes.x_axis.length(),
+        axes.y_axis.length(),
+        axes.z_axis.length(),
+    );
+    let [x, y, z] = [axes.x_axis, axes.y_axis, axes.z_axis].map(DVec3::try_normalize);
+    // Where two are left the third follows; where one is, any that fits does.
+    let (x, y) = match (x, y, z) {
+        (Some(x), Some(y), _) => (x, y),
+        (Some(x), None, Some(z)) => (x, z.cross(x)),
+        (None, Some(y), Some(z)) => (y.cross(z), y),
+        (Some(x), None, None) => (x, x.any_orthonormal_vector()),
+        (None, Some(y), None) => (y.any_orthonormal_vector(), y),
+        (None, None, Some(z)) => {
+            let x = z.any_orthonormal_vector();
+            (x, z.cross(x))
+        }
+        (None, None, None) => return (scale, DQuat::IDENTITY),
+    };
+    // Shear leaves them not quite square.
+    let y = y.reject_from_normalized(x).try_normalize();
+    let y = y.unwrap_or_else(|| x.any_orthonormal_vector());
+    let rotation = DQuat::from_mat3(&DMat3::from_cols(x, y, x.cross(y)));
+    (scale, rotation)
 }
 
 /// The matrix taking `entity`'s space to its parent's. A frame is where its pose
@@ -79,8 +119,17 @@ pub fn local_matrix_of(world: &World, entity: Entity) -> Option<DMat4> {
 /// The matrix taking `entity`'s space to the world: its own transform under
 /// every ancestor's. Frames are where their poses say.
 pub fn world_matrix_of(world: &World, entity: Entity) -> Option<DMat4> {
+    chain_matrix(world, entity, |transform| transform)
+}
+
+/// [`world_matrix_of`] with each transform of the chain as `seen` has it.
+fn chain_matrix(
+    world: &World,
+    entity: Entity,
+    seen: impl Fn(TransformValue) -> TransformValue,
+) -> Option<DMat4> {
     let own = world.get::<Transform>(entity)?.load();
-    let mut matrix = local_matrix(world, entity, &own);
+    let mut matrix = local_matrix(world, entity, &seen(own));
     let mut at = world.get::<Parent>(entity).map(|parent| parent.0);
     for _ in 0..MAX_DEPTH {
         let Some(parent) = at else {
@@ -89,7 +138,7 @@ pub fn world_matrix_of(world: &World, entity: Entity) -> Option<DMat4> {
         let Some(transform) = world.get::<Transform>(parent) else {
             break;
         };
-        matrix = local_matrix(world, parent, &transform.load()) * matrix;
+        matrix = local_matrix(world, parent, &seen(transform.load())) * matrix;
         at = world.get::<Parent>(parent).map(|p| p.0);
     }
     Some(matrix)
@@ -116,13 +165,33 @@ pub fn parent_matrix(world: &World, parent: Option<Entity>) -> DMat4 {
         .unwrap_or(DMat4::IDENTITY)
 }
 
+/// The matrix taking the world to `parent`'s space. Where that is flat there is
+/// none, and an axis with a scale of 0 counts as 1 long.
+fn into_parent(world: &World, parent: Option<Entity>) -> DMat4 {
+    let Some(parent) = parent else {
+        return DMat4::IDENTITY;
+    };
+    let whole = |mut transform: TransformValue| {
+        transform.scale = transform
+            .scale
+            .map(|axis| if axis == 0.0 { 1.0 } else { axis });
+        transform
+    };
+    let into = |matrix: Option<DMat4>| matrix.map(|it| it.inverse()).filter(DMat4::is_finite);
+    into(world_matrix_of(world, parent))
+        .or_else(|| into(chain_matrix(world, parent, whole)))
+        .unwrap_or(DMat4::IDENTITY)
+}
+
 /// The local transform that places an object under `parent` at `world_pose`.
+/// Under a parent that is flat (a scale of 0) it is the one that does once the
+/// parent has a scale of 1 there.
 pub fn local_for_world(
     world: &World,
     parent: Option<Entity>,
     world_pose: &TransformValue,
 ) -> TransformValue {
-    from_matrix(parent_matrix(world, parent).inverse() * to_matrix(world_pose))
+    from_matrix(into_parent(world, parent) * to_matrix(world_pose))
 }
 
 /// The local transform that places `entity` at `world_pose` under its current
@@ -160,14 +229,51 @@ pub fn write_transforms(world: &World, moves: &[(Entity, TransformValue)]) {
     }
 }
 
+/// What [`reparent_keeping_world`] kept of how an object was in the world.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum KeptPose {
+    /// It looks as it did.
+    Whole,
+    /// It is where it was, with other proportions or another turn: under the new
+    /// parent it would have to be sheared, or it was before.
+    Reshaped,
+    /// The new parent has a scale of 0, so nothing under it is seen.
+    Flattened,
+}
+
+/// How far an axis may be off, as a part of its length, before it shows. The
+/// angles and scales of a [`Transform`] are `f32`.
+const RESHAPED: f64 = 1e-3;
+
+impl KeptPose {
+    fn between(before: DMat4, after: DMat4) -> Self {
+        let axes = |of: DMat4| [of.x_axis, of.y_axis, of.z_axis].map(|axis| axis.truncate());
+        let longest = |of: DMat4| axes(of).map(DVec3::length).into_iter().fold(0.0, f64::max);
+        let flat = |of: DMat4| axes(of).contains(&DVec3::ZERO);
+        if flat(after) && !flat(before) {
+            return Self::Flattened;
+        }
+        let mut pairs = axes(before).into_iter().zip(axes(after));
+        // As a part of the longest: a thin sheet is not reshaped by a rounding.
+        let most = longest(before) * RESHAPED;
+        if pairs.any(|(before, after)| before.distance(after) > most) {
+            Self::Reshaped
+        } else {
+            Self::Whole
+        }
+    }
+}
+
 /// Reparent `entity` without moving it in the world: its local transform is
 /// rewritten for the new parent. A frame goes on as it went. Refuses cycles
-/// like [`SceneWorldExt::reparent`].
+/// like [`SceneWorldExt::reparent`]. A [`Transform`] has no shear, so the
+/// answer says whether the object still looks the same.
 pub fn reparent_keeping_world(
     world: &mut World,
     entity: Entity,
     new_parent: Option<Entity>,
-) -> Result<(), SceneError> {
+) -> Result<KeptPose, SceneError> {
+    let before = world_matrix_of(world, entity);
     let pose = world_transform_of(world, entity);
     let as_frame = pose_under(world, entity, new_parent);
     world.reparent(entity, new_parent)?;
@@ -179,7 +285,11 @@ pub fn reparent_keeping_world(
             transform.set(local);
         }
     }
-    Ok(())
+    let after = world_matrix_of(world, entity);
+    Ok(match (before, after) {
+        (Some(before), Some(after)) => KeptPose::between(before, after),
+        _ => KeptPose::Whole,
+    })
 }
 
 /// The scene file version that introduced parent-relative transforms. Older
@@ -327,6 +437,124 @@ mod tests {
                 after.position[2]
             ]
         ));
+    }
+
+    fn scaled(scale: [f32; 3]) -> TransformValue {
+        TransformValue {
+            scale,
+            ..TransformValue::default()
+        }
+    }
+
+    /// An object that shrinks to nothing and grows again has under it what was
+    /// put there meanwhile, where it was put.
+    #[test]
+    fn what_goes_under_a_flat_object_is_there_when_that_has_a_size_again() {
+        for flat in [[0.0; 3], [1.0, 0.0, 1.0], [0.0, 1.0, -0.0]] {
+            let mut world = World::new();
+            let place = TransformValue {
+                position: [5.0, 1.0, 0.0],
+                rotation: [0.0, 30.0, 0.0],
+                scale: flat,
+            };
+            let parent = spawn(&mut world, None, place);
+            let object = spawn(&mut world, None, at([3.0, 4.0, 5.0]));
+            let kept = reparent_keeping_world(&mut world, object, Some(parent)).unwrap();
+            assert_eq!(kept, KeptPose::Flattened, "{flat:?}");
+            let local = world.get::<Transform>(object).unwrap().load();
+            let numbers = local.rotation.iter().chain(&local.scale);
+            assert!(numbers.copied().all(f32::is_finite), "{local:?}");
+            let seen = world_transform_of(&world, object).unwrap();
+            assert!(seen.rotation.iter().all(|it| it.is_finite()), "{seen:?}");
+
+            let mut place = world.get_mut::<Transform>(parent).unwrap();
+            place.get_mut().scale = [1.0; 3];
+            drop(place);
+            let after = world_transform_of(&world, object).unwrap();
+            assert!(near(after.position, [3.0, 4.0, 5.0]), "{after:?}");
+
+            // Out from under a flat one again: it has a place, and no size.
+            let mut place = world.get_mut::<Transform>(parent).unwrap();
+            place.get_mut().scale = [0.0; 3];
+            drop(place);
+            reparent_keeping_world(&mut world, object, None).unwrap();
+            let out = world.get::<Transform>(object).unwrap().load();
+            assert_eq!(out.scale, [0.0; 3]);
+            assert!(near(out.position, [5.0, 1.0, 0.0]), "{out:?}");
+            assert_eq!(out.rotation, [0.0; 3]);
+        }
+    }
+
+    #[test]
+    fn a_flat_matrix_is_turned_as_its_other_axes_say() {
+        let turned = TransformValue {
+            position: [1.0, 2.0, 3.0],
+            rotation: [20.0, 40.0, 60.0],
+            scale: [2.0, 3.0, 4.0],
+        };
+        for axis in 0..3 {
+            let mut flat = turned;
+            flat.scale[axis] = 0.0;
+            let back = from_matrix(to_matrix(&flat));
+            let whole = TransformValue {
+                scale: turned.scale,
+                ..back
+            };
+            let off = to_matrix(&whole) - to_matrix(&turned);
+            let off = off.to_cols_array().map(f64::abs);
+            assert!(off.iter().all(|it| *it < 1e-5), "{back:?}");
+            let apart = (0..3).map(|n| (back.scale[n] - flat.scale[n]).abs());
+            assert!(apart.into_iter().all(|it| it < 1e-5), "{back:?}");
+        }
+        // One axis left: that one is where it was.
+        for axis in 0..3 {
+            let mut line = turned;
+            line.scale = [0.0; 3];
+            line.scale[axis] = 2.0;
+            let (matrix, back) = (to_matrix(&line), from_matrix(to_matrix(&line)));
+            assert!(to_matrix(&back).abs_diff_eq(matrix, 1e-5), "{back:?}");
+        }
+    }
+
+    #[test]
+    fn a_reparent_that_reshapes_the_object_says_so() {
+        let turn = |rotation| TransformValue {
+            rotation,
+            ..TransformValue::default()
+        };
+        let uneven = scaled([4.0, 1.0, 1.0]);
+        let cases = [
+            (scaled([2.0; 3]), turn([10.0, 20.0, 30.0]), KeptPose::Whole),
+            (uneven, TransformValue::default(), KeptPose::Whole),
+            // A quarter turn only swaps the axes.
+            (uneven, turn([0.0, 90.0, 0.0]), KeptPose::Whole),
+            (uneven, turn([0.0, 30.0, 0.0]), KeptPose::Reshaped),
+            (
+                scaled([-1.0, 1.0, 1.0]),
+                turn([0.0, 30.0, 0.0]),
+                KeptPose::Whole,
+            ),
+        ];
+        for (parent, object, expected) in cases {
+            let mut world = World::new();
+            let parent = spawn(&mut world, None, parent);
+            let object = spawn(&mut world, None, object);
+            let kept = reparent_keeping_world(&mut world, object, Some(parent)).unwrap();
+            assert_eq!(kept, expected);
+            let place = world_transform_of(&world, object).unwrap().position;
+            assert!(near(place, [0.0; 3]), "{place:?}");
+        }
+        // Far from the middle of the world the angles are as good.
+        let mut world = World::new();
+        let place = TransformValue {
+            position: [6.4e6, 0.0, 0.0],
+            rotation: [10.0, 20.0, 30.0],
+            scale: [2.0; 3],
+        };
+        let parent = spawn(&mut world, None, place);
+        let object = spawn(&mut world, None, at([6.4e6, 5.0, 0.0]));
+        let kept = reparent_keeping_world(&mut world, object, Some(parent)).unwrap();
+        assert_eq!(kept, KeptPose::Whole);
     }
 
     #[test]
