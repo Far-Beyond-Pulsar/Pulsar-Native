@@ -148,3 +148,6 @@ FileManager.Import.ImportedNewFiles: "عدد الملفات الجديدة ال�
 FileManager.Import.AskNextTime: "السؤال في المرة القادمة"
 FileManager.PathsUpdated: "الملفات المحدثة إلى المسار الجديد: %{count}"
 FileManager.PathsNotUpdated: "لا تزال هذه الملفات تستخدم المسار القديم، غيّرها يدويًا: %{files}"
+FileManager.Import.Preview: "معاينة %{file}"
+FileManager.Import.ShowPreview: "عرض ما تنتجه هذه الإعدادات"
+FileManager.Import.Previewing: "جارٍ قراءة الملف…"
