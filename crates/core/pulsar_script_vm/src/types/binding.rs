@@ -45,7 +45,7 @@ impl TypeBinding {
     /// # Safety
     /// `ptr` must point to a live, aligned value of the bound Rust type.
     pub unsafe fn load(&self, ptr: *const u8) -> Value {
-        (self.load)(ptr)
+        unsafe { (self.load)(ptr) }
     }
 
     /// Assign `value` to the bound type at `ptr`.
@@ -54,7 +54,7 @@ impl TypeBinding {
     /// `ptr` must point to a live, aligned, uniquely borrowed value of the
     /// bound Rust type.
     pub unsafe fn store(&self, ptr: *mut u8, value: &Value) -> Result<(), String> {
-        (self.store)(ptr, value)
+        unsafe { (self.store)(ptr, value) }
     }
 
     /// Binding for a builtin [`ScriptValue`] type.
