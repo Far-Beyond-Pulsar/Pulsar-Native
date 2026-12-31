@@ -75,6 +75,14 @@ pub struct Module {
     pub build: Option<String>,
 }
 
+impl Module {
+    /// Its build as a report writes it.
+    #[must_use]
+    pub fn build_name(&self) -> &str {
+        self.build.as_deref().unwrap_or("unknown")
+    }
+}
+
 /// The program that runs. `None` where a stack is empty too.
 #[must_use]
 pub fn program() -> Option<Module> {

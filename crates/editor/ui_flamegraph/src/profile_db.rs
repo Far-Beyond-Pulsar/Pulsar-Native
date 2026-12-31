@@ -1133,8 +1133,7 @@ pub fn query(conn: &Connection, statement: &str, limit: usize) -> Res<Value> {
     }
     let columns: Vec<String> = stmt
         .column_names()
-        .iter()
-        .map(|c| (*c).to_owned())
+        .map(str::to_owned)
         .collect();
     let mut rows = sql(stmt.query([]))?;
     let mut out = Vec::new();

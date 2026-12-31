@@ -9,8 +9,10 @@
 //! wrote is listed in it last of all: a folder without that list, or with a file
 //! that is not as listed, counts as not there.
 
-use std::collections::{BTreeMap, HashMap};
+use std::any::Any;
+use std::collections::{BTreeMap, BTreeSet, HashMap};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use engine_fs::virtual_fs;
 use glam::DMat4;
@@ -24,8 +26,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::super::plan::{StreamedCells, StreamingSettings};
-use super::objects::{frames_of, shown_objects, Shown};
-use super::{Builder, FarSquare, FarSquares, SquareKey, SquareSettings, Squares};
+use super::objects::{frames_of, shown_objects, Looks, Shown};
+use super::{parent_of, Builder, FarSquare, FarSquares, SquareKey, SquareSettings, Squares};
 use crate::scene::runtime_level::PreparedLevelFile;
 
 /// Whether far places of a level are shown by squares: a key of its
@@ -70,6 +72,78 @@ impl pulsar_plugins::Contribution for SquareBakerRegistration {
 
 pulsar_plugins::registration!(SquareBakerRegistration);
 
+/// A plugin's way to show a stand-in without some of its objects, while a level
+/// plays: those that play destroyed or changed. Also a packaged game has it.
+pub struct SquareCutterRegistration {
+    /// The plugin that registers it.
+    pub origin: &'static str,
+    pub name: &'static str,
+    /// The value of the component that shows the stand-in `asset`
+    /// ([`BakedSquare::asset`]) without the objects with these numbers. `owners`
+    /// is its [`BakedSquare::owners`]. `None` when nothing is left of it. It reads
+    /// files: a worker calls it.
+    pub without: CutSquare,
+}
+
+/// [`SquareCutterRegistration::without`]: `(asset, owners, gone)`.
+pub type CutSquare = fn(&str, &str, &BTreeSet<u32>) -> Result<Option<ShownValue>, String>;
+
+/// The value of a component.
+pub type ShownValue = Box<dyn Any + Send + Sync>;
+
+impl pulsar_plugins::Contribution for SquareCutterRegistration {
+    const CATEGORY: &'static str = "level.square_cutter";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(SquareCutterRegistration);
+
+/// How the objects of a class look from far away, for a class that shows them
+/// with something that no [`SquareBaker`] knows: scattered plants, ground of a
+/// shape of its own. The stand-ins show these parts in its place.
+pub struct FarPartsRegistration {
+    /// The plugin that registers it.
+    pub origin: &'static str,
+    pub class_name: &'static str,
+    /// Raised when `parts` gives others for the same component and files.
+    pub version: u32,
+    /// What stands for `component` of the project in this folder; `None` when
+    /// nothing of it is to be seen from far away.
+    pub parts: fn(&Path, &ComponentInstance) -> Option<FarParts>,
+}
+
+impl pulsar_plugins::Contribution for FarPartsRegistration {
+    const CATEGORY: &'static str = "level.far_parts";
+
+    fn origin(&self) -> &'static str {
+        self.origin
+    }
+
+    fn id(&self) -> String {
+        self.class_name.to_string()
+    }
+}
+
+pulsar_plugins::registration!(FarPartsRegistration);
+
+/// What stands for a component from far away.
+#[derive(Default)]
+pub struct FarParts {
+    /// Components that a [`SquareBaker`] knows, such as a mesh, each with where
+    /// it is in the axes of the object.
+    pub parts: Vec<(DMat4, ComponentInstance)>,
+    /// The files that say which parts these are. Those that the parts themselves
+    /// are made of need not be named.
+    pub files: Vec<PathBuf>,
+}
+
 /// Makes the squares of one run, several at once.
 pub trait SquareBaker: Send + Sync {
     /// The files that what `component` shows is made of, or `None` when a
@@ -87,18 +161,31 @@ pub struct SquareJob<'a> {
     pub folder: &'a Path,
     /// From how far away it is seen at the nearest, in metres.
     pub seen_from: f64,
-    /// The objects in it that are in no square below it.
+    /// The objects in it that are in no square below it. The number of each is its
+    /// place here.
     pub objects: Vec<SquarePart<'a>>,
-    /// The files of the stand-ins below it, and where each is in it.
-    pub below: Vec<(PathBuf, DMat4)>,
+    pub below: Vec<SquareBelow>,
+}
+
+/// A stand-in that a larger one is made of.
+pub struct SquareBelow {
+    /// Its [`BakedSquare::asset`].
+    pub asset: PathBuf,
+    /// Its [`BakedSquare::owners`].
+    pub owners: Option<PathBuf>,
+    /// From its axes to those of the larger one.
+    pub at: DMat4,
+    /// What the number of an object in it goes up by in the larger one.
+    pub first: u32,
 }
 
 /// An object of a square.
 pub struct SquarePart<'a> {
     /// From its axes to the square's, from its corner, in metres.
     pub at: DMat4,
-    /// Those [`SquareBaker::assets`] knows.
-    pub components: &'a [ComponentInstance],
+    /// Those [`SquareBaker::assets`] knows, each with where it is in the axes of
+    /// the object.
+    pub components: Vec<&'a (DMat4, ComponentInstance)>,
 }
 
 /// What a bake made.
@@ -106,6 +193,10 @@ pub struct SquarePart<'a> {
 pub struct BakedSquare {
     /// The file in the folder that is placed to show it; `None` when there is nothing to show.
     pub asset: Option<String>,
+    /// The file in the folder that says which part of it is of which object;
+    /// `None` when none can be taken out.
+    #[serde(default)]
+    pub owners: Option<String>,
     /// What could not be read and is not in it, for the author.
     pub problems: Vec<String>,
 }
@@ -153,28 +244,40 @@ pub fn bake_level(
     let Some(cells) = prepared.split_for_streaming(&Default::default()) else {
         return Ok(None);
     };
-    let Some(run) = Run::of(&prepared, &cells, project) else {
+    let Some(run) = MissingSquares::of(&prepared, &cells, project) else {
         return Ok(None);
     };
     run.bake(cancelled).map(Some)
 }
 
-/// The squares of a level that were made before and are as it is now: for a game
-/// that is played in the project. `cells` are those of `resident`, in memory. It
-/// makes none, and reads the files that changed: for a worker.
+/// The squares of a level as it is now, for a game that is played in the project:
+/// those that were made before, and the others as [missing](FarSquare::is_missing)
+/// with what makes them, if there are any. `cells` are those of `resident`, in
+/// memory. It makes none, and reads the files that changed: for a worker.
 pub fn find_level(
     resident: &PreparedLevelFile,
     cells: &StreamedCells,
     project: &Path,
-) -> Option<FarSquares> {
-    if !is_on(resident.world_settings()) || !virtual_fs::is_dir(&project.join(FOLDER)) {
+) -> Option<(FarSquares, Option<MissingSquares>)> {
+    if !is_on(resident.world_settings()) {
         return None;
     }
     profiling::profile_scope!("level_streaming::find_squares");
-    let run = Run::of(resident, cells, project)?;
+    let run = MissingSquares::of(resident, cells, project)?;
+    if run.squares.is_empty() {
+        return None;
+    }
     let there = |square: &ChunkId| Some((*square, run.record(*square)?));
     let there: HashMap<_, _> = run.keys.keys().filter_map(there).collect();
-    (!there.is_empty()).then(|| run.list(&there))
+    let is_whole = |square| there.get(square).is_some_and(|it: &Record| !it.is_partial);
+    let is_missing = !run.keys.keys().all(is_whole);
+    let mut squares = run.list(&there);
+    let missing = run.keys.keys().filter(|square| !there.contains_key(square));
+    squares.squares.extend(missing.map(|square| FarSquare {
+        is_missing: true,
+        ..run.listed(*square, None)
+    }));
+    Some((squares, is_missing.then_some(run)))
 }
 
 /// Whether a level with these `world_settings` has squares.
@@ -183,9 +286,9 @@ fn is_on(world_settings: &Value) -> bool {
         && world_settings.get(ENABLED_KEY) != Some(&Value::Bool(false))
 }
 
-/// The squares of one level as it is now.
-struct Run<'a> {
-    project: &'a Path,
+/// The squares of one level as it is now, some of which are still to be made.
+pub struct MissingSquares {
+    project: PathBuf,
     /// The object that each moving space is, by its frame, and the layers.
     frames: HashMap<FrameKey, String>,
     layers: Vec<String>,
@@ -193,34 +296,35 @@ struct Run<'a> {
     squares: Squares,
     keys: HashMap<ChunkId, SquareKey>,
     /// The objects of each square that has some of its own size.
+    /// In the order of their numbers.
     objects: HashMap<ChunkId, Vec<Shown>>,
+    /// How many each square has with those below it.
+    counts: HashMap<ChunkId, u32>,
+    classes: Vec<String>,
+    parents: BTreeMap<String, String>,
 }
 
-impl<'a> Run<'a> {
-    fn of(resident: &PreparedLevelFile, cells: &StreamedCells, project: &'a Path) -> Option<Self> {
+impl MissingSquares {
+    fn of(resident: &PreparedLevelFile, cells: &StreamedCells, project: &Path) -> Option<Self> {
         let registered = pulsar_plugins::registered::<SquareBakerRegistration>().next()?;
         let baker = (registered.open)(project);
         let settings = SquareSettings::of(cells.settings());
         let real = virtual_fs::canonicalize(project).ok();
         // Thousands of objects show the same few things.
-        let mut known: HashMap<String, Option<Vec<String>>> = HashMap::new();
-        let objects = shown_objects(&resident.file, cells, &settings, |component| {
+        let mut known: HashMap<String, Option<Arc<Looks>>> = HashMap::new();
+        let mut classes = BTreeSet::new();
+        let (objects, parents) = shown_objects(&resident.file, cells, &settings, |component| {
             let what = format!("{}{}", component.class_name, component.data);
-            let assets = known.entry(what).or_insert_with(|| {
-                let files = baker.assets(component)?;
-                let names = files.iter().map(|file| {
-                    // The same name on every machine, also for a file that was
-                    // found by its real path.
-                    let real = real.as_deref().filter(|real| file.starts_with(real));
-                    name_in(real.unwrap_or(project), file)
-                });
-                Some(names.collect())
+            let looks = known.entry(what).or_insert_with(|| {
+                let looks = looks_of(&*baker, project, real.as_deref(), component)?;
+                classes.insert(component.class_name.clone());
+                Some(Arc::new(looks))
             });
-            assets.clone()
+            looks.clone()
         });
         let squares = Squares::new(settings, objects.iter().map(|it| it.object.square));
         let mut hashes = Hashes::read(project);
-        for asset in known.values().flatten().flatten() {
+        for asset in known.values().flatten().flat_map(|it| &it.files) {
             hashes.look_at(project, asset);
         }
         hashes.write(project);
@@ -229,14 +333,20 @@ impl<'a> Run<'a> {
             quality: (registered.quality)(),
         };
         let placed: Vec<_> = objects.iter().map(|it| it.object.clone()).collect();
-        let keys = squares.keys(&placed, &builder, &|asset| hashes.of(asset));
-        let mut by_square: HashMap<ChunkId, Vec<Shown>> = HashMap::new();
-        for object in objects {
-            let square = by_square.entry(object.object.square).or_default();
-            square.push(object);
+        let hash = |asset: &str| hashes.of(asset);
+        let (keys, order) = squares.keys_in_order(&placed, &builder, &hash);
+        let mut objects: Vec<Option<Shown>> = objects.into_iter().map(Some).collect();
+        let in_order = order.into_iter().map(|(square, places)| {
+            let objects = places.into_iter().filter_map(|at| objects[at].take());
+            (square, objects.collect())
+        });
+        let objects: HashMap<ChunkId, Vec<Shown>> = in_order.collect();
+        let mut counts = HashMap::with_capacity(squares.len());
+        for top in squares.tops() {
+            count(&squares, &objects, *top, &mut counts);
         }
         Some(Self {
-            project,
+            project: project.to_owned(),
             frames: frames_of(cells)
                 .into_iter()
                 .skip(1)
@@ -246,11 +356,18 @@ impl<'a> Run<'a> {
             baker,
             squares,
             keys,
-            objects: by_square,
+            objects,
+            counts,
+            classes: classes.into_iter().collect(),
+            parents,
         })
     }
 
-    fn bake(&self, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<BakeReport, String> {
+    /// Make them, as [`bake_level`] does. For a worker: it may take minutes.
+    pub fn bake(&self, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<BakeReport, String> {
+        // Two levels share what they have in common: whoever comes second finds it.
+        static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+        let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
         let mut by_size: BTreeMap<i8, Vec<ChunkId>> = BTreeMap::new();
         for chunk in self.squares.chunks() {
             by_size.entry(chunk.id.size).or_default().push(chunk.id);
@@ -308,19 +425,25 @@ impl<'a> Run<'a> {
         let corner = settings.cube(square).min.map(|it| -it);
         let from_corner = DMat4::from_translation(corner.into());
         let below = children.iter().filter_map(|child| {
-            let asset = there.get(child)?.baked.asset.as_ref()?;
+            let baked = &there.get(child)?.baked;
+            let folder = self.folder(*child);
             let at = DMat4::from_translation(settings.cube(*child).min.into());
-            Some((self.folder(*child).join(asset), from_corner * at))
+            Some(SquareBelow {
+                asset: folder.join(baked.asset.as_ref()?),
+                owners: baked.owners.as_ref().map(|it| folder.join(it)),
+                at: from_corner * at,
+                first: self.first_of(*child),
+            })
         });
         let objects = self.objects.get(&square).into_iter().flatten();
         let job = SquareJob {
-            project: self.project,
+            project: &self.project,
             folder: &folder,
             seen_from: settings.from * f64::from(square.size).exp2(),
             objects: objects
                 .map(|shown| SquarePart {
                     at: from_corner * shown.object.at,
-                    components: &shown.components,
+                    components: shown.looks.iter().flat_map(|it| &it.parts).collect(),
                 })
                 .collect(),
             below: below.collect(),
@@ -364,23 +487,46 @@ impl<'a> Run<'a> {
         let settings = self.squares.settings();
         let mut squares: Vec<_> = there.iter().collect();
         squares.sort_unstable_by_key(|(square, _)| **square);
-        let squares = squares.into_iter().map(|(square, record)| {
-            let (frame, layer) = self.space_of(*square);
-            let asset = record.baked.asset.as_ref();
-            let asset = asset.map(|it| name_in(self.project, &self.folder(*square).join(it)));
-            FarSquare {
-                frame: frame.map(str::to_owned),
-                layer: layer.map(str::to_owned),
-                size: square.size,
-                place: square.place,
-                asset,
-            }
-        });
+        let squares = squares.into_iter();
+        let squares = squares.map(|(square, record)| self.listed(*square, Some(&record.baked)));
         FarSquares {
             side: settings.side,
             from: settings.from,
             squares: squares.collect(),
+            classes: self.classes.clone(),
+            parents: self.parents.clone(),
         }
+    }
+
+    fn listed(&self, square: ChunkId, baked: Option<&BakedSquare>) -> FarSquare {
+        let (frame, layer) = self.space_of(square);
+        let folder = self.folder(square);
+        let named = |file: &String| name_in(&self.project, &folder.join(file));
+        let objects = self.objects.get(&square).into_iter().flatten();
+        FarSquare {
+            frame: frame.map(str::to_owned),
+            layer: layer.map(str::to_owned),
+            size: square.size,
+            place: square.place,
+            asset: baked.and_then(|it| it.asset.as_ref()).map(named),
+            owners: baked.and_then(|it| it.owners.as_ref()).map(named),
+            objects: objects.map(|it| it.id.clone()).collect(),
+            first: self.first_of(square),
+            is_missing: false,
+        }
+    }
+
+    /// The number of the first object of `square` in the one above it: that one's
+    /// own come first, then those of each below it.
+    fn first_of(&self, square: ChunkId) -> u32 {
+        let above = parent_of(square);
+        if !self.squares.contains(above) {
+            return 0;
+        }
+        let own = self.objects.get(&above).map_or(0, Vec::len) as u32;
+        let before = self.squares.children(above).iter();
+        let before = before.take_while(|it| **it != square);
+        own + before.map(|it| self.counts[it]).sum::<u32>()
     }
 
     /// The object whose space `square` is in, and its layer.
@@ -404,6 +550,59 @@ impl<'a> Run<'a> {
         }
         name
     }
+}
+
+/// What `baker` shows of `component`, or of what stands for it.
+fn looks_of(
+    baker: &dyn SquareBaker,
+    project: &Path,
+    real: Option<&Path>,
+    component: &ComponentInstance,
+) -> Option<Looks> {
+    let mut registered = pulsar_plugins::registered::<FarPartsRegistration>();
+    let parts_of = registered.find(|it| it.class_name == component.class_name);
+    let FarParts {
+        mut parts,
+        mut files,
+    } = match parts_of {
+        Some(parts_of) => (parts_of.parts)(project, component)?,
+        None => FarParts {
+            parts: vec![(DMat4::IDENTITY, component.clone())],
+            files: Vec::new(),
+        },
+    };
+    parts.retain(|(_, part)| {
+        let of = baker.assets(part).filter(|_| part.enabled);
+        let is_shown = of.is_some();
+        files.extend(of.into_iter().flatten());
+        is_shown
+    });
+    let name = |file: &PathBuf| {
+        // The same name on every machine, also for a file that was found by its
+        // real path.
+        let real = real.filter(|real| file.starts_with(real));
+        name_in(real.unwrap_or(project), file)
+    };
+    (!parts.is_empty()).then(|| Looks {
+        parts,
+        files: files.iter().map(name).collect(),
+        version: parts_of.map(|it| it.version),
+    })
+}
+
+/// Note how many objects `square` and those below it have, for all of these.
+fn count(
+    squares: &Squares,
+    objects: &HashMap<ChunkId, Vec<Shown>>,
+    square: ChunkId,
+    counts: &mut HashMap<ChunkId, u32>,
+) -> u32 {
+    let own = objects.get(&square).map_or(0, Vec::len) as u32;
+    let below = squares.children(square).iter();
+    let below = below.map(|it| count(squares, objects, *it, counts));
+    let all = own + below.sum::<u32>();
+    counts.insert(square, all);
+    all
 }
 
 /// `file` as assets name it: from the project's folder, if it is in it.

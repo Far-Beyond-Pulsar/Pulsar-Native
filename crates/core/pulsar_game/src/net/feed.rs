@@ -13,6 +13,7 @@ use engine_backend::scene::level_streaming::layers::LayerSetting;
 use super::ended::Ended;
 use super::orders::{Made, News, Order, Placed, Said, Speaks, Speech, Unloaded};
 use super::protocol::{Call, ServerMessage, Steered};
+use super::states;
 use crate::logs::rules::Says;
 
 /// What the server of a zone says to a gateway.
@@ -106,6 +107,8 @@ pub(super) struct Feed {
     /// What each player controls, and how many they had with it.
     controls: BTreeMap<u32, (u32, u32)>,
     speaks: BTreeMap<u32, Speaks>,
+    /// The newest of each key of the states players are told of.
+    states: BTreeMap<(String, u64), (states::Piece, states::Near)>,
     slot: u64,
 }
 
@@ -213,6 +216,15 @@ impl Feed {
                 None => self.speaks.remove(player),
             };
         }
+        for (piece, near) in &news.states.pieces {
+            let key = (piece.state.clone(), piece.key);
+            // Without bytes there is nothing with that key any more.
+            if piece.bytes.is_empty() {
+                self.states.remove(&key);
+            } else {
+                self.states.insert(key, (piece.clone(), *near));
+            }
+        }
         for net in news.gone.iter().chain(&news.went) {
             self.objects.remove(net);
             self.controls.retain(|_, (pawn, _)| pawn != net);
@@ -252,6 +264,7 @@ impl Feed {
         news.speaks = speaks
             .map(|(player, it)| (*player, Some(it.clone())))
             .collect();
+        news.states.pieces = self.states.values().cloned().collect();
         let destroyed = self.destroyed.iter().cloned();
         let destroyed = destroyed.map(|stable_id| ZoneSays::Destroyed { stable_id });
         let slot = self.slot;
@@ -335,7 +348,21 @@ mod tests {
             })
         };
         let controls = |net, turn| ServerMessage::Controls { net, turn };
+        let states = |keys: &[(u64, u8)]| {
+            let piece = |(key, byte): &(u64, u8)| {
+                let piece = states::Piece {
+                    state: "sky".into(),
+                    key: *key,
+                    bytes: vec![*byte; usize::from(*byte)],
+                };
+                (piece, None)
+            };
+            let pieces = keys.iter().map(piece).collect();
+            let anew = false;
+            states::News { anew, pieces }
+        };
         let first = News {
+            states: states(&[(1, 1), (2, 1)]),
             made: vec![made(1), made(2), made(4)],
             placed: vec![at(1, 5), at(2, 6)],
             values: vec![said(0, 1), said(3, 2)],
@@ -351,6 +378,8 @@ mod tests {
         };
         feed.take(publish(10, first));
         let second = News {
+            // Of 2 there is nothing any more.
+            states: states(&[(1, 3), (2, 0)]),
             placed: vec![at(1, 9), nowhere],
             values: vec![said(3, 4)],
             gone: vec![2],
@@ -364,6 +393,7 @@ mod tests {
             stable_id: "door".into(),
         });
         let whole = News {
+            states: states(&[(1, 3)]),
             made: vec![made(1)],
             placed: vec![at(1, 9), nowhere],
             values: vec![said(0, 1), said(3, 4)],
