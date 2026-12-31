@@ -1029,7 +1029,6 @@ dotenvy = "0.15"
 ed25519-dalek = "3.0"
 html5ever = "0.39"
 indoc = "2.0.7"
-instant = "0.1"
 intel_tex_2 = "0.5"
 js-sys = "0.3"
 jsonwebtoken = { version = "12.0", default-features = false }
@@ -1048,7 +1047,6 @@ prometheus = "0.14"
 quinn-proto = { version = "0.11", default-features = false }
 rcgen = { version = "0.14", default-features = false }
 rodio = { version = "0.23", default-features = false }
-rustls-pemfile = "2.1"
 signal-hook = { version = "0.3", default-features = false }
 time = { version = "0.3", default-features = false }
 unicode-segmentation = "1.12.0"
@@ -1155,7 +1153,6 @@ pulsar_macros = { path = "crates/core/pulsar_macros" }
 pulsar-multiplayer-core = { path = "crates/core/pulsar-multiplayer-core" }
 once_cell = "1.20"
 tower-http = { version = "0.7", features = ["cors", "trace"] }
-lazy_static = "1.4"
 toml = "1.0"
 # The features `proc-macro-crate` takes it with. Its `default` adds nothing to
 # them but is another set, and a build with it replaces the shared libraries of
@@ -1198,7 +1195,6 @@ chacha20 = { version = "0.10", default-features = false }
 collab = { path = "crates/ui/wgpui-component/crates/collab" }
 device_query = "4.0.1"
 dhat = "0.3"
-dotenv = "0.15"
 env_logger = "0.11.11"
 futures-util = { version = "0.3", default-features = false }
 getrandom = "0.3"

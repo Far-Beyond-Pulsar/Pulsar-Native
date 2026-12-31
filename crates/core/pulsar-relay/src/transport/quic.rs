@@ -9,7 +9,7 @@ use quinn::{
     crypto::rustls::QuicClientConfig, Endpoint, RecvStream, SendStream, ServerConfig, VarInt,
 };
 use rcgen::{CertificateParams, DistinguishedName, DnType};
-use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use rustls::pki_types::{pem::PemObject, CertificateDer, PrivateKeyDer};
 use std::{
     net::SocketAddr,
     path::Path,
@@ -70,7 +70,7 @@ pub enum ConnectionType {
 #[expect(clippy::disallowed_methods)]
 pub(crate) fn read_certificates(path: &Path) -> Result<Vec<CertificateDer<'static>>> {
     let pem = std::fs::read(path).context("Failed to read certificate file")?;
-    rustls_pemfile::certs(&mut &pem[..])
+    CertificateDer::pem_slice_iter(&pem)
         .collect::<Result<Vec<_>, _>>()
         .context("Failed to parse certificate")
 }
@@ -374,9 +374,7 @@ impl QuicServer {
         let certs = read_certificates(cert_path)?;
         let key_data = std::fs::read(key_path).context("Failed to read key file")?;
 
-        let key = rustls_pemfile::private_key(&mut &key_data[..])
-            .context("Failed to parse private key")?
-            .context("No private key found")?;
+        let key = PrivateKeyDer::from_pem_slice(&key_data).context("Failed to read a private key")?;
 
         Ok((certs, key))
     }
@@ -544,6 +542,18 @@ mod tests {
         assert!(result.is_ok());
         let (certs, _key) = result.unwrap();
         assert!(!certs.is_empty());
+    }
+
+    /// PKCS#8, PKCS#1 and SEC1 keys are all read, each as its own kind.
+    /// Only the PEM label and the base64 are read here, so no real key is needed.
+    #[test]
+    fn a_key_file_of_each_kind_is_read() {
+        let pem =
+            |label: &str| format!("-----BEGIN {label}-----\nAAECAw==\n-----END {label}-----\n");
+        let read = |label| PrivateKeyDer::from_pem_slice(pem(label).as_bytes()).unwrap();
+        assert!(matches!(read("PRIVATE KEY"), PrivateKeyDer::Pkcs8(_)));
+        assert!(matches!(read("RSA PRIVATE KEY"), PrivateKeyDer::Pkcs1(_)));
+        assert!(matches!(read("EC PRIVATE KEY"), PrivateKeyDer::Sec1(_)));
     }
 
     #[test]
