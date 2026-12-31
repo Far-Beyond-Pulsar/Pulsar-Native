@@ -413,6 +413,7 @@ mod tests {
             gone: HashSet::new(),
             cells: (0..count).map(cell).collect(),
             far: None,
+            missing: None,
             units: (0..all)
                 .map(|n| Unit {
                     trees: std::iter::once(n..n + 1).collect(),

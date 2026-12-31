@@ -21,6 +21,7 @@
 pub mod bake;
 mod cut;
 mod drawn;
+mod gone;
 mod key;
 mod objects;
 mod stored;

@@ -20,7 +20,7 @@ mod state;
 
 pub use log::{logs, Entries, Heads, ReplicatedLogRegistration, MAX_PIECE};
 pub use shared::{shared_states, SharedStateRegistration};
-pub use state::{states, ReplicatedStateRegistration};
+pub use state::{is_same_everywhere, states, ReplicatedStateRegistration};
 
 /// Which players have an object.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize, Reflectable)]
