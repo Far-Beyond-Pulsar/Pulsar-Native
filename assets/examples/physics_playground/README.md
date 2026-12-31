@@ -17,8 +17,11 @@ All commands run from the Pulsar-Native repository root.
 PowerShell or bash:
 
 ```bash
-cargo run --release -p pulsar_engine -- --project-path assets/examples/physics_playground
+just run-linked --project-path assets/examples/physics_playground
 ```
+
+`just run-linked` builds the editor with every plugin linked into it, so it needs
+[`just`](https://github.com/casey/just). A plain `cargo run` does not build the plugins.
 
 Open the level (`scene/default.level`, it loads on open), then press **Play**.
 The editor's Physics section in World Settings shows the level's gravity and

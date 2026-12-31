@@ -37,8 +37,8 @@ const CARS: [&str; 2] = ["car", "van"];
 /// Of the example hatchback, metres.
 const RADIUS: f32 = 0.31;
 
-fn write_project(root: &Path) {
-    write(&root.join("Pulsar.toml"), "[project]\nname = \"t\"\n");
+/// Puts the example cars into the project.
+pub(super) fn write_examples(root: &Path) {
     let examples =
         Path::new(env!("CARGO_MANIFEST_DIR")).join("../vendor/vehicles/examples_assets/examples");
     for folder in ["vehicles", "wheels", "engines"] {
@@ -48,6 +48,11 @@ fn write_project(root: &Path) {
             write(&to, &text);
         }
     }
+}
+
+fn write_project(root: &Path) {
+    write(&root.join("Pulsar.toml"), "[project]\nname = \"t\"\n");
+    write_examples(root);
     let ground = json!({ "half_extents": [1000.0, 0.5, 1000.0] });
     let mut objects = vec![object("ground", -0.5), object("camera", 5.0)];
     let mut components = json!({
@@ -77,7 +82,7 @@ fn new_game() -> TickLoop {
 }
 
 /// The object `name` on a machine and its vehicle.
-fn find(game: &TickLoop, name: &str) -> Option<(Entity, Entity)> {
+pub(super) fn find(game: &TickLoop, name: &str) -> Option<(Entity, Entity)> {
     let store = game.scene_store.read_traced();
     let object = store.world.entity_for(name)?;
     let parts = attachments::instances(&store.world, object);
@@ -86,24 +91,24 @@ fn find(game: &TickLoop, name: &str) -> Option<(Entity, Entity)> {
     Some((object, vehicle))
 }
 
-fn look<R>(game: &TickLoop, name: &str, look: impl FnOnce(&VehicleComponent) -> R) -> R {
+pub(super) fn look<R>(game: &TickLoop, name: &str, look: impl FnOnce(&VehicleComponent) -> R) -> R {
     let (_, vehicle) = find(game, name).expect("it is there");
     let store = game.scene_store.read_traced();
     look(store.world.get::<VehicleComponent>(vehicle).unwrap())
 }
 
 /// Press its pedals, as a script or the keyboard of that machine does.
-fn press(game: &TickLoop, name: &str, set: impl FnOnce(&mut VehicleComponent)) {
+pub(super) fn press(game: &TickLoop, name: &str, set: impl FnOnce(&mut VehicleComponent)) {
     let (_, vehicle) = find(game, name).expect("it is there");
     let mut store = game.scene_store.write_traced();
     set(&mut store.world.get_mut::<VehicleComponent>(vehicle).unwrap());
 }
 
-fn drives(game: &TickLoop, name: &str) -> bool {
+pub(super) fn drives(game: &TickLoop, name: &str) -> bool {
     find(game, name).is_some() && look(game, name, |vehicle| vehicle.kept.live.is_some())
 }
 
-fn at(game: &TickLoop, name: &str) -> DVec3 {
+pub(super) fn at(game: &TickLoop, name: &str) -> DVec3 {
     let (object, _) = find(game, name).expect("it is there");
     let store = game.scene_store.read_traced();
     world_transform_of(&store.world, object)

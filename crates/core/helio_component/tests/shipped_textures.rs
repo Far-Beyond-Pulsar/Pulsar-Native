@@ -47,7 +47,7 @@ fn a_game_cooks_only_what_its_package_lacks() {
             id: format!("assets/{name}"),
             len: std::fs::metadata(&shipped).unwrap().len(),
         };
-        let files = plan(&source, &image, &uses).unwrap();
+        let files = plan(&source, &image, &uses, &Default::default()).unwrap();
         // A file for each use, the opacity, and the small ones where needed.
         assert_eq!(files.len(), if name == "wall.png" { 3 } else { 5 });
         for file in files {

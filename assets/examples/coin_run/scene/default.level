@@ -874,7 +874,7 @@
         "enabled": true,
         "data": {
           "mesh_asset": "meshes/primitives/SM_Cylinder.fbx",
-          "movability": "Static",
+          "movability": "Movable",
           "legacy_material_override": {
             "base_color": [
               1.0,
@@ -926,7 +926,7 @@
         "enabled": true,
         "data": {
           "mesh_asset": "meshes/primitives/SM_Cylinder.fbx",
-          "movability": "Static",
+          "movability": "Movable",
           "legacy_material_override": {
             "base_color": [
               1.0,
@@ -978,7 +978,7 @@
         "enabled": true,
         "data": {
           "mesh_asset": "meshes/primitives/SM_Cylinder.fbx",
-          "movability": "Static",
+          "movability": "Movable",
           "legacy_material_override": {
             "base_color": [
               1.0,
@@ -1030,7 +1030,7 @@
         "enabled": true,
         "data": {
           "mesh_asset": "meshes/primitives/SM_Cylinder.fbx",
-          "movability": "Static",
+          "movability": "Movable",
           "legacy_material_override": {
             "base_color": [
               1.0,
@@ -1082,7 +1082,7 @@
         "enabled": true,
         "data": {
           "mesh_asset": "meshes/primitives/SM_Cylinder.fbx",
-          "movability": "Static",
+          "movability": "Movable",
           "legacy_material_override": {
             "base_color": [
               1.0,

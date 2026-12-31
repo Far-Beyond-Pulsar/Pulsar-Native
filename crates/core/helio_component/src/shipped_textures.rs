@@ -23,6 +23,7 @@ use crate::cooked_texture::{
     COOK_VERSION, CookFormat, CookedTexture, TextureUse, levels_dropped_for,
 };
 use crate::texture_assets::{capped_dimensions, cook_from_source, image_dimensions, opacity_of};
+use crate::texture_groups::Overrides;
 
 /// Where a package holds them, content-relative. Under `assets/`, which is what
 /// a game unpacks for loaders that open files.
@@ -135,11 +136,13 @@ impl Prepared {
 
 /// The files a game on a computer wants of the image at `source`, which ships
 /// as `image` and is sampled as each of `uses`: at every size the project's
-/// texture quality can ask for, block-compressed where its sides allow.
+/// texture quality, or the game's `overrides` for it, can ask for,
+/// block-compressed where its sides allow.
 pub fn plan(
     source: &Path,
     image: &ShippedImage,
     uses: &[TextureUse],
+    overrides: &Overrides,
 ) -> Result<Vec<Prepared>, String> {
     let (width, height) = image_dimensions(source)?;
     let prepared = |name, what| Prepared {
@@ -149,7 +152,7 @@ pub fn plan(
     };
     let mut files = Vec::new();
     for &usage in uses {
-        let mut wanted: Vec<_> = crate::texture_groups::sizes_in_games(usage)
+        let mut wanted: Vec<_> = crate::texture_groups::sizes_in_games(usage, overrides, &image.id)
             .into_iter()
             .map(|(cap, normal)| {
                 let size = capped_dimensions(width, height, cap);
