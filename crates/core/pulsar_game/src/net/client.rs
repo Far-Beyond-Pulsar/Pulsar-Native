@@ -30,6 +30,7 @@ use super::protocol::{
     Call, ClientMessage, ServerMessage, Steered, MAX_STEERED, MAX_STEERED_BYTES,
 };
 use super::remote::Remote;
+use super::scenery::SCENERY;
 use super::shown::Shown;
 use super::states;
 use super::{lanes_of, transform_of, Lanes};
@@ -1030,12 +1031,18 @@ impl Client {
                 self.hear_frames(game, now);
                 let mut store = game.scene_store.write_traced();
                 self.logs.take_in(&mut store.world, self.since);
+                let told = self.states.take(SCENERY, self.since);
                 self.states.take_in(&mut store.world, self.since);
                 self.hear_stood(&mut store.world);
                 self.hear_answers(&mut store.world);
                 self.enforce(&mut store.world, now);
                 self.talk(&mut store.world, now);
                 drop(store);
+                for piece in told {
+                    if !game.hear_scenery(&piece) {
+                        self.states.add(self.since, piece);
+                    }
+                }
                 self.ask(game, now);
                 self.steer(game, now);
             }

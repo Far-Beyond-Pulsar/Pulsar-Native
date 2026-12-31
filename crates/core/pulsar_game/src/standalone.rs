@@ -941,6 +941,10 @@ mod tests {
 
     #[test]
     fn content_named_on_the_command_line_is_the_content_used() {
+        let _content = crate::CONTENT_TEST_LOCK
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let before = pulsar_content::current();
         let dir = tempfile::tempdir().unwrap();
         let options = LaunchOptions {
             content: Some(dir.path().to_path_buf()),
@@ -954,6 +958,7 @@ mod tests {
         assert!(install_content(&options)
             .unwrap_err()
             .starts_with("--content"));
+        pulsar_content::set_current(before);
     }
 
     #[test]

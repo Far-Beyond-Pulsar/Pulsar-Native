@@ -213,9 +213,9 @@ pub(super) fn render_file_content(
                     ));
             }
             let cd = cd.child(match d.view_mode {
-                ViewMode::Grid => render_grid_view(d, &items, w, cx, false).into_any_element(),
-                ViewMode::Tiles => render_grid_view(d, &items, w, cx, true).into_any_element(),
-                _ => render_list_view(d, &items, w, cx).into_any_element(),
+                ViewMode::Grid => render_grid_view(d, items, w, cx, false).into_any_element(),
+                ViewMode::Tiles => render_grid_view(d, items, w, cx, true).into_any_element(),
+                _ => render_list_view(d, items, w, cx).into_any_element(),
             });
             if sh {
                 cd.child(

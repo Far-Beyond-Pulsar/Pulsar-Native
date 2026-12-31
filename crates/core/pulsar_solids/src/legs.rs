@@ -1,7 +1,9 @@
-//! The pieces of a pointer ray that goes through passages (portals): what a
-//! click on an opening hits is what the opening shows.
+//! The pieces of a ray that goes through passages: what it meets behind an
+//! opening is what the opening shows, for a click and for a game's ray alike.
+
 use glam::{DVec3, Vec3};
-use pulsar_solids::Passage;
+
+use crate::Passage;
 
 /// The most openings a ray goes through. Two that face each other lead on
 /// without end, and a picture shows no more than this many repeats.
@@ -11,7 +13,7 @@ const REACH: f64 = 1.0e7;
 
 /// A straight piece of the ray.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) struct Leg {
+pub struct Leg {
     pub origin: DVec3,
     /// Of unit length.
     pub direction: Vec3,
@@ -31,7 +33,7 @@ impl Leg {
 
 /// The pieces of the ray from `origin` along the unit `direction`, nearest
 /// first.
-pub(super) fn legs(passages: &[Passage], origin: DVec3, direction: Vec3) -> Vec<Leg> {
+pub fn legs(passages: &[Passage], origin: DVec3, direction: Vec3) -> Vec<Leg> {
     let mut legs = Vec::new();
     let (mut from, mut toward, mut start) = (origin, direction.as_dvec3().normalize(), 0.0);
     loop {
@@ -60,8 +62,8 @@ pub(super) fn legs(passages: &[Passage], origin: DVec3, direction: Vec3) -> Vec<
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::Opening;
     use glam::{DQuat, DVec2};
-    use pulsar_solids::Opening;
     use std::f64::consts::{FRAC_PI_2, PI};
 
     fn opening(centre: DVec3, degrees: f64) -> Opening {
