@@ -88,7 +88,7 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
 
       - name: Check formatting
@@ -117,11 +117,11 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
 
       - name: Install nextest
-        uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+        uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: nextest
 
@@ -144,10 +144,10 @@ jobs:
         with:
           submodules: recursive
 
-      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-packages
       - uses: ./.github/actions/setup-rust
 
-      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         with:
           tool: nextest
 
@@ -164,7 +164,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
-      - uses: taiki-e/install-action@72c3ce8c13229c05980c8b8d810f42bc12148908 # v2.91.12
+      - uses: taiki-e/install-action@fe39cc19c8f6b1bc171c48a13a5da942d7cdecbd # v2.91.13
         continue-on-error: true
         with:
           tool: cargo-audit@0.23.0
