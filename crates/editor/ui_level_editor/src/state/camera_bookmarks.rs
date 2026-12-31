@@ -24,15 +24,22 @@ fn key(project: &Path, level: &Path) -> Option<String> {
     Some(level.to_string_lossy().replace('\\', "/"))
 }
 
-fn read(project: &Path) -> Bookmarks {
-    let bytes = virtual_fs::read_file(&file(project)).ok();
-    let bookmarks = bytes.and_then(|bytes| serde_json::from_slice(&bytes).ok());
-    bookmarks.unwrap_or_default()
+/// Empty where there is no file yet. A file that cannot be read is an error,
+/// so that [`set`] does not write over it and lose the other bookmarks.
+fn read(project: &Path) -> anyhow::Result<Bookmarks> {
+    let file = file(project);
+    if !virtual_fs::exists(&file)? {
+        return Ok(Bookmarks::new());
+    }
+    Ok(serde_json::from_slice(&virtual_fs::read_file(&file)?)?)
 }
 
 /// The view bookmarked in `slot` of `level`. It reads the disk.
 pub(crate) fn get(project: &Path, level: &Path, slot: u8) -> Option<LevelEditorCameraState> {
-    read(project).remove(&key(project, level)?)?.remove(&slot)
+    let mut all = read(project)
+        .inspect_err(|error| tracing::warn!("Camera bookmarks: {error}"))
+        .ok()?;
+    all.remove(&key(project, level)?)?.remove(&slot)
 }
 
 /// Bookmarks `camera` in `slot` of `level`. It writes to the disk.
@@ -44,7 +51,7 @@ pub(crate) fn set(
 ) -> anyhow::Result<()> {
     let key =
         key(project, level).ok_or_else(|| anyhow::anyhow!("The level is outside the project"))?;
-    let mut all = read(project);
+    let mut all = read(project)?;
     let mut slots = all.remove(&key).unwrap_or_default();
     slots.insert(slot, camera);
     while all.len() >= MOST_LEVELS {
@@ -76,5 +83,21 @@ mod tests {
         assert_eq!(get(project, &town, 3).unwrap().position, [1.0, 2.0, 3.0]);
         assert!(get(project, &town, 4).is_none());
         assert!(get(project, &project.join("content/other.level"), 3).is_none());
+    }
+
+    #[test]
+    fn a_file_that_cannot_be_read_is_not_written_over() {
+        let folder = tempfile::tempdir().unwrap();
+        let project = folder.path();
+        let file = file(project);
+        std::fs::create_dir_all(file.parent().unwrap()).unwrap();
+        std::fs::write(&file, b"not json").unwrap();
+        let camera = LevelEditorCameraState {
+            position: [0.0; 3],
+            yaw: 0.0,
+            pitch: 0.0,
+        };
+        assert!(set(project, &project.join("content/town.level"), 1, camera).is_err());
+        assert_eq!(std::fs::read(&file).unwrap(), b"not json");
     }
 }

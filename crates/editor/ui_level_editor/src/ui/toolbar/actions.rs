@@ -15,11 +15,6 @@ pub struct RunToolMenuItem(pub &'static str);
 #[action(namespace = level_editor_toolbar, no_json)]
 pub struct SetViewportDebugMode(pub u32);
 
-// Actions for toolbar dropdowns
-#[derive(Action, Clone, PartialEq)]
-#[action(namespace = level_editor_toolbar, no_json)]
-pub struct SetTimeScale(pub f32);
-
 #[derive(Action, Clone, PartialEq)]
 #[action(namespace = level_editor_toolbar, no_json)]
 pub struct SetTransformSnap(pub u8, pub f32);

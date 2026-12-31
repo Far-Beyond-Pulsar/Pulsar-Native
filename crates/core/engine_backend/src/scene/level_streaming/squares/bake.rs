@@ -363,11 +363,16 @@ impl MissingSquares {
         })
     }
 
-    /// Make them, as [`bake_level`] does. For a worker: it may take minutes.
+    /// Make them, as [`bake_level`] does. It may take minutes, and is not for a
+    /// pool's worker ([`editor_task_queue::pools::run_in_background`]).
     pub fn bake(&self, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<BakeReport, String> {
         // Two levels share what they have in common: whoever comes second finds it.
         static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
         let _one = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
+        editor_task_queue::pools::run_in_background(|| self.bake_all(cancelled))
+    }
+
+    fn bake_all(&self, cancelled: &(dyn Fn() -> bool + Sync)) -> Result<BakeReport, String> {
         let mut by_size: BTreeMap<i8, Vec<ChunkId>> = BTreeMap::new();
         for chunk in self.squares.chunks() {
             by_size.entry(chunk.id.size).or_default().push(chunk.id);

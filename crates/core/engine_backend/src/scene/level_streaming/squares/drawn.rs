@@ -24,6 +24,8 @@ use std::sync::mpsc::{channel, Receiver, TryRecvError};
 use std::sync::Arc;
 use std::time::Duration;
 
+use editor_task_queue::{spawn_thread, ThreadRole, ThreadSpec};
+
 use glam::DMat4;
 use helio_component::asset_component::{component_for_asset, AssetKind};
 use pulsar_scene_model::attachments::NewInstance;
@@ -88,9 +90,15 @@ impl Making {
         let is_over = Arc::new(AtomicBool::new(false));
         let (tell, made) = channel();
         let over = Arc::clone(&is_over);
-        editor_task_queue::pools::spawn_background(move || {
+        // A thread of its own, not a pool's: the bake holds a lock while
+        // the pool works for it.
+        let spec = ThreadSpec::new("far squares bake", ThreadRole::Io).owner("engine_backend");
+        let started = spawn_thread(spec, move || {
             let _ = tell.send(missing.bake(&|| over.load(Ordering::Relaxed)));
         });
+        if let Err(error) = started {
+            tracing::warn!("The far squares are not made: {error}");
+        }
         Self { made, is_over }
     }
 }
