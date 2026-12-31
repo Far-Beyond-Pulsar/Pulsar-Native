@@ -93,6 +93,7 @@ fn every_view_and_tab_draws_over_a_live_scene(cx: &mut TestAppContext) {
         let index = view.index.as_ref().expect("the scene was scanned");
         assert_eq!(index.object_count, OBJECTS);
         assert_eq!(view.rows.len(), OBJECTS, "the tree starts open");
+        assert!(view.usage.storage().is_some());
     });
 
     // An object: its Transform is shown first, as fields.
@@ -129,6 +130,7 @@ fn every_view_and_tab_draws_over_a_live_scene(cx: &mut TestAppContext) {
         // `position` is one row.
         assert!(view.changed_fields.contains_key("0"));
         assert!(!view.changed_bytes.is_empty());
+        assert!(view.usage.rates().is_some());
     });
 
     // Paused, a change waits for Refresh.

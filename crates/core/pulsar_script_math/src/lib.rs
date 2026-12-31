@@ -13,6 +13,9 @@
 //! `Quat` is `[x, y, z, w]`, and `Mat4` is 16 numbers in column-major order
 //! (`Mat4::to_cols_array`).
 //!
+//! All of them hold only numbers and say so
+//! ([`script_plain_value!`](pulsar_script_vm::script_plain_value)).
+//!
 //! # Equality
 //!
 //! The VM never compares objects with `==`. `T::eq` is raw component
@@ -22,7 +25,7 @@
 mod natives;
 
 use glam::{DVec3, Mat4, Quat, Vec2, Vec3, Vec4};
-use pulsar_script_vm::{script_value_ops, script_value_type};
+use pulsar_script_vm::{script_plain_value, script_value_ops, script_value_type};
 
 /// Parse `text` as exactly `N` finite numbers.
 fn numbers<const N: usize>(text: &str) -> Result<[f64; N], String> {
@@ -76,6 +79,15 @@ script_value_type!(
     decode = |t| Ok(Mat4::from_cols_array(&f32s::<16>(t)?)),
     encode = |v| literal::mat4(*v)
 );
+
+// Each is an array of numbers, so a script that holds one can leave the world
+// with its object.
+script_plain_value!(Vec2, "Vec2");
+script_plain_value!(Vec3, "Vec3");
+script_plain_value!(Vec4, "Vec4");
+script_plain_value!(DVec3, "DVec3");
+script_plain_value!(Quat, "Quat");
+script_plain_value!(Mat4, "Mat4");
 
 /// The literal text of each math value, for compilers emitting constants.
 pub mod literal {

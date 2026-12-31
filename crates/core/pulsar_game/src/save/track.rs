@@ -84,6 +84,10 @@ pub(crate) struct ChangeTracker {
     /// play, and their ids: how one that is gone is still known by name. An
     /// object of a streaming level is here only while its cell is in.
     pub(crate) level: HashMap<Entity, String>,
+    /// Those of them whose cells are out, by id. What a save keeps is decided
+    /// once, as it is for a level that is there as a whole: one that comes back
+    /// is in `level` again, also when play turned its Save Game rule off.
+    out: HashSet<String>,
     /// Objects of the level already gone in the save it was loaded from.
     pub(crate) gone_before: Vec<String>,
     /// Objects that appeared since.
@@ -138,6 +142,7 @@ impl ChangeTracker {
                 .filter(|(entity, _)| is_level(*entity))
                 .map(|(entity, id)| (entity, id.0.clone()))
                 .collect(),
+            out: HashSet::new(),
             gone_before: Vec::new(),
             appeared: HashSet::new(),
             moved: HashSet::new(),
@@ -305,8 +310,14 @@ impl ChangeTracker {
             }
             let overflowed = read == ChangeRead::Overflowed;
             let arrived: Vec<Entity> = if overflowed {
-                self.level
-                    .retain(|entity, id| world.is_alive(*entity) || !streamed_out(id));
+                let out = &mut self.out;
+                self.level.retain(|entity, id| {
+                    let stays = world.is_alive(*entity) || !streamed_out(id);
+                    if !stays {
+                        out.insert(id.clone());
+                    }
+                    stays
+                });
                 holders::<StableId>(world)
                     .filter(|entity| !self.appeared.contains(entity))
                     .collect()
@@ -314,13 +325,14 @@ impl ChangeTracker {
                 let removed =
                     |change: &&ComponentChange| change.kind == ComponentChangeKind::Removed;
                 for change in self.scratch.iter().filter(removed) {
-                    self.level.remove(&change.entity);
+                    self.out.extend(self.level.remove(&change.entity));
                 }
                 self.scratch.iter().map(|change| change.entity).collect()
             };
             for entity in arrived {
                 if let Some(id) = world.get::<StableId>(entity) {
-                    if is_level(entity) && !self.level.contains_key(&entity) {
+                    let was_out = self.out.remove(&id.0);
+                    if (was_out || is_level(entity)) && !self.level.contains_key(&entity) {
                         self.level.insert(entity, id.0.clone());
                         if changed(&id.0) {
                             back.push(entity);

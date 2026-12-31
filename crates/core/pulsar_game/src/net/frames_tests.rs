@@ -103,7 +103,15 @@ type Riders = Arc<Mutex<BTreeMap<String, (&'static str, DVec3, DVec3)>>>;
 struct Worlds {
     games: Vec<TickLoop>,
     riders: Riders,
+    /// Which project was open before.
+    content_before: Option<ContentRoot>,
     _project: tempfile::TempDir,
+}
+
+impl Drop for Worlds {
+    fn drop(&mut self) {
+        pulsar_content::set_current(self.content_before.take());
+    }
 }
 
 fn put(world: &World, id: &str, at: DVec3, turn: glam::DQuat) {
@@ -123,6 +131,7 @@ impl Worlds {
     fn new(planets: &[&str]) -> Self {
         let project = tempfile::tempdir().expect("a folder");
         write_level(project.path());
+        let content_before = pulsar_content::current();
         pulsar_content::set_current(Some(ContentRoot::project(project.path())));
         let mut server = game();
         server.request_level("a.level");
@@ -167,6 +176,7 @@ impl Worlds {
         let mut worlds = Self {
             games,
             riders,
+            content_before,
             _project: project,
         };
         worlds.until("they load the level", |g| {
@@ -408,4 +418,54 @@ fn a_frame_that_is_steered_is_shown_going_smoothly() {
         most = most.max(shown.position.distance(way(at)));
     });
     assert!(most < 0.05, "{most} m off its way");
+}
+
+/// A ship (a frame that is steered) flies up to a player and away again. What
+/// rides on it is told to them while it is near, and not before or after.
+#[test]
+fn what_a_moving_frame_carries_comes_and_goes_with_it() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut worlds = Worlds::new(&[EARTH]);
+    // Both planets stand still; Mars is the ship, far from the player.
+    {
+        let world = &mut worlds.games[0].scene_store.write_traced().world;
+        for planet in PLANETS {
+            let owner = find(world, planet);
+            let had = pose_of(world, owner).expect("a frame");
+            let still = FramePose {
+                velocity: DVec3::ZERO,
+                spin: DVec3::ZERO,
+                ..had
+            };
+            set_pose(world, owner, still).expect("a frame");
+        }
+    }
+    let near = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let is_near = near.clone();
+    let cargo = DVec3::new(10.0, RADIUS, 0.0);
+    worlds.games[0]
+        .schedule
+        .add_system("ship", move |world, _| {
+            let nearby = is_near.load(std::sync::atomic::Ordering::Relaxed);
+            // Beside the player's planet, its cargo stands 20 m east of
+            // their eye; the planets had flown a little before they stopped.
+            let earth = world_matrix_of(world, find(world, EARTH)).expect("placed");
+            let at = match nearby {
+                true => earth.w_axis.truncate() + DVec3::X * 10.0,
+                false => DVec3::new(-FAR, 0.0, 0.0),
+            };
+            put(world, MARS, at, glam::DQuat::IDENTITY);
+        });
+    worlds.spawn("cargo", MARS, cargo, DVec3::ZERO);
+    let has_cargo = |games: &[TickLoop]| {
+        let world = &games[1].scene_store.read_traced().world;
+        world.entity_for("cargo").is_some()
+    };
+    worlds.watch(700, |games| assert!(!has_cargo(games), "it is far"));
+    near.store(true, std::sync::atomic::Ordering::Relaxed);
+    worlds.until("the ship brings it", has_cargo);
+    near.store(false, std::sync::atomic::Ordering::Relaxed);
+    worlds.until("the ship takes it away", |g| !has_cargo(g));
 }

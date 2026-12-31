@@ -53,6 +53,9 @@ pub struct FileManagerDrawer {
     pub(crate) sort_by: SortBy,
     pub(crate) sort_order: SortOrder,
     pub(crate) show_hidden_files: bool,
+    /// The one file type shown (a `FileItem::display_name`). Folders are
+    /// always shown, so that they can still be opened.
+    pub(crate) type_filter: Option<String>,
     pub(crate) renaming_item: Option<PathBuf>,
     pub(crate) rename_input_state: Entity<InputState>,
     pub(crate) registered_file_types: Vec<plugin_editor_api::FileTypeDefinition>,
@@ -269,6 +272,7 @@ impl FileManagerDrawer {
             import_watch: None,
             import_states: Default::default(),
             show_hidden_files: picking || show_hidden_files,
+            type_filter: None,
             clipboard: None,
             copying: HashSet::new(),
             deleted_files_load: None,
@@ -431,6 +435,10 @@ impl FileManagerDrawer {
             .on_action(cx.listener(|this, _: &RefreshFileManager, _w, cx| {
                 this.refresh_folder_tree(cx);
                 this.mark_directory_cache_dirty();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, a: &FilterByType, _w, cx| {
+                this.type_filter = Some(a.kind.clone()).filter(|kind| !kind.is_empty());
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ToggleHiddenFiles, _w, cx| {

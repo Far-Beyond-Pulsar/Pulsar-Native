@@ -4,9 +4,9 @@ use std::sync::Arc;
 
 pub struct TaskPool {
     executor: Arc<Executor<'static>>,
-    _threads: Vec<std::thread::JoinHandle<()>>,
-    /// Dropping this closes the channel, which ends every worker's `run`.
-    _stop: smol::channel::Sender<()>,
+    threads: Vec<std::thread::JoinHandle<()>>,
+    /// Closing this ends every worker's `run`.
+    stop: smol::channel::Sender<()>,
 }
 
 impl TaskPool {
@@ -70,8 +70,8 @@ impl TaskPool {
 
         Self {
             executor,
-            _threads: threads,
-            _stop: stop_tx,
+            threads,
+            stop: stop_tx,
         }
     }
 
@@ -84,5 +84,21 @@ impl TaskPool {
 
     pub fn fire<T: Send + 'static>(&self, future: impl Future<Output = T> + Send + 'static) {
         self.executor.spawn(future).detach();
+    }
+}
+
+/// Joins the workers, so that no task of the pool runs once it is gone. Tasks
+/// still waiting are cancelled: their futures are dropped with the executor.
+impl Drop for TaskPool {
+    fn drop(&mut self) {
+        self.stop.close();
+        let current = std::thread::current().id();
+        for thread in self.threads.drain(..) {
+            // A task may hold the pool's last owner; its own thread cannot
+            // wait for itself.
+            if thread.thread().id() != current && thread.join().is_err() {
+                tracing::error!("a task pool worker ended with a panic");
+            }
+        }
     }
 }

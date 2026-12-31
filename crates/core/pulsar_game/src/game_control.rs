@@ -61,6 +61,11 @@ pub enum HostRequest {
     SaveGraphicsOptions,
     /// Save the game to this slot.
     SaveGame(String),
+    /// Save the game to this slot every so many seconds; 0 stops it.
+    Autosave {
+        slot: String,
+        seconds: u32,
+    },
     /// Load the game saved in this slot.
     LoadGame(String),
     /// Delete the save in this slot.
@@ -94,6 +99,8 @@ pub enum HostRequest {
     AllowPlayer(String),
     /// Look for games to join (`TickLoop::find_sessions`).
     FindSessions,
+    /// Ask the server at an address what it is (`TickLoop::ask_server`).
+    AskServer(String),
     /// Let the player choose whom to invite (`TickLoop::invite_friends`).
     InviteFriends,
     /// End the game.

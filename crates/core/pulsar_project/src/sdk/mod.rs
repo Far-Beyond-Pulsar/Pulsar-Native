@@ -135,15 +135,19 @@ impl EngineSdk {
 
     /// Export this SDK to `dest` (an install's `sdk/`): its packages,
     /// normalized, and [`INDEX_FILE`]. Everything else in `dest` is removed,
-    /// so `dest` must be empty, absent, or an SDK exported before.
-    pub fn export(&self, dest: &Path) -> Result<SdkIndex, SdkError> {
+    /// so `dest` must be empty, absent, or an SDK exported before. `commit` is
+    /// the one the engine is built from, which a game's crash reports name.
+    pub fn export(&self, dest: &Path, commit: Option<&str>) -> Result<SdkIndex, SdkError> {
         if !fs::is_file(&dest.join(INDEX_FILE)) && !fs::all_files(dest)?.is_empty() {
             return Err(SdkError::Message(format!(
                 "{} is not empty and is not an exported SDK: export to an empty directory",
                 dest.display()
             )));
         }
-        let (index, _) = self.index(None)?;
+        let (mut index, _) = self.index(None)?;
+        if let (Some(engine), Some(commit)) = (&mut index.engine, commit) {
+            *engine = format!("{engine} ({commit})");
+        }
         mirror::mirror(&self.root, &index, None, dest, true)?;
         // The mirror's record is for a project's copy, which is brought up to
         // date in place; an exported SDK is only read.
@@ -161,6 +165,11 @@ impl EngineSdk {
         for rel in ["Cargo.toml", "Cargo.lock"] {
             files.push((rel.to_owned(), fs::read(&self.root.join(rel))?));
         }
+        let engine = fs::read_if_exists(&self.root.join(index::ENGINE_MANIFEST))?;
+        files.push((
+            index::ENGINE_MANIFEST.to_owned(),
+            engine.unwrap_or_default(),
+        ));
         let toolchain = fs::read_if_exists(&self.root.join(crate::paths::TOOLCHAIN))?;
         files.push((
             crate::paths::TOOLCHAIN.to_owned(),

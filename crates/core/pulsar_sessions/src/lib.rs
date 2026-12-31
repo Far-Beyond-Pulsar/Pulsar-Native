@@ -66,6 +66,9 @@ pub struct GameId {
 pub struct Hosting {
     /// Which game.
     pub id: GameId,
+    /// The version of the game's build, to show who looks for it; empty when
+    /// it says none.
+    pub build: String,
     /// Where its socket is bound.
     pub bound: SocketAddr,
     /// The level it starts with; empty when that is not known yet.
@@ -98,6 +101,9 @@ pub struct Found {
     pub name: String,
     /// The level played.
     pub level: String,
+    /// The version of the game's build ([`Hosting::build`]); empty when the
+    /// service does not say.
+    pub version: String,
     /// Players in it.
     pub players: usize,
     /// Most players.

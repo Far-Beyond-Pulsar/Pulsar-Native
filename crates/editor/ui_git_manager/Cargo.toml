@@ -38,6 +38,7 @@ mockaco-gpui = { workspace = true, features = ["native-wgpui"] }
 mockaco-language = { workspace = true }
 
 [dev-dependencies]
+gpui-ce = { workspace = true, features = ["test-support"] }
 tempfile.workspace = true
 # The network timeouts the editor sets at startup, for the silent-server test.
 package_manager = { workspace = true }

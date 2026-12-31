@@ -30,6 +30,14 @@ pub(crate) fn capture() -> Stack {
     Stack::default()
 }
 
+pub(crate) fn program() -> Option<crate::Module> {
+    None
+}
+
+pub(crate) fn build_at(_base: usize) -> Option<String> {
+    None
+}
+
 pub(crate) fn module_of(_address: usize) -> Option<(String, usize)> {
     None
 }
