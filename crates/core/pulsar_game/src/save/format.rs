@@ -58,6 +58,9 @@ pub struct SaveData {
     /// How the level's rules stood.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub rules: Option<RulesState>,
+    /// What could not be saved, and why, for people to read.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub not_saved: Vec<String>,
 }
 
 /// What a level's rules hold that no object does: the checkpoint and the

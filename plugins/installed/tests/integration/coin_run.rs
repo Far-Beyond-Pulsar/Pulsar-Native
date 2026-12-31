@@ -6,6 +6,7 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use installed_plugins as _;
+use installed_plugins::audio_plugin::audio_component::system;
 
 use engine_backend::scene::{attachments, hierarchy_transform, SceneWorldExt, Transform};
 use installed_plugins::gameplay_plugin::health::HealthComponent;
@@ -78,6 +79,10 @@ struct Seen {
     pause_status: String,
     paused: bool,
     vsync: Option<bool>,
+    /// The sounds that are playing.
+    sounds: usize,
+    /// How the last coin is turned, while it lies there.
+    coin_turn: Option<[f64; 3]>,
 }
 
 fn see(game: &TickLoop) -> Seen {
@@ -147,6 +152,14 @@ fn see(game: &TickLoop) -> Seen {
         seen.coins_text = text("Coins");
         seen.message = text("Message");
     }
+    seen.sounds = system::stats(game.session().scope()).map_or(0, |stats| stats.playing);
+    let store = game.scene_store.read();
+    seen.coin_turn = store
+        .world
+        .entity_for("coin_5")
+        .and_then(|coin| store.world.get::<Transform>(coin))
+        .map(|transform| transform.load().rotation.map(f64::from));
+    drop(store);
     seen
 }
 
@@ -291,6 +304,9 @@ fn playthrough() -> Vec<Step> {
                 && (now.position[2] - START[1]).abs() < 0.5
         }),
         step("the new character stands", None, 30, |_, _| true),
+        step("the coins turn", None, 10, |now, before| {
+            now.coin_turn.is_some() && now.coin_turn != before.coin_turn
+        }),
     ];
     steps.extend(pause_and_resume());
     for (index, coin) in COINS.into_iter().enumerate() {
@@ -298,8 +314,13 @@ fn playthrough() -> Vec<Step> {
         steps.push(step(
             format!("coin {count}"),
             Some(coin),
-            10,
-            move |now, _| now.coins == count && now.coins_text == format!("Coins {count} / 5"),
+            // The first coin's sound is asked for before it has ended.
+            if count == 1 { 0 } else { 10 },
+            move |now, _| {
+                now.coins == count
+                    && now.coins_text == format!("Coins {count} / 5")
+                    && (count != 1 || now.sounds > 0)
+            },
         ));
         if count == 2 {
             steps.extend([
