@@ -172,6 +172,68 @@ fn a_save_loads_beside_an_object_that_has_an_id_of_it() {
     assert_eq!(own(&game).len(), saved.len() + 1);
 }
 
+/// The same of a component of what stays. What is under it stays under it.
+#[test]
+fn a_save_loads_beside_a_component_that_has_an_id_of_it() {
+    use engine_backend::scene::attachments::{self, NewInstance};
+    let dir = project();
+    let mut game = play(dir.path());
+    save(&mut game, "one");
+    drop(game);
+
+    let mut game = new_game(dir.path());
+    let id = "00000000000000000000000000000007".parse().unwrap();
+    let (component, under) = {
+        let world = &mut game.scene_store.write_traced().world;
+        let actor = world
+            .spawn_object(engine_backend::scene::SpawnObject::new("Actor"))
+            .unwrap();
+        let type_path = "game::Actor".into();
+        world.insert(actor, ScriptTag { type_path });
+        let mut spec = NewInstance::new("Of the game");
+        spec.id = id;
+        let component = attachments::spawn_instance(world, actor, spec).unwrap();
+        let mut spec = NewInstance::new("Under it");
+        spec.parent = Some(id);
+        let under = attachments::spawn_instance(world, actor, spec).unwrap();
+        (component, under)
+    };
+    game.load_game("one");
+    game.process_level_requests().unwrap();
+    let store = game.scene_store.read_traced();
+    let world = &store.world;
+    let now = attachments::meta(world, component).expect("it stays").id;
+    assert_ne!(now, id);
+    assert_eq!(attachments::meta(world, under).unwrap().parent, Some(now));
+    let holder = attachments::instance_by_id(world, id).unwrap();
+    assert_eq!(
+        attachments::owner_of(world, holder),
+        Some(entity(world, "crate"))
+    );
+}
+
+/// What cannot be put into a world is found before the level being played ends.
+#[test]
+fn a_level_with_one_id_twice_leaves_the_game_as_it_is() {
+    let dir = project();
+    let mut game = play(dir.path());
+    let before = {
+        let world = &game.scene_store.read_traced().world;
+        (entity(world, "crate"), describe(world))
+    };
+    let level = std::fs::read_to_string(dir.path().join("test.level")).unwrap();
+    // The components of `gone` and of `untouched`.
+    let twice = level.replace(&format!("{:032x}", 10), &format!("{:032x}", 8));
+    assert_ne!(twice, level);
+    std::fs::write(dir.path().join("twice.level"), twice).unwrap();
+    game.request_level("twice.level");
+    let error = game.process_level_requests().unwrap_err();
+    assert!(error.contains("untouched"), "{error}");
+    assert_eq!(game.current_level(), Some("test.level"));
+    let world = &game.scene_store.read_traced().world;
+    assert_eq!((entity(world, "crate"), describe(world)), before);
+}
+
 const WHERE: &str = "PULSAR_TEST_SLOTS";
 const SAYS: &str = "slot: ";
 
