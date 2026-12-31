@@ -118,7 +118,7 @@ pub(super) fn load_branches(repo: &Repository) -> Result<Vec<Branch>, git2::Erro
     // Load local branches
     for branch in repo.branches(Some(BranchType::Local))? {
         let (branch, _) = branch?;
-        let name = branch.name()?.unwrap_or("").to_string();
+        let name = String::from_utf8_lossy(branch.name_bytes()?).into_owned();
         let is_current = branch.is_head();
         let last_commit = branch
             .get()
@@ -137,7 +137,7 @@ pub(super) fn load_branches(repo: &Repository) -> Result<Vec<Branch>, git2::Erro
     // Load remote branches
     for branch in repo.branches(Some(BranchType::Remote))? {
         let (branch, _) = branch?;
-        let name = branch.name()?.unwrap_or("").to_string();
+        let name = String::from_utf8_lossy(branch.name_bytes()?).into_owned();
         let last_commit = branch
             .get()
             .peel_to_commit()
