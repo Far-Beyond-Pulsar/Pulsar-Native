@@ -20,6 +20,7 @@ mod integration {
     mod game_loop;
     mod gameplay_framework;
     mod geometry;
+    mod health_multiplayer;
     mod level_streaming_physics;
     mod loose_ground;
     mod loose_ground_saved;
