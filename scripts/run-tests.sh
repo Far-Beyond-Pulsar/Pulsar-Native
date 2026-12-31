@@ -3,11 +3,22 @@
 #
 #   scripts/run-tests.sh         without the submodules' crates: their own repositories test them
 #   scripts/run-tests.sh --all   the submodules' crates too. Their test programs take a lot of disk
+#   scripts/run-tests.sh --untested-plugins   only the plugins whose repository runs no tests
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 
 selection=(--workspace --exclude pulsar_docs --features scenedb_impl/gpu)
-if [ "${1:-}" != --all ]; then
+targets=(--all-targets)
+if [ "${1:-}" = --untested-plugins ]; then
+  selection=(-p profiling_impl -p scenedb_impl -p pulsar_workspace_hack --features scenedb_impl/gpu)
+  targets=(--lib --bins --tests)
+  names=$(scripts/submodule-crates.sh --untested)
+  if [ -z "$names" ]; then
+    echo "every plugin's repository runs its tests"
+    exit 0
+  fi
+  for name in $names; do selection+=(-p "$name"); done
+elif [ "${1:-}" != --all ]; then
   names=$(scripts/submodule-crates.sh)
   for name in $names; do selection+=(--exclude "$name"); done
 fi
@@ -15,9 +26,13 @@ fi
 # A debug `wgpui_dylib` passes the Windows linker's 65535 export limit (LNK1189).
 if [ "${RUNNER_OS:-}" = Windows ]; then selection+=(--release); fi
 
-# Symbols are 40% of a test binary that links the engine. A panic still names its file and line.
-export CARGO_PROFILE_DEV_STRIP=symbols
+# Debug info is left out, to save disk. Function names stay: the allocation tracker's test reads them
+# from a backtrace. A panic still names its file and line.
+# Build scripts and proc macros are set the same way: they share libraries with the tests, and a copy
+# built with other settings overwrites them under the same file name.
+export CARGO_PROFILE_DEV_STRIP=debuginfo
+export CARGO_PROFILE_DEV_BUILD_OVERRIDE_STRIP=debuginfo
 
 # Built first: tests load the implementation libraries at run time, which testing does not build.
-cargo build --locked "${selection[@]}" --all-targets
+cargo build --locked "${selection[@]}" "${targets[@]}"
 cargo nextest run --locked "${selection[@]}" --profile ci --no-fail-fast

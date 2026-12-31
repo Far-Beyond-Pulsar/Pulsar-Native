@@ -57,9 +57,9 @@ pub struct LaunchOptions {
     pub profile: bool,
     /// Host or join a multiplayer session (`--listen`, `--connect`).
     pub net: Option<crate::net::NetLaunch>,
-    /// The relay for games between homes, instead of the project's
-    /// (`--relay`).
-    pub relay: Option<String>,
+    /// The session service that players find each other with, instead of the
+    /// project's (`--session-service`).
+    pub session_service: Option<String>,
     /// Write what the program offers to scripts to this file and exit
     /// (`--export-natives`), for the packager.
     pub export_natives: Option<PathBuf>,
@@ -78,6 +78,10 @@ pub struct LaunchOptions {
 /// What [`LaunchOptions::play_level`] is called when it has no name of its own.
 const UNNAMED_PLAY_LEVEL: &str = "play.level";
 
+/// Events a game the editor started keeps for its events panel.
+#[cfg(not(target_arch = "wasm32"))]
+const EDITOR_EVENT_TAP_CAPACITY: usize = 256;
+
 /// Headless frames when `--frames` is not given.
 pub const DEFAULT_HEADLESS_FRAMES: u64 = 60;
 
@@ -88,7 +92,7 @@ pub const HEADLESS_REPORT_PREFIX: &str = "PULSAR_HEADLESS_REPORT ";
 pub const USAGE: &str =
     "usage: <game> [--headless] [--frames N] [--content DIR] [--pulsar-profile]\n\
     \n              [--listen [PORT] | --serve [PORT] | --connect HOST:PORT] [--password TEXT]\n\
-    \n              [--relay HOST[:PORT]] [--net-latency MS] [--net-loss PERCENT]\n\
+    \n              [--session-service NAME] [--net-latency MS] [--net-loss PERCENT]\n\
     \n  --headless       run the game loop without a window or renderer\
     \n  --frames N       with --headless: run N ticks, then exit (default 60)\
     \n  --content DIR    read content from DIR instead of <exe dir>/Content or the project\
@@ -96,7 +100,8 @@ pub const USAGE: &str =
     \n  --listen [PORT]  host a multiplayer session (the project's port without one)\
     \n  --serve [PORT]   host a session with no player here\
     \n  --connect HOST:PORT  join a multiplayer session; also --connect CODE\
-    \n  --relay HOST[:PORT]  the relay that gives out join codes, instead of the project's\
+    \n  --session-service NAME  what players find each other with, instead of the project's;\
+    \n                       `none`: by address only\
     \n  --net-latency MS, --net-loss PERCENT  with --connect: play over a worse network\
     \n  --password TEXT  with either: who may join (also PULSAR_NET_PASSWORD)\
     \n  --export-natives FILE  list what scripts can call in this program, then exit\
@@ -194,10 +199,17 @@ impl LaunchOptions {
                         loss_pct: 0,
                     });
                 }
-                "--relay" => options.relay = Some(value("--relay")?),
+                "--session-service" => {
+                    options.session_service = Some(value("--session-service")?);
+                }
                 "--password" => password = Some(value("--password")?),
                 profiling::remote::ARG_FLAG => options.profile = true,
                 "--help" | "-h" => return Err(USAGE.to_owned()),
+                // How a store starts a game for a player who accepted an
+                // invitation. The store's plugin reads it.
+                other if other.starts_with('+') => {
+                    while args.next_if(|next| !next.starts_with(['+', '-'])).is_some() {}
+                }
                 other => return Err(format!("unknown argument `{other}`\n{USAGE}")),
             }
         }
@@ -228,9 +240,27 @@ impl LaunchOptions {
     }
 }
 
+/// Make rayon's pool of this program the engine's, before anything uses it: a
+/// job that panics is then given up and logged, where rayon's own pool ends
+/// the program. A game library has a pool besides the editor's.
+pub(crate) fn own_compute_pool() {
+    // A browser has no threads to start.
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        static ONCE: std::sync::Once = std::sync::Once::new();
+        ONCE.call_once(|| {
+            if let Err(error) = editor_task_queue::pools::install_rayon_global(None) {
+                // In the editor's own process, and in tests.
+                tracing::debug!("{error}");
+            }
+        });
+    }
+}
+
 /// Find and install the game's content: `options.content` when given,
 /// else [`ContentRoot::discover`].
 pub fn install_content(options: &LaunchOptions) -> Result<ContentRoot, String> {
+    own_compute_pool();
     let content = match &options.content {
         Some(dir) => {
             ContentRoot::open(dir).map_err(|e| format!("--content {}: {e}", dir.display()))?
@@ -246,6 +276,7 @@ pub fn install_content(options: &LaunchOptions) -> Result<ContentRoot, String> {
 /// `assets/...` paths against.
 pub fn prepare_engine(content: &ContentRoot) -> Result<(), String> {
     engine_state::EngineContext::new().set_global();
+    crate::save::earlier::bring_over(content);
     let assets = load_settings(content)?;
     engine_state::set_project_path(assets.display().to_string());
     Ok(())
@@ -313,11 +344,45 @@ pub fn startup_level(content: &ContentRoot) -> Option<PathBuf> {
 /// standalone game calls it after [`prepare_engine`] and before the game
 /// starts ([`crate::player_graphics`]).
 pub fn load_player_graphics(game: &mut TickLoop, content: &ContentRoot) {
+    // The platform's preset first: the player's choices go on top of it.
+    pulsar_settings::project::platform_quality::apply(
+        engine_state::settings::global_config(),
+        running_platform(),
+    );
     let saves = crate::save::SaveStore::of_content(content);
     // Beside the folder of the saves.
     if let Some(folder) = saves.dir().parent() {
         game.control()
             .load_graphics(folder.join(crate::player_graphics::FILE));
+    }
+}
+
+/// Set by a host that draws into a standalone headset.
+static STANDALONE_HEADSET: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
+/// Say that the game runs in a standalone headset, before it starts.
+#[cfg(target_os = "android")]
+pub(crate) fn set_standalone_headset() {
+    STANDALONE_HEADSET.store(true, std::sync::atomic::Ordering::Release);
+}
+
+/// This platform's key in [`pulsar_settings::project::platform_quality`].
+fn running_platform() -> &'static str {
+    if STANDALONE_HEADSET.load(std::sync::atomic::Ordering::Acquire) {
+        "quest"
+    } else if cfg!(target_arch = "wasm32") {
+        "web"
+    } else if cfg!(target_os = "android") {
+        "android"
+    } else if cfg!(target_os = "ios") {
+        "ios"
+    } else if cfg!(target_os = "macos") {
+        "macos"
+    } else if cfg!(target_os = "windows") {
+        "windows"
+    } else {
+        "linux"
     }
 }
 
@@ -340,6 +405,8 @@ pub fn start_game(game: &mut TickLoop, content: &ContentRoot) -> Option<String> 
     {
         if let Some(line) = engine_backend::services::game_line::EditorLine::connect() {
             game.attach_editor_line(line);
+            // For the editor's events panel.
+            game.events.set_tap(true, EDITOR_EVENT_TAP_CAPACITY);
         }
     }
     start_game_instance(game, content);
@@ -473,8 +540,8 @@ pub fn run_with(
         if let Some(net) = options.net.clone() {
             game.set_net_launch(net);
         }
-        if let Some(relay) = options.relay.clone() {
-            game.set_relay(relay);
+        if let Some(service) = options.session_service.clone() {
+            game.set_session_service(service);
         }
         if let Some((name, file)) = play_level {
             game.start_from_level(name, file);
@@ -486,7 +553,7 @@ pub fn run_with(
         setup,
         content,
         threads,
-        (options.net, options.relay),
+        (options.net, options.session_service),
         play_level,
     )
 }
@@ -540,22 +607,45 @@ fn run_windowed(
     Err("this program is a server build: it has no window or renderer".to_owned())
 }
 
+/// Start what the plugins do around the whole game, which reads the project's
+/// settings. `None`: the game is started elsewhere.
+#[cfg(feature = "client")]
+fn start_process_hooks(
+    content: &ContentRoot,
+) -> Option<engine_backend::scene::game_process::GameProcessHooks> {
+    if let Err(error) = load_settings(content) {
+        tracing::error!("{error}");
+    }
+    // A plugin may write the saves folder, after which none would be brought over.
+    crate::save::earlier::bring_over(content);
+    let saves = crate::save::SaveStore::of_content(content);
+    let game = engine_backend::scene::game_process::GameProcess {
+        saves: saves.dir(),
+        packaged: content.is_packaged(),
+    };
+    engine_backend::scene::game_process::GameProcessHooks::start(&game)
+}
+
 /// Open the game's window and run it until the window closes.
 #[cfg(feature = "client")]
 fn run_windowed(
     setup: impl FnOnce(&mut TickLoop) -> Result<(), String>,
     content: ContentRoot,
     threads: usize,
-    (net, relay): (Option<NetLaunch>, Option<String>),
+    (net, service): (Option<NetLaunch>, Option<String>),
     play_level: Option<(String, PathBuf)>,
 ) -> Result<Option<HeadlessReport>, String> {
+    // Dropped last: what the plugins started for the whole game outlives it.
+    let Some(_hooks) = start_process_hooks(&content) else {
+        return Ok(None);
+    };
     let mut game = TickLoop::new(TickMode::default(), threads);
     setup(&mut game).map_err(|e| format!("Level setup failed: {e}"))?;
     if let Some(net) = net {
         game.set_net_launch(net);
     }
-    if let Some(relay) = relay {
-        game.set_relay(relay);
+    if let Some(service) = service {
+        game.set_session_service(service);
     }
     if let Some((name, file)) = play_level {
         game.start_from_level(name, file);
@@ -832,9 +922,9 @@ mod tests {
                 .render_movie,
             Some(PathBuf::from("job.json"))
         );
-        let options = ["--connect=7KQ2-M9XD", "--relay", "relay.example:7001"];
+        let options = ["--connect=7KQ2-M9XD", "--session-service", "relay"];
         let options = LaunchOptions::from_args(options).unwrap();
-        assert_eq!(options.relay.as_deref(), Some("relay.example:7001"));
+        assert_eq!(options.session_service.as_deref(), Some("relay"));
         assert!(LaunchOptions::from_args(["--frames"]).is_err());
         assert!(LaunchOptions::from_args(["--frames", "many"]).is_err());
         assert!(LaunchOptions::from_args(["--bogus"]).is_err());

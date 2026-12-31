@@ -1,4 +1,6 @@
 use super::*;
+use crate::scene_edit::one_file;
+use crate::state::outside::Ask;
 use crate::state::regions::RegionsBusy;
 use engine_backend::scene::level_streaming::heads;
 use rust_i18n::t;
@@ -99,10 +101,11 @@ impl LevelEditorPanel {
         let this = cx.entity().downgrade();
         let state = self.shared_state.clone();
         let converted = path.clone();
+        let camera = self.current_editor_camera_state();
         crate::ui::save::save_in_background(
             self.shared_state.clone(),
             path,
-            self.current_editor_camera_state(),
+            camera.clone(),
             crate::ui::save::SaveKind::Level,
             window,
             cx,
@@ -137,7 +140,7 @@ impl LevelEditorPanel {
                 let (held, files) = (converting.held, converting.files);
                 let level = converted.clone();
                 let work = cx.background_executor().spawn(async move {
-                    let result = convert_files(&level, split);
+                    let result = convert_files(&level, split, camera);
                     if result.is_ok() {
                         state.write().scene.have_converted();
                     }
@@ -190,6 +193,54 @@ impl LevelEditorPanel {
         }
         // Its objects may have other ids: a load starts a new undo history too.
         self.begin_scene_load(path, cx);
+    }
+
+    /// Another program changed the file of the open level, which is in one file.
+    pub(in crate::ui::panel) fn on_file_changed(
+        &mut self,
+        ask: Ask,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(path) = self.shared_state.read().scene.current_scene.clone() else {
+            return;
+        };
+        if ask == Ask::OpenAgain {
+            crate::ui::panel::discard_recovery(&self.shared_state);
+            self.begin_scene_load(path, cx);
+            return;
+        }
+        let name = path.file_name().unwrap_or_default().to_string_lossy();
+        let what = Confirmation::new(t!("LevelEditor.FileChanged.Title").to_string())
+            .message(t!("LevelEditor.FileChanged.Message", name = name).to_string())
+            .ok_text(t!("LevelEditor.FileChanged.SaveOver").to_string())
+            .danger();
+        self.confirm
+            .ask(what, window, cx, move |panel, window, cx| {
+                let state = panel.shared_state.clone();
+                // Another level may be open by now.
+                if state.read().scene.current_scene.as_ref() != Some(&path) {
+                    return;
+                }
+                let camera = panel.current_editor_camera_state();
+                let file = one_file::of(&state.read().scene.world());
+                let known = {
+                    let path = path.clone();
+                    cx.background_executor()
+                        .spawn(async move { one_file::keep_editors(&file, &path) })
+                };
+                window
+                    .spawn(cx, async move |cx| {
+                        let known = known.await;
+                        cx.update(|window, cx| match known {
+                            Ok(()) => crate::ui::save::save_level(state, path, camera, window, cx),
+                            Err(error) => notify(error, false, window, cx),
+                        })
+                        .ok();
+                    })
+                    .detach();
+            });
+        cx.notify();
     }
 
     pub(in crate::ui::panel) fn on_open_scene(
@@ -256,9 +307,12 @@ impl LevelEditorPanel {
     pub(in crate::ui::panel) fn on_focus_selected(
         &mut self,
         _: &FocusSelected,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.shortcut_taken(window, cx) {
+            return;
+        }
         let camera = self.current_editor_camera_state();
         let framed = {
             let state = self.shared_state.read();
@@ -314,7 +368,11 @@ fn focus_camera(
 }
 
 /// Runs on a worker. What to tell the user.
-fn convert_files(path: &std::path::Path, split: bool) -> Result<String, String> {
+fn convert_files(
+    path: &std::path::Path,
+    split: bool,
+    camera: Option<crate::scene_edit::LevelEditorCameraState>,
+) -> Result<String, String> {
     // It opens whole: what was closed in it before was of its old files.
     if let Some(project) = engine_state::get_project_path() {
         if let Err(error) = crate::state::regions::remember(project.as_ref(), path, None) {
@@ -330,6 +388,10 @@ fn convert_files(path: &std::path::Path, split: bool) -> Result<String, String> 
             level_files::split_into_regions(path, &name, heads).map_err(|e| format!("{e:#}"))?;
         for (old, new) in &done.ids {
             tracing::debug!("The object {old} is {new} now");
+        }
+        // It was in the one file, and is in none now.
+        if let Some(camera) = camera {
+            crate::state::level_cameras::remember(path, camera);
         }
         return Ok(t!("LevelEditor.Regions.Split", count => done.objects).to_string());
     }

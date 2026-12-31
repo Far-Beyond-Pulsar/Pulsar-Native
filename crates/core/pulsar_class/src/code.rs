@@ -72,18 +72,35 @@ impl CodeClass {
     fn prefab(&self) -> serde_json::Value {
         // The class's own slot is named after the identity, so a rename keeps
         // the per-instance overrides of its properties.
-        let slot = |component: &str, key: &str| {
+        let slot = |component: &str, key: &str, data: serde_json::Value| {
             json!({
                 "slot_id": stable_id("slot", &format!("{}/{key}", self.identity)),
                 "class_name": component,
-                "data": {},
+                "data": data,
             })
         };
-        let components: Vec<_> = std::iter::once(slot(self.name, self.identity))
-            .chain(self.requires.iter().map(|name| slot(name(), name())))
+        // Every field of the class itself may be left out; those of a
+        // component it requires may not.
+        let components: Vec<_> = std::iter::once(slot(self.name, self.identity, json!({})))
+            .chain(self.requires.iter().map(|name| {
+                let name = name();
+                slot(name, name, default_data(name))
+            }))
             .collect();
         json!({ "prefab_version": 1, "name": self.name, "components": components })
     }
+}
+
+/// What a new component of `class_name` is saved as. Empty for one this
+/// program does not have (its plugin is disabled).
+fn default_data(class_name: &str) -> serde_json::Value {
+    pulsar_world_registry::new_world_component_value(class_name)
+        .and_then(|value| {
+            pulsar_world_registry::value_engine_class(class_name, &*value)?
+                .to_json()
+                .ok()
+        })
+        .unwrap_or_else(|| json!({}))
 }
 
 /// Where each linked code class is listed in a project's registry.
@@ -131,7 +148,7 @@ fn write_json(path: &Path, value: &serde_json::Value) -> std::io::Result<()> {
     if virtual_fs::read_to_string(path).is_ok_and(|old| old == text) {
         return Ok(());
     }
-    virtual_fs::write_file(path, text.as_bytes()).map_err(std::io::Error::other)
+    virtual_fs::save_file(path, text.as_bytes()).map_err(std::io::Error::other)
 }
 
 #[cfg(test)]
@@ -160,6 +177,29 @@ mod tests {
             crate::id::read_class_id(&dir.join("Door.class")).unwrap(),
             DOOR.class_id()
         );
+    }
+
+    /// Its fields have no defaults of their own in a file, as those of
+    /// `StaticMeshComponent` have not.
+    #[test]
+    fn a_required_component_is_written_as_a_new_one() {
+        let name = "NativeScriptComponent";
+        assert!(
+            pulsar_world_registry::decode_world_component_value(name, &json!({}))
+                .unwrap()
+                .is_err()
+        );
+        let class = CodeClass {
+            requires: &[|| "NativeScriptComponent"],
+            ..DOOR
+        };
+        let definition = class.definition(PathBuf::new()).unwrap();
+        let [_, required] = definition.prefab.components.as_slice() else {
+            panic!("the class and what it requires");
+        };
+        pulsar_world_registry::decode_world_component_value(name, &required.data)
+            .unwrap()
+            .unwrap();
     }
 
     #[test]

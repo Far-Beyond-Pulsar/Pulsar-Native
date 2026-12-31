@@ -26,6 +26,7 @@ use std::sync::mpsc::{Receiver, Sender};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
+use engine_backend::scene::game_process;
 use engine_backend::scene::level_streaming::{layers, LevelStreaming};
 use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_content::ContentRoot;
@@ -36,10 +37,10 @@ use pulsar_scenedb::World;
 use super::levels::{read_level, viewed_from, SavedLevel};
 use super::zones::Zoned;
 use super::TickLoop;
-use crate::save::capture::{capture_objects, Capture, Savable};
+use crate::save::capture::{capture_objects, frames_of, Capture, Savable};
 use crate::save::format::SaveData;
 use crate::save::session::with_session;
-use crate::save::store::check_slot;
+use crate::save::store::{check_slot, file_name};
 use crate::save::track::ChangeTracker;
 use crate::save::{encode, SaveStore, SlotInfo};
 
@@ -67,6 +68,8 @@ struct WriteJob {
     content: ContentRoot,
     /// The file the level is read from, when not its own.
     source: Option<PathBuf>,
+    /// The slot is one of the game's own.
+    own: bool,
     info: SlotInfo,
     capture: Capture,
     /// The levels left before it.
@@ -115,6 +118,9 @@ impl Job {
                             .write(&job.info, &data)
                             .map_err(|error| error.to_string())
                     });
+                if job.own && written.is_ok() {
+                    game_process::save_written(job.store.dir(), &file_name(&job.info.slot));
+                }
                 if let Some(reply) = job.reply {
                     let _ = reply.send(written.clone());
                 }
@@ -127,6 +133,9 @@ impl Job {
             }
             Self::Delete { store, slot } => {
                 let deleted = store.delete(&slot).map_err(|error| error.to_string());
+                if deleted.is_ok() {
+                    game_process::save_deleted(store.dir(), &file_name(&slot));
+                }
                 (Done::Deleted { slot }, deleted)
             }
             Self::Leave(job) => {
@@ -240,6 +249,28 @@ impl TickLoop {
         match &self.saves.dir {
             Some(dir) => Some(SaveStore::at(dir)),
             None => Some(SaveStore::of_content(&self.content_for_levels()?)),
+        }
+    }
+
+    /// Tell the component systems where the player's own files go, once.
+    pub(super) fn publish_player_folder(&mut self) {
+        use pulsar_component_lifecycle::PlayerFolder;
+        if self
+            .component_runtime
+            .scope()
+            .resource::<PlayerFolder>()
+            .is_some()
+        {
+            return;
+        }
+        // Beside the folder of the saves.
+        let folder = self
+            .save_store()
+            .and_then(|saves| Some(saves.dir().parent()?.to_path_buf()));
+        if let Some(folder) = folder {
+            self.component_runtime
+                .scope_mut()
+                .insert_resource(PlayerFolder(folder));
         }
     }
 
@@ -439,6 +470,7 @@ impl TickLoop {
             return Err("only the server saves a game".into());
         }
         check_slot(slot).map_err(|error| error.to_string())?;
+        let own = store.is_none();
         let store = store
             .or_else(|| self.save_store())
             .ok_or("no game content is installed")?;
@@ -453,6 +485,7 @@ impl TickLoop {
             store,
             content,
             source: self.levels.source_of(&level),
+            own,
             info: self.save_info(slot.to_owned(), level),
             capture,
             left: self.saves.left.snapshot(),
@@ -529,6 +562,7 @@ impl TickLoop {
             capture.leave_out(|id| streaming.is_to_be_forgotten(id));
         }
         capture.layers = layers::set_by_play(world);
+        capture.frames = frames_of(world);
         if !leaving {
             // A level entered again is entered where it starts.
             capture.viewed_from = viewed_from(world, &self.view_targets);
@@ -640,5 +674,24 @@ impl TickLoop {
             (Done::Left { .. }, Ok(())) => {}
             (Done::Left { level }, Err(error)) => self.saves.left.failed(&level, &error),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use pulsar_component_lifecycle::PlayerFolder;
+
+    use crate::prelude::{TickLoop, TickMode};
+
+    #[test]
+    fn component_systems_know_where_the_players_files_go() {
+        let home = tempfile::tempdir().unwrap();
+        let mut game = TickLoop::new(TickMode::default(), 0);
+        game.set_save_dir(home.path().join("saves"));
+        game.tick_once();
+        assert_eq!(
+            game.session().scope().resource::<PlayerFolder>(),
+            Some(&PlayerFolder(home.path().to_path_buf()))
+        );
     }
 }

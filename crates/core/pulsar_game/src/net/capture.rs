@@ -6,9 +6,11 @@ use std::collections::{BTreeMap, HashSet};
 use engine_backend::scene::lock::SceneLockExt as _;
 use pulsar_class::replication::{self, Copied, CopyOf, Owner, PlayerId};
 use pulsar_class::{ReplicationComponent, SeenBy};
+use pulsar_scene_model::helm::Helm;
+use pulsar_scene_model::past::{Past, Pose};
 use pulsar_scene_model::piloted::Piloted;
 use pulsar_scene_model::talk::Speaker;
-use pulsar_scene_model::{attachments, Transform};
+use pulsar_scene_model::{attachments, Parent, Transform};
 use pulsar_scenedb::{ChangeRead, Entity, World};
 use pulsar_script_runtime::WireEntity;
 use pulsar_script_vm::ReplicateTo;
@@ -19,8 +21,8 @@ use pulsar_traits::builtin::{
 use super::across::{Near, Shown};
 use super::fields::{self, Fields};
 use super::orders::{Made, News, Order, Passed, Publication, Said, Speaks, To};
-use super::protocol::{Call, ServerMessage, Stood};
-use super::server::{away, Object, Seat, Seen, Server};
+use super::protocol::{Answered, Call, ServerMessage, Stood as Answer};
+use super::server::{away, Object, Seat, Seen, Server, Stood};
 use super::{lanes_of, states, Replicated};
 use crate::roles::RoleEntity;
 use crate::scripting::remote::CallTo;
@@ -65,6 +67,9 @@ impl Server {
         }
         self.read_owners(world, &mut news);
         self.read_places(world, &mut news);
+        if let Some(driver) = driver.as_deref_mut() {
+            self.remember(world, driver.past());
+        }
         self.read_fields(world, driver.as_deref(), &mut news);
         if !self.zone {
             news.logs = self.logs.news(world);
@@ -72,6 +77,13 @@ impl Server {
         if self.counts().0 > 0 {
             let anew = !std::mem::replace(&mut self.told_states, true);
             news.states = states::news(world, anew);
+            if self.zone {
+                // Zones keep no match together: say nothing rather than complain.
+                let match_state = crate::scripting::driver::match_state::STATE;
+                news.states
+                    .pieces
+                    .retain(|piece| piece.state != match_state);
+            }
         } else {
             self.told_states = false;
         }
@@ -107,6 +119,7 @@ impl Server {
         }
         let views = self.read_players(world, driver.as_deref(), &mut news);
         let stood = self.read_stands(world);
+        news.answers = self.read_answers(world);
         news.speaks = self.read_speakers(world, driver.as_deref());
         let mut near = Vec::new();
         let mut calls = Vec::new();
@@ -207,6 +220,8 @@ impl Server {
             net: self.next_id,
             place: None,
             complained: false,
+            stood: None,
+            answered: Vec::new(),
             said_place: Vec::new(),
             stable_id: stable_id.to_owned(),
             seen,
@@ -356,14 +371,32 @@ impl Server {
     }
 
     /// How the players' characters stand after what they asked.
-    fn read_stands(&mut self, world: &World) -> Vec<(u32, Stood)> {
+    fn read_stands(&mut self, world: &World) -> Vec<(u32, Answer)> {
         let seats = self.players.iter_mut();
         let stood = seats.filter_map(|(player, seat)| {
             let (number, stand) = world.get::<Piloted>(seat.pawn?)?.stand()?;
             let new = number > std::mem::replace(&mut seat.answered, number);
-            new.then(|| (*player, Stood::new(seat.turn, number, stand)))
+            new.then(|| (*player, Answer::new(seat.turn, number, stand)))
         });
         stood.collect()
+    }
+
+    /// What plugins say of the objects that players steer.
+    fn read_answers(&mut self, world: &World) -> Vec<(u32, Answered)> {
+        let helms = world.query::<&Helm>();
+        let answers = helms.filter_map(|(entity, helm)| {
+            let object = self.objects.get_mut(&entity)?;
+            let new = !helm.answers().is_empty() && object.answered != helm.answers();
+            let player = replication::owner_of(world, entity).and_then(away);
+            let player = player.filter(|_| new)?;
+            object.answered = helm.answers().to_vec();
+            let answered = Answered {
+                net: object.net,
+                answer: object.answered.clone(),
+            };
+            Some((player, answered))
+        });
+        answers.collect()
     }
 
     /// What values call `entity`; `None`: its stable id.
@@ -412,6 +445,7 @@ impl Server {
                     net,
                     function,
                     args,
+                    seen: None,
                 },
             });
         }
@@ -488,6 +522,51 @@ impl Server {
         }
     }
 
+    /// Keep where objects are in the world, for the shots of players who see
+    /// them there later.
+    fn remember(&mut self, world: &World, past: &mut Past) {
+        let span = self.settings.look_back;
+        if span == 0.0 {
+            return;
+        }
+        // What players are shown is counted so too: a gateway puts the zones'
+        // sends together.
+        let moment = if self.zone {
+            self.slot
+        } else {
+            u64::from(self.tick)
+        };
+        past.begin(moment, span);
+        for (entity, object) in &mut self.objects {
+            // What one player alone has moves only for them.
+            if matches!(object.seen, Seen::By(_)) {
+                continue;
+            }
+            let last = object.stood;
+            object.stood = stand(world, *entity, last);
+            if let Some((last, now)) = last.zip(object.stood) {
+                if last.pose != now.pose {
+                    past.note(*entity, last.pose, now.pose, 0);
+                }
+            }
+        }
+        if !self.zone {
+            return;
+        }
+        let before = std::mem::take(&mut self.copies);
+        for (copy, _) in world.query::<&Copied>() {
+            let last = before.get(&copy).copied();
+            let Some(now) = stand(world, copy, last) else {
+                continue;
+            };
+            if let Some(last) = last.filter(|last| last.pose != now.pose) {
+                // Its own zone said that with the send before.
+                past.note(copy, last.pose, now.pose, 1);
+            }
+            self.copies.insert(copy, now);
+        }
+    }
+
     /// What the objects say of themselves that they did not say before.
     fn read_fields(&mut self, world: &World, driver: Option<&ScriptDriver>, news: &mut News) {
         let changed: Vec<Entity> = self.watch.poll(world);
@@ -531,7 +610,7 @@ impl Server {
         for instance in changed {
             let owner = attachments::owner_of(world, instance);
             let object = owner.filter(|owner| !new.contains(owner));
-            let Some(object) = object.and_then(|owner| self.objects.get(&owner)) else {
+            let Some(object) = object.and_then(|owner| self.objects.get_mut(&owner)) else {
                 continue;
             };
             let to = object.seen.audience();
@@ -545,6 +624,22 @@ impl Server {
             });
         }
     }
+}
+
+/// Where `object` is in the world, which `last` says if it did not move since.
+fn stand(world: &World, object: Entity, last: Option<Stood>) -> Option<Stood> {
+    let transform = world.get::<Transform>(object)?;
+    let lanes = lanes_of(&pulsar_scenedb::SharedCell::load(transform));
+    let is_free = world.get::<Parent>(object).is_none();
+    let is_same = |last: &Stood| is_free && last.is_free && last.lanes == lanes;
+    last.filter(is_same).or_else(|| {
+        let pose = Pose::of(world, object)?;
+        Some(Stood {
+            lanes,
+            is_free,
+            pose,
+        })
+    })
 }
 
 /// The message that introduces an object to a player.

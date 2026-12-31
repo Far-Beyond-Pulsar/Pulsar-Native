@@ -203,8 +203,8 @@ fn serve_players(game: &mut TickLoop, options: &ServerOptions) -> Result<(), Str
     }
     let port = options.port.unwrap_or_else(|| setting(keys::PORT) as u16);
     let password = options.password()?;
-    if let Some(relay) = options.relay.clone() {
-        game.set_relay(relay);
+    if let Some(service) = options.session_service.clone() {
+        game.set_session_service(service);
     }
     let address = game.serve(
         ([0, 0, 0, 0], port).into(),

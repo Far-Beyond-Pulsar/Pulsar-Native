@@ -7,7 +7,9 @@
 //!   [`desk`]: the others' line to it; [`world`]: the file they all read.
 //! * [`moves`]: how a thing gets from one to another so that no crash loses or
 //!   doubles it.
+//! * [`search`]: whether a player is anywhere, when a zone lost its store.
 //! * [`folders`]: what of a level things of several zones are in.
+//! * [`grounds`]: whether a thing is on a moving frame, which has zones of its own.
 //! * [`links`]: the connections between the servers.
 //!
 //! See `docs/public/docs/engine-dev/multiplayer/multiplayer-game.md`.
@@ -16,11 +18,13 @@ pub(crate) mod desk;
 pub(crate) mod director;
 pub(crate) mod directory;
 pub(crate) mod folders;
+pub(crate) mod grounds;
 pub(crate) mod links;
 pub(crate) mod map;
 pub(crate) mod moves;
 pub(crate) mod office;
 pub(crate) mod says;
+pub(crate) mod search;
 #[cfg(test)]
 pub(crate) mod test_random;
 pub(crate) mod world;

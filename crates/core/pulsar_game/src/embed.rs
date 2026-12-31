@@ -16,13 +16,14 @@
 //! ## Who draws
 //!
 //! An in-editor game draws on the engine's render thread into the editor's
-//! viewport surface, so a frame's rendering never holds up the editor's UI.
-//! A game library draws inline, in its tick, into a texture the editor copies.
+//! viewport surface. A game library draws inline, in its tick, into a texture
+//! the editor copies. Either way the game ticks on a thread of its own, so
+//! neither its simulation nor its drawing holds up the editor's UI.
 //!
 //! ## Threading contract
 //!
 //! Every `pie_*` entry point **must** be called from the *same* thread — the
-//! editor's render thread. The live game is stored in a `thread_local!`, so
+//! thread the editor gives the game. The live game is stored in a `thread_local!`, so
 //! calling from another thread simply finds no game. This mirrors how a winit
 //! app owns all GPU state on the main thread and sidesteps `Send`/`Sync` bounds
 //! on Helio's renderer.
@@ -102,12 +103,17 @@ impl PieSession {
         // keep script problems for the problems panel.
         tick_loop.events.set_tap(true, PIE_EVENT_TAP_CAPACITY);
         tick_loop.collect_script_problems(true);
+        let content = pulsar_content::current();
+        if let Some(content) = &content {
+            let shown = tick_loop.play_content.shows_loading_screen(content);
+            tick_loop.set_loading_screen(shown);
+        }
         let level = level.unwrap_or_default();
         let streams = !level.is_empty() && tick_loop.take_out_streaming_level();
         if !streams {
             tick_loop.adopt_open_level(&level);
         }
-        if let Some(content) = pulsar_content::current() {
+        if let Some(content) = content {
             // Read ahead by the host: this runs on the editor's UI thread.
             if let Some(class) = tick_loop.play_content.take_game_instance(&content) {
                 tick_loop.start_game_instance(&class);
@@ -686,8 +692,8 @@ impl EmbeddedGame {
         if !self.pawn_shows_the_game() {
             return false;
         }
-        let target = self.session.tick_loop.view_targets().local();
-        let view = select_world_camera(&self.scene_store.read_traced(), target);
+        let seen = self.session.tick_loop.view_targets().local_view();
+        let view = select_world_camera(&self.scene_store.read_traced(), seen);
         let Some(view) = view else {
             return false;
         };
@@ -754,7 +760,7 @@ impl EmbeddedGame {
         // 1. Game logic — the ECS/blueprint ticks that are due.
         //
         // Locking note (ABI v2): under PIE this whole call IS the
-        // guest's tick slice -- it runs on the editor's UI thread inside
+        // guest's tick slice -- it runs on the game's thread inside
         // SYM_TICK, and `TickLoop::tick_once` acquires the shared world's
         // write lock once per phase, dropping it between phases. The
         // reference guest locks through the same parking_lot instance via
@@ -774,7 +780,7 @@ impl EmbeddedGame {
         // 2. What the frame is to show.
         self.sync_freecam();
         {
-            let view_target = self.session.tick_loop.view_targets().local();
+            let view = self.session.tick_loop.view_targets().local_view();
             let ejected = self.session.tick_loop.control().is_ejected();
             let drawing = match &self.frames {
                 Frames::Inline(runtime) => !runtime.is_paused(),
@@ -788,7 +794,7 @@ impl EmbeddedGame {
             } else {
                 orders.passed = passed.as_secs_f32();
             }
-            orders.view_target = view_target;
+            orders.view = view;
             orders.ejected = ejected;
         }
 
@@ -1182,6 +1188,7 @@ where
     // The editor keeps this library loaded between sessions, and does not tell
     // it of classes compiled while no game ran.
     pulsar_class::modules::announce_module_changed(None);
+    crate::standalone::own_compute_pool();
     let ctx_ref = &mut *ctx;
     match EmbeddedGame::new(ctx_ref, setup) {
         Ok(game) => {

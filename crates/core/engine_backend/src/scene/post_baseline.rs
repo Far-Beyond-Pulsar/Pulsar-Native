@@ -5,8 +5,8 @@
 //! (`helio_pass_postprocess::POST_BASELINE`): the tone map's stand-in, and
 //! what a post-settings publisher (the post plugin's camera rows and
 //! volumes) blends over. The engine's comes from the project's graphics
-//! settings (`bloom_enabled`, `bloom_intensity`) and is published by
-//! `SceneRenderer`, which every host draws through, so a level has one look
+//! settings (`bloom_enabled`, `bloom_intensity`) and the host's display, and is
+//! published by `SceneRenderer`, which every host draws through, so a level has one look
 //! wherever it is drawn. Every other setting stays at Helio's default.
 //! Authored camera rows and volumes in the level override it.
 
@@ -18,6 +18,8 @@ pub struct PostBaseline {
     pub bloom_enabled: bool,
     /// Helio units: the fraction of extracted bright light that is scattered.
     pub bloom_intensity: f32,
+    /// How far above white the host's display goes; 1 for an SDR one.
+    pub display_headroom: f32,
 }
 
 impl PostBaseline {
@@ -39,6 +41,7 @@ impl PostBaseline {
         Self {
             bloom_enabled: project_bloom_enabled && bloom_shown,
             bloom_intensity: PostProcessSettings::default().bloom_intensity * intensity,
+            display_headroom: 1.0,
         }
     }
 
@@ -64,6 +67,7 @@ impl PostBaseline {
         PostProcessSettings {
             bloom_enabled: self.bloom_enabled,
             bloom_intensity: self.bloom_intensity,
+            display_headroom: self.display_headroom,
             ..PostProcessSettings::default()
         }
     }

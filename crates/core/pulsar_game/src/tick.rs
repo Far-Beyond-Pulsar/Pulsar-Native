@@ -61,6 +61,9 @@ pub struct TickLoop {
     /// The native script actors this loop runs through the component
     /// lifecycle (`crate::lifecycle`); the session scope holds a handle.
     pub(crate) actor_bank: crate::lifecycle::ActorBank,
+    /// The actor types a level's `NativeScriptComponent`s can name
+    /// (`crate::placed_actors`); the session scope holds a handle.
+    pub(crate) actor_types: crate::placed_actors::ActorTypes,
     pub tasks: Arc<TaskPool>,
     /// The script phase: the script runtime, following the world's class
     /// instances (see `crate::scripting::ScriptDriver`). `None` runs no
@@ -173,8 +176,11 @@ pub struct TickLoop {
     /// (`crate::net`).
     pub(crate) net: Option<Box<crate::net::NetSession>>,
     pub(crate) net_launch: Option<crate::net::NetLaunch>,
-    /// The relay to use instead of the project's (`TickLoop::set_relay`).
-    pub(crate) relay: Option<String>,
+    /// The session service to use instead of the project's
+    /// (`TickLoop::set_session_service`).
+    pub(crate) session_service: Option<String>,
+    /// A search for games that was not answered yet.
+    pub(crate) searching: Option<crate::net::Searching>,
     /// Who plays here, once a network asked.
     pub(crate) player: Option<crate::net::HeldKey>,
     /// What scripts ask of the host, and level events for it.
@@ -293,6 +299,7 @@ impl TickLoop {
             scene_store,
             schedule: Schedule::new(),
             actor_bank: crate::lifecycle::ActorBank::default(),
+            actor_types: crate::placed_actors::ActorTypes::default(),
             tasks: Arc::new(TaskPool::new(task_threads)),
             scripts: None,
             class_inbox: None,
@@ -345,7 +352,8 @@ impl TickLoop {
             debug_stopped: false,
             net: None,
             net_launch: None,
-            relay: None,
+            session_service: None,
+            searching: None,
             player: None,
             control: Default::default(),
             _asset_reloads: Some(asset_reloads),
@@ -387,6 +395,7 @@ impl TickLoop {
             scene_store,
             schedule: Schedule::new(),
             actor_bank: crate::lifecycle::ActorBank::default(),
+            actor_types: crate::placed_actors::ActorTypes::default(),
             tasks: Arc::new(TaskPool::new(task_threads)),
             scripts: None,
             class_inbox: None,
@@ -439,7 +448,8 @@ impl TickLoop {
             debug_stopped: false,
             net: None,
             net_launch: None,
-            relay: None,
+            session_service: None,
+            searching: None,
             player: None,
             control: Default::default(),
             _asset_reloads: None,
@@ -635,7 +645,13 @@ impl TickLoop {
         let presentation =
             found.unwrap_or_else(|| presentation::of(&mut self.scene_store.write_traced().world));
         presentation.advance_unscaled(time.delta.as_secs_f32());
-        let scale = presentation.time_scale();
+        // A paused game still ticks, so that its menus work, and no game time
+        // passes.
+        let scale = if presentation.game_paused() {
+            0.0
+        } else {
+            presentation.time_scale()
+        };
         self.control.set_time_scale(scale);
         let delta = if scale == 1.0 {
             time.delta
@@ -646,6 +662,21 @@ impl TickLoop {
         GameTime {
             delta,
             elapsed: self.dilated_elapsed(time.elapsed),
+            tick: time.tick,
+        }
+    }
+
+    /// The time of a tick on a server that keeps the time of others
+    /// ([`Self::steered`]).
+    fn steer(&mut self, time: GameTime) -> GameTime {
+        let delta = self.steered(time.delta);
+        if delta == time.delta {
+            return time;
+        }
+        self.dilation_lag += time.delta.as_secs_f64() - delta.as_secs_f64();
+        GameTime {
+            delta,
+            elapsed: self.dilated_elapsed(self.last_time.elapsed),
             tick: time.tick,
         }
     }
@@ -685,10 +716,13 @@ impl TickLoop {
             return time;
         }
         self.stats.mark(tick_stats::LEVEL_FLOW);
+        self.begin_frames();
+        let time = self.steer(time);
         self.pass_frame_time(time.delta);
         self.run_before_systems(time);
         self.run_schedule(to_scenedb_time(time));
         self.run_component_phase(time);
+        self.take_loose_along();
         self.flush_component_events();
         crate::latency::tick_systems_done(latency_stamp);
 
@@ -793,6 +827,8 @@ impl TickLoop {
                     self.join_session(&address, &password, None);
                 }
                 HostRequest::LeaveSession(level) => self.leave_session(&level),
+                HostRequest::FindSessions => self.find_sessions(),
+                HostRequest::InviteFriends => self.invite_friends(),
                 HostRequest::Quit => {
                     tracing::info!("The game asked to quit");
                     self.control.request_quit();
@@ -1036,10 +1072,11 @@ impl TickLoop {
         self.ensure_actor_bank();
     }
 
-    /// Put the actor bank's handle in the session scope when it is not there
+    /// Put the handles of the actor bank and of the actor types in the
+    /// session scope when they are not there
     /// (a session end or a replaced world drops the scope's resources).
     fn ensure_actor_bank(&mut self) {
-        if self.actor_bank.len() == 0 {
+        if self.actor_bank.len() == 0 && self.actor_types.is_empty() {
             return;
         }
         if self
@@ -1051,6 +1088,16 @@ impl TickLoop {
             self.component_runtime
                 .scope_mut()
                 .insert_resource(self.actor_bank.clone());
+        }
+        if self
+            .component_runtime
+            .scope()
+            .resource::<crate::placed_actors::ActorTypes>()
+            .is_none()
+        {
+            self.component_runtime
+                .scope_mut()
+                .insert_resource(self.actor_types.clone());
         }
     }
 
@@ -1071,6 +1118,8 @@ impl TickLoop {
         self.close_kept_world();
         self.end_net();
         self.cancel_level_requests();
+        self.levels.loading.end();
+        self.control.set_load_progress(None);
         self.pace_sublevels(false);
         // What the player saved is on disk before the game is gone.
         self.poll_save_jobs(true);

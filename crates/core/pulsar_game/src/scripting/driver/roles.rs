@@ -10,8 +10,9 @@ use super::player::PlayerSpawn;
 use super::{DriverReport, ScriptDriver};
 use crate::roles::RoleEntity;
 use crate::scripting::commands::WorldCommand;
-use crate::scripting::game_natives::MatchClock;
+use crate::scripting::driver::match_state::{MatchClock, PHASE_OVER};
 use crate::scripting::traits::{DispatchTarget, HookOutcome, ScriptTarget, TraitCheck};
+use crate::view_target::ViewBlend;
 
 // ---- roles ----------------------------------------------------------------------
 //
@@ -119,24 +120,17 @@ impl ScriptDriver {
     /// Make the local player's view follow `target`: the best enabled
     /// `CameraComponent` on it, else beneath it, is the frame's camera until
     /// the target changes. `None` clears it (the world's own camera selection
-    /// shows the game). A target that is not alive is refused. Possession sets
-    /// this to the pawn and clears it when the possession ends; this is the
-    /// seam for gameplay that looks elsewhere in between.
-    pub fn set_view_target(&mut self, world: &World, target: Option<Entity>) -> bool {
-        match target {
-            Some(target) if !world.is_alive(target) => {
-                tracing::warn!("The view target is not a live entity; the view is unchanged");
-                false
-            }
-            Some(target) => {
-                self.view_targets.set(LOCAL_PLAYER, target);
-                true
-            }
-            None => {
-                self.view_targets.clear(LOCAL_PLAYER);
-                true
-            }
-        }
+    /// shows the game). The view gets there by `blend`. A target that is not
+    /// alive is refused. Possession sets this to the pawn and, while it is
+    /// still the pawn, clears it when the possession ends; this is the seam
+    /// for gameplay that looks elsewhere.
+    pub fn set_view_target(
+        &mut self,
+        world: &World,
+        target: Option<Entity>,
+        blend: ViewBlend,
+    ) -> bool {
+        self.view_targets.follow(world, LOCAL_PLAYER, target, blend)
     }
 
     /// The entities this session spawned for the roles, by role id.
@@ -350,7 +344,7 @@ impl ScriptDriver {
 
     /// The level's match ended (`game::end_match`): the first result counts.
     /// The server alone decides it.
-    pub(super) fn end_match(&mut self, world: &mut World, won: bool) {
+    pub(crate) fn end_match(&mut self, world: &mut World, won: bool) {
         if !self.authority || self.match_result.is_some() {
             return;
         }
@@ -360,6 +354,7 @@ impl ScriptDriver {
                 clock.end(self.runtime.time(), won);
             }
         }
+        self.set_match_phase(world, PHASE_OVER.to_owned());
         self.publish(
             pulsar_events::gamma::Channel::Global,
             pulsar_events::builtin::MatchEnded { won },

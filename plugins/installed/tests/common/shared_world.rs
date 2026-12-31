@@ -59,6 +59,14 @@ pub struct Shared {
 impl Shared {
     /// `write_level` writes `scene/a.level` into the project.
     pub fn new(write_level: impl FnOnce(&std::path::Path)) -> Self {
+        Self::with_frames(json!({}), write_level)
+    }
+
+    /// With zones on moving frames too: `frames` of the map.
+    pub fn with_frames(
+        frames: serde_json::Value,
+        write_level: impl FnOnce(&std::path::Path),
+    ) -> Self {
         let alone = session();
         let folder = tempfile::tempdir().expect("a folder");
         let root = folder.path();
@@ -72,6 +80,7 @@ impl Shared {
             "zones": { "west": free_address(), "east": free_address() },
             "ground": { "x": 0.0, "below": "west", "above": "east" },
             "border": 20.0,
+            "frames": frames,
         });
         let map = Arc::new(ZoneMap::read(&map.to_string()).expect("a map"));
         Self {

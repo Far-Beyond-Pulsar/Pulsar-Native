@@ -1,0 +1,5 @@
+"Join Codes": "参加コード"
+"Joining a game by a code": "コードでゲームに参加"
+"Relay Server": "リレーサーバー"
+"Relay": "リレー"
+"The relay server that gives out join codes: a name or address, with a port if it is not 7000. Empty: no join codes": "参加コードを発行するリレーサーバー。名前またはアドレスで、ポートが 7000 以外の場合はポートも指定します。空の場合、参加コードはありません"

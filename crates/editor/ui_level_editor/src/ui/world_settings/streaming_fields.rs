@@ -3,8 +3,10 @@
 
 use engine_backend::scene::level_streaming::{layers, StreamingSettings};
 use level_files::RegionSize;
+use serde_json::Value;
 
 use crate::extend::{WorldSettingField, WorldSettingKind};
+use crate::scene_edit::split_files::layers_of;
 use crate::ui::actions::{ConvertToOneFile, SplitIntoRegions};
 
 fn section_title() -> String {
@@ -30,11 +32,15 @@ const fn field(
     }
 }
 
-const fn metres(default: f64) -> WorldSettingKind {
-    WorldSettingKind::Number {
+/// A length that the engine picks from the level's content while it is empty.
+const fn metres(default: f64, picked: fn(&Value) -> Option<f64>) -> WorldSettingKind {
+    WorldSettingKind::NumberOrAuto {
         default,
         unit: "m",
         min: Some(1.0),
+        auto: StreamingSettings::AUTO,
+        picked,
+        help: || rust_i18n::t!("LevelEditor.Streaming.AutomaticHelp").into_owned(),
     }
 }
 
@@ -88,7 +94,9 @@ inventory::submit! {
         || rust_i18n::t!("LevelEditor.Streaming.LoadRange").into_owned(),
         10,
         StreamingSettings::LOAD_RANGE_KEY,
-        metres(StreamingSettings::DEFAULT.load_range),
+        metres(StreamingSettings::DEFAULT.load_range, |level| {
+            Some(StreamingSettings::picked_for(level)?.load_range)
+        }),
     )
 }
 
@@ -98,7 +106,9 @@ inventory::submit! {
         || rust_i18n::t!("LevelEditor.Streaming.CellSize").into_owned(),
         20,
         StreamingSettings::CELL_SIZE_KEY,
-        metres(StreamingSettings::DEFAULT.cell_size),
+        metres(StreamingSettings::DEFAULT.cell_size, |level| {
+            Some(StreamingSettings::picked_for(level)?.cell_size)
+        }),
     )
 }
 
@@ -108,8 +118,9 @@ inventory::submit! {
         || rust_i18n::t!("LevelEditor.Streaming.LayersOff").into_owned(),
         30,
         layers::OFF_AT_START_KEY,
-        WorldSettingKind::Text {
+        WorldSettingKind::Names {
             placeholder: || rust_i18n::t!("LevelEditor.Streaming.LayersOffHint").into_owned(),
+            known: layers_of,
         },
     )
 }

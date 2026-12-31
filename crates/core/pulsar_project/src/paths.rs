@@ -31,6 +31,10 @@ pub const LOCKFILE: &str = "Cargo.lock";
 /// Where files of the previous build system are moved.
 pub const RETIRED_DIR: &str = ".pulsar/trash/old-build";
 pub const GITIGNORE: &str = ".gitignore";
+/// Which engine last opened the project (`crate::engine_record`): committed.
+pub const ENGINE_RECORD: &str = ".pulsar/engine.toml";
+/// Copies of the project made before another engine opened it.
+pub const BACKUPS_DIR: &str = ".pulsar/backups";
 /// The Rust version the game is built with: generated, portable, committed,
 /// unless the project has its own (`crate::toolchain`).
 pub const TOOLCHAIN: &str = "rust-toolchain.toml";
@@ -42,7 +46,8 @@ pub const LEGACY_TOOLCHAIN: &str = "rust-toolchain";
 pub const LOCAL_PLUGINS_DIR: &str = "extensions";
 
 /// The `.gitignore` lines a project needs: build output, the per-machine
-/// generated trees, the fetched packages and the saves of games played in the editor. Added when
+/// generated trees, the fetched packages, the saves of games played in the editor and the project's
+/// backups. Added when
 /// missing; the file is otherwise the user's.
 pub const IGNORED: &[&str] = &[
     "/target/",
@@ -50,7 +55,10 @@ pub const IGNORED: &[&str] = &[
     "/.pulsar/build/",
     "/.pulsar/packages/",
     "/.pulsar/saves/",
+    "/.pulsar/backups/",
     "/.pulsar/player_graphics.json",
+    "/.pulsar/camera_bookmarks.json",
+    "/.pulsar/player_keys.json",
 ];
 
 /// `root` joined with a forward-slash relative path.

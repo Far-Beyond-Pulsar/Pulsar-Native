@@ -34,7 +34,9 @@
 
 use pulsar_component_lifecycle::ActorCx;
 use pulsar_scenedb::{Component, Entity, World};
-use pulsar_world_registry::pulsar_scene_model::attachments;
+use pulsar_world_registry::pulsar_scene_model::{attachments, camera_cuts};
+
+use crate::view_target::{ViewBlend, ViewTargets, LOCAL_PLAYER};
 
 pub use pulsar_class::code::{classes, export, CodeClass};
 pub use pulsar_macros::class;
@@ -89,6 +91,36 @@ impl Cx<'_, '_> {
         let holder = self.component::<T>()?;
         let mut component = self.world.get_mut::<T>(holder)?;
         Some(edit(&mut component))
+    }
+
+    /// Make the local player look through the camera on `target`, or on an
+    /// object beneath it, until something else sets the target: at once with
+    /// [`ViewBlend::CUT`], or moving there from the camera shown now with
+    /// [`ViewBlend::over`]. `None` lets the level's own cameras show the game.
+    /// `false`, and nothing changes, for a target that is not alive.
+    ///
+    /// ```ignore
+    /// cx.set_view_target(Some(self.camera), ViewBlend::over(1.5));
+    /// ```
+    pub fn set_view_target(&mut self, target: Option<Entity>, blend: ViewBlend) -> bool {
+        let Some(views) = self.lifecycle.session.resource::<ViewTargets>() else {
+            tracing::warn!("No game is running to set a view target in; the view is unchanged");
+            return false;
+        };
+        views.follow(self.world, LOCAL_PLAYER, target, blend)
+    }
+
+    /// Say that the camera jumped: the next frame starts without the history
+    /// of the frames before it, so nothing smears across the jump. Call it
+    /// with a teleport of the object the player looks through. A change of
+    /// view target is a cut by itself.
+    ///
+    /// ```ignore
+    /// cx.edit::<Transform, _>(|t| t.position = exit);
+    /// cx.cut_camera();
+    /// ```
+    pub fn cut_camera(&mut self) {
+        camera_cuts::cut(self.world);
     }
 }
 

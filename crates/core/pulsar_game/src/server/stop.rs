@@ -27,8 +27,10 @@ pub(super) fn stop_signal(stdin: bool) -> Arc<AtomicBool> {
     if stdin {
         let told = Arc::clone(&stop);
         // It waits in a read that nothing ends, so the process ends it.
-        let listener = std::thread::Builder::new().name("server stop".into());
-        let listening = listener.spawn(move || {
+        let listener =
+            editor_task_queue::ThreadSpec::new("server stop", editor_task_queue::ThreadRole::Io)
+                .owner("pulsar_game");
+        let listening = editor_task_queue::spawn_thread(listener, move || {
             listen(std::io::stdin().lock(), &told, || std::process::exit(1));
         });
         if let Err(error) = listening {

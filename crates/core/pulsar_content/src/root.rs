@@ -261,17 +261,31 @@ impl ContentRoot {
     /// [`crate::ENGINE_SETTINGS_DIR`]) exist on disk, for loaders
     /// that only open files by path (Helio's mesh loader). Loose content
     /// and projects: the root itself. A pak: its `assets/` entries,
-    /// unpacked once into a cache directory keyed by the pak's contents
-    /// (`PULSAR_ASSET_CACHE`, or the system temp directory).
+    /// unpacked once into a cache directory keyed by the pak's contents:
+    /// `PULSAR_ASSET_CACHE`, else on Linux the user's cache directory, which
+    /// keeps the last few games', and elsewhere the system temp directory.
     ///
     /// Stopgap until those loaders read through the content root: they
     /// then read the pak directly and nothing is unpacked.
     pub fn asset_root(&self) -> io::Result<PathBuf> {
-        let base = std::env::var_os(ASSET_CACHE_ENV)
-            .filter(|v| !v.is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| std::env::temp_dir().join(shared_cache_name()));
-        self.asset_root_in(&base)
+        if let Some(base) = std::env::var_os(ASSET_CACHE_ENV).filter(|v| !v.is_empty()) {
+            return self.asset_root_in(Path::new(&base));
+        }
+        let kept = cfg!(target_os = "linux")
+            .then(|| user_cache(|name| std::env::var_os(name)))
+            .flatten();
+        match kept {
+            // The temporary directory is emptied at a restart; this one is
+            // not, so what it holds is limited here.
+            Some(base) => {
+                let dir = self.asset_root_in(&base)?;
+                if let Err(error) = prune_cache(&base, &dir, KEPT_CONTENTS) {
+                    tracing::warn!("Old unpacked assets were not removed: {error}");
+                }
+                Ok(dir)
+            }
+            None => self.asset_root_in(&std::env::temp_dir().join(shared_cache_name())),
+        }
     }
 
     /// [`asset_root`](Self::asset_root) with an explicit cache directory.
@@ -357,6 +371,61 @@ impl ContentRoot {
         }
         Ok(())
     }
+}
+
+/// How many games' (or builds') unpacked assets the user's cache keeps.
+const KEPT_CONTENTS: usize = 4;
+
+/// The user's cache directory on Linux, as the XDG base directories say.
+/// `None` without a home, as some services run.
+fn user_cache(set: impl Fn(&str) -> Option<std::ffi::OsString>) -> Option<PathBuf> {
+    let folder = |name: &str| {
+        set(name)
+            .map(PathBuf::from)
+            .filter(|path| path.is_absolute())
+    };
+    folder("XDG_CACHE_HOME")
+        .or_else(|| folder("HOME").map(|home| home.join(".cache")))
+        .map(|cache| cache.join("pulsar-asset-cache"))
+}
+
+/// Delete all but `kept` of the unpacked contents under `base`, the ones used
+/// longest ago first, never `current`. One still being unpacked, which has no
+/// `.complete` yet, goes only after a day.
+// std::fs allowed: the same real cache directory `asset_root_in` writes
+#[expect(clippy::disallowed_methods)]
+fn prune_cache(base: &Path, current: &Path, kept: usize) -> io::Result<()> {
+    // A use of `current`: its mark is written again.
+    std::fs::write(current.join(".complete"), b"")?;
+    let day = std::time::Duration::from_secs(24 * 60 * 60);
+    let mut used = Vec::new();
+    for entry in std::fs::read_dir(base)? {
+        let path = entry?.path();
+        let ours = path
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.len() == 32 && name.chars().all(|c| c.is_ascii_hexdigit()));
+        if !ours || path == current {
+            continue;
+        }
+        match std::fs::metadata(path.join(".complete")).and_then(|mark| mark.modified()) {
+            Ok(when) => used.push((when, path)),
+            Err(_) => {
+                let old = std::fs::metadata(&path)
+                    .and_then(|meta| meta.modified())
+                    .is_ok_and(|when| when.elapsed().is_ok_and(|age| age > day));
+                if old {
+                    std::fs::remove_dir_all(&path)?;
+                }
+            }
+        }
+    }
+    used.sort_by_key(|(when, _)| std::cmp::Reverse(*when));
+    for (_, path) in used.into_iter().skip(kept.saturating_sub(1)) {
+        tracing::info!(dir = %path.display(), "Removing assets unpacked for content not used lately");
+        std::fs::remove_dir_all(path)?;
+    }
+    Ok(())
 }
 
 /// The default asset cache's folder name in the temporary directory.
@@ -500,6 +569,46 @@ mod tests {
         assert_eq!(cache_name(Some("ann")), "pulsar-asset-cache-ann");
         assert_eq!(cache_name(Some("a/../b")), "pulsar-asset-cache-a..b");
         assert_ne!(cache_name(Some("ann")), cache_name(Some("bo")));
+    }
+
+    #[test]
+    fn the_users_cache_follows_the_xdg_directories() {
+        let set = |pairs: &'static [(&str, &str)]| {
+            move |name: &str| {
+                pairs
+                    .iter()
+                    .find(|(key, _)| *key == name)
+                    .map(|(_, value)| std::ffi::OsString::from(value))
+            }
+        };
+        // Absolute on every system these tests run on.
+        let base = if cfg!(windows) { r"C:\h" } else { "/h" };
+        let home = move |name: &str| (name == "HOME").then(|| base.into());
+        assert_eq!(
+            user_cache(home),
+            Some(Path::new(base).join(".cache").join("pulsar-asset-cache"))
+        );
+        assert_eq!(user_cache(set(&[("HOME", "relative")])), None);
+    }
+
+    #[test]
+    fn only_the_last_used_contents_are_kept() {
+        let tmp = tempfile::tempdir().unwrap();
+        let names: Vec<String> = (0..4).map(|n| format!("{n:032x}")).collect();
+        for (age, name) in names.iter().enumerate() {
+            let dir = tmp.path().join(name);
+            std::fs::create_dir_all(&dir).unwrap();
+            let mark = std::fs::File::create(dir.join(".complete")).unwrap();
+            let used = std::time::SystemTime::now()
+                - std::time::Duration::from_secs(1000 * (4 - age as u64));
+            mark.set_modified(used).unwrap();
+        }
+        std::fs::create_dir_all(tmp.path().join("unrelated")).unwrap();
+        // The oldest is the one in use now.
+        prune_cache(tmp.path(), &tmp.path().join(&names[0]), 2).unwrap();
+        let left = |name: &str| tmp.path().join(name).exists();
+        assert!(left(&names[0]) && left(&names[3]) && left("unrelated"));
+        assert!(!left(&names[1]) && !left(&names[2]));
     }
 
     #[test]

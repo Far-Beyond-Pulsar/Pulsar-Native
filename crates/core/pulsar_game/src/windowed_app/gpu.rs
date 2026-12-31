@@ -24,10 +24,28 @@ struct GpuDevice {
 /// Why there is no GPU device.
 #[derive(Debug, thiserror::Error)]
 pub(super) enum GpuError {
-    #[error("no suitable GPU adapter found: {0}")]
+    #[error("no graphics driver can show the game's window: {0}")]
+    Surface(#[from] wgpu::CreateSurfaceError),
+    #[error("no graphics card was found that can show the game's window: {0}")]
     Adapter(#[from] wgpu::RequestAdapterError),
-    #[error("could not create a GPU device: {0}")]
-    Device(#[from] wgpu::RequestDeviceError),
+    #[error("{card} could not be used: {error}")]
+    Device {
+        /// The card's name, its graphics API and its driver.
+        card: String,
+        error: wgpu::RequestDeviceError,
+    },
+}
+
+/// Whether the player wants the graphics API that `advice` warns of anyway,
+/// which the project's settings ask for.
+fn insists(advice: &engine_state::known_issues::Advice) -> bool {
+    let (avoid, instead) = (advice.avoid.label(), advice.instead.label());
+    let question = format!(
+        "{}\n\n{}\n\nThis game is set to use {avoid}. Use {instead} instead? Choose Yes unless \
+         you accept this risk.",
+        advice.issue.title, advice.issue.description
+    );
+    crate::crash_report::ask_player(&question) == Some(false)
 }
 
 impl GpuContext {
@@ -44,7 +62,7 @@ impl GpuContext {
         Self {
             instance: wgpu::Instance::new(
                 wgpu::InstanceDescriptor {
-                    backends: policy.backends(),
+                    backends: policy.choose_backends(insists).backends,
                     flags: wgpu::InstanceFlags::empty(),
                     ..wgpu::InstanceDescriptor::new_without_display_handle()
                 }
@@ -85,7 +103,17 @@ impl GpuContext {
                 ..Default::default()
             },
             &self.policy,
-        )?;
+        )
+        .map_err(|error| {
+            let info = adapter.get_info();
+            GpuError::Device {
+                card: format!(
+                    "{} ({:?}, driver {} {})",
+                    info.name, info.backend, info.driver, info.driver_info
+                ),
+                error,
+            }
+        })?;
 
         let info = adapter.get_info();
         tracing::info!(
