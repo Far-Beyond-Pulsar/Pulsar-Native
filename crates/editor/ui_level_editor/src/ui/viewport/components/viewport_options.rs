@@ -2,7 +2,7 @@
 //!
 //! Draggable transform and snap controls with an overlay menu.
 
-use engine_backend::subsystems::render::helio_renderer::GizmoSpace;
+use engine_backend::subsystems::render::helio_renderer::{GizmoPivot, GizmoSpace};
 use std::sync::Arc;
 
 use gpui::*;
@@ -222,6 +222,27 @@ fn gizmo_tool_buttons(
                         .write()
                         .editor
                         .set_gizmo_space(crate::state::next_gizmo_space(space));
+                })
+        })
+        .child({
+            let state_clone = state_arc.clone();
+            let pivot = state.editor.gizmo_pivot;
+            let label = match pivot {
+                GizmoPivot::Average => t!("LevelEditor.Viewport.PivotAverage"),
+                GizmoPivot::BoundsCenter => t!("LevelEditor.Viewport.PivotBounds"),
+                GizmoPivot::Active => t!("LevelEditor.Viewport.PivotActive"),
+                GizmoPivot::Individual => t!("LevelEditor.Viewport.PivotIndividual"),
+            };
+            Button::new("gizmo_pivot")
+                .label(label.to_string())
+                .small()
+                .ghost()
+                .tooltip(t!("LevelEditor.Viewport.PivotHint").to_string())
+                .on_click(move |_, _, _| {
+                    state_clone
+                        .write()
+                        .editor
+                        .set_gizmo_pivot(crate::state::next_gizmo_pivot(pivot));
                 })
         })
 }

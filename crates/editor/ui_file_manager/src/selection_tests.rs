@@ -230,3 +230,62 @@ fn a_picture_gets_a_thumbnail_and_a_text_file_none(cx: &mut TestAppContext) {
     }
     drawer.read_with(cx, |drawer, _| assert!(drawer.thumbnails[&text].is_none()));
 }
+
+#[gpui::test]
+fn selection_and_order_stay_put_while_thumbnails_and_new_files_arrive(cx: &mut TestAppContext) {
+    cx.executor().allow_parking();
+    let dir = project();
+    let cache = tempfile::tempdir().unwrap();
+    let picture = dir.path().join("c.png");
+    image::RgbaImage::from_pixel(8, 8, image::Rgba([200, 30, 30, 255]))
+        .save(&picture)
+        .unwrap();
+    let (drawer, cx) = drawer(dir.path(), false, cx);
+    drawer.update(cx, |drawer, cx| {
+        drawer.sort_by = SortBy::Name;
+        drawer.sort_order = SortOrder::Ascending;
+        let items = shown(drawer);
+        let plain = Modifiers::default();
+        let ctrl = Modifiers {
+            control: true,
+            ..Default::default()
+        };
+        handlers::handle_item_click(drawer, &items[1], &plain, cx);
+        handlers::handle_item_click(drawer, &items[3], &ctrl, cx);
+        drawer.set_thumbnail_cache_root(cache.path().to_path_buf());
+        drawer.ensure_thumbnail(&picture, cx);
+    });
+    let give_up = Instant::now() + Duration::from_secs(20);
+    while drawer.read_with(cx, |drawer, _| drawer.thumbnails[&picture].is_none()) {
+        assert!(Instant::now() < give_up, "no thumbnail");
+        std::thread::sleep(Duration::from_millis(5));
+        cx.run_until_parked();
+    }
+    drawer.update(cx, |drawer, _| {
+        assert_eq!(selected(drawer), ["a.txt", "c.png"]);
+        assert_eq!(
+            names(&shown(drawer)),
+            ["z folder", "a.txt", "b.txt", "c.png"]
+        );
+    });
+
+    // Something else writes into the folder and the listing is read again.
+    std::fs::write(dir.path().join("aa.txt"), [0u8]).unwrap();
+    drawer.update(cx, |drawer, cx| {
+        drawer.refresh(cx);
+        drawer.request_folder_listing(dir.path(), cx);
+    });
+    let give_up = Instant::now() + Duration::from_secs(20);
+    while drawer.update(cx, |drawer, _| shown(drawer).len() < 5) {
+        assert!(Instant::now() < give_up, "the new file was never listed");
+        std::thread::sleep(Duration::from_millis(5));
+        cx.run_until_parked();
+    }
+    drawer.update(cx, |drawer, _| {
+        assert_eq!(selected(drawer), ["a.txt", "c.png"]);
+        assert_eq!(
+            names(&shown(drawer)),
+            ["z folder", "a.txt", "aa.txt", "b.txt", "c.png"]
+        );
+    });
+}

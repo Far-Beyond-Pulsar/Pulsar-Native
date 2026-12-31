@@ -57,6 +57,14 @@ pub struct GameplayInputSuppressed {
     pub passthrough: Vec<String>,
 }
 
+/// A text field of the game has the focus: what the player types is its, so
+/// gameplay actions bound to keyboard keys read released. The mouse, controllers
+/// and wheels are read as before, and scripts still hear raw key events. Whoever
+/// draws the field publishes it as a session resource while it is typed into,
+/// and the tick it is left, and removes it after.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct GameplayKeyboardTaken;
+
 /// Where the game keeps what belongs to the player and not to a save: the
 /// folder that holds the saves' folder, which is the player's data folder in a
 /// packaged game and `.pulsar` in a project. The host publishes it as a session

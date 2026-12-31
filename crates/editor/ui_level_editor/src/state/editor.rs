@@ -7,7 +7,7 @@
 //! These fields are **not** directly related to scene content; they control how
 //! the editor itself behaves and renders.
 
-use engine_backend::subsystems::render::helio_renderer::{GizmoSpace, SNAP_OFF};
+use engine_backend::subsystems::render::helio_renderer::{GizmoPivot, GizmoSpace, SNAP_OFF};
 use serde::{Deserialize, Serialize};
 
 // ── Transform Tool ─────────────────────────────────────────────────────────
@@ -60,6 +60,9 @@ pub struct EditorDomain {
     /// The axes the move and rotate handles follow
     /// (`viewport/gizmo_space`). Set with [`Self::set_gizmo_space`].
     pub gizmo_space: GizmoSpace,
+    /// Where the handles stand for several objects (`viewport/gizmo_pivot`).
+    /// Set with [`Self::set_gizmo_pivot`].
+    pub gizmo_pivot: GizmoPivot,
     /// Whether a move rests what it drags on the surface under it. Set with
     /// [`Self::set_surface_snap`].
     pub surface_snap: bool,
@@ -99,6 +102,35 @@ pub struct EditorDomain {
     /// Half the world height the viewport under the pointer shows, when its
     /// view is orthographic. Set for each pointer event a tool mode gets.
     pub view_ortho_half_height: Option<f32>,
+}
+
+/// The `viewport/gizmo_pivot` value of `pivot`.
+fn setting_of_pivot(pivot: GizmoPivot) -> &'static str {
+    match pivot {
+        GizmoPivot::Average => "average",
+        GizmoPivot::BoundsCenter => "bounds",
+        GizmoPivot::Active => "active",
+        GizmoPivot::Individual => "individual",
+    }
+}
+
+fn pivot_from_setting(value: &str) -> GizmoPivot {
+    match value {
+        "bounds" => GizmoPivot::BoundsCenter,
+        "active" => GizmoPivot::Active,
+        "individual" => GizmoPivot::Individual,
+        _ => GizmoPivot::Average,
+    }
+}
+
+/// The pivot after `pivot`, as the toolbar button steps through them.
+pub(crate) fn next_gizmo_pivot(pivot: GizmoPivot) -> GizmoPivot {
+    match pivot {
+        GizmoPivot::Average => GizmoPivot::BoundsCenter,
+        GizmoPivot::BoundsCenter => GizmoPivot::Active,
+        GizmoPivot::Active => GizmoPivot::Individual,
+        GizmoPivot::Individual => GizmoPivot::Average,
+    }
 }
 
 /// The `viewport/gizmo_space` value of `space`.
@@ -159,6 +191,13 @@ impl Default for EditorDomain {
             .unwrap_or_default();
         engine_backend::subsystems::render::helio_renderer::set_gizmo_space(gizmo_space);
 
+        let gizmo_pivot = engine_state::settings::global_config()
+            .get(engine_state::settings::NS_EDITOR, "viewport", "gizmo_pivot")
+            .ok()
+            .and_then(|value| value.as_str().ok().map(pivot_from_setting))
+            .unwrap_or_default();
+        engine_backend::subsystems::render::helio_renderer::set_gizmo_pivot(gizmo_pivot);
+
         // Zero turns a snap off; anything else is held to the setting's range.
         let snap = |key: &str, fallback: f32, low: f32, high: f32| {
             let value = setting_float(key, fallback);
@@ -179,6 +218,7 @@ impl Default for EditorDomain {
             rotation_snap: snap("rotation_snap", 15.0, 0.1, 360.0),
             scale_snap: snap("scale_snap", 0.1, 0.01, 10.0),
             gizmo_space,
+            gizmo_pivot,
             surface_snap: false,
             show_grid: true,
             feature_bloom_enabled: true,
@@ -209,6 +249,7 @@ impl EditorDomain {
             rotation_snap: self.rotation_snap,
             scale_snap: self.scale_snap,
             gizmo_space: self.gizmo_space,
+            gizmo_pivot: self.gizmo_pivot,
             surface_snap: self.surface_snap,
             show_grid: self.show_grid,
             feature_bloom_enabled: self.feature_bloom_enabled,
@@ -221,6 +262,20 @@ impl EditorDomain {
             camera_request: None,
             view_eye: self.view_eye,
             view_ortho_half_height: self.view_ortho_half_height,
+        }
+    }
+
+    /// Stand a multi-object gizmo on `pivot`, now and at the next start of
+    /// the editor.
+    pub fn set_gizmo_pivot(&mut self, pivot: GizmoPivot) {
+        self.gizmo_pivot = pivot;
+        engine_backend::subsystems::render::helio_renderer::set_gizmo_pivot(pivot);
+        if let Err(error) = engine_state::GlobalSettings::new().set_and_save(
+            "viewport",
+            "gizmo_pivot",
+            engine_state::ConfigValue::String(setting_of_pivot(pivot).into()),
+        ) {
+            tracing::warn!(%error, "Could not persist the gizmo pivot");
         }
     }
 

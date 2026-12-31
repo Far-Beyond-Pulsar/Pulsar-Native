@@ -45,6 +45,7 @@ impl EngineClass for BridgeGizmo {
             category_default_collapsed: false,
             category_order: None,
             replicated: false,
+            limits: pulsar_reflection::PropertyLimits::NONE,
             type_info,
             getter: Box::new(|c: &dyn EngineClass| {
                 Box::new(c.as_any().downcast_ref::<BridgeGizmo>().unwrap().charge)
