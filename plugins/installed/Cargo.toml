@@ -250,6 +250,10 @@ lifecycle_fixture_plugin = { path = "tests/fixtures/lifecycle_plugin" }
 # ticks, the plugin pass lists, the random world Blueprint and the render
 # parity tests.
 pulsar_game = { workspace = true }
+# The keys of an animation that is exported (tests/widget_export.rs).
+pulsar_keyframes = { workspace = true }
+# Whether this machine can encode the video of the same test.
+pulsar_movie = { workspace = true }
 winit = { workspace = true }
 # A planet that pulls (tests/integration/character.rs).
 pulsar_gravity = { workspace = true }
