@@ -434,6 +434,12 @@ pub fn set_game_version(version: &'static str) {
     crate::crash_report::set_version(version);
 }
 
+/// Say which engine the game was built with, for the same. The generated
+/// `main` calls it before [`run`].
+pub fn set_engine_version(engine: &'static str) {
+    crate::crash_report::set_engine(engine);
+}
+
 /// The game's `setup()`: registers actors and turns on scripting (the
 /// generated `game::setup`).
 pub type Setup = fn(&mut TickLoop) -> Result<(), String>;
