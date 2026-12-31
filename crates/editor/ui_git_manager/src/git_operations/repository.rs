@@ -40,10 +40,17 @@ pub fn probe_repository(path: &Path) -> Result<RepositoryProbe, git2::Error> {
     }
 }
 
+/// The commits ahead of and behind the upstream, without reading the working
+/// tree; `None` where there is no repository (blocking).
+pub fn probe_ahead_behind(path: &Path) -> Option<(usize, usize)> {
+    let repo = Repository::discover(path).ok()?;
+    Some(get_ahead_behind(&repo).unwrap_or((0, 0)))
+}
+
 /// Initialise a repository at `path` (blocking — run on background executor).
 pub fn init_repository(path: &Path) -> Result<(), git2::Error> {
     let mut options = git2::RepositoryInitOptions::new();
-    options.initial_head("main");
+    options.initial_head("main")?;
     Repository::init_opts(path, &options).map(|_| ())
 }
 
