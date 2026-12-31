@@ -50,7 +50,7 @@ pub(super) fn collect() -> Vec<Finding> {
             {
                 continue;
             }
-            let text = problem.to_string();
+            let text = resolution.explain(problem);
             out.push(
                 Finding::new(format!("plugin:{text}"), Category::Project, Severity::Error, text)
                     .detail(
