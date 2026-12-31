@@ -9,3 +9,4 @@ pub mod hex;
 pub mod index;
 pub mod outline;
 pub mod query;
+pub mod usage;
