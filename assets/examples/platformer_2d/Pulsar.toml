@@ -1,0 +1,7 @@
+# Pulsar project: 2D Platformer, a small 2D sample: collect the gems and reach the flag.
+# Open it with: cargo run --release -p pulsar_engine -- --project-path assets/examples/platformer_2d
+[project]
+name = "2D Platformer"
+version = "0.1.0"
+
+[plugins]

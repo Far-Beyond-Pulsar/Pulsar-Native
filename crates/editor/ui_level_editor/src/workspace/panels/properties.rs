@@ -4,23 +4,18 @@ use crate::state::LevelEditorState;
 use crate::ui::{ObjectHeaderSection, ObjectTypeFieldsSection, PropertiesPanel, TransformSection};
 use gpui::*;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 use ui::{
     dock::{Panel, PanelEvent},
     input::InputState,
     v_flex, ActiveTheme,
 };
 
-/// How often the panel shows the selected object's changes while a game plays.
-/// A moving object changes every frame, and showing a change rebuilds the card
-/// it is on and every view above the panel.
-const PLAY_REFRESH: Duration = Duration::from_millis(250);
-
-/// How long changes wait before they are shown. `since_shown` is the time since
-/// the last ones were, `None` for the first. Outside Play they never wait.
-fn feed_wait(playing: bool, since_shown: Option<Duration>) -> Option<Duration> {
-    let left = PLAY_REFRESH.checked_sub(since_shown?)?;
-    (playing && !left.is_zero()).then_some(left)
+/// Whether the panel stays as it is. While a game plays it shows only what the
+/// user changes: a moving object changes every frame, and showing a change
+/// rebuilds the card it is on and every view above the panel. It reads the
+/// object again once the editor is back in edit mode.
+fn held(playing: bool, user_edited: bool) -> bool {
+    playing && !user_edited
 }
 
 /// Properties Panel
@@ -47,6 +42,10 @@ pub struct PropertiesPanelWrapper {
     object_feed: Option<pulsar_world_registry::ObjectFeed>,
     /// Wakes the panel when `object_feed` queues an update.
     _object_feed_task: Option<Task<()>>,
+    /// The level's `edit_count` when the feed was last read.
+    seen_edits: u64,
+    /// The editor was in play mode when the selection pump last looked.
+    was_playing: bool,
     /// Selected object last observed by the selection pump/render pair.
     last_selected_object_id: Option<String>,
     selection_pump_started: bool,
@@ -78,6 +77,8 @@ impl PropertiesPanelWrapper {
             current_object_id: None,
             object_feed: None,
             _object_feed_task: None,
+            seen_edits: 0,
+            was_playing: false,
             last_selected_object_id: None,
             selection_pump_started: false,
             editing_property: None,
@@ -110,6 +111,13 @@ impl PropertiesPanelWrapper {
             // the panel once so `sync_sections` can remove stale content.
             if selected != this.last_selected_object_id {
                 this.last_selected_object_id = selected;
+                cx.notify();
+            }
+            // What the game changed was not shown: build the sections again
+            // from the restored world.
+            let playing = this.state.read().scene.is_play_mode();
+            if std::mem::replace(&mut this.was_playing, playing) && !playing {
+                this.current_object_id = None;
                 cx.notify();
             }
         });
@@ -234,19 +242,9 @@ impl PropertiesPanelWrapper {
                 })
             })
         };
+        self.seen_edits = self.state.read().scene.edit_count;
         self._object_feed_task = Some(cx.spawn_in(window, async move |this, cx| {
-            let mut shown: Option<Instant> = None;
             while woken.recv().await.is_ok() {
-                let Ok(playing) = this.update(cx, |this, _| this.state.read().play.pie.active)
-                else {
-                    break;
-                };
-                // The feed keeps what arrives meanwhile, so the last values
-                // are shown however long the wait.
-                if let Some(wait) = feed_wait(playing, shown.map(|at| at.elapsed())) {
-                    cx.background_executor().timer(wait).await;
-                }
-                shown = Some(Instant::now());
                 while woken.try_recv().is_ok() {}
                 if this
                     .update_in(cx, |this, window, cx| this.apply_object_updates(window, cx))
@@ -276,8 +274,26 @@ impl PropertiesPanelWrapper {
             return;
         };
         let object = feed.object();
+        let held = {
+            let state = self.state.read();
+            let edits = state.scene.edit_count;
+            let user_edited = std::mem::replace(&mut self.seen_edits, edits) != edits;
+            held(state.scene.is_play_mode(), user_edited)
+        };
+        // Taken even when held, so a long Play does not queue without end.
+        let updates = feed.take();
+        if held {
+            if updates
+                .iter()
+                .any(|update| matches!(update, ObjectUpdate::Despawned))
+            {
+                self.current_object_id = None;
+                cx.notify();
+            }
+            return;
+        }
         let mut header_changed = false;
-        for update in feed.take() {
+        for update in updates {
             let ObjectUpdate::Changed(delta) = update else {
                 // The object despawned (a full restore respawns it under the
                 // same id): rebuild the sections next frame, which follows
@@ -461,20 +477,13 @@ impl Panel for PropertiesPanelWrapper {
 
 #[cfg(test)]
 mod tests {
-    use super::{feed_wait, PLAY_REFRESH};
-    use std::time::Duration;
+    use super::held;
 
     #[test]
-    fn a_playing_game_does_not_redraw_the_properties_every_frame() {
-        let frame = Duration::from_millis(16);
-        assert_eq!(feed_wait(true, Some(frame)), Some(PLAY_REFRESH - frame));
-        assert_eq!(feed_wait(true, Some(PLAY_REFRESH)), None);
-        assert_eq!(
-            feed_wait(true, None),
-            None,
-            "the first change shows at once"
-        );
-        assert_eq!(feed_wait(false, Some(frame)), None, "edits show at once");
+    fn a_playing_game_does_not_redraw_the_properties() {
+        assert!(held(true, false));
+        assert!(!held(true, true), "the user's own edits show");
+        assert!(!held(false, false), "edit mode follows every change");
     }
 }
 

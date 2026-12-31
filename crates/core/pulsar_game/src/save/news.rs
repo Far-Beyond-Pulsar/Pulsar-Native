@@ -499,7 +499,7 @@ impl Capture {
         self.away.append(&mut news_of_level.away);
         self.spawn_serial = news_of_level.spawn_serial;
         self.frames = std::mem::take(&mut news_of_level.frames);
-        self.rules = news_of_level.rules;
+        self.rules = news_of_level.rules.clone();
         self.hear_objects(news_of_level);
         for forgotten in news.forgotten {
             let Forgotten {
