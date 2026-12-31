@@ -403,6 +403,52 @@ mod tests {
     }
 
     #[test]
+    fn a_failed_step_stops_the_start_and_leaves_what_began_to_be_dropped() {
+        let ran = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let step = |name: &'static str, fails: bool| {
+            let ran = ran.clone();
+            Box::new(move |_: &mut InitContext| {
+                ran.lock().unwrap().push(name);
+                if fails {
+                    Err(InitError::MissingContext(name))
+                } else {
+                    Ok(())
+                }
+            })
+        };
+        let (a, b, c) = (TaskId::new("a"), TaskId::new("b"), TaskId::new("c"));
+        let mut graph = InitGraph::new();
+        graph
+            .add_task(InitTask::new(a, "A", vec![], step("a", false)))
+            .unwrap();
+        graph
+            .add_task(InitTask::new(b, "B", vec![a], step("b", true)))
+            .unwrap();
+        graph
+            .add_task(InitTask::new(c, "C", vec![b], step("c", false)))
+            .unwrap();
+        let mut context = InitContext::new(ParsedArgs {
+            verbose: false,
+            project_path: None,
+            level: None,
+            skip_compatibility_notice: true,
+            uri_command: None,
+        });
+        let failed = graph.execute(&mut context);
+        assert!(
+            matches!(failed, Err(InitError::TaskFailed { .. })),
+            "{failed:?}"
+        );
+        assert_eq!(*ran.lock().unwrap(), ["a", "b"]);
+        drop(context);
+        assert_eq!(
+            std::sync::Arc::strong_count(&ran),
+            1,
+            "the steps were not dropped"
+        );
+    }
+
+    #[test]
     fn test_cycle_detection() {
         let mut graph = InitGraph::new();
 
