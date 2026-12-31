@@ -204,6 +204,21 @@ pub enum ZoneError {
     NoStore,
 }
 
+/// So much may wait for one zone; then what is outside stays where it is until
+/// that zone takes something ([`Moves::full`]). A zone that is gone for long would
+/// otherwise fill the memory and the store of the others.
+const MOST_PARCELS: usize = 4096;
+const MOST_BYTES: usize = 64 << 20;
+
+/// What waits for other zones, for people.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(crate) struct Backlog {
+    pub parcels: usize,
+    pub bytes: usize,
+    /// Zones from which something came that cannot be read.
+    pub unread: usize,
+}
+
 struct Parcel {
     number: u64,
     /// The store has it: it may be sent.
@@ -236,6 +251,12 @@ struct Other {
     is_unread: bool,
 }
 
+impl Other {
+    fn bytes(&self) -> usize {
+        self.parcels.iter().map(|parcel| parcel.bytes.len()).sum()
+    }
+}
+
 /// See the module doc.
 pub(crate) struct Moves {
     own: Own,
@@ -250,6 +271,8 @@ pub(crate) struct Moves {
     done_in_cut: usize,
     /// [`Known::came`] of each, in the cut that is on its way.
     cut: Vec<(Zone, u64)>,
+    /// [`MOST_PARCELS`], or less in a test.
+    pub most_parcels: usize,
 }
 
 impl Moves {
@@ -312,6 +335,7 @@ impl Moves {
             done: Vec::new(),
             done_in_cut: 0,
             cut: Vec::new(),
+            most_parcels: MOST_PARCELS,
         })
     }
 
@@ -581,6 +605,27 @@ impl Moves {
             self.own.may_be_anew = false;
         }
         self.own.may_be_anew || self.own.is_anew
+    }
+
+    /// The zones that so much waits for that nothing more is to go there now.
+    /// What was sent is kept whatever happens, so this is the only limit.
+    pub fn full(&self) -> BTreeSet<Zone> {
+        self.full_from(self.most_parcels, MOST_BYTES)
+    }
+
+    fn full_from(&self, parcels: usize, bytes: usize) -> BTreeSet<Zone> {
+        let full = |other: &Other| other.parcels.len() >= parcels || other.bytes() >= bytes;
+        let full = self.others.iter().filter(|(_, other)| full(other));
+        full.map(|(zone, _)| *zone).collect()
+    }
+
+    pub fn backlog(&self) -> Backlog {
+        let others = || self.others.values();
+        Backlog {
+            parcels: others().map(|other| other.parcels.len()).sum(),
+            bytes: others().map(Other::bytes).sum(),
+            unread: others().filter(|other| other.is_unread).count(),
+        }
     }
 
     /// What is on its way from here, or waits to be.
