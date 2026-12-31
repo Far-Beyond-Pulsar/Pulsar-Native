@@ -6,6 +6,7 @@ pub mod camera_flight;
 pub mod camera_ground;
 mod camera_travel;
 pub mod core;
+mod drawn_lens;
 pub mod fly_camera;
 mod gizmo_geometry;
 mod gpu_trace;
@@ -40,6 +41,7 @@ pub use core::{
     CameraInput, DiagnosticMetric, GpuProfilerAvailability, GpuProfilerData, RenderMetrics,
     RenderSpikeLogConfig,
 };
+pub use drawn_lens::DrawnLens;
 pub use fly_camera::FlyCamera;
 pub use host_parts::{RenderHostPart, RenderHostPartRegistration};
 pub(crate) use interaction::subtree as snap_subtree;
@@ -47,7 +49,7 @@ pub use pad_control::{PadAction, PadInput};
 pub use render_features::{
     DrawnFieldOfView, DrawnResolution, EditorLines, EditorLinesRegistration,
     RenderFeatureRegistration, ViewCamera, ViewFieldOfViewRegistration, ViewOverscanRegistration,
-    ViewSelectionRegistration,
+    ViewRayMap, ViewRayMapRegistration, ViewSelectionRegistration,
 };
 pub use renderer::{
     CameraSync, CaptureView, CompletedDrag, EditorCameraState, EyeView, HelioEditorMailbox,

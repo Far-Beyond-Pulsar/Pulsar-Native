@@ -996,6 +996,9 @@ pub struct HelioRenderer {
     /// view's lens sets, `PreparedFrame::fov_y`): what picking
     /// and the gizmo project with, so a click lands where the picture shows.
     drawn_fov_y: f32,
+    /// What bent the last frame's picture: picking looks through it and the
+    /// gizmo is drawn where it shows things. `None`: the picture is straight.
+    drawn_lens: Option<super::DrawnLens>,
     /// The last frame's field of view and what set it, for the viewport's
     /// statistics; `None` while the view is orthographic.
     drawn_field_of_view: Option<super::DrawnFieldOfView>,
@@ -1271,6 +1274,7 @@ impl HelioRenderer {
             travel: None,
             viewport_size: (0, 0),
             drawn_fov_y: std::f32::consts::FRAC_PI_4,
+            drawn_lens: None,
             drawn_field_of_view: None,
             metrics: Arc::new(Mutex::new(RenderMetrics::default())),
             gpu_profiler: GpuProfilerData::default(),
@@ -1850,21 +1854,6 @@ impl HelioRenderer {
         self.pending_deselect.store(true, Ordering::Release);
     }
 
-    /// The ray under view point (`norm_x`, `norm_y`) (0..1 from the top
-    /// left) from the camera's eye, world frame: zero when degenerate.
-    fn pointer_ray(&self, norm_x: f32, norm_y: f32) -> (DVec3, DVec3) {
-        let (width, height) = self.viewport_size;
-        let aspect = width.max(1) as f32 / height.max(1) as f32;
-        let (forward, right, up) = self.camera_basis();
-        let tan = (self.drawn_fov_y * 0.5).tan();
-        let x = norm_x.clamp(0.0, 1.0) * 2.0 - 1.0;
-        let y = 1.0 - norm_y.clamp(0.0, 1.0) * 2.0;
-        let direction = (forward + right * x * aspect * tan + up * y * tan)
-            .normalize_or_zero()
-            .as_dvec3();
-        (self.cam.position, direction)
-    }
-
     pub fn get_scene_db_selected_id(&self) -> Option<String> {
         self.scene_store.read_traced().world.selected_id()
     }
@@ -2018,28 +2007,49 @@ impl HelioRenderer {
 
     /// A world-space ray from normalized viewport coordinates: from the
     /// camera, along its basis through the pixel, with the field of view the
-    /// last frame drew with (a lens may set it). No matrix holds the camera's
+    /// last frame drew with and through its lens, so it hits what the picture
+    /// shows there. No matrix holds the camera's
     /// position: on a planet an f32 one is off by metres.
     fn build_pick_ray(&self, norm_x: f32, norm_y: f32) -> (DVec3, Vec3) {
+        let shown = Vec2::new(norm_x, norm_y);
+        let seen = self
+            .drawn_lens
+            .as_ref()
+            .map_or(shown, |lens| lens.seen_at(shown));
+        let view = self.lens_view();
+        let across = (seen * 2.0 - 1.0) * view.half;
+        let offset = view.right * across.x - view.up * across.y;
+        if view.orthographic {
+            // Parallel rays: each pixel's ray starts on the image plane.
+            return (view.eye + offset.as_dvec3(), view.forward);
+        }
+        (view.eye, (view.forward + offset).normalize_or_zero())
+    }
+
+    /// The straight view the last frame's lens looks through.
+    fn lens_view(&self) -> super::drawn_lens::LensView {
         let (width, height) = self.viewport_size;
         let aspect = width.max(1) as f32 / height.max(1) as f32;
-        let tan = (self.drawn_fov_y * 0.5).tan();
         let (forward, right, up) = self.camera_basis();
-        if self.active_view.is_orthographic() {
-            // Parallel rays: each pixel's ray starts on the image plane.
-            let half_height = self.ortho_half_height();
-            let offset = right * ((norm_x * 2.0 - 1.0) * half_height * aspect)
-                + up * ((1.0 - norm_y * 2.0) * half_height);
-            return (self.view_eye() + offset.as_dvec3(), forward);
+        let orthographic = self.active_view.is_orthographic();
+        let half_height = if orthographic {
+            self.ortho_half_height()
+        } else {
+            (self.drawn_fov_y * 0.5).tan()
+        };
+        super::drawn_lens::LensView {
+            eye: self.view_eye(),
+            forward,
+            right,
+            up,
+            half: Vec2::new(half_height * aspect, half_height),
+            orthographic,
         }
-        let direction = forward
-            + right * ((norm_x * 2.0 - 1.0) * tan * aspect)
-            + up * ((1.0 - norm_y * 2.0) * tan);
-        (self.cam.position, direction.normalize_or_zero())
     }
 
     /// Where a world-space point is in the viewport, as normalized
-    /// coordinates (the inverse of the pick ray); `None` behind the camera.
+    /// coordinates (the inverse of the pick ray); `None` behind the camera or
+    /// where the view's lens does not show it.
     pub fn project_world_point(&self, point: DVec3) -> Option<[f32; 2]> {
         let (width, height) = self.viewport_size;
         let aspect = width.max(1) as f32 / height.max(1) as f32;
@@ -2059,7 +2069,11 @@ impl HelioRenderer {
             )
         };
         let seen = drawn_view_of(&camera, [width, height]).project(point);
-        seen.in_front.then(|| seen.position.to_array())
+        let shown = match &self.drawn_lens {
+            Some(lens) if seen.in_front => lens.shown_at(seen.position)?,
+            _ => seen.position,
+        };
+        seen.in_front.then(|| shown.to_array())
     }
 
     /// The point of the first object under a normalized viewport pixel;
@@ -2339,6 +2353,7 @@ impl HelioRenderer {
             },
             right,
             up,
+            lens: self.drawn_lens.clone(),
         }
     }
 
@@ -2356,6 +2371,7 @@ impl HelioRenderer {
                 10_000.0f32.max(4.0 * ortho_depth_range(half_height_for_range)),
             );
             inner.interaction.set_orthographic(ortho);
+            inner.interaction.set_lens(self.drawn_lens.clone());
         }
     }
 
@@ -2937,9 +2953,32 @@ mod pivot_distance_tests {
             "{}",
             angle.to_degrees()
         );
-        // And a click's ray is the pointer's ray (the one the lens's own picking uses).
-        let (_, click) = narrow.build_pick_ray(0.9, 0.2);
-        let (_, pointer) = narrow.pointer_ray(0.9, 0.2);
-        assert!(click.as_dvec3().angle_between(pointer) < 1e-5);
+    }
+
+    /// A fisheye's click hits what the fisheye shows there, and a world point
+    /// is reported where the fisheye shows it, in both projections.
+    #[test]
+    fn a_click_looks_through_the_lens_the_frame_drew_with() {
+        for kind in [ViewKind::Perspective, ViewKind::Side] {
+            let mut bent = renderer();
+            bent.editor_mailbox().set_view_kind(kind);
+            bent.apply_view_kind();
+            bent.viewport_size = (1600, 900);
+            let straight = bent.build_pick_ray(0.8, 0.3);
+            bent.drawn_lens = Some(crate::subsystems::render::DrawnLens {
+                map: Arc::new(|[x, y]| [0.5 + (x - 0.5) * 1.25, 0.5 + (y - 0.5) * 1.25]),
+                overscan: 1.25,
+            });
+            // The lens shows at 0.74, 0.34 what the straight picture has at 0.8, 0.3.
+            let through = bent.build_pick_ray(0.74, 0.34);
+            assert!((through.0 - straight.0).length() < 1e-3, "{kind:?}");
+            assert!(through.1.angle_between(straight.1) < 1e-3, "{kind:?}");
+            let point = through.0 + through.1.as_dvec3() * 50.0;
+            let shown = bent.project_world_point(point).expect("in front");
+            assert!(
+                (Vec2::from_array(shown) - Vec2::new(0.74, 0.34)).length() < 1e-3,
+                "{kind:?}: {shown:?}"
+            );
+        }
     }
 }

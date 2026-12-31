@@ -65,7 +65,7 @@ impl SceneInteraction {
                 };
                 corners
                     .into_iter()
-                    .all(|corner| self.view.project(corner).is_some_and(inside))
+                    .all(|corner| self.shown(corner).is_some_and(inside))
                     .then(|| (id.0.clone(), entity))
             })
             .collect();
@@ -98,7 +98,7 @@ impl SceneInteraction {
 
     /// The screen rectangle's four sides and the eye's plane, in the local space of `transform`.
     fn selection_volume(&self, a: Vec2, b: Vec2, transform: TransformValue) -> SelectionVolume {
-        let (lo, hi) = (a.min(b), a.max(b));
+        let (lo, hi) = self.seen_box(a.min(b), a.max(b));
         let (left, right) = (2.0 * lo.x - 1.0, 2.0 * hi.x - 1.0);
         let (bottom, top) = (1.0 - 2.0 * hi.y, 1.0 - 2.0 * lo.y);
         let row = |i| self.view.matrix.row(i);
@@ -123,6 +123,28 @@ impl SceneInteraction {
             Vec3::ZERO
         };
         SelectionVolume::new(planes.to_vec(), eye)
+    }
+
+    /// The box of the straight picture that holds what the lens shows on the
+    /// sides of the box from `lo` to `hi`.
+    fn seen_box(&self, lo: Vec2, hi: Vec2) -> (Vec2, Vec2) {
+        const STEPS: u8 = 8;
+        let Some(lens) = &self.lens else {
+            return (lo, hi);
+        };
+        let sides = (0..=STEPS).flat_map(|step| {
+            let at = lo.lerp(hi, f32::from(step) / f32::from(STEPS));
+            [
+                Vec2::new(at.x, lo.y),
+                Vec2::new(at.x, hi.y),
+                Vec2::new(lo.x, at.y),
+                Vec2::new(hi.x, at.y),
+            ]
+        });
+        sides.map(|at| lens.seen_at(at)).fold(
+            (Vec2::splat(f32::MAX), Vec2::splat(f32::MIN)),
+            |(least, most), at| (least.min(at), most.max(at)),
+        )
     }
 
     /// The object a ray from `origin` (world) along `direction` hits first. Waits for geometry

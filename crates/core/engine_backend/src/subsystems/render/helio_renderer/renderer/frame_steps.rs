@@ -201,6 +201,7 @@ impl HelioRenderer {
         // drew with; picking and the gizmo project with that one.
         self.drawn_fov_y = prepared.fov_y.unwrap_or(lens.fov_y);
         self.drawn_field_of_view = prepared.field_of_view;
+        self.drawn_lens = prepared.lens.clone();
         prepared
     }
 
@@ -219,13 +220,27 @@ impl HelioRenderer {
         };
         // Before the gizmo, which draws over it.
         self.draw_tool_overlay(inner);
-        if self.capture_view.hide_gizmos {
-            return;
+        if !self.capture_view.hide_gizmos {
+            profiling::profile_scope!("helio_draw_gizmo");
+            inner
+                .interaction
+                .draw_gizmo(&mut inner.scene.renderer, &store.world);
         }
-        profiling::profile_scope!("helio_draw_gizmo");
+        self.follow_lens(inner);
+    }
+
+    /// Put what was just drawn over the finished picture where the frame's
+    /// lens shows the scene under it.
+    fn follow_lens(&self, inner: &mut HelioInner) {
+        let Some(lens) = &self.drawn_lens else {
+            return;
+        };
+        profiling::profile_scope!("helio_overlay_follows_lens");
+        let view = self.lens_view();
         inner
-            .interaction
-            .draw_gizmo(&mut inner.scene.renderer, &store.world);
+            .scene
+            .renderer
+            .debug_move_vertices(|position| lens.over_picture(position, &view));
     }
 
     /// Draw the tool's overlay with this frame's camera: what the scene hides

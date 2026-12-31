@@ -15,7 +15,7 @@ pub use helio_frame_api::editor_markers::EditorMarker;
 pub use helio_renderer::camera_flight;
 pub use helio_renderer::{
     altitude_speed_scale, flight_freedom, AnimatedContentRegistration, CameraGround, CameraInput,
-    CameraSync, CaptureView, DeviceOwner, DrawnFieldOfView, DrawnResolution, EditorCameraState,
+    CameraSync, CaptureView, DeviceOwner, DrawnFieldOfView, DrawnLens, DrawnResolution, EditorCameraState,
     EditorLines, EditorLinesRegistration, EyeView, FlyCamera, FrameCrop, FrameProjection,
     FrameView, GpuProfilerAvailability, GpuProfilerData, HelioEditorMailbox, HelioRenderer,
     OverlayDepth, OverlayLabel, OverlayLine, OverlayPoint, OverlayTriangle, PadAction, PadInput,
@@ -23,7 +23,7 @@ pub use helio_renderer::{
     RenderFeatureRegistration, RenderMetrics, RenderSpikeLogConfig, SceneRenderer,
     SceneRendererOptions, StaticDragWarning, ToolOverlay, ToolRay, ViewCamera,
     ViewFieldOfViewRegistration, ViewKind, ViewOverscanRegistration, ViewPayload,
-    ViewSelectionRegistration, ViewWindow, ViewportDebugLegend, ViewportDebugView, ViewportEdit,
+    ViewRayMap, ViewRayMapRegistration, ViewSelectionRegistration, ViewWindow, ViewportDebugLegend, ViewportDebugView, ViewportEdit,
     CAMERA_PIVOT_DISTANCE,
 };
 // pub use native_texture::{NativeTextureHandle, SharedTextureInfo, TextureFormat};
