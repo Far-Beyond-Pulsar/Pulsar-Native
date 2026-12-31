@@ -42,6 +42,7 @@ mod integration {
     mod plugin_locales;
     mod random_world_blueprint;
     mod raycast_blueprint;
+    mod sample_games;
     mod save_game;
     mod scripting_plugins;
     mod server_build;

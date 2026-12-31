@@ -30,6 +30,8 @@ const GENERATED_DIRS: &[(&str, &str)] = &[
     (".pulsar", "build"),
     // The fetched packages, shown under `plugins/`: indexed once, there.
     (".pulsar", "packages"),
+    // Copies of the whole project made before an engine upgrade.
+    (".pulsar", "backups"),
 ];
 
 /// Whether `dir` is a directory a project manifest leaves out: one of

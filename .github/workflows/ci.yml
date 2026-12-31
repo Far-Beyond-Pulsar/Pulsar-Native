@@ -126,6 +126,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: cargo deny check bans sources
 
+      - name: Licence policy
+        if: ${{ !cancelled() }}
+        run: python3 -I scripts/third-party-notices.py --check
+
       # Check for stray TODO comments without issue reference
       - name: todo comment check
         if: ${{ !cancelled() }}

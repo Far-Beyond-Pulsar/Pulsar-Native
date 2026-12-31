@@ -58,13 +58,47 @@ run_result() {
     --jq '.workflow_runs[0] | if . == null then "none" else .conclusion // .status end'
 }
 
-# CI has no run for a commit that only touches documents. The release workflow always has one.
+# Whether a changed file is one that ci.yml does not run for. The same list as paths-ignore there.
+ignored_by_ci() {
+  case "$1" in
+    *.md | docs | docs/* | .github/FUNDING.yml) return 0 ;;
+    */*) return 1 ;;
+    LICENSE*) return 0 ;;
+    *) return 1 ;;
+  esac
+}
+
+# require_tested_code <commit>: a commit without a CI run differs only in files CI ignores from the last
+# commit before it that CI passed. A run of a pull request does not count: it tests a merge, on Linux only.
+require_tested_code() {
+  local passed candidate base="" changed file
+  passed="$(gh api 'repos/{owner}/{repo}/actions/workflows/ci.yml/runs?status=success&per_page=100' \
+    --jq '.workflow_runs[] | select(.event != "pull_request") | .head_sha')"
+  for candidate in $(git rev-list --first-parent "$1"); do
+    if grep -qx "$candidate" <<< "$passed"; then
+      base="$candidate"
+      break
+    fi
+  done
+  [ -n "$base" ] || die "CI has not run on staging, and no commit before it has passed CI"
+  changed="$(git diff --name-only --no-renames --ignore-submodules=none "$base" "$1")"
+  while IFS= read -r file; do
+    [ -z "$file" ] || ignored_by_ci "$file" \
+      || die "CI has not run on staging, and $file changed since ${base:0:9}, the last commit that passed it"
+  done <<< "$changed"
+}
+
+# CI has no run for a commit that only touches files it ignores. The release workflow always has one.
 require_passed() {
   local release ci
   release="$(run_result release.yml "$1")"
   ci="$(run_result ci.yml "$1")"
   [ "$release" = success ] || die "the release checks and packages of staging have not passed: $release"
-  [ "$ci" = success ] || [ "$ci" = none ] || die "CI on staging has not passed: $ci"
+  case "$ci" in
+    success) ;;
+    none) require_tested_code "$1" ;;
+    *) die "CI on staging has not passed: $ci" ;;
+  esac
 }
 
 push() {

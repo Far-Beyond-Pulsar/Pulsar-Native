@@ -41,6 +41,7 @@ use engine_backend::scene::{
 use helio_component::components::{
     camera_on_object, highest_priority_camera, CameraRig, ResolvedProjection, SelectedCamera,
 };
+use pulsar_scene_model::camera_cuts;
 use pulsar_scene_model::motion::Stance;
 use pulsar_scenedb::{Entity, World};
 
@@ -98,6 +99,7 @@ fn render_camera(
             component: None,
         }),
         blend: Default::default(),
+        cuts: 0,
         // A camera on a ship stands in the ship's frame and sees the sea: only
         // a passage into other content restricts a view (`FreeCam::fly`).
         coordinate_space: None,
@@ -198,7 +200,7 @@ pub fn camera_for_frame_turned(
 ) -> Option<RenderCamera> {
     pushed
         .or_else(|| select_world_camera_turned(store, &view.into(), turn))
-        .map(|camera| modified(&store.world, camera))
+        .map(|camera| modified(&store.world, with_cuts(&store.world, camera)))
 }
 
 /// `camera` with the plugins' view modifiers applied (`view_modifier`): what is
@@ -230,6 +232,15 @@ pub fn select_world_camera(
     view: impl Into<PlayerView>,
 ) -> Option<RenderCamera> {
     select_world_camera_turned(store, &view.into(), None)
+        .map(|camera| with_cuts(&store.world, camera))
+}
+
+/// `camera` as chosen now, with the cuts asked for so far.
+fn with_cuts(world: &World, camera: RenderCamera) -> RenderCamera {
+    RenderCamera {
+        cuts: camera_cuts::count(world),
+        ..camera
+    }
 }
 
 fn select_world_camera_turned(

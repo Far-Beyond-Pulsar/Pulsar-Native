@@ -50,10 +50,10 @@ pub struct StreamedCells {
     pub(super) frames: Vec<Frame>,
     /// The names of the level's layers ([`super::layers`]), in order.
     pub(super) layers: Vec<String>,
-    /// The units with objects a save speaks of, in order: they come in for the
-    /// save to be put back ([`super::LevelStreaming::bring_what_is_kept`]).
-    /// With each, whether only its layer may take it out again.
-    pub(super) kept: Vec<(usize, bool)>,
+    /// The units with objects a save speaks of whose layer may be off, in
+    /// order: they come in for the save to be put back
+    /// ([`super::LevelStreaming::bring_what_is_kept`]).
+    pub(super) kept: Vec<usize>,
     /// Objects that play destroyed before: see [`StreamedCells::without`].
     pub(super) gone: HashSet<String>,
     pub(super) cells: Vec<Cell>,
@@ -192,18 +192,6 @@ impl PreparedLevelFile {
     /// `kept`, but for the folders there, which stay without what is in them.
     /// Decodes every component: for the worker that prepared it.
     pub fn split_for_streaming(&mut self, kept: &HashSet<String>) -> Option<StreamedCells> {
-        self.split_for_save(kept, &HashSet::new())
-    }
-
-    /// [`split_for_streaming`](Self::split_for_streaming) for a level that goes on
-    /// from a save, which speaks of the objects `saved`. They are in the world
-    /// when it is put back ([`super::LevelStreaming::bring_what_is_kept`]) and
-    /// leave later like anything else that play changed.
-    pub fn split_for_save(
-        &mut self,
-        kept: &HashSet<String>,
-        saved: &HashSet<String>,
-    ) -> Option<StreamedCells> {
         profiling::profile_scope!("level_streaming::split");
         let sizes = Sizes::of(&self.file.world_settings);
         let has_layers = || self.file.objects.iter().any(|it| layer_of(it).is_some());
@@ -237,7 +225,7 @@ impl PreparedLevelFile {
         tree.by_distance = sizes.is_some();
         // Before anything is kept: a saved game gets the sizes of a new one.
         let settings = sizes.map_or(StreamingSettings::DEFAULT, |sizes| sizes.settle(&tree));
-        tree.keep_for_save(&self.file, kept, saved);
+        tree.keep_for_save(&self.file, kept);
         let units = tree.group(&self.file, settings).units;
         // What an author asks first: why is this level still whole?
         tracing::info!(
@@ -254,13 +242,12 @@ impl PreparedLevelFile {
         let file = Arc::make_mut(&mut self.file);
         note_reaches(file, read);
         let mut cells = take_units(file, tree, units, settings);
-        let units = |ids: &HashSet<String>| -> BTreeSet<usize> {
-            let units = ids.iter().filter_map(|id| cells.unit_of.get(id));
-            units.copied().collect()
-        };
-        let (stay, begin) = (units(kept), units(saved));
-        let all = stay.union(&begin);
-        cells.kept = all.map(|unit| (*unit, stay.contains(unit))).collect();
+        if !cells.layers.is_empty() {
+            let kept = kept.iter().filter_map(|id| cells.unit_of.get(id).copied());
+            cells.kept = kept.collect();
+            cells.kept.sort_unstable();
+            cells.kept.dedup();
+        }
         Some(cells)
     }
 }

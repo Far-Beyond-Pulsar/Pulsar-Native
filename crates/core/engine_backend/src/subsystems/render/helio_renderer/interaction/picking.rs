@@ -296,6 +296,26 @@ impl SceneInteraction {
         direction: Vec3,
         ignore_id: Option<&str>,
     ) -> PickQuery {
+        self.placement_query_without(world, origin, direction, &|entity| {
+            let mut current = ignore_id.map(|_| entity);
+            while let Some(candidate) = current {
+                if world.stable_id_of(candidate) == ignore_id {
+                    return true;
+                }
+                current = world.parent_of(candidate);
+            }
+            false
+        })
+    }
+
+    /// [`Self::placement_query`] through the objects `ignored` accepts.
+    pub(crate) fn placement_query_without(
+        &self,
+        world: &World,
+        origin: DVec3,
+        direction: Vec3,
+        ignored: &dyn Fn(Entity) -> bool,
+    ) -> PickQuery {
         let direction = direction.normalize_or_zero();
         if direction == Vec3::ZERO {
             return PickQuery::default();
@@ -304,16 +324,7 @@ impl SceneInteraction {
         let candidates = world
             .query::<&StableId>()
             .filter_map(|(entity, _id)| {
-                if ignore_id.is_some_and(|ignored| {
-                    let mut current = Some(entity);
-                    while let Some(candidate) = current {
-                        if world.stable_id_of(candidate) == Some(ignored) {
-                            return true;
-                        }
-                        current = world.parent_of(candidate);
-                    }
-                    false
-                }) {
+                if ignored(entity) {
                     return None;
                 }
                 if !world.is_shown(entity) {
