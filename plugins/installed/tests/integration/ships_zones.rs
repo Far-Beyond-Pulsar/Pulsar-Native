@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 
 use engine_backend::scene::hierarchy_transform::{to_matrix, world_transform_of};
 use engine_backend::scene::lock::SceneLockExt as _;
-use engine_backend::scene::SceneWorldExt as _;
+use engine_backend::scene::{SceneWorldExt as _, SpawnObject, Transform};
 use glam::DVec3;
 use installed_plugins as _;
 use pulsar_class::replication::Copied;
@@ -324,4 +324,27 @@ fn a_player_aboard_goes_with_the_ship_and_stands_where_they_stood() {
     assert!(crew(&games[WEST]).is_none());
     assert!(shown.is_some_and(|at| at.y < DECK + 1.0), "{shown:?}");
     assert!(farthest < STEADY, "it moves {farthest} m in the ship");
+
+    // What is made under something while the game runs is under it there too.
+    let hat = {
+        let world = &mut games[EAST].scene_store.write_traced().world;
+        let object = SpawnObject::new("hat").with_id("hat");
+        let hat = world.spawn_object(object).expect("a new id");
+        let cargo = world.entity_for("cargo");
+        world.reparent(hat, cargo).expect("no cycle");
+        let mut transform = world.get_mut::<Transform>(hat).expect("it is");
+        transform.get_mut().position = [0.0, 0.5, 0.0];
+        hat
+    };
+    games[EAST].replicate(hat);
+    until(&mut games, "the player sees it on the cargo", |games| {
+        assert!(gateway.step());
+        let world = &games[PLAYER].scene_store.read_traced().world;
+        let Some(hat) = world.entity_for("hat") else {
+            return false;
+        };
+        let place = world.get::<Transform>(hat).map(|at| at.load().position);
+        let above = world.parent_of(hat).and_then(|it| world.stable_id_of(it));
+        above == Some("cargo") && place.is_some_and(|[_, y, _]| (y - 0.5).abs() < 0.01)
+    });
 }
