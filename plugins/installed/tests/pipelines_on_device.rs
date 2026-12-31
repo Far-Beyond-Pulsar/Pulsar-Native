@@ -85,7 +85,7 @@ fn device(ray_queries: bool) -> Option<(Arc<wgpu::Device>, Arc<wgpu::Queue>)> {
     println!("on {:?}", adapter.get_info());
     let mut features = adapter.features();
     if !ray_queries {
-        features -= wgpu::Features::EXPERIMENTAL_RAY_QUERY;
+        features.remove(wgpu::Features::EXPERIMENTAL_RAY_QUERY);
     }
     let (device, queue) = pollster::block_on(adapter.request_device(&wgpu::DeviceDescriptor {
         required_features: helio::required_wgpu_features(features),
