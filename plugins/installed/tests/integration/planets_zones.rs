@@ -30,11 +30,11 @@ use crate::common::shared_world::Shared;
 
 const WEST: usize = 0;
 const EAST: usize = 1;
-const PLANET: &str = "planet";
-const RADIUS: f64 = 2000.0;
+pub(super) const PLANET: &str = "planet";
+pub(super) const RADIUS: f64 = 2000.0;
 const AT: [f64; 3] = [10_000.0, 0.0, 0.0];
 
-fn on_planet(world: &World, thing: Entity) -> Option<DVec3> {
+pub(super) fn on_planet(world: &World, thing: Entity) -> Option<DVec3> {
     let there = convert(
         world,
         place_of(world, thing)?,
@@ -66,7 +66,10 @@ fn place(game: &TickLoop, what: &str) -> Option<DVec3> {
 
 fn put(game: &TickLoop, what: &str, at: DVec3) {
     let world = &game.scene_store.read_traced().world;
-    let thing = find(world, what).expect("it is here");
+    put_on_planet(world, find(world, what).expect("it is here"), at);
+}
+
+pub(super) fn put_on_planet(world: &World, thing: Entity, at: DVec3) {
     let frame = frame_key(PLANET);
     let there = convert(world, Place { frame, at }, LEVEL_FRAME, frame_time(world));
     let mut transform = world.get::<Transform>(thing).expect("a place").load();
@@ -74,8 +77,20 @@ fn put(game: &TickLoop, what: &str, at: DVec3) {
     write_transforms(world, &[(thing, transform)]);
 }
 
+/// The planet flies `speed` metres a second from now on, and turns.
+pub(super) fn start_planet(game: &TickLoop, speed: f64) {
+    let world = &mut game.scene_store.write_traced().world;
+    let planet = frame_of(world, frame_key(PLANET)).expect("a planet");
+    let pose = FramePose {
+        velocity: DVec3::new(speed, 0.0, 0.0),
+        spin: DVec3::new(0.0, 0.05, 0.0),
+        ..pose_of(world, planet).expect("somewhere")
+    };
+    set_pose(world, planet, pose).expect("it flies");
+}
+
 /// Up there, `east` metres from the cut and `z` along it, `above` the ground.
-fn up(east: f64, z: f64, above: f64) -> DVec3 {
+pub(super) fn up(east: f64, z: f64, above: f64) -> DVec3 {
     DVec3::new(east, (RADIUS * RADIUS - east * east - z * z).sqrt(), z).normalize()
         * (RADIUS + above)
 }
@@ -111,11 +126,20 @@ fn planet_level(root: &std::path::Path) {
         "class_name": "CharacterControllerComponent", "enabled": true, "data": {}
     }]);
     let graph = Graph::default().blueprint(&[], &["pulsar.PlayerCharacter"]);
+    write_planet(root, &graph, parts);
+    // Compiles the class.
+    let out = tempfile::tempdir().expect("a folder");
+    package_loose(root, out.path());
+}
+
+/// A project with a planet, a crate on it, and players whose characters are
+/// `graph` with `parts`.
+pub(super) fn write_planet(root: &std::path::Path, graph: &Value, parts: Value) {
     let id = "9e000000-0000-4000-8000-000000000020";
-    write_class(root, "Walker", id, &graph, parts);
+    write_class(root, "Runner", id, graph, parts);
     let start = DVec3::from(AT) + up(-8.0, 3.0, 1.2);
     let settings = json!({
-        "player_character_blueprint": "classes/Walker.class/graph_save.json",
+        "player_character_blueprint": "classes/Runner.class/graph_save.json",
         "player_start": start.to_array(),
     });
     let placed = |id: &str, at: [f64; 3], props: Value| {
@@ -146,9 +170,6 @@ fn planet_level(root: &std::path::Path) {
     );
     let project = r#"{ "startup_level": "scene/a.level", "levels": [] }"#;
     write(&root.join("Pulsar/project.json"), project);
-    // Compiles the class.
-    let out = tempfile::tempdir().expect("a folder");
-    package_loose(root, out.path());
 }
 
 #[test]
@@ -180,16 +201,7 @@ fn goes_from_server_to_server(speed: f64) {
         things.iter().all(|it| place(&games[WEST], it).is_some())
     });
 
-    {
-        let world = &mut games[WEST].scene_store.write_traced().world;
-        let planet = frame_of(world, frame_key(PLANET)).expect("a planet");
-        let pose = FramePose {
-            velocity: DVec3::new(speed, 0.0, 0.0),
-            spin: DVec3::new(0.0, 0.05, 0.0),
-            ..pose_of(world, planet).expect("somewhere")
-        };
-        set_pose(world, planet, pose).expect("it flies");
-    }
+    start_planet(&games[WEST], speed);
     // They stay where they are for a second, whoever has them.
     let mut stay = |games: &mut Vec<TickLoop>, zone: Option<usize>, what: &str| {
         let moment = Instant::now();

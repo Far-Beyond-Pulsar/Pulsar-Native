@@ -91,6 +91,11 @@ not (
 # by name so the cause is visible instead of an opaque cancelled job.
 slow-timeout = { period = "60s", terminate-after = 10, grace-period = "10s" }
 
+# The results of a run, at target/nextest/ci/junit.xml. run-info.json beside it says what produced them
+# (scripts/run-tests.sh writes it).
+[profile.ci.junit]
+path = "junit.xml"
+
 # These follow something through a world that is built while it moves, by the
 # clock, and fail when other tests take the machine from them: run each alone.
 [[profile.ci.overrides]]
@@ -120,6 +125,7 @@ package(installed_plugins) & (
     binary(movie_render)
     | (binary(lightning) & test(=lightning_lights_the_clouds_and_the_ground))
     | binary(pipelines_on_device)
+    | binary(plugin_settings_rebuild)
 )
 """
 threads-required = "num-test-threads"

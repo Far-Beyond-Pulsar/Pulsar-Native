@@ -12,6 +12,8 @@ mod mcp;
 mod picker;
 pub mod preload;
 mod screen;
+#[cfg(test)]
+mod selection_tests;
 pub mod utils;
 
 pub use components::sync_badge::sync_badge;

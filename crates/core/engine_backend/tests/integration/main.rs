@@ -8,4 +8,5 @@ mod streaming_sizes;
 mod texture_resize;
 mod textures_settle;
 mod transform_motion_gate;
+mod viewport_recreation;
 mod world_store_regressions;

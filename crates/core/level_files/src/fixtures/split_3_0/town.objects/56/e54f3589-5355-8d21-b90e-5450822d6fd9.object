@@ -1,0 +1,48 @@
+{
+  "descriptor": {
+    "classes": [
+      "Lamp"
+    ],
+    "id": "e54f3589-5355-8d21-b90e-5450822d6fd9",
+    "name": "Lamp",
+    "names": [
+      "d53bffab-7d1f-83af-b169-0194dbeb93ea"
+    ],
+    "object_type": "Empty",
+    "order": "0002",
+    "transform": {
+      "position": [
+        1.0,
+        0.1,
+        -3.5
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "components": [
+    {
+      "class_name": "Lamp",
+      "data": {
+        "label": "Inn",
+        "lights": [
+          "d53bffab-7d1f-83af-b169-0194dbeb93ea"
+        ]
+      },
+      "enabled": true
+    }
+  ],
+  "object": {
+    "locked": false,
+    "props": {},
+    "visible": true
+  }
+}
