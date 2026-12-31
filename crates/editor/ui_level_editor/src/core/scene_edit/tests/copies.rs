@@ -191,3 +191,44 @@ fn a_renamed_object_is_still_named_by_what_named_it() {
     rename(&mut state, &post, "Lamp");
     assert_eq!(joined_to(&state.scene.world(), &gate), post);
 }
+
+#[test]
+fn a_component_says_what_it_refers_to_and_does_not_have() {
+    use super::super::components::link_problems;
+
+    let mut state = LevelEditorState::new();
+    add(&mut state, "Post", None);
+    let gate = add(&mut state, "Gate", None);
+    join(&mut state, &gate, "Post");
+    let joint = |state: &LevelEditorState| {
+        let world = state.scene.world();
+        let object = world.entity_for(&gate).unwrap();
+        let index = attachments::instances(&world, object)
+            .into_iter()
+            .position(|instance| {
+                attachments::meta(&world, instance)
+                    .is_some_and(|meta| meta.class_name == "Joint2DComponent")
+            })
+            .unwrap();
+        link_problems(&world, &gate, "Joint2DComponent", index)
+    };
+    // The joint was attached alone, without the body it needs.
+    assert_eq!(
+        joint(&state),
+        ["Needs a RigidBody2DComponent on this object."]
+    );
+    {
+        let mut world = state.scene.world_mut();
+        let object = world.entity_for(&gate).unwrap();
+        let body = installed_plugins::physics2d_plugin::RigidBody2DComponent::default();
+        pulsar_world_registry::instances::attach_value(&mut world, object, body).unwrap();
+    }
+    assert_eq!(joint(&state), Vec::<String>::new());
+
+    join(&mut state, &gate, "Nothing");
+    let world = state.scene.world();
+    let object = world.entity_for(&gate).unwrap();
+    let last = attachments::instances(&world, object).len() - 1;
+    assert!(link_problems(&world, &gate, "Joint2DComponent", last)
+        .contains(&"No object is named \"Nothing\".".to_string()));
+}
