@@ -111,7 +111,10 @@ pub struct TickLoop {
     pub(crate) play_content: crate::play_content::PlayContent,
     /// The player's head while a headset shows the game; set by its host (see
     /// [`head_view`](Self::head_view)).
-    head_view: crate::head_view::HeadView,
+    head_view: crate::host_view::HostView,
+    /// The free camera, or one pushed to the window; set by the host (see
+    /// [`free_view`](Self::free_view)).
+    free_view: crate::host_view::HostView,
     /// Set by [`run_with_windows`][Self::run_with_windows]; game code can
     /// clone this to open/close/configure windows from actors and systems.
     #[cfg(feature = "client")]
@@ -318,7 +321,8 @@ impl TickLoop {
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
             play_content: Default::default(),
-            head_view: crate::head_view::HeadView::new(),
+            head_view: crate::host_view::HostView::new(),
+            free_view: crate::host_view::HostView::new(),
             #[cfg(feature = "client")]
             window_manager: None,
             clock: Clock::new(max_delta),
@@ -416,7 +420,8 @@ impl TickLoop {
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
             play_content: Default::default(),
-            head_view: crate::head_view::HeadView::new(),
+            head_view: crate::host_view::HostView::new(),
+            free_view: crate::host_view::HostView::new(),
             #[cfg(feature = "client")]
             window_manager: None,
             clock: Clock::new(max_delta),
@@ -610,8 +615,15 @@ impl TickLoop {
 
     /// Where a player in a headset looks from. Clone it before the loop moves
     /// to its thread: the headset's host sets it each frame.
-    pub fn head_view(&self) -> crate::head_view::HeadView {
+    pub fn head_view(&self) -> crate::host_view::HostView {
         self.head_view.clone()
+    }
+
+    /// Where the camera is that shows a world without one, and that a player
+    /// flies. Clone it before the loop moves to its thread: every host that
+    /// draws through a free camera sets it.
+    pub fn free_view(&self) -> crate::host_view::HostView {
+        self.free_view.clone()
     }
 
     /// What the script phase did so far (instances started, objects
