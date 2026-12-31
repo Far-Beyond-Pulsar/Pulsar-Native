@@ -61,14 +61,17 @@ fn snippets(sources: &[PathBuf]) -> Vec<Snippet> {
         .filter_map(|path| Some((path, std::fs::read_to_string(path).ok()?)))
         .collect();
     let mut constants = BTreeMap::new();
-    for (_, text) in &texts {
+    let mut constants_of = BTreeMap::new();
+    for (path, text) in &texts {
         for declaration in text.split("const ").skip(1) {
             let Some((name, rest)) = declaration.split_once(": &str =") else {
                 continue;
             };
             if let Some(value) = rest.trim_start().strip_prefix('"') {
                 if let Some((value, _)) = value.split_once('"') {
-                    constants.insert(name.trim().to_string(), value.to_string());
+                    let name = name.trim().to_string();
+                    constants_of.insert((*path, name.clone()), value.to_string());
+                    constants.insert(name, value.to_string());
                 }
             }
         }
@@ -82,10 +85,15 @@ fn snippets(sources: &[PathBuf]) -> Vec<Snippet> {
             let marker = marker.trim();
             let marker = match marker.strip_prefix('"') {
                 Some(written) => written.trim_end_matches('"').to_string(),
-                None => match constants.get(marker.rsplit("::").next().unwrap_or(marker)) {
-                    Some(value) => value.clone(),
-                    None => continue,
-                },
+                None => {
+                    // More than one file has a `MARKER`: a file's own comes first.
+                    let name = marker.rsplit("::").next().unwrap_or(marker);
+                    let own = constants_of.get(&(*path, name.to_string()));
+                    match own.or_else(|| constants.get(name)) {
+                        Some(value) => value.clone(),
+                        None => continue,
+                    }
+                }
             };
             let Some(file) = rest.split('"').nth(1) else {
                 continue;
