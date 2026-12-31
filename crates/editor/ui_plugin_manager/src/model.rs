@@ -326,9 +326,7 @@ impl Extensions {
                 );
             }
             let wanted = listed
-                .listed
-                .get(&descriptor.id)
-                .copied()
+                .says(&descriptor.id)
                 .unwrap_or(descriptor.enabled_by_default);
             self.entries.push(Entry {
                 id: if taken {
