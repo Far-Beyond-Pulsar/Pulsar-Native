@@ -39,6 +39,7 @@ pub mod regions;
 pub mod scene;
 
 pub use build::BuildDomain;
+pub(crate) use editor::next_gizmo_space;
 pub use editor::EditorDomain;
 pub use hierarchy::HierarchyDomain;
 pub use overlays::OverlayDomain;
