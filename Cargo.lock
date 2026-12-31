@@ -15697,7 +15697,9 @@ version = "0.1.0"
 name = "pulsar_std"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "chrono",
+ "crc32fast",
  "engine_fs",
  "getrandom 0.4.4",
  "pulsar_macros",
@@ -15705,8 +15707,12 @@ dependencies = [
  "pulsar_script_vm",
  "rand 0.10.5",
  "scenedb_api",
+ "serde_json",
  "tracing",
  "tracing-appender",
+ "twox-hash",
+ "url",
+ "uuid",
 ]
 
 [[package]]
