@@ -15,8 +15,8 @@ pub mod host_parts;
 mod interaction;
 pub mod pad_control;
 pub use interaction::{
-    set_surface_snap, set_vertex_snap, set_world_gizmo, SceneInteraction,
-    ViewIconImageRegistration, ViewIconRegistration,
+    set_gizmo_pivot, set_gizmo_space, set_surface_snap, set_vertex_snap, GizmoPivot, GizmoSpace,
+    SceneInteraction, ViewIconImageRegistration, ViewIconRegistration, SNAP_OFF,
 };
 // The pick contract is the scene's; the plugins still name it here.
 pub use crate::scene::pick::{
@@ -39,7 +39,7 @@ pub use animated_content::AnimatedContentRegistration;
 pub use camera_ground::{altitude_speed_scale, flight_freedom, CameraGround};
 pub use core::{
     CameraInput, DiagnosticMetric, GpuProfilerAvailability, GpuProfilerData, RenderMetrics,
-    RenderSpikeLogConfig,
+    RenderSpikeLogConfig, DEFAULT_LOOK_SENSITIVITY,
 };
 pub use drawn_lens::DrawnLens;
 pub use fly_camera::FlyCamera;

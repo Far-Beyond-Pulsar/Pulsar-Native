@@ -436,3 +436,65 @@ fn write_the_set_of_this_version() {
         pack(&stored(), &stored_files(), stored_settings());
     }
 }
+
+#[test]
+fn a_set_damaged_in_any_way_never_gives_other_content() {
+    let dir = tempfile::tempdir().unwrap();
+    let files = files();
+    pack(dir.path(), &files, small());
+    let names = dir_files(dir.path());
+    let mut state = fuzz_seed();
+    for round in 0..300 {
+        let name = &names[round % names.len()];
+        let path = dir.path().join(name);
+        let whole = std::fs::read(&path).unwrap();
+        std::fs::write(&path, damaged(&whole, &mut state)).unwrap();
+        if let Ok(set) = PakSet::open(dir.path(), key()) {
+            for (file, content) in &files {
+                if let Ok(read) = set.read(file) {
+                    assert!(read == *content, "round {round}: {name} changed {file}");
+                }
+            }
+        }
+        std::fs::write(&path, whole).unwrap();
+    }
+}
+
+/// `bytes` damaged in a way `state` chooses: cut short, a few bits flipped, or
+/// a run of it overwritten.
+fn damaged(bytes: &[u8], state: &mut u64) -> Vec<u8> {
+    let mut next = |below: usize| {
+        *state ^= *state << 13;
+        *state ^= *state >> 7;
+        *state ^= *state << 17;
+        (*state % below.max(1) as u64) as usize
+    };
+    let mut bytes = bytes.to_vec();
+    match next(3) {
+        0 => bytes.truncate(next(bytes.len())),
+        1 => {
+            for _ in 0..=next(4) {
+                let at = next(bytes.len());
+                bytes[at] ^= 1 << next(8);
+            }
+        }
+        _ => {
+            let at = next(bytes.len());
+            let end = (at + 1 + next(16)).min(bytes.len());
+            let with = next(256) as u8;
+            bytes[at..end].fill(with);
+        }
+    }
+    bytes
+}
+
+/// The seed of the damage: `PULSAR_FUZZ_SEED`, printed so a failure can be run again.
+fn fuzz_seed() -> u64 {
+    let seed = std::env::var("PULSAR_FUZZ_SEED")
+        .ok()
+        .and_then(|seed| seed.parse().ok())
+        .filter(|seed| *seed != 0)
+        .unwrap_or(0x9e37_79b9_7f4a_7c15);
+    println!("rerun with PULSAR_FUZZ_SEED={seed}");
+    seed
+}

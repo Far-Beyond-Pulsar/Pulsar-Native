@@ -3,7 +3,7 @@
 
 use std::time::Duration;
 
-use engine_backend::scene::level_streaming::{cook, cooked_path, layers, KeptReason};
+use engine_backend::scene::level_streaming::{cook, cooked_path, layers, ClassStays, KeptReason};
 use engine_backend::scene::{set_asset_focus, RuntimeLevel};
 use pulsar_class::ClassRegistry;
 
@@ -17,6 +17,7 @@ const STONE: &str = "stone-guid";
 const LOCK: &str = "33333333-3333-4333-8333-333333333333";
 const BELL: &str = "44444444-4444-4444-8444-444444444444";
 const RULE: &str = "55555555-5555-4555-8555-555555555555";
+const KEEP: &str = "66666666-6666-4666-8666-666666666666";
 
 /// `begin_play`: `begun += 1; count = 7`. `on_return(seconds)`: `away = seconds`.
 /// `arm`: a timer of 12 seconds. `friend` is an entity the test sets.
@@ -381,6 +382,139 @@ fn a_save_has_the_doors_that_are_away() {
     }
 }
 
+/// A Save Game component on `object`, or in the class of one, that says `saved`.
+fn saved_rule(saved: bool) -> serde_json::Value {
+    json!({ "class_name": "SaveGameComponent", "enabled": true, "data": { "saved": saved } })
+}
+
+/// [`doors_project`] with a Save Game component in `Door` that keeps it out of
+/// saves. Beside the doors are a plain thing that is not saved, with a part that
+/// says it is.
+fn unsaved_project(streams: bool) -> Project {
+    let project = doors_project();
+    let class = |slot: &str, class: &str, data: serde_json::Value| json!({ "slot_id": slot, "class_name": class, "enabled": true, "data": data });
+    let components = json!([
+        class(LOCK, "VaultComponent", json!({ "coins": 10 })),
+        class(BELL, "VaultComponent", json!({ "coins": 20 })),
+        class(RULE, "LevelStreamingComponent", json!({})),
+        class(KEEP, "SaveGameComponent", json!({ "saved": false })),
+    ]);
+    let prefab = json!({ "components": components });
+    write_class(
+        project.path(),
+        "Door",
+        DOOR,
+        Some(door_module("Door")),
+        Some(prefab),
+    );
+    edit_level(&project, |level| {
+        level["world_settings"]["level_streaming"] = json!(streams);
+        let objects = level["objects"].as_array_mut().unwrap();
+        objects.push(object(
+            "prop",
+            0.0,
+            json!([vault(1, None), saved_rule(false)]),
+        ));
+        let mut part = object("part", 0.0, json!([vault(2, None), saved_rule(true)]));
+        part["parent"] = json!("prop");
+        objects.push(part);
+        // The rule of what stays in the world holds for what left it.
+        let mut ship = object("ship", 0.0, json!([saved_rule(false)]));
+        ship["props"] = json!({ "rigid_frame": true });
+        objects.push(ship);
+        let mut cargo = object("cargo", 0.0, json!([vault(3, None)]));
+        cargo["parent"] = json!("ship");
+        objects.push(cargo);
+    });
+    project
+}
+
+/// A Save Game component does not keep an object in the world, and what it
+/// keeps out of a save stays out while the object is away.
+#[test]
+fn what_is_not_saved_leaves_and_is_not_saved_from_there() {
+    let play_through = |streams: bool| {
+        let project = unsaved_project(streams);
+        let mut game = play_with_seconds(project.path());
+        set_variable(&game, "door", DOOR, "count", Value::Int(30));
+        put_coins(&game, "door", 50);
+        put_coins(&game, "prop", 60);
+        put_coins(&game, "part", 70);
+        put_coins(&game, "cargo", 80);
+        stay_at(&mut game, 900.0, 6);
+        for id in ["door", "prop", "part", "cargo"] {
+            assert_eq!(present(&game, id), !streams, "{id}");
+        }
+        let away = save(&mut game, "away");
+        stay_at(&mut game, 0.0, 2);
+        // It is as play left it for as long as the level is.
+        assert_eq!(count(&game, "door"), Value::Int(30));
+        assert_eq!((coins(&game, "door"), coins(&game, "prop")), (50, 60));
+        stay_at(&mut game, 900.0, 6);
+        drop(game);
+
+        let mut game = load_with_seconds(project.path(), "away");
+        stay_at(&mut game, 0.0, 2);
+        assert_eq!(count(&game, "door"), Value::Int(7));
+        assert_eq!((coins(&game, "door"), coins(&game, "prop")), (11, 1));
+        assert_eq!((coins(&game, "part"), coins(&game, "cargo")), (70, 3));
+        away
+    };
+    let (on, off) = (play_through(true), play_through(false));
+    assert_eq!(ids(off.objects.keys()), ["part"]);
+    assert_eq!(on.objects, off.objects);
+    assert_eq!(on.destroyed, off.destroyed);
+    assert!(!off.scripts.contains_key(&script_of("door")));
+    assert!(!on.scripts.contains_key(&script_of("door")));
+}
+
+/// A script may turn the rule off and on; the value goes with the object.
+#[test]
+fn a_save_rule_that_play_changed_holds_while_away() {
+    let play_through = |streams: bool| {
+        let project = unsaved_project(streams);
+        edit_level(&project, |level| {
+            let objects = level["objects"].as_array_mut().unwrap();
+            objects.push(object(
+                "toggled",
+                0.0,
+                json!([vault(1, None), saved_rule(true)]),
+            ));
+        });
+        let mut game = play_with_seconds(project.path());
+        {
+            let mut store = game.scene_store.write();
+            let toggled = entity(&store.world, "toggled");
+            let rule = attachments::instances(&store.world, toggled)
+                .into_iter()
+                .find(|it| {
+                    let rule = store.world.get::<pulsar_class::SaveGameComponent>(*it);
+                    rule.is_some()
+                });
+            let off = pulsar_class::SaveGameComponent { saved: false };
+            store.world.insert(rule.unwrap(), off);
+        }
+        game.tick_once();
+        stay_at(&mut game, 900.0, 6);
+        assert_eq!(present(&game, "toggled"), !streams);
+        let away = save(&mut game, "away");
+        stay_at(&mut game, 0.0, 2);
+        {
+            let store = game.scene_store.read();
+            let toggled = entity(&store.world, "toggled");
+            let is_saved = pulsar_class::save_rule::is_saved(&store.world, toggled);
+            assert!(!is_saved, "it came back with the rule it left with");
+        }
+        despawn(&game, "toggled");
+        (away, save(&mut game, "gone"))
+    };
+    let (on, off) = (play_through(true), play_through(false));
+    assert!(!off.0.objects.contains_key("toggled"));
+    assert_eq!(on.0.objects, off.0.objects);
+    assert_eq!(on.1.destroyed, off.1.destroyed);
+    assert_eq!(ids(&off.1.destroyed), ["toggled"]);
+}
+
 /// Only a variable of it changed, so a save names nothing but its script.
 #[test]
 fn a_door_of_which_only_the_script_changed_is_loaded() {
@@ -623,10 +757,43 @@ fn the_report_counts_a_door_once() {
     );
     let report = level.unwrap().streaming_report().unwrap();
     assert_eq!(report.streaming, 100 + 2);
-    let by_class = KeptReason::UndeclaredClass("ClassInstance".into());
-    let kept = report.kept.iter().find(|group| group.reason == by_class);
-    assert_eq!(kept.unwrap().causes, ["hero", "stone"]);
+    for (class, id) in [("Hero", "hero"), ("Stone", "stone")] {
+        let by_class = KeptReason::ScriptClass {
+            class: class.into(),
+            why: ClassStays::NotAllowed,
+        };
+        let kept = report.kept.iter().find(|group| group.reason == by_class);
+        assert_eq!(kept.unwrap().causes, [id]);
+    }
     assert_eq!(report.kept_objects(), 2);
+}
+
+/// And it says which of the other reasons a class has that did ask to leave.
+#[test]
+fn the_report_tells_why_a_class_cannot_leave() {
+    let project = doors_project();
+    edit_level(&project, |level| {
+        let mut off = placed(DOOR, "Door");
+        off["enabled"] = json!(false);
+        let gone = placed("no-such-class", "Gone");
+        let objects = level["objects"].as_array_mut().unwrap();
+        objects.push(object("off", 0.0, json!([])));
+        objects.push(object("lost", 0.0, json!([gone])));
+        level["components"]["off"] = json!([off]);
+    });
+    let level = RuntimeLevel::prepare(
+        &project.path().join("test.level"),
+        &ClassRegistry::scan(project.path()),
+    );
+    let report = level.unwrap().streaming_report().unwrap();
+    for (class, id) in [("Door", "off"), ("Gone", "lost")] {
+        let unmade = KeptReason::ScriptClass {
+            class: class.into(),
+            why: ClassStays::CannotBeMade,
+        };
+        let kept = report.kept.iter().find(|group| group.reason == unmade);
+        assert_eq!(kept.unwrap().causes, [id]);
+    }
 }
 
 /// Not a check of a time: run it in a release build and read what it prints.

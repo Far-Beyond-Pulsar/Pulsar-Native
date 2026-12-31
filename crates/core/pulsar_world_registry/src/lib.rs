@@ -80,8 +80,8 @@ pub use component_lifecycle::{
     ComponentInstanceKey, ComponentRuntimeState, ConstructStats, Session,
 };
 pub use pulsar_component_lifecycle::{
-    ConstructInfo, ConstructReason, GameplayInputSuppressed, PlayerFolder, SessionKind,
-    SessionScope, ViewPose,
+    ConstructInfo, ConstructReason, GameplayInputSuppressed, GameplayKeyboardTaken, PlayerFolder,
+    SessionKind, SessionScope, ViewPose,
 };
 
 #[doc(hidden)]
