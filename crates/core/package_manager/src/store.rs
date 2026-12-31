@@ -232,7 +232,11 @@ mod tests {
     fn the_project_file_is_not_written_while_packages_change() {
         let temp = tempfile::tempdir().unwrap();
         assert_eq!(while_packages_rest(temp.path(), || 1).unwrap(), 1);
-        assert!(!temp.path().join(".pulsar").exists(), "no store is made");
+        assert_eq!(
+            virtual_fs::exists(&temp.path().join(".pulsar")).ok(),
+            Some(false),
+            "no store is made"
+        );
 
         let running = lock(temp.path()).unwrap();
         let mut is_written = false;
