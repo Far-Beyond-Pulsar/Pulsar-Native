@@ -193,7 +193,10 @@ pub fn capability_policy(
 /// classes and global scripts, with the limits and capability allowlist of
 /// its `Pulsar/project.json` in that file's profile.
 pub fn new_content_driver(content: &pulsar_content::ContentRoot) -> ScriptDriver {
-    ScriptDriver::new(content_runtime(content, &content.settings()), content.root())
+    ScriptDriver::new(
+        content_runtime(content, &content.settings()),
+        content.root(),
+    )
 }
 
 /// [`new_content_driver`] over what was read ahead for a Play session.

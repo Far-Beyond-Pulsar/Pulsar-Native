@@ -66,7 +66,8 @@ fn is_name(name: &str) -> bool {
     let stem = name.split('.').next().unwrap_or(name).trim_end();
     let stem = stem.to_lowercase();
     let port = stem.strip_prefix("com").or(stem.strip_prefix("lpt"));
-    let is_port = port.is_some_and(|port| port.chars().count() == 1 && "123456789¹²³".contains(port));
+    let is_port =
+        port.is_some_and(|port| port.chars().count() == 1 && "123456789¹²³".contains(port));
     !name.contains(odd) && !name.ends_with(['.', ' ']) && !DEVICES.contains(&&*stem) && !is_port
 }
 

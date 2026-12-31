@@ -276,6 +276,9 @@ pub trait ToolMode: Send + Sync {
         Vec::new()
     }
 
+    /// One of [`Self::toolbar_controls`] was used.
+    fn on_widget(&mut self, _edit: &ToolWidgetEdit, _ctx: &mut ToolModeContext) {}
+
     /// Status readout to surface on the status bar when active.
     fn status(&self, _ctx: &ToolModeContext) -> Option<StatusReadout> {
         None

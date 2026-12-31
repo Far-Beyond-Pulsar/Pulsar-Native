@@ -9,6 +9,8 @@ description = "What is solid in a scene: the contract through which whoever owns
 # The plugin gate: a registration names its origin and is asked only while
 # its plugin is enabled.
 pulsar_plugins = { workspace = true }
+# The hub a plugin told of a crossing publishes on.
+pulsar_events = { workspace = true }
 pulsar_scenedb = { workspace = true }
 glam = { workspace = true }
 

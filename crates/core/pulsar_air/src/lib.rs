@@ -1,6 +1,6 @@
 //! How the air of a level moves, the clouds in it ([`clouds`]), the weather at a
-//! place ([`weather`]), its lightning ([`lightning`]) and the sun that warms it
-//! ([`sun`]).
+//! place ([`weather`]), its lightning ([`lightning`]) the sun that warms it
+//! ([`sun`]) and the hour of its clock ([`clock`]).
 //!
 //! A level has one wind. Whoever owns it tells what it is through a
 //! [`WindRegistration`] of its plugin's root. Whatever sways, drifts or is
@@ -8,6 +8,7 @@
 //! gusts, so it names no kind. What only the GPU moves reads the frame's wind
 //! instead (`helio_frame_api::wind`): it is the same air.
 
+pub mod clock;
 pub mod clouds;
 mod gusts;
 pub mod lightning;

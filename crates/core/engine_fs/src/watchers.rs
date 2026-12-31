@@ -146,7 +146,7 @@ fn is_watched_output(project_root: &Path, path: &Path) -> bool {
 /// Folders below `.pulsar/` the engine rewrites as it runs. None holds anything
 /// changed by another program, and the index's own database is in `cache`: a
 /// watcher that wakes on them reacts to its own writes.
-const ENGINE_OUTPUT: &[&str] = &["cache", "thumbnails", "profiling"];
+const ENGINE_OUTPUT: &[&str] = &["backups", "cache", "thumbnails", "profiling"];
 
 fn is_engine_output(project_root: &Path, path: &Path) -> bool {
     path.strip_prefix(project_root).is_ok_and(|relative| {

@@ -33,6 +33,7 @@ use ui_common::{AssetPicker, PropertyStateManager};
 
 use crate::state::LevelEditorState;
 
+mod apply_class;
 mod icon_picker;
 pub(crate) mod property_renderer;
 
@@ -102,6 +103,8 @@ pub struct ObjectTypeFieldsSection {
     pub(super) icon_asset_picker: Option<Entity<AssetPicker>>,
     /// The section's question ("Reset all" on the class card).
     pub(crate) confirm: ConfirmHost,
+    /// "Apply to class", once what its question says has been read.
+    pub(super) pending_apply: Option<apply_class::PendingApply>,
     // ── Virtualized list ───────────────────────────────────────────────────
     //
     // The shared inspector owns search, collapse and the `gpui::list`; this
@@ -266,6 +269,7 @@ impl ObjectTypeFieldsSection {
             property_state,
             icon_asset_picker: None,
             confirm: ConfirmHost::new(cx),
+            pending_apply: None,
             inspector,
             card_meta: Vec::new(),
             layout_dirty: true,

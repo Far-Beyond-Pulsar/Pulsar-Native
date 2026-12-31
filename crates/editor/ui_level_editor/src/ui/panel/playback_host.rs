@@ -19,6 +19,7 @@ use engine_state::playback::{
 use pulsar_events::{subscribe_playback_commands, PlaybackCommand, PlaybackSubscription};
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use super::window_game;
 use super::*;
 
 /// Which open level editor the user is looking at, by host id (0: none).
@@ -149,7 +150,9 @@ impl LevelEditorPanel {
             PlaybackCommand::Stop => self.on_stop_scene(&StopScene, window, cx),
             PlaybackCommand::TogglePause => {
                 let mut st = self.shared_state.write();
-                if st.play.pie.active && st.play.pie.supports_control {
+                if let (false, Some(game)) = (st.play.pie.active, window_game::status()) {
+                    window_game::set_paused(!game.paused.unwrap_or(false));
+                } else if st.play.pie.active && st.play.pie.supports_control {
                     let paused = st.play.pie.paused;
                     st.play.pie.pause_request = Some(!paused);
                     st.play.pie.paused = !paused;
@@ -157,7 +160,11 @@ impl LevelEditorPanel {
             }
             PlaybackCommand::Step => {
                 let mut st = self.shared_state.write();
-                if st.play.pie.active && st.play.pie.paused {
+                if let (false, Some(game)) = (st.play.pie.active, window_game::status()) {
+                    if game.paused == Some(true) {
+                        window_game::step();
+                    }
+                } else if st.play.pie.active && st.play.pie.paused {
                     st.play.pie.step_request = st.play.pie.step_request.saturating_add(1);
                 }
             }
@@ -173,17 +180,33 @@ pub(super) fn publish_playback_status(host_id: u64, state: &LevelEditorState) {
         return;
     }
     let pie = &state.play.pie;
-    let phase = if pie.active {
-        PlayPhase::Playing
-    } else if pie.building || pie.pending_start.is_some() || !state.scene.is_edit_mode() {
-        PlayPhase::Building
-    } else {
-        PlayPhase::Stopped
+    let building = pie.building || pie.pending_start.is_some() || !state.scene.is_edit_mode();
+    // Play's game in a window of its own, while none runs in the editor.
+    let own_window = (!pie.active && !building)
+        .then(window_game::status)
+        .flatten();
+    let (phase, paused, supports_control) = match own_window {
+        // Without control until the game said how it is doing.
+        Some(game) => (
+            PlayPhase::Playing,
+            game.paused.unwrap_or(false),
+            game.paused.is_some(),
+        ),
+        None => {
+            let phase = if pie.active {
+                PlayPhase::Playing
+            } else if building {
+                PlayPhase::Building
+            } else {
+                PlayPhase::Stopped
+            };
+            (phase, pie.paused, pie.supports_control)
+        }
     };
     update_playback_if_changed(|s| {
         s.phase = phase;
-        s.paused = pie.paused;
-        s.supports_control = pie.supports_control;
+        s.paused = paused;
+        s.supports_control = supports_control;
     });
 }
 
