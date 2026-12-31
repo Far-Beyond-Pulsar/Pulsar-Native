@@ -27,6 +27,7 @@ pub mod registry;
 pub mod script;
 pub mod settings;
 pub mod spec;
+pub mod starter;
 
 use std::path::Path;
 use std::sync::Arc;
@@ -44,6 +45,7 @@ pub use spec::{
     ProgressEvent, ProgressKind, ProgressText, QuickFix, QuickFixEdit, ReadinessRule, RootStrategy,
     ServerCommand, ServerCommandSpec, ServerContext, ServerHooks, ServerInstaller, ServerSignal,
 };
+pub use starter::StarterSource;
 
 #[doc(hidden)]
 pub use pulsar_plugins;

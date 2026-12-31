@@ -14,10 +14,14 @@
 //! body         u64 le length of the JSON, then zstd(JSON SaveData)
 //! ```
 //!
-//! A save is written beside the slot and swapped in whole, after the slot's
-//! file became the `.old` one, so a crash or a full disk at any moment leaves
-//! a save that loads. A file that does not check out is not loaded: the
-//! `.old` one is, with a warning.
+//! A save is written whole beside the slot, as `<slot>.save.new`, before the
+//! slot's file becomes the `.old` one and it takes that file's name. So a full
+//! disk changes nothing, and a crash at any moment leaves a save that loads. A
+//! file that does not check out is not loaded: the `.old` one is, with a
+//! warning.
+//!
+//! A slot that a newer version of the game wrote is listed as
+//! [`newer`](SlotInfo::newer), and neither loaded nor written over.
 
 use std::path::{Path, PathBuf};
 
@@ -46,6 +50,8 @@ pub(super) const SAVES: &str = "saves";
 const FILES: &str = "files";
 const EXTENSION: &str = "save";
 const PREVIOUS: &str = "save.old";
+/// A save on its way into its slot.
+const STAGED: &str = "save.new";
 
 /// The name of `slot`'s file.
 pub(crate) fn file_name(slot: &str) -> String {
@@ -64,6 +70,10 @@ pub struct SlotInfo {
     pub saved_at: u64,
     /// Seconds played, over every session that led to it.
     pub play_seconds: f64,
+    /// A newer version of the game made it, and this one cannot load it or
+    /// save over it. The rest is what this version can read of it.
+    #[serde(skip)]
+    pub newer: bool,
 }
 
 #[derive(Debug, thiserror::Error)]
@@ -152,17 +162,37 @@ impl SaveStore {
         Ok(self.dir.join(format!("{slot}.{extension}")))
     }
 
-    /// Write `data` as `slot`, replacing what it held.
+    /// Write `data` as `slot`, replacing what it held. A save of a newer
+    /// version of the game is not replaced: the player may go back to it.
     pub fn write(&self, info: &SlotInfo, data: &SaveData) -> Result<(), SaveError> {
         let file = self.file(&info.slot, EXTENSION)?;
         let previous = self.file(&info.slot, PREVIOUS)?;
+        let staged = self.file(&info.slot, STAGED)?;
+        // A damaged file must not push out the previous one, which may load.
+        let held = match self.read_one(&info.slot, EXTENSION) {
+            Err(error @ SaveError::Newer(_)) => return Err(error),
+            Err(SaveError::Missing(_) | SaveError::Damaged(_)) => false,
+            Ok(_) | Err(_) => true,
+        };
+        if !held {
+            // Then the previous one is what the slot holds.
+            if let Err(error @ SaveError::Newer(_)) = self.read_one(&info.slot, PREVIOUS) {
+                return Err(error);
+            }
+        }
         let bytes = encode(info, data)?;
         virtual_fs::create_dir_all(&self.dir).map_err(disk)?;
-        // A damaged file must not push out the previous one, which may load.
-        if virtual_fs::is_file(&file) && !matches!(read_file(&file), Err(SaveError::Damaged(_))) {
-            virtual_fs::rename(&file, &previous).map_err(disk)?;
+        virtual_fs::write_file_atomically(&staged, &bytes).map_err(disk)?;
+        let swapped = if held {
+            virtual_fs::rename(&file, &previous)
+        } else {
+            Ok(())
         }
-        virtual_fs::write_file_atomically(&file, &bytes).map_err(disk)?;
+        .and_then(|()| virtual_fs::rename(&staged, &file));
+        if swapped.is_err() {
+            let _ = virtual_fs::delete_path(&staged);
+        }
+        swapped.map_err(disk)?;
         tracing::info!(
             slot = %info.slot,
             bytes = bytes.len(),
@@ -245,7 +275,7 @@ impl SaveStore {
 
     /// Delete `slot` and the save before it. Nothing to delete is no error.
     pub fn delete(&self, slot: &str) -> Result<(), SaveError> {
-        for extension in [EXTENSION, PREVIOUS] {
+        for extension in [EXTENSION, PREVIOUS, STAGED] {
             let file = self.file(slot, extension)?;
             if virtual_fs::is_file(&file) {
                 virtual_fs::delete_path(&file).map_err(disk)?;
@@ -282,7 +312,12 @@ impl SaveStore {
                 if slots.iter().any(|known| known.slot == slot) {
                     continue;
                 }
-                match read_info(&self.dir.join(&entry.name)) {
+                let file = self.dir.join(&entry.name);
+                let read = match read_info(&file) {
+                    Err(SaveError::Newer(_)) => Ok(newer_info(&file)),
+                    read => read,
+                };
+                match read {
                     Ok(mut info) => {
                         info.slot = slot.to_owned();
                         slots.push(info);
@@ -406,6 +441,20 @@ fn read_info(file: &Path) -> Result<SlotInfo, SaveError> {
     parse_info(info)
 }
 
+/// What this version can read of a newer save's description. Its layout may be
+/// another one: then only that it is newer.
+fn newer_info(file: &Path) -> SlotInfo {
+    let read = || {
+        let bytes = virtual_fs::read_file_prefix(file, HEADER + MAX_INFO).ok()?;
+        let length = u32::from_le_bytes(bytes.get(12..16)?.try_into().ok()?) as usize;
+        parse_info(bytes.get(HEADER..HEADER.checked_add(length)?)?).ok()
+    };
+    SlotInfo {
+        newer: true,
+        ..read().unwrap_or_default()
+    }
+}
+
 /// Whether a file called `name` is a slot's.
 pub(super) fn is_save(name: &str) -> bool {
     let extension = name.split_once('.').map(|(_, extension)| extension);
@@ -456,6 +505,7 @@ mod tests {
             level: "scene/a.level".into(),
             saved_at,
             play_seconds: 12.5,
+            newer: false,
         }
     }
 
@@ -550,6 +600,47 @@ mod tests {
         bytes[8..12].copy_from_slice(&(FORMAT_VERSION + 1).to_le_bytes());
         std::fs::write(&file, bytes).unwrap();
         assert!(matches!(store.read("s"), Err(SaveError::Newer(_))));
+
+        // The menu shows it for what it is, and saving does not push it out.
+        let newer = SlotInfo {
+            newer: true,
+            ..info("s", 2)
+        };
+        assert_eq!(store.slots(), vec![newer.clone()]);
+        let made = std::fs::read(&file).unwrap();
+        for _ in 0..2 {
+            let refused = store.write(&info("s", 3), &data("three"));
+            assert!(matches!(refused, Err(SaveError::Newer(_))), "{refused:?}");
+        }
+        assert_eq!(std::fs::read(&file).unwrap(), made);
+
+        // Also when a crash left it as the previous file only.
+        std::fs::rename(&file, store.dir().join("s.save.old")).unwrap();
+        assert_eq!(store.slots(), vec![newer]);
+        assert!(store.write(&info("s", 3), &data("three")).is_err());
+
+        // A description this version cannot read still shows the slot.
+        let old = store.dir().join("s.save.old");
+        std::fs::write(&old, &made[..HEADER]).unwrap();
+        assert!(store.slots()[0].newer);
+        store.delete("s").unwrap();
+        store.write(&info("s", 3), &data("three")).unwrap();
+        assert_eq!(store.slots(), vec![info("s", 3)]);
+    }
+
+    /// The new save cannot be put on the disk: a folder has its name, which
+    /// fails on every system. What the slot held and the save before it stay.
+    #[test]
+    fn a_save_that_cannot_be_written_leaves_both_that_were() {
+        let (_dir, store) = store();
+        store.write(&info("s", 1), &data("one")).unwrap();
+        store.write(&info("s", 2), &data("two")).unwrap();
+        let staged = store.dir().join("s.save.new");
+        std::fs::create_dir_all(staged.join("in the way")).unwrap();
+        assert!(store.write(&info("s", 3), &data("three")).is_err());
+        assert_eq!(store.read("s").unwrap().1, data("two"));
+        std::fs::remove_file(store.dir().join("s.save")).unwrap();
+        assert_eq!(store.read("s").unwrap().1, data("one"));
     }
 
     /// Each field of the header, wrong by itself: the save before it is loaded,

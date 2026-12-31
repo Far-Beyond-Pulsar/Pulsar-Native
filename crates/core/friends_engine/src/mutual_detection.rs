@@ -139,7 +139,9 @@ pub fn compute_friends_list() -> Result<Vec<FriendInfo>, FriendsError> {
         tracing::info!(
             "[mutual_detection] compute_friends_list: writing updated mutual cache to gist"
         );
-        let _ = gist_storage::write_engine_friends(&updated_entries);
+        if let Err(error) = gist_storage::write_engine_friends(&updated_entries) {
+            tracing::warn!("[mutual_detection] the friends list was not written: {error:?}");
+        }
     }
 
     let inbound = gist_storage::search_inbound_requests(&username);

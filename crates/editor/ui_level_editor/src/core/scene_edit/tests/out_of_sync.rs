@@ -68,3 +68,23 @@ fn a_copy_that_lost_its_session_takes_no_edits() {
     sync.set_ready(true);
     assert!(add(&mut state), "connected again");
 }
+
+#[test]
+fn a_view_only_participant_takes_no_edits_until_allowed() {
+    let mut state = LevelEditorState::new();
+    let sync: &'static SyncStatusStore = Box::leak(Box::default());
+    state.scene.sync = sync;
+    sync.begin(std::path::Path::new("/project"));
+    sync.set_ready(true);
+    assert!(add(&mut state), "synced");
+
+    sync.set_view_only(true);
+    state.scene.pending_notice = None;
+    assert!(!add(&mut state));
+    let told = state.scene.pending_notice.take().expect("it says why");
+    assert_eq!(told, rust_i18n::t!("LevelEditor.ViewOnly"));
+    assert!(!state.scene.undo(), "undo is an edit too");
+
+    sync.set_view_only(false);
+    assert!(add(&mut state), "allowed again");
+}

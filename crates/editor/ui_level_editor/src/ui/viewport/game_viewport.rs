@@ -117,6 +117,35 @@ const EVENTS_ROWS: usize = 24;
 /// How often an idle tab checks for a start or stop request.
 const IDLE_POLL: std::time::Duration = std::time::Duration::from_millis(100);
 
+/// What the game shows of itself beside its events: its streaming cells, its
+/// coordinate spaces.
+fn debug_table(table: &pulsar_events::DebugTable, cx: &App) -> impl IntoElement {
+    let muted = cx.theme().muted_foreground;
+    let line = |cells: &[String]| {
+        // The first column says which it is, and has the room for it.
+        let cells = cells.iter().cloned().enumerate().map(|(column, text)| {
+            div()
+                .when_else(column == 0, |cell| cell.w_1_4(), |cell| cell.flex_1())
+                .min_w_0()
+                .truncate()
+                .child(text)
+        });
+        div().flex().gap_2().text_xs().children(cells)
+    };
+    div()
+        .flex()
+        .flex_col()
+        .py_1()
+        .child(
+            div()
+                .text_xs()
+                .font_weight(FontWeight::SEMIBOLD)
+                .child(format!("{}: {}", table.title, table.summary)),
+        )
+        .child(line(&table.columns).text_color(muted))
+        .children(table.rows.iter().map(|row| line(row)))
+}
+
 impl GameViewport {
     pub fn new(
         shared_state: Arc<parking_lot::RwLock<LevelEditorState>>,
@@ -232,6 +261,7 @@ impl GameViewport {
                     snapshot.queued,
                     snapshot.recent.len()
                 )));
+                list = list.children(snapshot.tables.iter().map(|table| debug_table(table, cx)));
                 for r in snapshot.recent.iter().rev().take(EVENTS_ROWS) {
                     list = list.child(row(format!(
                         "#{} f{} [{}] {} @ {} ({} subs) {}",
@@ -250,12 +280,13 @@ impl GameViewport {
             }
         }
         div()
+            .id("game-events")
             .absolute()
             .top(px(36.0))
             .right(px(8.0))
-            .w(px(520.0))
+            .w(px(640.0))
             .max_h(px(420.0))
-            .overflow_hidden()
+            .overflow_y_scroll()
             .p_2()
             .rounded(px(4.0))
             .bg(gpui::rgba(0x000000c0))

@@ -32,7 +32,7 @@
     ]
   },
   "AnimationComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "animation_graph: Option<AssetRef<AnimationGraphAssetKind>>",
       "animation: Option<AssetRef<AnimationSequenceAssetKind>>",
@@ -42,7 +42,8 @@
       "root_motion_mode: RootMotionModeSetting",
       "root_motion_rotation: RootMotionRotationSetting",
       "root_motion_vertical: bool",
-      "root_motion_authority: RootMotionAuthoritySetting"
+      "root_motion_authority: RootMotionAuthoritySetting",
+      "saved_playback: Option<saved::SavedPlayback>"
     ]
   },
   "AsteroidFieldComponent": {
@@ -221,6 +222,14 @@
       "enabled: bool"
     ]
   },
+  "CameraArmComponent": {
+    "version": 1,
+    "fields": [
+      "enabled: bool",
+      "probe_radius: f32",
+      "layers: String"
+    ]
+  },
   "CameraCaptureComponent": {
     "version": 1,
     "fields": [
@@ -250,14 +259,6 @@
       "pitch_max_deg: f32",
       "use_pawn_control_rotation: bool",
       "control_yaw_deg: f32"
-    ]
-  },
-  "CameraArmComponent": {
-    "version": 1,
-    "fields": [
-      "enabled: bool",
-      "probe_radius: f32",
-      "layers: String"
     ]
   },
   "CameraCraneComponent": {
@@ -316,7 +317,7 @@
     ]
   },
   "CameraPostProcessComponent": {
-    "version": 2,
+    "version": 3,
     "fields": [
       "enabled: bool",
       "view_id: u32",
@@ -502,7 +503,7 @@
     ]
   },
   "ClimateComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "enabled: bool",
       "kind: ClimateKind",
@@ -511,6 +512,7 @@
       "gravity_m_s2: f32",
       "one_face: bool",
       "sun_side: [f32;3]",
+      "star: String",
       "sun_latitude_deg: f32",
       "day_and_night_c: f32",
       "air_km: f32",
@@ -586,13 +588,14 @@
     ]
   },
   "DecalComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "enabled: bool",
       "size: [f32;3]",
       "color: [f32;3]",
       "opacity: f32",
       "depth_fade: f32",
+      "max_angle: f32",
       "sort_order: i32",
       "fade_screen_size: f32",
       "albedo_texture: helio_component::asset_paths::TexturePath",
@@ -848,7 +851,7 @@
     ]
   },
   "JointComponent": {
-    "version": 1,
+    "version": 2,
     "fields": [
       "kind: JointKind",
       "connected_object: String",
@@ -866,7 +869,8 @@
       "motor_strength: f32",
       "stiffness: f32",
       "damping: f32",
-      "rest_length: f32"
+      "rest_length: f32",
+      "broken: bool"
     ]
   },
   "LODComponent": {
@@ -1220,7 +1224,7 @@
     ]
   },
   "PostProcessVolumeComponent": {
-    "version": 2,
+    "version": 3,
     "fields": [
       "enabled: bool",
       "size: [f32;3]",
@@ -1810,13 +1814,14 @@
     ]
   },
   "WaterVolumeComponent": {
-    "version": 2,
+    "version": 3,
     "fields": [
       "enabled: bool",
       "size: [f32;3]",
       "surface_height_offset: f32",
       "bounded: bool",
       "surface_file: String",
+      "liquid_density: f32",
       "follows_weather: bool",
       "wave_amplitude: f32",
       "wave_frequency: f32",

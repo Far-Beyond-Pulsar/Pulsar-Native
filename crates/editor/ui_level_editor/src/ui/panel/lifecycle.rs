@@ -146,32 +146,14 @@ impl LevelEditorPanel {
                         }
                         None => fallback.clone(),
                     };
-                    if let Some(parent) = prepare_path.parent() {
-                        engine_fs::virtual_fs::create_dir_all(parent).map_err(|e| {
-                            format!("Could not create default level directory: {e}")
-                        })?;
-                    }
-
-                    if !engine_fs::virtual_fs::exists(&prepare_path).unwrap_or(false) {
-                        // The assets the starter level references first,
-                        // so it loads complete.
-                        if let Some(root) = prepare_path.parent().and_then(|p| p.parent()) {
-                            starter.install_assets(root);
-                        }
-                        if let Some(bytes) = starter.level.as_deref() {
-                            engine_fs::virtual_fs::save_file(&prepare_path, bytes).map_err(
-                                |e| format!("Failed to write embedded default level: {e}"),
-                            )?;
-                        } else {
-                            let world = scene_db.read_traced();
-                            crate::scene_edit::level_io::save_to_file_with_editor_camera(
-                                &world.world,
-                                &prepare_path,
-                                camera_state,
-                            )?;
-                        }
-                        tracing::info!("Default level seeded at {:?}", prepare_path);
-                    }
+                    startup_level::seed(&prepare_path, &starter, |path| {
+                        let world = scene_db.read_traced();
+                        crate::scene_edit::level_io::save_to_file_with_editor_camera(
+                            &world.world,
+                            path,
+                            camera_state,
+                        )
+                    })?;
                     tracing::info!("Opening the startup level {:?}", prepare_path);
                     Ok::<_, String>(prepare_path)
                 })
@@ -944,6 +926,7 @@ impl LevelEditorPanel {
             shared_state,
             _published_scene: published_scene,
             workspace: None,
+            side_panels: Vec::new(),
             viewport_panel: None,
             game_panel: None,
             _playback_host: playback_host,

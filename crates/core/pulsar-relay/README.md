@@ -35,7 +35,8 @@ Each option is a flag, an environment variable or a key of the JSON or TOML file
 
 | Route | What |
 |---|---|
-| `GET /health`, `/health/liveness`, `/health/readiness` | health |
+| `GET /health` | health: the database (asked every 30 seconds), the dates of the TLS certificate (degraded in its last 14 days), and the load |
+| `GET /health/liveness`, `/health/readiness` | whether the server runs, and whether it can take more clients (its load only) |
 | `GET /metrics`, `/metrics/json` | metrics (`src/metrics.rs` names them) |
 | `POST /v1/sessions`, `/v1/sessions/{id}/join`, `/v1/sessions/{id}/close`; `GET /v1/sessions/{id}` | sessions |
 | `POST /api/v1/auth/github` | sign in with GitHub, for notifications |
