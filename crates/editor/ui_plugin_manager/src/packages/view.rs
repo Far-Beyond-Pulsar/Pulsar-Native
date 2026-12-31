@@ -15,7 +15,7 @@ use ui::{
     button::{Button, ButtonVariants as _},
     h_flex,
     input::{InputEvent, InputState, TextInput},
-    v_flex, ActiveTheme as _, Disableable as _, Sizable as _, StyledExt as _,
+    v_flex, ActiveTheme as _, Disableable as _, Icon, IconName, Sizable as _, StyledExt as _,
 };
 use ui_common::in_task::InTask as _;
 
@@ -589,13 +589,7 @@ impl PluginManagerWindow {
         };
         if let Some(why) = &registry.outdated {
             let text = t!("Packages.Browse.Outdated", why = why).into_owned();
-            body.push(
-                div()
-                    .text_xs()
-                    .text_color(cx.theme().warning)
-                    .child(text)
-                    .into_any_element(),
-            );
+            body.push(warning_line(text, cx));
         }
         let text = self.packages.find.read(cx).text().to_string();
         let found = registry.search(&text);
@@ -763,7 +757,6 @@ impl PluginManagerWindow {
     /// restore.
     pub(crate) fn render_package_banners(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         let mut banners = Vec::new();
-        let muted = cx.theme().muted_foreground;
         if let Activity::Working {
             job,
             step,
@@ -782,43 +775,42 @@ impl PluginManagerWindow {
                 .label(t!("Packages.Button.Cancel").into_owned())
                 .disabled(*cancelling)
                 .on_click(cx.listener(|this, _, _, cx| this.cancel_packages(cx)));
-            banners.push(banner(title_of(job), detail, Some(cancel), muted, cx));
+            banners.push(banner(title_of(job), detail, Some(cancel), false, cx));
         }
         if let Some(notice) = &self.packages.session.notice {
-            let warning = cx.theme().warning;
-            let (text, detail, color) = match notice {
+            let (text, detail, warns) = match notice {
                 Notice::Allowed(id) => (
                     t!("Packages.Notice.Allowed", id = id).into_owned(),
                     None,
-                    muted,
+                    false,
                 ),
                 Notice::TakenBack(id) => (
                     t!("Packages.Notice.TakenBack", id = id).into_owned(),
                     Some(t!("Packages.Notice.StillLoaded").into_owned()),
-                    muted,
+                    false,
                 ),
-                Notice::Done => (t!("Packages.Notice.Done").into_owned(), None, muted),
+                Notice::Done => (t!("Packages.Notice.Done").into_owned(), None, false),
                 Notice::Copied(folder) => (
                     t!("Packages.Notice.Copied", folder = folder).into_owned(),
                     None,
-                    muted,
+                    false,
                 ),
-                Notice::Cancelled => (t!("Packages.Notice.Cancelled").into_owned(), None, muted),
-                Notice::UpToDate => (t!("Packages.Notice.UpToDate").into_owned(), None, muted),
+                Notice::Cancelled => (t!("Packages.Notice.Cancelled").into_owned(), None, false),
+                Notice::UpToDate => (t!("Packages.Notice.UpToDate").into_owned(), None, false),
                 Notice::UpdatesFound(count) => (
                     t!("Packages.Notice.UpdatesFound", count = count).into_owned(),
                     None,
-                    muted,
+                    false,
                 ),
                 Notice::NothingNewer(why) => (
                     t!("Packages.Notice.NothingNewer").into_owned(),
                     Some(why.join("\n")).filter(|why| !why.is_empty()),
-                    muted,
+                    false,
                 ),
                 Notice::Failed(failure) => (
                     headline(failure.kind),
                     Some(failure.detail.clone()).filter(|d| !d.is_empty()),
-                    warning,
+                    true,
                 ),
             };
             let close = Button::new("close-package-notice")
@@ -829,9 +821,8 @@ impl PluginManagerWindow {
                     this.packages.session.notice = None;
                     cx.notify();
                 }));
-            banners.push(banner(text, detail, Some(close), color, cx));
+            banners.push(banner(text, detail, Some(close), warns, cx));
         }
-        let warning = cx.theme().warning;
         let waiting: Vec<&str> = self
             .packages
             .code
@@ -842,11 +833,11 @@ impl PluginManagerWindow {
         if let Some(first) = waiting.first() {
             let text = t!("Packages.Banner.Code", ids = waiting.join(", ")).into_owned();
             let review = self.review_code_button("review-package-code-banner", first, cx);
-            banners.push(banner(text, None, Some(review), warning, cx));
+            banners.push(banner(text, None, Some(review), true, cx));
         }
         if let Some(why) = &self.packages.unreadable {
             let text = t!("Packages.Banner.Unreadable", why = why).into_owned();
-            banners.push(banner(text, None, None, warning, cx));
+            banners.push(banner(text, None, None, true, cx));
         }
         let missing: Vec<&str> = self
             .packages
@@ -865,13 +856,13 @@ impl PluginManagerWindow {
         };
         if let Some(text) = text {
             let restore = self.restore_button("restore-packages-banner", cx);
-            banners.push(banner(text, None, Some(restore), warning, cx));
+            banners.push(banner(text, None, Some(restore), true, cx));
         } else if self.packages.stale {
             let text = t!("Packages.Banner.Stale").into_owned();
             let apply = self
                 .restore_button("apply-packages-banner", cx)
                 .label(t!("Packages.Button.Apply").into_owned());
-            banners.push(banner(text, None, Some(apply), warning, cx));
+            banners.push(banner(text, None, Some(apply), true, cx));
         }
         banners
     }
@@ -1179,16 +1170,9 @@ impl PluginManagerWindow {
             id = &review.package,
             version = &review.version
         );
-        let warning = |text: String, cx: &mut Context<Self>| {
-            div()
-                .text_xs()
-                .text_color(cx.theme().warning)
-                .child(text)
-                .into_any_element()
-        };
         let mut body = vec![
             heading(title.into_owned(), cx),
-            warning(t!("Packages.Code.Warning").into_owned(), cx),
+            warning_line(t!("Packages.Code.Warning").into_owned(), cx),
         ];
         if review.other_engine {
             let here = package_manager::engine_version();
@@ -1196,8 +1180,44 @@ impl PluginManagerWindow {
                 Some(wrote) => t!("Packages.Code.OtherEngine", wrote = wrote, here = here),
                 None => t!("Packages.Code.UnknownEngine", here = here),
             };
-            body.push(warning(text.into_owned(), cx));
+            body.push(warning_line(text.into_owned(), cx));
         }
+        body.push(text_line(
+            t!("Packages.Details.Source", source = review.origin.github).into_owned(),
+            cx,
+        ));
+        body.push(commit_line(&review.origin.commit, cx));
+        let comparison = review.comparison();
+        if let Some(before) = &review.before {
+            body.push(text_line(
+                t!("Packages.Code.Before", version = before.version).into_owned(),
+                cx,
+            ));
+        }
+        if let Some(before) = review.moved_from() {
+            let now = &review.origin.github;
+            let text = t!("Packages.Code.Moved", before = before, now = now);
+            body.push(warning_line(text.into_owned(), cx));
+        }
+        let page = comparison.clone().unwrap_or_else(|| review.origin.page());
+        body.push(
+            h_flex()
+                .child(
+                    Button::new("open-package-code")
+                        .small()
+                        .label(
+                            if comparison.is_some() {
+                                t!("Packages.Button.Compare")
+                            } else {
+                                t!("Packages.Button.ReadCode")
+                            }
+                            .into_owned(),
+                        )
+                        .on_click(move |_, _, cx| cx.open_url(&page)),
+                )
+                .into_any_element(),
+        );
+        body.push(text_line(t!("Packages.Code.Checked").into_owned(), cx));
         body.push(heading(t!("Packages.Code.Plugins").into_owned(), cx));
         body.extend(
             review
@@ -1216,20 +1236,30 @@ impl PluginManagerWindow {
             );
             text_line(text.into_owned(), cx)
         }));
+        let code_line = |line: &String, cx: &mut Context<Self>| {
+            div()
+                .font_family(tokens::MONO)
+                .child(text_line(line.clone(), cx))
+                .into_any_element()
+        };
+        if review.before.is_some() {
+            let new = review.new_crates();
+            if new.is_empty() {
+                body.push(text_line(t!("Packages.Code.NothingNew").into_owned(), cx));
+            } else {
+                body.push(heading(t!("Packages.Code.New").into_owned(), cx));
+                body.extend(new.iter().map(|line| code_line(line, cx)));
+            }
+        }
         body.push(heading(t!("Packages.Code.Crates").into_owned(), cx));
         let crates = review.all_crates();
         if crates.is_empty() {
             body.push(text_line(t!("Packages.Code.NoCrates").into_owned(), cx));
         }
-        body.extend(crates.iter().map(|line| {
-            div()
-                .font_family(tokens::MONO)
-                .child(text_line(line.clone(), cx))
-                .into_any_element()
-        }));
+        body.extend(crates.iter().map(|line| code_line(line, cx)));
         body.extend(review.from_other_hosts().iter().map(|(name, host)| {
             let text = t!("Packages.Code.OtherHost", name = name, host = host);
-            warning(text.into_owned(), cx)
+            warning_line(text.into_owned(), cx)
         }));
         body.push(text_line(t!("Packages.Code.Scope").into_owned(), cx));
         body.push(
@@ -1570,14 +1600,51 @@ fn text_line(text: String, cx: &App) -> AnyElement {
         .into_any_element()
 }
 
+/// The icon carries the colour: small text in it is hard to read.
+pub(crate) fn warning_line(text: String, cx: &App) -> AnyElement {
+    h_flex()
+        .w_full()
+        .items_start()
+        .gap_2()
+        .text_xs()
+        .child(
+            Icon::new(IconName::TriangleAlert)
+                .size(tokens::ICON_ROW)
+                .flex_shrink_0()
+                .text_color(cx.theme().warning),
+        )
+        .child(
+            div()
+                .flex_1()
+                .min_w_0()
+                .text_color(cx.theme().foreground)
+                .child(text),
+        )
+        .into_any_element()
+}
+
+/// The whole hash: a part of it could be another commit's too.
+fn commit_line(commit: &str, cx: &App) -> AnyElement {
+    let text = t!("Packages.Details.Commit", commit = commit).into_owned();
+    div()
+        .font_family(tokens::MONO)
+        .child(text_line(text, cx))
+        .into_any_element()
+}
+
 /// One line across the window, with a button.
 fn banner(
     text: String,
     detail: Option<String>,
     button: Option<Button>,
-    color: Hsla,
+    warns: bool,
     cx: &App,
 ) -> AnyElement {
+    let text = if warns {
+        warning_line(text, cx)
+    } else {
+        text_line(text, cx)
+    };
     h_flex()
         .w_full()
         .flex_shrink_0()
@@ -1591,7 +1658,7 @@ fn banner(
             v_flex()
                 .flex_1()
                 .min_w_0()
-                .child(div().text_xs().text_color(color).child(text))
+                .child(text)
                 .children(detail.map(|detail| text_line(detail, cx))),
         )
         .when_some(button, |this, button| this.child(button))
@@ -1678,7 +1745,8 @@ fn render_incoming(n: usize, incoming: &Incoming, cx: &App) -> AnyElement {
         .child(text_line(
             format!("{} · {}", incoming.id, incoming.source),
             cx,
-        ));
+        ))
+        .child(commit_line(&incoming.commit, cx));
     if !incoming.description.is_empty() {
         block = block.child(text_line(incoming.description.clone(), cx));
     }
@@ -1693,12 +1761,10 @@ fn render_incoming(n: usize, incoming: &Incoming, cx: &App) -> AnyElement {
     ));
     if !incoming.plugins.is_empty() {
         let plugins = incoming.plugins.join(", ");
-        block = block.child(
-            div()
-                .text_xs()
-                .text_color(cx.theme().warning)
-                .child(t!("Packages.Review.Code", plugins = plugins).into_owned()),
-        );
+        block = block.child(warning_line(
+            t!("Packages.Review.Code", plugins = plugins).into_owned(),
+            cx,
+        ));
     }
     if !incoming.requires.is_empty() {
         let ids = incoming.requires.join(", ");

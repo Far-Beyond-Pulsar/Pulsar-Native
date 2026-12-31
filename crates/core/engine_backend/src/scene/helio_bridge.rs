@@ -418,8 +418,10 @@ pub fn respond_to_low_memory(world: &mut pulsar_scenedb::World) {
 /// within `streaming.derived_cache_mb` (default 32768: a large scene cooks more than the old 4096 MiB, and a cache smaller than one scene is evicted and recooked on every launch), pruning the least
 /// recently used files on a background thread now, and whenever what is written
 /// takes it past the limit (a level's first load can write gigabytes). Done once
-/// per process: a second scene in the same project only repeats it.
-fn install_derived_cache() {
+/// per process: a second scene in the same project only repeats it. For a
+/// program that opens no scene but makes derived data (`pulsar package`), once
+/// the project and its settings are loaded.
+pub fn install_derived_cache() {
     static ONCE: std::sync::Once = std::sync::Once::new();
     ONCE.call_once(|| {
         let Some(project) = engine_state::get_project_path() else {
@@ -631,15 +633,23 @@ impl SpaceSync {
             .any(|producer| producer.camera_traversal_enabled())
     }
 
+    /// Carry a camera that moves from `start` to `end` through the passages of
+    /// `space`. One in the world (0) sees the frames in it, and takes theirs too.
     pub fn traverse_camera(
         &self,
         start: glam::DVec3,
         end: glam::DVec3,
         space: u32,
     ) -> Option<(glam::DVec3, glam::DQuat, u32)> {
-        self.producers
-            .iter()
-            .find_map(|producer| producer.traverse_camera(start, end, space))
+        let last = match space {
+            0 => self.last.len() as u32,
+            space => space,
+        };
+        (space..=last).find_map(|space| {
+            self.producers
+                .iter()
+                .find_map(|producer| producer.traverse_camera(start, end, space))
+        })
     }
 
     /// The producers' scene derivations, for `RendererBuilder::with_scene_derivation`.

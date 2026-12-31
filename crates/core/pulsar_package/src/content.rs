@@ -7,6 +7,7 @@ use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::path::{Path, PathBuf};
 
 use asset_preparation::Placed;
+use engine_backend::scene::level_streaming::squares;
 use engine_fs::virtual_fs;
 use pulsar_class::{ClassIndex, ClassRegistry};
 use pulsar_content::{
@@ -14,6 +15,7 @@ use pulsar_content::{
 };
 
 mod cooked;
+mod textures;
 
 use cooked::{CookedAsset, CookedAssets, CookedFile};
 
@@ -22,8 +24,9 @@ use crate::asset_ids::{AssetExtensions, IdTable};
 use crate::graph::Role;
 use crate::shipped::{AssetCook, AssetHashes, Content, CookedAgain, FileTime, ShippedFile};
 use crate::{
-    client_only, compile, cook, default_engine_assets, project_natives, project_settings,
-    saved_settings, translations, PackageError, PackageOptions, PackageReport,
+    activate_plugins, client_only, compile, cook, default_engine_assets, project_natives,
+    project_settings, saved_settings, secrets, translations, PackageError, PackageOptions,
+    PackageReport,
 };
 
 /// Scripts and cook (steps 1 and 2 of [`crate::package`]): every file the game's
@@ -34,13 +37,24 @@ pub(crate) fn cook_content(
     options: &PackageOptions,
     report: &mut PackageReport,
     release: bool,
-    cancelled: &dyn Fn() -> bool,
+    cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<Content, PackageError> {
     let mut settings = project_settings(project, options.profile)?;
     // The project's plugins, as its game links them: what is cooked (and
     // which plugin folders are snapshotted) follows the project's list.
-    pulsar_plugins::activate_project(project, engine_state::project_plugins(project));
+    activate_plugins(project)?;
     let file_types = plugin_manager::builtin::linked_file_type_definitions();
+
+    // A game loads `native/` from the project it runs out of, and a package
+    // has none of it: say so rather than leave it to the player.
+    if pulsar_project::local_plugins::has_native_crates(project) {
+        report.warnings.push(
+            "the crates in native/ are not part of a packaged game: their libraries are not \
+             copied, so scripts that call them fail there. Move the code to src/, which is \
+             compiled into the game"
+                .into(),
+        );
+    }
 
     // 1. Scripts.
     let compiled = compile_scripts(project, &settings, options, report, release)?;
@@ -101,7 +115,13 @@ pub(crate) fn cook_content(
     let game_instance = cook.game_instance(&settings, &registry, &compiled.classes)?;
     let startup = cook.startup_level(&settings);
     let always_levels = cook.add_always_included(&settings.always_include, &extensions, &registry);
-    cook.cook_levels(&registry, &startup, &settings.levels, &always_levels)?;
+    cook.cook_levels(
+        &registry,
+        &startup,
+        &settings.levels,
+        &always_levels,
+        cancelled,
+    )?;
     // A game instance draws its menu before the first level is in, and a project
     // may start with no level: both run the fallback pipeline until one loads.
     if !options.server && (game_instance.is_some() || !matches!(startup, Startup::Level(_))) {
@@ -126,6 +146,7 @@ pub(crate) fn cook_content(
     } else {
         // Before the walk: what a placed component needs is written beside (or
         // into) the assets the walk then gathers.
+        cook.take_placed_within();
         prepare_placed(project, &cook.placed, cancelled)?;
     }
     collect_asset_dependencies(
@@ -160,10 +181,42 @@ pub(crate) fn cook_content(
     );
     cook.add_asset_ids(&cooked_assets);
     let (mut registry_out, mut asset_files) = cook.cook_assets(cooked_assets)?;
+    if !options.server {
+        let overrides = cook.add_texture_overrides();
+        cook.add_prepared_textures(&mut asset_files, &overrides, cancelled)?;
+    }
     cook.add_selected_pipelines(&file_types, &mut registry_out, &mut asset_files)?;
     cook.add_input_assets(&compiled.classes, &mut registry_out, &mut asset_files)?;
     cook.add_id_table();
-    cook.finish(registry_out, asset_files)
+    let content = cook.finish(registry_out, asset_files)?;
+    check_secrets(&content, options, report)?;
+    Ok(content)
+}
+
+/// Report every file of `content` that holds a secret, and refuse a Shipping
+/// game that would give one to its players. A server stays with its maker, and
+/// may need its key.
+fn check_secrets(
+    content: &Content,
+    options: &PackageOptions,
+    report: &mut PackageReport,
+) -> Result<(), PackageError> {
+    let refuse = options.profile == BuildProfile::Shipping && !options.server;
+    let mut refused = Vec::new();
+    for (rel, file) in content {
+        if let Some((problem, sure)) = secrets::problem(rel, file.secret) {
+            if refuse && sure {
+                refused.push(problem);
+            } else {
+                tracing::warn!("{problem}");
+                report.warnings.push(problem);
+            }
+        }
+    }
+    match refused.is_empty() {
+        true => Ok(()),
+        false => Err(PackageError::Secrets(refused)),
+    }
 }
 
 /// The project's trait index, to ship into the pak: a packaged game checks
@@ -554,6 +607,7 @@ impl Cook<'_> {
         startup: &Startup,
         listed: &[String],
         always: &[String],
+        cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<(), PackageError> {
         // The levels the project lists (Project Settings > Game), and the
         // startup level below: only these are cooked, so only their assets ship.
@@ -605,7 +659,7 @@ impl Cook<'_> {
                 return Ok(());
             };
             if cooked.insert(rel.clone()) {
-                self.cook_level(registry, &rel, listed)?;
+                self.cook_level(registry, &rel, listed, cancelled)?;
             }
         }
     }
@@ -635,6 +689,26 @@ impl Cook<'_> {
             }
         }
         self.placed.extend(placed);
+    }
+
+    /// Keep what the placed components place themselves (a foliage volume's
+    /// plants), for preparation.
+    fn take_placed_within(&mut self) {
+        let mut asked = BTreeSet::new();
+        let mut within = Vec::new();
+        for component in &self.placed {
+            if !asked.insert((&component.class_name, component.data.to_string())) {
+                continue;
+            }
+            match asset_preparation::placed_within(self.project, component) {
+                Ok(placed) => within.extend(placed),
+                Err(error) => self.report.warnings.push(format!(
+                    "what a placed {} places could not be read, so nothing is prepared for it: {error}",
+                    component.class_name
+                )),
+            }
+        }
+        self.placed.extend(within);
     }
 
     /// The project-relative path of the level file a display names.
@@ -680,6 +754,7 @@ impl Cook<'_> {
         registry: &ClassRegistry,
         rel: &str,
         listed: bool,
+        cancelled: &(dyn Fn() -> bool + Sync),
     ) -> Result<(), PackageError> {
         let path = self.project.join(rel);
         let value = self.read_level(&path, rel)?;
@@ -691,6 +766,7 @@ impl Cook<'_> {
                 .entry(pipeline.clone())
                 .or_insert_with(|| self.project.join(&pipeline));
         }
+        self.add_far_squares(level_text.as_bytes(), registry, rel, cancelled)?;
         drop(level_text);
         let (cooked, level_report) =
             cook::cook_level(value, registry, &self.resolver, &mut self.assets, rel);
@@ -730,6 +806,58 @@ impl Cook<'_> {
         }
         self.files.insert(rel.clone(), bytes);
         self.report.levels.push(rel);
+        Ok(())
+    }
+
+    /// The squares that show the far places of the level `rel`, made where they
+    /// are not yet, and the list a game finds them by. `level` is the level as
+    /// the project has it. Without them the game shows nothing so far away, so
+    /// it is packaged all the same.
+    fn add_far_squares(
+        &mut self,
+        level: &[u8],
+        registry: &ClassRegistry,
+        rel: &str,
+        cancelled: &(dyn Fn() -> bool + Sync),
+    ) -> Result<(), PackageError> {
+        if self.options.server {
+            return Ok(());
+        }
+        let baked = squares::bake::bake_level(level, registry, self.project, cancelled);
+        if cancelled() {
+            return Err(PackageError::Cancelled);
+        }
+        let mut squares = match baked {
+            Ok(Some(report)) => {
+                tracing::info!(
+                    target: "pack",
+                    "{rel}: {} far squares made, {} unchanged",
+                    report.baked,
+                    report.kept
+                );
+                let warnings = report.warnings.iter().map(|it| format!("{rel}: {it}"));
+                self.report.warnings.extend(warnings);
+                report.squares
+            }
+            Ok(None) => return Ok(()),
+            Err(error) => {
+                let warnings = &mut self.report.warnings;
+                warnings.push(format!("{rel}: its far squares could not be made: {error}"));
+                return Ok(());
+            }
+        };
+        for asset in squares.assets_mut() {
+            let Some((id, file)) = self.resolver.resolve(asset) else {
+                continue;
+            };
+            self.name_item(&id, rel, "far squares");
+            self.assets.insert(id.clone(), file);
+            *asset = id;
+        }
+        let list = squares::FarSquares::path(Path::new(rel));
+        let list = list.to_string_lossy().replace('\\', "/");
+        let bytes = serde_json::to_vec(&squares).map_err(|e| PackageError::Cook(e.to_string()))?;
+        self.files.insert(list, bytes);
         Ok(())
     }
 
@@ -1048,7 +1176,9 @@ impl Cook<'_> {
         registry_out: AssetRegistry,
         asset_files: Content,
     ) -> Result<Content, PackageError> {
-        self.report.assets = asset_files.len();
+        let prepared = helio_component::shipped_textures::SHIPPED_TEXTURES_DIR;
+        let assets = asset_files.keys().filter(|id| !id.starts_with(prepared));
+        self.report.assets = assets.count();
         self.files.insert(
             ASSET_REGISTRY_FILE.into(),
             registry_out.to_json().into_bytes(),
@@ -1915,6 +2045,7 @@ mod asset_dependency_tests {
             &Startup::None,
             &listed,
             &[],
+            &|| false,
         )
         .unwrap();
         assert_eq!(cook.placed.len(), 4);

@@ -14,6 +14,12 @@ use character_plugin::CharacterComponent;
 use engine_backend::scene::Transform;
 use glam::DVec3;
 use installed_plugins as _;
+use installed_plugins::voxel_plugin::voxel_component::{
+    data::{VoxelBrushEdit, VoxelBrushOp, VoxelBrushShape},
+    runtime::wait_for_voxel_worlds,
+    world::append_edits,
+    VoxelTerrainComponent,
+};
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::{self, HeadlessHooks, HEADLESS_STEP};
@@ -198,4 +204,163 @@ fn the_player_walks_on_every_planet() {
             walk.height
         );
     }
+}
+
+/// Rounds of [`a_planet_walked_dug_and_restored_over_and_over_stays_the_same`].
+const ROUNDS: usize = 4;
+
+/// The Earth's ground and its edits: the terrain whose middle is the origin.
+fn earth(world: &World) -> (Entity, usize, u64) {
+    let mut terrains = world.query::<(&VoxelTerrainComponent, &ComponentOwner)>();
+    let (ground, edits) = terrains
+        .find(|(_, (_, owner))| at(world, owner.entity()).length() < 1.0)
+        .map(|(ground, (terrain, _))| (ground, &terrain.edits))
+        .expect("the Earth");
+    (ground, edits.len(), edits.digest())
+}
+
+/// What one round saved.
+#[derive(Clone, Copy, Debug)]
+struct Saved {
+    at: DVec3,
+    edits: usize,
+    digest: u64,
+}
+
+/// A save is loaded, the player walks on from there, digs a hole and saves,
+/// round after round. Each load puts the player back where the save was made,
+/// with every hole so far and no more, so nothing builds up.
+#[test]
+fn a_planet_walked_dug_and_restored_over_and_over_stays_the_same() {
+    let _session = session();
+    let example = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/examples/voxel_worlds");
+    let project = tempfile::tempdir().unwrap();
+    copy(&example, project.path());
+    let out = tempfile::tempdir().unwrap();
+    blueprint_game::package_loose(project.path(), out.path());
+    let content = ContentRoot::open(out.path().join("Content")).unwrap();
+    content.install();
+    let saves = tempfile::tempdir().unwrap();
+    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 1);
+    game.enable_project_scripting().expect("scripting starts");
+    game.set_blocking_level_loads(true);
+    game.set_save_dir(saves.path());
+    let control = game.control().clone();
+
+    /// Ticks to come down and stand after a load, to walk, and to settle.
+    const STAND: u32 = 300;
+    const WALK: u32 = 120;
+    const SETTLE: u32 = 120;
+    const EACH: u32 = STAND + WALK + SETTLE;
+    const LOAD: u32 = 15_000;
+    let rounds = Arc::new(Mutex::new(Vec::<Saved>::new()));
+    let log = rounds.clone();
+    let mut tick = 0;
+    // Where this round's walk began.
+    let mut from = DVec3::ZERO;
+    let report = standalone::run_headless_with(
+        &mut game,
+        &content,
+        u64::from(LOAD + EACH * (ROUNDS as u32 + 1)),
+        HeadlessHooks {
+            after_load: None,
+            after_tick: Some(Box::new(move |game: &mut TickLoop, _| {
+                std::thread::sleep(Duration::from_millis(4));
+                {
+                    let store = game.scene_store.read();
+                    let framed = sources(&store.world)
+                        .into_iter()
+                        .filter(|(_, placed)| placed.source.frame().is_some());
+                    if tick == 0 && framed.count() < 3 {
+                        return;
+                    }
+                }
+                let (round, step) = ((tick / EACH) as usize, tick % EACH);
+                tick += 1;
+                if round > ROUNDS {
+                    control.request_quit();
+                    return;
+                }
+                if step == 0 && round > 0 {
+                    game.load_game(format!("round {}", round - 1));
+                    return;
+                }
+                let mut store = game.scene_store.write();
+                let world = &mut store.world;
+                let Some(player) = player(world) else {
+                    assert!(step < STAND, "round {round}: no player");
+                    return;
+                };
+                let here = at(world, player);
+                let walking = (STAND..STAND + WALK).contains(&step);
+                let forward = if walking { 1.0 } else { 0.0 };
+                if let Some((_, character)) = world
+                    .query_mut::<&mut CharacterComponent>()
+                    .into_iter()
+                    .next()
+                {
+                    character.move_input = [0.0, forward];
+                }
+                let mut log = log.lock().unwrap();
+                if step == STAND {
+                    from = here;
+                }
+                if step == STAND - 1 {
+                    // Where the save left it, before it walks on.
+                    if let Some(saved) = log.last() {
+                        let (_, edits, digest) = earth(world);
+                        assert_eq!(
+                            (edits, digest),
+                            (saved.edits, saved.digest),
+                            "round {round}"
+                        );
+                        let moved = here.distance(saved.at);
+                        assert!(moved < 0.5, "round {round}: put back {moved} m off");
+                    }
+                }
+                if step != EACH - 1 || round == ROUNDS {
+                    return;
+                }
+                let walked = here.distance(from);
+                assert!(walked > 2.0, "round {round}: walked {walked} m");
+                // A hole behind the player, out of the way of the next walk.
+                let up = here.normalize();
+                let beside = here - (here - from).normalize() * 8.0;
+                let under = ground(world, beside + up * 50.0, DVec3::ZERO).expect("ground");
+                let surface = beside + up * (50.0 - under);
+                let (earth_ground, ..) = earth(world);
+                append_edits(
+                    world,
+                    earth_ground,
+                    vec![VoxelBrushEdit {
+                        center: surface.to_array(),
+                        radius: 2.0,
+                        shape: VoxelBrushShape::Sphere,
+                        op: VoxelBrushOp::Remove,
+                        material: 0,
+                        height: 0.0,
+                    }],
+                )
+                .unwrap();
+                assert!(wait_for_voxel_worlds(world, Duration::from_secs(300)));
+                let dug = ground(world, surface + up * 50.0, DVec3::ZERO).expect("ground");
+                assert!(dug > 51.0, "round {round}: the hole is {} m", dug - 50.0);
+                let (_, edits, digest) = earth(world);
+                log.push(Saved {
+                    at: here,
+                    edits,
+                    digest,
+                });
+                drop(store);
+                game.save_game(format!("round {round}"));
+            })),
+        },
+    )
+    .expect("the headless run completes");
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+    let rounds = rounds.lock().unwrap();
+    assert_eq!(rounds.len(), ROUNDS);
+    let grown: Vec<usize> = rounds.iter().map(|saved| saved.edits).collect();
+    let first = grown[0];
+    assert_eq!(grown, (first..first + ROUNDS).collect::<Vec<_>>());
 }

@@ -13,7 +13,7 @@ use pulsar_events::gamma::Channel;
 use pulsar_net::link_sim::LinkQuality;
 use pulsar_scenedb::World;
 
-use super::{NetSession, NetSettings, Side};
+use super::{FailureKind, NetSession, NetSettings, Side};
 use crate::tick::TickLoop;
 
 /// Why a second session is refused.
@@ -84,7 +84,7 @@ impl TickLoop {
     /// level being played).
     pub fn host_session(&mut self, port: u16, password: &str, level: &str) {
         if self.net.is_some() {
-            return self.session_started(true, BUSY.to_owned());
+            return self.session_started(true, Some(FailureKind::Busy), BUSY.to_owned());
         }
         let port = if port == 0 {
             NetSettings::load().port
@@ -102,11 +102,11 @@ impl TickLoop {
                     net.told = Told::Started;
                 }
                 self.load_or_restart(level);
-                self.session_started(true, String::new());
+                self.session_started(true, None, String::new());
             }
             Err(error) => {
                 tracing::error!("{error}");
-                self.session_started(true, error);
+                self.session_started(true, Some(FailureKind::Setup), error);
             }
         }
         self.note_session();
@@ -117,23 +117,23 @@ impl TickLoop {
     /// it is until the server answers.
     pub fn join_session(&mut self, address: &str, password: &str, link: Option<LinkQuality>) {
         if self.net.is_some() {
-            return self.session_started(false, BUSY.to_owned());
+            return self.session_started(false, Some(FailureKind::Busy), BUSY.to_owned());
         }
         let password = (!password.is_empty()).then_some(password);
         match self.open_client(address, password, link) {
             Ok((client, online)) => {
                 self.net = Some(Box::new(NetSession {
                     side: Side::Joining(Box::new(client)),
-                    started: crate::clock::Instant::now(),
+                    started: pulsar_net::clock::now(),
                     told: Told::Nothing,
                     was_playing: None,
                     online,
                 }));
                 tracing::info!(server = address, "Joining");
             }
-            Err(error) => {
+            Err((kind, error)) => {
                 tracing::error!("{error}");
-                self.session_started(false, error);
+                self.session_started(false, Some(kind), error);
             }
         }
         self.note_session();
@@ -150,7 +150,7 @@ impl TickLoop {
             }
             return;
         };
-        let now = net.started.elapsed().as_micros() as u64;
+        let now = pulsar_net::clock::micros_since(net.started);
         let told = net.told;
         match net.side {
             Side::Joining(mut client) => {
@@ -193,7 +193,7 @@ impl TickLoop {
             }
         }
         if told == Told::Started {
-            self.session_ended(String::new());
+            self.session_ended(None, String::new());
         }
         self.note_session();
     }
@@ -228,9 +228,9 @@ impl TickLoop {
                 }
                 match client.poll_join(now) {
                     None => Some(net),
-                    Some(Err(error)) => {
+                    Some(Err((kind, error))) => {
                         tracing::error!("{error}");
-                        self.session_started(false, error);
+                        self.session_started(false, Some(kind), error);
                         None
                     }
                     Some(Ok(())) => Some(self.join_answered(*net)),
@@ -238,15 +238,16 @@ impl TickLoop {
             }
             Side::Client(client) => {
                 if let Some(reason) = client.gone().map(str::to_owned) {
+                    let kind = client.gone_kind();
                     match net.told {
-                        Told::Nothing => self.session_started(false, reason),
-                        Told::Started => self.session_ended(reason),
+                        Told::Nothing => self.session_started(false, kind, reason),
+                        Told::Started => self.session_ended(kind, reason),
                         Told::Ended => {}
                     }
                     net.told = Told::Ended;
                 } else if net.told == Told::Nothing && client.counts().0 > 0 {
                     net.told = Told::Started;
-                    self.session_started(false, String::new());
+                    self.session_started(false, None, String::new());
                 }
                 Some(net)
             }
@@ -260,7 +261,7 @@ impl TickLoop {
             Side::Joining(client) => {
                 was_playing = self.current_level().map(str::to_owned);
                 self.enter_server();
-                self.session_started(false, String::new());
+                self.session_started(false, None, String::new());
                 Side::Client(client)
             }
             other => other,
@@ -329,13 +330,19 @@ impl TickLoop {
         store.world.insert(at, standing_now);
     }
 
-    fn session_started(&mut self, hosting: bool, error: String) {
-        self.events
-            .publish(Channel::Global, SessionStarted { hosting, error });
+    fn session_started(&mut self, hosting: bool, kind: Option<FailureKind>, error: String) {
+        let kind = kind.map_or("", FailureKind::word).to_owned();
+        let event = SessionStarted {
+            hosting,
+            error,
+            kind,
+        };
+        self.events.publish(Channel::Global, event);
     }
 
-    fn session_ended(&mut self, reason: String) {
+    fn session_ended(&mut self, kind: Option<FailureKind>, reason: String) {
+        let kind = kind.map_or("", FailureKind::word).to_owned();
         self.events
-            .publish(Channel::Global, SessionEnded { reason });
+            .publish(Channel::Global, SessionEnded { reason, kind });
     }
 }

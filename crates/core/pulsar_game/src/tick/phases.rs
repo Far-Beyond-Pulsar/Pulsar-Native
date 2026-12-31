@@ -251,22 +251,21 @@ impl TickLoop {
             }
         }
         let ejected = self.control.is_ejected();
-        // The point of view this tick's component systems see (none while the
-        // host's free camera shows the game).
+        // The point of view this tick's component systems see. While the
+        // player flies, and where the world has no camera, it is the free one's.
         let seen = || {
             self.head_view.get().or_else(|| {
                 let camera = crate::camera_selection::select_world_camera(&store, looks)?;
-                Some(pulsar_component_lifecycle::ViewPose {
-                    position: camera.position.to_array(),
-                    forward: camera.forward.to_array(),
-                    up: camera.up.to_array(),
-                })
+                Some(camera.pose())
             })
         };
         let view = (!ejected).then(seen).flatten();
+        let view = view.or_else(|| self.free_view.get());
         let scope = self.component_runtime.scope_mut();
         // For Rust classes (`Cx::set_view_target`).
         scope.insert_resource(self.view_targets.clone());
+        // For Rust classes (`Cx::save_game`, `Cx::load_game`).
+        scope.insert_resource(self.control.clone());
         match view {
             Some(view) => {
                 scope.insert_resource(view);
@@ -285,8 +284,9 @@ impl TickLoop {
                 .and_then(|presentation| presentation.input_passthrough())
         };
         self.control.set_input_locked(
-            pulsar_world_registry::pulsar_scene_model::presentation::get(&store.world)
-                .is_some_and(|presentation| presentation.input_locked()),
+            pulsar_world_registry::pulsar_scene_model::presentation::get(&store.world).is_some_and(
+                |presentation| presentation.input_locked() || presentation.game_paused(),
+            ),
         );
         match held {
             Some(passthrough) => {
@@ -359,7 +359,16 @@ impl TickLoop {
                 .unwrap_or_else(|poisoned| poisoned.into_inner());
             // Locks the scene itself, in short exclusive stretches around a
             // shared one (see `ScriptDriver::run_frame_shared`).
+            let kind = self.component_runtime.kind();
+            let components = std::mem::replace(
+                &mut self.component_runtime,
+                pulsar_world_registry::Session::new(kind),
+            );
+            driver.lend_components(components, self.events.clone());
             let report = driver.run_frame_shared(&self.scene_store, time.delta.as_secs_f64());
+            if let Some(components) = driver.take_components() {
+                self.component_runtime = components;
+            }
             self.script_stats.absorb(&report);
             if self.collect_problems && report.has_problems() {
                 for mut problem in driver.problems(&report) {

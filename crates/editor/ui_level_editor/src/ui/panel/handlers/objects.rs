@@ -59,10 +59,7 @@ impl LevelEditorPanel {
         // Asked before the state is locked: it reads the scene.
         let view_point = match action.world_position {
             Some(_) => None,
-            None => self
-                .gpu_engine
-                .lock()
-                .ok()
+            None => crate::ui::viewport::renderer_lock::lock_for_ui(&self.gpu_engine)
                 .and_then(|gpu| gpu.editor_view_point()),
         };
         let mut state = self.shared_state.write();
@@ -78,9 +75,12 @@ impl LevelEditorPanel {
     pub(in crate::ui::panel) fn on_delete_object(
         &mut self,
         _: &DeleteObject,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.shortcut_taken(window, cx) {
+            return;
+        }
         if self.mode_takes_command(crate::tool_modes::EditorCommand::Delete, cx) {
             return;
         }
@@ -94,9 +94,12 @@ impl LevelEditorPanel {
     pub(in crate::ui::panel) fn on_duplicate_object(
         &mut self,
         _: &DuplicateObject,
-        _: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.shortcut_taken(window, cx) {
+            return;
+        }
         if self.mode_takes_command(crate::tool_modes::EditorCommand::Duplicate, cx) {
             return;
         }

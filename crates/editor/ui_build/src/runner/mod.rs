@@ -35,7 +35,9 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::time::Duration;
 
 use engine_backend::services::game_line::{self, OpenLine};
-use engine_state::build_config::{BuildConfiguration, BuildProfile, TargetPlatform, build_cancel};
+use engine_state::build_config::{
+    BuildConfiguration, BuildProfile, PlatformFamily, TargetPlatform, build_cancel,
+};
 use engine_state::playback::playback;
 use gpui::{
     Animation, AnimationExt as _, AnyWindowHandle, App, AppContext as _, AsyncApp, IntoElement,
@@ -397,7 +399,16 @@ fn start(
             (Some(Ok(Done { built, warnings })), Some(shipment)) => {
                 watch.show_deploying(&shipment.device.name, run.window_handle, async_app);
                 let log = run.log.get().cloned().unwrap_or_else(tracing::Span::none);
-                match ship_after_build(shipment, built, &run.project_root, log, async_app).await {
+                match ship_after_build(
+                    shipment,
+                    built,
+                    &run.project_root,
+                    run.plays,
+                    log,
+                    async_app,
+                )
+                .await
+                {
                     Ok(deployed) => (
                         Some(Ok(Done {
                             built: Vec::new(),
@@ -447,7 +458,7 @@ fn start(
         playback().update(|s| s.build_running = false);
         session.finish(match &result {
             Some(Ok(_)) => session::Outcome::Succeeded,
-            Some(Err(StepError::Failed(_))) => session::Outcome::Failed,
+            Some(Err(StepError::Failed(_) | StepError::Missing(..))) => session::Outcome::Failed,
             Some(Err(StepError::Cancelled)) | None => session::Outcome::Cancelled,
         });
 
@@ -586,6 +597,11 @@ fn submit_build_task(
                     let _ = result_tx.send_blocking(Err(StepError::Failed(error.clone())));
                     Err(error)
                 }
+                Err(StepError::Missing(platform, missing)) => {
+                    let error = pulsar_platforms::missing_text(&missing);
+                    let _ = result_tx.send_blocking(Err(StepError::Missing(platform, missing)));
+                    Err(error)
+                }
                 Err(StepError::Cancelled) => {
                     task.mark_cancelled();
                     let _ = result_tx.send_blocking(Err(StepError::Cancelled));
@@ -648,6 +664,7 @@ async fn ship_after_build(
     shipment: Shipment,
     built: Vec<Built>,
     project_root: &std::path::Path,
+    plays: bool,
     log: tracing::Span,
     async_app: &mut AsyncApp,
 ) -> Result<Ran, StepError> {
@@ -686,7 +703,13 @@ async fn ship_after_build(
                 );
                 let line = launch.as_mut().and_then(|launch| {
                     let project = project_root.file_name().unwrap_or_default();
-                    let line = game_line::open(&project.to_string_lossy())
+                    // Play's game is also paused and stepped from the editor.
+                    let open = if plays {
+                        game_line::open_for_play
+                    } else {
+                        game_line::open
+                    };
+                    let line = open(&project.to_string_lossy())
                         .inspect_err(|error| {
                             tracing::warn!("Panels cannot look into the game: {error}");
                         })
@@ -837,6 +860,19 @@ async fn report_build_result(
                 failure::show(message, name.clone(), window, cx);
             });
         }
+        Some(Err(StepError::Missing(platform, missing))) => {
+            audio::play_build_error();
+            crate::findings::build_failed(&name, &pulsar_platforms::missing_text(&missing));
+            let _ = async_app.update_window(window_handle, |_, window, cx| {
+                window.push_notification(
+                    Notification::error(t!("Build.Notification.Failed").to_string())
+                        .id::<BuildNotification>()
+                        .title(name.clone()),
+                    cx,
+                );
+                crate::tools::show(platform, missing, name.clone(), window, cx);
+            });
+        }
         Some(Err(StepError::Cancelled)) | None => {
             let _ = async_app.update_window(window_handle, |_, window, cx| {
                 let note = if cancelled {
@@ -890,6 +926,7 @@ fn execute(
         match step {
             Step::RegenerateCoreProjectFiles => {
                 let synced = pulsar_project::sync(project_root)
+                    .and_then(pulsar_project::SyncReport::ready_to_build)
                     .map_err(|error| StepError::Failed(error.to_string()))?;
                 // The game is built without what these name: say so.
                 warnings.extend(synced.problems);
@@ -905,7 +942,8 @@ fn execute(
                 platform,
                 invocation,
             } => {
-                let invocation = for_platform(invocation, *platform, &platforms);
+                let mut invocation = for_platform(invocation, *platform, &platforms);
+                for_players(plan.profile, &mut invocation, *platform, project_root);
                 let (invocation, _) = prepared(invocation, *platform, project_root)?;
                 cargo::run_compiling(&invocation, project_root, &slice, &cancel)?;
             }
@@ -913,7 +951,8 @@ fn execute(
                 platform,
                 invocation,
             } => {
-                let invocation = for_platform(invocation, *platform, &platforms);
+                let mut invocation = for_platform(invocation, *platform, &platforms);
+                for_players(plan.profile, &mut invocation, *platform, project_root);
                 // Before the build: what changes while it runs is then seen.
                 let source = hot_reload::source(&invocation, project_root);
                 let (invocation, manifest, known) = build_step(
@@ -947,6 +986,17 @@ fn execute(
                     )?),
                     None => None,
                 };
+                if cfg!(windows) && target.family() == PlatformFamily::Linux {
+                    let warning = t!("Build.Warning.LinuxFromWindows").to_string();
+                    if !warnings.contains(&warning) {
+                        warnings.push(warning);
+                    }
+                }
+                if plan.profile == BuildProfile::Shipping
+                    && let Some(artifact) = &artifact
+                {
+                    warnings.extend(maker_paths(artifact, project_root));
+                }
                 made.push(Built {
                     triple: *platform,
                     platform: target,
@@ -1026,40 +1076,38 @@ fn check_platforms(
     step_title: &Mutex<String>,
 ) -> Result<Vec<(TargetPlatform, BuildSettings)>, StepError> {
     let mut checked: Vec<(TargetPlatform, BuildSettings)> = Vec::new();
-    for (platform, selected) in compiled_platforms(plan, TargetPlatform::host()) {
+    for platform in compiled_platforms(plan, TargetPlatform::host()) {
         let context = TargetContext {
             platform,
             project_root,
         };
-        // A build for this machine is only given its settings: Cargo says
-        // itself what this machine lacks.
-        let settings = if selected {
-            *step_title.lock() = t!(
-                "Build.Step.Requirements",
-                platform = crate::text::platform_label(platform)
-            )
-            .to_string();
-            pulsar_platforms::preflight(&context)
-        } else {
-            pulsar_platforms::build_settings(&context)
-        };
+        *step_title.lock() = t!(
+            "Build.Step.Requirements",
+            platform = crate::text::platform_label(platform)
+        )
+        .to_string();
+        let missing = pulsar_platforms::missing_requirements(&context);
+        if !missing.is_empty() {
+            return Err(StepError::Missing(platform, missing));
+        }
+        let settings = pulsar_platforms::build_settings(&context);
         checked.push((platform, settings.map_err(StepError::Failed)?));
     }
     Ok(checked)
 }
 
-/// The platforms `plan` compiles for, each once, with whether the
-/// configuration selected it. A step that names none compiles for `host`.
-fn compiled_platforms(plan: &Plan, host: Option<TargetPlatform>) -> Vec<(TargetPlatform, bool)> {
-    let mut found: Vec<(TargetPlatform, bool)> = Vec::new();
+/// The platforms `plan` compiles for, each once. A step that names none
+/// compiles for `host`.
+fn compiled_platforms(plan: &Plan, host: Option<TargetPlatform>) -> Vec<TargetPlatform> {
+    let mut found: Vec<TargetPlatform> = Vec::new();
     for step in &plan.steps {
         let (Step::Check { platform, .. } | Step::Build { platform, .. }) = step else {
             continue;
         };
         if let Some(compiled) = platform.or(host)
-            && !found.iter().any(|(done, _)| *done == compiled)
+            && !found.contains(&compiled)
         {
-            found.push((compiled, platform.is_some()));
+            found.push(compiled);
         }
     }
     found
@@ -1077,6 +1125,45 @@ fn for_platform(
         invocation.envs.extend(found.env.iter().cloned());
     }
     invocation
+}
+
+/// A Shipping build is what players get: its program names no folder of this
+/// machine.
+fn for_players(
+    profile: BuildProfile,
+    invocation: &mut plan::Invocation,
+    platform: Option<TargetPlatform>,
+    project_root: &std::path::Path,
+) {
+    if profile != BuildProfile::Shipping {
+        return;
+    }
+    let Some(platform) = platform.or(TargetPlatform::host()) else {
+        return;
+    };
+    let args = pulsar_platforms::keep_paths_out(platform, project_root, &mut invocation.envs);
+    // Before what the configuration gives the program (`-- ...`).
+    let at = invocation
+        .args
+        .iter()
+        .position(|arg| arg == "--")
+        .unwrap_or(invocation.args.len());
+    invocation.args.splice(at..at, args);
+}
+
+/// The warnings of what was packaged as `artifact`, a program in a folder of its
+/// own or a folder, that names folders of this machine.
+fn maker_paths(artifact: &std::path::Path, project_root: &std::path::Path) -> Vec<String> {
+    let folder = if engine_fs::virtual_fs::is_dir(artifact) {
+        artifact
+    } else {
+        artifact.parent().unwrap_or(artifact)
+    };
+    let found = pulsar_platforms::maker_paths_in(folder, project_root);
+    for problem in &found {
+        tracing::warn!(target: "package", "{problem}");
+    }
+    found
 }
 
 /// `invocation` building what `platform` prepared for the project, when it
@@ -1135,11 +1222,8 @@ mod tests {
             steps: vec![step(platform), step(platform)],
             warnings: Vec::new(),
         };
-        assert_eq!(compiled_platforms(&of(None), Some(host)), [(host, false)]);
-        assert_eq!(
-            compiled_platforms(&of(Some(host)), Some(host)),
-            [(host, true)]
-        );
+        assert_eq!(compiled_platforms(&of(None), Some(host)), [host]);
+        assert_eq!(compiled_platforms(&of(Some(host)), Some(host)), [host]);
         assert!(compiled_platforms(&of(None), None).is_empty());
     }
 

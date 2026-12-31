@@ -8,6 +8,7 @@
 //! net_bots --npcs --bots 250 --objects 10000 --in-sight 700   the objects are NPCs that think
 //! net_bots --link-kb 20                         players on slow links
 //! net_bots --zones 4                            the world on four servers behind a gateway
+//! net_bots --zones 2 --hotspot 80                       a crowd across a cut, unevenly
 //! net_bots --servers 6 --kill-every 20 --day 240   zones that are split and joined, servers that are killed
 //! net_bots --flood 50000                        fake joins each second meanwhile
 //! net_bots --out <folder>                       also write report.md and report.json there

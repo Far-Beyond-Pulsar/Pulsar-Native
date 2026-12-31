@@ -133,6 +133,10 @@ pub const BURST_KB: Entry = (
     1,
     10_000,
 );
+/// Whether a player without a character is told of what is around where they say
+/// they look from.
+pub const FREE_VIEW: &str = "free_view";
+
 pub const RADIUS_M: Entry = (
     "relevance_radius_m",
     "Relevance Radius (m)",
@@ -239,6 +243,18 @@ pub fn register(cfg: &'static ConfigManager) {
                 DropdownOption::new("Invited Only", INVITED),
             ],
         }),
+    );
+    schema = schema.setting(
+        FREE_VIEW,
+        SchemaEntry::new(
+            "A player without a character, such as a spectator, sees what is around their own \
+             camera, wherever it is. When off, they see what is around the last place where the \
+             server had their character, and nothing nearby before the first",
+            true,
+        )
+        .label("Free Camera without a Character")
+        .page("Multiplayer / Interest")
+        .field_type(FieldType::Checkbox),
     );
     let _ = cfg.register(NS, OWNER, schema);
 }

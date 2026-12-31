@@ -25,6 +25,7 @@ pub fn set_locale(locale: &str) {
     rust_i18n::set_locale(locale)
 }
 
+mod after_pause;
 pub mod appearance;
 pub mod asset_path_editor;
 pub mod asset_picker;
@@ -79,6 +80,8 @@ pub use shared_state::SharedState;
 /// Paths [`register_reflected_list_editor!`] expands to, so a plugin root
 /// registering a list editor needs no GPUI-feature dependency of its own.
 #[doc(hidden)]
+pub use after_pause::{TYPING_PAUSE, after_pause};
+
 pub mod reexports {
     pub use pulsar_reflection;
 }
@@ -88,8 +91,8 @@ pub use file_utils::{find_openable_files, FileInfo, FileType};
 pub use menu::{AppTitleBar, AppTitleBarEvent};
 pub use panel::{PanelBase, PanelEvent};
 pub use reflected_properties_panel::{
-    decorate_property_override, render_property_row_runtime, PropertyOverride,
-    PropertyStateManager, ReflectedPropertiesPanelConfig,
+    decorate_property_override, render_limited_property_row, render_property_row_runtime,
+    PropertyOverride, PropertyStateManager, ReflectedPropertiesPanelConfig,
 };
 pub use ui_shell::ThemePicker;
 pub use ui_shell::{editor_tools, profile_dropdown, theme_dropdown};

@@ -3,11 +3,12 @@
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::scene::{SceneWorldExt, SpawnObject, Transform, TransformValue};
 use pulsar_core::TickMode;
-use pulsar_game::net::ServerStats;
+use pulsar_game::net::{PlayerLoad, ServerStats};
 use pulsar_game::tick::TickLoop;
 use pulsar_scenedb::Entity;
 use pulsar_settings::project::multiplayer as settings;
 use serde::{Deserialize, Serialize};
+use std::collections::BTreeMap;
 use std::path::Path;
 use std::sync::mpsc::TryRecvError;
 use std::time::{Duration, Instant};
@@ -70,9 +71,24 @@ pub struct Measured {
     pub received: u64,
     pub received_bytes: u64,
     pub players: usize,
+    /// Each player's connection over the time measured.
+    #[serde(default)]
+    pub clients: Vec<Client>,
     /// Megabytes held before anyone joined, and at the end.
     pub memory_empty: f64,
     pub memory: f64,
+}
+
+/// What one player's connection carried.
+#[derive(Clone, Copy, Debug, Default, Serialize, Deserialize)]
+pub struct Client {
+    pub player: u32,
+    /// Most bytes of reliable messages that waited for this player at once.
+    pub queued_max: usize,
+    /// Bytes waiting at the end.
+    pub queued_end: usize,
+    /// Kilobytes a second sent to this player, without IP and UDP headers.
+    pub kb_per_s: f64,
 }
 
 struct Object {
@@ -258,6 +274,8 @@ pub struct Measuring {
     ticks: Vec<f64>,
     sends: Vec<f64>,
     parts: Parts,
+    /// By player: bytes sent when first seen, and what has been seen since.
+    clients: BTreeMap<u32, (u64, u64, Client)>,
 }
 
 impl Measuring {
@@ -269,6 +287,19 @@ impl Measuring {
             ticks: Vec::new(),
             sends: Vec::new(),
             parts: Parts::default(),
+            clients: BTreeMap::new(),
+        }
+    }
+
+    /// What the players' connections carry now.
+    pub fn add_loads(&mut self, loads: &[PlayerLoad]) {
+        for load in loads {
+            let new = (load.sent_bytes, load.sent_bytes, Client::default());
+            let (_, last, client) = self.clients.entry(load.player).or_insert(new);
+            *last = load.sent_bytes;
+            client.player = load.player;
+            client.queued_max = client.queued_max.max(load.queued_bytes);
+            client.queued_end = load.queued_bytes;
         }
     }
 
@@ -322,6 +353,12 @@ impl Measuring {
             players,
             memory_empty,
             memory,
+            clients: (self.clients.values())
+                .map(|&(first, last, client)| Client {
+                    kb_per_s: (last - first) as f64 / 1e3 / seconds,
+                    ..client
+                })
+                .collect(),
         }
     }
 }
@@ -349,6 +386,7 @@ impl Measured {
             players: self.players + other.players,
             memory_empty: self.memory_empty + other.memory_empty,
             memory: self.memory + other.memory,
+            clients: self.clients.into_iter().chain(other.clients).collect(),
         }
     }
 }
@@ -395,6 +433,7 @@ pub fn run(scenario: &str) -> Result<()> {
         let ticked = start.elapsed().saturating_sub(moved);
         if let Some(mut current) = measuring.take() {
             current.add(moved, ticked, stats(&world.game));
+            current.add_loads(&world.game.server_player_loads());
             if current.started.elapsed().as_secs_f64() < scenario.seconds {
                 measuring = Some(current);
             } else {

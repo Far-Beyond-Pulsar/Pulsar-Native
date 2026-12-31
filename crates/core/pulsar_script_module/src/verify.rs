@@ -65,6 +65,7 @@ pub fn verify(module: &Module) -> Result<(), VerifyError> {
             }
         }
         if let Some(default) = &var.default {
+            default.check().map_err(VerifyError::module)?;
             if default.ty() != var.ty {
                 return Err(VerifyError::module(format!(
                     "variable `{}` is {} but its default is {}",
@@ -74,6 +75,10 @@ pub fn verify(module: &Module) -> Result<(), VerifyError> {
                 )));
             }
         }
+    }
+
+    for constant in &module.constants {
+        constant.check().map_err(VerifyError::module)?;
     }
 
     for ty in module.variables.iter().map(|v| &v.ty).chain(
@@ -115,6 +120,16 @@ fn verify_variable_rules(module: &Module) -> Result<(), VerifyError> {
                 "variable `{}` is {} and cannot be replicated: a component means \
                  nothing on another computer",
                 var.name, var.ty
+            )));
+        }
+    }
+    seen.clear();
+    for &unsaved in &module.unsaved {
+        let var = variable(unsaved, "unsaved")?;
+        if !seen.insert(unsaved) {
+            return Err(VerifyError::module(format!(
+                "variable `{}` is left out of saves twice",
+                var.name
             )));
         }
     }

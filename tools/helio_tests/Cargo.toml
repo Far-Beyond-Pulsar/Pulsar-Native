@@ -100,6 +100,11 @@ path = "../../crates/renderer/helio/crates/helio-core/tests/render_graph_resize_
 name = "views"
 path = "../../crates/renderer/helio/crates/helio-core/tests/views.rs"
 
+# The frame's BSDF against its closed forms, on a device (MAT-005).
+[[test]]
+name = "bsdf_gpu"
+path = "../../crates/renderer/helio/crates/helio-frame-api/tests/bsdf_gpu.rs"
+
 [dev-dependencies]
 bytemuck = { workspace = true }
 glam = { workspace = true }

@@ -1,0 +1,44 @@
+{
+  "descriptor": {
+    "classes": [
+      "House"
+    ],
+    "id": "d53bffab-7d1f-83af-b169-0194dbeb93ea",
+    "name": "Inn",
+    "object_type": "Empty",
+    "order": "0002",
+    "parent": "c827ea01-c159-8b45-b0f2-ba48e5edfe18",
+    "transform": {
+      "position": [
+        1.0,
+        0.1,
+        -3.5
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "components": [
+    {
+      "class_name": "House",
+      "data": {
+        "rooms": 4,
+        "wide": 0.1
+      },
+      "enabled": true
+    }
+  ],
+  "object": {
+    "locked": false,
+    "props": {},
+    "visible": true
+  }
+}

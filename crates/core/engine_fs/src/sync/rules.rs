@@ -38,6 +38,7 @@ const SHARED_PULSAR: &[&str] = &[
     "import_options.json",
     "build_configurations.toml",
     "texture_groups.json",
+    "engine.toml",
 ];
 
 /// Names that hold credentials (compared lower case).
@@ -315,6 +316,7 @@ mod tests {
             "target/debug/x",
             ".pulsar/cache/x",
             ".pulsar/content.key",
+            ".pulsar/editor.lock",
             ".pulsar/multiplayer_settings.toml",
             ".pulsar/trash/x",
             "private/notes",

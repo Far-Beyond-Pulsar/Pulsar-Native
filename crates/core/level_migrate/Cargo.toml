@@ -17,6 +17,7 @@ installed_plugins     = { workspace = true }
 pulsar_class          = { workspace = true }
 engine_fs             = { workspace = true }
 level_files           = { workspace = true }
+pulsar_scene_model    = { workspace = true }
 serde_json            = { workspace = true }
 
 [dev-dependencies]

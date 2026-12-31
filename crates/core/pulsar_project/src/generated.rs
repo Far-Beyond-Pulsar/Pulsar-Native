@@ -17,6 +17,7 @@ pub fn is_generated_folder(project_root: &Path, dir: &Path) -> bool {
     // user drags into a level.
     [
         paths::CODE_DIR,
+        paths::EDITOR_DIR,
         paths::GAME_DIR,
         paths::PLAY_DIR,
         paths::SDK_DIR,

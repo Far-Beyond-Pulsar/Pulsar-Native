@@ -1,0 +1,16 @@
+{
+  "editor": {
+    "paint": {
+      "brush": 2
+    }
+  },
+  "metadata": {
+    "created": "then"
+  },
+  "version": "3.0",
+  "world_settings": {
+    "level_streaming": true,
+    "player_start": "e54f3589-5355-8d21-b90e-5450822d6fd9",
+    "split_into_regions": true
+  }
+}

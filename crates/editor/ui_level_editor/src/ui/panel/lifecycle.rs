@@ -2,6 +2,7 @@ use super::autosave;
 use super::startup_level;
 use super::*;
 use crate::hand_over;
+use crate::ui::viewport::components::camera_selector::CameraSpeedControl;
 use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::subsystems::render::ViewportEdit;
 
@@ -129,40 +130,30 @@ impl LevelEditorPanel {
                 .spawn(async move {
                     // `<project>/scene/default.level`, two levels below the root.
                     let prepare_path = match fallback.parent().and_then(|p| p.parent()) {
-                        Some(root) => startup_level::choose(
-                            root,
-                            saved_level(),
-                            default_map.as_deref(),
-                            |path| engine_fs::virtual_fs::is_file(path),
-                        ),
+                        Some(root) => {
+                            let kinds: Vec<&str> = crate::extend::level_kinds()
+                                .into_iter()
+                                .map(|kind| kind.extension)
+                                .collect();
+                            startup_level::choose(
+                                root,
+                                saved_level(),
+                                startup_level::of_project(root).as_deref(),
+                                default_map.as_deref(),
+                                &kinds,
+                                |path| engine_fs::virtual_fs::is_file(path),
+                            )
+                        }
                         None => fallback.clone(),
                     };
-                    if let Some(parent) = prepare_path.parent() {
-                        engine_fs::virtual_fs::create_dir_all(parent).map_err(|e| {
-                            format!("Could not create default level directory: {e}")
-                        })?;
-                    }
-
-                    if !engine_fs::virtual_fs::exists(&prepare_path).unwrap_or(false) {
-                        // The assets the starter level references first,
-                        // so it loads complete.
-                        if let Some(root) = prepare_path.parent().and_then(|p| p.parent()) {
-                            starter.install_assets(root);
-                        }
-                        if let Some(bytes) = starter.level.as_deref() {
-                            engine_fs::virtual_fs::save_file(&prepare_path, bytes).map_err(
-                                |e| format!("Failed to write embedded default level: {e}"),
-                            )?;
-                        } else {
-                            let world = scene_db.read_traced();
-                            crate::scene_edit::level_io::save_to_file_with_editor_camera(
-                                &world.world,
-                                &prepare_path,
-                                camera_state,
-                            )?;
-                        }
-                        tracing::info!("Default level seeded at {:?}", prepare_path);
-                    }
+                    startup_level::seed(&prepare_path, &starter, |path| {
+                        let world = scene_db.read_traced();
+                        crate::scene_edit::level_io::save_to_file_with_editor_camera(
+                            &world.world,
+                            path,
+                            camera_state,
+                        )
+                    })?;
                     tracing::info!("Opening the startup level {:?}", prepare_path);
                     Ok::<_, String>(prepare_path)
                 })
@@ -565,6 +556,8 @@ impl LevelEditorPanel {
         crate::core::collab::carets::SessionCarets::install(&shared_state, cx);
         let poll_gpu = gpu_engine.clone();
         let poll_mailbox = helio_mailbox.clone();
+        let viewport_input_state = Arc::new(InputState::new());
+        let poll_input = viewport_input_state.clone();
         let extra_viewports = split_viewports::ExtraViewports::default();
         let poll_extras = extra_viewports.clone();
         // A shared editing session runs on its own net thread; this only takes
@@ -663,6 +656,7 @@ impl LevelEditorPanel {
             )> = None;
             let mut shown_levels = engine_backend::scene::sublevel_display::applied_generation();
             let mut streaming = crate::ui::streaming_findings::StreamingFindings::default();
+            let mut missing = crate::ui::missing_files::MissingFiles::default();
             let mut outside = crate::ui::outside_changes::OutsideChanges::default();
             loop {
                 // A shared session moves presence (carets, cameras, selections)
@@ -711,6 +705,16 @@ impl LevelEditorPanel {
                         pitch: camera.pitch,
                     });
                 }
+                // The fly speed belongs to the viewport's controls: apply one
+                // asked for without them, and mirror theirs back.
+                let asked_speed = poll_state.read().editor.camera_speed_request;
+                let speed = poll_input.get_move_speed();
+                if let Some(asked) = asked_speed {
+                    poll_state.write().editor.camera_speed_request = None;
+                    poll_input.adjust_move_speed(asked - speed);
+                } else if poll_state.read().editor.camera_move_speed != speed {
+                    poll_state.write().editor.camera_move_speed = speed;
+                }
                 // What a streaming level keeps loaded, and a finding's
                 // "Select these objects".
                 if let Some(ids) = streaming.follow(&poll_state) {
@@ -723,6 +727,8 @@ impl LevelEditorPanel {
                         let _ = this.update(cx, |_, cx| cx.notify());
                     });
                 }
+                // Files that its objects name and that are not there.
+                missing.follow(&poll_state);
                 // Another program changed the level's files.
                 outside.follow(&poll_state);
                 // Viewports added by the split buttons (dropped ones pruned).
@@ -772,6 +778,9 @@ impl LevelEditorPanel {
                         match edit {
                             ViewportEdit::Moved(drag) => {
                                 let mut s = poll_state.write();
+                                if s.scene.takes_back_drag(&drag.moved) {
+                                    continue;
+                                }
                                 crate::extend::tool_handles_moved(&mut s, &drag.moved);
                                 s.scene.record_gizmo_drag(&drag.moved);
                             }
@@ -802,11 +811,12 @@ impl LevelEditorPanel {
                     });
                 }
                 // A refused command's notice needs a window too, whichever panel ran it.
-                let asked = {
-                    let state = poll_state.read();
-                    state.scene.pending_notice.is_some() || state.scene.pending_ask.is_some()
+                let has_notice = {
+                    let scene = &poll_state.read().scene;
+                    let failed = scene.write_failure.lock().is_some();
+                    failed || scene.pending_notice.is_some() || scene.pending_ask.is_some()
                 };
-                if asked {
+                if has_notice {
                     cx.update(|cx| {
                         let _ = this.update(cx, |_, cx| cx.notify());
                     });
@@ -881,7 +891,6 @@ impl LevelEditorPanel {
 
         let playback_host = Self::bind_playback_host(playback_host_id, window, cx);
 
-        let viewport_input_state = Arc::new(InputState::new());
         let toolbar = cx.new(|cx| {
             ToolbarView::new(
                 window,
@@ -897,8 +906,12 @@ impl LevelEditorPanel {
         let asset_reloads =
             crate::core::asset_updates::subscribe_asset_reloads(shared_state.clone());
 
+        let key_watch = Self::watch_keys(cx);
+
         Self {
             focus_handle: cx.focus_handle(),
+            pressed_key: None,
+            _key_watch: key_watch,
             confirm: ui::confirm::ConfirmHost::new(cx),
             toolbar,
             viewport_input_state,
@@ -913,6 +926,7 @@ impl LevelEditorPanel {
             shared_state,
             _published_scene: published_scene,
             workspace: None,
+            side_panels: Vec::new(),
             viewport_panel: None,
             game_panel: None,
             _playback_host: playback_host,

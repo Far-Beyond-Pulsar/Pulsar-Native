@@ -1,0 +1,30 @@
+{
+  "descriptor": {
+    "id": "c827ea01-c159-8b45-b0f2-ba48e5edfe18",
+    "name": "Town",
+    "object_type": "Empty",
+    "order": "0001",
+    "transform": {
+      "position": [
+        1.0,
+        0.1,
+        -3.5
+      ],
+      "rotation": [
+        0.0,
+        0.0,
+        0.0
+      ],
+      "scale": [
+        1.0,
+        1.0,
+        1.0
+      ]
+    }
+  },
+  "object": {
+    "locked": false,
+    "props": {},
+    "visible": true
+  }
+}

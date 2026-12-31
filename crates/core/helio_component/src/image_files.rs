@@ -47,7 +47,15 @@ pub fn decode_for(bytes: &[u8], cap: u32) -> Result<Decoded, String> {
     if is_dds(bytes) {
         return decode_dds(bytes, cap);
     }
-    let image = image::load_from_memory(bytes).map_err(|error| error.to_string())?;
+    // A TGA file has nothing at its start to be known by: what is no other
+    // format is read as one, and keeps the first error when it is not.
+    let image = image::load_from_memory(bytes)
+        .or_else(|unknown| match image::guess_format(bytes) {
+            Err(_) => image::load_from_memory_with_format(bytes, image::ImageFormat::Tga)
+                .map_err(|_| unknown),
+            Ok(_) => Err(unknown),
+        })
+        .map_err(|error| error.to_string())?;
     let full_size = (image.width(), image.height());
     Ok(Decoded { image, full_size })
 }
@@ -69,6 +77,22 @@ pub fn dimensions(path: &std::path::Path) -> Result<(u32, u32), String> {
         .map_err(|error| error.to_string())?
         .into_dimensions()
         .map_err(|error| error.to_string())
+}
+
+/// The bytes a texel of the image file at `path` takes decoded, read from its header.
+pub fn bytes_per_texel(path: &std::path::Path) -> Result<u64, String> {
+    use image::ImageDecoder;
+    // Every DDS file is decoded to RGBA8.
+    if dds_dimensions(path)?.is_some() {
+        return Ok(4);
+    }
+    let decoder = image::ImageReader::open(path)
+        .map_err(|error| error.to_string())?
+        .with_guessed_format()
+        .map_err(|error| error.to_string())?
+        .into_decoder()
+        .map_err(|error| error.to_string())?;
+    Ok(u64::from(decoder.color_type().bytes_per_pixel()))
 }
 
 /// A DDS file's size from its first bytes; `None` for any other file.
@@ -198,6 +222,32 @@ fn rebuild_normal_z(image: &mut RgbaImage) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn every_raster_format_a_texture_can_be_is_read() {
+        use image::ImageFormat as Format;
+        let drawn = DynamicImage::ImageRgba8(RgbaImage::from_pixel(4, 4, [9, 8, 7, 255].into()));
+        for format in [
+            Format::Png,
+            Format::Jpeg,
+            Format::Bmp,
+            Format::Tga,
+            Format::Gif,
+            Format::WebP,
+            Format::Tiff,
+        ] {
+            let mut file = Cursor::new(Vec::new());
+            // JPEG has no alpha.
+            let drawn = match format {
+                Format::Jpeg => DynamicImage::ImageRgb8(drawn.to_rgb8()),
+                _ => drawn.clone(),
+            };
+            drawn.write_to(&mut file, format).expect("written");
+            let bytes = file.into_inner();
+            let read = decode(&bytes).unwrap_or_else(|error| panic!("{format:?}: {error}"));
+            assert_eq!((read.width(), read.height()), (4, 4), "{format:?}");
+        }
+    }
 
     /// A DDS file holding one 4 x 4 block of the legacy format `fourcc`.
     fn dds(fourcc: &[u8; 4], block: &[u8]) -> Vec<u8> {

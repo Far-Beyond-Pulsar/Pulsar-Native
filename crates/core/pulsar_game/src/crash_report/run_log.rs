@@ -14,8 +14,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 use engine_fs::disk_budget::{self, Budget, CappedLog};
-
-use super::private::Private;
+use engine_fs::private_paths::Private;
 
 /// The most that waits for the file. A game that logs more before it has found
 /// its content keeps the first lines.
@@ -123,7 +122,7 @@ impl Write for Lines {
     fn write(&mut self, line: &[u8]) -> io::Result<usize> {
         if wanted() {
             log()
-                .get_or_insert_with(|| RunLog::new(Private::of_this_player()))
+                .get_or_insert_with(|| RunLog::new(Private::of_this_user()))
                 .take(line);
         }
         Ok(line.len())
@@ -149,7 +148,7 @@ pub(crate) fn off() {
 /// This run writes no log, but a report has the end of it.
 pub(crate) fn keep_in_memory() {
     log()
-        .get_or_insert_with(|| RunLog::new(Private::of_this_player()))
+        .get_or_insert_with(|| RunLog::new(Private::of_this_user()))
         .state = State::Kept;
 }
 
@@ -173,7 +172,7 @@ pub(crate) fn open(folder: &Path, name: &str, limit: u64) -> anyhow::Result<()> 
         limit / 2 / SEGMENTS as u64,
     )?;
     log()
-        .get_or_insert_with(|| RunLog::new(Private::of_this_player()))
+        .get_or_insert_with(|| RunLog::new(Private::of_this_user()))
         .open(file);
     Ok(())
 }

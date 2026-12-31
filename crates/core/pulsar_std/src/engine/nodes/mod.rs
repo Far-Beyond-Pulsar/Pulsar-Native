@@ -69,17 +69,11 @@ pub use timer::*;
 pub mod mutex;
 pub use mutex::*;
 
-pub mod http;
-pub use http::*;
-
 pub mod path;
 pub use path::*;
 
 pub mod env;
 pub use env::*;
-
-pub mod shell;
-pub use shell::*;
 
 pub mod process;
 pub use process::*;

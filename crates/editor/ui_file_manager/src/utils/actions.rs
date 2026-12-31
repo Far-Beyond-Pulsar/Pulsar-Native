@@ -16,11 +16,21 @@ pub struct NewFile {
     pub folder_path: String,
 }
 
+/// Open an item as a double click on it does.
 #[derive(Action, Clone, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
 #[action(namespace = file_manager)]
-pub struct NewClass {
+pub struct OpenItem {
     #[serde(default)]
-    pub folder_path: String,
+    pub item_path: String,
+}
+
+/// Show only the files of one type (a `FileItem::display_name`), or all of
+/// them when `kind` is empty.
+#[derive(Action, Clone, Debug, Default, PartialEq, Eq, Deserialize, JsonSchema)]
+#[action(namespace = file_manager)]
+pub struct FilterByType {
+    #[serde(default)]
+    pub kind: String,
 }
 
 #[derive(Action, Clone, Debug, PartialEq, Deserialize, JsonSchema)]
@@ -70,10 +80,6 @@ pub struct CopyClassToProject {
 
 #[derive(Action, Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
 #[action(namespace = file_manager, no_json)]
-pub struct CommitRename;
-
-#[derive(Action, Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
-#[action(namespace = file_manager, no_json)]
 pub struct CancelRename;
 
 #[derive(Action, Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -82,19 +88,7 @@ pub struct RefreshFileManager;
 
 #[derive(Action, Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
 #[action(namespace = file_manager, no_json)]
-pub struct CollapseAllFolders;
-
-#[derive(Action, Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
-#[action(namespace = file_manager, no_json)]
-pub struct ExpandAllFolders;
-
-#[derive(Action, Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
-#[action(namespace = file_manager, no_json)]
 pub struct ToggleHiddenFiles;
-
-#[derive(Action, Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
-#[action(namespace = file_manager, no_json)]
-pub struct ToggleViewMode;
 
 #[derive(Action, Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
 #[action(namespace = file_manager, no_json)]

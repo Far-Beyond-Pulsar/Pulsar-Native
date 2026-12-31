@@ -60,7 +60,7 @@ pub use debugger::{
 };
 pub use error::{LinkError, ScriptError, ScriptErrorKind, VerifyError};
 pub use events::{EventCatalog, EventSignature, EventSink, EventTarget};
-pub use interp::{Budget, Completion, Continuation, Vm, DEFAULT_MAX_DEPTH};
+pub use interp::{Budget, Completion, Continuation, FrameState, Vm, DEFAULT_MAX_DEPTH};
 pub use latent::{Fired, Latent, Timer, Wake};
 pub use library::{
     ForwardingAllocator, HostAllocator, LibraryError, LibraryId, LibraryRegistrar, NativeLibraries,
@@ -81,8 +81,8 @@ pub use native::{
     NativeRegistration, NativeRegistry, Origin, PolyNative, PolyProvider,
 };
 pub use types::{
-    ComponentAddressing, ComponentProvider, Obj, Outcome, ProvidedComponent, ScriptKey,
-    ScriptValue, Type, TypeRegistry, ValueOpsRegistration,
+    ComponentAddressing, ComponentProvider, Obj, Outcome, PlainValueRegistration,
+    ProvidedComponent, ScriptKey, ScriptValue, Type, TypeRegistry, ValueOpsRegistration,
 };
 pub use value::{MapKey, Object, Value};
 

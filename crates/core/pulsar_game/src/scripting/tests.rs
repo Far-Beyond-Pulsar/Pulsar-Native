@@ -227,6 +227,55 @@ fn minion(stable: &str) -> (String, String) {
 
 // ---- done-when tests ---------------------------------------------------------
 
+static FAREWELLS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+/// A Rust class that counts its `end_play`.
+#[pulsar_game::class]
+pub struct Goodbye {
+    value: i64,
+}
+
+impl crate::class::Class for Goodbye {
+    fn end_play(&mut self, cx: &mut crate::class::Cx) {
+        assert!(cx.world.is_alive(cx.entity), "still in the world");
+        self.value += 1;
+        FAREWELLS.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+    }
+}
+
+/// `world::destroy` runs a Rust class's `end_play` while the object and the
+/// component's values are still there.
+#[test]
+fn destroying_an_object_ends_its_rust_class_first() {
+    use pulsar_scene_model::attachments::{self, NewInstance};
+
+    let project = project();
+    let level = level(
+        project.path(),
+        &[("spawner", None, Some((SPAWNER, "Spawner")))],
+    );
+    let (mut game, _) = standalone(project.path(), &level);
+    game.tick_once();
+    {
+        let mut store = game.scene_store.write();
+        let object = store.world.entity_for("Minion_rt2").unwrap();
+        let instance =
+            attachments::spawn_instance(&mut store.world, object, NewInstance::new("Goodbye"))
+                .unwrap();
+        store.world.insert(instance, Goodbye::default());
+    }
+    for _ in 0..3 {
+        game.tick_once();
+    }
+    assert!(game
+        .scene_store
+        .read()
+        .world
+        .entity_for("Minion_rt2")
+        .is_none());
+    assert_eq!(FAREWELLS.load(std::sync::atomic::Ordering::SeqCst), 1);
+}
+
 /// A class whose `begin_play` spawns five `Minion`s and destroys two of
 /// them ends with three, each running as its own entity: `begin_play` five
 /// times, `end_play` twice. Identical through the standalone and the PIE
@@ -1616,6 +1665,121 @@ mod pie_session {
         );
         session.tick();
         assert_eq!(var(&session, &id, "count"), Some(Value::Int(4)));
+        session.shutdown();
+    }
+
+    const FUSE: &str = "fuse-guid";
+
+    /// `Fuse`: `begin_play` starts a repeating 0.05 s timer (`fire`, which
+    /// reports `timer`) and a looping event timer, then waits 0.1 s (a Delay)
+    /// and reports `delay`.
+    fn fuse_module() -> Module {
+        let mut m = Module::new("Fuse");
+        m.constants = vec![
+            Constant::Str("fire".into()),
+            Constant::Float(0.05),
+            Constant::Float(0.1),
+            Constant::Float(100.0),
+            Constant::Bool(true),
+            Constant::Str("timer".into()),
+            Constant::Str("delay".into()),
+        ];
+        m.imports = vec![
+            import("schedule::repeat", vec![Type::Str, Type::Float], Type::Int),
+            import("timer::set", vec![Type::Float, Type::Bool], Type::Int),
+            import("test::event", vec![Type::Str], Type::Unit),
+        ];
+        m.functions = vec![
+            function(
+                "begin_play",
+                vec![],
+                vec![Type::Str, Type::Float, Type::Int, Type::Bool],
+                vec![
+                    Instr::Const { dst: 0, index: 0 },
+                    Instr::Const { dst: 1, index: 1 },
+                    Instr::CallNative {
+                        import: 0,
+                        args: vec![0, 1],
+                        dst: Some(2),
+                    },
+                    Instr::Const { dst: 1, index: 3 },
+                    Instr::Const { dst: 3, index: 4 },
+                    Instr::CallNative {
+                        import: 1,
+                        args: vec![1, 3],
+                        dst: Some(2),
+                    },
+                    Instr::Const { dst: 1, index: 2 },
+                    Instr::Wait { seconds: 1 },
+                    Instr::Const { dst: 0, index: 6 },
+                    Instr::CallNative {
+                        import: 2,
+                        args: vec![0],
+                        dst: None,
+                    },
+                    Instr::Return { value: None },
+                ],
+            ),
+            function(
+                "fire",
+                vec![],
+                vec![Type::Str],
+                vec![
+                    Instr::Const { dst: 0, index: 5 },
+                    Instr::CallNative {
+                        import: 2,
+                        args: vec![0],
+                        dst: None,
+                    },
+                    Instr::Return { value: None },
+                ],
+            ),
+        ];
+        m
+    }
+
+    /// Timers and Delays stand still while the game is paused, move by a step
+    /// at a time, and never fire for an object destroyed while they were
+    /// pending.
+    #[test]
+    fn timers_and_delays_hold_through_pause_and_die_with_their_object() {
+        let project = tempfile::tempdir().unwrap();
+        write_class(project.path(), "Fuse", FUSE, Some(fuse_module()), None);
+        let class = Some((FUSE, "Fuse"));
+        let level = level(project.path(), &[("a", None, class), ("b", None, class)]);
+        let store = editor_world(project.path(), &level);
+        let (mut session, log) = start(project.path(), &store);
+        let timers = |s: &PieSession| {
+            let driver = s.tick_loop.scripts.as_ref().unwrap().lock().unwrap();
+            driver.events().unwrap().bridge().timer_count()
+        };
+        session.tick();
+        assert_eq!(timers(&session), 2);
+        assert_eq!(session.control(control::PAUSE, 0), 1);
+        for _ in 0..100 {
+            session.tick();
+        }
+        assert_eq!(events(&log), [], "paused: nothing is due");
+        assert_eq!(session.control(control::STEP, 1), 1);
+        session.tick();
+        assert_eq!(events(&log), [], "one step is 20 ms");
+
+        // `b` is destroyed with its timers and its Delay pending.
+        {
+            let mut store = store.write();
+            let b = store.world.entity_for("b").unwrap();
+            store.world.despawn_tree(b);
+        }
+        session.control(control::RESUME, 0);
+        for _ in 0..20 {
+            session.tick();
+        }
+        let heard = events(&log);
+        assert!(heard.contains(&ev("timer", "a")), "{heard:?}");
+        assert!(heard.contains(&ev("delay", "a")), "{heard:?}");
+        assert!(heard.iter().all(|(_, who)| who == "a"), "{heard:?}");
+        assert_eq!(timers(&session), 1, "only `a`'s event timer is left");
+        assert!(session.problems().is_empty(), "{:?}", session.problems());
         session.shutdown();
     }
 

@@ -2,12 +2,17 @@
 //! the static colliders of the scenery come and go, and whatever falls, flies
 //! or walks has ground under it, wherever the viewer is.
 
+use std::time::{Duration, Instant};
+
 use installed_plugins as _;
 
 use engine_backend::scene::hierarchy_transform::write_transforms;
 use engine_backend::scene::level_streaming::layers;
 use engine_backend::scene::{SceneWorldExt, Transform};
+use glam::DVec3;
 use installed_plugins::meshes_plugin::meshes_component::StaticMeshComponent;
+use lights_plugin::lights_component::{LightComponent, LightType};
+use npcs_plugin::npcs_component::navigation;
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
 use pulsar_game::standalone::HEADLESS_STEP;
@@ -229,6 +234,124 @@ fn what_stands_on_a_layer_that_is_reset_stays_up() {
     assert_ne!(entity(&game), before, "it was made anew");
 }
 
+/// A level's gameplay, scenery, collision and lights in a layer each: every one
+/// comes and goes without the others, in every combination. What a body stands on
+/// goes by the collision alone, whatever shows there. What acts by itself, as a
+/// trigger does, stays whatever its layer is.
+#[test]
+fn gameplay_scenery_collision_and_lights_come_and_go_on_their_own() {
+    let _project = session();
+    let project = tempfile::tempdir().unwrap();
+    let cube = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../vendor/meshes/component/primitives/SM_Cube.mesh"
+    );
+    std::fs::copy(cube, project.path().join("cube.mesh")).unwrap();
+    let layered = |id: &str, layer: &str, position: [f64; 3], components: Vec<Value>| {
+        let mut object = at(id, position, components);
+        object["props"] = json!({ "layer": layer });
+        object
+    };
+    let shown = component("StaticMeshComponent", json!({ "mesh_asset": "cube.mesh" }));
+    let floor = json!({ "half_extents": [10.0, 0.5, 10.0] });
+    let mut lamp = LightComponent::default();
+    lamp.general.light_type = LightType::Point;
+    let mut scenery = layered("house", "scenery", [3.0, 0.0, 0.0], vec![shown]);
+    scenery["transform"]["scale"] = json!([0.01, 0.01, 0.01]);
+    let level = json!({
+        "version": "2.3", "components": {}, "metadata": {},
+        "objects": [
+            layered(
+                "bell",
+                "gameplay",
+                [5.0, 1.0, 0.0],
+                vec![component("ImpactSoundComponent", json!({}))],
+            ),
+            layered(
+                "goal",
+                "gameplay",
+                [50.0, 1.0, 0.0],
+                vec![component("ColliderComponent", json!({ "is_trigger": true }))],
+            ),
+            scenery,
+            layered(
+                "floor",
+                "collision",
+                [0.0, -0.5, 0.0],
+                vec![component("ColliderComponent", floor)],
+            ),
+            layered(
+                "lamp",
+                "lights",
+                [0.0, 4.0, 0.0],
+                vec![component("LightComponent", serde_json::to_value(&lamp).unwrap())],
+            ),
+            at("ball", [0.0, 3.0, 0.0], vec![ball(), body(json!({}))]),
+        ],
+        "world_settings": {
+            "level_streaming": true, "streaming_cell_size": 32.0, "streaming_load_range": 100.0
+        },
+    });
+    std::fs::write(project.path().join("a.level"), level.to_string()).unwrap();
+    let content = ContentRoot::project(project.path());
+    pulsar_game::standalone::prepare_engine(&content).unwrap();
+    pulsar_content::set_current(Some(content));
+    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 0);
+    game.set_blocking_level_loads(true);
+    game.request_level("a.level");
+    game.process_level_requests().expect("it loads");
+    assert!(game.level_streaming().is_some(), "it streams");
+
+    let parts = [
+        ("gameplay", "bell"),
+        ("scenery", "house"),
+        ("collision", "floor"),
+        ("lights", "lamp"),
+    ];
+    // Every combination, one layer changed each time, all off among them.
+    for n in 0..=16u32 {
+        let on = (n ^ (n >> 1)) ^ 0b1111;
+        for (bit, (layer, _)) in parts.iter().enumerate() {
+            let store = game.scene_store.read();
+            assert!(layers::set_on(&store.world, layer, on >> bit & 1 != 0));
+        }
+        let done = |game: &TickLoop| {
+            let store = game.scene_store.read();
+            parts.iter().all(|(l, _)| layers::is_ready(&store.world, l))
+        };
+        for step in 0.. {
+            tick(&mut game);
+            if done(&game) {
+                break;
+            }
+            assert!(step < 1000, "{on:04b} never comes");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        for (bit, (layer, id)) in parts.iter().enumerate() {
+            let is = in_world(&game, id);
+            assert_eq!(is, on >> bit & 1 != 0, "{layer} of {on:04b}");
+        }
+        assert!(in_world(&game, "goal"), "a trigger stays");
+        {
+            let store = game.scene_store.read();
+            let meshes = store.world.query::<&StaticMeshComponent>().count();
+            let lamps = store.world.query::<&LightComponent>().count();
+            assert_eq!(meshes, (on >> 1 & 1) as usize, "meshes of {on:04b}");
+            assert_eq!(lamps, (on >> 3 & 1) as usize, "lights of {on:04b}");
+            let ball = store.world.entity_for("ball").unwrap();
+            let mut over = store.world.get::<Transform>(ball).unwrap().load();
+            over.position = [0.0, 0.6, 0.0];
+            write_transforms(&store.world, &[(ball, over)]);
+        }
+        for _ in 0..90 {
+            tick(&mut game);
+        }
+        let [_, y, _] = position(&game, "ball");
+        let stands = on >> 2 & 1 != 0;
+        assert_eq!(y > 0.4, stands, "{on:04b}: the ball is at {y}");
+    }
+}
+
 /// Streaming takes nothing from what moves. A body that flies low over the
 /// floor is where it would be if the whole level were in the world, in every
 /// tick. A ball that rolls over the seams of the floor bounces at them, which
@@ -401,7 +524,8 @@ fn a_mesh_whose_slots_the_level_does_not_list_leaves() {
 /// The floor is made of meshes: a collider of what its object shows, one of what
 /// is under it, and one that names the file. A body that falls, one that a script
 /// puts far away and one that flies have it under them, or stay where they are
-/// until it is loaded.
+/// until it is loaded. Those who walk have a way over a part that came in after
+/// the level began.
 #[test]
 fn a_floor_made_of_meshes_is_solid_when_a_body_gets_there() {
     let _project = session();
@@ -411,7 +535,7 @@ fn a_floor_made_of_meshes_is_solid_when_a_body_gets_there() {
         "/../vendor/meshes/component/primitives/SM_Cube.mesh"
     );
     // Files of their own: a tile's is loaded when that comes in.
-    let far = |n: i32| (n % 10 + 10) % 10;
+    let far = |n: i32| n.rem_euclid(10);
     for n in 0..10 {
         std::fs::copy(cube, project.path().join(format!("cube{n}.mesh"))).unwrap();
     }
@@ -466,6 +590,9 @@ fn a_floor_made_of_meshes_is_solid_when_a_body_gets_there() {
     }
     let hits = vec![ball(), body(json!({}))];
     objects.push(at("traveller", [0.0, 1.0, 5.0], hits));
+    let navmesh = json!({ "fits_level": false, "size": [3.0 * TILE, 4.0, 10.0] });
+    let navmesh = component("NavmeshComponent", navmesh);
+    objects.push(at("navmesh", [-2000.0 + TILE, 0.0, 0.0], vec![navmesh]));
     let level = json!({
         "version": "2.3", "objects": objects, "components": {}, "metadata": {},
         "world_settings": {
@@ -496,7 +623,7 @@ fn a_floor_made_of_meshes_is_solid_when_a_body_gets_there() {
         }
         tick(&mut game);
         // Real time passes for the files that are read.
-        std::thread::sleep(std::time::Duration::from_millis(2));
+        std::thread::sleep(Duration::from_millis(2));
         for id in ["resting0", "resting1", "resting2", "flying", "traveller"] {
             let [x, y, _] = position(&game, id);
             assert!(
@@ -517,4 +644,94 @@ fn a_floor_made_of_meshes_is_solid_when_a_body_gets_there() {
         most < cells / 2,
         "most of the level was out: {most} of {cells}"
     );
+
+    let from = DVec3::new(-2000.0, 0.0, 3.0);
+    let to = from + DVec3::X * 2.0 * TILE;
+    let way = |game: &TickLoop| {
+        let store = game.scene_store.read();
+        let route = navigation::of(&store.world)?
+            .read()
+            .route("", from, to)
+            .ok()?;
+        (!route.partial).then_some(route.length)
+    };
+    // The tiles are built in real time.
+    let end = Instant::now() + Duration::from_secs(40);
+    let long = loop {
+        if let Some(long) = way(&game) {
+            break long;
+        }
+        assert!(Instant::now() < end, "there is no way over the floor");
+        tick(&mut game);
+        std::thread::sleep(Duration::from_millis(2));
+    };
+    assert!(long < 2.0 * TILE + 1.0, "it is straight: {long}");
+}
+
+/// A ball hangs on a joint from a fixed one 60 m above, cells apart, with nothing
+/// else to keep that one's cell: the joint names `name`, which `anchor` is
+/// called.
+fn hangs_from_another_cell(name: &str) {
+    let _project = session();
+    let project = tempfile::tempdir().unwrap();
+    let mut objects: Vec<Value> = (-10..10)
+        .map(|n| {
+            let half = TILE * 0.5;
+            let collider = json!({ "half_extents": [half, 0.5, half] });
+            let floor = vec![component("ColliderComponent", collider)];
+            at(&format!("tile{n}"), [f64::from(n) * TILE, -0.5, 0.0], floor)
+        })
+        .collect();
+    let fixed = body(json!({ "body_type": "Static" }));
+    let mut anchor = at("anchor", [-2000.0, 80.0, 0.0], vec![ball(), fixed]);
+    anchor["name"] = json!(name);
+    objects.push(anchor);
+    let joint = component(
+        "JointComponent",
+        json!({
+            "kind": "BallSocket",
+            "connected_object": name,
+            "anchor": [0.0, 60.0, 0.0],
+        }),
+    );
+    objects.push(at(
+        "hanging",
+        [-2000.0, 20.0, 0.0],
+        vec![ball(), body(json!({})), joint],
+    ));
+    let level = json!({
+        "version": "2.3", "objects": objects, "components": {}, "metadata": {},
+        "world_settings": {
+            "level_streaming": true, "streaming_cell_size": 32.0, "streaming_load_range": 100.0
+        },
+    });
+    std::fs::write(project.path().join("a.level"), level.to_string()).unwrap();
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+
+    let mut game = TickLoop::new(TickMode::Fixed { dt: HEADLESS_STEP }, 0);
+    game.request_level("a.level");
+    game.process_level_requests().expect("it loads");
+    assert!(game.level_streaming().is_some(), "it streams");
+    for step in 0..180 {
+        tick(&mut game);
+        let [_, y, _] = position(&game, "hanging");
+        assert!(
+            (y - 20.0).abs() < 0.5,
+            "it let go: {y} in tick {step}, the anchor in the world: {}",
+            in_world(&game, "anchor")
+        );
+    }
+    assert!(in_world(&game, "anchor"), "the joint holds it here");
+}
+
+#[test]
+fn a_joint_holds_across_a_cell_edge_to_one_whose_name_is_its_id() {
+    hangs_from_another_cell("anchor");
+}
+
+/// A joint names its partner by the object's name, as the editor shows it, which
+/// need not be its id.
+#[test]
+fn a_joint_holds_across_a_cell_edge_to_one_named_otherwise_than_its_id() {
+    hangs_from_another_cell("Hook");
 }

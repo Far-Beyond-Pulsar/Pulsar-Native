@@ -30,12 +30,13 @@ const CLIENT: &str = "client";
 pub(super) fn render(
     model: &ProjectModel,
     root: &RootManifest,
+    engine: Option<&str>,
 ) -> Result<Vec<(String, String)>, SyncError> {
     let file = |name: &str| format!("{}/{name}", paths::GAME_DIR);
     let play = |name: &str| format!("{}/{name}", paths::PLAY_DIR);
     let mut files = vec![
         (file("Cargo.toml"), manifest(model, root)?),
-        (file("src/main.rs"), main_rs(model)),
+        (file("src/main.rs"), main_rs(model, engine)),
         (file("src/lib.rs"), game_lib_rs(model)),
         (file("src/plugins.rs"), plugins_rs(model)),
         (file("src/setup.rs"), setup_rs(model)),
@@ -318,7 +319,10 @@ fn play_manifest(model: &ProjectModel, root: &RootManifest) -> Result<String, Sy
     Ok(doc.finish())
 }
 
-fn main_rs(model: &ProjectModel) -> String {
+fn main_rs(model: &ProjectModel, engine: Option<&str>) -> String {
+    let engine = engine.map_or_else(String::new, |engine| {
+        format!("    pulsar_game::standalone::set_engine_version({engine:?});\n")
+    });
     format!(
         r#"//! The game executable. {SOURCE_HEADER}
 //!
@@ -330,7 +334,7 @@ fn main_rs(model: &ProjectModel) -> String {
 fn main() {{
     let log = pulsar_game::log::start();
     pulsar_game::standalone::set_game_version(env!("CARGO_PKG_VERSION"));
-    let code = pulsar_game::standalone::run({game}::setup);
+{engine}    let code = pulsar_game::standalone::run({game}::setup);
     drop(log);
     std::process::exit(code);
 }}

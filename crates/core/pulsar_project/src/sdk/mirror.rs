@@ -23,7 +23,7 @@ use crate::paths;
 
 /// Bumped when the mirror's layout or normalization changes: a record of
 /// another format is ignored (every file is compared again).
-pub const MIRROR_FORMAT: u32 = 1;
+pub const MIRROR_FORMAT: u32 = 2;
 
 /// The record's file name at the root of a mirror.
 pub const RECORD_FILE: &str = "sdk.json";

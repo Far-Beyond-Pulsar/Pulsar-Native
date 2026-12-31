@@ -42,6 +42,7 @@ pub mod cook;
 pub mod graph;
 mod project_natives;
 mod saved_settings;
+mod secrets;
 mod shipped;
 mod translations;
 
@@ -122,6 +123,11 @@ pub enum PackageError {
     Cook(String),
     #[error("shipped content names machine paths:\n{}", .0.iter().map(|p| format!("  {p}")).collect::<Vec<_>>().join("\n"))]
     AbsolutePaths(Vec<String>),
+    #[error(
+        "the game would give its players secrets; take these out of the project:\n{}",
+        .0.iter().map(|p| format!("  {p}")).collect::<Vec<_>>().join("\n")
+    )]
+    Secrets(Vec<String>),
     #[error("writing content failed: {0}")]
     Write(String),
     /// A file was edited between the cook and the write.
@@ -176,7 +182,7 @@ pub fn build_scripts(
     project: &Path,
     profile: BuildProfile,
 ) -> Result<compile::CompileOutput, PackageError> {
-    pulsar_plugins::activate_project(project, engine_state::project_plugins(project));
+    activate_plugins(project)?;
     let settings = project_settings(project, profile)?;
     let output = project_natives::compile_scripts(
         project,
@@ -197,7 +203,7 @@ pub fn build_scripts_with_natives(
     profile: BuildProfile,
     natives: &pulsar_script_vm::NativeManifest,
 ) -> Result<compile::CompileOutput, PackageError> {
-    pulsar_plugins::activate_project(project, engine_state::project_plugins(project));
+    activate_plugins(project)?;
     let settings = project_settings(project, profile)?;
     let output = compile::compile_project(
         project,
@@ -209,6 +215,15 @@ pub fn build_scripts_with_natives(
         return Err(PackageError::Scripts(output.problems));
     }
     Ok(output)
+}
+
+/// Make the project's plugins the ones in use. A list that cannot be read stops
+/// the build: a game without some of its plugins is not the project's.
+pub(crate) fn activate_plugins(project: &Path) -> Result<(), PackageError> {
+    let list = engine_state::project_plugins(project)
+        .map_err(|error| PackageError::Project(error.to_string()))?;
+    pulsar_plugins::activate_project(project, Ok(list));
+    Ok(())
 }
 
 fn project_settings(
@@ -314,18 +329,35 @@ pub fn package(options: &PackageOptions) -> Result<PackageReport, PackageError> 
         // Cargo cannot read a verbatim (`\\?\`) path in a manifest, which
         // is what canonicalizing gives on Windows.
         let build_root = without_verbatim_prefix(&project);
-        let synced =
-            pulsar_project::sync(&build_root).map_err(|e| PackageError::Build(e.to_string()))?;
+        let synced = pulsar_project::sync(&build_root)
+            .and_then(pulsar_project::SyncReport::ready_to_build)
+            .map_err(|e| PackageError::Build(e.to_string()))?;
         if !synced.packages_not_allowed.is_empty() {
             return Err(PackageError::Project(synced.problems.join("\n")));
         }
         report.warnings.extend(synced.problems);
+        let shipping = options.profile == BuildProfile::Shipping;
         report.executable = Some(build_game(
             &build_root,
             &options.out,
             options.target.as_deref(),
             options.server,
+            shipping,
         )?);
+        if shipping {
+            for problem in pulsar_platforms::maker_paths_in(&options.out, &build_root) {
+                tracing::warn!("{problem}");
+                report.warnings.push(problem);
+            }
+        }
+    }
+    // The content was checked as it was cooked. What a library the game links
+    // holds is not the project's to take out, so this only warns.
+    if !options.skip_build {
+        for problem in secrets::secrets_in(&options.out) {
+            tracing::warn!("{problem}");
+            report.warnings.push(problem);
+        }
     }
     Ok(report)
 }
@@ -383,18 +415,21 @@ pub struct PackContentReport {
 /// `pulsar_content::pak`). The editor's build runs this before Cargo, into
 /// the `Content/` folder next to where the game binary is built. Progress
 /// and results are logged under the `pack` target; `cancelled` is polled
-/// while assets are prepared and cooked, and while packing.
+/// while assets are prepared and cooked, and while packing. `target` is the
+/// triple the game is built for (`None`: this machine's).
 pub fn pack_content(
     project: &Path,
     content_dir: &Path,
     profile: BuildProfile,
+    target: Option<&str>,
     on_event: &mut dyn FnMut(&PackEvent),
-    cancelled: &dyn Fn() -> bool,
+    cancelled: &(dyn Fn() -> bool + Sync),
 ) -> Result<PackContentReport, PackageError> {
     let project = virtual_fs::canonicalize(project)
         .map_err(|e| PackageError::Project(format!("project {}: {e}", project.display())))?;
     let mut options = PackageOptions::new(&project, content_dir.parent().unwrap_or(content_dir));
     options.profile = profile;
+    options.target = target.map(str::to_owned);
     let mut report = PackageReport::default();
     tracing::info!(target: "pack", "Cooking {}", project.display());
     let release = profile == BuildProfile::Shipping;
@@ -443,10 +478,13 @@ fn pack_for_build(job: &pulsar_content::PackJob<'_>) -> Result<String, String> {
         BuildProfile::Dev
     };
     (job.progress)(0.0, "Cooking content".into());
+    // Where the textures the editor cooked are, if no scene was opened yet.
+    engine_backend::scene::install_derived_cache();
     let report = pack_content(
         job.project_root,
         job.content_dir,
         profile,
+        job.target,
         &mut |event| match event {
             PackEvent::Planned {
                 changed, reused, ..
@@ -578,6 +616,7 @@ fn build_program(
     target: Option<&str>,
     release: bool,
     server: bool,
+    shipping: bool,
 ) -> Result<BuiltProgram, PackageError> {
     // The project holds no program: the platform producing it gives the game
     // its entry point.
@@ -609,7 +648,20 @@ fn build_program(
     .map_err(PackageError::Build)?;
     // What the platform has every Cargo command of it told (Linux: where the
     // program looks for its libraries).
-    let settings = pulsar_platforms::build_settings(&context).map_err(PackageError::Build)?;
+    let mut settings = pulsar_platforms::build_settings(&context).map_err(PackageError::Build)?;
+    // A Shipping game is what players get: its program names no folder of this
+    // machine.
+    let mut paths_args = Vec::new();
+    if shipping {
+        paths_args = pulsar_platforms::keep_paths_out(platform, project, &mut settings.env);
+        // Elsewhere the symbols are in the program and name its object files;
+        // with MSVC they are in a `.pdb` file beside it, which crash reports need.
+        if !target.map_or(cfg!(target_env = "msvc"), |t| t.ends_with("-msvc")) {
+            settings
+                .env
+                .push(("CARGO_PROFILE_RELEASE_STRIP".into(), "symbols".into()));
+        }
+    }
     let manifest = virtual_fs::read_to_string(&preparation.manifest)
         .map_err(|e| PackageError::Build(format!("{}: {e}", preparation.manifest.display())))?;
     let doc: toml::Table = manifest
@@ -628,6 +680,7 @@ fn build_program(
         .arg("build")
         .args(release.then_some("--release"))
         .args(preparation.cargo_args())
+        .args(paths_args)
         .envs(settings.env)
         .current_dir(project);
     if let Some(target) = target {
@@ -706,6 +759,7 @@ fn build_game(
     out: &Path,
     target: Option<&str>,
     server: bool,
+    shipping: bool,
 ) -> Result<PathBuf, PackageError> {
     let BuiltProgram {
         platform,
@@ -714,7 +768,7 @@ fn build_game(
         exe_name,
         dir: built,
         target_dir: _,
-    } = build_program(project, target, true, server)?;
+    } = build_program(project, target, true, server, shipping)?;
     // What the program loads travels with it, and what the project's plugins
     // ship. Only this machine's naming is known here: other targets are packaged
     // by their platform in the editor.

@@ -1,0 +1,54 @@
+name: Quick checks
+
+# Checks that take seconds and build nothing share one runner.
+on:
+  pull_request:
+    branches:
+      - staging
+  workflow_dispatch:
+
+concurrency:
+  group: quick-checks-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+jobs:
+  quick:
+    name: quick checks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      pull-requests: read # list the pull request's commits
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Lint workflows
+        uses: jdx/arbitre@e96132ce6c8d7f0053b56b652f86d8b5ae3e8ef5 # v3.1.0
+
+      # Rejects dependencies with a known vulnerability of high severity or worse. It does not check licences.
+      - name: Review dependencies
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        uses: actions/dependency-review-action@a1d282b36b6f3519aa1f3fc636f609c47dddb294 # v5.0.0
+        with:
+          fail-on-severity: high
+
+      # The marker is for release commits only.
+      - name: No force-release marker
+        if: ${{ !cancelled() && github.event_name == 'pull_request' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          PR: ${{ github.event.pull_request.number }}
+        run: |
+          commits=$(gh api --paginate "repos/$GH_REPO/pulls/$PR/commits" --jq \
+            '.[] | select(.commit.message | contains("[FORCE-RELEASE]")) | "\(.sha[:7]) \(.commit.message | split("\n")[0])"')
+          if [ -n "$commits" ]; then
+            echo "::error::Remove [FORCE-RELEASE] from these commits:"
+            echo "$commits"
+            exit 1
+          fi

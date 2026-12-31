@@ -23,6 +23,10 @@ impl ToolModeId {
 pub struct ToolModeRegistry {
     modes: Vec<Box<dyn ToolMode>>,
     selected: ToolModeId,
+    /// The origin of each mode a plugin registered; the shell's own has none.
+    origins: std::collections::HashMap<ToolModeId, &'static str>,
+    /// Whether an origin's plugin is enabled now.
+    enabled: fn(&str) -> bool,
 }
 
 impl ToolModeRegistry {
@@ -31,6 +35,8 @@ impl ToolModeRegistry {
         let mut registry = Self {
             modes: Vec::new(),
             selected: ToolModeId::LEVEL_EDIT,
+            origins: Default::default(),
+            enabled: pulsar_plugins::origin_enabled,
         };
         registry.register(Box::new(LevelEditMode));
         registry
@@ -43,6 +49,29 @@ impl ToolModeRegistry {
         } else {
             self.modes.push(mode);
         }
+    }
+
+    /// [`Self::register`] a mode of the plugin `origin`: it gets input only
+    /// while that plugin is enabled.
+    pub fn register_from(&mut self, origin: &'static str, mode: Box<dyn ToolMode>) {
+        self.origins.insert(mode.id(), origin);
+        self.register(mode);
+    }
+
+    /// Go back to Level Edit if the selected mode's plugin has been disabled
+    /// since the mode was registered, so it gets no more input.
+    pub fn leave_disabled_mode(&mut self) {
+        let origin = self.origins.get(&self.selected);
+        if origin.is_some_and(|origin| !(self.enabled)(origin)) {
+            self.selected = ToolModeId::LEVEL_EDIT;
+        }
+    }
+
+    /// Answer "is this plugin enabled" with `enabled`, for a test that would
+    /// otherwise change which plugins the whole process has active.
+    #[cfg(test)]
+    pub(crate) fn set_enabled_check(&mut self, enabled: fn(&str) -> bool) {
+        self.enabled = enabled;
     }
 
     /// Returns a reference to the active tool mode.
@@ -130,6 +159,8 @@ impl Clone for ToolModeRegistry {
         Self {
             modes: self.modes.iter().map(|m| m.clone_box()).collect(),
             selected: self.selected,
+            origins: self.origins.clone(),
+            enabled: self.enabled,
         }
     }
 }
@@ -147,6 +178,6 @@ impl Default for ToolModeRegistry {
 /// A mode whose plugin the project disables is not registered.
 pub fn register_tool_modes(registry: &mut ToolModeRegistry) {
     for mode in crate::extend::tool_modes() {
-        registry.register((mode.make)());
+        registry.register_from(mode.origin, (mode.make)());
     }
 }

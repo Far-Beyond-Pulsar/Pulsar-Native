@@ -14,6 +14,7 @@
 /// The geometry of a file a component names.
 pub mod asset_geometry;
 mod camera_shots;
+pub mod debug_tables;
 mod level_part;
 pub mod level_view;
 mod load_budget;
@@ -38,6 +39,7 @@ pub mod level_streaming;
 // the StableId⇄Entity resolver + duplicate-instance store the script-facing
 // handles route through. Impls only; no new storage.
 pub mod script_ref_bridge;
+pub mod solid_cells;
 pub use script_ref_bridge::{entity_with_stable_id, first_entity_named};
 
 pub mod asset_event_sources;
@@ -78,6 +80,7 @@ pub mod texture_resize;
 pub mod tool_handle;
 // Relinking components when the file index changes what carries an asset id.
 pub mod asset_links;
+pub mod asset_users;
 // The host half of GPU texture-demand feedback (read back, decode, submit).
 #[cfg(feature = "render")]
 pub mod texture_demand_feedback;
@@ -85,9 +88,9 @@ pub mod texture_demand_feedback;
 #[cfg(feature = "render")]
 pub use helio_bridge::{
     ensure_gpu_mirror, environment_join, first_fixed_in_group, hierarchy_resolve,
-    hierarchy_resolve_keys, object_join_context, respond_to_low_memory, row_join_keys, scene_join,
-    ObjectJoinContext, ObjectJoinRegistration, SceneRowsRegistration, SpaceProducer,
-    SpaceProducerRegistration, SpaceSync, SpaceTable, NO_OWNER_BOUNDS,
+    hierarchy_resolve_keys, install_derived_cache, object_join_context, respond_to_low_memory,
+    row_join_keys, scene_join, ObjectJoinContext, ObjectJoinRegistration, SceneRowsRegistration,
+    SpaceProducer, SpaceProducerRegistration, SpaceSync, SpaceTable, NO_OWNER_BOUNDS,
 };
 #[cfg(feature = "render")]
 pub mod post_baseline;
@@ -110,10 +113,11 @@ pub use level_part::LevelPart;
 
 pub use camera_shots::{CameraIdentity, CameraShare, CameraShares, Shots};
 pub use pulsar_scene_model::{
-    attachments, components, frames, hierarchy_transform, instance, level_instances, partitions,
-    pivots, shown, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId, Name,
-    ObjectId, ObjectType, Parent, RemoteSelected, RenderProps, SceneError, SceneWorldExt, Selected,
-    SiblingIndex, SpawnObject, StableId, Transform, TransformValue, ViewOverride, Visibility,
+    attachments, components, frames, hierarchy_transform, instance, level_instances, level_version,
+    partitions, pivots, shown, world_ext, ComponentAttachments, ComponentInstance, EditorObjectId,
+    Name, ObjectId, ObjectType, Parent, RemoteSelected, RenderProps, SceneError, SceneWorldExt,
+    Selected, SiblingIndex, SpawnObject, StableId, Transform, TransformValue, ViewOverride,
+    Visibility,
 };
 pub use pulsar_scene_model::{HandleSet, InstanceHandle, InstanceSelection, Transient};
 pub use runtime_level::{
@@ -209,6 +213,11 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
         texture_resize::reload(shared, &mut scene.world, budget.max_assets);
     }
     let report = scene.world.pump_assets_within(budget);
+    {
+        let pumped = scene.world.extension::<Pumped>();
+        let mut pumped = pumped.0.lock();
+        *pumped = (pumped.0 + 1, report.pending);
+    }
     // The copy of finished textures to the GPU, a few rows a frame
     // (`streaming.texture_upload_budget_kb` / `_ms`), nearest the viewer first.
     #[cfg(feature = "render")]
@@ -217,6 +226,17 @@ pub fn pump_assets(shared: &SharedScene) -> pulsar_scenedb::AssetPumpReport {
         note_load_peak();
     }
     report
+}
+
+/// What [`pump_assets`] did in a world so far, for who waits for its assets and
+/// is not who pumps them.
+#[derive(Default)]
+struct Pumped(parking_lot::Mutex<(u64, usize)>);
+
+/// How often [`pump_assets`] found work in `world`, and how many assets it left
+/// for later the last time.
+pub fn asset_pumps(world: &pulsar_scenedb::World) -> (u64, usize) {
+    *world.extension::<Pumped>().0.lock()
 }
 
 /// Whether [`pump_assets`] has more to do before the scene shows everything as

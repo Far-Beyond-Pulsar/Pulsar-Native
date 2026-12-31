@@ -2,6 +2,7 @@
 //! and tab, follows the scene while Live, holds still while paused, and
 //! reads only the pages it shows.
 
+use crate::components::assets::{stage_name, summary};
 use std::sync::Arc;
 
 use engine_backend::scene::{new_scene, SharedScene};
@@ -93,6 +94,7 @@ fn every_view_and_tab_draws_over_a_live_scene(cx: &mut TestAppContext) {
         let index = view.index.as_ref().expect("the scene was scanned");
         assert_eq!(index.object_count, OBJECTS);
         assert_eq!(view.rows.len(), OBJECTS, "the tree starts open");
+        assert!(view.usage.storage().is_some());
     });
 
     // An object: its Transform is shown first, as fields.
@@ -129,6 +131,7 @@ fn every_view_and_tab_draws_over_a_live_scene(cx: &mut TestAppContext) {
         // `position` is one row.
         assert!(view.changed_fields.contains_key("0"));
         assert!(!view.changed_bytes.is_empty());
+        assert!(view.usage.rates().is_some());
     });
 
     // Paused, a change waits for Refresh.
@@ -259,5 +262,52 @@ fn every_view_and_tab_draws_over_a_live_scene(cx: &mut TestAppContext) {
     act(&view, cx, |view, cx| view.refresh_scenes(cx));
     view.read_with(cx, |view, _| {
         assert!(view.scene.is_none() && view.index.is_none());
+    });
+}
+
+/// Stands for a component that names an asset.
+#[derive(Clone, Copy, pulsar_scenedb::SceneStore)]
+struct Uses {
+    asset: pulsar_scenedb::AssetId,
+}
+
+#[gpui::test]
+fn the_assets_of_a_scene_are_listed_with_their_state(cx: &mut TestAppContext) {
+    pulsar_scenedb::register_loader("inspector-test", |source| match source {
+        "broken" => Err("no such file".into()),
+        _ => Ok(Arc::new(()) as pulsar_scenedb::AssetPayload),
+    });
+    let scene: SharedScene = Arc::new(parking_lot::RwLock::new(new_scene()));
+    {
+        let mut guard = scene.write();
+        let world = &mut guard.world;
+        for source in ["here", "broken"] {
+            let asset = pulsar_scenedb::AssetId::declare("inspector-test", source);
+            let entity = world.spawn();
+            world.insert(entity, Uses { asset });
+        }
+        assert!(world.resolve_assets_blocking(std::time::Duration::from_secs(30)));
+    }
+    let _published = scene_directory::publish(&scene, Box::new(|| "Assets".to_string()));
+
+    cx.update(ui::init);
+    let window = cx.open_window(size(px(1200.), px(700.)), SceneInspectorView::new);
+    let view = window.root(cx).unwrap();
+    let mut cx = VisualTestContext::from_window(window.into(), cx);
+    let cx = &mut cx;
+    draw(cx);
+    act(&view, cx, |view, cx| view.tick(cx));
+    view.read_with(cx, |view, _| assert!(view.assets.is_empty(), "not asked"));
+    act(&view, cx, |view, cx| {
+        view.show_assets = true;
+        view.request_refresh(false, cx);
+    });
+    view.read_with(cx, |view, _| {
+        let of = |source: &str| {
+            let asset = view.assets.iter().find(|asset| &*asset.source == source);
+            stage_name(&asset.expect("listed").stage)
+        };
+        assert_eq!((of("here"), of("broken")), ("Resident", "Failed"));
+        assert!(summary(&view.assets).contains("1 failed"));
     });
 }

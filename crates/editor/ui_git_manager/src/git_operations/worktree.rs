@@ -33,8 +33,19 @@ pub fn stage_file(repo_path: &Path, file_path: &str) -> Result<(), git2::Error> 
 pub fn stage_all_files(repo_path: &Path) -> Result<(), git2::Error> {
     let repo = open_repo(repo_path)?;
     let mut index = repo.index()?;
-    index.add_all(["*"].iter(), git2::IndexAddOption::DEFAULT, None)?;
-    index.update_all(["*"].iter(), None)?;
+    // Staging a conflicted file settles it, markers and all, so those are left.
+    let conflicted: Vec<String> = super::merge::load_conflicts(&repo)?
+        .into_iter()
+        .map(|conflict| conflict.path)
+        .collect();
+    let mut skip_conflicted =
+        |path: &Path, _: &[u8]| i32::from(conflicted.iter().any(|c| Path::new(c) == path));
+    index.add_all(
+        ["*"].iter(),
+        git2::IndexAddOption::DEFAULT,
+        Some(&mut skip_conflicted),
+    )?;
+    index.update_all(["*"].iter(), Some(&mut skip_conflicted))?;
     index.write()?;
     Ok(())
 }
@@ -74,7 +85,7 @@ pub fn discard_file_changes(repo_path: &Path, file_path: &str) -> Result<(), git
 
     // Check status to determine how to discard
     let mut opts = StatusOptions::new();
-    opts.pathspec(&git_path)
+    opts.pathspec(&git_path)?
         .include_untracked(true)
         .include_ignored(false);
     let statuses = repo.statuses(Some(&mut opts))?;
@@ -110,7 +121,7 @@ pub fn discard_file_changes(repo_path: &Path, file_path: &str) -> Result<(), git
 
     let mut checkout = git2::build::CheckoutBuilder::default();
     checkout
-        .path(std::path::Path::new(&git_path))
+        .path(std::path::Path::new(&git_path))?
         .force()
         .update_index(false);
     repo.checkout_tree(head_tree.as_object(), Some(&mut checkout))?;
@@ -212,6 +223,12 @@ pub fn unstage_file(repo_path: &Path, file_path: &str) -> Result<(), git2::Error
 /// Unstage all staged files (blocking — run on background executor)
 pub fn unstage_all_files(repo_path: &Path) -> Result<(), git2::Error> {
     let repo = open_repo(repo_path)?;
+    // The reset below would also forget a merge in progress.
+    if repo.state() != git2::RepositoryState::Clean {
+        return Err(git2::Error::from_str(
+            "Finish or abort the operation in progress first",
+        ));
+    }
     match repo.head() {
         Ok(head) => {
             let head_commit = head.peel_to_commit()?;

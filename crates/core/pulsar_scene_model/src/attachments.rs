@@ -294,6 +294,32 @@ pub fn instance_by_id(world: &World, id: ComponentInstanceId) -> Option<Entity> 
     crate::id_index::find::<ComponentMeta, _>(world, &id)
 }
 
+/// Give `instance` another id, so that something else can have the one it has.
+/// What is under it on its object stays under it.
+pub fn give_new_id(world: &mut World, instance: Entity) {
+    let Some(old) = meta(world, instance).map(|meta| meta.id) else {
+        return;
+    };
+    let id = ComponentInstanceId::new();
+    let owner = owner_of(world, instance);
+    let siblings = owner.map_or_else(|| vec![instance], |owner| instances(world, owner));
+    for sibling in siblings {
+        let Some(mut updated) = meta(world, sibling).cloned() else {
+            continue;
+        };
+        let is_under = updated.parent == Some(old);
+        if is_under {
+            updated.parent = Some(id);
+        }
+        if sibling == instance {
+            updated.id = id;
+        }
+        if is_under || sibling == instance {
+            world.insert(sibling, updated);
+        }
+    }
+}
+
 impl crate::id_index::Identifies for ComponentMeta {
     type Id = ComponentInstanceId;
     fn id(&self) -> &ComponentInstanceId {

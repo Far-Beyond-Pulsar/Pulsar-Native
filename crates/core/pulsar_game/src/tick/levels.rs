@@ -21,6 +21,10 @@
 //!    world settings become the session's, and the next script phase starts
 //!    its scripts and roles and tells the game instance (`on_level_loaded`).
 //!
+//! A host that draws can cover all of this with a loading screen
+//! ([`TickLoop::set_loading_screen`], `loading`): then gameplay also waits for
+//! the assets of the new level.
+//!
 //! A saved game ([`TickLoop::load_game`]) is such a request too: its level is
 //! patched with the save on the worker, and between hydration and the start
 //! of gameplay the saved values are written onto it, on the same budget
@@ -51,7 +55,9 @@ use std::path::{Path, PathBuf};
 use std::sync::mpsc::Receiver;
 use std::sync::Arc;
 use std::time::Duration;
+use std::time::Instant;
 
+use engine_backend::scene::level_streaming::squares::{bake::find_level, FarSquares};
 use engine_backend::scene::level_streaming::{
     self as level_streaming, bodies, events, layers, missed, sources, LevelStreaming,
     StreamedCells, StreamingSettings,
@@ -72,6 +78,7 @@ use crate::save::sublevels::{self, Sublevel};
 use crate::save::{SaveStore, SlotInfo};
 use crate::zones::{Zone, ZoneMap};
 
+mod loading;
 mod pace;
 mod stages;
 mod streaming;
@@ -156,6 +163,11 @@ enum Stage {
     },
     /// What always stays is in the world; the cells around the start follow.
     Surroundings { incoming: Incoming },
+    /// The level is whole, behind the loading screen; its assets follow.
+    Assets {
+        incoming: Incoming,
+        wait: loading::AssetWait,
+    },
 }
 
 /// The level on its way into the world.
@@ -188,6 +200,8 @@ pub(crate) struct LevelFlow {
     last_error: Option<String>,
     /// The cells of the level in the world, when it streams.
     pub(super) streaming: Option<LevelStreaming>,
+    /// What is shown and told of the level on its way.
+    pub(super) loading: loading::Loading,
     /// Of the project's settings about it, which may change while it plays.
     streaming_settings: Option<Watch>,
     /// How fast the places it streams around move.
@@ -210,9 +224,10 @@ impl LevelFlow {
         match self.stage {
             Stage::Idle => self.active && is_asked_for,
             Stage::Preparing { .. } => self.active,
-            Stage::Hydrating { .. } | Stage::Restoring { .. } | Stage::Surroundings { .. } => {
-                is_asked_for
-            }
+            Stage::Hydrating { .. }
+            | Stage::Restoring { .. }
+            | Stage::Surroundings { .. }
+            | Stage::Assets { .. } => is_asked_for,
         }
     }
 
@@ -269,7 +284,7 @@ pub(crate) fn read_level(
     content: &ContentRoot,
     name: &str,
     source: Option<PathBuf>,
-) -> Result<(PathBuf, PreparedLevelFile), String> {
+) -> Result<PreparedLevelFile, String> {
     let path = match source {
         Some(path) => path,
         None => {
@@ -281,8 +296,7 @@ pub(crate) fn read_level(
     };
     open_file_index();
     let registry = pulsar_class::ClassRegistry::scan(content.root());
-    let prepared = RuntimeLevel::prepare(&path, &registry).map_err(|e| e.to_string())?;
-    Ok((path, prepared))
+    RuntimeLevel::prepare(&path, &registry).map_err(|e| e.to_string())
 }
 
 /// The level as its package has it split, if it does: read without reading all
@@ -310,6 +324,17 @@ fn open_cooked(content: &ContentRoot, level: &str) -> Option<(PreparedLevelFile,
     }
 }
 
+/// What shows the far places of the level in `path`, as its package has it.
+fn packaged_squares(path: &Path) -> Option<FarSquares> {
+    FarSquares::open(path).unwrap_or_else(|error| {
+        tracing::warn!(
+            "The far places of {} are not shown: {error}",
+            path.display()
+        );
+        None
+    })
+}
+
 /// The project's file index is what components resolve an asset id through
 /// while they hydrate on the tick thread. Its first open scans the project;
 /// opened by a worker, the tick finds it ready.
@@ -325,6 +350,9 @@ fn open_file_index() {
 struct Shape {
     /// Only what this zone has.
     zone: Option<(Arc<ZoneMap>, Zone)>,
+    /// Others follow what scripts do, or it is kept as it is played: no script
+    /// leaves the world.
+    classes_stay: bool,
 }
 
 /// The slow, file-reading half of a switch. Runs on a worker. `left`: how the
@@ -367,10 +395,14 @@ fn prepare(
         .find(|(name, _)| same_level(name, &level))
         .map(|(_, file)| file.clone());
     if let (None, None, None) = (&source, &saved, &shape.zone) {
-        if let Some((mut prepared, cells)) = open_cooked(content, &level) {
+        // The objects of classes in its cells would come and go.
+        let is_usable = |cells: &StreamedCells| !(shape.classes_stay && cells.has_classes());
+        let cooked = open_cooked(content, &level).filter(|(_, cells)| is_usable(cells));
+        if let Some((mut prepared, mut cells)) = cooked {
+            cells.show_far(packaged_squares(&content.path(&level)));
             prepared.read_classes();
-            let settings = serde_json::json!({ "world_settings": prepared.world_settings() });
-            let settings = settings.to_string();
+            prepared.validate().map_err(|e| e.to_string())?;
+            let settings = settings_alone(&prepared);
             return Ok(Prepared {
                 roles: pulsar_traits::WorldRoles::for_level(&settings, &root),
                 pipeline: crate::level_pipeline::level_pipeline_for(&root, Some(&settings)),
@@ -384,10 +416,16 @@ fn prepare(
             });
         }
     }
-    let (path, mut prepared) = read_level(content, &level, source)?;
+    let started = Instant::now();
+    let mut prepared = read_level(content, &level, source)?;
+    let read_ms = started.elapsed().as_millis() as u64;
     // Here, not as the tick builds the instances. Before the sublevels take
     // a copy of the registry.
     prepared.read_classes();
+    let assets_ms = started.elapsed().as_millis() as u64 - read_ms;
+    if shape.classes_stay {
+        prepared.keep_classes_loaded();
+    }
     let layers = prepared.layers();
     let zone = shape.zone.as_ref();
     if saved.is_some() || zone.is_some() {
@@ -396,6 +434,7 @@ fn prepare(
         prepared.settle_streaming_sizes();
     }
     let part = zone.map(|(map, me)| super::zones::take_part(&mut prepared, map, *me));
+    let part = part.transpose().map_err(|e| e.to_string())?;
     let part = part.unwrap_or_default();
     let mut gone = HashSet::new();
     if let Some(saved) = &mut saved {
@@ -404,28 +443,44 @@ fn prepare(
         gone = patch_all_but(&mut prepared, &saved.save, &layered);
     }
     prepared.validate().map_err(|e| e.to_string())?;
-    let json = level_files::read_text(&path).map_err(|e| format!("{e:#}"))?;
-    let roles = pulsar_traits::WorldRoles::for_level(&json, &root);
-    let pipeline = crate::level_pipeline::level_pipeline_for(&root, Some(&json));
-    // What the save knows about is there from the start and stays. So does what
-    // only this zone has: no other server could say where it is. Its folders
-    // stay too, in every zone, for it to come to. The scenery of a level is on
+    let settings = settings_alone(&prepared);
+    let roles = pulsar_traits::WorldRoles::for_level(&settings, &root);
+    let pipeline = crate::level_pipeline::level_pipeline_for(&root, Some(&settings));
+    // What the save knows about is there from the start, and leaves later like
+    // anything play changed. What only this zone has stays: no other server
+    // could say where it is. Its folders stay too, in every zone, for it to
+    // come to. The scenery of a level is on
     // every server, and each has what is around its players.
     //
     // Limit: what is in a layer leaves with it, also under an object that one
     // zone has and that is no folder. What is out when that object goes to
     // another zone does not go with it and is lost there.
-    let mut kept = saved
+    let known = saved
         .as_ref()
         .map_or_else(HashSet::new, |saved| saved.save.strings());
-    kept.extend(part.shared_out.iter().chain(part.folders.ids()).cloned());
-    let cells = prepared
-        .split_for_streaming(&kept)
-        .map(|cells| keep_cells_on_disk(cells.without(&gone), content));
+    let kept = part.shared_out.iter().chain(part.folders.ids());
+    let kept = kept.cloned().collect();
+    let cells = prepared.split_for_save(&kept, &known).map(|cells| {
+        let mut cells = cells.without(&gone);
+        // No zone has all that a square shows.
+        if zone.is_none() {
+            let packaged = packaged_squares(&content.path(&level));
+            let found = || find_level(&prepared, &cells, &root);
+            let (squares, missing) = match packaged {
+                Some(squares) => (Some(squares), None),
+                None => found().map_or((None, None), |(squares, missing)| (Some(squares), missing)),
+            };
+            cells.show_far(squares);
+            cells.make_far(missing);
+        }
+        keep_cells_on_disk(cells, content)
+    });
     if !gone.is_empty() {
         // Those that are in no cell never come back.
         prepared.patch_objects(&|object| gone.contains(&object.id), Vec::new());
     }
+    let ms = started.elapsed().as_millis() as u64;
+    tracing::info!(level, read_ms, assets_ms, ms, "Level prepared");
     Ok(Prepared {
         level,
         saved,
@@ -437,6 +492,12 @@ fn prepare(
         roles,
         pipeline,
     })
+}
+
+/// The text of a level that has the settings of `prepared` and nothing else: for
+/// who reads settings from a level's file, which need not be read again.
+fn settings_alone(prepared: &PreparedLevelFile) -> String {
+    serde_json::json!({ "world_settings": prepared.world_settings() }).to_string()
 }
 
 /// The cells of a level wait on disk while they are out. Where they cannot, the
@@ -622,7 +683,7 @@ impl TickLoop {
                 }
                 None => {
                     let level = level.ok_or("no level is loaded")?;
-                    read_level(&content, &level, source).map(|(_, level)| level)
+                    read_level(&content, &level, source)
                 }
             }
         };
@@ -712,7 +773,14 @@ impl TickLoop {
         let streaming = self.levels.streaming.take();
         let mut store = self.scene_store.write_traced();
         let world = &mut store.world;
+        // The next level starts running, also when a pause menu asked for it.
+        if let Some(presentation) =
+            pulsar_world_registry::pulsar_scene_model::presentation::get(world)
+        {
+            presentation.set_game_paused(false);
+        }
         if let Some(mut streaming) = streaming {
+            streaming.end_far(world);
             let gone = streaming.end();
             events::tell(world, self.component_runtime.scope_mut(), &gone);
         }

@@ -17,6 +17,8 @@ pulsar_events = { workspace = true }
 ui_types_common = { workspace = true }
 uuid = { workspace = true }
 anyhow = { workspace = true }
+# The home folder, which reports leave out (src/private_paths.rs).
+directories = { workspace = true }
 # Project sync: content hashes, parallel hashing, line merge, `.gitignore`.
 sha2 = { workspace = true }
 rayon = { workspace = true }
@@ -40,6 +42,8 @@ rusqlite = { workspace = true }
 tokio = { workspace = true, features = ["sync"] }
 
 [target.'cfg(target_arch = "wasm32")'.dependencies]
+# Named here, not inherited: the workspace turns every feature of tokio on,
+# sockets among them.
 tokio = { version = "1", default-features = false, features = ["sync"] }
 # The packaged content is fetched over HTTP (src/providers/packaged.rs).
 js-sys = { workspace = true }

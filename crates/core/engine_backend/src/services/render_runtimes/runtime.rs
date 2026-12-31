@@ -274,6 +274,9 @@ impl RuntimeHandle {
             .output
             .lock()
             .unwrap_or_else(|e| e.into_inner()) = Some(output);
+        // The new output holds no picture, and a renderer whose scene did not
+        // change draws nothing: cut, so that it draws this one.
+        self.runtime.reset_history.store(true, Ordering::Release);
         // A new output is a new start for one that lost its device or could
         // not build on the old one.
         if matches!(self.state(), RuntimeState::Lost | RuntimeState::Failed(_)) {

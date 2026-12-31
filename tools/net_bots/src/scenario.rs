@@ -16,6 +16,8 @@ pub const SPEED: f64 = 5.0;
 /// How much closer everyone is where the crowd is: with 1, a tenth of the
 /// people are in the hundredth part of the world by its corner.
 const CROWDED: f64 = 1.0;
+/// How wide a hotspot is, as a part of the world's side.
+const HOTSPOT: f64 = 0.2;
 /// A game's, at 60 Hz.
 const FRAME: Duration = Duration::from_micros(16_667);
 /// How long a narrow link lets a datagram wait: a home router's.
@@ -58,6 +60,11 @@ pub struct Scenario {
     /// this many seconds; 0: they stay spread. With `servers` or `zones`.
     #[arg(long, default_value_t = 0.0)]
     pub day: f64,
+    /// Everyone crowds together across the first cut between two zones, with
+    /// this many percent of them on its lower side; 0: they stay spread. With
+    /// `zones`.
+    #[arg(long, default_value_t = 0, requires = "zones", value_parser = clap::value_parser!(u8).range(0..=100), conflicts_with = "day")]
+    pub hotspot: u8,
     /// How many of the objects move, in percent.
     #[arg(long, default_value_t = 100)]
     pub moving: usize,
@@ -127,6 +134,7 @@ impl Scenario {
     pub fn crowd(&self) -> Crowd {
         Crowd {
             day: self.day,
+            hotspot: f64::from(self.hotspot) / 100.0,
             side: self.side(),
         }
     }
@@ -172,6 +180,9 @@ impl fmt::Display for Scenario {
         )?;
         if self.zones > 0 {
             write!(f, ", {} zones", self.zones)?;
+        }
+        if self.hotspot > 0 {
+            write!(f, ", {}% of a hotspot below the cut", self.hotspot)?;
         }
         if self.servers > 0 {
             write!(f, ", {} servers and a director", self.servers)?;
@@ -242,12 +253,22 @@ impl Walker {
 #[derive(Clone, Copy, Debug)]
 pub struct Crowd {
     day: f64,
+    /// The share of a hotspot's crowd that is below the cut; 0: there is none.
+    hotspot: f64,
     side: f64,
 }
 
 impl Crowd {
     /// Where someone is who would be at `place` if there were no crowd.
     pub fn moves(self, place: [f64; 3], time: f64) -> [f64; 3] {
+        if self.hotspot > 0.0 {
+            // The first cut is half way along x. The crowd is a part of the
+            // world as wide as `HOTSPOT` of it, laid across that cut.
+            let width = self.side * HOTSPOT;
+            let x = self.side / 2.0 + (place[0] / self.side - self.hotspot) * width;
+            let z = self.side / 2.0 + (place[2] / self.side - 0.5) * width;
+            return [x, place[1], z];
+        }
         if self.day <= 0.0 {
             return place;
         }

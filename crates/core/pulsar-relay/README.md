@@ -25,7 +25,7 @@ Each option is a flag, an environment variable or a key of the JSON or TOML file
 |---|---|---|
 | `PULSAR_HTTP_BIND`, `PULSAR_QUIC_BIND` | addresses | ports above, every interface |
 | `PULSAR_JWT_SECRET` | signs the sign-in for notifications, for an hour. Set your own (`openssl rand -base64 32`) so that people stay signed in when the relay restarts; several relays behind one address need the same | made at start |
-| `PULSAR_TLS_CERT`, `PULSAR_TLS_KEY` | certificate; without one it makes its own, for development only | none |
+| `PULSAR_TLS_CERT`, `PULSAR_TLS_KEY` | certificate for QUIC, both or neither; without one it makes its own, for development only | none |
 | `PULSAR_SERVER_ED25519_KEY` | the server's identity, 32 bytes in hex | made at start |
 | `PULSAR_DATABASE_URL` | PostgreSQL, to keep sessions (`schema.sql`) | none: sessions are in memory |
 | `PULSAR_STORAGE_DIR` | folder for snapshots | none |
@@ -35,11 +35,14 @@ Each option is a flag, an environment variable or a key of the JSON or TOML file
 
 | Route | What |
 |---|---|
-| `GET /health`, `/health/liveness`, `/health/readiness` | health |
+| `GET /health` | health: the database (asked every 30 seconds), the dates of the TLS certificate (degraded in its last 14 days), and the load |
+| `GET /health/liveness`, `/health/readiness` | whether the server runs, and whether it can take more clients (its load only) |
 | `GET /metrics`, `/metrics/json` | metrics (`src/metrics.rs` names them) |
 | `POST /v1/sessions`, `/v1/sessions/{id}/join`, `/v1/sessions/{id}/close`; `GET /v1/sessions/{id}` | sessions |
 | `POST /api/v1/auth/github` | sign in with GitHub, for notifications |
-| `GET`, `POST /api/v1/notifications`; `POST .../relay`; `GET .../ws` | notifications |
+| `GET /api/v1/notifications`, `GET .../ws` | read your own notifications |
+| `POST /api/v1/notifications/relay` | send somebody a notification, as the person who is signed in |
+| `POST /api/v1/notifications`, `GET .../sent/{id}` | between two relays: a notification waits here, and fetching it |
 | `GET /api/v1/users/{username}/online` | whether somebody is online |
 
 ## Security
@@ -47,6 +50,12 @@ Each option is a flag, an environment variable or a key of the JSON or TOML file
 Anybody may create a session, so one address may create ten at once and then ten a minute, and the relay keeps at most
 `max_sessions` (10,000). Beyond that it answers 429 or 503. Behind a proxy, it takes the address from the last entry of
 `X-Forwarded-For`, and only from a proxy in a private network.
+
+People send notifications through their own home server, where they sign in. It tells the other person's relay only an
+id, and that relay fetches the notification from it over HTTPS. So `from_home_server` of a notification is always the
+server that vouches for the sender, and the editor compares it with the home servers in the sender's friends list. A
+relay needs a public `https://` address for this. Relays from before this change do not exchange notifications with
+newer ones.
 
 The editors encrypt a session from one person to the other with a key made from its password (`crates/editor/project_session/src/link.rs`),
 so the relay carries what it can't read. It does see who is in which session, when, and how much they send.

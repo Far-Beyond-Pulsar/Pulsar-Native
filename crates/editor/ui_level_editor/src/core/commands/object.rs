@@ -8,6 +8,7 @@
 use super::{CommandResult, SceneCommand, TypedComponent};
 use crate::scene_edit::SceneObjectData;
 use crate::state::LevelEditorState;
+use engine_backend::scene::hierarchy_transform::KeptPose;
 use engine_backend::scene::level_rules;
 
 /// Why a command with a non-finite transform did nothing
@@ -24,7 +25,9 @@ pub(super) fn label(cmd: &SceneCommand) -> Option<&'static str> {
             "LevelEditor.Undo.Add"
         }
         SceneCommand::RemoveObject { .. } => "LevelEditor.Undo.Delete",
-        SceneCommand::DuplicateObject { .. } => "LevelEditor.Undo.Duplicate",
+        SceneCommand::DuplicateObject { .. } | SceneCommand::DuplicateObjects { .. } => {
+            "LevelEditor.Undo.Duplicate"
+        }
         SceneCommand::PasteObjects { .. } => "LevelEditor.Undo.Paste",
         SceneCommand::ReparentObject { .. } => "LevelEditor.Undo.Reparent",
         SceneCommand::SwapSiblings { .. } => "LevelEditor.Undo.Edit",
@@ -58,6 +61,7 @@ pub(super) fn scope(cmd: &SceneCommand) -> Option<Vec<String>> {
         SceneCommand::SwapSiblings { id, other } => vec![id.clone(), other.clone()],
         SceneCommand::SetPivots { entries } => entries.iter().map(|(id, _)| id.clone()).collect(),
         SceneCommand::DuplicateObject { source_id, .. } => vec![source_id.clone()],
+        SceneCommand::DuplicateObjects { ids } => ids.clone(),
         // The copies are new: the executor adds them from the result.
         SceneCommand::PasteObjects { .. } => Vec::new(),
         _ => return None,
@@ -86,6 +90,7 @@ pub(super) fn apply(
             count,
             position_offset,
         } => duplicate_object(state, &source_id, count, position_offset),
+        SceneCommand::DuplicateObjects { ids } => duplicate_objects(state, &ids),
         SceneCommand::PasteObjects { clipboard } => paste_objects(state, &clipboard),
         SceneCommand::SetTransform {
             id,
@@ -212,22 +217,35 @@ fn update_object(state: &mut LevelEditorState, data: SceneObjectData) -> Command
     }
 }
 
+/// An object cannot be sheared.
+const RESHAPED_NOTICE: &str =
+    "The object changed shape: its new or old parent is turned and stretched unevenly. \
+     Undo, or give the parent the same scale on every axis";
+const FLATTENED_NOTICE: &str = "The object cannot be seen now: its new parent has a scale of 0";
+
 fn reparent_object(
     state: &mut LevelEditorState,
     id: &str,
     new_parent_id: Option<String>,
 ) -> CommandResult {
-    let moved = crate::scene_edit::objects::reparent_object(
+    let kept = crate::scene_edit::objects::reparent_object(
         &mut state.scene.world_mut(),
         id,
         new_parent_id,
     );
-    if moved {
-        state.scene.bump_revision(true);
-        CommandResult::ok(vec![id.to_owned()])
-    } else {
-        CommandResult::noop("Object not found or reparent rejected")
+    let Some(kept) = kept else {
+        return CommandResult::noop("Object not found or reparent rejected");
+    };
+    let notice = match kept {
+        KeptPose::Whole => None,
+        KeptPose::Reshaped => Some(RESHAPED_NOTICE),
+        KeptPose::Flattened => Some(FLATTENED_NOTICE),
+    };
+    if let Some(notice) = notice {
+        state.scene.pending_notice = Some(notice.to_owned());
     }
+    state.scene.bump_revision(true);
+    CommandResult::ok(vec![id.to_owned()])
 }
 
 fn duplicate_object(
@@ -269,6 +287,15 @@ fn duplicate_object(
         state.scene.bump_revision(true);
         CommandResult::ok(created)
     }
+}
+
+fn duplicate_objects(state: &mut LevelEditorState, ids: &[String]) -> CommandResult {
+    let created = crate::scene_edit::objects::duplicate_objects(&mut state.scene.world_mut(), ids);
+    if created.is_empty() {
+        return CommandResult::noop("Source object not found");
+    }
+    state.scene.bump_revision(true);
+    CommandResult::ok(created)
 }
 
 fn paste_objects(

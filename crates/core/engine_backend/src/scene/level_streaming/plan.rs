@@ -4,14 +4,20 @@ use std::any::Any;
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::ops::Range;
 use std::sync::Arc;
+use std::time::Instant;
 
 use glam::{DMat4, DVec3};
+use pulsar_class::save_rule::SAVE_GAME_COMPONENT;
+use pulsar_class::streaming_rule::LEVEL_STREAMING_COMPONENT;
+use pulsar_class::ClassTemplate;
 use pulsar_scene::format::{SceneFile, SceneObject};
 use serde_json::Value;
 
 use super::layers::named_in;
 use super::measured::{read_from_files, REACH_KEY};
 use super::missed::{hash_of, Named};
+use super::squares::bake::MissingSquares;
+use super::squares::FarSquares;
 use super::store::{CellStore, Extent};
 use super::ALWAYS_LOADED_PROP;
 use super::{
@@ -28,6 +34,7 @@ use pulsar_scene_model::frames::FRAME_PROP;
 use pulsar_scene_model::partitions::CONTENT_SPACE_PROP;
 use pulsar_scenedb::stream::ChunkId;
 
+mod classes;
 mod groups;
 mod heads;
 mod placeless;
@@ -35,11 +42,14 @@ mod range;
 mod report;
 mod sizes;
 
+pub(super) use classes::template_of;
+use classes::Built;
+pub(in crate::scene) use classes::BUILT_KEY;
 pub use heads::heads;
 pub use placeless::placeless;
 pub use range::load_range_of;
 use range::Wanted;
-pub use report::{KeptGroup, KeptReason, StreamingReport};
+pub use report::{ClassStays, KeptGroup, KeptReason, StreamingReport};
 use sizes::Sizes;
 pub use sizes::StreamingSettings;
 
@@ -50,16 +60,22 @@ pub struct StreamedCells {
     pub(super) frames: Vec<Frame>,
     /// The names of the level's layers ([`super::layers`]), in order.
     pub(super) layers: Vec<String>,
-    /// The units with objects a save speaks of whose layer may be off, in
-    /// order: they come in for the save to be put back
-    /// ([`super::LevelStreaming::bring_what_is_kept`]).
-    pub(super) kept: Vec<usize>,
+    /// The units with objects a save speaks of, in order: they come in for the
+    /// save to be put back ([`super::LevelStreaming::bring_what_is_kept`]).
+    /// With each, whether only its layer may take it out again.
+    pub(super) kept: Vec<(usize, bool)>,
     /// Objects that play destroyed before: see [`StreamedCells::without`].
     pub(super) gone: HashSet<String>,
     pub(super) cells: Vec<Cell>,
+    /// What stands for its far places ([`super::squares`]).
+    pub(super) far: Option<FarSquares>,
+    /// Makes those of `far` that are missing.
+    pub(super) missing: Option<MissingSquares>,
     pub(super) units: Vec<Unit>,
     /// Each streaming object's unit.
     pub(super) unit_of: HashMap<String, usize>,
+    /// The class of each placed class that streams, by the id of its object.
+    pub(super) classes: HashMap<String, Arc<ClassTemplate>>,
     /// Every streaming object by its name, sorted ([`super::missed`]).
     pub(super) names: Vec<Named>,
     /// Where the cells are that are not in memory
@@ -84,6 +100,13 @@ pub(super) struct Frame {
 pub(super) fn rigid(world: DMat4) -> DMat4 {
     let (_, rotation, translation) = world.to_scale_rotation_translation();
     DMat4::from_rotation_translation(rotation, translation)
+}
+
+/// What [`rigid`] leaves away of `world`: the scale of what is in a frame.
+pub(super) fn scale_of(world: DMat4) -> DMat4 {
+    let axes = [world.x_axis, world.y_axis, world.z_axis];
+    let scale = axes.map(|axis| axis.truncate().length());
+    DMat4::from_scale(DVec3::from_array(scale))
 }
 
 /// Objects that come and go together.
@@ -118,6 +141,15 @@ pub(super) struct Unit {
 }
 
 impl Unit {
+    /// [`Self::trees`] in a file with nothing but this unit.
+    pub(super) fn trees_from_zero(&self) -> Vec<Range<usize>> {
+        let start = self.objects().start;
+        let trees = self.trees.iter();
+        trees
+            .map(|tree| tree.start - start..tree.end - start)
+            .collect()
+    }
+
     /// All its objects in its cell's file.
     pub(super) fn objects(&self) -> Range<usize> {
         let start = self.trees.first().map_or(0, |tree| tree.start);
@@ -147,6 +179,23 @@ impl StreamedCells {
         let gone = gone.iter().filter(|id| self.unit_of.contains_key(*id));
         self.gone = gone.cloned().collect();
         self
+    }
+
+    /// Whether objects of classes are among what streams, which leave with their
+    /// scripts ([`super::LevelScripts`]).
+    pub fn has_classes(&self) -> bool {
+        !self.classes.is_empty()
+    }
+
+    /// Show the far places of the level with `squares`, which were made of it.
+    pub fn show_far(&mut self, squares: Option<FarSquares>) {
+        self.far = squares;
+    }
+
+    /// Have what is [missing](super::squares::FarSquare::is_missing) of the squares
+    /// made while the level plays.
+    pub fn make_far(&mut self, missing: Option<MissingSquares>) {
+        self.missing = missing;
     }
 
     /// The sizes of its cells, those the engine picked too.
@@ -192,6 +241,18 @@ impl PreparedLevelFile {
     /// `kept`, but for the folders there, which stay without what is in them.
     /// Decodes every component: for the worker that prepared it.
     pub fn split_for_streaming(&mut self, kept: &HashSet<String>) -> Option<StreamedCells> {
+        self.split_for_save(kept, &HashSet::new())
+    }
+
+    /// [`split_for_streaming`](Self::split_for_streaming) for a level that goes on
+    /// from a save, which speaks of the objects `saved`. They are in the world
+    /// when it is put back ([`super::LevelStreaming::bring_what_is_kept`]) and
+    /// leave later like anything else that play changed.
+    pub fn split_for_save(
+        &mut self,
+        kept: &HashSet<String>,
+        saved: &HashSet<String>,
+    ) -> Option<StreamedCells> {
         profiling::profile_scope!("level_streaming::split");
         let sizes = Sizes::of(&self.file.world_settings);
         let has_layers = || self.file.objects.iter().any(|it| layer_of(it).is_some());
@@ -209,24 +270,30 @@ impl PreparedLevelFile {
             );
             return None;
         }
+        let started = Instant::now();
+        let built = self.build_classes();
+        let classes_ms = started.elapsed().as_millis() as u64;
         // A tick that asks later how far something goes must not read files.
         let from_files = read_from_files();
         let mut read = Vec::new();
-        let mut tree =
-            Tree::measured_by(&self.file, &own_reaches(), &mut |of, record, declared| {
-                let reach = measure(record, declared);
-                if let Some(reach) =
-                    reach.filter(|_| from_files.contains(record.class_name.as_str()))
-                {
-                    read.push((of, reach));
-                }
-                reach
-            });
+        let mut note = |of, record: &ComponentRecord, declared| {
+            let reach = measure(record, declared);
+            if let Some(reach) = reach.filter(|_| from_files.contains(record.class_name.as_str())) {
+                read.push((of, reach));
+            }
+            reach
+        };
+        // Thousands of objects show the same few files: what the disk says of
+        // one is asked once for all of them.
+        let ahead = self.ahead.clone();
+        let mut tree = ahead.during(|| Tree::measured_by(&self.file, &own_reaches(), &mut note));
+        let measured_ms = started.elapsed().as_millis() as u64 - classes_ms;
         tree.by_distance = sizes.is_some();
         // Before anything is kept: a saved game gets the sizes of a new one.
         let settings = sizes.map_or(StreamingSettings::DEFAULT, |sizes| sizes.settle(&tree));
-        tree.keep_for_save(&self.file, kept);
+        tree.keep_for_save(&self.file, kept, saved);
         let units = tree.group(&self.file, settings).units;
+        let ms = started.elapsed().as_millis() as u64;
         // What an author asks first: why is this level still whole?
         tracing::info!(
             objects = self.file.objects.len(),
@@ -234,21 +301,38 @@ impl PreparedLevelFile {
             cell_size = settings.cell_size,
             load_range = settings.load_range,
             kept_by_class = ?tree.kept_by,
+            classes_ms,
+            measured_ms,
+            ms,
             "Level split for streaming"
         );
         if units.is_empty() {
+            if !built.is_empty() {
+                built.take_back(Arc::make_mut(&mut self.file), |_| false);
+            }
             return None;
         }
         let file = Arc::make_mut(&mut self.file);
         note_reaches(file, read);
         let mut cells = take_units(file, tree, units, settings);
-        if !cells.layers.is_empty() {
-            let kept = kept.iter().filter_map(|id| cells.unit_of.get(id).copied());
-            cells.kept = kept.collect();
-            cells.kept.sort_unstable();
-            cells.kept.dedup();
-        }
+        cells.classes = built.take_back(file, |id| cells.unit_of.contains_key(id));
+        let units = |ids: &HashSet<String>| -> BTreeSet<usize> {
+            let units = ids.iter().filter_map(|id| cells.unit_of.get(id));
+            units.copied().collect()
+        };
+        let (stay, begin) = (units(kept), units(saved));
+        let all = stay.union(&begin);
+        cells.kept = all.map(|unit| (*unit, stay.contains(unit))).collect();
         Some(cells)
+    }
+
+    /// Make the objects of the placed classes that may leave the world.
+    fn build_classes(&mut self) -> Built {
+        if self.classes_stay {
+            return Built::default();
+        }
+        let registry = self.registry().clone();
+        Built::of(&mut self.file, &registry)
     }
 }
 
@@ -280,6 +364,10 @@ pub(super) enum Declared {
 
 pub(super) type Reaches<'a> = HashMap<&'a str, Declared>;
 
+/// The engine's own components that are rules about their object: plain data,
+/// which goes with it.
+pub(super) const RULES: [&str; 2] = [LEVEL_STREAMING_COMPONENT, SAVE_GAME_COMPONENT];
+
 /// The reach of every class the enabled plugins declare.
 pub(super) fn own_reaches() -> Reaches<'static> {
     let reach = pulsar_plugins::registered::<StreamingClassRegistration>().map(|class| {
@@ -296,6 +384,8 @@ pub(super) fn own_reaches() -> Reaches<'static> {
         .map(|class| (class.class_name, Declared::Solid(class.reach)));
     let roles = pulsar_plugins::registered::<StreamingRoleRegistration>()
         .map(|class| (class.class_name, Declared::Role(class.role)));
+    let passive = Declared::Role(StreamingRole::Passive);
+    let roles = roles.chain(RULES.map(|class| (class, passive)));
     // What a class says of its reach counts for more than its role.
     roles.chain(reach).chain(solid).collect()
 }
@@ -450,6 +540,12 @@ fn own(
         if !own.streams {
             break;
         }
+        if record.is_built {
+            // What it is made of says how far it matters. It acts, so no setting
+            // takes it out as scenery.
+            own.scenery = false;
+            continue;
+        }
         let declared = reaches.get(record.class_name.as_str()).copied();
         if let Some(Declared::Role(role)) = declared {
             let class = record.class_name.clone();
@@ -523,7 +619,11 @@ impl Tree {
         let mut in_layer: Vec<usize> = Vec::with_capacity(objects.len());
 
         let persisted = persisted_components(&file.components);
-        let mut named = References::new(&by_id);
+        let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (index, object) in objects.iter().enumerate() {
+            by_name.entry(object.name.as_str()).or_default().push(index);
+        }
+        let mut named = References::new(&by_id, &by_name);
         named.read(None, &file.world_settings);
         let mut world: Vec<DMat4> = Vec::with_capacity(objects.len());
         // The same in the space each object is in.
@@ -554,11 +654,7 @@ impl Tree {
             let (frame, above) = match parent[index] {
                 None => (0, DMat4::IDENTITY),
                 Some(parent) => match frame_at[parent] {
-                    Some(frame) => {
-                        let axes = [above.x_axis, above.y_axis, above.z_axis];
-                        let scale = axes.map(|axis| axis.truncate().length());
-                        (frame, DMat4::from_scale(DVec3::from_array(scale)))
-                    }
+                    Some(frame) => (frame, scale_of(above)),
                     None => (frame_of[parent], placed[parent]),
                 },
             };
@@ -744,17 +840,23 @@ impl Tree {
     }
 }
 
-/// Every place the level's data names one of its objects by id.
+/// The fields that may name an object by its name instead of its id.
+const BY_NAME_FIELDS: [&str; 1] = ["connected_object"];
+
+/// Every place the level's data names one of its objects by id, or by name in
+/// one of the [`BY_NAME_FIELDS`].
 struct References<'a> {
     by_id: &'a HashMap<&'a str, usize>,
+    by_name: &'a HashMap<&'a str, Vec<usize>>,
     /// `(from, to)`; from `None` is the level itself.
     found: HashSet<(Option<usize>, usize)>,
 }
 
 impl<'a> References<'a> {
-    fn new(by_id: &'a HashMap<&'a str, usize>) -> Self {
+    fn new(by_id: &'a HashMap<&'a str, usize>, by_name: &'a HashMap<&'a str, Vec<usize>>) -> Self {
         Self {
             by_id,
+            by_name,
             found: HashSet::new(),
         }
     }
@@ -769,8 +871,30 @@ impl<'a> References<'a> {
                 }
             }
             Value::Array(items) => items.iter().for_each(|item| self.read(from, item)),
-            Value::Object(fields) => fields.values().for_each(|field| self.read(from, field)),
+            Value::Object(fields) => {
+                for (key, field) in fields {
+                    if BY_NAME_FIELDS.contains(&key.as_str()) {
+                        self.read_name(from, field);
+                    }
+                    self.read(from, field);
+                }
+            }
             Value::Null | Value::Bool(_) | Value::Number(_) => {}
+        }
+    }
+
+    /// Several objects may share a name, so all of them are kept.
+    fn read_name(&mut self, from: Option<usize>, value: &Value) {
+        let Some(name) = value.as_str() else {
+            return;
+        };
+        if self.by_id.contains_key(name) {
+            return;
+        }
+        for &to in self.by_name.get(name).into_iter().flatten() {
+            if from != Some(to) {
+                self.found.insert((from, to));
+            }
         }
     }
 }
@@ -897,8 +1021,11 @@ fn take_units(
         kept: Vec::new(),
         gone: HashSet::new(),
         cells,
+        far: None,
+        missing: None,
         units,
         unit_of,
+        classes: HashMap::new(),
         names,
         store: None,
     }

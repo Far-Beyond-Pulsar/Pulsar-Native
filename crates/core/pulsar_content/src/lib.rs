@@ -70,6 +70,11 @@ pub use root::{
     current, is_shipped, set_current, ContentRoot, RootError, CONTENT_DIR_ENV, CONTENT_DIR_NAME,
     EDITOR_RUN_ENV, PROJECT_ROOT_ENV,
 };
+/// Where a game holds what the project says of single textures, content-relative
+/// (`helio_component::texture_groups::OVERRIDES_FILE`, whose crate this one does
+/// not know).
+pub const TEXTURE_OVERRIDES_FILE: &str = ".pulsar/texture_groups.json";
+
 pub use settings::{
     default_level, edit_project_file, read_project_file, BuildProfile, PresentModeSetting,
     ProjectSettings, ScriptProfileLimits, ScriptSettings, SimulationSettings, StartupChoice,
