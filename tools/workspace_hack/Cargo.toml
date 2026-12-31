@@ -4,7 +4,7 @@ name = "pulsar_workspace_hack"
 version = "0.1.0"
 edition = "2021"
 publish = false
-description = "Pins one feature set for every crate inside the shared libraries, so a build of the editor alone and a build of the editor with every plugin produce the same libraries. Nothing links it."
+description = "Pins one feature set for every crate inside the shared libraries (and for those outside them that the editor would compile twice), so a build of the editor alone and a build of the editor with every plugin produce the same libraries. Nothing links it."
 
 [dependencies]
 ab_glyph = { version = "=0.2.33", default-features = false, features = ["default", "gvar-alloc", "std", "variable-fonts"] }
@@ -476,6 +476,7 @@ subtle = { version = "=2.6.1", default-features = false, features = ["const-gene
 svg_fmt = { version = "=0.4.5", default-features = false, features = [] }
 svgtypes = { version = "=0.16.2", default-features = false, features = ["default", "std"] }
 swash = { version = "=0.2.11", default-features = false, features = ["render", "scale", "std"] }
+symphonia = { version = "=0.5.5", default-features = false, features = ["adpcm", "flac", "mp3", "ogg", "pcm", "symphonia-bundle-flac", "symphonia-bundle-mp3", "symphonia-codec-adpcm", "symphonia-codec-pcm", "symphonia-codec-vorbis", "symphonia-format-ogg", "symphonia-format-riff", "vorbis", "wav"] }
 syn-1_0_109 = { package = "syn", version = "=1.0.109", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "full", "parsing", "printing", "proc-macro", "quote"] }
 syn-2_0_119 = { package = "syn", version = "=2.0.119", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "fold", "full", "parsing", "printing", "proc-macro", "visit", "visit-mut"] }
 synstructure = { version = "=0.13.2", default-features = false, features = ["default", "proc-macro"] }
@@ -661,6 +662,7 @@ object-0_37_3 = { package = "object", version = "=0.37.3", default-features = fa
 raw-window-metal = { version = "=1.1.0", default-features = false, features = ["alloc", "default", "std"] }
 rustc-hash-1_1_0 = { package = "rustc-hash", version = "=1.1.0", default-features = false, features = [] }
 rustix-1_1_7 = { package = "rustix", version = "=1.1.7", default-features = false, features = ["alloc", "default", "event", "fs", "net", "pipe", "process", "std", "time"] }
+signal-hook = { version = "=0.3.18", default-features = false, features = ["channel", "default", "iterator"] }
 signal-hook-registry = { version = "=1.4.9", default-features = false, features = [] }
 syn-3_0_12 = { package = "syn", version = "=3.0.12", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "full", "parsing", "printing", "proc-macro", "visit-mut"] }
 url = { version = "=2.5.9", default-features = false, features = ["default", "std"] }
@@ -888,6 +890,7 @@ rustix-0_38_44 = { package = "rustix", version = "=0.38.44", default-features = 
 rustix-1_1_7 = { package = "rustix", version = "=1.1.7", default-features = false, features = ["alloc", "default", "event", "fs", "net", "pipe", "process", "shm", "std", "system", "time"] }
 scoped-tls = { version = "=1.0.1", default-features = false, features = [] }
 sctk-adwaita = { version = "=0.10.1", default-features = false, features = ["ab_glyph", "memmap2"] }
+signal-hook = { version = "=0.3.18", default-features = false, features = ["channel", "default", "iterator"] }
 signal-hook-registry = { version = "=1.4.9", default-features = false, features = [] }
 smithay-client-toolkit = { version = "=0.19.2", default-features = false, features = ["calloop", "calloop-wayland-source"] }
 syn-3_0_12 = { package = "syn", version = "=3.0.12", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "fold", "full", "parsing", "printing", "proc-macro", "visit-mut"] }
@@ -1398,6 +1401,7 @@ subtle = { version = "=2.6.1", default-features = false, features = ["const-gene
 svg_fmt = { version = "=0.4.5", default-features = false, features = [] }
 svgtypes = { version = "=0.16.2", default-features = false, features = ["default", "std"] }
 swash = { version = "=0.2.11", default-features = false, features = ["render", "scale", "std"] }
+symphonia = { version = "=0.5.5", default-features = false, features = ["adpcm", "flac", "mp3", "ogg", "pcm", "symphonia-bundle-flac", "symphonia-bundle-mp3", "symphonia-codec-adpcm", "symphonia-codec-pcm", "symphonia-codec-vorbis", "symphonia-format-ogg", "symphonia-format-riff", "vorbis", "wav"] }
 syn-1_0_109 = { package = "syn", version = "=1.0.109", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "full", "parsing", "printing", "proc-macro", "quote"] }
 syn-2_0_119 = { package = "syn", version = "=2.0.119", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "fold", "full", "parsing", "printing", "proc-macro", "visit", "visit-mut"] }
 synstructure = { version = "=0.13.2", default-features = false, features = ["default", "proc-macro"] }
@@ -1583,6 +1587,7 @@ object-0_37_3 = { package = "object", version = "=0.37.3", default-features = fa
 raw-window-metal = { version = "=1.1.0", default-features = false, features = ["alloc", "default", "std"] }
 rustc-hash-1_1_0 = { package = "rustc-hash", version = "=1.1.0", default-features = false, features = [] }
 rustix-1_1_7 = { package = "rustix", version = "=1.1.7", default-features = false, features = ["alloc", "default", "event", "fs", "net", "pipe", "process", "std", "time"] }
+signal-hook = { version = "=0.3.18", default-features = false, features = ["channel", "default", "iterator"] }
 signal-hook-registry = { version = "=1.4.9", default-features = false, features = [] }
 syn-3_0_12 = { package = "syn", version = "=3.0.12", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "full", "parsing", "printing", "proc-macro", "visit-mut"] }
 url = { version = "=2.5.9", default-features = false, features = ["default", "std"] }
@@ -1810,6 +1815,7 @@ rustix-0_38_44 = { package = "rustix", version = "=0.38.44", default-features = 
 rustix-1_1_7 = { package = "rustix", version = "=1.1.7", default-features = false, features = ["alloc", "default", "event", "fs", "net", "pipe", "process", "shm", "std", "system", "time"] }
 scoped-tls = { version = "=1.0.1", default-features = false, features = [] }
 sctk-adwaita = { version = "=0.10.1", default-features = false, features = ["ab_glyph", "memmap2"] }
+signal-hook = { version = "=0.3.18", default-features = false, features = ["channel", "default", "iterator"] }
 signal-hook-registry = { version = "=1.4.9", default-features = false, features = [] }
 smithay-client-toolkit = { version = "=0.19.2", default-features = false, features = ["calloop", "calloop-wayland-source"] }
 syn-3_0_12 = { package = "syn", version = "=3.0.12", default-features = false, features = ["clone-impls", "default", "derive", "extra-traits", "fold", "full", "parsing", "printing", "proc-macro", "visit-mut"] }

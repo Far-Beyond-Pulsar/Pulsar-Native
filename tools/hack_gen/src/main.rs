@@ -7,6 +7,9 @@
 //! every feature anything in the workspace asks of it; the editor, and any build of a plugin that adds
 //! `-p pulsar_workspace_hack`, then get the same crates whatever else is in the build.
 //!
+//! The hack also pins the few third-party crates outside the libraries that the editor would compile twice:
+//! those whose features differ between the editor alone and the editor with every plugin.
+//!
 //! The union is read from cargo's own resolver (`cargo tree`), per platform, for the whole workspace with
 //! dev dependencies: the editor, every plugin (as a library and linked), the tools, the examples and the
 //! tests. A feature only a test asks for therefore ships too, so a feature of a crate inside the libraries
@@ -36,8 +39,14 @@ const SHARED_LIBRARIES: &[&str] = &[
     "helio_dylib",
 ];
 
+/// The implementation libraries every build of the editor selects beside it.
+const IMPL_PACKAGES: &[&str] = &["scenedb_impl", "profiling_impl"];
+
 /// What the SceneDB implementation library is built with by the tests and the examples.
 const IMPL_FEATURES: &[&str] = &["scenedb_impl/gpu", "scenedb_impl/telemetry"];
+
+/// The editor, as `just build` selects it (beside the implementation libraries).
+const EDITOR_PACKAGE: &str = "pulsar_engine";
 
 /// Plugins the editor links rather than loads: no library, no `dll` feature.
 const LINKED_ROOTS: &[&str] = &["render_bps_plugin"];
@@ -125,21 +134,20 @@ const TARGETS: &[&str] = &[
     "aarch64-apple-darwin",
 ];
 
-fn cargo_tree(root: &Path, target: &str, args: &[String]) -> Result<Vec<(Package, Vec<String>)>> {
+/// Every package of the resolve for `args` on `target` over the dependency `edges`, with each feature set it
+/// has there: two when the copy for build scripts and the one for the target differ.
+fn cargo_tree(
+    root: &Path,
+    target: &str,
+    edges: &str,
+    args: &[String],
+) -> Result<BTreeMap<Package, BTreeSet<BTreeSet<String>>>> {
     let mut command = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
     command
         .current_dir(root)
         .args([
-            "tree",
-            // CI forces colour on, and `parse_line` reads plain text.
-            "--color",
-            "never",
-            "--target",
-            target,
-            "-e",
-            "normal,build,dev",
-            "--prefix",
-            "none",
+            "tree", // CI forces colour on, and `parse_line` reads plain text.
+            "--color", "never", "--target", target, "-e", edges, "--prefix", "none",
         ])
         .args(["-f", "{p}|{f}"])
         .args(args);
@@ -153,9 +161,62 @@ fn cargo_tree(root: &Path, target: &str, args: &[String]) -> Result<Vec<(Package
         )
         .into());
     }
-    Ok(String::from_utf8(output.stdout)?
+    let mut packages: BTreeMap<Package, BTreeSet<BTreeSet<String>>> = BTreeMap::new();
+    for (package, features) in String::from_utf8(output.stdout)?
         .lines()
         .filter_map(parse_line)
+    {
+        packages
+            .entry(package)
+            .or_default()
+            .insert(features.into_iter().collect());
+    }
+    Ok(packages)
+}
+
+/// Whether `package` comes from a registry or a git repository, not from a folder of this checkout.
+fn is_third_party(package: &Package) -> bool {
+    package.source.as_deref().is_none_or(|source| {
+        source.starts_with("http") || source.starts_with("git+") || source.starts_with("registry")
+    })
+}
+
+/// The third-party crates that the editor and the editor built with every plugin both compile, with other
+/// features. They are outside the libraries, but Cargo compiles each of them, and everything above it, once
+/// for `just build` and again for `just plugins`: one plugin's audio decoder once did that to the level editor.
+fn split_by_plugins(root: &Path, target: &str, roots: &[String]) -> Result<BTreeSet<Package>> {
+    let resolve = |plugins: &[String]| {
+        let mut args: Vec<String> = Vec::new();
+        let selected = [EDITOR_PACKAGE]
+            .into_iter()
+            .chain(IMPL_PACKAGES.iter().copied())
+            .chain(plugins.iter().map(String::as_str));
+        for package in selected {
+            args.extend(["-p".into(), package.into()]);
+        }
+        let features: Vec<String> = plugins
+            .iter()
+            .map(|root| format!("{root}/dll"))
+            .chain(IMPL_FEATURES.iter().map(|f| f.to_string()))
+            .collect();
+        args.extend(["--features".into(), features.join(",")]);
+        // No dev dependencies: neither build takes them.
+        cargo_tree(root, target, "normal,build", &args)
+    };
+    let editor = resolve(&[])?;
+    let plugins = resolve(roots)?;
+    // A crate with a second feature set for build scripts is left alone: one pin would merge the two, and put
+    // the features of a build tool into the program.
+    Ok(editor
+        .into_iter()
+        .filter(|(package, sets)| {
+            is_third_party(package)
+                && sets.len() == 1
+                && plugins
+                    .get(package)
+                    .is_some_and(|others| others.len() == 1 && others != sets)
+        })
+        .map(|(package, _)| package)
         .collect())
 }
 
@@ -327,12 +388,17 @@ fn generate(root: &Path, header: &str) -> Result<String> {
     for target in TARGETS {
         // What is inside the libraries on this platform: the crates under `sdk_roots`.
         let inside = closure_under(root, target, "sdk_roots")?;
+        // And what the editor would otherwise compile twice.
+        let split = split_by_plugins(root, target, &roots)?;
         // Their features: the union over the build every consumer is part of.
         let pinned = per_target.entry(target).or_default();
-        for (package, enabled) in cargo_tree(root, target, &union_args)? {
+        for (package, enabled) in cargo_tree(root, target, "normal,build,dev", &union_args)? {
             let member = inside.contains(&(package.name.clone(), package.version.clone()));
-            if member && !skip.contains(&package.name.as_str()) {
-                pinned.entry(package).or_default().extend(enabled);
+            if (member && !skip.contains(&package.name.as_str())) || split.contains(&package) {
+                pinned
+                    .entry(package)
+                    .or_default()
+                    .extend(enabled.into_iter().flatten());
             }
         }
         if pinned.is_empty() {
