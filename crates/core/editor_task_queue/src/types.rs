@@ -164,6 +164,8 @@ impl TaskDescription {
 #[derive(Clone, Debug)]
 pub struct TaskSnapshot {
     pub id: TaskId,
+    /// The task whose work created this one, when a task did.
+    pub parent: Option<TaskId>,
     pub title: String,
     pub category: String,
     pub duration: TaskDuration,
