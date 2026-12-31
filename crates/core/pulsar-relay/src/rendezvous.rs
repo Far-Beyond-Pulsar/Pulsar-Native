@@ -2,6 +2,8 @@
 //!
 //! This module wires together protocol types, peer state, and session lifecycle.
 
+#[cfg(test)]
+mod membership_tests;
 mod message_routing;
 mod peer_discovery;
 mod session_manager;
@@ -22,16 +24,21 @@ use axum::{
 use futures_util::{SinkExt, StreamExt};
 use std::net::IpAddr;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
-use tracing::{debug, error, info, warn};
+use tracing::{debug, error, info, warn, Instrument};
 use uuid::Uuid;
 
 use pulsar_multiplayer_core::session::Role;
 
 use crate::limits::Limits;
 use crate::metrics::METRICS;
-use peer_discovery::PeerSession;
+use peer_discovery::{PeerSession, RendezvousSession};
+
+/// The span of one signaling connection. The join fills in the session.
+fn connection_span() -> tracing::Span {
+    tracing::info_span!("signaling_connection", session_id = tracing::field::Empty)
+}
 
 /// What a connection needs to create a session: who asks, if that is known, and
 /// how often one may.
@@ -68,7 +75,11 @@ impl RendezvousCoordinator {
         ws: WebSocketUpgrade,
         creation: Creation,
     ) -> Response {
-        ws.on_upgrade(move |socket| coordinator.handle_socket(socket, creation))
+        ws.on_upgrade(move |socket| {
+            coordinator
+                .handle_socket(socket, creation)
+                .instrument(connection_span())
+        })
     }
 
     async fn handle_socket(self: Arc<Self>, socket: WebSocket, creation: Creation) {
@@ -118,7 +129,7 @@ impl RendezvousCoordinator {
                     match serde_json::from_str::<ClientMessage>(&text) {
                         Ok(client_msg) => {
                             let result = self
-                                .handle_client_message(
+                                .handle_timed(
                                     client_msg,
                                     tx.clone(),
                                     &creation,
@@ -137,7 +148,15 @@ impl RendezvousCoordinator {
                             }
                         }
                         Err(e) => {
-                            warn!(error = %e, text = %text, "Failed to parse client message");
+                            // Not the message or the error's words: they may hold a
+                            // join token.
+                            let (kind, column) = (e.classify(), e.column());
+                            warn!(
+                                ?kind,
+                                column,
+                                bytes = text.len(),
+                                "Unreadable client message"
+                            );
                         }
                     }
                 }
@@ -154,10 +173,31 @@ impl RendezvousCoordinator {
 
         // Cleanup on disconnect
         if let (Some(pid), Some(sid)) = (peer_id, session_id) {
-            self.handle_peer_disconnect(&sid, &pid).await;
+            self.handle_peer_disconnect(&sid, &pid, &tx).await;
         }
 
         send_task.abort();
+    }
+
+    /// [`Self::handle_client_message`], with the time it took in the metrics.
+    async fn handle_timed(
+        &self,
+        msg: ClientMessage,
+        tx: mpsc::Sender<ServerMessage>,
+        creation: &Creation,
+        peer_id: &mut Option<String>,
+        session_id: &mut Option<String>,
+    ) -> Result<()> {
+        let operation = msg.kind();
+        let started = Instant::now();
+        let result = self
+            .handle_client_message(msg, tx, creation, peer_id, session_id)
+            .await;
+        METRICS
+            .rendezvous_latency
+            .with_label_values(&[operation])
+            .observe(started.elapsed().as_secs_f64());
+        result
     }
 
     /// The session and peer a message says it comes from: `None` for the
@@ -271,6 +311,18 @@ impl RendezvousCoordinator {
                 anyhow::bail!(
                     "message from peer {claimed_peer} in session {claimed_session} on a connection that joined as {peer_id:?} in {session_id:?}"
                 );
+            }
+        }
+
+        // Somebody who left or was kicked keeps the connection until they close
+        // it, but is no longer one of the session.
+        if let (Some(sid), Some(pid)) = (&session_id, &peer_id) {
+            if !self.is_peer(sid, pid, &tx) {
+                match msg {
+                    ClientMessage::Leave { .. } => return Ok(()),
+                    ClientMessage::Join { .. } | ClientMessage::Ping => {}
+                    _ => anyhow::bail!("You are no longer in this session"),
+                }
             }
         }
 
@@ -400,11 +452,7 @@ impl RendezvousCoordinator {
             }
         }
 
-        let session = self
-            .sessions
-            .get(&sid)
-            .context("Session not found")?
-            .clone();
+        let session = self.session(&sid)?;
 
         // A peer id names one connection. Admitting a second one under the
         // host's id would replace the host's channel in the session and hand
@@ -432,6 +480,7 @@ impl RendezvousCoordinator {
         session.add_peer(peer);
         *peer_id = Some(pid.clone());
         *session_id = Some(sid.clone());
+        tracing::Span::current().record("session_id", sid.as_str());
 
         info!(session = %sid, peer = %pid, "Peer joined session");
 
@@ -463,8 +512,24 @@ impl RendezvousCoordinator {
         Ok(())
     }
 
+    /// The session `sid`. Not a guard of the map: sending to a peer waits, and
+    /// a guard held meanwhile would stop everybody who creates a session.
+    fn session(&self, sid: &str) -> Result<Arc<RendezvousSession>> {
+        let session = self.sessions.get(sid).context("Session not found")?;
+        Ok(session.clone())
+    }
+
+    /// Whether the connection that `tx` sends to is the peer `pid` of the
+    /// session. The peer may have left, and come back on another connection.
+    fn is_peer(&self, sid: &str, pid: &str, tx: &mpsc::Sender<ServerMessage>) -> bool {
+        self.session(sid)
+            .ok()
+            .and_then(|session| session.get_peer(pid))
+            .is_some_and(|peer| peer.tx.same_channel(tx))
+    }
+
     async fn handle_leave(&self, sid: &str, pid: &str) -> Result<()> {
-        if let Some(session) = self.sessions.get(sid) {
+        if let Ok(session) = self.session(sid) {
             session.remove_peer(pid);
             info!(session = %sid, peer = %pid, "Peer left session");
 
@@ -476,7 +541,7 @@ impl RendezvousCoordinator {
     }
 
     async fn handle_kick(&self, sid: &str, pid: &str, target_peer_id: String) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         // Verify the kicker is the host. The session records who created it;
         // the peer map's iteration order says nothing about that.
@@ -501,17 +566,13 @@ impl RendezvousCoordinator {
                 "Host kicked user from session"
             );
 
-            // Send Kicked message to the target user
-            let _ = target_peer
-                .tx
-                .send(ServerMessage::Kicked {
-                    session_id: sid.to_string(),
-                    reason: "Kicked by host".to_string(),
-                })
-                .await;
-
-            // Remove the kicked user
+            // Out first: the message may wait on somebody who reads nothing.
             session.remove_peer(&target_peer_id);
+            let kicked = ServerMessage::Kicked {
+                session_id: sid.to_string(),
+                reason: "Kicked by host".to_string(),
+            };
+            Self::deliver(&target_peer, kicked).await;
 
             // Notify other peers that this user left
             self.broadcast_peer_left(sid, &target_peer_id).await?;
@@ -532,7 +593,7 @@ impl RendezvousCoordinator {
     }
 
     async fn relay_chat_message(&self, sid: &str, pid: &str, message: String) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let timestamp = SystemTime::now()
             .duration_since(UNIX_EPOCH)
@@ -559,7 +620,7 @@ impl RendezvousCoordinator {
     }
 
     async fn forward_to_host(&self, sid: &str, msg: ServerMessage) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
         let host = session
             .get_peer(&session.host_id)
             .context("Host not found")?;
@@ -578,7 +639,7 @@ impl RendezvousCoordinator {
     }
 
     async fn relay_file_manifest(&self, sid: &str, pid: &str, manifest_json: String) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::FileManifest {
             session_id: sid.to_string(),
@@ -609,7 +670,7 @@ impl RendezvousCoordinator {
         chunk_index: usize,
         total_chunks: usize,
     ) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::FilesChunk {
             session_id: sid.to_string(),
@@ -652,7 +713,7 @@ impl RendezvousCoordinator {
             data.len() <= Self::MAX_COLLAB_FRAME,
             "shared-editing frame too large"
         );
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
         let msg = ServerMessage::CollabFrame {
             session_id: sid.to_string(),
             from_peer_id: pid.to_string(),
@@ -693,7 +754,7 @@ impl RendezvousCoordinator {
         path: String,
         kind: String,
     ) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::FileChanged {
             session_id: sid.to_string(),
@@ -720,7 +781,7 @@ impl RendezvousCoordinator {
         pid: &str,
         profile: Option<PeerProfile>,
     ) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::PeerJoined {
             session_id: sid.to_string(),
@@ -743,7 +804,7 @@ impl RendezvousCoordinator {
     }
 
     async fn broadcast_peer_left(&self, sid: &str, pid: &str) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::PeerLeft {
             session_id: sid.to_string(),
@@ -771,7 +832,7 @@ impl RendezvousCoordinator {
         public_ip: String,
         public_port: u16,
     ) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::P2PConnectionRequest {
             session_id: sid.to_string(),
@@ -801,7 +862,7 @@ impl RendezvousCoordinator {
         public_ip: String,
         public_port: u16,
     ) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::P2PConnectionResponse {
             session_id: sid.to_string(),
@@ -825,7 +886,7 @@ impl RendezvousCoordinator {
     }
 
     async fn relay_binary_proxy_request(&self, sid: &str, pid: &str) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::RequestBinaryProxy {
             session_id: sid.to_string(),
@@ -853,7 +914,7 @@ impl RendezvousCoordinator {
         sequence: u64,
         is_git_protocol: bool,
     ) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::BinaryProxyData {
             session_id: sid.to_string(),
@@ -877,7 +938,7 @@ impl RendezvousCoordinator {
     }
 
     async fn relay_project_tree(&self, sid: &str, pid: &str, tree_json: String) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::ProjectTreeResponse {
             session_id: sid.to_string(),
@@ -908,7 +969,7 @@ impl RendezvousCoordinator {
         data: Vec<u8>,
         is_last: bool,
     ) -> Result<()> {
-        let session = self.sessions.get(sid).context("Session not found")?;
+        let session = self.session(sid)?;
 
         let msg = ServerMessage::FileChunk {
             session_id: sid.to_string(),
@@ -933,7 +994,10 @@ impl RendezvousCoordinator {
         Ok(())
     }
 
-    async fn handle_peer_disconnect(&self, sid: &str, pid: &str) {
+    async fn handle_peer_disconnect(&self, sid: &str, pid: &str, tx: &mpsc::Sender<ServerMessage>) {
+        if !self.is_peer(sid, pid, tx) {
+            return;
+        }
         info!(session = %sid, peer = %pid, "Peer disconnected");
 
         if let Err(e) = self.handle_leave(sid, pid).await {
@@ -973,7 +1037,6 @@ mod collab_frame_tests {
     use super::*;
     use crate::auth::AuthService;
     use crate::config::Config;
-    use crate::rendezvous::peer_discovery::RendezvousSession;
     use std::sync::Arc;
 
     struct Room {
@@ -1197,5 +1260,81 @@ mod collab_frame_tests {
             .relay_collab_frame("s", "a", None, 0, big)
             .await
             .is_err());
+    }
+}
+
+#[cfg(test)]
+mod observability_tests {
+    use super::*;
+    use crate::auth::AuthService;
+    use crate::config::Config;
+    use opentelemetry::trace::TracerProvider as _;
+    use opentelemetry_sdk::trace::{InMemorySpanExporter, SdkTracerProvider};
+    use tracing_subscriber::layer::SubscriberExt as _;
+
+    fn coordinator() -> RendezvousCoordinator {
+        let config = Config::default();
+        RendezvousCoordinator::new(Arc::new(AuthService::new(&config).unwrap()), config)
+    }
+
+    fn creation() -> Creation {
+        Creation {
+            limits: Arc::new(Limits::for_sessions()),
+            client: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn a_session_reaches_the_collector_as_a_span_and_log_lines_do_not() {
+        let exporter = InMemorySpanExporter::default();
+        let provider = SdkTracerProvider::builder()
+            .with_simple_exporter(exporter.clone())
+            .build();
+        let subscriber =
+            tracing_subscriber::registry().with(crate::telemetry::layer(provider.tracer("test")));
+        let _default = tracing::subscriber::set_default(subscriber);
+
+        let (tx, _rx) = mpsc::channel(8);
+        let join = ClientMessage::Join {
+            session_id: "traced".into(),
+            peer_id: "host".into(),
+            join_token: String::new(),
+            display_name: None,
+            avatar_url: None,
+            github_login: None,
+        };
+        coordinator()
+            .handle_timed(join, tx, &creation(), &mut None, &mut None)
+            .instrument(connection_span())
+            .await
+            .unwrap();
+
+        let spans = exporter.get_finished_spans().unwrap();
+        let span = spans
+            .iter()
+            .find(|span| span.name == "signaling_connection")
+            .expect("the connection's span");
+        assert!(span
+            .attributes
+            .iter()
+            .any(|a| a.key.as_str() == "session_id" && a.value.as_str() == "traced"));
+        assert!(span.events.is_empty(), "log lines may hold addresses");
+    }
+
+    #[tokio::test]
+    async fn a_message_is_timed() {
+        let count = || {
+            METRICS
+                .rendezvous_latency
+                .with_label_values(&["ping"])
+                .get_sample_count()
+        };
+        let before = count();
+        let (tx, _rx) = mpsc::channel(8);
+        coordinator()
+            .handle_timed(ClientMessage::Ping, tx, &creation(), &mut None, &mut None)
+            .await
+            .unwrap();
+        assert!(count() > before);
     }
 }

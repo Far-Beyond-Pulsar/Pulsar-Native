@@ -9,7 +9,7 @@ inputs:
     description: Where Pulsar-Native is checked out
     default: "."
   cache:
-    description: Restore the build cache, and save it on main
+    description: Restore the build cache, and save it on staging (a plugin release, on its main)
     default: "false"
 
 runs:
@@ -34,9 +34,9 @@ runs:
         CARGO_PROFILE_DEV_BUILD_OVERRIDE_DEBUG=0
         ENV
 
-    # Only runs on main save (nightly, or by hand): other branches can't read a branch's cache, and it pushes out main's (10 GB for all).
+    # Pulsar-Native saves only on staging, which the pull requests into it can read (10 GB for all); a plugin release saves on its main.
     # A release never turns `cache` on, so nothing it ships comes from a cache.
-    # jactionlint ignore=cache-poisoning
+    # arbitre ignore=cache-poisoning
     - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
       if: inputs.cache == 'true'
       with:
@@ -45,7 +45,7 @@ runs:
         # does not know of a target added here: two targets of one job must not restore each other's cache.
         # Source files are left out on purpose: cargo's fingerprints rebuild what changed.
         key: ${{ inputs.target }}
-        save-if: ${{ github.ref == 'refs/heads/main' }}
+        save-if: ${{ github.ref == 'refs/heads/staging' || github.ref == 'refs/heads/main' }}
         cache-on-failure: true
 
     # ort-sys's build script downloads ONNX Runtime outside the folders cached above, and a restored build

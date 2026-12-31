@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 #[cfg(windows)]
 use std::time::Duration;
 
-use super::provider_trait::{FsEntry, FsMetadata, FsProvider};
+use super::provider_trait::{FsAccess, FsEntry, FsMetadata, FsProvider};
 use crate::{events, FsChangeKind};
 
 mod change_files;
@@ -748,6 +748,24 @@ impl Default for LocalFsProvider {
     }
 }
 
+/// Whether the system starts this file as a program.
+#[cfg(unix)]
+fn is_program(_: &Path, metadata: &std::fs::Metadata) -> bool {
+    use std::os::unix::fs::PermissionsExt as _;
+    metadata.permissions().mode() & 0o111 != 0
+}
+
+/// Whether the system starts this file as a program: Windows goes by the name.
+#[cfg(not(unix))]
+fn is_program(path: &Path, _: &std::fs::Metadata) -> bool {
+    let extension = path.extension().and_then(|extension| extension.to_str());
+    extension.is_some_and(|extension| {
+        ["exe", "com", "bat", "cmd"]
+            .iter()
+            .any(|program| extension.eq_ignore_ascii_case(program))
+    })
+}
+
 impl FsProvider for LocalFsProvider {
     fn read_file(&self, path: &Path) -> Result<Vec<u8>> {
         self.check_read_allowed(path)?;
@@ -964,6 +982,26 @@ impl FsProvider for LocalFsProvider {
             .with_context(|| format!("Failed to canonicalize '{}'", path.display()))
     }
 
+    fn access(&self, path: &Path) -> Result<FsAccess> {
+        self.check_read_allowed(path)?;
+        let metadata = std::fs::metadata(path)?;
+        let may_write = self.check_write_allowed(path).is_ok();
+        if !metadata.is_file() {
+            return Ok(FsAccess {
+                readable: std::fs::read_dir(path).is_ok(),
+                writable: may_write && !metadata.permissions().readonly(),
+                executable: false,
+            });
+        }
+        // Asked by opening it: only the system knows what each user may do.
+        let opens = |options: &mut std::fs::OpenOptions| options.open(path).is_ok();
+        Ok(FsAccess {
+            readable: opens(std::fs::OpenOptions::new().read(true)),
+            writable: may_write && opens(std::fs::OpenOptions::new().write(true)),
+            executable: is_program(path, &metadata),
+        })
+    }
+
     fn is_symlink(&self, path: &Path) -> Result<bool> {
         self.check_read_allowed(path)?;
         let metadata = std::fs::symlink_metadata(path)
@@ -1027,6 +1065,100 @@ mod tests {
                 .count(),
             1
         );
+    }
+
+    #[test]
+    fn access_is_what_the_file_allows_now() {
+        let temp = tempfile::tempdir().unwrap();
+        let provider = LocalFsProvider::new();
+        let file = temp.path().join("notes.txt");
+        std::fs::write(&file, b"x").unwrap();
+        let access = |file: &Path| provider.access(file).unwrap();
+        let all = FsAccess {
+            writable: true,
+            ..FsAccess::READ_ONLY
+        };
+        assert_eq!((access(&file), access(temp.path())), (all, all));
+        assert!(provider.access(&temp.path().join("nothing")).is_err());
+
+        let before = std::fs::metadata(&file).unwrap().permissions();
+        let mut locked = before.clone();
+        locked.set_readonly(true);
+        std::fs::set_permissions(&file, locked).unwrap();
+        // Some users, such as root, write to it all the same.
+        let writable = OpenOptions::new().append(true).open(&file).is_ok();
+        assert_eq!(access(&file).writable, writable);
+        std::fs::set_permissions(&file, before).unwrap();
+
+        let program = temp.path().join("run.bat");
+        provider.create_executable_file(&program, b"x").unwrap();
+        assert!(access(&program).executable);
+        // Asking changed nothing.
+        assert_eq!(std::fs::read(&file).unwrap(), b"x");
+    }
+
+    /// Neither by `..` nor through a link, whatever is asked.
+    #[test]
+    fn a_rooted_provider_shows_nothing_outside() {
+        let temp = tempfile::tempdir().expect("create temp directory");
+        let root = temp.path().join("root");
+        std::fs::create_dir(&root).expect("create the root");
+        std::fs::write(root.join("own"), b"own").expect("write a file inside");
+        let outside = temp.path().join("outside");
+        std::fs::create_dir(&outside).expect("create a folder outside");
+        std::fs::write(outside.join("secret"), b"secret").expect("write a file outside");
+        let provider = LocalFsProvider::with_root(root.clone()).expect("create local provider");
+
+        let mut ways = vec![outside.clone(), root.join("../outside")];
+        if cfg!(unix) {
+            #[cfg(unix)]
+            std::os::unix::fs::symlink(&outside, root.join("link")).expect("make a link");
+            ways.push(root.join("link"));
+        }
+        for way in ways {
+            let secret = way.join("secret");
+            assert!(provider.read_file(&secret).is_err(), "{way:?}");
+            assert!(provider.read_file_prefix(&secret, 2).is_err());
+            assert!(provider.open_read(&secret).is_err());
+            assert!(provider.open_disk_file(&secret).is_none());
+            assert!(provider.metadata(&secret).is_err());
+            assert!(provider.canonicalize(&secret).is_err());
+            assert!(provider.is_symlink(&secret).is_err());
+            assert!(!provider.exists(&secret).expect("an answer"));
+            assert!(provider.list_dir(&way).is_err());
+            let copy = root.join("copy");
+            assert!(provider.copy(&secret, &copy).is_err());
+            assert!(provider.link(&secret, &copy).is_err());
+            assert!(!copy.exists());
+
+            assert!(provider.write_file(&secret, b"x").is_err());
+            assert!(provider.write_file_atomically(&secret, b"x").is_err());
+            assert!(provider.append_file(&secret, b"x").is_err());
+            assert!(provider.create_file(&way.join("new"), b"x").is_err());
+            assert!(provider.open_write_stream(&secret).is_err());
+            assert!(provider.create_dir_all(&way.join("new")).is_err());
+            assert!(provider
+                .rename(&root.join("own"), &way.join("new"))
+                .is_err());
+            assert!(provider.rename(&secret, &copy).is_err());
+            assert!(provider.delete_path(&secret).is_err());
+        }
+        assert_eq!(
+            std::fs::read(outside.join("secret")).expect("it is still there"),
+            b"secret"
+        );
+        assert_eq!(std::fs::read_dir(&outside).expect("list it").count(), 1);
+        assert_eq!(
+            provider.read_file(&root.join("own")).expect("inside"),
+            b"own"
+        );
+        assert_eq!(
+            provider
+                .read_file_prefix(&root.join("own"), 2)
+                .expect("inside"),
+            b"ow"
+        );
+        assert!(provider.exists(&root.join("own")).expect("inside"));
     }
 
     #[test]

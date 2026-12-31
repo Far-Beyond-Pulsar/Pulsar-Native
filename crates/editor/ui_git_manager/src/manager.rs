@@ -17,14 +17,14 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Duration;
 use ui::confirm::Confirmation;
+use ui_common::{TYPING_PAUSE, after_pause};
 
+/// The most commits filtered on every key.
+const SHORT_HISTORY: usize = 500;
 /// Height of a commit row in the graph layout / the compact layout.
 pub(crate) const GRAPH_ROW_HEIGHT: f32 = 28.0;
 pub(crate) const COMPACT_ROW_HEIGHT: f32 = 54.0;
-/// How often the working tree is re-read while the window is open.
-const POLL_INTERVAL: Duration = Duration::from_secs(4);
 
 // ── Persisted layout choice ──────────────────────────────────────────────────
 
@@ -190,6 +190,11 @@ impl GitManager {
                     self.retarget_selection(force_diff, cx);
                     return false;
                 }
+                // The merge is over, here or in a terminal: so is what it asked for.
+                if self.repo_state.operation == Some(MERGE_IN_PROGRESS) && state.operation.is_none()
+                {
+                    self.notice = None;
+                }
                 let print = fingerprint(&state);
                 let history_changed = print != self.history_fingerprint;
                 self.phase = RepoPhase::Ready;
@@ -227,21 +232,35 @@ impl GitManager {
         }
     }
 
-    /// Re-read the working tree on a timer so edits made elsewhere show up.
+    /// Re-read the repository when something in it changed, so that edits made
+    /// elsewhere show up.
     pub(crate) fn start_polling(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
+            let mut watch: Option<(PathBuf, RepositoryWatch)> = None;
             loop {
-                cx.background_executor().timer(POLL_INTERVAL).await;
-                let alive = cx.update(|cx| {
-                    this.update(cx, |gm, cx| {
-                        let idle = !gm.refreshing && gm.remote_busy.is_none() && !gm.commit_busy;
-                        if idle && !matches!(gm.phase, RepoPhase::Loading) {
-                            gm.refresh(false, cx);
-                        }
+                cx.background_executor().timer(LOOK).await;
+                // Busy is not looked at, so a change then is read afterwards.
+                let Ok(path) = this.update(cx, |gm, _| {
+                    let idle = !gm.refreshing && gm.remote_busy.is_none() && !gm.commit_busy;
+                    (idle && !matches!(gm.phase, RepoPhase::Loading))
+                        .then(|| gm.project_path.clone())
+                }) else {
+                    break;
+                };
+                let Some(path) = path else { continue };
+                let mut next = match watch.take() {
+                    Some((of, next)) if of == path => next,
+                    _ => RepositoryWatch::new(path.clone()),
+                };
+                let (next, changed) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let changed = next.changed();
+                        (next, changed)
                     })
-                    .is_ok()
-                });
-                if !alive {
+                    .await;
+                watch = Some((path, next));
+                if changed && this.update(cx, |gm, cx| gm.refresh(false, cx)).is_err() {
                     break;
                 }
             }
@@ -262,6 +281,9 @@ impl GitManager {
                     if let Err(error) = result {
                         gm.op_error = Some(format!("Initialize failed: {}", error.message()));
                     }
+                    // The re-read repaints only if the repository changed, and a
+                    // refused operation changes nothing but the message.
+                    cx.notify();
                     gm.refresh(true, cx);
                 });
             });
@@ -375,6 +397,18 @@ impl GitManager {
             return;
         }
         self.commit_filter = text;
+        // A short history is filtered as it is typed; a long one, and the
+        // reading of the rest of it, once typing pauses.
+        if self.commits.len() <= SHORT_HISTORY {
+            self.commit_filter_wait = None;
+            self.apply_commit_filter(cx);
+        } else {
+            self.commit_filter_wait =
+                Some(after_pause(TYPING_PAUSE, cx, Self::apply_commit_filter));
+        }
+    }
+
+    fn apply_commit_filter(&mut self, cx: &mut Context<Self>) {
         self.rebuild_commit_matches();
         // A filter searches the whole history, not only the pages read so far.
         if self.commit_matches.is_some() {
@@ -910,6 +944,9 @@ impl GitManager {
                     if let Err(error) = &result {
                         gm.op_error = Some(format!("{} failed: {}", what, error.message()));
                     }
+                    // The re-read repaints only if the repository changed, and a
+                    // refused operation changes nothing but the message.
+                    cx.notify();
                     gm.refresh(true, cx);
                 });
             });
@@ -1092,6 +1129,9 @@ impl GitManager {
                     if let Err(error) = &result {
                         gm.op_error = Some(format!("Switch failed: {}", error.message()));
                     }
+                    // The re-read repaints only if the repository changed, and a
+                    // refused operation changes nothing but the message.
+                    cx.notify();
                     gm.refresh(true, cx);
                 });
             });
@@ -1167,6 +1207,9 @@ impl GitManager {
                             gm.op_error = Some(format!("Merge failed: {}", error.message()));
                         }
                     }
+                    // The re-read repaints only if the repository changed, and a
+                    // refused operation changes nothing but the message.
+                    cx.notify();
                     gm.refresh(true, cx);
                 });
             });
@@ -1390,6 +1433,9 @@ impl GitManager {
                                 Some(format!("{} failed: {}", op.label(), error.message()));
                         }
                     }
+                    // The re-read repaints only if the repository changed, and a
+                    // refused operation changes nothing but the message.
+                    cx.notify();
                     gm.refresh(true, cx);
                 });
             });
@@ -1405,5 +1451,96 @@ impl GitManager {
     pub(crate) fn dismiss_error(&mut self, cx: &mut Context<Self>) {
         self.op_error = None;
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::GitManager;
+    use crate::git_operations::test_support::{commit, repository, write};
+    use crate::git_operations::{ConflictSide, commit_staged_changes, resolve_conflict};
+    // Not `super::*`: its `gpui::*` would shadow the built-in `#[test]`.
+    use gpui::{
+        AppContext as _, Context, Entity, IntoElement, Render, TestAppContext, VisualTestContext,
+        Window, div,
+    };
+    use std::cell::RefCell;
+    use std::path::Path;
+    use std::rc::Rc;
+
+    struct Window_;
+
+    impl Render for Window_ {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    fn manager<'a>(
+        path: &Path,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<GitManager>, &'a mut VisualTestContext) {
+        cx.update(ui::init);
+        let (_, cx) = cx.add_window_view(|_, _| Window_);
+        let manager =
+            cx.update(|window, cx| cx.new(|cx| GitManager::new(path.to_path_buf(), window, cx)));
+        cx.run_until_parked();
+        (manager, cx)
+    }
+
+    /// A branch `other` whose change to `a.txt` conflicts with the current one.
+    fn diverged() -> tempfile::TempDir {
+        let dir = repository();
+        let repo = git2::Repository::open(dir.path()).expect("open");
+        let base = repo.head().expect("head").peel_to_commit().expect("commit");
+        let main = repo.head().expect("head").name().expect("name").to_string();
+        repo.branch("other", &base, false).expect("branch");
+        repo.set_head("refs/heads/other").expect("switch");
+        commit(dir.path(), "a.txt", b"theirs\n");
+        repo.set_head(&main).expect("switch back");
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .expect("checkout");
+        commit(dir.path(), "a.txt", b"ours\n");
+        dir
+    }
+
+    #[gpui::test]
+    fn a_refused_merge_shows_why(cx: &mut TestAppContext) {
+        let dir = diverged();
+        write(dir.path(), "a.txt", b"not committed\n");
+        let (manager, cx) = manager(dir.path(), cx);
+        let repainted = Rc::new(RefCell::new(None));
+        cx.update(|_, cx| {
+            let repainted = repainted.clone();
+            cx.observe(&manager, move |manager, cx| {
+                *repainted.borrow_mut() = manager.read(cx).op_error.clone();
+            })
+            .detach();
+        });
+
+        manager.update(cx, |manager, cx| manager.merge("other".into(), false, cx));
+        cx.run_until_parked();
+
+        let shown = repainted
+            .borrow()
+            .clone()
+            .expect("a repaint with the error");
+        assert!(shown.contains("Commit or stash"), "{shown}");
+    }
+
+    #[gpui::test]
+    fn the_conflict_banner_goes_when_the_merge_is_completed(cx: &mut TestAppContext) {
+        let dir = diverged();
+        let (manager, cx) = manager(dir.path(), cx);
+        manager.update(cx, |manager, cx| manager.merge("other".into(), false, cx));
+        cx.run_until_parked();
+        manager.update(cx, |manager, _| assert!(manager.notice.is_some()));
+
+        resolve_conflict(dir.path(), "a.txt", ConflictSide::Ours).expect("resolve");
+        commit_staged_changes(dir.path(), "Merge branch 'other'").expect("commit");
+        manager.update(cx, |manager, cx| manager.refresh(true, cx));
+        cx.run_until_parked();
+
+        manager.update(cx, |manager, _| assert_eq!(manager.notice, None));
     }
 }

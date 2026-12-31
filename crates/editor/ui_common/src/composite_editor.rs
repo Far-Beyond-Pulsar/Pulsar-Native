@@ -340,6 +340,7 @@ impl CompositeEditor {
             prop_name: &label,
             type_info: row.ty,
             current_value: current.as_ref(),
+            limits: pulsar_reflection::PropertyLimits::NONE,
             write_back,
         };
         if self.leaves.len() >= LEAF_CACHE_LIMIT {

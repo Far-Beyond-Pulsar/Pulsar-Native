@@ -113,6 +113,7 @@ pub(crate) fn lazy_probe(probed: Probed) -> ui::dock::LazyPrepare {
 /// How a sleeping tab rebuilds its panel when it is displayed.
 pub(crate) fn lazy_builder(project_root: PathBuf, probed: Probed) -> ui::dock::LazyBuilder {
     // A tab that was never built still shows its file type's icon.
+    ui::dock::set_panic_reporter(editor_task_queue::report_survived_panic);
     ui::dock::set_icon_resolver(|path| {
         let manager = plugin_manager::global()?;
         let manager = manager.read();

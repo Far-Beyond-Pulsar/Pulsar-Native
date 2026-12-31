@@ -1,13 +1,16 @@
 name: CI
 
-# Pull requests run the Linux jobs only, and drafts none. staging, the nightly on main and
+# Nothing here runs for main, where development happens: CI is for what goes to staging.
+# Pull requests into staging run the Linux jobs only, and drafts none. A push to staging and
 #   gh workflow run CI --ref <branch> -f full=true
 # also compile-check Windows and macOS and run the packaging smoke test there.
-# Other branch pushes run nothing, main's included, and release.yml handles releases.
+# release.yml handles releases.
 
 on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
+    branches:
+      - staging
     paths-ignore: &documents
       - "**/*.md"
       - "docs/**"
@@ -18,8 +21,6 @@ on:
     branches:
       - staging
     paths-ignore: *documents
-  schedule:
-    - cron: "17 4 * * *"
   workflow_dispatch:
     inputs:
       full:
@@ -40,7 +41,7 @@ env:
   GIT_CONFIG_KEY_0: submodule.fetchJobs
   GIT_CONFIG_VALUE_0: "8"
 
-# jactionlint ignore=shellcheck
+# arbitre ignore=shellcheck
 jobs:
   # The checks that compile nothing of the engine. Each runs even if one before
   # it failed.
@@ -98,6 +99,12 @@ jobs:
       - name: Design gate
         if: ${{ !cancelled() }}
         run: cargo repo-check design
+
+      # What a shader reads from a buffer has the layout of the Rust struct that fills it
+      # (architecture/shader-rows.txt).
+      - name: Shader row gate
+        if: ${{ !cancelled() }}
+        run: cargo repo-check shaders
 
       # The pages in the `docs` submodule link to headings, pictures and files
       # that exist, and their JSON and TOML examples parse.
@@ -391,9 +398,9 @@ jobs:
           if-no-files-found: ignore
           retention-days: 14
 
-  # Windows and macOS: compile only, no tests. Runs on staging, nightly and by
+  # Windows and macOS: compile only, no tests. Runs on staging and by
   # hand, never per pull request: a Windows or macOS minute costs 2x or 10x a
-  # Linux minute, and a break caught overnight is cheap to fix.
+  # Linux minute.
   # Windows builds the release profile, here and in the smoke test, as
   # release.yml does: a debug `wgpui_dylib` passes the linker's 65535 export
   # limit (LNK1189), and even a check links it, for the build scripts that do.
@@ -433,7 +440,7 @@ jobs:
   # the source tree, run it headless for a few frames and check that
   # begin_play, a runtime spawn and an event handler ran, from game.pak and
   # from loose files. Linux on every pull request; every supported platform on
-  # staging, nightly and by hand.
+  # staging and by hand.
   package-smoke:
     name: packaging smoke test (${{ matrix.run_on }})
     needs: linux
@@ -536,7 +543,7 @@ jobs:
   # night, and before each release (release.yml). Not on pull requests: it compiles most of the engine again.
   untested-plugins:
     name: plugins whose repository runs no tests
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 150
     env:
@@ -574,7 +581,7 @@ jobs:
   # requests: it compiles the renderer several times.
   features:
     name: each optional feature compiles on its own
-    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    if: ${{ github.event_name != 'pull_request' }}
     runs-on: ubuntu-latest
     timeout-minutes: 90
     steps:
@@ -594,7 +601,7 @@ jobs:
   # bring the renderer into every server or stop compiling without it.
   # Unoptimized, the first checks allocations only, never times, so a busy runner
   # cannot fail it. Not on pull requests: they compile for 20 minutes. No cache,
-  # which would evict main's.
+  # which would evict staging's.
   plugin-costs:
     name: what plugins cost each other and a server
     if: ${{ github.event_name != 'pull_request' }}

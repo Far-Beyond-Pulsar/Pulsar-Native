@@ -41,6 +41,23 @@ impl Pose {
         })
     }
 
+    /// Where what lies so on something at `ground` is in the world.
+    fn on(&self, ground: &Self) -> Self {
+        Self {
+            position: ground.position + ground.rotation * self.position,
+            rotation: ground.rotation * self.rotation,
+        }
+    }
+
+    /// The way back from [`Self::on`].
+    fn seen_from(&self, ground: &Self) -> Self {
+        let back = ground.rotation.inverse();
+        Self {
+            position: back * (self.position - ground.position),
+            rotation: back * self.rotation,
+        }
+    }
+
     fn between(&self, next: &Self, part: f64) -> Self {
         Self {
             position: self.position.lerp(next.position, part),
@@ -51,6 +68,39 @@ impl Pose {
     fn is_as(&self, other: &Self) -> bool {
         self.position.distance_squared(other.position) < SAME_PLACE * SAME_PLACE
             && self.rotation.dot(other.rotation).abs() > SAME_TURN
+    }
+}
+
+/// How an object lies on what it is on, or in the world when that is nothing.
+///
+/// What stands on a planet does not move there, however fast the planet is. And
+/// what another server says of it is true there also when it comes late.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Lies {
+    pub on: Option<Entity>,
+    pub pose: Pose,
+}
+
+impl Lies {
+    /// How `object` lies on `ground` now. As `last` says, if it is still there:
+    /// far out in the level nothing is exactly where it was.
+    pub fn of(
+        world: &World,
+        object: Entity,
+        ground: Option<Entity>,
+        last: Option<Self>,
+    ) -> Option<Self> {
+        let pose = Pose::of(world, object)?;
+        let below = ground.and_then(|ground| Some((ground, Pose::of(world, ground)?)));
+        let now = match below {
+            Some((ground, below)) => Self {
+                on: Some(ground),
+                pose: pose.seen_from(&below),
+            },
+            None => Self { on: None, pose },
+        };
+        let stayed = last.filter(|last| last.on == now.on && last.pose.is_as(&now.pose));
+        Some(stayed.unwrap_or(now))
     }
 }
 
@@ -72,6 +122,22 @@ impl Shift {
         self.now.position + self.turn().inverse() * (point - self.then.position)
     }
 
+    /// Where something that is `now` was then, if it lay on the object.
+    fn carry(&self, now: Pose) -> Pose {
+        Pose {
+            position: self.point_then(now.position),
+            rotation: self.turn() * now.rotation,
+        }
+    }
+
+    /// The other way.
+    fn carry_back(&self, then: Pose) -> Pose {
+        Pose {
+            position: self.point_now(then.position),
+            rotation: self.turn().inverse() * then.rotation,
+        }
+    }
+
     /// How it turned from now to then.
     pub fn turn(&self) -> DQuat {
         self.then.rotation * self.now.rotation.inverse()
@@ -87,13 +153,13 @@ pub type Moved = HashMap<Entity, Shift>;
 pub struct Past {
     /// In each, the moments the object changed, and the last before the first
     /// of them. Between two it went evenly.
-    tracks: HashMap<Entity, VecDeque<(u64, Pose)>>,
+    tracks: HashMap<Entity, VecDeque<(u64, Lies)>>,
     newest: u64,
     /// The moment before the newest.
     before: u64,
     /// How many moments back it goes.
     span: f64,
-    /// What each object is loose on, for those that are on something.
+    /// What each object is on or under, for those that are on something.
     grounds: HashMap<Entity, Entity>,
 }
 
@@ -118,9 +184,9 @@ impl Past {
         });
     }
 
-    /// `object` is `now` at this moment, and was `last` at the one before. What
+    /// `object` lies so `now`, at this moment, and `last` at the one before. What
     /// is known of it is `late` moments old.
-    pub fn note(&mut self, object: Entity, last: Pose, now: Pose, late: u64) {
+    pub fn note(&mut self, object: Entity, last: Lies, now: Lies, late: u64) {
         let [before, newest] = [self.before, self.newest].map(|at| at.saturating_sub(late));
         let track = self.tracks.entry(object).or_default();
         if track.back().is_none_or(|(at, _)| *at < before) {
@@ -129,8 +195,9 @@ impl Past {
         track.push_back((newest, now));
     }
 
-    /// `object` is on the `ground` from now on, as a player is on a planet: who
-    /// is there sees everything from it, and it was never elsewhere to them.
+    /// `object` is on the `ground` at this moment, as a player is on a planet: it
+    /// goes along with that. Who is there sees everything from it, and to them it
+    /// was never elsewhere.
     pub fn stands_on(&mut self, object: Entity, ground: Option<Entity>) {
         match ground {
             Some(ground) => self.grounds.insert(object, ground),
@@ -144,49 +211,36 @@ impl Past {
         at.clamp(newest - self.span, newest)
     }
 
-    fn pose_at(track: &VecDeque<(u64, Pose)>, at: f64) -> Option<Pose> {
-        let next = track.partition_point(|(moment, _)| *moment as f64 <= at);
-        let Some((from, before)) = next.checked_sub(1).and_then(|last| track.get(last)) else {
-            // It was not there yet.
-            return track.front().map(|(_, pose)| *pose);
-        };
-        let Some((to, after)) = track.get(next) else {
-            return Some(*before);
-        };
-        let part = (at - *from as f64) / (to - from) as f64;
-        Some(before.between(after, part))
-    }
-
     /// What was elsewhere at the moment `at`, with all that is under it, but
     /// for `except` and what is under those.
     fn moved(&self, world: &World, at: f64, except: &[Entity]) -> Moved {
-        let at = self.known(at);
+        let mut then = Then {
+            past: self,
+            world,
+            at: self.known(at),
+            shifts: HashMap::new(),
+        };
         let mut moved = Moved::new();
         // Who looks went along with their ground since.
-        let ground = except.iter().find_map(|object| self.grounds.get(object));
-        let ground = ground.and_then(|ground| {
-            let then = Self::pose_at(self.tracks.get(ground)?, at)?;
-            let now = Pose::of(world, *ground)?;
-            Some(Shift { now, then })
-        });
-        let went_along = |then: Pose| match &ground {
-            Some(ground) => Pose {
-                position: ground.point_now(then.position),
-                rotation: ground.turn().inverse() * then.rotation,
-            },
-            None => then,
-        };
+        let stands_on = except.iter().find_map(|object| self.grounds.get(object));
+        let ground = stands_on.and_then(|ground| then.shift_of(*ground));
         let is_left_out = |object: Entity| {
             let mut above = std::iter::successors(Some(object), |object| world.parent_of(*object));
             above.any(|object| except.contains(&object))
         };
-        for (object, track) in &self.tracks {
-            let poses = Pose::of(world, *object).zip(Self::pose_at(track, at));
-            let poses = poses.map(|(now, then)| (now, went_along(then)));
-            let Some((now, then)) = poses.filter(|(now, then)| !now.is_as(then)) else {
+        let is_known =
+            |object: &Entity| self.tracks.contains_key(object) || self.grounds.contains_key(object);
+        // Of what did not move by itself, the ground may have.
+        let went_along = self.grounds.iter().filter(|(object, ground)| {
+            !self.tracks.contains_key(object) && Some(*ground) != stands_on
+        });
+        let went_along = went_along.map(|(object, _)| object);
+        for object in self.tracks.keys().chain(went_along) {
+            let Some(Shift { now, then }) = then.shift_of(*object) else {
                 continue;
             };
-            if is_left_out(*object) {
+            let then = ground.map_or(then, |ground| ground.carry_back(then));
+            if now.is_as(&then) || is_left_out(*object) {
                 continue;
             }
             let shift = Shift { now, then };
@@ -194,15 +248,77 @@ impl Past {
             while let Some(object) = under.pop() {
                 moved.insert(object, shift);
                 let children = world.children_of(Some(object)).into_iter();
-                // One with a track of its own has a shift of its own.
-                under.extend(
-                    children.filter(|child| {
-                        !except.contains(child) && !self.tracks.contains_key(child)
-                    }),
-                );
+                // What is known by itself has a shift of its own.
+                under.extend(children.filter(|child| !except.contains(child) && !is_known(child)));
             }
         }
         moved
+    }
+}
+
+/// Where objects were at one moment.
+struct Then<'p> {
+    past: &'p Past,
+    world: &'p World,
+    at: f64,
+    /// What was worked out. `None`: it is nowhere, or is being worked out.
+    shifts: HashMap<Entity, Option<Shift>>,
+}
+
+impl Then<'_> {
+    fn shift_of(&mut self, object: Entity) -> Option<Shift> {
+        if let Some(shift) = self.shifts.get(&object) {
+            return *shift;
+        }
+        self.shifts.insert(object, None);
+        let shift = Pose::of(self.world, object).map(|now| {
+            let then = match self.past.tracks.get(&object) {
+                Some(track) => self.pose_in(track),
+                None => self.shift_below(object).map(|below| below.carry(now)),
+            };
+            let then = then.unwrap_or(now);
+            Shift { now, then }
+        });
+        self.shifts.insert(object, shift);
+        shift
+    }
+
+    /// How that moved which `object` is on or under.
+    fn shift_below(&mut self, object: Entity) -> Option<Shift> {
+        let world = self.world;
+        if let Some(ground) = self.past.grounds.get(&object) {
+            return self.shift_of(*ground);
+        }
+        // Not every parent is somewhere.
+        let mut above = std::iter::successors(world.parent_of(object), |it| world.parent_of(*it));
+        above.find_map(|above| self.shift_of(above))
+    }
+
+    fn pose_in(&mut self, track: &VecDeque<(u64, Lies)>) -> Option<Pose> {
+        let at = self.at;
+        let next = track.partition_point(|(moment, _)| *moment as f64 <= at);
+        let Some((from, before)) = next.checked_sub(1).and_then(|last| track.get(last)) else {
+            // It was not there yet.
+            return self.in_world(&track.front()?.1);
+        };
+        let before = self.in_world(before);
+        let Some((to, after)) = track.get(next) else {
+            return before;
+        };
+        let part = (at - *from as f64) / (to - from) as f64;
+        // What one of them was on may be gone.
+        let Some(after) = self.in_world(after) else {
+            return before;
+        };
+        Some(before.map_or(after, |before| before.between(&after, part)))
+    }
+
+    /// Where what lay so was: on its ground as that was then.
+    fn in_world(&mut self, lies: &Lies) -> Option<Pose> {
+        match lies.on {
+            Some(ground) => Some(lies.pose.on(&self.shift_of(ground)?.then)),
+            None => Some(lies.pose),
+        }
     }
 }
 
@@ -276,14 +392,18 @@ mod tests {
         *transform.get_mut() = place;
     }
 
+    fn lies(world: &World, object: Entity, ground: Option<Entity>) -> Lies {
+        Lies::of(world, object, ground, None).expect("it is")
+    }
+
     /// Moments 1 to 20: `runner` stands until 10 and then goes 1 m in each.
     fn run(world: &mut World, runner: Entity, span: f64) -> Past {
         let mut past = Past::default();
-        let mut last = Pose::of(world, runner).expect("it is");
+        let mut last = lies(world, runner, None);
         for moment in 1..=20 {
             put(world, runner, at((moment.max(10) - 10) as f64, 0.0));
             past.begin(moment, span);
-            let now = Pose::of(world, runner).expect("it is");
+            let now = lies(world, runner, None);
             if now != last {
                 past.note(runner, last, now, 0);
             }
@@ -359,43 +479,64 @@ mod tests {
         look_ahead(&mut world);
     }
 
-    /// A planet flies 1000 m in each moment. On it stands who shoots, and beside
-    /// them somebody walks 1 m in each.
+    /// A planet flies 1000 m in each moment. On it stand who shoots and a crate,
+    /// and beside them somebody walks 1 m in each. So does one of another
+    /// server, who is here where they were a moment ago.
     #[test]
     fn who_looks_from_a_planet_sees_it_where_it_is() {
         let mut world = World::new();
-        let [planet, shooter, walker, tree] = ["planet", "shooter", "walker", "tree"]
-            .map(|name| object(&mut world, name, at(0.0, 0.0)));
+        let names = ["planet", "tree", "shooter", "crate", "walker", "guest"];
+        let objects = names.map(|name| object(&mut world, name, at(0.0, 0.0)));
+        let [planet, tree, shooter, crate_, walker, guest] = objects;
         world.reparent(tree, Some(planet)).expect("no cycle");
         let mut past = Past::default();
-        let mut last = [planet, shooter, walker].map(|it| Pose::of(&world, it).expect("it is"));
+        let mut last = objects.map(|it| lies(&world, it, None));
         for moment in 1..=20 {
             let flown = 1000.0 * moment as f64;
-            put(&mut world, planet, at(flown, 0.0));
-            put(&mut world, shooter, at(flown, 0.0));
-            put(&mut world, walker, at(flown + moment as f64, 0.0));
+            let walked = moment as f64;
+            let places = [
+                flown,
+                0.0,
+                flown,
+                flown,
+                flown + walked,
+                flown + walked - 1.0,
+            ];
+            for (object, x) in objects.into_iter().zip(places) {
+                put(&mut world, object, at(x, 0.0));
+            }
             past.begin(moment, 15.0);
-            for (object, last) in [planet, shooter, walker].into_iter().zip(&mut last) {
-                let now = Pose::of(&world, object).expect("it is");
-                past.note(object, *last, now, 0);
-                *last = now;
-                if object != planet {
-                    past.stands_on(object, Some(planet));
+            for (object, last) in objects.into_iter().zip(&mut last) {
+                if object == tree {
+                    continue;
                 }
+                let ground = (object != planet).then_some(planet);
+                let now = Lies::of(&world, object, ground, Some(*last)).expect("it is");
+                past.stands_on(object, ground);
+                if *last != now {
+                    past.note(object, *last, now, u64::from(object == guest));
+                }
+                *last = now;
             }
         }
+        assert!(!past.tracks.contains_key(&crate_), "it stood there");
         look_back(&mut world, past.clone(), 15.5, vec![shooter]);
         let found = moved(&world).expect("the walker moved").clone();
         look_ahead(&mut world);
-        assert_eq!(found.len(), 1, "{found:?}");
-        let then = found[&walker].then.position.x;
-        assert!((then - 20_015.5).abs() < 1e-6, "{then}");
-        // From elsewhere the planet was where it was, and the tree with it.
+        assert_eq!(found.len(), 2, "{found:?}");
+        for walks in [walker, guest] {
+            let then = found[&walks].then.position.x;
+            assert!((then - 20_015.5).abs() < 1e-6, "{then}");
+        }
+        // From elsewhere the planet was where it was, and all on it with it.
         look_back(&mut world, past, 15.0, Vec::new());
         let found = moved(&world).expect("all moved").clone();
         look_ahead(&mut world);
         assert_eq!(found[&planet].then.position.x, 15_000.0);
         assert_eq!(found[&tree], found[&planet]);
+        assert_eq!(found[&crate_].then.position.x, 15_000.0);
+        assert!((found[&walker].then.position.x - 15_015.0).abs() < 1e-6);
+        assert!((found[&guest].then.position.x - 15_015.0).abs() < 1e-6);
     }
 
     #[test]

@@ -1,13 +1,12 @@
 //! Drawing the selected object's gizmo as debug geometry.
 use super::drag_update::snapped_rotation_angle;
 use super::math::{rotation_axis_color, rotation_axis_highlight_color};
-use super::{gizmo_basis, world_gizmo, DragState, Handle, SceneInteraction, ROTATION_SNAP};
+use super::{gizmo_basis, gizmo_space, rotation_step, DragState, Handle, SceneInteraction};
 use crate::scene::GizmoType;
 use crate::subsystems::render::helio_renderer::gizmo_geometry::{rotation_grid, shapes};
 use glam::{Mat3, Quat, Vec3};
 use helio::{DebugBatch, Renderer};
 use pulsar_scenedb::World;
-use std::sync::atomic::Ordering;
 
 /// The pose the gizmo is laid out on, in view coordinates, and which handle
 /// is held or hovered.
@@ -49,7 +48,7 @@ fn handle_base_color(mode: GizmoType, handle: Handle, active: Option<Handle>) ->
 
 impl SceneInteraction {
     pub fn draw_gizmo(&self, renderer: &mut Renderer, world: &World) {
-        let Some((_, t)) = self.selected(world) else {
+        let Some((_, t, parent)) = self.selected(world) else {
             return;
         };
         let pivot = self.view.relative(t.position);
@@ -60,14 +59,10 @@ impl SceneInteraction {
         // grid in the same starting frame used by the drag angle and bright
         // arc. Drawing those from the live object rotation makes the reference
         // frame chase each snapped update and appear to jump independently.
-        let basis = self
-            .drag
-            .filter(|drag| drag.mode == GizmoType::Rotate)
-            .map(|drag| gizmo_basis(drag.mode, drag.initial, drag.world_axes))
-            .unwrap_or_else(|| {
-                let world = self.drag.map_or_else(world_gizmo, |drag| drag.world_axes);
-                gizmo_basis(self.mode, t, world)
-            });
+        let basis = self.drag.map_or_else(
+            || gizmo_basis(self.mode, t, gizmo_space(), parent),
+            |drag| drag.basis,
+        );
         let active_rotation_axis = self.drag.and_then(|drag| {
             (drag.mode == GizmoType::Rotate)
                 .then_some(drag.handle)
@@ -107,7 +102,10 @@ impl SceneInteraction {
             active_rotation_axis,
             ..
         } = *frame;
-        let snap_degrees = f32::from_bits(ROTATION_SNAP.load(Ordering::Relaxed));
+        let snap_degrees = rotation_step();
+        if snap_degrees <= 0.0 {
+            return;
+        }
         let ticks_per_turn = (360.0 / snap_degrees).ceil().max(1.0) as usize;
         // Very fine custom increments should not create an unbounded
         // amount of debug geometry. Keep at most 720 visible marks.
@@ -232,7 +230,7 @@ impl SceneInteraction {
         let segments = ((shown_angle.abs() / std::f32::consts::TAU) * 96.0)
             .ceil()
             .max(1.0) as usize;
-        let initial_basis = gizmo_basis(drag.mode, drag.initial, drag.world_axes);
+        let initial_basis = drag.basis;
         let axis_vector = initial_basis.col(axis);
         let u = initial_basis.col((axis + 1) % 3);
         let v = initial_basis.col((axis + 2) % 3);

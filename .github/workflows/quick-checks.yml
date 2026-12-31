@@ -3,8 +3,8 @@ name: Quick checks
 # Checks that take seconds and build nothing share one runner.
 on:
   pull_request:
-  schedule:
-    - cron: "17 4 * * *"
+    branches:
+      - staging
   workflow_dispatch:
 
 concurrency:
@@ -28,7 +28,7 @@ jobs:
           persist-credentials: false
 
       - name: Lint workflows
-        uses: jdx/jactionlint@a802612e0846e690cda57bfdd3113b53cf4683a2 # v2.7.2
+        uses: jdx/arbitre@e96132ce6c8d7f0053b56b652f86d8b5ae3e8ef5 # v3.1.0
 
       # Rejects dependencies with a known vulnerability of high severity or worse. It does not check licences.
       - name: Review dependencies

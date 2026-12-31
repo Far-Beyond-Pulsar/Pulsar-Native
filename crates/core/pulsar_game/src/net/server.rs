@@ -17,7 +17,7 @@ use parking_lot::Mutex;
 use pulsar_class::replication::{self, PlayerId};
 use pulsar_net::game::Host;
 use pulsar_scene_model::helm::Helm;
-use pulsar_scene_model::past::Pose;
+use pulsar_scene_model::past::Lies;
 use pulsar_scene_model::piloted::{Ask, Piloted};
 use pulsar_scene_model::talk;
 use pulsar_scenedb::cells::{Fanout, Place, Range};
@@ -31,9 +31,10 @@ use super::frames::Frames;
 use super::grid::{Complaints, Grid};
 use super::logs::Told;
 use super::on::{Base, On};
-use super::orders::{Heard, Order, Speaks, To, Unloaded};
+use super::orders::{Heard, Order, Speaks, Spot, To, Unloaded};
 use super::protocol::{ServerMessage, Steered};
 use super::refused::RefusedPlayers;
+use super::status::ServerStatus;
 use super::{layout, schema, Lanes, NetSettings, PlayerLoad, ServerStats};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
 use crate::tick::TickLoop;
@@ -69,6 +70,8 @@ pub(super) struct Object {
     pub stood: Option<Stood>,
     /// What its plugin last had to say to the player who steers it.
     pub answered: Vec<u8>,
+    /// Where it is, as players are told.
+    pub spot: Option<Spot>,
     /// Its transform as last said, if it is not in the grid.
     pub said_place: Vec<u8>,
     /// What that was relative to.
@@ -87,10 +90,9 @@ pub(super) struct Object {
 /// Where an object is, as [`Server::remember`] last saw it.
 #[derive(Clone, Copy)]
 pub(super) struct Stood {
-    /// Its own transform, and whether that is where it is in the world.
-    pub lanes: Lanes,
-    pub is_free: bool,
-    pub pose: Pose,
+    /// Its own transform, if that is where it is in the world.
+    pub free: Option<Lanes>,
+    pub lies: Lies,
 }
 
 /// A player who is in the level.
@@ -147,6 +149,10 @@ pub(super) struct Server {
     pub(super) logs: Told,
     /// The players were told of what plugins simulate.
     pub(super) told_states: bool,
+    /// Whether there was a player at this send.
+    pub(super) has_players: bool,
+    /// What play changed in the level's scenery.
+    pub(super) scenery: super::scenery::Told,
     /// It was said that a zone does not tell of that.
     pub(super) said_no_states: bool,
     /// Where the copies of the objects next to this zone were at the last send.
@@ -208,6 +214,7 @@ impl Server {
         settings: NetSettings,
         started: Instant,
         refused: Arc<RefusedPlayers>,
+        about: ServerStatus,
     ) -> std::io::Result<Self> {
         let layout = layout(settings.position_step, settings.cell_size);
         let grid = Grid::arena(&layout);
@@ -229,7 +236,8 @@ impl Server {
             shown.clone(),
             started,
         )
-        .refusing(Arc::clone(&refused));
+        .refusing(Arc::clone(&refused))
+        .telling(about);
         let description = ServiceDescription::new(
             "Multiplayer server",
             "multiplayer",
@@ -280,6 +288,8 @@ impl Server {
             owners: None,
             logs: Told::default(),
             told_states: false,
+            has_players: false,
+            scenery: Default::default(),
             said_no_states: false,
             copies: HashMap::new(),
             players: BTreeMap::new(),
@@ -639,6 +649,7 @@ impl Server {
         }
         let start = Instant::now();
         self.tick += 1;
+        self.look_at_scenery(game, now);
         let destroyed = self.capture(game);
         self.capture = start.elapsed();
         game.note_ended(destroyed);

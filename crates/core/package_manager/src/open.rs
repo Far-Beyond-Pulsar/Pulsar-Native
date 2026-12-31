@@ -9,6 +9,7 @@ use std::sync::{Mutex, PoisonError};
 use engine_fs::virtual_fs::{self, PackageMount};
 
 use crate::code;
+use crate::id::GitHubRepo;
 use crate::local;
 use crate::lock::{Lock, LOCK_FILE};
 use crate::manifest::{Declared, Manifest, Sample, MANIFEST_FILE};
@@ -67,7 +68,7 @@ pub fn status(cache: &Path, project: &Path) -> Result<Status> {
         .iter()
         .filter(|p| match &p.path {
             Some(path) => local::read(project, &p.id, path).is_err(),
-            None => !trust::is_trusted(cache, &p.dir(project), &p.sha256),
+            None => !trust::is_trusted(cache, &p.dir(project), p),
         })
         .map(|p| p.id.clone())
         .collect();
@@ -105,7 +106,7 @@ pub fn installed(cache: &Path, project: &Path) -> Result<Vec<Installed>> {
                     writable: true,
                 });
             }
-            if !trust::is_trusted(cache, &folder, &package.sha256) {
+            if !trust::is_trusted(cache, &folder, package) {
                 return None;
             }
             let manifest = virtual_fs::read_to_string(&folder.join(MANIFEST_FILE)).ok()?;
@@ -134,6 +135,10 @@ pub fn installed(cache: &Path, project: &Path) -> Result<Vec<Installed>> {
 pub struct CodePackage {
     pub id: String,
     pub version: String,
+    /// `owner/repository` on GitHub.
+    pub github: String,
+    /// The commit `Pulsar.lock` names, whole.
+    pub commit: String,
     /// Of all its files, as in `Pulsar.lock`: what a permission is for.
     pub sha256: String,
     /// Its folder in the store.
@@ -164,7 +169,7 @@ pub fn code_packages(cache: &Path, project: &Path) -> Result<Vec<CodePackage>> {
     let mut found = Vec::new();
     for package in lock.packages.iter().filter(|p| p.path.is_none()) {
         let folder = package.dir(project);
-        if !trust::is_trusted(cache, &folder, &package.sha256) {
+        if !trust::is_trusted(cache, &folder, package) {
             continue;
         }
         let Some(declared) = virtual_fs::read_to_string(&folder.join(MANIFEST_FILE))
@@ -189,6 +194,8 @@ pub fn code_packages(cache: &Path, project: &Path) -> Result<Vec<CodePackage>> {
         found.push(CodePackage {
             id: package.id.clone(),
             version: package.version.clone(),
+            github: GitHubRepo::parse(&package.github)?.to_string(),
+            commit: package.commit.clone(),
             sha256: package.sha256.clone(),
             relative: format!("{}/{}", crate::STORE_DIR, package.folder_name()),
             folder,
@@ -346,7 +353,7 @@ pub fn overview(cache: &Path, project: &Path) -> Result<Overview> {
                 None => {
                     let downloaded = locked
                         .zip(folder.as_deref())
-                        .is_some_and(|(p, folder)| trust::is_trusted(cache, folder, &p.sha256));
+                        .is_some_and(|(p, folder)| trust::is_trusted(cache, folder, p));
                     let manifest = folder.filter(|_| downloaded).and_then(|folder| {
                         let text = virtual_fs::read_to_string(&folder.join(MANIFEST_FILE)).ok()?;
                         Manifest::parse_downloaded(&text).ok()

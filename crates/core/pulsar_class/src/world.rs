@@ -622,8 +622,9 @@ pub struct ExpandReport {
 /// The instance's `ClassInstance` with overrides recomputed from its live
 /// components: per slot, the diff of the live data against the class
 /// default; variable overrides pruned of values equal to their default.
-/// Slots the class no longer has keep their stored overrides; a class slot
-/// with no component anymore is recorded as removed.
+/// Slots and properties the class no longer has keep their stored overrides
+/// ([`crate::conflicts`]); a class slot with no component anymore is recorded
+/// as removed.
 pub fn collect_overrides(world: &World, root: Entity, def: &ClassDefinition) -> ClassInstance {
     let mut instance = class_instance_of(world, root).unwrap_or_default();
     let slots = slot_map(world, root);
@@ -644,7 +645,18 @@ pub fn collect_overrides(world: &World, root: Entity, def: &ClassDefinition) -> 
             .cloned()
             .or_else(|| slot_default(def, slot))
             .unwrap_or(Value::Null);
-        match diff(&default, &live_body) {
+        let own = diff(&default, &live_body);
+        let own = match instance.component_overrides.get(slot) {
+            Some(stored) => {
+                let built = || match world.get::<BuiltFrom>(root) {
+                    Some(built) => Arc::clone(&built.0),
+                    None => template(def),
+                };
+                crate::conflicts::keep_unplaced(built, slot, stored, &live_body, own)
+            }
+            None => own,
+        };
+        match own {
             Some(d) => {
                 instance.component_overrides.insert(slot.clone(), d);
             }

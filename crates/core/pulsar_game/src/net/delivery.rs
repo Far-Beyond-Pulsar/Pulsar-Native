@@ -24,6 +24,7 @@ use crate::logs::{Name, Piece, Said};
 use super::allowance::Allowance;
 use super::complaints::Complaints;
 use super::ended::Ended;
+use super::failure;
 use super::frames::in_world;
 use super::orders::{Heard, Made, Order, Passed, Publication, Speech};
 use super::protocol::{
@@ -31,7 +32,8 @@ use super::protocol::{
     Steered, Stood, Voice, MAX_ANSWERED, MAX_CALL, MAX_STEERED, PROTOCOL,
 };
 use super::refused::RefusedPlayers;
-use super::states::Row;
+use super::states::{Listener, Row};
+use super::status::ServerStatus;
 use super::voices::{Voices, MAX_VOICE};
 use super::{id_of, layout, number_of, NetSettings, PlayerLoad, ServerStats, StepTimes};
 
@@ -84,6 +86,8 @@ struct Player {
     /// Where it is, if it is not on this machine ([`Host::customer`]).
     customer: Option<IpAddr>,
     viewer: Viewer,
+    /// Where that looks from.
+    at: [f64; 3],
     /// Whether it said where it looks from; nothing is in range before.
     looks: bool,
     /// Where that is, as it said it: what it is relative to goes on.
@@ -97,11 +101,17 @@ struct Player {
     steers: Allowance,
     /// How many of [`Delivery::logs`] it was sent.
     logs: usize,
-    /// The place in [`Delivery::states`] up to which it was told.
-    states: u64,
+    /// How far it got in [`Delivery::states`].
+    states: Listener,
 }
 
 impl Player {
+    /// It looks from `at`, in the world.
+    fn look_from(&mut self, at: [f64; 3]) {
+        self.viewer.look_from(at);
+        self.at = at;
+    }
+
     /// Whether it is told of what is around where it says it looks from: it said
     /// who it is, has no character, and the project lets it (`free_view`).
     fn roams(&self, free_view: bool) -> bool {
@@ -161,6 +171,8 @@ pub(super) struct Delivery {
     /// Who is not let in, and when that was last looked at.
     refused: Arc<RefusedPlayers>,
     refused_us: u64,
+    /// What it says to who asks.
+    about: Option<ServerStatus>,
     /// Somebody came, left or said who they are since [`Shown::who`].
     is_who_new: bool,
 }
@@ -229,8 +241,17 @@ impl Delivery {
             numbers: None,
             refused: Arc::default(),
             refused_us: 0,
+            about: None,
             is_who_new: false,
         }
+    }
+
+    /// Say `about` to who asks, with the number of players as it is.
+    pub fn telling(mut self, mut about: ServerStatus) -> Self {
+        about.players = 0;
+        self.host.set_status(&about.bytes());
+        self.about = Some(about);
+        self
     }
 
     /// Let nobody of `refused` in.
@@ -323,7 +344,7 @@ impl Delivery {
                 self.voices.listen(0, None);
                 for player in self.players.values_mut() {
                     player.viewer.reset();
-                    (player.logs, player.states) = (0, 0);
+                    (player.logs, player.states) = (0, Listener::default());
                     player.placed = false;
                 }
                 self.tell_all(&ServerMessage::Level { tick, level });
@@ -422,15 +443,15 @@ impl Delivery {
             self.states.clear();
             self.players
                 .values_mut()
-                .for_each(|player| player.states = 0);
+                .for_each(|player| player.states = Listener::default());
         }
         let since = self.since;
-        for piece in news.states.pieces {
+        for (piece, near) in news.states.pieces {
             let message = encode(&ServerMessage::State {
                 since,
                 piece: piece.clone(),
             });
-            self.states.say(&piece, message);
+            self.states.say(&piece, near, message);
         }
         // A newer one is all they need.
         self.stood = news.stood;
@@ -439,11 +460,15 @@ impl Delivery {
             player.placed = false;
         }
         let mut here = None;
-        for (id, place) in news.views {
+        for (id, spot) in news.views {
+            let from = (FrameKey(spot.on), spot.at);
+            let Some(place) = from_world(&self.anchors, from) else {
+                continue;
+            };
             if id == 0 {
                 here = Some(place);
             } else if let Some(player) = self.players.get_mut(&id) {
-                player.viewer.look_from(place);
+                player.look_from(place);
                 player.placed = true;
                 player.looks = true;
                 self.voices.listen(id, Some(place));
@@ -454,7 +479,7 @@ impl Delivery {
         let players = self.players.iter_mut();
         for (id, player) in players.filter(|(_, player)| player.looks && player.roams(free_view)) {
             if let Some(view) = from_world(&self.anchors, player.from) {
-                player.viewer.look_from(view);
+                player.look_from(view);
                 self.voices.listen(*id, Some(view));
             }
         }
@@ -485,6 +510,11 @@ impl Delivery {
     fn show(&mut self, sent: bool) {
         let mut shown = self.shown.lock();
         shown.players = self.players.len();
+        let players = u32::try_from(self.players.len()).unwrap_or(u32::MAX);
+        if let Some(about) = self.about.as_mut().filter(|a| a.players != players) {
+            about.players = players;
+            self.host.set_status(&about.bytes());
+        }
         if std::mem::take(&mut self.is_who_new) {
             let first = self.numbers.unwrap_or(0);
             let who = self.players.iter();
@@ -558,7 +588,7 @@ impl Delivery {
             player.identity.is_none() && now >= player.joined_us + IDENTIFY_US
         });
         for id in strangers.map(|(id, _)| *id).collect::<Vec<_>>() {
-            self.turn_away(id, "You did not say who you are in time");
+            self.turn_away(id, failure::NOT_INTRODUCED);
         }
     }
 
@@ -600,7 +630,7 @@ impl Delivery {
     }
 
     fn turn_away_for_version(&mut self, id: u32) {
-        self.turn_away(id, "The server runs another version of the game");
+        self.turn_away(id, failure::OTHER_VERSION);
     }
 
     /// The player says who it is.
@@ -640,7 +670,7 @@ impl Delivery {
                     self.turn_away(other, "You joined again from somewhere else");
                 }
             }
-            None => self.turn_away(id, "The proof of who you are does not hold"),
+            None => self.turn_away(id, failure::NO_PROOF),
         }
     }
 
@@ -655,13 +685,13 @@ impl Delivery {
                 since: Some(since),
                 identity,
             }),
-            None => self.turn_away(id, "The server has to know who you are"),
+            None => self.turn_away(id, failure::UNKNOWN),
         }
     }
 
     fn join(&mut self, id: u32) {
         if self.players.len() >= self.settings.max_players {
-            self.turn_away(id, "The server is full");
+            self.turn_away(id, failure::FULL);
             return;
         }
         let customer = self.host.customer(id);
@@ -679,6 +709,7 @@ impl Delivery {
                 joined_us: now,
                 customer,
                 viewer: Viewer::new([0.0; 3], id),
+                at: [0.0; 3],
                 looks: false,
                 from: (LEVEL_FRAME, [0.0; 3]),
                 placed: false,
@@ -687,7 +718,7 @@ impl Delivery {
                 asks: Allowance::new(ASKS_PER_S, now),
                 steers: Allowance::new(STEERS_PER_S, now),
                 logs: 0,
-                states: 0,
+                states: Listener::default(),
             },
         );
         self.is_who_new = true;
@@ -770,7 +801,7 @@ impl Delivery {
                     let view = view.filter(|_| roams && is_somewhere);
                     if let Some(view) = view {
                         player.from = from;
-                        player.viewer.look_from(view);
+                        player.look_from(view);
                         player.looks = true;
                         self.voices.listen(id, Some(view));
                     }
@@ -1004,7 +1035,8 @@ impl Delivery {
             if player.lost || player.logs < self.logs.len() {
                 continue;
             }
-            player.states = self.states.tell(player.states, |message| {
+            let from = player.looks.then_some(player.at);
+            self.states.tell(&mut player.states, from, |message| {
                 if host.queued(*id, Channel::Bulk) > MAX_STATES_QUEUED {
                     return false;
                 }
@@ -1012,7 +1044,12 @@ impl Delivery {
                 !player.lost
             });
         }
-        if let Some(heard) = self.players.values().map(|player| player.states).min() {
+        if let Some(heard) = self
+            .players
+            .values()
+            .map(|player| player.states.heard)
+            .min()
+        {
             self.states.heard(heard);
         }
     }

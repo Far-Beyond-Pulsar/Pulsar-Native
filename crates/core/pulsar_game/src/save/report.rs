@@ -6,7 +6,8 @@ use std::fmt;
 
 use serde::Serialize;
 
-use super::format::{SaveData, SpawnedKind};
+use super::format::{ComponentState, SaveData, SpawnedKind};
+use super::logs::logs_of;
 use super::store::SlotInfo;
 
 /// Most problems that are kept of one save or load.
@@ -56,6 +57,11 @@ fn size(value: &impl Serialize) -> u64 {
     serde_json::to_vec(value).map_or(0, |json| json.len() as u64)
 }
 
+/// Of its log too, which is not in the JSON.
+fn size_of(component: &ComponentState) -> u64 {
+    size(component) + component.log.as_ref().map_or(0, |log| log.bytes())
+}
+
 #[derive(Default)]
 struct Shares(BTreeMap<String, (usize, u64)>);
 
@@ -96,7 +102,8 @@ impl Counter {
             )
         };
         for (id, state) in &save.objects {
-            let bytes = size(state);
+            let logs = state.components.iter().filter_map(|it| it.log.as_ref());
+            let bytes = size(state) + logs.map(|log| log.bytes()).sum::<u64>();
             let family = match &state.spawned {
                 None => "objects of the level".to_owned(),
                 Some(spawned) => match (&spawned.class, spawned.kind) {
@@ -109,7 +116,7 @@ impl Counter {
             self.families.add(family, bytes);
             for component in &state.components {
                 let class = component.key.class.clone();
-                self.components.add(class, size(component));
+                self.components.add(class, size_of(component));
             }
             self.regions.add(place_of(id), bytes);
         }
@@ -150,7 +157,7 @@ impl SaveReport {
         Self {
             info,
             file_bytes,
-            data_bytes: size(data),
+            data_bytes: size(data) + logs_of(data).iter().map(|log| log.bytes()).sum::<u64>(),
             families: counter.families.largest_first(),
             components: counter.components.largest_first(),
             regions: counter.regions.largest_first(),

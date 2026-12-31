@@ -23,7 +23,12 @@ use crate::tick::TickLoop;
 use crate::scripting::test_fixtures::*;
 
 mod across;
+mod beta;
+mod blocks;
 mod directed;
+#[cfg(unix)]
+mod disk_full;
+mod far_squares;
 mod files;
 mod frames;
 mod gateway;
@@ -37,6 +42,7 @@ mod planets;
 mod players;
 mod scripted;
 mod served;
+mod shared_scenery;
 mod slots;
 mod streaming;
 mod sublevels;

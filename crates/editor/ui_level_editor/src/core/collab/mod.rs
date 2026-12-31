@@ -274,6 +274,14 @@ impl LevelCollab {
         Self::assemble(shared, tx, core, scene, false)
     }
 
+    /// Send none of this editor's own changes while `store` refuses edits. What
+    /// the others do still arrives. Before [`Self::spawn`].
+    pub fn set_edit_gate(&mut self, store: &'static engine_fs::sync_status::SyncStatusStore) {
+        if let Some(core) = &mut self.core {
+            core.gate = Some(store);
+        }
+    }
+
     /// Run the session on its own thread from now on. The thread is a
     /// registered service (`collab` category) with a heartbeat.
     pub fn spawn(&mut self) -> std::io::Result<()> {

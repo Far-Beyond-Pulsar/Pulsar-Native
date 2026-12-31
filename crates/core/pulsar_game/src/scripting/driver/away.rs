@@ -21,6 +21,8 @@ pub struct AwayScript {
     state: AwayState,
     /// Script time when it left.
     left_at: f64,
+    /// Whether a saved game keeps it, which only its object can tell.
+    pub(super) is_saved: bool,
 }
 
 impl AwayScript {
@@ -76,6 +78,7 @@ impl ScriptDriver {
             instance,
             state,
             left_at: self.runtime.time(),
+            is_saved: pulsar_class::save_rule::is_saved(world, entity),
         })
     }
 

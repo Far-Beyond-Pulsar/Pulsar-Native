@@ -807,6 +807,7 @@ agent_chat_tools                   = { path = "crates/agent-providers/agent_chat
 
 # ---------- Subsystem Crates ----------
 helio_component       = { path = "crates/core/helio_component" }
+helio_textures        = { path = "crates/core/helio_textures" }
 helio-mats            = { path = "plugins/vendor/materials/api" }
 helio-pass-materials  = { path = "plugins/vendor/materials/feature" }
 psgc                  = { path = "crates/third-party/psgc/crates/psgc" }
@@ -832,6 +833,7 @@ ui_gpu_canvas         = { path = "crates/editor/ui_gpu_canvas" }
 ui_vram_map           = { path = "crates/editor/ui_vram_map" }
 ui_scene_inspector    = { path = "crates/editor/ui_scene_inspector" }
 ui_file_manager       = { path = "crates/editor/ui_file_manager" }
+ui_asset_editor       = { path = "crates/editor/ui_asset_editor" }
 ui_common             = { path = "crates/editor/ui_common" }
 ui_loading_screen     = { path = "crates/editor/ui_loading_screen" }
 ui_about              = { path = "crates/editor/ui_about" }
@@ -1043,6 +1045,7 @@ objc2-foundation = "0.3"
 opentelemetry = "0.33"
 opentelemetry-otlp = "0.33"
 opentelemetry_sdk = "0.33"
+tracing-opentelemetry = { version = "0.34", default-features = false }
 pollster = "1.0"
 prometheus = "0.14"
 quinn-proto = { version = "0.11", default-features = false }
@@ -1109,7 +1112,7 @@ rust-embed = { version = "8", features = ["interpolate-folder-path", "include-ex
 crossbeam-channel = "0.5"
 # `https` is optional since 0.21: without it no `https://` remote can be reached
 # ("there is no TLS stream available"), so fetch and push in the Git panel fail.
-git2 = { version = "0.21", features = ["https"] }
+git2 = { version = "0.22", features = ["https"] }
 walkdir = "2.4"
 globset = "0.4"
 rfd = "0.17"
@@ -1140,6 +1143,7 @@ subsecond = "0.7.10"
 subsecond-types = "0.7.10"
 uuid = { version = "1.11", features = ["v4"] }
 tokio = { version = "1", features = ["full"] }
+wiremock = "0.6"
 clap = { version = "4", features = ["derive", "env"] }
 sha2 = "0.11"
 # XXH3-128 content hashing for content-addressed asset identity
@@ -1185,7 +1189,7 @@ similar = "3"
 # Its connections use the TLS provider they are given; Ring is for its own tokens. With `rustls-aws-lc-rs`
 # it calls AWS-LC's C code directly, which the shared libraries do not export, and nothing links.
 quinn = "0.11"
-rusqlite = { version = "0.32", features = ["bundled"] }
+rusqlite = { version = "0.43", features = ["bundled"] }
 # Compact binary script modules (#852). Already in the tree through gpui-ce;
 # the VM uses its native derive (not serde), see pulsar_script_module::module.
 bincode = { version = "2", default-features = false, features = ["std", "derive"] }
@@ -1222,7 +1226,6 @@ plugin_builder = { path = "tools/plugin_builder" }
 plugin_loader_fixture = { path = "crates/core/plugin_manager/tests/fixtures/plugin_loader_fixture" }
 prettyplease = "0.2"
 pulsar_docs = { path = "crates/core/pulsar_docs" }
-pulsar_error = { path = "crates/core/pulsar_error" }
 pulsar_net = { path = "crates/core/pulsar_net" }
 pulsar_script_vm_test_library = { path = "crates/core/pulsar_script_vm/tests/fixtures/test_library" }
 pulsar_secrets = { path = "crates/core/pulsar_secrets" }

@@ -179,6 +179,13 @@ pub struct ScriptDriver {
     /// tool or test driving `run_frame` directly). `None` once a tick loop
     /// attached its session ([`attach_session`](Self::attach_session)).
     own_lifecycle: Option<reconcile::OwnLifecycle>,
+    /// The host's component session and hub while it runs the driver
+    /// ([`lend_components`](Self::lend_components)), so that an object's
+    /// components end before the object is despawned.
+    lent_components: Option<(
+        pulsar_world_registry::ComponentRuntimeState,
+        pulsar_events::EventHub,
+    )>,
     /// The objects whose class the driver runs (a script, or a class
     /// without a compiled module), by object entity.
     tracked: HashMap<Entity, Tracked>,
@@ -371,6 +378,7 @@ impl ScriptDriver {
             debug_cursor: Default::default(),
             debug_classes: Vec::new(),
             own_lifecycle: Some(reconcile::OwnLifecycle::new()),
+            lent_components: None,
             tracked: HashMap::new(),
             by_instance: HashMap::new(),
             away: HashMap::new(),
