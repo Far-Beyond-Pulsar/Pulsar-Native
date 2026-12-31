@@ -99,7 +99,7 @@ pub struct PreparedLevelFile {
     world_space: HashSet<String>,
     /// What hydrating it asks about assets, answered ahead
     /// ([`Self::read_classes`]).
-    ahead: engine_fs::read_ahead::ReadAhead,
+    pub(super) ahead: engine_fs::read_ahead::ReadAhead,
     /// See [`Self::keep_classes_loaded`].
     pub(super) classes_stay: bool,
 }
