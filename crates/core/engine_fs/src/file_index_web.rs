@@ -68,6 +68,8 @@ impl ProjectFileIndex {
         match self.never {}
     }
 
+    pub(crate) fn adopt_synced(&self, _files: &[PathBuf]) {}
+
     pub fn record_asset_id(&self, _id: &str, _path: &Path) -> Result<()> {
         match self.never {}
     }

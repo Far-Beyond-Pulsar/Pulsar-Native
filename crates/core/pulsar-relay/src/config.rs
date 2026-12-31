@@ -22,7 +22,7 @@ use tracing::warn;
 /// - Environment variables (prefixed with `PULSAR_`)
 /// - Command-line flags
 /// - Config file (JSON or TOML format)
-#[derive(Debug, Clone, Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 pub struct Config {
     /// HTTP admin server bind address
     pub http_bind: SocketAddr,
@@ -114,8 +114,30 @@ impl Default for Config {
     }
 }
 
+/// Says whether a secret is set, never what it is: a configuration ends up in
+/// logs and error reports.
+impl std::fmt::Debug for Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let set = |secret: bool| if secret { "set" } else { "not set" };
+        f.debug_struct("Config")
+            .field("http_bind", &self.http_bind)
+            .field("quic_bind", &self.quic_bind)
+            .field("tls_cert_path", &self.tls_cert_path)
+            .field("tls_key_path", &self.tls_key_path)
+            .field("database_url", &set(self.database_url.is_some()))
+            .field("jwt_secret", &set(!self.jwt_secret.is_empty()))
+            .field(
+                "server_ed25519_key",
+                &set(self.server_ed25519_key.is_some()),
+            )
+            .field("mtls_enabled", &self.mtls_enabled)
+            .field("p2p_allow_insecure", &self.p2p_allow_insecure)
+            .finish_non_exhaustive()
+    }
+}
+
 /// CLI arguments
-#[derive(Parser, Debug)]
+#[derive(Parser)]
 #[command(name = "pulsar-relay")]
 #[command(about = "Pulsar Relay — P2P rendezvous, relay, and signaling server")]
 pub struct Cli {
@@ -229,8 +251,15 @@ impl Config {
             anyhow::bail!("❌ max_sessions must be greater than 0");
         }
 
-        if self.mtls_enabled && self.client_ca_path.is_none() {
-            anyhow::bail!("❌ mtls_enabled requires client_ca_path to be set");
+        // Refused, not ignored: a relay that starts anyway looks protected.
+        if self.mtls_enabled || self.client_ca_path.is_some() {
+            anyhow::bail!(
+                "❌ this relay does not check client certificates: remove mtls_enabled and \
+                 client_ca_path, and keep the admin address off public networks"
+            );
+        }
+        if self.tls_cert_path.is_some() != self.tls_key_path.is_some() {
+            anyhow::bail!("❌ a TLS certificate and its key are set together or not at all");
         }
 
         if self.tls_cert_path.is_none() {
@@ -255,5 +284,40 @@ mod tests {
 
         config.max_sessions = 0;
         assert!(config.validate().is_err());
+    }
+
+    #[test]
+    fn encryption_that_would_be_ignored_is_refused() {
+        let asks_for_mtls = Config {
+            mtls_enabled: true,
+            client_ca_path: Some("ca.pem".into()),
+            ..Default::default()
+        };
+        assert!(asks_for_mtls.validate().is_err());
+        let half = Config {
+            tls_cert_path: Some("cert.pem".into()),
+            ..Default::default()
+        };
+        assert!(half.validate().is_err());
+    }
+}
+
+#[cfg(test)]
+mod debug_tests {
+    use super::*;
+
+    #[test]
+    fn printing_the_configuration_shows_no_secret() {
+        let config = Config {
+            database_url: Some("postgres://relay:hunter2@db/relay".into()),
+            jwt_secret: "sign-with-this".into(),
+            server_ed25519_key: Some("private-key-bytes".into()),
+            ..Default::default()
+        };
+        let printed = format!("{config:?}");
+        for secret in ["hunter2", "sign-with-this", "private-key-bytes"] {
+            assert!(!printed.contains(secret), "{printed}");
+        }
+        assert!(printed.contains("jwt_secret: \"set\""), "{printed}");
     }
 }

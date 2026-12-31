@@ -7,11 +7,12 @@
 //! implementation.
 
 use gpui::{px, Context, InteractiveElement, Window};
+use rust_i18n::t;
 #[cfg(windows)]
 use std::os::windows::process::CommandExt as _;
 use std::path::PathBuf;
 use std::process::Command;
-use ui::{ActiveTheme as _, Theme};
+use ui::{notification::Notification, ActiveTheme as _, ContextModal as _, Theme};
 use ui_common::menu;
 
 use crate::actions::ToggleCommandPalette;
@@ -23,13 +24,34 @@ const MIN_FONT: f32 = 10.0;
 const MAX_FONT: f32 = 24.0;
 const DEFAULT_FONT: f32 = 14.0;
 
+const RELEASES_URL: &str = "https://github.com/Far-Beyond-Pulsar/Pulsar-Native/releases";
+
 impl PulsarApp {
     /// Attach the global-menu action handlers to `element`.
     pub(super) fn with_menu_actions<E: InteractiveElement>(
         element: E,
         cx: &mut Context<Self>,
     ) -> E {
+        let element = Self::with_window_menu_actions(element, cx);
         element
+            // File
+            .on_action(cx.listener(|this, _: &menu::OpenFolder, window, cx| {
+                this.open_project_folder(window, cx)
+            }))
+            .on_action(cx.listener(|this, _: &menu::OpenRecent, window, cx| {
+                this.toggle_project_switcher(window, cx)
+            }))
+            // Help
+            .on_action(cx.listener(|_, _: &menu::ReportIssue, _, cx| {
+                cx.open_url(super::findings::NEW_ISSUE_URL)
+            }))
+            .on_action(cx.listener(|_, _: &menu::ViewLogs, _, cx| {
+                match std::env::var_os("PULSAR_ENGINE_LOG_FILE") {
+                    Some(log) => cx.reveal_path(std::path::Path::new(&log)),
+                    None => tracing::warn!("This editor writes no log file"),
+                }
+            }))
+            .on_action(cx.listener(|_, _: &menu::ReleaseNotes, _, cx| cx.open_url(RELEASES_URL)))
             // View
             .on_action(cx.listener(|this, _: &menu::ToggleExplorer, window, cx| {
                 this.toggle_drawer(window, cx)
@@ -142,6 +164,47 @@ impl PulsarApp {
             )
     }
 
+    /// The Pulsar and Window menus: the program and this window.
+    fn with_window_menu_actions<E: InteractiveElement>(element: E, cx: &mut Context<Self>) -> E {
+        element
+            .on_action(cx.listener(|this, _: &menu::QuitApp, window, cx| {
+                this.quit_after_asking(window, cx, |_, cx| cx.quit())
+            }))
+            .on_action(cx.listener(|_, _: &menu::CloseWindow, window, cx| {
+                // Its guards may ask this view, which is in use until later.
+                window.defer(cx, ui_common::close_hooks::close_window)
+            }))
+            .on_action(cx.listener(|_, _: &menu::Minimize, window, _| window.minimize_window()))
+            .on_action(cx.listener(|_, _: &menu::Zoom, window, _| window.zoom_window()))
+            // macOS only: elsewhere the menus do not offer them.
+            .on_action(cx.listener(|_, _: &menu::Hide, _, cx| cx.hide()))
+            .on_action(cx.listener(|_, _: &menu::HideOthers, _, cx| cx.hide_other_apps()))
+            .on_action(cx.listener(|_, _: &menu::ShowAll, _, cx| cx.unhide_other_apps()))
+            .on_action(cx.listener(|_, _: &menu::BringAllToFront, _, cx| cx.activate(true)))
+    }
+
+    /// Pick the folder of a project and open it.
+    fn open_project_folder(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        use ui_common::file_picker::{pick, Options, Scope, Selection};
+        let options = Options::new(Scope::Unsandboxed, Selection::Folders);
+        let picked = pick(&t!("Menu.File.OpenFolder"), options, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let Some(folder) = picked.await.and_then(|paths| paths.into_iter().next()) else {
+                return;
+            };
+            this.update_in(cx, |this, window, cx| {
+                if is_project(&folder) {
+                    this.open_other_project(folder, window, cx);
+                } else {
+                    let message = t!("Notification.Message.NotAProject").to_string();
+                    window.push_notification(Notification::error(message), cx);
+                }
+            })
+            .ok();
+        })
+        .detach();
+    }
+
     /// Create an asset of a registered file type in the file manager's
     /// folder, showing the file manager so the new file is in view.
     fn new_asset(&mut self, file_type_id: &str, window: &mut Window, cx: &mut Context<Self>) {
@@ -192,6 +255,10 @@ impl PulsarApp {
         }
         window.refresh();
     }
+}
+
+fn is_project(folder: &std::path::Path) -> bool {
+    engine_fs::virtual_fs::exists(&folder.join("Pulsar.toml")).unwrap_or(false)
 }
 
 fn source_build_root() -> Option<PathBuf> {
@@ -245,5 +312,42 @@ fn start_engine_bootstrap_sidecar(workspace: &std::path::Path) -> std::io::Resul
             let _ = std::fs::remove_file(sidecar);
             Err(error)
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Everything the main menus offer is handled in one of these files. Looks
+    /// at their text: the handlers hang on the drawn window, which needs a GPU.
+    #[test]
+    fn every_menu_item_has_a_handler() {
+        let handlers = [
+            include_str!("menu_actions.rs"),
+            include_str!("render.rs"),
+            include_str!("mod.rs"),
+            include_str!("../lib.rs"),
+        ];
+        let offered = ui_common::menu::offered_actions();
+        assert!(offered.contains(&"menu::QuitApp"), "{offered:?}");
+        let unhandled: Vec<_> = offered
+            .into_iter()
+            .filter(|action| {
+                let name = action.trim_start_matches("menu::");
+                let takes = [format!("&menu::{name},"), format!("&{name},")];
+                let takes_path = format!("menu::{name}>");
+                !handlers.iter().any(|text| {
+                    takes.iter().any(|takes| text.contains(takes)) || text.contains(&takes_path)
+                })
+            })
+            .collect();
+        assert!(unhandled.is_empty(), "no code handles {unhandled:?}");
+    }
+
+    #[test]
+    fn only_a_folder_with_a_project_file_is_a_project() {
+        let folder = tempfile::tempdir().unwrap();
+        assert!(!super::is_project(folder.path()));
+        engine_fs::virtual_fs::save_file(&folder.path().join("Pulsar.toml"), b"").unwrap();
+        assert!(super::is_project(folder.path()));
     }
 }

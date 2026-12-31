@@ -53,6 +53,30 @@ pub struct Weather {
     /// the weather, so whoever adds it up over a frame takes the frame's seconds
     /// times this.
     pub runs: f32,
+    /// What the drops of the rain here are like.
+    pub drops: Drops,
+}
+
+/// What the drops of a rain are like, beside those of water.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Drops {
+    /// The colour of them, linear.
+    pub colour: Vec3,
+    /// How many times as large they are.
+    pub size: f32,
+    /// How many times as fast they fall, beside what the gravity does.
+    pub speed: f32,
+}
+
+impl Default for Drops {
+    /// Water's.
+    fn default() -> Self {
+        Self {
+            colour: Vec3::ONE,
+            size: 1.0,
+            speed: 1.0,
+        }
+    }
 }
 
 /// Rain of 1 mm an hour takes so much of the light in a metre, and more rain

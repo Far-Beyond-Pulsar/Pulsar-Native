@@ -22,11 +22,12 @@ use pulsar_net::stream::{
     connect_secure, listen_secure, ClientOpts, ConnId, Lane, Roster, TcpClient, TcpHost,
 };
 
+use super::runs::Runs;
 use crate::clock::Instant;
 
 /// Changed whenever servers say something else to each other: those of one
 /// world are of one version of the game.
-const PROTOCOL: u32 = 11;
+const PROTOCOL: u32 = 15;
 
 /// Each side says at least this often that it is there.
 const BEAT: Duration = Duration::from_secs(1);
@@ -126,9 +127,10 @@ struct Line {
 }
 
 impl Line {
-    fn open(me: End, pipe: &mut impl Pipe) -> Self {
+    fn open(me: End, runs: Option<&Runs>, pipe: &mut impl Pipe) -> Self {
         let mut greeting = vec![GREETING];
         greeting.extend(encode(&(PROTOCOL, me)));
+        greeting.extend(encode(&runs.cloned()));
         pipe.put(&greeting);
         let now = Instant::now();
         Self {
@@ -148,7 +150,12 @@ impl Line {
     }
 
     /// Send what waits and take what came. `Err`: it cannot go on, and why.
-    fn pump(&mut self, pipe: &mut impl Pipe, said: &mut Vec<Vec<u8>>) -> Result<(), String> {
+    fn pump(
+        &mut self,
+        runs: Option<&Runs>,
+        pipe: &mut impl Pipe,
+        said: &mut Vec<Vec<u8>>,
+    ) -> Result<(), String> {
         let mut frames = Vec::new();
         pipe.take(&mut frames);
         let now = Instant::now();
@@ -156,7 +163,7 @@ impl Line {
             self.heard = now;
         }
         for frame in frames {
-            self.take(&frame, said)?;
+            self.take(runs, &frame, said)?;
         }
         if now.duration_since(self.heard) > SILENCE {
             return Err("it does not answer".into());
@@ -190,14 +197,26 @@ impl Line {
         Ok(())
     }
 
-    fn take(&mut self, frame: &[u8], said: &mut Vec<Vec<u8>>) -> Result<(), String> {
+    fn take(
+        &mut self,
+        runs: Option<&Runs>,
+        frame: &[u8],
+        said: &mut Vec<Vec<u8>>,
+    ) -> Result<(), String> {
         let (kind, bytes) = frame.split_first().ok_or("it says nothing")?;
         match *kind {
             ALIVE => {}
             GREETING if self.who.is_none() => {
-                let (protocol, who): (u32, End) = decode(bytes).ok_or("it is no server of ours")?;
+                // Read by itself: what follows it is of that version.
+                let ((protocol, who), rest) =
+                    decode_first::<(u32, End)>(bytes).ok_or("it is no server of ours")?;
                 if protocol != PROTOCOL {
                     return Err("it runs another version of the game".into());
+                }
+                let theirs: Option<Runs> = decode(rest).ok_or("it is no server of ours")?;
+                if let (Some(ours), Some(theirs)) = (runs, &theirs) {
+                    let refused = ours.refuses(theirs);
+                    refused.map_err(|why| format!("{who:?} is refused: {why}"))?;
                 }
                 self.who = Some(who);
             }
@@ -222,9 +241,15 @@ pub(crate) fn encode<T: Encode>(value: &T) -> Vec<u8> {
 }
 
 pub(crate) fn decode<T: Decode<()>>(bytes: &[u8]) -> Option<T> {
+    let (value, rest) = decode_first(bytes)?;
+    rest.is_empty().then_some(value)
+}
+
+/// The value `bytes` begin with, and what is behind it.
+fn decode_first<T: Decode<()>>(bytes: &[u8]) -> Option<(T, &[u8])> {
     let config = bincode::config::standard().with_limit::<MAX_SAID>();
     let (value, read) = bincode::decode_from_slice(bytes, config).ok()?;
-    (read == bytes.len()).then_some(value)
+    Some((value, bytes.get(read..)?))
 }
 
 enum Call {
@@ -247,8 +272,16 @@ struct Called {
 /// The connections of one server; see the module doc.
 pub(crate) struct Links {
     me: End,
+    /// What this side runs, if it has a zone: another zone that runs something
+    /// else is refused.
+    runs: Option<Runs>,
     host: Option<TcpHost>,
     guests: BTreeMap<ConnId, Line>,
+    /// The last thing that went wrong with one of them, which is said once.
+    trouble: String,
+    /// How many were cut off before they were known: they run another version, or
+    /// are no servers of this world.
+    pub refused: u64,
     called: Vec<Called>,
     /// Those that are not called any more and were there.
     left: Vec<End>,
@@ -294,8 +327,11 @@ impl Links {
         }
         let mut links = Self {
             me,
+            runs: None,
             host,
             guests: BTreeMap::new(),
+            trouble: String::new(),
+            refused: 0,
             called: Vec::new(),
             left: Vec::new(),
             calls,
@@ -303,6 +339,12 @@ impl Links {
         };
         links.call(call);
         Ok(links)
+    }
+
+    /// Refuse a zone that does not run the same as this one.
+    pub fn running(mut self, runs: Runs) -> Self {
+        self.runs = Some(runs);
+        self
     }
 
     /// Call these and no others from now on. One without an address is not
@@ -365,7 +407,7 @@ impl Links {
             };
             called.call = match answer {
                 Ok(mut client) => {
-                    let line = Line::open(self.me, &mut client);
+                    let line = Line::open(self.me, self.runs.as_ref(), &mut client);
                     Call::Up(Box::new(client), line)
                 }
                 Err(error) => {
@@ -382,7 +424,7 @@ impl Links {
                     let _ = self.calls.send((called.end, called.address.clone()));
                 }
                 Call::Later(_) | Call::Calling => {}
-                Call::Up(..) => called.poll(events),
+                Call::Up(..) => called.poll(self.runs.as_ref(), events),
             }
         }
     }
@@ -392,15 +434,16 @@ impl Links {
             return;
         };
         for conn in host.accept() {
-            let line = Line::open(self.me, &mut (&mut *host, conn));
+            let line = Line::open(self.me, self.runs.as_ref(), &mut (&mut *host, conn));
             self.guests.insert(conn, line);
         }
         let mut met = Vec::new();
         let mut over = Vec::new();
         for (conn, line) in &mut self.guests {
             let (known, mut said) = (line.who, Vec::new());
-            let pumped = line.pump(&mut (&mut *host, *conn), &mut said);
+            let pumped = line.pump(self.runs.as_ref(), &mut (&mut *host, *conn), &mut said);
             if let (None, Some(who)) = (known, line.who) {
+                self.trouble.clear();
                 met.push((*conn, who));
                 events.push(Event::Met(who));
             }
@@ -410,7 +453,12 @@ impl Links {
                     .filter_map(|bytes| Some(Event::Said(who?, bytes))),
             );
             if let Err(why) = pumped {
-                tracing::warn!(who = ?line.who, "A server is cut off: {why}");
+                self.refused += u64::from(line.who.is_none());
+                // One that is refused calls again and again.
+                if self.trouble != why {
+                    tracing::warn!(who = ?line.who, "A server is cut off: {why}");
+                    self.trouble = why;
+                }
                 over.push(*conn);
             }
         }
@@ -439,12 +487,12 @@ impl Links {
 }
 
 impl Called {
-    fn poll(&mut self, events: &mut Vec<Event>) {
+    fn poll(&mut self, runs: Option<&Runs>, events: &mut Vec<Event>) {
         let Call::Up(client, line) = &mut self.call else {
             return;
         };
         let (known, mut said) = (line.who, Vec::new());
-        let mut pumped = line.pump(&mut **client, &mut said);
+        let mut pumped = line.pump(runs, &mut **client, &mut said);
         if let (None, Some(who)) = (known, line.who) {
             if who == self.end {
                 self.trouble.clear();
@@ -470,7 +518,7 @@ impl Called {
 
     fn say_trouble(&mut self, why: &str) {
         if self.trouble != why {
-            tracing::warn!(to = ?self.end, address = %self.address, "No server there: {why}");
+            tracing::warn!(to = ?self.end, address = %self.address, "Not connected to this server: {why}");
             why.clone_into(&mut self.trouble);
         }
     }
@@ -554,6 +602,35 @@ mod tests {
         }
         assert!(events.is_empty());
         assert!(!stranger.called[0].trouble.is_empty(), "it says why");
+    }
+
+    #[test]
+    fn a_zone_that_runs_another_game_is_refused_and_told_why() {
+        let runs = |content| Runs::made_up("1.0", content);
+        let host = Links::new(End::Zone(0), "secret", Some("127.0.0.1:0"), vec![]).unwrap();
+        let mut host = host.running(runs(1));
+        let address = host.address().unwrap().to_string();
+        let mut other = guest(&address, End::Zone(1), "secret").running(runs(2));
+        let give_up = Instant::now() + Duration::from_secs(20);
+        let mut events = Vec::new();
+        while other.called[0].trouble.is_empty() || host.trouble.is_empty() {
+            host.poll(&mut events);
+            other.poll(&mut events);
+            assert!(Instant::now() < give_up, "nobody was refused");
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert!(events.is_empty(), "neither met the other");
+        assert!(host.refused > 0);
+        assert!(host
+            .trouble
+            .contains("Zone(1) is refused: it has other content"));
+
+        // The same game, and a gateway, which has none, are welcome.
+        let met = |at, event: &Event| at == 1 && matches!(event, Event::Met(_));
+        let mut same = guest(&address, End::Zone(2), "secret").running(runs(1));
+        until(&mut [&mut host, &mut same], met);
+        let mut gateway = guest(&address, End::Gateway(1), "secret");
+        until(&mut [&mut host, &mut gateway], met);
     }
 
     #[test]

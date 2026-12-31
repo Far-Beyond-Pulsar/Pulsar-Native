@@ -129,6 +129,12 @@ impl WorldSettingsWatch {
 
     /// Whether anything the panel shows changed since the last call. Cheap
     /// enough for every frame.
+    /// Whether the level's settings themselves changed since the last
+    /// [`Self::poll`]. Only the user changes these, also while a game plays.
+    pub(crate) fn settings_edited(&self, state: &LevelEditorState) -> bool {
+        state.scene.world_settings != self.settings
+    }
+
     pub(crate) fn poll(&mut self, state: &LevelEditorState) -> bool {
         let mut changed = false;
         let scene = &state.scene;

@@ -93,6 +93,8 @@ pub struct Past {
     before: u64,
     /// How many moments back it goes.
     span: f64,
+    /// What each object is loose on, for those that are on something.
+    grounds: HashMap<Entity, Entity>,
 }
 
 impl Past {
@@ -105,6 +107,7 @@ impl Past {
         self.before = self.newest.min(moment);
         (self.newest, self.span) = (moment, span);
         let oldest = moment as f64 - span;
+        self.grounds.clear();
         self.tracks.retain(|_, track| {
             // The last one that old says where it was at the oldest moment.
             while track.get(1).is_some_and(|(next, _)| *next as f64 <= oldest) {
@@ -124,6 +127,15 @@ impl Past {
             track.push_back((before, last));
         }
         track.push_back((newest, now));
+    }
+
+    /// `object` is on the `ground` from now on, as a player is on a planet: who
+    /// is there sees everything from it, and it was never elsewhere to them.
+    pub fn stands_on(&mut self, object: Entity, ground: Option<Entity>) {
+        match ground {
+            Some(ground) => self.grounds.insert(object, ground),
+            None => self.grounds.remove(&object),
+        };
     }
 
     /// The moment `at`, or the nearest it knows.
@@ -150,12 +162,27 @@ impl Past {
     fn moved(&self, world: &World, at: f64, except: &[Entity]) -> Moved {
         let at = self.known(at);
         let mut moved = Moved::new();
+        // Who looks went along with their ground since.
+        let ground = except.iter().find_map(|object| self.grounds.get(object));
+        let ground = ground.and_then(|ground| {
+            let then = Self::pose_at(self.tracks.get(ground)?, at)?;
+            let now = Pose::of(world, *ground)?;
+            Some(Shift { now, then })
+        });
+        let went_along = |then: Pose| match &ground {
+            Some(ground) => Pose {
+                position: ground.point_now(then.position),
+                rotation: ground.turn().inverse() * then.rotation,
+            },
+            None => then,
+        };
         let is_left_out = |object: Entity| {
             let mut above = std::iter::successors(Some(object), |object| world.parent_of(*object));
             above.any(|object| except.contains(&object))
         };
         for (object, track) in &self.tracks {
             let poses = Pose::of(world, *object).zip(Self::pose_at(track, at));
+            let poses = poses.map(|(now, then)| (now, went_along(then)));
             let Some((now, then)) = poses.filter(|(now, then)| !now.is_as(then)) else {
                 continue;
             };
@@ -330,6 +357,45 @@ mod tests {
         assert_eq!(found.len(), 2, "{found:?}");
         assert_eq!(found[&cart], found[&crate_]);
         look_ahead(&mut world);
+    }
+
+    /// A planet flies 1000 m in each moment. On it stands who shoots, and beside
+    /// them somebody walks 1 m in each.
+    #[test]
+    fn who_looks_from_a_planet_sees_it_where_it_is() {
+        let mut world = World::new();
+        let [planet, shooter, walker, tree] = ["planet", "shooter", "walker", "tree"]
+            .map(|name| object(&mut world, name, at(0.0, 0.0)));
+        world.reparent(tree, Some(planet)).expect("no cycle");
+        let mut past = Past::default();
+        let mut last = [planet, shooter, walker].map(|it| Pose::of(&world, it).expect("it is"));
+        for moment in 1..=20 {
+            let flown = 1000.0 * moment as f64;
+            put(&mut world, planet, at(flown, 0.0));
+            put(&mut world, shooter, at(flown, 0.0));
+            put(&mut world, walker, at(flown + moment as f64, 0.0));
+            past.begin(moment, 15.0);
+            for (object, last) in [planet, shooter, walker].into_iter().zip(&mut last) {
+                let now = Pose::of(&world, object).expect("it is");
+                past.note(object, *last, now, 0);
+                *last = now;
+                if object != planet {
+                    past.stands_on(object, Some(planet));
+                }
+            }
+        }
+        look_back(&mut world, past.clone(), 15.5, vec![shooter]);
+        let found = moved(&world).expect("the walker moved").clone();
+        look_ahead(&mut world);
+        assert_eq!(found.len(), 1, "{found:?}");
+        let then = found[&walker].then.position.x;
+        assert!((then - 20_015.5).abs() < 1e-6, "{then}");
+        // From elsewhere the planet was where it was, and the tree with it.
+        look_back(&mut world, past, 15.0, Vec::new());
+        let found = moved(&world).expect("all moved").clone();
+        look_ahead(&mut world);
+        assert_eq!(found[&planet].then.position.x, 15_000.0);
+        assert_eq!(found[&tree], found[&planet]);
     }
 
     #[test]

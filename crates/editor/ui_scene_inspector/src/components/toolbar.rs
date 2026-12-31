@@ -65,6 +65,19 @@ impl SceneInspectorView {
             .children(scenes)
             .child(div().flex_1())
             .child(chip(
+                "assets",
+                "Assets",
+                self.show_assets,
+                cx,
+                |this, cx| {
+                    this.show_assets = !this.show_assets;
+                    if this.show_assets {
+                        this.request_refresh(false, cx);
+                    }
+                    cx.notify();
+                },
+            ))
+            .child(chip(
                 "follow-editor",
                 "Follow editor selection",
                 self.follow_editor,
@@ -117,6 +130,8 @@ impl SceneInspectorView {
             None if self.scene.is_some() => "Reading the scene…".to_string(),
             None => String::new(),
         };
+        let usage = [self.usage.storage(), self.usage.rates()];
+        let usage = usage.into_iter().flatten().collect::<Vec<_>>().join(" · ");
         let cost = format!(
             "scan {:.1} ms · read {:.2} ms",
             self.refresh.scan_time.as_secs_f64() * 1000.0,
@@ -137,6 +152,7 @@ impl SceneInspectorView {
                         .child("Paused: values are as last read"),
                 )
             })
+            .child(div().flex_none().child(usage))
             .child(div().flex_none().child(cost))
             .into_any_element()
     }

@@ -28,17 +28,46 @@
 //! Methods Blueprints and scripts can call go in a `#[pulsar::methods]` block
 //! with `#[reflect_method]`, as on any component.
 //!
-//! Limit: [`Class::end_play`] runs when the class's component is still there
-//! (disabled, or the session ending). An object that is despawned takes its
-//! component with it, so nothing is left to call.
+//! A class hears events with [`Cx::listen`] (the keys are
+//! [`KeyDown`](pulsar_events::builtin::KeyDown) and `KeyUp`), and saves and
+//! loads with [`Cx::save_game`] and [`Cx::load_game`].
+//! `tests/rust_gameplay/gameplay.rs` shows these with components and spawning.
+//!
+//! A method that panics stops that one instance: it is not called again in the
+//! session, the other objects go on, and the host is given a script problem that
+//! names the class and the method. What the method had changed stays.
+//!
+//! [`Class::end_play`] runs when the component is disabled, when the session or
+//! level ends, and when the object is destroyed by `world::destroy` or moves to
+//! another zone, before the object leaves the world. Code that despawns an
+//! entity directly, streaming a region out and a client following the server's
+//! destroy do not call it, because the component is gone by the time the
+//! lifecycle sees it.
+
+use std::collections::HashSet;
+use std::panic::{catch_unwind, AssertUnwindSafe};
+use std::sync::{Arc, Mutex, PoisonError};
 
 use pulsar_component_lifecycle::ActorCx;
+use pulsar_events::gamma::{Event, SyncSubscription};
+use pulsar_events::ScriptProblem;
 use pulsar_scenedb::{Component, Entity, World};
-use pulsar_world_registry::pulsar_scene_model::attachments;
+use pulsar_world_registry::pulsar_scene_model::{attachments, camera_cuts};
 
+use crate::game_control::{GameControl, HostRequest};
 use crate::view_target::{ViewBlend, ViewTargets, LOCAL_PLAYER};
 
-pub use pulsar_class::code::{classes, export, CodeClass};
+// What the file manager writes into a new `.rs` file of a project's `src/`,
+// beside the API it shows; `tests/starter_class.rs` compiles and runs it.
+pulsar_plugins::inventory::submit! {
+    pulsar_language::StarterSource {
+        origin: pulsar_plugins::engine_origin!(),
+        extension: "rs",
+        text: include_str!("templates/starter_class.rs"),
+    }
+}
+
+pub use pulsar_class::code::{check, classes, export, CodeClass};
 pub use pulsar_macros::class;
 pub use pulsar_scenedb::component_methods as methods;
 
@@ -109,49 +138,193 @@ impl Cx<'_, '_> {
         };
         views.follow(self.world, LOCAL_PLAYER, target, blend)
     }
+
+    /// Say that the camera jumped: the next frame starts without the history
+    /// of the frames before it, so nothing smears across the jump. Call it
+    /// with a teleport of the object the player looks through. A change of
+    /// view target is a cut by itself.
+    ///
+    /// ```ignore
+    /// cx.edit::<Transform, _>(|t| t.position = exit);
+    /// cx.cut_camera();
+    /// ```
+    pub fn cut_camera(&mut self) {
+        camera_cuts::cut(self.world);
+    }
+
+    /// Hear every `E` published for the whole game from now on. Keep what
+    /// this returns in a field, usually from `begin_play`: the class hears
+    /// while it does.
+    ///
+    /// ```ignore
+    /// self.keys = cx.listen::<KeyDown>();   // keys: Heard<KeyDown>
+    /// for KeyDown { key } in self.keys.take() { .. }
+    /// ```
+    pub fn listen<E: Event + Clone + Send>(&self) -> Heard<E> {
+        let events = Arc::new(Mutex::new(Vec::new()));
+        let heard = Arc::clone(&events);
+        let listening = self.lifecycle.events.bus().subscribe(move |event: &E| {
+            let mut heard = heard.lock().unwrap_or_else(PoisonError::into_inner);
+            if heard.len() >= Heard::<E>::KEPT {
+                heard.remove(0);
+            }
+            heard.push(event.clone());
+        });
+        Heard {
+            events,
+            listening: Some(Arc::new(Mutex::new(listening))),
+        }
+    }
+
+    /// Save the game to `slot`, replacing what it held, as the Save Game node
+    /// does: `GameSaved` says when it is written, or why it was not.
+    pub fn save_game(&self, slot: impl Into<String>) {
+        self.ask(HostRequest::SaveGame(slot.into()));
+    }
+
+    /// Load the game saved in `slot`, as the Load Game node does: the level
+    /// starts again as it was saved, and `GameLoaded` follows.
+    pub fn load_game(&self, slot: impl Into<String>) {
+        self.ask(HostRequest::LoadGame(slot.into()));
+    }
+
+    fn ask(&self, request: HostRequest) {
+        match self.lifecycle.session.resource::<GameControl>() {
+            Some(control) => control.ask(request),
+            None => tracing::warn!(?request, "No game is running to ask this of"),
+        }
+    }
+}
+
+/// The events of one type a class has heard and not yet taken
+/// ([`Cx::listen`]). The newest [`Heard::KEPT`] are kept.
+pub struct Heard<E> {
+    events: Arc<Mutex<Vec<E>>>,
+    /// Ends when the last holder is dropped.
+    listening: Option<Arc<Mutex<SyncSubscription>>>,
+}
+
+impl<E> Heard<E> {
+    /// How many events wait at most: the oldest goes first.
+    pub const KEPT: usize = 256;
+
+    /// What was heard since the last call, oldest first.
+    pub fn take(&self) -> Vec<E> {
+        std::mem::take(&mut *self.events.lock().unwrap_or_else(PoisonError::into_inner))
+    }
+}
+
+/// Hears nothing: what a class's field holds before [`Cx::listen`].
+impl<E> Default for Heard<E> {
+    fn default() -> Self {
+        Self {
+            events: Arc::default(),
+            listening: None,
+        }
+    }
+}
+
+impl<E> Clone for Heard<E> {
+    fn clone(&self) -> Self {
+        Self {
+            events: Arc::clone(&self.events),
+            listening: self.listening.clone(),
+        }
+    }
+}
+
+impl<E> std::fmt::Debug for Heard<E> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Heard")
+            .field("listening", &self.listening.is_some())
+            .finish_non_exhaustive()
+    }
+}
+
+/// The instances of this session whose code panicked, and what to tell of it.
+#[derive(Default)]
+pub(crate) struct ClassFaults {
+    stopped: HashSet<Entity>,
+    problems: Vec<ScriptProblem>,
+}
+
+impl ClassFaults {
+    pub(crate) fn take_problems(&mut self) -> Vec<ScriptProblem> {
+        std::mem::take(&mut self.problems)
+    }
 }
 
 /// Run `call` on the `T` of `instance` with the world free for it to use: the
-/// value is taken out of its row and put back afterwards.
+/// value is taken out of its row and put back afterwards, whether or not the
+/// call panicked.
 fn with_instance<T: Class>(
     world: &mut World,
     lifecycle: &mut ActorCx<'_>,
     instance: Entity,
+    function: &str,
     call: impl FnOnce(&mut T, &mut Cx),
 ) {
     let entity = lifecycle.entity;
+    let faults = lifecycle.session.resource::<ClassFaults>();
+    if faults.is_some_and(|faults| faults.stopped.contains(&instance)) {
+        return;
+    }
     let Some(mut row) = world.get_mut::<T>(instance) else {
         return;
     };
     let mut object = std::mem::take(&mut *row);
     drop(row);
-    call(
-        &mut object,
-        &mut Cx {
-            world,
-            entity,
-            lifecycle,
-        },
-    );
+    let called = catch_unwind(AssertUnwindSafe(|| {
+        call(
+            &mut object,
+            &mut Cx {
+                world: &mut *world,
+                entity,
+                lifecycle: &mut *lifecycle,
+            },
+        )
+    }));
     // Gone if the class removed itself during the call.
     if let Some(mut row) = world.get_mut::<T>(instance) {
         *row = object;
+    }
+    if let Err(payload) = called {
+        let path = std::any::type_name::<T>();
+        let class = path.rsplit("::").next().unwrap_or(path);
+        let message = editor_task_queue::panic_message(&*payload);
+        editor_task_queue::report_survived_panic(&format!(
+            "{class}::{function} panicked, and that instance was stopped: {message}"
+        ));
+        let faults = lifecycle.session.get_or_insert_with(ClassFaults::default);
+        faults.stopped.insert(instance);
+        faults.problems.push(ScriptProblem {
+            class: Some(class.to_string()),
+            function: Some(function.to_string()),
+            message: format!("panicked, and this instance was stopped: {message}"),
+            ..Default::default()
+        });
     }
 }
 
 #[doc(hidden)]
 pub fn begin_play<T: Class>(world: &mut World, cx: &mut ActorCx<'_>, instance: Entity) {
-    with_instance::<T>(world, cx, instance, |object, cx| object.begin_play(cx));
+    with_instance::<T>(world, cx, instance, "begin_play", |object, cx| {
+        object.begin_play(cx)
+    });
 }
 
 #[doc(hidden)]
 pub fn tick<T: Class>(world: &mut World, cx: &mut ActorCx<'_>, instance: Entity, delta: f32) {
-    with_instance::<T>(world, cx, instance, |object, cx| object.tick(cx, delta));
+    with_instance::<T>(world, cx, instance, "tick", |object, cx| {
+        object.tick(cx, delta)
+    });
 }
 
 #[doc(hidden)]
 pub fn end_play<T: Class>(world: &mut World, cx: &mut ActorCx<'_>) {
     if let Some(instance) = cx.instance {
-        with_instance::<T>(world, cx, instance, |object, cx| object.end_play(cx));
+        with_instance::<T>(world, cx, instance, "end_play", |object, cx| {
+            object.end_play(cx)
+        });
     }
 }

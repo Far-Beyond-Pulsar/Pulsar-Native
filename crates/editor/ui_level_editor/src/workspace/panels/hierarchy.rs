@@ -9,8 +9,11 @@ use std::sync::Arc;
 use ui::{
     button::{Button, ButtonVariants as _},
     dock::{Panel, PanelEvent},
-    h_flex, v_flex, ActiveTheme, IconName, Sizable,
+    h_flex,
+    input::{InputEvent, InputState, TextInput},
+    v_flex, ActiveTheme, Icon, IconName, Sizable,
 };
+use ui_common::{chrome, tokens};
 
 /// Hierarchy Panel
 ///
@@ -27,21 +30,47 @@ pub struct HierarchyPanelWrapper {
     mailbox: Option<HelioEditorMailbox>,
     focus_handle: FocusHandle,
     pump_started: bool,
+    /// The field that searches the tree by name.
+    search: Entity<InputState>,
+    _search_subscription: Subscription,
+    _language_subscription: Subscription,
 }
 
 impl HierarchyPanelWrapper {
     pub fn new(
         state: Arc<parking_lot::RwLock<LevelEditorState>>,
         mailbox: Option<HelioEditorMailbox>,
-        _window: &mut Window,
+        window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Self {
+        let search = cx.new(|cx| InputState::new(window, cx).placeholder(search_hint()));
+        let search_subscription = cx.subscribe(&search, |this, input, event: &InputEvent, cx| {
+            if matches!(event, InputEvent::Change) {
+                let text = input.read(cx).text().to_string();
+                // Back in the whole tree, what was found stays in view.
+                if text.trim().is_empty() {
+                    crate::ui::hierarchy::reveal_selection(&mut this.state.write());
+                }
+                this.hierarchy.set_search(text);
+                cx.notify();
+            }
+        });
+        // A language change writes the theme global.
+        let language_subscription =
+            cx.observe_global_in::<ui::Theme>(window, |this, window, cx| {
+                this.search.update(cx, |input, cx| {
+                    input.set_placeholder(search_hint(), window, cx)
+                });
+            });
         Self {
             hierarchy: HierarchyPanel::new(),
             state,
             mailbox,
             focus_handle: cx.focus_handle(),
             pump_started: false,
+            search,
+            _search_subscription: search_subscription,
+            _language_subscription: language_subscription,
         }
     }
 
@@ -58,6 +87,10 @@ impl HierarchyPanelWrapper {
             }
         });
     }
+}
+
+fn search_hint() -> String {
+    t!("LevelEditor.Hierarchy.Search").to_string()
 }
 
 impl EventEmitter<PanelEvent> for HierarchyPanelWrapper {}
@@ -148,17 +181,42 @@ impl HierarchyPanelWrapper {
 
         let wrapper_entity = cx.entity().downgrade();
 
-        v_flex().size_full().bg(cx.theme().sidebar).p_1().child({
+        let tree = {
             let _scope = gpui::render_stats::scope("hierarchy panel: element build");
-            self.hierarchy.render(
-                &state,
-                self.state.clone(),
-                self.mailbox.clone(),
-                wrapper_entity,
-                add_button,
-                cx,
+            self.hierarchy
+                .render(
+                    &state,
+                    self.state.clone(),
+                    self.mailbox.clone(),
+                    wrapper_entity,
+                    add_button,
+                    cx,
+                )
+                .into_any_element()
+        };
+        let muted = cx.theme().muted_foreground;
+        let search = chrome::stacked_header(cx)
+            .child(
+                TextInput::new(&self.search).small().cleanable().prefix(
+                    Icon::new(IconName::Search)
+                        .size(tokens::ICON_ROW)
+                        .text_color(muted),
+                ),
             )
-        })
+            // Asked after the tree brought its rows up to date.
+            .children(self.hierarchy.found_nothing().then(|| {
+                div()
+                    .text_xs()
+                    .text_color(muted)
+                    .child(t!("LevelEditor.Hierarchy.NoMatches").to_string())
+            }));
+
+        v_flex()
+            .size_full()
+            .bg(cx.theme().sidebar)
+            .p_1()
+            .child(search)
+            .child(div().flex_1().min_h_0().child(tree))
     }
 }
 

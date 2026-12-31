@@ -45,6 +45,36 @@ mod undo_redo_tests {
         assert!(state.scene.can_redo());
     }
 
+    /// A transform cannot shear, so an object cannot keep its shape under every
+    /// parent.
+    #[test]
+    fn a_reparent_that_changes_the_shape_says_so() {
+        for (turn, says) in [(30.0, true), (90.0, false)] {
+            let mut state = LevelEditorState::new();
+            let mut stretched = object("Stretched");
+            stretched.transform.scale = [4.0, 1.0, 1.0];
+            let mut turned = object("Turned");
+            turned.transform.rotation = [0.0, turn, 0.0];
+            let [parent, id] = [stretched, turned].map(|data| {
+                let add = SceneCommand::AddObject {
+                    data,
+                    parent_id: None,
+                };
+                execute_command(&mut state, add).affected_ids.remove(0)
+            });
+            let result = execute_command(
+                &mut state,
+                SceneCommand::ReparentObject {
+                    id,
+                    new_parent_id: Some(parent),
+                },
+            );
+            assert!(result.changed);
+            let notice = state.scene.pending_notice.take();
+            assert_eq!(notice.is_some(), says, "turned by {turn}: {notice:?}");
+        }
+    }
+
     #[test]
     fn redo_reapplies_an_undone_command() {
         let mut state = LevelEditorState::new();
@@ -411,6 +441,54 @@ mod undo_redo_tests {
         assert!(state.scene.undo());
         for id in &ids {
             assert_eq!(intensity(&state, id), 1000.0, "{id} reverted by one undo");
+        }
+    }
+
+    // Previewing: a held edit writes nothing, lists what it would change, and
+    // applying several is one undo step.
+    #[test]
+    fn held_edits_change_nothing_until_applied_and_undo_as_one_step() {
+        use crate::state::batch_preview::HeldEdit;
+        let mut state = LevelEditorState::new();
+        let ids: Vec<String> = (0..2)
+            .map(|i| add_light_object(&mut state, &format!("Lamp {i}"), true))
+            .collect();
+        crate::scene_edit::objects::select_objects(&mut state.scene.world_mut(), &ids);
+        let selection = state.scene.selected_objects();
+        let held = |prop_name: &str, value: f32| HeldEdit {
+            targets: ids.iter().map(|id| (id.clone(), 0)).collect(),
+            class_name: "LightComponent".to_string(),
+            prop_name: prop_name.to_string(),
+            display_name: prop_name.to_string(),
+            value: std::sync::Arc::new(parking_lot::Mutex::new(Box::new(value))),
+        };
+        state.batch_preview.on = true;
+        state
+            .batch_preview
+            .hold(selection.clone(), held("intensity", 5.0));
+        state
+            .batch_preview
+            .hold(selection.clone(), held("intensity", 77.0));
+        state
+            .batch_preview
+            .hold(selection.clone(), held("range", 33.0));
+        assert_eq!(state.batch_preview.held(&selection).len(), 2);
+        assert_eq!(intensity(&state, &ids[1]), 1000.0, "nothing is written yet");
+        let lines = crate::ui::properties::batch_preview::lines(&state);
+        assert!(
+            lines.contains(&"  Lamp 1: 1000.0 → 77.0".to_string()),
+            "{lines:?}"
+        );
+        assert!(state.batch_preview.held(&ids[..1]).is_empty());
+
+        crate::ui::properties::batch_preview::apply(&mut state);
+        assert!(state.batch_preview.held(&selection).is_empty());
+        for id in &ids {
+            assert_eq!(intensity(&state, id), 77.0, "{id}");
+        }
+        assert!(state.scene.undo());
+        for id in &ids {
+            assert_eq!(intensity(&state, id), 1000.0, "{id} back by one undo");
         }
     }
 
@@ -1059,6 +1137,65 @@ mod undo_redo_tests {
         };
         settle(&mut state, 3, "the display and the level's two objects");
 
+        // The level's content is read only here: no command changes it or puts
+        // anything inside it, and none leaves an undo step.
+        let member = |state: &LevelEditorState, name: &str| {
+            get_all_objects(&state.scene.world())
+                .into_iter()
+                .find(|object| object.name == name)
+                .expect("a member")
+                .id
+        };
+        let wall = member(&state, "Wall");
+        let lamp = member(&state, "Lamp");
+        let edits_before = state.scene.edit_count;
+        let refused = [
+            SceneCommand::SetName {
+                id: wall.clone(),
+                name: "Mine".into(),
+            },
+            SceneCommand::SetTransform {
+                id: wall.clone(),
+                position: Some([9.0, 9.0, 9.0]),
+                rotation: None,
+                scale: None,
+            },
+            SceneCommand::SetVisibility {
+                id: wall.clone(),
+                visible: Some(false),
+                locked: None,
+            },
+            SceneCommand::RemoveObject { id: lamp.clone() },
+            SceneCommand::DuplicateObject {
+                source_id: lamp.clone(),
+                count: 1,
+                position_offset: None,
+            },
+            SceneCommand::AddComponent {
+                id: wall.clone(),
+                class_name: "SubLevelDisplayComponent".into(),
+                value: None,
+            },
+            SceneCommand::AddObject {
+                data: object("Added"),
+                parent_id: Some(wall.clone()),
+            },
+            SceneCommand::ReparentObject {
+                id: display.clone(),
+                new_parent_id: Some(lamp.clone()),
+            },
+        ];
+        for command in refused {
+            let described = format!("{command:?}");
+            assert!(
+                !execute_command(&mut state, command).changed,
+                "{described} changed a sublevel's content"
+            );
+        }
+        assert_eq!(count(&state), 3);
+        assert_eq!(state.scene.edit_count, edits_before);
+        assert_eq!(member(&state, "Wall"), wall, "not renamed");
+
         // The shown objects are generated content: saved levels never hold them.
         let (saved, _) = crate::scene_edit::level_io::level_contents(
             &state.scene.world(),
@@ -1176,7 +1313,12 @@ mod undo_redo_tests {
                 .position
         };
 
+        state.scene.has_unsaved_changes = false;
         assert!(state.scene.record_gizmo_drag(&[(entity, before)]));
+        assert!(
+            state.scene.has_unsaved_changes,
+            "a finished drag is to be saved"
+        );
         assert_eq!(
             position(&state),
             [4.0, 0.0, 0.0],
@@ -1192,10 +1334,12 @@ mod undo_redo_tests {
             .get::<engine_backend::scene::Transform>(entity)
             .unwrap()
             .load();
+        state.scene.has_unsaved_changes = false;
         assert!(
             !state.scene.record_gizmo_drag(&[(entity, now)]),
             "a drag that ended where it started is not recorded"
         );
+        assert!(!state.scene.has_unsaved_changes);
 
         assert!(state.scene.undo());
         assert_eq!(position(&state), before.position);
@@ -1413,7 +1557,7 @@ mod undo_redo_tests {
     #[test]
     fn a_click_on_the_row_means_the_object_and_delete_then_removes_it() {
         let (mut state, id) = layer_with_a_selected_mover();
-        crate::ui::hierarchy::apply_row_selection(&mut state, &id, &Default::default());
+        crate::ui::hierarchy::apply_row_selection(&mut state, &id, &Default::default(), None);
         assert!(state.scene.sub_object_selection().is_none());
         assert_eq!(crate::ui::hierarchy::delete_selection(&mut state), 1);
         assert!(!exists(&state, &id));

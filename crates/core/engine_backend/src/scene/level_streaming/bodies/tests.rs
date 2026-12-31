@@ -72,8 +72,11 @@ fn floors_in(frames: Vec<Frame>, is_broken: bool) -> (LevelStreaming, Sender<()>
         cells: Vec::new(),
         units: Vec::new(),
         unit_of: Default::default(),
+        classes: Default::default(),
         names: Default::default(),
         gone: Default::default(),
+        far: None,
+        missing: None,
         store: None,
     };
     for n in 0..5 {
@@ -315,11 +318,14 @@ fn ground_in_a_space_of_its_own_is_awaited_where_that_is() {
         cells: Vec::new(),
         units: Vec::new(),
         unit_of: Default::default(),
+        classes: Default::default(),
         names: Default::default(),
         gone: Default::default(),
+        far: None,
+        missing: None,
         store: None,
     };
-    let grid = LevelGrid::new(&plan);
+    let grid = LevelGrid::new(&plan, None);
     let solid = Box3 {
         min: [10.0, 0.0, 0.0],
         max: [20.0, 1.0, 2.0],

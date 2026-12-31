@@ -6,6 +6,7 @@ mod command_palette_setup;
 mod construction;
 mod constructors;
 pub mod event_handlers;
+mod failed_panel;
 mod footer;
 mod language_server_footer;
 mod layout;
@@ -284,14 +285,6 @@ impl PulsarApp {
                     (Some(tab_name), file_path, Some(discord_key))
                 })
                 .unwrap_or((None, None, None));
-
-            tracing::debug!(
-                "🎮 Updating Discord presence: project={:?}, tab={:?}, file={:?}, icon={:?}",
-                project_name,
-                tab_name,
-                file_path,
-                discord_icon_key
-            );
 
             if let Some(discord) = engine_state.discord() {
                 discord.update_all_with_icon(project_name, tab_name, file_path, discord_icon_key);

@@ -17,14 +17,14 @@ use std::collections::hash_map::DefaultHasher;
 use std::hash::{Hash, Hasher};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
-use std::time::Duration;
 use ui::confirm::Confirmation;
+use ui_common::{TYPING_PAUSE, after_pause};
 
+/// The most commits filtered on every key.
+const SHORT_HISTORY: usize = 500;
 /// Height of a commit row in the graph layout / the compact layout.
 pub(crate) const GRAPH_ROW_HEIGHT: f32 = 28.0;
 pub(crate) const COMPACT_ROW_HEIGHT: f32 = 54.0;
-/// How often the working tree is re-read while the window is open.
-const POLL_INTERVAL: Duration = Duration::from_secs(4);
 
 // ── Persisted layout choice ──────────────────────────────────────────────────
 
@@ -133,6 +133,8 @@ impl GitManager {
         self.menu_rows = Rc::new(Vec::new());
         self.menu_list = ListState::default();
         self.op_error = None;
+        self.notice = None;
+        self.pending_summary = None;
         self.pending_auth = None;
         self.remote_busy = None;
         self.commit_busy = false;
@@ -180,12 +182,18 @@ impl GitManager {
     ) -> bool {
         match probe {
             Ok(RepositoryProbe::Repository(state)) => {
+                let state = *state;
                 let first_load = !matches!(self.phase, RepoPhase::Ready);
                 // The timer re-reads the repository; when nothing changed the
                 // rows built last time are still right, so nothing is rebuilt.
                 if !first_load && state == self.repo_state {
                     self.retarget_selection(force_diff, cx);
                     return false;
+                }
+                // The merge is over, here or in a terminal: so is what it asked for.
+                if self.repo_state.operation == Some(MERGE_IN_PROGRESS) && state.operation.is_none()
+                {
+                    self.notice = None;
                 }
                 let print = fingerprint(&state);
                 let history_changed = print != self.history_fingerprint;
@@ -224,21 +232,35 @@ impl GitManager {
         }
     }
 
-    /// Re-read the working tree on a timer so edits made elsewhere show up.
+    /// Re-read the repository when something in it changed, so that edits made
+    /// elsewhere show up.
     pub(crate) fn start_polling(&mut self, cx: &mut Context<Self>) {
         cx.spawn(async move |this, cx| {
+            let mut watch: Option<(PathBuf, RepositoryWatch)> = None;
             loop {
-                cx.background_executor().timer(POLL_INTERVAL).await;
-                let alive = cx.update(|cx| {
-                    this.update(cx, |gm, cx| {
-                        let idle = !gm.refreshing && gm.remote_busy.is_none() && !gm.commit_busy;
-                        if idle && !matches!(gm.phase, RepoPhase::Loading) {
-                            gm.refresh(false, cx);
-                        }
+                cx.background_executor().timer(LOOK).await;
+                // Busy is not looked at, so a change then is read afterwards.
+                let Ok(path) = this.update(cx, |gm, _| {
+                    let idle = !gm.refreshing && gm.remote_busy.is_none() && !gm.commit_busy;
+                    (idle && !matches!(gm.phase, RepoPhase::Loading))
+                        .then(|| gm.project_path.clone())
+                }) else {
+                    break;
+                };
+                let Some(path) = path else { continue };
+                let mut next = match watch.take() {
+                    Some((of, next)) if of == path => next,
+                    _ => RepositoryWatch::new(path.clone()),
+                };
+                let (next, changed) = cx
+                    .background_executor()
+                    .spawn(async move {
+                        let changed = next.changed();
+                        (next, changed)
                     })
-                    .is_ok()
-                });
-                if !alive {
+                    .await;
+                watch = Some((path, next));
+                if changed && this.update(cx, |gm, cx| gm.refresh(false, cx)).is_err() {
                     break;
                 }
             }
@@ -259,6 +281,9 @@ impl GitManager {
                     if let Err(error) = result {
                         gm.op_error = Some(format!("Initialize failed: {}", error.message()));
                     }
+                    // The re-read repaints only if the repository changed, and a
+                    // refused operation changes nothing but the message.
+                    cx.notify();
                     gm.refresh(true, cx);
                 });
             });
@@ -372,6 +397,18 @@ impl GitManager {
             return;
         }
         self.commit_filter = text;
+        // A short history is filtered as it is typed; a long one, and the
+        // reading of the rest of it, once typing pauses.
+        if self.commits.len() <= SHORT_HISTORY {
+            self.commit_filter_wait = None;
+            self.apply_commit_filter(cx);
+        } else {
+            self.commit_filter_wait =
+                Some(after_pause(TYPING_PAUSE, cx, Self::apply_commit_filter));
+        }
+    }
+
+    fn apply_commit_filter(&mut self, cx: &mut Context<Self>) {
         self.rebuild_commit_matches();
         // A filter searches the whole history, not only the pages read so far.
         if self.commit_matches.is_some() {
@@ -907,6 +944,9 @@ impl GitManager {
                     if let Err(error) = &result {
                         gm.op_error = Some(format!("{} failed: {}", what, error.message()));
                     }
+                    // The re-read repaints only if the repository changed, and a
+                    // refused operation changes nothing but the message.
+                    cx.notify();
                     gm.refresh(true, cx);
                 });
             });
@@ -944,12 +984,12 @@ impl GitManager {
         let (title, message, ok) = match loss {
             DiscardLoss::File => (
                 t!("Discard.File.Title"),
-                t!("Discard.File.Message", path = path),
+                t!("Discard.File.Message", path = &path),
                 t!("Discard.File.Ok"),
             ),
             DiscardLoss::Edits => (
                 t!("Discard.Edits.Title"),
-                t!("Discard.Edits.Message", path = path),
+                t!("Discard.Edits.Message", path = &path),
                 t!("Discard.Edits.Ok"),
             ),
         };
@@ -1089,6 +1129,9 @@ impl GitManager {
                     if let Err(error) = &result {
                         gm.op_error = Some(format!("Switch failed: {}", error.message()));
                     }
+                    // The re-read repaints only if the repository changed, and a
+                    // refused operation changes nothing but the message.
+                    cx.notify();
                     gm.refresh(true, cx);
                 });
             });
@@ -1104,6 +1147,211 @@ impl GitManager {
             move |repo| history::create_branch(repo, &name),
             cx,
         );
+    }
+
+    // ── Merging ──────────────────────────────────────────────────────────
+
+    pub(crate) fn request_merge(
+        &mut self,
+        branch: String,
+        remote: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_branch_menu(cx);
+        let into = self.repo_state.current_branch.clone();
+        let what =
+            Confirmation::new(t!("Merge.Ask.Title", branch = &branch, into = &into).to_string())
+                .message(t!("Merge.Ask.Message").to_string())
+                .ok_text(t!("Merge.Ask.Ok").to_string());
+        self.confirm.ask(what, window, cx, move |this, _, cx| {
+            this.merge(branch, remote, cx)
+        });
+        cx.notify();
+    }
+
+    fn merge(&mut self, branch: String, remote: bool, cx: &mut Context<Self>) {
+        self.op_error = None;
+        self.notice = None;
+        let into = self.repo_state.current_branch.clone();
+        let kind = if remote {
+            git2::BranchType::Remote
+        } else {
+            git2::BranchType::Local
+        };
+        let path = self.project_path.clone();
+        cx.notify();
+        cx.spawn(async move |this, cx| {
+            let name = branch.clone();
+            let result = cx
+                .background_executor()
+                .spawn(async move { merge_branch(&path, &name, kind) })
+                .await;
+            cx.update(|cx| {
+                let _ = this.update(cx, |gm, cx| {
+                    match result {
+                        Ok(MergeOutcome::UpToDate) => {
+                            gm.notice = Some(
+                                t!("Merge.UpToDate", branch = &branch, into = &into).to_string(),
+                            );
+                        }
+                        Ok(MergeOutcome::FastForwarded | MergeOutcome::Merged) => {
+                            gm.notice =
+                                Some(t!("Merge.Done", branch = &branch, into = &into).to_string());
+                        }
+                        Ok(MergeOutcome::Conflicts(_)) => {
+                            gm.notice = Some(t!("Merge.Conflicts").to_string());
+                            gm.pending_summary = Some(merge_message(&branch, &into));
+                        }
+                        Err(error) => {
+                            gm.op_error = Some(format!("Merge failed: {}", error.message()));
+                        }
+                    }
+                    // The re-read repaints only if the repository changed, and a
+                    // refused operation changes nothing but the message.
+                    cx.notify();
+                    gm.refresh(true, cx);
+                });
+            });
+        })
+        .detach();
+    }
+
+    pub(crate) fn request_abort_merge(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let what = Confirmation::new(t!("Abort.Title").to_string())
+            .message(t!("Abort.Message").to_string())
+            .ok_text(t!("Abort.Ok").to_string())
+            .danger();
+        self.confirm.ask(what, window, cx, |this, _, cx| {
+            this.notice = None;
+            this.clear_commit_inputs = true;
+            this.run_blocking("Abort merge", abort_merge, cx);
+        });
+        cx.notify();
+    }
+
+    pub(crate) fn request_take_side(
+        &mut self,
+        conflict: &Conflict,
+        side: ConflictSide,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let (title, kept) = match side {
+            ConflictSide::Ours => (t!("Take.Ours.Title"), conflict.in_ours),
+            ConflictSide::Theirs => (t!("Take.Theirs.Title"), conflict.in_theirs),
+        };
+        let path = conflict.path.clone();
+        let message = if kept {
+            t!("Take.Message", path = &path)
+        } else {
+            t!("Take.Delete.Message", path = &path)
+        };
+        let what = Confirmation::new(title.to_string())
+            .message(message.to_string())
+            .ok_text(t!("Take.Ok").to_string())
+            .danger();
+        self.confirm.ask(what, window, cx, move |this, _, cx| {
+            this.run_blocking(
+                "Resolve",
+                move |repo| resolve_conflict(repo, &path, side),
+                cx,
+            );
+        });
+        cx.notify();
+    }
+
+    /// Stage a file the user settled by hand, asking when markers are left.
+    pub(crate) fn request_mark_resolved(
+        &mut self,
+        conflict: &Conflict,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let path = conflict.path.clone();
+        if conflict.binary || !has_conflict_markers(&self.project_path, &path) {
+            self.stage_file(path, cx);
+            return;
+        }
+        let what = Confirmation::new(t!("Markers.Title").to_string())
+            .message(t!("Markers.Message", path = &path).to_string())
+            .ok_text(t!("Markers.Ok").to_string())
+            .danger();
+        self.confirm.ask(what, window, cx, move |this, _, cx| {
+            this.stage_file(path, cx)
+        });
+        cx.notify();
+    }
+
+    // ── Stashes ──────────────────────────────────────────────────────────
+
+    /// Stash every change, named after the commit summary if one is typed.
+    pub(crate) fn stash(&mut self, cx: &mut Context<Self>) {
+        let message = self.commit_message_input.read(cx).text().to_string();
+        self.op_error = None;
+        self.run_blocking("Stash", move |repo| stash_changes(repo, &message), cx);
+    }
+
+    pub(crate) fn restore_stash(&mut self, id: String, cx: &mut Context<Self>) {
+        self.op_error = None;
+        self.run_blocking("Restore", move |repo| restore_stash(repo, &id), cx);
+    }
+
+    pub(crate) fn request_drop_stash(
+        &mut self,
+        stash: &Stash,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let what = Confirmation::new(t!("DeleteStash.Title").to_string())
+            .message(t!("DeleteStash.Message", message = &stash.message).to_string())
+            .ok_text(t!("DeleteStash.Ok").to_string())
+            .danger();
+        let id = stash.id.clone();
+        self.confirm.ask(what, window, cx, move |this, _, cx| {
+            this.run_blocking("Delete stash", move |repo| drop_stash(repo, &id), cx);
+        });
+        cx.notify();
+    }
+
+    // ── Deleting branches ────────────────────────────────────────────────
+
+    pub(crate) fn request_delete_branch(
+        &mut self,
+        name: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.close_branch_menu(cx);
+        let loss = match branch_loss(&self.project_path, &name) {
+            Ok(loss) => loss,
+            Err(error) => {
+                self.op_error = Some(format!("Delete branch failed: {}", error.message()));
+                cx.notify();
+                return;
+            }
+        };
+        let message = if loss.unique_commits == 0 {
+            t!("DeleteBranch.Kept")
+        } else {
+            t!(
+                "DeleteBranch.Lost",
+                count = loss.unique_commits,
+                tip = format!("{:.7}", loss.tip)
+            )
+        };
+        let what = Confirmation::new(t!("DeleteBranch.Title", branch = &name).to_string())
+            .message(message.to_string())
+            .ok_text(t!("DeleteBranch.Ok").to_string())
+            .danger();
+        self.confirm.ask(what, window, cx, move |this, _, cx| {
+            this.run_blocking(
+                "Delete branch",
+                move |repo| delete_branch(repo, &name, loss.tip),
+                cx,
+            );
+        });
+        cx.notify();
     }
 
     // ── Remote operations ────────────────────────────────────────────────
@@ -1185,6 +1433,9 @@ impl GitManager {
                                 Some(format!("{} failed: {}", op.label(), error.message()));
                         }
                     }
+                    // The re-read repaints only if the repository changed, and a
+                    // refused operation changes nothing but the message.
+                    cx.notify();
                     gm.refresh(true, cx);
                 });
             });
@@ -1192,8 +1443,104 @@ impl GitManager {
         .detach();
     }
 
+    pub(crate) fn dismiss_notice(&mut self, cx: &mut Context<Self>) {
+        self.notice = None;
+        cx.notify();
+    }
+
     pub(crate) fn dismiss_error(&mut self, cx: &mut Context<Self>) {
         self.op_error = None;
         cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::GitManager;
+    use crate::git_operations::test_support::{commit, repository, write};
+    use crate::git_operations::{ConflictSide, commit_staged_changes, resolve_conflict};
+    // Not `super::*`: its `gpui::*` would shadow the built-in `#[test]`.
+    use gpui::{
+        AppContext as _, Context, Entity, IntoElement, Render, TestAppContext, VisualTestContext,
+        Window, div,
+    };
+    use std::cell::RefCell;
+    use std::path::Path;
+    use std::rc::Rc;
+
+    struct Window_;
+
+    impl Render for Window_ {
+        fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
+            div()
+        }
+    }
+
+    fn manager<'a>(
+        path: &Path,
+        cx: &'a mut TestAppContext,
+    ) -> (Entity<GitManager>, &'a mut VisualTestContext) {
+        cx.update(ui::init);
+        let (_, cx) = cx.add_window_view(|_, _| Window_);
+        let manager =
+            cx.update(|window, cx| cx.new(|cx| GitManager::new(path.to_path_buf(), window, cx)));
+        cx.run_until_parked();
+        (manager, cx)
+    }
+
+    /// A branch `other` whose change to `a.txt` conflicts with the current one.
+    fn diverged() -> tempfile::TempDir {
+        let dir = repository();
+        let repo = git2::Repository::open(dir.path()).expect("open");
+        let base = repo.head().expect("head").peel_to_commit().expect("commit");
+        let main = repo.head().expect("head").name().expect("name").to_string();
+        repo.branch("other", &base, false).expect("branch");
+        repo.set_head("refs/heads/other").expect("switch");
+        commit(dir.path(), "a.txt", b"theirs\n");
+        repo.set_head(&main).expect("switch back");
+        repo.checkout_head(Some(git2::build::CheckoutBuilder::new().force()))
+            .expect("checkout");
+        commit(dir.path(), "a.txt", b"ours\n");
+        dir
+    }
+
+    #[gpui::test]
+    fn a_refused_merge_shows_why(cx: &mut TestAppContext) {
+        let dir = diverged();
+        write(dir.path(), "a.txt", b"not committed\n");
+        let (manager, cx) = manager(dir.path(), cx);
+        let repainted = Rc::new(RefCell::new(None));
+        cx.update(|_, cx| {
+            let repainted = repainted.clone();
+            cx.observe(&manager, move |manager, cx| {
+                *repainted.borrow_mut() = manager.read(cx).op_error.clone();
+            })
+            .detach();
+        });
+
+        manager.update(cx, |manager, cx| manager.merge("other".into(), false, cx));
+        cx.run_until_parked();
+
+        let shown = repainted
+            .borrow()
+            .clone()
+            .expect("a repaint with the error");
+        assert!(shown.contains("Commit or stash"), "{shown}");
+    }
+
+    #[gpui::test]
+    fn the_conflict_banner_goes_when_the_merge_is_completed(cx: &mut TestAppContext) {
+        let dir = diverged();
+        let (manager, cx) = manager(dir.path(), cx);
+        manager.update(cx, |manager, cx| manager.merge("other".into(), false, cx));
+        cx.run_until_parked();
+        manager.update(cx, |manager, _| assert!(manager.notice.is_some()));
+
+        resolve_conflict(dir.path(), "a.txt", ConflictSide::Ours).expect("resolve");
+        commit_staged_changes(dir.path(), "Merge branch 'other'").expect("commit");
+        manager.update(cx, |manager, cx| manager.refresh(true, cx));
+        cx.run_until_parked();
+
+        manager.update(cx, |manager, _| assert_eq!(manager.notice, None));
     }
 }

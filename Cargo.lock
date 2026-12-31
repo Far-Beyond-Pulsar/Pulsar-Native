@@ -204,8 +204,11 @@ dependencies = [
  "agent_chat_core",
  "anyhow",
  "reqwest",
+ "rustls",
  "serde_json",
+ "tokio",
  "tracing",
+ "wiremock",
 ]
 
 [[package]]
@@ -232,7 +235,6 @@ dependencies = [
  "agent_chat_core",
  "anyhow",
  "reqwest",
- "serde",
  "serde_json",
  "tracing",
 ]
@@ -254,7 +256,6 @@ dependencies = [
  "agent_chat_core",
  "anyhow",
  "reqwest",
- "serde",
  "serde_json",
  "tracing",
 ]
@@ -266,8 +267,11 @@ dependencies = [
  "agent_chat_core",
  "anyhow",
  "reqwest",
+ "rustls",
  "serde_json",
+ "tokio",
  "tracing",
+ "wiremock",
 ]
 
 [[package]]
@@ -351,15 +355,6 @@ dependencies = [
  "unicode-width 0.1.14",
  "vte",
  "windows-sys 0.59.0",
-]
-
-[[package]]
-name = "aligned-vec"
-version = "0.6.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "dc890384c8602f339876ded803c97ad529f3842aba97f6392b3dba0dd171769b"
-dependencies = [
- "equator",
 ]
 
 [[package]]
@@ -458,6 +453,7 @@ dependencies = [
  "glam 0.33.12",
  "helio_component",
  "profiling_api",
+ "pulsar_class",
  "pulsar_events",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -680,6 +676,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "assert-json-diff"
+version = "2.0.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47e4f2b81832e72834d7518d8487a0396a28cc408186a2e8854c0f98011faf12"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "assert_type_match"
 version = "0.1.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -743,7 +749,6 @@ dependencies = [
 name = "asset_viewer_plugin"
 version = "0.1.1"
 dependencies = [
- "anyhow",
  "asset_export",
  "asset_import",
  "bytemuck",
@@ -759,16 +764,12 @@ dependencies = [
  "log",
  "materials_component",
  "meshes_component",
- "parking_lot",
  "plugin_editor_api",
  "plugin_manager",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "psgc",
  "pulsar_plugins",
  "rust-i18n",
- "rust-i18n-macro",
- "rust-i18n-support",
- "serde",
  "serde_json",
  "smol",
  "solid-fbx",
@@ -1156,6 +1157,7 @@ dependencies = [
  "tempfile",
  "ui",
  "ui_shell",
+ "ui_types_common",
  "wgpu",
 ]
 
@@ -1574,12 +1576,27 @@ dependencies = [
 
 [[package]]
 name = "bit-set"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "08807e080ed7f9d5433fa9b275196cfc35414f66a0c79d864dc51a0d825231a3"
+dependencies = [
+ "bit-vec 0.8.0",
+]
+
+[[package]]
+name = "bit-set"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "56d87354e4229f54a44f7bf2435906a4656dba36026ab6eaca629a2c436a691c"
 dependencies = [
  "bit-vec 0.10.2",
 ]
+
+[[package]]
+name = "bit-vec"
+version = "0.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "5e764a1d40d510daf35e07be9eb06e75770908c27d411ee6c92109c9840eaaf7"
 
 [[package]]
 name = "bit-vec"
@@ -1701,9 +1718,11 @@ dependencies = [
  "graphy-blueprint",
  "pulsar_reflection",
  "pulsar_script_math",
+ "pulsar_script_runtime",
  "pulsar_script_vm",
  "scenedb_api",
  "serde_json",
+ "ui_types_common",
 ]
 
 [[package]]
@@ -1750,6 +1769,7 @@ dependencies = [
  "serde_json",
  "smol",
  "syn 2.0.119",
+ "tempfile",
  "tool_registry",
  "tool_registry_macros",
  "tracing",
@@ -1761,147 +1781,6 @@ dependencies = [
  "uuid",
  "wgpu",
  "windows 0.62.2",
-]
-
-[[package]]
-name = "boa_ast"
-version = "0.21.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6339a700715bda376f5ea65c76e8fe8fc880930d8b0638cea68e7f3da6538e0a"
-dependencies = [
- "bitflags 2.13.3",
- "boa_interner",
- "boa_macros",
- "boa_string",
- "indexmap",
- "num-bigint 0.4.8",
- "rustc-hash 2.1.5",
-]
-
-[[package]]
-name = "boa_engine"
-version = "0.21.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1521be326f8a5c8887e95d4ce7f002917a002a23f7b93b9a6a2bf50ed4157824"
-dependencies = [
- "aligned-vec",
- "arrayvec",
- "bitflags 2.13.3",
- "boa_ast",
- "boa_gc",
- "boa_interner",
- "boa_macros",
- "boa_parser",
- "boa_string",
- "bytemuck",
- "cfg-if 1.0.5",
- "cow-utils",
- "dashmap",
- "dynify",
- "fast-float2",
- "float16",
- "futures-channel",
- "futures-concurrency",
- "futures-lite",
- "hashbrown 0.16.1",
- "icu_normalizer",
- "indexmap",
- "intrusive-collections",
- "itertools 0.14.0",
- "num-bigint 0.4.8",
- "num-integer",
- "num-traits",
- "num_enum",
- "paste",
- "portable-atomic",
- "rand 0.9.5",
- "regress",
- "rustc-hash 2.1.5",
- "ryu-js",
- "serde",
- "serde_json",
- "small_btree",
- "static_assertions",
- "tag_ptr",
- "tap",
- "thin-vec",
- "thiserror 2.0.27",
- "time",
- "xsum",
-]
-
-[[package]]
-name = "boa_gc"
-version = "0.21.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "17323a98cf2e631afacf1a6d659c1212c48a68bacfa85afab0a66ade80582e51"
-dependencies = [
- "boa_macros",
- "boa_string",
- "hashbrown 0.16.1",
- "thin-vec",
-]
-
-[[package]]
-name = "boa_interner"
-version = "0.21.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "20510b8b02bcde9b0a01cf34c0c308c56156503d1d91cdab4c8cfbd292b747ea"
-dependencies = [
- "boa_gc",
- "boa_macros",
- "hashbrown 0.16.1",
- "indexmap",
- "once_cell",
- "phf 0.13.1",
- "rustc-hash 2.1.5",
- "static_assertions",
-]
-
-[[package]]
-name = "boa_macros"
-version = "0.21.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5822cb4f146d243060e588bc5a5f2e709683fdad3d7111f42c48e6b5c921d23d"
-dependencies = [
- "cfg-if 1.0.5",
- "cow-utils",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
- "synstructure",
-]
-
-[[package]]
-name = "boa_parser"
-version = "0.21.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "35bd957fa9fa93e3a001a8aba5a5cd40c2bbfde486378be4c4b472fd304aaddb"
-dependencies = [
- "bitflags 2.13.3",
- "boa_ast",
- "boa_interner",
- "boa_macros",
- "fast-float2",
- "icu_properties",
- "num-bigint 0.4.8",
- "num-traits",
- "regress",
- "rustc-hash 2.1.5",
-]
-
-[[package]]
-name = "boa_string"
-version = "0.21.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ca2da1d7f4a76fd9040788a122f0d807910800a7b86f5952e9244848c36511de"
-dependencies = [
- "fast-float2",
- "itoa",
- "paste",
- "rustc-hash 2.1.5",
- "ryu-js",
- "static_assertions",
 ]
 
 [[package]]
@@ -2092,6 +1971,8 @@ dependencies = [
  "engine_backend",
  "engine_class_derive",
  "glam 0.33.12",
+ "helio_component",
+ "physics_api",
  "pulsar_events",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -2110,6 +1991,8 @@ dependencies = [
  "camera_rigs_component",
  "engine_backend",
  "glam 0.33.12",
+ "helio_component",
+ "physics_api",
  "plugin_editor_api",
  "pulsar_events",
  "pulsar_plugins",
@@ -2258,8 +2141,10 @@ dependencies = [
  "helio_component",
  "physics_api",
  "plugin_editor_api",
+ "pulsar_events",
  "pulsar_plugins",
  "pulsar_reflection",
+ "pulsar_solids",
  "pulsar_world_registry",
  "rust-i18n",
  "scenedb_api",
@@ -3430,6 +3315,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "deadpool"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0be2b1d1d6ec8d846f05e137292d0b89133caf95ef33695424c09568bdd39b1b"
+dependencies = [
+ "deadpool-runtime",
+ "lazy_static",
+ "num_cpus",
+ "tokio",
+]
+
+[[package]]
+name = "deadpool-runtime"
+version = "0.1.4"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "092966b41edc516079bdf31ec78a2e0588d1d0c08f78b91d8307215928642b2b"
+
+[[package]]
 name = "decals-examples"
 version = "0.1.0"
 dependencies = [
@@ -3468,9 +3371,11 @@ name = "decals_component"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "engine_backend",
  "engine_class_derive",
  "engine_state",
  "glam 0.33.12",
+ "helio",
  "helio-feature-api",
  "helio-pass-decal",
  "helio-scene-join",
@@ -3494,6 +3399,7 @@ dependencies = [
  "engine_backend",
  "engine_state",
  "glam 0.33.12",
+ "gpui-ce",
  "helio",
  "helio-core",
  "helio-feature-api",
@@ -3512,6 +3418,8 @@ dependencies = [
  "scenedb_api",
  "serde_json",
  "tempfile",
+ "ui",
+ "ui_level_editor",
  "wgpu",
 ]
 
@@ -3823,26 +3731,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d0881ea181b1df73ff77ffaaf9c7544ecc11e82fba9b5f27b262a3c73a332555"
 
 [[package]]
-name = "dynify"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "81acb15628a3e22358bf73de5e7e62360b8a777dbcb5fc9ac7dfa9ae73723747"
-dependencies = [
- "dynify-macros",
-]
-
-[[package]]
-name = "dynify-macros"
-version = "0.1.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1ec431cd708430d5029356535259c5d645d60edd3d39c54e5eea9782d46caa7d"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "ebur128"
 version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -3923,11 +3811,8 @@ dependencies = [
  "anyhow",
  "editor_task_queue",
  "engine_fs",
- "engine_state",
- "futures",
  "gpui-ce",
  "log",
- "open",
  "parking_lot",
  "plugin_editor_api",
  "plugin_manager",
@@ -3939,7 +3824,6 @@ dependencies = [
  "tracing",
  "ui",
  "ui_common",
- "ui_types_common",
  "uuid",
 ]
 
@@ -3979,12 +3863,9 @@ dependencies = [
  "pulsar_shell",
  "rust-i18n",
  "rustix 0.38.44",
- "serde_json",
- "smol",
  "tracing",
  "ui",
  "ui_shell",
- "which 8.0.7",
 ]
 
 [[package]]
@@ -4230,6 +4111,7 @@ dependencies = [
  "anyhow",
  "async-trait",
  "base64 0.23.1",
+ "directories",
  "editor_task_queue",
  "futures",
  "ignore",
@@ -4274,12 +4156,15 @@ dependencies = [
  "pulsar_settings",
  "rust-discord-activity",
  "serde",
+ "serde_json",
  "smol",
+ "tempfile",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "ui_types_common",
  "uuid",
  "wgpu",
+ "windows 0.62.2",
 ]
 
 [[package]]
@@ -4431,26 +4316,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "773fa9c96dd0dbef887e39d0ed6177f141cce4d68e6041df77570aa3702dfa13"
 
 [[package]]
-name = "equator"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "4711b213838dfee0117e3be6ac926007d7f433d7bbe33595975d4190cb07e6fc"
-dependencies = [
- "equator-macro",
-]
-
-[[package]]
-name = "equator-macro"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "44f23cf4b44bfce11a86ace86f8a73ffdec849c9fd00a386a53d278bd9e81fb3"
-dependencies = [
- "proc-macro2",
- "quote",
- "syn 2.0.119",
-]
-
-[[package]]
 name = "equivalent"
 version = "1.0.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4573,10 +4438,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7360491ce676a36bf9bb3c56c1aa791658183a54d2744120f27285738d90465a"
 
 [[package]]
-name = "fast-float2"
-version = "0.2.4"
+name = "fancy-regex"
+version = "0.20.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c6e8948ce679d00a02a94739ea185595dca7118ed04feb991127e443bd3d761f"
+checksum = "0a2e16b9a584b602f1e0e5e22c30ca0906786088c27500653e432d086def8b53"
+dependencies = [
+ "bit-set 0.8.0",
+ "regex-automata",
+ "regex-syntax",
+]
 
 [[package]]
 name = "fastbloom"
@@ -4730,16 +4600,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8ce81f49ae8a0482e4c55ea62ebbd7e5a686af544c00b9d090bba3ff9be97b3d"
 
 [[package]]
-name = "float16"
-version = "0.1.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a9442b5e9a7997eace4990debae01c1b69a1a601b9eeef7fada6c3f3edeff4a1"
-dependencies = [
- "cfg-if 1.0.5",
- "rustc_version",
-]
-
-[[package]]
 name = "float_next_after"
 version = "1.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -4776,6 +4636,7 @@ dependencies = [
  "pulsar_class",
  "pulsar_component_lifecycle",
  "pulsar_events",
+ "pulsar_findings",
  "pulsar_gravity",
  "pulsar_liquids",
  "pulsar_reflection",
@@ -4794,21 +4655,27 @@ dependencies = [
 name = "fluids_editor"
 version = "0.1.0"
 dependencies = [
+ "engine_backend",
  "engine_class_derive",
  "engine_fs",
  "fluids_component",
+ "glam 0.33.12",
  "gpui-ce",
  "plugin_editor_api",
  "plugin_manager",
+ "pulsar_gravity",
  "pulsar_reflection",
+ "pulsar_solids",
  "pulsar_world_registry",
  "rust-i18n",
+ "scenedb_api",
  "serde",
  "serde_json",
  "tempfile",
  "tracing",
  "ui",
  "ui_common",
+ "ui_level_editor",
 ]
 
 [[package]]
@@ -4879,11 +4746,9 @@ checksum = "3f9eec918d3f24069decb9af1554cad7c880e2da24a9afd88aca000531ab82c1"
 name = "fog-examples"
 version = "0.1.0"
 dependencies = [
- "bytemuck",
  "env_logger",
  "glam 0.33.12",
  "helio",
- "helio-components",
  "helio-core",
  "helio-feature-api",
  "helio-light-api",
@@ -4891,20 +4756,15 @@ dependencies = [
  "helio-mats",
  "helio-mesh-api",
  "helio-mesh-host",
- "helio-pass-forward-lit",
  "helio-pass-gi",
- "helio-pass-object-batch",
  "helio-pass-post-volumes",
  "helio-pass-ray-fog",
- "helio-pass-shadow-matrix",
  "helio-pass-sky",
  "helio-pass-volumetric-fog",
  "helio-presets",
  "image",
  "log",
- "pollster 0.4.0",
- "pulsar_reflection",
- "pulsar_scenedb_derive",
+ "pollster 1.0.3",
  "scenedb-inspector-agent",
  "scenedb_api",
  "wgpu",
@@ -4971,7 +4831,7 @@ dependencies = [
  "helio-presets",
  "helio-scene-join",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_plugins",
  "pulsar_scene_model",
  "pulsar_settings",
@@ -5001,7 +4861,6 @@ dependencies = [
  "env_logger",
  "glam 0.33.12",
  "helio",
- "helio-components",
  "helio-feature-api",
  "helio-light-api",
  "helio-light-host",
@@ -5010,14 +4869,11 @@ dependencies = [
  "helio-mesh-host",
  "helio-pass-foliage-gbuffer",
  "helio-pass-foliage-place",
- "helio-pass-forward-lit",
  "helio-pass-gi",
  "helio-pass-sky",
  "helio-presets",
  "log",
- "pollster 0.4.0",
- "pulsar_reflection",
- "pulsar_scenedb_derive",
+ "pollster 1.0.3",
  "scenedb-inspector-agent",
  "scenedb_api",
  "wgpu",
@@ -5029,6 +4885,7 @@ name = "foliage_component"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "editor_task_queue",
  "engine_backend",
  "engine_class_derive",
  "engine_fs",
@@ -5045,6 +4902,7 @@ dependencies = [
  "helio-scene-join",
  "helio-tasks",
  "helio_component",
+ "profiling_api",
  "pulsar_air",
  "pulsar_component_lifecycle",
  "pulsar_findings",
@@ -5071,11 +4929,9 @@ dependencies = [
  "gpui-ce",
  "helio-foliage-api",
  "meshes_component",
- "parking_lot",
  "pulsar_scene_model",
  "rust-i18n",
  "scenedb_api",
- "serde",
  "serde_json",
  "splines_api",
  "tracing",
@@ -5088,6 +4944,7 @@ dependencies = [
 name = "foliage_plugin"
 version = "0.1.1"
 dependencies = [
+ "asset_preparation",
  "bytemuck",
  "engine_backend",
  "engine_state",
@@ -5105,7 +4962,7 @@ dependencies = [
  "helio-scene-join",
  "helio_component",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_air",
  "pulsar_class",
  "pulsar_content",
@@ -5456,6 +5313,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "gen-lsp-types"
+version = "0.11.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b64887ac3a8083427ae935a7296db876871582cd57eac077564f8bc18fa49116"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "generational-arena"
 version = "0.2.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -5557,10 +5424,8 @@ dependencies = [
  "plugin_manager",
  "pulsar_findings",
  "pulsar_scene_model",
- "pulsar_world_registry",
  "rust-i18n",
  "scenedb_api",
- "serde",
  "serde_json",
  "splines_api",
  "tool_registry",
@@ -5594,7 +5459,6 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_plugins",
- "pulsar_scene_model",
  "pulsar_world_registry",
  "scenedb_api",
  "ui_level_editor",
@@ -5679,7 +5543,6 @@ dependencies = [
  "helio-mesh-api",
  "helio-mesh-host",
  "helio-pass-debug-overlay",
- "helio-pass-forward-lit",
  "helio-pass-gi",
  "helio-pass-perf-overlay",
  "helio-pass-reference",
@@ -5690,8 +5553,7 @@ dependencies = [
  "image",
  "log",
  "meshes-examples",
- "pollster 0.4.0",
- "pulsar_reflection",
+ "pollster 1.0.3",
  "scenedb-inspector-agent",
  "scenedb_api",
  "wgpu",
@@ -5710,7 +5572,7 @@ dependencies = [
  "helio-pass-gi",
  "helio-presets",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_plugins",
  "pulsar_settings",
  "scenedb_api",
@@ -5769,9 +5631,9 @@ checksum = "e629b9b98ef3dd8afe6ca2bd0f89306cec16d43d907889945bc5d6687f2f13c7"
 
 [[package]]
 name = "git2"
-version = "0.21.0"
+version = "0.22.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ddddbf932745a6be37109b6112d3ee09696106f848449069d3a57bba937ab82e"
+checksum = "c497be5cd0f0d090cea6eb2dfc4a241900a884379509ab78d7cca2a30f5b8150"
 dependencies = [
  "bitflags 2.13.3",
  "libc",
@@ -6011,13 +5873,13 @@ dependencies = [
  "parking_lot",
  "pathfinder_geometry",
  "pin-project",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "postage",
  "profiling",
  "rand 0.10.5",
  "raw-window-handle",
  "resvg",
- "rfd",
+ "rfd 0.18.0",
  "schemars",
  "seahash",
  "serde",
@@ -6312,9 +6174,6 @@ name = "hashbrown"
 version = "0.14.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e5274423e17b7c9fc20b6e7e208532f9b19825d82dfd615708b70edd83df41f1"
-dependencies = [
- "ahash",
-]
 
 [[package]]
 name = "hashbrown"
@@ -6353,20 +6212,20 @@ dependencies = [
 
 [[package]]
 name = "hashlink"
-version = "0.9.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "6ba4ff7128dee98c7dc9794b6a411377e1404dba1c97deb8d1a55297bd25d8af"
-dependencies = [
- "hashbrown 0.14.5",
-]
-
-[[package]]
-name = "hashlink"
 version = "0.11.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "824e001ac4f3012dd16a264bec811403a67ca9deb6c102fc5049b32c4574b35f"
 dependencies = [
  "hashbrown 0.16.1",
+]
+
+[[package]]
+name = "hashlink"
+version = "0.12.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8fe4badf6aa94b0c8888a01da97c6c5b5757556ca683880f3bc77ff3ca3d2aae"
+dependencies = [
+ "hashbrown 0.17.1",
 ]
 
 [[package]]
@@ -6445,7 +6304,7 @@ dependencies = [
  "image",
  "log",
  "openxr",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "quark",
  "scenedb_api",
@@ -6635,7 +6494,7 @@ dependencies = [
  "log",
  "naga",
  "notify",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "profiling_api",
  "scenedb_api",
  "smallvec",
@@ -6670,6 +6529,7 @@ dependencies = [
  "helio-components",
  "helio-core",
  "helio-mesh-api",
+ "naga",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -6764,7 +6624,7 @@ dependencies = [
  "lights_ltc_gen",
  "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "rustc-hash 2.1.5",
@@ -6790,7 +6650,7 @@ dependencies = [
  "helio-pass-shadow-matrix",
  "helio-pass-tsr",
  "helio-presets",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb_api",
  "wgpu",
 ]
@@ -6817,7 +6677,7 @@ dependencies = [
  "image",
  "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "pulsar_settings",
@@ -6909,7 +6769,7 @@ dependencies = [
  "helio-portal-api",
  "image",
  "log",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -6943,8 +6803,7 @@ dependencies = [
  "helio-mesh-api",
  "helio-settings",
  "naga",
- "pollster 0.4.0",
- "scenedb_api",
+ "pollster 1.0.3",
  "tracing",
  "wgpu",
 ]
@@ -6963,6 +6822,7 @@ dependencies = [
  "helio-light-api",
  "helio-mats",
  "helio-mesh-api",
+ "helio-portal-api",
  "helio-scene-join",
  "helio-settings",
  "naga",
@@ -7018,7 +6878,7 @@ dependencies = [
  "helio-feature-api",
  "helio-frame-api",
  "helio-light-api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -7078,7 +6938,7 @@ dependencies = [
  "helio-pass-lens",
  "helio-portal-api",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -7098,7 +6958,6 @@ dependencies = [
  "helio-portal-api",
  "log",
  "naga",
- "scenedb_api",
  "wgpu",
 ]
 
@@ -7118,9 +6977,7 @@ dependencies = [
  "helio-settings",
  "log",
  "naga",
- "pollster 0.4.0",
- "pulsar_reflection",
- "scenedb_api",
+ "pollster 1.0.3",
  "serde_json",
  "wgpu",
 ]
@@ -7207,7 +7064,7 @@ dependencies = [
  "helio-vg-format",
  "helio-vg-stream",
  "log",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb_api",
  "wgpu",
 ]
@@ -7277,9 +7134,11 @@ name = "helio-pass-indirect-dispatch"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam 0.33.12",
  "helio-core",
  "helio-mesh-api",
  "naga",
+ "pollster 0.4.0",
  "wgpu",
 ]
 
@@ -7298,6 +7157,7 @@ dependencies = [
  "helio-pass-gbuffer",
  "helio-pass-vg-cull",
  "helio-pass-vg-shade",
+ "helio-scene-join",
  "log",
  "naga",
  "pollster 0.4.0",
@@ -7319,7 +7179,7 @@ dependencies = [
  "helio-scene-join",
  "helio-settings",
  "helio-tasks",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -7338,8 +7198,7 @@ dependencies = [
  "helio-light-api",
  "helio-scene-join",
  "log",
- "pollster 0.4.0",
- "scenedb_api",
+ "pollster 1.0.3",
  "view-icons-api",
  "wgpu",
 ]
@@ -7361,7 +7220,7 @@ dependencies = [
  "helio-mesh-host",
  "helio-presets",
  "log",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb_api",
  "wgpu",
 ]
@@ -7378,7 +7237,7 @@ dependencies = [
  "helio-light-api",
  "helio-pass-light-tree",
  "helio-pass-reference",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb_api",
  "wgpu",
 ]
@@ -7406,8 +7265,7 @@ dependencies = [
  "helio-frame-api",
  "helio-loose-ground-api",
  "naga",
- "pollster 0.4.0",
- "profiling_api",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -7423,7 +7281,7 @@ dependencies = [
  "helio-settings",
  "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb_api",
  "wgpu",
 ]
@@ -7483,8 +7341,7 @@ dependencies = [
  "nf_liquid",
  "nf_solver",
  "png",
- "pollster 0.4.0",
- "pulsar_reflection",
+ "pollster 1.0.3",
  "scenedb_api",
  "tracing",
  "wgpu",
@@ -7599,7 +7456,7 @@ dependencies = [
  "helio-pass-postprocess",
  "helio-scene-join",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -7630,7 +7487,7 @@ dependencies = [
  "helio-frame-api",
  "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -7650,7 +7507,7 @@ dependencies = [
  "helio-scene-join",
  "helio-settings",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -7734,8 +7591,7 @@ dependencies = [
  "helio-light-api",
  "log",
  "naga",
- "pollster 0.4.0",
- "scenedb_api",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -7770,7 +7626,7 @@ dependencies = [
  "helio-tasks",
  "image",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -7809,9 +7665,8 @@ dependencies = [
  "helio-core",
  "helio-frame-api",
  "helio-mats",
- "log",
  "naga",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -7822,7 +7677,6 @@ dependencies = [
  "bytemuck",
  "helio-core",
  "helio-pass-sprite-cull",
- "log",
  "wgpu",
 ]
 
@@ -7862,6 +7716,7 @@ dependencies = [
  "helio-mats",
  "helio-mesh-api",
  "helio-pass-occlusion-cull",
+ "helio-portal-api",
  "helio-settings",
  "log",
  "naga",
@@ -8003,6 +7858,7 @@ dependencies = [
  "log",
  "naga",
  "pollster 0.4.0",
+ "scenedb_api",
  "wgpu",
 ]
 
@@ -8027,7 +7883,7 @@ dependencies = [
  "helio-scene-join",
  "helio-settings",
  "helio-tasks",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb_api",
@@ -8059,11 +7915,13 @@ dependencies = [
  "helio-pass-forward-lit",
  "helio-pass-gi",
  "helio-pass-mesh-rays",
+ "helio-pass-portal-instances",
  "helio-pass-post-volumes",
  "helio-pass-sky",
  "helio-pass-tsr",
  "helio-pass-volumetric-fog",
  "helio-pass-water-sim",
+ "helio-portal-api",
  "helio-presets",
  "helio-scene-join",
  "helio-settings",
@@ -8098,6 +7956,7 @@ dependencies = [
  "helio-mats",
  "helio-mesh-api",
  "helio-pass-hiz",
+ "helio-portal-api",
  "helio-scene-join",
  "helio-settings",
  "helio-water-api",
@@ -8363,6 +8222,7 @@ dependencies = [
  "glam 0.33.12",
  "helio-tasks",
  "image",
+ "libm",
  "rayon",
  "rustc-hash 2.1.5",
  "serde",
@@ -8382,7 +8242,7 @@ dependencies = [
  "helio-presets",
  "js-sys",
  "log",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb_api",
  "wasm-bindgen",
  "wasm-bindgen-futures",
@@ -8396,7 +8256,9 @@ name = "helio-water-api"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
+ "glam 0.33.12",
  "helio-core",
+ "naga",
  "scenedb_api",
  "wgpu",
 ]
@@ -8729,7 +8591,6 @@ dependencies = [
  "hyper",
  "hyper-util",
  "rustls",
- "rustls-native-certs",
  "tokio",
  "tokio-rustls",
  "tower-service",
@@ -8768,7 +8629,7 @@ dependencies = [
  "pin-project-lite",
  "socket2",
  "sync_wrapper",
- "system-configuration 0.8.0",
+ "system-configuration",
  "tokio",
  "tower-service",
  "tracing",
@@ -8838,8 +8699,6 @@ dependencies = [
  "icu_properties",
  "icu_provider",
  "smallvec",
- "utf16_iter",
- "write16",
  "zerovec",
 ]
 
@@ -9004,29 +8863,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2a0813be332553f857953298749fa19549e8b61b80589757c29b4e2a804fa9c6"
 
 [[package]]
-name = "include-zstd"
-version = "0.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ceed98e49358683cb6930459ffbe36641012124a06eb8b7a0d1ed59b1bad5cbf"
-dependencies = [
- "include-zstd-derive",
- "zstd",
-]
-
-[[package]]
-name = "include-zstd-derive"
-version = "0.1.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "bf27de24fe221c2aa7104570081a8d1813c58733f6f96c6159fa7bfac68c21e7"
-dependencies = [
- "proc-macro-crate",
- "proc-macro2",
- "quote",
- "syn 2.0.119",
- "zstd",
-]
-
-[[package]]
 name = "indexmap"
 version = "2.15.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -9113,7 +8949,6 @@ dependencies = [
  "tracing",
  "ui",
  "ui_common",
- "ui_level_editor",
  "uuid",
  "windows 0.62.2",
 ]
@@ -9202,6 +9037,7 @@ dependencies = [
  "helio-presets",
  "helio-ui-api",
  "helio-vg-format",
+ "helio-voxel-world",
  "helio-water-api",
  "helio-xr",
  "helio_component",
@@ -9256,9 +9092,11 @@ dependencies = [
  "pulsar_findings",
  "pulsar_game",
  "pulsar_gravity",
+ "pulsar_keyframes",
  "pulsar_language",
  "pulsar_liquids",
  "pulsar_lsp",
+ "pulsar_movie",
  "pulsar_net",
  "pulsar_package",
  "pulsar_pie_abi",
@@ -9292,6 +9130,7 @@ dependencies = [
  "sprites_api",
  "sprites_plugin",
  "tempfile",
+ "tint_example_plugin",
  "toml 1.2.3+spec-1.1.0",
  "tracing",
  "tracing-subscriber",
@@ -9309,6 +9148,7 @@ dependencies = [
  "water_plugin",
  "wgpu",
  "widget_component",
+ "winit",
 ]
 
 [[package]]
@@ -9339,15 +9179,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "078ea7b7c29a2b4df841a7f6ac8775ff6074020c6776d48491ce2268e068f972"
 dependencies = [
  "unic-langid",
-]
-
-[[package]]
-name = "intrusive-collections"
-version = "0.9.7"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "189d0897e4cbe8c75efedf3502c18c887b05046e59d28404d4d8e46cbc4d1e86"
-dependencies = [
- "memoffset",
 ]
 
 [[package]]
@@ -9765,7 +9596,6 @@ dependencies = [
  "env_logger",
  "glam 0.33.12",
  "helio",
- "helio-components",
  "helio-core",
  "helio-feature-api",
  "helio-lens-api",
@@ -9775,7 +9605,6 @@ dependencies = [
  "helio-mesh-api",
  "helio-mesh-host",
  "helio-pass-flare",
- "helio-pass-forward-lit",
  "helio-pass-gi",
  "helio-pass-lens",
  "helio-pass-post-volumes",
@@ -9784,7 +9613,7 @@ dependencies = [
  "helio-presets",
  "image",
  "log",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "scenedb-inspector-agent",
  "scenedb_api",
@@ -9798,6 +9627,7 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "engine_class_derive",
+ "glam 0.33.12",
  "helio-feature-api",
  "helio-lens-api",
  "helio-pass-flare",
@@ -9830,7 +9660,7 @@ dependencies = [
  "helio-scene-join",
  "lens_component",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
@@ -9865,6 +9695,7 @@ dependencies = [
  "pulsar_class",
  "pulsar_language",
  "pulsar_reflection",
+ "pulsar_scene_model",
  "pulsar_world_registry",
  "scenedb_api",
  "serde_json",
@@ -9879,9 +9710,9 @@ checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
 name = "libgit2-sys"
-version = "0.18.9+1.9.8"
+version = "0.19.0+2.0.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a4315c5691563638d32059b225706b6c84ebff27805b2cdab83887371c4e5db3"
+checksum = "0124c60fca92c1c21f68e342143c8f40e8731af94856c6bfde41ef0ee2de0750"
 dependencies = [
  "cc",
  "libc",
@@ -9931,9 +9762,9 @@ dependencies = [
 
 [[package]]
 name = "libsqlite3-sys"
-version = "0.30.1"
+version = "0.40.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2e99fb7a497b1e3339bc746195567ed8d3e24945ecd636e3619d20b9de9e9149"
+checksum = "b06e69070b7e12262b0cd90832f0a7396f142a2b330181255562decf9f0c6215"
 dependencies = [
  "cc",
  "pkg-config",
@@ -10003,7 +9834,6 @@ dependencies = [
  "helio-core",
  "helio-feature-api",
  "helio-frame-api",
- "helio-graph-asset",
  "helio-pass-radiance-cascades-2d",
  "helio-presets",
  "helio-scene-join",
@@ -10038,12 +9868,10 @@ dependencies = [
  "helio-mats",
  "helio-mesh-api",
  "helio-mesh-host",
- "helio-pass-deferred-light",
- "helio-pass-forward-lit",
  "helio-pass-reference",
  "image",
  "log",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "scenedb-inspector-agent",
  "scenedb_api",
  "wgpu",
@@ -10071,6 +9899,8 @@ dependencies = [
  "helio_component",
  "image",
  "profiling_api",
+ "pulsar_air",
+ "pulsar_class",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
@@ -10079,6 +9909,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "ui",
  "ui_common",
  "view-icons-api",
  "wgpu",
@@ -10116,11 +9947,9 @@ dependencies = [
  "glam 0.33.12",
  "helio",
  "helio-core",
- "helio-frame-api",
  "helio-graph-asset",
  "helio-light-api",
  "helio-mesh-api",
- "helio-pass-billboard",
  "helio-pass-object-batch",
  "helio-presets",
  "helio_component",
@@ -10131,7 +9960,7 @@ dependencies = [
  "meshes_plugin",
  "parking_lot",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_air",
  "pulsar_class",
  "pulsar_events",
@@ -10679,7 +10508,7 @@ dependencies = [
  "image",
  "linkme",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "profiling_api",
  "psgc",
  "pulsar_reflection",
@@ -10715,7 +10544,6 @@ dependencies = [
  "editor_task_queue",
  "engine_fs",
  "engine_state",
- "futures",
  "gpui-ce",
  "graphy",
  "graphy-blueprint",
@@ -10724,10 +10552,8 @@ dependencies = [
  "helio-mats",
  "helio_component",
  "image",
- "log",
  "materials_component",
  "naga",
- "parking_lot",
  "plugin_editor_api",
  "profiling_api",
  "psgc",
@@ -10745,7 +10571,6 @@ dependencies = [
  "ui_common",
  "uuid",
  "wgpu",
- "wgsl_std",
 ]
 
 [[package]]
@@ -10760,7 +10585,6 @@ dependencies = [
  "engine_state",
  "helio",
  "helio-core",
- "helio-feature-api",
  "helio-graph-asset",
  "helio-mats",
  "helio-presets",
@@ -10772,7 +10596,7 @@ dependencies = [
  "meshes_plugin",
  "plugin_editor_api",
  "plugin_manager",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "psgc",
  "pulsar_plugins",
  "pulsar_settings",
@@ -10783,18 +10607,6 @@ dependencies = [
  "tempfile",
  "ui_types_common",
  "wgpu",
-]
-
-[[package]]
-name = "mathjax-svg-rs"
-version = "0.4.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2b2c39f596739e90fe29a19551185250b30ff074cda25982d670205bad012ee2"
-dependencies = [
- "boa_engine",
- "include-zstd",
- "log",
- "serde_json",
 ]
 
 [[package]]
@@ -10891,6 +10703,7 @@ dependencies = [
  "helio-controls",
  "helio-core",
  "helio-feature-api",
+ "helio-frame-api",
  "helio-light-api",
  "helio-light-host",
  "helio-mats",
@@ -11361,10 +11174,10 @@ checksum = "743fb55ba31b18fb1ecef6bdc9aa2743314978ac084044301a7eee33fb99a20d"
 [[package]]
 name = "naga"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c54b367a066b55407b288d9a5879aece6c39db60"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
 dependencies = [
  "arrayvec",
- "bit-set",
+ "bit-set 0.11.1",
  "bitflags 2.13.3",
  "cfg-if 1.0.5",
  "cfg_aliases",
@@ -11386,7 +11199,7 @@ dependencies = [
 [[package]]
 name = "naga-types"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c54b367a066b55407b288d9a5879aece6c39db60"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
 dependencies = [
  "bytemuck",
  "hashbrown 0.17.1",
@@ -11518,15 +11331,12 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bytemuck",
- "glam 0.33.12",
- "log",
  "nebula-core",
  "nebula-gpu",
  "nebula-serialize",
  "pollster 1.0.3",
  "serde",
  "serde_json",
- "thiserror 2.0.27",
  "wgpu",
 ]
 
@@ -11538,15 +11348,11 @@ dependencies = [
  "bincode",
  "bytemuck",
  "glam 0.33.12",
- "log",
  "nebula-core",
- "nebula-gpu",
  "nebula-serialize",
  "pollster 1.0.3",
- "rayon",
  "serde",
  "serde_json",
- "thiserror 2.0.27",
  "wgpu",
 ]
 
@@ -11555,7 +11361,6 @@ name = "nebula-core"
 version = "0.1.0"
 dependencies = [
  "async-trait",
- "bitflags 2.13.3",
  "bytemuck",
  "glam 0.33.12",
  "log",
@@ -11571,11 +11376,8 @@ name = "nebula-gpu"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "glam 0.33.12",
- "log",
  "nebula-core",
  "pollster 1.0.3",
- "thiserror 2.0.27",
  "wgpu",
 ]
 
@@ -11585,16 +11387,12 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bytemuck",
- "glam 0.33.12",
- "log",
  "nebula-core",
  "nebula-gpu",
  "nebula-serialize",
  "pollster 1.0.3",
- "rayon",
  "serde",
  "serde_json",
- "thiserror 2.0.27",
  "uuid",
  "wgpu",
 ]
@@ -11605,18 +11403,13 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bincode",
- "bytemuck",
  "glam 0.33.12",
- "log",
  "nebula-core",
- "nebula-gpu",
  "nebula-serialize",
  "pollster 1.0.3",
  "rayon",
  "serde",
  "serde_json",
- "thiserror 2.0.27",
- "wgpu",
 ]
 
 [[package]]
@@ -11627,14 +11420,12 @@ dependencies = [
  "bincode",
  "bytemuck",
  "glam 0.33.12",
- "log",
  "nebula-core",
  "nebula-gpu",
  "nebula-serialize",
  "pollster 1.0.3",
  "serde",
  "serde_json",
- "thiserror 2.0.27",
  "wgpu",
 ]
 
@@ -11642,8 +11433,6 @@ dependencies = [
 name = "nebula-serialize"
 version = "0.1.0"
 dependencies = [
- "bincode",
- "log",
  "nebula-core",
  "serde",
  "serde_json",
@@ -11657,18 +11446,13 @@ version = "0.1.0"
 dependencies = [
  "async-trait",
  "bincode",
- "bitflags 2.13.3",
  "bytemuck",
  "glam 0.33.12",
- "log",
  "nebula-core",
- "nebula-gpu",
  "nebula-serialize",
  "pollster 1.0.3",
- "rayon",
  "serde",
  "serde_json",
- "thiserror 2.0.27",
  "wgpu",
 ]
 
@@ -11744,7 +11528,7 @@ dependencies = [
  "neural_fluids_editor",
  "physics_plugin",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_class",
  "pulsar_plugins",
  "pulsar_scene_model",
@@ -11767,7 +11551,7 @@ name = "nf_core"
 version = "0.1.0"
 dependencies = [
  "bytemuck",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "wgpu",
 ]
 
@@ -11962,7 +11746,6 @@ dependencies = [
  "plugin_editor_api",
  "pulsar_game",
  "pulsar_world_registry",
- "serde_json",
  "ui",
 ]
 
@@ -12050,7 +11833,6 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pulsar_events",
- "pulsar_plugins",
  "pulsar_reflection",
  "rust-i18n",
  "scenedb_api",
@@ -12089,10 +11871,10 @@ dependencies = [
  "npcs_api",
  "npcs_component",
  "npcs_editor",
- "parking_lot",
  "physics_api",
  "plugin_editor_api",
  "plugin_manager",
+ "pulsar_air",
  "pulsar_class",
  "pulsar_content",
  "pulsar_events",
@@ -12151,7 +11933,6 @@ checksum = "c89e69e7e0f03bea5ef08013795c25018e101932225a656383bd384495ecc367"
 dependencies = [
  "num-integer",
  "num-traits",
- "serde",
 ]
 
 [[package]]
@@ -12263,15 +12044,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "num_threads"
-version = "0.1.8"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cabcc654086861f9e1bc5115258de62ef92c79b20f4615a1b0cc57c4e82027d4"
-dependencies = [
- "libc",
-]
-
-[[package]]
 name = "objc"
 version = "0.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -12341,6 +12113,7 @@ dependencies = [
  "objc2-core-video",
  "objc2-foundation 0.3.2",
  "objc2-quartz-core 0.3.2",
+ "objc2-uniform-type-identifiers 0.3.2",
 ]
 
 [[package]]
@@ -12719,7 +12492,7 @@ dependencies = [
  "objc2-link-presentation",
  "objc2-quartz-core 0.2.2",
  "objc2-symbols",
- "objc2-uniform-type-identifiers",
+ "objc2-uniform-type-identifiers 0.2.2",
  "objc2-user-notifications 0.2.2",
 ]
 
@@ -12753,6 +12526,16 @@ dependencies = [
  "block2 0.5.1",
  "objc2 0.5.2",
  "objc2-foundation 0.2.2",
+]
+
+[[package]]
+name = "objc2-uniform-type-identifiers"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "7902ac02859fc1f7045f8b598c63f1ae0cc7efeaa06a9bc9f3d9a3c955974fa4"
+dependencies = [
+ "objc2 0.6.4",
+ "objc2-foundation 0.3.2",
 ]
 
 [[package]]
@@ -13508,6 +13291,7 @@ dependencies = [
  "helio_component",
  "profiling_api",
  "pulsar_air",
+ "pulsar_findings",
  "pulsar_gravity",
  "pulsar_liquids",
  "pulsar_reflection",
@@ -13565,6 +13349,7 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "pollster 0.4.0",
+ "pulsar_findings",
  "pulsar_gravity",
  "pulsar_plugins",
  "pulsar_scene_model",
@@ -14041,6 +13826,7 @@ dependencies = [
  "plugin_editor_api",
  "pulsar_platforms",
  "pulsar_plugins",
+ "smol",
 ]
 
 [[package]]
@@ -14244,9 +14030,6 @@ dependencies = [
  "pulsar_plugins",
  "resvg",
  "rust-i18n",
- "rust-i18n-macro",
- "rust-i18n-support",
- "rustc_version",
  "serde",
  "serde_json",
  "thiserror 2.0.27",
@@ -14362,7 +14145,6 @@ dependencies = [
  "env_logger",
  "glam 0.33.12",
  "helio",
- "helio-components",
  "helio-core",
  "helio-feature-api",
  "helio-light-api",
@@ -14370,7 +14152,6 @@ dependencies = [
  "helio-mats",
  "helio-mesh-api",
  "helio-mesh-host",
- "helio-pass-forward-lit",
  "helio-pass-gi",
  "helio-pass-portal-cull",
  "helio-pass-portal-instances",
@@ -14379,7 +14160,7 @@ dependencies = [
  "helio-presets",
  "image",
  "log",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb-inspector-agent",
@@ -14403,11 +14184,13 @@ dependencies = [
  "helio-pass-portal-instances",
  "helio-portal-api",
  "helio-scene-join",
- "helio-settings",
  "helio_component",
+ "pulsar_events",
+ "pulsar_findings",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
+ "pulsar_settings",
  "pulsar_solids",
  "pulsar_world_registry",
  "scenedb_api",
@@ -14441,11 +14224,11 @@ dependencies = [
  "helio-core",
  "helio-graph-asset",
  "helio-pass-portal-cull",
- "helio-pass-portal-instances",
  "helio-portal-api",
  "helio-presets",
+ "inventory",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "portals_component",
  "portals_editor",
  "pulsar_plugins",
@@ -14475,7 +14258,6 @@ dependencies = [
  "helio-mesh-api",
  "helio-mesh-host",
  "helio-pass-debug-overlay",
- "helio-pass-forward-lit",
  "helio-pass-gi",
  "helio-pass-perf-overlay",
  "helio-pass-post-volumes",
@@ -14484,9 +14266,7 @@ dependencies = [
  "helio-pass-volumetric-fog",
  "helio-presets",
  "log",
- "pollster 0.4.0",
- "pulsar_reflection",
- "pulsar_scenedb_derive",
+ "pollster 1.0.3",
  "scenedb-inspector-agent",
  "scenedb_api",
  "wgpu",
@@ -14500,7 +14280,10 @@ dependencies = [
  "bytemuck",
  "engine_backend",
  "engine_class_derive",
+ "engine_fs",
  "glam 0.33.12",
+ "gpui-ce",
+ "half",
  "helio",
  "helio-core",
  "helio-feature-api",
@@ -14509,6 +14292,7 @@ dependencies = [
  "helio-pass-postprocess",
  "helio-scene-join",
  "helio_component",
+ "image",
  "pulsar_findings",
  "pulsar_reflection",
  "pulsar_scene_model",
@@ -14518,6 +14302,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "ui_common",
  "wgpu",
 ]
 
@@ -14536,6 +14321,8 @@ version = "0.1.1"
 dependencies = [
  "bytemuck",
  "engine_backend",
+ "engine_fs",
+ "engine_state",
  "glam 0.33.12",
  "helio",
  "helio-core",
@@ -14543,8 +14330,9 @@ dependencies = [
  "helio-pass-post-volumes",
  "helio-presets",
  "helio-scene-join",
+ "helio_component",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "post_component",
  "post_editor",
  "pulsar_class",
@@ -14552,7 +14340,10 @@ dependencies = [
  "pulsar_world_registry",
  "rust-i18n",
  "scenedb_api",
+ "serde_json",
+ "tempfile",
  "ui_level_editor",
+ "ui_types_common",
  "wgpu",
 ]
 
@@ -15075,7 +14866,7 @@ name = "pulsar_dialog_protocol"
 version = "0.1.0"
 source = "git+https://github.com/Far-Beyond-Pulsar/Pulsar-Dialog?rev=d917d6840a809f2ce9179d9ab28fd81549f17073#d917d6840a809f2ce9179d9ab28fd81549f17073"
 dependencies = [
- "rfd",
+ "rfd 0.17.2",
  "serde",
  "serde_json",
 ]
@@ -15141,7 +14932,7 @@ dependencies = [
  "pulsar_workspace_hack",
  "reflection_dylib",
  "reqwest",
- "rfd",
+ "rfd 0.17.2",
  "rust-embed",
  "rustls",
  "scenedb_api",
@@ -15174,6 +14965,7 @@ dependencies = [
  "wgpui_dylib",
  "window_manager",
  "windows 0.62.2",
+ "winreg 0.56.0",
  "winresource",
  "zip",
 ]
@@ -15242,6 +15034,7 @@ dependencies = [
  "pulsar_core",
  "pulsar_crash",
  "pulsar_events",
+ "pulsar_gravity",
  "pulsar_hot_reload",
  "pulsar_language",
  "pulsar_localization",
@@ -15502,6 +15295,7 @@ dependencies = [
  "git2",
  "globset",
  "helio_component",
+ "image",
  "installed_plugins",
  "level_files",
  "package_manager",
@@ -15523,6 +15317,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_traits",
  "pulsar_world_registry",
+ "rayon",
  "scenedb_api",
  "serde",
  "serde_json",
@@ -15545,6 +15340,7 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "pulsar_content",
+ "pulsar_download",
  "pulsar_plugins",
  "pulsar_settings",
  "serde_json",
@@ -15759,7 +15555,6 @@ dependencies = [
  "pulsar_script_runtime",
  "pulsar_script_vm",
  "scenedb_api",
- "serde",
  "serde_json",
  "tempfile",
 ]
@@ -15833,6 +15628,7 @@ name = "pulsar_solids"
 version = "0.1.0"
 dependencies = [
  "glam 0.33.12",
+ "pulsar_events",
  "pulsar_plugins",
  "scenedb_api",
 ]
@@ -15845,6 +15641,9 @@ version = "0.1.0"
 name = "pulsar_std"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "chrono",
+ "crc32fast",
  "engine_fs",
  "getrandom 0.4.4",
  "pulsar_macros",
@@ -15852,8 +15651,12 @@ dependencies = [
  "pulsar_script_vm",
  "rand 0.10.5",
  "scenedb_api",
+ "serde_json",
  "tracing",
  "tracing-appender",
+ "twox-hash",
+ "url",
+ "uuid",
 ]
 
 [[package]]
@@ -15980,7 +15783,6 @@ dependencies = [
  "adler2",
  "ahash",
  "aho-corasick",
- "aligned-vec",
  "allocator-api2",
  "annotate-snippets",
  "anstyle",
@@ -16017,16 +15819,15 @@ dependencies = [
  "atspi-common",
  "atspi-proxies",
  "autocfg",
- "aws-lc-rs",
- "aws-lc-sys",
  "backtrace",
  "base62",
  "base64 0.22.1",
- "base64 0.23.1",
  "bincode",
  "bincode_derive",
- "bit-set",
+ "bit-set 0.11.1",
+ "bit-set 0.8.0",
  "bit-vec 0.10.2",
+ "bit-vec 0.8.0",
  "bit_field",
  "bitflags 1.3.2",
  "bitflags 2.13.3",
@@ -16035,13 +15836,6 @@ dependencies = [
  "block2 0.5.1",
  "block2 0.6.2",
  "blocking",
- "boa_ast",
- "boa_engine",
- "boa_gc",
- "boa_interner",
- "boa_macros",
- "boa_parser",
- "boa_string",
  "bstr",
  "bytemuck",
  "bytemuck_derive",
@@ -16059,7 +15853,6 @@ dependencies = [
  "circular-buffer",
  "clipboard-rs",
  "clipboard-win",
- "cmake",
  "cmov",
  "cobs",
  "codespan-reporting",
@@ -16080,7 +15873,6 @@ dependencies = [
  "core_detect",
  "core_maths",
  "cosmic-text",
- "cow-utils",
  "cpufeatures 0.3.2",
  "crc32fast",
  "crossbeam-deque",
@@ -16097,7 +15889,6 @@ dependencies = [
  "darling_macro 0.20.11",
  "dashmap",
  "data-url",
- "deranged",
  "derive_arbitrary",
  "derive_more",
  "derive_more-impl",
@@ -16115,11 +15906,8 @@ dependencies = [
  "dpi",
  "dtor",
  "dtor-proc-macro",
- "dunce",
  "dwrote",
  "dyn-clone",
- "dynify",
- "dynify-macros",
  "either",
  "encoding_rs",
  "encoding_rs_io",
@@ -16132,8 +15920,6 @@ dependencies = [
  "enum_dispatch",
  "enumflags2",
  "enumflags2_derive",
- "equator",
- "equator-macro",
  "equivalent",
  "erased-serde",
  "errno",
@@ -16145,8 +15931,7 @@ dependencies = [
  "exr",
  "fallible-iterator 0.3.0",
  "fallible-streaming-iterator",
- "fast-float2",
- "fastbloom",
+ "fancy-regex",
  "fastrand",
  "fax",
  "fdeflate",
@@ -16155,7 +15940,6 @@ dependencies = [
  "flate2",
  "float-cmp 0.9.0",
  "float-ord",
- "float16",
  "float_next_after",
  "fluent-uri",
  "flume 0.12.0",
@@ -16183,6 +15967,7 @@ dependencies = [
  "futures-sink",
  "futures-task",
  "futures-util",
+ "gen-lsp-types",
  "generic-btree",
  "gethostname",
  "getrandom 0.2.17",
@@ -16208,7 +15993,6 @@ dependencies = [
  "gpui_util",
  "granit-parser",
  "grid",
- "h2",
  "half",
  "harfrust 0.5.2",
  "hash32 0.2.1",
@@ -16217,7 +16001,7 @@ dependencies = [
  "hashbrown 0.15.5",
  "hashbrown 0.16.1",
  "hashbrown 0.17.1",
- "hashlink 0.9.1",
+ "hashlink 0.12.3",
  "heapless 0.7.17",
  "heapless 0.9.4",
  "heck 0.4.1",
@@ -16260,13 +16044,7 @@ dependencies = [
  "html5ever",
  "http",
  "http-body",
- "http-body-util",
- "httparse",
- "httpdate",
  "hybrid-array",
- "hyper",
- "hyper-rustls",
- "hyper-util",
  "iana-time-zone",
  "icu_collections",
  "icu_locale_core",
@@ -16284,16 +16062,12 @@ dependencies = [
  "imagesize",
  "imbl",
  "imbl-sized-chunks",
- "include-zstd",
- "include-zstd-derive",
  "indexmap",
  "inotify",
  "inotify-sys",
  "instant",
- "intrusive-collections",
  "inventory",
  "io-surface",
- "ipnet",
  "is-docker",
  "is-wsl",
  "itertools 0.11.0",
@@ -16333,7 +16107,6 @@ dependencies = [
  "loro-rle",
  "loro-thunderdome",
  "loro_fractional_index",
- "lru-slab",
  "lsp-types",
  "lyon",
  "lyon_algorithms",
@@ -16347,11 +16120,9 @@ dependencies = [
  "markdown",
  "markup5ever",
  "markup5ever_rcdom",
- "mathjax-svg-rs",
  "md5",
  "memchr",
  "memmap2",
- "memoffset",
  "mermaid-rs-renderer",
  "mime",
  "mime_guess",
@@ -16373,15 +16144,11 @@ dependencies = [
  "num",
  "num-bigint 0.4.8",
  "num-complex",
- "num-conv",
  "num-integer",
  "num-iter",
  "num-rational",
  "num-traits",
  "num_cpus",
- "num_enum",
- "num_enum_derive",
- "num_threads",
  "objc-sys",
  "objc2 0.5.2",
  "objc2 0.6.4",
@@ -16401,12 +16168,12 @@ dependencies = [
  "objc2-io-surface",
  "objc2-metal 0.3.2",
  "objc2-quartz-core 0.3.2",
+ "objc2-uniform-type-identifiers 0.3.2",
  "object 0.37.3",
  "object 0.39.1",
  "once_cell",
  "open",
  "opener",
- "openssl-probe 0.2.2",
  "openxr",
  "openxr-sys",
  "option-ext",
@@ -16442,13 +16209,12 @@ dependencies = [
  "png",
  "polling",
  "pollster 0.2.5",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "polycool",
  "portable-atomic",
  "postage",
  "postcard",
  "potential_utf",
- "powerfmt",
  "ppv-lite86",
  "precomputed-hash",
  "presser",
@@ -16468,9 +16234,6 @@ dependencies = [
  "quick-error",
  "quick-xml",
  "quick_cache",
- "quinn",
- "quinn-proto",
- "quinn-udp",
  "quote",
  "rand 0.10.5",
  "rand 0.8.8",
@@ -16480,10 +16243,18 @@ dependencies = [
  "rand_core 0.10.1",
  "rand_core 0.6.4",
  "rand_core 0.9.5",
- "rand_pcg",
  "rand_xoshiro",
  "range-alloc",
  "rangemap",
+ "ratex-font",
+ "ratex-font-loader",
+ "ratex-katex-fonts",
+ "ratex-layout",
+ "ratex-lexer",
+ "ratex-parser",
+ "ratex-svg",
+ "ratex-types",
+ "ratex-unicode-font",
  "raw-window-handle",
  "raw-window-metal",
  "rayon",
@@ -16495,13 +16266,12 @@ dependencies = [
  "reflection_dylib",
  "regex",
  "regex-automata",
+ "regex-lite",
  "regex-syntax",
- "regress",
  "renderdoc-sys",
  "resvg",
- "rfd",
+ "rfd 0.18.0",
  "rgb",
- "ring",
  "ropey 2.0.0-beta.1",
  "roxmltree",
  "rusqlite",
@@ -16518,27 +16288,17 @@ dependencies = [
  "rustc_version",
  "rustix 0.38.44",
  "rustix 1.1.7",
- "rustls",
- "rustls-native-certs",
- "rustls-pemfile",
- "rustls-pki-types",
- "rustls-platform-verifier",
- "rustls-webpki",
  "rustversion",
  "rustybuzz",
  "ryu",
- "ryu-js",
  "safe_arch",
  "same-file",
- "schannel",
  "schemars",
  "schemars_derive",
  "scoped-tls",
  "scopeguard",
  "sctk-adwaita",
  "seahash",
- "security-framework",
- "security-framework-sys",
  "self_cell",
  "semver",
  "serde",
@@ -16553,7 +16313,6 @@ dependencies = [
  "serde_repr",
  "serde_spanned 0.6.9",
  "serde_spanned 1.1.3",
- "serde_urlencoded",
  "sha1_smol",
  "sha2",
  "shellexpand",
@@ -16567,13 +16326,11 @@ dependencies = [
  "skrifa 0.44.0",
  "slab",
  "slotmap",
- "small_btree",
  "smallvec",
  "smithay-client-toolkit",
  "smol",
  "smol_str 0.2.2",
  "smol_str 0.3.7",
- "socket2",
  "spin 0.10.1",
  "spin 0.9.9",
  "spirv",
@@ -16597,38 +16354,24 @@ dependencies = [
  "syn 1.0.109",
  "syn 2.0.119",
  "syn 3.0.12",
- "sync_wrapper",
  "synstructure",
  "sys-locale",
- "system-configuration 0.6.1",
- "system-configuration 0.8.0",
- "system-configuration-sys",
+ "system-fonts",
  "taffy",
- "tag_ptr",
- "tap",
  "target-features",
  "tendril",
- "thin-vec",
  "thiserror 1.0.69",
  "thiserror 2.0.27",
  "thiserror-impl 1.0.69",
  "thiserror-impl 2.0.27",
  "thread_local",
  "tiff",
- "time",
- "time-core",
- "time-macros",
  "tiny-skia 0.11.4",
  "tiny-skia 0.12.0",
  "tiny-skia-path 0.11.4",
  "tiny-skia-path 0.12.0",
  "tinystr",
  "tinyvec",
- "tokio",
- "tokio-macros",
- "tokio-rustls",
- "tokio-socks",
- "tokio-util",
  "toml 0.8.23",
  "toml 1.2.3+spec-1.1.0",
  "toml_datetime 0.6.11",
@@ -16638,9 +16381,6 @@ dependencies = [
  "toml_parser",
  "toml_write",
  "toml_writer",
- "tower",
- "tower-layer",
- "tower-service",
  "tracing",
  "tracing-attributes",
  "tracing-core",
@@ -16677,7 +16417,6 @@ dependencies = [
  "tree-sitter-zig",
  "tree_magic_mini",
  "triomphe",
- "try-lock",
  "ttf-parser",
  "twox-hash",
  "typeid",
@@ -16692,17 +16431,16 @@ dependencies = [
  "unicode-id",
  "unicode-ident",
  "unicode-linebreak",
+ "unicode-normalization",
  "unicode-properties",
  "unicode-script",
  "unicode-segmentation",
  "unicode-vo",
  "unicode-width 0.2.0",
  "unicode-xid",
- "untrusted",
  "unty",
  "url",
  "usvg",
- "utf16_iter",
  "utf8_iter",
  "utf_types",
  "uuid",
@@ -16713,7 +16451,6 @@ dependencies = [
  "virtue",
  "waker-fn",
  "walkdir",
- "want",
  "wayland-backend",
  "wayland-client",
  "wayland-csd-frame",
@@ -16747,36 +16484,27 @@ dependencies = [
  "windows-future",
  "windows-implement",
  "windows-interface",
- "windows-link 0.1.3",
  "windows-link 0.2.1",
  "windows-numerics",
- "windows-registry",
- "windows-result 0.3.4",
  "windows-result 0.4.1",
- "windows-strings 0.3.1",
  "windows-strings 0.5.1",
  "windows-sys 0.52.0",
  "windows-sys 0.61.2",
  "windows-targets 0.48.5",
  "windows-targets 0.52.6",
- "windows-targets 0.53.5",
  "windows-threading",
  "windows-win",
  "windows_aarch64_msvc 0.48.5",
  "windows_aarch64_msvc 0.52.6",
- "windows_aarch64_msvc 0.53.1",
  "windows_i686_msvc 0.48.5",
  "windows_i686_msvc 0.52.6",
- "windows_i686_msvc 0.53.1",
  "windows_x86_64_msvc 0.48.5",
  "windows_x86_64_msvc 0.52.6",
- "windows_x86_64_msvc 0.53.1",
  "winit",
  "winnow 0.7.15",
  "winnow 1.0.5",
  "wio",
  "wl-clipboard-rs",
- "write16",
  "writeable",
  "x11",
  "x11-dl",
@@ -16788,7 +16516,6 @@ dependencies = [
  "xml-rs",
  "xml5ever",
  "xmlwriter",
- "xsum",
  "xxhash-rust",
  "yazi",
  "yeslogic-fontconfig-sys",
@@ -16801,7 +16528,6 @@ dependencies = [
  "zbus_names",
  "zbus_xml",
  "zcheapstr",
- "zed-reqwest",
  "zeno",
  "zerocopy",
  "zerocopy-derive",
@@ -16814,9 +16540,6 @@ dependencies = [
  "zerovec-derive",
  "zlib-rs",
  "zmij",
- "zstd",
- "zstd-safe",
- "zstd-sys",
  "zune-core",
  "zune-inflate",
  "zune-jpeg",
@@ -17218,6 +16941,111 @@ dependencies = [
 ]
 
 [[package]]
+name = "ratex-font"
+version = "0.1.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1c3599bafdf0e0637d1bb9cf97c01528eaa46fab0c6810c3959c2da5f66b2242"
+dependencies = [
+ "phf 0.13.1",
+ "ratex-types",
+]
+
+[[package]]
+name = "ratex-font-loader"
+version = "0.1.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "81c91c7c9f70754d505f1073e79531ebc3cdc7d9b77e2e8709b59cd7ba9b8995"
+dependencies = [
+ "ab_glyph",
+ "ratex-font",
+ "ratex-katex-fonts",
+ "ratex-types",
+ "ratex-unicode-font",
+]
+
+[[package]]
+name = "ratex-katex-fonts"
+version = "0.1.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "575eb89e2ab455fe9618b5f06d1838dff40064642d8ec454fedf14852d2ed0a3"
+
+[[package]]
+name = "ratex-layout"
+version = "0.1.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "667f0b07c558d07d77c53208d90a5bd1918cbe5f76c1c36f3547bf08bc3d625a"
+dependencies = [
+ "ratex-font",
+ "ratex-parser",
+ "ratex-types",
+ "serde_json",
+]
+
+[[package]]
+name = "ratex-lexer"
+version = "0.1.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1d0fb77ea76a6f650f382f9660949cddc8afd695901f1c9293f92175a3d9e62f"
+dependencies = [
+ "ratex-types",
+ "serde",
+ "thiserror 1.0.69",
+]
+
+[[package]]
+name = "ratex-parser"
+version = "0.1.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "1dbc57077b89566bde9fc17f468b83d6b17df90930874f8a3d0e7ef988f1ae9c"
+dependencies = [
+ "fancy-regex",
+ "ratex-font",
+ "ratex-lexer",
+ "ratex-types",
+ "regex",
+ "regex-lite",
+ "serde",
+ "serde_json",
+ "thiserror 1.0.69",
+ "unicode-normalization",
+]
+
+[[package]]
+name = "ratex-svg"
+version = "0.1.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "e4b27a22f977b0a1bd63d0e24f5b2d94d45baad4ae4e5534a1cd03835cb84561"
+dependencies = [
+ "ab_glyph",
+ "base64 0.22.1",
+ "ratex-font",
+ "ratex-font-loader",
+ "ratex-katex-fonts",
+ "ratex-types",
+ "ratex-unicode-font",
+]
+
+[[package]]
+name = "ratex-types"
+version = "0.1.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "74b856c4a2c1d4b9669a10f03b207f97e16a53119bf607501732b97b5c87007f"
+dependencies = [
+ "serde",
+]
+
+[[package]]
+name = "ratex-unicode-font"
+version = "0.1.16"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "3b6ff8cf7f5e091b741bad835485932287f47edbdff21bed6b1b6f575ac1bd72"
+dependencies = [
+ "fontdb",
+ "system-fonts",
+ "ttf-parser",
+]
+
+[[package]]
 name = "raw-window-handle"
 version = "0.6.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -17397,20 +17225,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "regex-lite"
+version = "0.1.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "cab834c73d247e67f4fae452806d17d3c7501756d98c8808d7c9c7aa7d18f973"
+
+[[package]]
 name = "regex-syntax"
 version = "0.8.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d902046e6a28a1e4c3cab97258a0ce11e994903f01c2d97a9447a0b3df85f4f6"
-
-[[package]]
-name = "regress"
-version = "0.10.5"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "2057b2325e68a893284d1538021ab90279adac1139957ca2a74426c6f118fb48"
-dependencies = [
- "hashbrown 0.16.1",
- "memchr",
-]
 
 [[package]]
 name = "render_bps_plugin"
@@ -17567,6 +17391,34 @@ dependencies = [
 ]
 
 [[package]]
+name = "rfd"
+version = "0.18.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "c4b9d4857b10297ffb0f64cae711e983a7aeaee561848d56d429d3858bd8ed93"
+dependencies = [
+ "block2 0.6.2",
+ "dispatch2",
+ "js-sys",
+ "libc",
+ "log",
+ "objc2 0.6.4",
+ "objc2-app-kit 0.3.2",
+ "objc2-core-foundation",
+ "objc2-foundation 0.3.2",
+ "objc2-uniform-type-identifiers 0.3.2",
+ "percent-encoding",
+ "pollster 1.0.3",
+ "raw-window-handle",
+ "wasm-bindgen",
+ "wasm-bindgen-futures",
+ "wayland-backend",
+ "wayland-client",
+ "wayland-protocols",
+ "web-sys",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "rgb"
 version = "0.8.53"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -17671,6 +17523,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "rsqlite-vfs"
+version = "0.2.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "353b74f9810d5b085b6c42c9d86a5f0fdb795553235cdd48753b32e3809d18a7"
+dependencies = [
+ "thiserror 2.0.27",
+]
+
+[[package]]
 name = "rstar"
 version = "0.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -17683,16 +17544,17 @@ dependencies = [
 
 [[package]]
 name = "rusqlite"
-version = "0.32.1"
+version = "0.43.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "7753b721174eb8ff87a9a0e799e2d7bc3749323e773db92e0984debb00019d6e"
+checksum = "f172c4812a19b26d1c23cdb0070e69db335503dfa378b910eb857386e5b8beba"
 dependencies = [
  "bitflags 2.13.3",
  "fallible-iterator 0.3.0",
  "fallible-streaming-iterator",
- "hashlink 0.9.1",
+ "hashlink 0.12.3",
  "libsqlite3-sys",
  "smallvec",
+ "sqlite-wasm-rs",
 ]
 
 [[package]]
@@ -17829,14 +17691,17 @@ dependencies = [
  "pulsar-config",
  "pulsar_download",
  "pulsar_language",
+ "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_project",
  "pulsar_settings",
  "rust-i18n",
  "serde_json",
  "sha2",
+ "smol",
  "tar",
  "tempfile",
+ "toml 1.2.3+spec-1.1.0",
  "tracing",
  "zip",
 ]
@@ -18021,12 +17886,6 @@ name = "ryu"
 version = "1.0.23"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9774ba4a74de5f7b1c1451ed6cd5285a32eddb5cccb8cc655a4e50009e06477f"
-
-[[package]]
-name = "ryu-js"
-version = "1.0.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1f232fd0249f55adbe7f15bee58bbbd3d40708000b84e6482066d2ba599e08a9"
 
 [[package]]
 name = "safe_arch"
@@ -18215,7 +18074,6 @@ version = "0.1.5"
 dependencies = [
  "anyhow",
  "editor_task_queue",
- "engine_backend",
  "engine_fs",
  "engine_state",
  "futures",
@@ -18226,7 +18084,6 @@ dependencies = [
  "mockaco-gpui",
  "mockaco-language",
  "mockaco-renderer",
- "parking_lot",
  "plugin_editor_api",
  "plugin_manager",
  "project_session",
@@ -18234,12 +18091,9 @@ dependencies = [
  "pulsar_lsp",
  "pulsar_plugins",
  "rust-i18n",
- "rust-i18n-macro",
- "rust-i18n-support",
  "schemars",
  "serde",
  "serde_json",
- "similar",
  "syn 2.0.119",
  "toml 1.2.3+spec-1.1.0",
  "tool_registry",
@@ -18247,9 +18101,7 @@ dependencies = [
  "tracing-subscriber",
  "ui",
  "ui_common",
- "ui_types_common",
  "uuid",
- "wgpui-base",
 ]
 
 [[package]]
@@ -18399,11 +18251,9 @@ dependencies = [
  "plugin_editor_api",
  "plugin_manager",
  "profiling_api",
- "pulsar_content",
  "pulsar_install_layout",
  "pulsar_mcp",
  "pulsar_movie",
- "pulsar_project",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_timeline",
@@ -18419,7 +18269,6 @@ dependencies = [
  "ui",
  "ui_build",
  "ui_common",
- "ui_core",
  "ui_gpu_canvas",
  "ui_helio_viewport",
  "ui_keybindings",
@@ -18896,7 +18745,6 @@ dependencies = [
  "serde",
  "serde_json",
  "skeletal_assets",
- "smallvec",
  "smol",
  "tempfile",
  "tracing",
@@ -18983,23 +18831,18 @@ dependencies = [
  "glam 0.33.12",
  "helio",
  "helio-capture",
- "helio-core",
  "helio-feature-api",
  "helio-light-api",
  "helio-light-host",
  "helio-mats",
  "helio-mesh-api",
  "helio-mesh-host",
- "helio-pass-debug-overlay",
- "helio-pass-forward-lit",
  "helio-pass-gi",
- "helio-pass-perf-overlay",
  "helio-pass-sky",
  "helio-presets",
  "image",
  "log",
- "pollster 0.4.0",
- "pulsar_reflection",
+ "pollster 1.0.3",
  "scenedb-inspector-agent",
  "scenedb_api",
  "wgpu",
@@ -19071,7 +18914,6 @@ dependencies = [
  "glam 0.33.12",
  "helio",
  "helio-core",
- "helio-foliage-api",
  "helio-graph-asset",
  "helio-pass-sky",
  "helio-presets",
@@ -19079,7 +18921,7 @@ dependencies = [
  "image",
  "inventory",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_air",
  "pulsar_class",
  "pulsar_plugins",
@@ -19110,15 +18952,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "bdd58c3c93c3d278ca835519292445cb4b0d4dc59ccfdf7ceadaab3f8aeb4038"
 dependencies = [
  "version_check",
-]
-
-[[package]]
-name = "small_btree"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0ba60d2df92ba73864714808ca68c059734853e6ab722b40e1cf543ebb3a057a"
-dependencies = [
- "arrayvec",
 ]
 
 [[package]]
@@ -19568,11 +19401,8 @@ dependencies = [
  "bytemuck",
  "env_logger",
  "glam 0.33.12",
- "helio",
- "helio-components",
  "helio-core",
  "helio-feature-api",
- "helio-light-host",
  "helio-mesh-host",
  "helio-pass-gi",
  "helio-pass-radiance-cascades-2d",
@@ -19583,7 +19413,7 @@ dependencies = [
  "helio-presets",
  "image",
  "log",
- "pollster 0.4.0",
+ "pollster 1.0.3",
  "pulsar_reflection",
  "pulsar_scenedb_derive",
  "scenedb-inspector-agent",
@@ -19606,8 +19436,10 @@ version = "0.1.0"
 dependencies = [
  "bytemuck",
  "engine_class_derive",
+ "engine_fs",
  "engine_state",
  "glam 0.33.12",
+ "gpui-ce",
  "helio-feature-api",
  "helio-frame-api",
  "helio-pass-sprite-batch",
@@ -19623,6 +19455,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "ui_common",
  "wgpu",
 ]
 
@@ -19631,15 +19464,21 @@ name = "sprites_editor"
 version = "0.1.0"
 dependencies = [
  "engine_backend",
+ "engine_fs",
+ "engine_state",
  "gpui-ce",
  "helio_component",
+ "image",
  "parking_lot",
+ "plugin_editor_api",
+ "plugin_manager",
  "pulsar_scene_model",
  "rust-i18n",
  "scenedb_api",
  "serde_json",
  "sprites_component",
  "ui",
+ "ui_common",
  "ui_level_editor",
 ]
 
@@ -19649,11 +19488,11 @@ version = "0.1.1"
 dependencies = [
  "bytemuck",
  "engine_backend",
+ "engine_fs",
  "engine_state",
  "glam 0.33.12",
  "helio",
  "helio-core",
- "helio-feature-api",
  "helio-frame-api",
  "helio-graph-asset",
  "helio-pass-sprite-batch",
@@ -19663,7 +19502,9 @@ dependencies = [
  "image",
  "meshes_component",
  "plugin_editor_api",
- "pollster 0.4.0",
+ "plugin_manager",
+ "pollster 1.0.3",
+ "pulsar_content",
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_world_registry",
@@ -19674,7 +19515,18 @@ dependencies = [
  "sprites_editor",
  "tempfile",
  "ui_level_editor",
+ "ui_types_common",
  "wgpu",
+]
+
+[[package]]
+name = "sqlite-wasm-rs"
+version = "0.6.3"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "a6cd504cecbfe7eef649988840f9a6cb768d11085efec138f8e99f160632d867"
+dependencies = [
+ "cc",
+ "rsqlite-vfs",
 ]
 
 [[package]]
@@ -20367,17 +20219,6 @@ dependencies = [
 
 [[package]]
 name = "system-configuration"
-version = "0.6.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "3c879d448e9d986b661742763247d3693ed13609438cf3d006f51f5368a5ba6b"
-dependencies = [
- "bitflags 2.13.3",
- "core-foundation 0.9.4",
- "system-configuration-sys",
-]
-
-[[package]]
-name = "system-configuration"
 version = "0.8.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "501336eb7ba9e417300a6a0fa985721065467aa83a6dcf0422a8e43e4c0328fa"
@@ -20395,6 +20236,17 @@ checksum = "8e1d1b10ced5ca923a1fcb8d03e96b8d3268065d724548c0211415ff6ac6bac4"
 dependencies = [
  "core-foundation-sys 0.8.7",
  "libc",
+]
+
+[[package]]
+name = "system-fonts"
+version = "0.1.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "46ba78ea149d4bb0626dacad10aa789eedc83395889890a0e6e7ec69a4577442"
+dependencies = [
+ "fontdb",
+ "sys-locale",
+ "web-sys",
 ]
 
 [[package]]
@@ -20420,18 +20272,6 @@ dependencies = [
  "serde",
  "slotmap",
 ]
-
-[[package]]
-name = "tag_ptr"
-version = "0.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "c0e973b34477b7823833469eb0f5a3a60370fef7a453e02d751b59180d0a5a05"
-
-[[package]]
-name = "tap"
-version = "1.0.1"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "55937e1799185b12863d447f42597ed69d9928686b8d88a1df17376a097d8369"
 
 [[package]]
 name = "tar"
@@ -20491,12 +20331,6 @@ dependencies = [
  "unicode-linebreak",
  "unicode-width 0.2.0",
 ]
-
-[[package]]
-name = "thin-vec"
-version = "0.2.21"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d6a4b9ba8738cb4a4f399d37e266becfd475e75eb73425b87a05a2f2039ba63e"
 
 [[package]]
 name = "thiserror"
@@ -20575,9 +20409,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "cdb87b95ec50ddfa440816d227a17b2ccbdda963a316a727fda0fc4334f7d134"
 dependencies = [
  "deranged",
- "libc",
  "num-conv",
- "num_threads",
  "powerfmt",
  "serde_core",
  "time-core",
@@ -20598,6 +20430,43 @@ checksum = "7e689342a48d2ea927c87ea50cabf8594854bf940e9310208848d680d668ed85"
 dependencies = [
  "num-conv",
  "time-core",
+]
+
+[[package]]
+name = "tint_example_api"
+version = "0.1.0"
+dependencies = [
+ "pulsar_world_registry",
+]
+
+[[package]]
+name = "tint_example_plugin"
+version = "0.1.0"
+dependencies = [
+ "default_pipelines_plugin",
+ "engine_backend",
+ "engine_class_derive",
+ "engine_state",
+ "glam 0.33.12",
+ "helio",
+ "helio-core",
+ "helio-feature-api",
+ "helio-frame-api",
+ "parking_lot",
+ "plugin_editor_api",
+ "pollster 1.0.3",
+ "pulsar_plugins",
+ "pulsar_reflection",
+ "pulsar_scene_model",
+ "pulsar_world_registry",
+ "scenedb_api",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "tint_example_api",
+ "tracing",
+ "ui_level_editor",
+ "wgpu",
 ]
 
 [[package]]
@@ -20705,9 +20574,9 @@ version = "0.1.0"
 
 [[package]]
 name = "tokio"
-version = "1.53.1"
+version = "1.53.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "202caea871b69668250d242070849eb495be178ed697a3e98aebce5bc81a0bed"
+checksum = "1a4c77752f8d91839a0fd664e067df7c2afdb7ef27f45b68c3b92191041106ac"
 dependencies = [
  "bytes",
  "libc",
@@ -20739,18 +20608,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c9cc2678c2cdd569ef8215e2afd7954ada2ae20b4fdd2c5fe6139a3b02d105db"
 dependencies = [
  "rustls",
- "tokio",
-]
-
-[[package]]
-name = "tokio-socks"
-version = "0.5.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "a7e2948f60dbe26b35f2c7fb74ac2854c1fddded0fe9d7548fcc674a246f7615"
-dependencies = [
- "either",
- "futures-util",
- "thiserror 1.0.69",
  "tokio",
 ]
 
@@ -21632,6 +21489,7 @@ dependencies = [
  "directories",
  "enum-iterator",
  "env_logger",
+ "gen-lsp-types",
  "getrandom 0.3.4",
  "getrandom 0.4.4",
  "gpui-ce",
@@ -21640,12 +21498,9 @@ dependencies = [
  "image",
  "indoc",
  "itertools 0.14.0",
- "lazy_static",
  "linkme",
- "lsp-types",
  "markdown",
  "markup5ever_rcdom",
- "mathjax-svg-rs",
  "mermaid-rs-renderer",
  "naga",
  "notify",
@@ -21656,6 +21511,10 @@ dependencies = [
  "paste",
  "proc-macro2",
  "quote",
+ "ratex-layout",
+ "ratex-parser",
+ "ratex-svg",
+ "ratex-types",
  "regex",
  "resvg",
  "ropey 2.0.0-beta.1",
@@ -21723,6 +21582,7 @@ name = "ui_about"
 version = "0.1.0"
 dependencies = [
  "chrono",
+ "engine_fs",
  "engine_state",
  "gpui-ce",
  "image",
@@ -21759,6 +21619,7 @@ dependencies = [
  "pulsar_findings",
  "pulsar_hot_reload",
  "pulsar_mcp",
+ "pulsar_movie",
  "pulsar_platforms",
  "pulsar_plugins",
  "pulsar_project",
@@ -21837,6 +21698,7 @@ dependencies = [
  "profiling_api",
  "project_session",
  "pulsar_class",
+ "pulsar_content",
  "pulsar_events",
  "pulsar_findings",
  "pulsar_install_layout",
@@ -21848,7 +21710,7 @@ dependencies = [
  "pulsar_secrets",
  "pulsar_settings",
  "pulsar_world_registry",
- "rfd",
+ "rfd 0.17.2",
  "rust-i18n",
  "rustls",
  "scenedb_api",
@@ -21909,6 +21771,7 @@ name = "ui_editor_plugin"
 version = "0.2.0"
 dependencies = [
  "anyhow",
+ "dirs",
  "editor_task_queue",
  "engine_backend",
  "engine_fs",
@@ -21920,6 +21783,8 @@ dependencies = [
  "pulsar_findings",
  "pulsar_keyframes",
  "pulsar_localization",
+ "pulsar_mcp",
+ "pulsar_movie",
  "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_settings",
@@ -21928,8 +21793,10 @@ dependencies = [
  "scenedb_api",
  "serde",
  "serde_json",
+ "tempfile",
  "tracing",
  "ui",
+ "ui_build",
  "ui_common",
  "ui_types_common",
  "uuid",
@@ -22020,7 +21887,7 @@ dependencies = [
  "profiling_store",
  "pulsar_mcp",
  "pulsar_plugins",
- "rfd",
+ "rfd 0.17.2",
  "rusqlite",
  "rust-i18n",
  "serde",
@@ -22188,6 +22055,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_findings",
  "pulsar_game",
+ "pulsar_install_layout",
  "pulsar_language",
  "pulsar_mcp",
  "pulsar_net",
@@ -22205,7 +22073,7 @@ dependencies = [
  "pulsar_traits",
  "pulsar_world_registry",
  "raw-window-handle",
- "rfd",
+ "rfd 0.17.2",
  "rust-i18n",
  "rustls",
  "scenedb_api",
@@ -22269,6 +22137,7 @@ dependencies = [
  "pulsar_install_layout",
  "pulsar_language",
  "pulsar_lsp",
+ "pulsar_project",
  "pulsar_settings",
  "serde",
  "serde_json",
@@ -22465,6 +22334,7 @@ dependencies = [
  "gpui-ce",
  "image",
  "pulsar_content",
+ "pulsar_install_layout",
  "pulsar_plugins",
  "pulsar_settings",
  "pulsar_traits",
@@ -22784,15 +22654,6 @@ dependencies = [
  "unicode-script",
  "unicode-vo",
  "xmlwriter",
-]
-
-[[package]]
-name = "utf16_iter"
-version = "1.1.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1c7de35d9d8757dbc1f5125dc8b51438c68b4430546a735c3a9b91aaaaf9a18a"
-dependencies = [
- "utf_types",
 ]
 
 [[package]]
@@ -23329,19 +23190,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "wasm-streams"
-version = "0.4.2"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "15053d8d85c7eccdbefef60f06769760a563c7f0a9d6902a13d35c7800b0ad65"
-dependencies = [
- "futures-util",
- "js-sys",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "web-sys",
-]
-
-[[package]]
 name = "water-examples"
 version = "0.1.0"
 dependencies = [
@@ -23404,10 +23252,14 @@ dependencies = [
  "helio-tasks",
  "helio-water-api",
  "helio_component",
+ "parking_lot",
  "profiling_api",
  "pulsar_air",
+ "pulsar_class",
+ "pulsar_findings",
  "pulsar_gravity",
  "pulsar_liquids",
+ "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_scene_model",
  "pulsar_scenedb_derive",
@@ -23424,8 +23276,19 @@ dependencies = [
 name = "water_editor"
 version = "0.1.0"
 dependencies = [
+ "engine_backend",
+ "engine_fs",
+ "engine_state",
+ "glam 0.33.12",
+ "gpui-ce",
+ "helio-water-api",
  "pulsar_plugins",
+ "pulsar_world_registry",
  "rust-i18n",
+ "scenedb_api",
+ "splines_api",
+ "tracing",
+ "ui",
  "ui_level_editor",
  "water_component",
 ]
@@ -23459,6 +23322,7 @@ dependencies = [
  "pulsar_settings",
  "pulsar_world_registry",
  "scenedb_api",
+ "serde_json",
  "ui_level_editor",
  "water_component",
  "water_editor",
@@ -23649,7 +23513,7 @@ checksum = "a28ac98ddc8b9274cb41bb4d9d4d5c425b6020c50c46f25559911905610b4a88"
 [[package]]
 name = "wgpu"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c54b367a066b55407b288d9a5879aece6c39db60"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
 dependencies = [
  "arrayvec",
  "bitflags 2.13.3",
@@ -23678,10 +23542,10 @@ dependencies = [
 [[package]]
 name = "wgpu-core"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c54b367a066b55407b288d9a5879aece6c39db60"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
 dependencies = [
  "arrayvec",
- "bit-set",
+ "bit-set 0.11.1",
  "bit-vec 0.10.2",
  "bitflags 2.13.3",
  "bytemuck",
@@ -23712,7 +23576,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-apple"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c54b367a066b55407b288d9a5879aece6c39db60"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
 dependencies = [
  "wgpu-hal",
 ]
@@ -23720,7 +23584,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-emscripten"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c54b367a066b55407b288d9a5879aece6c39db60"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
 dependencies = [
  "wgpu-hal",
 ]
@@ -23728,7 +23592,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-linux-android-bsd"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c54b367a066b55407b288d9a5879aece6c39db60"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
 dependencies = [
  "wgpu-hal",
 ]
@@ -23736,7 +23600,7 @@ dependencies = [
 [[package]]
 name = "wgpu-core-deps-windows"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c54b367a066b55407b288d9a5879aece6c39db60"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
 dependencies = [
  "wgpu-hal",
 ]
@@ -23744,12 +23608,12 @@ dependencies = [
 [[package]]
 name = "wgpu-hal"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c54b367a066b55407b288d9a5879aece6c39db60"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
 dependencies = [
  "android_system_properties",
  "arrayvec",
  "ash",
- "bit-set",
+ "bit-set 0.11.1",
  "bitflags 2.13.3",
  "block2 0.6.2",
  "bytemuck",
@@ -23798,7 +23662,7 @@ dependencies = [
 [[package]]
 name = "wgpu-naga-bridge"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c54b367a066b55407b288d9a5879aece6c39db60"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
 dependencies = [
  "naga",
  "wgpu-types 31.0.1",
@@ -23807,7 +23671,7 @@ dependencies = [
 [[package]]
 name = "wgpu-sync"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c54b367a066b55407b288d9a5879aece6c39db60"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
 dependencies = [
  "cfg-if 1.0.5",
  "lock_api",
@@ -23835,7 +23699,7 @@ dependencies = [
 [[package]]
 name = "wgpu-types"
 version = "31.0.1"
-source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c54b367a066b55407b288d9a5879aece6c39db60"
+source = "git+https://github.com/Far-Beyond-Pulsar/wgpu?branch=helio%2Fv31.0.1#c40970dc5e2a8ddf997425b6bd8b1d68f9e85aac"
 dependencies = [
  "bitflags 2.13.3",
  "bytemuck",
@@ -23968,6 +23832,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tracing",
+ "unicode-segmentation",
  "uuid",
 ]
 
@@ -23989,14 +23854,13 @@ dependencies = [
  "helio-ui-api",
  "helio_component",
  "inventory",
+ "physics_api",
  "plugin_editor_api",
  "profiling_api",
- "pulsar_component_lifecycle",
  "pulsar_events",
  "pulsar_findings",
  "pulsar_keyframes",
  "pulsar_localization",
- "pulsar_plugins",
  "pulsar_reflection",
  "pulsar_settings",
  "pulsar_world_registry",
@@ -24583,6 +24447,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "wiremock"
+version = "0.6.5"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "08db1edfb05d9b3c1542e521aea074442088292f00b5f28e435c714a98f85031"
+dependencies = [
+ "assert-json-diff",
+ "base64 0.22.1",
+ "deadpool",
+ "futures",
+ "http",
+ "http-body-util",
+ "hyper",
+ "hyper-util",
+ "log",
+ "once_cell",
+ "regex",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
+
+[[package]]
 name = "wit-bindgen"
 version = "0.57.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -24646,12 +24533,6 @@ dependencies = [
  "serde_json",
  "tracing",
 ]
-
-[[package]]
-name = "write16"
-version = "1.0.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d1890f4022759daae28ed4fe62859b1236caebfc61ede2f63ed4e695f3f6d936"
 
 [[package]]
 name = "writeable"
@@ -24769,12 +24650,6 @@ name = "xmlwriter"
 version = "0.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ec7a2a501ed189703dba8b08142f057e887dfc4b2cc4db2d343ac6376ba3e0b9"
-
-[[package]]
-name = "xsum"
-version = "0.1.6"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "0637d3a5566a82fa5214bae89087bc8c9fb94cd8e8a3c07feb691bb8d9c632db"
 
 [[package]]
 name = "xxhash-rust"
@@ -24958,56 +24833,6 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2da34e7164b75d803c3197b86e6cf61b874106fbd472c5082575a8bc5fbd0907"
 dependencies = [
  "serde",
-]
-
-[[package]]
-name = "zed-reqwest"
-version = "0.12.15-zed"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ac2d05756ff48539950c3282ad7acf3817ad3f08797c205ad1c34a2ce03b9970"
-dependencies = [
- "base64 0.22.1",
- "bytes",
- "encoding_rs",
- "futures-core",
- "futures-util",
- "h2",
- "http",
- "http-body",
- "http-body-util",
- "hyper",
- "hyper-rustls",
- "hyper-util",
- "ipnet",
- "js-sys",
- "log",
- "mime",
- "mime_guess",
- "once_cell",
- "percent-encoding",
- "pin-project-lite",
- "quinn",
- "rustls",
- "rustls-native-certs",
- "rustls-pemfile",
- "rustls-pki-types",
- "serde",
- "serde_json",
- "serde_urlencoded",
- "sync_wrapper",
- "system-configuration 0.6.1",
- "tokio",
- "tokio-rustls",
- "tokio-socks",
- "tokio-util",
- "tower",
- "tower-service",
- "url",
- "wasm-bindgen",
- "wasm-bindgen-futures",
- "wasm-streams",
- "web-sys",
- "windows-registry",
 ]
 
 [[package]]

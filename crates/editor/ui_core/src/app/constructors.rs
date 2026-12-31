@@ -4,7 +4,9 @@
 //! which is a short list of named steps defined in `construction.rs` (and
 //! `command_palette_setup.rs` for the palette).
 
-use gpui::{Context, Window};
+use editor_task_queue::TaskDescription;
+use engine_fs::editor_lock::EditorClaim;
+use gpui::{Context, Task, Window};
 use rust_i18n::t;
 use std::path::PathBuf;
 use ui::{notification::Notification, ContextModal as _};
@@ -101,6 +103,9 @@ impl PulsarApp {
         let (plugin_manager, plugins_staged) = create_plugin_manager(&language_servers, t_plugins);
 
         let multiuser_refresh_task = spawn_multiuser_refresh(cx);
+        let editor_claim = project_path
+            .clone()
+            .map(|path| claim_project(path, window, cx));
 
         let mut app = Self {
             state: crate::app::state::AppState {
@@ -129,6 +134,7 @@ impl PulsarApp {
                 nav_overlay: drawers.nav_overlay,
                 status_bar: drawers.status_bar,
                 read_only_banner: drawers.read_only_banner,
+                _editor_claim: editor_claim,
                 _multiuser_refresh_task: Some(multiuser_refresh_task),
                 layout_persist: false,
                 layout_slot: None,
@@ -229,6 +235,56 @@ impl PulsarApp {
     pub fn workspace_root(&self) -> Option<&PathBuf> {
         self.state.project_path.as_ref()
     }
+}
+
+/// Hold the project's editor lock for as long as the returned task is kept,
+/// and say so when another editor process has the project open.
+fn claim_project(project: PathBuf, window: &mut Window, cx: &mut Context<PulsarApp>) -> Task<()> {
+    struct OpenElsewhere;
+    const LOOK_EVERY: std::time::Duration = std::time::Duration::from_secs(5);
+    cx.spawn_in(window, async move |this, cx| {
+        let claim = cx
+            .background_executor()
+            .spawn(async move {
+                let description = TaskDescription::foreground("Look for another editor", "project");
+                editor_task_queue::scope(description, |_| {
+                    Ok::<_, String>(EditorClaim::take(&project))
+                })
+            })
+            .await;
+        let Ok(mut claim) = claim else {
+            return;
+        };
+        if claim.warn() {
+            let told = this.update_in(cx, |_, window, cx| {
+                window.push_notification(
+                    Notification::warning(
+                        t!("Notification.Message.ProjectOpenElsewhere").to_string(),
+                    )
+                    .id::<OpenElsewhere>()
+                    .title(t!("Notification.Title.ProjectOpenElsewhere").to_string())
+                    .autohide(false),
+                    cx,
+                );
+            });
+            if told.is_err() {
+                return;
+            }
+        }
+        while claim.is_waiting() {
+            cx.background_executor().timer(LOOK_EVERY).await;
+            claim = cx
+                .background_executor()
+                .spawn(async move {
+                    claim.retry();
+                    claim
+                })
+                .await;
+        }
+        // The claim lives until the window drops this task.
+        std::future::pending::<()>().await;
+        drop(claim);
+    })
 }
 
 /// Say once that an earlier run left a crash report; the Problems panel has

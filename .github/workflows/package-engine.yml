@@ -21,6 +21,36 @@ on:
         description: Build the relay too
         type: boolean
         default: true
+    # Code signing (scripts/sign-release.sh). Without them the packages are not signed.
+    secrets:
+      ARTIFACT_SIGNING_ENDPOINT:
+        required: false
+      ARTIFACT_SIGNING_ACCOUNT:
+        required: false
+      ARTIFACT_SIGNING_PROFILE:
+        required: false
+      AZURE_TENANT_ID:
+        required: false
+      AZURE_CLIENT_ID:
+        required: false
+      AZURE_CLIENT_SECRET:
+        required: false
+      WINDOWS_CERTIFICATE:
+        required: false
+      WINDOWS_CERTIFICATE_PASSWORD:
+        required: false
+      MACOS_CERTIFICATE:
+        required: false
+      MACOS_CERTIFICATE_PASSWORD:
+        required: false
+      MACOS_SIGN_IDENTITY:
+        required: false
+      APPLE_ID:
+        required: false
+      APPLE_TEAM_ID:
+        required: false
+      APPLE_APP_PASSWORD:
+        required: false
   workflow_dispatch:
     inputs:
       build_macos: *build_macos
@@ -61,7 +91,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-packages
         if: ${{ !matrix.container }}
       - uses: ./.github/actions/setup-rust
         if: ${{ !matrix.container }}
@@ -75,6 +105,20 @@ jobs:
         shell: bash
         env:
           RUST_BACKTRACE: "1"
+          ARTIFACT_SIGNING_ENDPOINT: ${{ secrets.ARTIFACT_SIGNING_ENDPOINT }}
+          ARTIFACT_SIGNING_ACCOUNT: ${{ secrets.ARTIFACT_SIGNING_ACCOUNT }}
+          ARTIFACT_SIGNING_PROFILE: ${{ secrets.ARTIFACT_SIGNING_PROFILE }}
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          WINDOWS_CERTIFICATE: ${{ secrets.WINDOWS_CERTIFICATE }}
+          WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+          MACOS_CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          MACOS_SIGN_IDENTITY: ${{ secrets.MACOS_SIGN_IDENTITY }}
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+          APPLE_APP_PASSWORD: ${{ secrets.APPLE_APP_PASSWORD }}
         run: ${{ matrix.container }} scripts/package-release.sh --target "${{ matrix.target }}" --platform "${{ matrix.platform }}" --out release-artifacts
 
       # Not in the container, which has no graphics driver the editor can use.
@@ -119,6 +163,8 @@ jobs:
           mkdir symbols
           cp "target/$TARGET/release/"*.pdb symbols/
           ls -l symbols
+          # Which build each is, as a crash report names it. Fails if they are not those of what ships.
+          python .github/scripts/symbol_builds.py symbols release-artifacts "$(git rev-parse HEAD)"
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         if: runner.os == 'Windows'
@@ -164,7 +210,7 @@ jobs:
           submodules: recursive
           persist-credentials: false
 
-      - uses: ./.github/actions/setup-build
+      - uses: ./.github/actions/setup-packages
         if: ${{ !matrix.container }}
       - uses: ./.github/actions/setup-rust
         if: ${{ !matrix.container }}

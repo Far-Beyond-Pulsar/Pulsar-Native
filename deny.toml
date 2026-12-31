@@ -4,10 +4,15 @@
 multiple-versions = "deny"
 multiple-versions-include-dev = true
 wildcards = "allow"
+deny = [
+    { crate = "ui_core", wrappers = ["load_tester", "pulsar_engine"], reason = "it is the whole editor: whatever uses it rebuilds with every editor change" },
+]
 skip = [
     "accesskit@0.24.1",
     "base64@0.22.1",
     "bindgen@0.65.1",
+    "bit-set@0.8.0",
+    "bit-vec@0.8.0",
     "bitflags@1.3.2",
     "block-buffer@0.10.4",
     "block2@0.5.1",
@@ -38,7 +43,6 @@ skip = [
     "foreign-types@0.3.2",
     "getrandom@0.2.17",
     "getrandom@0.3.4",
-    "glam@0.27.0",
     "harfrust@0.5.2",
     "hash32@0.2.1",
     "hashbrown@0.14.5",
@@ -92,7 +96,6 @@ skip = [
     "strum_macros@0.26.4",
     "syn@1.0.109",
     "syn@2.0.119",
-    "system-configuration@0.6.1",
     "thiserror-impl@1.0.69",
     "thiserror@1.0.69",
     "tiny-skia-path@0.11.4",

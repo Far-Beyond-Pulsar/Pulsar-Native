@@ -8,7 +8,7 @@ use syn::{Data, DeriveInput, Field, Fields, parse_macro_input};
 use crate::field_attrs::has_sub_props_attr;
 use crate::gpu::{GpuLeafField, gpu_mirror_codegen, has_gpu_attr, parse_gpu_attr};
 use crate::properties::{
-    PropertyAttrOptions, PropertyCategoryDefinition, extract_class_category,
+    PropertyAttrOptions, PropertyCategoryDefinition, check_property_attr, extract_class_category,
     extract_property_categories, generate_property_metadata, generate_property_method_items,
     parse_property_attr, property_defaults_impl,
 };
@@ -131,6 +131,7 @@ fn expand_class(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
     let sub_props_assertions = sub_props_assertions(&sub_props_fields);
 
     let json = json_tokens(&markers, name);
+    let schema = crate::history::schema_impl(input)?;
     let generated = engine_class_impl(
         input,
         &property_impls,
@@ -154,6 +155,7 @@ fn expand_class(input: &DeriveInput) -> syn::Result<proc_macro2::TokenStream> {
 
     Ok(quote! {
         #generated
+        #schema
         #property_defaults
         #property_access
         #registration
@@ -181,6 +183,11 @@ fn sub_props_assertions(sub_props_fields: &[&Field]) -> Vec<proc_macro2::TokenSt
                     fn _assert_engine_sub_props<T: pulsar_reflection::EngineSubProps>() {}
                     _assert_engine_sub_props::<#field_ty>();
                 };
+                const _: () = assert!(
+                    <#field_ty as pulsar_world_registry::Versioned>::SCHEMA.version == 1,
+                    "a `#[sub_props]` group has no saved version of its own: mark the change \
+                     on the class that holds it"
+                );
             }
         })
         .collect()
@@ -214,6 +221,7 @@ fn scan_fields<'a>(
     };
     for field in &fields.named {
         let has_sub_props = has_sub_props_attr(field);
+        check_property_attr(field)?;
         let property_attr = parse_property_attr(field);
         let is_gpu = has_gpu_attr(field);
 
@@ -345,6 +353,7 @@ fn sub_props_extender(
                 category_default_collapsed,
                 category_order,
                 replicated,
+                limits,
                 type_info,
                 getter: nested_getter,
                 setter: nested_setter,
@@ -373,6 +382,7 @@ fn sub_props_extender(
                 category_default_collapsed,
                 category_order: remapped_category_order,
                 replicated,
+                limits,
                 type_info,
                 getter,
                 setter,

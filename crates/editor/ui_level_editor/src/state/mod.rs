@@ -26,7 +26,9 @@
 //! inside `SceneDomain` is itself behind a second, inner `RwLock` shared
 //! directly with the renderer (`SceneDomain::shared_scene`).
 
+pub(crate) mod batch_preview;
 pub mod build;
+pub(crate) mod camera_bookmarks;
 pub mod editor;
 mod held;
 pub mod hierarchy;
@@ -39,6 +41,7 @@ pub mod scene;
 
 pub use build::BuildDomain;
 pub use editor::EditorDomain;
+pub(crate) use editor::{next_gizmo_pivot, next_gizmo_space};
 pub use hierarchy::HierarchyDomain;
 pub use overlays::OverlayDomain;
 pub use play::{GameScreenshotRequest, PieControl, PieStartRequest, PlayDomain, MAX_PIE_PROBLEMS};
@@ -59,6 +62,9 @@ use std::sync::{Arc, Weak};
 /// the sub-domain that is relevant to it.
 #[derive(Clone, Default)]
 pub struct LevelEditorState {
+    /// Edits to many objects that wait for the user to apply them.
+    pub(crate) batch_preview: batch_preview::BatchPreview,
+
     /// Scene data — objects, hierarchy, selection, play-mode snapshots.
     pub scene: SceneDomain,
 
@@ -195,6 +201,19 @@ impl LevelEditorState {
         Self::default()
     }
 
+    /// Shows the renderer's view `mode` (0 is lit), with the overlays that
+    /// draw it.
+    pub fn set_view_mode(&mut self, mode: u32) {
+        self.editor.viewport_debug_mode = mode;
+        self.overlays.state.debug_overlays = if mode == 0 {
+            Vec::new()
+        } else {
+            crate::extend::viewport::overlays_of_mode(mode)
+                .map(|overlay| overlay.id)
+                .collect()
+        };
+    }
+
     /// Where a [`crate::extend::CreateEntry`] puts what it adds: where the user
     /// asked for it, otherwise where they look, otherwise the origin.
     pub fn create_point(&self) -> [f64; 3] {
@@ -208,6 +227,7 @@ impl LevelEditorState {
     /// few toolbar controls.
     pub fn clone_for_tool_query(&self) -> Self {
         Self {
+            batch_preview: Default::default(),
             scene: self.scene.clone_for_tool_query(),
             editor: self.editor.clone_for_tool_query(),
             overlays: self.overlays.clone(),

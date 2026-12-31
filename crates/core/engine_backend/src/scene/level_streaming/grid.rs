@@ -14,6 +14,7 @@ use pulsar_solids::Placement;
 use super::layers::LayerState;
 use super::plan::{rigid, Cell, StreamedCells, StreamingSettings};
 use super::sources::{AreaState, SourceId, StreamingSource};
+use super::squares::{Far, Viewer};
 use super::{Box3, StreamingBody};
 use crate::scene::frames::{frame_key, LEVEL_FRAME as LEVEL};
 use crate::scene::hierarchy_transform::world_matrix_of;
@@ -27,7 +28,7 @@ const SCENERY: Channel = Channel(1);
 const CHANGED_SCENERY: Channel = Channel(2);
 /// A cell in the world leaves when every source is this many times its range away, so one at the edge does not come
 /// and go. The value is a guess.
-const LEAVE_BEYOND: f64 = 1.15;
+pub(super) const LEAVE_BEYOND: f64 = 1.15;
 
 /// A body so near to something solid may touch it before the next step, metres, besides the way it goes: for what
 /// pushes it all of a sudden. A guess.
@@ -67,10 +68,13 @@ pub(super) struct LevelGrid {
     pub(super) has_ground: bool,
     /// The sources that were given last.
     sources: Vec<SourceKey>,
+    /// Where they are in the world, and what they multiply every range by.
+    seen_from: Vec<(DVec3, f64)>,
 }
 
 impl LevelGrid {
-    pub(super) fn new(plan: &StreamedCells) -> Self {
+    /// With squares in `far`, a cell comes and goes with its square.
+    pub(super) fn new(plan: &StreamedCells, far: Option<&Far>) -> Self {
         let mut grid = StreamGrid::new();
         let config = config_of(plan.settings, 1.0);
         grid.set_channel(OBJECTS, config);
@@ -100,7 +104,16 @@ impl LevelGrid {
         }
         let key = |number: usize| number.checked_sub(1).map_or(LEVEL, |at| frames[at].key);
         let cells = plan.cells.iter();
-        let chunks: Vec<Chunk> = cells.map(|cell| chunk_of(cell, key(cell.frame))).collect();
+        let chunks: Vec<Chunk> = cells
+            .enumerate()
+            .map(|(number, cell)| {
+                let mut chunk = chunk_of(cell, key(cell.frame));
+                if let Some(cube) = far.and_then(|far| far.cube_of(number)) {
+                    chunk.bounds = in_grid(cell.bounds.with(cube));
+                }
+                chunk
+            })
+            .collect();
         grid.add_chunks(&chunks);
         Self {
             grid,
@@ -111,6 +124,7 @@ impl LevelGrid {
             cells: chunks.iter().map(|chunk| chunk.id).zip(0..).collect(),
             chunks: chunks.iter().map(|chunk| chunk.id).collect(),
             sources: Vec::new(),
+            seen_from: Vec::new(),
         }
     }
 
@@ -308,6 +322,7 @@ impl LevelGrid {
             return;
         }
         let mut keys = Vec::with_capacity(sources.len());
+        self.seen_from.clear();
         for (number, source) in sources.iter().enumerate() {
             let source: StreamingSource = (*source).into();
             let key = source.id.map_or(SourceKey(number as u64), added);
@@ -332,6 +347,8 @@ impl LevelGrid {
                 priority: source.priority,
                 channels: 1 << OBJECTS.0 | 1 << SCENERY.0 | 1 << CHANGED_SCENERY.0,
             };
+            let reach = f64::from(source.range_scale);
+            self.seen_from.push((viewer.position.into(), reach));
             self.grid.set_source(key, Some(source));
         }
         for gone in std::mem::replace(&mut self.sources, keys) {
@@ -339,6 +356,35 @@ impl LevelGrid {
                 self.grid.set_source(gone, None);
             }
         }
+    }
+
+    /// The sources in the axes of the level and of each of its spaces.
+    pub(super) fn viewers(&self) -> Vec<Viewer> {
+        let spaces = self.frames.iter().map(|it| (it.key, it.at.inverse()));
+        let spaces = std::iter::once((LEVEL, DMat4::IDENTITY)).chain(spaces);
+        let in_space = |(frame, into): (FrameKey, DMat4)| {
+            self.seen_from.iter().map(move |(at, reach)| Viewer {
+                frame,
+                at: into.transform_point3(*at).to_array(),
+                reach: *reach,
+            })
+        };
+        spaces.flat_map(in_space).collect()
+    }
+
+    /// Where the space `key` is in the world; `None` for one whose object is gone.
+    pub(super) fn pose_of(&self, key: FrameKey) -> Option<DMat4> {
+        if key == LEVEL {
+            return Some(DMat4::IDENTITY);
+        }
+        let frame = self.frames.iter().find(|frame| frame.key == key)?;
+        frame.object.map(|_| frame.at)
+    }
+
+    /// Which of the sources given last has `key`; `None` for one that has an id of
+    /// its own.
+    pub(super) fn number_of(&self, key: SourceKey) -> Option<usize> {
+        (key.0 & ADDED == 0).then_some(key.0 as usize)
     }
 
     pub(super) fn area(&self, id: SourceId) -> AreaState {
@@ -351,9 +397,12 @@ impl LevelGrid {
     }
 }
 
+/// The bit of a key that says it is made of an id.
+const ADDED: u64 = 1 << 63;
+
 /// Its key: apart from those that are only numbered.
 fn added(id: SourceId) -> SourceKey {
-    SourceKey(id.0 | 1 << 63)
+    SourceKey(id.0 | ADDED)
 }
 
 fn frame_in(frames: &mut [Moving], number: usize) -> Option<&mut Moving> {
@@ -398,16 +447,19 @@ fn config_of(settings: StreamingSettings, part: f64) -> ChannelConfig {
     }
 }
 
-fn tag_of(layer: usize) -> Tag {
+pub(super) fn tag_of(layer: usize) -> Tag {
     Tag(layer as u32)
 }
 
-fn chunk_of(cell: &Cell, frame: FrameKey) -> Chunk {
-    let (level, place) = cell.place;
-    let bounds = |of: Box3| stream::Box3 {
+fn in_grid(of: Box3) -> stream::Box3 {
+    stream::Box3 {
         min: of.min,
         max: of.max,
-    };
+    }
+}
+
+pub(super) fn chunk_of(cell: &Cell, frame: FrameKey) -> Chunk {
+    let (level, place) = cell.place;
     Chunk {
         id: ChunkId {
             frame,
@@ -416,8 +468,8 @@ fn chunk_of(cell: &Cell, frame: FrameKey) -> Chunk {
             size: level as i8,
             place,
         },
-        bounds: bounds(cell.bounds),
-        solid: (cell.solid != Box3::EMPTY).then(|| bounds(cell.solid)),
+        bounds: in_grid(cell.bounds),
+        solid: (cell.solid != Box3::EMPTY).then(|| in_grid(cell.solid)),
         baseline: 0,
     }
 }

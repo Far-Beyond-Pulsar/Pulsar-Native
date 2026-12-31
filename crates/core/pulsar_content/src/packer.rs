@@ -17,9 +17,11 @@ pub struct PackJob<'a> {
     /// A shipping build (smallest output, the whole set rewritten) or a
     /// development one (fast, incremental).
     pub shipping: bool,
+    /// The Rust target triple the game is built for (`None`: this machine's).
+    pub target: Option<&'a str>,
     /// Progress from 0.0 to 1.0, with a short status.
     pub progress: &'a dyn Fn(f32, String),
-    pub cancelled: &'a dyn Fn() -> bool,
+    pub cancelled: &'a (dyn Fn() -> bool + Sync),
 }
 
 /// Packs a project. Its log lines (target `pack`) are written in the

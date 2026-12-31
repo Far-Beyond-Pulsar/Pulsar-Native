@@ -27,6 +27,9 @@ async fn main() -> Result<()> {
         return simple_test_server::run();
     }
 
+    // The HTTP client builds only once a provider is chosen.
+    let _ = rustls::crypto::aws_lc_rs::default_provider().install_default();
+
     // 1. Load configuration
     let config = Arc::new(Config::from_env().context("Failed to load configuration")?);
 
@@ -56,9 +59,10 @@ async fn main() -> Result<()> {
     // 7. Initialize persistence (DB + local storage)
     if config.database_url.is_some() || config.storage_dir.is_some() {
         info!("💾 Initializing persistence layer...");
-        let _persistence = PersistenceLayer::new((*config).clone())
+        let persistence = PersistenceLayer::new((*config).clone())
             .await
             .context("Failed to initialize persistence layer")?;
+        tokio::spawn(persistence.watch_database());
         logging::log_status("💾", "Persistence", "READY", true);
     }
 

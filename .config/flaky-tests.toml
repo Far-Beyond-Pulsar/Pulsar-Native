@@ -1,0 +1,12 @@
+# Tests known to fail now and then without a fault in what they test.
+#
+# nextest runs no test twice (.config/nextest.toml sets no `retries`), so a flaky test fails the run and is
+# seen. A retry may be added only for a test listed here, and .github/scripts/test_flaky_list.py fails
+# otherwise, or once the date passes. An entry:
+#
+#   [[test]]
+#   name = "integration::module::the_test"   # as nextest prints it
+#   owner = "a-github-login"                 # who fixes it
+#   issue = "https://github.com/Far-Beyond-Pulsar/Pulsar-Native/issues/1"
+#   remove_when = "what makes it reliable again, so the entry and its retry can go"
+#   review_by = "2027-01-31"                 # after this day CI fails until someone looks again

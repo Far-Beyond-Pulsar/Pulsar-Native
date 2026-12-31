@@ -158,6 +158,9 @@ pub struct LaunchContext {
     /// The graphics backend the editor's settings ask for, when no graphics
     /// card here offers it and the editor runs on another.
     pub missing_backend: Option<crate::settings::BackendPreference>,
+    /// The editor runs on a graphics API that is dangerous on this computer,
+    /// because the person insisted.
+    pub against_advice: Option<crate::known_issues::Advice>,
 }
 
 impl LaunchContext {
@@ -167,6 +170,7 @@ impl LaunchContext {
             level: None,
             verbose: false,
             missing_backend: None,
+            against_advice: None,
         }
     }
 
@@ -255,6 +259,7 @@ impl EngineContext {
     pub fn init_discord(&self, application_id: impl Into<String>) -> anyhow::Result<()> {
         let presence = DiscordPresence::new(application_id);
         presence.connect()?;
+        watch_discord_setting(presence.clone());
         self.store
             .get_or_init::<Option<DiscordPresence>>()
             .set(Some(presence));
@@ -536,6 +541,21 @@ macro_rules! export_engine_state_attach {
             .unwrap_or(false)
         }
     };
+}
+
+/// Apply a change of the Discord setting at once, not at the next tab change.
+fn watch_discord_setting(presence: DiscordPresence) {
+    use pulsar_settings::editor::discord as setting;
+
+    let Some(handle) = crate::global_config().owner_handle(setting::NS, setting::OWNER) else {
+        return;
+    };
+    match handle.on_change(setting::STATUS, move |_| presence.refresh()) {
+        // The listener is removed when its id drops; it lives as long as the
+        // process.
+        Ok(id) => std::mem::forget(id),
+        Err(error) => tracing::warn!(%error, "Could not watch the Discord setting"),
+    }
 }
 
 #[cfg(test)]
