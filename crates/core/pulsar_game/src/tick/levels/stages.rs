@@ -172,6 +172,7 @@ impl TickLoop {
     fn restore(&mut self, incoming: Incoming, mut restore: Restore) -> Turn {
         let budget = self.hydration_budget();
         let done = restore.step(&mut self.scene_store.write_in_turn().world, budget);
+        self.not_restored(restore.take_problems());
         self.levels.stage = if done {
             Stage::Surroundings { incoming }
         } else {
