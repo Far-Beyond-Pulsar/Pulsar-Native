@@ -162,7 +162,7 @@ pub fn write(request: &PackageRequest, placed: &[PathBuf], folder: &Path) -> Res
         ));
     }
     let path = folder.join(FILE_NAME);
-    virtual_fs::write_file(&path, file.as_bytes())
+    virtual_fs::save_file(&path, file.as_bytes())
         .map_err(|error| format!("{}: {error}", path.display()))
 }
 
