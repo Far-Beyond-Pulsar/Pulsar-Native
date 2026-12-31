@@ -23,7 +23,7 @@ use tokio::{
     sync::{mpsc, RwLock},
     time::Instant,
 };
-use tracing::{debug, error, info, warn};
+use tracing::{debug, error, info, warn, Instrument};
 
 use crate::{config::Config, metrics::METRICS};
 
@@ -175,13 +175,21 @@ impl QuicServer {
         });
 
         // Handle bidirectional streams
-        let result = self.handle_streams(connection, session_id.clone()).await;
+        let span = tracing::info_span!("quic_connection", session_id = %session_id);
+        let result = self
+            .handle_streams(connection, session_id.clone())
+            .instrument(span)
+            .await;
 
         // Cleanup
         self.stats
             .active_connections
             .fetch_sub(1, Ordering::Relaxed);
         METRICS.relay_connections_active.dec();
+        // An error only means that nothing was relayed.
+        let _ = METRICS
+            .relay_bandwidth_usage
+            .remove_label_values(&[&session_id]);
 
         let mut connections = self.connections.write().await;
         connections.retain(|c| c.session_id != session_id);
@@ -266,7 +274,7 @@ impl QuicServer {
                     // Rate limiting
                     let elapsed = start.elapsed().as_secs_f64();
                     if elapsed > 0.0 {
-                        let current_rate = total_bytes as f64 / elapsed;
+                        let current_rate = note_rate(&session_id, total_bytes, elapsed);
                         if current_rate > (bandwidth_limit as f64) {
                             tokio::time::sleep(Duration::from_millis(10)).await;
                         }
@@ -518,6 +526,17 @@ impl rustls::client::danger::ServerCertVerifier for SkipServerVerification {
     }
 }
 
+/// The rate of a stream that carried `bytes` in `seconds`, kept in the metrics
+/// as its connection's current one.
+fn note_rate(session_id: &str, bytes: u64, seconds: f64) -> f64 {
+    let rate = bytes as f64 / seconds;
+    METRICS
+        .relay_bandwidth_usage
+        .with_label_values(&[session_id])
+        .set(rate);
+    rate
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -603,5 +622,19 @@ mod tests {
         // Wait for completion
         let result = tokio::time::timeout(Duration::from_secs(5), handle).await;
         assert!(result.is_ok());
+    }
+}
+
+#[cfg(test)]
+mod rate_tests {
+    use super::*;
+
+    #[test]
+    fn the_rate_of_a_stream_is_a_metric() {
+        note_rate("rate-test", 4096, 2.0);
+        let gauge = METRICS
+            .relay_bandwidth_usage
+            .with_label_values(&["rate-test"]);
+        assert_eq!(gauge.get(), 2048.0);
     }
 }
