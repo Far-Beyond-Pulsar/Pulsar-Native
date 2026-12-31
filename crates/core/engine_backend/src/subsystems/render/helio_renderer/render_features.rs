@@ -444,6 +444,13 @@ pub trait EditorLines: Send {
     /// (`None`: keep what is drawn).
     fn poll(&mut self, world: &pulsar_scenedb::World) -> Option<Vec<helio::WorldVertex>>;
 
+    /// Whether this set shows a running game, and is drawn over one instead of
+    /// an editor viewport's scene (a simulation's debug view). Such a set is
+    /// empty unless the project asks for it.
+    fn in_game(&self) -> bool {
+        false
+    }
+
     /// The same for triangles, three vertices each: a surface shown on the
     /// level, blended by its colour's alpha. Asked after [`Self::poll`].
     fn poll_triangles(

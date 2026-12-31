@@ -234,10 +234,19 @@ fn configure_plugins(
     )
 }
 
+/// One line set of a running game and the vertices it last gave.
+type GameLines = (
+    Box<dyn super::render_features::EditorLines>,
+    Vec<helio::WorldVertex>,
+);
+
 pub struct SceneRenderer {
     pub renderer: Renderer,
     /// Draws a game (not an editor's viewport): scripts ask for its view.
     draws_game: bool,
+    /// The plugins' line sets for a running game ([`EditorLines::in_game`]),
+    /// each with what it last gave; made with the first frame.
+    game_lines: Option<Vec<GameLines>>,
     /// The project's settings, and those the graph was built from.
     project_settings: super::project_settings::GraphSettingsRecord,
     /// Whether a changed setting still waits for this renderer's rebuild.
@@ -441,6 +450,7 @@ impl SceneRenderer {
         let mut this = Self {
             renderer,
             draws_game: !options.editor_mode,
+            game_lines: None,
             project_settings,
             rebuilding: Default::default(),
             scene: scene.clone(),
@@ -848,6 +858,37 @@ impl SceneRenderer {
         self.scene.turn()
     }
 
+    /// Hand the renderer the lines the running game shows of itself, when
+    /// one of the sets changed. They stay until the next change.
+    fn draw_game_lines(&mut self) {
+        let store = self.scene.read_traced();
+        let sets = self.game_lines.get_or_insert_with(|| {
+            super::render_features::editor_lines(&store.world)
+                .into_iter()
+                .filter(|(_, set)| set.in_game())
+                .map(|(_, set)| (set, Vec::new()))
+                .collect()
+        });
+        let mut changed = false;
+        for (set, lines) in sets.iter_mut() {
+            if let Some(new) = set.poll(&store.world) {
+                *lines = new;
+                changed = true;
+            }
+        }
+        if !changed {
+            return;
+        }
+        self.renderer.debug_clear();
+        self.renderer.debug_batch(|batch| {
+            for (_, lines) in sets.iter() {
+                for pair in lines.chunks_exact(2) {
+                    batch.line(pair[0].position, pair[1].position, pair[0].color);
+                }
+            }
+        });
+    }
+
     /// Place this frame's camera and hand the renderer what the scene's
     /// content publishes. `size` is the frame's in pixels. The frame has its
     /// turn with the scene from here on, or since [`Self::begin_frame`].
@@ -866,6 +907,9 @@ impl SceneRenderer {
             // One scope a part, named by its video-memory owner.
             let _part_scope = profiling::ProfileScope::new_static(owner);
             part.prepare_frame(&self.scene);
+        }
+        if self.draws_game {
+            self.draw_game_lines();
         }
         let read = {
             profiling::profile_scope!("helio_scene_read");

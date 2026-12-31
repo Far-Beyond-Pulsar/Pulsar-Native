@@ -7961,6 +7961,7 @@ dependencies = [
  "helio-mats",
  "helio-mesh-api",
  "helio-pass-hiz",
+ "helio-portal-api",
  "helio-scene-join",
  "helio-settings",
  "helio-water-api",
