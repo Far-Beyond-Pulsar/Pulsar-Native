@@ -76,6 +76,7 @@ if $build; then
   else
     cargo "${args[@]}"
   fi
+  if [ "${RUSTC_WRAPPER:-}" = sccache ]; then sccache --show-stats; fi
 fi
 
 built="${CARGO_TARGET_DIR:-$root/target}${cross_arg[1]:+/$target}/release"

@@ -55,6 +55,11 @@ on:
     inputs:
       build_macos: *build_macos
       build_relay: *build_relay
+      # Only here: what a release or a nightly ships is compiled from scratch.
+      sccache:
+        description: Reuse compiled crates from earlier runs that also set this
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -97,6 +102,14 @@ jobs:
         if: ${{ !matrix.container }}
         with:
           target: ${{ matrix.target }}
+
+      - uses: Mozilla-Actions/sccache-action@fc920bf0ec8de6ee65d409111f7ec508035751ba # v0.0.11
+        if: inputs.sccache
+      - if: inputs.sccache
+        shell: bash
+        run: |
+          echo "RUSTC_WRAPPER=sccache" >> "$GITHUB_ENV"
+          echo "SCCACHE_GHA_ENABLED=true" >> "$GITHUB_ENV"
 
       # No shared-library SDK: it serves crates compiled from the Helio commit it was released at,
       # also when the engine's pin has moved on without a version bump, and the build then fails
