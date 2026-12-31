@@ -177,15 +177,16 @@ pub(super) fn open_fixture_on(
     state: Arc<parking_lot::RwLock<LevelEditorState>>,
 ) -> Fixture {
     cx.update(ui::init);
+    // Rooted in `ui::Root` as every editor window is: a focused input reports
+    // to it, and takes whatever else is there for one.
+    let mut built = None;
     let window = cx.open_window(size(px(380.), px(1000.)), |window, cx| {
         let panel = cx.new(|cx| PropertiesPanelWrapper::new(state.clone(), window, cx));
-        Host { panel }
+        built = Some(panel.clone());
+        ui::Root::new(cx.new(|_| Host { panel }).into(), window, cx)
     });
     cx.run_until_parked();
-    let panel = window
-        .root(cx)
-        .expect("root view")
-        .read_with(cx, |host, _| host.panel.clone());
+    let panel = built.expect("the panel");
     let cx = VisualTestContext::from_window(window.into(), cx);
     Fixture { cx, panel }
 }
