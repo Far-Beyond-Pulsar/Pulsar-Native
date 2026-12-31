@@ -18,7 +18,7 @@ fi
 if [ "$1" = lint ]; then
   cargo fmt "${crates[@]}" -- --check
   # Tests may use the disk directly, so only libraries and binaries are linted.
-  cargo clippy "${crates[@]}" "${features[@]}" --no-deps --lib --bins -- -A warnings -D clippy::disallowed-methods
+  cargo clippy "${crates[@]}" "${features[@]}" --no-deps --lib --bins -- -D warnings
 else
   # Built first: tests load these libraries at run time, which testing does not build.
   crates+=(-p profiling_impl -p scenedb_impl -p pulsar_workspace_hack --features "scenedb_impl/gpu,scenedb_impl/telemetry")
