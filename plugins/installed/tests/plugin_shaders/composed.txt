@@ -136,6 +136,7 @@ voxel/feature/shaders/bodies.wgsl
 voxel/feature/shaders/chunk_draw.wgsl
 voxel/feature/shaders/chunk_generate.wgsl
 voxel/feature/shaders/chunk_smooth.wgsl
+voxel/feature/tests/voxel_pass_graph/sheet_tracer.wgsl
 water/feature/shaders/surface.wgsl
 water/feature/shaders/water_eye.wgsl
 # Not assembled: a uniform buffer holds `array<f32, 8>`, which WGSL refuses. To be fixed in

@@ -508,8 +508,8 @@ mod startup_tests {
                 "runtime",
                 "backend",
                 "set_global",
-                "discord",
                 "settings",
+                "discord",
                 "uri_registration",
             ]
         );
