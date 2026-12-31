@@ -29,7 +29,6 @@ impl AgentChatPanel {
 
         let mut provider_states: HashMap<String, ProviderState> = HashMap::new();
         let mut provider_entries: HashMap<String, agent_chat_core::ProviderEntry> = HashMap::new();
-        let disabled_providers = ["aws_bedrock", "vertex_ai"];
 
         for crate_impl in &crate_instances {
             let entries = crate_impl.entries();
@@ -42,9 +41,7 @@ impl AgentChatPanel {
                     provider_entries.insert(id, entry);
                     continue;
                 }
-                let values = if entry.config_fields.is_empty()
-                    || disabled_providers.contains(&entry.id)
-                {
+                let values = if entry.config_fields.is_empty() {
                     HashMap::new()
                 } else {
                     custom_providers::load_credentials(entry.id).unwrap_or_else(|error| {
@@ -59,9 +56,7 @@ impl AgentChatPanel {
                             .is_none_or(|value| value.trim().is_empty())
                 });
                 let config = ProviderConfig { values };
-                let mut state = if disabled_providers.contains(&entry.id) {
-                    ProviderState::Disabled
-                } else if needs_config {
+                let mut state = if needs_config {
                     ProviderState::Unconfigured
                 } else {
                     ProviderState::Ready
