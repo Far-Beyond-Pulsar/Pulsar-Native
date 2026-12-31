@@ -22,6 +22,8 @@ pulsar_project = { workspace = true }
 hot_patch = { workspace = true }
 pulsar_hot_reload = { workspace = true }
 editor_task_queue = { workspace = true }
+# A movie's job and the progress its render process prints.
+pulsar_movie = { workspace = true }
 # The target platforms: their requirements, build settings and devices.
 pulsar_platforms = { workspace = true }
 # What a failed build or a crashed game tells the Problems panel.

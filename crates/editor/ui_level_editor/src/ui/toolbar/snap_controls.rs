@@ -35,9 +35,9 @@ impl SnapKind {
     }
     fn values(self) -> &'static [f32] {
         match self {
-            Self::Location => &[0.1, 0.5, 1.0, 5.0, 10.0],
-            Self::Rotation => &[1.0, 5.0, 10.0, 15.0, 30.0, 45.0, 90.0],
-            Self::Scale => &[0.01, 0.05, 0.1, 0.25, 0.5, 1.0],
+            Self::Location => &[0.0, 0.1, 0.5, 1.0, 5.0, 10.0],
+            Self::Rotation => &[0.0, 1.0, 5.0, 10.0, 15.0, 30.0, 45.0, 90.0],
+            Self::Scale => &[0.0, 0.01, 0.05, 0.1, 0.25, 0.5, 1.0],
         }
     }
     fn glyph(self) -> &'static str {
@@ -96,21 +96,17 @@ impl SnapPanel {
         let (location, rotation, scale) = {
             let mut state = self.state.write();
             self.kind.set(&mut state, value);
-            (
-                state.editor.location_snap,
-                state.editor.rotation_snap,
-                state.editor.scale_snap,
-            )
+            state.editor.gizmo_snaps()
         };
-        let (key, persisted_value) = match self.kind {
-            SnapKind::Location => ("location_snap", location),
-            SnapKind::Rotation => ("rotation_snap", rotation),
-            SnapKind::Scale => ("scale_snap", scale),
+        let key = match self.kind {
+            SnapKind::Location => "location_snap",
+            SnapKind::Rotation => "rotation_snap",
+            SnapKind::Scale => "scale_snap",
         };
         if let Err(error) = engine_state::GlobalSettings::new().set_and_save(
             "viewport",
             key,
-            engine_state::ConfigValue::Float(persisted_value as f64),
+            engine_state::ConfigValue::Float(value as f64),
         ) {
             tracing::warn!(%error, "Could not persist viewport snap setting");
         }
@@ -132,6 +128,19 @@ impl Render for SnapPanel {
         let title = self.kind.title();
         let current = self.kind.current(&self.state.read());
         let snap_typed = self.state.read().editor.snap_typed_values;
+        let surface_snap = self.state.read().editor.surface_snap;
+        let surfaces = matches!(self.kind, SnapKind::Location).then(|| {
+            let panel = cx.entity();
+            Checkbox::new("snap-to-surfaces")
+                .label("Snap to surfaces")
+                .checked(surface_snap)
+                .on_click(move |_, _, cx| {
+                    panel.update(cx, |this, cx| {
+                        this.state.write().editor.set_surface_snap(!surface_snap);
+                        cx.notify();
+                    })
+                })
+        });
         let typed = matches!(self.kind, SnapKind::Location).then(|| {
             let panel = cx.entity();
             Checkbox::new("snap-typed-positions")
@@ -184,6 +193,7 @@ impl Render for SnapPanel {
             .child(div().h_px().w_full().bg(theme.border))
             .child(TextInput::new(&self.input).w_full())
             .children(typed)
+            .children(surfaces)
     }
 }
 
@@ -235,7 +245,9 @@ fn trigger(
 }
 
 fn compact(value: f32) -> String {
-    if value.fract() == 0.0 {
+    if value == 0.0 {
+        "Off".to_string()
+    } else if value.fract() == 0.0 {
         format!("{value:.0}")
     } else {
         value.to_string()

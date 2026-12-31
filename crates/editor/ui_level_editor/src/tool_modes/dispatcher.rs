@@ -5,8 +5,8 @@ use std::sync::Mutex;
 use engine_backend::services::gpu_renderer::GpuRenderer;
 
 use super::{
-    level_edit::LevelEditMode, CameraFrame, EditorCommand, ToolMode, ToolModeContext, ToolModeId,
-    ToolPointerEvent, ToolPointerResult, ViewportFrame,
+    level_edit::LevelEditMode, CameraFrame, EditorCommand, PointerKind, ToolMode, ToolModeContext,
+    ToolModeId, ToolPointerEvent, ToolPointerResult, ViewportFrame,
 };
 use crate::state::LevelEditorState;
 
@@ -40,6 +40,10 @@ impl ToolModeDispatcher {
         camera: CameraFrame,
         viewport: ViewportFrame,
     ) -> ToolPointerResult {
+        let edits = matches!(event.kind, PointerKind::Down | PointerKind::Drag);
+        if edits && Self::is_refused(state) {
+            return ToolPointerResult::PassThrough;
+        }
         Self::with_selected(state, gpu_engine, camera, viewport, |mode, ctx| {
             mode.on_pointer(event, ctx)
         })
@@ -52,6 +56,9 @@ impl ToolModeDispatcher {
         key: &gpui::Keystroke,
         camera: CameraFrame,
     ) -> bool {
+        if Self::is_refused(state) {
+            return false;
+        }
         Self::with_selected(
             state,
             gpu_engine,
@@ -84,6 +91,9 @@ impl ToolModeDispatcher {
         id: &str,
         camera: CameraFrame,
     ) {
+        if Self::is_refused(state) {
+            return;
+        }
         Self::with_selected(
             state,
             gpu_engine,
@@ -114,6 +124,9 @@ impl ToolModeDispatcher {
         command: EditorCommand,
         camera: CameraFrame,
     ) -> bool {
+        if command != EditorCommand::Cancel && Self::is_refused(state) {
+            return false;
+        }
         Self::with_selected(
             state,
             gpu_engine,
@@ -121,6 +134,13 @@ impl ToolModeDispatcher {
             ViewportFrame::default(),
             |mode, ctx| mode.on_command(command, ctx),
         )
+    }
+
+    /// Whether the active mode may do nothing now: a tool writes to the world
+    /// itself, and the copy is not synced. The person is told. Selecting goes on.
+    fn is_refused(state: &mut LevelEditorState) -> bool {
+        let is_tool = state.editor.tool_mode_registry.selected_id() != LevelEditMode.id();
+        is_tool && state.scene.is_out_of_sync() && state.scene.refuses_edits()
     }
 
     /// Run `run` on the active mode, which is taken out of the registry while
@@ -132,6 +152,7 @@ impl ToolModeDispatcher {
         viewport: ViewportFrame,
         run: impl FnOnce(&mut dyn ToolMode, &mut ToolModeContext) -> R,
     ) -> R {
+        state.editor.tool_mode_registry.leave_disabled_mode();
         let (mut active_mode, idx) = state
             .editor
             .tool_mode_registry
@@ -152,9 +173,20 @@ impl ToolModeDispatcher {
         result
     }
 
-    /// Route a mode's toolbar controls into its persistent authoring
-    /// settings. No mode has toolbar settings today.
-    pub fn dispatch_widget_edit(_state: &mut LevelEditorState, _edit: &ToolWidgetEdit) {}
+    /// Hand a use of one of the mode's toolbar controls to it.
+    pub fn dispatch_widget_edit(
+        state: &mut LevelEditorState,
+        gpu_engine: &Mutex<GpuRenderer>,
+        edit: &ToolWidgetEdit,
+    ) {
+        Self::with_selected(
+            state,
+            gpu_engine,
+            CameraFrame::default(),
+            ViewportFrame::default(),
+            |mode, ctx| mode.on_widget(edit, ctx),
+        )
+    }
 
     pub fn select_tool_mode(
         state: &mut LevelEditorState,
@@ -294,5 +326,118 @@ mod tests {
         ));
         // The mode is back in the registry afterwards.
         assert_eq!(state.editor.tool_mode_registry.selected().label(), "Faces");
+
+        // A tool writes to the world itself, so it waits for the session.
+        let sync: &'static engine_fs::sync_status::SyncStatusStore = Box::leak(Box::default());
+        sync.begin(std::path::Path::new("/project"));
+        state.scene.sync = sync;
+        assert!(!command(&mut state, EditorCommand::Delete));
+        sync.set_ready(true);
+        assert!(command(&mut state, EditorCommand::Delete));
+    }
+
+    /// Counts what reaches it.
+    #[derive(Clone)]
+    struct CountingMode(std::sync::Arc<std::sync::atomic::AtomicUsize>);
+
+    impl CountingMode {
+        fn count(&self) {
+            self.0.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+        }
+    }
+
+    impl ToolMode for CountingMode {
+        fn id(&self) -> ToolModeId {
+            ToolModeId("test.counting")
+        }
+        fn label(&self) -> String {
+            "Counting".into()
+        }
+        fn icon(&self) -> ui::IconName {
+            ui::IconName::BoxIso
+        }
+        fn description(&self) -> String {
+            String::new()
+        }
+        fn on_mode_entered(&mut self, _ctx: &mut ToolModeContext) {}
+        fn on_mode_exited(&mut self, _ctx: &mut ToolModeContext) {}
+        fn on_pointer(
+            &mut self,
+            _event: &ToolPointerEvent,
+            _ctx: &mut ToolModeContext,
+        ) -> ToolPointerResult {
+            self.count();
+            ToolPointerResult::Consumed
+        }
+        fn on_key(&mut self, _key: &gpui::Keystroke, _ctx: &mut ToolModeContext) -> bool {
+            self.count();
+            true
+        }
+        fn on_key_up(&mut self, _key: &gpui::Keystroke, _ctx: &mut ToolModeContext) {
+            self.count();
+        }
+        fn on_command(&mut self, _command: EditorCommand, _ctx: &mut ToolModeContext) -> bool {
+            self.count();
+            true
+        }
+        fn clone_box(&self) -> Box<dyn ToolMode> {
+            Box::new(self.clone())
+        }
+    }
+
+    /// Send one of each kind of input; how much of it the counting mode got.
+    fn send_input(
+        state: &mut LevelEditorState,
+        gpu: &Mutex<GpuRenderer>,
+        counted: &std::sync::atomic::AtomicUsize,
+    ) -> usize {
+        let before = counted.load(std::sync::atomic::Ordering::SeqCst);
+        let camera = CameraFrame::default();
+        let key = gpui::Keystroke {
+            key: "x".into(),
+            ..Default::default()
+        };
+        let click = ToolPointerEvent {
+            kind: PointerKind::Down,
+            button: Some(gpui::MouseButton::Left),
+            norm_x: 0.5,
+            norm_y: 0.5,
+            holding_mods: Default::default(),
+        };
+        ToolModeDispatcher::dispatch_pointer(state, gpu, &click, camera, ViewportFrame::default());
+        ToolModeDispatcher::dispatch_key(state, gpu, &key, camera);
+        ToolModeDispatcher::dispatch_key_up(state, gpu, &key, camera);
+        ToolModeDispatcher::dispatch_command(state, gpu, EditorCommand::Delete, camera);
+        counted.load(std::sync::atomic::Ordering::SeqCst) - before
+    }
+
+    /// A mode that is not selected, or whose plugin has been disabled, gets
+    /// neither pointer nor key input.
+    #[test]
+    fn a_hidden_or_disabled_mode_gets_no_input() {
+        let gpu = Mutex::new(GpuRendererBuilder::new(1, 1).build());
+        let mut state = LevelEditorState::new();
+        let counted = std::sync::Arc::new(std::sync::atomic::AtomicUsize::new(0));
+        let registry = &mut state.editor.tool_mode_registry;
+        registry.register_from("test_plugin", Box::new(CountingMode(counted.clone())));
+        registry.set_enabled_check(|_| true);
+
+        // Registered but not selected.
+        assert_eq!(send_input(&mut state, &gpu, &counted), 0);
+
+        let id = ToolModeId("test.counting");
+        state.editor.tool_mode_registry.select(id, None);
+        assert_eq!(send_input(&mut state, &gpu, &counted), 4);
+
+        // Its plugin is disabled while it is selected.
+        state
+            .editor
+            .tool_mode_registry
+            .set_enabled_check(|origin| origin != "test_plugin");
+        assert_eq!(send_input(&mut state, &gpu, &counted), 0);
+        assert_eq!(
+            state.editor.tool_mode_registry.selected_id(),
+            ToolModeId::LEVEL_EDIT
+        );
     }
 }

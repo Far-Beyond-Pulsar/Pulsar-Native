@@ -45,7 +45,7 @@ pub fn begin_play() {
 }
 
 /// Retired placeholder for custom event dispatch. It does nothing, and the
-/// Blueprint compiler rejects it (`RETIRED_EVENT_NODES`).
+/// Blueprint compiler rejects it (`RETIRED_NODES`).
 ///
 /// Not offered in the Blueprint palette: engine events are handled
 /// and sent with the "On <Event>", "Send <Event> to" and "Broadcast
@@ -83,6 +83,20 @@ pub fn on_tick(_delta_time: f32) {
 /// Entry point called when the owning object is removed from the scene.
 #[blueprint(type: NodeTypes::event, category: "Events")]
 pub fn on_end_play() {
+    exec_output!("Body");
+}
+
+/// Return event - runs when an object that left the world is back.
+///
+/// Level streaming can take a far object out of the world and keep its
+/// variables. When the object is back, this runs in place of Begin Play.
+/// `away_seconds` is how much game time it was away, to catch up with.
+///
+/// # On Return
+/// Entry point called when the object is back after being away. `away_seconds`
+/// is how long it was away.
+#[blueprint(type: NodeTypes::event, category: "Events")]
+pub fn on_return(_away_seconds: f64) {
     exec_output!("Body");
 }
 

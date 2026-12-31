@@ -4,20 +4,17 @@ use crate::state::LevelEditorState;
 use crate::ui::{WorldSettingsPanelImpl, WorldSettingsWatch};
 use gpui::*;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
 use ui::{
     dock::{Panel, PanelEvent},
     v_flex, ActiveTheme,
 };
 
-/// How often the panel rebuilds for changes to the world while a game plays.
-/// A running game can change what the panel shows every frame (the sky's time
-/// of day), and a rebuild of this panel rebuilds every view above it.
-const PLAY_REFRESH: Duration = Duration::from_millis(250);
-
-/// Whether a change is shown now.
-fn refresh_due(playing: bool, since_rendered: Duration) -> bool {
-    !playing || since_rendered >= PLAY_REFRESH
+/// Whether the panel stays as it is. While a game plays it rebuilds only for
+/// the user's own edits: the game changes the world every frame, and a rebuild
+/// of this panel rebuilds every view above it. It looks at the world again once
+/// the editor is back in edit mode.
+fn held(playing: bool, user_edited: bool) -> bool {
+    playing && !user_edited
 }
 
 /// World Settings Panel (replaced Scene Browser)
@@ -28,9 +25,8 @@ pub struct WorldSettingsPanel {
     /// What the panel shows of the level, which edits anywhere (properties
     /// panel, undo) can change.
     watch: WorldSettingsWatch,
-    /// Something shown changed and is not drawn yet.
-    changed: bool,
-    rendered_at: Instant,
+    /// The level's `edit_count` last looked at.
+    seen_edits: u64,
     pump_started: bool,
     environment_only: bool,
 }
@@ -42,13 +38,13 @@ impl WorldSettingsPanel {
         cx: &mut Context<Self>,
     ) -> Self {
         let watch = WorldSettingsWatch::new(&state.read(), false);
+        let seen_edits = state.read().scene.edit_count;
         Self {
             world_settings: WorldSettingsPanelImpl::new(state.clone(), window, cx),
             focus_handle: cx.focus_handle(),
             state,
             watch,
-            changed: false,
-            rendered_at: Instant::now(),
+            seen_edits,
             pump_started: false,
             environment_only: false,
         }
@@ -78,10 +74,15 @@ impl WorldSettingsPanel {
             if state.editor_loading.snapshot().is_some() {
                 return;
             }
-            this.changed |= this.watch.poll(&state);
-            let playing = state.play.pie.active;
+            let edits = state.scene.edit_count;
+            let user_edited = edits != this.seen_edits || this.watch.settings_edited(&state);
+            if held(state.scene.is_play_mode(), user_edited) {
+                return;
+            }
+            this.seen_edits = edits;
+            let changed = this.watch.poll(&state);
             drop(state);
-            if this.changed && refresh_due(playing, this.rendered_at.elapsed()) {
+            if changed {
                 cx.notify();
             }
         });
@@ -106,8 +107,6 @@ impl WorldSettingsPanel {
 
         self.start_pump(window, cx);
         self.watch.poll(&self.state.read());
-        self.changed = false;
-        self.rendered_at = Instant::now();
 
         v_flex()
             .size_full()
@@ -133,14 +132,12 @@ impl Panel for WorldSettingsPanel {
 
 #[cfg(test)]
 mod tests {
-    use super::{refresh_due, PLAY_REFRESH};
-    use std::time::Duration;
+    use super::held;
 
     #[test]
-    fn a_playing_game_does_not_rebuild_the_panel_every_frame() {
-        let frame = Duration::from_millis(16);
-        assert!(refresh_due(false, frame), "edits show at once");
-        assert!(!refresh_due(true, frame));
-        assert!(refresh_due(true, PLAY_REFRESH));
+    fn a_playing_game_does_not_rebuild_the_panel() {
+        assert!(held(true, false));
+        assert!(!held(true, true), "the user's own edits show");
+        assert!(!held(false, false), "edit mode follows every change");
     }
 }

@@ -11,6 +11,7 @@ use installed_plugins::{character_plugin, npcs_plugin, water_plugin};
 use npcs_plugin::npcs_component::agent::{self, Goal, Status};
 use npcs_plugin::npcs_component::{budget, build, navigation, NavAgentComponent, NavmeshComponent};
 use pulsar_events::{EventHub, FlushPoint};
+use pulsar_liquids::Liquids;
 use pulsar_scenedb::{Entity, World};
 use pulsar_world_registry::pulsar_scene_model::attachments::NewInstance;
 use pulsar_world_registry::{
@@ -28,8 +29,12 @@ struct Level(World);
 
 impl Level {
     /// A basin 3 m deep, 10 m long at its bottom, with a slope of 25° down to
-    /// it from either side, full of water.
+    /// it from either side, full of water with no waves on it, or as many as it may have.
     fn new() -> Self {
+        Self::with_waves(0.0)
+    }
+
+    fn with_waves(amplitude: f32) -> Self {
         let mut world = World::new();
         world.attach_change_tracker(pulsar_scenedb::SharedChangeTracker::new());
         let mut level = Self(world);
@@ -47,7 +52,8 @@ impl Level {
             level.solid(&format!("land{side}"), at, [10.0, 2.0, 6.0], 0.0);
         }
         let sea = level.object("sea", [0.0, LEVEL, 0.0]);
-        level.place(sea, WATER_VOLUME_CLASS_NAME, json!({ "bounded": false }));
+        let water = json!({ "bounded": false, "wave_amplitude": amplitude });
+        level.place(sea, WATER_VOLUME_CLASS_NAME, water);
         let home = level.object("navmesh", [0.0; 3]);
         let covers = NavmeshComponent {
             size: [70.0, 12.0, 14.0],
@@ -99,7 +105,8 @@ impl Level {
     }
 
     /// A character that walks by itself goes the same way as an object that is
-    /// moved: whether it swam all of the middle, and where its feet were there.
+    /// moved: whether it swam all of the middle, and where its feet were there over the
+    /// surface.
     fn cross(&mut self, npc: Entity, agent: Entity, feet: f64) -> (f64, f64) {
         let (hub, mut state) = (EventHub::new(), ComponentRuntimeState::default());
         let goal = DVec3::new(20.0, 0.0, 0.0);
@@ -114,8 +121,10 @@ impl Level {
             hub.flush(FlushPoint::AfterSystems);
             if at.x.abs() < 5.0 {
                 assert!(agent::swims(&self.0, agent), "{at}");
-                lowest = lowest.min(at.y - feet);
-                highest = highest.max(at.y - feet);
+                let feet = at - DVec3::Y * feet;
+                let under = Liquids::with_waves(&self.0).at(feet).expect("water").depth;
+                lowest = lowest.min(-under);
+                highest = highest.max(-under);
             }
             std::thread::sleep(Duration::from_millis(2));
         }
@@ -123,7 +132,7 @@ impl Level {
         assert_eq!(agent::status(&self.0, agent), Status::Arrived, "{at}");
         assert!((at - goal).with_y(0.0).length() < 0.6, "{at}");
         assert!(!agent::swims(&self.0, agent), "{at}");
-        (lowest - LEVEL, highest - LEVEL)
+        (lowest, highest)
     }
 }
 
@@ -140,6 +149,28 @@ fn an_npc_crosses_a_basin_of_the_engines_water() {
     // that is up to a tenth of a metre off the ground.
     assert!((lowest + DEEP).abs() < 0.12, "{lowest}");
     assert!((highest + DEEP).abs() < 0.12, "{highest}");
+}
+
+/// Waves lift both of them higher than the navmesh is looked for, and neither loses its
+/// way over that.
+#[test]
+fn waves_lift_those_who_swim_and_they_go_on() {
+    let _session = session();
+    budget::take_the_time_it_needs();
+    for is_character in [false, true] {
+        let mut level = Level::with_waves(0.06);
+        let middle = if is_character { 0.9 } else { 0.0 };
+        let npc = level.object("npc", [-20.0, middle + 0.1, 0.0]);
+        if is_character {
+            level.place(npc, character_plugin::CHARACTER_CLASS_NAME, json!({}));
+        }
+        let agent = attach_value(&mut level.0, npc, NavAgentComponent::default()).unwrap();
+        level.settle();
+        let (lowest, highest) = level.cross(npc, agent, middle);
+        println!("character {is_character}: its feet were {lowest} to {highest} m over the waves");
+        // It takes a moment to follow the surface.
+        assert!(lowest > -DEEP - 0.6 && highest < -DEEP + 0.6);
+    }
 }
 
 /// A character swims by itself where the water is as deep; it is asked for the

@@ -13,12 +13,15 @@
 //! plain string either way.
 
 use pulsar_scenedb::Entity;
-use pulsar_script_vm::{Host, NativeFn, NativeRegistration};
+use pulsar_script_vm::{Host, NativeFn, NativeRegistration, ScriptError};
 
 use super::commands::{queue, WorldCommand};
+use super::driver::match_state::MatchClock;
 use super::driver::GameInstanceEntity;
+use super::graphics_natives::control;
 use crate::game_control::{HostRequest, InputMode};
 use pulsar_traits::builtin::{GAME_MODE_ROLE, GAME_STATE_ROLE};
+use pulsar_world_registry::pulsar_scene_model::presentation;
 
 /// Called by [`new_runtime`](super::new_runtime) so the linker keeps this
 /// module's registrations in every host that builds the engine's runtime.
@@ -87,6 +90,29 @@ inventory::submit! {
 inventory::submit! {
     NativeRegistration {
         build: || {
+            NativeFn::builder("game::set_spectating")
+                .doc(
+                    "Make the player here a spectator: a free camera takes over from where \
+                     they look (WASD, Space and Shift move, the mouse looks) and their \
+                     character hears no input. Off again, they look through the character. \
+                     A level load ends it.",
+                )
+                .attr("category", "Game")
+                .attr("display_name", "Set Spectating")
+                .params(["spectating"])
+                .build(|spectating: bool| {
+                    request(
+                        "game::set_spectating",
+                        HostRequest::SetSpectating(spectating),
+                    )
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
             NativeFn::builder("game::set_cursor_free")
                 .doc(
                     "For a game whose player points with the mouse: while on, a click in the \
@@ -147,6 +173,47 @@ inventory::submit! {
 inventory::submit! {
     NativeRegistration {
         build: || {
+            NativeFn::builder("game::set_paused")
+                .doc(
+                    "Pause the game, or go on. While paused, game time stands still: physics, \
+                     animation, timers and `wait` do not move, `tick` gets a delta of 0, and \
+                     input actions that do not work while paused are silent. Menus, events and \
+                     saving go on (show the menu and set the input mode to `UI` yourself). A \
+                     level load ends the pause. A client of a multiplayer game cannot pause it.",
+                )
+                .attr("category", "Game")
+                .attr("display_name", "Set Game Paused")
+                .params(["paused"])
+                .build(|host: &mut Host<'_>, paused: bool| -> Result<(), ScriptError> {
+                    if !pulsar_class::replication::has_authority(host.world()) {
+                        tracing::warn!("game::set_paused: only the server can pause the game");
+                        return Ok(());
+                    }
+                    presentation::of(host.world_mut()?).set_game_paused(paused);
+                    Ok(())
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::is_paused")
+                .doc("Whether the game is paused (`game::set_paused`).")
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Is Game Paused")
+                .build(|host: &mut Host<'_>| {
+                    presentation::get(host.world()).is_some_and(|p| p.game_paused())
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
             NativeFn::builder("game::quit")
                 .doc(
                     "End the game: the window closes, Play-in-Editor stops, a headless run \
@@ -156,6 +223,39 @@ inventory::submit! {
                 .attr("category", "Game")
                 .attr("display_name", "Quit Game")
                 .build(|| request("game::quit", HostRequest::Quit))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::load_progress")
+                .doc(
+                    "How much of the level that was asked for is loaded, from 0 to 1. It is 1 \
+                     while no level is on its way. A game instance hears of every change in On \
+                     Loading Progress, also while nothing else runs.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Get Load Progress")
+                .build(|host: &mut Host<'_>| f64::from(control(host).load_progress()))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::is_loading")
+                .doc(
+                    "Whether a level that was asked for is on its way, also while the level \
+                     before it is still played.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Is Loading Level")
+                .build(|host: &mut Host<'_>| control(host).is_loading())
         },
     }
 }
@@ -209,53 +309,11 @@ pub(super) fn command(native: &str, command: WorldCommand) {
     }
 }
 
-/// How long the match has run, on the game mode's object: the server's and a
-/// lone game's, not saved.
-#[derive(Clone, Copy, Debug)]
-pub(crate) struct MatchClock {
-    /// Game time when the game mode spawned, seconds.
-    pub started: f64,
-    /// The match's end: how long it ran and whether it was won.
-    pub ended: Option<(f64, bool)>,
-}
-
-impl MatchClock {
-    pub fn new(now: f64) -> Self {
-        Self {
-            started: now,
-            ended: None,
-        }
-    }
-
-    /// A clock that had run `seconds` at `now`, ended with `won` if it had.
-    pub fn resumed(now: f64, seconds: f64, won: Option<bool>) -> Self {
-        Self {
-            started: now - seconds,
-            ended: won.map(|won| (seconds, won)),
-        }
-    }
-
-    /// The first end counts.
-    pub fn end(&mut self, now: f64, won: bool) {
-        if self.ended.is_none() {
-            self.ended = Some(((now - self.started).max(0.0), won));
-        }
-    }
-
-    /// Seconds the match has run; it stops at the end.
-    pub fn elapsed(&self, now: f64) -> f64 {
-        match self.ended {
-            Some((ran, _)) => ran,
-            None => (now - self.started).max(0.0),
-        }
-    }
-}
-
 fn match_clock(host: &Host<'_>) -> Option<MatchClock> {
     host.world()
         .query::<&MatchClock>()
         .next()
-        .map(|(_, clock)| *clock)
+        .map(|(_, clock)| clock.clone())
 }
 
 /// The session's object for `role`, or none.
@@ -364,6 +422,65 @@ inventory::submit! {
                 .attr("display_name", "End Match")
                 .params(["won"])
                 .build(|won: bool| command("game::end_match", WorldCommand::EndMatch { won }))
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::set_match_phase")
+                .doc(
+                    "Move the match to another phase, by a name of your own such as waiting, \
+                     warmup or overtime. A match starts in playing, and End Match moves it to \
+                     over. Scripts on every machine hear On MatchPhaseChanged. The server \
+                     decides this, and the level needs a game mode. A phase stops nothing and \
+                     does not reset Get Match Time.",
+                )
+                .attr("category", "Game")
+                .attr("display_name", "Set Match Phase")
+                .params(["phase"])
+                .build(|phase: String| {
+                    command("game::set_match_phase", WorldCommand::SetMatchPhase { phase })
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::match_phase")
+                .doc(
+                    "The match's phase: playing until Set Match Phase or End Match says \
+                     otherwise. Empty in a level with no game mode, and on a client before \
+                     the server told it.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Get Match Phase")
+                .build(|host: &mut Host<'_>| -> String {
+                    match_clock(host).map_or_else(String::new, |clock| clock.phase)
+                })
+        },
+    }
+}
+
+inventory::submit! {
+    NativeRegistration {
+        build: || {
+            NativeFn::builder("game::match_phase_time")
+                .doc(
+                    "Seconds since the match's phase began; 0 in a level with no game mode. \
+                     Use it for a warmup or overtime countdown.",
+                )
+                .side_effect_free()
+                .attr("category", "Game")
+                .attr("display_name", "Get Match Phase Time")
+                .build(|host: &mut Host<'_>| -> f64 {
+                    let now = host.time;
+                    match_clock(host).map_or(0.0, |clock| clock.phase_elapsed(now))
+                })
         },
     }
 }

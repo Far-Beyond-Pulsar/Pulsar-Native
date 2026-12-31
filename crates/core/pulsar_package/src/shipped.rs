@@ -13,12 +13,14 @@ use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{SystemTime, UNIX_EPOCH};
 
 use engine_fs::virtual_fs;
+use helio_component::shipped_textures::Prepared;
 use plugin_editor_api::file_types::{CookCallback, CookOutput, CookedFile};
 use plugin_editor_api::{CookContext, CookOptimization};
 use pulsar_content::pak::content_hash;
 use pulsar_content::PakInput;
 use serde::{Deserialize, Serialize};
 
+use crate::secrets::{secret_in, Secret};
 use crate::PackageError;
 
 /// Every shipped file, content-relative.
@@ -30,6 +32,8 @@ pub(crate) struct ShippedFile {
     pub len: u64,
     /// [`content_hash`] of its bytes.
     pub hash: u128,
+    /// What its bytes seem to hold that players should not get.
+    pub secret: Option<Secret>,
     source: Source,
 }
 
@@ -38,6 +42,9 @@ enum Source {
     Held(Vec<u8>),
     /// This file as it is.
     File(PathBuf),
+    /// A texture made ready for the GPU, made again (read from the project's
+    /// cache) when needed.
+    Texture(Prepared),
     /// One of the files a cook handler makes, made again when needed.
     Cooked {
         cook: AssetCook,
@@ -104,13 +111,19 @@ impl ShippedFile {
         Self {
             len: bytes.len() as u64,
             hash: content_hash(&bytes),
+            secret: secret_in(&bytes),
             source: Source::Held(bytes),
         }
     }
 
     /// The file at `path` as it is, read as `bytes`, which are let go.
     pub fn on_disk(path: &Path, bytes: &[u8]) -> Self {
-        Self::known(path, bytes.len() as u64, content_hash(bytes))
+        Self::known(
+            path,
+            bytes.len() as u64,
+            content_hash(bytes),
+            secret_in(bytes),
+        )
     }
 
     /// The file `cook` made at `path` with `bytes`, which are let go.
@@ -118,6 +131,7 @@ impl ShippedFile {
         Self {
             len: bytes.len() as u64,
             hash: content_hash(bytes),
+            secret: secret_in(bytes),
             source: if cook.is_copy() {
                 Source::File(cook.source.clone())
             } else {
@@ -129,11 +143,23 @@ impl ShippedFile {
         }
     }
 
+    /// The file `texture` makes, once: its bytes are let go.
+    pub fn texture(texture: Prepared) -> Result<Self, String> {
+        let bytes = texture.bytes()?;
+        Ok(Self {
+            len: bytes.len() as u64,
+            hash: content_hash(&bytes),
+            secret: secret_in(&bytes),
+            source: Source::Texture(texture),
+        })
+    }
+
     /// The file at `path`, known to have this length and hash.
-    fn known(path: &Path, len: u64, hash: u128) -> Self {
+    fn known(path: &Path, len: u64, hash: u128, secret: Option<Secret>) -> Self {
         Self {
             len,
             hash,
+            secret,
             source: Source::File(path.to_path_buf()),
         }
     }
@@ -142,7 +168,7 @@ impl ShippedFile {
     pub fn held_bytes(&self) -> Option<&[u8]> {
         match &self.source {
             Source::Held(bytes) => Some(bytes),
-            Source::File(_) | Source::Cooked { .. } => None,
+            Source::File(_) | Source::Texture(_) | Source::Cooked { .. } => None,
         }
     }
 
@@ -167,6 +193,7 @@ impl ShippedFile {
             Source::File(path) => virtual_fs::read_file(path)
                 .map(Cow::Owned)
                 .map_err(|error| io::Error::other(format!("{}: {error:#}", path.display()))),
+            Source::Texture(texture) => texture.bytes().map(Cow::Owned).map_err(io::Error::other),
             Source::Cooked { cook, path } => cook
                 .file_again(path)
                 .map_err(io::Error::other)?
@@ -192,7 +219,7 @@ impl ShippedFile {
 /// Where a project's [`AssetHashes`] are kept.
 const HASHES_FILE: &str = ".pulsar/build/cook/hashes.json";
 /// Bumped when a record of the previous format would be read wrongly.
-const HASHES_FORMAT: u32 = 1;
+const HASHES_FORMAT: u32 = 2;
 /// A file written this shortly before it was read may be written again within
 /// the same tick of the file clock, unseen: it is not remembered.
 const CLOCK_SLACK_NS: u64 = 100_000_000;
@@ -212,6 +239,9 @@ struct FileHash {
     size: u64,
     modified_ns: u64,
     hash: String,
+    /// Kept so that a file that is not read again is still reported.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    secret: Option<Secret>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -273,7 +303,7 @@ impl AssetHashes {
             .filter(|f| f.size == time.size && f.modified_ns == time.modified_ns)?;
         let hash = u128::from_str_radix(&file.hash, 16).ok()?;
         self.current.insert(name.to_owned(), file.clone());
-        Some(ShippedFile::known(path, time.size, hash))
+        Some(ShippedFile::known(path, time.size, hash, file.secret))
     }
 
     /// Remember the file at `path`, read as `shipped` after `time` was taken.
@@ -285,6 +315,7 @@ impl AssetHashes {
                 size: time.size,
                 modified_ns: time.modified_ns,
                 hash: format!("{:032x}", shipped.hash),
+                secret: shipped.secret,
             };
             self.current.insert(name.to_owned(), file);
         }

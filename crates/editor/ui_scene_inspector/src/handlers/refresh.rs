@@ -14,11 +14,12 @@ use engine_backend::scene::SharedScene;
 use engine_backend::services::scene_directory;
 use gpui::Context;
 use pulsar_scene_model::SceneWorldExt as _;
-use pulsar_scenedb::{ComponentId, Entity};
+use pulsar_scenedb::{AssetStatus, ComponentId, Entity, WorldStats};
 
 use crate::screen::SceneInspectorView;
 use crate::utils::detail::{self, ComponentData, ComponentRef, EntityDetail};
 use crate::utils::index::{self, SceneIndex};
+use crate::utils::usage;
 
 /// How often the view checks whether a read is due.
 pub const TICK: Duration = Duration::from_millis(100);
@@ -55,6 +56,8 @@ struct Job {
     selected: Option<Entity>,
     wanted: Option<ComponentRef>,
     column: Option<ColumnRequest>,
+    /// Whether the assets are on screen, and to be listed.
+    assets: bool,
     /// Selection the job was built for; see [`SceneInspectorView::apply`].
     selection_epoch: u64,
 }
@@ -69,6 +72,9 @@ struct Done {
     detail: Option<EntityDetail>,
     data: Option<ComponentData>,
     column: Option<ColumnPage>,
+    assets: Option<Vec<AssetStatus>>,
+    stats: WorldStats,
+    read_at: Instant,
     read: Duration,
 }
 
@@ -93,9 +99,11 @@ fn run(job: Job) -> Done {
     });
 
     let start = Instant::now();
-    let (detail, data, column) = {
+    let (stats, detail, data, column, assets) = {
         let guard = job.scene.read_traced();
+        usage::count(&guard);
         let world = &guard.world;
+        let stats = world.stats();
         let detail = selected.and_then(|entity| detail::read_detail(world, entity));
         let data = detail
             .as_ref()
@@ -120,7 +128,8 @@ fn run(job: Job) -> Done {
                 missing,
             }
         });
-        (detail, data, column)
+        let assets = job.assets.then(|| world.asset_statuses());
+        (stats, detail, data, column, assets)
     };
 
     Done {
@@ -132,6 +141,9 @@ fn run(job: Job) -> Done {
         detail,
         data,
         column,
+        assets,
+        stats,
+        read_at: start,
         read: start.elapsed(),
     }
 }
@@ -213,6 +225,7 @@ impl SceneInspectorView {
             selected: self.selected,
             wanted: self.wanted,
             column: self.column_request(),
+            assets: self.show_assets,
             selection_epoch: self.refresh.selection_epoch,
         };
         if index_due {
@@ -240,6 +253,11 @@ impl SceneInspectorView {
         }
         self.refresh.read_time = done.read;
         let mut changed = false;
+        if let Some((_, scene)) = &self.scene {
+            let before = (self.usage.storage(), self.usage.rates());
+            self.usage.read(scene, done.stats, done.read_at);
+            changed |= before != (self.usage.storage(), self.usage.rates());
+        }
         if let Some((index, took)) = done.index {
             self.refresh.index_interval = (took * 25).max(MIN_INDEX_INTERVAL);
             self.refresh.index_due = Instant::now() + self.refresh.index_interval;
@@ -274,6 +292,12 @@ impl SceneInspectorView {
         changed |= self.set_detail(done.detail);
         changed |= self.set_data(done.data);
         changed |= self.set_column_page(done.column);
+        if let Some(assets) = done.assets {
+            if *self.assets != *assets {
+                self.assets = assets.into();
+                changed = true;
+            }
+        }
         if changed {
             cx.notify();
         }

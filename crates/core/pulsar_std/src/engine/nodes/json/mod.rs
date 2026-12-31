@@ -4,55 +4,100 @@
 //!
 //! # Node Category: JSON
 //!
-//! Provides utilities for working with JSON data.
+//! JSON travels between nodes as text. A JSON text value is read as the text
+//! itself, everything else as compact JSON, so an object that one node returns
+//! can be given to the next.
+
+use serde_json::Value;
 
 use crate::blueprint;
 
-/// Parse a JSON string into a value (placeholder: returns the input string).
-///
+/// A value as nodes pass it on: a text without its quotes, everything else as
+/// JSON.
+fn passed_on(value: &Value) -> String {
+    match value {
+        Value::String(text) => text.clone(),
+        other => other.to_string(),
+    }
+}
+
+/// Read a JSON text.
 /// # Inputs
-/// - `json_str`: The JSON string to parse
-///
+/// - `json_str`: The JSON to read
 /// # Returns
-/// The parsed value (placeholder: string).
-///
+/// A JSON text value as plain text, everything else as compact JSON. Empty if it is not valid JSON.
 /// # JSON Parse
-/// Parses a JSON string into a value.
+/// Reads JSON: a quoted text becomes plain text, everything else compact JSON. Empty if it is not valid.
 #[blueprint(type: crate::NodeTypes::pure, category: "JSON")]
 pub fn json_parse(json_str: String) -> String {
-    // In a real implementation, use serde_json::Value
-    json_str
+    serde_json::from_str(&json_str)
+        .map(|value| passed_on(&value))
+        .unwrap_or_default()
 }
 
-/// Serialize a value to a JSON string (placeholder: returns the input string).
-///
+/// Write a text as a JSON text value.
 /// # Inputs
-/// - `value`: The value to serialize (as string)
-///
+/// - `value`: The text to write
 /// # Returns
-/// The JSON string.
-///
+/// The text in quotes, with special characters escaped.
 /// # JSON Stringify
-/// Serializes a value to a JSON string.
+/// Writes a text as a JSON text value: in quotes, with special characters escaped.
 #[blueprint(type: crate::NodeTypes::pure, category: "JSON")]
 pub fn json_stringify(value: String) -> String {
-    // In a real implementation, use serde_json::to_string
-    value
+    Value::String(value).to_string()
 }
 
-/// Get a value by key from a JSON object (placeholder: returns the key).
-///
+/// Get a value by key from a JSON object, or by position from a JSON list.
 /// # Inputs
-/// - `json_obj`: The JSON object (as string)
-/// - `key`: The key to retrieve
-///
+/// - `json_obj`: The JSON object or list
+/// - `key`: The key to look up, or the position in a list, from 0
 /// # Returns
-/// The value for the key (placeholder: key).
-///
+/// A text as plain text, everything else as compact JSON. Empty if there is no such value.
 /// # JSON Get
-/// Retrieves a value by key from a JSON object.
+/// Gets a value by key from a JSON object, or by position from a list. Empty if there is none.
 #[blueprint(type: crate::NodeTypes::pure, category: "JSON")]
-pub fn json_get(_json_obj: String, key: String) -> String {
-    // In a real implementation, parse and index into the object
-    key
+pub fn json_get(json_obj: String, key: String) -> String {
+    let Ok(json) = serde_json::from_str::<Value>(&json_obj) else {
+        return String::new();
+    };
+    let value = match &json {
+        Value::Array(items) => key.parse().ok().and_then(|at: usize| items.get(at)),
+        other => other.get(&key),
+    };
+    value.map(passed_on).unwrap_or_default()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn get(json: &str, key: &str) -> String {
+        json_get(json.to_owned(), key.to_owned())
+    }
+
+    #[test]
+    fn a_value_is_found_by_its_key() {
+        let json =
+            r#"{ "name": "Ann", "lives": 3, "bag": ["rope", { "gold": 1.5 }], "none": null }"#;
+        assert_eq!(get(json, "name"), "Ann");
+        assert_eq!(get(json, "lives"), "3");
+        assert_eq!(get(json, "none"), "null");
+        assert_eq!(get(json, "age"), "");
+        let bag = get(json, "bag");
+        assert_eq!(bag, r#"["rope",{"gold":1.5}]"#);
+        assert_eq!(get(&bag, "0"), "rope");
+        assert_eq!(get(&get(&bag, "1"), "gold"), "1.5");
+        assert_eq!(get(&bag, "2"), "");
+        assert_eq!(get("not json", "name"), "");
+    }
+
+    #[test]
+    fn a_text_goes_to_json_and_back() {
+        let text = "a \"b\"\n\\ ü";
+        let json = json_stringify(text.to_owned());
+        assert_eq!(json, r#""a \"b\"\n\\ ü""#);
+        assert_eq!(json_parse(json), text);
+        assert_eq!(json_parse(" [1, 2 ] ".to_owned()), "[1,2]");
+        assert_eq!(json_parse("{".to_owned()), "");
+    }
 }

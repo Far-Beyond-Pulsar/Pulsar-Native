@@ -13,7 +13,7 @@ use super::players::{
     assert_has, begin, play_as, project, put_under, roles_of, seat, set_coins, theirs, ticks,
     FIGHTER,
 };
-use super::streaming::{coins, despawn, present, streaming_project};
+use super::streaming::{coins, despawn, go_to, present, streaming_project};
 use super::*;
 
 const LONG: Duration = Duration::from_secs(3600);
@@ -29,7 +29,7 @@ pub(super) struct Books {
     pub commits: Vec<usize>,
     pub reads: usize,
     /// What the next commits answer instead.
-    fails: Vec<StoreError>,
+    pub fails: Vec<StoreError>,
 }
 
 impl Shelf {
@@ -98,7 +98,7 @@ pub(super) fn serve_in(root: &Path, store: Box<dyn Store>, every: Duration) -> T
 
 /// Tick until `done`.
 #[track_caller]
-fn until(game: &mut TickLoop, done: impl Fn(&TickLoop) -> bool) {
+pub(super) fn until(game: &mut TickLoop, done: impl Fn(&TickLoop) -> bool) {
     let give_up = Instant::now() + Duration::from_secs(20);
     while !done(game) {
         assert!(Instant::now() < give_up, "it never happened");
@@ -222,6 +222,47 @@ fn a_layer_that_is_off_is_kept_with_what_play_changed_in_it() {
     drop(game);
     let game = serve(dir.path(), &shelf);
     assert!(present(&game, "n1"), "it is on again");
+}
+
+/// Nobody is near what play changed: it leaves a kept world too, is written down
+/// as it was then, and is there for who comes back, on this server and the next.
+#[test]
+fn what_play_changed_leaves_a_kept_world_and_comes_back() {
+    let dir = streaming_project();
+    let shelf = Shelf::default();
+    let mut game = serve(dir.path(), &shelf);
+    set_coins(&game, "n1", 50);
+    despawn(&game, "n2");
+    ticks(&mut game);
+    go_to(&mut game, 900.0);
+    assert!(!present(&game, "n1") && !present(&game, "n3"));
+    keep(&mut game);
+    set_coins(&game, "n90", 60);
+    ticks(&mut game);
+    keep(&mut game);
+    go_to(&mut game, 0.0);
+    assert_eq!(coins(&game, "n1"), 50);
+    assert!(present(&game, "n3") && !present(&game, "n2") && !present(&game, "n90"));
+    // It changes again after it came back.
+    set_coins(&game, "n1", 70);
+    ticks(&mut game);
+    go_to(&mut game, 900.0);
+    keep(&mut game);
+    drop(game);
+
+    // The second one had it only to put it back.
+    for _ in 0..2 {
+        let mut game = serve(dir.path(), &shelf);
+        go_to(&mut game, 900.0);
+        assert_eq!(coins(&game, "n90"), 60);
+        keep(&mut game);
+        go_to(&mut game, 0.0);
+        assert_eq!(coins(&game, "n1"), 70);
+        assert!(!present(&game, "n2"));
+        go_to(&mut game, 900.0);
+        assert!(!present(&game, "n1"));
+        keep(&mut game);
+    }
 }
 
 /// What play changed in a layer goes from the store when the layer is unloaded.
@@ -433,7 +474,7 @@ fn there_are_no_saved_games() {
 #[test]
 fn a_damaged_or_newer_world_is_left_as_it_is() {
     let dir = project();
-    for value in [&b"\x00{\"format\":3}"[..], b"\x07", b"\x01\x05", b"\x00{"] {
+    for value in [&b"\x00{\"format\":4}"[..], b"\x07", b"\x01\x05", b"\x00{"] {
         let shelf = Shelf::default();
         shelf.books().values.insert("session".into(), value.into());
         let mut game = new_game(dir.path());

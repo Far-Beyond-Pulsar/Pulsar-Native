@@ -14,7 +14,7 @@ use engine_backend::scene::hierarchy_transform::{
     from_matrix, local_for_entity, local_for_world, parent_matrix, to_matrix, world_transform_of,
     write_transforms,
 };
-use engine_backend::scene::SceneWorldExt;
+use engine_backend::scene::{PreparedLevelFile, SceneWorldExt};
 use pulsar_class::replication::{self, PlayerId};
 use pulsar_scenedb::{Entity, World};
 use pulsar_traits::builtin::PLAYER_CHARACTER_ROLE;
@@ -22,14 +22,18 @@ use pulsar_world_registry::pulsar_scene_model::aboard;
 use pulsar_world_registry::pulsar_scene_model::piloted::{Piloted, Stand};
 use serde::{Deserialize, Serialize};
 
-use super::returning::object_of;
 use super::roles::player_start;
 use super::world_commands::discard_commands;
 use super::{DriverReport, ScriptDriver};
 use crate::save::capture::Savable;
 use crate::save::encode::encode_player;
+use crate::save::format::object_of;
 use crate::save::format::{SaveData, TransformState};
+use crate::save::restore::patch_level;
 use crate::scripting::commands::WorldCommand;
+use crate::zones::grounds::{is_frame_of, put_on, Grounds};
+use crate::zones::map::Ground;
+use crate::zones::runs::Runs;
 use crate::zones::{Zone, ZoneMap};
 
 /// What goes from one zone to another at once.
@@ -56,13 +60,19 @@ pub(crate) struct Bundle {
     /// gone on when they are put in.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     pub aboard: BTreeMap<String, InRoom>,
+    /// Where those are that are on a moving frame of the map and not under it, by
+    /// their ids: the players' things and the others. No two servers have a planet
+    /// at the same place at the same moment, so their place in the world is wrong
+    /// for the other zone, by what the planet goes in that time.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub on: BTreeMap<String, InRoom>,
     /// Objects of the level that ended in a zone that gives up all it has.
     #[serde(skip_serializing_if = "BTreeSet::is_empty")]
     pub ended: BTreeSet<String>,
 }
 
 /// How a character stood after a step (`pulsar_scene_model::piloted`).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub(crate) struct Stood {
     number: u32,
     /// The frame `position` and `stance` are in; none: the world.
@@ -77,9 +87,14 @@ pub(crate) struct Stood {
     height: f32,
     #[serde(default)]
     sinks: f32,
+    /// Without a `frame`, on what of the map `position` is: the id of a frame of
+    /// it; none: the level.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    ground: Option<String>,
 }
 
-/// Where something is in the room of another thing (`pulsar_scene_model::aboard`).
+/// Where something is in the room of another thing (`pulsar_scene_model::aboard`),
+/// or on a frame.
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub(crate) struct InRoom {
     /// The id of that one.
@@ -89,6 +104,38 @@ pub(crate) struct InRoom {
 }
 
 impl InRoom {
+    /// Where `object`, which is not under the frame it is on, is on that.
+    fn on_frame(world: &World, grounds: &Grounds, map: &ZoneMap, object: Entity) -> Option<Self> {
+        let on = grounds.of(object)?.ground;
+        let Ground::Frame(at) = on else {
+            return None;
+        };
+        if world.parent_of(object) == grounds.object_of(on) {
+            return None;
+        }
+        Some(Self {
+            of: map.frames()[at].id().to_owned(),
+            at: TransformState::of(&grounds.transform_on(object, on)?)?,
+        })
+    }
+
+    /// Put `object` there on the frame, as exactly as frames are where they are.
+    fn put_on_frame(&self, world: &World, grounds: &Grounds, map: &ZoneMap, object: Entity) {
+        let Some(on) = grounds_named(map, &self.of) else {
+            return;
+        };
+        let (Some(frame), place) = (grounds.object_of(on), self.at.value()) else {
+            return;
+        };
+        // One that is worked out again is not as exact.
+        if grounds.transform_on(object, on) == Some(place) {
+            return;
+        }
+        if let Some(local) = put_on(world, object, Some(frame), &place) {
+            write_transforms(world, &[(object, local)]);
+        }
+    }
+
     fn find(world: &World, object: Entity) -> Option<Self> {
         let mut rooms = aboard::rooms(world).into_iter();
         let of = rooms.find_map(|rooms| rooms.around(world, object))?.of;
@@ -135,7 +182,32 @@ impl Stood {
             grounded,
             height,
             sinks,
+            ground: None,
         })
+    }
+
+    /// Say the position of `character` on the ground it is on.
+    fn on_ground(&mut self, grounds: &Grounds, map: &ZoneMap, character: Entity) {
+        let on = grounds.of(character);
+        let Some(Ground::Frame(at)) = on.map(|on| on.ground).filter(|_| self.frame.is_none())
+        else {
+            return;
+        };
+        if let Some(place) = grounds.convert(self.position, Ground::Level, Ground::Frame(at)) {
+            self.position = place;
+            self.ground = Some(map.frames()[at].id().to_owned());
+        }
+    }
+
+    /// Say the position in the world again.
+    fn off_ground(&mut self, grounds: &Grounds, map: &ZoneMap) {
+        let Some(id) = self.ground.take() else {
+            return;
+        };
+        let on = grounds_named(map, &id);
+        if let Some(place) = on.and_then(|on| grounds.convert(self.position, on, Ground::Level)) {
+            self.position = place;
+        }
     }
 
     /// The character on the server that has it now.
@@ -167,6 +239,8 @@ pub(super) struct InZone {
     stood: HashMap<String, Stood>,
     /// And where they are in what they came with.
     aboard: HashMap<String, InRoom>,
+    /// Where on frames what is those players' is, by its id.
+    on: HashMap<String, BTreeMap<String, InRoom>>,
 }
 
 impl InZone {
@@ -174,6 +248,12 @@ impl InZone {
         let start = player_start(roles, PLAYER_CHARACTER_ROLE);
         self.map.begins_with(start) == self.me
     }
+}
+
+/// The ground of the frame `id` of `map`.
+fn grounds_named(map: &ZoneMap, id: &str) -> Option<Ground> {
+    let at = map.frames().iter().position(|frame| frame.id() == id)?;
+    Some(Ground::Frame(at))
 }
 
 impl Bundle {
@@ -203,6 +283,7 @@ impl ScriptDriver {
             came: Vec::new(),
             stood: HashMap::new(),
             aboard: HashMap::new(),
+            on: HashMap::new(),
         });
     }
 
@@ -237,8 +318,47 @@ impl ScriptDriver {
 
     /// How the character of `identity`, who came from another zone, stood
     /// there; once.
-    pub(crate) fn take_stood(&mut self, identity: &str) -> Option<Stood> {
-        self.zone.as_mut()?.stood.remove(identity)
+    pub(crate) fn take_stood(&mut self, world: &World, identity: &str) -> Option<Stood> {
+        let zone = self.zone.as_mut()?;
+        let mut stood = zone.stood.remove(identity)?;
+        stood.off_ground(&Grounds::new(world, &zone.map), &zone.map);
+        Some(stood)
+    }
+
+    /// Put what is of `identity`, who came from another zone, where it was on the
+    /// frames of the map: they went on since.
+    pub(super) fn put_on_frames(&mut self, world: &World, identity: &str) {
+        let Some(zone) = &mut self.zone else {
+            return;
+        };
+        let Some(on) = zone.on.remove(identity) else {
+            return;
+        };
+        let grounds = Grounds::new(world, &zone.map);
+        for (id, place) in on {
+            if let Some(object) = world.entity_for(&id) {
+                place.put_on_frame(world, &grounds, &zone.map, object);
+            }
+        }
+    }
+
+    /// Where on the frames of the map those of `objects` are that are under
+    /// nothing, by their ids.
+    fn on_frames(
+        &self,
+        world: &World,
+        objects: impl IntoIterator<Item = Entity>,
+    ) -> BTreeMap<String, InRoom> {
+        let Some(zone) = self.zone.as_ref().filter(|it| !it.map.frames().is_empty()) else {
+            return BTreeMap::new();
+        };
+        let grounds = Grounds::new(world, &zone.map);
+        let objects = objects.into_iter();
+        let on = objects.filter_map(|object| {
+            let place = InRoom::on_frame(world, &grounds, &zone.map, object)?;
+            Some((world.stable_id_of(object)?.to_owned(), place))
+        });
+        on.collect()
     }
 
     /// Put the character of `player`, who came from another zone in a ship, at
@@ -286,6 +406,17 @@ impl ScriptDriver {
         here.filter(|player| self.character_of(*player).is_none())
     }
 
+    fn is_frame(&self, world: &World, object: Entity) -> bool {
+        let zone = self.zone.as_ref();
+        zone.is_some_and(|zone| is_frame_of(&zone.map, world, object))
+    }
+
+    /// Whether the map has frames with zones of their own.
+    fn has_frames(&self) -> bool {
+        let zone = self.zone.as_ref();
+        zone.is_some_and(|zone| !zone.map.frames().is_empty())
+    }
+
     /// Take what is `going` out of the world.
     pub(crate) fn send_away(
         &mut self,
@@ -302,11 +433,21 @@ impl ScriptDriver {
                 continue;
             };
             let character = self.character_of(*player);
-            if let Some(stood) = character.and_then(|it| Stood::of(world, it)) {
+            if let Some(mut stood) = character.and_then(|it| Stood::of(world, it)) {
+                if let (Some(zone), Some(character)) = (&self.zone, character) {
+                    let grounds = Grounds::new(world, &zone.map);
+                    stood.on_ground(&grounds, &zone.map, character);
+                }
                 bundle.stood.insert(who.clone(), stood);
             }
             if let Some(place) = character.and_then(|it| InRoom::find(world, it)) {
                 bundle.aboard.insert(who.clone(), place);
+            }
+            if self.has_frames() {
+                let theirs = self.objects_by_player(world).remove(player);
+                let theirs = theirs.unwrap_or_default().into_iter();
+                let loose = theirs.filter(|object| world.parent_of(*object).is_none());
+                bundle.on.extend(self.on_frames(world, loose));
             }
             self.see_off(world, *player, true, report);
             self.players.plays_elsewhere(*player);
@@ -349,6 +490,7 @@ impl ScriptDriver {
         }
         let savable = Savable::new(world, HashSet::new());
         let mut capture = self.capture_of(world, &savable, &objects);
+        let on = self.on_frames(world, roots.iter().copied());
         for root in roots {
             let owner = replication::owner_of(world, *root);
             let owner = owner.and_then(|owner| replication::identity_of(world, owner));
@@ -356,12 +498,16 @@ impl ScriptDriver {
                 bundle.owners.insert(id.to_owned(), owner.to_owned());
             }
             let folder = world.parent_of(*root);
+            // One that is right under its frame has its exact place already.
+            let folder = folder.filter(|folder| !self.is_frame(world, *folder));
             let place = folder.and_then(|_| world_transform_of(world, *root));
             let place = place.and_then(|place| TransformState::of(&place));
-            if let (Some(id), Some(place)) = (world.stable_id_of(*root), place) {
+            let id = world.stable_id_of(*root).filter(|id| !on.contains_key(*id));
+            if let (Some(id), Some(place)) = (id, place) {
                 bundle.places.insert(id.to_owned(), place);
             }
         }
+        bundle.on.extend(on);
         for root in roots {
             self.take_out(world, *root, report);
         }
@@ -380,20 +526,47 @@ impl ScriptDriver {
         }
         let mut tree = vec![root];
         tree.extend(world.descendants_of(Some(root)));
-        for object in tree {
+        for &object in &tree {
             self.stop(world, object, report);
         }
+        self.end_components(world, &tree);
         world.despawn_tree(root);
+    }
+
+    /// What this server runs, for the other zones to compare.
+    pub(crate) fn runs(&self) -> Runs {
+        Runs::of(&self.registry, pulsar_content::current().as_ref())
+    }
+
+    /// Whether [`take_in`](Self::take_in) can make every object of `bundle`,
+    /// and why not. Nothing is in the world yet, so the zone it is from may
+    /// keep it.
+    pub(crate) fn can_take_in(&self, bundle: &Bundle) -> Result<(), String> {
+        profiling::profile_scope!("Script::can_take_in");
+        for save in bundle.players.values().chain([&bundle.things]) {
+            let mut objects = PreparedLevelFile::empty(&self.registry);
+            patch_level(&mut objects, save);
+            objects.validate().map_err(|error| error.to_string())?;
+        }
+        Ok(())
     }
 
     /// Put what came from another zone into the world. A player who came is
     /// put in when they are seated here, as one who comes back.
-    pub(crate) fn take_in(&mut self, world: &mut World, bundle: Bundle, report: &mut DriverReport) {
+    pub(crate) fn take_in(
+        &mut self,
+        world: &mut World,
+        mut bundle: Bundle,
+        report: &mut DriverReport,
+    ) {
         profiling::profile_scope!("Script::take_in");
-        for (who, record) in bundle.players {
+        for (who, record) in std::mem::take(&mut bundle.players) {
             if let Some(zone) = &mut self.zone {
                 // Of another time they came.
                 zone.aboard.remove(&who);
+                let theirs = record.objects.keys();
+                let on = theirs.filter_map(|id| bundle.on.remove_entry(id));
+                zone.on.insert(who.clone(), on.collect());
             }
             if let Some(player) = replication::player_of(world, &who) {
                 self.players.plays_here(player);
@@ -414,6 +587,14 @@ impl ScriptDriver {
             }
             // Before their scripts begin, which is when their state is read
             // from the world again.
+            if let Some(zone) = self.zone.as_ref().filter(|_| !bundle.on.is_empty()) {
+                let grounds = Grounds::new(world, &zone.map);
+                for (id, place) in &bundle.on {
+                    if let Some(object) = world.entity_for(id) {
+                        place.put_on_frame(world, &grounds, &zone.map, object);
+                    }
+                }
+            }
             for (id, place) in bundle.places {
                 let Some(object) = world.entity_for(&id) else {
                     continue;

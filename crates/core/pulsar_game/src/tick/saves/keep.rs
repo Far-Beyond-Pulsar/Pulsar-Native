@@ -29,7 +29,7 @@ use pulsar_world_store::{Store, StoreError};
 use super::super::zones::Zoned;
 use super::left::left_states;
 use crate::clock::Instant;
-use crate::save::capture::Capture;
+use crate::save::capture::{frames_of, Capture};
 use crate::save::format::SaveData;
 use crate::save::keep::{run, Answer, Cut, HasAsk, KeepError, Keeper, Order};
 use crate::save::news::{gather, LastCut, News};
@@ -145,6 +145,22 @@ impl TickLoop {
     /// nothing it does is written any more.
     pub fn world_lost(&self) -> Option<&str> {
         self.saves.keep.as_ref()?.lost.as_deref()
+    }
+
+    /// `failed` of what is saved could not be put back: a server that keeps its
+    /// world stops, so what is in the store stays as it is.
+    pub(in crate::tick) fn logs_not_restored(&mut self, failed: &[String]) {
+        if failed.is_empty() {
+            return;
+        }
+        let failed = failed.join("; ");
+        match &mut self.saves.keep {
+            Some(keep) => {
+                let why = format!("the world in the store is damaged, and left as it is: {failed}");
+                keep.lost.get_or_insert(why);
+            }
+            None => self.save_problem(format!("Not all of the saved game is there: {failed}")),
+        }
     }
 
     /// Whether every save scripts asked for is answered.
@@ -437,6 +453,7 @@ impl TickLoop {
         }
         news.capture.layers = layers::set_by_play(world);
         news.capture.layers_shared = layers::shared(world);
+        news.capture.frames = frames_of(world);
         if let Some(streaming) = forgets {
             news.capture
                 .leave_out(|id| streaming.is_to_be_forgotten(id));

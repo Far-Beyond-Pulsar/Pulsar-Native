@@ -22,6 +22,9 @@ pub const SOURCE_DIR: &str = "src";
 pub const PLAY_DIR: &str = ".pulsar/build/play";
 /// The generated crate that compiles it.
 pub const CODE_DIR: &str = ".pulsar/build/code";
+/// Stand-ins for the engine crates that only the editor features of the
+/// project's plugins use: `.pulsar/build/editor/<crate>`.
+pub const EDITOR_DIR: &str = ".pulsar/build/editor";
 /// The generation record (`apply::GenerationRecord`).
 pub const GENERATION_RECORD: &str = ".pulsar/build/generated.json";
 /// The root virtual-workspace manifest: generated, portable, committed.
@@ -31,6 +34,10 @@ pub const LOCKFILE: &str = "Cargo.lock";
 /// Where files of the previous build system are moved.
 pub const RETIRED_DIR: &str = ".pulsar/trash/old-build";
 pub const GITIGNORE: &str = ".gitignore";
+/// Which engine last opened the project (`crate::engine_record`): committed.
+pub const ENGINE_RECORD: &str = ".pulsar/engine.toml";
+/// Copies of the project made before another engine opened it.
+pub const BACKUPS_DIR: &str = ".pulsar/backups";
 /// The Rust version the game is built with: generated, portable, committed,
 /// unless the project has its own (`crate::toolchain`).
 pub const TOOLCHAIN: &str = "rust-toolchain.toml";
@@ -42,16 +49,24 @@ pub const LEGACY_TOOLCHAIN: &str = "rust-toolchain";
 pub const LOCAL_PLUGINS_DIR: &str = "extensions";
 
 /// The `.gitignore` lines a project needs: build output, the per-machine
-/// generated trees, the fetched packages and the saves of games played in the editor. Added when
-/// missing; the file is otherwise the user's.
+/// generated trees and caches, the fetched packages, the user's editor layout,
+/// the saves and files of games played in the editor, the project's backups and
+/// the editor's lock. Added when missing; the file is otherwise the user's.
 pub const IGNORED: &[&str] = &[
     "/target/",
     "/.pulsar/sdk/",
     "/.pulsar/build/",
+    "/.pulsar/cache/",
+    "/.pulsar/layout.json",
+    "/.pulsar/layout.json.bak",
     "/.pulsar/packages/",
     "/.pulsar/saves/",
+    "/.pulsar/files/",
+    "/.pulsar/backups/",
     "/.pulsar/player_graphics.json",
+    "/.pulsar/camera_bookmarks.json",
     "/.pulsar/player_keys.json",
+    "/.pulsar/editor.lock",
 ];
 
 /// `root` joined with a forward-slash relative path.

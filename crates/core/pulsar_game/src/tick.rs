@@ -111,7 +111,10 @@ pub struct TickLoop {
     pub(crate) play_content: crate::play_content::PlayContent,
     /// The player's head while a headset shows the game; set by its host (see
     /// [`head_view`](Self::head_view)).
-    head_view: crate::head_view::HeadView,
+    head_view: crate::host_view::HostView,
+    /// The free camera, or one pushed to the window; set by the host (see
+    /// [`free_view`](Self::free_view)).
+    free_view: crate::host_view::HostView,
     /// Set by [`run_with_windows`][Self::run_with_windows]; game code can
     /// clone this to open/close/configure windows from actors and systems.
     #[cfg(feature = "client")]
@@ -181,8 +184,11 @@ pub struct TickLoop {
     pub(crate) session_service: Option<String>,
     /// A search for games that was not answered yet.
     pub(crate) searching: Option<crate::net::Searching>,
+    pub(crate) asking: Option<crate::net::Asking>,
     /// Who plays here, once a network asked.
     pub(crate) player: Option<crate::net::HeldKey>,
+    /// Whom a server does not let in, if not in the file beside the saves.
+    pub(crate) refused: Option<std::path::PathBuf>,
     /// What scripts ask of the host, and level events for it.
     control: crate::game_control::GameControl,
     /// Reloads updated assets in a world this loop built (SceneDB#84). A
@@ -315,7 +321,8 @@ impl TickLoop {
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
             play_content: Default::default(),
-            head_view: crate::head_view::HeadView::new(),
+            head_view: crate::host_view::HostView::new(),
+            free_view: crate::host_view::HostView::new(),
             #[cfg(feature = "client")]
             window_manager: None,
             clock: Clock::new(max_delta),
@@ -354,7 +361,9 @@ impl TickLoop {
             net_launch: None,
             session_service: None,
             searching: None,
+            asking: None,
             player: None,
+            refused: None,
             control: Default::default(),
             _asset_reloads: Some(asset_reloads),
         }
@@ -411,7 +420,8 @@ impl TickLoop {
             possession: crate::possession::PossessionGate::new(),
             view_targets: crate::view_target::ViewTargets::new(),
             play_content: Default::default(),
-            head_view: crate::head_view::HeadView::new(),
+            head_view: crate::host_view::HostView::new(),
+            free_view: crate::host_view::HostView::new(),
             #[cfg(feature = "client")]
             window_manager: None,
             clock: Clock::new(max_delta),
@@ -450,7 +460,9 @@ impl TickLoop {
             net_launch: None,
             session_service: None,
             searching: None,
+            asking: None,
             player: None,
+            refused: None,
             control: Default::default(),
             _asset_reloads: None,
         }
@@ -578,6 +590,12 @@ impl TickLoop {
 
     /// The problems collected since the last call.
     pub fn take_script_problems(&mut self) -> Vec<pulsar_events::ScriptProblem> {
+        // A Rust class that panicked is told of whether or not scripts'
+        // problems are collected.
+        let session = self.component_runtime.scope_mut();
+        if let Some(faults) = session.resource_mut::<crate::class::ClassFaults>() {
+            self.script_problems.extend(faults.take_problems());
+        }
         std::mem::take(&mut self.script_problems)
     }
 
@@ -597,8 +615,15 @@ impl TickLoop {
 
     /// Where a player in a headset looks from. Clone it before the loop moves
     /// to its thread: the headset's host sets it each frame.
-    pub fn head_view(&self) -> crate::head_view::HeadView {
+    pub fn head_view(&self) -> crate::host_view::HostView {
         self.head_view.clone()
+    }
+
+    /// Where the camera is that shows a world without one, and that a player
+    /// flies. Clone it before the loop moves to its thread: every host that
+    /// draws through a free camera sets it.
+    pub fn free_view(&self) -> crate::host_view::HostView {
+        self.free_view.clone()
     }
 
     /// What the script phase did so far (instances started, objects
@@ -645,7 +670,13 @@ impl TickLoop {
         let presentation =
             found.unwrap_or_else(|| presentation::of(&mut self.scene_store.write_traced().world));
         presentation.advance_unscaled(time.delta.as_secs_f32());
-        let scale = presentation.time_scale();
+        // A paused game still ticks, so that its menus work, and no game time
+        // passes.
+        let scale = if presentation.game_paused() {
+            0.0
+        } else {
+            presentation.time_scale()
+        };
         self.control.set_time_scale(scale);
         let delta = if scale == 1.0 {
             time.delta
@@ -656,6 +687,21 @@ impl TickLoop {
         GameTime {
             delta,
             elapsed: self.dilated_elapsed(time.elapsed),
+            tick: time.tick,
+        }
+    }
+
+    /// The time of a tick on a server that keeps the time of others
+    /// ([`Self::steered`]).
+    fn steer(&mut self, time: GameTime) -> GameTime {
+        let delta = self.steered(time.delta);
+        if delta == time.delta {
+            return time;
+        }
+        self.dilation_lag += time.delta.as_secs_f64() - delta.as_secs_f64();
+        GameTime {
+            delta,
+            elapsed: self.dilated_elapsed(self.last_time.elapsed),
             tick: time.tick,
         }
     }
@@ -695,10 +741,14 @@ impl TickLoop {
             return time;
         }
         self.stats.mark(tick_stats::LEVEL_FLOW);
+        self.begin_frames();
+        let time = self.steer(time);
         self.pass_frame_time(time.delta);
+        self.mirrored_go_along();
         self.run_before_systems(time);
         self.run_schedule(to_scenedb_time(time));
         self.run_component_phase(time);
+        self.take_loose_along();
         self.flush_component_events();
         crate::latency::tick_systems_done(latency_stamp);
 
@@ -755,24 +805,43 @@ impl TickLoop {
         time
     }
 
-    /// What scripts asked of the host: level loads go to the level flow, the
+    /// What scripts and Rust classes asked of the host: level loads go to the level flow, the
     /// input mode and quitting to the host's shared [`GameControl`].
     ///
     /// [`GameControl`]: crate::game_control::GameControl
+    /// What the local player looks through now.
+    fn spectator_start(&self) -> Option<crate::game_control::SpectatorStart> {
+        let store = self.scene_store.read_traced();
+        let seen = self.view_targets.local_view();
+        let camera = crate::camera_selection::select_world_camera(&store, seen)?;
+        Some(crate::game_control::SpectatorStart {
+            position: camera.position,
+            forward: camera.forward,
+            coordinate_space: camera.coordinate_space,
+        })
+    }
+
     pub(super) fn apply_host_requests(&mut self) {
-        let Some(driver) = &self.scripts else {
-            return;
-        };
-        let requests = driver
-            .lock()
-            .unwrap_or_else(|poisoned| poisoned.into_inner())
-            .take_host_requests();
+        let mut requests = self.control.take_asked();
+        if let Some(driver) = &self.scripts {
+            requests.extend(
+                driver
+                    .lock()
+                    .unwrap_or_else(|poisoned| poisoned.into_inner())
+                    .take_host_requests(),
+            );
+        }
         for request in requests {
             match request {
                 HostRequest::LoadLevel(level) => self.request_level(level),
                 HostRequest::SetInputMode(mode) => {
                     tracing::info!(?mode, "Input mode set");
                     self.control.set_input_mode(mode);
+                }
+                HostRequest::SetSpectating(on) => {
+                    tracing::info!(on, "Spectating set");
+                    let start = on.then(|| self.spectator_start()).flatten();
+                    self.control.set_spectating(on, start);
                 }
                 HostRequest::SetCursorFree(free) => self.control.set_cursor_free(free),
                 HostRequest::SetCursorHeld(held) => self.control.set_cursor_held(held),
@@ -786,6 +855,10 @@ impl TickLoop {
                     }
                 }
                 HostRequest::SaveGame(slot) => self.save_game(slot),
+                HostRequest::Autosave { slot, seconds } => {
+                    let every = std::time::Duration::from_secs(seconds.into());
+                    self.autosave(slot, every);
+                }
                 HostRequest::LoadGame(slot) => self.load_game(slot),
                 HostRequest::DeleteSave(slot) => self.delete_save(slot),
                 HostRequest::ForgetLevel(level) => self.forget_level(&level),
@@ -803,7 +876,24 @@ impl TickLoop {
                     self.join_session(&address, &password, None);
                 }
                 HostRequest::LeaveSession(level) => self.leave_session(&level),
+                HostRequest::RemovePlayer {
+                    player,
+                    reason,
+                    for_good,
+                } => {
+                    if let Err(error) = self.remove_player(player, &reason, for_good) {
+                        tracing::warn!("The player stays: {error}");
+                    }
+                }
+                HostRequest::AllowPlayer(identity) => {
+                    let allow = crate::net::door::Command::Allow { identity };
+                    match self.obey_host(allow) {
+                        Ok(said) => tracing::info!("{said}"),
+                        Err(error) => tracing::warn!("session::allow_player: {error}"),
+                    }
+                }
                 HostRequest::FindSessions => self.find_sessions(),
+                HostRequest::AskServer(address) => self.ask_server(&address),
                 HostRequest::InviteFriends => self.invite_friends(),
                 HostRequest::Quit => {
                     tracing::info!("The game asked to quit");
@@ -956,7 +1046,8 @@ impl TickLoop {
     /// Turn on the script phase for the game's content: the content root
     /// the process installed (`pulsar_content::current`, set by the
     /// standalone launcher and by Play-in-Editor), with the script limits
-    /// and capability allowlist of its project settings. Idempotent. The
+    /// and capability allowlist of its project settings. Idempotent. An error
+    /// when two Rust classes would be one (`crate::class::check`). The
     /// generated `game::setup()` calls this; nothing about the
     /// project's location is compiled into the game.
     pub fn enable_project_scripting(
@@ -965,6 +1056,7 @@ impl TickLoop {
         if let Some(driver) = &self.scripts {
             return Ok(Arc::clone(driver));
         }
+        crate::class::check()?;
         let content = match pulsar_content::current() {
             Some(content) => content,
             None => {
@@ -1094,6 +1186,8 @@ impl TickLoop {
         self.close_kept_world();
         self.end_net();
         self.cancel_level_requests();
+        self.levels.loading.end();
+        self.control.set_load_progress(None);
         self.pace_sublevels(false);
         // What the player saved is on disk before the game is gone.
         self.poll_save_jobs(true);
@@ -1127,6 +1221,7 @@ impl TickLoop {
             presentation.reset();
         }
         self.control.set_input_locked(false);
+        self.control.set_spectating(false, None);
         self.control.set_time_scale(1.0);
         if let Some(driver) = &game_instance {
             let mut store = self.scene_store.write_traced();

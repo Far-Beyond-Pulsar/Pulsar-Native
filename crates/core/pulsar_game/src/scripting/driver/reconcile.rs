@@ -3,6 +3,7 @@
 //! rebind and stop them; globals start here too.
 //! Entry points: [`ScriptDriver::reconcile`], `end_play_all`.
 
+use engine_backend::scene::content::is_incomplete;
 use engine_backend::scene::SceneWorldExt;
 use std::collections::{BTreeMap, HashMap};
 
@@ -50,6 +51,15 @@ pub(super) struct OwnLifecycle {
 }
 
 impl OwnLifecycle {
+    pub(super) fn parts(
+        &mut self,
+    ) -> (
+        &mut pulsar_world_registry::Session,
+        &pulsar_events::EventHub,
+    ) {
+        (&mut self.session, &self.hub)
+    }
+
     pub(super) fn new() -> Self {
         Self {
             session: pulsar_world_registry::Session::new(
@@ -122,6 +132,7 @@ impl ScriptDriver {
                 end(world);
             }
         }
+        self.forget_away();
         let mut errors = std::mem::take(&mut report.script_errors);
         errors.extend(self.runtime.end_play_all(world));
         discard_commands(world, scope.finish());
@@ -193,8 +204,16 @@ impl ScriptDriver {
         let mut ends = Vec::new();
         let mut constructs = Vec::new();
         let mut begins: HashMap<Entity, Entity> = HashMap::new();
-        for event in self.inbox.take() {
+        let arrived = std::mem::take(&mut self.arriving);
+        for event in arrived.into_iter().chain(self.inbox.take()) {
             match event {
+                // Its cell comes in over several ticks. Its script starts when it,
+                // and what it consists of, is whole.
+                ClassEvent::Construct { object, .. } | ClassEvent::Begin { object, .. }
+                    if is_incomplete(world, object) =>
+                {
+                    self.arriving.push(event);
+                }
                 ClassEvent::End { object, .. } => ends.push(object),
                 ClassEvent::Construct { object, instance } => constructs.push((object, instance)),
                 ClassEvent::Begin { object, instance } => {
@@ -205,6 +224,8 @@ impl ScriptDriver {
         for object in ends {
             self.stop(world, object, report);
         }
+        // One destroyed before its script started again takes it along.
+        self.coming_back.retain(|object, _| world.is_alive(*object));
         for (object, instance) in constructs {
             self.construct_object(world, object, instance, report);
         }
@@ -415,6 +436,9 @@ impl ScriptDriver {
                     Some(world),
                     report,
                 );
+                if self.go_on(world, entity, &id, report) {
+                    return;
+                }
                 if let Some(starts) = &mut self.starts {
                     starts.push(entity);
                 }

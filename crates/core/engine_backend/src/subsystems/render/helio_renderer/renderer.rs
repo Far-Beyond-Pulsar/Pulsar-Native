@@ -584,10 +584,16 @@ pub struct StaticDragWarning {
 
 impl HelioEditorMailbox {
     /// The progress of the viewport's pipeline builds. A UI that shows it
-    /// says so ([`helio_core::shader::BuildMonitor::set_presented_by_host`]),
-    /// and the status screen then leaves it to the UI.
+    /// says so ([`Self::show_builds_in_ui`]).
     pub fn build_monitor(&self) -> helio_core::shader::BuildMonitor {
         self.build_monitor.clone()
+    }
+
+    /// A UI shows the progress of the viewport's pipeline builds: the status
+    /// screen leaves it to that UI.
+    pub fn show_builds_in_ui(&self) {
+        self.build_monitor
+            .set_presentation(helio_core::shader::BuildPresentation::Host);
     }
 
     pub fn set_follow_space_transitions(&self, follow: bool) {
@@ -990,6 +996,9 @@ pub struct HelioRenderer {
     /// view's lens sets, `PreparedFrame::fov_y`): what picking
     /// and the gizmo project with, so a click lands where the picture shows.
     drawn_fov_y: f32,
+    /// What bent the last frame's picture: picking looks through it and the
+    /// gizmo is drawn where it shows things. `None`: the picture is straight.
+    drawn_lens: Option<super::DrawnLens>,
     /// The last frame's field of view and what set it, for the viewport's
     /// statistics; `None` while the view is orthographic.
     drawn_field_of_view: Option<super::DrawnFieldOfView>,
@@ -1265,6 +1274,7 @@ impl HelioRenderer {
             travel: None,
             viewport_size: (0, 0),
             drawn_fov_y: std::f32::consts::FRAC_PI_4,
+            drawn_lens: None,
             drawn_field_of_view: None,
             metrics: Arc::new(Mutex::new(RenderMetrics::default())),
             gpu_profiler: GpuProfilerData::default(),
@@ -1844,21 +1854,6 @@ impl HelioRenderer {
         self.pending_deselect.store(true, Ordering::Release);
     }
 
-    /// The ray under view point (`norm_x`, `norm_y`) (0..1 from the top
-    /// left) from the camera's eye, world frame: zero when degenerate.
-    fn pointer_ray(&self, norm_x: f32, norm_y: f32) -> (DVec3, DVec3) {
-        let (width, height) = self.viewport_size;
-        let aspect = width.max(1) as f32 / height.max(1) as f32;
-        let (forward, right, up) = self.camera_basis();
-        let tan = (self.drawn_fov_y * 0.5).tan();
-        let x = norm_x.clamp(0.0, 1.0) * 2.0 - 1.0;
-        let y = 1.0 - norm_y.clamp(0.0, 1.0) * 2.0;
-        let direction = (forward + right * x * aspect * tan + up * y * tan)
-            .normalize_or_zero()
-            .as_dvec3();
-        (self.cam.position, direction)
-    }
-
     pub fn get_scene_db_selected_id(&self) -> Option<String> {
         self.scene_store.read_traced().world.selected_id()
     }
@@ -2012,28 +2007,49 @@ impl HelioRenderer {
 
     /// A world-space ray from normalized viewport coordinates: from the
     /// camera, along its basis through the pixel, with the field of view the
-    /// last frame drew with (a lens may set it). No matrix holds the camera's
+    /// last frame drew with and through its lens, so it hits what the picture
+    /// shows there. No matrix holds the camera's
     /// position: on a planet an f32 one is off by metres.
     fn build_pick_ray(&self, norm_x: f32, norm_y: f32) -> (DVec3, Vec3) {
+        let shown = Vec2::new(norm_x, norm_y);
+        let seen = self
+            .drawn_lens
+            .as_ref()
+            .map_or(shown, |lens| lens.seen_at(shown));
+        let view = self.lens_view();
+        let across = (seen * 2.0 - 1.0) * view.half;
+        let offset = view.right * across.x - view.up * across.y;
+        if view.orthographic {
+            // Parallel rays: each pixel's ray starts on the image plane.
+            return (view.eye + offset.as_dvec3(), view.forward);
+        }
+        (view.eye, (view.forward + offset).normalize_or_zero())
+    }
+
+    /// The straight view the last frame's lens looks through.
+    fn lens_view(&self) -> super::drawn_lens::LensView {
         let (width, height) = self.viewport_size;
         let aspect = width.max(1) as f32 / height.max(1) as f32;
-        let tan = (self.drawn_fov_y * 0.5).tan();
         let (forward, right, up) = self.camera_basis();
-        if self.active_view.is_orthographic() {
-            // Parallel rays: each pixel's ray starts on the image plane.
-            let half_height = self.ortho_half_height();
-            let offset = right * ((norm_x * 2.0 - 1.0) * half_height * aspect)
-                + up * ((1.0 - norm_y * 2.0) * half_height);
-            return (self.view_eye() + offset.as_dvec3(), forward);
+        let orthographic = self.active_view.is_orthographic();
+        let half_height = if orthographic {
+            self.ortho_half_height()
+        } else {
+            (self.drawn_fov_y * 0.5).tan()
+        };
+        super::drawn_lens::LensView {
+            eye: self.view_eye(),
+            forward,
+            right,
+            up,
+            half: Vec2::new(half_height * aspect, half_height),
+            orthographic,
         }
-        let direction = forward
-            + right * ((norm_x * 2.0 - 1.0) * tan * aspect)
-            + up * ((1.0 - norm_y * 2.0) * tan);
-        (self.cam.position, direction.normalize_or_zero())
     }
 
     /// Where a world-space point is in the viewport, as normalized
-    /// coordinates (the inverse of the pick ray); `None` behind the camera.
+    /// coordinates (the inverse of the pick ray); `None` behind the camera or
+    /// where the view's lens does not show it.
     pub fn project_world_point(&self, point: DVec3) -> Option<[f32; 2]> {
         let (width, height) = self.viewport_size;
         let aspect = width.max(1) as f32 / height.max(1) as f32;
@@ -2053,7 +2069,11 @@ impl HelioRenderer {
             )
         };
         let seen = drawn_view_of(&camera, [width, height]).project(point);
-        seen.in_front.then(|| seen.position.to_array())
+        let shown = match &self.drawn_lens {
+            Some(lens) if seen.in_front => lens.shown_at(seen.position)?,
+            _ => seen.position,
+        };
+        seen.in_front.then(|| shown.to_array())
     }
 
     /// The point of the first object under a normalized viewport pixel;
@@ -2152,6 +2172,25 @@ impl HelioRenderer {
             // The drag writes existing transforms only (shared writes), so it
             // runs beside the frame instead of holding the scene exclusively.
             let store = self.scene_store.read_traced();
+            // A move resting on surfaces: what is under it, past what it
+            // drags. Never waits for the disk.
+            let probe = inner
+                .interaction
+                .surface_probe(&store.world, ray_origin, ray_direction)
+                .map(|(origin, direction, dragged)| {
+                    let query = inner.interaction.placement_query_without(
+                        &store.world,
+                        origin,
+                        direction,
+                        &|entity| dragged.contains(&entity),
+                    );
+                    (origin, direction, query)
+                });
+            let hit = probe.and_then(|(origin, direction, query)| {
+                let distance = self.placement_rays.distance(query)?;
+                Some(origin + direction.normalize_or_zero().as_dvec3() * f64::from(distance))
+            });
+            inner.interaction.set_surface_hit(hit);
             inner
                 .interaction
                 .update_drag(&store.world, ray_origin, ray_direction);
@@ -2263,6 +2302,7 @@ impl HelioRenderer {
     /// laid out in: `(projection times view with the eye at the origin, size
     /// in logical pixels, half the visible height of an orthographic view)`.
     fn editor_projection(&self) -> (glam::Mat4, Vec2, Option<f32>) {
+        let (near, far) = self.clip_planes();
         let (forward, _, up) = self.camera_basis();
         let (w, h) = self.viewport_size;
         let size = self
@@ -2286,12 +2326,9 @@ impl HelioRenderer {
                 0.1,
                 10_000.0,
             ),
-            None => glam::camera::rh::proj::directx::perspective(
-                self.drawn_fov_y,
-                aspect,
-                0.1,
-                10_000.0,
-            ),
+            None => {
+                glam::camera::rh::proj::directx::perspective(self.drawn_fov_y, aspect, near, far)
+            }
         };
         // With the eye at the origin: the gizmo works in offsets from it.
         let view = glam::camera::rh::view::look_at_mat4(Vec3::ZERO, forward, up);
@@ -2314,7 +2351,16 @@ impl HelioRenderer {
             },
             right,
             up,
+            lens: self.drawn_lens.clone(),
         }
+    }
+
+    /// The clip planes chosen for the free view ([`CameraInput::clip_planes`]).
+    fn clip_planes(&self) -> (f32, f32) {
+        self.camera_input.lock().map_or_else(
+            |_| CameraInput::default().clip_planes(),
+            |i| i.clip_planes(),
+        )
     }
 
     fn configure_gizmo_view(&mut self) {
@@ -2331,6 +2377,7 @@ impl HelioRenderer {
                 10_000.0f32.max(4.0 * ortho_depth_range(half_height_for_range)),
             );
             inner.interaction.set_orthographic(ortho);
+            inner.interaction.set_lens(self.drawn_lens.clone());
         }
     }
 
@@ -2662,6 +2709,7 @@ mod moved_camera_tests {
 
 #[cfg(test)]
 mod camera_sync_tests {
+    use super::super::core::DEFAULT_LOOK_SENSITIVITY;
     use super::*;
 
     fn renderer() -> HelioRenderer {
@@ -2773,6 +2821,66 @@ mod camera_sync_tests {
         b.editor_mailbox().set_camera_sync_locked(true);
         assert!(b.sync_camera());
         assert!(near(b.cam.position, a.cam.position));
+    }
+
+    #[test]
+    fn the_look_sensitivity_scales_how_far_the_view_turns() {
+        let turned = |sensitivity: f32| {
+            let mut renderer = renderer();
+            let before = renderer.cam.forward();
+            {
+                let mut input = renderer.camera_input.lock().unwrap();
+                input.look_sensitivity = sensitivity;
+                input.mouse_delta_x = 40.0;
+            }
+            renderer.apply_camera_input(0.1);
+            before.angle_between(renderer.cam.forward())
+        };
+        let usual = turned(DEFAULT_LOOK_SENSITIVITY);
+        assert!(usual > 0.01);
+        assert!((turned(DEFAULT_LOOK_SENSITIVITY * 2.0) - usual * 2.0).abs() < 1e-4);
+        assert!((turned(0.0) - usual).abs() < 1e-4, "unset is the usual");
+    }
+
+    #[test]
+    fn the_chosen_clip_planes_shape_the_editor_projection() {
+        let renderer = renderer();
+        let depth = |z: f32| {
+            let (matrix, _, _) = renderer.editor_projection();
+            let clip = matrix * (renderer.camera_basis().0 * z).extend(1.0);
+            clip.z / clip.w
+        };
+        assert!(depth(0.5) > 0.0 && depth(20_000.0) > 1.0);
+        {
+            let mut input = renderer.camera_input.lock().unwrap();
+            input.near_clip = 1.0;
+            input.far_clip = 50_000.0;
+        }
+        assert!(depth(0.5) < 0.0, "nearer than the near plane");
+        assert!(depth(20_000.0) < 1.0, "within the far plane");
+    }
+
+    /// A bookmark holds the camera's place in the world, which the renderer's
+    /// moving GPU origin does not enter.
+    #[test]
+    fn a_bookmarked_camera_comes_back_exactly_after_the_origin_moved() {
+        let mut renderer = renderer();
+        let mut bookmark = renderer.editor_camera_state();
+        let start = bookmark;
+        bookmark.position = [6_400_000.125, 12.375, 0.0];
+        renderer.set_editor_camera_state(bookmark);
+        let near_it = helio::follow_origin(None, renderer.cam.position);
+
+        renderer.set_editor_camera_state(start);
+        let elsewhere = helio::follow_origin(Some(near_it), renderer.cam.position);
+        assert_ne!(elsewhere, near_it, "the origin rebased");
+
+        renderer.set_editor_camera_state(bookmark);
+        assert_eq!(renderer.editor_camera_state().position, bookmark.position);
+        let origin = helio::follow_origin(Some(elsewhere), renderer.cam.position);
+        let offset = (renderer.cam.position - origin).as_vec3();
+        let drawn_at = origin + offset.as_dvec3();
+        assert!(drawn_at.distance(renderer.cam.position) < 1e-3);
     }
 
     /// The camera after a second of a controller flying and turning it, at
@@ -2912,9 +3020,32 @@ mod pivot_distance_tests {
             "{}",
             angle.to_degrees()
         );
-        // And a click's ray is the pointer's ray (the one the lens's own picking uses).
-        let (_, click) = narrow.build_pick_ray(0.9, 0.2);
-        let (_, pointer) = narrow.pointer_ray(0.9, 0.2);
-        assert!(click.as_dvec3().angle_between(pointer) < 1e-5);
+    }
+
+    /// A fisheye's click hits what the fisheye shows there, and a world point
+    /// is reported where the fisheye shows it, in both projections.
+    #[test]
+    fn a_click_looks_through_the_lens_the_frame_drew_with() {
+        for kind in [ViewKind::Perspective, ViewKind::Side] {
+            let mut bent = renderer();
+            bent.editor_mailbox().set_view_kind(kind);
+            bent.apply_view_kind();
+            bent.viewport_size = (1600, 900);
+            let straight = bent.build_pick_ray(0.8, 0.3);
+            bent.drawn_lens = Some(crate::subsystems::render::DrawnLens {
+                map: Arc::new(|[x, y]| [0.5 + (x - 0.5) * 1.25, 0.5 + (y - 0.5) * 1.25]),
+                overscan: 1.25,
+            });
+            // The lens shows at 0.74, 0.34 what the straight picture has at 0.8, 0.3.
+            let through = bent.build_pick_ray(0.74, 0.34);
+            assert!((through.0 - straight.0).length() < 1e-3, "{kind:?}");
+            assert!(through.1.angle_between(straight.1) < 1e-3, "{kind:?}");
+            let point = through.0 + through.1.as_dvec3() * 50.0;
+            let shown = bent.project_world_point(point).expect("in front");
+            assert!(
+                (Vec2::from_array(shown) - Vec2::new(0.74, 0.34)).length() < 1e-3,
+                "{kind:?}: {shown:?}"
+            );
+        }
     }
 }

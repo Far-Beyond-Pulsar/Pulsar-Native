@@ -25,6 +25,7 @@ use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
 use std::sync::Arc;
 
 use engine_backend::scene::level_streaming::layers::LayerSetting;
+use pulsar_scene_model::frames::LEVEL_FRAME;
 use pulsar_scenedb::cells::Place;
 use pulsar_state_sync::Schema;
 use pulsar_traits::builtin::GAME_STATE_ROLE;
@@ -32,6 +33,7 @@ use pulsar_traits::builtin::GAME_STATE_ROLE;
 use logs::Logs;
 
 use super::feed::{GatewaySays, ZoneSays};
+use super::frames::Changed;
 use super::grid::{widen, Cells, Complaints};
 use super::orders::{
     Heard, Made, News, Order, Placed, Publication, Speaks, Speech, Steps, To, Unloaded,
@@ -90,6 +92,9 @@ struct ZoneState {
     unloads: HashMap<String, u32>,
     /// The last send that is in [`Merge::next`], or was published.
     slot: u64,
+    /// Its slots that became the last ticks, the newest last. Each zone
+    /// counts by its own clock, which may be off.
+    slots: VecDeque<u64>,
 }
 
 struct Player {
@@ -119,8 +124,6 @@ pub(super) struct Merge {
     /// The tick at which it began.
     since: u32,
     tick: u32,
-    /// The zones' slots that became the last ticks, the newest last.
-    slots: VecDeque<u64>,
     /// What is new since the last tick.
     next: News,
     /// Told in order, before the next tick.
@@ -155,7 +158,6 @@ impl Merge {
             level: None,
             since: 0,
             tick: 0,
-            slots: VecDeque::new(),
             next: News::default(),
             orders: Vec::new(),
             waits: None,
@@ -384,6 +386,8 @@ impl Merge {
             said.net = net;
             self.next.values.push(said);
         }
+        // The same in every zone: the last one to say it counts.
+        self.next.states.pieces.extend(news.states.pieces);
         for net in news.gone {
             if let Some(net) = self.leaves(zone, net) {
                 self.end(net);
@@ -513,7 +517,7 @@ impl Merge {
             return self.cells.take_out(&mut object.place);
         };
         let lanes = widen(&self.schema, &lanes);
-        if let Err(why) = self.cells.set(net, &mut object.place, &lanes) {
+        if let Err(why) = self.cells.set(net, LEVEL_FRAME, &mut object.place, &lanes) {
             let said = &mut object.complained;
             self.complaints.hear(why, &object.stable_id, said);
         }
@@ -578,10 +582,16 @@ impl Merge {
         self.forget_lost(now);
         self.tick += 1;
         let tick = self.tick;
-        if self.slots.len() == KEPT_SLOTS {
-            self.slots.pop_front();
+        for zone in self.zones.values_mut() {
+            if !zone.speaks {
+                zone.slots.clear();
+                continue;
+            }
+            if zone.slots.len() == KEPT_SLOTS {
+                zone.slots.pop_front();
+            }
+            zone.slots.push_back(zone.slot);
         }
-        self.slots.push_back(newest);
         let mut news = std::mem::take(&mut self.next);
         let views = self.players.iter();
         let views = views.filter_map(|(player, known)| Some((*player, known.view?)));
@@ -590,20 +600,22 @@ impl Merge {
             tick,
             slot: newest,
             frame: Some(self.cells.publish()),
+            frames: Changed::default(),
             news,
         })));
         orders
     }
 
-    /// What the zones call the moment `seen` between two ticks here.
-    fn slot_of(&self, seen: f64) -> Option<f64> {
-        let newest = self.slots.len().checked_sub(1)?;
+    /// What `zone` calls the moment `seen` between two ticks here.
+    fn slot_of(&self, zone: Zone, seen: f64) -> Option<f64> {
+        let slots = &self.zones.get(&zone)?.slots;
+        let newest = slots.len().checked_sub(1)?;
         let oldest = f64::from(self.tick) - newest as f64;
         let place = Some((seen - oldest).clamp(0.0, newest as f64));
         let place = place.filter(|place| !place.is_nan())?;
         let at = place as usize;
-        let slot = *self.slots.get(at)?;
-        let next = self.slots.get(at + 1).copied().unwrap_or(slot);
+        let slot = *slots.get(at)?;
+        let next = slots.get(at + 1).copied().unwrap_or(slot);
         Some(slot as f64 + next.saturating_sub(slot) as f64 * place.fract())
     }
 

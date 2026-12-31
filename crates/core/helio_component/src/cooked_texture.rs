@@ -122,6 +122,16 @@ impl CookFormat {
         }
     }
 
+    /// This format for a texture of `size`: a block-compressed one needs a
+    /// width and height divisible by 4, so other sizes are uncompressed.
+    pub fn for_size(self, (width, height): (u32, u32)) -> Self {
+        if self.is_block_compressed() && !(width.is_multiple_of(4) && height.is_multiple_of(4)) {
+            CookFormat::Rgba8
+        } else {
+            self
+        }
+    }
+
     /// The best format `features` can sample for an image of this size sampled
     /// as `usage`, where a normal map takes `normal` (its group's choice). A
     /// device or size that cannot hold BC5 falls back as [`Self::best_for`]

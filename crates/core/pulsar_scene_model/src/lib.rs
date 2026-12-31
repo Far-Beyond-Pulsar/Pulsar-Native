@@ -12,6 +12,7 @@
 pub mod aboard;
 pub mod angles;
 pub mod attachments;
+pub mod camera_cuts;
 mod child_index;
 pub mod components;
 pub mod drawn_view;
@@ -25,6 +26,7 @@ mod id_index;
 pub mod instance;
 pub mod journal_follower;
 pub mod level_instances;
+pub mod level_version;
 pub mod motion;
 pub mod object_ref;
 pub mod partitions;
@@ -67,7 +69,7 @@ pub use payload_catalog::{
 pub use sub_objects::{HandleSet, InstanceHandle, InstanceSelection, Transient};
 pub use sublevels::{SubLevelActorRow, SubLevelIndex, DEFAULT_SUBLEVEL_INDEX};
 pub use world_ext::{
-    clear_id_namespace, follow_indexes, new_id_namespace_owner, next_sibling_place,
+    clear_id_namespace, follow_indexes, give_new_id, new_id_namespace_owner, next_sibling_place,
     set_id_namespace, SceneError, SceneWorldExt, SpawnObject,
 };
 

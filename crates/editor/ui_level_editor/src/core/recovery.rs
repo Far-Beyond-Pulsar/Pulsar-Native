@@ -3,14 +3,18 @@
 //! The level editor writes a copy of each changed level to
 //! `<project>/.pulsar/recovery/` every few minutes (the `editor/autosave`
 //! settings). The level's own file is never written: only Save does that. The
-//! copy is deleted by a save, and by discarding the changes. One that is still
+//! copy is also written when Play starts: a game that crashes takes the editor
+//! with it, and none can be written while the world is the game's. The copy is
+//! deleted by a save, and by discarding the changes. One that is still
 //! there when the level is opened in a later run is offered: the editor ended
 //! without either.
 //!
 //! A copy is what [`crate::hand_over`] hands to the editor that starts next, so
 //! restoring it is loading a level with that. What a plugin's save hook writes
 //! beside a level is in it only where the plugin keeps it
-//! ([`crate::extend::KeptEdits`]: painted plants; new voxel edits are not).
+//! ([`crate::extend::KeptEdits`]: painted plants). Voxel edits need no such
+//! thing: the level lists the ones its edit files do not have yet, so the copy
+//! has them.
 //!
 //! Each level has a folder of two generations, `a` and `b`: one is written
 //! while the manifest names the other, so a crash leaves a whole copy.
@@ -25,6 +29,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::hand_over;
 use crate::scene_edit::LevelEditorCameraState;
+use crate::ui::save::SaveKind;
 use crate::LevelEditorState;
 
 const MANIFEST: &str = "level.json";
@@ -100,6 +105,25 @@ pub(crate) fn write(
     state: &Arc<RwLock<LevelEditorState>>,
     camera: Option<LevelEditorCameraState>,
 ) -> Result<bool, String> {
+    write_as(root, state, camera, SaveKind::Copy)
+}
+
+/// [`write`] for a Play that has just started, before anything changes the world
+/// for the game.
+pub(crate) fn write_before_play(
+    root: &Path,
+    state: &Arc<RwLock<LevelEditorState>>,
+    camera: Option<LevelEditorCameraState>,
+) -> Result<bool, String> {
+    write_as(root, state, camera, SaveKind::CopyBeforePlay)
+}
+
+fn write_as(
+    root: &Path,
+    state: &Arc<RwLock<LevelEditorState>>,
+    camera: Option<LevelEditorCameraState>,
+    kind: SaveKind,
+) -> Result<bool, String> {
     let _writing = WRITING.lock();
     let discards = *DISCARDS.lock();
     // Taken before the level is read: a save made from here on is newer.
@@ -129,7 +153,8 @@ pub(crate) fn write(
     if !virtual_fs::is_file(&ignore) {
         virtual_fs::write_file(&ignore, b"*\n").map_err(|error| error.to_string())?;
     }
-    let Some(level) = hand_over::write_level(state, camera, &into.join("contents.level"))? else {
+    let Some(level) = hand_over::write_level(state, camera, &into.join("contents.level"), kind)?
+    else {
         return Ok(false);
     };
     // Another level may have been opened meanwhile, or this one saved.
@@ -278,6 +303,57 @@ mod tests {
 
         state.write().scene.has_unsaved_changes = false;
         assert_eq!(write(&root, &state, None), Ok(false));
+    }
+
+    /// The game may crash the editor, and from then on the world is the game's.
+    #[test]
+    fn a_play_keeps_the_edits_made_before_it() {
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().join("recovery");
+        let path = project.path().join("town.level");
+        let state = level_with_unsaved_changes(&path);
+
+        state.write().scene.enter_play_mode();
+        assert!(write(&root, &state, None).is_err(), "an autosave waits");
+        assert_eq!(write_before_play(&root, &state, None), Ok(true));
+        smol::block_on(crate::ui::save::world_for_play(&state)).unwrap();
+        add(&state, "Spawned");
+        assert!(write_before_play(&root, &state, None).is_err());
+
+        let offered = offer(&root, Some(&path), now() + 1).unwrap();
+        let contents = offered.level.unsaved().unwrap().unwrap();
+        let level = level_io::prepare_level_contents_for_hydration(contents, &path).unwrap();
+        let mut names: Vec<_> = level.objects.iter().map(|object| &object.name).collect();
+        names.sort();
+        assert_eq!(names, ["House", "Tower"]);
+    }
+
+    /// A stroke of a plugin's tool (voxel sculpting) changes no object the
+    /// editor's own commands touch.
+    #[test]
+    fn a_plugins_edit_alone_is_kept() {
+        #[derive(Debug)]
+        struct Stroke;
+        impl crate::extend::ExtensionUndo for Stroke {
+            fn label(&self) -> String {
+                "Stroke".into()
+            }
+            fn undo(&mut self, _: &mut crate::state::SceneDomain) -> bool {
+                true
+            }
+            fn redo(&mut self, _: &mut crate::state::SceneDomain) -> bool {
+                true
+            }
+        }
+        let project = tempfile::tempdir().unwrap();
+        let root = project.path().join("recovery");
+        let path = project.path().join("town.level");
+        let state = level_with_unsaved_changes(&path);
+        state.write().scene.has_unsaved_changes = false;
+
+        state.write().scene.commit_extension_edit(Box::new(Stroke));
+        assert!(state.read().scene.is_unsaved());
+        assert_eq!(write(&root, &state, None), Ok(true));
     }
 
     /// What one recovery copy of a large level takes, off the UI thread. The

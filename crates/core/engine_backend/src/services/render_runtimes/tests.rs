@@ -668,3 +668,37 @@ fn performance_is_read_while_the_renderer_is_drawing() {
     handle.runtime.stats.get_or_init(|| drawing.stats_feed());
     assert_eq!(read().fps, Some(0.0));
 }
+
+/// Outputs and runtimes come and go, as viewports and windows do. Each new
+/// output is drawn, though nothing in the scene changed, and another runtime
+/// keeps its renderer and its task.
+#[test]
+fn making_and_destroying_surfaces_draws_each_and_leaves_the_others_alone() {
+    let Some(beside) = OffscreenTarget::new(32, 32) else {
+        eprintln!("GPU_VALIDATION_SKIPPED_NO_ADAPTER: render runtimes");
+        return;
+    };
+    let neighbour = draw_with("unit: neighbour", UpdateMode::Always, renderer());
+    neighbour.set_output(Arc::new(beside));
+    eventually("the neighbour draws", || neighbour.frames() > 0);
+    let task = task_of("unit: neighbour").expect("its task").id;
+
+    let reused = draw_with("unit: reused", UpdateMode::Always, renderer());
+    for _ in 0..5 {
+        let output = Arc::new(OffscreenTarget::new(32, 32).expect("an adapter"));
+        let drawn = reused.frames();
+        reused.set_output(output);
+        eventually("the new output is drawn", || reused.frames() > drawn);
+
+        let second = Arc::new(OffscreenTarget::new(32, 32).expect("an adapter"));
+        let short_lived = draw_with("unit: short lived", UpdateMode::Always, renderer());
+        short_lived.set_output(second);
+        eventually("the new runtime draws", || short_lived.frames() > 0);
+        drop(short_lived);
+        assert!(is_built(reused.renderer()));
+        assert!(is_built(neighbour.renderer()));
+    }
+
+    assert_eq!(neighbour.state(), RuntimeState::Running);
+    assert_eq!(task_of("unit: neighbour").expect("its task").id, task);
+}

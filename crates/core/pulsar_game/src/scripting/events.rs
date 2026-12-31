@@ -60,6 +60,7 @@ use pulsar_events::gamma::{
 };
 use pulsar_events::{class_channel, entity_channel, EventCategory, EventHub};
 use pulsar_scenedb::{ComponentRef, Entity, World};
+use pulsar_script_runtime::SavedEventTimer;
 use pulsar_script_runtime::{EventHost, RuntimeError, ScriptRuntime};
 use pulsar_script_vm::{
     EventCatalog, EventDecl, EventField, EventSignature, EventSink, EventTarget, FuncId,
@@ -320,6 +321,42 @@ impl ScriptEventBridge {
         fired.len()
     }
 
+    /// The timers of `owner`, for a saved game.
+    pub fn saved_timers(&self, owner: Entity) -> Vec<SavedEventTimer> {
+        let timers = self.timers();
+        let now = timers.now;
+        timers
+            .timers
+            .iter()
+            .filter(|t| t.owner == Some(owner))
+            .map(|t| SavedEventTimer {
+                id: t.id,
+                remaining: (t.due - now).max(0.0),
+                interval: t.interval,
+            })
+            .collect()
+    }
+
+    /// Put a saved game's timers in place of those `owner` has. They keep
+    /// their ids, which scripts hold to cancel them.
+    pub fn restore_timers(&self, owner: Entity, saved: &[SavedEventTimer]) {
+        let mut timers = self.timers();
+        timers.timers.retain(|t| t.owner != Some(owner));
+        let now = timers.now;
+        for timer in saved {
+            timers.next_id = timers.next_id.max(timer.id);
+            // One of another owner that got the id while the level started
+            // gives it up.
+            timers.timers.retain(|t| t.id != timer.id);
+            timers.timers.push(Timer {
+                id: timer.id,
+                owner: Some(owner),
+                due: now + timer.remaining,
+                interval: timer.interval,
+            });
+        }
+    }
+
     /// Cancel every timer owned by `entity` (it stopped).
     pub fn clear_timers_of(&self, entity: Entity) {
         self.timers().timers.retain(|t| t.owner != Some(entity));
@@ -502,6 +539,13 @@ impl ScriptEvents {
     /// Handler calls waiting for the next script phase.
     pub fn pending_calls(&self) -> usize {
         self.lock_calls().len()
+    }
+
+    /// Whether a handler call of `instance` waits for the next script phase.
+    pub fn has_pending_call(&self, instance: &str) -> bool {
+        self.lock_calls()
+            .iter()
+            .any(|call| &*call.instance == instance)
     }
 
     fn lock_calls(&self) -> std::sync::MutexGuard<'_, Vec<PendingCall>> {

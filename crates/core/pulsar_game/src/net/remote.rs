@@ -6,15 +6,19 @@ use std::sync::Arc;
 
 use pulsar_net::game::{Channel, Event, HOST};
 use pulsar_net::player::PlayerKey;
+use pulsar_scene_model::frames::{FrameKey, LEVEL_FRAME};
 use pulsar_scene_model::piloted::Ask;
 use pulsar_scenedb::cells::{Ack, Mirror, Said};
 use pulsar_state_sync::Schema;
 
+use super::failure::FailureKind;
 use super::fields;
+use super::frames;
 use super::protocol::{
     decode, encode, write_asks, Answered, Call, ClientMessage, Loose, Report, ServerMessage,
     Steered, Stood, Voice, MAX_ANSWERED, PROTOCOL,
 };
+use super::shown::State;
 use super::{id_of, layout, number_of, schema, Lanes};
 
 /// A report goes with every tick that heard something, and this often anyway:
@@ -31,6 +35,15 @@ struct Held {
     /// It holds while the object is out of range too.
     lasting: bool,
     bytes: Arc<[u8]>,
+}
+
+/// Something the server said of what objects are relative to
+/// ([`super::frames`]).
+pub(super) struct News {
+    pub net: u32,
+    pub field: u16,
+    pub tick: u32,
+    pub bytes: Arc<[u8]>,
 }
 
 struct Joined {
@@ -55,7 +68,7 @@ pub(super) struct Remote {
     key: Arc<PlayerKey>,
     joined: Option<Joined>,
     /// Why the server is gone, the first thing that said so.
-    gone: Option<String>,
+    gone: Option<(FailureKind, String)>,
     inbox: VecDeque<ServerMessage>,
     /// The newest the server said of how the player's character stands.
     stood: Option<Stood>,
@@ -64,14 +77,16 @@ pub(super) struct Remote {
     /// What other players said since the last look.
     voices: Vec<Voice>,
     /// The newest state of each followed object, by server tick.
-    states: HashMap<u32, Option<(u32, Lanes)>>,
+    states: HashMap<u32, Option<State>>,
     /// What objects say of themselves, followed or not.
     values: HashMap<u32, BTreeMap<u16, Held>>,
     /// Those of followed objects that came since the last look.
     fresh: Vec<(u32, u16)>,
     /// The next tick to throw out values of objects that never came.
     next_sweep: u32,
-    view: [f64; 3],
+    /// What the server said of what objects are relative to.
+    news: Vec<News>,
+    view: (FrameKey, [f64; 3]),
     reported: Ack,
     next_report_us: u64,
 }
@@ -91,7 +106,8 @@ impl Remote {
             values: HashMap::new(),
             fresh: Vec::new(),
             next_sweep: 0,
-            view: [0.0; 3],
+            news: Vec::new(),
+            view: (LEVEL_FRAME, [0.0; 3]),
             reported: Ack::default(),
             next_report_us: 0,
         }
@@ -102,13 +118,19 @@ impl Remote {
     }
 
     pub fn gone(&self) -> Option<&str> {
-        self.gone.as_deref()
+        self.gone.as_ref().map(|(_, why)| why.as_str())
+    }
+
+    /// What kind of thing [`Self::gone`] is.
+    pub fn gone_kind(&self) -> Option<FailureKind> {
+        self.gone.as_ref().map(|(kind, _)| *kind)
     }
 
     /// It cannot be reached, and why, unless it answered already.
     pub fn give_up(&mut self, why: &str) {
         if self.joined.is_none() {
-            self.gone.get_or_insert_with(|| why.to_owned());
+            self.gone
+                .get_or_insert_with(|| (FailureKind::Service, why.to_owned()));
         }
     }
 
@@ -117,13 +139,18 @@ impl Remote {
     }
 
     /// Where the player looks from: what comes into range is measured from
-    /// there.
-    pub fn look_from(&mut self, position: [f64; 3]) {
-        self.view = position;
+    /// there. It is relative to `frame`.
+    pub fn look_from(&mut self, frame: FrameKey, position: [f64; 3]) {
+        self.view = (frame, position);
     }
 
     pub fn view(&self) -> [f64; 3] {
-        self.view
+        self.view.1
+    }
+
+    /// What it said of what objects are relative to, since the last call.
+    pub fn take_news(&mut self) -> Vec<News> {
+        std::mem::take(&mut self.news)
     }
 
     /// Hear `message` as if the server had said it.
@@ -137,7 +164,7 @@ impl Remote {
     #[cfg(test)]
     pub fn place(&mut self, net: u32, lanes: Lanes) {
         if let Some(state) = self.states.get_mut(&net) {
-            *state = Some((1, lanes));
+            *state = Some((1, LEVEL_FRAME, lanes));
         }
     }
 
@@ -149,10 +176,14 @@ impl Remote {
     /// Keep the state of object `net` from now on.
     pub fn follow(&mut self, net: u32) {
         let place = self.values.get(&net).and_then(|v| v.get(&fields::PLACE));
-        let placed = place.and_then(|held| Some((held.tick, fields::read_place(&held.bytes)?)));
+        let placed = place.and_then(|held| {
+            let (frame, lanes) = fields::read_place(&held.bytes)?;
+            Some((held.tick, frame, lanes))
+        });
         let known = placed.or_else(|| {
             let seen = self.joined.as_mut()?.mirror.find(id_of(net))?;
-            Some((seen.tick, Lanes::try_from(seen.state.numbers).ok()?))
+            let lanes = Lanes::try_from(seen.state.numbers).ok()?;
+            Some((seen.tick, seen.frame, lanes))
         });
         self.states.insert(net, known);
     }
@@ -198,7 +229,7 @@ impl Remote {
     }
 
     /// The newest state of a followed object, once one arrived.
-    pub fn state(&self, net: u32) -> Option<&(u32, Lanes)> {
+    pub fn state(&self, net: u32) -> Option<&State> {
         self.states.get(&net)?.as_ref()
     }
 
@@ -218,11 +249,14 @@ impl Remote {
                 }
                 Event::Disconnected(_) => {
                     tracing::warn!("Lost the server");
-                    let why = match self.joined {
-                        Some(_) => "Lost the server",
-                        None => "The server did not answer (check the address and password)",
+                    let (kind, why) = match self.joined {
+                        Some(_) => (FailureKind::Lost, "Lost the server"),
+                        None => (
+                            FailureKind::NoAnswer,
+                            "The server did not answer (check the address and password)",
+                        ),
                     };
-                    self.gone.get_or_insert_with(|| why.to_owned());
+                    self.gone.get_or_insert_with(|| (kind, why.to_owned()));
                     self.joined = None;
                 }
                 Event::Message(HOST, bytes) => {
@@ -274,8 +308,10 @@ impl Remote {
                 let layout = layout.filter(|layout| layout.fingerprint() == *fingerprint);
                 let Some(layout) = layout.filter(|_| *protocol == PROTOCOL) else {
                     tracing::error!(protocol, "The server runs another version");
-                    self.gone
-                        .get_or_insert_with(|| "The server runs another version".to_owned());
+                    self.gone.get_or_insert_with(|| {
+                        let why = "The server runs another version";
+                        (FailureKind::Version, why.to_owned())
+                    });
                     self.close(now);
                     return;
                 };
@@ -290,16 +326,20 @@ impl Remote {
                 });
             }
             ServerMessage::Refused { reason } => {
-                self.gone.get_or_insert_with(|| reason.clone());
+                self.gone
+                    .get_or_insert_with(|| (FailureKind::of_refusal(reason), reason.clone()));
             }
             ServerMessage::Bye => {
-                self.gone
-                    .get_or_insert_with(|| "The server closed the session".to_owned());
+                self.gone.get_or_insert_with(|| {
+                    let why = "The server closed the session";
+                    (FailureKind::Closed, why.to_owned())
+                });
             }
             ServerMessage::Level { tick, .. } => {
                 if let Some(joined) = &mut self.joined {
                     joined.mirror.forget_before(*tick);
                 }
+                self.news.retain(|news| news.tick >= *tick);
                 self.values.retain(|_, values| {
                     values.retain(|_, held| held.tick >= *tick);
                     !values.is_empty()
@@ -316,8 +356,12 @@ impl Remote {
                 bytes,
             } => {
                 if let Some(joined) = &self.joined {
-                    let (values, fresh) = (&mut self.values, &mut self.fresh);
-                    let keep = |said: Said<'_>| hold(values, fresh, &mut self.states, said);
+                    let mut kept = Kept {
+                        values: &mut self.values,
+                        fresh: &mut self.fresh,
+                        news: &mut self.news,
+                    };
+                    let keep = |said: Said<'_>| kept.hold(&mut self.states, said);
                     let read = joined.mirror.read_values(*tick, *lasting, bytes, keep);
                     if let Err(error) = read {
                         tracing::warn!(?error, "Unreadable values from the server");
@@ -335,7 +379,11 @@ impl Remote {
             return;
         };
         let states = std::cell::RefCell::new(&mut self.states);
-        let (values, fresh) = (&mut self.values, &mut self.fresh);
+        let mut kept = Kept {
+            values: &mut self.values,
+            fresh: &mut self.fresh,
+            news: &mut self.news,
+        };
         let mut newest = 0;
         let result = joined.mirror.read(
             bytes,
@@ -344,12 +392,12 @@ impl Remote {
                 let mut states = states.borrow_mut();
                 let state = states.get_mut(&number_of(seen.object));
                 if let (Some(state), Ok(lanes)) = (state, lanes) {
-                    *state = Some((seen.tick, lanes));
+                    *state = Some((seen.tick, seen.frame, lanes));
                 }
             },
             |said| {
                 newest = newest.max(said.tick);
-                hold(values, fresh, &mut states.borrow_mut(), said);
+                kept.hold(&mut states.borrow_mut(), said);
             },
         );
         if let Err(error) = result {
@@ -372,8 +420,8 @@ impl Remote {
             if ack != self.reported || now >= self.next_report_us {
                 self.reported = ack;
                 self.next_report_us = now + REPORT_US;
-                let view = self.view;
-                let report = Report { ack, view };
+                let (frame, view) = self.view;
+                let report = Report { ack, frame, view };
                 self.connection.send_state(&report.to_bytes(), now);
             }
         }
@@ -444,37 +492,49 @@ impl Remote {
     }
 }
 
-/// Keep what an object said, unless something newer is known.
-fn hold(
-    values: &mut HashMap<u32, BTreeMap<u16, Held>>,
-    fresh: &mut Vec<(u32, u16)>,
-    states: &mut HashMap<u32, Option<(u32, Lanes)>>,
-    said: Said<'_>,
-) {
-    let net = number_of(said.object);
-    let held = values.entry(net).or_default();
-    if let Some(known) = held.get_mut(&said.field) {
-        if known.tick >= said.tick {
-            return;
+/// Where values go that come.
+struct Kept<'a> {
+    values: &'a mut HashMap<u32, BTreeMap<u16, Held>>,
+    fresh: &'a mut Vec<(u32, u16)>,
+    news: &'a mut Vec<News>,
+}
+
+impl Kept<'_> {
+    /// Keep what an object said, unless something newer is known.
+    fn hold(&mut self, states: &mut HashMap<u32, Option<State>>, said: Said<'_>) {
+        let net = number_of(said.object);
+        let held = self.values.entry(net).or_default();
+        if let Some(known) = held.get_mut(&said.field) {
+            if known.tick >= said.tick {
+                return;
+            }
+            if *known.bytes == *said.bytes {
+                known.tick = said.tick;
+                return;
+            }
         }
-        if *known.bytes == *said.bytes {
-            known.tick = said.tick;
-            return;
+        let value = Held {
+            tick: said.tick,
+            lasting: said.lasting,
+            bytes: said.bytes.into(),
+        };
+        if (frames::TIME..=frames::NAME).contains(&said.field) {
+            self.news.push(News {
+                net,
+                field: said.field,
+                tick: said.tick,
+                bytes: value.bytes.clone(),
+            });
         }
-    }
-    let value = Held {
-        tick: said.tick,
-        lasting: said.lasting,
-        bytes: said.bytes.into(),
-    };
-    held.insert(said.field, value);
-    let Some(state) = states.get_mut(&net) else {
-        return;
-    };
-    if said.field != fields::PLACE {
-        fresh.push((net, said.field));
-    } else if let Some(lanes) = fields::read_place(said.bytes) {
-        *state = Some((said.tick, lanes));
+        held.insert(said.field, value);
+        let Some(state) = states.get_mut(&net) else {
+            return;
+        };
+        if said.field != fields::PLACE {
+            self.fresh.push((net, said.field));
+        } else if let Some((frame, lanes)) = fields::read_place(said.bytes) {
+            *state = Some((said.tick, frame, lanes));
+        }
     }
 }
 

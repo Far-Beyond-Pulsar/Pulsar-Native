@@ -11,13 +11,16 @@
 //! dev dependencies: the editor, every plugin (as a library and linked), the tools, the examples and the
 //! tests. A feature only a test asks for therefore ships too, so a feature of a crate inside the libraries
 //! must only add code: what behaves differently in a test has to be switched on by the test.
+//! The result does not depend on the machine: each platform is resolved with that platform as the host too,
+//! as in a native build of it (see the library half of this tool).
+//!
 //! Run `cargo run -p hack_gen` after a dependency or feature change. With `--check` it changes no file and
 //! fails when the committed manifest is out of date.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::error::Error;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, ExitCode};
 
 use engine_fs::virtual_fs;
 
@@ -123,7 +126,8 @@ const TARGETS: &[&str] = &[
 ];
 
 fn cargo_tree(root: &Path, target: &str, args: &[String]) -> Result<Vec<(Package, Vec<String>)>> {
-    let output = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()))
+    let mut command = Command::new(std::env::var("CARGO").unwrap_or_else(|_| "cargo".into()));
+    command
         .current_dir(root)
         .args([
             "tree",
@@ -138,8 +142,10 @@ fn cargo_tree(root: &Path, target: &str, args: &[String]) -> Result<Vec<(Package
             "none",
         ])
         .args(["-f", "{p}|{f}"])
-        .args(args)
-        .output()?;
+        .args(args);
+    // Build scripts and proc macros are resolved for the host: make that the target, not this machine.
+    hack_gen::pretend_host(&mut command, &std::env::current_exe()?, target);
+    let output = command.output()?;
     if !output.status.success() {
         return Err(format!(
             "cargo tree failed:\n{}",
@@ -410,7 +416,11 @@ fn generate(root: &Path, header: &str) -> Result<String> {
     Ok(format!("{header}{body}"))
 }
 
-fn main() -> Result<()> {
+fn main() -> Result<ExitCode> {
+    // Cargo, started by us, asking the stand-in compiler about its host.
+    if let Ok(host) = std::env::var(hack_gen::HOST_VAR) {
+        return hack_gen::run_as_rustc(&host);
+    }
     let check = std::env::args().any(|arg| arg == "--check");
     let root = repo_root();
     let manifest = root.join("tools").join("workspace_hack").join("Cargo.toml");
@@ -438,11 +448,11 @@ fn main() -> Result<()> {
     let generated = generated?;
     if check {
         if current.is_some_and(|current| with_lf(&current) == generated) {
-            return Ok(());
+            return Ok(ExitCode::SUCCESS);
         }
         return Err("tools/workspace_hack is out of date: run `cargo run -p hack_gen`".into());
     }
     virtual_fs::write_file(&manifest, generated.as_bytes())?;
     eprintln!("[hack_gen] wrote {}", manifest.display());
-    Ok(())
+    Ok(ExitCode::SUCCESS)
 }

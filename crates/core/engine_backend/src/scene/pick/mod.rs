@@ -6,10 +6,14 @@
 //! sphere, a capsule, or a shape it tests itself), optionally a ray test that
 //! refines the shape, and optionally its triangles. The readers here name no
 //! kind. (`docs/public/docs/engine-dev/geometry/instance-picking.md`, sections A and B.)
+#[cfg(feature = "render")]
+mod floor;
 mod proxy;
 #[cfg(feature = "render")]
 mod surface;
 mod volume;
+#[cfg(feature = "render")]
+pub use floor::drop_to_floor;
 #[cfg(feature = "render")]
 pub use surface::Surfaces;
 
@@ -318,8 +322,7 @@ impl pulsar_plugins::Contribution for PickRegistration {
 pulsar_plugins::registration!(PickRegistration);
 
 /// The union of every kind's local box around `object`.
-#[cfg(feature = "render")]
-pub(crate) fn local_bounds(world: &World, object: Entity) -> Option<(Vec3, Vec3)> {
+pub fn local_bounds(world: &World, object: Entity) -> Option<(Vec3, Vec3)> {
     pulsar_plugins::registered::<PickRegistration>()
         .filter_map(|registration| (registration.shape)(world, object).map(|shape| shape.bounds()))
         .fold(None, |union, (min, max)| {

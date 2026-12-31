@@ -10,6 +10,7 @@ use crate::clock::Instant;
 use crate::logs::rules::{Rules, Says};
 use crate::logs::{hand, Finder, InWorld};
 use crate::zones::links::End;
+use crate::zones::map::FIRST;
 use crate::zones::moves::Word;
 use crate::zones::{GatewayHeard, Wire, Zone};
 
@@ -46,6 +47,29 @@ fn say(wire: &mut dyn Wire) -> impl FnMut(End, Says) + '_ {
 }
 
 impl Logs {
+    pub fn now(&self) -> u64 {
+        self.started.elapsed().as_micros() as u64
+    }
+
+    /// Whether what moves here has to wait: it would come into a world that is
+    /// not yet as it is where it comes from.
+    pub fn is_behind(&self) -> bool {
+        self.rules.is_behind(self.now())
+    }
+
+    /// Whether the store of the first zone, which never rests, has all that is in
+    /// the logs of `world`.
+    pub fn are_stored_by_first(&self, world: &World) -> bool {
+        let first = End::Zone(FIRST.0);
+        let mut all = true;
+        // Also what was written since the last look.
+        Finder::default().look(world, |name, log| {
+            let heads = (log.kind.heads)(world, log.instance);
+            all &= self.rules.is_stored_by(first, name, &heads);
+        });
+        all
+    }
+
     /// Tell the others what is new in `world`, which plays `level`.
     pub fn look<'a>(
         &'a mut self,
@@ -53,7 +77,7 @@ impl Logs {
         level: &'a str,
         wire: &mut dyn Wire,
     ) -> Hearing<'a> {
-        let now = self.started.elapsed().as_micros() as u64;
+        let now = self.now();
         let finder = &mut self.finder;
         let mut world = InWorld {
             world,
@@ -97,7 +121,8 @@ impl Logs {
 impl Hearing<'_> {
     /// The server of `zone` is there, and knows who this one is.
     pub fn met(&mut self, zone: Zone, wire: &mut dyn Wire) {
-        self.rules.met(End::Zone(zone.0), &self.world, say(wire));
+        let zone = End::Zone(zone.0);
+        self.rules.met(zone, &self.world, self.now, say(wire));
     }
 
     pub fn lost(&mut self, zone: Zone) {

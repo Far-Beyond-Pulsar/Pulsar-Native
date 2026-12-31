@@ -199,6 +199,12 @@ pub struct FlightFrame {
     /// were not read back.
     pub gpu_ms: Option<f32>,
     pub passes: Vec<(&'static str, f32)>,
+    /// The share of the output's width and height the scene was drawn at.
+    /// It changes during a flight under dynamic resolution.
+    pub render_scale: f32,
+    /// Whether shaders or pipelines were compiling at some point since the
+    /// frame before, anywhere in the process.
+    pub compiling: bool,
 }
 
 /// A frame of the flight kept as a picture, and the same view at rest.
@@ -217,6 +223,12 @@ pub struct FlightCapture {
 pub struct FlightReport {
     /// What the renderer drew at.
     pub resolution: Option<DrawnResolution>,
+    /// The frames a second the viewport was limited to (`viewport.max_fps`);
+    /// `None`: no limit.
+    pub fps_limit: Option<f32>,
+    /// How the window presented. The renderer draws off screen and leaves
+    /// this `None`; whoever has the window fills it in.
+    pub present_mode: Option<String>,
     /// Whether the first view came to rest before the flight began, and
     /// after how long.
     pub start_settled: bool,

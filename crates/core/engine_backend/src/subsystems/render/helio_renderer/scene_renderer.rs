@@ -88,6 +88,19 @@ pub enum PipelineBuildMode {
 }
 
 impl SceneRendererOptions {
+    /// While the pipeline builds, a player sees a bar like the loading screen's
+    /// and no names of assets; whoever makes the game (`packaged` is off) sees
+    /// what is built.
+    pub fn for_players(self, packaged: bool) -> Self {
+        use helio_core::shader::BuildPresentation;
+        self.build_monitor.set_presentation(if packaged {
+            BuildPresentation::Bar
+        } else {
+            BuildPresentation::Details
+        });
+        self
+    }
+
     /// A game's renderer: no overlays unless `editor_mode`, nobody saving.
     pub fn game(device: DeviceOwner, editor_mode: bool) -> Self {
         Self {
@@ -116,6 +129,9 @@ pub struct FrameView {
     pub identity: Option<crate::scene::CameraIdentity>,
     /// The cameras the view is mixed from while it blends between some.
     pub blend: crate::scene::CameraShares,
+    /// The cuts game code asked for (`pulsar_scene_model::camera_cuts`). A
+    /// change of it is a camera cut.
+    pub cuts: u64,
     pub forward: Vec3,
     pub up: Vec3,
     /// Width over height.
@@ -193,6 +209,8 @@ pub struct PreparedFrame {
     pub fov_y: Option<f32>,
     /// [`Self::fov_y`] with what set it.
     pub field_of_view: Option<super::DrawnFieldOfView>,
+    /// How the view's optics bend the picture (`None`: it is straight).
+    pub lens: Option<super::DrawnLens>,
     /// The problems the scene's content reports (a voxel world that does
     /// not build), when they changed this frame (an empty list: they were
     /// fixed). Already logged.
@@ -216,10 +234,19 @@ fn configure_plugins(
     )
 }
 
+/// One line set of a running game and the vertices it last gave.
+type GameLines = (
+    Box<dyn super::render_features::EditorLines>,
+    Vec<helio::WorldVertex>,
+);
+
 pub struct SceneRenderer {
     pub renderer: Renderer,
     /// Draws a game (not an editor's viewport): scripts ask for its view.
     draws_game: bool,
+    /// The plugins' line sets for a running game ([`EditorLines::in_game`]),
+    /// each with what it last gave; made with the first frame.
+    game_lines: Option<Vec<GameLines>>,
     /// The project's settings, and those the graph was built from.
     project_settings: super::project_settings::GraphSettingsRecord,
     /// Whether a changed setting still waits for this renderer's rebuild.
@@ -423,6 +450,7 @@ impl SceneRenderer {
         let mut this = Self {
             renderer,
             draws_game: !options.editor_mode,
+            game_lines: None,
             project_settings,
             rebuilding: Default::default(),
             scene: scene.clone(),
@@ -683,6 +711,20 @@ impl SceneRenderer {
             || crate::scene::textures_settling(&self.scene.read_traced())
     }
 
+    /// What keeps the last drawn frame from showing the scene whole: whether the
+    /// pipeline is still building (a pipeline that is missing or does not
+    /// build is not), and whether the renderer, its shaders or the scene's
+    /// content still finish what they show.
+    pub fn picture_pending(&self) -> (bool, bool) {
+        let is_building = self.renderer.pipeline_change_pending()
+            || matches!(
+                self.renderer.pipeline_status(),
+                helio::PipelineStatus::Building { .. }
+            );
+        let is_settling = helio_core::compile::in_flight() > 0 || self.needs_frame();
+        (is_building, is_settling)
+    }
+
     /// Whether the scene's content said it is still settling (a world
     /// building, requests waiting on the renderer): its scene subsystems
     /// need steps to take what finished.
@@ -798,8 +840,11 @@ impl SceneRenderer {
         let view = super::render_features::ViewCamera {
             view_id: self.camera.as_ref()?.view_id,
             object: self.view_object,
-            // Which optics drive a view does not follow its shape.
+            // Which optics drive a view does not follow its shape or place.
             aspect: 1.0,
+            eye: glam::DVec3::ZERO,
+            forward: glam::Vec3::NEG_Z,
+            shares: Default::default(),
         };
         let store = self.scene.read_traced();
         super::render_features::view_field_of_view_override(&store.world, &view, drawn)
@@ -811,6 +856,37 @@ impl SceneRenderer {
     #[track_caller]
     pub fn begin_frame(&self) -> SceneTurn {
         self.scene.turn()
+    }
+
+    /// Hand the renderer the lines the running game shows of itself, when
+    /// one of the sets changed. They stay until the next change.
+    fn draw_game_lines(&mut self) {
+        let store = self.scene.read_traced();
+        let sets = self.game_lines.get_or_insert_with(|| {
+            super::render_features::editor_lines(&store.world)
+                .into_iter()
+                .filter(|(_, set)| set.in_game())
+                .map(|(_, set)| (set, Vec::new()))
+                .collect()
+        });
+        let mut changed = false;
+        for (set, lines) in sets.iter_mut() {
+            if let Some(new) = set.poll(&store.world) {
+                *lines = new;
+                changed = true;
+            }
+        }
+        if !changed {
+            return;
+        }
+        self.renderer.debug_clear();
+        self.renderer.debug_batch(|batch| {
+            for (_, lines) in sets.iter() {
+                for pair in lines.chunks_exact(2) {
+                    batch.line(pair[0].position, pair[1].position, pair[0].color);
+                }
+            }
+        });
     }
 
     /// Place this frame's camera and hand the renderer what the scene's
@@ -831,6 +907,9 @@ impl SceneRenderer {
             // One scope a part, named by its video-memory owner.
             let _part_scope = profiling::ProfileScope::new_static(owner);
             part.prepare_frame(&self.scene);
+        }
+        if self.draws_game {
+            self.draw_game_lines();
         }
         let read = {
             profiling::profile_scope!("helio_scene_read");
@@ -954,16 +1033,22 @@ impl SceneRenderer {
                 far,
             ),
         };
-        camera.coordinate_space = view.coordinate_space;
+        // The world is not separate content: the ships in it are seen too.
+        camera.coordinate_space = view.coordinate_space.filter(|space| *space != 0);
         // To the renderer's history a camera is its shot: a blend that arrives
         // at another camera is no cut.
-        let shot = self.shots.follow(view.identity, !view.blend.is_empty());
+        let shot = self
+            .shots
+            .follow(view.identity, !view.blend.is_empty(), view.cuts);
         camera.identity = Some([shot, 0]);
         // What the plugins match to this view: the camera's own object first.
         let view_camera = super::render_features::ViewCamera {
             view_id: camera.view_id,
             object: view.identity.map(|identity| identity.object),
             aspect: view.aspect,
+            eye: view.eye,
+            forward: view.forward,
+            shares: view.blend,
         };
         self.view_object = view_camera.object;
         super::render_features::view_selections(
@@ -1017,9 +1102,12 @@ impl SceneRenderer {
         // lens) needs a wider render than the frame, which it then crops
         // back; whatever owns the camera's optics says how much
         // (`ViewOverscanRegistration`).
-        let overscan = {
+        let (overscan, lens) = {
             profiling::profile_scope!("helio_view_overscan");
-            super::render_features::view_overscan(&self.scene.read_traced().world, &view_camera)
+            let world = &self.scene.read_traced().world;
+            let overscan = super::render_features::view_overscan(world, &view_camera);
+            let map = super::render_features::view_ray_map(world, &view_camera);
+            (overscan, map.map(|map| super::DrawnLens { map, overscan }))
         };
         let camera = camera.with_overscan(overscan);
         let camera = view.crop.map_or(camera.clone(), |crop| {
@@ -1082,6 +1170,7 @@ impl SceneRenderer {
             camera,
             fov_y,
             field_of_view,
+            lens,
             new_errors,
             turn,
         }

@@ -524,3 +524,37 @@ pub(crate) fn module_of(address: usize) -> Option<(String, usize)> {
     let name = path.rsplit('/').next()?.to_owned();
     Some((name, address - base))
 }
+
+/// The program itself.
+pub(crate) fn program() -> Option<crate::Module> {
+    // SAFETY: reads what the system told the process at its start.
+    #[cfg(target_os = "linux")]
+    let inside = unsafe { libc::getauxval(libc::AT_PHDR) } as usize;
+    // SAFETY: the first image is the program, which stays loaded.
+    #[cfg(target_os = "macos")]
+    let inside = unsafe { _dyld_get_image_header(0) } as usize;
+    let (name, offset) = module_of(inside)?;
+    let build = build_at(inside - offset);
+    Some(crate::Module { name, build })
+}
+
+#[cfg(target_os = "macos")]
+unsafe extern "C" {
+    fn _dyld_get_image_header(index: u32) -> *const c_void;
+}
+
+/// The build of the module loaded at `base`.
+pub(crate) fn build_at(base: usize) -> Option<String> {
+    let read = |at: usize, into: &mut [u8]| {
+        let from = base.checked_add(at)? as *const u8;
+        // SAFETY: `base` is where a loaded module starts, and what is asked
+        // for are its headers, which stay loaded with it. The loader has
+        // followed the same offsets.
+        unsafe { std::ptr::copy_nonoverlapping(from, into.as_mut_ptr(), into.len()) };
+        Some(())
+    };
+    #[cfg(target_os = "linux")]
+    return crate::build::elf(&read);
+    #[cfg(target_os = "macos")]
+    return crate::build::mach(&read);
+}

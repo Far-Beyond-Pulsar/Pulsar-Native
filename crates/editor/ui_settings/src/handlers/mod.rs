@@ -20,6 +20,7 @@ pub fn rebuild(screen: &mut SettingsScreen) {
     screen.plugin_generation = pulsar_plugins::generation();
     screen.all_pages = screen.build_pages();
     screen.fields.clear();
+    screen.forget_typing();
     // The pickers list what the project holds now.
     screen.game_pickers.clear();
     refilter(screen);
@@ -288,6 +289,8 @@ pub fn reset_setting(
         Err(error) => tracing::error!("reset {}: {error}", id.key_string()),
     }
     screen.fields.remove(id);
+    screen.typed_numbers.remove(id);
+    screen.waiting.remove(id);
 }
 
 /// The settings the pages show that differ from their default: what "Reset all"
@@ -400,6 +403,7 @@ pub fn save_pending_changes(
     window: &mut Window,
     cx: &mut Context<SettingsScreen>,
 ) {
+    screen.finish_typing(window, cx);
     let kind = screen.kind;
     let project_path = screen.project_path.clone();
     let mut multiuser = screen.multiuser.clone();
@@ -472,7 +476,7 @@ fn write_settings(
 }
 
 /// A save that started after `edits` writes ended with `errors`.
-fn settings_saved(
+pub(crate) fn settings_saved(
     screen: &mut SettingsScreen,
     edits: u64,
     errors: Vec<String>,

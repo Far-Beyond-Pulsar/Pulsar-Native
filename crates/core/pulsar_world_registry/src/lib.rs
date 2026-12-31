@@ -80,8 +80,8 @@ pub use component_lifecycle::{
     ComponentInstanceKey, ComponentRuntimeState, ConstructStats, Session,
 };
 pub use pulsar_component_lifecycle::{
-    ConstructInfo, ConstructReason, GameplayInputSuppressed, PlayerFolder, SessionKind,
-    SessionScope, ViewPose,
+    ConstructInfo, ConstructReason, GameplayInputSuppressed, GameplayKeyboardTaken, PlayerFolder,
+    PreviewClock, SessionKind, SessionScope, ViewPose,
 };
 
 #[doc(hidden)]
@@ -93,6 +93,10 @@ mod component_status;
 pub use component_status::{component_status_watch, ComponentStatus, ComponentStatusRegistration};
 mod component_warnings;
 pub use component_warnings::{component_warning_check, ComponentWarningRegistration};
+mod object_references;
+pub use object_references::{
+    object_references, rename_object_references, ObjectReferenceRegistration,
+};
 mod gpu_mirror;
 /// The reflected type of the input mode pin.
 pub mod graphics_pins;
@@ -110,9 +114,11 @@ pub mod errors;
 pub mod instances;
 pub mod marshal;
 pub mod object_feed;
+pub mod property_limits;
 pub mod runtime;
 pub mod scene_payloads;
 pub mod scene_subsystems;
+pub mod schema;
 pub mod systems;
 pub mod type_shims;
 pub mod unfinished;
@@ -169,7 +175,8 @@ pub use classes::{
     class_problems, component_id_for_class, components_with_method,
     get_world_component_as_engine_class, get_world_component_as_engine_class_mut,
     hydrate_world_component_for_class, registered_world_component_classes,
-    remove_world_component_for_class, required_class, world_component, RequiredClass,
+    remove_world_component_for_class, required_class, unmet_requirements, world_component,
+    RequiredClass,
 };
 pub(crate) use classes::{find, find_by_component_id};
 pub use component_events::{
@@ -182,3 +189,4 @@ pub use gpu_mirror::{GpuMirrored, GpuRepr, NoGpuMirror};
 pub use registration::{
     is_internal, Presentation, WorldComponentClass, WorldComponentRegistration,
 };
+pub use schema::{NewerData, Schema, Versioned, VERSION_KEY};

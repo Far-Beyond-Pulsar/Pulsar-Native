@@ -8,6 +8,7 @@
 //! is safe from any thread and never waits on the frame.
 
 mod crash;
+pub(in crate::app) use crash::NEW_ISSUE_URL;
 mod device;
 mod editor;
 mod performance;
@@ -44,6 +45,7 @@ pub(crate) fn watch<T: 'static>(cx: &mut Context<T>) {
                     if run_project {
                         pulsar_findings::publish(device::SOURCE, device::collect());
                         pulsar_findings::publish(project::SOURCE, project::collect());
+                        pulsar_findings::publish(project::SETTINGS, project::settings());
                         pulsar_findings::publish(project::PACKAGES, project::packages());
                     }
                     let sources = pulsar_findings::collect_registered(&previous);

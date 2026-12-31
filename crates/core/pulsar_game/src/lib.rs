@@ -21,6 +21,8 @@
 #![warn(clippy::undocumented_unsafe_blocks)]
 
 pub use pulsar_core::{EventBuffer, EventReader, EventWriter, GameTime, TaskPool, TickMode};
+/// The engine's events and key codes, for [`class::Cx::listen`].
+pub use pulsar_events as events;
 
 // Generated actors address the live world through `pulsar_world_registry`'s
 // dispatcher.
@@ -150,8 +152,8 @@ pub mod possession;
 // hosts' camera selection).
 pub mod view_target;
 
-// Where a player in a headset looks from.
-pub mod head_view;
+// Where the player looks from, when only the host knows it.
+pub mod host_view;
 
 // The one pulsar_core::GameTime <-> pulsar_scenedb::GameTime seam
 pub mod time;
@@ -177,6 +179,10 @@ pub mod script_refs;
 /// visible on the next frame exactly like editor edits.
 pub mod scene {
     pub use engine_backend::scene::{Name, Transform, TransformValue, Visibility};
+    /// Objects are made with `world.spawn_object(SpawnObject::new("name"))`:
+    /// one a level holds, a save keeps and a script can find, unlike a bare
+    /// `world.spawn()`.
+    pub use engine_backend::scene::{SceneWorldExt, SpawnObject};
     /// Components attach to objects as instance entities:
     /// `attach_value` adds one, `attachments` finds and edits them.
     pub use pulsar_world_registry::pulsar_scene_model::attachments;
@@ -189,7 +195,8 @@ pub mod scene {
     /// `attach_class(world, cube, "StaticMeshComponent",
     /// &[("mesh_asset", "\"meshes/primitives/SM_Cube.fbx\"")])`).
     /// Refused when no enabled plugin registers the class or a property does
-    /// not take its value; the instance is removed again then.
+    /// not take its value; the instance is removed again then, with those that
+    /// came because it requires them.
     pub fn attach_class(
         world: &mut pulsar_scenedb::World,
         owner: pulsar_scenedb::Entity,
@@ -203,7 +210,7 @@ pub mod scene {
             .count() as u32;
         // Placed as the editor's Add Component places it: the classes it
         // requires come with it.
-        let instance = pulsar_world_registry::place_component(
+        let placed = pulsar_world_registry::instances::place_with_required(
             world,
             owner,
             pulsar_world_registry::pulsar_scene_model::NewInstance::new(class_name),
@@ -220,11 +227,11 @@ pub mod scene {
                     .map_err(|error| error.to_string())
                 });
             if let Err(error) = set {
-                world.despawn(instance);
+                pulsar_world_registry::instances::unplace(world, &placed);
                 return Err(error);
             }
         }
-        Ok(instance)
+        Ok(placed[0])
     }
 
     /// Whether `owner` has an enabled component of the class `class_name`.
@@ -271,13 +278,13 @@ pub(crate) static CONTENT_TEST_LOCK: std::sync::Mutex<()> = std::sync::Mutex::ne
 
 // What game code writes as `pulsar::..` (the generated crate names this one
 // `pulsar`): `#[pulsar::class]`, `#[pulsar::methods]`.
-pub use class::{Class, Cx};
+pub use class::{Class, Cx, Heard};
 pub use pulsar_macros::class;
 pub use pulsar_scenedb::component_methods as methods;
 
 /// Convenience prelude — glob-import this to get the whole public API.
 pub mod prelude {
-    pub use crate::class::{Class, Cx};
+    pub use crate::class::{Class, Cx, Heard};
     pub use crate::lifecycle::Actor;
     #[cfg(feature = "client")]
     pub use crate::{

@@ -1,6 +1,8 @@
 use super::*;
 use engine_backend::scene::frames::{FramePose, FrameTime, KeptFrames, KeptPose};
+use engine_backend::scene::hierarchy_transform::set_world_transform;
 use engine_backend::scene::level_streaming::StreamingClassRegistration;
+use engine_backend::scene::TransformValue;
 use engine_class_derive::{engine_class, register_world_component};
 
 #[test]
@@ -222,6 +224,7 @@ fn a_requested_level_streams_around_the_viewer() {
     game.tick_once();
     let loaded = game.current_level().map(str::to_owned);
     let start = (in_world(&game, "a0"), in_world(&game, "a90"));
+    let shown = game.debug_snapshot().tables;
     let out = game.level_streaming().map(|streaming| {
         (
             streaming.is_streamed_out("a0"),
@@ -241,6 +244,7 @@ fn a_requested_level_streams_around_the_viewer() {
         in_world(&game, "b90"),
         game.level_streaming().is_some(),
     );
+    let shown_whole = game.debug_snapshot().tables;
     // Nothing of the first level comes back.
     engine_backend::scene::set_asset_focus(&game.scene_store, [0.0; 3]);
     game.tick_once();
@@ -250,6 +254,11 @@ fn a_requested_level_streams_around_the_viewer() {
     assert_eq!(loaded.as_deref(), Some("a.level"));
     assert_eq!(start, (true, false), "around the start");
     assert_eq!(out, Some((false, true)), "absent because its cell is out");
+    assert_eq!(shown.len(), 1, "its cells, and no frame");
+    let row = shown[0].rows.first().unwrap();
+    assert_eq!(row.len(), shown[0].columns.len());
+    assert_eq!(row[1..3], ["Loaded", "The viewer"]);
+    assert!(shown_whole.is_empty(), "nothing of a whole level streams");
     assert_eq!(there, (false, true), "around the camera");
     assert_eq!(next, (false, true, true, false), "the next level is whole");
     assert!(!ghost);
@@ -433,6 +442,157 @@ fn a_far_place_is_ready_before_anyone_goes_there() {
     assert_eq!(whole, AreaState::Ready, "a level that does not stream");
 }
 
+/// Where the player's character is, in a streaming level that is a row of
+/// blocks. The camera stays at its start.
+struct Travels {
+    game: TickLoop,
+}
+
+impl Travels {
+    fn pawn(&self) -> Option<pulsar_scenedb::Entity> {
+        let driver = self.game.scripts.as_ref()?;
+        driver.lock().ok()?.possessed_pawn()
+    }
+
+    fn put(&self, x: f64) {
+        let store = self.game.scene_store.read();
+        let mut place = TransformValue::default();
+        place.position = [x, 0.0, 0.0];
+        set_world_transform(&store.world, self.pawn().expect("she plays"), place);
+    }
+
+    /// The blocks in the world, by their numbers; no two have one id.
+    fn blocks(&self) -> Vec<u32> {
+        let store = self.game.scene_store.read();
+        let ids = store.world.query::<&engine_backend::scene::StableId>();
+        let numbers = ids.filter_map(|(_, id)| id.0.strip_prefix('a')?.parse().ok());
+        let mut numbers: Vec<u32> = numbers.collect();
+        numbers.sort_unstable();
+        assert!(numbers.windows(2).all(|two| two[0] != two[1]));
+        numbers
+    }
+
+    /// After a tick, all within the range of the start and of `x` is there.
+    #[track_caller]
+    fn assert_near(&mut self, x: f64) {
+        self.game.tick_once();
+        let blocks = self.blocks();
+        let near = |place: f64| (place - x).abs().min(place) <= 100.0;
+        for number in (0..100).filter(|n| near(f64::from(*n) * 10.0)) {
+            assert!(blocks.contains(&number), "a{number} is not there, near {x}");
+        }
+    }
+
+    /// [`Self::assert_near`], and nothing that is well beyond the range.
+    #[track_caller]
+    fn assert_around(&mut self, x: f64) {
+        self.assert_near(x);
+        for number in self.blocks() {
+            let place = f64::from(number) * 10.0;
+            let far = (place - x).abs().min(place);
+            assert!(far < 130.0, "a{number} is there, far from {x}");
+        }
+    }
+}
+
+/// Pausing, jumping while it is paused, turning back at every tick and a new
+/// character: the level is there around where the player is after each, whole and
+/// once, and no game time passes in a pause.
+#[test]
+fn a_level_streams_through_pauses_jumps_and_a_new_character() {
+    use crate::scripting::test_fixtures as fixtures;
+    use crate::scripting::WorldCommand;
+    use pulsar_scene_model::presentation;
+
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = fixtures::role_project();
+    let mut level: serde_json::Value = serde_json::from_str(&row_of_blocks("a", true)).unwrap();
+    for (role, name) in [
+        ("game_mode_blueprint", "Mode"),
+        ("game_state_blueprint", "State"),
+        ("player_controller_blueprint", "Pad"),
+        ("player_character_blueprint", "Hero"),
+    ] {
+        level["world_settings"][role] = format!("src/classes/{name}/graph_save.json").into();
+    }
+    std::fs::write(project.path().join("a.level"), level.to_string()).unwrap();
+    let _installed = Installed::new(project.path());
+    let dt = Duration::from_millis(20);
+    let mut game = TickLoop::new(crate::TickMode::Fixed { dt }, 0);
+    fixtures::install_log(&mut game.enable_scripting(project.path()).lock().unwrap());
+    game.set_blocking_level_loads(true);
+    game.request_level("a.level");
+    let mut travels = Travels { game };
+    for _ in 0..20 {
+        travels.game.tick_once();
+    }
+    let first = travels.pawn().expect("she plays");
+    travels.assert_around(0.0);
+
+    travels.put(400.0);
+    travels.assert_around(400.0);
+
+    // A menu pauses the game, and its map sends her elsewhere.
+    let pause = |travels: &Travels, paused| {
+        let mut store = travels.game.scene_store.write();
+        presentation::of(&mut store.world).set_game_paused(paused);
+    };
+    pause(&travels, true);
+    let before = travels.game.tick_once().elapsed;
+    travels.assert_around(400.0);
+    travels.put(800.0);
+    travels.assert_around(800.0);
+    assert_eq!(travels.game.tick_once().elapsed, before);
+    pause(&travels, false);
+    travels.assert_around(800.0);
+
+    // The editor's pause: nothing goes on until the game does.
+    travels.game.set_paused(true);
+    let there = travels.blocks();
+    travels.put(400.0);
+    for _ in 0..5 {
+        travels.game.tick_once();
+    }
+    assert_eq!(travels.blocks(), there);
+    travels.game.set_paused(false);
+    travels.assert_around(400.0);
+
+    // To and fro over the edge of the range.
+    for turn in 0..40 {
+        let x = if turn % 2 == 0 { 700.0 } else { 400.0 };
+        travels.put(x);
+        // (What lies ahead of that speed may be there too.)
+        travels.assert_near(x);
+    }
+    for _ in 0..40 {
+        travels.game.tick_once();
+    }
+    travels.assert_around(400.0);
+
+    // She dies far from where she comes to again, twice in a row.
+    travels.put(400.0);
+    travels.game.tick_once();
+    for _ in 0..2 {
+        let driver = travels.game.scripts.clone().expect("scripts");
+        let mut driver = driver.lock().unwrap();
+        let mut store = travels.game.scene_store.write_traced();
+        let command = WorldCommand::SetPlayerSpawnPoint {
+            player: 0,
+            position: [850.0, 0.0, 0.0],
+        };
+        driver.apply_commands(&mut store.world, vec![command], &mut Default::default());
+        driver.respawn_now(&mut store.world, 0);
+    }
+    for _ in 0..20 {
+        travels.game.tick_once();
+        travels.blocks();
+    }
+    assert_ne!(travels.pawn().expect("she plays again"), first);
+    travels.assert_around(850.0);
+}
+
 const PLANET: &str = "ffffffff-0000-4000-8000-000000000000";
 
 fn on_planet(n: u32) -> String {
@@ -586,6 +746,34 @@ impl Drop for Installed {
     }
 }
 
+/// Every level starts a new shot, whatever camera the view has: one that
+/// gameplay pushes stays the same camera from level to level.
+#[test]
+fn a_level_that_begins_is_a_camera_cut() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = tempfile::tempdir().expect("a folder for the levels");
+    for name in ["first.level", "second.level"] {
+        std::fs::write(project.path().join(name), row_of_blocks("a", false))
+            .expect("the level is written");
+    }
+    let _installed = Installed::new(project.path());
+    let mut game = TickLoop::new(crate::TickMode::default(), 0);
+    let cuts =
+        |game: &TickLoop| pulsar_scene_model::camera_cuts::count(&game.scene_store.read().world);
+    for level in ["first.level", "second.level", "first.level"] {
+        let before = cuts(&game);
+        game.request_level(level);
+        game.process_level_requests().expect("the level loads");
+        assert_eq!(game.current_level(), Some(level));
+        let begun = cuts(&game);
+        assert_ne!(begun, before, "{level}");
+        game.tick_once();
+        assert_eq!(cuts(&game), begun, "{level}: once");
+    }
+}
+
 /// A host whose clock belongs to the next level already does not make the one
 /// that is still played leap there.
 #[test]
@@ -706,4 +894,60 @@ fn the_host_goes_before_the_save() {
         game.settle_frames();
         assert_eq!(now(&game), seconds(800));
     }
+}
+
+/// A headless game that is quit while a level is on its way ends at once (RT-002): the request is
+/// dropped, nothing of the load goes on, and the loop can be thrown away while the worker that
+/// prepares the level may still run.
+#[test]
+fn a_game_quits_in_the_middle_of_a_level_load() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let project = tempfile::tempdir().unwrap();
+    for name in ["a", "b"] {
+        let file = project.path().join(format!("{name}.level"));
+        std::fs::write(file, row_of_blocks(name, false)).unwrap();
+    }
+    let before = pulsar_content::current();
+    pulsar_content::set_current(Some(ContentRoot::project(project.path())));
+    let headless = || {
+        let mut game = TickLoop::new(crate::TickMode::default(), 0);
+        game.set_session_kind(pulsar_world_registry::SessionKind::Headless);
+        game
+    };
+
+    // Just asked for (the worker may still be preparing it), partly in the world, and partly in
+    // the world in place of a level that was played.
+    for case in ["just asked for", "partly in the world", "switching levels"] {
+        let mut game = headless();
+        if case == "switching levels" {
+            game.request_level("a.level");
+            game.process_level_requests().unwrap();
+        }
+        if case == "just asked for" {
+            game.levels.is_slow = true;
+            game.request_level("b.level");
+            game.tick_once();
+        } else {
+            hydrate_first_step(&mut game, "b.level");
+            assert!(!in_world(&game, "b99"), "{case}: not whole yet");
+        }
+        assert!(game.level_load_pending(), "{case}: still loading");
+
+        game.end_session();
+
+        assert!(!game.level_load_pending(), "{case}");
+        assert!(!game.control().is_loading(), "{case}");
+        assert_eq!(game.current_level(), None, "{case}");
+        assert!(!in_world(&game, "a0"), "{case}: the level before ended");
+        // A tick that still comes takes the load no further.
+        game.tick_once();
+        assert!(!game.level_load_pending(), "{case}");
+        assert!(!in_world(&game, "b99"), "{case}");
+        // Ending twice (a host that quits, then drops the loop) is harmless.
+        game.end_session();
+        drop(game);
+    }
+    pulsar_content::set_current(before);
 }

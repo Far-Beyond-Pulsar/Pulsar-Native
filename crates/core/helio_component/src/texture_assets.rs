@@ -31,6 +31,7 @@ use pulsar_settings::project::StreamingPolicy;
 use pulsar_settings::project::streaming::DemandPrediction;
 
 mod arrival;
+mod load_cost;
 
 /// The SceneDB asset kind of image files. A texture asset's source is the
 /// file's absolute path, normalized lexically ([`texture_source`]).
@@ -133,16 +134,8 @@ impl LoadedTexture {
     /// image that cannot be read is not known to be opaque. Reads files: for a
     /// loader thread.
     pub fn is_opaque(&self) -> bool {
-        let request = pulsar_scenedb::DerivedRequest {
-            kind: OPACITY_KIND,
-            source: &self.held.source,
-            settings: "",
-            version: OPACITY_VERSION,
-        };
-        pulsar_scenedb::derive_cached(&request, || {
-            crate::image_files::is_opaque(&self.held.source).map(|opaque| vec![u8::from(opaque)])
-        })
-        .is_ok_and(|answer| answer == [1])
+        crate::shipped_textures::opacity(&self.held.source)
+            .unwrap_or_else(|| opacity_of(&self.held.source).unwrap_or(false))
     }
 
     /// The alpha of the finest level the GPU may hold, before compression: a
@@ -164,13 +157,7 @@ impl LoadedTexture {
     /// The format to cook for a request of `format`: BC7 needs a width and
     /// height divisible by 4, so other sizes are cooked uncompressed.
     fn effective_format(&self, format: CookFormat) -> CookFormat {
-        if format.is_block_compressed()
-            && (!self.width.is_multiple_of(4) || !self.height.is_multiple_of(4))
-        {
-            CookFormat::Rgba8
-        } else {
-            format
-        }
+        format.for_size((self.width, self.height))
     }
 
     fn residency(
@@ -183,7 +170,13 @@ impl LoadedTexture {
         let column = Self::usage_column(usage);
         self.held.cooked[row][column].get_or_init(|| {
             let (path, cap) = (self.held.source.clone(), self.held.cap);
+            let size = (self.width, self.height);
             pulsar_scenedb::Residency::lazy(CookedTexture::heap_bytes, move || {
+                if let Some(shipped) = crate::shipped_textures::find(&path, size, format, usage) {
+                    // Read in here, on the loader thread, not by the upload.
+                    shipped.touch();
+                    return Ok(shipped);
+                }
                 cook_from_source(&path, cap, format, usage)
             })
         })
@@ -247,13 +240,20 @@ impl LoadedTexture {
     /// What the tiles of this image are read from when it is held tiled
     /// ([`crate::texture_tiles`]): its cooked form in `format` (BC7, or RGBA8 where the device has
     /// no BC) as `usage`, read by byte range from the derived-data cache without loading the
-    /// chain, or, with no cache folder, from memory.
+    /// chain, or, with no cache folder, from memory. One the game's package brought is read
+    /// where it lies.
     pub(crate) fn tile_source(
         &self,
         format: CookFormat,
         usage: TextureUse,
     ) -> Result<Arc<dyn crate::texture_tiles::TileSource>, String> {
         let format = self.effective_format(format);
+        let size = (self.width, self.height);
+        if let Some(shipped) = crate::shipped_textures::find(&self.held.source, size, format, usage)
+        {
+            let shipped = Arc::new(shipped);
+            return Ok(Arc::new(crate::texture_tiles::MemorySource::new(shipped)));
+        }
         if pulsar_scenedb::derived_cache_dir().is_none() {
             let cooked = self.cooked_for(format, usage)?;
             return Ok(Arc::new(crate::texture_tiles::MemorySource::new(cooked)));
@@ -491,6 +491,7 @@ pub fn register_texture_assets() {
     // from anywhere else: once per copy is right (SceneDB replaces).
     LOADER.call_once(|| {
         pulsar_scenedb::register_tiered_loader(TEXTURE_ASSET_KIND, load_texture_tier);
+        pulsar_scenedb::register_load_cost(TEXTURE_ASSET_KIND, load_cost::load_cost);
         pulsar_scenedb::register_payload_size(TEXTURE_ASSET_KIND, |payload| {
             // The texels are budgeted by SceneDB's residency cache; the
             // payload itself is a handle.
@@ -658,6 +659,21 @@ pub(crate) fn load_texture_tier(source: &str, tier: u8) -> Result<TierLoad, Stri
 fn read_texture_tier(source: &str, tier: u8) -> Result<TierLoad, String> {
     let path = std::path::Path::new(source);
     let values = texture_source_values(source);
+    let (cap, last) = tier_cap(source, tier, values, || image_dimensions(path))?;
+    Ok(TierLoad {
+        payload: Arc::new(decode_for_wanted_uses(source, path, values, cap)?),
+        last,
+    })
+}
+
+/// The largest side tier `tier` of `source` is loaded at, and whether it is the
+/// last tier. `dimensions` is asked only when that depends on the source size.
+fn tier_cap(
+    source: &str,
+    tier: u8,
+    values: GroupValues,
+    dimensions: impl FnOnce() -> Result<(u32, u32), String>,
+) -> Result<(u32, bool), String> {
     let (full_cap, coarse) = (values.max_size, values.coarse_size);
     // A texture loaded again for a new size is already on screen: it goes
     // straight to the full size instead of dropping to the coarse version first.
@@ -665,20 +681,13 @@ fn read_texture_tier(source: &str, tier: u8) -> Result<TierLoad, String> {
     // A tiled texture has its own coarse tail, resident before anything else: no first version.
     let tiled = tier == 0 && coarse > 0 && source_resolved_with(source, None).tiled;
     if tier == 0 && coarse > 0 && !resized && !tiled {
-        let (width, height) = image_dimensions(path)?;
+        let (width, height) = dimensions()?;
         let (full_w, full_h) = capped_dimensions(width, height, full_cap);
         if full_w.max(full_h) > coarse {
-            let image = decode_for_wanted_uses(source, path, values, coarse)?;
-            return Ok(TierLoad {
-                payload: Arc::new(image),
-                last: false,
-            });
+            return Ok((coarse, false));
         }
     }
-    Ok(TierLoad {
-        payload: Arc::new(decode_for_wanted_uses(source, path, values, full_cap)?),
-        last: true,
-    })
+    Ok((full_cap, true))
 }
 
 /// Sources whose bound texture is being loaded again at another size.
@@ -747,6 +756,15 @@ fn want_use(source: &str, usage: TextureUse) {
     }
 }
 
+/// The uses the loader prepares for `source`: a colour when nothing has said.
+fn loaded_uses(source: &str) -> Vec<TextureUse> {
+    wanted_uses()
+        .lock()
+        .ok()
+        .and_then(|wanted| wanted.get(source).cloned())
+        .unwrap_or_else(|| vec![TextureUse::Color])
+}
+
 /// Decode the image at `path` capped at `cap` (its group's `values` say what
 /// the rest of it is held as) and prepare the uses `source` is wanted for; a
 /// colour when nothing has said.
@@ -756,11 +774,7 @@ fn decode_for_wanted_uses(
     values: GroupValues,
     cap: u32,
 ) -> Result<LoadedTexture, String> {
-    let uses = wanted_uses()
-        .lock()
-        .ok()
-        .and_then(|wanted| wanted.get(source).cloned())
-        .unwrap_or_else(|| vec![TextureUse::Color]);
+    let uses = loaded_uses(source);
     let image = decode_image_file_at(path, values, cap, uses[0])?;
     for &usage in &uses[1..] {
         image.prepare(usage)?;
@@ -885,7 +899,7 @@ pub fn decode_image_file_for(
 }
 
 /// The source size of the image at `path`, read from its header.
-fn image_dimensions(path: &std::path::Path) -> Result<(u32, u32), String> {
+pub(crate) fn image_dimensions(path: &std::path::Path) -> Result<(u32, u32), String> {
     let shown = path.display();
     let (width, height) = crate::image_files::dimensions(path)
         .map_err(|error| format!("could not decode '{shown}': {error}"))?;
@@ -923,7 +937,7 @@ fn decode_image_file_at(
 /// The cooked texture for `path` at `cap`: read from SceneDB's derived-data
 /// cache when the file and settings are unchanged, cooked and stored when
 /// not. A cache entry that fails its own checks is forgotten and rebuilt.
-fn cook_from_source(
+pub(crate) fn cook_from_source(
     path: &std::path::Path,
     cap: u32,
     format: CookFormat,
@@ -968,6 +982,21 @@ fn cook_from_source(
     // Read in here, on the loader thread, not by the upload.
     cooked.touch();
     Ok(cooked)
+}
+
+/// Whether every texel of the image file at `path` is opaque, kept in the
+/// derived-data cache.
+pub(crate) fn opacity_of(path: &std::path::Path) -> Result<bool, String> {
+    let request = pulsar_scenedb::DerivedRequest {
+        kind: OPACITY_KIND,
+        source: path,
+        settings: "",
+        version: OPACITY_VERSION,
+    };
+    pulsar_scenedb::derive_cached(&request, || {
+        crate::image_files::is_opaque(path).map(|opaque| vec![u8::from(opaque)])
+    })
+    .map(|answer| answer == [1])
 }
 
 /// Decode `path` to RGBA8 with its larger side at most `cap` (0 = no cap).
@@ -3920,6 +3949,8 @@ mod residency_tests {
 
 #[cfg(test)]
 mod shared_upload_tests {
+    mod updates;
+
     use super::*;
     use pulsar_scenedb::gpu::{
         EngineGpuContext, GpuMirrorHandle, SceneGpuConfig, SceneGpuStore, TextureStore,

@@ -17,6 +17,12 @@ pub(crate) enum SyncCmd {
     Connect {
         peer: u32,
         authority: bool,
+        view_only: bool,
+    },
+    /// Host: whether `peer`'s changes are refused from now on.
+    ViewOnly {
+        peer: u32,
+        view_only: bool,
     },
     Receive {
         peer: u32,
@@ -129,7 +135,15 @@ fn run(args: SyncArgs, ctx: &editor_task_queue::TaskContext) {
         let mut handled = 0;
         while let Some(command) = next {
             match command {
-                SyncCmd::Connect { peer, authority } => replica.connect(peer, authority, now_ms()),
+                SyncCmd::Connect {
+                    peer,
+                    authority,
+                    view_only,
+                } => {
+                    replica.connect(peer, authority, now_ms());
+                    replica.set_view_only(peer, view_only);
+                }
+                SyncCmd::ViewOnly { peer, view_only } => replica.set_view_only(peer, view_only),
                 SyncCmd::Receive { peer, bytes } => {
                     if let Err(error) = replica.receive(peer, &bytes, now_ms()) {
                         tracing::warn!("session sync: participant {peer}: {error:#}");

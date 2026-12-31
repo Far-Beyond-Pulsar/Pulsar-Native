@@ -1,0 +1,8 @@
+{
+  "zones": {
+    "north": "127.0.0.1:7801",
+    "south": "127.0.0.1:7802"
+  },
+  "ground": { "z": 0, "below": "north", "above": "south" },
+  "border": 20
+}

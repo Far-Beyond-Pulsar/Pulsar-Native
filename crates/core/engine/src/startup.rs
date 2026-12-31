@@ -5,21 +5,27 @@
 /// The GPUI application configured from the renderer settings, with the
 /// wgpu backends it was asked to use (the loading screen reports them).
 ///
+/// Where the settings ask for a backend that is dangerous on this computer, the
+/// person is asked first; nobody answers a `scripted` run, so it gets the safe one.
+///
 /// Ends the editor, with a message that says why, when there is no GPU to draw
 /// with: no window would open.
 pub(crate) fn build_gpui_application(
     context: &engine_state::EngineContext,
+    scripted: bool,
 ) -> (gpui::Application, wgpu::Backends) {
     // This machine's editor: its device is made now, before any project is
     // open, so it reads the editor's own device settings; a built game's comes
     // from its project (`DevicePolicy::project`).
     use engine_state::settings::DevicePolicy;
     let policy = DevicePolicy::editor();
-    let choice = policy.choose_backends();
+    let choice = policy.choose_backends(|advice| crate::gpu_policy::insists(advice, scripted));
     let renderer_backends = choice.backends;
     // The Problems panel says so (`ui_core`'s device findings).
-    (context.store.get_or_init::<engine_state::LaunchContext>())
-        .update(|launch| launch.missing_backend = choice.missing);
+    (context.store.get_or_init::<engine_state::LaunchContext>()).update(|launch| {
+        launch.missing_backend = choice.missing;
+        launch.against_advice = choice.against_advice;
+    });
 
     let gpui_app = gpui::Application::with_wgpu_options(gpui::WgpuOptions {
         additional_features: wgpu::Features::VERTEX_WRITABLE_STORAGE,
@@ -134,6 +140,7 @@ pub(crate) fn gather_hardware_profile(
         gpu_brand: system_info.gpu_name,
         driver: system_info.gpu_driver_version,
         os: format!("{} {}", system_info.os_name, system_info.os_version),
+        arch: std::env::consts::ARCH.to_owned(),
     }
 }
 
