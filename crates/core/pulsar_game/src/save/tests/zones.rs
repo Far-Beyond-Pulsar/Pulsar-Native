@@ -2,12 +2,12 @@
 //! one as it was, and is in one of them, whichever server ends when.
 
 use std::collections::{BTreeMap, VecDeque};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Mutex;
 use std::time::Duration;
 
 use engine_backend::scene::level_streaming::{layers, StreamingClassRegistration};
 use engine_backend::scene::OneServerClassRegistration;
+use pulsar_class::replication::Copied;
 use pulsar_world_store::{Batch, Store, StoreError, Visit};
 
 use super::keep::{keep, Shelf};
@@ -40,6 +40,8 @@ struct Hub(Arc<Mutex<Switch>>);
 struct Switch {
     up: Vec<Zone>,
     said: BTreeMap<Zone, VecDeque<(Zone, Heard)>>,
+    /// The server of this zone cannot read what comes.
+    cannot_read: Option<Zone>,
 }
 
 struct Line {
@@ -89,8 +91,11 @@ impl Wire for Line {
         said.map(std::mem::take).into_iter().flatten().collect()
     }
 
-    fn say(&mut self, to: Zone, word: Word) {
+    fn say(&mut self, to: Zone, mut word: Word) {
         let mut switch = self.hub.0.lock().unwrap();
+        if let (true, Word::Parcel { bytes, .. }) = (switch.cannot_read == Some(to), &mut word) {
+            *bytes = b"of another game".as_slice().into();
+        }
         if switch.up.contains(&to) {
             let said = switch.said.entry(to).or_default();
             said.push_back((self.me, Heard::Word(word)));
@@ -102,7 +107,7 @@ impl Wire for Line {
 /// goes on for a moment, which a process that is gone does not.
 struct Fragile {
     shelf: Shelf,
-    alive: Arc<AtomicBool>,
+    alive: Arc<Mutex<bool>>,
 }
 
 impl Store for Fragile {
@@ -119,7 +124,9 @@ impl Store for Fragile {
     }
 
     fn commit(&mut self, batch: &Batch) -> Result<(), StoreError> {
-        if !self.alive.load(Ordering::SeqCst) {
+        // Held: a commit that began is over when the server is gone.
+        let alive = self.alive.lock().unwrap();
+        if !*alive {
             return Err(StoreError::Failed("crashed".into()));
         }
         self.shelf.commit(batch)
@@ -128,7 +135,7 @@ impl Store for Fragile {
 
 pub(super) struct Server {
     pub game: TickLoop,
-    alive: Arc<AtomicBool>,
+    alive: Arc<Mutex<bool>>,
 }
 
 /// A world in zones.
@@ -141,7 +148,7 @@ pub(super) struct Land {
 }
 
 impl Land {
-    fn new(dir: Project) -> Self {
+    pub(super) fn new(dir: Project) -> Self {
         let mut land = Self::of(dir, ZoneMap::read(MAP).unwrap());
         (0..3).for_each(|zone| land.start(zone));
         land
@@ -163,7 +170,7 @@ impl Land {
             self.servers.push(None);
             self.shelves.push(Shelf::default());
         }
-        let alive = Arc::new(AtomicBool::new(true));
+        let alive = Arc::new(Mutex::new(true));
         let store = Fragile {
             shelf: self.shelves[zone].clone(),
             alive: Arc::clone(&alive),
@@ -188,7 +195,7 @@ impl Land {
 
     pub fn crash(&mut self, zone: usize) {
         let server = self.servers[zone].take().unwrap();
-        server.alive.store(false, Ordering::SeqCst);
+        *server.alive.lock().unwrap() = false;
         self.hub.unplug(Zone(zone as u16));
         drop(server);
     }
@@ -229,7 +236,7 @@ impl Land {
         self.rest();
     }
 
-    fn rest(&mut self) {
+    pub(super) fn rest(&mut self) {
         for _ in 0..40 {
             self.tick();
             std::thread::sleep(Duration::from_millis(2));
@@ -246,13 +253,13 @@ impl Land {
         zones.filter(has).collect()
     }
 
-    fn has(&mut self, zone: usize, id: &str) -> bool {
+    pub(super) fn has(&mut self, zone: usize, id: &str) -> bool {
         let game = self.game(zone);
         let store = game.scene_store.read();
         store.world.entity_for(id).is_some()
     }
 
-    fn put(&mut self, zone: usize, id: &str, place: [f64; 3]) {
+    pub(super) fn put(&mut self, zone: usize, id: &str, place: [f64; 3]) {
         move_to(&self.game(zone).scene_store.read().world, id, place);
     }
 }
@@ -285,6 +292,80 @@ pub(super) fn land_project(count: usize) -> Project {
     level["objects"].as_array_mut().unwrap().extend(objects);
     std::fs::write(path, level.to_string()).unwrap();
     dir
+}
+
+/// What the server of the next zone cannot read stays with the one it is from,
+/// also when that one ends, and goes on when a server is there that can.
+#[test]
+fn what_the_next_zone_cannot_read_is_not_lost() {
+    let mut land = Land::new(land_project(3));
+    let count = |land: &mut Land, id: &str| (0..3).filter(|zone| land.has(*zone, id)).count();
+    land.hub.0.lock().unwrap().cannot_read = Some(Zone(2));
+    land.put(0, "npc0", INSIDE[2].1);
+    land.until(|land| !land.has(0, "npc0"));
+    land.rest();
+    land.put(0, "npc1", INSIDE[2].1);
+    land.until(|land| !land.has(0, "npc1"));
+    land.rest();
+    assert_eq!(land.game(0).parcels_waiting(), 2, "it lets go of neither");
+    assert_eq!((count(&mut land, "npc0"), count(&mut land, "npc1")), (0, 0));
+    // Others still come and go.
+    land.put(0, "npc2", INSIDE[1].1);
+    land.until(|land| land.has(1, "npc2"));
+    let all_kept = |land: &mut Land| (0..3).for_each(|zone| keep(land.game(zone)));
+    land.until(|land| {
+        all_kept(land);
+        land.game(0).parcels_waiting() == 2
+    });
+
+    for zone in [0, 2] {
+        land.crash(zone);
+        land.start(zone);
+    }
+    land.rest();
+    all_kept(&mut land);
+    land.rest();
+    assert_eq!(land.game(0).parcels_waiting(), 2);
+
+    land.hub.0.lock().unwrap().cannot_read = None;
+    land.crash(2);
+    land.start(2);
+    land.until(|land| land.has(2, "npc0") && land.has(2, "npc1"));
+    land.until(|land| {
+        all_kept(land);
+        land.game(0).parcels_waiting() == 0
+    });
+    for (n, id) in ["npc0", "npc1"].into_iter().enumerate() {
+        assert_eq!(count(&mut land, id), 1);
+        let store = land.game(2).scene_store.read();
+        assert_eq!(vaults(&store.world, id)[0].1.coins, n as i32);
+    }
+}
+
+/// What would go to a zone that is gone for long stays in the world once much
+/// waits for that zone, and goes on by itself when it is back.
+#[test]
+fn what_goes_to_a_zone_that_is_gone_stays_when_much_waits_for_it() {
+    let mut land = Land::new(land_project(3));
+    land.game(0).limit_parcels(1);
+    land.crash(2);
+    land.put(0, "npc0", INSIDE[2].1);
+    land.until(|land| !land.has(0, "npc0"));
+    land.put(0, "npc1", INSIDE[2].1);
+    land.rest();
+    assert!(land.has(0, "npc1"), "it plays on where it was");
+    assert_eq!(land.game(0).parcels_waiting(), 1);
+    // Others still come and go.
+    land.put(0, "npc2", INSIDE[1].1);
+    land.until(|land| land.has(1, "npc2"));
+
+    land.start(2);
+    let keep_all = |land: &mut Land| (0..3).for_each(|zone| keep(land.game(zone)));
+    land.until(|land| {
+        keep_all(land);
+        land.has(2, "npc0") && land.has(2, "npc1")
+    });
+    assert!(!land.has(0, "npc0") && !land.has(0, "npc1"));
 }
 
 #[test]
@@ -486,13 +567,13 @@ fn camp_project(props: serde_json::Value) -> Project {
 }
 
 /// The zones that have `id`.
-fn have(land: &mut Land, id: &str) -> [bool; 3] {
+pub(super) fn have(land: &mut Land, id: &str) -> [bool; 3] {
     [0, 1, 2].map(|zone| land.has(zone, id))
 }
 
 /// Assert that `id` stands at `at` in the world of `zone`, in metres.
 #[track_caller]
-fn assert_stands(land: &mut Land, zone: usize, id: &str, at: [f64; 3]) {
+pub(super) fn assert_stands(land: &mut Land, zone: usize, id: &str, at: [f64; 3]) {
     let store = land.game(zone).scene_store.read();
     let object = entity(&store.world, id);
     let place = hierarchy_transform::world_transform_of(&store.world, object).unwrap();
@@ -851,6 +932,49 @@ fn whichever_server_crashes_nothing_is_lost_or_doubled() {
     println!("{things} things, {moved} moves, {crashes} crashes");
 }
 
+/// A crowd at the border of two zones, most of it on one side, with things
+/// stepping over and back again and again: each stays one thing in one zone.
+#[test]
+fn a_crowd_across_a_border_loses_and_doubles_nothing() {
+    const THINGS: usize = 30;
+    let mut random = Random(0x0B0D_E12A);
+    let mut land = Land::new(land_project(THINGS));
+    // West of x = 0 is one zone and north of z = 0 east of it another. Four
+    // of five are drawn to the west side.
+    let spot = |random: &mut Random| {
+        let deep = 1.0 + random.below(12) as f64;
+        let x = if random.below(5) == 0 { deep } else { -deep };
+        [x, 0.0, -30.0 - random.below(8) as f64]
+    };
+    for _ in 0..60 {
+        for zone in 0..3 {
+            let store = land.game(zone).scene_store.read();
+            let all = store.world.query::<&StableId>();
+            let here: Vec<String> = all
+                .filter(|(object, _)| store.world.get::<Copied>(*object).is_none())
+                .map(|(_, id)| id.0.clone())
+                .filter(|id| id.starts_with("npc") && !id.contains('#'))
+                .collect();
+            for id in here {
+                if random.below(6) == 0 {
+                    move_to(&store.world, &id, spot(&mut random));
+                }
+            }
+        }
+        for _ in 0..4 {
+            land.tick();
+            std::thread::sleep(Duration::from_millis(2));
+        }
+    }
+    check(&mut land, THINGS);
+    let at = |land: &mut Land, zone: usize| {
+        let ids = (0..THINGS).map(|n| format!("npc{n}"));
+        ids.filter(|id| land.has(zone, id)).count()
+    };
+    let (north, west) = (at(&mut land, 0), at(&mut land, 2));
+    assert!(west > north, "{west} in the west, {north} in the north");
+}
+
 /// Let everything arrive: each thing is there once, and so is every coin.
 #[track_caller]
 fn check(land: &mut Land, things: usize) {
@@ -898,6 +1022,7 @@ pulsar_plugins::inventory::submit! {
         reach: |_| Some(1.0),
         in_metres: false,
         reach_assets: None,
+        scenery: false,
         as_loaded: None,
     }
 }
@@ -1162,4 +1287,182 @@ fn an_unloaded_layer_brings_back_what_ended_here() {
         land.until(|land| land.with("ends") == [2]);
         assert_eq!(land.game(0).ended_before(), [""; 0]);
     }
+}
+
+impl Land {
+    /// The server of `zone` ends, its store is lost, and another begins.
+    fn lose_store(&mut self, zone: usize) {
+        self.crash(zone);
+        self.shelves[zone] = Shelf::default();
+        self.start(zone);
+    }
+
+    /// A player who joined and went from the south, where all begin, through
+    /// `zones`. Every store has it.
+    fn with_traveller(dir: Project, zones: &[usize]) -> Self {
+        let mut land = Self::new(dir);
+        land.join(&[(1, "ann")]);
+        let mut from = 1;
+        for &to in zones {
+            let character = roles_of(land.game(from), 1)[0].clone();
+            land.put(from, &character, INSIDE[to].1);
+            land.until(|land| land.plays_in(1) == [to]);
+            land.settle();
+            from = to;
+        }
+        land
+    }
+
+    /// Nothing is on its way any more, in any store.
+    fn settle(&mut self) {
+        self.until(|land| {
+            (0..3).for_each(|zone| keep(land.game(zone)));
+            (0..3).all(|zone| land.game(zone).parcels_waiting() == 0)
+        });
+        (0..3).for_each(|zone| keep(self.game(zone)));
+    }
+}
+
+/// A player whose zone lost its store begins anew where all begin, while
+/// they are connected as well as when they join again.
+#[test]
+fn a_player_whose_zone_lost_its_store_plays_again() {
+    for joins_again in [false, true] {
+        let mut land = Land::with_traveller(land_project(1), &[0]);
+        if joins_again {
+            land.join(&[]);
+        }
+        land.lose_store(0);
+        land.rest();
+        land.join(&[(1, "ann")]);
+        land.until(|land| land.plays_in(1) == [1]);
+        land.rest();
+        assert_eq!(land.plays_in(1), [1]);
+        // And is one like any other: they go on, and are known there.
+        let character = roles_of(land.game(1), 1)[0].clone();
+        land.put(1, &character, INSIDE[0].1);
+        land.until(|land| land.plays_in(1) == [0]);
+        land.settle();
+        land.join(&[]);
+        land.join(&[(2, "ann")]);
+        assert_eq!(land.plays_in(2), [0]);
+    }
+}
+
+/// A player who had gone on from the zone that lost its store stays where they
+/// are, connected or not, and also when that server is away as they come.
+#[test]
+fn a_player_who_went_on_before_is_not_there_twice() {
+    let mut land = Land::with_traveller(land_project(1), &[0, 2]);
+    land.lose_store(0);
+    land.rest();
+    assert_eq!(land.plays_in(1), [2]);
+    land.join(&[]);
+    land.join(&[(2, "ann")]);
+    assert_eq!(land.plays_in(2), [2]);
+    land.join(&[]);
+    land.settle();
+
+    land.lose_store(0);
+    land.crash(2);
+    for zone in 0..2 {
+        seat(land.game(zone), &[(3, "ann")]);
+    }
+    land.rest();
+    for zone in 0..2 {
+        let game = land.game(zone);
+        let driver = game.scripts.as_ref().unwrap().lock().unwrap();
+        assert!(driver.character_of(3).is_none(), "zone {zone} did not wait");
+    }
+    land.start(2);
+    land.join(&[(3, "ann")]);
+    assert_eq!(land.plays_in(3), [2]);
+}
+
+/// A zone that is only away, or comes back with its store, has its players.
+#[test]
+fn a_player_whose_zone_comes_back_is_not_there_twice() {
+    let mut land = Land::with_traveller(land_project(1), &[0]);
+    // Another one that lost its store makes the south ask.
+    land.crash(0);
+    land.crash(2);
+    land.shelves[2] = Shelf::default();
+    land.start(2);
+    for zone in [1, 2] {
+        seat(land.game(zone), &[(1, "ann")]);
+    }
+    land.rest();
+    let game = land.game(1);
+    let driver = game.scripts.as_ref().unwrap().lock().unwrap();
+    assert!(driver.character_of(1).is_none());
+    drop(driver);
+    land.start(0);
+    land.join(&[(1, "ann")]);
+    assert_eq!(land.plays_in(1), [0]);
+}
+
+/// The south hears of the loss only when it begins itself, and stores of older
+/// games do not say when a player went.
+#[test]
+fn a_zone_that_was_away_learns_that_another_lost_its_store() {
+    for is_older in [false, true] {
+        let mut land = Land::with_traveller(land_project(1), &[0]);
+        land.join(&[]);
+        land.settle();
+        land.crash(1);
+        land.lose_store(0);
+        if is_older {
+            let mut books = land.shelves[1].books();
+            let went = books.values.iter_mut();
+            let went = went.filter(|(key, _)| key.starts_with("zone/went/"));
+            went.for_each(|(_, value)| value.clear());
+        }
+        land.start(1);
+        land.join(&[(1, "ann")]);
+        assert_eq!(land.plays_in(1), [1]);
+    }
+}
+
+/// The south, where all begin, loses its own store: it knows nobody any more. A
+/// player who is in another zone is not taken for a new one, and one who was
+/// lost with it begins anew.
+#[test]
+fn the_start_that_lost_its_store_takes_nobody_twice() {
+    for joins_again in [false, true] {
+        let mut land = Land::with_traveller(land_project(1), &[0]);
+        if joins_again {
+            land.join(&[]);
+            land.settle();
+        }
+        land.lose_store(1);
+        land.join(&[(1, "ann"), (2, "bob")]);
+        assert_eq!(land.plays_in(1), [0]);
+        assert_eq!(land.plays_in(2), [1]);
+    }
+}
+
+/// While the zone that has a player is away, the south that lost its store does
+/// not take them in, not even after it began once more.
+#[test]
+fn the_start_that_lost_its_store_waits_for_every_zone() {
+    let mut land = Land::with_traveller(land_project(1), &[0]);
+    land.crash(0);
+    land.lose_store(1);
+    for begins_again in [false, true] {
+        if begins_again {
+            keep(land.game(1));
+            land.crash(1);
+            land.start(1);
+        }
+        for zone in [1, 2] {
+            seat(land.game(zone), &[(1, "ann")]);
+        }
+        land.rest();
+        let game = land.game(1);
+        let driver = game.scripts.as_ref().unwrap().lock().unwrap();
+        assert!(driver.character_of(1).is_none(), "{begins_again}");
+    }
+    land.start(0);
+    land.join(&[(1, "ann")]);
+    assert_eq!(land.plays_in(1), [0]);
 }

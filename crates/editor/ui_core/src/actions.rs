@@ -3,7 +3,8 @@
 use gpui::Action;
 use schemars::JsonSchema;
 use serde::Deserialize;
-use std::path::PathBuf;
+
+pub use plugin_editor_api::actions::OpenFile;
 
 /// Action to toggle the file manager drawer
 #[derive(Action, Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
@@ -39,13 +40,6 @@ pub struct ToggleAgentChat;
 #[derive(Action, Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
 #[action(namespace = pulsar_app)]
 pub struct ToggleCommandPalette;
-
-/// Action to open a file at a specific path
-#[derive(Action, Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]
-#[action(namespace = pulsar_app)]
-pub struct OpenFile {
-    pub path: PathBuf,
-}
 
 /// Action to activate an already-open editor tab by index
 #[derive(Action, Clone, Debug, PartialEq, Eq, Deserialize, JsonSchema)]

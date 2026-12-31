@@ -15,11 +15,12 @@ use anyhow::{Context, Result};
 use axum::{
     extract::{
         ws::{Message, WebSocket},
-        State, WebSocketUpgrade,
+        WebSocketUpgrade,
     },
     response::Response,
 };
 use futures_util::{SinkExt, StreamExt};
+use std::net::IpAddr;
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use tokio::sync::mpsc;
@@ -28,8 +29,16 @@ use uuid::Uuid;
 
 use pulsar_multiplayer_core::session::Role;
 
+use crate::limits::Limits;
 use crate::metrics::METRICS;
 use peer_discovery::PeerSession;
+
+/// What a connection needs to create a session: who asks, if that is known, and
+/// how often one may.
+pub struct Creation {
+    pub limits: Arc<Limits>,
+    pub client: Option<IpAddr>,
+}
 
 impl RendezvousCoordinator {
     /// How long a broadcast waits on one peer's outbound channel. The
@@ -55,13 +64,14 @@ impl RendezvousCoordinator {
 
     /// Handle WebSocket upgrade
     pub async fn handle_websocket(
-        State(coordinator): State<Arc<Self>>,
+        coordinator: Arc<Self>,
         ws: WebSocketUpgrade,
+        creation: Creation,
     ) -> Response {
-        ws.on_upgrade(move |socket| coordinator.handle_socket(socket))
+        ws.on_upgrade(move |socket| coordinator.handle_socket(socket, creation))
     }
 
-    async fn handle_socket(self: Arc<Self>, socket: WebSocket) {
+    async fn handle_socket(self: Arc<Self>, socket: WebSocket, creation: Creation) {
         let (mut sender, mut receiver) = socket.split();
 
         // Create channel for outgoing messages
@@ -111,6 +121,7 @@ impl RendezvousCoordinator {
                                 .handle_client_message(
                                     client_msg,
                                     tx.clone(),
+                                    &creation,
                                     &mut peer_id,
                                     &mut session_id,
                                 )
@@ -244,6 +255,7 @@ impl RendezvousCoordinator {
         &self,
         msg: ClientMessage,
         tx: mpsc::Sender<ServerMessage>,
+        creation: &Creation,
         peer_id: &mut Option<String>,
         session_id: &mut Option<String>,
     ) -> Result<()> {
@@ -280,6 +292,7 @@ impl RendezvousCoordinator {
                     avatar_url,
                     github_login,
                     tx,
+                    creation,
                     peer_id,
                     session_id,
                 )
@@ -315,6 +328,7 @@ impl RendezvousCoordinator {
         avatar_url: Option<String>,
         github_login: Option<String>,
         tx: mpsc::Sender<ServerMessage>,
+        creation: &Creation,
         peer_id: &mut Option<String>,
         session_id: &mut Option<String>,
     ) -> Result<()> {
@@ -345,6 +359,9 @@ impl RendezvousCoordinator {
                 .await?;
                 anyhow::bail!("refused to join existing session {sid} without a join token");
             }
+            if !creation.limits.admits(creation.client) {
+                anyhow::bail!("Too many new sessions; try again in a minute");
+            }
             self.create_session(sid.clone(), pid.clone())?;
             created_join_token = Some(self.auth.create_join_token(
                 sid.clone(),
@@ -352,7 +369,7 @@ impl RendezvousCoordinator {
                 Duration::from_secs(3600),
             )?);
         } else {
-            let (token_session, _role) = match self.auth.verify_join_token(&join_token) {
+            let token = match self.admit(&join_token) {
                 Ok(verified) => verified,
                 Err(e) => {
                     error!(error = %e, "Invalid join token");
@@ -365,18 +382,21 @@ impl RendezvousCoordinator {
             };
             // A token admits its holder to the session it was minted for,
             // not to whichever session the message names.
-            if token_session != sid {
+            if token.session_id != sid {
                 tx.send(ServerMessage::Error {
                     message: "Join token is for another session".to_string(),
                 })
                 .await?;
-                anyhow::bail!("join token for session {token_session} used on session {sid}");
+                anyhow::bail!(
+                    "join token for session {} used on session {sid}",
+                    token.session_id
+                );
             }
             // A session created over the REST API has no rendezvous entry
             // until its host connects; the token proves this relay issued it
             // for `sid`, so the first peer in becomes the host.
             if !self.sessions.contains_key(&sid) {
-                self.create_session(sid.clone(), pid.clone())?;
+                self.create_session_of(&token, pid.clone())?;
             }
         }
 
@@ -929,15 +949,13 @@ impl RendezvousCoordinator {
             interval.tick().await;
 
             let session_ttl = self.config.session_ttl;
-            let now = SystemTime::now();
             let mut to_remove = Vec::new();
 
+            // Not by its age: both sides of a long session may be away for a
+            // moment when their connections drop.
             for entry in self.sessions.iter() {
-                let session = entry.value();
-                if let Ok(elapsed) = now.duration_since(session.created_at) {
-                    if elapsed > session_ttl && session.peer_count() == 0 {
-                        to_remove.push(entry.key().clone());
-                    }
+                if entry.value().unused_for() > session_ttl {
+                    to_remove.push(entry.key().clone());
                 }
             }
 
@@ -955,6 +973,7 @@ mod collab_frame_tests {
     use super::*;
     use crate::auth::AuthService;
     use crate::config::Config;
+    use crate::rendezvous::peer_discovery::RendezvousSession;
     use std::sync::Arc;
 
     struct Room {
@@ -1060,6 +1079,113 @@ mod collab_frame_tests {
         for _ in 0..20 {
             assert_eq!(session.list_peers_host_first()[0].peer_id, "m-host");
         }
+    }
+
+    #[tokio::test]
+    async fn sessions_are_created_only_so_often() {
+        let config = Config {
+            max_sessions: 11,
+            ..Config::default()
+        };
+        let coordinator =
+            RendezvousCoordinator::new(Arc::new(AuthService::new(&config).unwrap()), config);
+        let limits = Arc::new(Limits::for_sessions());
+        // One connection each, as whoever wants many sessions would.
+        let create = |from: &str| {
+            let creation = Creation {
+                limits: limits.clone(),
+                client: Some(from.parse().unwrap()),
+            };
+            let coordinator = &coordinator;
+            async move {
+                let join = ClientMessage::Join {
+                    session_id: String::new(),
+                    peer_id: "host".into(),
+                    join_token: String::new(),
+                    display_name: None,
+                    avatar_url: None,
+                    github_login: None,
+                };
+                let (tx, _rx) = mpsc::channel(16);
+                coordinator
+                    .handle_client_message(join, tx, &creation, &mut None, &mut None)
+                    .await
+                    .is_ok()
+            }
+        };
+        for _ in 0..10 {
+            assert!(create("198.51.100.7").await);
+        }
+        assert!(!create("198.51.100.7").await, "ten at once is enough");
+        assert!(create("198.51.100.8").await, "another one still may");
+        assert!(
+            !create("198.51.100.9").await,
+            "the relay has as many as it can keep"
+        );
+        assert_eq!(coordinator.sessions.len(), 11);
+    }
+
+    /// Two hours in, one connection drops and somebody new is invited.
+    #[tokio::test]
+    async fn a_long_session_lets_people_back_in_and_new_ones() {
+        let config = Config::default();
+        let auth = Arc::new(AuthService::new(&config).unwrap());
+        let coordinator = RendezvousCoordinator::new(auth.clone(), config);
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_secs();
+        let hour = Duration::from_secs(3600);
+        let token_of = |id: &str, hours_ago: u64| {
+            auth.create_join_token_at(now - hours_ago * 3600, id.into(), Role::Host, hour)
+                .unwrap()
+        };
+        let token = token_of("s", 2);
+        let session = RendezvousSession::began("host".into(), now - 2 * 3600);
+        let (tx, _host) = mpsc::channel(16);
+        session.add_peer(PeerSession::new("host".into(), "s".into(), tx, None));
+        coordinator.sessions.insert("s".into(), Arc::new(session));
+
+        let join = |id: &str, peer: &str, token: &str| {
+            let join = ClientMessage::Join {
+                session_id: id.into(),
+                peer_id: peer.into(),
+                join_token: token.into(),
+                display_name: None,
+                avatar_url: None,
+                github_login: None,
+            };
+            let creation = Creation {
+                limits: Arc::new(Limits::for_sessions()),
+                client: None,
+            };
+            let coordinator = &coordinator;
+            async move {
+                let (tx, _rx) = mpsc::channel(16);
+                coordinator
+                    .handle_client_message(join, tx, &creation, &mut None, &mut None)
+                    .await
+                    .is_ok()
+            }
+        };
+        assert!(join("s", "guest", &token).await, "somebody new");
+        coordinator.handle_leave("s", "guest").await.unwrap();
+        assert!(join("s", "guest", &token).await, "back again");
+
+        // Everybody's connection dropped: still the same session for a while.
+        for peer in ["guest", "host"] {
+            coordinator.handle_leave("s", peer).await.unwrap();
+        }
+        assert!(join("s", "host", &token).await, "the host comes back");
+
+        // Not once it is over, nor for a later one with the same id.
+        coordinator.close_session("s").unwrap();
+        assert!(!join("s", "guest", &token).await);
+        coordinator
+            .create_session("s".into(), "other".into())
+            .unwrap();
+        assert!(!join("s", "guest", &token).await);
+        assert!(!join("never", "guest", &token_of("never", 2)).await);
     }
 
     #[tokio::test]

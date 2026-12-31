@@ -28,6 +28,7 @@
 //! |--------|------|
 //! | [`asset_ids`] | [`AssetIdReader`]: how a plugin's files say their own id, for the file index and the cook |
 //! | [`references`](mod@references) | which files of a project name which, for the editor's References view |
+//! | [`moved`] | [`MovedReferences`]: what names a file that is renamed or moved gets its new path |
 //! | [`path_files`] | [`PathFileReader`]: which of a plugin's files are named by path, for the cook |
 //! | [`bundle`] | content carried inside an app package, unpacked on first start |
 //! | [`pak`] | the pak set format: [`write_pak_set`], [`PakSet`], [`ContentKey`] |
@@ -43,6 +44,7 @@
 pub mod asset_ids;
 pub mod bundle;
 pub mod device_log;
+pub mod moved;
 pub mod packer;
 pub mod pak;
 pub mod path_files;
@@ -53,6 +55,7 @@ pub mod root;
 pub mod settings;
 
 pub use asset_ids::{index_asset_ids, AssetIdReader, AssetReferenceReader, FileAssetId};
+pub use moved::{MovedReferences, Updated};
 pub use packer::{packer, ContentPacker, PackJob};
 pub use pak::{
     install_content_key, installed_content_key, write_pak_set, write_pak_set_from, ContentKey,
@@ -67,6 +70,11 @@ pub use root::{
     current, is_shipped, set_current, ContentRoot, RootError, CONTENT_DIR_ENV, CONTENT_DIR_NAME,
     EDITOR_RUN_ENV, PROJECT_ROOT_ENV,
 };
+/// Where a game holds what the project says of single textures, content-relative
+/// (`helio_component::texture_groups::OVERRIDES_FILE`, whose crate this one does
+/// not know).
+pub const TEXTURE_OVERRIDES_FILE: &str = ".pulsar/texture_groups.json";
+
 pub use settings::{
     default_level, edit_project_file, read_project_file, BuildProfile, PresentModeSetting,
     ProjectSettings, ScriptProfileLimits, ScriptSettings, SimulationSettings, StartupChoice,

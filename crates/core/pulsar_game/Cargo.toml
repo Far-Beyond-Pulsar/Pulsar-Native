@@ -47,8 +47,11 @@ pulsar_sessions = { workspace = true }
 pulsar_state_sync = { path = "../pulsar_state_sync" }
 # Where a dedicated server keeps its world (src/save/keep.rs).
 pulsar_world_store = { path = "../pulsar_world_store" }
+# Whether the user allowed the libraries in the project's native/ folder.
+pulsar_project_trust = { workspace = true }
 bincode = { workspace = true }
 rayon = { workspace = true }
+pulsar_gravity = { workspace = true }
 pulsar_scene_model = { workspace = true }
 
 # Script object model (#654): ActorRef/ComponentRef identity types behind the

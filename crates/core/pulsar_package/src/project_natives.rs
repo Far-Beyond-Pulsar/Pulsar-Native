@@ -50,7 +50,9 @@ pub(crate) fn compile_scripts(
 
 /// Build the project's game for this machine and have it list its natives.
 fn of_game(project: &Path, release: bool) -> Result<NativeManifest, String> {
-    pulsar_project::sync(project).map_err(|e| e.to_string())?;
+    pulsar_project::sync(project)
+        .and_then(pulsar_project::SyncReport::ready_to_build)
+        .map_err(|e| e.to_string())?;
     let built = build_program(project, None, release, false).map_err(|e| e.to_string())?;
     // Beside Cargo's own output; one file, rewritten each time.
     let path = built.target_dir.join("pulsar").join("natives.json");

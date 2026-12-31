@@ -78,10 +78,12 @@ pub fn attach_component(
         ComponentPayload::Default => (registration.default_value)(),
         ComponentPayload::Value(value) => value,
         ComponentPayload::Json(data) => {
-            (registration.decode)(&data).map_err(|error| AttachError::Decode {
-                class: class.clone(),
-                error,
-            })?
+            registration
+                .decode_data(&data)
+                .map_err(|error| AttachError::Decode {
+                    class: class.clone(),
+                    error,
+                })?
         }
     };
     let expected = (registration.register_erased)();
@@ -103,17 +105,54 @@ pub fn attach_component(
 /// requirement the class may not attach ([`crate::required_class`]) is
 /// skipped and logged; an optional one whose plugin is absent is skipped.
 /// Loading saved records never places: a saved object has its instances
-/// already ([`attach_records`]).
+/// already ([`attach_records`]). When one of them cannot be attached, none is:
+/// the object is as it was.
 pub fn place_component(
     world: &mut World,
     owner: Entity,
     spec: NewInstance,
     payload: ComponentPayload,
 ) -> Result<Entity, AttachError> {
+    place_with_required(world, owner, spec, payload).map(|placed| placed[0])
+}
+
+/// [`place_component`], for a caller that may have to take it back
+/// ([`unplace`]): the new instance, then those placed because it requires them.
+pub fn place_with_required(
+    world: &mut World,
+    owner: Entity,
+    spec: NewInstance,
+    payload: ComponentPayload,
+) -> Result<Vec<Entity>, AttachError> {
+    let mut placed = Vec::new();
+    match place_into(world, owner, spec, payload, &mut placed) {
+        Ok(()) => Ok(placed),
+        Err(error) => {
+            unplace(world, &placed);
+            Err(error)
+        }
+    }
+}
+
+/// Take back what [`place_with_required`] placed.
+pub fn unplace(world: &mut World, placed: &[Entity]) {
+    for &instance in placed.iter().rev() {
+        attachments::detach(world, instance);
+    }
+}
+
+fn place_into(
+    world: &mut World,
+    owner: Entity,
+    spec: NewInstance,
+    payload: ComponentPayload,
+    placed: &mut Vec<Entity>,
+) -> Result<(), AttachError> {
     let class = spec.class_name.clone();
     let instance = attach_component(world, owner, spec, payload)?;
+    placed.push(instance);
     let Some(registration) = crate::find(&class) else {
-        return Ok(instance);
+        return Ok(());
     };
     let parent = attachments::meta(world, instance).map(|meta| meta.id);
     for required in registration.requires {
@@ -135,9 +174,9 @@ pub fn place_component(
         }
         let mut member = NewInstance::new(*required);
         member.parent = parent;
-        place_component(world, owner, member, ComponentPayload::Default)?;
+        place_into(world, owner, member, ComponentPayload::Default, placed)?;
     }
-    Ok(instance)
+    Ok(())
 }
 
 /// Attach typed `value` to `owner` as a new instance of its class `T`.
@@ -175,7 +214,7 @@ pub fn attach_cached_default(
         let data =
             serde_json::from_str::<Value>(json).unwrap_or_else(|_| Value::Object(Map::new()));
         match crate::find(class_name) {
-            Some(registration) => (registration.decode)(&data),
+            Some(registration) => registration.decode_data(&data),
             None => Err(format!(
                 "`{class_name}` is not a registered component class"
             )),
@@ -630,6 +669,11 @@ fn split_record(data: &Value) -> SplitRecord {
             SLOT_ID_KEY => slot_id = value.as_str().map(str::to_string),
             TRANSFORM_KEY => local_transform = Some(transform_of(value)),
             PARENT_INDEX_KEY => parent_index = value.as_u64().map(|i| i as usize),
+            // Stays with the data: an unresolved payload must keep the
+            // version it was saved with.
+            crate::VERSION_KEY => {
+                body.insert(key.clone(), value.clone());
+            }
             _ if key.starts_with("__") => {
                 tracing::warn!("dropping unknown component record metadata `{key}`");
             }
@@ -679,6 +723,12 @@ fn spec_of(record: &ComponentRecord, split: &SplitRecord, index: Option<usize>) 
     }
 }
 
+/// The instance id that a record's data names; `None` when it gets a new one
+/// as it is attached.
+pub fn record_id(data: &Value) -> Option<ComponentInstanceId> {
+    data.get(INSTANCE_ID_KEY)?.as_str()?.parse().ok()
+}
+
 /// Whether a record's data decodes, without a world: `Err` for a registered
 /// class whose data this build cannot read (what would fail a level load). An
 /// unregistered class is fine here (it loads as an unresolved payload). A
@@ -695,7 +745,7 @@ pub fn decode_record(
     record: &ComponentRecord,
 ) -> Result<Option<Box<dyn std::any::Any + Send + Sync>>, String> {
     crate::world_component(&record.class_name)
-        .map(|registration| (registration.decode)(&split_record(&record.data).body))
+        .map(|registration| registration.decode_data(&split_record(&record.data).body))
         .transpose()
 }
 
@@ -781,8 +831,9 @@ pub fn write_record_value(
     let Some(registration) = crate::find(&class) else {
         return Err(AttachError::UnknownClass(class));
     };
-    let value =
-        (registration.decode)(&split.body).map_err(|error| AttachError::Decode { class, error })?;
+    let value = registration
+        .decode_data(&split.body)
+        .map_err(|error| AttachError::Decode { class, error })?;
     set_instance_value(world, instance, InstanceValue::Value(value))
 }
 

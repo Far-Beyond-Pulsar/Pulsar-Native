@@ -59,6 +59,15 @@ pub const MAX_PLAYERS: Entry = (
     1,
     4096,
 );
+pub const MAX_PER_ADDRESS: Entry = (
+    "max_per_address",
+    "Max Players per Address",
+    "Most players connected from one internet address, so that one person can't take every place. Players on the server's own machine don't count",
+    "Multiplayer / Session",
+    8,
+    1,
+    4096,
+);
 pub const SEND_RATE_HZ: Entry = (
     "send_rate_hz",
     "Send Rate (Hz)",
@@ -95,6 +104,17 @@ pub const KEEP_WORLD_S: Entry = (
     1,
     3600,
 );
+pub const LAG_COMPENSATION_MS: Entry = (
+    "lag_compensation_ms",
+    "Lag Compensation (ms)",
+    "How far back the server looks for where a player saw the others when they fired. With more, players \
+     with a slow connection hit what they aim at, and those they hit may be behind cover already. 0: \
+     where everyone is when the server hears of it",
+    "Multiplayer / Session",
+    400,
+    0,
+    1000,
+);
 pub const BUDGET_KB: Entry = (
     "player_budget_kb",
     "Budget per Player (kB/s)",
@@ -113,6 +133,10 @@ pub const BURST_KB: Entry = (
     1,
     10_000,
 );
+/// Whether a player without a character is told of what is around where they say
+/// they look from.
+pub const FREE_VIEW: &str = "free_view";
+
 pub const RADIUS_M: Entry = (
     "relevance_radius_m",
     "Relevance Radius (m)",
@@ -165,10 +189,12 @@ pub fn register(cfg: &'static ConfigManager) {
         PORT,
         TIMEOUT_S,
         MAX_PLAYERS,
+        MAX_PER_ADDRESS,
         SEND_RATE_HZ,
         TICK_RATE_HZ,
         LOG_LIMIT_MB,
         KEEP_WORLD_S,
+        LAG_COMPENSATION_MS,
         BUDGET_KB,
         BURST_KB,
         RADIUS_M,
@@ -217,6 +243,18 @@ pub fn register(cfg: &'static ConfigManager) {
                 DropdownOption::new("Invited Only", INVITED),
             ],
         }),
+    );
+    schema = schema.setting(
+        FREE_VIEW,
+        SchemaEntry::new(
+            "A player without a character, such as a spectator, sees what is around their own \
+             camera, wherever it is. When off, they see what is around the last place where the \
+             server had their character, and nothing nearby before the first",
+            true,
+        )
+        .label("Free Camera without a Character")
+        .page("Multiplayer / Interest")
+        .field_type(FieldType::Checkbox),
     );
     let _ = cfg.register(NS, OWNER, schema);
 }

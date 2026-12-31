@@ -28,6 +28,7 @@ use engine_backend::scene::lock::SceneLockExt as _;
 use engine_backend::subsystems::render::{DeviceOwner, SceneRenderer, SceneRendererOptions};
 use pulsar_content::ContentRoot;
 use pulsar_core::TickMode;
+use pulsar_movie::video::Video;
 use pulsar_movie::{ImageSequence, Listener, MovieDriver, MovieJob, MovieSound, Pose, Progress};
 
 use crate::camera_selection::select_world_camera;
@@ -105,7 +106,7 @@ fn run(
             sound.prepare(&mut game.scene_store.write_traced().world);
             sound
         });
-    if job.video {
+    if Video::of(&job).next().is_some() {
         pulsar_movie::video::find_encoder()?;
     }
     let files = ImageSequence::open(&job)?;
@@ -132,9 +133,9 @@ fn run(
         }
         movie.end();
     }
-    if job.video {
+    for video in Video::of(&job) {
         phase("encoding the video");
-        pulsar_movie::video::encode(&job, &files, range)?;
+        pulsar_movie::video::encode(video, &job, &files, range.clone())?;
     }
     say(Progress::Finished {
         written: total - skipped,
@@ -409,7 +410,10 @@ impl<'a> Movie<'a> {
             files.write_exr(frame, size.0, size.1, &pixels)?;
         }
         // The PNG last: a frame with one is finished.
-        let pixels = self.read(&self.readback, &self.picture)?;
+        let mut pixels = self.read(&self.readback, &self.picture)?;
+        if self.job.background.is_some() {
+            pulsar_movie::alpha::unmultiply(&mut pixels);
+        }
         files.write_png(frame, &pixels)
     }
 
@@ -445,7 +449,9 @@ impl<'a> Movie<'a> {
             return Ok(None);
         };
         self.cut |= cut;
-        self.shot = self.shots.follow(camera.identity, !camera.blend.is_empty());
+        self.shot = self
+            .shots
+            .follow(camera.identity, !camera.blend.is_empty(), camera.cuts);
         self.listener = Some(Listener {
             position: camera.position.to_array(),
             forward: camera.forward.to_array(),
@@ -474,6 +480,9 @@ impl<'a> Movie<'a> {
         let sample_seconds = self.job.frame_rate.frame_seconds() / f64::from(self.job.samples);
         renderer.set_frame_delta_override(Some(sample_seconds as f32));
         let aspect = self.job.width as f32 / self.job.height as f32;
+        if let Some(background) = self.job.background {
+            renderer.set_clear_color(pulsar_movie::alpha::multiplied(background));
+        }
         let turn = self.renderer.begin_frame();
         let frame = self.renderer.prepare_frame(
             &camera.frame_view(aspect),

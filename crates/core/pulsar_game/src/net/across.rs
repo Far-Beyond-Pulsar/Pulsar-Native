@@ -24,8 +24,10 @@ use crate::save::format::{ParentState, SaveData, TransformState};
 use crate::save::keep::{pack, unpack};
 use crate::scripting::{ArrivedCall, Caller, ScriptDriver};
 use crate::zones::folders::Folders;
+use crate::zones::grounds::Grounds;
+use crate::zones::map::Ground;
 use crate::zones::{Zone, ZoneMap};
-use places::{lanes_in, place_in_world, put_at};
+use places::{lanes_in, put_at, Spot};
 
 mod places;
 
@@ -84,6 +86,8 @@ pub(super) struct CallAcross {
 /// An object under nothing but [`Folders`] that a neighbour was told of.
 struct Told {
     objects: Vec<Entity>,
+    /// What the copy is under.
+    ground: Ground,
     places: HashMap<Entity, Lanes>,
 }
 
@@ -165,24 +169,8 @@ impl Across {
             }
             stays
         });
-        let mut says = Vec::new();
-        for zone in near {
-            if self.neighbours.contains_key(&zone) {
-                continue;
-            }
-            let met = self.present.contains(&zone);
-            let neighbour = Neighbour {
-                met,
-                ..Neighbour::default()
-            };
-            self.neighbours.insert(zone, neighbour);
-            // It may have begun before this side heard of it.
-            if met {
-                says.push((zone, Near::Again));
-            }
-        }
         self.map = map;
-        says
+        self.meet_neighbours(near)
     }
 
     /// The server of `zone` is there, and knows nothing.
@@ -202,13 +190,38 @@ impl Across {
         }
     }
 
-    /// Another level begins, with these folders.
-    pub fn start_over(&mut self, folders: Folders) {
+    /// Another level begins, with these folders. Returns what to say.
+    pub fn start_over(&mut self, folders: Folders) -> Vec<(Zone, Near)> {
         self.folders = folders;
         for neighbour in self.neighbours.values_mut() {
             neighbour.told.clear();
             neighbour.began = false;
         }
+        // Who shares a planet with whom is known with the level.
+        let near = near(&self.map, self.me).collect();
+        self.meet_neighbours(near)
+    }
+
+    /// Those of `near` that were none before are neighbours now. Returns what to
+    /// say.
+    fn meet_neighbours(&mut self, near: BTreeSet<Zone>) -> Vec<(Zone, Near)> {
+        let mut says = Vec::new();
+        for zone in near {
+            if self.neighbours.contains_key(&zone) {
+                continue;
+            }
+            let met = self.present.contains(&zone);
+            let neighbour = Neighbour {
+                met,
+                ..Neighbour::default()
+            };
+            self.neighbours.insert(zone, neighbour);
+            // It may have begun before this side heard of it.
+            if met {
+                says.push((zone, Near::Again));
+            }
+        }
+        says
     }
 
     // ---- what is told ----
@@ -224,10 +237,11 @@ impl Across {
         let roots: HashSet<Entity> = objects
             .map(|object| self.folders.top_of(shown.world, *object))
             .collect();
-        // A place in a folder is worked out, so once for each root.
-        let roots: HashMap<Entity, [f64; 3]> = roots
+        // A place in a folder or on a frame is worked out, so once for each root.
+        let grounds = Grounds::new(shown.world, &self.map);
+        let roots: HashMap<Entity, Spot> = roots
             .into_iter()
-            .filter_map(|root| Some((root, place_in_world(shown.world, root)?.position)))
+            .filter_map(|root| Some((root, Spot::of(&grounds, shown.world, root)?)))
             .collect();
         let reach = self.map.border();
         for (zone, neighbour) in &mut self.neighbours {
@@ -237,8 +251,11 @@ impl Across {
             if !std::mem::replace(&mut neighbour.began, true) {
                 says.push((*zone, Near::Begin));
             }
-            let area = self.map.area(*zone);
-            let news = neighbour.tell(shown, &roots, |place| area.distance(place) - reach);
+            let beyond = |spot: &Spot| {
+                let area = self.map.area_on(spot.on.ground, *zone);
+                area.distance(spot.on.at) - reach
+            };
+            let news = neighbour.tell(shown, (&grounds, &roots), beyond);
             if news != NearNews::default() {
                 says.push((*zone, Near::News(news)));
             }
@@ -263,7 +280,8 @@ impl Across {
         Some((self.whose(object)?, Near::Call(call)))
     }
 
-    fn whose(&self, object: Entity) -> Option<Zone> {
+    /// The zone that has what `object` is a copy of.
+    pub fn whose(&self, object: Entity) -> Option<Zone> {
         let has = |neighbour: &Neighbour| {
             let mut trees = neighbour.theirs.values();
             trees.any(|tree| tree.objects.values().any(|copy| *copy == object))
@@ -324,6 +342,7 @@ impl Across {
                     function: call.function,
                     args: call.args,
                     from: Caller::Zone,
+                    seen: None,
                 }),
                 Some(copy) if call.hops < MOST_HOPS => {
                     call.hops += 1;
@@ -346,7 +365,11 @@ impl Across {
 /// The zones whose ground is near that of `me`.
 fn near(map: &ZoneMap, me: Zone) -> impl Iterator<Item = Zone> + '_ {
     let reach = map.border() + SLACK;
-    let gap = move |zone: Zone| map.area(me).gap(&map.area(zone));
+    let gap = move |zone: Zone| {
+        let gaps = map.grounds();
+        let gaps = gaps.map(|on| map.area_on(on, me).gap(&map.area_on(on, zone)));
+        gaps.fold(f64::INFINITY, f64::min)
+    };
     map.zones()
         .filter(move |zone| *zone != me && gap(*zone) <= reach)
 }
@@ -356,8 +379,8 @@ impl Neighbour {
     fn tell(
         &mut self,
         shown: &Shown<'_>,
-        roots: &HashMap<Entity, [f64; 3]>,
-        beyond: impl Fn([f64; 3]) -> f64,
+        (grounds, roots): (&Grounds, &HashMap<Entity, Spot>),
+        beyond: impl Fn(&Spot) -> f64,
     ) -> NearNews {
         let world = shown.world;
         let mut news = NearNews::default();
@@ -367,8 +390,10 @@ impl Neighbour {
             tree
         };
         self.told.retain(|root, told| {
-            let near = roots.get(root).is_some_and(|place| beyond(*place) <= SLACK);
-            // One that got or lost a part is made again.
+            let near = roots
+                .get(root)
+                .is_some_and(|spot| spot.on.ground == told.ground && beyond(spot) <= SLACK);
+            // One that got or lost a part is made again, and one that landed.
             let stays = near && tree_of(*root) == told.objects;
             if !stays {
                 news.gone.push(root.bits());
@@ -378,12 +403,15 @@ impl Neighbour {
         // What is said of those that are new is in them already.
         let mut said: HashMap<u32, Entity> = HashMap::new();
         for (root, told) in &mut self.told {
+            let Some(spot) = roots.get(root) else {
+                continue;
+            };
             for object in &told.objects {
                 let Some(number) = shown.objects.get(object) else {
                     continue;
                 };
                 said.insert(*number, *object);
-                let Some(lanes) = lanes_in(world, *root, *object) else {
+                let Some(lanes) = lanes_in(world, (*root, spot), *object) else {
                     continue;
                 };
                 if told.places.insert(*object, lanes) != Some(lanes) {
@@ -402,18 +430,24 @@ impl Neighbour {
                 news.values.push(value);
             }
         }
-        for (root, place) in roots {
-            if self.told.contains_key(root) || beyond(*place) > 0.0 {
+        for (root, spot) in roots {
+            if self.told.contains_key(root) || beyond(spot) > 0.0 {
                 continue;
             }
             let objects = tree_of(*root);
             if !shown.driver.have_scripts(world, &objects) {
                 continue;
             }
-            if let Some(tree) = whole(shown, &objects) {
+            if let Some(tree) = whole(shown, &objects, (grounds, spot)) {
                 news.made.push(tree);
                 let places = HashMap::new();
-                self.told.insert(*root, Told { objects, places });
+                let ground = spot.on.ground;
+                let told = Told {
+                    objects,
+                    ground,
+                    places,
+                };
+                self.told.insert(*root, told);
             }
         }
         news
@@ -548,16 +582,21 @@ impl Neighbour {
 }
 
 /// `objects`, the first of which the others are under, as they are now.
-fn whole(shown: &Shown<'_>, objects: &[Entity]) -> Option<NearTree> {
+fn whole(
+    shown: &Shown<'_>,
+    objects: &[Entity],
+    (grounds, spot): (&Grounds, &Spot),
+) -> Option<NearTree> {
     let among: HashSet<Entity> = objects.iter().copied().collect();
     let mut save = shown.driver.capture_for_copies(shown.world, &among);
     let root = *objects.first()?;
     // One that is not saved has no copy: nothing says what it is made of.
     let state = save.objects.get_mut(shown.world.stable_id_of(root)?)?;
     // Its folder may stand elsewhere there, or go: the copy is in none.
-    state.parent = Some(ParentState::None);
-    let place = place_in_world(shown.world, root);
-    state.transform = place.and_then(|place| TransformState::of(&place));
+    let frame = grounds.object_of(spot.on.ground);
+    let frame = frame.and_then(|frame| shown.world.stable_id_of(frame));
+    state.parent = Some(frame.map_or(ParentState::None, |id| ParentState::Object(id.to_owned())));
+    state.transform = TransformState::of(&spot.place);
     let numbered = objects.iter().filter_map(|object| {
         let id = shown.world.stable_id_of(*object)?;
         Some((object.bits(), id.to_owned()))

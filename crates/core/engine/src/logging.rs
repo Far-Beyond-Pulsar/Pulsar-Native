@@ -10,6 +10,7 @@
 use crate::panic_log;
 use chrono::Local;
 use directories::ProjectDirs;
+use editor_task_queue::SURVIVED_PANIC;
 use engine_fs::disk_budget::CappedLog;
 use serde_json;
 use std::fs;
@@ -82,6 +83,8 @@ pub fn init(verbose: bool) -> LogGuard {
 
     // Earlier runs' logs and the other per-user folders, off this thread.
     let appdata = appdata_dir.to_path_buf();
+    // Before any sweep: the limits the user chose.
+    engine_fs::disk_budget::load_limits(&appdata);
     editor_task_queue::spawn_named(
         editor_task_queue::ThreadSpec::new(
             "engine: trim app data",
@@ -100,13 +103,22 @@ fn record_run(appdata: &std::path::Path) {
         appdata,
         engine_fs::crash_reports::Run {
             stamp: Local::now().format("%Y-%m-%d_%H-%M-%S").to_string(),
-            version: env!("CARGO_PKG_VERSION").to_string(),
+            version: engine_and_build(),
             log: log.into(),
         },
     );
     #[cfg(windows)]
     if let Some(dump) = engine_fs::crash_reports::dump_path() {
         crate::crash_dump::install(dump);
+    }
+}
+
+/// The version, and the id of this very build, which its debug symbols have too.
+fn engine_and_build() -> String {
+    let version = env!("CARGO_PKG_VERSION");
+    match pulsar_crash::program().and_then(|program| program.build) {
+        Some(build) => format!("{version} (build {build})"),
+        None => version.to_owned(),
     }
 }
 
@@ -143,6 +155,11 @@ pub(crate) fn subscribe(log: CappedLog, verbose: bool) -> LogGuard {
         format!("{}=error", panic_log::TARGET)
             .parse()
             .expect("a target and a level are a directive"),
+    )
+    .add_directive(
+        format!("{SURVIVED_PANIC}=error")
+            .parse()
+            .expect("a target and a level are a directive"),
     );
     // A panic may end the process before the appender's thread gets to write
     // it, so the thread that panics writes it itself. Chosen by the writer, not
@@ -166,7 +183,8 @@ pub(crate) fn subscribe(log: CappedLog, verbose: bool) -> LogGuard {
         .with(live_layer)
         // Routes each editor task's tracing output to that task's own log
         // (the Tasks window), by the task span the output is emitted in.
-        .with(editor_task_queue::TaskLogLayer);
+        .with(editor_task_queue::TaskLogLayer)
+        .with(SurvivedPanicLayer);
 
     if verbose {
         // Console log: keep GorgeousFormatter (with color)
@@ -182,6 +200,28 @@ pub(crate) fn subscribe(log: CappedLog, verbose: bool) -> LogGuard {
     panic_log::install();
 
     LogGuard(guard)
+}
+
+/// Saves a report of each panic the editor goes on after, wherever it was
+/// caught: a plugin library's too (`editor_task_queue::report_survived_panic`).
+struct SurvivedPanicLayer;
+
+impl<S: Subscriber> Layer<S> for SurvivedPanicLayer {
+    fn on_event(&self, event: &tracing::Event<'_>, _: LayerContext<'_, S>) {
+        struct Message(String);
+        impl tracing_subscriber::field::Visit for Message {
+            fn record_debug(&mut self, field: &tracing::field::Field, value: &dyn std::fmt::Debug) {
+                if field.name() == "message" {
+                    self.0 = format!("{value:?}");
+                }
+            }
+        }
+        if event.metadata().target() == SURVIVED_PANIC {
+            let mut message = Message(String::new());
+            event.record(&mut message);
+            engine_fs::crash_reports::record_survived_panic(&message.0);
+        }
+    }
 }
 
 struct LiveLogLayer;
@@ -357,5 +397,41 @@ where
             write!(writer, " {}", msg_buf)?;
         }
         writeln!(writer)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use engine_fs::crash_reports::{self, ReportKind};
+    use std::time::{Duration, Instant};
+    use tracing_subscriber::prelude::*;
+
+    #[test]
+    fn a_background_job_that_panics_makes_a_report_and_is_announced() {
+        let appdata = tempfile::tempdir().expect("a temporary folder");
+        let run = crash_reports::Run {
+            stamp: "now".into(),
+            version: "test".into(),
+            log: appdata.path().join("engine.log"),
+        };
+        crash_reports::start(appdata.path(), run);
+        // The job runs on another thread, so for all of them.
+        tracing_subscriber::registry()
+            .with(SurvivedPanicLayer)
+            .init();
+        editor_task_queue::pools::spawn_background(|| panic!("a job of the test"));
+
+        let start = Instant::now();
+        while !crash_reports::take_panic_announcement() {
+            assert!(start.elapsed() < Duration::from_secs(20), "it is told");
+            std::thread::sleep(Duration::from_millis(5));
+        }
+        let reports = crash_reports::reports();
+        let report = reports.iter().find(|r| r.kind == ReportKind::SurvivedPanic);
+        let summary = &report.expect("there is a report").summary;
+        assert!(summary.contains("a job of the test"), "{summary}");
+        assert!(summary.contains("logging.rs"), "{summary}");
+        assert!(!crash_reports::take_panic_announcement(), "told once");
     }
 }

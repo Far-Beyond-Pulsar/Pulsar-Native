@@ -45,7 +45,8 @@ use gpui::{App, Window};
 use rust_i18n::t;
 use ui::ContextModal as _;
 
-use crate::scene_edit::{classes, level_io, split_files, LevelEditorCameraState};
+use crate::scene_edit::{classes, level_io, one_file, split_files, LevelEditorCameraState};
+use crate::state::outside::Ask;
 use crate::state::regions;
 use crate::{request_thumbnail_capture, LevelEditorState};
 
@@ -74,6 +75,10 @@ pub(crate) enum SaveKind {
     /// A copy (e.g. Save as Default): the level's own path and unsaved state
     /// are left alone.
     Copy,
+    /// A copy for a Play that has just started, while the world is still the
+    /// editor's. Whoever makes it brings the world to the game only afterwards
+    /// ([`world_for_play`]).
+    CopyBeforePlay,
 }
 
 /// Save the level to `path` in the background. On success the level's path
@@ -197,10 +202,12 @@ pub(crate) fn save_in_background(
                 .await
                 .unwrap_or_else(|_| Err("The save task ended without a result".into()));
 
-            after_save(&state, &path, kind, epoch, &result);
+            let asks = after_save(&state, &path, kind, epoch, &result);
             cx.update(|window, cx| {
                 if let Err(error) = &result {
-                    tell_failed(error, window, cx);
+                    if !asks {
+                        tell_failed(error, window, cx);
+                    }
                 }
                 then(&result, window, cx);
                 window.refresh();
@@ -227,19 +234,20 @@ fn ensure_free(state: &StateArc) -> Result<(), String> {
 /// What the end of a save changes in the editor. `epoch` is the
 /// `SceneDomain::level_epoch` of the level that was saved: when another one was
 /// opened meanwhile, that keeps its own path, which its next save writes to.
+/// `true` when the panel now asks what to do about a save that failed.
 fn after_save(
     state: &StateArc,
     path: &std::path::Path,
     kind: SaveKind,
     epoch: u64,
     result: &Result<SaveOutcome, String>,
-) {
+) -> bool {
     if let Err(error) = result {
         tracing::error!("Save of {} failed: {error}", path.display());
     }
     let mut open = state.write();
     if kind != SaveKind::Level || open.scene.level_epoch != epoch {
-        return;
+        return false;
     }
     match result {
         Ok(SaveOutcome::Saved) => {
@@ -255,8 +263,15 @@ fn after_save(
             request_thumbnail_capture(state);
         }
         Ok(SaveOutcome::Superseded) => {}
-        Err(_) => open.scene.has_unsaved_changes = true,
+        Err(error) => {
+            open.scene.has_unsaved_changes = true;
+            if error == one_file::CHANGED_BY_OTHERS {
+                open.scene.pending_ask = Some(Ask::SaveOver);
+                return true;
+            }
+        }
     }
+    false
 }
 
 /// Ends when no save has to read the world or write any more, and no conversion
@@ -278,7 +293,7 @@ pub(super) async fn saves_done(state: &StateArc) {
 /// The whole level into the world, for the game of a Play that has started. It
 /// waits for [`saves_done`]: a save may have begun before that Play and still has
 /// to read the world, which is the editor's until this changes it.
-pub(super) async fn world_for_play(state: &StateArc) -> Result<(), String> {
+pub(crate) async fn world_for_play(state: &StateArc) -> Result<(), String> {
     saves_done(state).await;
     regions::bring_closed_regions(state, regions::SLICE).await
 }
@@ -348,7 +363,8 @@ pub(crate) fn snapshot(
         // While Play runs the world is the game's: spawned objects, or
         // another level a script loaded. Saving it would write that over the
         // open level.
-        if state.scene.is_play_mode() {
+        let is_editors = kind == SaveKind::CopyBeforePlay && state.scene.play_has_not_the_world();
+        if state.scene.is_play_mode() && !is_editors {
             return Err("Stop Play before saving: the world is the running game's".into());
         }
         if state.scene.is_loading() {
@@ -393,6 +409,9 @@ pub(crate) fn snapshot(
     // stays split: one file there would not be what the next save goes on from.
     if kind == SaveKind::Level || is_own_file {
         snapshot.split = split_files::files_of(&scene.world);
+        if snapshot.split.is_none() {
+            snapshot.file = Some(one_file::of(&scene.world));
+        }
     } else {
         snapshot.copy_of = split_files::files_of(&scene.world);
     }

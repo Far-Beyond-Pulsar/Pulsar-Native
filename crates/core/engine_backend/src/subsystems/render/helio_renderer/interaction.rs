@@ -6,17 +6,20 @@ mod nudge;
 mod pick_query;
 mod picking;
 mod registrations;
+mod snap;
 #[cfg(test)]
 mod tests;
 
 pub use pick_query::{PendingPick, PickQuery, PickedObject};
 pub use registrations::{ViewIconImageRegistration, ViewIconRegistration};
+pub(crate) use snap::subtree;
+pub use snap::{set_surface_snap, set_vertex_snap};
 
 use super::gizmo_geometry::{shapes, Handle};
 use crate::scene::hierarchy_transform::world_transform_of;
 use crate::scene::pick;
 use crate::scene::pivots::{pivot_offset_of, pivot_point};
-use crate::scene::{GizmoType, SceneWorldExt, Transform, TransformValue, Visibility};
+use crate::scene::{GizmoType, SceneWorldExt, Transform, TransformValue};
 use glam::{DVec3, Mat3, Mat4, Vec2, Vec3};
 use math::{
     axis_param, projected_ring_initial_angle, ray_plane_intersection, rotation_matrix,
@@ -229,6 +232,8 @@ pub struct SceneInteraction {
     drag: Option<DragState>,
     /// The objects the drag in progress moves (empty without one).
     drag_targets: Vec<DragTarget>,
+    /// What the drag in progress snaps to (`snap`).
+    snapping: snap::SnapState,
     /// A move of the selection without a cursor (`nudge`).
     nudge: Option<nudge::Nudge>,
     view: View,
@@ -240,6 +245,7 @@ impl Default for SceneInteraction {
             hovered: None,
             drag: None,
             drag_targets: Vec::new(),
+            snapping: snap::SnapState::default(),
             nudge: None,
             view: View::default(),
         }
@@ -308,9 +314,7 @@ impl SceneInteraction {
     /// What of the selection a move acts on, whatever tool is chosen.
     fn selection_targets(&self, world: &World) -> Option<GizmoTargets> {
         let selection = world.selection();
-        let movable = |entity: Entity| {
-            world.is_shown(entity) && world.get::<Visibility>(entity).is_some_and(|v| !v.locked)
-        };
+        let movable = |entity: Entity| nudge::movable(world, entity);
         // A tool mode's handle stands in for its object.
         if let Some(handle) = crate::scene::tool_handle::tool_handle_of(world, &selection) {
             let transform = world_transform_of(world, handle)?;
@@ -509,6 +513,8 @@ impl SceneInteraction {
                 pivot_offset: pivot_offset_of(world, entity),
             })
             .collect();
+        let roots: Vec<Entity> = self.drag_targets.iter().map(|t| t.entity).collect();
+        self.snapping = snap::SnapState::begin(world, &roots, DVec3::from_array(initial.position));
         self.drag = Some(DragState {
             primary: world.selected_entity(),
             handle,

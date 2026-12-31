@@ -6,12 +6,13 @@ use bincode::{Decode, Encode};
 use engine_backend::scene::level_streaming::layers::LayerState;
 use pulsar_scene_model::piloted::{Ask, Stand};
 use pulsar_scenedb::cells::Ack;
+use pulsar_scenedb::stream::FrameKey;
 
 use super::states;
 use crate::logs::Piece;
 
 /// Changed whenever a message or the state layout changes.
-pub(super) const PROTOCOL: u32 = 17;
+pub(super) const PROTOCOL: u32 = 21;
 
 /// Most bytes the arguments of one call may take.
 pub(super) const MAX_CALL: usize = 4096;
@@ -23,20 +24,37 @@ pub(super) struct Call {
     pub net: u32,
     pub function: u16,
     pub args: Vec<u8>,
+    /// Of a player's: the server's tick they were shown when they made it,
+    /// between two of them. What they did, they did to what they saw then
+    /// ([`pulsar_scene_model::past`]).
+    pub seen: Option<f64>,
 }
 
 /// Most asks one datagram carries: a second's.
 const MAX_ASKS: usize = 64;
 
-/// Most objects one datagram says something of in [`Loose::Steers`]: what fits
-/// when each says as much as it may.
+/// Most objects one datagram says something of in [`Loose::Steers`].
 pub(super) const MAX_STEERED: usize = 16;
+
+/// Most bytes of asks in one: what fits.
+pub(super) const MAX_STEERED_BYTES: usize = 960;
+
+/// Most objects one datagram says something of in [`Loose::Answers`]: what fits
+/// when each says as much as it may.
+pub(super) const MAX_ANSWERED: usize = 8;
 
 /// What a player asks of an object of theirs ([`pulsar_scene_model::helm`]).
 #[derive(Clone, Debug, PartialEq, Encode, Decode)]
 pub(super) struct Steered {
     pub net: u32,
     pub asks: Vec<u8>,
+}
+
+/// What the server's plugin says to that ([`pulsar_scene_model::helm`]).
+#[derive(Clone, Debug, PartialEq, Encode, Decode)]
+pub(super) struct Answered {
+    pub net: u32,
+    pub answer: Vec<u8>,
 }
 
 /// What goes in a datagram of its own and is not sent again when it got lost.
@@ -62,6 +80,9 @@ pub(super) enum Loose {
         number: u32,
         steered: Vec<Steered>,
     },
+    /// How objects of the player's go where the server has them, for that
+    /// player.
+    Answers(Vec<Answered>),
     /// A packet of what a player says ([`pulsar_scene_model::talk`]), from
     /// them.
     Say(Vec<u8>),
@@ -286,14 +307,21 @@ pub(super) enum ServerMessage {
         piece: states::Piece,
     },
     Bye,
+    /// From the game to whoever talks to the player, and never sent on: they
+    /// are [`Refused`](Self::Refused), and not let in again.
+    RefusedForGood {
+        reason: String,
+    },
 }
 
 /// A reliable message of a client.
 #[derive(Debug, PartialEq, Encode, Decode)]
 pub(super) enum ClientMessage {
     /// Who plays, signed for this connection (`pulsar_net::player`). The
-    /// first thing it says, and only once.
+    /// first thing it says, and only once. `protocol` comes first in every
+    /// version, for the server to say that it has another one.
     Player {
+        protocol: u32,
         proof: Vec<u8>,
     },
     /// It has loaded the level that began at tick `since`: its player joins
@@ -342,17 +370,20 @@ pub(super) fn decode<T: Decode<()>>(mut bytes: &[u8]) -> impl Iterator<Item = Op
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) struct Report {
     pub ack: Ack,
+    /// What that is relative to ([`super::on::On::key`]).
+    pub frame: FrameKey,
     pub view: [f64; 3],
 }
 
-const REPORT: usize = 4 + 8 + 3 * 8;
+const REPORT: usize = 4 + 8 + 8 + 3 * 8;
 
 impl Report {
     pub fn to_bytes(self) -> [u8; REPORT] {
         let mut bytes = [0; REPORT];
         bytes[..4].copy_from_slice(&self.ack.newest.to_le_bytes());
         bytes[4..12].copy_from_slice(&self.ack.received.to_le_bytes());
-        for (to, value) in bytes[12..].chunks_exact_mut(8).zip(self.view) {
+        bytes[12..20].copy_from_slice(&self.frame.0.to_le_bytes());
+        for (to, value) in bytes[20..].chunks_exact_mut(8).zip(self.view) {
             to.copy_from_slice(&value.to_le_bytes());
         }
         bytes
@@ -370,7 +401,8 @@ impl Report {
                 newest: u32::from_le_bytes([bytes[0], bytes[1], bytes[2], bytes[3]]),
                 received: u64::from_le_bytes(long(4)),
             },
-            view: [12, 20, 28].map(|at| f64::from_le_bytes(long(at))),
+            frame: FrameKey(u64::from_le_bytes(long(12))),
+            view: [20, 28, 36].map(|at| f64::from_le_bytes(long(at))),
         })
     }
 }
@@ -464,10 +496,23 @@ mod tests {
             net: u32::MAX,
             asks: vec![u8::MAX; pulsar_scene_model::helm::MAX_ASK],
         };
-        let sent = encode(&Loose::Steers {
-            number: u32::MAX,
-            steered: vec![steered; MAX_STEERED],
-        });
+        let few = MAX_STEERED_BYTES / pulsar_scene_model::helm::MAX_ASK;
+        let short = Steered {
+            net: u32::MAX,
+            asks: vec![u8::MAX; MAX_STEERED_BYTES / MAX_STEERED],
+        };
+        for steered in [vec![steered; few], vec![short; MAX_STEERED]] {
+            let sent = encode(&Loose::Steers {
+                number: u32::MAX,
+                steered,
+            });
+            assert!(sent.len() <= pulsar_net::game::MAX_STATE);
+        }
+        let answered = Answered {
+            net: u32::MAX,
+            answer: vec![u8::MAX; pulsar_scene_model::helm::MAX_ANSWER],
+        };
+        let sent = encode(&Loose::Answers(vec![answered; MAX_ANSWERED]));
         assert!(sent.len() <= pulsar_net::game::MAX_STATE);
     }
 
@@ -478,9 +523,13 @@ mod tests {
                 newest: 70_000,
                 received: u64::MAX - 5,
             },
+            frame: FrameKey(31),
             view: [1.5, -2.0e9, 0.0],
         };
         assert_eq!(Report::from_bytes(&report.to_bytes()), Some(report));
         assert_eq!(Report::from_bytes(&report.to_bytes()[1..]), None);
     }
 }
+
+#[cfg(test)]
+mod golden;

@@ -472,7 +472,7 @@ fn write_settings(
 }
 
 /// A save that started after `edits` writes ended with `errors`.
-fn settings_saved(
+pub(crate) fn settings_saved(
     screen: &mut SettingsScreen,
     edits: u64,
     errors: Vec<String>,

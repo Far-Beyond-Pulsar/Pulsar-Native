@@ -71,6 +71,16 @@ fn report(left: &Left) -> &str {
     };
     assert!(report.starts_with("Star Fall crash report\n"), "{report}");
     assert!(report.contains("Game version: 4.5.6"), "{report}");
+    assert!(report.contains("Engine: 1.2.3 (abcdef)"), "{report}");
+    let build = report
+        .lines()
+        .find_map(|line| line.strip_prefix("Game build: "))
+        .unwrap();
+    assert!(build.len() >= 16, "{report}");
+    if report.contains("+0x") {
+        let program = format!("crashing_game{}: {build}", std::env::consts::EXE_SUFFIX);
+        assert!(report.lines().any(|line| line == program), "{report}");
+    }
     assert!(report.contains("nothing was sent"), "{report}");
     let home = std::env::home_dir().unwrap();
     assert!(!report.contains(&*home.to_string_lossy()), "{report}");
@@ -135,6 +145,15 @@ fn a_game_that_ends_well_leaves_its_log_alone() {
 }
 
 #[test]
+fn a_job_that_panics_does_not_end_the_game() {
+    let left = play("job", "");
+    assert!(left.output.status.success(), "{:?}", left.output);
+    assert_eq!((left.logs.len(), left.reports.len()), (1, 0));
+    let log = &left.logs[0];
+    assert!(log.contains("A job of the compute pool panicked"), "{log}");
+}
+
+#[test]
 fn a_developer_can_turn_both_off() {
     let left = play("panic", "write_log = false\n");
     assert!(left.logs.is_empty());
@@ -147,4 +166,31 @@ fn a_developer_can_turn_both_off() {
     let left = play("native", "write_log = false\nwrite_reports = false\n");
     assert_eq!((left.logs.len(), left.reports.len()), (0, 0));
     assert!(!left.output.status.success());
+}
+
+/// The copy of the game that tells the player why there is nothing to see.
+#[test]
+#[cfg(target_os = "linux")]
+fn a_game_without_a_graphics_card_says_why_and_what_to_do() {
+    let mut program = std::env::current_exe().unwrap();
+    program.pop();
+    program.pop();
+    program.push("examples");
+    program.push(format!("crashing_game{}", std::env::consts::EXE_SUFFIX));
+    let output = Command::new(&program)
+        .args(["--tell-of-no-gpu", "Star Fall", "Old Card lacks a feature"])
+        // Printed only: no window waits for an answer here.
+        .env_remove("DISPLAY")
+        .env_remove("WAYLAND_DISPLAY")
+        .output()
+        .unwrap();
+    assert!(output.status.success(), "{output:?}");
+    let said = String::from_utf8_lossy(&output.stderr);
+    for part in [
+        "Star Fall",
+        "Old Card lacks a feature",
+        "Install the newest",
+    ] {
+        assert!(said.contains(part), "{part}: {said}");
+    }
 }

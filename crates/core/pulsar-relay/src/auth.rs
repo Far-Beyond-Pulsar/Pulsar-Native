@@ -29,6 +29,22 @@ struct JoinTokenClaims {
     i: u64,
 }
 
+/// A join token whose signature is good. It may be past its time.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct JoinToken {
+    pub session_id: String,
+    pub role: Role,
+    /// Seconds since 1970. 0 for a token that does not say.
+    pub issued_at: u64,
+    pub expires_at: u64,
+}
+
+impl JoinToken {
+    pub fn is_expired(&self, now: u64) -> bool {
+        now > self.expires_at
+    }
+}
+
 pub struct AuthService {
     jwt_encoding_key: EncodingKey,
     jwt_decoding_key: DecodingKey,
@@ -36,12 +52,57 @@ pub struct AuthService {
     server_verifying_key: VerifyingKey,
 }
 
+/// Shorter secrets can be guessed.
+const SHORT_SECRET: usize = 32;
+
+const HOW_TO_SET: &str = "To set one, put the output of `openssl rand -base64 32` in \
+     PULSAR_JWT_SECRET (the same for every relay behind one address) and restart.";
+
+/// Whether `secret` is the example that our deployment files used to have.
+fn is_the_example(secret: &str) -> bool {
+    secret
+        .trim()
+        .eq_ignore_ascii_case("change-this-secret-in-production")
+}
+
+/// The secret to sign with, and what to tell whoever runs the relay. Everybody
+/// knows the example, so with that one, or none, the relay makes its own.
+///
+/// It signs only the sign-in for notifications, which lasts an hour: people
+/// sign in again after it changes. Nobody leaves a session because of it.
+fn signing_secret(configured: &str) -> (String, Option<String>) {
+    let what = if is_the_example(configured) {
+        "The JWT secret is the public example, so it is not used"
+    } else if configured.trim().is_empty() {
+        "No JWT secret is set"
+    } else {
+        let short = configured.len() < SHORT_SECRET;
+        let warning = short.then(|| {
+            format!(
+                "The JWT secret has fewer than {SHORT_SECRET} characters and can be guessed. \
+                 {HOW_TO_SET}"
+            )
+        });
+        return (configured.to_owned(), warning);
+    };
+    let made: [u8; 32] = rand::random();
+    let warning = format!(
+        "{what}. The relay made one that lasts until it stops; people then sign in to \
+         notifications again. {HOW_TO_SET}"
+    );
+    (URL_SAFE_NO_PAD.encode(made), Some(warning))
+}
+
 impl AuthService {
     pub fn new(config: &Config) -> Result<Self> {
+        let (secret, warning) = signing_secret(&config.jwt_secret);
+        if let Some(warning) = warning {
+            tracing::warn!("{warning}");
+        }
         let jwt_encoding_key =
-            EncodingKey::from_secret(config.jwt_secret.as_bytes()).context("Invalid JWT secret")?;
+            EncodingKey::from_secret(secret.as_bytes()).context("Invalid JWT secret")?;
         let jwt_decoding_key =
-            DecodingKey::from_secret(config.jwt_secret.as_bytes()).context("Invalid JWT secret")?;
+            DecodingKey::from_secret(secret.as_bytes()).context("Invalid JWT secret")?;
 
         // Generate or load server Ed25519 keys
         let server_signing_key = if let Some(key_b64) = &config.server_ed25519_key {
@@ -122,6 +183,17 @@ impl AuthService {
         ttl: Duration,
     ) -> Result<String> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
+        self.create_join_token_at(now, session_id, role, ttl)
+    }
+
+    /// [`Self::create_join_token`] at the time `now`.
+    pub(crate) fn create_join_token_at(
+        &self,
+        now: u64,
+        session_id: String,
+        role: Role,
+        ttl: Duration,
+    ) -> Result<String> {
         let exp = now + ttl.as_secs();
 
         let join_data = JoinTokenClaims {
@@ -141,8 +213,18 @@ impl AuthService {
         ))
     }
 
-    /// Verify a session join token
+    /// Verify a session join token, its time included. For a session that people
+    /// may still be in, ask `RendezvousCoordinator::admit`.
     pub fn verify_join_token(&self, token: &str) -> Result<(String, Role)> {
+        let token = self.read_join_token(token)?;
+        if token.is_expired(SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs()) {
+            anyhow::bail!("Join token expired");
+        }
+        Ok((token.session_id, token.role))
+    }
+
+    /// Read a join token this relay signed, whether or not its time is over.
+    pub fn read_join_token(&self, token: &str) -> Result<JoinToken> {
         if let Some((payload_b64, sig_b64)) = token.split_once('.') {
             let payload = URL_SAFE_NO_PAD
                 .decode(payload_b64)
@@ -168,11 +250,12 @@ impl AuthService {
 
             let join_data: JoinTokenClaims = serde_json::from_slice(&payload)?;
 
-            if SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs() > join_data.e {
-                anyhow::bail!("Join token expired");
-            }
-
-            return Ok((join_data.s, join_data.r));
+            return Ok(JoinToken {
+                session_id: join_data.s,
+                role: join_data.r,
+                issued_at: join_data.i,
+                expires_at: join_data.e,
+            });
         }
 
         let token_bytes =
@@ -195,13 +278,7 @@ impl AuthService {
 
         let join_data: serde_json::Value = serde_json::from_slice(payload)?;
 
-        let exp = join_data["exp"].as_u64().context("Missing exp field")?;
-        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-
-        if now > exp {
-            anyhow::bail!("Join token expired");
-        }
-
+        let expires_at = join_data["exp"].as_u64().context("Missing exp field")?;
         let session_id = join_data["session_id"]
             .as_str()
             .context("Missing session_id")?
@@ -209,7 +286,12 @@ impl AuthService {
 
         let role: Role = serde_json::from_value(join_data["role"].clone())?;
 
-        Ok((session_id, role))
+        Ok(JoinToken {
+            session_id,
+            role,
+            issued_at: 0,
+            expires_at,
+        })
     }
 
     /// Sign arbitrary data with server key
@@ -343,5 +425,46 @@ mod tests {
         // Tampered data should fail
         let tampered = b"tampered data";
         assert!(auth.verify_signature(tampered, &signature).is_err());
+    }
+
+    #[test]
+    fn nobody_signs_in_with_the_example_secret() {
+        const EXAMPLE: &str = "change-this-secret-in-production";
+        let with = |secret: &str| {
+            AuthService::new(&Config {
+                jwt_secret: secret.to_owned(),
+                ..Config::default()
+            })
+            .unwrap()
+        };
+        let signed = |secret: &str| {
+            let claims = Claims {
+                sub: "somebody".into(),
+                session_id: "auth".into(),
+                role: Role::Editor,
+                capabilities: Vec::new(),
+                exp: u64::from(u32::MAX),
+                iat: 0,
+                nbf: 0,
+            };
+            let key = EncodingKey::from_secret(secret.as_bytes()).unwrap();
+            encode(&Header::default(), &claims, &key).unwrap()
+        };
+        let upper = EXAMPLE.to_uppercase();
+        for secret in ["", " ", EXAMPLE, upper.as_str(), &format!("{EXAMPLE}\n")] {
+            let auth = with(secret);
+            if !secret.is_empty() {
+                assert!(auth.verify_token(&signed(secret)).is_err(), "{secret:?}");
+            }
+            let (one, warning) = signing_secret(secret);
+            assert_ne!(one, signing_secret(secret).0);
+            assert!(warning.unwrap().contains("PULSAR_JWT_SECRET"));
+        }
+        let own = "q3Yk0v8mQm3m1m0bqk2bq0a8m4o0yJ2f0b7rX1c9d5E=";
+        assert!(with(own).verify_token(&signed(own)).is_ok());
+        assert_eq!(signing_secret(own), (own.to_owned(), None));
+        let (short, warning) = signing_secret("short");
+        assert_eq!(short, "short");
+        assert!(warning.is_some());
     }
 }

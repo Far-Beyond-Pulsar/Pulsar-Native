@@ -11,11 +11,16 @@
 //! else it says nothing. It holds no memory and no folder names, which a
 //! memory dump would.
 //!
+//! [`program`] and [`Stack::modules`] say which build each module is, so that its
+//! symbols can be found among those of all versions.
+//!
 //! What it does not catch: a process that is killed, and on Windows those
 //! failures that skip every handler of the process (`abort`, a damaged heap).
 //!
 //! On other systems (browsers, phones) nothing is caught and stacks are empty.
 
+#[cfg(any(windows, target_os = "linux", target_os = "macos", test))]
+mod build;
 mod stack;
 
 #[cfg(any(target_os = "linux", target_os = "macos"))]
@@ -60,6 +65,22 @@ impl Drop for Crash {
     }
 }
 
+/// A program or library, as a report names it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Module {
+    /// Its file's name, without the folder.
+    pub name: String,
+    /// The id that its linker gave this build, which its debug symbols have
+    /// too. `None` when it was linked without one.
+    pub build: Option<String>,
+}
+
+/// The program that runs. `None` where a stack is empty too.
+#[must_use]
+pub fn program() -> Option<Module> {
+    system::program()
+}
+
 /// The system this runs on and its version, without the computer's name:
 /// `Windows 10.0.26100`.
 #[must_use]
@@ -72,6 +93,14 @@ pub fn system_name() -> String {
 #[must_use]
 pub fn ask(title: &str, question: &str) -> Option<bool> {
     system::ask(title, question)
+}
+
+/// Tell the person at the computer something in a window of the system's own,
+/// and wait until they have read it. False where there is none to show; it is
+/// printed too.
+pub fn tell(title: &str, text: &str) -> bool {
+    eprintln!("{title}\n\n{text}");
+    system::show_message(title, text)
 }
 
 /// Crashes are caught while the program runs: see [`watch`].

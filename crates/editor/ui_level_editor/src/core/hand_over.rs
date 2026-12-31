@@ -17,7 +17,7 @@ use level_files::SplitLevel;
 use parking_lot::{Mutex, RwLock};
 use serde::{Deserialize, Serialize};
 
-use crate::scene_edit::{level_io, split_files, LevelEditorCameraState, ObjectId};
+use crate::scene_edit::{level_io, one_file, split_files, LevelEditorCameraState, ObjectId};
 use crate::ui::save::{snapshot, SaveKind};
 use crate::LevelEditorState;
 
@@ -38,6 +38,9 @@ pub(crate) struct Level {
     /// in one file.
     #[serde(default)]
     known: Option<PathBuf>,
+    /// The same of a level in one file: what its file held.
+    #[serde(default)]
+    pub file: Option<level_files::FileVersion>,
     pub camera: Option<LevelEditorCameraState>,
     pub selection: Vec<ObjectId>,
     /// Objects of a split level that were deleted, but whose files are there:
@@ -113,12 +116,13 @@ pub fn write(folder: &Path) -> Result<(), String> {
             state,
             camera,
             &folder.join(format!("{index}.level")),
+            SaveKind::Copy,
         )?);
     }
     levels.extend(pass_on(&LEFT.lock(), folder)?);
     let list = serde_json::to_vec_pretty(&levels).map_err(|error| error.to_string())?;
     virtual_fs::create_dir_all(folder).map_err(|error| error.to_string())?;
-    virtual_fs::write_file(&folder.join(LIST), &list).map_err(|error| error.to_string())
+    virtual_fs::save_file(&folder.join(LIST), &list).map_err(|error| error.to_string())
 }
 
 /// `None` for an empty level nobody touched. `file` is for its unsaved changes.
@@ -126,6 +130,7 @@ pub(crate) fn write_level(
     state: &Arc<RwLock<LevelEditorState>>,
     camera: Option<LevelEditorCameraState>,
     file: &Path,
+    kind: SaveKind,
 ) -> Result<Option<Level>, String> {
     let (path, unsaved, selection) = {
         let state = state.read();
@@ -139,6 +144,7 @@ pub(crate) fn write_level(
         return Ok(None);
     }
     let mut known = None;
+    let mut known_file = None;
     let mut deleted = Vec::new();
     let mut edits = Vec::new();
     if unsaved {
@@ -148,7 +154,7 @@ pub(crate) fn write_level(
                 virtual_fs::create_dir_all(folder).map_err(|error| error.to_string())?;
             }
             let beside = file.with_extension(format!("{id}.edits"));
-            virtual_fs::write_file(&beside, &bytes).map_err(|error| error.to_string())?;
+            virtual_fs::save_file(&beside, &bytes).map_err(|error| error.to_string())?;
             edits.push((id.to_string(), beside));
         }
         // A save keeps what it does not know of the file it replaces.
@@ -159,9 +165,9 @@ pub(crate) fn write_level(
             if let Some(folder) = file.parent() {
                 virtual_fs::create_dir_all(folder).map_err(|error| error.to_string())?;
             }
-            virtual_fs::write_file(file, saved.as_bytes()).map_err(|error| error.to_string())?;
+            virtual_fs::save_file(file, saved.as_bytes()).map_err(|error| error.to_string())?;
         }
-        let snapshot = snapshot(state, file, camera.clone(), SaveKind::Copy)?;
+        let snapshot = snapshot(state, file, camera.clone(), kind)?;
         let files = snapshot.copy_of.clone();
         let files = files.as_ref().map(split_files::comparison).transpose()?;
         level_io::write_level(snapshot, file)?;
@@ -169,17 +175,23 @@ pub(crate) fn write_level(
             let text = serde_json::to_vec(&files);
             let text = text.map_err(|error| error.to_string())?;
             let beside = file.with_extension("known.json");
-            virtual_fs::write_file(&beside, &text).map_err(|error| error.to_string())?;
+            virtual_fs::save_file(&beside, &text).map_err(|error| error.to_string())?;
             known = Some(beside);
         }
         // After the snapshot: what is deleted in between is then in both, and
         // an object that is in the contents is not deleted.
-        deleted = split_files::deleted(&state.read().scene.world());
+        let state = state.read();
+        let world = state.scene.world();
+        deleted = split_files::deleted(&world);
+        known_file = path
+            .as_deref()
+            .and_then(|path| one_file::known(&one_file::of(&world), path));
     }
     Ok(Some(Level {
         path,
         contents: unsaved.then(|| file.to_owned()),
         known,
+        file: known_file,
         camera,
         selection,
         deleted,
@@ -195,17 +207,17 @@ fn pass_on(levels: &[Level], folder: &Path) -> Result<Vec<Level>, String> {
         if let Some(contents) = level.unsaved()? {
             let file = folder.join(format!("left-{index}.level"));
             virtual_fs::create_dir_all(folder).map_err(|error| error.to_string())?;
-            virtual_fs::write_file(&file, &contents).map_err(|error| error.to_string())?;
+            virtual_fs::save_file(&file, &contents).map_err(|error| error.to_string())?;
             if let Some(known) = &level.known {
                 let beside = file.with_extension("known.json");
                 let known = virtual_fs::read_file(known).map_err(|error| error.to_string())?;
-                virtual_fs::write_file(&beside, &known).map_err(|error| error.to_string())?;
+                virtual_fs::save_file(&beside, &known).map_err(|error| error.to_string())?;
                 level.known = Some(beside);
             }
             for (id, kept) in &mut level.edits {
                 let bytes = virtual_fs::read_file(kept).map_err(|error| error.to_string())?;
                 let beside = file.with_extension(format!("{id}.edits"));
-                virtual_fs::write_file(&beside, &bytes).map_err(|error| error.to_string())?;
+                virtual_fs::save_file(&beside, &bytes).map_err(|error| error.to_string())?;
                 *kept = beside;
             }
             level.contents = Some(file);
@@ -300,13 +312,17 @@ mod tests {
         });
 
         let file = folder.path().join("next/0.level");
-        let clean = write_level(&state, camera.clone(), &file).unwrap().unwrap();
+        let clean = write_level(&state, camera.clone(), &file, SaveKind::Copy)
+            .unwrap()
+            .unwrap();
         assert!(!clean.is_unsaved(), "the file has all of it");
         assert_eq!(clean.unsaved(), Ok(None));
 
         add(&state, "Tower");
         let selected = state.read().scene.selected_objects();
-        let level = write_level(&state, camera, &file).unwrap().unwrap();
+        let level = write_level(&state, camera, &file, SaveKind::Copy)
+            .unwrap()
+            .unwrap();
         assert_eq!(level.selection, selected);
         assert!(state.read().scene.has_unsaved_changes, "nothing was saved");
         assert_eq!(std::fs::read(&path).unwrap(), saved);
@@ -355,7 +371,7 @@ mod tests {
         state.write().scene.has_unsaved_changes = true;
 
         let first = folder.path().join("first");
-        let level = write_level(&state, None, &first.join("0.level")).unwrap();
+        let level = write_level(&state, None, &first.join("0.level"), SaveKind::Copy).unwrap();
         // Another editor in between opens nothing.
         let level = pass_on(&[level.unwrap()], &folder.path().join("second")).unwrap();
         std::fs::remove_dir_all(&first).unwrap();
@@ -397,7 +413,9 @@ mod tests {
         };
         execute_command(&mut state.write(), SceneCommand::RemoveObject { id: tower });
         let file = folder.path().join("next/0.level");
-        let level = write_level(&state, None, &file).unwrap().unwrap();
+        let level = write_level(&state, None, &file, SaveKind::Copy)
+            .unwrap()
+            .unwrap();
 
         let contents = level.unsaved().unwrap().unwrap();
         let mut prepared = level_io::prepare_level_contents_for_hydration(contents, &path).unwrap();
@@ -429,6 +447,7 @@ mod tests {
             path: Some("town.level".into()),
             contents,
             known: None,
+            file: None,
             camera: None,
             selection: vec![],
             deleted: vec![],
@@ -446,7 +465,7 @@ mod tests {
     fn an_empty_level_nobody_touched_is_not_handed_over() {
         let state = Arc::new(RwLock::new(LevelEditorState::new()));
         state.write().scene.has_unsaved_changes = false;
-        let written = write_level(&state, None, Path::new("unused.level"));
+        let written = write_level(&state, None, Path::new("unused.level"), SaveKind::Copy);
         assert_eq!(written, Ok(None));
     }
 }

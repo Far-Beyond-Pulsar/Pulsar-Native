@@ -5,13 +5,18 @@
 //! dragged elsewhere). So a file keeps its name while an editor has it open. A
 //! tab whose editor is not built is replaced by one of the new path. Built code
 //! editor tabs follow by themselves (`pulsar_lsp::EditHost`).
+//!
+//! A file that names what is renamed or moved gets the new path on the disk
+//! (`pulsar_content::MovedReferences`). The level editor follows its files, once
+//! it has no unsaved changes. Any other editor would save the old path again, so
+//! its tab has to be closed before.
 
 use std::path::{Component, Path, PathBuf};
 use std::sync::Arc;
 
 use gpui::{AnyWindowHandle, App, Entity};
 use ui::dock::{all_dock_areas, LazyPanel, PanelView, TabLife, TabPanel};
-use ui_common::file_tabs::FileTabs;
+use ui_common::file_tabs::{save_first, FileTabs};
 
 /// Panels that hear of a rename from the code editor.
 const FOLLOWING: [&str; 2] = ["Script Editor", "Script File"];
@@ -34,11 +39,32 @@ impl Tab {
         let name = self.file.file_name().unwrap_or(self.file.as_os_str());
         name.to_string_lossy().into_owned()
     }
+
+    /// How to close it.
+    fn close(&self, cx: &App) -> &'static str {
+        // The last tab of a group may have no close button.
+        if self.group.read(cx).all_panels().len() == 1 {
+            "open another file, then close its tab"
+        } else {
+            "close its tab"
+        }
+    }
 }
 
-/// Every tab, in every window, that shows `path` or a file in it and does not
-/// follow a rename by itself.
+fn is_class(folder: &Path) -> bool {
+    engine_fs::virtual_fs::is_file(&folder.join("class.json"))
+}
+
+/// Every tab that shows `path` or a file in it and does not follow a rename by
+/// itself.
 fn tabs_in(path: &Path, cx: &App) -> Vec<Tab> {
+    let mut tabs = tabs_where(cx, |file| rest_in(file, path).is_some());
+    tabs.retain(|tab| !(tab.built(cx) && FOLLOWING.contains(&tab.panel.panel_name(cx))));
+    tabs
+}
+
+/// Every tab, in every window, of a file that `shows` is true for.
+fn tabs_where(cx: &App, shows: impl Fn(&Path) -> bool) -> Vec<Tab> {
     let mut tabs = Vec::new();
     for info in all_dock_areas(cx) {
         let Some(area) = info.dock_area.upgrade() else {
@@ -46,15 +72,11 @@ fn tabs_in(path: &Path, cx: &App) -> Vec<Tab> {
         };
         for (_, group) in area.read(cx).tab_panels(cx) {
             for panel in group.read(cx).all_panels() {
-                let built = panel.life(cx) == TabLife::Awake;
-                if built && FOLLOWING.contains(&panel.panel_name(cx)) {
-                    continue;
-                }
                 let Some(file) = panel.panel_file_path(cx) else {
                     continue;
                 };
                 // A panel inside an editor moves with that editor.
-                if rest_in(&file, path).is_none() || panel.dump(cx).owner().is_some() {
+                if !shows(&file) || panel.dump(cx).owner().is_some() {
                     continue;
                 }
                 tabs.push(Tab {
@@ -73,16 +95,34 @@ impl FileTabs for DockTabs {
     fn rename_refused(&self, path: &Path, cx: &App) -> Option<String> {
         let tabs = tabs_in(path, cx);
         let open = tabs.iter().find(|tab| tab.built(cx))?;
-        let name = open.name();
-        // The last tab of a group may have no close button.
-        let first = if open.group.read(cx).all_panels().len() == 1 {
-            "open another file, then "
-        } else {
-            ""
-        };
+        let (name, close) = (open.name(), open.close(cx));
         Some(format!(
-            "{name} is open in an editor: {first}close its tab before renaming or moving it"
+            "{name} is open in an editor: {close} before renaming or moving it"
         ))
+    }
+
+    fn update_refused(&self, users: &[PathBuf], cx: &App) -> Option<String> {
+        // A class's tab shows one of its files, or its folder, and saves them all.
+        let shows = |file: &Path| {
+            let class = file.parent().filter(|folder| is_class(folder));
+            let saved = class.unwrap_or(file);
+            users.iter().any(|user| rest_in(user, saved).is_some())
+        };
+        tabs_where(cx, shows).iter().find_map(|tab| {
+            if !tab.built(cx) {
+                return None;
+            }
+            let name = tab.name();
+            let extension = tab.file.extension().unwrap_or_default();
+            if extension.to_string_lossy().starts_with("level") {
+                return tab.panel.tab_unsaved(cx).then(|| save_first(&name));
+            }
+            let close = tab.close(cx);
+            Some(format!(
+                "{name} uses this and is open in an editor: {close} before you rename or move \
+                 what it uses"
+            ))
+        })
     }
 
     fn renamed(&self, from: &Path, to: &Path, cx: &mut App) {

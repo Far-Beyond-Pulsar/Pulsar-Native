@@ -171,6 +171,7 @@ fn an_object_keeps_its_number_from_zone_to_zone() {
         net,
         function: 0,
         args: Vec::new(),
+        seen: None,
     };
     test.merge.hear_player(asks(1));
     test.merge.hear_player(asks(2));
@@ -579,7 +580,7 @@ impl Test {
     /// the segments of the players' side.
     fn moves_to(&mut self, zone: &mut Grid, position: [f64; 3]) -> Frame {
         // What cannot be sent is seen in what is said.
-        let _ = zone.set(1, &mut None, &lanes_at(position));
+        let _ = zone.set(1, Default::default(), &mut None, &lanes_at(position));
         let news = News {
             placed: zone.publish().1,
             ..News::default()
@@ -730,4 +731,44 @@ fn what_is_the_same_everywhere_is_told_by_every_zone() {
     assert!(!told.anew);
     let bytes: Vec<u8> = told.pieces.into_iter().flat_map(|it| it.bytes).collect();
     assert_eq!(bytes, [1, 2]);
+}
+
+/// Her machine counts the ticks of this gateway, and the zones their slots.
+#[test]
+fn a_zone_hears_which_of_its_moments_a_player_saw() {
+    let mut test = Test::new();
+    // One slot was left out before the last tick.
+    for slot in [100, 101, 103] {
+        test.slot = slot - 1;
+        test.send(News::default(), News::default());
+    }
+    let newest = f64::from(test.merge.tick);
+    let slot = |seen: f64| test.merge.slot_of(A, seen);
+    assert_eq!(slot(newest), Some(103.0));
+    assert_eq!(slot(newest - 0.5), Some(102.0));
+    assert_eq!(slot(newest - 1.75), Some(100.25));
+    assert_eq!(slot(newest + 9.0), Some(103.0));
+    assert_eq!(slot(-1e300), Some(100.0));
+    assert_eq!(slot(f64::NAN), None);
+}
+
+/// The zones' servers count slots by their own clocks. A player's shot is
+/// judged in the numbers of the zone that judges it, or one whose clock is
+/// behind would take what they saw for the future and not look back at all.
+#[test]
+fn a_zone_with_a_clock_behind_hears_its_own_numbers() {
+    let mut test = Test::new();
+    for round in 0..3 {
+        test.now += 50_000;
+        test.slot = 100 + round;
+        test.hear(A, News::default());
+        test.slot = 70 + round;
+        test.hear(B, News::default());
+        // The slots differ, so it waits for more as long as it may.
+        test.now += test.merge.patience;
+        test.published();
+    }
+    let newest = f64::from(test.merge.tick);
+    assert_eq!(test.merge.slot_of(A, newest - 1.0), Some(101.0));
+    assert_eq!(test.merge.slot_of(B, newest - 1.0), Some(71.0));
 }

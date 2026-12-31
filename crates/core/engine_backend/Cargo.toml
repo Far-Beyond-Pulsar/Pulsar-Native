@@ -61,6 +61,8 @@ pulsar_scenedb.workspace = true
 pulsar_scene_model = { workspace = true }
 # Which way is up under a camera.
 pulsar_gravity = { workspace = true }
+# What is solid: a level says there where ground is still to come.
+pulsar_solids = { workspace = true }
 pulsar_class = { workspace = true }
 pulsar_world_registry.workspace = true
 pulsar_component_lifecycle.workspace = true
@@ -125,7 +127,8 @@ render     = ["dep:helio", "dep:helio-core", "dep:helio-presets", "dep:helio-sce
 # The live SceneDB inspector bridge (a shared-memory debug agent). Not part of `render`: only a debugging session needs it.
 scenedb-inspector = ["render", "dep:scenedb-inspector-agent"]
 editor-ui  = ["dep:gpui-ce", "dep:ui"]
-pie        = ["dep:pulsar_pie_abi", "dep:libloading", "dep:pulsar_library_image", "dep:crossbeam-channel", "dep:wgpu"]
+# Loads a game library into the editor to play it. It reaches into the renderer, so it brings `render`.
+pie        = ["render", "dep:pulsar_pie_abi", "dep:libloading", "dep:pulsar_library_image", "dep:crossbeam-channel", "dep:wgpu"]
 # Hot-reload `.wgsl` edits into the running renderer (Helio's
 # `shader-hot-reload`). Helio enables it by default, so this only matters when
 # helio is built with `default-features = false`. Set

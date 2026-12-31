@@ -119,7 +119,9 @@ pub fn read_file_prefix(path: &Path, len: usize) -> Result<Vec<u8>> {
     layer().read_file_prefix(path, len)
 }
 
-/// Overwrite (or create) a file with `content`.
+/// Overwrite (or create) a file with `content`, in place: after a crash or on a
+/// full disk it may be empty or cut. For what can be made again, such as a cache;
+/// [`save_file`] is for what cannot.
 #[track_caller]
 pub fn write_file(path: &Path, content: &[u8]) -> Result<()> {
     editor_task_queue::blocking_call("virtual_fs::write_file");
@@ -142,6 +144,18 @@ pub fn write_file_atomically(path: &Path, content: &[u8]) -> Result<()> {
         events::emit(path.to_path_buf(), FsChangeKind::Modified);
     }
     result
+}
+
+/// Save a file that a person or the project would miss (settings, a class, a
+/// document): at any time it is whole, as it was or with `content`. A provider that
+/// cannot replace a file atomically, as that of a remote project, writes it its own
+/// way.
+#[track_caller]
+pub fn save_file(path: &Path, content: &[u8]) -> Result<()> {
+    if is_remote() || is_cloud_path(path) {
+        return write_file(path, content);
+    }
+    write_file_atomically(path, content)
 }
 
 /// Replace and remove many files, each whole or not at all, and all of it on the

@@ -79,12 +79,14 @@ struct InputPoller {
 
 /// The keyboard state source: `DeviceState::new` panics without an X display
 /// (pure Wayland), so on Linux keys then come from the Wayland bypass instead.
+/// On macOS it panics without the Accessibility permission, so there are no
+/// keys until the person gives it.
 fn open_device_state() -> Option<DeviceState> {
-    #[cfg(any(target_os = "windows", target_os = "macos"))]
+    #[cfg(target_os = "windows")]
     {
         Some(DeviceState::new())
     }
-    #[cfg(not(any(target_os = "windows", target_os = "macos")))]
+    #[cfg(not(target_os = "windows"))]
     {
         DeviceState::checked_new()
     }
@@ -99,7 +101,8 @@ impl InputPoller {
         // before it reads the camera (see `input_latch`).
         let latch = super::input_latch::register_input_thread();
         tracing::debug!("[INPUT-THREAD] 🚀 Dedicated RAW INPUT processing thread started");
-        let device_state = open_device_state();
+        #[cfg_attr(not(target_os = "macos"), expect(unused_mut))]
+        let mut device_state = open_device_state();
         let mut was_capturing = false;
 
         loop {
@@ -148,6 +151,12 @@ impl InputPoller {
             // (stale) mouse delta and avoid a jump on the first pan/rotate frame.
             let just_activated = !was_capturing;
             was_capturing = true;
+
+            // The permission may have been given since the last look.
+            #[cfg(target_os = "macos")]
+            if just_activated && device_state.is_none() {
+                device_state = open_device_state();
+            }
 
             self.poll_keyboard(is_rotating, device_state.as_ref());
             self.poll_mouse(is_rotating, is_panning, just_activated);
@@ -228,6 +237,11 @@ impl InputPoller {
         } else {
             Vec::new()
         };
+        self.apply_camera_keys(&keys);
+    }
+
+    /// Write the movement the held `keys` ask for.
+    fn apply_camera_keys(&self, keys: &[Keycode]) {
         let forward = if keys.contains(&Keycode::W) {
             1
         } else if keys.contains(&Keycode::S) {
@@ -255,6 +269,11 @@ impl InputPoller {
         // Shift is the speed boost modifier (no longer doubles as descend).
         let boost = keys.contains(&Keycode::LShift) || keys.contains(&Keycode::RShift);
 
+        // Flying with a still pointer is a use of the capture too.
+        if forward != 0 || right != 0 || up != 0 {
+            self.note_right_drag();
+        }
+
         self.input_state.set_forward(forward);
         self.input_state.set_right(right);
         self.input_state.set_up(up);
@@ -274,8 +293,8 @@ impl InputPoller {
         }
     }
 
-    /// Mark a right-button capture as a drag, so its release does not open
-    /// the context menu.
+    /// Mark a right-button capture as used (a drag, or flying), so its release
+    /// does not open the context menu.
     fn note_right_drag(&self) {
         if self.mouse_right_captured.load(Ordering::Acquire) {
             self.right_mouse_dragged.store(true, Ordering::Release);
@@ -459,5 +478,38 @@ impl ViewportPanel {
             )
             .expect("failed to start the viewport input thread"),
         );
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    // Not `super::*`: a `gpui` glob would shadow the built-in `#[test]`.
+    use super::{InputPoller, InputState, Keycode};
+    use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
+    use std::sync::Arc;
+
+    fn poller() -> InputPoller {
+        InputPoller {
+            input_state: Arc::new(InputState::new()),
+            camera_input: None,
+            mouse_right_captured: Arc::new(AtomicBool::new(true)),
+            mouse_middle_captured: Arc::new(AtomicBool::new(false)),
+            right_mouse_dragged: Arc::new(AtomicBool::new(false)),
+            locked_cursor_screen_x: Arc::new(AtomicI32::new(i32::MIN)),
+            locked_cursor_screen_y: Arc::new(AtomicI32::new(i32::MIN)),
+        }
+    }
+
+    /// The context menu opens on a right release only if this stays unset.
+    #[test]
+    fn flying_without_moving_the_pointer_uses_the_right_click() {
+        let poller = poller();
+        poller.apply_camera_keys(&[]);
+        poller.apply_camera_keys(&[Keycode::LShift]);
+        assert!(!poller.right_mouse_dragged.load(Ordering::Acquire));
+
+        poller.apply_camera_keys(&[Keycode::W]);
+        poller.apply_camera_keys(&[]);
+        assert!(poller.right_mouse_dragged.load(Ordering::Acquire));
     }
 }

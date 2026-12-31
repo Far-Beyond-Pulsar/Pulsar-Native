@@ -44,6 +44,13 @@ impl std::fmt::Display for SettingsError {
     }
 }
 
+impl SettingsError {
+    /// The line of the error, from 1.
+    pub fn line(&self) -> usize {
+        self.0.line().max(1)
+    }
+}
+
 /// Which script limits and checks apply.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -85,6 +92,11 @@ pub struct ProjectSettings {
     /// Display name (window title fallback).
     #[serde(skip_serializing_if = "String::is_empty")]
     pub name: String,
+    /// Written by the packager only: the name that earlier packages of the
+    /// project may have had, when it differs from [`Self::name`]. The player's
+    /// saves from then are in a folder of that name.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub earlier_name: String,
     /// The level loaded at startup, content-relative (`scenes/main.level`).
     /// Absent means "the default level files"; the empty string means
     /// explicitly none ([`Self::startup_choice`]). The two are different and
@@ -108,6 +120,17 @@ pub struct ProjectSettings {
     /// file of every package ships, so a script can name any of them.
     #[serde(skip_serializing_if = "std::ops::Not::not")]
     pub only_used_package_files: bool,
+    /// Whether a game with a picture covers a level that is on its way with a
+    /// loading screen, and waits for the level's assets before it plays.
+    /// Absent means it does ([`Self::shows_loading_screen`]).
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub loading_screen: Option<bool>,
+    /// Files that a packaged game ships although nothing the packager can read
+    /// names them: those a script finds by a name it puts together as the game
+    /// runs, or that Rust code names. Each is the project path of a file or a
+    /// folder, or a pattern (`assets/doors/door_*.png`, `assets/ui/**`).
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub always_include: Vec<String>,
     pub profile: BuildProfile,
     pub window: WindowSettings,
     pub simulation: SimulationSettings,
@@ -144,6 +167,11 @@ impl ProjectSettings {
             .as_deref()
             .map(str::trim)
             .filter(|class| !class.is_empty())
+    }
+
+    /// What `loading_screen` says.
+    pub fn shows_loading_screen(&self) -> bool {
+        self.loading_screen.unwrap_or(true)
     }
 
     /// The window title: `window.title`, else `name`, else `fallback`.
@@ -248,6 +276,9 @@ pub struct WindowSettings {
     pub resizable: bool,
     /// How the window's frames reach the display.
     pub present_mode: PresentModeSetting,
+    /// Send an HDR display HDR. A display without it gets the SDR picture, and
+    /// a player can choose otherwise (`graphics::set_hdr`).
+    pub hdr_output: bool,
 }
 
 impl Default for WindowSettings {
@@ -259,6 +290,7 @@ impl Default for WindowSettings {
             fullscreen: false,
             resizable: true,
             present_mode: PresentModeSetting::default(),
+            hdr_output: false,
         }
     }
 }
@@ -412,6 +444,7 @@ mod tests {
     {
         let defaults = ProjectSettings::from_json(b"{}").unwrap();
         assert_eq!(defaults.window.present_mode, PresentModeSetting::Fifo);
+        assert!(!defaults.window.hdr_output);
         assert!(defaults.simulation.late_look);
         let set = ProjectSettings::from_json(
             br#"{ "window": { "present_mode": "mailbox" }, "simulation": { "late_look": false } }"#,

@@ -72,6 +72,8 @@ pub enum WorldCommand {
     SetPlayerSpawnPoint { player: i64, position: [f64; 3] },
     /// The match is over (`game::end_match`).
     EndMatch { won: bool },
+    /// The match moves to another phase (`game::set_match_phase`).
+    SetMatchPhase { phase: String },
     /// A request to the host (a level load, the input mode, quitting): the
     /// `game::` natives. The driver keeps it for the tick loop
     /// (`ScriptDriver::take_host_requests`).

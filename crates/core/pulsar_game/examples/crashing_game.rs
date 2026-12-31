@@ -6,6 +6,7 @@ use pulsar_game::prelude::TickLoop;
 fn main() {
     let log = pulsar_game::log::start();
     pulsar_game::standalone::set_game_version("4.5.6");
+    pulsar_game::standalone::set_engine_version("1.2.3 (abcdef)");
     let code = pulsar_game::standalone::run(setup);
     drop(log);
     std::process::exit(code);
@@ -23,6 +24,17 @@ fn setup(_game: &mut TickLoop) -> Result<(), String> {
             .join()
             .unwrap_or_else(|panic| std::panic::resume_unwind(panic)),
         "caught" => drop(std::panic::catch_unwind(|| panic!("nothing much"))),
+        "job" => {
+            let (send, lost) = std::sync::mpsc::channel::<()>();
+            rayon::spawn(move || {
+                let _send = send;
+                panic!("a wheel of the job came off");
+            });
+            assert!(lost.recv().is_err());
+            let (send, done) = std::sync::mpsc::channel();
+            rayon::spawn(move || send.send(()).unwrap());
+            done.recv().map_err(|error| error.to_string())?;
+        }
         "error" => return Err("there are no wheels".to_owned()),
         "native" => bad_read(std::hint::black_box(16)),
         _ => {}

@@ -21,8 +21,10 @@
 #[cfg(not(target_arch = "wasm32"))]
 use crate::threads::ThreadGuard;
 use crate::threads::{self, ThreadRole, ThreadSpec};
+use std::any::Any;
 #[cfg(not(target_arch = "wasm32"))]
 use std::cell::RefCell;
+use std::panic::{catch_unwind, AssertUnwindSafe, Location};
 use std::sync::OnceLock;
 
 /// Pool name shown for rayon workers.
@@ -37,10 +39,16 @@ pub const BACKGROUND_POOL: &str = "rayon-background";
 /// rayon (the first `par_iter` would otherwise create the default pool, whose
 /// threads we cannot see). `threads: None` keeps rayon's default width.
 ///
+/// A job of `rayon::spawn` that panics is reported
+/// ([`report_survived_panic`](crate::report_survived_panic)) and the process
+/// goes on; rayon's own pool would abort it. What the job owned is dropped, so
+/// a receiver of its result learns that none will come.
+///
 /// Fails if the global pool already exists.
 pub fn install_rayon_global(threads: Option<usize>) -> Result<(), String> {
     let mut builder = rayon::ThreadPoolBuilder::new()
         .thread_name(|index| format!("rayon-{index}"))
+        .panic_handler(|payload| job_panicked("A job of the compute pool", &*payload))
         .spawn_handler(|thread| start_worker(thread, RAYON_POOL, "rayon global pool"));
     if let Some(threads) = threads {
         builder = builder.num_threads(threads);
@@ -50,6 +58,29 @@ pub fn install_rayon_global(threads: Option<usize>) -> Result<(), String> {
         .map_err(|error| format!("rayon's global pool was already created: {error}"))
 }
 
+/// Where a detached job was started, and by which task: a panic reported
+/// later, on a pool's thread, still names both.
+#[track_caller]
+fn started_from() -> String {
+    let from = Location::caller();
+    match crate::current() {
+        Some(task) => format!("{from} (task {})", task.id().0),
+        None => from.to_string(),
+    }
+}
+
+/// `rayon::spawn` on the compute pool, for a job no task waits on: a panic
+/// in it is reported with where it was started and by which task.
+#[track_caller]
+pub fn spawn_compute(work: impl FnOnce() + Send + 'static) {
+    let from = started_from();
+    rayon::spawn(move || {
+        if let Err(payload) = catch_unwind(AssertUnwindSafe(work)) {
+            job_panicked(&format!("The compute job of {from}"), &*payload);
+        }
+    });
+}
+
 /// Run long parallel work that no frame waits for (building a navmesh while
 /// the game plays), on a pool of its own with half of the cores, whose threads
 /// let all others go first. Every `par_iter` inside `work` runs there too.
@@ -57,19 +88,38 @@ pub fn install_rayon_global(threads: Option<usize>) -> Result<(), String> {
 /// A frame waits for each `par_iter` of its own, and rayon's workers finish
 /// what they are at first: work of many milliseconds given to the global
 /// pool holds up every frame until it is done.
+///
+/// A panic in `work` is reported, with where it was started and by which task,
+/// and ends nothing
+/// but `work`. It drops what it owned: whoever waits for a result has to take
+/// a channel that closed for a job that failed.
+#[track_caller]
 pub fn spawn_background(work: impl FnOnce() + Send + 'static) {
     static POOL: OnceLock<rayon::ThreadPool> = OnceLock::new();
+    let from = started_from();
     POOL.get_or_init(|| {
         let cores = std::thread::available_parallelism().map_or(1, usize::from);
         rayon::ThreadPoolBuilder::new()
             .num_threads((cores / 2).max(1))
             .thread_name(|index| format!("{BACKGROUND_POOL}-{index}"))
             .start_handler(|_| helio_tasks::let_others_go_first())
+            .panic_handler(|payload| job_panicked("A background job", &*payload))
             .spawn_handler(|thread| start_worker(thread, BACKGROUND_POOL, "background work"))
             .build()
             .expect("the machine starts threads")
     })
-    .spawn(work);
+    .spawn(move || {
+        if let Err(payload) = catch_unwind(AssertUnwindSafe(work)) {
+            job_panicked(&format!("The background job of {from}"), &*payload);
+        }
+    });
+}
+
+fn job_panicked(job: &str, payload: &(dyn Any + Send)) {
+    let message = crate::panic_message(payload);
+    // A report names it in one line; the whole of it is in the log.
+    let message = message.lines().next().unwrap_or_default();
+    crate::report_survived_panic(&format!("{job} panicked and was given up: {message}"));
 }
 
 /// Start a rayon worker as a registered thread.

@@ -8,11 +8,12 @@ use dashmap::DashMap;
 use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
-use tracing::{info, warn};
+use tracing::info;
 use uuid::Uuid;
 
 use crate::config::Config;
 use crate::metrics::METRICS;
+use crate::rendezvous::RendezvousCoordinator;
 use pulsar_multiplayer_core::session::Role;
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -222,10 +223,21 @@ impl SessionStore {
         self.sessions.len()
     }
 
-    /// Garbage collect expired sessions
-    pub async fn garbage_collect(&self) -> Result<usize> {
+    /// Whether there are as many sessions as the configuration allows.
+    pub fn is_full(&self) -> bool {
+        self.session_count() >= self.config.max_sessions
+    }
+
+    /// Garbage collect expired sessions. One that somebody is in lasts.
+    pub async fn garbage_collect(&self, in_use: impl Fn(&str) -> bool) -> Result<usize> {
         let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
         let mut removed = 0;
+
+        for mut entry in self.sessions.iter_mut() {
+            if in_use(entry.key()) {
+                entry.expires_at = now + self.config.session_ttl.as_secs();
+            }
+        }
 
         let expired_sessions: Vec<String> = self
             .sessions
@@ -245,60 +257,21 @@ impl SessionStore {
 
         Ok(removed)
     }
-
-    /// Remove stale participants (haven't sent heartbeat in a while)
-    pub async fn remove_stale_participants(&self, timeout: Duration) -> Result<usize> {
-        let now = SystemTime::now().duration_since(UNIX_EPOCH)?.as_secs();
-        let timeout_secs = timeout.as_secs();
-        let mut removed = 0;
-
-        for mut session in self.sessions.iter_mut() {
-            let stale_peers: Vec<String> = session
-                .participants
-                .iter()
-                .filter(|p| now - p.last_seen > timeout_secs)
-                .map(|p| p.peer_id.clone())
-                .collect();
-
-            for peer_id in stale_peers {
-                session.participants.retain(|p| p.peer_id != peer_id);
-                removed += 1;
-
-                warn!(
-                    session_id = %session.id,
-                    peer_id = %peer_id,
-                    "⚠️  Removed stale participant (timeout)"
-                );
-            }
-        }
-
-        if removed > 0 {
-            info!(
-                removed = removed,
-                "🧹 Removed {} stale participants", removed
-            );
-        }
-
-        Ok(removed)
-    }
 }
 
 /// Background garbage collector loop
-pub async fn garbage_collector_loop(store: Arc<SessionStore>, interval: Duration) {
+pub async fn garbage_collector_loop(
+    store: Arc<SessionStore>,
+    rendezvous: Arc<RendezvousCoordinator>,
+    interval: Duration,
+) {
     let mut ticker = tokio::time::interval(interval);
 
     loop {
         ticker.tick().await;
 
-        if let Err(e) = store.garbage_collect().await {
+        if let Err(e) = store.garbage_collect(|id| rendezvous.is_in_use(id)).await {
             tracing::error!(error = %e, "Error during garbage collection");
-        }
-
-        if let Err(e) = store
-            .remove_stale_participants(Duration::from_secs(300))
-            .await
-        {
-            tracing::error!(error = %e, "Error removing stale participants");
         }
     }
 }
@@ -343,7 +316,12 @@ mod tests {
         // Wait for expiration
         tokio::time::sleep(Duration::from_secs(2)).await;
 
-        let removed = store.garbage_collect().await.unwrap();
+        let removed = store.garbage_collect(|_| true).await.unwrap();
+        assert_eq!(removed, 0, "somebody is in it");
+        assert_eq!(store.garbage_collect(|_| false).await.unwrap(), 0);
+
+        tokio::time::sleep(Duration::from_secs(2)).await;
+        let removed = store.garbage_collect(|_| false).await.unwrap();
         assert_eq!(removed, 1);
         assert_eq!(store.session_count(), 0);
     }
