@@ -14800,6 +14800,7 @@ dependencies = [
  "tracing-subscriber",
  "uuid",
  "webpki-roots",
+ "wiremock",
 ]
 
 [[package]]
