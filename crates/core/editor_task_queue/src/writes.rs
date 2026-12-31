@@ -206,27 +206,44 @@ pub fn wait_timeout(limit: Duration) -> bool {
 /// and the copies that read or write it. A copy of something else is not
 /// waited for.
 pub fn wait_for(path: &Path) {
-    wait_for_all_of(&[path.to_path_buf()]);
+    wait_for_all_of(&[path.to_path_buf()], None);
+}
+
+/// [`wait_for`], giving up after `limit`: false when something that a reader of
+/// `path` must see was still being written. For a thread that others wait for,
+/// which a disk that does not answer must not hold for good.
+pub fn wait_for_timeout(path: &Path, limit: Duration) -> bool {
+    wait_for_all_of(&[path.to_path_buf()], Some(Instant::now() + limit))
 }
 
 /// Block until the saves asked for so far are done, and no copy: for a thread
 /// that reads or writes what no copy touches.
 pub fn wait_for_saves() {
-    wait_for_all_of(&[]);
+    wait_for_all_of(&[], None);
 }
 
-fn wait_for_all_of(paths: &[PathBuf]) {
+/// False when it gave up at `deadline`.
+fn wait_for_all_of(paths: &[PathBuf], deadline: Option<Instant>) -> bool {
     let mut state = STATE.lock();
     let saves = state.saves_asked;
     let copies = state.next_copy;
-    while state.saves_done < saves
-        || state
-            .copying
-            .iter()
-            .any(|(id, busy)| *id < copies && overlap(busy, paths))
-    {
-        DONE.wait(&mut state);
+    let is_waiting = |state: &State| {
+        state.saves_done < saves
+            || state
+                .copying
+                .iter()
+                .any(|(id, busy)| *id < copies && overlap(busy, paths))
+    };
+    while is_waiting(&state) {
+        match deadline {
+            None => DONE.wait(&mut state),
+            Some(deadline) if DONE.wait_until(&mut state, deadline).timed_out() => {
+                return !is_waiting(&state);
+            }
+            Some(_) => {}
+        }
     }
+    true
 }
 
 #[cfg(test)]
@@ -242,7 +259,15 @@ mod tests {
             let _ = gate.recv_timeout(Duration::from_secs(10));
         });
         assert!(!wait_timeout(Duration::from_millis(50)));
+        assert!(!wait_for_timeout(
+            Path::new("held/file"),
+            Duration::from_millis(50)
+        ));
         open.send(()).unwrap();
+        assert!(wait_for_timeout(
+            Path::new("held/file"),
+            Duration::from_secs(10)
+        ));
         assert!(wait_timeout(Duration::from_secs(10)));
     }
 

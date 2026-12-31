@@ -13,11 +13,14 @@
 //!   of every render runtime.
 //! - `inspect`: the tools that describe the editor itself (tasks, threads,
 //!   problems, plugins and why one did not load).
+//! - `asset_tools`: `asset_*`, which read, check and write the asset files of
+//!   every plugin that registers a `plugin_editor_api::AssetFormat`.
 //!
 //! Tools of the build, the log and the level editor are registered by the crates
 //! that own those systems.
 
 mod ai_tools;
+mod asset_tools;
 mod inspect;
 mod lifecycle;
 mod performance;

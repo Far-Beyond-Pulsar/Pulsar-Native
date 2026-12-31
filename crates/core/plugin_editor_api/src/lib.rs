@@ -40,6 +40,7 @@
 //! | [`statusbar`] | Statusbar button definitions |
 //! | [`actions`] | `OpenAsset` action |
 //! | [`asset_events`] | `AssetUpdated`: publish / subscribe to asset changes by kind |
+//! | [`asset_format`] | `AssetFormat`: a file type that an assistant can read, check and write |
 //! | [`ai`] | `AiToolDefinition`, `FsContext` |
 //! | [`components`] | `ComponentDefinition`, `EditorPluginComponents` |
 //! | [`traits`] | `ProjectTraits`: query the project trait database (roles, implementers) |
@@ -91,6 +92,9 @@ pub mod actions;
 #[cfg(feature = "editor")]
 pub mod ai;
 pub mod asset_events;
+/// The file types whose files an assistant can read, check and write.
+#[cfg(feature = "editor")]
+pub mod asset_format;
 #[cfg(feature = "editor")]
 pub mod asset_payload;
 /// Plugin-owned settings of assets, offered on a selection.
@@ -147,6 +151,8 @@ pub use actions::*;
 #[cfg(feature = "editor")]
 pub use ai::*;
 pub use asset_events::*;
+#[cfg(feature = "editor")]
+pub use asset_format::*;
 #[cfg(feature = "editor")]
 pub use asset_payload::*;
 #[cfg(feature = "editor")]
