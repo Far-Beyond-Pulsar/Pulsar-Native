@@ -1135,6 +1135,8 @@ linkme = "0.3"
 tracing-subscriber = "0.3.23"
 # Tests with random inputs.
 proptest = "1"
+# Tests that compare generated text.
+insta = "1"
 rand = "0.10"
 core-foundation-sys = "0.8"
 libloading = "0.9"
