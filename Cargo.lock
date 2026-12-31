@@ -22066,6 +22066,7 @@ dependencies = [
  "pulsar_events",
  "pulsar_findings",
  "pulsar_game",
+ "pulsar_install_layout",
  "pulsar_language",
  "pulsar_mcp",
  "pulsar_net",
