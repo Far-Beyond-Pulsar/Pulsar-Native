@@ -21693,7 +21693,6 @@ dependencies = [
  "engine_fs",
  "engine_state",
  "gpui-ce",
- "helio_component",
  "image",
  "level_files",
  "open",

@@ -13,7 +13,7 @@ use std::any::Any;
 use std::sync::{Arc, Mutex};
 
 use gpui::{prelude::*, AnyElement, App, SharedString, WeakEntity, Window};
-pub use helio_component::components::reflected_list::ReflectedListItem;
+pub use pulsar_world_registry::reflected_list::ReflectedListItem;
 use pulsar_reflection::{
     BoundPropertyEditor, EngineClass, PropertyEditorArgs, PropertyEditorFactory, PropertyMetadata,
     PropertyWriteBack, VirtualRows,
