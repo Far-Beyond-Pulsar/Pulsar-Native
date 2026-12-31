@@ -1,0 +1,1 @@
+wait:45 cam:0,1.9,4.6,0,-0.052 wait:3 view:62 wait:30 shot:reference view:0 wait:3 bake:Preview:preview bake:Medium:medium bake:High:high status save

@@ -1,0 +1,1 @@
+wait:60 mem:before shot:before bake:Medium:medium mem:after status save

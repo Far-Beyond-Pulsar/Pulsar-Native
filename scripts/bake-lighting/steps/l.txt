@@ -1,0 +1,1 @@
+wait:45 cam:0,1.9,4.6,0,-0.052 wait:3 view:62 wait:30 shot:reference view:0 wait:3 bake:Preview:preview bake:Medium:medium bake:High:high cam:1.2,1.9,-3.2,1.5708,0 wait:4 shot:high-join view:62 wait:20 shot:reference-join view:0 cam:0,1.9,4.6,0,-0.052 wait:2 status save
