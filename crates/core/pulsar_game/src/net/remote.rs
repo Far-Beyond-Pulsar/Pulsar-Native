@@ -11,6 +11,7 @@ use pulsar_scene_model::piloted::Ask;
 use pulsar_scenedb::cells::{Ack, Mirror, Said};
 use pulsar_state_sync::Schema;
 
+use super::failure::FailureKind;
 use super::fields;
 use super::frames;
 use super::protocol::{
@@ -67,7 +68,7 @@ pub(super) struct Remote {
     key: Arc<PlayerKey>,
     joined: Option<Joined>,
     /// Why the server is gone, the first thing that said so.
-    gone: Option<String>,
+    gone: Option<(FailureKind, String)>,
     inbox: VecDeque<ServerMessage>,
     /// The newest the server said of how the player's character stands.
     stood: Option<Stood>,
@@ -117,13 +118,19 @@ impl Remote {
     }
 
     pub fn gone(&self) -> Option<&str> {
-        self.gone.as_deref()
+        self.gone.as_ref().map(|(_, why)| why.as_str())
+    }
+
+    /// What kind of thing [`Self::gone`] is.
+    pub fn gone_kind(&self) -> Option<FailureKind> {
+        self.gone.as_ref().map(|(kind, _)| *kind)
     }
 
     /// It cannot be reached, and why, unless it answered already.
     pub fn give_up(&mut self, why: &str) {
         if self.joined.is_none() {
-            self.gone.get_or_insert_with(|| why.to_owned());
+            self.gone
+                .get_or_insert_with(|| (FailureKind::Service, why.to_owned()));
         }
     }
 
@@ -242,11 +249,14 @@ impl Remote {
                 }
                 Event::Disconnected(_) => {
                     tracing::warn!("Lost the server");
-                    let why = match self.joined {
-                        Some(_) => "Lost the server",
-                        None => "The server did not answer (check the address and password)",
+                    let (kind, why) = match self.joined {
+                        Some(_) => (FailureKind::Lost, "Lost the server"),
+                        None => (
+                            FailureKind::NoAnswer,
+                            "The server did not answer (check the address and password)",
+                        ),
                     };
-                    self.gone.get_or_insert_with(|| why.to_owned());
+                    self.gone.get_or_insert_with(|| (kind, why.to_owned()));
                     self.joined = None;
                 }
                 Event::Message(HOST, bytes) => {
@@ -298,8 +308,10 @@ impl Remote {
                 let layout = layout.filter(|layout| layout.fingerprint() == *fingerprint);
                 let Some(layout) = layout.filter(|_| *protocol == PROTOCOL) else {
                     tracing::error!(protocol, "The server runs another version");
-                    self.gone
-                        .get_or_insert_with(|| "The server runs another version".to_owned());
+                    self.gone.get_or_insert_with(|| {
+                        let why = "The server runs another version";
+                        (FailureKind::Version, why.to_owned())
+                    });
                     self.close(now);
                     return;
                 };
@@ -314,11 +326,14 @@ impl Remote {
                 });
             }
             ServerMessage::Refused { reason } => {
-                self.gone.get_or_insert_with(|| reason.clone());
+                self.gone
+                    .get_or_insert_with(|| (FailureKind::of_refusal(reason), reason.clone()));
             }
             ServerMessage::Bye => {
-                self.gone
-                    .get_or_insert_with(|| "The server closed the session".to_owned());
+                self.gone.get_or_insert_with(|| {
+                    let why = "The server closed the session";
+                    (FailureKind::Closed, why.to_owned())
+                });
             }
             ServerMessage::Level { tick, .. } => {
                 if let Some(joined) = &mut self.joined {
