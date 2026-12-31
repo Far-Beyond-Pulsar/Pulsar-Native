@@ -687,6 +687,44 @@ fn asks_for(file: &package_manager::ExternalListing) -> String {
     )
 }
 
+/// Which files a review is of, and what is new since the person last allowed
+/// the package.
+fn origin_of(review: &pulsar_project::package_plugins::Review) -> String {
+    use std::fmt::Write;
+    let mut out = String::new();
+    let _ = writeln!(
+        out,
+        "  from {} at commit {}\n  read it: {}",
+        review.origin.github,
+        review.origin.commit,
+        review.origin.page()
+    );
+    if let Some(before) = &review.before {
+        let _ = writeln!(
+            out,
+            "  you last allowed version {} on this machine",
+            before.version
+        );
+        if let Some(repository) = review.moved_from() {
+            let _ = writeln!(
+                out,
+                "  warning: its files came from {repository} then, and come from {} now",
+                review.origin.github
+            );
+        }
+        if let Some(page) = review.comparison() {
+            let _ = writeln!(out, "  what changed since: {page}");
+        }
+        for line in review.new_crates() {
+            let _ = writeln!(out, "  new since then: {line}");
+        }
+    }
+    out.push_str(
+        "  Pulsar checked that these are the files of that commit, not what the code does\n",
+    );
+    out
+}
+
 /// Print what the plugins of package `id` compile, and allow it when `yes`.
 fn allow_package(
     root: &std::path::Path,
@@ -705,6 +743,7 @@ fn allow_package(
         }
     };
     println!("{} {} has native code:", review.package, review.version);
+    print!("{}", origin_of(&review));
     for (plugin, name) in &review.plugins {
         println!("  plugin {plugin} ({})", plain(name));
     }
@@ -918,6 +957,29 @@ mod tests {
         let code = allow_package(&f.project, &f.sdk(), &f.trust, "acme.talk", true, false);
         assert_eq!(code, 0);
         assert!(allowed());
+
+        // The next version says what it is compared with.
+        let review = || {
+            let review = pulsar_project::package_plugins::review;
+            review(&f.project, &f.sdk(), &f.trust, "acme.talk").unwrap()
+        };
+        let first = review().origin.commit;
+        f.release("1.0.1", "// changed");
+        f.with(|ctx, root| package_manager::update(ctx, root, None))
+            .unwrap();
+        let next = review();
+        let text = origin_of(&next);
+        let second = &next.origin.commit;
+        for expected in [
+            format!("from acme/talk at commit {second}\n"),
+            "you last allowed version 1.0.0 on this machine\n".to_owned(),
+            format!("https://github.com/acme/talk/compare/{first}...{second}\n"),
+        ] {
+            assert!(text.contains(&expected), "{expected}\n{text}");
+        }
+        assert!(!text.contains("warning"), "{text}");
+        assert!(!allowed(), "changed code asks again");
+        f.trust.allow_package(&f.project, &next).unwrap();
 
         let take_back = || disallow_package(&f.project, &f.sdk(), &f.trust, "acme.talk");
         assert_eq!(take_back(), 0);
