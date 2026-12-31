@@ -1,7 +1,7 @@
 //! What is outside a zone.
 
 use std::cell::OnceCell;
-use std::collections::{BTreeMap, HashMap, HashSet};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
 use engine_backend::scene::hierarchy_transform::world_transform_of;
 use engine_backend::scene::{is_one_servers, SceneWorldExt};
@@ -46,6 +46,10 @@ pub(super) struct Look<'w> {
     pub seen: HashSet<Entity>,
     /// For what goes with this cut.
     pub room: usize,
+    /// Zones that nothing goes to now, for too much waits there.
+    pub full: BTreeSet<Zone>,
+    /// Something is outside and stays, because of that.
+    pub held_back: bool,
 }
 
 impl<'w> Look<'w> {
@@ -67,6 +71,8 @@ impl<'w> Look<'w> {
             going: BTreeMap::new(),
             seen: HashSet::new(),
             room: AT_ONCE,
+            full: zoned.moves.full(),
+            held_back: false,
         }
     }
 
@@ -120,6 +126,14 @@ impl<'w> Look<'w> {
             return self.zoned.is_bare().then_some(FIRST);
         }
         self.grounds.elsewhere(object, *me, EDGE)
+    }
+
+    /// The zone that `object` is to go to now.
+    fn goes_to(&mut self, object: Entity) -> Option<Zone> {
+        let zone = self.elsewhere(object)?;
+        let is_full = self.full.contains(&zone);
+        self.held_back |= is_full;
+        (!is_full).then_some(zone)
     }
 
     /// What `object` goes with.
@@ -194,7 +208,7 @@ impl<'w> Look<'w> {
         if self.room == 0 && !self.seen.contains(&top) {
             return;
         }
-        if let Some(zone) = self.elsewhere(top) {
+        if let Some(zone) = self.goes_to(top) {
             self.room = self.room.saturating_sub(OF_A_PLAYER);
             self.going.entry(zone).or_default().players.push(player);
             self.look_at(top);
@@ -224,7 +238,7 @@ impl<'w> Look<'w> {
         if !self.seen.insert(lead) {
             return;
         }
-        let Some(zone) = self.elsewhere(lead) else {
+        let Some(zone) = self.goes_to(lead) else {
             return;
         };
         // All that is in it goes with the same cut, however much that is.
