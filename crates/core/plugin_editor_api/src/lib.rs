@@ -40,7 +40,8 @@
 //! | [`statusbar`] | Statusbar button definitions |
 //! | [`actions`] | `OpenAsset` action |
 //! | [`asset_events`] | `AssetUpdated`: publish / subscribe to asset changes by kind |
-//! | [`ai`] | `AiToolDefinition`, `FsContext` |
+//! | [`ai`] | `AiToolDefinition`, `AiToolEffect`, `FsContext` |
+//! | [`live_call`] | A tool's request to an open editor, with a time limit |
 //! | [`components`] | `ComponentDefinition`, `EditorPluginComponents` |
 //! | [`traits`] | `ProjectTraits`: query the project trait database (roles, implementers) |
 //! | [`plugin`] | `EditorPlugin` trait, `export_plugin!` macro |
@@ -110,6 +111,8 @@ pub mod identifiers;
 pub mod import_companion;
 #[cfg(feature = "editor")]
 mod library_plugin;
+#[cfg(feature = "editor")]
+pub mod live_call;
 #[cfg(feature = "editor")]
 pub mod llm;
 #[cfg(feature = "editor")]
