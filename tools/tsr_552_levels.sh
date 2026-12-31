@@ -32,12 +32,15 @@ case $1 in
   draw)
     P="$(path "$PWD")/assets/examples"; D=D:/pulsar-builds/projects
     git -C $HELIO log -1 --format="$2: Helio %h %s"
-    level "$2" voxel_islands "$P/voxel_islands" scene/default.level "" still,strafe
-    level "$2" vehicle_yard "$P/vehicle_yard" scene/default.level 9,2.5,-20,0,-0.2 strafe,follow,pass
-    level "$2" forest "$D/forest-ref" scene/forest_ref_foliage.level "" still,strafe
-    level "$2" impostors "$D/voxel-reference-project" scene/impostor_forest.level "" still,strafe
-    # Once more: how far two runs of one version are apart.
-    [ "$2" = after ] || level before2 forest "$D/forest-ref" scene/forest_ref_foliage.level "" still,strafe ;;
+    # The first run (job 3727) drew all four levels. The forest's own camera saw no trees there, so it gets the one of
+    # jobs/forest in Pulsar-Benchmarks. Two rounds of main: how far two runs of one version are apart.
+    V=40.288,161.231,62,-0.289,0.0
+    for side in $([ "$2" = after ] && echo after after2 || echo before before2); do
+      level "$side" impostors "$D/voxel-reference-project" scene/impostor_forest.level "" still,strafe
+      level "$side" forest "$D/forest-ref" scene/forest_ref_foliage.level $V still,strafe
+      level "$side" forest_sets "$D/forest-ref" scene/forest_ref_sets.level $V still,strafe
+    done ;;
   compare)
+    for f in "$ALL"/*/*/log.txt; do d="${f%/log.txt}"; mkdir -p "$JOB_OUT/logs"; cp "$f" "$JOB_OUT/logs/$(basename "$(dirname "$d")")-$(basename "$d").txt"; done
     TSR_LEVELS="$ALL" TSR_SHEETS="$(path "$JOB_OUT")/sheets" $BENCH compare_bursts -- --ignored --nocapture ;;
 esac
