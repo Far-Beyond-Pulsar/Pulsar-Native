@@ -242,11 +242,21 @@ fn project_settings(
 }
 
 /// `path` without a Windows drive path's verbatim prefix; anything else as is.
-fn without_verbatim_prefix(path: &Path) -> std::path::PathBuf {
+pub(crate) fn without_verbatim_prefix(path: &Path) -> std::path::PathBuf {
     match path.to_str().and_then(|text| text.strip_prefix(r"\\?\")) {
         Some(rest) if !rest.starts_with("UNC\\") => rest.into(),
         _ => path.to_path_buf(),
     }
+}
+
+/// `path` relative to `base`, when it is inside it. On Windows a canonical
+/// disk path is verbatim (`\\?\C:\..`) and a path in a plugin folder, which
+/// is its own canonical form, is not: the two name the same folders.
+pub(crate) fn inside(path: &Path, base: &Path) -> Option<std::path::PathBuf> {
+    without_verbatim_prefix(path)
+        .strip_prefix(without_verbatim_prefix(base))
+        .ok()
+        .map(Path::to_path_buf)
 }
 
 /// Package a project. See the crate doc.
@@ -816,4 +826,24 @@ fn build_game(
 #[expect(clippy::disallowed_methods)]
 fn copy_executable(built: &Path, dest: &Path) -> std::io::Result<u64> {
     std::fs::copy(built, dest)
+}
+
+#[cfg(test)]
+mod inside_tests {
+    use std::path::{Path, PathBuf};
+
+    #[test]
+    fn a_verbatim_prefix_does_not_put_a_file_outside() {
+        let file = Path::new(r"C:\p/plugins/ui/a.widget");
+        let base = Path::new(r"\\?\C:\p");
+        assert_eq!(
+            super::inside(file, base),
+            Some(PathBuf::from("plugins/ui/a.widget"))
+        );
+        assert_eq!(
+            super::inside(Path::new("/p/a"), Path::new("/p")),
+            Some("a".into())
+        );
+        assert_eq!(super::inside(Path::new("/q/a"), Path::new("/p")), None);
+    }
 }
