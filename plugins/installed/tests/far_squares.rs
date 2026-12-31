@@ -169,6 +169,7 @@ fn write_gardens(project: &Path) {
             ..SourceFactors::default()
         }),
         double_sided: true,
+        vertex_colors: false,
     };
     let writer = ["pulsar.shader.material_from_images".to_owned()];
     let file = project.join("leaves.mesh");
