@@ -3,7 +3,7 @@ name: Live edit
 # tools/live_edit writes into a running program, which every system does its own
 # way: its tests run on both it knows. They build a small program, not the engine,
 # and take a few minutes.
-# jactionlint ignore=concurrency-limits
+# arbitre ignore=concurrency-limits
 on:
   pull_request:
     paths:
