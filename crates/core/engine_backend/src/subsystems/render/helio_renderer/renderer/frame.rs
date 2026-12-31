@@ -393,7 +393,7 @@ impl HelioRenderer {
         }
         phases.mark("publish");
         self.draw_editor_debug(inner);
-        self.apply_history_resets(inner, crop.is_some());
+        self.apply_history_resets(inner, crop);
 
         let prepare_ms = t_prepare.elapsed().as_secs_f64() * 1000.0;
         self.log_voxel_stats(inner, width, height);
