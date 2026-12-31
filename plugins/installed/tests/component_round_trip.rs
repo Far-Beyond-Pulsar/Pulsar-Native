@@ -20,6 +20,33 @@ use ui_level_editor::scene_edit::{components, level_io, objects, SceneObjectData
 // Every installed plugin is linked, as the editor links them.
 use installed_plugins as _;
 
+/// What a running game writes and a level does not keep: readouts, and what a
+/// server tells the players' machines.
+const WRITTEN_BY_THE_GAME: [(&str, &[&str]); 2] = [
+    ("AnimationComponent", &["net_montages"]),
+    (
+        "VehicleComponent",
+        &[
+            "speed",
+            "forward_speed",
+            "rpm",
+            "gear",
+            "is_shifting",
+            "grounded_wheels",
+            "lateral_g",
+            "longitudinal_g",
+            "pedals",
+            "handbrake_pull",
+        ],
+    ),
+];
+
+fn written_by_the_game(class_name: &str, property: &str) -> bool {
+    WRITTEN_BY_THE_GAME
+        .iter()
+        .any(|(class, names)| *class == class_name && names.contains(&property))
+}
+
 fn object() -> SceneObjectData {
     SceneObjectData {
         id: String::new(),
@@ -154,6 +181,9 @@ fn round_trip(class_name: &str, directory: &std::path::Path, failures: &mut Vec<
             return 0;
         };
         for property in class.get_properties() {
+            if written_by_the_game(class_name, property.name) {
+                continue;
+            }
             let Some(current) = read(class, &property) else {
                 println!(
                     "not changed: {class_name}.{} has no JSON form",
@@ -207,7 +237,18 @@ fn round_trip(class_name: &str, directory: &std::path::Path, failures: &mut Vec<
     }
 
     let records = |world: &pulsar_scenedb::World| {
-        serde_json::to_value(components::get_components(world, &id)).unwrap()
+        let mut records = serde_json::to_value(components::get_components(world, &id)).unwrap();
+        // Loading an object of a class makes this record anew, and nothing looks
+        // it up by its id. Every other component keeps its id.
+        if class_name == pulsar_class::CLASS_INSTANCE {
+            for record in records.as_array_mut().unwrap() {
+                record["data"]
+                    .as_object_mut()
+                    .unwrap()
+                    .remove("__instance_id");
+            }
+        }
+        records
     };
     let (before, after) = (records(&scene.world), records(&loaded.world));
     if before != after {

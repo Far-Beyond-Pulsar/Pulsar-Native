@@ -15,6 +15,7 @@ foliage/feature/gbuffer/shaders/points_resolve.wgsl
 foliage/feature/place/shaders/foliage_wind_resolve.wgsl
 foliage/feature/place/shaders/stored_expand.wgsl
 foliage/feature/place/shaders/stored_near.wgsl
+foliage/feature/place/shaders/stored_selection.wgsl
 foliage/feature/place/shaders/stored_traced.wgsl
 foliage/feature/place/shaders/stored_vg.wgsl
 gi/feature/shaders/gi_air.wgsl

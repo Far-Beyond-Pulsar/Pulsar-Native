@@ -70,7 +70,6 @@ not (
         | binary(memory_over_ticks)
         | binary(cable_meshes)
         | binary(absent_plugins)
-        | binary(presets_without_sky_or_fog)
         | binary(rain)
         | binary(shader_reload)
     ))
