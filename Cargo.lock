@@ -22903,6 +22903,7 @@ dependencies = [
  "parking_lot",
  "plugin_editor_api",
  "plugin_manager",
+ "pulsar_mcp",
  "rust-i18n",
  "scenedb_api",
  "serde_json",
