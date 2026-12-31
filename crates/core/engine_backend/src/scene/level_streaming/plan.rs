@@ -16,6 +16,7 @@ use serde_json::Value;
 use super::layers::named_in;
 use super::measured::{read_from_files, REACH_KEY};
 use super::missed::{hash_of, Named};
+use super::squares::FarSquares;
 use super::store::{CellStore, Extent};
 use super::ALWAYS_LOADED_PROP;
 use super::{
@@ -65,6 +66,8 @@ pub struct StreamedCells {
     /// Objects that play destroyed before: see [`StreamedCells::without`].
     pub(super) gone: HashSet<String>,
     pub(super) cells: Vec<Cell>,
+    /// What stands for its far places ([`super::squares`]).
+    pub(super) far: Option<FarSquares>,
     pub(super) units: Vec<Unit>,
     /// Each streaming object's unit.
     pub(super) unit_of: HashMap<String, usize>,
@@ -94,6 +97,13 @@ pub(super) struct Frame {
 pub(super) fn rigid(world: DMat4) -> DMat4 {
     let (_, rotation, translation) = world.to_scale_rotation_translation();
     DMat4::from_rotation_translation(rotation, translation)
+}
+
+/// What [`rigid`] leaves away of `world`: the scale of what is in a frame.
+pub(super) fn scale_of(world: DMat4) -> DMat4 {
+    let axes = [world.x_axis, world.y_axis, world.z_axis];
+    let scale = axes.map(|axis| axis.truncate().length());
+    DMat4::from_scale(DVec3::from_array(scale))
 }
 
 /// Objects that come and go together.
@@ -172,6 +182,11 @@ impl StreamedCells {
     /// scripts ([`super::LevelScripts`]).
     pub fn has_classes(&self) -> bool {
         !self.classes.is_empty()
+    }
+
+    /// Show the far places of the level with `squares`, which were made of it.
+    pub fn show_far(&mut self, squares: Option<FarSquares>) {
+        self.far = squares;
     }
 
     /// The sizes of its cells, those the engine picked too.
@@ -595,7 +610,11 @@ impl Tree {
         let mut in_layer: Vec<usize> = Vec::with_capacity(objects.len());
 
         let persisted = persisted_components(&file.components);
-        let mut named = References::new(&by_id);
+        let mut by_name: HashMap<&str, Vec<usize>> = HashMap::new();
+        for (index, object) in objects.iter().enumerate() {
+            by_name.entry(object.name.as_str()).or_default().push(index);
+        }
+        let mut named = References::new(&by_id, &by_name);
         named.read(None, &file.world_settings);
         let mut world: Vec<DMat4> = Vec::with_capacity(objects.len());
         // The same in the space each object is in.
@@ -626,11 +645,7 @@ impl Tree {
             let (frame, above) = match parent[index] {
                 None => (0, DMat4::IDENTITY),
                 Some(parent) => match frame_at[parent] {
-                    Some(frame) => {
-                        let axes = [above.x_axis, above.y_axis, above.z_axis];
-                        let scale = axes.map(|axis| axis.truncate().length());
-                        (frame, DMat4::from_scale(DVec3::from_array(scale)))
-                    }
+                    Some(frame) => (frame, scale_of(above)),
                     None => (frame_of[parent], placed[parent]),
                 },
             };
@@ -816,17 +831,23 @@ impl Tree {
     }
 }
 
-/// Every place the level's data names one of its objects by id.
+/// The fields that may name an object by its name instead of its id.
+const BY_NAME_FIELDS: [&str; 1] = ["connected_object"];
+
+/// Every place the level's data names one of its objects by id, or by name in
+/// one of the [`BY_NAME_FIELDS`].
 struct References<'a> {
     by_id: &'a HashMap<&'a str, usize>,
+    by_name: &'a HashMap<&'a str, Vec<usize>>,
     /// `(from, to)`; from `None` is the level itself.
     found: HashSet<(Option<usize>, usize)>,
 }
 
 impl<'a> References<'a> {
-    fn new(by_id: &'a HashMap<&'a str, usize>) -> Self {
+    fn new(by_id: &'a HashMap<&'a str, usize>, by_name: &'a HashMap<&'a str, Vec<usize>>) -> Self {
         Self {
             by_id,
+            by_name,
             found: HashSet::new(),
         }
     }
@@ -841,8 +862,30 @@ impl<'a> References<'a> {
                 }
             }
             Value::Array(items) => items.iter().for_each(|item| self.read(from, item)),
-            Value::Object(fields) => fields.values().for_each(|field| self.read(from, field)),
+            Value::Object(fields) => {
+                for (key, field) in fields {
+                    if BY_NAME_FIELDS.contains(&key.as_str()) {
+                        self.read_name(from, field);
+                    }
+                    self.read(from, field);
+                }
+            }
             Value::Null | Value::Bool(_) | Value::Number(_) => {}
+        }
+    }
+
+    /// Several objects may share a name, so all of them are kept.
+    fn read_name(&mut self, from: Option<usize>, value: &Value) {
+        let Some(name) = value.as_str() else {
+            return;
+        };
+        if self.by_id.contains_key(name) {
+            return;
+        }
+        for &to in self.by_name.get(name).into_iter().flatten() {
+            if from != Some(to) {
+                self.found.insert((from, to));
+            }
         }
     }
 }
@@ -969,6 +1012,7 @@ fn take_units(
         kept: Vec::new(),
         gone: HashSet::new(),
         cells,
+        far: None,
         units,
         unit_of,
         classes: HashMap::new(),

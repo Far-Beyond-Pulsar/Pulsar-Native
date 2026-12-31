@@ -1,0 +1,117 @@
+//! What stands for the far places of a level is nothing of the game's.
+
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+use engine_backend::scene::content::{Content, ContentRegistration};
+use engine_backend::scene::level_streaming::squares::bake::{
+    bake_level, BakedSquare, SquareBaker, SquareBakerRegistration, SquareJob,
+};
+use engine_backend::scene::level_streaming::squares::FarSquares;
+use engine_backend::scene::level_streaming::{cook, cooked_path};
+use engine_backend::scene::Transient;
+use helio_component::asset_component::{AssetComponentRegistration, AssetKind};
+use pulsar_class::ClassRegistry;
+use pulsar_scene_model::ComponentInstance;
+
+use super::streaming::{despawn, go_to, present, streaming_project};
+use super::*;
+
+struct Baker;
+
+impl SquareBaker for Baker {
+    fn assets(&self, component: &ComponentInstance) -> Option<Vec<PathBuf>> {
+        (component.class_name == "VaultComponent").then(Vec::new)
+    }
+
+    fn bake(&self, job: &SquareJob) -> Result<BakedSquare, String> {
+        std::fs::write(job.folder.join("square.mesh"), "").map_err(|e| e.to_string())?;
+        Ok(BakedSquare {
+            asset: Some("square.mesh".into()),
+            problems: Vec::new(),
+        })
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    SquareBakerRegistration {
+        origin: "engine:save_test",
+        name: "test.vaults",
+        version: 1,
+        quality: || serde_json::Value::Null,
+        open: |_| Box::new(Baker),
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    AssetComponentRegistration {
+        origin: "engine:save_test",
+        asset_kind: AssetKind::Mesh,
+        class_name: "VaultComponent",
+        value_for: |_| Box::new(VaultComponent::default()),
+    }
+}
+
+pulsar_plugins::inventory::submit! {
+    ContentRegistration {
+        origin: "engine:save_test",
+        name: "test.vaults",
+        of: |_, _| Content::There(vec![Arc::new(|_| {})]),
+    }
+}
+
+/// Make the squares of the level, and if it is `packaged` list them beside it and
+/// split it, as packaging does.
+fn bake(project: &Path, packaged: bool) {
+    let level = project.join("test.level");
+    let bytes = std::fs::read(&level).unwrap();
+    let made = bake_level(&bytes, &ClassRegistry::default(), project, &|| false);
+    let made = made.unwrap().expect("it has squares");
+    assert!(made.baked > 3);
+    if packaged {
+        let list = serde_json::to_vec(&made.squares).unwrap();
+        std::fs::write(FarSquares::path(&level), list).unwrap();
+        let cells = cook(&bytes, &ClassRegistry::default()).unwrap().unwrap();
+        std::fs::write(cooked_path(&level), cells).unwrap();
+        // A package has no caches.
+        let cache = project.join(".pulsar/cache/derived/squares");
+        std::fs::rename(cache, project.join("elsewhere")).unwrap();
+    }
+}
+
+fn stand_ins(game: &TickLoop) -> usize {
+    let store = game.scene_store.read();
+    let all = store.world.query::<&Transient>().map(|(entity, _)| entity);
+    let nameless = all.filter(|it| store.world.stable_id_of(*it).is_none());
+    nameless.count()
+}
+
+/// The same game with squares and without: the same things come and go, and the
+/// same is saved.
+#[test]
+fn a_game_with_far_squares_plays_and_saves_as_one_without() {
+    let play_through = |squares: Option<bool>| {
+        let project = streaming_project();
+        if let Some(packaged) = squares {
+            bake(project.path(), packaged);
+        }
+        let mut game = play(project.path());
+        for x in [0.0, 400.0, 900.0] {
+            for _ in 0..4 {
+                go_to(&mut game, x);
+            }
+            assert_eq!(stand_ins(&game) > 0, squares.is_some(), "from {x}");
+        }
+        assert!(present(&game, "n90") && !present(&game, "n0"));
+        despawn(&game, "n90");
+        let saved = save(&mut game, "there");
+        assert!(!present(&game, "n90"));
+
+        game.end_level();
+        assert_eq!(stand_ins(&game), 0, "they end with the level");
+        (saved.objects, saved.destroyed)
+    };
+    let without = play_through(None);
+    assert_eq!(play_through(Some(true)), without, "packaged");
+    assert_eq!(play_through(Some(false)), without, "played in the project");
+}

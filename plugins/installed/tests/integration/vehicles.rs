@@ -12,12 +12,17 @@ use glam::{DQuat, DVec3, EulerRot};
 use installed_plugins as _;
 use installed_plugins::physics_plugin::{simulated_counts, wait_idle};
 use installed_plugins::vehicles_plugin::vehicles_component::{files, VehicleComponent};
+use installed_plugins::voxel_plugin::voxel_component::{
+    data::{VoxelBrushEdit, VoxelBrushOp, VoxelBrushShape},
+    runtime::wait_for_voxel_worlds,
+    VoxelSurface, VoxelTerrainComponent, VoxelTerrainLayersComponent,
+};
 use pulsar_events::{EventHub, FlushPoint};
 use pulsar_scenedb::{Entity, World};
 use pulsar_script_vm::{Host, NativeRegistry, ScriptValue, Value as ScriptArgument};
 use pulsar_world_registry::pulsar_scene_model::attachments::{self, NewInstance};
 use pulsar_world_registry::{
-    attach_records, component_records, get_component_property, place_component,
+    attach_records, attach_value, component_records, get_component_property, place_component,
     set_component_property, tick_live_components, ComponentPayload, ComponentRuntimeState,
 };
 use serde_json::{json, Value};
@@ -579,6 +584,86 @@ fn a_car_on_its_roof_is_put_back() {
     level.run(2.0);
     assert!(level.upright(&car) > 0.99);
     assert_eq!(level.vehicle(&car).grounded_wheels, 4);
+}
+
+/// Voxel ground 2 m up, over the seams of many blocks and chunks, into a dip
+/// that was dug out of it and out again.
+#[test]
+fn a_car_drives_over_voxel_ground_and_through_a_dug_dip() {
+    let _session = open();
+    for surface in [VoxelSurface::Blocks, VoxelSurface::Smooth] {
+        let mut level = Level::new();
+        let ground = level.world.spawn();
+        let mut terrain = VoxelTerrainComponent::plane(512.0);
+        terrain.surface = surface;
+        // 0.1 m deep, from z -33 to -27.
+        let dip = VoxelBrushEdit {
+            center: [0.0, 4.9, -30.0],
+            radius: 3.0,
+            shape: VoxelBrushShape::Cube,
+            op: VoxelBrushOp::Remove,
+            material: 0,
+            height: 0.0,
+        };
+        terrain.edits.push(0, dip);
+        attach_value(&mut level.world, ground, terrain).unwrap();
+        attach_value(
+            &mut level.world,
+            ground,
+            VoxelTerrainLayersComponent::flat(2.0),
+        )
+        .unwrap();
+        assert!(wait_for_voxel_worlds(
+            &mut level.world,
+            Duration::from_secs(120)
+        ));
+        let car = level.car("car", [0.0, 2.0, 0.0], 0.0, json!({}));
+        level.ready(&[car]);
+        // The ground a body needs is read off the frame.
+        let step = |level: &mut Level| {
+            level.frame();
+            std::thread::sleep(Duration::from_millis(1));
+        };
+        for _ in 0..120 {
+            step(&mut level);
+        }
+        let stood = level.at(car.object).y;
+        assert!(
+            (stood - 2.0).abs() < 0.15,
+            "{surface:?}: it stands at {stood}"
+        );
+        assert_eq!(level.vehicle(&car).grounded_wheels, 4, "{surface:?}");
+
+        level.set(&car, |car| car.throttle = 0.3);
+        let (mut lowest, mut frames) = (stood, 0);
+        while level.at(car.object).z > -55.0 {
+            frames += 1;
+            assert!(
+                frames < 1800,
+                "{surface:?}: stuck at {}",
+                level.at(car.object)
+            );
+            step(&mut level);
+            let at = level.at(car.object);
+            assert!(
+                (at.y - stood).abs() < 0.25 && level.upright(&car) > 0.98,
+                "{surface:?}: thrown or sunk at {at}"
+            );
+            if (-32.0..-28.0).contains(&at.z) {
+                lowest = lowest.min(at.y);
+            }
+        }
+        assert!(
+            lowest < stood - 0.04,
+            "{surface:?}: it went down to {lowest}, from {stood}"
+        );
+        let out = level.at(car.object);
+        assert!(
+            (out.y - stood).abs() < 0.06 && out.x.abs() < 2.0,
+            "{surface:?}: it left the dip at {out}"
+        );
+        assert_eq!(level.vehicle(&car).grounded_wheels, 4, "{surface:?}");
+    }
 }
 
 // ── What it shows ───────────────────────────────────────────────────────────

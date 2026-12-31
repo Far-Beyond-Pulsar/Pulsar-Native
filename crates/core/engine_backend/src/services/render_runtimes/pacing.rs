@@ -416,7 +416,7 @@ fn parse_fps(text: &str) -> Option<f32> {
 }
 
 /// The policy now, from the settings, read at most four times a second.
-pub(super) fn current() -> PacingPolicy {
+pub(crate) fn current() -> PacingPolicy {
     static CACHE: Mutex<Option<(Instant, PacingPolicy)>> = Mutex::new(None);
     let mut cache = CACHE.lock().unwrap_or_else(|e| e.into_inner());
     match *cache {

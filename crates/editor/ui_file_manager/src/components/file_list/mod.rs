@@ -460,6 +460,9 @@ impl FileManagerDrawer {
             .on_action(cx.listener(|_, _: &DockFileManager, _w, cx| {
                 cx.emit(DockFileManagerEvent);
             }))
+            .on_action(cx.listener(|this, a: &OpenItem, _w, cx| {
+                crate::handlers::handle_open_item(this, a, cx)
+            }))
             .on_action(cx.listener(|this, a: &CreateAsset, _w, cx| {
                 crate::handlers::handle_create_asset(this, a, cx)
             }))
