@@ -80,6 +80,9 @@ pub(crate) fn started_without_vulkan() -> bool {
 /// Whether the graphics backend chosen now (for the next start, if it was
 /// changed since this one) lets the engine use Vulkan.
 pub(crate) fn vulkan_chosen() -> bool {
+    use engine_state::{known_issues::advice, settings::BackendPreference};
+    // Automatic avoids Vulkan where it is dangerous.
+    let automatic = advice().is_none_or(|advice| advice.avoid != BackendPreference::Vulkan);
     engine_state::settings::global_config()
         .get(
             engine_state::settings::NS_EDITOR,
@@ -87,12 +90,20 @@ pub(crate) fn vulkan_chosen() -> bool {
             "backend_preference",
         )
         .ok()
-        .and_then(|value| value.as_str().ok().map(allows_vulkan))
-        .unwrap_or(true)
+        .and_then(|value| {
+            let preference = value.as_str().ok()?;
+            Some(allows_vulkan(preference, automatic))
+        })
+        .unwrap_or(automatic)
 }
 
-fn allows_vulkan(backend_preference: &str) -> bool {
-    !matches!(backend_preference, "dx12" | "metal" | "gl")
+/// Whether `backend_preference` allows Vulkan, where Automatic does or not.
+fn allows_vulkan(backend_preference: &str, automatic: bool) -> bool {
+    match backend_preference {
+        "vulkan" => true,
+        "dx12" | "metal" | "gl" => false,
+        _ => automatic,
+    }
 }
 
 pub(crate) fn booted() -> Option<Arc<Booted>> {
@@ -319,10 +330,13 @@ mod tests {
     #[test]
     fn only_choosing_another_api_rules_vulkan_out() {
         for allows in ["auto", "vulkan", "anything new"] {
-            assert!(super::allows_vulkan(allows));
+            assert!(super::allows_vulkan(allows, true));
         }
         for refuses in ["dx12", "metal", "gl"] {
-            assert!(!super::allows_vulkan(refuses));
+            assert!(!super::allows_vulkan(refuses, true));
         }
+        // Where Vulkan is dangerous, only asking for it by name allows it.
+        assert!(!super::allows_vulkan("auto", false));
+        assert!(super::allows_vulkan("vulkan", false));
     }
 }
