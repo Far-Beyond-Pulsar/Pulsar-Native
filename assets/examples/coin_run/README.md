@@ -24,7 +24,8 @@ and loads from three slots, and the title menu loads them too. Each slot shows w
 was saved, and saving over a save asks first. In the editor's
 **Play** the saves are in `.pulsar/saves/` of the project.
 
-**Options** changes the window, vsync, the frame rate cap, upscaling and bloom.
+**Options** changes the window, vsync, the frame rate cap, upscaling, bloom, the
+look speed and whether looking up and down is inverted.
 **Back** saves the choices. In the editor's **Play** the menu shows what you
 pick, but the window and the quality stay as your project has them. Use
 **Build & Run** to see them change.
@@ -40,7 +41,8 @@ copy.
 | `classes/Player.class` | The default player character with a `HealthComponent` and a `ScoreComponent` added |
 | `src/classes/Rules/class.ts` | Counts coins and lives, wins or loses the match, restarts, drives the HUD |
 | `src/classes/Menu/class.ts` | The title, pause, options and save menus, with the `graphics`, `game` and `save` nodes |
-| `src/classes/Coin/class.ts` | Gives a point to what touches it and goes away |
+| `src/classes/Coin/class.ts` | Turns the coin, rings, gives a point to what touches it and goes away |
+| `audio/coin.wav` | The sound of a coin, made for this sample |
 | `src/classes/Hazard/class.ts` | Damages what steps into it |
 | `ui/HUD.widget` | Coins, lives, health and the message in the middle |
 | `ui/Menu.widget` | The buttons of the menus |

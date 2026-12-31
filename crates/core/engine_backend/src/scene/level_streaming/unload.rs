@@ -101,6 +101,9 @@ impl LevelStreaming {
                     self.unloads.units.insert(unit);
                 }
                 self.changed.remove(&unit);
+                if let Some(sharing) = &mut self.sharing {
+                    sharing.touch(unit);
+                }
             }
         }
         let objects = self.objects_in(layer);
@@ -153,6 +156,7 @@ impl LevelStreaming {
         let of_layer = |cell: usize| self.plan.cells[cell].layer == layer;
         let mut is_in = self.work.keys().any(|cell| of_layer(*cell))
             || self.leftover.iter().any(|(cell, _)| of_layer(*cell));
+        is_in |= (0..self.plan.cells.len()).any(|cell| of_layer(cell) && self.is_held(cell));
         // What outlasted its cell waits for that to be read again.
         let late = self.late.iter().chain(&self.late_next);
         let late = late.chain(self.arrived.iter().map(|(cell, _)| cell));

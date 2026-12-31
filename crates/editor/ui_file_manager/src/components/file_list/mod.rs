@@ -8,6 +8,7 @@ use gpui::prelude::*;
 use gpui::*;
 use std::collections::HashSet;
 use std::path::PathBuf;
+use std::rc::Rc;
 use ui::{input::InputState, resizable::ResizableState, scroll::ScrollbarState, ActiveTheme as _};
 use ui_common::tokens;
 
@@ -53,6 +54,9 @@ pub struct FileManagerDrawer {
     pub(crate) sort_by: SortBy,
     pub(crate) sort_order: SortOrder,
     pub(crate) show_hidden_files: bool,
+    /// The one file type shown (a `FileItem::display_name`). Folders are
+    /// always shown, so that they can still be opened.
+    pub(crate) type_filter: Option<String>,
     pub(crate) renaming_item: Option<PathBuf>,
     pub(crate) rename_input_state: Entity<InputState>,
     pub(crate) registered_file_types: Vec<plugin_editor_api::FileTypeDefinition>,
@@ -60,7 +64,9 @@ pub struct FileManagerDrawer {
     pub(crate) folder_search_state: Entity<InputState>,
     pub(crate) file_filter_query: String,
     pub(crate) file_filter_state: Entity<InputState>,
-    pub(crate) directory_cache: Option<(PathBuf, Vec<FileItem>)>,
+    pub(crate) directory_cache: Option<(PathBuf, Rc<[FileItem]>)>,
+    /// The filtered and sorted listing ([`Self::get_filtered_items`]).
+    pub(crate) shown_items: crate::utils::shown_items::ShownItems,
     pub(crate) directory_cache_dirty: bool,
     /// The folder being read for the listing, and its task (dropping it skips the result).
     pub(crate) directory_load: Option<(PathBuf, gpui::Task<()>)>,
@@ -95,7 +101,7 @@ pub struct FileManagerDrawer {
     pub(crate) selected_deleted_commit: Option<String>,
     /// The deletes and switch changes made here, for Ctrl+Z.
     pub(crate) history: plugin_editor_api::History<crate::utils::history::DrawerEdit>,
-    pub(crate) deleted_files: Vec<crate::utils::git_integration::DeletedFileEntry>,
+    pub(crate) deleted_files: Rc<[crate::utils::git_integration::DeletedFileEntry]>,
     pub(crate) recent_commits: Vec<crate::utils::git_integration::CommitInfo>,
     pub(crate) commit_picker: gpui::Entity<crate::components::commit_picker::CommitPicker>,
     /// Show only the folder's contents, without the folder tree beside them.
@@ -258,6 +264,7 @@ impl FileManagerDrawer {
             file_filter_query: String::new(),
             file_filter_state,
             directory_cache: None,
+            shown_items: Default::default(),
             directory_cache_dirty: true,
             directory_load: None,
             tree_files: Default::default(),
@@ -269,6 +276,7 @@ impl FileManagerDrawer {
             import_watch: None,
             import_states: Default::default(),
             show_hidden_files: picking || show_hidden_files,
+            type_filter: None,
             clipboard: None,
             copying: HashSet::new(),
             deleted_files_load: None,
@@ -287,7 +295,7 @@ impl FileManagerDrawer {
             show_deleted_files: false,
             selected_deleted_commit: None,
             history: Default::default(),
-            deleted_files: Vec::new(),
+            deleted_files: Rc::default(),
             recent_commits: Vec::new(),
             commit_picker,
             folder_tree_hidden: false,
@@ -431,6 +439,10 @@ impl FileManagerDrawer {
             .on_action(cx.listener(|this, _: &RefreshFileManager, _w, cx| {
                 this.refresh_folder_tree(cx);
                 this.mark_directory_cache_dirty();
+                cx.notify();
+            }))
+            .on_action(cx.listener(|this, a: &FilterByType, _w, cx| {
+                this.type_filter = Some(a.kind.clone()).filter(|kind| !kind.is_empty());
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ToggleHiddenFiles, _w, cx| {

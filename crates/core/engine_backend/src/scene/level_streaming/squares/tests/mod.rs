@@ -3,6 +3,7 @@
 mod cut;
 mod grid;
 mod key;
+mod sizes;
 
 use std::collections::HashSet;
 

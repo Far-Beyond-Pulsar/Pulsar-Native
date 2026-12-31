@@ -455,12 +455,7 @@ fn a_mesh_and_a_material_that_are_not_there_lead_to_their_objects() {
             "mesh_asset": mesh,
             "material_slots": { "slots": [{ "name": "a", "material_asset": material }] },
         });
-        components::add_component(
-            &mut world,
-            id,
-            "StaticMeshComponent".into(),
-            data,
-        );
+        components::add_component(&mut world, id, "StaticMeshComponent".into(), data);
     };
     place("cliff", "meshes/gone.fbx", "");
     place("arch", "", "materials/gone.json");
@@ -473,7 +468,9 @@ fn a_mesh_and_a_material_that_are_not_there_lead_to_their_objects() {
     let ids: Vec<_> = failed.iter().map(|asset| asset.id).collect();
     let objects = asset_users::objects_using(&world, &ids);
     let objects_of = |file: &str| {
-        let at = failed.iter().position(|asset| asset.source.contains(file));
+        let at = failed
+            .iter()
+            .position(|asset| asset.source.replace('\\', "/").contains(file));
         let at = at.unwrap_or_else(|| panic!("{file} is not among {failed:?}"));
         let objects = objects[at].iter();
         let mut ids: Vec<_> = objects

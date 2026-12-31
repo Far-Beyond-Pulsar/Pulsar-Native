@@ -30,6 +30,7 @@ mod link;
 #[cfg(target_arch = "wasm32")]
 pub mod page;
 mod path;
+mod status;
 
 use std::io;
 use std::net::{SocketAddr, UdpSocket};
@@ -40,6 +41,7 @@ use crate::udp::{Datagrams, MAX_DATAGRAM, MAX_PAYLOAD};
 pub use browser::{self_signed, Identity, IdentityError};
 pub use client::{Client, HOST};
 pub use host::{Host, Outlet, Socket, Traffic, MAX_PEERS};
+pub use status::{Answer, Question, MAX_STATUS};
 
 /// Largest state datagram or loose message a caller may send.
 pub const MAX_STATE: usize = MAX_PAYLOAD - path::Ack::BYTES;

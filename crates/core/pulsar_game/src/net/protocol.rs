@@ -439,6 +439,58 @@ mod tests {
         assert_eq!(decode::<ServerMessage>(&huge).last(), Some(None));
     }
 
+    /// Damaged and random datagrams: whatever arrives is read or refused, never a panic.
+    /// `PULSAR_FUZZ_SEED` runs a failed seed again.
+    #[test]
+    fn a_damaged_message_is_read_or_refused() {
+        let seed = std::env::var("PULSAR_FUZZ_SEED")
+            .ok()
+            .and_then(|seed| seed.parse().ok())
+            .filter(|seed| *seed != 0)
+            .unwrap_or(0x9e37_79b9_7f4a_7c15u64);
+        println!("rerun with PULSAR_FUZZ_SEED={seed}");
+        let mut state = seed;
+        let mut next = move |limit: usize| {
+            state ^= state << 13;
+            state ^= state >> 7;
+            state ^= state << 17;
+            (state % limit as u64) as usize
+        };
+        // Every message there is, as it is sent.
+        let sent: Vec<Vec<u8>> = include_str!("protocol/golden.txt")
+            .lines()
+            .filter_map(|line| line.split_once(' '))
+            .map(|(_, hex)| {
+                (0..hex.len())
+                    .step_by(2)
+                    .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).expect("hex"))
+                    .collect()
+            })
+            .collect();
+        for _ in 0..20_000 {
+            let mut bytes = sent[next(sent.len())].clone();
+            match next(4) {
+                0 => bytes.truncate(next(bytes.len())),
+                1 => {
+                    for _ in 0..=next(4) {
+                        let at = next(bytes.len());
+                        bytes[at] = next(256) as u8;
+                    }
+                }
+                // A length far longer than what follows.
+                2 => {
+                    let at = next(bytes.len());
+                    bytes.splice(at..at, [0xFD, 0, 0, 0, 0, 1, 0, 0, 0]);
+                }
+                _ => bytes = (0..next(64)).map(|_| next(256) as u8).collect(),
+            }
+            decode::<ServerMessage>(&bytes).for_each(drop);
+            decode::<ClientMessage>(&bytes).for_each(drop);
+            decode::<Loose>(&bytes).for_each(drop);
+            let _ = Report::from_bytes(&bytes);
+        }
+    }
+
     #[test]
     fn the_longest_message_can_be_sent() {
         let most = vec![u32::MAX; super::super::delivery::MAX_LEFT];
@@ -530,3 +582,6 @@ mod tests {
         assert_eq!(Report::from_bytes(&report.to_bytes()[1..]), None);
     }
 }
+
+#[cfg(test)]
+mod golden;

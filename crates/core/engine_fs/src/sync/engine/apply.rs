@@ -53,6 +53,9 @@ impl Replica {
                 return;
             }
         }
+        if self.links.get(&peer).is_some_and(|l| l.view_only) {
+            return self.refuse(peer, path, record);
+        }
         if self.join.is_some() && self.announced_while_joining(peer, &path, &record) {
             return;
         }
@@ -89,6 +92,23 @@ impl Replica {
                     self.cannot_merge(peer, path, held, record);
                 }
             }
+        }
+    }
+
+    /// A version from a participant who may only look: nothing of it is taken.
+    fn refuse(&mut self, peer: PeerId, path: String, record: Record) {
+        self.refresh(&path);
+        let held = self.current(&path).cloned().unwrap_or_default();
+        match Self::order(&held, &record) {
+            Order::Equal | Order::Before => self.ack(peer, &path, held.version),
+            _ if held.hash == record.hash => self.ack(peer, &path, record.version),
+            _ => self.send(
+                peer,
+                Message::Reject {
+                    path,
+                    current: held,
+                },
+            ),
         }
     }
 
@@ -514,7 +534,9 @@ impl Replica {
         };
         if held.hash == current.hash {
             self.same_content(peer, &path, held, current);
-        } else if Self::order(&held, &current) == Order::Concurrent && self.rules.allows(&path) {
+        } else if (self.store.is_view_only() || Self::order(&held, &current) == Order::Concurrent)
+            && self.rules.allows(&path)
+        {
             self.conflict(peer, path, current);
         }
     }

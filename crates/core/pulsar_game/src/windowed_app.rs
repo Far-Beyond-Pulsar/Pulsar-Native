@@ -1639,6 +1639,8 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                     && self.control.input_mode() == InputMode::Game
                     && !self.control.input_locked();
                 let time_scale = self.control.time_scale();
+                // A spectator sees through the free camera.
+                let spectating = self.control.is_spectating();
                 // The first window, or any once that is closed.
                 let tells_picture = self
                     .primary_window
@@ -1686,6 +1688,7 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
                             view,
                             look.as_ref(),
                         );
+                        let camera = camera.filter(|_| !spectating);
                         if look.is_some() {
                             crate::latency::look_shown(pointer.take_unshown_motion());
                         }
@@ -1746,13 +1749,18 @@ impl ApplicationHandler<WindowCommand> for PulsarApp {
         // A menu suspends it too.
         let suspended = self.control.input_mode() == InputMode::Ui
             || (self.control.input_locked() && !self.control.is_ejected())
-            || (self.possession.is_possessed()
+            || (!self.control.is_spectating()
+                && self.possession.is_possessed()
                 && view_target_drives_camera(
                     &self.scene_store.read_traced(),
                     self.view_targets.local(),
                 ));
         let work = GpuWork::new(self.gpu.loss(), &self.scene_store);
+        let spectator = self.control.take_spectator_start();
         for gw in self.windows.values_mut() {
+            if let Some(start) = spectator {
+                gw.freecam.start_spectating(start);
+            }
             gw.freecam.set_suspended(suspended);
             gw.freecam.fly(dt, &gw.renderer);
             // A surface that could not be made on the way back to the

@@ -13,6 +13,9 @@ FileManager.EmptyFolderDesc: "Клацніть правою кнопкою, що
 FileManager.ViewMode: "Режим перегляду"
 FileManager.SortBy: "Сортувати за"
 FileManager.Refresh: "Оновити"
+FileManager.FilterByType: "Фільтр за типом"
+FileManager.AllTypes: "Усі типи"
+FileManager.ShowingType: "Лише %{kind}"
 
 # Context Menu Items
 FileManager.NewFile: "Новий файл"
@@ -145,3 +148,6 @@ FileManager.Import.ImportedNewFiles: "Імпортовано нових файл
 FileManager.Import.AskNextTime: "Запитати наступного разу"
 FileManager.PathsUpdated: "Файли оновлено на новий шлях: %{count}"
 FileManager.PathsNotUpdated: "Ці файли досі використовують старий шлях, змініть їх вручну: %{files}"
+FileManager.Import.Preview: "Попередній перегляд %{file}"
+FileManager.Import.ShowPreview: "Показати результат цих налаштувань"
+FileManager.Import.Previewing: "Читання файлу…"

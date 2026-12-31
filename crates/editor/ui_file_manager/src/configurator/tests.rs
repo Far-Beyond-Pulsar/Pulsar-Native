@@ -88,6 +88,20 @@ impl asset_import::Importer for DemoFormats {
     fn asset_path(&self, dir: &Path, source: &Path) -> PathBuf {
         dir.join(source.file_stem().unwrap()).with_extension("out")
     }
+    fn previews(&self) -> bool {
+        true
+    }
+    fn preview(
+        &self,
+        source: &Path,
+        _options: &asset_import::OptionValues,
+    ) -> Result<Vec<(String, String)>, String> {
+        let content = std::fs::read_to_string(source).unwrap();
+        match content.as_str() {
+            "broken" => Err("the file ends too early".into()),
+            _ => Ok(vec![("Length".into(), content.len().to_string())]),
+        }
+    }
     fn stored_options(
         &self,
         _asset: &Path,
@@ -627,5 +641,33 @@ fn import_window_screenshots() {
     save("import-2-results.png", cx);
     drop(view);
     press(window, "escape", cx);
+    setup.finish(cx);
+}
+
+/// A preview is of the file and settings shown, writes nothing, and goes when
+/// a setting changes.
+#[gpui::test]
+fn a_preview_follows_the_file_and_the_settings(cx: &mut TestAppContext) {
+    let setup = Setup::new(cx, &[("crate.demo", "abc")]);
+    setup.offer(&["crate.demo"], cx);
+    let (view, window) = setup.window(1, cx);
+    view.read_with(cx, |view, _| assert!(view.current_preview().is_none()));
+    view.update(cx, |view, cx| view.request_preview(cx));
+    let lines = wait_for(cx, |cx| {
+        view.read_with(cx, |view, _| view.current_preview()?.lines.clone())
+    });
+    assert_eq!(lines, Ok(vec![("Length".to_owned(), "3".to_owned())]));
+    let mut visual = VisualTestContext::from_window(window, cx);
+    visual.update(|window, cx| window.draw(cx).clear());
+    assert!(!setup.root().join("assets/props/crate.out").exists());
+
+    let field = demo_fields().remove(0);
+    view.update(cx, |view, cx| {
+        view.set_option(&field.key, field.default.clone(), cx);
+        view.formats[0]
+            .changed
+            .insert(field.key.clone(), json!("other"));
+        assert!(view.current_preview().is_none(), "of other settings");
+    });
     setup.finish(cx);
 }

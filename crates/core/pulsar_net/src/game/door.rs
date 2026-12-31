@@ -23,6 +23,7 @@ use ring::hmac;
 use ring::rand::SystemRandom;
 
 use super::handshake_datagram;
+use super::status::{ASK, MAX_STATUS, NONCE};
 use crate::secure::{Established, Roster, SecureError, ServerHandshake};
 use crate::udp::Datagrams;
 
@@ -133,6 +134,9 @@ pub(super) struct Door {
     cookies: Cookies,
     pending: HashMap<SocketAddr, Pending>,
     admission: Admission,
+    /// What a question is answered with; empty: it is not.
+    status: Vec<u8>,
+    questions: Admission,
 }
 
 /// How many handshakes may begin, from one address and in all.
@@ -201,7 +205,25 @@ impl Door {
             cookies: Cookies::new()?,
             pending: HashMap::new(),
             admission: Admission::default(),
+            status: Vec::new(),
+            questions: Admission::default(),
         })
+    }
+
+    pub fn set_status(&mut self, status: &[u8]) {
+        if status.len() <= MAX_STATUS {
+            self.status.clear();
+            self.status.extend_from_slice(status);
+        }
+    }
+
+    /// Someone asks what this host says of itself ([`super::status`]).
+    pub fn ask(&mut self, io: &mut dyn Datagrams, message: &[u8], from: SocketAddr, now_us: u64) {
+        if message.len() != ASK || self.status.is_empty() || !self.questions.admits(from, now_us) {
+            return;
+        }
+        let answer = [&message[..NONCE], &self.status[..]].concat();
+        let _ = io.send_to(&handshake_datagram(7, &answer), from);
     }
 
     /// Forget who began and did not go on.

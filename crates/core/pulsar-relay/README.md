@@ -25,7 +25,7 @@ Each option is a flag, an environment variable or a key of the JSON or TOML file
 |---|---|---|
 | `PULSAR_HTTP_BIND`, `PULSAR_QUIC_BIND` | addresses | ports above, every interface |
 | `PULSAR_JWT_SECRET` | signs the sign-in for notifications, for an hour. Set your own (`openssl rand -base64 32`) so that people stay signed in when the relay restarts; several relays behind one address need the same | made at start |
-| `PULSAR_TLS_CERT`, `PULSAR_TLS_KEY` | certificate; without one it makes its own, for development only | none |
+| `PULSAR_TLS_CERT`, `PULSAR_TLS_KEY` | certificate for QUIC, both or neither; without one it makes its own, for development only | none |
 | `PULSAR_SERVER_ED25519_KEY` | the server's identity, 32 bytes in hex | made at start |
 | `PULSAR_DATABASE_URL` | PostgreSQL, to keep sessions (`schema.sql`) | none: sessions are in memory |
 | `PULSAR_STORAGE_DIR` | folder for snapshots | none |

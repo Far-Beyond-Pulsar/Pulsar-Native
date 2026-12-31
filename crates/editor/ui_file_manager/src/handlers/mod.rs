@@ -10,6 +10,7 @@ use crate::components::FileManagerDrawer;
 use crate::utils::fs_metadata::{self, FsMetadataManager};
 use crate::utils::git_integration;
 use crate::utils::open_tabs;
+use crate::utils::project_files::free_name_where;
 use crate::utils::{actions::*, tree::FolderNode, types::*};
 
 /// Give `metadata` the folder colours of the project at `root`: the
@@ -107,11 +108,12 @@ pub fn handle_item_click(
 
 /// Select every item currently visible in the active folder (Ctrl/Cmd+A).
 pub fn handle_select_all(d: &mut FileManagerDrawer, cx: &mut Context<FileManagerDrawer>) {
-    let mut items = d.get_filtered_items();
+    let items = d.get_filtered_items();
     // Where a picker is open, only what it may return.
-    items.retain(|item| d.picker_entry(item).is_none_or(|entry| entry.selectable));
-    d.selection_anchor = items.first().map(|i| i.path.clone());
-    d.selected_items = items.into_iter().map(|i| i.path).collect();
+    let may = |item: &&FileItem| d.picker_entry(item).is_none_or(|entry| entry.selectable);
+    let paths: Vec<PathBuf> = items.iter().filter(may).map(|i| i.path.clone()).collect();
+    d.selection_anchor = paths.first().cloned();
+    d.selected_items = paths.into_iter().collect();
     cx.notify();
 }
 
@@ -189,11 +191,7 @@ pub fn handle_create_asset(
             number += 1;
             path = unregistered_path(&into, &action, number);
         }
-        let content = if action.default_content.is_null() {
-            vec![]
-        } else {
-            action.default_content.to_string().into_bytes()
-        };
+        let content = plugin_editor_api::file_types::new_file_content(&action.default_content);
         engine_fs::virtual_fs::save_file(&path, &content).map_err(|error| error.to_string())
     });
     cx.spawn(async move |drawer, cx| {
@@ -294,21 +292,17 @@ pub fn handle_rename_item(
     }
 }
 
+/// Copy each selected item beside itself, under the free name a paste would
+/// give it: `Hero.class` becomes `Hero copy.class`, so it keeps its type.
 pub fn handle_duplicate_item(d: &mut FileManagerDrawer, cx: &mut Context<FileManagerDrawer>) {
     let mut copies = Vec::new();
     for item in d.selected_items.iter().cloned().collect::<Vec<PathBuf>>() {
         if let (Some(parent), Some(name)) = (item.parent(), item.file_name()) {
-            let ns = name.to_string_lossy();
-            let mut c = 1;
-            let mut nn = format!("{}_copy", ns);
-            let mut np = crate::utils::cloud_join(parent, &nn);
-            while d.name_taken(&np, cx) {
-                nn = format!("{}_copy_{}", ns, c);
-                np = crate::utils::cloud_join(parent, &nn);
-                c += 1;
-            }
-            d.copying.insert(np.clone());
-            copies.push((item.clone(), np));
+            let copy = free_name_where(parent, &name.to_string_lossy(), |path| {
+                d.name_taken(path, cx)
+            });
+            d.copying.insert(copy.clone());
+            copies.push((item.clone(), copy));
         }
     }
     let window = cx.active_window();
@@ -623,7 +617,7 @@ fn load_deleted_files(d: &mut FileManagerDrawer, cx: &mut Context<FileManagerDra
             drawer
                 .commit_picker
                 .update(cx, |picker, _cx| picker.set_commits(commits));
-            drawer.deleted_files = deleted;
+            drawer.deleted_files = deleted.into();
             cx.notify();
         });
     }));
@@ -672,7 +666,9 @@ pub fn handle_restore_file(
         let _ = drawer.update(cx, |drawer, cx| match result {
             Ok(()) => {
                 tracing::info!("Restored {}", restore_path.display());
-                drawer.deleted_files.retain(|e| e.path != restore_path);
+                let left = drawer.deleted_files.iter();
+                let left = left.filter(|entry| entry.path != restore_path);
+                drawer.deleted_files = left.cloned().collect();
                 drawer.files_changed(cx);
             }
             Err(error) => show_error(

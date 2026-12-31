@@ -6,6 +6,8 @@ use std::path::Path;
 use std::sync::{Arc, Mutex};
 
 use installed_plugins as _;
+use installed_plugins::audio_plugin::audio_component::system;
+use installed_plugins::character_plugin::CharacterComponent;
 
 use engine_backend::scene::{attachments, hierarchy_transform, SceneWorldExt, Transform};
 use installed_plugins::gameplay_plugin::health::HealthComponent;
@@ -45,6 +47,8 @@ const MENU: &str = "c0111a00-0000-4000-8000-0000000000f1";
 const PLAY: &[u32] = &[1, 2, 3, 5];
 const OPTIONS: &[u32] = &[1, 2, 3, 7];
 const VSYNC: &[u32] = &[1, 11, 12, 16];
+const LOOK_SPEED: &[u32] = &[1, 11, 12, 63];
+const INVERT_LOOK: &[u32] = &[1, 11, 12, 65];
 const RESUME: &[u32] = &[1, 28, 29, 31];
 const SAVE: &[u32] = &[1, 28, 29, 33];
 const LOAD: &[u32] = &[1, 28, 29, 35];
@@ -78,6 +82,12 @@ struct Seen {
     pause_status: String,
     paused: bool,
     vsync: Option<bool>,
+    /// The degrees of yaw and pitch for one unit of the player's look.
+    look: Option<[f32; 2]>,
+    /// The sounds that are playing.
+    sounds: usize,
+    /// How the last coin is turned, while it lies there.
+    coin_turn: Option<[f64; 3]>,
 }
 
 fn see(game: &TickLoop) -> Seen {
@@ -121,6 +131,10 @@ fn see(game: &TickLoop) -> Seen {
         if let Some(transform) = world.get::<Transform>(pawn) {
             seen.position = transform.load().position.map(f64::from);
         }
+        seen.look = attachments::instances(world, pawn)
+            .into_iter()
+            .find_map(|c| world.get::<CharacterComponent>(c))
+            .map(|character| character.look_degrees_per_unit);
         seen.health = attachments::instances(world, pawn)
             .into_iter()
             .find_map(|c| world.get::<HealthComponent>(c).map(|h| h.health));
@@ -147,6 +161,14 @@ fn see(game: &TickLoop) -> Seen {
         seen.coins_text = text("Coins");
         seen.message = text("Message");
     }
+    seen.sounds = system::stats(game.session().scope()).map_or(0, |stats| stats.playing);
+    let store = game.scene_store.read();
+    seen.coin_turn = store
+        .world
+        .entity_for("coin_5")
+        .and_then(|coin| store.world.get::<Transform>(coin))
+        .map(|transform| transform.load().rotation.map(f64::from));
+    drop(store);
     seen
 }
 
@@ -271,11 +293,20 @@ fn playthrough() -> Vec<Step> {
         press("vsync is turned off", VSYNC, |now, _| {
             now.vsync == Some(false)
         }),
+        press("the view turns faster", LOOK_SPEED, |now, _| {
+            now.options_menu
+        }),
+        press("looking up and down is inverted", INVERT_LOOK, |now, _| {
+            now.options_menu
+        }),
         press("play", PLAY, |now, _| {
             !now.title_menu && !now.options_menu && !now.menu_input
         }),
         step("the character stands", None, 60, |now, _| {
             now.pawn.is_some() && now.health == Some(100.0) && now.lives == 3
+        }),
+        step("the character looks as chosen", None, 1, |now, _| {
+            now.look == Some([-2.0, -2.0])
         }),
         step("the lava burns", Some(LAVA), 1, |now, _| {
             now.health == Some(50.0)
@@ -290,7 +321,12 @@ fn playthrough() -> Vec<Step> {
                 && now.health == Some(100.0)
                 && (now.position[2] - START[1]).abs() < 0.5
         }),
-        step("the new character stands", None, 30, |_, _| true),
+        step("the new character stands", None, 30, |now, _| {
+            now.look == Some([-2.0, -2.0])
+        }),
+        step("the coins turn", None, 10, |now, before| {
+            now.coin_turn.is_some() && now.coin_turn != before.coin_turn
+        }),
     ];
     steps.extend(pause_and_resume());
     for (index, coin) in COINS.into_iter().enumerate() {
@@ -298,8 +334,13 @@ fn playthrough() -> Vec<Step> {
         steps.push(step(
             format!("coin {count}"),
             Some(coin),
-            10,
-            move |now, _| now.coins == count && now.coins_text == format!("Coins {count} / 5"),
+            // The first coin's sound is asked for before it has ended.
+            if count == 1 { 0 } else { 10 },
+            move |now, _| {
+                now.coins == count
+                    && now.coins_text == format!("Coins {count} / 5")
+                    && (count != 1 || now.sounds > 0)
+            },
         ));
         if count == 2 {
             steps.extend([
@@ -425,6 +466,15 @@ fn coin_run_is_played_to_the_end() {
         &Path::new(env!("CARGO_MANIFEST_DIR")).join("../../assets/examples/coin_run"),
         source.path(),
     );
+    // A packaged game keeps the player's files in their data folder, under its
+    // name. Its own name keeps this run apart from a Coin Run played here.
+    let project = source.path().join("Pulsar.toml");
+    let named = std::fs::read_to_string(&project).unwrap().replacen(
+        "\"Coin Run\"",
+        &format!("\"Coin Run test {}\"", std::process::id()),
+        1,
+    );
+    std::fs::write(&project, named).unwrap();
     let out = tempfile::tempdir().unwrap();
     package_loose(source.path(), out.path());
     let content = ContentRoot::open(out.path().join("Content")).unwrap();
@@ -457,6 +507,10 @@ fn coin_run_is_played_to_the_end() {
         },
     )
     .expect("the headless run completes");
+    let data = pulsar_game::save::SaveStore::of_content(&content);
+    if let Some(data) = data.dir().parent() {
+        let _ = std::fs::remove_dir_all(data);
+    }
     assert!(report.problems.is_empty(), "{:?}", report.problems);
     let player = player.lock().unwrap();
     assert!(

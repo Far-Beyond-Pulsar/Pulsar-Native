@@ -29,7 +29,9 @@ use super::measured::Measuring;
 use super::missed::Told;
 use super::plan::{components_of, part_of, StreamedCells};
 use super::scripted::LevelScripts;
+use super::share::Sharing;
 use super::sources::{AreaState, SourceId, StreamingSource};
+use super::squares::Far;
 use super::unload::Unloads;
 use super::written::Written;
 use super::{
@@ -69,7 +71,7 @@ pub(super) enum Presence {
 
 impl Presence {
     /// Whether it is in the world although its cell may be out.
-    fn outlasts_its_cell(self) -> bool {
+    pub(super) fn outlasts_its_cell(self) -> bool {
         matches!(self, Self::Waits | Self::Stays)
     }
 }
@@ -93,7 +95,7 @@ pub(super) struct Loading {
 
 impl Loading {
     /// Those that were put into the world so far.
-    fn spawned(&self) -> impl Iterator<Item = (&SceneObject, Entity)> {
+    pub(super) fn spawned(&self) -> impl Iterator<Item = (&SceneObject, Entity)> {
         // They come in the order of the file.
         let spawned = self.hydration.spawned().iter().copied();
         self.file.objects.iter().zip(spawned)
@@ -123,6 +125,8 @@ pub struct LevelStreaming {
     pub(super) plan: StreamedCells,
     /// Says which cells come and go, and when.
     pub(super) grid: LevelGrid,
+    /// What stands for the far places of the level; `None`: nothing does.
+    pub(super) far: Option<Far>,
     pub(super) units: Vec<Presence>,
     /// The units play changed that left, as they were then.
     pub(super) changed: HashMap<usize, Changed>,
@@ -155,13 +159,19 @@ pub struct LevelStreaming {
     pub(super) told_missed: Told,
     /// Cells of scenery that play changed. Once out, they come and go as far as
     /// what is no scenery.
-    changed_scenery: BTreeSet<usize>,
+    pub(super) changed_scenery: BTreeSet<usize>,
     /// The component instances play wrote to.
-    written: Written,
+    pub(super) written: Written,
+    /// What the other machines are told ([`Self::share`]); `None` until someone
+    /// asks.
+    pub(super) sharing: Option<Sharing>,
+    /// The units a saved game speaks of: the level here has them as they were
+    /// saved.
+    pub(super) saved_units: HashSet<usize>,
     /// The cells whose objects [`Self::keep`] or [`Self::give_way`] has read.
     /// Many of a cell are asked for at once, so they are let go of only in the
     /// next step.
-    lent: Vec<usize>,
+    pub(super) lent: Vec<usize>,
     /// The cells that are partly in the world.
     pub(super) work: HashMap<usize, Work>,
     /// The cells asked of the store and not read yet.
@@ -196,11 +206,18 @@ pub struct LevelStreaming {
 
 impl LevelStreaming {
     pub fn new(mut plan: StreamedCells) -> Self {
-        let grid = LevelGrid::new(&plan);
+        let far = Far::of(&plan);
+        let grid = LevelGrid::new(&plan, far.as_ref());
+        let gone = plan.gone.iter().filter_map(|id| plan.unit_of.get(id));
+        let kept = plan.kept.iter().map(|(unit, _)| unit);
+        let saved_units = kept.chain(gone).copied().collect();
         Self {
+            sharing: None,
+            saved_units,
             read: grid.grid.open_events(),
             told: HashSet::new(),
             grid,
+            far,
             units: vec![Presence::Out; plan.units.len()],
             changed: HashMap::new(),
             measuring: HashMap::new(),
@@ -245,8 +262,11 @@ impl LevelStreaming {
     /// after that: what play did is there from as far on every machine.
     pub fn set_scenery_distance(&mut self, part: f64) {
         let part = if part.is_finite() { part } else { 1.0 };
-        self.grid
-            .set_scenery_distance(self.plan.settings, part.clamp(0.1, 4.0));
+        let part = part.clamp(0.1, 4.0);
+        self.grid.set_scenery_distance(self.plan.settings, part);
+        if let Some(far) = &mut self.far {
+            far.scenery = part;
+        }
     }
 
     /// `(in the world, all)` cells.
@@ -332,7 +352,7 @@ impl LevelStreaming {
         self.told.iter().map(|chunk| self.info(*chunk)).collect()
     }
 
-    fn info(&self, chunk: ChunkId) -> CellInfo {
+    pub(super) fn info(&self, chunk: ChunkId) -> CellInfo {
         let cell = &self.plan.cells[self.grid.cell(chunk)];
         let frame = cell.frame.checked_sub(1);
         CellInfo {
@@ -382,6 +402,7 @@ impl LevelStreaming {
         self.grid.state(cell) == ChunkState::Out
             && !self.reading.contains_key(&cell)
             && !self.work.contains_key(&cell)
+            && !self.is_held(cell)
     }
 
     /// What play changed is no scenery any more, as soon as its cell is out.
@@ -472,7 +493,7 @@ impl LevelStreaming {
 
     /// `unit` of `cell`, whose objects are in memory, is in the world and leaves
     /// once nothing holds it there.
-    fn leave_when_free(&mut self, world: &World, cell: usize, unit: usize) {
+    pub(super) fn leave_when_free(&mut self, world: &World, cell: usize, unit: usize) {
         let Some(file) = &self.plan.cells[cell].file else {
             return;
         };
@@ -496,7 +517,7 @@ impl LevelStreaming {
     }
 
     /// Whether `cell` is in the world, or on its way in.
-    fn is_in(&self, cell: usize) -> bool {
+    pub(super) fn is_in(&self, cell: usize) -> bool {
         self.grid.state(cell) == ChunkState::Active
             || matches!(self.work.get(&cell), Some(Work::Load(_)))
     }
@@ -663,6 +684,7 @@ impl LevelStreaming {
     fn let_go(&mut self, cell: usize) {
         let is_asked_for =
             self.reading.contains_key(&cell) || self.arrived.iter().any(|(late, _)| *late == cell);
+        let is_asked_for = is_asked_for || self.is_held(cell);
         let is_out = self.grid.state(cell) == ChunkState::Out;
         let of = &mut self.plan.cells[cell];
         if of.stored.is_some() && is_out && !is_asked_for {
@@ -810,7 +832,7 @@ impl LevelStreaming {
     }
 
     /// Put one unit of a cell that is out into the world.
-    fn bring(&mut self, world: &mut World, cell: usize, unit: usize) -> bool {
+    pub(super) fn bring(&mut self, world: &mut World, cell: usize, unit: usize) -> bool {
         let Some(all) = self.objects_of(cell) else {
             return false;
         };
@@ -835,7 +857,10 @@ impl LevelStreaming {
             }
         });
         match &brought {
-            Ok(hydration) => self.begin_scripts(world, hydration.spawned()),
+            Ok(hydration) => {
+                self.note_arrived(world, hydration.spawned());
+                self.begin_scripts(world, hydration.spawned());
+            }
             Err(error) => self.failed(cell, &error.to_string()),
         }
         brought.is_ok()
@@ -843,7 +868,7 @@ impl LevelStreaming {
 
     /// The objects of `cell`, read now if they are not in memory. They stay
     /// there for the next that asks, until [`Self::let_go`].
-    fn objects_of(&mut self, cell: usize) -> Option<Arc<SceneFile>> {
+    pub(super) fn objects_of(&mut self, cell: usize) -> Option<Arc<SceneFile>> {
         if let Some(file) = &self.plan.cells[cell].file {
             return Some(Arc::clone(file));
         }
@@ -1057,6 +1082,7 @@ impl LevelStreaming {
         let started = Instant::now();
         self.written.follow(world);
         self.follow_layers(world);
+        self.let_layers_leave(world);
         // Physics must not step a body while the ground under it is only out to
         // come back: then both are done now, over the budget.
         let under_a_body = self.layers_to_reset_now(world);
@@ -1090,6 +1116,8 @@ impl LevelStreaming {
             self.take_leftover(world, started, budget);
             settled = self.work_until(world, started, budget) && !self.unloads.any();
         }
+        self.follow_far(world);
+        self.carry_out_far(world, started, budget);
         self.written.skip(world);
         if settled {
             layers::settled(world);
@@ -1206,15 +1234,25 @@ impl LevelStreaming {
             Order::Activate(chunk) => {
                 let cell = self.grid.cell(chunk);
                 self.unreadable.remove(&cell);
-                (chunk, self.load(world, cell, budget))
+                let did = match self.came_again(cell) {
+                    true => Did::Done,
+                    false => self.load(world, cell, budget),
+                };
+                (chunk, did)
             }
             Order::Deactivate(chunk) => {
                 let cell = self.grid.cell(chunk);
-                (chunk, self.unload(world, cell))
+                let did = match self.hold(cell) {
+                    true => Did::Done,
+                    false => self.unload(world, cell),
+                };
+                (chunk, did)
             }
             Order::Release(chunk) => {
-                let of = &mut self.plan.cells[self.grid.cell(chunk)];
-                if of.stored.is_some() {
+                let cell = self.grid.cell(chunk);
+                let is_held = self.is_held(cell);
+                let of = &mut self.plan.cells[cell];
+                if of.stored.is_some() && !is_held {
                     of.file = None;
                 }
                 (chunk, Did::Done)
@@ -1242,8 +1280,17 @@ impl LevelStreaming {
         self.grid.grid.report(order, outcome, started.elapsed());
     }
 
+    /// Take `cell`, which is out for the grid, out of the world.
+    pub(super) fn unload_all(&mut self, world: &mut World, cell: usize) {
+        while let Did::More(work) = self.unload(world, cell) {
+            self.work.insert(cell, work);
+        }
+        self.let_go(cell);
+    }
+
     /// `cell` does not come in. Bodies only miss it if something of it is solid.
     fn leave_bodies_without(&mut self, cell: usize) {
+        self.did_not_come(cell);
         if self.plan.cells[cell].solid != Box3::EMPTY {
             self.unreadable.insert(cell);
         }
@@ -1353,7 +1400,7 @@ impl LevelStreaming {
 
     /// The objects of `unit` that do not come in: what play destroyed, with
     /// all below it, and everything of a unit that is in the world already.
-    fn skipped<'a>(&self, unit: usize, members: &'a [SceneObject]) -> HashSet<&'a str> {
+    pub(super) fn skipped<'a>(&self, unit: usize, members: &'a [SceneObject]) -> HashSet<&'a str> {
         let mut skipped: HashSet<&str> = HashSet::new();
         for object in members {
             let parent = object.parent.as_deref();
@@ -1369,7 +1416,7 @@ impl LevelStreaming {
 
     /// The objects of `unit` as they come in: as play left them, or as `cell`
     /// has them.
-    fn members<'a>(&'a self, unit: usize, cell: &'a SceneFile) -> &'a [SceneObject] {
+    pub(super) fn members<'a>(&'a self, unit: usize, cell: &'a SceneFile) -> &'a [SceneObject] {
         match self.changed.get(&unit) {
             Some(changed) => &changed.file.objects,
             None => &cell.objects[self.plan.units[unit].objects()],
@@ -1436,6 +1483,7 @@ impl LevelStreaming {
             Ok(HydrationProgress::Done(_)) => {
                 self.take_out_destroyed(world, &loading);
                 self.watch_shown(world, cell, loading.hydration.spawned());
+                self.note_arrived(world, loading.hydration.spawned());
                 self.begin_scripts(world, loading.hydration.spawned());
                 for unit in self.plan.cells[cell].units.clone() {
                     if self.units[unit] != Presence::Stays {
@@ -1636,6 +1684,10 @@ impl LevelStreaming {
             if self.plan.cells[cell].scenery {
                 self.changed_scenery.insert(cell);
             }
+            // The changes since it was last looked at go with it.
+            if let Some(sharing) = &mut self.sharing {
+                sharing.touch(unit);
+            }
         }
         if tops.is_empty() {
             return Presence::Out;
@@ -1655,7 +1707,7 @@ impl LevelStreaming {
 
 /// Take `objects`, parents before children, out of the world with all below
 /// them.
-fn despawn(world: &mut World, objects: &[Entity]) {
+pub(super) fn despawn(world: &mut World, objects: &[Entity]) {
     for entity in objects.iter().rev() {
         if world.is_alive(*entity) {
             world.despawn_tree(*entity);
@@ -1711,6 +1763,19 @@ fn is_as_authored(
         && has_authored_components(world, entity, records, written)
 }
 
+/// Whether the objects `here` of a unit are what `records` and the level say.
+pub(super) fn are_as_authored(
+    world: &World,
+    here: &[Vec<(&SceneObject, Entity)>],
+    records: &HashMap<String, Vec<ComponentRecord>>,
+    written: &Written,
+) -> bool {
+    here.iter().flatten().all(|(object, entity)| {
+        let records = component_records_of(records, object);
+        is_as_authored(world, *entity, object, records, written)
+    })
+}
+
 fn has_authored_components(
     world: &World,
     entity: Entity,
@@ -1743,7 +1808,7 @@ pub(super) fn has_value_of(
 /// Whether the value of `instance` is what a load makes of `record`, as far as
 /// a level or a save can say it. A system may have written to it and changed
 /// nothing of that, or no more than loading does ([`AsLoaded`]).
-fn has_authored_value(world: &World, instance: Entity, record: ComponentRecord) -> bool {
+pub(super) fn has_authored_value(world: &World, instance: Entity, record: ComponentRecord) -> bool {
     profiling::profile_scope!("level_streaming::compare_value");
     let record = record.into_instance();
     let Some(value) = instance_engine_class(world, instance) else {
