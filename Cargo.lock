@@ -1759,6 +1759,7 @@ dependencies = [
  "serde_json",
  "smol",
  "syn 2.0.119",
+ "tempfile",
  "tool_registry",
  "tool_registry_macros",
  "tracing",
