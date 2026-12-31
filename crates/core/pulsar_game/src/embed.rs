@@ -668,6 +668,9 @@ impl EmbeddedGame {
     /// to the free camera, and an ejected player flies it.
     fn sync_freecam(&mut self) {
         let control = self.session.tick_loop.control();
+        if let Some(start) = control.take_spectator_start() {
+            self.freecam.lock().start_spectating(start);
+        }
         let suspended = control.input_mode() == crate::game_control::InputMode::Ui
             || (!control.is_ejected() && (control.input_locked() || self.pawn_shows_the_game()));
         self.freecam.lock().set_suspended(suspended);
@@ -688,6 +691,10 @@ impl EmbeddedGame {
     /// character to leave.
     fn toggle_eject(&mut self) -> bool {
         let control = self.session.tick_loop.control().clone();
+        // The game decides how long its spectator flies.
+        if control.is_spectating() {
+            return false;
+        }
         if control.is_ejected() {
             control.land(self.freecam.lock().position());
             return true;
@@ -1149,7 +1156,7 @@ impl InEditorGame {
     }
 
     pub fn events_snapshot(&self) -> pulsar_events::EventsSnapshot {
-        self.game().session.tick_loop.events.snapshot()
+        self.game().session.tick_loop.debug_snapshot()
     }
 
     /// The session's event hub, for editor plugins (the caller owns the
@@ -1349,7 +1356,7 @@ pub unsafe fn pie_events_snapshot(out: *mut u8, capacity: usize) -> usize {
     let json = GAME.with(|g| {
         g.borrow()
             .as_ref()
-            .and_then(|game| serde_json::to_vec(&game.session.tick_loop.events.snapshot()).ok())
+            .and_then(|game| serde_json::to_vec(&game.session.tick_loop.debug_snapshot()).ok())
     });
     let Some(json) = json else { return 0 };
     if !out.is_null() && json.len() <= capacity {

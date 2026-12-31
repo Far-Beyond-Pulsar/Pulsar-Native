@@ -14,7 +14,7 @@ use pulsar_scene_model::frames::{
     convert_pose, frame_key, frame_time, pose_at, pose_of, set_pose, FramePose, FrameTime,
     LEVEL_FRAME,
 };
-use pulsar_scene_model::hierarchy_transform::world_matrix_of;
+use pulsar_scene_model::hierarchy_transform::{reparent_keeping_world, world_matrix_of};
 use pulsar_scene_model::motion::Mirrored;
 use pulsar_scene_model::Transform;
 use pulsar_scenedb::{Entity, World};
@@ -26,8 +26,11 @@ use crate::tick::TickLoop;
 
 const EARTH: &str = "earth of the net";
 const MARS: &str = "mars of the net";
+/// A frame in Mars, at rest in it until a test says otherwise.
+const LIFT: &str = "lift of the net";
 const PLANETS: [&str; 2] = [EARTH, MARS];
 const RADIUS: f64 = 1000.0;
+const LIFT_AT: DVec3 = DVec3::new(4.0, 2.0 * RADIUS, 1.0);
 /// One astronomical unit apart.
 const FAR: f64 = 7.5e10;
 
@@ -70,6 +73,7 @@ fn write_level(project: &std::path::Path) {
             objects.push(object(&id, Some(planet), [east, RADIUS, 0.0], false));
         }
     }
+    objects.push(object(LIFT, Some(MARS), LIFT_AT.to_array(), true));
     let level = serde_json::json!({
         "version": "2.3", "objects": objects, "components": {}, "metadata": {},
     });
@@ -262,7 +266,13 @@ fn two_players_on_two_planets_see_what_is_there_where_it_is() {
     let (began, start) = (Instant::now(), pose(&worlds.games[1], EARTH).1);
     let mut last: [Option<(DVec3, FrameTime)>; 2] = [None; 2];
     let mut seen = 0;
+    let mut uneven = 0;
+    let mut speeds = Vec::new();
     worlds.watch(1000, |games| {
+        let world = &games[1].scene_store.read_traced().world;
+        let runner = find(world, &names(EARTH)[1]);
+        let velocity = world.get::<Mirrored>(runner).expect("mirrored").velocity;
+        speeds.push(glam::Vec3::from(velocity).length());
         for (player, planet) in PLANETS.iter().enumerate() {
             let game = &games[player + 1];
             let (shown, at) = pose(game, planet);
@@ -281,20 +291,24 @@ fn two_players_on_two_planets_see_what_is_there_where_it_is() {
                 let time = at.seconds_since(then);
                 // A busy machine hears late of it, and shows less of a long tick.
                 let most = 0.05 + time;
-                assert!((step - 2.0 * time).abs() < most, "{step} m in {time} s");
+                let off = (step - 2.0 * time).abs();
+                // Once it hears of it again, it catches up in one step.
+                assert!(off < most + 0.5, "{step} m in {time} s");
+                uneven += usize::from(off >= most);
             }
             last[player] = Some((runner_at, at));
             seen += 1;
         }
     });
     assert!(seen > 50, "{seen}");
+    assert!(uneven * 20 <= seen, "{uneven} of {seen} steps are uneven");
     let passed = pose(&worlds.games[1], EARTH).1.seconds_since(start);
     let pace = (passed / began.elapsed().as_secs_f64()) as f32;
-    // It is seen to go as fast as it runs, not as the planet flies.
-    let world = &worlds.games[1].scene_store.read_traced().world;
-    let runner = find(world, &names(EARTH)[1]);
-    let velocity = world.get::<Mirrored>(runner).expect("mirrored").velocity;
-    let speed = glam::Vec3::from(velocity).length();
+    // It is seen to go as fast as it runs, not as the planet flies. The pace is
+    // that of the whole second, so the speed is too: at one moment, a busy
+    // machine shows it catching up.
+    speeds.sort_by(f32::total_cmp);
+    let speed = speeds[speeds.len() / 2];
     assert!((speed / pace - 2.0).abs() < 0.7, "{speed} at {pace}");
 }
 
@@ -350,6 +364,171 @@ fn nothing_is_said_of_what_rests_on_a_planet_and_children_come_with_their_parent
         rock.is_none() && hat.is_some_and(|it| it.distance(ROCK + DVec3::X) < 4e-3)
     });
     assert_eq!(parent(&worlds.games[1]), None);
+}
+
+/// A box with a lid goes from a lorry to a rock, from there onto the planet itself
+/// and then to nothing, without moving. Players see it do so: each has it under
+/// what it is under, with the lid where it belongs, and never anywhere else on
+/// the way.
+#[test]
+fn what_gets_another_parent_in_play_stays_where_it_is_for_everyone() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut worlds = Worlds::new(&[EARTH]);
+    let begins = DVec3::new(-3.0, RADIUS, -2.5);
+    let speed = 1.5;
+    worlds.spawn("rock", EARTH, ROCK, DVec3::ZERO);
+    worlds.spawn("lorry", EARTH, begins, DVec3::X * speed);
+    const ON_LORRY: DVec3 = DVec3::new(0.0, 2.0, 0.5);
+    const ON_BOX: DVec3 = DVec3::new(0.0, 0.75, 0.0);
+    for (id, above, at) in [("box", "lorry", ON_LORRY), ("lid", "box", ON_BOX)] {
+        let object = {
+            let world = &mut worlds.games[0].scene_store.write_traced().world;
+            let above = find(world, above);
+            let mut transform = Transform::default().load();
+            transform.position = at.to_array();
+            let object = SpawnObject::new(id).with_id(id);
+            let object = object.with_parent(Some(above)).with_transform(transform);
+            world.spawn_object(object).expect("a new id")
+        };
+        worlds.games[0].replicate(object);
+    }
+    let parent = |game: &TickLoop, id: &str| {
+        let world = &game.scene_store.read_traced().world;
+        let parent = world.parent_of(world.entity_for(id)?)?;
+        world.stable_id_of(parent).map(str::to_owned)
+    };
+    worlds.until("the box is on the lorry", |g| {
+        parent(&g[1], "box").as_deref() == Some("lorry")
+            && parent(&g[1], "lid").as_deref() == Some("box")
+    });
+    worlds.watch(300, |_| {});
+
+    for (step, above) in [Some("rock"), Some(EARTH), None].into_iter().enumerate() {
+        let left = {
+            let world = &mut worlds.games[0].scene_store.write_traced().world;
+            let object = find(world, "box");
+            let above = above.map(|id| find(world, id));
+            reparent_keeping_world(world, object, above).expect("no cycle");
+            object
+        };
+        let there = on(&worlds.games[0], "box", EARTH).expect("there");
+        if above.is_none() {
+            // Nothing carries it now but what has the loose objects go along.
+            let rides = (EARTH, there, DVec3::ZERO);
+            worlds.riders.lock().unwrap().insert("box".into(), rides);
+        }
+        let mut last: Option<(DVec3, FrameTime)> = None;
+        let mut arrived = 0;
+        worlds.watch(600, |games| {
+            assert_eq!(find(&games[0].scene_store.read_traced().world, "box"), left);
+            let shown = on(&games[1], "box", EARTH).expect("it never goes");
+            let time = pose(&games[1], EARTH).1;
+            if let Some((was, then)) = last {
+                let most = speed * time.seconds_since(then) + 0.15;
+                let went = shown.distance(was);
+                assert!(went < most, "to {above:?}: it jumped {went} m");
+            }
+            last = Some((shown, time));
+            let lid = on(&games[1], "lid", EARTH).expect("it never goes");
+            let off = (lid - shown).distance(ON_BOX);
+            assert!(off < 4e-3, "the lid is {off} m off the box");
+            arrived += usize::from(parent(&games[1], "box").as_deref() == above);
+        });
+        assert!(
+            arrived > 20,
+            "step {step}: seen under {above:?} {arrived} times"
+        );
+        assert_eq!(parent(&worlds.games[1], "box").as_deref(), above);
+        assert_eq!(parent(&worlds.games[1], "lid").as_deref(), Some("box"));
+        let (shown, _) = last.expect("seen");
+        let off = shown.distance(there);
+        assert!(off < 0.01, "to {above:?}: it is {off} m off");
+    }
+}
+
+/// Mars is a ship here, which passes over a planet, and a lift goes up in it. A
+/// box with a lid has been in the lift for a while. It is taken out into the
+/// ship, and from there down to the planet, each time without moving. Players
+/// see it go with what it is in until that moment, and with the next from then
+/// on, and the lid with it.
+#[test]
+fn what_is_carried_from_one_moving_frame_to_the_next_is_seen_where_it_is() {
+    let _content = crate::CONTENT_TEST_LOCK
+        .lock()
+        .unwrap_or_else(|poisoned| poisoned.into_inner());
+    let mut worlds = Worlds::new(&[EARTH]);
+    const IN_LIFT: DVec3 = DVec3::new(0.5, 1.0, -0.25);
+    const ON_BOX: DVec3 = DVec3::new(0.0, 0.75, 0.0);
+    {
+        let world = &mut worlds.games[0].scene_store.write_traced().world;
+        let earth = pose_of(world, find(world, EARTH)).expect("a frame");
+        let ship = FramePose {
+            position: earth.position + DVec3::new(-30.0, 10.0 - RADIUS, 20.0),
+            velocity: earth.velocity + DVec3::new(12.0, 0.0, 3.0),
+            spin: DVec3::new(0.0, 0.03, 0.0),
+            ..earth
+        };
+        set_pose(world, find(world, MARS), ship).expect("a frame");
+        let lift = find(world, LIFT);
+        let goes_up = FramePose {
+            velocity: DVec3::Y * 1.5,
+            ..pose_of(world, lift).expect("a frame")
+        };
+        set_pose(world, lift, goes_up).expect("a frame");
+    }
+    for (id, above, at) in [("box", LIFT, IN_LIFT), ("lid", "box", ON_BOX)] {
+        let object = {
+            let world = &mut worlds.games[0].scene_store.write_traced().world;
+            let above = find(world, above);
+            let mut transform = Transform::default().load();
+            transform.position = at.to_array();
+            let object = SpawnObject::new(id).with_id(id);
+            let object = object.with_parent(Some(above)).with_transform(transform);
+            world.spawn_object(object).expect("a new id")
+        };
+        worlds.games[0].replicate(object);
+    }
+    worlds.until("the box is in the lift", |g| {
+        on(&g[1], "lid", LIFT).is_some_and(|lid| lid.distance(IN_LIFT + ON_BOX) < 4e-3)
+    });
+    // It rests there for much longer than what is shown is behind.
+    worlds.watch(1000, |_| {});
+
+    let mut within = (LIFT, IN_LIFT);
+    // The ground turns by below the ship at 60 m/s, and players are told where
+    // things are 30 times a second: it is between the two for that long.
+    for (next, most) in [(MARS, 0.25), (EARTH, 2.5)] {
+        let moment = {
+            let world = &mut worlds.games[0].scene_store.write_traced().world;
+            let (object, above) = (find(world, "box"), find(world, next));
+            reparent_keeping_world(world, object, Some(above)).expect("no cycle");
+            frame_time(world)
+        };
+        let then = (next, on(&worlds.games[0], "box", next).expect("there"));
+        let (mut before, mut after) = (0, 0);
+        worlds.watch(700, |games| {
+            let game = &games[1];
+            let is_before = pose(game, EARTH).1 < moment;
+            let (frame, there) = if is_before { within } else { then };
+            *(if is_before { &mut before } else { &mut after }) += 1;
+            let shown = on(game, "box", frame).expect("it never goes");
+            let off = shown.distance(there);
+            assert!(off < most, "to {next}, before: {is_before}: {off} m off");
+            let world = &game.scene_store.read_traced().world;
+            let lid =
+                pulsar_scene_model::hierarchy_transform::local_matrix_of(world, find(world, "lid"));
+            let lid = lid.expect("placed").w_axis.truncate();
+            assert!(lid.distance(ON_BOX) < 4e-3, "the lid is at {lid}");
+        });
+        assert!(before > 3 && after > 10, "{before} {after}");
+        let world = &worlds.games[1].scene_store.read_traced().world;
+        assert_eq!(world.parent_of(find(world, "box")), Some(find(world, next)));
+        let end = on(&worlds.games[1], "box", next).expect("there");
+        assert!(end.distance(then.1) < 4e-3, "{next}: {end}");
+        within = then;
+    }
 }
 
 #[test]

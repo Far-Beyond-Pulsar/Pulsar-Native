@@ -224,6 +224,7 @@ fn a_requested_level_streams_around_the_viewer() {
     game.tick_once();
     let loaded = game.current_level().map(str::to_owned);
     let start = (in_world(&game, "a0"), in_world(&game, "a90"));
+    let shown = game.debug_snapshot().tables;
     let out = game.level_streaming().map(|streaming| {
         (
             streaming.is_streamed_out("a0"),
@@ -243,6 +244,7 @@ fn a_requested_level_streams_around_the_viewer() {
         in_world(&game, "b90"),
         game.level_streaming().is_some(),
     );
+    let shown_whole = game.debug_snapshot().tables;
     // Nothing of the first level comes back.
     engine_backend::scene::set_asset_focus(&game.scene_store, [0.0; 3]);
     game.tick_once();
@@ -252,6 +254,11 @@ fn a_requested_level_streams_around_the_viewer() {
     assert_eq!(loaded.as_deref(), Some("a.level"));
     assert_eq!(start, (true, false), "around the start");
     assert_eq!(out, Some((false, true)), "absent because its cell is out");
+    assert_eq!(shown.len(), 1, "its cells, and no frame");
+    let row = shown[0].rows.first().unwrap();
+    assert_eq!(row.len(), shown[0].columns.len());
+    assert_eq!(row[1..3], ["Loaded", "The viewer"]);
+    assert!(shown_whole.is_empty(), "nothing of a whole level streams");
     assert_eq!(there, (false, true), "around the camera");
     assert_eq!(next, (false, true, true, false), "the next level is whole");
     assert!(!ghost);

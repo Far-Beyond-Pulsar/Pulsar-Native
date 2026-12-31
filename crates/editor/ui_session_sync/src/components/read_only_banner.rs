@@ -1,5 +1,6 @@
 //! The strip over the editor while this copy of a multi-user project may not
-//! be changed: not connected to its host, or not yet synced with it. Opened
+//! be changed: not connected to its host, not yet synced with it, or the host
+//! lets this participant only look. Opened
 //! without its host, it offers the way out, after a confirmation.
 
 use std::path::{Path, PathBuf};
@@ -51,6 +52,7 @@ fn state(store: &SyncStatusStore) -> Option<Shown> {
         SessionPhase::Idle | SessionPhase::Disconnected | SessionPhase::Failed => {
             "This multi-user project is not connected to its host."
         }
+        _ if store.is_view_only() => "The host lets you look at this project, but not change it.",
         _ => "You can edit once your files are synced with the session.",
     };
     Some(Shown {
@@ -270,6 +272,11 @@ mod tests {
         let shown = state(&store).unwrap();
         assert!(shown.message.contains("synced") && !shown.offline);
         store.set_ready(true);
+        assert_eq!(state(&store), None);
+        store.set_view_only(true);
+        let shown = state(&store).unwrap();
+        assert!(shown.message.contains("not change it") && !shown.offline);
+        store.set_view_only(false);
         assert_eq!(state(&store), None);
     }
 

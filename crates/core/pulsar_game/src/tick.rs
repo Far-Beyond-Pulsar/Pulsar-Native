@@ -797,6 +797,18 @@ impl TickLoop {
     /// input mode and quitting to the host's shared [`GameControl`].
     ///
     /// [`GameControl`]: crate::game_control::GameControl
+    /// What the local player looks through now.
+    fn spectator_start(&self) -> Option<crate::game_control::SpectatorStart> {
+        let store = self.scene_store.read_traced();
+        let seen = self.view_targets.local_view();
+        let camera = crate::camera_selection::select_world_camera(&store, seen)?;
+        Some(crate::game_control::SpectatorStart {
+            position: camera.position,
+            forward: camera.forward,
+            coordinate_space: camera.coordinate_space,
+        })
+    }
+
     pub(super) fn apply_host_requests(&mut self) {
         let Some(driver) = &self.scripts else {
             return;
@@ -811,6 +823,11 @@ impl TickLoop {
                 HostRequest::SetInputMode(mode) => {
                     tracing::info!(?mode, "Input mode set");
                     self.control.set_input_mode(mode);
+                }
+                HostRequest::SetSpectating(on) => {
+                    tracing::info!(on, "Spectating set");
+                    let start = on.then(|| self.spectator_start()).flatten();
+                    self.control.set_spectating(on, start);
                 }
                 HostRequest::SetCursorFree(free) => self.control.set_cursor_free(free),
                 HostRequest::SetCursorHeld(held) => self.control.set_cursor_held(held),
@@ -1190,6 +1207,7 @@ impl TickLoop {
             presentation.reset();
         }
         self.control.set_input_locked(false);
+        self.control.set_spectating(false, None);
         self.control.set_time_scale(1.0);
         if let Some(driver) = &game_instance {
             let mut store = self.scene_store.write_traced();

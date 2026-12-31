@@ -2,8 +2,9 @@
 //! the mailbox its shared-editing wires talk through.
 //!
 //! A level's authority is whoever opened it first; it moves to another holder
-//! when that one closes it. The session host keeps the table ([`Table`]) and
-//! forwards level frames; it need not have the level open.
+//! when that one closes it. A holder who may edit goes before one who may only
+//! look. The session host keeps the table ([`Table`]) and forwards level
+//! frames; it need not have the level open.
 
 use std::collections::{BTreeSet, HashMap, VecDeque};
 use std::sync::mpsc::Sender;
@@ -125,11 +126,29 @@ pub(crate) struct Entry {
     pub members: BTreeSet<u32>,
 }
 
+impl Entry {
+    /// Move the authority from a holder who may only look to one who may edit,
+    /// if there is one. True when it moved.
+    fn prefer_editor(&mut self, view_only: &BTreeSet<u32>) -> bool {
+        if !view_only.contains(&self.authority) {
+            return false;
+        }
+        let Some(&editor) = self.members.iter().find(|m| !view_only.contains(m)) else {
+            return false;
+        };
+        self.authority = editor;
+        self.generation += 1;
+        true
+    }
+}
+
 /// The host's table of open levels.
 #[derive(Default)]
 pub(crate) struct Table {
     pub levels: HashMap<String, Entry>,
     next_channel: u16,
+    /// Participants who may only look.
+    pub view_only: BTreeSet<u32>,
 }
 
 impl Table {
@@ -148,7 +167,23 @@ impl Table {
                 })
             }
         };
-        entry.members.insert(who)
+        let added = entry.members.insert(who);
+        entry.prefer_editor(&self.view_only);
+        added
+    }
+
+    /// `who` may only look, or may edit again. The levels whose authority moved.
+    pub fn set_view_only(&mut self, who: u32, view_only: bool) -> Vec<String> {
+        if view_only {
+            self.view_only.insert(who);
+        } else {
+            self.view_only.remove(&who);
+        }
+        self.levels
+            .iter_mut()
+            .filter(|(_, e)| e.members.contains(&who))
+            .filter_map(|(p, e)| e.prefer_editor(&self.view_only).then(|| p.clone()))
+            .collect()
     }
 
     /// `who` closed `path`. True when others still hold it and need telling.
@@ -166,6 +201,10 @@ impl Table {
         if entry.authority == who {
             entry.authority = first;
             entry.generation += 1;
+            // Straight on to a holder who may edit: one move, not two.
+            if let Some(&editor) = entry.members.iter().find(|m| !self.view_only.contains(m)) {
+                entry.authority = editor;
+            }
         }
         true
     }
@@ -187,6 +226,35 @@ impl Table {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_holder_who_may_edit_goes_before_one_who_may_only_look() {
+        let mut table = Table::default();
+        table.set_view_only(1, true);
+        table.set_view_only(2, true);
+        table.open("a", 1);
+        table.open("a", 2);
+        let held = |table: &Table| (table.levels["a"].authority, table.levels["a"].generation);
+        assert_eq!(held(&table), (1, 1), "only viewers: one of them holds it");
+        table.open("a", 3);
+        assert_eq!(held(&table), (3, 2), "an editor joined");
+        table.open("a", 4);
+        assert_eq!(held(&table), (3, 2), "and keeps it");
+
+        assert_eq!(table.set_view_only(3, true), ["a"]);
+        assert_eq!(held(&table), (4, 3), "it may only look now");
+        assert!(
+            table.set_view_only(4, true).is_empty(),
+            "nobody else may edit"
+        );
+        assert_eq!(held(&table), (4, 3));
+        assert_eq!(table.set_view_only(2, false), ["a"]);
+        assert_eq!(held(&table), (2, 4));
+
+        table.set_view_only(4, false);
+        assert!(table.close("a", 2));
+        assert_eq!(held(&table), (4, 5), "past the viewers that are left");
+    }
 
     #[test]
     fn the_first_opener_holds_a_level_until_it_closes_it() {

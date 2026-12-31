@@ -21,6 +21,8 @@ mod integration {
     mod gameplay_framework;
     mod geometry;
     mod level_streaming_physics;
+    mod long_journey;
+    mod long_road;
     mod loose_ground;
     mod loose_ground_saved;
     mod mesh_reimport;
@@ -37,6 +39,7 @@ mod integration {
     mod npcs_voxel;
     mod npcs_watched;
     mod npcs_zones;
+    mod outpost;
     mod overlap_events;
     mod planets_players;
     mod planets_zones;
